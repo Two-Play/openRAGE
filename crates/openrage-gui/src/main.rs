@@ -9,6 +9,7 @@ mod accent;
 mod archive_ops;
 mod asi_ui;
 mod audio;
+mod backend;
 mod badges;
 mod browser;
 mod callbacks;
@@ -162,6 +163,7 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
 }
 
 fn main() -> anyhow::Result<()> {
+    backend::prefer_file_drops();
     let ui = AppWindow::new()?;
     // Wayland shows a window's icon only through its app id and the desktop
     // entry of the same name (`openrage.desktop`, icon `openrage`); X11 uses
