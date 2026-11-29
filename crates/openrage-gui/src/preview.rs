@@ -428,7 +428,8 @@ fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
         let listed = &listing.items[idx];
         let (as_textures, as_xml) = marks::offers(listing, listed);
         let marked = a.marks.items(listing).contains(&idx);
-        Some((row, FileRow { marked, as_textures, as_xml, ..file_row(listed) }))
+        let as_models = marks::offers_models(listing, listed);
+        Some((row, FileRow { marked, as_textures, as_xml, as_models, ..file_row(listed) }))
     });
     if let Some((row, data)) = row {
         slint::Model::set_row_data(&ui.get_files(), row, data);

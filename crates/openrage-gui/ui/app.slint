@@ -248,6 +248,7 @@ export struct FileRow {
     // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
     as-textures: bool,
     as-xml: bool,
+    as-models: bool,
 }
 
 component FormatIcon inherits Rectangle {
@@ -452,9 +453,11 @@ component FileItem inherits Rectangle {
     in property <int> marked-count;
     in property <bool> marked-textures;
     in property <bool> marked-xml;
+    in property <bool> marked-models;
     property <bool> multi: item.marked && root.marked-count > 1;
     property <bool> offer-textures: root.multi ? root.marked-textures : item.as-textures;
     property <bool> offer-xml: root.multi ? root.marked-xml : item.as-xml;
+    property <bool> offer-models: root.multi ? root.marked-models : item.as-models;
     // How the click in progress started: 0 plain, 1 with Ctrl (adds the row), 2 with Shift (a range).
     property <int> click-mode;
     callback select();
@@ -663,7 +666,7 @@ component FileItem inherits Rectangle {
                 icon: @image-url("icons/menu/extract.svg");
                 activated => { root.action("extract"); }
             }
-            if !root.history-mode && (root.offer-textures || root.offer-xml): Menu {
+            if !root.history-mode && (root.offer-textures || root.offer-xml || root.offer-models): Menu {
                 title: root.multi ? @tr("Extract {} selected as", root.marked-count) : @tr("Extract as");
                 if root.offer-textures: MenuItem {
                     title: @tr("Textures as PNG…");
@@ -680,8 +683,13 @@ component FileItem inherits Rectangle {
                     icon: @image-url("icons/menu/export.svg");
                     activated => { root.action("extract-as:xml"); }
                 }
+                if root.offer-models: MenuItem {
+                    title: @tr("Models as glTF…");
+                    icon: @image-url("icons/menu/export.svg");
+                    activated => { root.action("extract-as:glb"); }
+                }
                 if root.offer-textures && root.offer-xml: MenuItem {
-                    title: @tr("Textures as PNG and metadata as XML…");
+                    title: @tr("Everything that can be converted…");
                     icon: @image-url("icons/menu/export.svg");
                     activated => { root.action("extract-as:all"); }
                 }
@@ -1319,6 +1327,7 @@ export component AppWindow inherits Window {
     in property <int> marked-count;
     in property <bool> marked-textures;
     in property <bool> marked-xml;
+    in property <bool> marked-models;
     // "Extract as": `png`, `dds`, `xml` or `all`.
     callback extract-as(string);
     callback file-open(int);
@@ -1372,6 +1381,8 @@ export component AppWindow inherits Window {
     in property <bool> tree-duplicate;
     callback undo();
     callback install-oiv();
+    // Shows the game folder in the system's file manager.
+    callback open-game-folder();
     callback oiv-confirm();
     callback show-history();
     callback uninstall-group();
@@ -1665,7 +1676,13 @@ export component AppWindow inherits Window {
                     activated => { root.extract-as("xml"); }
                 }
                 MenuItem {
-                    title: @tr("Textures as PNG and metadata as XML…");
+                    title: @tr("Models as glTF…");
+                    icon: @image-url("icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("glb"); }
+                }
+                MenuItem {
+                    title: @tr("Everything that can be converted…");
                     icon: @image-url("icons/menu/export.svg");
                     enabled: root.can-extract && !root.busy;
                     activated => { root.extract-as("all"); }
@@ -1684,6 +1701,10 @@ export component AppWindow inherits Window {
                 activated => { root.save-png(); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Open game folder in file manager");
+                activated => { root.open-game-folder(); }
+            }
             MenuItem {
                 title: @tr("Switch game…");
                 enabled: root.games.length > 0;
@@ -2648,6 +2669,7 @@ export component AppWindow inherits Window {
                                         marked-count: root.marked-count;
                                         marked-textures: root.marked-textures;
                                         marked-xml: root.marked-xml;
+                                        marked-models: root.marked-models;
                                         focused: list-scope.has-focus;
                                         archive-mode: root.archive-mode;
                                         texture-mode: root.texture-mode;
@@ -2690,6 +2712,7 @@ export component AppWindow inherits Window {
                                                 marked-count: root.marked-count;
                                                 marked-textures: root.marked-textures;
                                                 marked-xml: root.marked-xml;
+                                        marked-models: root.marked-models;
                                                 focused: list-scope.has-focus;
                                                 archive-mode: root.archive-mode;
                                                 texture-mode: root.texture-mode;

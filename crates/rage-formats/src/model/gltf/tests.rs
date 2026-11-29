@@ -230,9 +230,10 @@ fn attributes_are_written_when_a_mesh_has_them() {
     mesh.uvs = vec![[0.0, 1.0]; 3];
     mesh.colors = vec![[1.0, 0.5, 0.25, 1.0]; 3];
     let (json, bin) = split(&write_glb(&single(vec![mesh], vec![shader(&[])]), "m", &|_| None));
-    for key in ["POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0"] {
+    for key in ["POSITION", "NORMAL", "TEXCOORD_0", "_RAGE_COLOR"] {
         assert!(json.contains(&format!("\"{key}\":")), "{key} in {json}");
     }
+    assert!(!json.contains("\"COLOR_0\""), "vertex data is not a colour a viewer should apply");
     assert!(!json.contains("JOINTS_0"));
     // positions 36 bytes, normals 36, uvs 24, colours 48, indices 12
     assert_eq!(bin.len(), 36 + 36 + 24 + 48 + 12);
@@ -248,7 +249,7 @@ fn attributes_of_the_wrong_length_are_left_out() {
     mesh.colors = vec![[1.0; 4]; 1];
     let (json, _) = split(&write_glb(&single(vec![mesh], vec![shader(&[])]), "m", &|_| None));
     assert!(json.contains("\"POSITION\"") && !json.contains("NORMAL") && !json.contains("TEXCOORD_0"));
-    assert!(!json.contains("COLOR_0"));
+    assert!(!json.contains("_RAGE_COLOR"));
 }
 
 #[test]

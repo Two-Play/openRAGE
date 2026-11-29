@@ -118,7 +118,14 @@ fn conversion_names_are_parsed() {
     assert_eq!(Conversions::parse("png").expect("png").textures, Some(TextureFormat::Png));
     assert_eq!(Conversions::parse("dds").expect("dds").textures, Some(TextureFormat::Dds));
     assert!(Conversions::parse("xml").expect("xml").meta_xml);
-    assert_eq!(Conversions::parse("all"), Some(Conversions { textures: Some(TextureFormat::Png), meta_xml: true }));
+    let glb = Conversions::parse("glb").expect("glb");
+    assert!(glb.models_glb && glb.textures.is_none() && !glb.meta_xml);
+    let all = Conversions { textures: Some(TextureFormat::Png), meta_xml: true, models_glb: true };
+    assert_eq!(Conversions::parse("all"), Some(all));
+    assert_eq!(glb.for_file("adder.YFT"), Some(Conversion::Glb));
+    assert_eq!(glb.for_file("prop.ydr"), Some(Conversion::Glb));
+    assert_eq!(glb.for_file("a.ybn"), None, "collisions are not exported as models");
+    assert_eq!(Conversions::parse("png").expect("png").for_file("adder.yft"), None);
     assert_eq!(Conversions::parse("jpeg"), None);
     for name in Conversions::NAMES.split(", ") {
         assert!(Conversions::parse(name).is_some(), "{name}");
@@ -133,7 +140,10 @@ fn files_with_a_converter_are_known_by_their_extension() {
     for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt"] {
         assert_eq!(Kind::of(name), Some(Kind::Metadata), "{name}");
     }
-    for name in ["a.ydr", "b.txt", "ytd", "c.rpf", ""] {
+    for name in ["a.ydr", "B.YFT", "c.ydd", "d.wdr", "e.#ft"] {
+        assert_eq!(Kind::of(name), Some(Kind::Model), "{name}");
+    }
+    for name in ["a.ybn", "b.txt", "ytd", "c.rpf", ""] {
         assert_eq!(Kind::of(name), None, "{name}");
     }
 }
@@ -143,7 +153,8 @@ fn a_conversion_applies_only_to_files_of_its_kind() {
     let all = Conversions::parse("all").expect("all");
     assert_eq!(all.for_file("a.ytd"), Some(Conversion::Textures(TextureFormat::Png)));
     assert_eq!(all.for_file("a.ymap"), Some(Conversion::Xml));
-    assert_eq!(all.for_file("a.ydr"), None);
+    assert_eq!(all.for_file("a.ydr"), Some(Conversion::Glb));
+    assert_eq!(all.for_file("a.ybn"), None);
     let dds = Conversions::parse("dds").expect("dds");
     assert_eq!(dds.for_file("a.ytd"), Some(Conversion::Textures(TextureFormat::Dds)));
     assert_eq!(dds.for_file("a.ymap"), None);

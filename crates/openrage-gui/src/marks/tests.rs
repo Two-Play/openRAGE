@@ -140,6 +140,21 @@ fn extract_as_offers_what_fits_the_item() {
     assert_eq!(offers(&history, &item("d", ItemKind::Dir)), (false, false));
 }
 
+#[test]
+fn models_are_offered_as_gltf() {
+    let l = listing("x.rpf", disk(), Vec::new());
+    assert!(offers_models(&l, &item("adder.yft", ItemKind::Resource)));
+    assert!(offers_models(&l, &item("prop.YDR", ItemKind::Resource)));
+    assert!(offers_models(&l, &item("d", ItemKind::Dir)), "a folder may hold models");
+    assert!(offers_models(&l, &item("e.rpf", ItemKind::Archive)));
+    assert!(!offers_models(&l, &item("a.ytd", ItemKind::Resource)));
+    assert!(!offers_models(&l, &item("a.ybn", ItemKind::Resource)), "collisions are not exported as models");
+    let removed = Item { mark: Some(Mark::Removed), ..item("adder.yft", ItemKind::Resource) };
+    assert!(!offers_models(&l, &removed));
+    let history = listing("?history", Location::History, Vec::new());
+    assert!(!offers_models(&history, &item("adder.yft", ItemKind::Resource)));
+}
+
 /// The folder shown in a window, with the row models built: folders and archives first (`d`, `e.rpf`),
 /// then `a.ytd`, `b.ymap`, `c.txt`.
 fn window() -> AppWindow {

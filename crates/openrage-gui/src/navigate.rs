@@ -262,7 +262,8 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
                 let item = &listing.items[i];
                 let (as_textures, as_xml) = marks::offers(listing, item);
                 let can_duplicate = duplicate_ui::offered(dup, listing, item);
-                FileRow { can_duplicate, as_textures, as_xml, ..file_row(item) }
+                let as_models = marks::offers_models(listing, item);
+                FileRow { can_duplicate, as_textures, as_xml, as_models, ..file_row(item) }
             })
             .collect();
         let selected_row = a.selected.and_then(|s| a.visible.iter().position(|&v| v == s));
@@ -466,6 +467,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         marked: false,
         as_textures: false,
         as_xml: false,
+        as_models: false,
         plugin_actions: plugin_actions(item),
         kind: match &item.vpath {
             Some(_) if item.detail.is_some() => item.detail.clone().unwrap_or_default().into(),

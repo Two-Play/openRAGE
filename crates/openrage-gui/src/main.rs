@@ -20,6 +20,7 @@ mod drop_ui;
 mod duplicate_ui;
 mod editor;
 mod extract_ui;
+mod file_manager;
 mod fly;
 mod gpu;
 mod grid;
