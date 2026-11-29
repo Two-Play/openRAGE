@@ -172,13 +172,7 @@ fn apply_on(
 ) -> Result<Applied> {
     let mods = &mods_dir_or_create(game_dir)?;
     if rage_mods::overlay::is_rdr2(game_dir) {
-        return match dest {
-            Dest::Overlay => crate::rdr2_install::apply(game_dir, mods, archive, ops, description, journal),
-            Dest::Game { keep_original } => {
-                let (path, rel) = prepare_game_file(game_dir, mods, archive, keep_original)?;
-                crate::rdr2_install::apply_in_game(mods, (&path, &rel), ops, description, journal)
-            }
-        };
+        return apply_rdr2(game_dir, mods, archive, ops, description, (journal, dest));
     }
     if archive.to_ascii_lowercase().ends_with(".img") {
         return apply_img(game_dir, mods, archive, ops, description, (journal, dest));
@@ -191,11 +185,27 @@ fn apply_on(
     let mut editor = ArchiveEditor::open(&path, keys.clone())?;
     let temp_root = mods.join(".openrage").join("tmp");
     apply_ops(&mut editor, ops, &keys, &temp_root)?;
-    let stats = editor.commit(&mut |backup| {
-        record(journal, dest, &rel, description, backup)
-            .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
-    })?;
+    let io = |e: anyhow::Error| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string()));
+    let stats = editor.commit(&mut |backup| record(journal, dest, &rel, description, backup).map_err(io))?;
     Ok(Applied { path, created, stats })
+}
+
+/// Applies `ops` to an RDR2 archive: through `lml/replace`, or in the game's archive itself.
+fn apply_rdr2(
+    game_dir: &Path,
+    mods: &Path,
+    archive: &str,
+    ops: &[(String, Op)],
+    description: &str,
+    (journal, dest): (&Journal, Dest),
+) -> Result<Applied> {
+    match dest {
+        Dest::Overlay => crate::rdr2_install::apply(game_dir, mods, archive, ops, description, journal),
+        Dest::Game { keep_original } => {
+            let (path, rel) = prepare_game_file(game_dir, mods, archive, keep_original)?;
+            crate::rdr2_install::apply_in_game(mods, (&path, &rel), ops, description, journal)
+        }
+    }
 }
 
 /// The file a change at `dest` is written to: the game's own (original kept first, if asked), or the
