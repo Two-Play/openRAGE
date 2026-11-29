@@ -14,6 +14,8 @@ mod browser;
 mod callbacks;
 mod debug;
 mod docs;
+mod drop_ui;
+mod duplicate_ui;
 mod editor;
 mod extract_ui;
 mod fly;
@@ -147,6 +149,8 @@ struct App {
     index_running: Option<(PathBuf, Arc<AtomicBool>)>,
     /// Plugin package shown in the install dialog.
     plugin_package: Option<Arc<openrage_plugins::package::Package>>,
+    /// Dropped files waiting for the answer of the drop dialog.
+    pending_drop: Option<drop_ui::Pending>,
 }
 
 thread_local! {
@@ -178,6 +182,7 @@ fn main() -> anyhow::Result<()> {
 
     apply_settings(&ui);
     wire_callbacks(&ui);
+    drop_ui::watch_os_drops(&ui);
 
     let progress_timer = start_progress_timer(&ui);
     refresh_games(&ui);
@@ -280,6 +285,7 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         suggest_pending: false,
         index_running: None,
         plugin_package: None,
+        pending_drop: None,
     }
 }
 

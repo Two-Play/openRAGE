@@ -211,10 +211,12 @@ pub(crate) fn refresh_tree(ui: &AppWindow, selected: Option<usize>) {
                     expanded: n.expanded,
                     icon: icon.into(),
                     tint,
+                    archive: n.kind == ItemKind::Archive,
                 }
             })
             .collect()
     });
+    ui.set_tree_duplicate(duplicate_ui::dup_game().supported);
     ui.set_tree(ModelRc::new(VecModel::from(rows)));
     if let Some(i) = selected {
         ui.set_tree_selected(i as i32);
@@ -230,6 +232,7 @@ pub(crate) fn refresh_tree(ui: &AppWindow, selected: Option<usize>) {
 
 /// Rebuilds the file list; optionally selects the item named `select`.
 pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
+    let dup = duplicate_ui::dup_game();
     let (rows, total, selected_row) = with_app(|a| {
         let Some(listing) = &a.listing else { return (Vec::new(), 0, None) };
         let needle = a.filter.to_lowercase();
@@ -247,7 +250,14 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
         if let Some(name) = select {
             a.selected = listing.items.iter().position(|i| i.name.eq_ignore_ascii_case(name));
         }
-        let rows: Vec<FileRow> = a.visible.iter().map(|&i| file_row(&listing.items[i])).collect();
+        let rows: Vec<FileRow> = a
+            .visible
+            .iter()
+            .map(|&i| {
+                let item = &listing.items[i];
+                FileRow { can_duplicate: duplicate_ui::offered(dup, listing, item), ..file_row(item) }
+            })
+            .collect();
         let selected_row = a.selected.and_then(|s| a.visible.iter().position(|&v| v == s));
         (rows, listing.items.len(), selected_row)
     });
@@ -431,6 +441,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         is_meta: is_meta_file(item),
         is_gfx: item.name.to_ascii_lowercase().ends_with(".gfx"),
         is_table: is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
+        can_duplicate: false,
         plugin_actions: plugin_actions(item),
         kind: match &item.vpath {
             Some(_) if item.detail.is_some() => item.detail.clone().unwrap_or_default().into(),

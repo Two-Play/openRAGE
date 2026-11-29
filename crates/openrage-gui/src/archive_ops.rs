@@ -185,6 +185,22 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
 pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
+    /// Put the content of this file at the path (read in the background).
+    Read(PathBuf),
+}
+
+/// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
+fn resolve_op(game_dir: &Path, op: OpTarget) -> anyhow::Result<Op> {
+    match op {
+        OpTarget::Op(op) => Ok(op),
+        OpTarget::Rename(to) => {
+            let to = install::split(game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
+            Ok(Op::Rename(to.inner))
+        }
+        OpTarget::Read(path) => {
+            std::fs::read(&path).map(Op::Set).map_err(|e| anyhow::anyhow!("could not read {}: {e}", path.display()))
+        }
+    }
 }
 
 /// Applies operations (grouped per top-level archive) in the background, then refreshes the view.
@@ -208,14 +224,7 @@ pub(crate) fn run_archive_ops(
             for (vpath, op) in ops {
                 let t = install::split(&game_dir, &vpath)
                     .ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
-                let op = match op {
-                    OpTarget::Op(op) => op,
-                    OpTarget::Rename(to) => {
-                        let to =
-                            install::split(&game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
-                        Op::Rename(to.inner)
-                    }
-                };
+                let op = resolve_op(&game_dir, op)?;
                 match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
                     Some((_, list)) => list.push((t.inner, op)),
                     None => grouped.push((t.archive, vec![(t.inner, op)])),

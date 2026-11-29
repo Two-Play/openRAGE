@@ -64,6 +64,7 @@ fn wire_navigation(ui: &AppWindow) {
             let Some(vpath) = with_app(|a| a.tree.nodes.get(i as usize).map(|n| n.vpath.clone())) else { return };
             match action.as_str() {
                 "extract" => navigate_then(ui, &vpath, true, start_extract),
+                "duplicate" => duplicate_ui::duplicate_tree_node(ui, &vpath),
                 "copy-path" => {
                     let msg = match copy_to_clipboard(&vpath) {
                         Ok(()) => format!("Copied {vpath}"),
@@ -612,7 +613,7 @@ fn wire_sound(ui: &AppWindow) {
 }
 
 /// Changing archives and textures, undo and where changes are written.
-fn wire_archive(ui: &AppWindow) {
+pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_save_png(move || with_ui(&w, |ui| export_textures(ui, true)));
     let w = ui.as_weak();
@@ -622,12 +623,14 @@ fn wire_archive(ui: &AppWindow) {
         let paths: Vec<PathBuf> = data.file_paths().map(|it| it.map(Path::to_path_buf).collect()).unwrap_or_default();
         with_ui(&w, |ui| {
             if paths.is_empty() {
-                ui.set_status("Only files can be dropped here.".into());
+                ui.set_status("Only files and folders can be dropped here.".into());
             } else {
-                archive_import(ui, Some(paths));
+                drop_ui::files_dropped(ui, paths);
             }
         })
     });
+    let w = ui.as_weak();
+    ui.on_drop_copy(move |to_mods| with_ui(&w, |ui| drop_ui::drop_copy(ui, to_mods)));
     let w = ui.as_weak();
     ui.on_archive_replace(move || with_ui(&w, archive_replace));
     let w = ui.as_weak();
@@ -819,6 +822,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         "replace" | "rename" | "delete" | "uninstall" => row_archive_action(ui, action),
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
         "copy-name" | "copy-path" => row_copy_action(ui, row, action),
+        "duplicate" => duplicate_ui::duplicate_row(ui, row),
         _ => {}
     }
 }

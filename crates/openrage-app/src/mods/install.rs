@@ -19,7 +19,9 @@ use rage_rpf::{ArchiveEditor, CommitStats, RawEntry, vfs};
 
 use crate::journal::Journal;
 
+mod copy;
 mod ops;
+pub use copy::{LooseFile, LooseRoot, copy_loose, duplicate_to_overlay, is_archive_name};
 use ops::apply_ops;
 
 /// A virtual path split into its top-level archive and the path inside it.
