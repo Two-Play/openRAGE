@@ -201,7 +201,9 @@ fn run() -> Result<()> {
         }
         Command::Ls { path, recursive } => cmd_ls(&game_dir, &path, recursive, keys),
         Command::Info { path } => cmd_info(&game_dir, &path, keys),
-        Command::Extract { path, out, expand_archives } => cmd_extract(&game_dir, &path, &out, expand_archives, keys),
+        Command::Extract { paths, out, expand_archives, format } => {
+            cmd_extract_paths(&game_dir, &paths, &out, expand_archives, &format, keys)
+        }
         Command::Find { pattern, r#in } => cmd_find(&game_dir, &r#in, &pattern, keys),
         Command::Verify {
             path,

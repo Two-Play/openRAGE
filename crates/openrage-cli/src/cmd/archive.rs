@@ -401,3 +401,31 @@ pub(crate) fn cmd_mods(game_dir: &Path, changes: bool, deep: bool, keys: Option<
     eprintln!("{} changes ({:.1}s)", list.len() + in_game.len(), started.elapsed().as_secs_f32());
     Ok(())
 }
+
+/// `extract` with several paths or `--as`: everything goes into `out`, converted where asked for.
+/// One path as it is takes the single extraction, which can also expand nested archives.
+pub(crate) fn cmd_extract_paths(
+    game_dir: &Path,
+    paths: &[String],
+    out: &Path,
+    expand: bool,
+    format: &str,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    use openrage_app::batch::{Conversions, Source, extract_batch};
+    let conversions = Conversions::parse(format)
+        .with_context(|| format!("unknown format {format:?} (one of: {})", Conversions::NAMES))?;
+    if let ([path], true) = (paths, conversions.is_raw()) {
+        return cmd_extract(game_dir, path, out, expand, keys);
+    }
+    if expand {
+        bail!("--expand-archives works with one path and without --as");
+    }
+    let source = Source { game_dir: game_dir.to_path_buf(), keys, overlay: false };
+    let summary = extract_batch(&source, paths, out, conversions, &AtomicBool::new(false), &mut |_| {})?;
+    for failure in &summary.failures {
+        eprintln!("warning: {failure}");
+    }
+    outln!("{}", summary.message());
+    extraction_result(summary.failures.len())
+}

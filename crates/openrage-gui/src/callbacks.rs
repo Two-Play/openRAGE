@@ -89,6 +89,7 @@ fn wire_navigation(ui: &AppWindow) {
 /// Selecting, opening and acting on files in the list.
 fn wire_files(ui: &AppWindow) {
     wire_file_select(ui);
+    wire_file_marks(ui);
     wire_file_open(ui);
     wire_row_action(ui);
 }
@@ -106,6 +107,16 @@ fn wire_file_select(ui: &AppWindow) {
             select_row(ui, i as usize)
         })
     });
+}
+
+/// Selecting several rows, and "Extract as" on them.
+fn wire_file_marks(ui: &AppWindow) {
+    let w = ui.as_weak();
+    ui.on_file_mark(move |i, range| with_ui(&w, |ui| marks::mark_row(ui, i as usize, range)));
+    let w = ui.as_weak();
+    ui.on_mark_all(move || with_ui(&w, marks::mark_all));
+    let w = ui.as_weak();
+    ui.on_extract_as(move |format| with_ui(&w, |ui| batch_ui::extract_as(ui, &format)));
 }
 
 fn wire_file_open(ui: &AppWindow) {
@@ -811,11 +822,18 @@ fn row_vpath(row: usize) -> Option<String> {
     })
 }
 
+/// Whether the item of `row` is one of several rows selected together.
+fn row_is_marked(row: usize) -> bool {
+    with_app(|a| {
+        let listing = a.listing.as_ref()?;
+        let idx = *a.visible.get(row)?;
+        Some(a.marks.items(listing).contains(&idx))
+    }) == Some(true)
+}
+
 /// Context-menu action on a file row.
 pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
-    if ui.get_file_selected() != row as i32 {
-        select_row(ui, row);
-    }
+    focus_row(ui, row, action);
     if let Some(index) = action.strip_prefix("plugin:").and_then(|i| i.parse::<usize>().ok()) {
         row_plugin_action(ui, row, index);
         return;
@@ -829,7 +847,27 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
         "copy-name" | "copy-path" => row_copy_action(ui, row, action),
         "duplicate" => duplicate_ui::duplicate_row(ui, row),
-        _ => {}
+        _ => row_extract_as(ui, action),
+    }
+}
+
+/// Makes `row` the selected one before an action on it. Extracting works on all rows selected
+/// together when the clicked one is among them; then the selection stays as it is.
+fn focus_row(ui: &AppWindow, row: usize, action: &str) {
+    let extracting = matches!(action, "extract" | "png") || action.starts_with("extract-as:");
+    if extracting && row_is_marked(row) {
+        return;
+    }
+    marks::drop_marks(ui);
+    if ui.get_file_selected() != row as i32 {
+        select_row(ui, row);
+    }
+}
+
+/// "Extract as" entries of the context menu (`extract-as:png`, …).
+fn row_extract_as(ui: &AppWindow, action: &str) {
+    if let Some(format) = action.strip_prefix("extract-as:") {
+        batch_ui::extract_as(ui, format);
     }
 }
 

@@ -260,7 +260,9 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
             .iter()
             .map(|&i| {
                 let item = &listing.items[i];
-                FileRow { can_duplicate: duplicate_ui::offered(dup, listing, item), ..file_row(item) }
+                let (as_textures, as_xml) = marks::offers(listing, item);
+                let can_duplicate = duplicate_ui::offered(dup, listing, item);
+                FileRow { can_duplicate, as_textures, as_xml, ..file_row(item) }
             })
             .collect();
         let selected_row = a.selected.and_then(|s| a.visible.iter().position(|&v| v == s));
@@ -271,6 +273,7 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     ui.set_sort_column(with_app(|a| a.sort_column));
     ui.set_sort_descending(with_app(|a| a.sort_descending));
     ui.set_file_selected(selected_row.map_or(-1, |r| r as i32));
+    marks::show(ui, false);
     ui.set_can_extract(with_app(|a| {
         matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Archive(..) | Location::Textures { .. }))
             || a.selected.is_some()
@@ -460,6 +463,9 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         is_gfx: item.name.to_ascii_lowercase().ends_with(".gfx"),
         is_table: is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
         can_duplicate: false,
+        marked: false,
+        as_textures: false,
+        as_xml: false,
         plugin_actions: plugin_actions(item),
         kind: match &item.vpath {
             Some(_) if item.detail.is_some() => item.detail.clone().unwrap_or_default().into(),
