@@ -70,14 +70,14 @@ fn i16_of(c: &mut Cursor) -> Option<i16> {
 }
 
 fn read(rel: &Rel, c: &mut Cursor, fmt: Fmt) -> Option<String> {
-    Some(match fmt {
-        Fmt::Hex32 => format!("0x{:08X}", c.u32()?),
-        Fmt::U8 => c.u8()?.to_string(),
-        Fmt::U16 => c.u16()?.to_string(),
-        Fmt::I16 => i16_of(c)?.to_string(),
-        Fmt::I32 => c.i32()?.to_string(),
-        Fmt::Hash => hash_text(rel, c.u32()?),
-    })
+    match fmt {
+        Fmt::Hex32 => c.u32().map(|v| format!("0x{v:08X}")),
+        Fmt::U8 => c.u8().map(|v| v.to_string()),
+        Fmt::U16 => c.u16().map(|v| v.to_string()),
+        Fmt::I16 => i16_of(c).map(|v| v.to_string()),
+        Fmt::I32 => c.i32().map(|v| v.to_string()),
+        Fmt::Hash => c.u32().map(|v| hash_text(rel, v)),
+    }
 }
 
 /// A hash as its name; 0 is "nothing".

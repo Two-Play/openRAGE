@@ -167,15 +167,7 @@ impl Rel {
     /// Reads a file. Fails with a description of what is wrong; never panics.
     pub fn parse(file: &[u8]) -> Result<Rel, RelError> {
         let mut r = Reader { d: file, pos: 0 };
-        let type_number = r.u32("header")?;
-        if Kind::of(type_number, false).is_none() {
-            return Err(err(format!("unknown type number {type_number}")));
-        }
-        let data_len = r.u32("header")? as usize;
-        if data_len < 4 {
-            return Err(err("the data block is empty"));
-        }
-        let data = r.bytes(data_len, "data block")?.to_vec();
+        let (type_number, data) = data_block(&mut r)?;
         let pack_names = name_table(&mut r)?;
         let (entries, mut r) = index(r, type_number, pack_names.is_empty(), data.len())?;
         let named_index = entries.iter().any(|e| e.name.is_some());
@@ -259,6 +251,19 @@ fn known_names(entries: &[Entry], pack_names: &[String]) -> HashMap<u32, String>
     names
 }
 
+/// The type number and the data block at the start of the file.
+fn data_block(r: &mut Reader) -> Result<(u32, Vec<u8>), RelError> {
+    let type_number = r.u32("header")?;
+    if Kind::of(type_number, false).is_none() {
+        return Err(err(format!("unknown type number {type_number}")));
+    }
+    let data_len = r.u32("header")? as usize;
+    if data_len < 4 {
+        return Err(err("the data block is empty"));
+    }
+    Ok((type_number, r.bytes(data_len, "data block")?.to_vec()))
+}
+
 fn name_table(r: &mut Reader) -> Result<Vec<String>, RelError> {
     let len = r.u32("name table")? as usize;
     let mut table = Reader { d: r.bytes(len, "name table")?, pos: 0 };
@@ -316,19 +321,24 @@ fn hashed_index(r: &mut Reader, data_len: usize) -> Result<Vec<Entry>, RelError>
     Ok(entries)
 }
 
+/// A name of the index: a length byte and that many characters.
+fn index_name(r: &mut Reader) -> Result<String, RelError> {
+    let len = r.bytes(1, "index")?[0] as usize;
+    let raw = r.bytes(len, "index")?;
+    if !raw.iter().all(|b| b.is_ascii_graphic()) {
+        return Err(err("an entry name is not text"));
+    }
+    Ok(String::from_utf8_lossy(raw).into_owned())
+}
+
 fn named_index(r: &mut Reader, data_len: usize) -> Result<Vec<Entry>, RelError> {
     let count = r.count(9, "index")?;
     let names_len = r.u32("index")? as usize;
     let mut seen = 0usize;
     let mut entries = Vec::with_capacity(count);
     for _ in 0..count {
-        let len = r.bytes(1, "index")?[0] as usize;
-        let raw = r.bytes(len, "index")?;
-        if !raw.iter().all(|b| b.is_ascii_graphic()) {
-            return Err(err("an entry name is not text"));
-        }
-        seen += 1 + len;
-        let name = String::from_utf8_lossy(raw).into_owned();
+        let name = index_name(r)?;
+        seen += 1 + name.len();
         let (offset, len) = (r.u32("index")?, r.u32("index")?);
         entries.push(checked_entry(joaat(&name), Some(name), offset, len, data_len)?);
     }
