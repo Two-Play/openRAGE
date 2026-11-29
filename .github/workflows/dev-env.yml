@@ -15,6 +15,11 @@ concurrency:
 
 jobs:
   container:
+    # The release pull request (develop into main) has the commit that the push to develop already
+    # tested: only the push run is needed. Forks have no push run, so their pull requests always run.
+    if: >-
+      github.event_name != 'pull_request' || github.head_ref != 'develop'
+      || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
