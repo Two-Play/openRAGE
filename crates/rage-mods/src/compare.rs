@@ -220,6 +220,10 @@ pub enum ChangeKind {
 }
 
 impl ChangeKind {
+    /// Every kind, in the order the legend lists them.
+    pub const ALL: [ChangeKind; 6] =
+        [Self::NewFile, Self::ReplacedFile, Self::IdenticalCopy, Self::Added, Self::Removed, Self::Modified];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::NewFile => "new file",
