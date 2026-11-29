@@ -180,37 +180,32 @@ pub(crate) fn apply(
     last.context("nothing to do")
 }
 
-/// Applies `ops` to the game archive `archive` itself instead of `lml/replace`: the archive is edited in
-/// place (nested archives rebuilt inside it), so removing and renaming work too. The original is kept
-/// once (see `install::prepare_game_file`) and every commit is recorded for undo.
+/// Applies `ops` to a game archive itself instead of `lml/replace`: the archive (`path`, journaled as
+/// `rel`) is edited in place, nested archives rebuilt inside it, so removing and renaming work too.
+/// Every commit is recorded for undo.
 pub(crate) fn apply_in_game(
-    game_dir: &Path,
     mods: &Path,
-    archive: &str,
+    (path, rel): (&Path, &str),
     ops: &[(String, Op)],
     description: &str,
     journal: &Journal,
 ) -> Result<Applied> {
-    let Some((archive, _)) = rdr2_split(game_dir, archive) else {
-        bail!("{archive} is not one of the game's archives")
-    };
     let keys = rage_rpf::rpf8::default_keys();
     let names = rage_rpf::rpf8::default_names();
-    let (path, rel) = crate::install::prepare_game_file(game_dir, mods, &archive)?;
     let temp_root = mods.join(rage_mods::overlay::OPENRAGE_FOLDER).join("tmp");
     let ctx = EditCtx { keys: &keys, names: &names, temp_root: &temp_root };
-    let mut editor = Rpf8Editor::open(&path, keys.clone(), names.clone())?;
+    let mut editor = Rpf8Editor::open(path, keys.clone(), names.clone())?;
     let platform = editor.archive().platform();
     let mut added = Vec::new();
     edit(&mut editor, ops, &ctx, &mut added)?;
     let stats = editor.commit(&mut |backup| {
         journal
-            .record_game_edit(&rel, description, backup)
+            .record_game_edit(rel, description, backup)
             .map(|_| ())
             .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
     })?;
     remember_names(mods, platform, &added)?;
-    Ok(Applied { path, created: false, stats })
+    Ok(Applied { path: path.to_owned(), created: false, stats })
 }
 
 /// The game archive being changed and where the changes are journaled.

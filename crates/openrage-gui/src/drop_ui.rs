@@ -9,7 +9,7 @@
 use std::fs;
 use std::rc::Rc;
 
-use openrage_app::install::{LooseFile, LooseRoot, WriteTarget, is_archive_name};
+use openrage_app::install::{Dest, LooseFile, LooseRoot, is_archive_name};
 
 use crate::*;
 
@@ -373,8 +373,9 @@ struct ArchiveJob {
 /// Writes the files into the archive like an import (they are read in the background).
 fn copy_into_archive(ui: &AppWindow, job: ArchiveJob, select: Option<String>) {
     let ops = job.files.into_iter().map(|f| (browser::join(&job.vpath, &f.rel), OpTarget::Read(f.source))).collect();
-    let target = if job.in_game { WriteTarget::Game } else { WriteTarget::Overlay };
-    run_archive_ops_to(ui, ops, job.description, select, Some(target));
+    let keep_original = with_app(|a| a.cfg.keep_originals.unwrap_or(true));
+    let dest = if job.in_game { Dest::Game { keep_original } } else { Dest::Overlay };
+    run_archive_ops_to(ui, ops, job.description, select, Some(dest));
 }
 
 /// What the dialog says about changing a game archive in place.

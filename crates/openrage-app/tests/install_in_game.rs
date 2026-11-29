@@ -1,12 +1,14 @@
-//! Changing a game archive in place on request (`apply_to` with `WriteTarget::Game`), for a game whose
+//! Changing a game archive in place on request (`apply_to` with `Dest::Game { keep_original: false }`), for a game whose
 //! changes otherwise go into the mods folder.
 
 mod common;
 
 use common::Scratch;
-use openrage_app::install::{Op, WriteTarget, apply_to, originals, undo_last};
+use openrage_app::install::{Dest, Op, apply_to, originals, undo_last};
 use rage_rpf::ArchiveWriter;
 use rage_rpf::vfs::Node;
+
+const KEEP: Dest = Dest::Game { keep_original: true };
 
 fn archive() -> Vec<u8> {
     let mut nested = ArchiveWriter::new();
@@ -31,16 +33,13 @@ fn set(path: &str, data: &[u8]) -> (String, Op) {
 #[test]
 fn a_game_archive_is_changed_in_place_and_undone() {
     let game = Scratch::new("in-game-rpf7");
-    let config = Scratch::new("in-game-rpf7-config");
-    // SAFETY: the only test in this binary; nothing else reads the environment concurrently.
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", config.path()) };
     game.write("GTA5.exe", b"");
     let before = archive();
     game.write("common.rpf", &before);
     game.write("x64a.rpf", &before);
 
     let ops = [set("data/a.txt", b"changed"), set("data/new.txt", b"new"), set("dlc.rpf/inner.txt", b"deep")];
-    let applied = apply_to(game.path(), None, "common.rpf", &ops, "drop", WriteTarget::Game).unwrap();
+    let applied = apply_to(game.path(), None, "common.rpf", &ops, "drop", KEEP).unwrap();
     assert_eq!(applied.path, game.join("common.rpf"));
     assert!(!applied.created);
     assert!(!game.join("mods/common.rpf").exists(), "no copy in the mods folder");
@@ -56,9 +55,15 @@ fn a_game_archive_is_changed_in_place_and_undone() {
     assert_eq!(read(&game, "common.rpf/dlc.rpf/inner.txt").as_deref(), Some(b"inner".as_slice()));
 
     // With the copies turned off the archive is still changed and undone, but nothing is kept.
-    std::fs::create_dir_all(config.join("openrage")).unwrap();
-    std::fs::write(config.join("openrage/settings.conf"), "keep_originals=false\n").unwrap();
-    apply_to(game.path(), None, "x64a.rpf", &[set("data/a.txt", b"other")], "drop", WriteTarget::Game).unwrap();
+    apply_to(
+        game.path(),
+        None,
+        "x64a.rpf",
+        &[set("data/a.txt", b"other")],
+        "drop",
+        Dest::Game { keep_original: false },
+    )
+    .unwrap();
     assert_eq!(read(&game, "x64a.rpf/data/a.txt").as_deref(), Some(b"other".as_slice()));
     assert_eq!(originals(game.path()).unwrap(), ["common.rpf"], "no copy of x64a.rpf");
     assert!(undo_last(game.path()).unwrap().is_some());
@@ -66,7 +71,14 @@ fn a_game_archive_is_changed_in_place_and_undone() {
 
     // A copy of the archive in the mods folder is what the game loads: the change is refused.
     game.write("mods/x64a.rpf", &before);
-    let refused = apply_to(game.path(), None, "x64a.rpf", &[set("data/a.txt", b"x")], "drop", WriteTarget::Game);
+    let refused = apply_to(
+        game.path(),
+        None,
+        "x64a.rpf",
+        &[set("data/a.txt", b"x")],
+        "drop",
+        Dest::Game { keep_original: false },
+    );
     let Err(e) = refused else { panic!("the change was not refused") };
     assert!(e.to_string().contains("mods/x64a.rpf replaces this file"), "{e}");
 }
