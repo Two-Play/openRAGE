@@ -114,7 +114,11 @@ fn rename_files(
 ) -> Result<(), IndexError> {
     let mut taken = tx.prepare("SELECT 1 FROM entries WHERE source = (SELECT source FROM entries WHERE id = ?1) AND name_hash = ?2 AND vpath = ?3")?;
     let mut rename =
-        tx.prepare("UPDATE entries SET vpath = ?2, name = ?3, name_hash = ?4, stem_hash = ?5 WHERE id = ?1")?;
+        // The path inside the source keeps what `vpath` has in front of it: the source's path.
+        tx.prepare(
+            "UPDATE entries SET vpath = ?2, inner_path = substr(?2, length(vpath) - length(inner_path) + 1),
+                 name = ?3, name_hash = ?4, stem_hash = ?5 WHERE id = ?1",
+        )?;
     for (hash, name) in found {
         for file in unnamed.remove(hash).unwrap_or_default() {
             let Some(folder) = file.vpath.strip_suffix(&file.name).and_then(|v| v.strip_suffix(UNNAMED)) else {
@@ -153,8 +157,9 @@ mod tests {
             index
                 .conn
                 .execute(
-                    "INSERT INTO entries(source, vpath, name, kind, size, name_hash, stem_hash) VALUES(?1, ?2, ?3, 3, 9, ?4, 0)",
-                    params![source, vpath, name, i64::from(joaat(name))],
+                    "INSERT INTO entries(source, vpath, inner_path, name, kind, size, name_hash, stem_hash)
+                     VALUES(?1, ?2, ?5, ?3, 3, 9, ?4, 0)",
+                    params![source, vpath, name, i64::from(joaat(name)), vpath.split_once('/').unwrap().1],
                 )
                 .unwrap();
         };
@@ -166,6 +171,11 @@ mod tests {
             index.conn.query_row("SELECT count(*) FROM entries WHERE vpath = ?1", [vpath], |r| r.get(0)).unwrap()
         };
         assert_eq!(count("bvh.rpf/House_01.#bdr"), 1);
+        let inner: String = index
+            .conn
+            .query_row("SELECT inner_path FROM entries WHERE vpath = 'bvh.rpf/House_01.#bdr'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(inner, "House_01.#bdr", "the path inside the archive is renamed with it");
         assert_eq!(count("bvh.rpf/entries/000004_0000000000000001.#bdr"), 1);
         drop(index);
         let _ = std::fs::remove_dir_all(dir);

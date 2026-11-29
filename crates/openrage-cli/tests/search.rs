@@ -115,7 +115,16 @@ fn search_json_describes_the_hits() {
         serde_json::json!({
             "hash": null,
             "hash_strings": [],
-            "hits": [{"line": null, "match": "name", "path": "common.rpf/data/config.xml", "size": 80}],
+            "hits": [{
+                "archive": "common.rpf",
+                "inner_path": "data/config.xml",
+                "line": null,
+                "match": "name",
+                "offset": 1536,
+                "path": "common.rpf/data/config.xml",
+                "size": 80,
+                "stored_size": 80,
+            }],
             "limited": false,
             "query": "config",
             "query_hash": "0x4B5D12FD",

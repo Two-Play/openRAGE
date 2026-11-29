@@ -4,7 +4,16 @@ use super::*;
 use crate::util::test_support::*;
 
 fn hit(name: &str, vpath: &str, kind: EntryTag, reason: HitReason) -> rage_index::Hit {
-    rage_index::Hit { vpath: vpath.into(), name: name.into(), kind, size: 10, reason }
+    rage_index::Hit {
+        vpath: vpath.into(),
+        name: name.into(),
+        kind,
+        size: 10,
+        inner_path: vpath.into(),
+        offset: None,
+        stored_size: None,
+        reason,
+    }
 }
 
 fn results(hits: Vec<rage_index::Hit>) -> rage_index::SearchResults {

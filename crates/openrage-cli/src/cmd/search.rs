@@ -78,6 +78,10 @@ pub(crate) fn cmd_search(
                     "match": reason(&hit.reason),
                     "size": hit.size,
                     "path": hit.vpath,
+                    "archive": archive_of(hit),
+                    "inner_path": hit.inner_path,
+                    "offset": hit.offset,
+                    "stored_size": hit.stored_size,
                     "line": snippet,
                 })
             })
@@ -120,6 +124,12 @@ pub(crate) fn cmd_search(
         elapsed.as_secs_f64() * 1000.0
     );
     Ok(())
+}
+
+/// The archive file on disk a hit lies in; `None` for loose files and folders.
+fn archive_of(hit: &rage_index::Hit) -> Option<&str> {
+    let archive = hit.vpath.strip_suffix(&hit.inner_path)?.strip_suffix('/')?;
+    (!archive.is_empty()).then_some(archive)
 }
 
 /// Matching line of an indexed text document, read back from the archive.

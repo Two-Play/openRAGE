@@ -398,3 +398,30 @@ fn a_directory_tree_is_walked_with_paths() {
     assert_eq!(rpf.path_of(3), "data/inner.xml");
     assert_eq!(rpf.path_of(2), "top.txt");
 }
+
+#[test]
+fn the_span_of_an_entry_is_where_its_stored_bytes_lie_in_the_file() {
+    let s = Scratch::new();
+    let text = b"some text that repeats, some text that repeats, some text that repeats";
+    let inner = flat(vec![file("deep.txt", b"deep")]);
+    let bytes = flat(vec![
+        file("a.bin", b"stored bytes"),
+        compressed("b.txt", text),
+        file("inner.rpf", &inner),
+        Item::Resource { name: "c.ydr", stored: vec![3; 64], flags: (0, 0), size_field: None },
+    ]);
+    let rpf = s.open("outer.rpf", &bytes).unwrap();
+    let stored = |rpf: &Rpf7, name: &str| {
+        let (at, len) = rpf.file_span(id(rpf, name)).unwrap();
+        bytes[at as usize..(at + len) as usize].to_vec()
+    };
+    assert_eq!(stored(&rpf, "a.bin"), b"stored bytes");
+    assert_eq!(stored(&rpf, "b.txt"), deflate(text));
+    assert_eq!(stored(&rpf, "inner.rpf"), inner);
+    // A resource with its 16-byte header, as the archive keeps it.
+    assert_eq!(stored(&rpf, "c.ydr"), [3; 64]);
+    assert_eq!(rpf.file_span(Rpf7::ROOT), None);
+    // In a nested archive: counted from the start of the file on disk.
+    let child = rpf.open_child(id(&rpf, "inner.rpf")).unwrap();
+    assert_eq!(stored(&child, "deep.txt"), b"deep");
+}

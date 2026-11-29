@@ -10,6 +10,34 @@
 //!
 //! The index is updated incrementally: only top-level archives whose size or
 //! modification time changed are re-read.
+//!
+//! # Where an entry lies
+//!
+//! The database can be read with any SQLite tool. Table `sources` has a row
+//! per archive file on disk (`path` from the game folder; `''` stands for the
+//! loose files and folders), table `entries` a row per entry:
+//!
+//! * `source`: the archive file on disk it lies in, also when it is an entry
+//!   of an archive nested in that file;
+//! * `vpath`: its path from the game folder, `sources.path/inner_path`;
+//! * `inner_path`: its path inside the source, through nested archives
+//!   (`inner.rpf/deep/readme.txt`); loose files and folders have their `vpath`;
+//! * `size`: its size once extracted;
+//! * `offset`, `stored_size`: where its bytes lie in the source file as they
+//!   are stored (compressed, encrypted; a resource with its header). The
+//!   offset always counts from the start of the file on disk: nested archives
+//!   are stored as they are, so an entry of one lies inside the span of the
+//!   nested archive's own entry. Both are `NULL` for folders and for loose
+//!   files, which are files of their own.
+//!
+//! The entries at a byte of an archive file, the innermost first:
+//!
+//! ```sql
+//! SELECT e.inner_path, e.offset, e.stored_size, e.size
+//! FROM entries e JOIN sources s ON s.id = e.source
+//! WHERE s.path = 'x64a.rpf' AND e.offset <= :byte AND :byte < e.offset + e.stored_size
+//! ORDER BY e.offset DESC;
+//! ```
 #![forbid(unsafe_code)]
 
 mod content;

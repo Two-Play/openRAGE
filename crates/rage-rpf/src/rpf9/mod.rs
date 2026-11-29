@@ -400,6 +400,14 @@ impl Rpf9 {
         e.name_hash32.filter(|_| native.is_unnamed(e))
     }
 
+    /// Where an entry's data lies in the file on disk: its byte offset and the
+    /// bytes it takes there, as stored (a resource with its 16-byte prefix).
+    /// For an entry of a nested archive the offset counts from the start of
+    /// the outermost file.
+    pub fn file_span(&self, entry: &Entry) -> (u64, u64) {
+        (self.base + entry.offset, entry.stored)
+    }
+
     /// Opens an archive inside this one.
     pub fn open_child(&self, entry: &Entry) -> Result<Rpf9, RpfError> {
         let display = format!("{}/{}", self.display, self.entry_name(entry));
@@ -1236,6 +1244,14 @@ mod tests {
         assert_eq!(rpf.read(&entries[1]).unwrap(), big);
         assert_eq!(rpf.read(&entries[0]).unwrap(), b"<?xml version=\"1.0\"?><a/>");
         assert_eq!(rpf.read(&entries[2]).unwrap().len(), 64);
+        // The span in the file holds the bytes as they are stored: one stream, a video as it is.
+        let stored = |i: usize| {
+            let (at, len) = rpf.file_span(&entries[i]);
+            &data[at as usize..(at + len) as usize]
+        };
+        assert_eq!(stored(0), zlib(b"<?xml version=\"1.0\"?><a/>"));
+        assert_eq!(stored(2), rpf.read(&entries[2]).unwrap());
+        assert!(stored(1).starts_with(&zlib(&big[..CHUNK as usize])));
         assert!(rpf.read(&entries[3]).unwrap().starts_with(b"PSIN"));
 
         assert_eq!(rpf.find(&entries, &names[3].to_ascii_uppercase()), Some(3));

@@ -21,10 +21,20 @@ pub enum HitReason {
 
 #[derive(Debug, Clone)]
 pub struct Hit {
+    /// Path from the game folder: the archive's path, then the path inside it.
     pub vpath: String,
     pub name: String,
     pub kind: EntryTag,
+    /// Size once extracted.
     pub size: u64,
+    /// Path inside the archive file on disk (through nested archives); for
+    /// loose files and folders the same as `vpath`.
+    pub inner_path: String,
+    /// Where its stored bytes start in the archive file on disk, also for
+    /// entries of nested archives. `None` for folders and loose files.
+    pub offset: Option<u64>,
+    /// How many bytes it takes there (compressed, encrypted).
+    pub stored_size: Option<u64>,
     pub reason: HitReason,
 }
 
@@ -153,6 +163,9 @@ fn row_to_hit(reason: HitReason) -> impl Fn(&rusqlite::Row<'_>) -> rusqlite::Res
             name: r.get(1)?,
             kind: EntryTag::from_i64(r.get(2)?),
             size: r.get::<_, i64>(3)? as u64,
+            inner_path: r.get(4)?,
+            offset: r.get::<_, Option<i64>>(5)?.map(|v| v as u64),
+            stored_size: r.get::<_, Option<i64>>(6)?.map(|v| v as u64),
             reason: reason.clone(),
         })
     }
@@ -184,7 +197,7 @@ impl Index {
             self.conn.prepare_cached("SELECT string FROM hashes WHERE hash = ?1 ORDER BY string LIMIT 50")?;
         c.results.dictionary = stmt.query_map([hash as i64], |r| r.get(0))?.collect::<Result<_, _>>()?;
         let mut stmt = self.conn.prepare_cached(
-            "SELECT vpath, name, kind, size FROM entries WHERE name_hash = ?1 OR stem_hash = ?1 ORDER BY vpath LIMIT ?2",
+            "SELECT vpath, name, kind, size, inner_path, offset, stored_size FROM entries WHERE name_hash = ?1 OR stem_hash = ?1 ORDER BY vpath LIMIT ?2",
         )?;
         let hits =
             stmt.query_map(params![hash as i64, fetch], row_to_hit(HitReason::NameHash))?.collect::<Result<_, _>>()?;
@@ -192,7 +205,7 @@ impl Index {
         // GXT2 labels are indexed as `0xHASH text` lines, unknown names in
         // metadata as `hash_HASH`.
         let mut stmt = self.conn.prepare_cached(
-            "SELECT e.vpath, e.name, e.kind, e.size FROM content JOIN entries e ON e.id = content.rowid
+            "SELECT e.vpath, e.name, e.kind, e.size, e.inner_path, e.offset, e.stored_size FROM content JOIN entries e ON e.id = content.rowid
                  WHERE content MATCH ?1 ORDER BY rank LIMIT ?2",
         )?;
         let hits: Vec<Hit> = stmt
@@ -225,7 +238,7 @@ impl Index {
 
     fn search_names(&self, query: &str, fetch: i64) -> Result<Vec<Hit>, IndexError> {
         let mut stmt = self.conn.prepare_cached(
-            "SELECT vpath, name, kind, size FROM entries
+            "SELECT vpath, name, kind, size, inner_path, offset, stored_size FROM entries
              WHERE name LIKE ?1 ESCAPE '\\' OR ?5 AND vpath LIKE ?1 ESCAPE '\\'
                  OR name_hash = ?3 OR stem_hash = ?3         -- also where only the hash is known
              ORDER BY CASE
@@ -249,7 +262,7 @@ impl Index {
             return Ok(Vec::new());
         };
         let mut stmt = self.conn.prepare_cached(
-            "SELECT e.vpath, e.name, e.kind, e.size FROM content JOIN entries e ON e.id = content.rowid
+            "SELECT e.vpath, e.name, e.kind, e.size, e.inner_path, e.offset, e.stored_size FROM content JOIN entries e ON e.id = content.rowid
                  WHERE content MATCH ?1 ORDER BY rank LIMIT ?2",
         )?;
         let mut texts: Vec<Hit> =
@@ -291,8 +304,8 @@ mod tests {
             index
                 .conn
                 .execute(
-                    "INSERT INTO entries(source, vpath, name, kind, size, name_hash, stem_hash)
-                     VALUES(1, ?1, ?2, 2, 0, ?3, ?3)",
+                    "INSERT INTO entries(source, vpath, inner_path, name, kind, size, name_hash, stem_hash)
+                     VALUES(1, ?1, ?1, ?2, 2, 0, ?3, ?3)",
                     params![vpath, name, hash.unwrap_or_else(|| joaat(name)) as i64],
                 )
                 .unwrap();
@@ -313,8 +326,8 @@ mod tests {
         let index = Index::open(&dir.join("index.sqlite")).unwrap();
         for i in 0..30 {
             let name = if i < 20 { format!("motel_{i}.#dr") } else { format!("{i}.xml") };
-            let insert = "INSERT INTO entries(id, source, vpath, name, kind, size, name_hash, stem_hash)
-                          VALUES(?1, 1, ?2, ?2, 2, 0, 0, 0)";
+            let insert = "INSERT INTO entries(id, source, vpath, inner_path, name, kind, size, name_hash, stem_hash)
+                          VALUES(?1, 1, ?2, ?2, ?2, 2, 0, 0, 0)";
             index.conn.execute(insert, params![i, name]).unwrap();
             if i >= 20 {
                 index.conn.execute("INSERT INTO content(rowid, body) VALUES(?1, 'a motel')", [i]).unwrap();

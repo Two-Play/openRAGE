@@ -20,7 +20,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use rage_core::hash::joaat;
 use rage_crypto::GtaVKeys;
 use rage_rpf::rpf9::Entry;
-use rage_rpf::{EntryKind, Gta4Archive, Rpf7, Rpf9, vfs};
+use rage_rpf::{EntryKind, Gta4Archive, Gta4EntryKind, Rpf7, Rpf9, vfs};
 use rayon::prelude::*;
 use rusqlite::params;
 
@@ -73,10 +73,15 @@ struct Record {
     name: String,
     kind: EntryTag,
     size: u64,
+    /// Where its stored bytes lie in the archive file on disk: offset and length.
+    span: Span,
     body: Option<String>,
     /// The hash of a file whose name is not known, from the archive's table.
     hash: Option<u32>,
 }
+
+/// Byte offset in the file on disk and stored length; `None` for folders and loose files.
+type Span = Option<(u64, u64)>;
 
 #[derive(Default)]
 struct Batch {
@@ -144,7 +149,7 @@ fn scan_entry(
         gta6: !gta4 && Rpf9::file_is_rpf9(&entry.path()),
         read: AtomicU64::new(0),
     });
-    Some((Record { vpath: rel, name, kind, size: meta.len(), body, hash: None }, archive))
+    Some((Record { vpath: rel, name, kind, size: meta.len(), span: None, body, hash: None }, archive))
 }
 
 /// Whether a directory entry is a folder, an archive or a file, and whether it is a GTA IV archive.
@@ -175,6 +180,16 @@ fn loose_text(
         return Some(text);
     }
     None
+}
+
+/// Where a GTA IV entry's stored bytes lie in its archive (these are not nested).
+fn gta4_span(entry: &rage_rpf::Gta4Entry) -> Span {
+    match entry.kind {
+        Gta4EntryKind::Dir { .. } => None,
+        Gta4EntryKind::File { offset, stored, .. } | Gta4EntryKind::Resource { offset, stored, .. } => {
+            Some((offset, stored))
+        }
+    }
 }
 
 /// Reads one GTA IV archive (`.img`, RPF2/RPF3) into a batch, with the key
@@ -213,6 +228,7 @@ fn read_gta4_archive(archive: &DiskArchive, mut batch: Batch) -> Batch {
             name: e.name.clone(),
             kind,
             size: e.size(),
+            span: gta4_span(e),
             body,
             hash: None,
         });
@@ -246,6 +262,7 @@ fn read_rdr2_archive(archive: &DiskArchive, mut batch: Batch) -> Batch {
                         name: part.to_owned(),
                         kind: EntryTag::Dir,
                         size: 0,
+                        span: None,
                         body: None,
                         hash: None,
                     });
@@ -257,6 +274,7 @@ fn read_rdr2_archive(archive: &DiskArchive, mut batch: Batch) -> Batch {
                     name: base,
                     kind: EntryTag::Archive,
                     size: e.size(),
+                    span: Some(rpf.file_span(e)),
                     body: None,
                     hash: None,
                 });
@@ -279,7 +297,15 @@ fn read_rdr2_archive(archive: &DiskArchive, mut batch: Batch) -> Batch {
                     Err(_) => batch.errors += 1,
                 }
             }
-            batch.records.push(Record { vpath, name: base, kind, size: e.size(), body, hash: None });
+            batch.records.push(Record {
+                vpath,
+                name: base,
+                kind,
+                size: e.size(),
+                span: Some(rpf.file_span(e)),
+                body,
+                hash: None,
+            });
         }
     }
     match Rpf8::open_default(&archive.path) {
@@ -399,7 +425,8 @@ fn list_gta6_entries<'a>(
             continue;
         }
         let hash = rpf.unnamed_hash(e);
-        batch.records.push(Record { vpath, name: base, kind, size: e.size, body: None, hash });
+        let span = Some(rpf.file_span(e));
+        batch.records.push(Record { vpath, name: base, kind, size: e.size, span, body: None, hash });
     }
     (children, texts)
 }
@@ -425,6 +452,7 @@ fn push_new_folders(batch: &mut Batch, dirs: &mut HashSet<String>, prefix: &str,
                 name: folder.to_owned(),
                 kind: EntryTag::Dir,
                 size: 0,
+                span: None,
                 body: None,
                 hash: None,
             });
@@ -443,8 +471,9 @@ fn read_gta6_texts(rpf: &Rpf9, chunk: &[Gta6Text], cancel: &AtomicBool) -> Vec<G
                 found.map(|(text, words)| (if is_text { text } else { without_numbers(&text) }, words))
             });
             let hash = rpf.unnamed_hash(e);
+            let span = Some(rpf.file_span(e));
             let record =
-                Record { vpath: vpath.clone(), name: base.clone(), kind: *kind, size: e.size, body: None, hash };
+                Record { vpath: vpath.clone(), name: base.clone(), kind: *kind, size: e.size, span, body: None, hash };
             (record, content)
         })
         .collect()
@@ -559,6 +588,7 @@ fn read_other_archive(archive: &DiskArchive, keys: Option<Arc<GtaVKeys>>) -> Bat
                 name: e.name.clone(),
                 kind,
                 size: e.size(),
+                span: a.file_span(id),
                 body,
                 hash: None,
             });
@@ -766,6 +796,15 @@ impl Index {
     }
 }
 
+/// The path inside the source: `vpath` without the source's own path. Loose
+/// files and folders (source `''`) keep theirs.
+fn inner_path<'a>(source: &str, vpath: &'a str) -> &'a str {
+    match vpath.strip_prefix(source).and_then(|rest| rest.strip_prefix('/')) {
+        Some(inner) if !source.is_empty() => inner,
+        _ => vpath,
+    }
+}
+
 fn write_batch(tx: &rusqlite::Transaction<'_>, batch: &Batch) -> Result<u64, IndexError> {
     // An archive that is not complete matches no size on disk.
     let (size, mtime) = if batch.partial { (-1, -1) } else { (batch.size, batch.mtime) };
@@ -776,8 +815,9 @@ fn write_batch(tx: &rusqlite::Transaction<'_>, batch: &Batch) -> Result<u64, Ind
         |r| r.get(0),
     )?;
     let mut entry = tx.prepare_cached(
-        "INSERT INTO entries(source, vpath, name, kind, size, name_hash, stem_hash, has_text)
-         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO entries(source, vpath, name, kind, size, name_hash, stem_hash, has_text,
+             inner_path, offset, stored_size)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
     )?;
     let mut text = tx.prepare_cached("INSERT INTO content(rowid, body) VALUES(?1, ?2)")?;
     for r in &batch.records {
@@ -789,7 +829,10 @@ fn write_batch(tx: &rusqlite::Transaction<'_>, batch: &Batch) -> Result<u64, Ind
             r.size as i64,
             r.hash.unwrap_or_else(|| joaat(&r.name)) as i64,
             r.hash.unwrap_or_else(|| joaat(stem(&r.name))) as i64,
-            r.body.is_some() as i64
+            r.body.is_some() as i64,
+            inner_path(&batch.rel, &r.vpath),
+            r.span.map(|(offset, _)| offset as i64),
+            r.span.map(|(_, stored)| stored as i64)
         ])?;
         if let Some(body) = &r.body {
             text.execute(params![tx.last_insert_rowid(), body])?;
@@ -843,7 +886,7 @@ mod tests {
             ("area.ide", b"objs\nlamp_post_01, area_txd, 100, 0\nend\n", false),
             ("lamp_post_01.wdr", b"RSC\x05", true),
         ]);
-        fs::write(game.join("pc/data/maps/area.img"), data).unwrap();
+        fs::write(game.join("pc/data/maps/area.img"), &data).unwrap();
         fs::write(game.join("common/data/handling.dat"), b"ADMIRAL 1600.0 2.0\n").unwrap();
         let mut index = Index::open(&dir.join("index.sqlite")).unwrap();
         let stats = index.update(&game, None, &AtomicBool::new(false), &mut |_| {}).unwrap();
@@ -853,6 +896,14 @@ mod tests {
         assert!(hits("lamp_post_01").contains(&"pc/data/maps/area.img/lamp_post_01.wdr".to_owned()));
         assert!(hits("area_txd").contains(&"pc/data/maps/area.img/area.ide".to_owned()));
         assert!(hits("ADMIRAL").contains(&"common/data/handling.dat".to_owned()));
+        // Where the entries lie in the archive: its data is in blocks of 2048 bytes.
+        let place = |name: &str| -> (String, i64, i64) {
+            let sql = "SELECT inner_path, offset, stored_size FROM entries WHERE name = ?1";
+            index.conn.query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+        };
+        assert_eq!(place("area.ide"), ("area.ide".to_owned(), 2048, 40));
+        assert_eq!(place("lamp_post_01.wdr").1, 4096);
+        assert_eq!(&data[2048..2048 + 40], b"objs\nlamp_post_01, area_txd, 100, 0\nend\n");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -893,6 +944,7 @@ mod tests {
                 name: name.into(),
                 kind: EntryTag::File,
                 size: 1,
+                span: None,
                 body: Some("stale_text".into()),
                 hash: None,
             }],
