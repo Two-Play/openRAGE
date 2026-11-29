@@ -1473,6 +1473,10 @@ export component AppWindow inherits Window {
     // Whether a game archive is copied once before it is changed in place.
     in-out property <bool> keep-originals: true;
     callback keep-originals-changed(bool);
+    // Linux: open the window on X11 instead of Wayland, where files dropped from other applications arrive.
+    in property <bool> x11-offered;
+    in-out property <bool> x11-for-drops;
+    callback x11-for-drops-changed(bool);
     callback quit();
 
     preview-area-width: preview-area.width;
@@ -4050,6 +4054,14 @@ export component AppWindow inherits Window {
                             toggled => {
                                 root.history-in-window = self.checked;
                                 root.history-window-changed(self.checked);
+                            }
+                        }
+                        if root.x11-offered: CheckBox {
+                            text: @tr("Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)");
+                            checked: root.x11-for-drops;
+                            toggled => {
+                                root.x11-for-drops = self.checked;
+                                root.x11-for-drops-changed(self.checked);
                             }
                         }
                         CheckBox {

@@ -169,7 +169,7 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
 }
 
 fn main() -> anyhow::Result<()> {
-    backend::prefer_file_drops();
+    backend::prefer_file_drops(Config::load().x11_for_drops.unwrap_or(false));
     let ui = AppWindow::new()?;
     // Wayland shows a window's icon only through its app id and the desktop
     // entry of the same name (`openrage.desktop`, icon `openrage`); X11 uses
@@ -309,6 +309,8 @@ fn apply_settings(ui: &AppWindow) {
     ui.set_view_mode(with_app(|a| view_mode(a.cfg.file_view.as_deref())));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));
     ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
+    ui.set_x11_offered(backend::offers_x11());
+    ui.set_x11_for_drops(with_app(|a| a.cfg.x11_for_drops.unwrap_or(false)));
     let languages: Vec<SharedString> =
         std::iter::once("All languages".into()).chain(LANGUAGES.iter().map(|l| capitalize(l).into())).collect();
     ui.set_languages(ModelRc::new(VecModel::from(languages)));

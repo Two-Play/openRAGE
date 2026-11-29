@@ -473,7 +473,7 @@ impl DropBatch {
 const BATCH_WAIT: Duration = Duration::from_millis(60);
 
 /// Files dragged from other applications reach the window as winit events (X11, Windows, macOS; Wayland is not
-/// supported by winit 0.30, which is why `backend` opens the window on X11 where it can). They are collected and
+/// supported by winit 0.30; `backend` opens the window on X11 instead when the setting asks for it). They are collected and
 /// handled like a drop on the list. Does nothing on other backends (the testing backend delivers drops to the `DropArea`).
 pub(crate) fn watch_os_drops(ui: &AppWindow) {
     use slint::winit_030::winit::event::WindowEvent;

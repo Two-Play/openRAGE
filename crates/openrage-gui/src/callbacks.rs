@@ -710,6 +710,11 @@ fn wire_mods(ui: &AppWindow) {
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
+    ui.on_x11_for_drops_changed(move |on| {
+        with_app(|a| a.cfg.x11_for_drops = Some(on));
+        with_ui(&w, save_settings);
+    });
+    let w = ui.as_weak();
     ui.on_keep_originals_changed(move |on| {
         with_app(|a| a.cfg.keep_originals = Some(on));
         with_ui(&w, save_settings);
