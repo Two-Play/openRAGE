@@ -699,6 +699,11 @@ fn wire_mods(ui: &AppWindow) {
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
+    ui.on_keep_originals_changed(move |on| {
+        with_app(|a| a.cfg.keep_originals = Some(on));
+        with_ui(&w, save_settings);
+    });
+    let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
     ui.on_oiv_confirm(move || with_ui(&w, install_package));

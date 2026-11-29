@@ -301,6 +301,7 @@ fn apply_settings(ui: &AppWindow) {
     accent::apply(ui);
     ui.set_view_mode(with_app(|a| view_mode(a.cfg.file_view.as_deref())));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));
+    ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     let languages: Vec<SharedString> =
         std::iter::once("All languages".into()).chain(LANGUAGES.iter().map(|l| capitalize(l).into())).collect();
     ui.set_languages(ModelRc::new(VecModel::from(languages)));

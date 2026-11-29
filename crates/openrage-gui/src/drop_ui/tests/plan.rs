@@ -18,7 +18,11 @@ fn to_folder(root: LooseRoot, rel: &str) -> Result<Target, String> {
 }
 
 fn to_archive(vpath: &str) -> Result<Target, String> {
-    Ok(Target::Archive { vpath: vpath.into() })
+    Ok(Target::Archive { vpath: vpath.into(), in_game: false })
+}
+
+fn to_game_archive(vpath: &str) -> Result<Target, String> {
+    Ok(Target::Archive { vpath: vpath.into(), in_game: true })
 }
 
 fn place_at(vpath: &str, location: Location, origin: Origin) -> Result<Place, &'static str> {
@@ -97,12 +101,9 @@ fn rdr2_has_no_overlay_for_loose_files() {
 }
 
 #[test]
-fn the_games_own_archives_are_never_changed() {
+fn a_game_archive_can_be_changed_in_place_or_through_its_copy() {
     let o = offer(&GTA5, &archive("common.rpf/data", false), "mods/common.rpf/data");
-    assert_eq!(
-        o.here,
-        Choice { shown: "common.rpf/data".into(), target: Err("The game's own archives are never changed.".into()) }
-    );
+    assert_eq!(o.here, Choice { shown: "common.rpf/data".into(), target: to_game_archive("common.rpf/data") });
     assert_eq!(o.mods, Choice { shown: "mods/common.rpf/data".into(), target: to_archive("common.rpf/data") });
 }
 
@@ -117,7 +118,7 @@ fn an_archive_copy_in_the_overlay_folder_is_changed_here() {
 fn gta_four_writing_into_the_game_changes_its_archive_with_the_original_kept() {
     let gta4 = GameKind { overlay: "update", rdr2: false, writes_in_game: true };
     let o = offer(&gta4, &archive("pc/models.img", false), "update/pc/models.img");
-    assert_eq!(o.here, Choice { shown: "pc/models.img".into(), target: to_archive("pc/models.img") });
+    assert_eq!(o.here, Choice { shown: "pc/models.img".into(), target: to_game_archive("pc/models.img") });
     assert_eq!(
         o.mods.target,
         Err("Changes go into the game files now; lock editing and unlock it again to write into the update folder."

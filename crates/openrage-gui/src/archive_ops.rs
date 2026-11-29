@@ -210,12 +210,25 @@ pub(crate) fn run_archive_ops(
     description: String,
     select: Option<String>,
 ) {
+    run_archive_ops_to(ui, ops, description, select, None);
+}
+
+/// Like [`run_archive_ops`], on `target` instead of the write target chosen for the game (`None`):
+/// [`install::WriteTarget::Game`] changes the game's own archive in place.
+pub(crate) fn run_archive_ops_to(
+    ui: &AppWindow,
+    ops: Vec<(String, OpTarget)>,
+    description: String,
+    select: Option<String>,
+    target: Option<install::WriteTarget>,
+) {
     let Some((game_dir, keys, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.keys.clone(), a.listing.as_ref()?.vpath.clone())))
     else {
         return;
     };
-    set_busy(ui, true, format!("Writing into the {} folder…", write_folder()));
+    let place = if target == Some(install::WriteTarget::Game) { "game" } else { write_folder() };
+    set_busy(ui, true, format!("Writing into the {place} folder…"));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
@@ -232,7 +245,10 @@ pub(crate) fn run_archive_ops(
             }
             let mut last = None;
             for (archive, list) in grouped {
-                last = Some(install::apply(&game_dir, keys.clone(), &archive, &list, &description)?);
+                last = Some(match target {
+                    Some(t) => install::apply_to(&game_dir, keys.clone(), &archive, &list, &description, t)?,
+                    None => install::apply(&game_dir, keys.clone(), &archive, &list, &description)?,
+                });
             }
             last.ok_or_else(|| anyhow::anyhow!("nothing to do"))
         })();

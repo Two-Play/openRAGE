@@ -84,7 +84,8 @@ fn the_note_under_a_choice_says_what_is_replaced_or_why_not() {
         Choice { shown: String::new(), target: Ok(Target::Folder { root: LooseRoot::Overlay, rel: String::new() }) };
     assert_eq!(note(&game, &mut mods, &both, &[]), "", "the mods folder has neither");
     assert!(mods.target.is_ok(), "an archive in the mods folder is what mods are made of");
-    let mut inside = Choice { shown: String::new(), target: Ok(Target::Archive { vpath: "common.rpf/data".into() }) };
+    let mut inside =
+        Choice { shown: String::new(), target: Ok(Target::Archive { vpath: "common.rpf/data".into(), in_game: true }) };
     let items = [item("a.txt", ItemKind::File), item("b.txt", ItemKind::File)];
     assert_eq!(
         note(&game, &mut inside, &[file("a.txt", &src), file("b.txt", &src)], &items),

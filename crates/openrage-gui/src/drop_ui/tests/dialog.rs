@@ -18,7 +18,7 @@ fn dialog(ui: &AppWindow) -> [String; 7] {
 }
 
 #[test]
-fn a_drop_on_a_game_archive_offers_only_the_mods_folder() {
+fn a_drop_on_a_game_archive_offers_both_and_warns_about_the_original() {
     let s = game_folder();
     let ui = window_at(&s, "common.rpf/data");
     drop_on(&ui, &outside(&s, &[("hello.txt", "new hello"), ("new.txt", "new")]));
@@ -29,10 +29,11 @@ fn a_drop_on_a_game_archive_offers_only_the_mods_folder() {
             "Copy 2 files",
             "hello.txt, new.txt",
             "common.rpf/data",
-            "The game's own archives are never changed.",
+            "Changes the game's own archive. The original is copied once first, which can take a while and as much \
+             space as the archive. 1 existing file is replaced.",
             "mods/common.rpf/data",
             "1 existing file is replaced.",
-            "-"
+            "here"
         ]
     );
     assert!(ui.get_drop_mods_ok());
@@ -119,16 +120,29 @@ fn copying_needs_edit_mode_and_the_dialog_says_so() {
 }
 
 #[test]
-fn a_refused_choice_copies_nothing() {
+fn copy_here_in_a_game_archive_changes_the_archive_itself() {
     let s = game_folder();
     let ui = window_at(&s, "common.rpf/data");
     ui.set_edit_mode(true);
+    let original = std::fs::read(game_path(&s).join("common.rpf")).unwrap();
     drop_on(&ui, &outside(&s, &[("new.txt", "new")]));
     ui.invoke_drop_copy(false);
-    assert_eq!(ui.get_status(), "The game's own archives are never changed.");
-    assert!(!ui.get_busy());
-    ui.invoke_drop_copy(true);
-    assert!(!ui.get_busy(), "the drop was used up");
+    wait_until("the changed archive", || {
+        std::fs::read(game_path(&s).join("common.rpf")).is_ok_and(|now| now != original)
+    });
+    wait_until("the journal", || newest_change(&s).as_deref() == Some("Copied new.txt to common.rpf/data"));
+    assert!(!game_path(&s).join("mods/common.rpf").exists(), "no copy in the mods folder");
+    ui.invoke_undo();
+    wait_until("undo", || std::fs::read(game_path(&s).join("common.rpf")).is_ok_and(|now| now == original));
+}
+
+#[test]
+fn the_warning_says_whether_the_original_is_kept() {
+    let here = Choice { shown: String::new(), target: Ok(Target::Archive { vpath: "a.rpf".into(), in_game: true }) };
+    assert!(warned(&here, String::new(), true).ends_with("as much space as the archive."));
+    assert!(warned(&here, "1 existing file is replaced.".into(), false).contains("No copy of the original is kept"));
+    let copy = Choice { shown: String::new(), target: Ok(Target::Archive { vpath: "a.rpf".into(), in_game: false }) };
+    assert_eq!(warned(&copy, "note".into(), true), "note");
 }
 
 #[test]

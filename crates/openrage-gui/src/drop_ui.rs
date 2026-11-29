@@ -9,7 +9,7 @@
 use std::fs;
 use std::rc::Rc;
 
-use openrage_app::install::{LooseFile, LooseRoot, is_archive_name};
+use openrage_app::install::{LooseFile, LooseRoot, WriteTarget, is_archive_name};
 
 use crate::*;
 
@@ -27,9 +27,9 @@ pub(crate) enum Place {
 pub(crate) enum Target {
     /// Loose files into a folder of the game or of the overlay folder.
     Folder { root: LooseRoot, rel: String },
-    /// Entries into the archive folder at this virtual path (the archive's copy in the overlay folder, or for
-    /// GTA IV writing into the game, the game's archive).
-    Archive { vpath: String },
+    /// Entries into the archive folder at this virtual path: the game's own archive, changed in place
+    /// (`in_game`), or the archive's copy in the overlay folder.
+    Archive { vpath: String, in_game: bool },
 }
 
 /// One choice of the dialog: the place as shown, and where it copies to or why it is not offered.
@@ -76,7 +76,6 @@ pub(crate) struct Pending {
     select: Option<String>,
 }
 
-const OWN_ARCHIVES: &str = "The game's own archives are never changed.";
 const RDR2_LOOSE: &str = "Red Dead Redemption 2 loads only files of its archives from lml/replace.";
 
 /// The overlay folder's own path below `vpath`, if `vpath` lies in it (`mods/x64/data` → `x64/data`).
@@ -127,7 +126,8 @@ pub(crate) fn offer(game: &GameKind, place: &Place, mods_shown: &str) -> Offer {
         },
         Place::Folder { rel, in_overlay: false } => folder_offer(game, rel, mods_shown),
         Place::Archive { vpath, in_overlay: true } => {
-            Offer { here: ok(mods_shown, Target::Archive { vpath: vpath.clone() }), mods: already(game, mods_shown) }
+            let here = Target::Archive { vpath: vpath.clone(), in_game: false };
+            Offer { here: ok(mods_shown, here), mods: already(game, mods_shown) }
         }
         Place::Archive { vpath, in_overlay: false } => archive_offer(game, vpath, mods_shown),
     }
@@ -145,15 +145,15 @@ fn folder_offer(game: &GameKind, rel: &str, mods_shown: &str) -> Offer {
 }
 
 fn archive_offer(game: &GameKind, vpath: &str, mods_shown: &str) -> Offer {
-    let target = Target::Archive { vpath: vpath.to_owned() };
+    let here = Target::Archive { vpath: vpath.to_owned(), in_game: true };
     if game.writes_in_game {
         let reason = format!(
             "Changes go into the game files now; lock editing and unlock it again to write into the {} folder.",
             game.overlay
         );
-        return Offer { here: ok(vpath, target), mods: refused(mods_shown, &reason) };
+        return Offer { here: ok(vpath, here), mods: refused(mods_shown, &reason) };
     }
-    Offer { here: refused(vpath, OWN_ARCHIVES), mods: ok(mods_shown, target) }
+    Offer { here: ok(vpath, here), mods: ok(mods_shown, Target::Archive { vpath: vpath.to_owned(), in_game: false }) }
 }
 
 /// The counterpart of a place in the overlay folder, relative to the game folder (`mods/x64/data`,
@@ -321,6 +321,7 @@ pub(crate) fn files_dropped(ui: &AppWindow, paths: Vec<PathBuf>) {
     let mut offer = offer(&game, &place, &mods_shown(&game_dir, &place, game.overlay));
     let items = with_app(|a| a.listing.as_ref().map(|l| l.items.clone())).unwrap_or_default();
     let here_note = note(&game_dir, &mut offer.here, &dropped.files, &items);
+    let here_note = warned(&offer.here, here_note, with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     let mods_note = note(&game_dir, &mut offer.mods, &dropped.files, &items);
     ui.set_drop_title(format!("Copy {}", what(&dropped)).into());
     ui.set_drop_names(names(&dropped).into());
@@ -350,7 +351,10 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
     }
     let description = format!("Copied {} to {}", pending.what, choice.shown);
     match target {
-        Target::Archive { vpath } => copy_into_archive(ui, vpath, pending.files, description, pending.select),
+        Target::Archive { vpath, in_game } => {
+            let job = ArchiveJob { vpath, in_game, files: pending.files, description };
+            copy_into_archive(ui, job, pending.select)
+        }
         Target::Folder { root, rel } => {
             let job = FolderJob { root, rel, files: pending.files, description };
             copy_into_folder(ui, job, pending.select)
@@ -358,16 +362,38 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
     }
 }
 
-/// Writes the files into the archive like an import (they are read in the background).
-fn copy_into_archive(
-    ui: &AppWindow,
+/// Files to write into an archive folder.
+struct ArchiveJob {
     vpath: String,
+    in_game: bool,
     files: Vec<LooseFile>,
     description: String,
-    select: Option<String>,
-) {
-    let ops = files.into_iter().map(|f| (browser::join(&vpath, &f.rel), OpTarget::Read(f.source))).collect();
-    run_archive_ops(ui, ops, description, select);
+}
+
+/// Writes the files into the archive like an import (they are read in the background).
+fn copy_into_archive(ui: &AppWindow, job: ArchiveJob, select: Option<String>) {
+    let ops = job.files.into_iter().map(|f| (browser::join(&job.vpath, &f.rel), OpTarget::Read(f.source))).collect();
+    let target = if job.in_game { WriteTarget::Game } else { WriteTarget::Overlay };
+    run_archive_ops_to(ui, ops, job.description, select, Some(target));
+}
+
+/// What the dialog says about changing a game archive in place.
+pub(crate) fn in_game_warning(keeps_original: bool) -> &'static str {
+    if keeps_original {
+        "Changes the game's own archive. The original is copied once first, which can take a while and as much \
+         space as the archive."
+    } else {
+        "Changes the game's own archive. No copy of the original is kept (see Settings); only Undo brings it back."
+    }
+}
+
+/// `note` with the warning in front, when the choice changes a game archive in place.
+pub(crate) fn warned(choice: &Choice, note: String, keeps_original: bool) -> String {
+    match &choice.target {
+        Ok(Target::Archive { in_game: true, .. }) if note.is_empty() => in_game_warning(keeps_original).to_owned(),
+        Ok(Target::Archive { in_game: true, .. }) => format!("{} {note}", in_game_warning(keeps_original)),
+        _ => note,
+    }
 }
 
 /// Loose files to copy into a folder.
@@ -446,8 +472,8 @@ impl DropBatch {
 const BATCH_WAIT: Duration = Duration::from_millis(60);
 
 /// Files dragged from other applications reach the window as winit events (X11, Windows, macOS; Wayland is not
-/// supported by winit 0.30, which is why `backend` opens the window on X11 where it can). They are collected and handled like a drop on the list. Does nothing on other
-/// backends (the testing backend delivers drops to the `DropArea`).
+/// supported by winit 0.30, which is why `backend` opens the window on X11 where it can). They are collected and
+/// handled like a drop on the list. Does nothing on other backends (the testing backend delivers drops to the `DropArea`).
 pub(crate) fn watch_os_drops(ui: &AppWindow) {
     use slint::winit_030::winit::event::WindowEvent;
     use slint::winit_030::{EventResult, WinitWindowAccessor};

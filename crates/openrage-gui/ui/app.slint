@@ -1338,6 +1338,9 @@ export component AppWindow inherits Window {
     in property <string> settings-game-dir;
     callback edit-mode-changed(bool);
     callback history-window-changed(bool);
+    // Whether a game archive is copied once before it is changed in place.
+    in-out property <bool> keep-originals: true;
+    callback keep-originals-changed(bool);
     callback quit();
 
     preview-area-width: preview-area.width;
@@ -3763,6 +3766,14 @@ export component AppWindow inherits Window {
                             toggled => {
                                 root.history-in-window = self.checked;
                                 root.history-window-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
+                            checked: root.keep-originals;
+                            toggled => {
+                                root.keep-originals = self.checked;
+                                root.keep-originals-changed(self.checked);
                             }
                         }
                         CheckBox {
