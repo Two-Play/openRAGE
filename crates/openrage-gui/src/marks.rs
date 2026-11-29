@@ -87,9 +87,7 @@ pub(crate) fn picked(a: &App) -> Vec<usize> {
 /// Folders and archives may hold both; inside a texture dictionary, an audio
 /// container or the history there is nothing to convert this way.
 pub(crate) fn offers(listing: &Listing, item: &Item) -> (bool, bool) {
-    if matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History)
-        || item.mark == Some(Mark::Removed)
-    {
+    if !convertible(listing, item) {
         return (false, false);
     }
     if matches!(item.kind, ItemKind::Dir | ItemKind::Archive) {
@@ -97,6 +95,18 @@ pub(crate) fn offers(listing: &Listing, item: &Item) -> (bool, bool) {
     }
     let kind = Kind::of(&item.name);
     (kind == Some(Kind::Textures), kind == Some(Kind::Metadata))
+}
+
+/// Whether an item is something "Extract as" can work on at all.
+fn convertible(listing: &Listing, item: &Item) -> bool {
+    !matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History)
+        && item.mark != Some(Mark::Removed)
+}
+
+/// Whether "Extract as" offers models as glTF for an item: models, and folders and archives that may hold some.
+pub(crate) fn offers_models(listing: &Listing, item: &Item) -> bool {
+    convertible(listing, item)
+        && (matches!(item.kind, ItemKind::Dir | ItemKind::Archive) || Kind::of(&item.name) == Some(Kind::Model))
 }
 
 /// Ctrl+click (`range` false) or Shift+click on visible row `row`.
@@ -143,6 +153,7 @@ struct Shown {
     count: usize,
     textures: bool,
     xml: bool,
+    models: bool,
 }
 
 fn shown(a: &App) -> Shown {
@@ -154,6 +165,7 @@ fn shown(a: &App) -> Shown {
         count: marked.len(),
         textures: offered.iter().any(|o| o.0),
         xml: offered.iter().any(|o| o.1),
+        models: marked.iter().any(|&i| offers_models(listing, &listing.items[i])),
     }
 }
 
@@ -172,6 +184,7 @@ pub(crate) fn show(ui: &AppWindow, announce: bool) {
     ui.set_marked_count(shown.count as i32);
     ui.set_marked_textures(shown.textures);
     ui.set_marked_xml(shown.xml);
+    ui.set_marked_models(shown.models);
     if shown.count > 0 {
         ui.set_can_extract(true);
     }

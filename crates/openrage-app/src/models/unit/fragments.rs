@@ -113,3 +113,29 @@ fn several_cloths_are_numbered_after_the_first() {
     assert!(parts[1..].iter().all(|p| p.group == "Cloth" && p.transform == math::IDENTITY));
     assert_eq!(parts[3].drawable, 3);
 }
+
+#[test]
+fn children_without_shaders_use_the_bodys() {
+    use super::support::shader;
+    let mut body = drawable(vec![shader(1, &["paint"]), shader(2, &["tyre"])], vec![triangle(0)]);
+    body.skeleton = Some(skeleton(vec![bone("chassis", 0, -1, [0.0; 3]), bone("wheel_lf", 1, 0, [0.0; 3])]));
+    let wheel = FragmentChild { bone_tag: 1, drawable: drawable(Vec::new(), vec![triangle(1)]) };
+    let own = FragmentChild { bone_tag: 0, drawable: drawable(vec![shader(9, &["own"])], vec![triangle(0)]) };
+    // A mesh that names a shader the body does not have stays without one.
+    let stray = FragmentChild { bone_tag: 0, drawable: drawable(Vec::new(), vec![triangle(5)]) };
+    let fragment = Fragment { drawable: body, children: vec![wheel, own, stray], cloths: Vec::new() };
+    let (drawables, _) = fragment_parts(fragment, "car");
+    let textures = |i: usize| -> Vec<&str> { drawables[i].1.shaders.iter().filter_map(|s| s.base_texture()).collect() };
+    assert_eq!(textures(1), ["paint", "tyre"], "the wheel's mesh names the body's second shader");
+    assert_eq!(textures(2), ["own"]);
+    assert!(drawables[3].1.shaders.is_empty());
+}
+
+#[test]
+fn interior_textures_name_their_shared_dictionary() {
+    use crate::models::interior_dictionary;
+    assert_eq!(interior_dictionary("supergt_interior").as_deref(), Some("vehicles_supergt_interior.ytd"));
+    assert_eq!(interior_dictionary("Flyer_Interior_HD").as_deref(), Some("vehicles_flyer_interior.ytd"));
+    assert_eq!(interior_dictionary("cargobob_int"), None);
+    assert_eq!(interior_dictionary("my_interiors"), None, "only the word itself");
+}

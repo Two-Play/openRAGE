@@ -59,7 +59,8 @@ pub(crate) enum Command {
         #[arg(long)]
         expand_archives: bool,
         /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
-        /// images), `xml` (metadata), `all` (png and xml). Other files are written as they are.
+        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `all` (png, xml and
+        /// glb). Other files are written as they are.
         #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
         format: String,
     },

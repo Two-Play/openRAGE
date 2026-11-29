@@ -450,11 +450,23 @@ fn fragment_parts(fragment: drawable::Fragment, name: &str) -> (Vec<(String, Dra
     }];
     add_cloth_parts(cloths, &mut drawables, &mut parts);
     let wheels = add_child_parts(children, &skeleton, &world, &mut drawables, &mut parts);
+    share_body_shaders(&mut drawables);
     // Copy wheels to the wheel bones that have no drawable of their own.
     if !wheels.is_empty() {
         copy_wheels(&skeleton, &world, &wheels, &mut parts);
     }
     (drawables, parts)
+}
+
+/// A fragment's children (wheels above all) have no shaders of their own: their meshes name shaders of the
+/// body. Gives such a child the body's shaders, so that it is drawn and exported with its material.
+fn share_body_shaders(drawables: &mut [(String, Drawable)]) {
+    let Some(((_, body), children)) = drawables.split_first_mut() else { return };
+    for (_, child) in children.iter_mut().filter(|(_, c)| c.shaders.is_empty()) {
+        if child.meshes.iter().all(|m| (m.shader as usize) < body.shaders.len()) {
+            child.shaders = body.shaders.clone();
+        }
+    }
 }
 
 /// Cloth (RDR2's flags and straps) in its rest pose: the game moves it.
@@ -1041,17 +1053,24 @@ fn vehicle_shared_names(drawables: &[(String, Drawable)], external: &[(String, T
         shared.push("vehshare.ytd".to_owned());
     }
     // Interiors come from shared dictionaries named after the texture
-    // (supergt_interior → vehicles_supergt_interior.ytd).
+    // (supergt_interior → vehicles_supergt_interior.ytd, flyer_interior_hd → vehicles_flyer_interior.ytd).
     for d in drawables.iter().map(|(_, d)| d) {
-        for t in d.shaders.iter().filter_map(|s| s.base_texture()) {
-            let t = t.to_ascii_lowercase();
-            let dict = format!("vehicles_{t}.ytd");
-            if t.ends_with("_interior") && !shared.contains(&dict) {
+        for dict in d.shaders.iter().filter_map(|s| s.base_texture()).filter_map(interior_dictionary) {
+            if !shared.contains(&dict) {
                 shared.push(dict);
             }
         }
     }
     shared
+}
+
+/// The shared dictionary an interior texture lives in: its name up to `_interior`.
+fn interior_dictionary(texture: &str) -> Option<String> {
+    const MARK: &str = "_interior";
+    let t = texture.to_ascii_lowercase();
+    let end = t.find(MARK)? + MARK.len();
+    let rest = &t[end..];
+    (rest.is_empty() || rest.starts_with('_')).then(|| format!("vehicles_{}.ytd", &t[..end]))
 }
 
 fn add_shared_textures(

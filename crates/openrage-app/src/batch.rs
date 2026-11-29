@@ -42,6 +42,8 @@ pub struct Conversions {
     pub textures: Option<TextureFormat>,
     /// Metadata files become XML text.
     pub meta_xml: bool,
+    /// Models become glTF files (`.glb`) with their textures inside.
+    pub models_glb: bool,
 }
 
 /// The conversion of one file.
@@ -49,6 +51,7 @@ pub struct Conversions {
 pub enum Conversion {
     Textures(TextureFormat),
     Xml,
+    Glb,
 }
 
 /// The kinds of files that have a converter.
@@ -56,7 +59,11 @@ pub enum Conversion {
 pub enum Kind {
     Textures,
     Metadata,
+    Model,
 }
+
+/// Models the glTF export writes: drawables, fragments and drawable dictionaries of every game.
+const MODELS: [&str; 9] = [".ydr", ".yft", ".ydd", ".wdr", ".wft", ".wdd", ".#dr", ".#ft", ".#dd"];
 
 impl Kind {
     /// The kind of the file called `name`, if it has a converter.
@@ -66,6 +73,8 @@ impl Kind {
             Some(Self::Textures)
         } else if crate::metadata::is_metadata(&lower) {
             Some(Self::Metadata)
+        } else if MODELS.iter().any(|ext| lower.ends_with(ext)) {
+            Some(Self::Model)
         } else {
             None
         }
@@ -74,19 +83,20 @@ impl Kind {
 
 impl Conversions {
     /// The names `parse` understands, for help texts.
-    pub const NAMES: &'static str = "raw, png, dds, xml, all";
+    pub const NAMES: &'static str = "raw, png, dds, xml, glb, all";
 
-    /// `raw`, `png`, `dds`, `xml`, or `all` (PNG and XML).
+    /// `raw`, `png`, `dds`, `xml`, `glb`, or `all` (PNG, XML and glTF).
     pub fn parse(name: &str) -> Option<Self> {
-        let (textures, meta_xml) = match name {
-            "raw" => (None, false),
-            "png" => (Some(TextureFormat::Png), false),
-            "dds" => (Some(TextureFormat::Dds), false),
-            "xml" => (None, true),
-            "all" => (Some(TextureFormat::Png), true),
+        let (textures, meta_xml, models_glb) = match name {
+            "raw" => (None, false, false),
+            "png" => (Some(TextureFormat::Png), false, false),
+            "dds" => (Some(TextureFormat::Dds), false, false),
+            "xml" => (None, true, false),
+            "glb" => (None, false, true),
+            "all" => (Some(TextureFormat::Png), true, true),
             _ => return None,
         };
-        Some(Self { textures, meta_xml })
+        Some(Self { textures, meta_xml, models_glb })
     }
 
     pub fn is_raw(self) -> bool {
@@ -98,6 +108,7 @@ impl Conversions {
         match Kind::of(name)? {
             Kind::Textures => self.textures.map(Conversion::Textures),
             Kind::Metadata => self.meta_xml.then_some(Conversion::Xml),
+            Kind::Model => self.models_glb.then_some(Conversion::Glb),
         }
     }
 }

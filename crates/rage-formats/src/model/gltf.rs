@@ -189,13 +189,9 @@ pub fn write_glb_scene_with_skins<'a, 's>(
         if !nodes.iter().any(|n| n.mesh == di) {
             continue;
         }
-        let first_material = parts.materials.len();
-        for (si, shader) in d.shaders.iter().enumerate() {
-            let json = parts.material_json(&inputs, (di, dname), (si, shader));
-            parts.materials.push(json);
-        }
+        let material_of = parts.materials_of(&inputs, (di, dname), d);
         let rig = skeleton(di).filter(|rig| !rig.bones.is_empty());
-        let primitives = parts.primitives(&inputs, di, d, first_material, rig);
+        let primitives = parts.primitives(&inputs, di, d, &material_of, rig);
         for (group, primitives) in primitives.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
             mesh_of[di][group] = Some(meshes_json.len());
             meshes_json.push(format!("{{\"name\":\"{}\",\"primitives\":[{}]}}", esc(dname), primitives.join(",")));
@@ -325,6 +321,21 @@ struct SceneParts {
 }
 
 impl SceneParts {
+    /// The material of every shader of drawable `di`. Shaders that come out the same share one material, also
+    /// across drawables (a vehicle's wheels use the body's shaders).
+    fn materials_of(&mut self, inputs: &Inputs, (di, dname): (usize, &str), d: &Drawable) -> Vec<usize> {
+        let mut out = Vec::with_capacity(d.shaders.len());
+        for (si, shader) in d.shaders.iter().enumerate() {
+            let json = self.material_json(inputs, (di, dname), (si, shader));
+            let index = self.materials.iter().position(|m| *m == json).unwrap_or_else(|| {
+                self.materials.push(json);
+                self.materials.len() - 1
+            });
+            out.push(index);
+        }
+        out
+    }
+
     /// The material of shader `si` of drawable `di`.
     fn material_json(&mut self, inputs: &Inputs, (di, dname): (usize, &str), (si, shader): (usize, &Shader)) -> String {
         let tex_name = shader.base_texture().map(str::to_owned);
@@ -371,7 +382,7 @@ impl SceneParts {
         inputs: &Inputs,
         di: usize,
         d: &Drawable,
-        first_material: usize,
+        material_of: &[usize],
         rig: Option<&Skeleton>,
     ) -> [Vec<String>; 2] {
         let mut primitives = [Vec::new(), Vec::new()];
@@ -382,7 +393,7 @@ impl SceneParts {
             {
                 continue;
             }
-            let material = ((mesh.shader as usize) < d.shaders.len()).then(|| first_material + mesh.shader as usize);
+            let material = material_of.get(mesh.shader as usize).copied();
             let skinned = rig.is_some_and(|rig| has_skin_weights(mesh, rig.bones.len()));
             primitives[usize::from(skinned)].push(primitive_json(&mut self.b, mesh, material, skinned));
         }
@@ -432,6 +443,9 @@ impl SceneParts {
     }
 }
 
+/// The attribute the games' vertex colours are written as (application-specific: the leading underscore).
+pub const VERTEX_DATA: &str = "_RAGE_COLOR";
+
 /// One primitive of `mesh`: its attributes and indices go to `b`.
 fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned: bool) -> String {
     let mut attrs = format!("\"POSITION\":{}", b.floats(&mesh.positions, "VEC3", true));
@@ -441,8 +455,11 @@ fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned
     if mesh.uvs.len() == mesh.positions.len() {
         attrs.push_str(&format!(",\"TEXCOORD_0\":{}", b.floats(&mesh.uvs, "VEC2", false)));
     }
+    // The games' vertex colours are not a surface colour (baked light, dirt and wetness masks, wind): as
+    // `COLOR_0` a viewer would multiply them into the texture and its alpha. They are kept under a name of
+    // their own, which viewers leave alone.
     if mesh.colors.len() == mesh.positions.len() {
-        attrs.push_str(&format!(",\"COLOR_0\":{}", b.floats(&mesh.colors, "VEC4", false)));
+        attrs.push_str(&format!(",\"{VERTEX_DATA}\":{}", b.floats(&mesh.colors, "VEC4", false)));
     }
     if skinned {
         let (joints, weights) = normalized_skin(mesh);

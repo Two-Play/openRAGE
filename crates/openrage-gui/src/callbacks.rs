@@ -498,16 +498,20 @@ fn wire_plugins(ui: &AppWindow) {
             if let Err(e) = std::fs::create_dir_all(&dir) {
                 return show_error(ui, format!("Cannot create {}: {e}", dir.display()));
             }
-            let opened = if cfg!(target_os = "windows") {
-                std::process::Command::new("explorer").arg(&dir).spawn()
-            } else if cfg!(target_os = "macos") {
-                std::process::Command::new("open").arg(&dir).spawn()
-            } else {
-                std::process::Command::new("xdg-open").arg(&dir).spawn()
-            };
-            if let Err(e) = opened {
-                show_error(ui, format!("Cannot open {}: {e}", dir.display()));
+            if let Err(e) = file_manager::open(&dir) {
+                show_error(ui, e);
             }
+        });
+    });
+    let w = ui.as_weak();
+    ui.on_open_game_folder(move || {
+        with_ui(&w, |ui| match with_app(|a| a.game_dir.clone()) {
+            Some(dir) => {
+                if let Err(e) = file_manager::open(&dir) {
+                    show_error(ui, e);
+                }
+            }
+            None => ui.set_status("Open a game first.".into()),
         });
     });
 }
