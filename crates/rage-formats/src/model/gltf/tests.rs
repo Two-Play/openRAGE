@@ -69,7 +69,7 @@ use crate::drawable::{Bone, param};
 use crate::texture::{Dimension, Format};
 
 /// The JSON and binary chunks of a `.glb`, after checking its container.
-fn split(glb: &[u8]) -> (String, Vec<u8>) {
+pub(super) fn split(glb: &[u8]) -> (String, Vec<u8>) {
     assert_eq!(&glb[0..4], b"glTF");
     assert_eq!(u32::from_le_bytes(glb[4..8].try_into().unwrap()), 2);
     assert_eq!(u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize, glb.len());
@@ -85,7 +85,7 @@ fn split(glb: &[u8]) -> (String, Vec<u8>) {
     (json, glb[bin_at + 8..].to_vec())
 }
 
-fn triangle_mesh(shader: u16) -> Mesh {
+pub(super) fn triangle_mesh(shader: u16) -> Mesh {
     Mesh {
         positions: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
         indices: vec![0, 1, 2],
@@ -94,7 +94,7 @@ fn triangle_mesh(shader: u16) -> Mesh {
     }
 }
 
-fn shader(textures: &[(u32, &str)]) -> Shader {
+pub(super) fn shader(textures: &[(u32, &str)]) -> Shader {
     Shader {
         name_hash: 1,
         textures: textures.iter().map(|(_, n)| n.to_string()).collect(),
@@ -120,7 +120,7 @@ fn single(meshes: Vec<Mesh>, shaders: Vec<Shader>) -> Drawable {
     Drawable { meshes, shaders, ..Default::default() }
 }
 
-fn identity_node(name: &str, mesh: usize) -> Node {
+pub(super) fn identity_node(name: &str, mesh: usize) -> Node {
     Node { name: name.into(), mesh, transform: math::IDENTITY }
 }
 
@@ -186,7 +186,7 @@ fn influences_on_the_same_joint_are_merged_and_weights_normalized() {
     assert_eq!(weights, [[0.5, 0.0, 0.5, 0.0], [0.5, 0.5, 0.0, 0.0]]);
 }
 
-fn bone(name: &str, parent: i16, translation: [f32; 3]) -> Bone {
+pub(super) fn bone(name: &str, parent: i16, translation: [f32; 3]) -> Bone {
     Bone {
         name: name.into(),
         parent,

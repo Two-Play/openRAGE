@@ -29,10 +29,14 @@ pub(crate) fn cmd_model(
     print_model(&model);
     let stem = path.rsplit('/').next().unwrap_or(path).split('.').next().unwrap_or("model");
     if let Some(out) = export {
-        let glb =
-            openrage_app::models::to_glb(&model, stem, &model.default_look()).context("model has nothing to export")?;
+        let look = model.default_look();
+        let glb = openrage_app::models::to_glb(&model, stem, &look).context("model has nothing to export")?;
         fs::write(out, &glb).with_context(|| format!("writing {}", out.display()))?;
         outln!("Wrote {} ({})", out.display(), human(glb.len() as u64));
+        for (reason, n) in model.rigid_meshes(&look) {
+            let meshes = if n == 1 { "mesh" } else { "meshes" };
+            outln!("  note: {n} {meshes} with skin weights exported rigid: {}", reason.describe());
+        }
     }
     if let Some(out) = render {
         render_model(game_dir, keys, &model, out, (yaw, anim))?;
@@ -47,8 +51,8 @@ fn print_model(model: &openrage_app::models::LoadedModel) {
     if let Some(s) = &model.skeleton {
         outln!("skeleton: {} bones", s.bones.len());
     }
-    for (name, d) in &model.drawables {
-        print_model_drawable(model, name, d);
+    for index in 0..model.drawables.len() {
+        print_model_drawable(model, index);
     }
     for (name, dict) in &model.external {
         outln!("textures from {name}: {}", dict.textures.len());
@@ -78,7 +82,8 @@ fn print_model(model: &openrage_app::models::LoadedModel) {
     }
 }
 
-fn print_model_drawable(model: &openrage_app::models::LoadedModel, name: &str, d: &rage_formats::drawable::Drawable) {
+fn print_model_drawable(model: &openrage_app::models::LoadedModel, index: usize) {
+    let (name, d) = &model.drawables[index];
     outln!(
         "{name}: {} meshes, {} vertices, {} triangles, {} shaders",
         d.meshes.len(),
@@ -87,15 +92,18 @@ fn print_model_drawable(model: &openrage_app::models::LoadedModel, name: &str, d
         d.shaders.len()
     );
     let decoded: usize = d.meshes.iter().map(|mesh| mesh.bone_indices.len().min(mesh.bone_weights.len())).sum();
-    if decoded > 0 {
-        let bones = model.skeleton.as_ref().or(d.skeleton.as_ref()).map_or(0, |s| s.bones.len());
-        let weighted: usize = d
-            .meshes
-            .iter()
-            .filter(|mesh| rage_formats::gltf::has_skin_weights(mesh, bones))
-            .map(|mesh| mesh.positions.len())
-            .sum();
-        outln!("  skin weights: {decoded} decoded, {weighted}/{} vertices ready for export", d.vertex_count());
+    match model.export_skeleton(index).map_or(0, |s| s.bones.len()) {
+        _ if decoded == 0 => {}
+        0 => outln!("  skin weights: {decoded} decoded, none ready for export: the model has no skeleton"),
+        bones => {
+            let weighted: usize = d
+                .meshes
+                .iter()
+                .filter(|mesh| rage_formats::gltf::has_skin_weights(mesh, bones))
+                .map(|mesh| mesh.positions.len())
+                .sum();
+            outln!("  skin weights: {decoded} decoded, {weighted}/{} vertices ready for export", d.vertex_count());
+        }
     }
     for (i, s) in d.shaders.iter().enumerate() {
         let base = s.base_texture().unwrap_or("-");
@@ -600,7 +608,8 @@ pub(crate) fn cmd_ttpf(
         let texture = match pool.texture(index, max_side) {
             Ok(t) => t,
             Err(e) => {
-                *skipped.entry(e.to_string()).or_default() += 1;
+                // By kind: a texture over the limit names the bytes it needs.
+                *skipped.entry(e.kind()).or_default() += 1;
                 continue;
             }
         };
