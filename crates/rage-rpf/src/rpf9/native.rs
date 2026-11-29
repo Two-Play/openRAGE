@@ -421,18 +421,32 @@ fn copy_whole<F: Read + Seek>(
     size: u64,
     out: &mut dyn Write,
 ) -> Result<u64, String> {
-    let len = member.len;
+    let unsupported = || format!("storage layout {layout} is not supported");
     let written = match layout {
-        0 if !resource && size <= len => {
-            std::io::copy(&mut member.by_ref().take(size), out).map_err(|e| e.to_string())?
-        }
-        // An empty member has no stream.
-        1 if !resource && len == 0 && size == 0 => 0,
-        // One raw DEFLATE stream, padded like the member.
-        1 if !resource => inflate_exact(member, out, false, len, ALIGN, size)?,
-        layout => return Err(format!("storage layout {layout} is not supported")),
+        _ if resource => return Err(unsupported()),
+        0 => copy_stored(member, size, out).ok_or_else(unsupported)??,
+        1 => inflate_whole(member, size, out)?,
+        _ => return Err(unsupported()),
     };
     if written == size { Ok(written) } else { Err("decoded size differs from the index".into()) }
+}
+
+/// A member stored as it is; `None` when it is shorter than its size.
+fn copy_stored<F: Read + Seek>(
+    member: &mut Member<'_, F>,
+    size: u64,
+    out: &mut dyn Write,
+) -> Option<Result<u64, String>> {
+    (size <= member.len).then(|| std::io::copy(&mut member.by_ref().take(size), out).map_err(|e| e.to_string()))
+}
+
+/// A member that is one raw DEFLATE stream, padded like the member. An empty member has no stream.
+fn inflate_whole<F: Read + Seek>(member: &mut Member<'_, F>, size: u64, out: &mut dyn Write) -> Result<u64, String> {
+    let len = member.len;
+    if len == 0 && size == 0 {
+        return Ok(0);
+    }
+    inflate_exact(member, out, false, len, ALIGN, size)
 }
 
 /// Where entries without a known name are listed.
