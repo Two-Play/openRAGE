@@ -2,6 +2,7 @@
 
 mod archive;
 mod asi;
+mod audiodata;
 mod edit;
 mod oiv;
 mod openformats;
@@ -15,6 +16,7 @@ mod view;
 
 pub(crate) use archive::*;
 pub(crate) use asi::*;
+pub(crate) use audiodata::*;
 pub(crate) use edit::*;
 pub(crate) use oiv::*;
 pub(crate) use openformats::*;

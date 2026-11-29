@@ -1,0 +1,95 @@
+//! A map without levels of detail to stream (GTA V, GTA IV): what stands
+//! within a radius of the camera.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use openrage_app::world::NearField;
+use rage_formats::math::Mat4;
+
+use super::{From, Plan, Source, ready};
+use crate::ModelPreview;
+
+/// How many models that are not drawn are kept: fewer than GTA VI's, as
+/// every model here comes with all of its textures.
+const KEPT: usize = 400;
+
+/// The objects within `radius` of the camera, asked for again when the
+/// camera has moved a quarter of it.
+pub struct Around {
+    field: Box<dyn NearField>,
+    radius: f32,
+    /// Model names by number, and numbers by name.
+    pub(super) names: Vec<String>,
+    pub(super) numbers: HashMap<String, u32>,
+    /// Where the field was asked last, and the models there with their places.
+    asked: Option<([f32; 3], Places)>,
+}
+
+/// Models by number with their places.
+type Places = HashMap<u32, Vec<Mat4>>;
+
+impl Around {
+    pub fn new(field: Box<dyn NearField>, radius: f32) -> Self {
+        Self { field, radius, names: Vec::new(), numbers: HashMap::new(), asked: None }
+    }
+
+    /// The number of a model's name.
+    fn number(&mut self, name: String) -> u32 {
+        if let Some(&n) = self.numbers.get(&name) {
+            return n;
+        }
+        let n = self.names.len() as u32;
+        self.names.push(name.clone());
+        self.numbers.insert(name, n);
+        n
+    }
+
+    /// The models near `eye` with their places.
+    fn ask(&mut self, eye: [f32; 3]) -> HashMap<u32, Vec<Mat4>> {
+        let mut places: HashMap<u32, Vec<Mat4>> = HashMap::new();
+        for (name, at) in self.field.objects_near(eye, self.radius) {
+            let n = self.number(name);
+            places.entry(n).or_default().push(at);
+        }
+        places
+    }
+}
+
+/// How far the nearest of the places is from `eye` (squared).
+fn nearest(eye: &[f32; 3], places: &[Mat4]) -> f32 {
+    places.iter().map(|t| (0..3).map(|k| (t[12 + k] - eye[k]).powi(2)).sum::<f32>()).fold(f32::MAX, f32::min)
+}
+
+impl Source for Around {
+    fn step(&self) -> f32 {
+        self.radius / 4.0
+    }
+
+    fn kept(&self) -> usize {
+        KEPT
+    }
+
+    fn plan(&mut self, (eye, _): &From, loaded: &dyn Fn(u32) -> bool, failed: &dyn Fn(u32) -> bool) -> Plan {
+        // Rounds that load more from the same place do not ask again.
+        if self.asked.as_ref().is_none_or(|(at, _)| at != eye) {
+            let places = self.ask(*eye);
+            self.asked = Some((*eye, places));
+        }
+        let Some((_, places)) = &self.asked else { return Plan::default() };
+        let mut wanted: Vec<(f32, u32)> =
+            places.iter().filter(|(m, _)| !loaded(**m) && !failed(**m)).map(|(m, at)| (nearest(eye, at), *m)).collect();
+        wanted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let draw = places.iter().filter(|(m, _)| loaded(**m)).map(|(m, at)| (*m, at.clone())).collect();
+        Plan { draw, wanted: wanted.into_iter().map(|(_, m)| m).collect(), more: false }
+    }
+
+    fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
+        let names: Vec<String> = models.iter().filter_map(|m| self.names.get(*m as usize).cloned()).collect();
+        if names.is_empty() {
+            return Vec::new();
+        }
+        let loaded = self.field.load(&names);
+        ready(loaded.into_iter().filter_map(|(name, model)| Some((*self.numbers.get(&name)?, name, model))).collect())
+    }
+}

@@ -21,6 +21,9 @@ use rage_formats::math::{self, Mat4};
 
 use crate::detect::collect_rpfs;
 
+mod field;
+pub use field::{CELL, Field, NearField, densest};
+
 const CACHE_VERSION: &str = "openrage-world 3";
 
 /// An object inside an interior, relative to the interior.
@@ -296,11 +299,8 @@ pub fn objects_near(
             map_entities(world, &xml)
                 .into_iter()
                 .filter(|e| {
-                    // Room shells are large and placed by a corner: a wider reach.
-                    let reach =
-                        if e.in_interior && e.placed.archetype.contains("shell") { radius * 2.5 } else { radius };
                     let t = e.placed.transform;
-                    e.high_detail && within([t[12], t[13], t[14]], reach)
+                    e.high_detail && within([t[12], t[13], t[14]], field::reach(e, radius))
                 })
                 .map(|e| e.placed)
                 .collect()
@@ -530,6 +530,9 @@ pub fn scene_bounds(
 fn conjugate(q: [f32; 4]) -> [f32; 4] {
     [-q[0], -q[1], -q[2], q[3]]
 }
+
+#[cfg(test)]
+mod more_tests;
 
 #[cfg(test)]
 mod tests {

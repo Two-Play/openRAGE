@@ -14,6 +14,8 @@ export struct TreeRow {
     expanded: bool,
     icon: string,
     tint: color,
+    // An archive: offers "Duplicate to mods folder".
+    archive: bool,
 }
 
 export struct XmlNodeRow {
@@ -42,6 +44,35 @@ export struct CastRow {
 export struct XmlLine {
     number: int,
     spans: [XmlSpan],
+}
+
+// A field of a metadata structure, with what its value means.
+export struct XmlField {
+    key: string,
+    value: string,
+    // The name behind a hash, the unit, the bits of flags, … (may be empty).
+    note: string,
+    // What the value names ("model", "texture dictionary", …), or empty.
+    link: string,
+    // There is a file to open (else the name can only be searched for).
+    can-open: bool,
+}
+
+export struct XmlColumn {
+    title: string,
+}
+
+export struct XmlCell {
+    text: string,
+    note: string,
+    link: string,
+    can-open: bool,
+}
+
+// A row of the table of a list: the item's number in the list and its cells.
+export struct XmlTableRow {
+    number: int,
+    cells: [XmlCell],
 }
 
 // A game that has been set up, for the game switcher.
@@ -93,6 +124,20 @@ export struct MaterialRow {
     color: color,
     paint: bool,
     textured: bool,
+}
+
+// One line of the legend dialog: level 1 and 2 are headings (section, group), 0 an entry.
+export struct LegendRow {
+    level: int,
+    word: string,
+    detail: string,
+    meaning: string,
+    // Mark colour swatch (see `Theme.mark-color`), 0 for none.
+    mark: int,
+    // File icon (a name known to `Icons.get`), empty for none.
+    icon: string,
+    tint: color,
+    container: bool,
 }
 
 export struct HistoryRow {
@@ -173,6 +218,10 @@ export struct FileRow {
     kind: string,
     size: string,
     info: string,
+    // Tooltips: what the mark stripe, the Type cell and the Info cell say (empty: none).
+    mark-tip: string,
+    kind-tip: string,
+    info-tip: string,
     // Double-click navigates into it (folder, archive, texture dictionary, search hit).
     can-open: bool,
     // Has a 3D or image view (model, texture).
@@ -192,6 +241,14 @@ export struct FileRow {
     is-gfx: bool,
     // Context-menu entries added by plugins.
     plugin-actions: [string],
+    // A game file not yet in the overlay folder: offers "Duplicate to mods folder".
+    can-duplicate: bool,
+    // Part of a selection of several rows (Ctrl+click, Shift+click, Ctrl+A).
+    marked: bool,
+    // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
+    as-textures: bool,
+    as-xml: bool,
+    as-models: bool,
 }
 
 component FormatIcon inherits Rectangle {
@@ -294,6 +351,10 @@ component Splitter inherits Rectangle {
 component TreeItem inherits Rectangle {
     in property <TreeRow> item;
     in property <bool> selected;
+    // Archives can be duplicated to the overlay folder (the game has one that takes whole files).
+    in property <bool> duplicable;
+    in property <bool> can-edit;
+    in property <string> overlay-folder: "mods";
     callback toggle();
     callback activate();
     callback action(string);
@@ -353,6 +414,12 @@ component TreeItem inherits Rectangle {
                 icon: @image-url("icons/menu/extract.svg");
                 activated => { root.action("extract"); }
             }
+            if item.archive && root.duplicable: MenuItem {
+                title: @tr("Duplicate to {} folder", root.overlay-folder);
+                icon: @image-url("icons/menu/copy.svg");
+                enabled: root.can-edit;
+                activated => { root.action("duplicate"); }
+            }
             MenuSeparator { }
             MenuItem {
                 title: @tr("Copy path");
@@ -379,9 +446,23 @@ component FileItem inherits Rectangle {
     in property <bool> texture-mode;
     in property <bool> history-mode;
     in property <bool> can-edit;
+    in property <string> overlay-folder: "mods";
     // Icon view: the size of the icon (0: a row of the list).
     in property <length> tile-icon: 0px;
+    // The selection of several rows this row may be part of, and what "Extract as" offers for it.
+    in property <int> marked-count;
+    in property <bool> marked-textures;
+    in property <bool> marked-xml;
+    in property <bool> marked-models;
+    property <bool> multi: item.marked && root.marked-count > 1;
+    property <bool> offer-textures: root.multi ? root.marked-textures : item.as-textures;
+    property <bool> offer-xml: root.multi ? root.marked-xml : item.as-xml;
+    property <bool> offer-models: root.multi ? root.marked-models : item.as-models;
+    // How the click in progress started: 0 plain, 1 with Ctrl (adds the row), 2 with Shift (a range).
+    property <int> click-mode;
     callback select();
+    // Adds the row to the selection (`true`: everything from the last clicked row up to it).
+    callback mark(bool);
     callback open();
     callback action(string);
     height: Theme.row-height;
@@ -395,7 +476,18 @@ component FileItem inherits Rectangle {
     accessible-item-selected: root.selected;
 
     area := TouchArea {
-        clicked => { root.select(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.click-mode = e.modifiers.control ? 1 : e.modifiers.shift ? 2 : 0;
+            }
+        }
+        clicked => {
+            if (root.click-mode == 0) {
+                root.select();
+            } else {
+                root.mark(root.click-mode == 2);
+            }
+        }
         double-clicked => { root.open(); }
     }
     // Mod status stripe (added/new green, changed orange, has mods blue, removed red).
@@ -403,6 +495,14 @@ component FileItem inherits Rectangle {
         x: 0;
         width: 3px;
         background: Theme.mark-color(item.mark);
+    }
+    // A wider area for the stripe's tooltip.
+    if item.mark-tip != "": Rectangle {
+        x: 0;
+        width: 8px;
+        Tooltip {
+            text: @markdown("\{item.mark-tip}");
+        }
     }
     if root.tile-icon > 0px: VerticalLayout {
         padding: Theme.space-xs;
@@ -482,6 +582,9 @@ component FileItem inherits Rectangle {
                 overflow: elide;
                 color: selected && focused ? Theme.selection-text : Theme.text-muted;
             }
+            if item.kind-tip != "": Tooltip {
+                text: @markdown("\{item.kind-tip}");
+            }
         }
         Text {
             width: root.size-width;
@@ -490,12 +593,18 @@ component FileItem inherits Rectangle {
             horizontal-alignment: right;
             color: root.fg;
         }
-        Text {
+        Rectangle {
             width: root.info-width;
-            text: item.info;
-            vertical-alignment: center;
-            overflow: elide;
-            color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            Text {
+                width: 100%;
+                text: item.info;
+                vertical-alignment: center;
+                overflow: elide;
+                color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            }
+            if item.info-tip != "": Tooltip {
+                text: @markdown("\{item.info-tip}");
+            }
         }
     }
     // Last, so it is on top: a TouchArea inside would take the right click too.
@@ -553,9 +662,37 @@ component FileItem inherits Rectangle {
                 activated => { root.action("system"); }
             }
             if !root.history-mode: MenuItem {
-                title: @tr("Extract…");
+                title: root.multi ? @tr("Extract {} selected…", root.marked-count) : @tr("Extract…");
                 icon: @image-url("icons/menu/extract.svg");
                 activated => { root.action("extract"); }
+            }
+            if !root.history-mode && (root.offer-textures || root.offer-xml || root.offer-models): Menu {
+                title: root.multi ? @tr("Extract {} selected as", root.marked-count) : @tr("Extract as");
+                if root.offer-textures: MenuItem {
+                    title: @tr("Textures as PNG…");
+                    icon: @image-url("icons/menu/image.svg");
+                    activated => { root.action("extract-as:png"); }
+                }
+                if root.offer-textures: MenuItem {
+                    title: @tr("Textures as DDS…");
+                    icon: @image-url("icons/menu/image.svg");
+                    activated => { root.action("extract-as:dds"); }
+                }
+                if root.offer-xml: MenuItem {
+                    title: @tr("Metadata as XML…");
+                    icon: @image-url("icons/menu/export.svg");
+                    activated => { root.action("extract-as:xml"); }
+                }
+                if root.offer-models: MenuItem {
+                    title: @tr("Models as glTF…");
+                    icon: @image-url("icons/menu/export.svg");
+                    activated => { root.action("extract-as:glb"); }
+                }
+                if root.offer-textures && root.offer-xml: MenuItem {
+                    title: @tr("Everything that can be converted…");
+                    icon: @image-url("icons/menu/export.svg");
+                    activated => { root.action("extract-as:all"); }
+                }
             }
             if item.is-model: MenuItem {
                 title: @tr("Export glTF…");
@@ -602,6 +739,13 @@ component FileItem inherits Rectangle {
                 icon: @image-url("icons/menu/trash.svg");
                 enabled: root.can-edit;
                 activated => { root.action("uninstall"); }
+            }
+            if item.can-duplicate && !root.archive-mode: MenuSeparator { }
+            if item.can-duplicate: MenuItem {
+                title: @tr("Duplicate to {} folder", root.overlay-folder);
+                icon: @image-url("icons/menu/copy.svg");
+                enabled: root.can-edit;
+                activated => { root.action("duplicate"); }
             }
             MenuSeparator { }
             if root.wide-kind: MenuItem {
@@ -783,6 +927,30 @@ component ModelControls inherits TouchArea {
 }
 
 // Modal dialog: dims the window, closes with Escape (when closable).
+// One place the drop dialog can copy to: what it is, its path, and a note (files replaced, or why not).
+component DropTarget inherits VerticalLayout {
+    in property <string> label;
+    in property <string> path;
+    in property <string> note;
+    in property <bool> ok;
+    spacing: Theme.space-xs;
+    Text {
+        text: root.label;
+        font-weight: 600;
+        color: root.ok ? Theme.text : Theme.text-muted;
+    }
+    Text {
+        text: root.path;
+        overflow: elide;
+        color: root.ok ? Theme.text : Theme.text-faint;
+    }
+    if root.note != "": Text {
+        text: root.note;
+        wrap: word-wrap;
+        color: root.ok ? Theme.warning : Theme.text-faint;
+    }
+}
+
 component Dialog inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
@@ -1048,6 +1216,13 @@ export component AppWindow inherits Window {
     in property <bool> suggest-pending;
     // Icon of the rows: "model" for suggested models, "audio" for a container's sounds.
     in property <string> suggest-icon: "model";
+    // An audio data file (.rel): its entries as a list to search, and the picked entry's content.
+    in property <bool> audio-data-mode;
+    in property <[ClipRow]> audio-data-rows;
+    in property <string> audio-data-title;
+    in property <int> audio-data-selected: -1;
+    in property <string> audio-data-detail;
+    in-out property <string> audio-data-query;
     // Sound preview: waveform in the preview area, player controls above it.
     in property <bool> audio-mode;
     // The audio controls play a video (audio-mode is set too).
@@ -1103,6 +1278,10 @@ export component AppWindow inherits Window {
     in property <float> preview-progress: -1;
     in property <string> preview-progress-text;
     in-out property <bool> shortcuts-visible;
+    // Legend dialog (Help → Legend…): marks, Info words, icons and file types.
+    in-out property <bool> legend-visible;
+    in property <[LegendRow]> legend-rows;
+    in-out property <string> legend-filter;
     // About dialog: version, licence notice, credits (NOTICE.md sections:
     // key = title, value = text) and the third-party crates.
     in-out property <bool> about-visible;
@@ -1147,6 +1326,17 @@ export component AppWindow inherits Window {
     callback tree-activate(int);
     callback tree-action(int, string);
     callback file-select(int);
+    // Ctrl+click (false) or Shift+click (true) on a row: selects several rows.
+    callback file-mark(int, bool);
+    callback mark-all();
+    // How many rows are selected together (0: only the one in `file-selected`), and whether
+    // "Extract as" has textures / metadata among them.
+    in property <int> marked-count;
+    in property <bool> marked-textures;
+    in property <bool> marked-xml;
+    in property <bool> marked-models;
+    // "Extract as": `png`, `dds`, `xml` or `all`.
+    callback extract-as(string);
     callback file-open(int);
     callback row-action(int, string);
     callback sort-by(int);
@@ -1161,9 +1351,11 @@ export component AppWindow inherits Window {
     callback model-zoom(float);
     callback model-axis(int);
     callback suggestion-open(int);
+    callback audio-data-search(string);
+    callback audio-data-pick(int);
     callback model-resized();
     callback export-gltf();
-    // The game's whole map can be shown (GTA VI).
+    // The game's whole map can be shown (GTA VI, GTA V, GTA IV).
     in property <bool> has-world-map;
     callback open-world-map();
     callback open-player();
@@ -1183,8 +1375,23 @@ export component AppWindow inherits Window {
     callback archive-new-folder();
     callback archive-delete();
     callback files-dropped(data-transfer);
+    // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
+    in-out property <bool> drop-visible;
+    in property <string> drop-title;
+    in property <string> drop-names;
+    in property <string> drop-here-path;
+    in property <string> drop-here-note;
+    in property <bool> drop-here-ok;
+    in property <string> drop-mods-path;
+    in property <string> drop-mods-note;
+    in property <bool> drop-mods-ok;
+    callback drop-copy(bool);
+    // The folder tree offers "Duplicate to mods folder" on archives.
+    in property <bool> tree-duplicate;
     callback undo();
     callback install-oiv();
+    // Shows the game folder in the system's file manager.
+    callback open-game-folder();
     callback oiv-confirm();
     callback show-history();
     callback uninstall-group();
@@ -1192,6 +1399,8 @@ export component AppWindow inherits Window {
     callback texture-replace();
     // Import a natives.json for script disassembly.
     callback load-natives();
+    callback legend-open();
+    callback legend-filter-edited(string);
     callback about-open();
     callback about-filter-edited(string);
     callback about-select(int);
@@ -1205,7 +1414,12 @@ export component AppWindow inherits Window {
     callback setup-browse-game();
     callback setup-game-dir-edited();
     callback setup-browse-magic();
+    callback setup-download-magic();
+    /// The question before downloading CodeWalker's key blob is shown.
+    in-out property <bool> setup-magic-ask;
     callback setup-pick-detected(string);
+    /// The detected install that matches the game directory ("" if none).
+    in-out property <string> setup-detected-value;
     callback setup-run();
     callback setup-leave();
     callback theme-changed(int);
@@ -1248,6 +1462,8 @@ export component AppWindow inherits Window {
     // Search and filter fields, folded into a button until used.
     in-out property <bool> search-open;
     in-out property <string> search-text;
+    // The query of the search results on show ("" when the list is not a search).
+    in property <string> search-shown;
     property <int> search-focus-tick;
     in-out property <bool> filter-open;
     property <int> filter-focus-tick;
@@ -1274,6 +1490,13 @@ export component AppWindow inherits Window {
     in property <string> settings-game-dir;
     callback edit-mode-changed(bool);
     callback history-window-changed(bool);
+    // Whether a game archive is copied once before it is changed in place.
+    in-out property <bool> keep-originals: true;
+    callback keep-originals-changed(bool);
+    // Linux: open the window on X11 instead of Wayland, where files dropped from other applications arrive.
+    in property <bool> x11-offered;
+    in-out property <bool> x11-for-drops;
+    callback x11-for-drops-changed(bool);
     callback quit();
 
     preview-area-width: preview-area.width;
@@ -1382,6 +1605,19 @@ export component AppWindow inherits Window {
         root.filter-focus-tick += 1;
     }
 
+    // The × of the search field: folds it and clears the text (shown results stay).
+    public function close-search() {
+        root.search-text = "";
+        root.search-open = false;
+    }
+
+    // The × of the filter field and Escape in it: shows the whole list again and folds.
+    public function close-filter() {
+        root.filter = "";
+        root.filter-edited("");
+        root.filter-open = false;
+    }
+
     // Selections made by the app (opening a path, Back, sorting, …) are kept in view too.
     changed file-selected => {
         root.reveal-row(root.file-selected);
@@ -1432,6 +1668,39 @@ export component AppWindow inherits Window {
                 enabled: root.can-extract && !root.busy;
                 activated => { root.extract-selected(); }
             }
+            Menu {
+                title: @tr("Extract as");
+                MenuItem {
+                    title: @tr("Textures as PNG…");
+                    icon: @image-url("icons/menu/image.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("png"); }
+                }
+                MenuItem {
+                    title: @tr("Textures as DDS…");
+                    icon: @image-url("icons/menu/image.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("dds"); }
+                }
+                MenuItem {
+                    title: @tr("Metadata as XML…");
+                    icon: @image-url("icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("xml"); }
+                }
+                MenuItem {
+                    title: @tr("Models as glTF…");
+                    icon: @image-url("icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("glb"); }
+                }
+                MenuItem {
+                    title: @tr("Everything that can be converted…");
+                    icon: @image-url("icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("all"); }
+                }
+            }
             MenuItem {
                 title: @tr("Export glTF…");
                 icon: @image-url("icons/menu/export.svg");
@@ -1445,6 +1714,10 @@ export component AppWindow inherits Window {
                 activated => { root.save-png(); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Open game folder in file manager");
+                activated => { root.open-game-folder(); }
+            }
             MenuItem {
                 title: @tr("Switch game…");
                 enabled: root.games.length > 0;
@@ -1697,6 +1970,10 @@ export component AppWindow inherits Window {
                 activated => { root.shortcuts-visible = true; }
             }
             MenuItem {
+                title: @tr("Legend…");
+                activated => { root.legend-open(); }
+            }
+            MenuItem {
                 title: @tr("Load native names…");
                 activated => { root.load-natives(); }
             }
@@ -1818,7 +2095,8 @@ export component AppWindow inherits Window {
                 if !root.search-open: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/search.svg");
-                    label: @tr("Search names, hashes, text… (Ctrl+F)");
+                    tint: root.search-shown != "" ? Theme.accent : Theme.text;
+                    label: root.search-shown != "" ? @tr("Results for \"{}\" — click to search again (Ctrl+F)", root.search-shown) : @tr("Search names, hashes, text… (Ctrl+F)");
                     clicked => { root.open-search(); }
                 }
                 if root.search-open: Rectangle {
@@ -1830,7 +2108,8 @@ export component AppWindow inherits Window {
                             activated => { root.search-open = false; }
                         }
                         search-edit := LineEdit {
-                            width: parent.width;
+                            x: 0px;
+                            width: parent.width - 30px;
                             height: parent.height;
                             text <=> root.search-text;
                             placeholder-text: @tr("Search names, hashes, text…");
@@ -1845,6 +2124,13 @@ export component AppWindow inherits Window {
                                     root.search-open = false;
                                 }
                             }
+                        }
+                        IconButton {
+                            x: parent.width - self.width;
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/close.svg");
+                            label: @tr("Close the search");
+                            clicked => { root.close-search(); }
                         }
                     }
                 }
@@ -1979,6 +2265,9 @@ export component AppWindow inherits Window {
                         for row[i] in root.tree: TreeItem {
                             item: row;
                             selected: i == root.tree-selected;
+                            duplicable: root.tree-duplicate;
+                            can-edit: root.can-edit;
+                            overlay-folder: root.overlay-folder;
                             toggle => { root.tree-toggle(i); }
                             activate => { root.tree-activate(i); }
                             action(a) => { root.tree-action(i, a); }
@@ -2031,14 +2320,11 @@ export component AppWindow inherits Window {
                         FocusScope {
                             KeyBinding {
                                 keys: @keys(Escape);
-                                activated => {
-                                    root.filter = "";
-                                    root.filter-edited("");
-                                    root.filter-open = false;
-                                }
+                                activated => { root.close-filter(); }
                             }
                             filter-edit := LineEdit {
-                                width: parent.width;
+                                x: 0px;
+                                width: parent.width - 30px;
                                 height: parent.height;
                                 text <=> root.filter;
                                 placeholder-text: @tr("Filter this list");
@@ -2056,6 +2342,13 @@ export component AppWindow inherits Window {
                                         root.filter-open = false;
                                     }
                                 }
+                            }
+                            IconButton {
+                                x: parent.width - self.width;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("icons/close.svg");
+                                label: @tr("Clear the filter");
+                                clicked => { root.close-filter(); }
                             }
                         }
                     }
@@ -2363,9 +2656,13 @@ export component AppWindow inherits Window {
                                 keys: @keys(Delete);
                                 activated => { root.delete-selected(); }
                             }
+                            KeyBinding {
+                                keys: @keys(Control + A);
+                                activated => { root.mark-all(); }
+                            }
                             list-box := Rectangle {
+                                // Any place: the drop dialog says what can be copied where.
                                 drop := DropArea {
-                                    enabled: root.archive-mode && root.can-edit;
                                     can-drop(event) => { return DragAction.copy; }
                                     dropped(event) => {
                                         root.files-dropped(event.data);
@@ -2381,15 +2678,24 @@ export component AppWindow inherits Window {
                                         size-width: root.col-size-width;
                                         info-width: root.col-info-width;
                                         odd: Math.mod(i, 2) == 1;
-                                        selected: i == root.file-selected;
+                                        selected: root.marked-count > 0 ? row.marked : i == root.file-selected;
+                                        marked-count: root.marked-count;
+                                        marked-textures: root.marked-textures;
+                                        marked-xml: root.marked-xml;
+                                        marked-models: root.marked-models;
                                         focused: list-scope.has-focus;
                                         archive-mode: root.archive-mode;
                                         texture-mode: root.texture-mode;
                                         history-mode: root.history-mode;
                                         can-edit: root.can-edit;
+                                        overlay-folder: root.overlay-folder;
                                         select => {
                                             list-scope.focus();
                                             root.file-select(i);
+                                        }
+                                        mark(range) => {
+                                            list-scope.focus();
+                                            root.file-mark(i, range);
                                         }
                                         open => { root.file-open(i); }
                                         action(a) => {
@@ -2415,15 +2721,24 @@ export component AppWindow inherits Window {
                                                 height: parent.height - 4px;
                                                 tile-icon: root.tile-icon;
                                                 item: root.files[i];
-                                                selected: i == root.file-selected;
+                                                selected: root.marked-count > 0 ? root.files[i].marked : i == root.file-selected;
+                                                marked-count: root.marked-count;
+                                                marked-textures: root.marked-textures;
+                                                marked-xml: root.marked-xml;
+                                        marked-models: root.marked-models;
                                                 focused: list-scope.has-focus;
                                                 archive-mode: root.archive-mode;
                                                 texture-mode: root.texture-mode;
                                                 history-mode: root.history-mode;
                                                 can-edit: root.can-edit;
+                                                overlay-folder: root.overlay-folder;
                                                 select => {
                                                     list-scope.focus();
                                                     root.file-select(i);
+                                                }
+                                                mark(range) => {
+                                                    list-scope.focus();
+                                                    root.file-mark(i, range);
                                                 }
                                                 open => { root.file-open(i); }
                                                 action(a) => {
@@ -2456,7 +2771,7 @@ export component AppWindow inherits Window {
                                         text: root.filter != "" ? @tr("Clear the filter to see all items.")
                                             : root.search-mode ? @tr("Try another term, a hash such as 0xB779A091, or search all languages.")
                                             : root.history-mode ? @tr("Changes you make to archives and installed packages appear here and can be undone.")
-                                            : root.archive-mode ? @tr("Import files or drop them here.") : "";
+                                            : root.archive-mode ? @tr("Import files or drop them here.") : @tr("Drop files here to copy them.");
                                     }
                                 }
                             }
@@ -2881,7 +3196,71 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    if !root.has-image && root.preview-text == "" && !root.preview-loading && !root.suggest-pending && root.suggestions.length == 0: Text {
+                    if root.audio-data-mode: VerticalLayout {
+                        padding: Theme.space-m;
+                        spacing: Theme.space-s;
+                        LineEdit {
+                            text <=> root.audio-data-query;
+                            placeholder-text: @tr("Search the entries by name, type or hash");
+                            accessible-label: @tr("Search the entries by name, type or hash");
+                            edited(text) => { root.audio-data-search(text); }
+                        }
+                        Text {
+                            text: root.audio-data-title;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            min-height: 80px;
+                            for m[i] in root.audio-data-rows: Rectangle {
+                                height: 36px;
+                                border-radius: Theme.radius-s;
+                                background: i == root.audio-data-selected ? Theme.accent-subtle : data-ta.has-hover ? Theme.hover : transparent;
+                                data-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.audio-data-pick(i); }
+                                }
+                                VerticalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    alignment: center;
+                                    Text {
+                                        text: m.name;
+                                        overflow: elide;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: m.info;
+                                        font-size: Theme.font-small;
+                                        overflow: elide;
+                                        color: Theme.text-faint;
+                                    }
+                                }
+                            }
+                        }
+                        if root.audio-data-detail != "": Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 80px;
+                            border-radius: Theme.radius-s;
+                            background: Theme.surface;
+                            ScrollView {
+                                content-width: max(self.visible-width, data-detail.preferred-width + 16px);
+                                content-height: max(self.visible-height, data-detail.preferred-height + 16px);
+                                data-detail := Text {
+                                    x: 8px;
+                                    y: 8px;
+                                    text: root.audio-data-detail;
+                                    font-family: root.mono-font;
+                                    font-size: 12px * Theme.text-scale;
+                                    wrap: no-wrap;
+                                    color: Theme.text;
+                                }
+                            }
+                        }
+                    }
+                    if !root.has-image && !root.audio-data-mode && root.preview-text == "" && !root.preview-loading && !root.suggest-pending && root.suggestions.length == 0: Text {
                         width: parent.width - 2 * Theme.space-xl;
                         horizontal-alignment: center;
                         wrap: word-wrap;
@@ -3087,6 +3466,72 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Files dropped on the file list: copy them here or to the overlay folder.
+    if root.drop-visible: Dialog {
+        title: root.drop-title;
+        subtitle: root.drop-names;
+        panel-width: 600px;
+        panel-height: 420px;
+        close => { root.drop-visible = false; }
+        DropTarget {
+            label: @tr("Here");
+            path: root.drop-here-path;
+            note: root.drop-here-note;
+            ok: root.drop-here-ok;
+        }
+        DropTarget {
+            label: @tr("In the {} folder (the game loads it instead of its own file)", root.overlay-folder);
+            path: root.drop-mods-path;
+            note: root.drop-mods-note;
+            ok: root.drop-mods-ok;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        if !root.edit-mode: Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.accent-subtle;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-m;
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    text: @tr("Copying needs edit mode.");
+                    color: Theme.text;
+                }
+                Button {
+                    text: @tr("Unlock editing…");
+                    icon: @image-url("icons/unlock.svg");
+                    colorize-icon: true;
+                    clicked => { root.unlock-visible = true; }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.drop-visible = false; }
+            }
+            Button {
+                text: @tr("Copy here");
+                primary: !root.drop-mods-ok;
+                enabled: root.drop-here-ok && root.can-edit;
+                clicked => { root.drop-copy(false); }
+            }
+            Button {
+                text: @tr("Copy to the {} folder", root.overlay-folder);
+                primary: root.drop-mods-ok;
+                enabled: root.drop-mods-ok && root.can-edit;
+                clicked => { root.drop-copy(true); }
+            }
+        }
+    }
+
     // Text prompt (rename, new folder)
     if root.prompt-visible: Dialog {
         title: root.prompt-title;
@@ -3167,6 +3612,83 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             vertical-stretch: 1;
+        }
+    }
+
+    // Legend: what the marks, the Info words, the icons and the file types mean.
+    if root.legend-visible: Dialog {
+        title: @tr("Legend");
+        subtitle: @tr("What the marks, abbreviations, icons and file types in the list mean");
+        panel-width: 760px;
+        panel-height: 640px;
+        close => { root.legend-visible = false; }
+        LineEdit {
+            placeholder-text: @tr("Filter the legend");
+            accessible-label: @tr("Filter the legend");
+            text <=> root.legend-filter;
+            edited(t) => { root.legend-filter-edited(t); }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                for row in root.legend-rows: Rectangle {
+                    VerticalLayout {
+                        if row.level == 1: Text {
+                            text: row.word;
+                            font-size: Theme.font-title;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                        if row.level == 2: Text {
+                            text: row.word;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        if row.level == 0: HorizontalLayout {
+                            spacing: Theme.space-m;
+                            Rectangle {
+                                width: 28px;
+                                if row.mark > 0: Rectangle {
+                                    x: 4px;
+                                    y: 4px;
+                                    width: 6px;
+                                    height: 20px;
+                                    border-radius: 2px;
+                                    background: Theme.mark-color(row.mark);
+                                }
+                                if row.icon != "": FormatIcon {
+                                    name: row.icon;
+                                    tint: row.tint;
+                                    container: row.container;
+                                }
+                            }
+                            VerticalLayout {
+                                width: 190px;
+                                alignment: start;
+                                Text {
+                                    text: row.word;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    color: Theme.text;
+                                }
+                                if row.detail != "": Text {
+                                    text: row.detail;
+                                    font-size: Theme.font-small;
+                                    wrap: word-wrap;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: row.meaning;
+                                wrap: word-wrap;
+                                color: Theme.text;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -3630,6 +4152,22 @@ export component AppWindow inherits Window {
                                 root.history-window-changed(self.checked);
                             }
                         }
+                        if root.x11-offered: CheckBox {
+                            text: @tr("Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)");
+                            checked: root.x11-for-drops;
+                            toggled => {
+                                root.x11-for-drops = self.checked;
+                                root.x11-for-drops-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
+                            checked: root.keep-originals;
+                            toggled => {
+                                root.keep-originals = self.checked;
+                                root.keep-originals-changed(self.checked);
+                            }
+                        }
                         CheckBox {
                             text: @tr("Show the game as it sees itself with mods (mods overlay)");
                             enabled: root.mods-available;
@@ -3776,7 +4314,7 @@ export component AppWindow inherits Window {
     if root.setup-visible: Dialog {
         title: @tr("Set up OpenRAGE");
         panel-width: 660px;
-        panel-height: 520px;
+        panel-height: 600px;
         closable: root.setup-can-cancel && !root.setup-running;
         close => { root.setup-visible = false; }
         Image {
@@ -3799,6 +4337,7 @@ export component AppWindow inherits Window {
             ComboBox {
                 horizontal-stretch: 1;
                 model: root.setup-detected;
+                current-value <=> root.setup-detected-value;
                 selected(value) => { root.setup-pick-detected(value); }
             }
         }
@@ -3826,10 +4365,19 @@ export component AppWindow inherits Window {
         }
         VerticalLayout {
             spacing: Theme.space-xs;
-            Text {
-                text: @tr("Key blob (only needed for GTA V Enhanced)");
-                font-weight: 600;
-                color: Theme.text;
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Text {
+                    text: @tr("Key blob");
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("only for GTA V Enhanced and some GTA V Legacy updates");
+                    overflow: elide;
+                    color: Theme.text-muted;
+                }
             }
             HorizontalLayout {
                 spacing: Theme.space-s;
@@ -3843,10 +4391,18 @@ export component AppWindow inherits Window {
                     text: @tr("Browse…");
                     clicked => { root.setup-browse-magic(); }
                 }
+                Button {
+                    text: @tr("Download…");
+                    accessible-label: @tr("Download magic.dat from CodeWalker");
+                    enabled: !root.setup-running;
+                    clicked => { root.setup-magic-ask = true; }
+                }
             }
         }
         Rectangle {
             vertical-stretch: 1;
+            min-height: 72px;
+            clip: true;
             background: Theme.surface-raised;
             border-radius: Theme.radius;
             Text {
@@ -3885,6 +4441,37 @@ export component AppWindow inherits Window {
             }
         }
     }
+
+    // Asks before downloading CodeWalker's key blob; shown above the setup dialog.
+    if root.setup-visible && root.setup-magic-ask: Dialog {
+        title: @tr("Download the key blob?");
+        subtitle: @tr("magic.dat from the CodeWalker project on GitHub");
+        panel-width: 480px;
+        panel-height: 270px;
+        close => { root.setup-magic-ask = false; }
+        Text {
+            vertical-stretch: 1;
+            wrap: word-wrap;
+            color: Theme.text;
+            text: @tr("OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds Rockstar's archive keys in obfuscated form and opens GTA V Legacy and Enhanced. It is saved in OpenRAGE's settings folder and only used on this computer.");
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.setup-magic-ask = false; }
+            }
+            Button {
+                text: @tr("Download");
+                primary: true;
+                clicked => {
+                    root.setup-magic-ask = false;
+                    root.setup-download-magic();
+                }
+            }
+        }
+    }
 }
 
 // Separate window showing a model (orbit) or an image; opened by double-click.
@@ -3911,6 +4498,9 @@ export component ViewerWindow inherits Window {
     in-out property <bool> show-info: true;
     // First-person camera (WASD + mouse) instead of orbiting.
     in property <bool> fly-mode;
+    // The floor grid (XY plane) and the X, Y and Z axes around the model.
+    in-out property <bool> show-grid: true;
+    callback grid-toggled(bool);
     // How fast the camera flies.
     in property <string> fly-speed;
     in property <[PartRow]> parts;
@@ -4039,6 +4629,16 @@ export component ViewerWindow inherits Window {
                         }
                     }
                     if root.model-mode: Button {
+                        text: @tr("Grid");
+                        checkable: true;
+                        checked: root.show-grid;
+                        clicked => {
+                            root.show-grid = self.checked;
+                            root.grid-toggled(self.checked);
+                            scope.focus();
+                        }
+                    }
+                    if root.model-mode: Button {
                         text: @tr("Reset view");
                         clicked => { root.reset-view(); }
                     }
@@ -4127,6 +4727,14 @@ export component ViewerWindow inherits Window {
                             if root.model-mode: MenuItem {
                                 title: @tr("View from above");
                                 activated => { root.look-along(2); }
+                            }
+                            if root.model-mode: MenuItem {
+                                title: root.show-grid ? @tr("Hide grid and axes") : @tr("Show grid and axes");
+                                activated => {
+                                    root.show-grid = !root.show-grid;
+                                    root.grid-toggled(root.show-grid);
+                                    scope.focus();
+                                }
                             }
                             if root.model-mode: MenuItem {
                                 title: root.fly-mode ? @tr("Orbit camera") : @tr("Fly camera");
@@ -4872,7 +5480,33 @@ export component XmlWindow inherits Window {
     in property <[XmlNodeRow]> nodes;
     in-out property <int> selected-node: -1;
     in property <string> node-title;
-    in property <[InfoRow]> fields;
+    in property <[XmlField]> fields;
+    // A field's link: "open", "show-in-folder" or "search".
+    callback field-action(int, string);
+    // What the file describes: a title and key figures, under the header.
+    in property <string> overview-title;
+    in property <[InfoRow]> overview-facts;
+    // The selected node is a list of structures of one kind: it can be shown as a table.
+    in property <bool> table-available;
+    in-out property <bool> table-open;
+    in property <string> table-title;
+    in property <string> table-count;
+    in property <[XmlColumn]> table-columns;
+    in property <[XmlTableRow]> table-rows;
+    in-out property <int> table-sort-column: -1;
+    in-out property <bool> table-sort-descending;
+    in-out property <int> table-selected: -1;
+    in-out property <string> table-filter;
+    property <length> table-column-width: 160px;
+    property <length> table-number-width: 56px;
+    property <length> table-row-width: Theme.space-s + root.table-number-width + root.table-columns.length * root.table-column-width;
+    callback open-table();
+    callback table-sort(int);
+    callback table-filter-edited(string);
+    // Selects the item of a row in the tree.
+    callback table-select(int);
+    // A cell's link: (row, column, "open" / "show-in-folder" / "search").
+    callback table-cell-action(int, int, string);
     in property <[XmlLine]> lines;
     in property <string> status;
     // Cutscenes (.cut): a tab with the cast.
@@ -4907,6 +5541,12 @@ export component XmlWindow inherits Window {
         root.tab = 1;
         root.marked-line = line;
         xml-list.content-y = -max(0px, (line - 3) * 18px);
+    }
+
+    // Scrolls the tree so that `row` is near the top.
+    public function reveal-node(row: int) {
+        root.tab = 0;
+        tree-list.content-y = -max(0px, (row - 3) * Theme.row-height);
     }
 
     changed theme-mode => { root.apply-theme(); }
@@ -4976,6 +5616,38 @@ export component XmlWindow inherits Window {
                 }
             }
         }
+        // What the file describes, in a few figures.
+        if root.overview-facts.length > 0: Rectangle {
+            background: Theme.surface;
+            VerticalLayout {
+                padding-left: Theme.space-l;
+                padding-right: Theme.space-l;
+                padding-bottom: Theme.space-s;
+                spacing: 2px;
+                Text {
+                    text: root.overview-title;
+                    font-weight: 600;
+                    overflow: elide;
+                    color: Theme.text;
+                }
+                for f in root.overview-facts: HorizontalLayout {
+                    spacing: Theme.space-m;
+                    Text {
+                        width: 180px;
+                        text: f.key;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                    }
+                    InfoValue {
+                        horizontal-stretch: 1;
+                        text: f.value;
+                        font-size: Theme.font-small;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
         Rectangle {
             height: 1px;
             background: Theme.border;
@@ -5008,14 +5680,17 @@ export component XmlWindow inherits Window {
                                 clicked => { root.expand-all(false); }
                             }
                         }
-                        ListView {
+                        tree-list := ListView {
                             vertical-stretch: 1;
                             for n[i] in root.nodes: Rectangle {
                                 height: Theme.row-height;
                                 border-radius: Theme.radius-s;
                                 background: i == root.selected-node ? Theme.selection : row-ta.has-hover ? Theme.hover : transparent;
                                 row-ta := TouchArea {
-                                    clicked => { root.select(i); }
+                                    clicked => {
+                                        root.table-open = false;
+                                        root.select(i);
+                                    }
                                     double-clicked => {
                                         if (n.expandable) {
                                             root.toggle(i);
@@ -5094,16 +5769,27 @@ export component XmlWindow inherits Window {
                         dragged(d) => { root.tree-width = max(200px, min(root.width - 300px, root.tree-width + d)); }
                     }
                     // Fields of the selected node
-                    VerticalLayout {
+                    if !root.table-open: VerticalLayout {
                         horizontal-stretch: 1;
                         padding: Theme.space-l;
                         spacing: Theme.space-s;
-                        Text {
-                            text: root.node-title;
-                            font-size: Theme.font-title;
-                            font-weight: 600;
-                            overflow: elide;
-                            color: Theme.text;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.node-title;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            if root.table-available: Button {
+                                text: @tr("Show as table");
+                                icon: @image-url("icons/view-list.svg");
+                                colorize-icon: true;
+                                clicked => { root.open-table(); }
+                            }
                         }
                         if root.fields.length == 0: Text {
                             text: @tr("No values of its own — open it in the tree to see what it contains.");
@@ -5113,7 +5799,7 @@ export component XmlWindow inherits Window {
                         ListView {
                             vertical-stretch: 1;
                             for f[i] in root.fields: Rectangle {
-                                height: max(Theme.row-height, value-text.preferred-height + 8px);
+                                height: max(Theme.row-height, value-column.preferred-height + 8px);
                                 background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
                                 HorizontalLayout {
                                     padding-left: Theme.space-s;
@@ -5126,15 +5812,51 @@ export component XmlWindow inherits Window {
                                         overflow: elide;
                                         color: Theme.text-muted;
                                     }
-                                    value-text := InfoValue {
+                                    value-column := VerticalLayout {
                                         horizontal-stretch: 1;
-                                        text: f.value;
-                                        vertical-alignment: center;
-                                        color: Theme.text;
+                                        alignment: center;
+                                        InfoValue {
+                                            text: f.value;
+                                            color: f.link != "" ? Theme.accent : Theme.text;
+                                        }
+                                        // What the value means, the hash behind a name, …
+                                        if f.note != "": Text {
+                                            text: f.note;
+                                            font-size: Theme.font-small;
+                                            wrap: word-wrap;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                    if f.link != "": Rectangle {
+                                        width: 100px;
+                                        Button {
+                                            y: (parent.height - self.height) / 2;
+                                            width: parent.width;
+                                            text: f.can-open ? @tr("Open") : @tr("Search");
+                                            icon: f.can-open ? @image-url("icons/open.svg") : @image-url("icons/search.svg");
+                                            colorize-icon: true;
+                                            clicked => { root.field-action(i, f.can-open ? "open" : "search"); }
+                                        }
                                     }
                                 }
                                 ContextMenuArea {
                                     Menu {
+                                        if f.can-open: MenuItem {
+                                            title: @tr("Open {}", f.link);
+                                            icon: @image-url("icons/menu/open.svg");
+                                            activated => { root.field-action(i, "open"); }
+                                        }
+                                        if f.can-open: MenuItem {
+                                            title: @tr("Show in folder");
+                                            icon: @image-url("icons/menu/folder.svg");
+                                            activated => { root.field-action(i, "show-in-folder"); }
+                                        }
+                                        if f.link != "": MenuItem {
+                                            title: @tr("Search for this name");
+                                            icon: @image-url("icons/menu/search.svg");
+                                            activated => { root.field-action(i, "search"); }
+                                        }
+                                        if f.link != "": MenuSeparator { }
                                         MenuItem {
                                             title: @tr("Copy value");
                                             icon: @image-url("icons/menu/copy.svg");
@@ -5149,6 +5871,145 @@ export component XmlWindow inherits Window {
                                             title: @tr("Copy name and value");
                                             icon: @image-url("icons/menu/copy.svg");
                                             activated => { root.copy-text(f.key + ": " + f.value); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // The selected list as a table: a row per item, a column per field.
+                    if root.table-open: VerticalLayout {
+                        horizontal-stretch: 1;
+                        padding: Theme.space-l;
+                        spacing: Theme.space-s;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.table-title;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            Button {
+                                text: @tr("Show fields");
+                                icon: @image-url("icons/text.svg");
+                                colorize-icon: true;
+                                clicked => { root.table-open = false; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: @tr("Filter the rows");
+                                text <=> root.table-filter;
+                                edited(t) => { root.table-filter-edited(t); }
+                            }
+                            Text {
+                                text: root.table-count;
+                                vertical-alignment: center;
+                                font-size: Theme.font-small;
+                                color: Theme.text-muted;
+                            }
+                        }
+                        // The header scrolls sideways with the rows.
+                        Rectangle {
+                            height: Theme.row-height;
+                            clip: true;
+                            HorizontalLayout {
+                                x: table-list.content-x;
+                                width: root.table-row-width;
+                                padding-left: Theme.space-s;
+                                Text {
+                                    width: root.table-number-width;
+                                    text: "#";
+                                    font-size: Theme.font-small;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    color: Theme.text-muted;
+                                }
+                                for c[ci] in root.table-columns: HeaderCell {
+                                    width: root.table-column-width;
+                                    label: c.title;
+                                    active: root.table-sort-column == ci;
+                                    descending: root.table-sort-descending;
+                                    clicked => { root.table-sort(ci); }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        table-list := ListView {
+                            vertical-stretch: 1;
+                            for r[i] in root.table-rows: Rectangle {
+                                min-width: root.table-row-width;
+                                height: Theme.row-height;
+                                background: i == root.table-selected ? Theme.selection : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                                TouchArea {
+                                    clicked => { root.table-select(i); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: Theme.space-s;
+                                    alignment: start;
+                                    Text {
+                                        width: root.table-number-width;
+                                        text: r.number;
+                                        font-size: Theme.font-small;
+                                        vertical-alignment: center;
+                                        color: i == root.table-selected ? Theme.selection-text : Theme.text-faint;
+                                    }
+                                    for c[ci] in r.cells: Rectangle {
+                                        width: root.table-column-width;
+                                        Text {
+                                            x: 0;
+                                            width: parent.width - Theme.space-s;
+                                            text: c.text;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                            color: c.link != "" ? Theme.accent : i == root.table-selected ? Theme.selection-text : Theme.text;
+                                        }
+                                        TouchArea {
+                                            clicked => { root.table-select(i); }
+                                            double-clicked => {
+                                                if (c.can-open) {
+                                                    root.table-cell-action(i, ci, "open");
+                                                }
+                                            }
+                                        }
+                                        ContextMenuArea {
+                                            Menu {
+                                                if c.can-open: MenuItem {
+                                                    title: @tr("Open {}", c.link);
+                                                    icon: @image-url("icons/menu/open.svg");
+                                                    activated => { root.table-cell-action(i, ci, "open"); }
+                                                }
+                                                if c.can-open: MenuItem {
+                                                    title: @tr("Show in folder");
+                                                    icon: @image-url("icons/menu/folder.svg");
+                                                    activated => { root.table-cell-action(i, ci, "show-in-folder"); }
+                                                }
+                                                if c.link != "": MenuItem {
+                                                    title: @tr("Search for this name");
+                                                    icon: @image-url("icons/menu/search.svg");
+                                                    activated => { root.table-cell-action(i, ci, "search"); }
+                                                }
+                                                if c.link != "": MenuSeparator { }
+                                                MenuItem {
+                                                    title: @tr("Show in the tree");
+                                                    icon: @image-url("icons/menu/path.svg");
+                                                    activated => { root.table-select(i); }
+                                                }
+                                                MenuItem {
+                                                    title: @tr("Copy value");
+                                                    icon: @image-url("icons/menu/copy.svg");
+                                                    activated => { root.copy-text(c.text); }
+                                                }
+                                            }
                                         }
                                     }
                                 }

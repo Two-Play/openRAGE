@@ -24,10 +24,16 @@ pub(crate) enum Command {
         /// Game executable to scan (default: GTA5_Enhanced.exe or GTA5.exe in the game directory).
         #[arg(long)]
         exe: Option<PathBuf>,
-        /// CodeWalker key blob (magic.dat); required for GTA V Enhanced, whose
-        /// executable no longer contains the NG keys in plain form.
+        /// CodeWalker key blob (magic.dat); required when the executable does not
+        /// contain the NG keys in plain form: GTA V Enhanced, and some GTA V
+        /// Legacy updates.
         #[arg(long)]
         magic: Option<PathBuf>,
+        /// Download CodeWalker's key blob (magic.dat) from its GitHub repository
+        /// into OpenRAGE's settings folder and use it. OpenRAGE ships no keys:
+        /// this fetches them from CodeWalker, only when you ask for it.
+        #[arg(long, conflicts_with = "magic")]
+        download_magic: bool,
     },
     /// List a directory, an archive, or a directory inside an archive.
     Ls {
@@ -40,15 +46,23 @@ pub(crate) enum Command {
     },
     /// Show details about an archive or an entry.
     Info { path: String },
-    /// Extract a file or a whole directory/archive.
+    /// Extract files, directories or whole archives, optionally converting them on the way out.
     Extract {
-        path: String,
+        /// One or more virtual paths; they all go into the output directory.
+        #[arg(required = true)]
+        paths: Vec<String>,
         /// Output directory.
         #[arg(short, long, default_value = ".")]
         out: PathBuf,
-        /// Unpack nested archives into directories instead of writing them as .rpf files.
+        /// Unpack nested archives into directories instead of writing them as .rpf files
+        /// (one path, without --as).
         #[arg(long)]
         expand_archives: bool,
+        /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
+        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `all` (png, xml and
+        /// glb). Other files are written as they are.
+        #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
+        format: String,
     },
     /// Read and decode every entry to check that all archives can be processed.
     Verify {
@@ -382,13 +396,25 @@ pub(crate) enum Command {
         #[arg(long)]
         map: Option<f32>,
     },
-    /// List the sounds of an audio container (.awc) and optionally export them as WAV.
+    /// List the sounds of an audio container (.awc) and optionally export them as WAV,
+    /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
-        /// Virtual path of the .awc file.
+        /// Virtual path of the .awc or .rel file.
         path: String,
-        /// Export every sound into this folder as .wav.
+        /// Export every sound into this folder as .wav (.awc only).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
+        /// For a .rel file: list all its entries (name or hash, type, size).
+        #[arg(long, conflicts_with = "export")]
+        entries: bool,
+        /// For a .rel file: list the entries whose name, type or hash matches this text
+        /// (the name behind a hash is found by typing it).
+        #[arg(long, value_name = "TEXT", conflicts_with = "export")]
+        find: Option<String>,
+        /// For a .rel file: show what this entry holds (its name, `hash_XXXXXXXX` or `0xXXXXXXXX`):
+        /// its decoded fields, or its references and bytes.
+        #[arg(long, value_name = "NAME", conflicts_with_all = ["export", "entries", "find"])]
+        entry: Option<String>,
     },
     /// GTA VI: count the textures of a texture pool (.ttpf) and optionally export them as PNG.
     Ttpf {

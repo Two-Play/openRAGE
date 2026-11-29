@@ -3,6 +3,8 @@
 use crate::*;
 use std::fmt::Write;
 
+mod hit;
+
 const MAX_TEXT_BYTES: usize = 192 * 1024;
 const MAX_TEXT_LINES: usize = 4000;
 const MAX_HEX_BYTES: usize = 32 * 1024;
@@ -81,87 +83,162 @@ pub(crate) enum PreviewSource {
     },
 }
 
+/// What selecting a row found out, before the window is touched.
+struct Selected {
+    item: Item,
+    vpath: String,
+    source: Option<PreviewSource>,
+    keys: Option<Arc<GtaVKeys>>,
+    generation: u64,
+    /// A hit of a search: its row says why it matched, not what the file is.
+    search: bool,
+}
+
+/// What the preview of a selected item needs more than loading its contents.
+enum SpecialPreview {
+    ClipDictionary,
+    AudioContainer,
+    AudioData,
+    Sound,
+    Video,
+    Model,
+}
+
 pub(crate) fn select_row(ui: &AppWindow, row: usize) {
-    let Some((item, vpath, source, keys, generation)) = with_app(|a| {
-        let listing = a.listing.as_ref()?;
-        let idx = *a.visible.get(row)?;
-        a.selected = Some(idx);
-        let item = listing.items.get(idx)?.clone();
-        let source = match (&listing.location, item.entry) {
-            (Location::History, _) => None,
-            (_, None) if item.mark == Some(Mark::Removed) => {
-                // Removed by the mod: show the original.
-                let vpath = item.vpath.clone().unwrap_or_else(|| browser::join(&listing.vpath, &item.name));
-                a.game_dir.clone().map(|game_dir| PreviewSource::Virtual {
-                    game_dir,
-                    vpath,
-                    query: None,
-                    overlay: false,
-                })
-            }
-            (Location::Changes { .. }, _) => {
-                let vpath = item.vpath.clone().unwrap_or_default();
-                a.game_dir.clone().map(|game_dir| PreviewSource::Virtual {
-                    game_dir,
-                    vpath,
-                    query: None,
-                    overlay: true,
-                })
-            }
-            (Location::Search { query, .. }, _) => {
-                let vpath = item.vpath.clone().unwrap_or_default();
-                let query = (item.info == "text").then(|| match rage_index::parse_hash(query) {
-                    Some(h) => format!("0x{h:08X}"),
-                    None => query.clone(),
-                });
-                a.game_dir.clone().map(|game_dir| PreviewSource::Virtual { game_dir, vpath, query, overlay: false })
-            }
-            (Location::Textures { dict, .. }, _) => Some(PreviewSource::Texture(Arc::clone(dict), idx)),
-            (Location::Disk(dir), _) if item.kind == ItemKind::Archive => {
-                Some(PreviewSource::DiskArchive(dir.join(&item.name)))
-            }
-            (Location::Disk(dir), _) if item.kind == ItemKind::File => {
-                Some(PreviewSource::DiskFile(dir.join(&item.name)))
-            }
-            (Location::Archive(rpf, _), Some(id)) if item.kind != ItemKind::Dir => {
-                Some(PreviewSource::Entry(Arc::clone(rpf), id))
-            }
-            (Location::Rpf8(rpf, dir), _) if item.kind != ItemKind::Dir => {
-                rpf.find(&browser::join(dir, &item.name)).map(|i| PreviewSource::Rpf8(Arc::clone(rpf), i))
-            }
-            (Location::Rpf9(rpf, dir), _) if item.kind != ItemKind::Dir => rpf
-                .loaded()
-                .and_then(|entries| rpf.find(&entries, &browser::join(dir, &item.name)))
-                .map(|i| PreviewSource::Rpf9(Arc::clone(rpf), i)),
-            (Location::Gta4(a, dir), _) if item.kind != ItemKind::Dir => {
-                a.find_child(*dir, &item.name).map(|i| PreviewSource::Gta4(Arc::clone(a), i))
-            }
-            _ => None,
-        };
-        let generation = a.preview_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        let vpath = item.vpath.clone().unwrap_or_else(|| browser::join(&listing.vpath, &item.name));
-        Some((item, vpath, source, a.keys.clone(), generation))
-    }) else {
+    marks::drop_marks(ui);
+    let Some(sel) = with_app(|a| select_state(a, row)) else { return };
+    mark_selected(ui, row, &sel.item);
+    let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item) };
+    set_info(ui, &sel.item.name, &sel.vpath, &info, badges::icon(&sel.item.name, sel.item.kind));
+    reset_preview(ui);
+    // A hit or change is looked up in its folder first, which tells what it really is.
+    if matches!(sel.source, Some(PreviewSource::Virtual { .. })) {
+        start_hit_preview(ui, sel, info);
         return;
-    };
+    }
+    if let Some(special) = special_preview(&sel.item) {
+        show_special_preview(ui, special, sel.vpath, info, sel.generation);
+        return;
+    }
+    start_preview_load(ui, row, sel, info);
+}
+
+/// Remembers the selection and works out where the preview comes from.
+fn select_state(a: &mut App, row: usize) -> Option<Selected> {
+    let listing = a.listing.as_ref()?;
+    let idx = *a.visible.get(row)?;
+    a.selected = Some(idx);
+    let item = listing.items.get(idx)?.clone();
+    let source = preview_source(listing, &item, idx, &a.game_dir, a.overlay);
+    let search = matches!(listing.location, Location::Search { .. });
+    let generation = a.preview_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let vpath = item.vpath.clone().unwrap_or_else(|| browser::join(&listing.vpath, &item.name));
+    Some(Selected { item, vpath, source, keys: a.keys.clone(), generation, search })
+}
+
+fn virtual_source(
+    game_dir: &Option<PathBuf>,
+    vpath: String,
+    query: Option<String>,
+    overlay: bool,
+) -> Option<PreviewSource> {
+    game_dir.clone().map(|game_dir| PreviewSource::Virtual { game_dir, vpath, query, overlay })
+}
+
+fn preview_source(
+    listing: &Listing,
+    item: &Item,
+    idx: usize,
+    game_dir: &Option<PathBuf>,
+    overlay: bool,
+) -> Option<PreviewSource> {
+    match (&listing.location, item.entry) {
+        (Location::History, _) => None,
+        (_, None) if item.mark == Some(Mark::Removed) => {
+            // Removed by the mod: show the original.
+            let vpath = item.vpath.clone().unwrap_or_else(|| browser::join(&listing.vpath, &item.name));
+            virtual_source(game_dir, vpath, None, false)
+        }
+        (Location::Changes { .. }, _) => virtual_source(game_dir, item.vpath.clone().unwrap_or_default(), None, true),
+        (Location::Search { query, .. }, _) => {
+            let vpath = item.vpath.clone().unwrap_or_default();
+            let query = (item.info == legend::HIT_TEXT).then(|| match rage_index::parse_hash(query) {
+                Some(h) => format!("0x{h:08X}"),
+                None => query.clone(),
+            });
+            virtual_source(game_dir, vpath, query, overlay)
+        }
+        (Location::Textures { dict, .. }, _) => Some(PreviewSource::Texture(Arc::clone(dict), idx)),
+        (Location::Disk(dir), _) => disk_source(&modded_dir(listing, item, dir, game_dir, overlay), item),
+        (location, entry) => archive_source(location, entry, item),
+    }
+}
+
+/// Where a file of a disk folder really is: a file the mods folder replaces or adds is in its counterpart of the folder.
+fn modded_dir(listing: &Listing, item: &Item, dir: &Path, game_dir: &Option<PathBuf>, overlay: bool) -> PathBuf {
+    let from_mods = overlay && listing.origin != Origin::Mods && matches!(item.mark, Some(Mark::Replaced | Mark::New));
+    let counterpart = game_dir.as_deref().filter(|_| from_mods).and_then(|game| {
+        let mods = rage_mods::mods_dir(game)?;
+        vfs::find_case_insensitive(&mods, &listing.vpath).filter(|p| p.is_dir())
+    });
+    counterpart.unwrap_or_else(|| dir.to_path_buf())
+}
+
+fn disk_source(dir: &Path, item: &Item) -> Option<PreviewSource> {
+    match item.kind {
+        ItemKind::Archive => Some(PreviewSource::DiskArchive(dir.join(&item.name))),
+        ItemKind::File => Some(PreviewSource::DiskFile(dir.join(&item.name))),
+        _ => None,
+    }
+}
+
+fn archive_source(location: &Location, entry: Option<EntryId>, item: &Item) -> Option<PreviewSource> {
+    if item.kind == ItemKind::Dir {
+        return None;
+    }
+    match (location, entry) {
+        (Location::Archive(rpf, _), Some(id)) => Some(PreviewSource::Entry(Arc::clone(rpf), id)),
+        (Location::Rpf8(rpf, dir), _) => {
+            rpf.find(&browser::join(dir, &item.name)).map(|i| PreviewSource::Rpf8(Arc::clone(rpf), i))
+        }
+        (Location::Rpf9(rpf, dir), _) => rpf
+            .loaded()
+            .and_then(|entries| rpf.find(&entries, &browser::join(dir, &item.name)))
+            .map(|i| PreviewSource::Rpf9(Arc::clone(rpf), i)),
+        (Location::Gta4(a, dir), _) => a.find_child(*dir, &item.name).map(|i| PreviewSource::Gta4(Arc::clone(a), i)),
+        _ => None,
+    }
+}
+
+fn mark_selected(ui: &AppWindow, row: usize, item: &Item) {
     ui.set_file_selected(row as i32);
     with_app(|a| a.pending_viewer = false);
-    ui.set_image_viewable(is_viewable(&item));
+    ui.set_image_viewable(is_viewable(item));
     ui.set_can_extract(true);
     ui.set_texture_selected(item.kind == ItemKind::Texture);
     if with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::History))) {
         ui.set_history_group(item.info.clone().into());
     }
     ui.set_entry_selected(item.entry.is_some());
+}
 
-    let mut info = vec![kv("Type", badges::type_name(&item.name, item.kind)), kv("Size", human_size(item.size))];
+/// Type and size of an item.
+fn base_info(item: &Item) -> Meta {
+    vec![kv("Type", badges::type_name(&item.name, item.kind)), kv("Size", human_size(item.size))]
+}
+
+fn selection_info(item: &Item) -> Meta {
+    let mut info = base_info(item);
     if !item.info.is_empty() && item.kind != ItemKind::Sound {
         // Resources show their version ("v171"); other items a short note.
         let is_version = item.info.strip_prefix('v').is_some_and(|v| v.chars().all(|c| c.is_ascii_digit()));
         info.push(kv(if is_version { "Version" } else { "Details" }, &item.info));
     }
-    set_info(ui, &item.name, &vpath, &info, badges::icon(&item.name, item.kind));
-    // What was loading belongs to the row before.
+    info
+}
+
+/// Clears what was showing: it belongs to the row before.
+fn reset_preview(ui: &AppWindow) {
     ui.set_preview_loading(false);
     ui.set_preview_text(SharedString::new());
     ui.set_has_image(false);
@@ -175,6 +252,7 @@ pub(crate) fn select_row(ui: &AppWindow, row: usize) {
         a.sound = None;
         a.video = None;
     });
+    audiodata_ui::reset(ui);
     ui.set_suggestions(ModelRc::default());
     ui.set_suggest_title(SharedString::new());
     ui.set_suggest_pending(false);
@@ -184,101 +262,294 @@ pub(crate) fn select_row(ui: &AppWindow, row: usize) {
         a.suggest_awc.clear();
         a.suggest_pending = false;
     });
-    if is_clip_dictionary(&item) && item.mark != Some(Mark::Removed) {
-        show_clip_dictionary(ui, vpath.clone(), info);
-        return;
+}
+
+/// The preview a file gets for its type alone.
+fn file_preview(name: &str) -> Option<SpecialPreview> {
+    if browser::is_audio(name) {
+        Some(SpecialPreview::AudioContainer)
+    } else if openrage_app::audiodata::is_audio_data(name) {
+        Some(SpecialPreview::AudioData)
+    } else {
+        browser::is_video(name).then_some(SpecialPreview::Video)
     }
-    if browser::is_audio(&item.name) && item.kind == ItemKind::File && item.mark != Some(Mark::Removed) {
-        show_audio_container(ui, vpath.clone(), info, generation);
-        return;
+}
+
+fn special_preview(item: &Item) -> Option<SpecialPreview> {
+    let removed = item.mark == Some(Mark::Removed);
+    if is_clip_dictionary(item) && !removed {
+        return Some(SpecialPreview::ClipDictionary);
+    }
+    if item.kind == ItemKind::File
+        && !removed
+        && let Some(special) = file_preview(&item.name)
+    {
+        return Some(special);
     }
     if item.kind == ItemKind::Sound {
-        let awc = with_app(|a| match a.listing.as_ref().map(|l| &l.location) {
-            Some(Location::Audio { awc }) => Some(Arc::clone(awc)),
-            _ => None,
-        });
-        if let Some(awc) = awc {
-            let index = with_app(|a| a.selected).unwrap_or(0);
-            start_sound_preview(ui, awc, index, info, generation);
+        return Some(SpecialPreview::Sound);
+    }
+    is_model_item(item).then_some(SpecialPreview::Model)
+}
+
+fn show_special_preview(ui: &AppWindow, special: SpecialPreview, vpath: String, info: Meta, generation: u64) {
+    match special {
+        SpecialPreview::ClipDictionary => show_clip_dictionary(ui, vpath, info),
+        SpecialPreview::AudioContainer => show_audio_container(ui, vpath, info, generation),
+        SpecialPreview::AudioData => audiodata_ui::show_audio_data(ui, &vpath, info),
+        SpecialPreview::Sound => {
+            let awc = with_app(|a| match a.listing.as_ref().map(|l| &l.location) {
+                Some(Location::Audio { awc }) => Some(Arc::clone(awc)),
+                _ => None,
+            });
+            if let Some(awc) = awc {
+                let index = with_app(|a| a.selected).unwrap_or(0);
+                start_sound_preview(ui, awc, index, info, generation);
+            }
         }
-        return;
+        SpecialPreview::Video => start_video_preview(ui, vpath, info, generation),
+        SpecialPreview::Model => start_model_preview(ui, vpath, info, generation),
     }
-    if browser::is_video(&item.name) && item.kind == ItemKind::File && item.mark != Some(Mark::Removed) {
-        start_video_preview(ui, vpath.clone(), info, generation);
-        return;
+}
+
+/// Everything the worker thread of a preview needs.
+struct PreviewJob {
+    delivery: Delivery,
+    plugin: Option<(String, bool)>,
+    nameless: bool,
+    game: plugins::GameContext,
+    source: PreviewSource,
+    keys: Option<Arc<GtaVKeys>>,
+    vpath: String,
+    info: Meta,
+}
+
+/// Where a preview's result goes: the window, if the selection is still the current one.
+struct Delivery {
+    weak: slint::Weak<AppWindow>,
+    counter: Arc<AtomicU64>,
+    generation: u64,
+}
+
+impl Delivery {
+    fn is_current(&self) -> bool {
+        self.counter.load(Ordering::SeqCst) == self.generation
     }
-    if is_model_item(&item) {
-        start_model_preview(ui, vpath.clone(), info, generation);
-        return;
+
+    /// Runs `f` on the UI thread unless a newer selection superseded this one.
+    fn post(self, f: impl FnOnce(&AppWindow) + Send + 'static) {
+        let Delivery { weak, counter, generation } = self;
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            if counter.load(Ordering::SeqCst) == generation {
+                f(&ui);
+            }
+        });
     }
-    let Some(source) = source else {
+}
+
+fn start_preview_load(ui: &AppWindow, row: usize, sel: Selected, info: Meta) {
+    let nameless = may_be_video(row);
+    let Some((job, _)) = preview_job(ui, sel, info, nameless) else {
         ui.set_preview_loading(false);
         return;
     };
     ui.set_preview_loading(true);
+    std::thread::spawn(move || run_preview_job(job));
+}
 
+/// The job that loads a selection's preview, and the item it is for.
+fn preview_job(ui: &AppWindow, sel: Selected, info: Meta, nameless: bool) -> Option<(PreviewJob, Item)> {
+    let Selected { item, vpath, source, keys, generation, .. } = sel;
+    let source = source?;
     let counter = with_app(|a| Arc::clone(&a.preview_generation));
     let weak = ui.as_weak();
     // Files the explorer has no viewer for may have one from a plugin.
     let plugin = (matches!(item.kind, ItemKind::File | ItemKind::Resource) && !badges::is_known(&item.name))
         .then(|| plugins::previews(&item.name))
         .flatten();
-    let nameless = may_be_video(row);
     let game = plugins::GameContext { dir: with_app(|a| a.game_dir.clone()), keys: keys.clone() };
-    std::thread::spawn(move || {
-        if nameless && is_video_source(&source) {
-            let _ = weak.upgrade_in_event_loop(move |ui| {
-                if counter.load(Ordering::SeqCst) == generation {
-                    start_video_preview(&ui, vpath, info, generation);
-                }
-            });
-            return;
-        }
-        let mut from_plugin = plugin.and_then(|(id, specific)| plugin_preview(&id, specific, &game, &vpath));
-        // A plugin's 3D model goes to the model view.
-        if let Some(model) = from_plugin.as_mut().and_then(|p| p.model.take()) {
-            let extra = from_plugin.map(|p| p.info).unwrap_or_default();
-            let preview = model_preview(model);
-            let _ = weak.upgrade_in_event_loop(move |ui| {
-                if counter.load(Ordering::SeqCst) != generation {
-                    return;
-                }
-                ui.set_preview_loading(false);
-                show_model_preview(&ui, preview, info.iter().cloned().chain(extra).collect());
-            });
-            return;
-        }
-        let (extra, body, image) = match from_plugin {
-            Some(p) => (p.info, p.text, p.image),
-            None => load_preview(source, keys),
+    let delivery = Delivery { weak, counter, generation };
+    Some((PreviewJob { delivery, plugin, nameless, game, source, keys, vpath, info }, item))
+}
+
+fn run_preview_job(job: PreviewJob) {
+    finish_job(job, None, None);
+}
+
+/// A hit of a search, or a change: what the worker needs to look it up in its folder.
+struct HitJob {
+    item: Item,
+    search: bool,
+}
+
+/// What the window takes over from a looked-up hit: its kind, its details and the info panel.
+struct Adopt {
+    item: Item,
+    vpath: String,
+}
+
+impl HitJob {
+    /// The item as its folder shows it. A search hit says why it matched in its own info, not what the file is.
+    fn panel_item(&self, found: Option<Item>) -> Item {
+        let kind = found.as_ref().map_or(self.item.kind, |f| f.kind);
+        let size = found.as_ref().map_or(self.item.size, |f| f.size);
+        let info = match found {
+            Some(f) if self.search => f.info,
+            _ if self.search => String::new(),
+            _ => self.item.info.clone(),
         };
-        if counter.load(Ordering::SeqCst) != generation {
-            return; // a newer selection superseded this one
-        }
-        let image =
-            image.map(|(w, h, rgba)| slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h));
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            if counter.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            with_app(|a| a.play_when_ready = false);
-            if !extra.is_empty() {
-                set_meta(&ui, &info.iter().cloned().chain(extra).collect());
-            }
-            ui.set_preview_text(body.into());
-            match image {
-                Some(buffer) => {
-                    ui.set_preview_image(slint::Image::from_rgba8(buffer));
-                    ui.set_has_image(true);
-                    if with_app(|a| std::mem::take(&mut a.pending_viewer)) {
-                        open_viewer(&ui);
-                    }
-                }
-                None => ui.set_has_image(false),
-            }
-            ui.set_preview_loading(false);
+        Item { kind, size, info, ..self.item.clone() }
+    }
+}
+
+/// Selecting a hit: the worker finds the file in its folder, then the preview is what that folder shows for it.
+fn start_hit_preview(ui: &AppWindow, sel: Selected, info: Meta) {
+    let search = sel.search;
+    let item = sel.item.clone();
+    let Some((job, _)) = preview_job(ui, sel, info, false) else {
+        ui.set_preview_loading(false);
+        return;
+    };
+    ui.set_preview_loading(true);
+    let hit = HitJob { item, search };
+    std::thread::spawn(move || run_hit_job(job, hit));
+}
+
+fn run_hit_job(job: PreviewJob, hit: HitJob) {
+    let found = resolve_job_source(job.source, &job.keys);
+    let item = hit.panel_item(found.item);
+    let info = selection_info(&item);
+    let adopt = Adopt { item: item.clone(), vpath: job.vpath.clone() };
+    if let Some(special) = special_preview(&item) {
+        let PreviewJob { delivery, vpath, .. } = job;
+        let generation = delivery.generation;
+        delivery.post(move |ui| {
+            adopt_hit(ui, Some(&adopt));
+            show_special_preview(ui, special, vpath, info, generation);
         });
+        return;
+    }
+    let nameless = item.kind == ItemKind::File && !item.name.contains('.');
+    finish_job(PreviewJob { source: found.source, info, nameless, ..job }, found.matching, Some(adopt));
+}
+
+/// Makes the window show what a looked-up hit is: its kind in the list, the info panel and the large view.
+fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
+    let Some(Adopt { item, vpath }) = adopt else { return };
+    let row = with_app(|a| {
+        let idx = a.selected?;
+        let row = a.visible.iter().position(|&v| v == idx)?;
+        a.listing.as_mut()?.items.get_mut(idx)?.kind = item.kind;
+        let listing = a.listing.as_ref()?;
+        let listed = &listing.items[idx];
+        let (as_textures, as_xml) = marks::offers(listing, listed);
+        let marked = a.marks.items(listing).contains(&idx);
+        let as_models = marks::offers_models(listing, listed);
+        Some((row, FileRow { marked, as_textures, as_xml, as_models, ..file_row(listed) }))
     });
+    if let Some((row, data)) = row {
+        slint::Model::set_row_data(&ui.get_files(), row, data);
+    }
+    ui.set_image_viewable(is_viewable(item));
+    set_info(ui, &item.name, vpath, &selection_info(item), badges::icon(&item.name, item.kind));
+}
+
+/// A job's source, with a hit or change looked up in its folder.
+struct Found {
+    source: PreviewSource,
+    /// The folder's item for the file.
+    item: Option<Item>,
+    /// The line a text hit matched.
+    matching: Option<String>,
+}
+
+fn resolve_job_source(source: PreviewSource, keys: &Option<Arc<GtaVKeys>>) -> Found {
+    let PreviewSource::Virtual { game_dir, vpath, query, overlay } = source else {
+        return Found { source, item: None, matching: None };
+    };
+    match hit::resolve(&game_dir, &vpath, keys.clone(), overlay) {
+        Some(hit::Resolved { item, source: Some(source) }) => {
+            let matching = query.and_then(|q| matching_line(&source, &q));
+            Found { source, item: Some(item), matching }
+        }
+        // A folder: there is nothing to show but what it is.
+        Some(hit::Resolved { item, .. }) => Found {
+            source: PreviewSource::Virtual { game_dir, vpath, query: None, overlay },
+            item: Some(item),
+            matching: None,
+        },
+        // Not found in its folder: the path alone is resolved when loading.
+        None => {
+            Found { source: PreviewSource::Virtual { game_dir, vpath, query, overlay }, item: None, matching: None }
+        }
+    }
+}
+
+fn matching_line(source: &PreviewSource, query: &str) -> Option<String> {
+    rage_index::snippet(&rage_index::node_text(&hit::source_node(source)?)?, query)
+}
+
+/// Loads a job's preview in the worker and shows it, unless a newer selection superseded it.
+fn finish_job(job: PreviewJob, matching: Option<String>, adopt: Option<Adopt>) {
+    let PreviewJob { delivery, plugin, nameless, game, source, keys, vpath, info } = job;
+    if nameless && is_video_source(&source) {
+        let generation = delivery.generation;
+        delivery.post(move |ui| {
+            adopt_hit(ui, adopt.as_ref());
+            start_video_preview(ui, vpath, info, generation);
+        });
+        return;
+    }
+    let mut from_plugin = plugin.and_then(|(id, specific)| plugin_preview(&id, specific, &game, &vpath));
+    // A plugin's 3D model goes to the model view.
+    if let Some(model) = from_plugin.as_mut().and_then(|p| p.model.take()) {
+        let extra = from_plugin.map(|p| p.info).unwrap_or_default();
+        let preview = model_preview(model);
+        delivery.post(move |ui| {
+            adopt_hit(ui, adopt.as_ref());
+            ui.set_preview_loading(false);
+            show_model_preview(ui, preview, info.iter().cloned().chain(extra).collect());
+        });
+        return;
+    }
+    let (extra, body, image) = match from_plugin {
+        Some(p) => (p.info, p.text, p.image),
+        None => load_found(Found { source, item: None, matching }, keys),
+    };
+    if !delivery.is_current() {
+        return; // a newer selection superseded this one
+    }
+    let image = image.map(|(w, h, rgba)| slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h));
+    delivery.post(move |ui| {
+        adopt_hit(ui, adopt.as_ref());
+        show_loaded_preview(ui, info, extra, body, image);
+    });
+}
+
+/// Shows what the worker loaded: metadata, text and the image, if any.
+fn show_loaded_preview(
+    ui: &AppWindow,
+    info: Meta,
+    extra: Meta,
+    body: String,
+    image: Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>>,
+) {
+    with_app(|a| a.play_when_ready = false);
+    if !extra.is_empty() {
+        set_meta(ui, &info.iter().cloned().chain(extra).collect());
+    }
+    ui.set_preview_text(body.into());
+    match image {
+        Some(buffer) => {
+            ui.set_preview_image(slint::Image::from_rgba8(buffer));
+            ui.set_has_image(true);
+            if with_app(|a| std::mem::take(&mut a.pending_viewer)) {
+                open_viewer(ui);
+            }
+        }
+        None => ui.set_has_image(false),
+    }
+    ui.set_preview_loading(false);
 }
 
 /// Whether the row is a file whose name does not tell what it is. RDR2's
@@ -373,6 +644,7 @@ pub(crate) fn texture_image(t: &rage_formats::texture::Texture) -> Option<Rgba> 
 /// Preview with an optional image: textures and texture dictionaries show a picture.
 pub(crate) fn load_preview(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -> (Meta, String, Option<Rgba>) {
     match source {
+        virt @ PreviewSource::Virtual { .. } => load_found(resolve_job_source(virt, &keys), keys),
         PreviewSource::Rpf9(rpf, i) if rpf9_texture_dict(&rpf, i) => {
             match openrage_app::textures::gta6_dictionary(&rpf, i) {
                 Ok(dict) => texture_dict_preview(&dict),
@@ -417,191 +689,258 @@ pub(crate) fn load_preview(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -
     }
 }
 
+/// The preview of a resolved job source, with the matching line of a text hit first.
+fn load_found(found: Found, keys: Option<Arc<GtaVKeys>>) -> (Meta, String, Option<Rgba>) {
+    let (mut meta, body, image) = match found.source {
+        // Not looked up in its folder: resolved by its path alone.
+        virt @ PreviewSource::Virtual { .. } => {
+            let (meta, body) = load_preview_text(virt, keys);
+            (meta, body, None)
+        }
+        other => load_preview(other, keys),
+    };
+    if let Some(line) = found.matching {
+        meta.insert(0, kv("Match", line));
+    }
+    (meta, body, image)
+}
+
 /// Returns (metadata, preview body).
 pub(crate) fn load_preview_text(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
     match source {
         PreviewSource::Virtual { game_dir, vpath, query: Some(query), overlay } => {
-            let matching = vfs::resolve(&game_dir, &vpath, keys.clone())
-                .ok()
-                .and_then(|node| rage_index::snippet(&rage_index::node_text(&node)?, &query));
-            let (mut meta, body) =
-                load_preview_text(PreviewSource::Virtual { game_dir, vpath, query: None, overlay }, keys);
-            if let Some(line) = matching {
-                meta.insert(0, kv("Match", line));
-            }
-            (meta, body)
+            virtual_match_preview(game_dir, vpath, query, overlay, keys)
         }
-        PreviewSource::Virtual { game_dir, vpath, query: None, overlay } => match if overlay {
-            rage_mods::resolve(&game_dir, &vpath, keys.clone()).map(|(n, _)| n)
-        } else {
-            vfs::resolve(&game_dir, &vpath, keys.clone())
-        } {
-            Ok(Node::ArchiveFile(rpf, id)) => load_preview_text(PreviewSource::Entry(rpf, id), keys),
-            Ok(Node::ArchiveDir(rpf, id)) if id == Rpf7::ROOT => (archive_info(&rpf), String::new()),
-            Ok(Node::ArchiveDir(..)) | Ok(Node::Dir(_)) => (Meta::new(), String::new()),
-            Ok(Node::PlainFile(p)) => load_preview_text(PreviewSource::DiskFile(p), keys),
-            Ok(Node::Rpf8File(rpf, i)) => rpf8_preview(&rpf, i),
-            Ok(Node::Rpf8Dir(..)) => (Meta::new(), String::new()),
-            Ok(Node::Rpf9File(rpf, i)) => rpf9_preview(&rpf, i),
-            Ok(Node::Rpf9Dir(rpf, dir)) if dir.is_empty() => (rpf9_archive_info(&rpf), String::new()),
-            Ok(Node::Gta4File(a, i)) => gta4_preview(&a, i),
-            Ok(Node::Gta4Dir(a, i)) if i == rage_rpf::Gta4Archive::ROOT => (gta4_archive_info(&a), String::new()),
-            Ok(Node::Gta4Dir(..)) => (Meta::new(), String::new()),
-            Ok(_) => (Meta::new(), String::new()),
-            Err(e) => (vec![kv("Error", e)], String::new()),
-        },
+        PreviewSource::Virtual { game_dir, vpath, query: None, overlay } => {
+            virtual_preview(&game_dir, &vpath, overlay, keys)
+        }
         PreviewSource::Rpf8(rpf, i) => rpf8_preview(&rpf, i),
         PreviewSource::Rpf9(rpf, i) => rpf9_preview(&rpf, i),
         PreviewSource::Gta4(a, i) => gta4_preview(&a, i),
         PreviewSource::Texture(..) => (Meta::new(), String::new()),
-        PreviewSource::DiskFile(path)
-            if openrage_app::metadata::is_metadata(&path.file_name().unwrap_or_default().to_string_lossy()) =>
+        PreviewSource::DiskFile(path) => disk_file_preview(&path),
+        PreviewSource::DiskArchive(path) => disk_archive_preview(&path, keys),
+        PreviewSource::Entry(rpf, id) => entry_preview(&rpf, id),
+    }
+}
+
+/// A text search hit: the preview of the file, with the matching line first.
+fn virtual_match_preview(
+    game_dir: PathBuf,
+    vpath: String,
+    query: String,
+    overlay: bool,
+    keys: Option<Arc<GtaVKeys>>,
+) -> (Meta, String) {
+    let matching = vfs::resolve(&game_dir, &vpath, keys.clone())
+        .ok()
+        .and_then(|node| rage_index::snippet(&rage_index::node_text(&node)?, &query));
+    let (mut meta, body) = load_preview_text(PreviewSource::Virtual { game_dir, vpath, query: None, overlay }, keys);
+    if let Some(line) = matching {
+        meta.insert(0, kv("Match", line));
+    }
+    (meta, body)
+}
+
+/// A search hit, resolved on disk (or through the mods overlay).
+fn virtual_preview(game_dir: &Path, vpath: &str, overlay: bool, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
+    let resolved = if overlay {
+        rage_mods::resolve(game_dir, vpath, keys.clone()).map(|(n, _)| n)
+    } else {
+        vfs::resolve(game_dir, vpath, keys.clone())
+    };
+    match resolved {
+        Ok(node) => node_preview(node, keys),
+        Err(e) => (vec![kv("Error", e)], String::new()),
+    }
+}
+
+fn node_preview(node: Node, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
+    match node {
+        Node::ArchiveFile(rpf, id) => load_preview_text(PreviewSource::Entry(rpf, id), keys),
+        Node::ArchiveDir(rpf, id) if id == Rpf7::ROOT => (archive_info(&rpf), String::new()),
+        Node::ArchiveDir(..) | Node::Dir(_) => (Meta::new(), String::new()),
+        Node::PlainFile(p) => load_preview_text(PreviewSource::DiskFile(p), keys),
+        other => other_node_preview(other),
+    }
+}
+
+fn other_node_preview(node: Node) -> (Meta, String) {
+    match node {
+        Node::Rpf8File(rpf, i) => rpf8_preview(&rpf, i),
+        Node::Rpf9File(rpf, i) => rpf9_preview(&rpf, i),
+        Node::Rpf9Dir(rpf, dir) if dir.is_empty() => (rpf9_archive_info(&rpf), String::new()),
+        Node::Gta4File(a, i) => gta4_preview(&a, i),
+        Node::Gta4Dir(a, i) if i == rage_rpf::Gta4Archive::ROOT => (gta4_archive_info(&a), String::new()),
+        _ => (Meta::new(), String::new()),
+    }
+}
+
+fn disk_file_preview(path: &Path) -> (Meta, String) {
+    if openrage_app::metadata::is_metadata(&path.file_name().unwrap_or_default().to_string_lossy()) {
+        return match std::fs::read(path)
+            .map_err(anyhow::Error::from)
+            .and_then(|d| openrage_app::metadata::from_bytes(&d))
         {
-            match std::fs::read(&path).map_err(anyhow::Error::from).and_then(|d| openrage_app::metadata::from_bytes(&d))
-            {
-                Ok(xml) => metadata_lines(xml),
-                Err(e) => (vec![kv("Error", e)], String::new()),
-            }
-        }
-        PreviewSource::DiskFile(path) if openrage_app::texttable::Kind::of(&path.to_string_lossy()).is_some() => {
-            let kind = openrage_app::texttable::Kind::of(&path.to_string_lossy()).expect("checked");
-            match std::fs::read(&path) {
-                Ok(data) => text_table_preview(kind, &data),
-                Err(e) => (vec![kv("Error", e)], String::new()),
-            }
-        }
-        PreviewSource::DiskFile(path) if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wpl")) => {
-            let game = openrage_app::gta4::game_folder(&path);
-            match std::fs::read(&path)
-                .map_err(anyhow::Error::from)
-                .and_then(|d| openrage_app::gta4::wpl_to_text(game.as_deref(), &d))
-            {
-                Ok(converted) => wpl_preview(table_text_preview("GTA IV placement file", Ok(converted))),
-                Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),
-            }
-        }
-        PreviewSource::DiskFile(path) => {
-            let mut data = Vec::new();
-            match File::open(&path).and_then(|f| f.take(1 << 20).read_to_end(&mut data)) {
-                Ok(_) => (Meta::new(), preview::render(&data)),
-                Err(e) => (vec![kv("Error", e)], String::new()),
-            }
-        }
-        PreviewSource::DiskArchive(path) if rage_rpf::Gta4Archive::file_is_gta4(&path) => {
-            match rage_rpf::Gta4Archive::open_default(&path) {
-                Ok(a) => (gta4_archive_info(&a), String::new()),
-                Err(e) => (vec![kv("Error", e)], String::new()),
-            }
-        }
-        // GTA VI: a texture pool.
-        PreviewSource::DiskArchive(path) if browser::is_texture_pool(&path.to_string_lossy()) => {
-            match rage_formats::ttpf::Pool::open(&path) {
-                Ok(pool) => {
-                    let plain = (0..pool.len()).filter(|i| pool.descriptor(*i).is_some_and(|d| d.is_2d())).count();
-                    let meta = vec![
-                        kv("Format", "Texture pool (GTA VI)"),
-                        kv("Textures", grouped(pool.len())),
-                        kv("Arrays, cube maps, volumes", grouped(pool.len() - plain)),
-                        note(
-                            "Opens as folders of 64 textures. Textures have no names here, only numbers. \
-                             Arrays, cube maps and volumes are not read yet; textures packed with BCPack \
-                             are shown from their largest level that is not.",
-                        ),
-                    ];
-                    (meta, String::new())
-                }
-                Err(e) => (vec![kv("Error", e)], String::new()),
-            }
-        }
-        // GTA VI: RPF9. Described from its header and a stored index: no scan here.
-        PreviewSource::DiskArchive(path) if rage_rpf::Rpf9::file_is_rpf9(&path) => match rage_rpf::Rpf9::open(&path) {
+            Ok(xml) => metadata_lines(xml),
+            Err(e) => (vec![kv("Error", e)], String::new()),
+        };
+    }
+    if let Some(kind) = openrage_app::texttable::Kind::of(&path.to_string_lossy()) {
+        return match std::fs::read(path) {
+            Ok(data) => text_table_preview(kind, &data),
+            Err(e) => (vec![kv("Error", e)], String::new()),
+        };
+    }
+    if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wpl")) {
+        let game = openrage_app::gta4::game_folder(path);
+        return match std::fs::read(path)
+            .map_err(anyhow::Error::from)
+            .and_then(|d| openrage_app::gta4::wpl_to_text(game.as_deref(), &d))
+        {
+            Ok(converted) => wpl_preview(table_text_preview("GTA IV placement file", Ok(converted))),
+            Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),
+        };
+    }
+    let mut data = Vec::new();
+    match File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut data)) {
+        Ok(_) => (Meta::new(), preview::render(&data)),
+        Err(e) => (vec![kv("Error", e)], String::new()),
+    }
+}
+
+fn disk_archive_preview(path: &Path, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
+    if rage_rpf::Gta4Archive::file_is_gta4(path) {
+        return match rage_rpf::Gta4Archive::open_default(path) {
+            Ok(a) => (gta4_archive_info(&a), String::new()),
+            Err(e) => (vec![kv("Error", e)], String::new()),
+        };
+    }
+    // GTA VI: a texture pool.
+    if browser::is_texture_pool(&path.to_string_lossy()) {
+        return texture_pool_preview(path);
+    }
+    // GTA VI: RPF9. Described from its header and a stored index: no scan here.
+    if rage_rpf::Rpf9::file_is_rpf9(path) {
+        return match rage_rpf::Rpf9::open(path) {
             Ok(rpf) => (rpf9_archive_info(&rpf), String::new()),
             Err(e) => (vec![kv("Error", e)], String::new()),
-        },
-        // RDR2: RPF8, not RPF7.
-        PreviewSource::DiskArchive(path) if rage_rpf::Rpf8::file_is_rpf8(&path) => {
-            match rage_rpf::Rpf8::open_default(&path) {
-                Ok(rpf) => (rpf8_archive_info(&rpf), String::new()),
+        };
+    }
+    // RDR2: RPF8, not RPF7.
+    if rage_rpf::Rpf8::file_is_rpf8(path) {
+        return match rage_rpf::Rpf8::open_default(path) {
+            Ok(rpf) => (rpf8_archive_info(&rpf), String::new()),
+            Err(e) => (vec![kv("Error", e)], String::new()),
+        };
+    }
+    match Rpf7::open(path, keys) {
+        Ok(rpf) => (archive_info(&rpf), String::new()),
+        Err(e) => (vec![kv("Error", e)], String::new()),
+    }
+}
+
+fn texture_pool_preview(path: &Path) -> (Meta, String) {
+    match rage_formats::ttpf::Pool::open(path) {
+        Ok(pool) => {
+            let plain = (0..pool.len()).filter(|i| pool.descriptor(*i).is_some_and(|d| d.is_2d())).count();
+            let meta = vec![
+                kv("Format", "Texture pool (GTA VI)"),
+                kv("Textures", grouped(pool.len())),
+                kv("Arrays, cube maps, volumes", grouped(pool.len() - plain)),
+                note(
+                    "Opens as folders of 64 textures. Textures have no names here, only numbers. \
+                     Arrays, cube maps and volumes are not read yet; textures packed with BCPack \
+                     are shown from their largest level that is not.",
+                ),
+            ];
+            (meta, String::new())
+        }
+        Err(e) => (vec![kv("Error", e)], String::new()),
+    }
+}
+
+fn entry_preview(rpf: &Rpf7, id: EntryId) -> (Meta, String) {
+    let entry = rpf.entry(id).clone();
+    if entry.is_archive() {
+        return match rpf.open_child(id) {
+            Ok(child) => (archive_info(&child), String::new()),
+            Err(e) => (vec![kv("Error", e)], String::new()),
+        };
+    }
+    if let Some(preview) = entry_special_preview(rpf, id, &entry.name) {
+        return preview;
+    }
+    match entry.kind {
+        EntryKind::Resource { size, .. } => {
+            let (sys, gfx) = entry.resource_page_sizes().unwrap_or_default();
+            let mut meta = vec![
+                kv("Resource version", entry.resource_version().unwrap_or_default()),
+                kv("Stored", human_size(size as u64)),
+                kv("System pages", human_size(sys)),
+                kv("Graphics pages", human_size(gfx)),
+            ];
+            match rpf.read_resource_pages(id) {
+                Ok(pages) => (meta, preview::hex_dump(&pages)),
+                Err(e) => {
+                    meta.push(kv("Error", e));
+                    (meta, String::new())
+                }
+            }
+        }
+        EntryKind::Binary { stored_size, size, encrypted, .. } => {
+            let mut meta = Meta::new();
+            if stored_size > 0 {
+                meta.push(kv(
+                    "Compressed",
+                    format!("{} → {}", human_size(stored_size as u64), human_size(size as u64)),
+                ));
+            }
+            if encrypted {
+                meta.push(kv("Encrypted", "yes"));
+            }
+            match rpf.read(id) {
+                Ok(data) => (meta, preview::render(&data)),
                 Err(e) => (vec![kv("Error", e)], String::new()),
             }
         }
-        PreviewSource::DiskArchive(path) => match Rpf7::open(&path, keys) {
-            Ok(rpf) => (archive_info(&rpf), String::new()),
-            Err(e) => (vec![kv("Error", e)], String::new()),
-        },
-        PreviewSource::Entry(rpf, id) => {
-            let entry = rpf.entry(id).clone();
-            if entry.is_archive() {
-                return match rpf.open_child(id) {
-                    Ok(child) => (archive_info(&child), String::new()),
-                    Err(e) => (vec![kv("Error", e)], String::new()),
-                };
-            }
-            if openrage_app::metadata::is_metadata(&entry.name)
-                && let Some(preview) = metadata_preview(&rpf, id)
-            {
-                return preview;
-            }
-            if openrage_app::media::is_media(&entry.name)
-                && let Ok(data) = rpf.read(id)
-            {
-                return match openrage_app::media::rows(&data) {
-                    Ok(rows) => {
-                        let mut meta: Meta = rows.into_iter().filter(|(_, v)| !v.is_empty()).collect();
-                        meta.push(note(
-                            "Right-click → Export as SWF… opens it in Flash tools such as JPEXS or Ruffle.",
-                        ));
-                        (meta, String::new())
-                    }
-                    Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),
-                };
-            }
-            if entry.name.to_ascii_lowercase().ends_with(".ysc")
-                && let Some(preview) = script_preview(&rpf, id)
-            {
-                return preview;
-            }
-            if let Some(kind) = openrage_app::texttable::Kind::of(&entry.name)
-                && let Ok(data) = rpf.read(id)
-            {
-                return text_table_preview(kind, &data);
-            }
-            match entry.kind {
-                EntryKind::Resource { size, .. } => {
-                    let (sys, gfx) = entry.resource_page_sizes().unwrap_or_default();
-                    let mut meta = vec![
-                        kv("Resource version", entry.resource_version().unwrap_or_default()),
-                        kv("Stored", human_size(size as u64)),
-                        kv("System pages", human_size(sys)),
-                        kv("Graphics pages", human_size(gfx)),
-                    ];
-                    match rpf.read_resource_pages(id) {
-                        Ok(pages) => (meta, preview::hex_dump(&pages)),
-                        Err(e) => {
-                            meta.push(kv("Error", e));
-                            (meta, String::new())
-                        }
-                    }
-                }
-                EntryKind::Binary { stored_size, size, encrypted, .. } => {
-                    let mut meta = Meta::new();
-                    if stored_size > 0 {
-                        meta.push(kv(
-                            "Compressed",
-                            format!("{} → {}", human_size(stored_size as u64), human_size(size as u64)),
-                        ));
-                    }
-                    if encrypted {
-                        meta.push(kv("Encrypted", "yes"));
-                    }
-                    match rpf.read(id) {
-                        Ok(data) => (meta, preview::render(&data)),
-                        Err(e) => (vec![kv("Error", e)], String::new()),
-                    }
-                }
-                EntryKind::Directory { .. } => (Meta::new(), String::new()),
-            }
+        EntryKind::Directory { .. } => (Meta::new(), String::new()),
+    }
+}
+
+/// The previews of entries with a dedicated format: metadata, media, scripts and text tables.
+fn entry_special_preview(rpf: &Rpf7, id: EntryId, name: &str) -> Option<(Meta, String)> {
+    if openrage_app::metadata::is_metadata(name)
+        && let Some(preview) = metadata_preview(rpf, id)
+    {
+        return Some(preview);
+    }
+    if openrage_app::media::is_media(name)
+        && let Ok(data) = rpf.read(id)
+    {
+        return Some(media_preview(&data));
+    }
+    if name.to_ascii_lowercase().ends_with(".ysc")
+        && let Some(preview) = script_preview(rpf, id)
+    {
+        return Some(preview);
+    }
+    if let Some(kind) = openrage_app::texttable::Kind::of(name)
+        && let Ok(data) = rpf.read(id)
+    {
+        return Some(text_table_preview(kind, &data));
+    }
+    None
+}
+
+fn media_preview(data: &[u8]) -> (Meta, String) {
+    match openrage_app::media::rows(data) {
+        Ok(rows) => {
+            let mut meta: Meta = rows.into_iter().filter(|(_, v)| !v.is_empty()).collect();
+            meta.push(note("Right-click → Export as SWF… opens it in Flash tools such as JPEXS or Ruffle."));
+            (meta, String::new())
         }
+        Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),
     }
 }
 
@@ -993,15 +1332,4 @@ pub(crate) fn script_preview(rpf: &Rpf7, id: EntryId) -> Option<(Meta, String)> 
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detects_text_and_binary() {
-        assert!(render(b"<?xml version=\"1.0\"?>\n<a/>").starts_with("<?xml"));
-        assert!(render(&[0u8, 1, 2, 3]).starts_with("00000000  00 01 02 03"));
-        let utf16: Vec<u8> =
-            [0xFF, 0xFE].into_iter().chain("hi".encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
-        assert!(render(&utf16).starts_with("hi"));
-    }
-}
+mod tests;

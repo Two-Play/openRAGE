@@ -1,7 +1,15 @@
 //! A readable structure of metadata XML: groups (structures, array items) as a
 //! tree, simple values as named fields, plus helpers for highlighting XML text.
+//!
+//! [`explain`] adds what a value means (names behind hashes, flags, units,
+//! links to other files), [`summary`] says what a whole file describes and
+//! [`table`] lays out an array of structures as rows and columns.
 
 use anyhow::Result;
+
+pub mod explain;
+pub mod summary;
+pub mod table;
 
 /// A structure or array item.
 #[derive(Debug, Clone, Default)]
@@ -12,6 +20,13 @@ pub struct Node {
     pub tag: String,
     /// Simple values: (readable name, value).
     pub fields: Vec<(String, String)>,
+    /// The names of the fields as written in the XML (`lodDist`, `Item` for
+    /// the simple items of a list), in the same order as `fields`.
+    pub keys: Vec<String>,
+    /// The `type` attribute as written (`CEntityDef`), if any.
+    pub ty: Option<String>,
+    /// The name the item goes by (from a name-like field or a `key` attribute).
+    pub name: Option<String>,
     pub children: Vec<Node>,
     /// Where the element is in the XML text (bytes).
     pub range: std::ops::Range<usize>,
@@ -43,15 +58,18 @@ fn is_simple(e: roxmltree::Node) -> bool {
 
 fn node(e: roxmltree::Node, index: Option<usize>) -> Node {
     let tag = e.tag_name().name().to_owned();
-    let mut out = Node { tag: tag.clone(), range: e.range(), ..Default::default() };
+    let ty = e.attribute("type").map(str::to_owned);
+    let mut out = Node { tag: tag.clone(), range: e.range(), ty, name: item_name(e), ..Default::default() };
     let mut items = 0;
     for c in e.children().filter(|c| c.is_element()) {
         if is_simple(c) && c.tag_name().name() != "Item" {
             out.fields.push((humanize(c.tag_name().name()), value(c)));
+            out.keys.push(c.tag_name().name().to_owned());
         } else if is_simple(c) {
             // A simple item of a list (hashes, names, …): keep it as a field.
             items += 1;
             out.fields.push((format!("#{items}"), value(c)));
+            out.keys.push("Item".to_owned());
         } else {
             let i = (c.tag_name().name() == "Item").then(|| {
                 items += 1;
@@ -64,16 +82,16 @@ fn node(e: roxmltree::Node, index: Option<usize>) -> Node {
     for a in e.attributes() {
         if !matches!(a.name(), "value" | "x" | "y" | "z" | "w" | "type" | "key") {
             out.fields.insert(0, (humanize(a.name()), a.value().to_owned()));
+            out.keys.insert(0, a.name().to_owned());
         }
     }
     out.label = label(e, &tag, index, &out);
     out
 }
 
-fn label(e: roxmltree::Node, tag: &str, index: Option<usize>, n: &Node) -> String {
-    // `rage__cutfCameraObject` is the C++ type `rage::cutfCameraObject`.
-    let ty = e.attribute("type").map(|t| t.replace("__", "::"));
-    let name = e.attribute("key").map(str::to_owned).or_else(|| {
+/// The name of an item: its `key` attribute, a name field or a field named like a name.
+fn item_name(e: roxmltree::Node) -> Option<String> {
+    e.attribute("key").map(str::to_owned).or_else(|| {
         NAME_FIELDS
             .iter()
             .find_map(|f| {
@@ -93,7 +111,13 @@ fn label(e: roxmltree::Node, tag: &str, index: Option<usize>, n: &Node) -> Strin
                     .map(value)
                     .filter(|v| !v.is_empty() && v != "—")
             })
-    });
+    })
+}
+
+fn label(e: roxmltree::Node, tag: &str, index: Option<usize>, n: &Node) -> String {
+    // `rage__cutfCameraObject` is the C++ type `rage::cutfCameraObject`.
+    let ty = n.ty.as_ref().map(|t| t.replace("__", "::"));
+    let name = n.name.clone();
     let base = match (index, ty) {
         (Some(i), Some(t)) => format!("{t} #{i}"),
         (Some(i), None) => format!("#{i}"),
@@ -152,16 +176,31 @@ pub fn humanize(name: &str) -> String {
         return name.to_owned();
     }
     let chars: Vec<char> = name.chars().collect();
-    // Hungarian prefixes: one lowercase letter before an uppercase one (fValue, iCount, vOffset).
-    let start = if chars.len() > 2
+    let words = split_words(&chars, hungarian_prefix_len(&chars));
+    join_words(&words)
+}
+
+/// Hungarian prefixes: one lowercase letter before an uppercase one (fValue, iCount, vOffset).
+fn hungarian_prefix_len(chars: &[char]) -> usize {
+    let prefixed = chars.len() > 2
         && "fivcbuphsa".contains(chars[0])
         && chars[1].is_ascii_uppercase()
-        && chars.get(2).is_some_and(|c| c.is_ascii_lowercase())
-    {
-        1
-    } else {
-        0
-    };
+        && chars.get(2).is_some_and(|c| c.is_ascii_lowercase());
+    usize::from(prefixed)
+}
+
+/// Whether a new word starts at the uppercase `c`, given its neighbours.
+fn starts_word(c: char, prev: Option<char>, next: Option<&char>) -> bool {
+    c.is_ascii_uppercase()
+        && prev.is_some_and(|p| {
+            p.is_ascii_lowercase()
+                || p.is_ascii_digit()
+                || (p.is_ascii_uppercase() && next.is_some_and(|n| n.is_ascii_lowercase()))
+        })
+}
+
+/// Splits at `_`, spaces and case changes, from `start` on.
+fn split_words(chars: &[char], start: usize) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     let mut cur = String::new();
     for i in start..chars.len() {
@@ -173,14 +212,7 @@ pub fn humanize(name: &str) -> String {
             continue;
         }
         let prev = (i > start).then(|| chars[i - 1]);
-        let next = chars.get(i + 1);
-        let boundary = c.is_ascii_uppercase()
-            && prev.is_some_and(|p| {
-                p.is_ascii_lowercase()
-                    || p.is_ascii_digit()
-                    || (p.is_ascii_uppercase() && next.is_some_and(|n| n.is_ascii_lowercase()))
-            });
-        if boundary && !cur.is_empty() {
+        if starts_word(c, prev, chars.get(i + 1)) && !cur.is_empty() {
             words.push(std::mem::take(&mut cur));
         }
         cur.push(c);
@@ -188,12 +220,16 @@ pub fn humanize(name: &str) -> String {
     if !cur.is_empty() {
         words.push(cur);
     }
+    words
+}
+
+/// Joins words with spaces. Acronyms (HD, LOD, ID) stay; other words are lowercased after the first.
+fn join_words(words: &[String]) -> String {
     let mut out = String::new();
     for (i, w) in words.iter().enumerate() {
         if i > 0 {
             out.push(' ');
         }
-        // Acronyms (HD, LOD, ID) stay; other words are lowercased after the first.
         let acronym = w.len() > 1 && w.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
         if acronym {
             out.push_str(w);
@@ -228,53 +264,58 @@ pub fn highlight(line: &str) -> Vec<(SpanKind, &str)> {
     let b = line.as_bytes();
     let mut i = 0;
     let mut text_start = 0;
-    fn push<'a>(out: &mut Vec<(SpanKind, &'a str)>, kind: SpanKind, s: &'a str) {
-        if !s.is_empty() {
-            out.push((kind, s));
-        }
-    }
     while i < b.len() {
         if b[i] == b'<' {
-            push(&mut out, SpanKind::Text, &line[text_start..i]);
+            push_span(&mut out, SpanKind::Text, &line[text_start..i]);
             let end = line[i..].find('>').map_or(b.len(), |e| i + e + 1);
-            let tag = &line[i..end];
-            // `<`, optional `/` or `?`, name, attributes, `/>` or `>`.
-            let mut j = 1;
-            while j < tag.len() && matches!(tag.as_bytes()[j], b'/' | b'?' | b'!') {
-                j += 1;
-            }
-            push(&mut out, SpanKind::Punctuation, &tag[..j]);
-            let name_end =
-                tag[j..].find(|c: char| c.is_whitespace() || c == '>' || c == '/').map_or(tag.len(), |e| j + e);
-            push(&mut out, SpanKind::Tag, &tag[j..name_end]);
-            let mut k = name_end;
-            let tb = tag.as_bytes();
-            while k < tag.len() {
-                if tb[k] == b'"' {
-                    let close = tag[k + 1..].find('"').map_or(tag.len(), |e| k + 1 + e + 1);
-                    push(&mut out, SpanKind::Value, &tag[k..close]);
-                    k = close;
-                } else if tb[k].is_ascii_alphabetic() || tb[k] == b'_' {
-                    let e =
-                        tag[k..].find(|c: char| c == '=' || c.is_whitespace() || c == '>').map_or(tag.len(), |e| k + e);
-                    push(&mut out, SpanKind::Attribute, &tag[k..e]);
-                    k = e;
-                } else {
-                    let e = tag[k..]
-                        .find(|c: char| c == '"' || c.is_ascii_alphabetic() || c == '_')
-                        .map_or(tag.len(), |e| k + e);
-                    push(&mut out, SpanKind::Punctuation, &tag[k..e]);
-                    k = e;
-                }
-            }
+            highlight_tag(&mut out, &line[i..end]);
             i = end;
             text_start = end;
         } else {
             i += 1;
         }
     }
-    push(&mut out, SpanKind::Text, &line[text_start..]);
+    push_span(&mut out, SpanKind::Text, &line[text_start..]);
     out
+}
+
+fn push_span<'a>(out: &mut Vec<(SpanKind, &'a str)>, kind: SpanKind, s: &'a str) {
+    if !s.is_empty() {
+        out.push((kind, s));
+    }
+}
+
+/// Spans of one `<...>` tag: `<`, optional `/` or `?`, name, attributes, `/>` or `>`.
+fn highlight_tag<'a>(out: &mut Vec<(SpanKind, &'a str)>, tag: &'a str) {
+    let mut j = 1;
+    while j < tag.len() && matches!(tag.as_bytes()[j], b'/' | b'?' | b'!') {
+        j += 1;
+    }
+    push_span(out, SpanKind::Punctuation, &tag[..j]);
+    let name_end = tag[j..].find(|c: char| c.is_whitespace() || c == '>' || c == '/').map_or(tag.len(), |e| j + e);
+    push_span(out, SpanKind::Tag, &tag[j..name_end]);
+    let mut k = name_end;
+    while k < tag.len() {
+        k = highlight_tag_part(out, tag, k);
+    }
+}
+
+/// Emits the attribute, quoted value or punctuation starting at `k` and returns where it ends.
+fn highlight_tag_part<'a>(out: &mut Vec<(SpanKind, &'a str)>, tag: &'a str, k: usize) -> usize {
+    let c = tag.as_bytes()[k];
+    if c == b'"' {
+        let close = tag[k + 1..].find('"').map_or(tag.len(), |e| k + 1 + e + 1);
+        push_span(out, SpanKind::Value, &tag[k..close]);
+        close
+    } else if c.is_ascii_alphabetic() || c == b'_' {
+        let e = tag[k..].find(|c: char| c == '=' || c.is_whitespace() || c == '>').map_or(tag.len(), |e| k + e);
+        push_span(out, SpanKind::Attribute, &tag[k..e]);
+        e
+    } else {
+        let e = tag[k..].find(|c: char| c == '"' || c.is_ascii_alphabetic() || c == '_').map_or(tag.len(), |e| k + e);
+        push_span(out, SpanKind::Punctuation, &tag[k..e]);
+        e
+    }
 }
 
 #[cfg(test)]
@@ -353,3 +394,6 @@ mod tests {
         assert!(t.contains(&(SpanKind::Text, "text")));
     }
 }
+
+#[cfg(test)]
+mod behaviour;

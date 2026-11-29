@@ -89,7 +89,7 @@ fn run() -> Result<()> {
     let mut cfg = Config::load();
     let game_dir = cli.game.clone().or_else(|| cfg.game_dir.clone());
 
-    if let Command::Keys { exe, magic } = &cli.command {
+    if let Command::Keys { exe, magic, download_magic } = &cli.command {
         let game_dir = game_dir.context("no game directory given; pass --game <DIR>")?;
         let game_dir = openrage_app::gta4::normalize_dir(&game_dir);
         if openrage_app::gta4::is_gta4_dir(&game_dir) {
@@ -99,7 +99,14 @@ fn run() -> Result<()> {
             cfg.save()?;
             return Ok(());
         }
-        let magic = magic.clone().or_else(|| cfg.magic_path.clone());
+        let magic = if *download_magic {
+            outln!("{}", openrage_app::setup::CODEWALKER_MAGIC_NOTICE);
+            let path = openrage_app::setup::download_codewalker_magic()?;
+            outln!("Saved {}.", path.display());
+            Some(path)
+        } else {
+            magic.clone().or_else(|| cfg.magic_path.clone())
+        };
         cmd_keys(&game_dir, exe.as_deref(), magic.as_deref())?;
         cfg.game_dir = Some(game_dir);
         cfg.magic_path = magic;
@@ -194,7 +201,9 @@ fn run() -> Result<()> {
         }
         Command::Ls { path, recursive } => cmd_ls(&game_dir, &path, recursive, keys),
         Command::Info { path } => cmd_info(&game_dir, &path, keys),
-        Command::Extract { path, out, expand_archives } => cmd_extract(&game_dir, &path, &out, expand_archives, keys),
+        Command::Extract { paths, out, expand_archives, format } => {
+            cmd_extract_paths(&game_dir, &paths, &out, expand_archives, &format, keys)
+        }
         Command::Find { pattern, r#in } => cmd_find(&game_dir, &r#in, &pattern, keys),
         Command::Verify {
             path,
@@ -341,7 +350,14 @@ fn run() -> Result<()> {
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
         Command::Text { path, import: Some(file), .. } => cmd_import_wpl(&game_dir, &path, &file, keys),
         Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
-        Command::Audio { path, export } => cmd_audio(&game_dir, &path, export.as_deref(), keys),
+        Command::Audio { path, export, entries, find, entry } => {
+            if openrage_app::audiodata::is_audio_data(&path) {
+                let show = AudioDataShow::new(entries, find, entry);
+                cmd_audio_data(&game_dir, &path, &show, keys)
+            } else {
+                cmd_audio(&game_dir, &path, export.as_deref(), keys)
+            }
+        }
         Command::Put { file, target } => cmd_put(&game_dir, &file, &target, keys),
         Command::Rm { path } => cmd_edit(&game_dir, &path, Op::Remove, &format!("Removed {path}"), keys),
         Command::Mv { from, to } => cmd_mv(&game_dir, &from, &to, keys),
