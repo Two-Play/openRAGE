@@ -26,6 +26,11 @@ env:
 
 jobs:
   test:
+    # The release pull request (develop into main) has the commit that the push to develop already
+    # tested: only the push run is needed. Forks have no push run, so their pull requests always run.
+    if: >-
+      github.event_name != 'pull_request' || github.head_ref != 'develop'
+      || github.event.pull_request.head.repo.full_name != github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -72,6 +77,11 @@ jobs:
   # secret, which pull requests from forks do not get, so it is skipped there.
   # The upload action is pinned to the commit of its v1.3.0 tag.
   coverage:
+    # The release pull request (develop into main) has the commit that the push to develop already
+    # tested: only the push run is needed. Forks have no push run, so their pull requests always run.
+    if: >-
+      github.event_name != 'pull_request' || github.head_ref != 'develop'
+      || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -109,6 +119,11 @@ jobs:
   # and the generated licence list (THIRD_PARTY_LICENSES.md and the data the
   # app shows) must match Cargo.lock.
   licenses:
+    # The release pull request (develop into main) has the commit that the push to develop already
+    # tested: only the push run is needed. Forks have no push run, so their pull requests always run.
+    if: >-
+      github.event_name != 'pull_request' || github.head_ref != 'develop'
+      || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
