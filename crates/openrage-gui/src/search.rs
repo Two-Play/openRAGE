@@ -178,6 +178,7 @@ pub(crate) fn show_search_results(
     ms: u128,
     record: bool,
 ) {
+    let mods = with_app(|a| a.overlay.then(|| a.game_dir.as_deref().map(mod_files)).flatten()).unwrap_or_default();
     let items: Vec<Item> = results
         .hits
         .iter()
@@ -198,7 +199,7 @@ pub(crate) fn show_search_results(
             .into(),
             entry: None,
             vpath: Some(h.vpath.clone()),
-            mark: None,
+            mark: mod_mark(&mods, &h.vpath),
             detail: None,
         })
         .collect();
@@ -249,6 +250,26 @@ pub(crate) fn show_search_results(
 
 // ---------------------------------------------------------------------------
 // Mods
+
+/// The files of the mods folder by their lower-case path in the game.
+type ModFiles = std::collections::HashMap<String, rage_mods::ModFileKind>;
+
+fn mod_files(game_dir: &Path) -> ModFiles {
+    rage_mods::scan(game_dir).into_iter().map(|f| (f.rel.to_ascii_lowercase(), f.kind)).collect()
+}
+
+/// Whether a hit comes from the mods folder: it is one of its files, or inside one (an archive).
+fn mod_mark(mods: &ModFiles, vpath: &str) -> Option<Mark> {
+    if mods.is_empty() {
+        return None;
+    }
+    let lower = vpath.to_ascii_lowercase();
+    let ends = lower.match_indices('/').map(|(i, _)| i).chain(std::iter::once(lower.len()));
+    ends.into_iter().find_map(|end| mods.get(&lower[..end])).map(|kind| match kind {
+        rage_mods::ModFileKind::Replaces => Mark::Replaced,
+        rage_mods::ModFileKind::New => Mark::New,
+    })
+}
 
 /// Marks the entries of a folder inside a modded archive (added / changed /
 /// removed relative to the original). Runs in the background.

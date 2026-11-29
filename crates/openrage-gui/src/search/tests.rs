@@ -132,6 +132,34 @@ fn a_search_is_recorded_in_the_history_only_when_asked() {
     assert_eq!(with_app(|a| a.history.back()).as_deref(), Some("?a"));
 }
 
+fn hit_marks(overlay: bool) -> Vec<Option<Mark>> {
+    let scratch = game_folder();
+    scratch.write("game/mods/readme.txt", b"modded");
+    scratch.write("game/mods/dlc/new.rpf", b"");
+    install_app(Some(&game_path(&scratch)));
+    with_app(|a| a.overlay = overlay);
+    let ui = headless();
+    let hits = vec![
+        hit("readme.txt", "readme.txt", EntryTag::File, HitReason::Name),
+        hit("hello.txt", "common.rpf/data/hello.txt", EntryTag::File, HitReason::Name),
+        hit("new.rpf", "dlc/new.rpf", EntryTag::Archive, HitReason::Name),
+        hit("inside.txt", "DLC/New.rpf/inside.txt", EntryTag::File, HitReason::Name),
+        hit("GTA5.exe", "GTA5.exe", EntryTag::File, HitReason::Name),
+    ];
+    show_search_results(&ui, "x".into(), results(hits), true, 1, true);
+    with_app(|a| a.listing.as_ref().unwrap().items.iter().map(|i| i.mark).collect())
+}
+
+#[test]
+fn hits_from_the_mods_folder_carry_its_mark_with_the_mods_view_on() {
+    assert_eq!(hit_marks(true), [Some(Mark::Replaced), None, Some(Mark::New), Some(Mark::New), None]);
+}
+
+#[test]
+fn hits_carry_no_mark_with_the_mods_view_off() {
+    assert_eq!(hit_marks(false), [None; 5]);
+}
+
 fn change(vpath: &str, kind: ChangeKind, is_dir: bool, size: u64) -> rage_mods::Change {
     rage_mods::Change { vpath: vpath.into(), kind, is_dir, size }
 }

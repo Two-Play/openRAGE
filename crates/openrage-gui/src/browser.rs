@@ -317,6 +317,16 @@ impl ListCtx<'_> {
     }
 }
 
+/// Resolves a virtual path the way listing it would: through the mods overlay, or as the game has it.
+pub fn resolve(
+    game_dir: &Path,
+    vpath: &str,
+    keys: Option<Arc<GtaVKeys>>,
+    overlay: bool,
+) -> Result<(Node, Origin), RpfError> {
+    ListCtx { game_dir, keys, overlay }.resolve(vpath)
+}
+
 /// Lists a virtual path. If the path names a file, its folder is listed and
 /// the file name is returned so the caller can select it.
 ///
@@ -704,74 +714,74 @@ fn list_disk(vpath: String, dir: PathBuf, origin: Origin) -> Result<Listing, Rpf
     for entry in fs::read_dir(&dir)?.flatten() {
         let Ok(meta) = entry.metadata() else { continue };
         let name = entry.file_name().to_string_lossy().into_owned();
-        let lower = name.to_ascii_lowercase();
-        let kind = if meta.is_dir() {
-            ItemKind::Dir
-        } else if lower.ends_with(".rpf")
-            || is_texture_pool(&lower)
-            || (lower.ends_with(".img") && rage_rpf::Gta4Archive::file_is_gta4(&entry.path()))
-        {
-            ItemKind::Archive
-        } else {
-            ItemKind::File
-        };
-        let size = if meta.is_dir() { 0 } else { meta.len() };
-        items.push(Item { name, kind, size, info: String::new(), entry: None, vpath: None, mark: None, detail: None });
+        items.push(disk_item(name, &meta, &entry.path()));
     }
     Ok(Listing { vpath, origin, location: Location::Disk(dir), items })
+}
+
+/// A folder, archive or file of a folder on disk.
+pub(crate) fn disk_item(name: String, meta: &fs::Metadata, path: &Path) -> Item {
+    let lower = name.to_ascii_lowercase();
+    let kind = if meta.is_dir() {
+        ItemKind::Dir
+    } else if lower.ends_with(".rpf")
+        || is_texture_pool(&lower)
+        || (lower.ends_with(".img") && rage_rpf::Gta4Archive::file_is_gta4(path))
+    {
+        ItemKind::Archive
+    } else {
+        ItemKind::File
+    };
+    let size = if meta.is_dir() { 0 } else { meta.len() };
+    Item { name, kind, size, info: String::new(), entry: None, vpath: None, mark: None, detail: None }
+}
+
+/// A folder inside an archive.
+pub(crate) fn dir_item(name: String) -> Item {
+    Item { name, kind: ItemKind::Dir, size: 0, info: String::new(), entry: None, vpath: None, mark: None, detail: None }
 }
 
 /// A folder of an RDR2 archive: folders from the entries' paths, nested
 /// archives, files (unnamed ones under `hash/`).
 fn list_rpf8(vpath: String, rpf: Arc<rage_rpf::Rpf8>, dir: String, origin: Origin) -> Listing {
-    use rage_rpf::rpf8::Compression;
     let (dirs, files) = rpf.list_dir(&dir);
-    let mut items: Vec<Item> = dirs
-        .into_iter()
-        .map(|name| Item {
-            name,
-            kind: ItemKind::Dir,
-            size: 0,
-            info: String::new(),
-            entry: None,
-            vpath: None,
-            mark: None,
-            detail: None,
-        })
-        .collect();
-    let entries = rpf.entries().unwrap_or_default();
-    for i in files {
-        let e = &entries[i];
-        let full = rpf.entry_name(i);
-        let name = full.rsplit('/').next().unwrap_or(&full).to_owned();
-        let (kind, info) = if e.ext_id == 0 {
-            (ItemKind::Archive, String::new())
-        } else {
-            let mut info = Vec::new();
-            if let Some(v) = e.resource_version() {
-                info.push(format!("v{v}"));
-            }
-            match e.compression {
-                Compression::Oodle => info.push("oodle".into()),
-                Compression::Deflate => info.push("deflate".into()),
-                _ => {}
-            }
-            if e.is_encrypted() {
-                info.push("enc".into());
-            }
-            let kind = if openrage_app::models::is_rdr2_ped_file(&name, rpf.display_name()) {
-                info.insert(0, "ped".into());
-                ItemKind::Ped
-            } else if e.is_resource {
-                ItemKind::Resource
-            } else {
-                ItemKind::File
-            };
-            (kind, info.join(", "))
-        };
-        items.push(Item { name, kind, size: e.size(), info, entry: None, vpath: None, mark: None, detail: None });
-    }
+    let mut items: Vec<Item> = dirs.into_iter().map(dir_item).collect();
+    items.extend(files.into_iter().filter_map(|i| rpf8_item(&rpf, i)));
     Listing { vpath, origin, location: Location::Rpf8(rpf, dir), items }
+}
+
+/// A file or nested archive of an RDR2 archive (index into its entries).
+pub(crate) fn rpf8_item(rpf: &rage_rpf::Rpf8, i: usize) -> Option<Item> {
+    use rage_rpf::rpf8::Compression;
+    let e = rpf.entries()?.get(i)?;
+    let full = rpf.entry_name(i);
+    let name = full.rsplit('/').next().unwrap_or(&full).to_owned();
+    let (kind, info) = if e.ext_id == 0 {
+        (ItemKind::Archive, String::new())
+    } else {
+        let mut info = Vec::new();
+        if let Some(v) = e.resource_version() {
+            info.push(format!("v{v}"));
+        }
+        match e.compression {
+            Compression::Oodle => info.push("oodle".into()),
+            Compression::Deflate => info.push("deflate".into()),
+            _ => {}
+        }
+        if e.is_encrypted() {
+            info.push("enc".into());
+        }
+        let kind = if openrage_app::models::is_rdr2_ped_file(&name, rpf.display_name()) {
+            info.insert(0, "ped".into());
+            ItemKind::Ped
+        } else if e.is_resource {
+            ItemKind::Resource
+        } else {
+            ItemKind::File
+        };
+        (kind, info.join(", "))
+    };
+    Some(Item { name, kind, size: e.size(), info, entry: None, vpath: None, mark: None, detail: None })
 }
 
 /// A folder of a GTA VI archive. In the recovery view files are named by their
@@ -779,105 +789,80 @@ fn list_rpf8(vpath: String, rpf: Arc<rage_rpf::Rpf8>, dir: String, origin: Origi
 fn list_rpf9(vpath: String, rpf: Arc<rage_rpf::Rpf9>, dir: String, origin: Origin) -> Result<Listing, RpfError> {
     let entries = rpf.entries()?;
     let (dirs, files) = rpf.list_dir(&entries, &dir);
-    let item = |name: String, kind, size, info| Item {
-        name,
-        kind,
-        size,
-        info,
-        entry: None,
-        vpath: None,
-        mark: None,
-        detail: None,
-    };
-    let mut items: Vec<Item> = dirs.into_iter().map(|name| item(name, ItemKind::Dir, 0, String::new())).collect();
-    for i in files {
-        let e = &entries[i];
-        let full = rpf.entry_name(e);
-        let info = match e.kind {
-            rage_rpf::rpf9::Kind::Bink2 => "video".to_owned(),
-            rage_rpf::rpf9::Kind::Awc => "sounds".to_owned(),
-            rage_rpf::rpf9::Kind::Zlib if e.streams > 1 => format!("{} chunks", e.streams),
-            _ => String::new(),
-        };
-        // The entries known to be models open in the viewer.
-        let kind = if rpf.is_archive(e) {
-            ItemKind::Archive
-        } else if openrage_app::models::is_model(&full) || rpf.resource_parts(e).is_some() {
-            ItemKind::Resource
-        } else {
-            ItemKind::File
-        };
-        items.push(item(full.rsplit('/').next().unwrap_or(&full).to_owned(), kind, e.size, info));
-    }
+    let mut items: Vec<Item> = dirs.into_iter().map(dir_item).collect();
+    items.extend(files.into_iter().map(|i| rpf9_item(&rpf, &entries[i])));
     Ok(Listing { vpath, origin, location: Location::Rpf9(rpf, dir), items })
+}
+
+/// A recovered file or nested archive of a GTA VI archive.
+pub(crate) fn rpf9_item(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry) -> Item {
+    let full = rpf.entry_name(e);
+    let info = match e.kind {
+        rage_rpf::rpf9::Kind::Bink2 => "video".to_owned(),
+        rage_rpf::rpf9::Kind::Awc => "sounds".to_owned(),
+        rage_rpf::rpf9::Kind::Zlib if e.streams > 1 => format!("{} chunks", e.streams),
+        _ => String::new(),
+    };
+    // The entries known to be models open in the viewer.
+    let kind = if rpf.is_archive(e) {
+        ItemKind::Archive
+    } else if openrage_app::models::is_model(&full) || rpf.resource_parts(e).is_some() {
+        ItemKind::Resource
+    } else {
+        ItemKind::File
+    };
+    let name = full.rsplit('/').next().unwrap_or(&full).to_owned();
+    Item { name, kind, size: e.size, info, entry: None, vpath: None, mark: None, detail: None }
 }
 
 /// A folder of a GTA IV archive: its folders, files and resources.
 fn list_gta4(vpath: String, a: Arc<rage_rpf::Gta4Archive>, dir: rage_rpf::Gta4EntryId, origin: Origin) -> Listing {
-    let items = a
-        .children(dir)
-        .map(|id| {
-            let e = a.entry(id);
-            let (kind, info) = if e.is_dir() {
-                (ItemKind::Dir, String::new())
-            } else if let Some(t) = e.resource_type() {
-                (ItemKind::Resource, openrage_app::gta4::resource_type_name(t).to_owned())
-            } else {
-                match e.kind {
-                    rage_rpf::Gta4EntryKind::File { compressed: true, .. } => (ItemKind::File, "zlib".to_owned()),
-                    _ => (ItemKind::File, String::new()),
-                }
-            };
-            Item {
-                name: e.name.clone(),
-                kind,
-                size: e.size(),
-                info,
-                entry: None,
-                vpath: None,
-                mark: None,
-                detail: None,
-            }
-        })
-        .collect();
+    let items = a.children(dir).map(|id| gta4_item(&a, id)).collect();
     Listing { vpath, origin, location: Location::Gta4(a, dir), items }
 }
 
+/// A folder, file or resource of a GTA IV archive.
+pub(crate) fn gta4_item(a: &rage_rpf::Gta4Archive, id: rage_rpf::Gta4EntryId) -> Item {
+    let e = a.entry(id);
+    let (kind, info) = if e.is_dir() {
+        (ItemKind::Dir, String::new())
+    } else if let Some(t) = e.resource_type() {
+        (ItemKind::Resource, openrage_app::gta4::resource_type_name(t).to_owned())
+    } else {
+        match e.kind {
+            rage_rpf::Gta4EntryKind::File { compressed: true, .. } => (ItemKind::File, "zlib".to_owned()),
+            _ => (ItemKind::File, String::new()),
+        }
+    };
+    Item { name: e.name.clone(), kind, size: e.size(), info, entry: None, vpath: None, mark: None, detail: None }
+}
+
 fn list_archive(vpath: String, rpf: Arc<Rpf7>, dir: EntryId, origin: Origin) -> Listing {
-    let items = rpf
-        .children(dir)
-        .map(|id| {
-            let e = rpf.entry(id);
-            let (kind, info) = match e.kind {
-                EntryKind::Directory { .. } => (ItemKind::Dir, String::new()),
-                EntryKind::Binary { .. } if e.is_archive() => (ItemKind::Archive, String::new()),
-                EntryKind::Binary { stored_size, encrypted, .. } => {
-                    let mut info = Vec::new();
-                    if stored_size > 0 {
-                        info.push("deflate");
-                    }
-                    if encrypted {
-                        info.push("enc");
-                    }
-                    (ItemKind::File, info.join(", "))
-                }
-                EntryKind::Resource { .. } => {
-                    (ItemKind::Resource, e.resource_version().map(|v| format!("v{v}")).unwrap_or_default())
-                }
-            };
-            Item {
-                name: e.name.clone(),
-                kind,
-                size: e.size(),
-                info,
-                entry: Some(id),
-                vpath: None,
-                mark: None,
-                detail: None,
-            }
-        })
-        .collect();
+    let items = rpf.children(dir).map(|id| archive_item(&rpf, id)).collect();
     Listing { vpath, origin, location: Location::Archive(rpf, dir), items }
+}
+
+/// A folder, file or resource of an RPF7 archive.
+pub(crate) fn archive_item(rpf: &Rpf7, id: EntryId) -> Item {
+    let e = rpf.entry(id);
+    let (kind, info) = match e.kind {
+        EntryKind::Directory { .. } => (ItemKind::Dir, String::new()),
+        EntryKind::Binary { .. } if e.is_archive() => (ItemKind::Archive, String::new()),
+        EntryKind::Binary { stored_size, encrypted, .. } => {
+            let mut info = Vec::new();
+            if stored_size > 0 {
+                info.push("deflate");
+            }
+            if encrypted {
+                info.push("enc");
+            }
+            (ItemKind::File, info.join(", "))
+        }
+        EntryKind::Resource { .. } => {
+            (ItemKind::Resource, e.resource_version().map(|v| format!("v{v}")).unwrap_or_default())
+        }
+    };
+    Item { name: e.name.clone(), kind, size: e.size(), info, entry: Some(id), vpath: None, mark: None, detail: None }
 }
 
 /// Sort columns: 0 name, 1 type, 2 size, 3 info. Containers always come first.
