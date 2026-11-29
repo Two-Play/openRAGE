@@ -595,15 +595,32 @@ thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
 
-fn init() -> Option<Gpu> {
-    let instance = wgpu::Instance::default();
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+/// The graphics adapter on the backends given, if there is one.
+fn adapter_on(backends: wgpu::Backends) -> Option<wgpu::Adapter> {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
+    desc.backends = backends;
+    let instance = wgpu::Instance::new(desc);
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
         force_fallback_adapter: false,
         ..Default::default()
     }))
-    .ok()?;
+    .ok()
+}
+
+/// The graphics adapter: Vulkan, Metal or DirectX 12, and OpenGL only where none of them is there.
+///
+/// Asking for all backends at once also sets up OpenGL through EGL, in the process in which Slint draws the
+/// window with OpenGL. That can fail inside wgpu with a panic (`BadAccess` from `eglMakeCurrent`, seen with the
+/// window on X11), so OpenGL is left alone while a better backend works, and a panic of its setup means no GPU.
+fn adapter() -> Option<wgpu::Adapter> {
+    adapter_on(wgpu::Backends::PRIMARY)
+        .or_else(|| std::panic::catch_unwind(|| adapter_on(wgpu::Backends::GL)).ok().flatten())
+}
+
+fn init() -> Option<Gpu> {
+    let adapter = adapter()?;
     let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
     // People of GTA VI have about 600 bones.
     let wanted = adapter.limits().max_uniform_buffer_binding_size.min((MAX_BONES as u32 * BONE).into());
@@ -2028,6 +2045,17 @@ mod tests {
             (xs.iter().cloned().fold(f32::MAX, f32::min), xs.iter().cloned().fold(f32::MIN, f32::max)),
             (-1.0, 1.0)
         );
+    }
+
+    /// Machines without a graphics adapter (CI) have nothing to check.
+    #[test]
+    fn opengl_is_only_used_without_a_better_backend() {
+        let Some(adapter) = super::adapter() else { return };
+        let backend = adapter.get_info().backend;
+        eprintln!("adapter: {backend:?}");
+        if super::adapter_on(wgpu::Backends::PRIMARY).is_some() {
+            assert_ne!(backend, wgpu::Backend::Gl);
+        }
     }
 
     #[test]
