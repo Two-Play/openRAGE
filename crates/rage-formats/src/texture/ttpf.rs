@@ -48,12 +48,23 @@ pub enum TtpfError {
     Invalid(String),
     #[error("{0}")]
     Unsupported(String),
-    /// Reading the texture would take more memory than the pool's limit
-    /// ([`Pool::with_decode_limit`]).
-    #[error("reading it would take {needed} bytes, more than the limit of {limit}")]
+    /// A step of reading the texture needs more bytes than the pool's limit
+    /// ([`Pool::with_decode_limit`]), and so does every smaller level.
+    #[error("reading it needs {needed} bytes in one step, more than the decode limit of {limit}")]
     TooLarge { needed: u64, limit: usize },
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl TtpfError {
+    /// What went wrong without what differs from texture to texture (the
+    /// bytes a texture over the limit needs), for counting errors by kind.
+    pub fn kind(&self) -> String {
+        match self {
+            TtpfError::TooLarge { limit, .. } => format!("more than the decode limit of {limit} bytes"),
+            other => other.to_string(),
+        }
+    }
 }
 
 fn invalid(msg: impl Into<String>) -> TtpfError {
@@ -239,14 +250,15 @@ impl Layout {
                 tail = i;
                 break;
             }
-            let (stored_across, stored_down) = (w.next_multiple_of(tile_across), h.next_multiple_of(tile_down));
+            let (stored_across, stored_down) =
+                (w.checked_next_multiple_of(tile_across)?, h.checked_next_multiple_of(tile_down)?);
             levels.push(Level {
                 across: w,
                 down: h,
                 stored_across,
                 pixels: pixels(i),
                 offset: 0,
-                region: stored_across * stored_down * element,
+                region: stored_across.checked_mul(stored_down)?.checked_mul(element)?,
                 tile_x: 0,
                 tile_y: 0,
             });
@@ -255,7 +267,7 @@ impl Layout {
         let mut offset = if tail < mips { tile } else { 0 };
         for level in levels.iter_mut().rev() {
             level.offset = offset;
-            offset += level.region;
+            offset = offset.checked_add(level.region)?;
         }
         // The small levels, each at a fixed place of the shared tile.
         for i in tail..mips {
@@ -404,12 +416,16 @@ impl Pool {
         Ok(Pool { file: Mutex::new(file), virtual_size, chunks, descriptors, keys, decode_limit: DEFAULT_DECODE_LIMIT })
     }
 
-    /// Sets how many bytes reading one texture may take, so that a broken or
-    /// hostile pool cannot make a reader allocate huge amounts of memory: the
-    /// pixels a read returns, and separately each chunk it unpacks on the way
-    /// (its packed and unpacked bytes and the range being read). A read that
-    /// would take more fails with [`TtpfError::TooLarge`] before anything is
-    /// allocated. The default is [`DEFAULT_DECODE_LIMIT`].
+    /// Sets how many bytes one step of reading a texture may take, so that a
+    /// broken or hostile pool cannot make a reader allocate huge amounts of
+    /// memory. Two things are checked against it, each on its own and before
+    /// it is allocated: the bytes a read returns (the levels of every slice),
+    /// and for each chunk unpacked on the way the range being read plus the
+    /// chunk's packed bytes plus, if it is packed, its unpacked bytes. It is
+    /// not a bound on the peak: the texture read so far, a range and a chunk
+    /// are held at the same time. A level over the limit is skipped for the
+    /// largest smaller one within it; only when none is the read fails with
+    /// [`TtpfError::TooLarge`]. The default is [`DEFAULT_DECODE_LIMIT`].
     pub fn with_decode_limit(mut self, bytes: usize) -> Pool {
         self.decode_limit = bytes;
         self
@@ -469,7 +485,9 @@ impl Pool {
     fn read_range(&self, start: u64, size: usize) -> Result<Vec<u8>, TtpfError> {
         let chunks = self.chunks_for(start, size).ok_or_else(|| invalid("a texture outside the pool's chunks"))?;
         for c in chunks {
-            let needed = size as u64 + c.packed as u64 + c.size as u64;
+            // A stored chunk's packed bytes are its data.
+            let unpacked = if c.codec == 0 { 0 } else { c.size as u64 };
+            let needed = size as u64 + c.packed as u64 + unpacked;
             if needed > self.decode_limit as u64 {
                 return Err(TtpfError::TooLarge { needed, limit: self.decode_limit });
             }
@@ -530,11 +548,11 @@ impl Pool {
             // 4 KiB tiles; smaller copies of the whole cube map may come first.
             (2, 6) if d.earlier_copies <= 3 && d.mode == 18 + 2 * d.earlier_copies => {
                 let layout = Layout::new(d.width, d.height, d.mips, element, block, 4096)?;
-                let all = 6 * layout.size as u64;
+                let all = (layout.size as u64).checked_mul(6)?;
                 let start = if d.earlier_copies == 0 {
                     (span == all).then_some(0)?
                 } else {
-                    let padded = if all >= 36 * 4096 { all.next_multiple_of(65536) } else { all };
+                    let padded = if all >= 36 * 4096 { all.checked_next_multiple_of(65536)? } else { all };
                     span.checked_sub(padded)?
                 };
                 let places = layout.levels.iter().map(|l| (start + l.offset as u64, layout.size as u64)).collect();
@@ -544,8 +562,9 @@ impl Pool {
         }
     }
 
-    /// Reads a texture: its largest mip level that can be read and is at
-    /// most `max_side` pixels wide and high (`None`: any size). The result
+    /// Reads a texture: its largest mip level that can be read, is at most
+    /// `max_side` pixels wide and high (`None`: any size) and is within the
+    /// decode limit ([`Pool::with_decode_limit`]). The result
     /// has that one level, of every slice of an array and every face of a
     /// cube map; its name is the texture's number. Volumes are not read.
     pub fn texture(&self, index: usize, max_side: Option<u32>) -> Result<Texture, TtpfError> {
@@ -553,12 +572,41 @@ impl Pool {
     }
 
     /// The same with the smaller mip levels that follow, down to four pixels,
-    /// if it is neither an array nor a cube map.
+    /// if it is neither an array nor a cube map. The levels end early at one
+    /// that cannot be read or would take all of them over the decode limit.
     pub fn texture_with_mips(&self, index: usize, max_side: Option<u32>) -> Result<Texture, TtpfError> {
         self.read(index, max_side, true)
     }
 
     fn read(&self, index: usize, max_side: Option<u32>, mips: bool) -> Result<Texture, TtpfError> {
+        let placed = self.placed(index)?;
+        // A level over the decode limit gives way to the next smaller one.
+        let mut over = None;
+        for chosen in self.candidates(&placed, max_side) {
+            match self.read_from(&placed, chosen, mips) {
+                Err(e @ TtpfError::TooLarge { .. }) => over = Some(e),
+                Err(e) => return Err(e),
+                Ok((levels, data)) => {
+                    let (d, level) = (placed.d, &placed.layout.levels[chosen]);
+                    return Ok(Texture {
+                        name: format!("{index:06}"),
+                        width: level.pixels.0,
+                        height: level.pixels.1,
+                        depth: d.depth,
+                        levels,
+                        format: Format(d.format),
+                        dimension: if d.dimension == 2 { Dimension::Cube } else { Dimension::Texture2D },
+                        usage: 0,
+                        data,
+                    });
+                }
+            }
+        }
+        Err(over.unwrap_or_else(|| unsupported("packed with BCPack for BC6H or BC7, which is not read yet")))
+    }
+
+    /// Where the levels of a texture lie, if it is a kind that is read.
+    fn placed(&self, index: usize) -> Result<Placed, TtpfError> {
         let d = *self.descriptor(index).ok_or_else(|| invalid("no such texture"))?;
         if d.dimension == 3 {
             return Err(unsupported("a volume, which is not read yet"));
@@ -571,60 +619,87 @@ impl Pool {
         let (layout, places) = self
             .placement(&d, span)
             .ok_or_else(|| unsupported(format!("a {} whose layout is not understood", d.shape())))?;
-        let slices = u64::from(d.depth);
-        let slice_at = |i: usize, s: u64| base + places[i].0 + s * places[i].1;
-        let fits =
-            |i: &usize| max_side.is_none_or(|max| layout.levels[*i].pixels.0.max(layout.levels[*i].pixels.1) <= max);
-        let readable = |i: &usize| (0..slices).all(|s| self.readable(slice_at(*i, s), layout.levels[*i].region));
-        // The largest level that fits; if only larger ones can be read, the
-        // smallest of those.
-        let all = 0..layout.levels.len();
-        let chosen = all
-            .clone()
-            .filter(fits)
-            .find(readable)
-            .or_else(|| all.rev().filter(|i| !fits(i)).find(readable))
-            .ok_or_else(|| unsupported("packed with BCPack for BC6H or BC7, which is not read yet"))?;
-        let level = &layout.levels[chosen];
-        let smaller: Vec<usize> = if mips && d.depth == 1 {
-            (chosen + 1..layout.levels.len())
-                .take_while(|i| layout.levels[*i].pixels.0.min(layout.levels[*i].pixels.1) >= 4 && readable(i))
-                .collect()
-        } else {
-            Vec::new()
-        };
-        // Checked before anything is read.
-        let needed = smaller
-            .iter()
-            .map(|i| layout.levels[*i].region as u64)
-            .fold((level.region as u64).saturating_mul(slices), |sum, region| sum.saturating_add(region));
+        Ok(Placed { d, base, layout, places })
+    }
+
+    /// Whether every slice of level `i` can be read.
+    fn level_readable(&self, p: &Placed, i: usize) -> bool {
+        (0..u64::from(p.d.depth)).all(|s| self.readable(p.slice_at(i, s), p.layout.levels[i].region))
+    }
+
+    /// The levels to try, best first: those that can be read and are at most
+    /// `max_side` pixels wide and high, largest first; if there are none, the
+    /// smallest larger one that can be read.
+    fn candidates(&self, p: &Placed, max_side: Option<u32>) -> Vec<usize> {
+        let levels = &p.layout.levels;
+        let fits = |i: &usize| max_side.is_none_or(|max| levels[*i].pixels.0.max(levels[*i].pixels.1) <= max);
+        let all = 0..levels.len();
+        let fitting: Vec<usize> = all.clone().filter(fits).filter(|i| self.level_readable(p, *i)).collect();
+        if !fitting.is_empty() {
+            return fitting;
+        }
+        all.rev().filter(|i| !fits(i)).find(|i| self.level_readable(p, *i)).into_iter().collect()
+    }
+
+    fn within_limit(&self, needed: u64) -> Result<(), TtpfError> {
         if needed > self.decode_limit as u64 {
             return Err(TtpfError::TooLarge { needed, limit: self.decode_limit });
         }
+        Ok(())
+    }
+
+    /// Level `chosen` of every slice, with `mips` the smaller levels that
+    /// follow: how many levels, and their rows.
+    fn read_from(&self, p: &Placed, chosen: usize, mips: bool) -> Result<(u32, Vec<u8>), TtpfError> {
+        let level = &p.layout.levels[chosen];
+        // Checked before anything is read.
+        let needed = (level.region as u64).saturating_mul(u64::from(p.d.depth));
+        self.within_limit(needed)?;
         let mut data = Vec::new();
-        for s in 0..slices {
-            let stored = self.read_range(slice_at(chosen, s), level.region)?;
-            data.extend(layout.untile(level, &stored).ok_or_else(|| invalid("a mip level outside its allocation"))?);
+        for s in 0..u64::from(p.d.depth) {
+            let stored = self.read_range(p.slice_at(chosen, s), level.region)?;
+            data.extend(p.layout.untile(level, &stored).ok_or_else(|| invalid("a mip level outside its allocation"))?);
         }
-        let mut levels = 1;
-        for i in smaller {
-            let next = &layout.levels[i];
-            let stored = self.read_range(slice_at(i, 0), next.region)?;
-            let Some(rows) = layout.untile(next, &stored) else { break };
+        let levels = if mips && p.d.depth == 1 { 1 + self.smaller_levels(p, chosen, needed, &mut data) } else { 1 };
+        Ok((levels, data))
+    }
+
+    /// Adds the levels after `chosen` down to four pixels to `data`, while
+    /// all fit in the decode limit together; a level that is not read ends
+    /// them. How many were added.
+    fn smaller_levels(&self, p: &Placed, chosen: usize, mut needed: u64, data: &mut Vec<u8>) -> u32 {
+        let mut added = 0;
+        for (i, next) in p.layout.levels.iter().enumerate().skip(chosen + 1) {
+            needed = needed.saturating_add(next.region as u64);
+            if next.pixels.0.min(next.pixels.1) < 4 || self.within_limit(needed).is_err() || !self.level_readable(p, i)
+            {
+                break;
+            }
+            let Some(rows) =
+                self.read_range(p.slice_at(i, 0), next.region).ok().and_then(|s| p.layout.untile(next, &s))
+            else {
+                break;
+            };
             data.extend(rows);
-            levels += 1;
+            added += 1;
         }
-        Ok(Texture {
-            name: format!("{index:06}"),
-            width: level.pixels.0,
-            height: level.pixels.1,
-            depth: d.depth,
-            levels,
-            format: Format(d.format),
-            dimension: if d.dimension == 2 { Dimension::Cube } else { Dimension::Texture2D },
-            usage: 0,
-            data,
-        })
+        added
+    }
+}
+
+/// A texture's levels and where each lies in the pool's virtual space.
+struct Placed {
+    d: Descriptor,
+    base: u64,
+    layout: Layout,
+    /// Per level: the offset of its first slice in the allocation, and the
+    /// distance to the next slice.
+    places: Vec<(u64, u64)>,
+}
+
+impl Placed {
+    fn slice_at(&self, level: usize, slice: u64) -> u64 {
+        self.base + self.places[level].0 + slice * self.places[level].1
     }
 }
 
@@ -666,6 +741,17 @@ mod tests {
         }
         assert_eq!(Layout::new(256, 256, 10, 8, 4, 4096), None);
         assert_eq!(Layout::new(256, 256, 1, 8, 4, 4096).unwrap().size, 32768);
+    }
+
+    #[test]
+    fn a_layout_too_large_to_count_is_not_understood() {
+        // 2^32 × 2^32 elements of 16 bytes: the size overflows any integer.
+        assert_eq!(Layout::new(u32::MAX, u32::MAX, 1, 16, 1, 65536), None);
+        assert_eq!(Layout::new(u32::MAX, u32::MAX, 2, 16, 1, 4096), None);
+        // Each level fits, but not all of them together.
+        assert!(Layout::new(1 << 30, 15 << 26, 1, 16, 1, 65536).is_some());
+        assert_eq!(Layout::new(1 << 30, 15 << 26, 2, 16, 1, 65536), None);
+        assert!(Tiling::by_size(u32::MAX, u32::MAX, 1, 2, 1, 4096).is_none());
     }
 
     #[test]

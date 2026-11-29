@@ -195,3 +195,27 @@ fn a_vertex_with_little_weight_on_known_bones_follows_the_nearest_body_bone() {
     let mesh = &drawables[0].1.meshes[0];
     assert_eq!((mesh.bone_indices[0], mesh.bone_weights[0]), ([2, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
 }
+
+#[test]
+fn base_skeletons_are_kept_once_read_but_a_failed_read_is_tried_again() {
+    let cache: Cache = Mutex::new(None);
+    let (game, other) = (Path::new("/game"), Path::new("/other"));
+    let calls = std::cell::Cell::new(0);
+    let failing = || {
+        calls.set(calls.get() + 1);
+        Err(anyhow::anyhow!("packs.rpf is not there yet"))
+    };
+    let found = || {
+        calls.set(calls.get() + 1);
+        Ok(vec![("ambient_femalebody.#ft".to_owned(), body())])
+    };
+    assert!(remembered(&cache, game, failing).is_empty());
+    assert!(cache.lock().unwrap().is_none(), "a failure is not kept");
+    assert_eq!(remembered(&cache, game, found).len(), 1);
+    assert_eq!(remembered(&cache, game, failing).len(), 1, "now they are kept");
+    assert_eq!(calls.get(), 2);
+    // Another game folder is read anew; an archive without skeletons is a result too.
+    assert!(remembered(&cache, other, || Ok(Vec::new())).is_empty());
+    assert!(remembered(&cache, other, found).is_empty());
+    assert_eq!(calls.get(), 2);
+}

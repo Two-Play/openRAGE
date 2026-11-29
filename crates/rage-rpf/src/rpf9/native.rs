@@ -409,16 +409,44 @@ impl NativeArchive {
         if let Some(chunks) = self.catalog.chunks(entry.slot)? {
             return copy_chunks(&mut member, &chunks, entry.size, out);
         }
-        let written = match entry.layout {
-            0 if !resource && entry.size <= len => {
-                std::io::copy(&mut (&mut member).take(entry.size), out).map_err(|e| e.to_string())?
-            }
-            // One raw DEFLATE stream, padded like the member.
-            1 if !resource => inflate_exact(&mut member, out, false, len, ALIGN, entry.size)?,
-            layout => return Err(format!("storage layout {layout} is not supported")),
-        };
-        if written == entry.size { Ok(written) } else { Err("decoded size differs from the index".into()) }
+        copy_whole(&mut member, (entry.layout, resource), entry.size, out)
     }
+}
+
+/// Writes a member that is not cut into chunks: stored as it is (layout 0)
+/// or as one raw DEFLATE stream (layout 1).
+fn copy_whole<F: Read + Seek>(
+    member: &mut Member<'_, F>,
+    (layout, resource): (u8, bool),
+    size: u64,
+    out: &mut dyn Write,
+) -> Result<u64, String> {
+    let unsupported = || format!("storage layout {layout} is not supported");
+    let written = match layout {
+        _ if resource => return Err(unsupported()),
+        0 => copy_stored(member, size, out).ok_or_else(unsupported)??,
+        1 => inflate_whole(member, size, out)?,
+        _ => return Err(unsupported()),
+    };
+    if written == size { Ok(written) } else { Err("decoded size differs from the index".into()) }
+}
+
+/// A member stored as it is; `None` when it is shorter than its size.
+fn copy_stored<F: Read + Seek>(
+    member: &mut Member<'_, F>,
+    size: u64,
+    out: &mut dyn Write,
+) -> Option<Result<u64, String>> {
+    (size <= member.len).then(|| std::io::copy(&mut member.by_ref().take(size), out).map_err(|e| e.to_string()))
+}
+
+/// A member that is one raw DEFLATE stream, padded like the member. An empty member has no stream.
+fn inflate_whole<F: Read + Seek>(member: &mut Member<'_, F>, size: u64, out: &mut dyn Write) -> Result<u64, String> {
+    let len = member.len;
+    if len == 0 && size == 0 {
+        return Ok(0);
+    }
+    inflate_exact(member, out, false, len, ALIGN, size)
 }
 
 /// Where entries without a known name are listed.
@@ -484,15 +512,15 @@ impl Encryption {
 }
 
 /// A member's stored bytes, decrypted.
-struct Member<'a> {
-    file: File,
+struct Member<'a, F = File> {
+    file: F,
     start: u64,
     len: u64,
     at: u64,
     cipher: Option<(&'a Cipher, Encryption)>,
 }
 
-impl Read for Member<'_> {
+impl<F: Read + Seek> Read for Member<'_, F> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let mut want = (self.len - self.at).min(buf.len() as u64);
         if want == 0 {
@@ -514,7 +542,12 @@ impl Read for Member<'_> {
     }
 }
 
-fn copy_chunks(member: &mut Member, chunks: &[Chunk], size: u64, out: &mut dyn Write) -> Result<u64, String> {
+fn copy_chunks<F: Read + Seek>(
+    member: &mut Member<'_, F>,
+    chunks: &[Chunk],
+    size: u64,
+    out: &mut dyn Write,
+) -> Result<u64, String> {
     if chunks.iter().try_fold(0u64, |sum, c| sum.checked_add(c.size)) != Some(size) {
         return Err("chunk sizes do not add up to the member size".into());
     }
@@ -528,7 +561,7 @@ fn copy_chunks(member: &mut Member, chunks: &[Chunk], size: u64, out: &mut dyn W
             // The table gives a chunk's stored bytes without padding.
             inflate_exact(&mut stored, out, true, chunk.stored, 1, chunk.size)?;
         } else if std::io::copy(&mut stored, out).map_err(|e| e.to_string())? != chunk.size {
-            return Err("a chunk's decoded size differs from the index".into());
+            return Err("decoded size differs from the index".into());
         }
     }
     Ok(size)
@@ -666,6 +699,9 @@ mod tests {
         assert!(inflate(&data, false, data.len(), size - 1).is_err());
     }
 }
+
+#[cfg(test)]
+mod copy_tests;
 
 #[cfg(test)]
 mod more_tests;

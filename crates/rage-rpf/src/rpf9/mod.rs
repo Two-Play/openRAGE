@@ -672,15 +672,18 @@ impl Rpf9 {
             if written > entry.size {
                 return Err(inflate(std::io::Error::new(
                     std::io::ErrorKind::InvalidData,
-                    "unpacked size exceeds the index",
+                    "decoded data is longer than the index says",
                 )));
             }
         }
-        if written != entry.size || read != entry.stored {
-            let short = std::io::Error::new(std::io::ErrorKind::InvalidData, "unpacked size differs from the index");
-            return Err(inflate(short));
-        }
-        Ok(written)
+        let differs = if written != entry.size {
+            "decoded size differs from the index"
+        } else if read != entry.stored {
+            "compressed stream size differs from the index"
+        } else {
+            return Ok(written);
+        };
+        Err(inflate(std::io::Error::new(std::io::ErrorKind::InvalidData, differs)))
     }
 
     /// Whether entry `i + 1` is stored right after entry `i` (on the next

@@ -1366,8 +1366,36 @@ pub fn to_glb(model: &LoadedModel, name: &str, look: &Look) -> Option<Vec<u8>> {
         &nodes,
         &|d, t| model.texture(&model.drawables[d].1, t),
         &|d, s| model.tint(look, d, s as u16),
-        &|d| model.skeleton.as_ref().or(model.drawables[d].1.skeleton.as_ref()),
+        &|d| model.export_skeleton(d),
     ))
+}
+
+impl LoadedModel {
+    /// The skeleton [`to_glb`] binds the meshes of drawable `d` to: the
+    /// model's, else (or if it has no bones) the drawable's own.
+    pub fn export_skeleton(&self, d: usize) -> Option<&drawable::Skeleton> {
+        let own = self.drawables.get(d).and_then(|(_, d)| d.skeleton.as_ref());
+        self.skeleton.as_ref().filter(|s| !s.bones.is_empty()).or(own)
+    }
+
+    /// Why [`to_glb`] leaves meshes of the shown parts rigid although they
+    /// have skin weights: per reason, how many meshes (each drawable counted
+    /// once, however often it is placed).
+    pub fn rigid_meshes(&self, look: &Look) -> Vec<(rage_formats::gltf::Rigid, usize)> {
+        use rage_formats::gltf::Rigid;
+        let mut shown: Vec<usize> = self.shown(&look.parts).map(|(p, _)| p.drawable).collect();
+        shown.sort_unstable();
+        shown.dedup();
+        let mut found: std::collections::BTreeMap<Rigid, usize> = Default::default();
+        for d in shown {
+            let bones = self.export_skeleton(d).map_or(0, |s| s.bones.len());
+            let reasons = self.drawables[d].1.meshes.iter().filter_map(|m| rage_formats::gltf::rigid_reason(m, bones));
+            for reason in reasons.filter(|r| !matches!(r, Rigid::NoVertices | Rigid::NoWeights)) {
+                *found.entry(reason).or_default() += 1;
+            }
+        }
+        found.into_iter().collect()
+    }
 }
 
 /// Writes several models, each placed one or more times, as one `.glb`

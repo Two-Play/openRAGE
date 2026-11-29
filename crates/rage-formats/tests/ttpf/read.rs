@@ -256,6 +256,7 @@ fn the_chunks_that_are_unpacked_count_against_the_limit_too() {
     let (dir, pool) = open(&Spec::stored(1, vec![0; 4096], vec![Record::plain(1, 1, 1, RGBA8, 1)]));
     drop(pool);
     let limited = |limit: usize| Pool::open(&dir.path("p.ttpf")).unwrap().with_decode_limit(limit).texture(0, None);
-    assert!(matches!(limited(5000), Err(TtpfError::TooLarge { needed: 12288, limit: 5000 })));
-    assert!(limited(12288).is_ok());
+    // A stored chunk's bytes are the data: the range read and the chunk, 4 KiB each.
+    assert!(matches!(limited(5000), Err(TtpfError::TooLarge { needed: 8192, limit: 5000 })));
+    assert!(limited(8192).is_ok());
 }
