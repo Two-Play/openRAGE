@@ -22,6 +22,8 @@ pub struct Config {
     pub accent: Option<String>,
     /// Show the change history in its own window (default) instead of the file list.
     pub history_window: Option<bool>,
+    /// Whether the 3D viewer shows the floor grid and the axes (default: yes).
+    pub viewer_grid: Option<bool>,
     /// GUI text size in percent (100 = normal).
     pub text_size: Option<u32>,
     /// GUI file list view: `list`, `icons` or `large-icons`.
@@ -67,6 +69,7 @@ impl Config {
                 "theme" => cfg.theme = Some(v.to_owned()),
                 "accent" => cfg.accent = Some(v.to_owned()),
                 "history_window" => cfg.history_window = Some(v == "true"),
+                "viewer_grid" => cfg.viewer_grid = Some(v == "true"),
                 "text_size" => cfg.text_size = v.parse().ok(),
                 "file_view" => cfg.file_view = Some(v.to_owned()),
                 "write_in_game" => cfg.write_in_game.push(PathBuf::from(v)),
@@ -111,6 +114,9 @@ impl Config {
         }
         if let Some(h) = self.history_window {
             text.push_str(&format!("history_window={h}\n"));
+        }
+        if let Some(g) = self.viewer_grid {
+            text.push_str(&format!("viewer_grid={g}\n"));
         }
         if let Some(t) = self.text_size {
             text.push_str(&format!("text_size={t}\n"));
@@ -174,7 +180,7 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
-             history_window=true\ntext_size=125\nfile_view=icons\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\n\
+             history_window=true\ntext_size=125\nfile_view=icons\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
         assert_eq!(cfg.game_dir.as_deref(), Some(std::path::Path::new("/g/one")));
@@ -188,6 +194,7 @@ mod tests {
         );
         assert_eq!(cfg.write_in_game, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.keep_originals, Some(false));
+        assert_eq!(cfg.viewer_grid, Some(false));
         assert_eq!(cfg.asi_hint_off, [PathBuf::from("/g/two")]);
         assert_eq!(
             cfg.plugins,

@@ -21,6 +21,7 @@ mod editor;
 mod extract_ui;
 mod fly;
 mod gpu;
+mod grid;
 mod history;
 mod legend;
 mod model_ui;

@@ -1243,7 +1243,7 @@ fn gpu_frame(
         sea: w.sea,
     });
     let live = moving.then_some(st.number);
-    let around = crate::gpu::Around { lights, sprites: &sprites, outdoors, live };
+    let around = crate::gpu::Around { lights, sprites: &sprites, lines: &[], outdoors, live };
     crate::gpu::render_scene(items, &around, camera, width, height)
 }
 
