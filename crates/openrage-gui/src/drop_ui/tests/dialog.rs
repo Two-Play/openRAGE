@@ -127,13 +127,19 @@ fn copy_here_in_a_game_archive_changes_the_archive_itself() {
     let original = std::fs::read(game_path(&s).join("common.rpf")).unwrap();
     drop_on(&ui, &outside(&s, &[("new.txt", "new")]));
     ui.invoke_drop_copy(false);
-    wait_until("the changed archive", || {
-        std::fs::read(game_path(&s).join("common.rpf")).is_ok_and(|now| now != original)
-    });
+    // The entry is readable once the archive's new table is written, the last step of the commit.
+    let read = || match rage_mods::resolve(&game_path(&s), "common.rpf/data/new.txt", None).ok()?.0 {
+        vfs::Node::ArchiveFile(rpf, id) => rpf.read(id).ok(),
+        _ => None,
+    };
+    wait_until("the entry in the game's archive", || read().as_deref() == Some(b"new".as_slice()));
     wait_until("the journal", || newest_change(&s).as_deref() == Some("Copied new.txt to common.rpf/data"));
     assert!(!game_path(&s).join("mods/common.rpf").exists(), "no copy in the mods folder");
     ui.invoke_undo();
-    wait_until("undo", || std::fs::read(game_path(&s).join("common.rpf")).is_ok_and(|now| now == original));
+    wait_until("undo", || read().is_none());
+    wait_until("the original bytes", || {
+        std::fs::read(game_path(&s).join("common.rpf")).is_ok_and(|now| now == original)
+    });
 }
 
 #[test]
