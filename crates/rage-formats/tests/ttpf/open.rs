@@ -186,7 +186,7 @@ fn the_decode_limit_defaults_to_half_a_gigabyte() {
 fn the_error_messages_read_well() {
     assert_eq!(
         TtpfError::TooLarge { needed: 10, limit: 5 }.to_string(),
-        "reading it would take 10 bytes, more than the limit of 5"
+        "reading it needs 10 bytes in one step, more than the decode limit of 5"
     );
     assert_eq!(TtpfError::Unsupported("a volume".into()).to_string(), "a volume");
 }
