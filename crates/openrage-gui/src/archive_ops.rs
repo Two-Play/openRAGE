@@ -185,6 +185,22 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
 pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
+    /// Put the content of this file at the path (read in the background).
+    Read(PathBuf),
+}
+
+/// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
+fn resolve_op(game_dir: &Path, op: OpTarget) -> anyhow::Result<Op> {
+    match op {
+        OpTarget::Op(op) => Ok(op),
+        OpTarget::Rename(to) => {
+            let to = install::split(game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
+            Ok(Op::Rename(to.inner))
+        }
+        OpTarget::Read(path) => {
+            std::fs::read(&path).map(Op::Set).map_err(|e| anyhow::anyhow!("could not read {}: {e}", path.display()))
+        }
+    }
 }
 
 /// Applies operations (grouped per top-level archive) in the background, then refreshes the view.
@@ -194,69 +210,91 @@ pub(crate) fn run_archive_ops(
     description: String,
     select: Option<String>,
 ) {
+    run_archive_ops_to(ui, ops, description, select, None);
+}
+
+/// Like [`run_archive_ops`], at `dest` instead of the write target chosen for the game (`None`):
+/// [`install::Dest::Game`] changes the game's own archive in place.
+pub(crate) fn run_archive_ops_to(
+    ui: &AppWindow,
+    ops: Vec<(String, OpTarget)>,
+    description: String,
+    select: Option<String>,
+    dest: Option<install::Dest>,
+) {
     let Some((game_dir, keys, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.keys.clone(), a.listing.as_ref()?.vpath.clone())))
     else {
         return;
     };
-    set_busy(ui, true, format!("Writing into the {} folder…", write_folder()));
+    let place = if matches!(dest, Some(install::Dest::Game { .. })) { "game" } else { write_folder() };
+    set_busy(ui, true, format!("Writing into the {place} folder…"));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
-        let result = (|| -> anyhow::Result<install::Applied> {
-            let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
-            for (vpath, op) in ops {
-                let t = install::split(&game_dir, &vpath)
-                    .ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
-                let op = match op {
-                    OpTarget::Op(op) => op,
-                    OpTarget::Rename(to) => {
-                        let to =
-                            install::split(&game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
-                        Op::Rename(to.inner)
-                    }
-                };
-                match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
-                    Some((_, list)) => list.push((t.inner, op)),
-                    None => grouped.push((t.archive, vec![(t.inner, op)])),
-                }
-            }
-            let mut last = None;
-            for (archive, list) in grouped {
-                last = Some(install::apply(&game_dir, keys.clone(), &archive, &list, &description)?);
-            }
-            last.ok_or_else(|| anyhow::anyhow!("nothing to do"))
-        })();
+        let dest = dest.unwrap_or_else(|| install::Dest::chosen(&game_dir));
+        let result = apply_grouped(&game_dir, keys, ops, &description, dest);
         let _ = weak.upgrade_in_event_loop(move |ui| {
             set_busy(&ui, false, String::new());
             match result {
                 Ok(applied) => {
-                    with_app(|a| a.overlay = true);
-                    ui.set_mods_available(true);
-                    ui.set_mods_overlay(true);
-                    rebuild_tree(&ui);
-                    let target = match &select {
-                        Some(name) => browser::join(&current, name),
-                        None => current.clone(),
-                    };
-                    navigate_now(&ui, &target, false);
-                    if select.is_some() && with_app(|a| a.selected.is_none()) {
-                        navigate_now(&ui, &current, false);
-                    }
-                    refresh_undo(&ui);
-                    let mut msg = format!("{description} — {:.2}s", started.elapsed().as_secs_f32());
-                    if applied.created {
-                        msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));
-                    }
-                    if let Some(note) = overlay_note() {
-                        msg.push_str(&format!(" — {note}"));
-                    }
-                    ui.set_status(msg.into());
+                    show_applied(&ui, &current, select.as_deref());
+                    ui.set_status(applied_message(&description, started, applied.created).into());
                 }
                 Err(e) => show_error(&ui, format!("{description} failed: {e:#}")),
             }
         });
     });
+}
+
+/// Applies the operations, grouped per top-level archive (on the calling thread).
+fn apply_grouped(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    ops: Vec<(String, OpTarget)>,
+    description: &str,
+    dest: install::Dest,
+) -> anyhow::Result<install::Applied> {
+    let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
+    for (vpath, op) in ops {
+        let t = install::split(game_dir, &vpath).ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
+        let op = resolve_op(game_dir, op)?;
+        match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
+            Some((_, list)) => list.push((t.inner, op)),
+            None => grouped.push((t.archive, vec![(t.inner, op)])),
+        }
+    }
+    let mut last = None;
+    for (archive, list) in grouped {
+        last = Some(install::apply_to(game_dir, keys.clone(), &archive, &list, description, dest)?);
+    }
+    last.ok_or_else(|| anyhow::anyhow!("nothing to do"))
+}
+
+/// After a change: the folder again with the mods overlay on, and `select` selected if it is there.
+fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) {
+    with_app(|a| a.overlay = true);
+    ui.set_mods_available(true);
+    ui.set_mods_overlay(true);
+    rebuild_tree(ui);
+    let target = select.map_or_else(|| current.to_owned(), |name| browser::join(current, name));
+    navigate_now(ui, &target, false);
+    if select.is_some() && with_app(|a| a.selected.is_none()) {
+        navigate_now(ui, current, false);
+    }
+    refresh_undo(ui);
+}
+
+/// The status line after a change: what was done, how long it took, and what to know about it.
+fn applied_message(description: &str, started: Instant, created: bool) -> String {
+    let mut msg = format!("{description} — {:.2}s", started.elapsed().as_secs_f32());
+    if created {
+        msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));
+    }
+    if let Some(note) = overlay_note() {
+        msg.push_str(&format!(" — {note}"));
+    }
+    msg
 }
 
 pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {

@@ -37,17 +37,20 @@ pub struct Entry {
     pub description: String,
     /// Package (or other batch) this change belongs to.
     pub group: Option<String>,
+    /// Part of a step: [`Journal::undo_last`] undoes the whole group at once.
+    pub step: bool,
 }
 
 pub struct Journal {
     mods: PathBuf,
     dir: PathBuf,
     group: Option<String>,
+    step: bool,
 }
 
 impl Journal {
     pub fn new(mods: &Path) -> Self {
-        Self { mods: mods.to_owned(), dir: mods.join(".openrage").join("journal"), group: None }
+        Self { mods: mods.to_owned(), dir: mods.join(".openrage").join("journal"), group: None, step: false }
     }
 
     /// Records following changes as part of `group`.
@@ -56,8 +59,28 @@ impl Journal {
         self
     }
 
+    /// Records following changes as one step named `name` (e.g. the files of
+    /// one drop): undoing the newest of them undoes them all.
+    pub fn one_step(mut self, name: &str) -> Self {
+        self.group = Some(name.to_owned());
+        self.step = true;
+        self
+    }
+
+    /// A name for a new step: `description` with the number its first change gets.
+    pub fn step_name(&self, description: &str) -> String {
+        format!("{description} (change {})", self.next_id())
+    }
+
+    /// The game folder: the overlay folder's parent, two levels up for
+    /// RDR2's `lml/replace`.
     fn game_dir(&self) -> PathBuf {
-        self.mods.parent().map(Path::to_path_buf).unwrap_or_default()
+        let parent = self.mods.parent().map(Path::to_path_buf).unwrap_or_default();
+        let name_is = |p: &Path, n: &str| p.file_name().is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(n));
+        if name_is(&self.mods, "replace") && name_is(&parent, "lml") {
+            return parent.parent().map(Path::to_path_buf).unwrap_or_default();
+        }
+        parent
     }
 
     fn next_id(&self) -> u64 {
@@ -71,6 +94,9 @@ impl Journal {
         let mut text = format!("time={time}\narchive={path}\ndescription={}\n", description.replace('\n', " "));
         if let Some(g) = &self.group {
             text.push_str(&format!("group={}\n", g.replace('\n', " ")));
+        }
+        if self.step {
+            text.push_str("step=true\n");
         }
         match kind {
             Kind::Created => text.push_str("kind=created\n"),
@@ -179,6 +205,7 @@ impl Journal {
                 archive: get("archive"),
                 description: get("description"),
                 group,
+                step: get("step") == "true",
             });
         }
         out.sort_by_key(|e| std::cmp::Reverse(e.id));
@@ -220,11 +247,17 @@ impl Journal {
         Ok(())
     }
 
-    /// Undoes the newest change. Returns what was undone.
+    /// Undoes the newest change, or the newest step (all its changes). Returns
+    /// the newest change undone.
     pub fn undo_last(&self) -> Result<Option<Entry>> {
-        let Some(entry) = self.entries()?.into_iter().next() else { return Ok(None) };
-        self.undo(&entry)?;
-        Ok(Some(entry))
+        let entries = self.entries()?;
+        let Some(newest) = entries.first().cloned() else { return Ok(None) };
+        let same_step = |e: &&Entry| e.step && e.group == newest.group;
+        let count = if newest.step { entries.iter().take_while(same_step).count() } else { 1 };
+        for e in &entries[..count] {
+            self.undo(e)?;
+        }
+        Ok(Some(newest))
     }
 
     /// Undoes all changes of a group (newest first). Refuses if a later change

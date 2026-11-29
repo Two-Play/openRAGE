@@ -9,11 +9,14 @@ mod accent;
 mod archive_ops;
 mod asi_ui;
 mod audio;
+mod backend;
 mod badges;
 mod browser;
 mod callbacks;
 mod debug;
 mod docs;
+mod drop_ui;
+mod duplicate_ui;
 mod editor;
 mod extract_ui;
 mod fly;
@@ -148,6 +151,8 @@ struct App {
     index_running: Option<(PathBuf, Arc<AtomicBool>)>,
     /// Plugin package shown in the install dialog.
     plugin_package: Option<Arc<openrage_plugins::package::Package>>,
+    /// Dropped files waiting for the answer of the drop dialog.
+    pending_drop: Option<drop_ui::Pending>,
 }
 
 thread_local! {
@@ -159,6 +164,7 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
 }
 
 fn main() -> anyhow::Result<()> {
+    backend::prefer_file_drops();
     let ui = AppWindow::new()?;
     // Wayland shows a window's icon only through its app id and the desktop
     // entry of the same name (`openrage.desktop`, icon `openrage`); X11 uses
@@ -179,6 +185,7 @@ fn main() -> anyhow::Result<()> {
 
     apply_settings(&ui);
     wire_callbacks(&ui);
+    drop_ui::watch_os_drops(&ui);
 
     let progress_timer = start_progress_timer(&ui);
     refresh_games(&ui);
@@ -281,6 +288,7 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         suggest_pending: false,
         index_running: None,
         plugin_package: None,
+        pending_drop: None,
     }
 }
 
@@ -294,6 +302,7 @@ fn apply_settings(ui: &AppWindow) {
     accent::apply(ui);
     ui.set_view_mode(with_app(|a| view_mode(a.cfg.file_view.as_deref())));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));
+    ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     let languages: Vec<SharedString> =
         std::iter::once("All languages".into()).chain(LANGUAGES.iter().map(|l| capitalize(l).into())).collect();
     ui.set_languages(ModelRc::new(VecModel::from(languages)));

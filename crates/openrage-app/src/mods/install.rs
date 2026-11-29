@@ -19,7 +19,9 @@ use rage_rpf::{ArchiveEditor, CommitStats, RawEntry, vfs};
 
 use crate::journal::Journal;
 
+mod copy;
 mod ops;
+pub use copy::{LooseFile, LooseRoot, copy_loose, duplicate_to_overlay, is_archive_name};
 use ops::apply_ops;
 
 /// A virtual path split into its top-level archive and the path inside it.
@@ -130,6 +132,20 @@ pub fn apply(
     apply_grouped(game_dir, keys, archive, ops, description, None)
 }
 
+/// Like [`apply`], but at the destination given instead of the one chosen for the game: with
+/// [`Dest::Game`] the game's own archive is changed in place (any game).
+pub fn apply_to(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    archive: &str,
+    ops: &[(String, Op)],
+    description: &str,
+    dest: Dest,
+) -> Result<Applied> {
+    let mods = mods_dir_or_create(game_dir)?;
+    apply_on(game_dir, keys, archive, ops, description, &Journal::new(&mods), dest)
+}
+
 /// Like [`apply`], recording the journal entries under `group` (e.g. a package).
 pub fn apply_grouped(
     game_dir: &Path,
@@ -141,28 +157,81 @@ pub fn apply_grouped(
 ) -> Result<Applied> {
     let mods = mods_dir_or_create(game_dir)?;
     let journal = Journal::new(&mods).grouped(group);
+    apply_on(game_dir, keys, archive, ops, description, &journal, Dest::chosen(game_dir))
+}
+
+/// Applies `ops` to `archive` at `dest`, by the archive's kind.
+fn apply_on(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    archive: &str,
+    ops: &[(String, Op)],
+    description: &str,
+    journal: &Journal,
+    dest: Dest,
+) -> Result<Applied> {
+    let mods = &mods_dir_or_create(game_dir)?;
     if rage_mods::overlay::is_rdr2(game_dir) {
-        return crate::rdr2_install::apply(game_dir, &mods, archive, ops, description, &journal);
+        return apply_rdr2(game_dir, mods, archive, ops, description, (journal, dest));
     }
     if archive.to_ascii_lowercase().ends_with(".img") {
-        return apply_img(game_dir, &mods, archive, ops, description, &journal);
+        return apply_img(game_dir, mods, archive, ops, description, (journal, dest));
     }
-    if let Some(p) = vfs::find_case_insensitive(game_dir, archive)
-        && rage_rpf::Gta4Archive::file_is_gta4(&p)
-    {
-        return apply_gta4_rpf(game_dir, &mods, archive, ops, description, &journal);
+    let gta4 = vfs::find_case_insensitive(game_dir, archive).is_some_and(|p| rage_rpf::Gta4Archive::file_is_gta4(&p));
+    if gta4 {
+        return apply_gta4_rpf(game_dir, mods, archive, ops, description, (journal, dest));
     }
-    let (path, rel, created) = ensure_in_mods(game_dir, &mods, archive, &journal)?;
+    let (path, rel, created) = place(game_dir, mods, archive, (journal, dest))?;
     let mut editor = ArchiveEditor::open(&path, keys.clone())?;
     let temp_root = mods.join(".openrage").join("tmp");
     apply_ops(&mut editor, ops, &keys, &temp_root)?;
-    let stats = editor.commit(&mut |backup| {
-        journal
-            .record_edit(&rel, description, backup)
-            .map(|_| ())
-            .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
-    })?;
+    let io = |e: anyhow::Error| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string()));
+    let stats = editor.commit(&mut |backup| record(journal, dest, &rel, description, backup).map_err(io))?;
     Ok(Applied { path, created, stats })
+}
+
+/// Applies `ops` to an RDR2 archive: through `lml/replace`, or in the game's archive itself.
+fn apply_rdr2(
+    game_dir: &Path,
+    mods: &Path,
+    archive: &str,
+    ops: &[(String, Op)],
+    description: &str,
+    (journal, dest): (&Journal, Dest),
+) -> Result<Applied> {
+    match dest {
+        Dest::Overlay => crate::rdr2_install::apply(game_dir, mods, archive, ops, description, journal),
+        Dest::Game { keep_original } => {
+            let (path, rel) = prepare_game_file(game_dir, mods, archive, keep_original)?;
+            crate::rdr2_install::apply_in_game(mods, (&path, &rel), ops, description, journal)
+        }
+    }
+}
+
+/// The file a change at `dest` is written to: the game's own (original kept first, if asked), or the
+/// archive's copy in the overlay folder (made on the first change). With its path as journaled and
+/// whether the copy was made now.
+fn place(
+    game_dir: &Path,
+    mods: &Path,
+    archive: &str,
+    (journal, dest): (&Journal, Dest),
+) -> Result<(PathBuf, String, bool)> {
+    match dest {
+        Dest::Game { keep_original } => {
+            let (path, rel) = prepare_game_file(game_dir, mods, archive, keep_original)?;
+            Ok((path, rel, false))
+        }
+        Dest::Overlay => ensure_in_mods(game_dir, mods, archive, journal),
+    }
+}
+
+/// Records one commit for undo, as a change of the game's file or of the overlay folder's.
+fn record(journal: &Journal, dest: Dest, rel: &str, description: &str, backup: &rage_rpf::Backup) -> Result<()> {
+    match dest {
+        Dest::Game { .. } => journal.record_game_edit(rel, description, backup).map(|_| ()),
+        Dest::Overlay => journal.record_edit(rel, description, backup).map(|_| ()),
+    }
 }
 
 /// Applies `ops` to a GTA IV image archive (`.img`), copied once into the
@@ -174,7 +243,7 @@ fn apply_img(
     archive: &str,
     ops: &[(String, Op)],
     description: &str,
-    journal: &Journal,
+    to: (&Journal, Dest),
 ) -> Result<Applied> {
     use rage_rpf::gta4_editor::{ImgEdit, commit_img_with};
     let flat = |p: &str| -> Result<String> {
@@ -197,7 +266,7 @@ fn apply_img(
         })
         .collect::<Result<_>>()?;
     let key = rage_rpf::gta4::default_key();
-    commit_gta4(game_dir, mods, archive, description, journal, &mut |path, before| {
+    commit_gta4(game_dir, mods, archive, description, to, &mut |path, before| {
         commit_img_with(path, key.as_deref(), &edits, before)
     })
 }
@@ -209,7 +278,7 @@ fn apply_gta4_rpf(
     archive: &str,
     ops: &[(String, Op)],
     description: &str,
-    journal: &Journal,
+    to: (&Journal, Dest),
 ) -> Result<Applied> {
     use rage_rpf::gta4_rpf_editor::{RpfEdit, commit_rpf_with};
     let clean = |p: &str| p.trim_matches('/').to_owned();
@@ -226,7 +295,7 @@ fn apply_gta4_rpf(
         })
         .collect::<Result<_>>()?;
     let key = rage_rpf::gta4::default_key();
-    let applied = commit_gta4(game_dir, mods, archive, description, journal, &mut |path, before| {
+    let applied = commit_gta4(game_dir, mods, archive, description, to, &mut |path, before| {
         commit_rpf_with(path, key.as_deref(), &edits, before)
     })?;
     // Audio packages store only hashes: keep the names of new entries.
@@ -265,19 +334,37 @@ fn commit_gta4(
     mods: &Path,
     archive: &str,
     description: &str,
-    journal: &Journal,
+    (journal, dest): (&Journal, Dest),
     commit: &mut Commit,
 ) -> Result<Applied> {
     let io = |e: anyhow::Error| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string()));
-    if write_target(game_dir) == WriteTarget::Game {
-        let (path, rel) = prepare_game_file(game_dir, mods, archive)?;
-        let stats =
-            commit(&path, &mut |backup| journal.record_game_edit(&rel, description, backup).map(|_| ()).map_err(io))?;
-        return Ok(Applied { path, created: false, stats });
-    }
-    let (path, rel, created) = ensure_in_mods(game_dir, mods, archive, journal)?;
-    let stats = commit(&path, &mut |backup| journal.record_edit(&rel, description, backup).map(|_| ()).map_err(io))?;
+    let (path, rel, created) = place(game_dir, mods, archive, (journal, dest))?;
+    let stats = commit(&path, &mut |backup| record(journal, dest, &rel, description, backup).map_err(io))?;
     Ok(Applied { path, created, stats })
+}
+
+/// Where one change goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dest {
+    /// The overlay folder.
+    Overlay,
+    /// The game's own file, changed in place; `keep_original` copies it once first.
+    Game { keep_original: bool },
+}
+
+impl Dest {
+    /// The destination chosen for a game in the settings ([`write_target`], `keep_originals`).
+    pub fn chosen(game_dir: &Path) -> Self {
+        match write_target(game_dir) {
+            WriteTarget::Overlay => Self::Overlay,
+            WriteTarget::Game => Self::Game { keep_original: keeps_originals() },
+        }
+    }
+}
+
+/// Whether a game file is copied once before it is changed in place (`settings.conf`: `keep_originals=`).
+pub fn keeps_originals() -> bool {
+    crate::config::Config::load().keep_originals.unwrap_or(true)
 }
 
 /// Where changes go.
@@ -327,8 +414,8 @@ fn originals_dir(mods: &Path) -> PathBuf {
 
 /// Before a game file is changed in place: refuses if the overlay folder
 /// holds a copy (the game would load that one, not the change), and keeps the
-/// original once. Returns the file and its path relative to the game folder.
-fn prepare_game_file(game_dir: &Path, mods: &Path, rel: &str) -> Result<(PathBuf, String)> {
+/// original once if `keep`. Returns the file and its path relative to the game folder.
+fn prepare_game_file(game_dir: &Path, mods: &Path, rel: &str, keep: bool) -> Result<(PathBuf, String)> {
     let folder = rage_mods::overlay::folder_name(game_dir);
     if vfs::find_case_insensitive(mods, rel).is_some_and(|p| p.is_file()) {
         bail!(
@@ -340,7 +427,9 @@ fn prepare_game_file(game_dir: &Path, mods: &Path, rel: &str) -> Result<(PathBuf
         .filter(|p| p.is_file())
         .with_context(|| format!("{rel} not found in the game folder"))?;
     let rel = path.strip_prefix(game_dir).unwrap_or(Path::new(rel)).to_string_lossy().replace('\\', "/");
-    keep_original(mods, &path, &rel)?;
+    if keep {
+        keep_original(mods, &path, &rel)?;
+    }
     Ok((path, rel))
 }
 
@@ -458,7 +547,7 @@ pub fn put_loose(game_dir: &Path, vpath: &str, data: &[u8], description: &str) -
         .unwrap_or_else(|| safe.to_string_lossy().replace('\\', "/"));
     if write_target(game_dir) == WriteTarget::Game {
         if vfs::find_case_insensitive(game_dir, &rel).is_some_and(|p| p.is_file()) {
-            prepare_game_file(game_dir, &mods, &rel)?;
+            prepare_game_file(game_dir, &mods, &rel, keeps_originals())?;
         } else if vfs::find_case_insensitive(&mods, &rel).is_some_and(|p| p.is_file()) {
             bail!("{folder}/{rel} would replace the new file in the game: change that copy or remove it first");
         }

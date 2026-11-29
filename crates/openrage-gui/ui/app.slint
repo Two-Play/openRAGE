@@ -14,6 +14,8 @@ export struct TreeRow {
     expanded: bool,
     icon: string,
     tint: color,
+    // An archive: offers "Duplicate to mods folder".
+    archive: bool,
 }
 
 export struct XmlNodeRow {
@@ -239,6 +241,8 @@ export struct FileRow {
     is-gfx: bool,
     // Context-menu entries added by plugins.
     plugin-actions: [string],
+    // A game file not yet in the overlay folder: offers "Duplicate to mods folder".
+    can-duplicate: bool,
 }
 
 component FormatIcon inherits Rectangle {
@@ -341,6 +345,10 @@ component Splitter inherits Rectangle {
 component TreeItem inherits Rectangle {
     in property <TreeRow> item;
     in property <bool> selected;
+    // Archives can be duplicated to the overlay folder (the game has one that takes whole files).
+    in property <bool> duplicable;
+    in property <bool> can-edit;
+    in property <string> overlay-folder: "mods";
     callback toggle();
     callback activate();
     callback action(string);
@@ -400,6 +408,12 @@ component TreeItem inherits Rectangle {
                 icon: @image-url("icons/menu/extract.svg");
                 activated => { root.action("extract"); }
             }
+            if item.archive && root.duplicable: MenuItem {
+                title: @tr("Duplicate to {} folder", root.overlay-folder);
+                icon: @image-url("icons/menu/copy.svg");
+                enabled: root.can-edit;
+                activated => { root.action("duplicate"); }
+            }
             MenuSeparator { }
             MenuItem {
                 title: @tr("Copy path");
@@ -426,6 +440,7 @@ component FileItem inherits Rectangle {
     in property <bool> texture-mode;
     in property <bool> history-mode;
     in property <bool> can-edit;
+    in property <string> overlay-folder: "mods";
     // Icon view: the size of the icon (0: a row of the list).
     in property <length> tile-icon: 0px;
     callback select();
@@ -667,6 +682,13 @@ component FileItem inherits Rectangle {
                 enabled: root.can-edit;
                 activated => { root.action("uninstall"); }
             }
+            if item.can-duplicate && !root.archive-mode: MenuSeparator { }
+            if item.can-duplicate: MenuItem {
+                title: @tr("Duplicate to {} folder", root.overlay-folder);
+                icon: @image-url("icons/menu/copy.svg");
+                enabled: root.can-edit;
+                activated => { root.action("duplicate"); }
+            }
             MenuSeparator { }
             if root.wide-kind: MenuItem {
                 title: @tr("Show in folder");
@@ -847,6 +869,30 @@ component ModelControls inherits TouchArea {
 }
 
 // Modal dialog: dims the window, closes with Escape (when closable).
+// One place the drop dialog can copy to: what it is, its path, and a note (files replaced, or why not).
+component DropTarget inherits VerticalLayout {
+    in property <string> label;
+    in property <string> path;
+    in property <string> note;
+    in property <bool> ok;
+    spacing: Theme.space-xs;
+    Text {
+        text: root.label;
+        font-weight: 600;
+        color: root.ok ? Theme.text : Theme.text-muted;
+    }
+    Text {
+        text: root.path;
+        overflow: elide;
+        color: root.ok ? Theme.text : Theme.text-faint;
+    }
+    if root.note != "": Text {
+        text: root.note;
+        wrap: word-wrap;
+        color: root.ok ? Theme.warning : Theme.text-faint;
+    }
+}
+
 component Dialog inherits Rectangle {
     in property <string> title;
     in property <string> subtitle;
@@ -1251,6 +1297,19 @@ export component AppWindow inherits Window {
     callback archive-new-folder();
     callback archive-delete();
     callback files-dropped(data-transfer);
+    // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
+    in-out property <bool> drop-visible;
+    in property <string> drop-title;
+    in property <string> drop-names;
+    in property <string> drop-here-path;
+    in property <string> drop-here-note;
+    in property <bool> drop-here-ok;
+    in property <string> drop-mods-path;
+    in property <string> drop-mods-note;
+    in property <bool> drop-mods-ok;
+    callback drop-copy(bool);
+    // The folder tree offers "Duplicate to mods folder" on archives.
+    in property <bool> tree-duplicate;
     callback undo();
     callback install-oiv();
     callback oiv-confirm();
@@ -1351,6 +1410,9 @@ export component AppWindow inherits Window {
     in property <string> settings-game-dir;
     callback edit-mode-changed(bool);
     callback history-window-changed(bool);
+    // Whether a game archive is copied once before it is changed in place.
+    in-out property <bool> keep-originals: true;
+    callback keep-originals-changed(bool);
     callback quit();
 
     preview-area-width: preview-area.width;
@@ -2082,6 +2144,9 @@ export component AppWindow inherits Window {
                         for row[i] in root.tree: TreeItem {
                             item: row;
                             selected: i == root.tree-selected;
+                            duplicable: root.tree-duplicate;
+                            can-edit: root.can-edit;
+                            overlay-folder: root.overlay-folder;
                             toggle => { root.tree-toggle(i); }
                             activate => { root.tree-activate(i); }
                             action(a) => { root.tree-action(i, a); }
@@ -2471,8 +2536,8 @@ export component AppWindow inherits Window {
                                 activated => { root.delete-selected(); }
                             }
                             list-box := Rectangle {
+                                // Any place: the drop dialog says what can be copied where.
                                 drop := DropArea {
-                                    enabled: root.archive-mode && root.can-edit;
                                     can-drop(event) => { return DragAction.copy; }
                                     dropped(event) => {
                                         root.files-dropped(event.data);
@@ -2494,6 +2559,7 @@ export component AppWindow inherits Window {
                                         texture-mode: root.texture-mode;
                                         history-mode: root.history-mode;
                                         can-edit: root.can-edit;
+                                        overlay-folder: root.overlay-folder;
                                         select => {
                                             list-scope.focus();
                                             root.file-select(i);
@@ -2528,6 +2594,7 @@ export component AppWindow inherits Window {
                                                 texture-mode: root.texture-mode;
                                                 history-mode: root.history-mode;
                                                 can-edit: root.can-edit;
+                                                overlay-folder: root.overlay-folder;
                                                 select => {
                                                     list-scope.focus();
                                                     root.file-select(i);
@@ -2563,7 +2630,7 @@ export component AppWindow inherits Window {
                                         text: root.filter != "" ? @tr("Clear the filter to see all items.")
                                             : root.search-mode ? @tr("Try another term, a hash such as 0xB779A091, or search all languages.")
                                             : root.history-mode ? @tr("Changes you make to archives and installed packages appear here and can be undone.")
-                                            : root.archive-mode ? @tr("Import files or drop them here.") : "";
+                                            : root.archive-mode ? @tr("Import files or drop them here.") : @tr("Drop files here to copy them.");
                                     }
                                 }
                             }
@@ -3194,6 +3261,72 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Files dropped on the file list: copy them here or to the overlay folder.
+    if root.drop-visible: Dialog {
+        title: root.drop-title;
+        subtitle: root.drop-names;
+        panel-width: 600px;
+        panel-height: 420px;
+        close => { root.drop-visible = false; }
+        DropTarget {
+            label: @tr("Here");
+            path: root.drop-here-path;
+            note: root.drop-here-note;
+            ok: root.drop-here-ok;
+        }
+        DropTarget {
+            label: @tr("In the {} folder (the game loads it instead of its own file)", root.overlay-folder);
+            path: root.drop-mods-path;
+            note: root.drop-mods-note;
+            ok: root.drop-mods-ok;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        if !root.edit-mode: Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.accent-subtle;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-m;
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    text: @tr("Copying needs edit mode.");
+                    color: Theme.text;
+                }
+                Button {
+                    text: @tr("Unlock editing…");
+                    icon: @image-url("icons/unlock.svg");
+                    colorize-icon: true;
+                    clicked => { root.unlock-visible = true; }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.drop-visible = false; }
+            }
+            Button {
+                text: @tr("Copy here");
+                primary: !root.drop-mods-ok;
+                enabled: root.drop-here-ok && root.can-edit;
+                clicked => { root.drop-copy(false); }
+            }
+            Button {
+                text: @tr("Copy to the {} folder", root.overlay-folder);
+                primary: root.drop-mods-ok;
+                enabled: root.drop-mods-ok && root.can-edit;
+                clicked => { root.drop-copy(true); }
+            }
+        }
+    }
+
     // Text prompt (rename, new folder)
     if root.prompt-visible: Dialog {
         title: root.prompt-title;
@@ -3812,6 +3945,14 @@ export component AppWindow inherits Window {
                             toggled => {
                                 root.history-in-window = self.checked;
                                 root.history-window-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
+                            checked: root.keep-originals;
+                            toggled => {
+                                root.keep-originals = self.checked;
+                                root.keep-originals-changed(self.checked);
                             }
                         }
                         CheckBox {
