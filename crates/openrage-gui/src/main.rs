@@ -19,6 +19,7 @@ mod extract_ui;
 mod fly;
 mod gpu;
 mod history;
+mod legend;
 mod model_ui;
 mod mods_ui;
 mod navigate;

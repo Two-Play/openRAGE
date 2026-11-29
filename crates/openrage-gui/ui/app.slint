@@ -95,6 +95,20 @@ export struct MaterialRow {
     textured: bool,
 }
 
+// One line of the legend dialog: level 1 and 2 are headings (section, group), 0 an entry.
+export struct LegendRow {
+    level: int,
+    word: string,
+    detail: string,
+    meaning: string,
+    // Mark colour swatch (see `Theme.mark-color`), 0 for none.
+    mark: int,
+    // File icon (a name known to `Icons.get`), empty for none.
+    icon: string,
+    tint: color,
+    container: bool,
+}
+
 export struct HistoryRow {
     when: string,
     description: string,
@@ -173,6 +187,10 @@ export struct FileRow {
     kind: string,
     size: string,
     info: string,
+    // Tooltips: what the mark stripe, the Type cell and the Info cell say (empty: none).
+    mark-tip: string,
+    kind-tip: string,
+    info-tip: string,
     // Double-click navigates into it (folder, archive, texture dictionary, search hit).
     can-open: bool,
     // Has a 3D or image view (model, texture).
@@ -404,6 +422,14 @@ component FileItem inherits Rectangle {
         width: 3px;
         background: Theme.mark-color(item.mark);
     }
+    // A wider area for the stripe's tooltip.
+    if item.mark-tip != "": Rectangle {
+        x: 0;
+        width: 8px;
+        Tooltip {
+            text: @markdown("\{item.mark-tip}");
+        }
+    }
     if root.tile-icon > 0px: VerticalLayout {
         padding: Theme.space-xs;
         spacing: Theme.space-xs;
@@ -482,6 +508,9 @@ component FileItem inherits Rectangle {
                 overflow: elide;
                 color: selected && focused ? Theme.selection-text : Theme.text-muted;
             }
+            if item.kind-tip != "": Tooltip {
+                text: @markdown("\{item.kind-tip}");
+            }
         }
         Text {
             width: root.size-width;
@@ -490,12 +519,18 @@ component FileItem inherits Rectangle {
             horizontal-alignment: right;
             color: root.fg;
         }
-        Text {
+        Rectangle {
             width: root.info-width;
-            text: item.info;
-            vertical-alignment: center;
-            overflow: elide;
-            color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            Text {
+                width: 100%;
+                text: item.info;
+                vertical-alignment: center;
+                overflow: elide;
+                color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            }
+            if item.info-tip != "": Tooltip {
+                text: @markdown("\{item.info-tip}");
+            }
         }
     }
     // Last, so it is on top: a TouchArea inside would take the right click too.
@@ -1103,6 +1138,10 @@ export component AppWindow inherits Window {
     in property <float> preview-progress: -1;
     in property <string> preview-progress-text;
     in-out property <bool> shortcuts-visible;
+    // Legend dialog (Help → Legend…): marks, Info words, icons and file types.
+    in-out property <bool> legend-visible;
+    in property <[LegendRow]> legend-rows;
+    in-out property <string> legend-filter;
     // About dialog: version, licence notice, credits (NOTICE.md sections:
     // key = title, value = text) and the third-party crates.
     in-out property <bool> about-visible;
@@ -1192,6 +1231,8 @@ export component AppWindow inherits Window {
     callback texture-replace();
     // Import a natives.json for script disassembly.
     callback load-natives();
+    callback legend-open();
+    callback legend-filter-edited(string);
     callback about-open();
     callback about-filter-edited(string);
     callback about-select(int);
@@ -1253,6 +1294,8 @@ export component AppWindow inherits Window {
     // Search and filter fields, folded into a button until used.
     in-out property <bool> search-open;
     in-out property <string> search-text;
+    // The query of the search results on show ("" when the list is not a search).
+    in property <string> search-shown;
     property <int> search-focus-tick;
     in-out property <bool> filter-open;
     property <int> filter-focus-tick;
@@ -1385,6 +1428,19 @@ export component AppWindow inherits Window {
     public function open-filter() {
         root.filter-open = true;
         root.filter-focus-tick += 1;
+    }
+
+    // The × of the search field: folds it and clears the text (shown results stay).
+    public function close-search() {
+        root.search-text = "";
+        root.search-open = false;
+    }
+
+    // The × of the filter field and Escape in it: shows the whole list again and folds.
+    public function close-filter() {
+        root.filter = "";
+        root.filter-edited("");
+        root.filter-open = false;
     }
 
     // Selections made by the app (opening a path, Back, sorting, …) are kept in view too.
@@ -1702,6 +1758,10 @@ export component AppWindow inherits Window {
                 activated => { root.shortcuts-visible = true; }
             }
             MenuItem {
+                title: @tr("Legend…");
+                activated => { root.legend-open(); }
+            }
+            MenuItem {
                 title: @tr("Load native names…");
                 activated => { root.load-natives(); }
             }
@@ -1823,7 +1883,8 @@ export component AppWindow inherits Window {
                 if !root.search-open: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/search.svg");
-                    label: @tr("Search names, hashes, text… (Ctrl+F)");
+                    tint: root.search-shown != "" ? Theme.accent : Theme.text;
+                    label: root.search-shown != "" ? @tr("Results for \"{}\" — click to search again (Ctrl+F)", root.search-shown) : @tr("Search names, hashes, text… (Ctrl+F)");
                     clicked => { root.open-search(); }
                 }
                 if root.search-open: Rectangle {
@@ -1835,7 +1896,8 @@ export component AppWindow inherits Window {
                             activated => { root.search-open = false; }
                         }
                         search-edit := LineEdit {
-                            width: parent.width;
+                            x: 0px;
+                            width: parent.width - 30px;
                             height: parent.height;
                             text <=> root.search-text;
                             placeholder-text: @tr("Search names, hashes, text…");
@@ -1850,6 +1912,13 @@ export component AppWindow inherits Window {
                                     root.search-open = false;
                                 }
                             }
+                        }
+                        IconButton {
+                            x: parent.width - self.width;
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/close.svg");
+                            label: @tr("Close the search");
+                            clicked => { root.close-search(); }
                         }
                     }
                 }
@@ -2036,14 +2105,11 @@ export component AppWindow inherits Window {
                         FocusScope {
                             KeyBinding {
                                 keys: @keys(Escape);
-                                activated => {
-                                    root.filter = "";
-                                    root.filter-edited("");
-                                    root.filter-open = false;
-                                }
+                                activated => { root.close-filter(); }
                             }
                             filter-edit := LineEdit {
-                                width: parent.width;
+                                x: 0px;
+                                width: parent.width - 30px;
                                 height: parent.height;
                                 text <=> root.filter;
                                 placeholder-text: @tr("Filter this list");
@@ -2061,6 +2127,13 @@ export component AppWindow inherits Window {
                                         root.filter-open = false;
                                     }
                                 }
+                            }
+                            IconButton {
+                                x: parent.width - self.width;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("icons/close.svg");
+                                label: @tr("Clear the filter");
+                                clicked => { root.close-filter(); }
                             }
                         }
                     }
@@ -3172,6 +3245,83 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             vertical-stretch: 1;
+        }
+    }
+
+    // Legend: what the marks, the Info words, the icons and the file types mean.
+    if root.legend-visible: Dialog {
+        title: @tr("Legend");
+        subtitle: @tr("What the marks, abbreviations, icons and file types in the list mean");
+        panel-width: 760px;
+        panel-height: 640px;
+        close => { root.legend-visible = false; }
+        LineEdit {
+            placeholder-text: @tr("Filter the legend");
+            accessible-label: @tr("Filter the legend");
+            text <=> root.legend-filter;
+            edited(t) => { root.legend-filter-edited(t); }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                for row in root.legend-rows: Rectangle {
+                    VerticalLayout {
+                        if row.level == 1: Text {
+                            text: row.word;
+                            font-size: Theme.font-title;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                        if row.level == 2: Text {
+                            text: row.word;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        if row.level == 0: HorizontalLayout {
+                            spacing: Theme.space-m;
+                            Rectangle {
+                                width: 28px;
+                                if row.mark > 0: Rectangle {
+                                    x: 4px;
+                                    y: 4px;
+                                    width: 6px;
+                                    height: 20px;
+                                    border-radius: 2px;
+                                    background: Theme.mark-color(row.mark);
+                                }
+                                if row.icon != "": FormatIcon {
+                                    name: row.icon;
+                                    tint: row.tint;
+                                    container: row.container;
+                                }
+                            }
+                            VerticalLayout {
+                                width: 190px;
+                                alignment: start;
+                                Text {
+                                    text: row.word;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    color: Theme.text;
+                                }
+                                if row.detail != "": Text {
+                                    text: row.detail;
+                                    font-size: Theme.font-small;
+                                    wrap: word-wrap;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: row.meaning;
+                                wrap: word-wrap;
+                                color: Theme.text;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

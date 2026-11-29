@@ -706,6 +706,7 @@ fn wire_mods(ui: &AppWindow) {
 /// The About dialog and loading native names.
 fn wire_about(ui: &AppWindow) {
     register_about(ui);
+    legend::register_legend(ui);
     let w = ui.as_weak();
     ui.on_load_natives(move || {
         let w = w.clone();
