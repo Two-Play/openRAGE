@@ -22,7 +22,7 @@ fn virtual_parts(source: Option<PreviewSource>) -> (PathBuf, String, Option<Stri
 #[test]
 fn the_history_has_nothing_to_preview() {
     let l = listing("", Location::History, vec![item("a.txt", ItemKind::File)]);
-    assert!(preview_source(&l, &l.items[0], 0, &game()).is_none());
+    assert!(preview_source(&l, &l.items[0], 0, &game(), false).is_none());
 }
 
 #[test]
@@ -30,7 +30,7 @@ fn a_file_removed_by_a_mod_previews_the_original_from_its_folder() {
     let mut removed = item("old.txt", ItemKind::File);
     removed.mark = Some(Mark::Removed);
     let l = listing("x/y", Location::Disk("d".into()), vec![removed]);
-    let parts = virtual_parts(preview_source(&l, &l.items[0], 0, &game()));
+    let parts = virtual_parts(preview_source(&l, &l.items[0], 0, &game(), false));
     assert_eq!(parts, (PathBuf::from("game"), "x/y/old.txt".to_owned(), None, false));
 }
 
@@ -40,7 +40,7 @@ fn a_removed_search_hit_uses_its_own_path() {
     removed.mark = Some(Mark::Removed);
     removed.vpath = Some("deep/old.txt".into());
     let l = listing("", Location::Search { query: "q".into(), summary: String::new() }, vec![removed]);
-    let parts = virtual_parts(preview_source(&l, &l.items[0], 0, &game()));
+    let parts = virtual_parts(preview_source(&l, &l.items[0], 0, &game(), false));
     assert_eq!(parts.1, "deep/old.txt");
     assert!(!parts.3);
 }
@@ -48,7 +48,7 @@ fn a_removed_search_hit_uses_its_own_path() {
 #[test]
 fn without_a_game_folder_virtual_items_have_no_source() {
     let l = listing("", Location::Changes { summary: String::new() }, vec![item("a.txt", ItemKind::File)]);
-    assert!(preview_source(&l, &l.items[0], 0, &None).is_none());
+    assert!(preview_source(&l, &l.items[0], 0, &None, false).is_none());
     assert!(virtual_source(&None, "a".into(), None, false).is_none());
 }
 
@@ -57,9 +57,9 @@ fn a_change_is_previewed_through_the_mods_overlay() {
     let mut it = item("a.txt", ItemKind::File);
     it.vpath = Some("p/a.txt".into());
     let l = listing("", Location::Changes { summary: String::new() }, vec![it, item("b.txt", ItemKind::File)]);
-    assert_eq!(virtual_parts(preview_source(&l, &l.items[0], 0, &game())).1, "p/a.txt");
-    assert!(virtual_parts(preview_source(&l, &l.items[0], 0, &game())).3);
-    assert_eq!(virtual_parts(preview_source(&l, &l.items[1], 1, &game())).1, "");
+    assert_eq!(virtual_parts(preview_source(&l, &l.items[0], 0, &game(), false)).1, "p/a.txt");
+    assert!(virtual_parts(preview_source(&l, &l.items[0], 0, &game(), false)).3);
+    assert_eq!(virtual_parts(preview_source(&l, &l.items[1], 1, &game(), false)).1, "");
 }
 
 #[test]
@@ -68,7 +68,7 @@ fn a_text_search_hit_carries_the_query_for_the_matching_line() {
     it.vpath = Some("p/a.txt".into());
     it.info = "text".into();
     let l = listing("", Location::Search { query: "needle".into(), summary: String::new() }, vec![it]);
-    let (_, vpath, query, overlay) = virtual_parts(preview_source(&l, &l.items[0], 0, &game()));
+    let (_, vpath, query, overlay) = virtual_parts(preview_source(&l, &l.items[0], 0, &game(), false));
     assert_eq!((vpath.as_str(), query.as_deref(), overlay), ("p/a.txt", Some("needle"), false));
 }
 
@@ -77,7 +77,7 @@ fn a_text_hit_of_a_hash_query_shows_the_hash_in_the_game_s_notation() {
     let mut it = item("a.txt", ItemKind::File);
     it.info = "text".into();
     let l = listing("", Location::Search { query: "0x1234abcd".into(), summary: String::new() }, vec![it]);
-    let (_, _, query, _) = virtual_parts(preview_source(&l, &l.items[0], 0, &game()));
+    let (_, _, query, _) = virtual_parts(preview_source(&l, &l.items[0], 0, &game(), false));
     assert_eq!(query.as_deref(), Some("0x1234ABCD"));
 }
 
@@ -86,7 +86,7 @@ fn a_name_search_hit_has_no_query() {
     let mut it = item("a.txt", ItemKind::File);
     it.info = "name".into();
     let l = listing("", Location::Search { query: "a".into(), summary: String::new() }, vec![it]);
-    assert_eq!(virtual_parts(preview_source(&l, &l.items[0], 0, &game())).2, None);
+    assert_eq!(virtual_parts(preview_source(&l, &l.items[0], 0, &game(), false)).2, None);
 }
 
 #[test]
@@ -97,7 +97,7 @@ fn a_texture_row_previews_the_texture_at_its_index() {
         Location::Textures { dict, read_only: false },
         vec![item("a", ItemKind::Texture), item("b", ItemKind::Texture)],
     );
-    match preview_source(&l, &l.items[1], 1, &None) {
+    match preview_source(&l, &l.items[1], 1, &None, false) {
         Some(PreviewSource::Texture(_, 1)) => {}
         _ => panic!("expected the second texture"),
     }
@@ -116,7 +116,7 @@ fn a_disk_file_or_archive_is_read_from_its_folder_and_a_folder_is_not() {
     assert!(at("sub", ItemKind::Dir).is_none());
     assert!(at("a.ytd", ItemKind::Resource).is_none());
     let it = item("a.txt", ItemKind::File);
-    assert!(matches!(preview_source(&l, &it, 0, &None), Some(PreviewSource::DiskFile(_))));
+    assert!(matches!(preview_source(&l, &it, 0, &None, false), Some(PreviewSource::DiskFile(_))));
 }
 
 #[test]
@@ -132,7 +132,7 @@ fn an_archive_entry_is_previewed_through_its_archive() {
     let folder = item("sub", ItemKind::Dir);
     assert!(archive_source(&location, Some(id), &folder).is_none());
     let l = listing("", location, vec![it]);
-    assert!(matches!(preview_source(&l, &l.items[0], 0, &None), Some(PreviewSource::Entry(..))));
+    assert!(matches!(preview_source(&l, &l.items[0], 0, &None, false), Some(PreviewSource::Entry(..))));
 }
 
 #[test]

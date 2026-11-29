@@ -3,6 +3,8 @@
 use crate::*;
 use std::fmt::Write;
 
+mod hit;
+
 const MAX_TEXT_BYTES: usize = 192 * 1024;
 const MAX_TEXT_LINES: usize = 4000;
 const MAX_HEX_BYTES: usize = 32 * 1024;
@@ -88,6 +90,8 @@ struct Selected {
     source: Option<PreviewSource>,
     keys: Option<Arc<GtaVKeys>>,
     generation: u64,
+    /// A hit of a search: its row says why it matched, not what the file is.
+    search: bool,
 }
 
 /// What the preview of a selected item needs more than loading its contents.
@@ -102,11 +106,16 @@ enum SpecialPreview {
 pub(crate) fn select_row(ui: &AppWindow, row: usize) {
     let Some(sel) = with_app(|a| select_state(a, row)) else { return };
     mark_selected(ui, row, &sel.item);
-    let info = selection_info(&sel.item);
+    let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item) };
     set_info(ui, &sel.item.name, &sel.vpath, &info, badges::icon(&sel.item.name, sel.item.kind));
     reset_preview(ui);
+    // A hit or change is looked up in its folder first, which tells what it really is.
+    if matches!(sel.source, Some(PreviewSource::Virtual { .. })) {
+        start_hit_preview(ui, sel, info);
+        return;
+    }
     if let Some(special) = special_preview(&sel.item) {
-        show_special_preview(ui, special, sel, info);
+        show_special_preview(ui, special, sel.vpath, info, sel.generation);
         return;
     }
     start_preview_load(ui, row, sel, info);
@@ -118,10 +127,11 @@ fn select_state(a: &mut App, row: usize) -> Option<Selected> {
     let idx = *a.visible.get(row)?;
     a.selected = Some(idx);
     let item = listing.items.get(idx)?.clone();
-    let source = preview_source(listing, &item, idx, &a.game_dir);
+    let source = preview_source(listing, &item, idx, &a.game_dir, a.overlay);
+    let search = matches!(listing.location, Location::Search { .. });
     let generation = a.preview_generation.fetch_add(1, Ordering::SeqCst) + 1;
     let vpath = item.vpath.clone().unwrap_or_else(|| browser::join(&listing.vpath, &item.name));
-    Some(Selected { item, vpath, source, keys: a.keys.clone(), generation })
+    Some(Selected { item, vpath, source, keys: a.keys.clone(), generation, search })
 }
 
 fn virtual_source(
@@ -133,7 +143,13 @@ fn virtual_source(
     game_dir.clone().map(|game_dir| PreviewSource::Virtual { game_dir, vpath, query, overlay })
 }
 
-fn preview_source(listing: &Listing, item: &Item, idx: usize, game_dir: &Option<PathBuf>) -> Option<PreviewSource> {
+fn preview_source(
+    listing: &Listing,
+    item: &Item,
+    idx: usize,
+    game_dir: &Option<PathBuf>,
+    overlay: bool,
+) -> Option<PreviewSource> {
     match (&listing.location, item.entry) {
         (Location::History, _) => None,
         (_, None) if item.mark == Some(Mark::Removed) => {
@@ -148,12 +164,22 @@ fn preview_source(listing: &Listing, item: &Item, idx: usize, game_dir: &Option<
                 Some(h) => format!("0x{h:08X}"),
                 None => query.clone(),
             });
-            virtual_source(game_dir, vpath, query, false)
+            virtual_source(game_dir, vpath, query, overlay)
         }
         (Location::Textures { dict, .. }, _) => Some(PreviewSource::Texture(Arc::clone(dict), idx)),
-        (Location::Disk(dir), _) => disk_source(dir, item),
+        (Location::Disk(dir), _) => disk_source(&modded_dir(listing, item, dir, game_dir, overlay), item),
         (location, entry) => archive_source(location, entry, item),
     }
+}
+
+/// Where a file of a disk folder really is: a file the mods folder replaces or adds is in its counterpart of the folder.
+fn modded_dir(listing: &Listing, item: &Item, dir: &Path, game_dir: &Option<PathBuf>, overlay: bool) -> PathBuf {
+    let from_mods = overlay && listing.origin != Origin::Mods && matches!(item.mark, Some(Mark::Replaced | Mark::New));
+    let counterpart = game_dir.as_deref().filter(|_| from_mods).and_then(|game| {
+        let mods = rage_mods::mods_dir(game)?;
+        vfs::find_case_insensitive(&mods, &listing.vpath).filter(|p| p.is_dir())
+    });
+    counterpart.unwrap_or_else(|| dir.to_path_buf())
 }
 
 fn disk_source(dir: &Path, item: &Item) -> Option<PreviewSource> {
@@ -194,8 +220,13 @@ fn mark_selected(ui: &AppWindow, row: usize, item: &Item) {
     ui.set_entry_selected(item.entry.is_some());
 }
 
+/// Type and size of an item.
+fn base_info(item: &Item) -> Meta {
+    vec![kv("Type", badges::type_name(&item.name, item.kind)), kv("Size", human_size(item.size))]
+}
+
 fn selection_info(item: &Item) -> Meta {
-    let mut info = vec![kv("Type", badges::type_name(&item.name, item.kind)), kv("Size", human_size(item.size))];
+    let mut info = base_info(item);
     if !item.info.is_empty() && item.kind != ItemKind::Sound {
         // Resources show their version ("v171"); other items a short note.
         let is_version = item.info.strip_prefix('v').is_some_and(|v| v.chars().all(|c| c.is_ascii_digit()));
@@ -245,8 +276,7 @@ fn special_preview(item: &Item) -> Option<SpecialPreview> {
     }
 }
 
-fn show_special_preview(ui: &AppWindow, special: SpecialPreview, sel: Selected, info: Meta) {
-    let Selected { vpath, generation, .. } = sel;
+fn show_special_preview(ui: &AppWindow, special: SpecialPreview, vpath: String, info: Meta, generation: u64) {
     match special {
         SpecialPreview::ClipDictionary => show_clip_dictionary(ui, vpath, info),
         SpecialPreview::AudioContainer => show_audio_container(ui, vpath, info, generation),
@@ -301,39 +331,152 @@ impl Delivery {
 }
 
 fn start_preview_load(ui: &AppWindow, row: usize, sel: Selected, info: Meta) {
-    let Selected { item, vpath, source, keys, generation } = sel;
-    let Some(source) = source else {
+    let nameless = may_be_video(row);
+    let Some((job, _)) = preview_job(ui, sel, info, nameless) else {
         ui.set_preview_loading(false);
         return;
     };
     ui.set_preview_loading(true);
+    std::thread::spawn(move || run_preview_job(job));
+}
 
+/// The job that loads a selection's preview, and the item it is for.
+fn preview_job(ui: &AppWindow, sel: Selected, info: Meta, nameless: bool) -> Option<(PreviewJob, Item)> {
+    let Selected { item, vpath, source, keys, generation, .. } = sel;
+    let source = source?;
     let counter = with_app(|a| Arc::clone(&a.preview_generation));
     let weak = ui.as_weak();
     // Files the explorer has no viewer for may have one from a plugin.
     let plugin = (matches!(item.kind, ItemKind::File | ItemKind::Resource) && !badges::is_known(&item.name))
         .then(|| plugins::previews(&item.name))
         .flatten();
-    let nameless = may_be_video(row);
     let game = plugins::GameContext { dir: with_app(|a| a.game_dir.clone()), keys: keys.clone() };
-    let job = PreviewJob {
-        delivery: Delivery { weak, counter, generation },
-        plugin,
-        nameless,
-        game,
-        source,
-        keys,
-        vpath,
-        info,
-    };
-    std::thread::spawn(move || run_preview_job(job));
+    let delivery = Delivery { weak, counter, generation };
+    Some((PreviewJob { delivery, plugin, nameless, game, source, keys, vpath, info }, item))
 }
 
 fn run_preview_job(job: PreviewJob) {
+    finish_job(job, None, None);
+}
+
+/// A hit of a search, or a change: what the worker needs to look it up in its folder.
+struct HitJob {
+    item: Item,
+    search: bool,
+}
+
+/// What the window takes over from a looked-up hit: its kind, its details and the info panel.
+struct Adopt {
+    item: Item,
+    vpath: String,
+}
+
+impl HitJob {
+    /// The item as its folder shows it. A search hit says why it matched in its own info, not what the file is.
+    fn panel_item(&self, found: Option<Item>) -> Item {
+        let kind = found.as_ref().map_or(self.item.kind, |f| f.kind);
+        let size = found.as_ref().map_or(self.item.size, |f| f.size);
+        let info = match found {
+            Some(f) if self.search => f.info,
+            _ if self.search => String::new(),
+            _ => self.item.info.clone(),
+        };
+        Item { kind, size, info, ..self.item.clone() }
+    }
+}
+
+/// Selecting a hit: the worker finds the file in its folder, then the preview is what that folder shows for it.
+fn start_hit_preview(ui: &AppWindow, sel: Selected, info: Meta) {
+    let search = sel.search;
+    let item = sel.item.clone();
+    let Some((job, _)) = preview_job(ui, sel, info, false) else {
+        ui.set_preview_loading(false);
+        return;
+    };
+    ui.set_preview_loading(true);
+    let hit = HitJob { item, search };
+    std::thread::spawn(move || run_hit_job(job, hit));
+}
+
+fn run_hit_job(job: PreviewJob, hit: HitJob) {
+    let found = resolve_job_source(job.source, &job.keys);
+    let item = hit.panel_item(found.item);
+    let info = selection_info(&item);
+    let adopt = Adopt { item: item.clone(), vpath: job.vpath.clone() };
+    if let Some(special) = special_preview(&item) {
+        let PreviewJob { delivery, vpath, .. } = job;
+        let generation = delivery.generation;
+        delivery.post(move |ui| {
+            adopt_hit(ui, Some(&adopt));
+            show_special_preview(ui, special, vpath, info, generation);
+        });
+        return;
+    }
+    let nameless = item.kind == ItemKind::File && !item.name.contains('.');
+    finish_job(PreviewJob { source: found.source, info, nameless, ..job }, found.matching, Some(adopt));
+}
+
+/// Makes the window show what a looked-up hit is: its kind in the list, the info panel and the large view.
+fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
+    let Some(Adopt { item, vpath }) = adopt else { return };
+    let row = with_app(|a| {
+        let idx = a.selected?;
+        let row = a.visible.iter().position(|&v| v == idx)?;
+        let listed = a.listing.as_mut()?.items.get_mut(idx)?;
+        listed.kind = item.kind;
+        Some((row, file_row(listed)))
+    });
+    if let Some((row, data)) = row {
+        slint::Model::set_row_data(&ui.get_files(), row, data);
+    }
+    ui.set_image_viewable(is_viewable(item));
+    set_info(ui, &item.name, vpath, &selection_info(item), badges::icon(&item.name, item.kind));
+}
+
+/// A job's source, with a hit or change looked up in its folder.
+struct Found {
+    source: PreviewSource,
+    /// The folder's item for the file.
+    item: Option<Item>,
+    /// The line a text hit matched.
+    matching: Option<String>,
+}
+
+fn resolve_job_source(source: PreviewSource, keys: &Option<Arc<GtaVKeys>>) -> Found {
+    let PreviewSource::Virtual { game_dir, vpath, query, overlay } = source else {
+        return Found { source, item: None, matching: None };
+    };
+    match hit::resolve(&game_dir, &vpath, keys.clone(), overlay) {
+        Some(hit::Resolved { item, source: Some(source) }) => {
+            let matching = query.and_then(|q| matching_line(&source, &q));
+            Found { source, item: Some(item), matching }
+        }
+        // A folder: there is nothing to show but what it is.
+        Some(hit::Resolved { item, .. }) => Found {
+            source: PreviewSource::Virtual { game_dir, vpath, query: None, overlay },
+            item: Some(item),
+            matching: None,
+        },
+        // Not found in its folder: the path alone is resolved when loading.
+        None => {
+            Found { source: PreviewSource::Virtual { game_dir, vpath, query, overlay }, item: None, matching: None }
+        }
+    }
+}
+
+fn matching_line(source: &PreviewSource, query: &str) -> Option<String> {
+    rage_index::snippet(&rage_index::node_text(&hit::source_node(source)?)?, query)
+}
+
+/// Loads a job's preview in the worker and shows it, unless a newer selection superseded it.
+fn finish_job(job: PreviewJob, matching: Option<String>, adopt: Option<Adopt>) {
     let PreviewJob { delivery, plugin, nameless, game, source, keys, vpath, info } = job;
     if nameless && is_video_source(&source) {
         let generation = delivery.generation;
-        delivery.post(move |ui| start_video_preview(ui, vpath, info, generation));
+        delivery.post(move |ui| {
+            adopt_hit(ui, adopt.as_ref());
+            start_video_preview(ui, vpath, info, generation);
+        });
         return;
     }
     let mut from_plugin = plugin.and_then(|(id, specific)| plugin_preview(&id, specific, &game, &vpath));
@@ -342,6 +485,7 @@ fn run_preview_job(job: PreviewJob) {
         let extra = from_plugin.map(|p| p.info).unwrap_or_default();
         let preview = model_preview(model);
         delivery.post(move |ui| {
+            adopt_hit(ui, adopt.as_ref());
             ui.set_preview_loading(false);
             show_model_preview(ui, preview, info.iter().cloned().chain(extra).collect());
         });
@@ -349,13 +493,16 @@ fn run_preview_job(job: PreviewJob) {
     }
     let (extra, body, image) = match from_plugin {
         Some(p) => (p.info, p.text, p.image),
-        None => load_preview(source, keys),
+        None => load_found(Found { source, item: None, matching }, keys),
     };
     if !delivery.is_current() {
         return; // a newer selection superseded this one
     }
     let image = image.map(|(w, h, rgba)| slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w, h));
-    delivery.post(move |ui| show_loaded_preview(ui, info, extra, body, image));
+    delivery.post(move |ui| {
+        adopt_hit(ui, adopt.as_ref());
+        show_loaded_preview(ui, info, extra, body, image);
+    });
 }
 
 /// Shows what the worker loaded: metadata, text and the image, if any.
@@ -476,6 +623,7 @@ pub(crate) fn texture_image(t: &rage_formats::texture::Texture) -> Option<Rgba> 
 /// Preview with an optional image: textures and texture dictionaries show a picture.
 pub(crate) fn load_preview(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -> (Meta, String, Option<Rgba>) {
     match source {
+        virt @ PreviewSource::Virtual { .. } => load_found(resolve_job_source(virt, &keys), keys),
         PreviewSource::Rpf9(rpf, i) if rpf9_texture_dict(&rpf, i) => {
             match openrage_app::textures::gta6_dictionary(&rpf, i) {
                 Ok(dict) => texture_dict_preview(&dict),
@@ -518,6 +666,22 @@ pub(crate) fn load_preview(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -
             (meta, body, None)
         }
     }
+}
+
+/// The preview of a resolved job source, with the matching line of a text hit first.
+fn load_found(found: Found, keys: Option<Arc<GtaVKeys>>) -> (Meta, String, Option<Rgba>) {
+    let (mut meta, body, image) = match found.source {
+        // Not looked up in its folder: resolved by its path alone.
+        virt @ PreviewSource::Virtual { .. } => {
+            let (meta, body) = load_preview_text(virt, keys);
+            (meta, body, None)
+        }
+        other => load_preview(other, keys),
+    };
+    if let Some(line) = found.matching {
+        meta.insert(0, kv("Match", line));
+    }
+    (meta, body, image)
 }
 
 /// Returns (metadata, preview body).
