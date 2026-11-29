@@ -1,7 +1,15 @@
 //! A readable structure of metadata XML: groups (structures, array items) as a
 //! tree, simple values as named fields, plus helpers for highlighting XML text.
+//!
+//! [`explain`] adds what a value means (names behind hashes, flags, units,
+//! links to other files), [`summary`] says what a whole file describes and
+//! [`table`] lays out an array of structures as rows and columns.
 
 use anyhow::Result;
+
+pub mod explain;
+pub mod summary;
+pub mod table;
 
 /// A structure or array item.
 #[derive(Debug, Clone, Default)]
@@ -12,6 +20,13 @@ pub struct Node {
     pub tag: String,
     /// Simple values: (readable name, value).
     pub fields: Vec<(String, String)>,
+    /// The names of the fields as written in the XML (`lodDist`, `Item` for
+    /// the simple items of a list), in the same order as `fields`.
+    pub keys: Vec<String>,
+    /// The `type` attribute as written (`CEntityDef`), if any.
+    pub ty: Option<String>,
+    /// The name the item goes by (from a name-like field or a `key` attribute).
+    pub name: Option<String>,
     pub children: Vec<Node>,
     /// Where the element is in the XML text (bytes).
     pub range: std::ops::Range<usize>,
@@ -43,15 +58,18 @@ fn is_simple(e: roxmltree::Node) -> bool {
 
 fn node(e: roxmltree::Node, index: Option<usize>) -> Node {
     let tag = e.tag_name().name().to_owned();
-    let mut out = Node { tag: tag.clone(), range: e.range(), ..Default::default() };
+    let ty = e.attribute("type").map(str::to_owned);
+    let mut out = Node { tag: tag.clone(), range: e.range(), ty, name: item_name(e), ..Default::default() };
     let mut items = 0;
     for c in e.children().filter(|c| c.is_element()) {
         if is_simple(c) && c.tag_name().name() != "Item" {
             out.fields.push((humanize(c.tag_name().name()), value(c)));
+            out.keys.push(c.tag_name().name().to_owned());
         } else if is_simple(c) {
             // A simple item of a list (hashes, names, …): keep it as a field.
             items += 1;
             out.fields.push((format!("#{items}"), value(c)));
+            out.keys.push("Item".to_owned());
         } else {
             let i = (c.tag_name().name() == "Item").then(|| {
                 items += 1;
@@ -64,16 +82,16 @@ fn node(e: roxmltree::Node, index: Option<usize>) -> Node {
     for a in e.attributes() {
         if !matches!(a.name(), "value" | "x" | "y" | "z" | "w" | "type" | "key") {
             out.fields.insert(0, (humanize(a.name()), a.value().to_owned()));
+            out.keys.insert(0, a.name().to_owned());
         }
     }
     out.label = label(e, &tag, index, &out);
     out
 }
 
-fn label(e: roxmltree::Node, tag: &str, index: Option<usize>, n: &Node) -> String {
-    // `rage__cutfCameraObject` is the C++ type `rage::cutfCameraObject`.
-    let ty = e.attribute("type").map(|t| t.replace("__", "::"));
-    let name = e.attribute("key").map(str::to_owned).or_else(|| {
+/// The name of an item: its `key` attribute, a name field or a field named like a name.
+fn item_name(e: roxmltree::Node) -> Option<String> {
+    e.attribute("key").map(str::to_owned).or_else(|| {
         NAME_FIELDS
             .iter()
             .find_map(|f| {
@@ -93,7 +111,13 @@ fn label(e: roxmltree::Node, tag: &str, index: Option<usize>, n: &Node) -> Strin
                     .map(value)
                     .filter(|v| !v.is_empty() && v != "—")
             })
-    });
+    })
+}
+
+fn label(e: roxmltree::Node, tag: &str, index: Option<usize>, n: &Node) -> String {
+    // `rage__cutfCameraObject` is the C++ type `rage::cutfCameraObject`.
+    let ty = n.ty.as_ref().map(|t| t.replace("__", "::"));
+    let name = n.name.clone();
     let base = match (index, ty) {
         (Some(i), Some(t)) => format!("{t} #{i}"),
         (Some(i), None) => format!("#{i}"),

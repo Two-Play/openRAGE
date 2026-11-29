@@ -9,7 +9,7 @@ fn state() -> State {
     let tree = xmltree::parse(MAP).expect("parses");
     let mut entries = Vec::new();
     flatten(&tree, 0, &mut entries);
-    State { entries, expanded: HashSet::from([0]), shown: Vec::new(), filter: String::new() }
+    State { entries, expanded: HashSet::from([0]), shown: Vec::new(), filter: Default::default() }
 }
 
 fn labels(rows: &[XmlNodeRow]) -> Vec<(String, i32)> {

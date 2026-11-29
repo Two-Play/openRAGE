@@ -150,6 +150,11 @@ pub(crate) fn model_preview(loaded: openrage_app::models::LoadedModel) -> ModelP
 
 /// Loads a model in the background and opens it in a viewer playing `ycd`.
 pub(crate) fn open_model_with_animation(ui: &AppWindow, model: String, ycd: String) {
+    open_model(ui, model, Some(ycd));
+}
+
+/// Loads a model in the background and opens it in a viewer (playing `ycd`, if given).
+pub(crate) fn open_model(ui: &AppWindow, model: String, ycd: Option<String>) {
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     ui.set_status(format!("Opening {model} …").into());
     let weak = ui.as_weak();
@@ -166,7 +171,7 @@ pub(crate) fn open_model_with_animation(ui: &AppWindow, model: String, ycd: Stri
                     tint,
                     rows: ModelRc::default(),
                 };
-                viewer::open_with(&ui, viewer::Content::Model(Arc::new(m)), labels, Some(ycd));
+                viewer::open_with(&ui, viewer::Content::Model(Arc::new(m)), labels, ycd);
                 ui.set_status(SharedString::new());
             }
             Err(e) => show_error(&ui, format!("Cannot open {model}: {e:#}")),
