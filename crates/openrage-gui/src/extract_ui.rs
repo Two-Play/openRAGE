@@ -3,6 +3,9 @@
 use crate::*;
 
 pub(crate) fn start_extract(ui: &AppWindow) {
+    if batch_ui::extract_marked(ui) {
+        return;
+    }
     if with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Textures { .. }))) {
         export_textures(ui, false);
         return;

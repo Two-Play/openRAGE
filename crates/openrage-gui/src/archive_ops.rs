@@ -8,7 +8,7 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
         let l = a.listing.as_ref()?;
         let Location::Textures { dict, .. } = &l.location else { return None };
         let name = l.vpath.rsplit('/').next().unwrap_or("textures").trim_end_matches(".ytd").to_owned();
-        Some((Arc::clone(dict), a.selected, name))
+        Some((Arc::clone(dict), marks::picked(a), name))
     }) else {
         return;
     };
@@ -17,9 +17,10 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
         let title = if png { "Save PNG to folder" } else { "Export DDS to folder" };
         let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         // Exporting a whole dictionary goes into its own subfolder, like OpenIV.
-        let (out, picked): (PathBuf, Vec<usize>) = match selected {
-            Some(i) => (out, vec![i]),
-            None => (out.join(&dict_name), (0..dict.textures.len()).collect()),
+        let (out, picked): (PathBuf, Vec<usize>) = if selected.is_empty() {
+            (out.join(&dict_name), (0..dict.textures.len()).collect())
+        } else {
+            (out, selected)
         };
         let mut written = 0;
         let mut problems = Vec::new();

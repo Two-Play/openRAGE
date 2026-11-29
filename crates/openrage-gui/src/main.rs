@@ -11,6 +11,7 @@ mod asi_ui;
 mod audio;
 mod backend;
 mod badges;
+mod batch_ui;
 mod browser;
 mod callbacks;
 mod debug;
@@ -24,6 +25,7 @@ mod gpu;
 mod grid;
 mod history;
 mod legend;
+mod marks;
 mod model_ui;
 mod mods_ui;
 mod navigate;
@@ -103,6 +105,8 @@ struct App {
     /// Indices into `listing.items` in display order (sorted + filtered).
     visible: Vec<usize>,
     selected: Option<usize>,
+    /// Rows selected together with Ctrl or Shift.
+    marks: marks::Marks,
     sort_column: i32,
     sort_descending: bool,
     filter: String,
@@ -258,6 +262,7 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         listing: None,
         visible: Vec::new(),
         selected: None,
+        marks: marks::Marks::default(),
         sort_column: 0,
         sort_descending: false,
         filter: String::new(),

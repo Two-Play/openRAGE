@@ -243,6 +243,11 @@ export struct FileRow {
     plugin-actions: [string],
     // A game file not yet in the overlay folder: offers "Duplicate to mods folder".
     can-duplicate: bool,
+    // Part of a selection of several rows (Ctrl+click, Shift+click, Ctrl+A).
+    marked: bool,
+    // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
+    as-textures: bool,
+    as-xml: bool,
 }
 
 component FormatIcon inherits Rectangle {
@@ -443,7 +448,18 @@ component FileItem inherits Rectangle {
     in property <string> overlay-folder: "mods";
     // Icon view: the size of the icon (0: a row of the list).
     in property <length> tile-icon: 0px;
+    // The selection of several rows this row may be part of, and what "Extract as" offers for it.
+    in property <int> marked-count;
+    in property <bool> marked-textures;
+    in property <bool> marked-xml;
+    property <bool> multi: item.marked && root.marked-count > 1;
+    property <bool> offer-textures: root.multi ? root.marked-textures : item.as-textures;
+    property <bool> offer-xml: root.multi ? root.marked-xml : item.as-xml;
+    // How the click in progress started: 0 plain, 1 with Ctrl (adds the row), 2 with Shift (a range).
+    property <int> click-mode;
     callback select();
+    // Adds the row to the selection (`true`: everything from the last clicked row up to it).
+    callback mark(bool);
     callback open();
     callback action(string);
     height: Theme.row-height;
@@ -457,7 +473,18 @@ component FileItem inherits Rectangle {
     accessible-item-selected: root.selected;
 
     area := TouchArea {
-        clicked => { root.select(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.click-mode = e.modifiers.control ? 1 : e.modifiers.shift ? 2 : 0;
+            }
+        }
+        clicked => {
+            if (root.click-mode == 0) {
+                root.select();
+            } else {
+                root.mark(root.click-mode == 2);
+            }
+        }
         double-clicked => { root.open(); }
     }
     // Mod status stripe (added/new green, changed orange, has mods blue, removed red).
@@ -632,9 +659,32 @@ component FileItem inherits Rectangle {
                 activated => { root.action("system"); }
             }
             if !root.history-mode: MenuItem {
-                title: @tr("Extract…");
+                title: root.multi ? @tr("Extract {} selected…", root.marked-count) : @tr("Extract…");
                 icon: @image-url("icons/menu/extract.svg");
                 activated => { root.action("extract"); }
+            }
+            if !root.history-mode && (root.offer-textures || root.offer-xml): Menu {
+                title: root.multi ? @tr("Extract {} selected as", root.marked-count) : @tr("Extract as");
+                if root.offer-textures: MenuItem {
+                    title: @tr("Textures as PNG…");
+                    icon: @image-url("icons/menu/image.svg");
+                    activated => { root.action("extract-as:png"); }
+                }
+                if root.offer-textures: MenuItem {
+                    title: @tr("Textures as DDS…");
+                    icon: @image-url("icons/menu/image.svg");
+                    activated => { root.action("extract-as:dds"); }
+                }
+                if root.offer-xml: MenuItem {
+                    title: @tr("Metadata as XML…");
+                    icon: @image-url("icons/menu/export.svg");
+                    activated => { root.action("extract-as:xml"); }
+                }
+                if root.offer-textures && root.offer-xml: MenuItem {
+                    title: @tr("Textures as PNG and metadata as XML…");
+                    icon: @image-url("icons/menu/export.svg");
+                    activated => { root.action("extract-as:all"); }
+                }
             }
             if item.is-model: MenuItem {
                 title: @tr("Export glTF…");
@@ -1261,6 +1311,16 @@ export component AppWindow inherits Window {
     callback tree-activate(int);
     callback tree-action(int, string);
     callback file-select(int);
+    // Ctrl+click (false) or Shift+click (true) on a row: selects several rows.
+    callback file-mark(int, bool);
+    callback mark-all();
+    // How many rows are selected together (0: only the one in `file-selected`), and whether
+    // "Extract as" has textures / metadata among them.
+    in property <int> marked-count;
+    in property <bool> marked-textures;
+    in property <bool> marked-xml;
+    // "Extract as": `png`, `dds`, `xml` or `all`.
+    callback extract-as(string);
     callback file-open(int);
     callback row-action(int, string);
     callback sort-by(int);
@@ -1583,6 +1643,33 @@ export component AppWindow inherits Window {
                 shortcut: @keys(Control + E);
                 enabled: root.can-extract && !root.busy;
                 activated => { root.extract-selected(); }
+            }
+            Menu {
+                title: @tr("Extract as");
+                MenuItem {
+                    title: @tr("Textures as PNG…");
+                    icon: @image-url("icons/menu/image.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("png"); }
+                }
+                MenuItem {
+                    title: @tr("Textures as DDS…");
+                    icon: @image-url("icons/menu/image.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("dds"); }
+                }
+                MenuItem {
+                    title: @tr("Metadata as XML…");
+                    icon: @image-url("icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("xml"); }
+                }
+                MenuItem {
+                    title: @tr("Textures as PNG and metadata as XML…");
+                    icon: @image-url("icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("all"); }
+                }
             }
             MenuItem {
                 title: @tr("Export glTF…");
@@ -2535,6 +2622,10 @@ export component AppWindow inherits Window {
                                 keys: @keys(Delete);
                                 activated => { root.delete-selected(); }
                             }
+                            KeyBinding {
+                                keys: @keys(Control + A);
+                                activated => { root.mark-all(); }
+                            }
                             list-box := Rectangle {
                                 // Any place: the drop dialog says what can be copied where.
                                 drop := DropArea {
@@ -2553,7 +2644,10 @@ export component AppWindow inherits Window {
                                         size-width: root.col-size-width;
                                         info-width: root.col-info-width;
                                         odd: Math.mod(i, 2) == 1;
-                                        selected: i == root.file-selected;
+                                        selected: root.marked-count > 0 ? row.marked : i == root.file-selected;
+                                        marked-count: root.marked-count;
+                                        marked-textures: root.marked-textures;
+                                        marked-xml: root.marked-xml;
                                         focused: list-scope.has-focus;
                                         archive-mode: root.archive-mode;
                                         texture-mode: root.texture-mode;
@@ -2563,6 +2657,10 @@ export component AppWindow inherits Window {
                                         select => {
                                             list-scope.focus();
                                             root.file-select(i);
+                                        }
+                                        mark(range) => {
+                                            list-scope.focus();
+                                            root.file-mark(i, range);
                                         }
                                         open => { root.file-open(i); }
                                         action(a) => {
@@ -2588,7 +2686,10 @@ export component AppWindow inherits Window {
                                                 height: parent.height - 4px;
                                                 tile-icon: root.tile-icon;
                                                 item: root.files[i];
-                                                selected: i == root.file-selected;
+                                                selected: root.marked-count > 0 ? root.files[i].marked : i == root.file-selected;
+                                                marked-count: root.marked-count;
+                                                marked-textures: root.marked-textures;
+                                                marked-xml: root.marked-xml;
                                                 focused: list-scope.has-focus;
                                                 archive-mode: root.archive-mode;
                                                 texture-mode: root.texture-mode;
@@ -2598,6 +2699,10 @@ export component AppWindow inherits Window {
                                                 select => {
                                                     list-scope.focus();
                                                     root.file-select(i);
+                                                }
+                                                mark(range) => {
+                                                    list-scope.focus();
+                                                    root.file-mark(i, range);
                                                 }
                                                 open => { root.file-open(i); }
                                                 action(a) => {

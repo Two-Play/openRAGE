@@ -46,15 +46,22 @@ pub(crate) enum Command {
     },
     /// Show details about an archive or an entry.
     Info { path: String },
-    /// Extract a file or a whole directory/archive.
+    /// Extract files, directories or whole archives, optionally converting them on the way out.
     Extract {
-        path: String,
+        /// One or more virtual paths; they all go into the output directory.
+        #[arg(required = true)]
+        paths: Vec<String>,
         /// Output directory.
         #[arg(short, long, default_value = ".")]
         out: PathBuf,
-        /// Unpack nested archives into directories instead of writing them as .rpf files.
+        /// Unpack nested archives into directories instead of writing them as .rpf files
+        /// (one path, without --as).
         #[arg(long)]
         expand_archives: bool,
+        /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
+        /// images), `xml` (metadata), `all` (png and xml). Other files are written as they are.
+        #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
+        format: String,
     },
     /// Read and decode every entry to check that all archives can be processed.
     Verify {

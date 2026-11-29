@@ -104,6 +104,7 @@ enum SpecialPreview {
 }
 
 pub(crate) fn select_row(ui: &AppWindow, row: usize) {
+    marks::drop_marks(ui);
     let Some(sel) = with_app(|a| select_state(a, row)) else { return };
     mark_selected(ui, row, &sel.item);
     let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item) };
@@ -422,9 +423,12 @@ fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
     let row = with_app(|a| {
         let idx = a.selected?;
         let row = a.visible.iter().position(|&v| v == idx)?;
-        let listed = a.listing.as_mut()?.items.get_mut(idx)?;
-        listed.kind = item.kind;
-        Some((row, file_row(listed)))
+        a.listing.as_mut()?.items.get_mut(idx)?.kind = item.kind;
+        let listing = a.listing.as_ref()?;
+        let listed = &listing.items[idx];
+        let (as_textures, as_xml) = marks::offers(listing, listed);
+        let marked = a.marks.items(listing).contains(&idx);
+        Some((row, FileRow { marked, as_textures, as_xml, ..file_row(listed) }))
     });
     if let Some((row, data)) = row {
         slint::Model::set_row_data(&ui.get_files(), row, data);
