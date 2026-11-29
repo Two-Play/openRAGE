@@ -2,6 +2,9 @@
 
 pub mod cutscene;
 pub mod effects;
+mod field;
+
+pub use field::Field;
 
 use std::collections::HashMap;
 use std::fs;
@@ -804,11 +807,30 @@ pub fn load_objects_near(
     remove: &[([f32; 3], String)],
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<crate::world::MapScene> {
-    let mut all = map_placements(game, episode);
-    if all.is_empty() && !episode.is_empty() {
-        all = map_placements(game, "");
+    let all = episode_placements(game, episode);
+    let named = named_near(&texture_index(game), &all, centres, radius, remove);
+    if named.is_empty() {
+        bail!("no map objects within {radius:.0} m");
     }
-    let index = texture_index(game);
+    let near = game.join(episode.trim_end_matches('/'));
+    load_placed(game, &named, &near, progress)
+}
+
+/// The placements of an episode's map; the base game's if the episode has none of its own.
+fn episode_placements(game: &Path, episode: &str) -> Arc<Vec<rage_formats::wpl::Instance>> {
+    let all = map_placements(game, episode);
+    if all.is_empty() && !episode.is_empty() { map_placements(game, "") } else { all }
+}
+
+/// The detailed objects of `all` within `radius` metres (horizontally) of one of `centres`, by model
+/// name, interiors expanded; without those in `remove` (a position and a model name).
+fn named_near(
+    index: &TextureIndex,
+    all: &[rage_formats::wpl::Instance],
+    centres: &[[f32; 3]],
+    radius: f32,
+    remove: &[([f32; 3], String)],
+) -> Vec<(String, rage_formats::math::Mat4)> {
     let near_any =
         |p: &[f32; 3]| centres.iter().any(|c| (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) <= radius * radius);
     let removed = |name: &str, p: &[f32; 3]| {
@@ -822,15 +844,10 @@ pub fn load_objects_near(
         .filter(|i| near_any(&i.position))
         // The same object in a streamed and a loose placement file.
         .filter(|i| seen.insert((i.model_hash, i.position.map(|v| (v * 100.0) as i32))));
-    let named: Vec<(String, rage_formats::math::Mat4)> = expand_interiors(&index, placed)
+    expand_interiors(index, placed)
         .into_iter()
         .filter(|(n, at)| !n.starts_with("0x") && !is_lod_model(n) && !removed(n, &[at[12], at[13], at[14]]))
-        .collect();
-    if named.is_empty() {
-        bail!("no map objects within {radius:.0} m");
-    }
-    let near = game.join(episode.trim_end_matches('/'));
-    load_placed(game, &named, &near, progress)
+        .collect()
 }
 
 /// Models an animation can be played on: the drawable dictionaries of the

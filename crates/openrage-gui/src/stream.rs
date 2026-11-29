@@ -1,4 +1,5 @@
-//! Loading the details of GTA VI's map around the camera, in the background.
+//! Loading the details of a game's map around the camera, in the background:
+//! GTA VI's levels of detail, or what stands within a radius (GTA V, GTA IV).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex};
@@ -10,6 +11,9 @@ use rage_formats::math::Mat4;
 use rayon::prelude::*;
 
 use crate::ModelPreview;
+
+mod around;
+pub use around::Around;
 
 /// Models loaded before the picture is renewed.
 const AT_ONCE: usize = 96;
@@ -25,7 +29,43 @@ pub type Drawn = Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)>;
 const UP_CLOSE: f32 = 70.0;
 
 /// Where the camera is, and how far things are in detail.
-type From = ([f32; 3], f32);
+pub type From = ([f32; 3], f32);
+
+/// What to draw from a place, and what to load for it.
+#[derive(Default)]
+pub struct Plan {
+    /// Models loaded by now, with their places.
+    pub draw: HashMap<u32, Vec<Mat4>>,
+    /// Models not loaded yet, the most wanted first.
+    pub wanted: Vec<u32>,
+    /// There is more to read before all is known.
+    pub more: bool,
+}
+
+/// What a stream shows around the camera: GTA VI's levels of detail
+/// ([`Whole`]) or what stands within a radius ([`Around`]).
+pub trait Source: Send {
+    /// How far the camera moves before it is planned for again (metres).
+    fn step(&self) -> f32 {
+        2.0
+    }
+    /// How many models that are not drawn are kept.
+    fn kept(&self) -> usize {
+        KEPT
+    }
+    /// What to draw from `from`, with the models `loaded` by now; those that `failed` are not wanted again.
+    fn plan(&mut self, from: &From, loaded: &dyn Fn(u32) -> bool, failed: &dyn Fn(u32) -> bool) -> Plan;
+    /// The models, ready to be drawn; those that cannot be read are left out.
+    fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)>;
+    /// Whether models near the camera can get better textures ([`Source::load_better`]).
+    fn sharpens(&self) -> bool {
+        false
+    }
+    /// Better versions of models near the camera.
+    fn load_better(&self, _models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
+        Vec::new()
+    }
+}
 
 #[derive(Default)]
 struct Wish {
@@ -37,27 +77,32 @@ struct Wish {
 pub struct Stream {
     wish: Arc<(Mutex<Wish>, Condvar)>,
     last: Option<From>,
+    /// How far the camera moves before the thread hears of it.
+    step: f32,
 }
 
 impl Stream {
-    /// Starts with the models of the farthest level. `show` gets what to draw
+    /// Starts with `far`, models always kept. `show` gets what to draw
     /// and whether there is more to come; it is called from the thread.
     pub fn start(
-        lod: Arc<Lod>,
+        mut source: impl Source + 'static,
         far: HashMap<u32, Arc<ModelPreview>>,
         show: impl Fn(Drawn, bool) -> bool + Send + 'static,
     ) -> Self {
         let wish = Arc::new((Mutex::new(Wish::default()), Condvar::new()));
         let theirs = Arc::clone(&wish);
-        std::thread::spawn(move || work(&lod, far, &theirs, &show));
-        Self { wish, last: None }
+        let step = source.step();
+        std::thread::spawn(move || work(&mut source, far, &theirs, &show));
+        Self { wish, last: None, step }
     }
 
     /// The camera is here now; things are in detail `range` times as far as
     /// in the game.
     pub fn look_from(&mut self, eye: [f32; 3], range: f32) {
         // Small steps change nothing.
-        let moved = |(from, r): &From| *r != range || (0..3).map(|k| (from[k] - eye[k]).powi(2)).sum::<f32>() > 4.0;
+        let step = self.step;
+        let moved =
+            |(from, r): &From| *r != range || (0..3).map(|k| (from[k] - eye[k]).powi(2)).sum::<f32>() > step * step;
         if self.last.as_ref().is_none_or(moved) {
             self.last = Some((eye, range));
             let (lock, changed) = &*self.wish;
@@ -128,38 +173,105 @@ fn kept(preview: Arc<ModelPreview>, far: bool) -> Kept {
     Kept { look: scene_look(&preview), preview, drawn: 0, far, best: false }
 }
 
+/// GTA VI's whole map: its levels of detail, and the close objects of the map files near the camera.
+pub struct Whole {
+    lod: Arc<Lod>,
+    close: HashMap<u32, Close>,
+}
+
+impl Whole {
+    pub fn new(lod: Arc<Lod>) -> Self {
+        Self { lod, close: HashMap::new() }
+    }
+}
+
+impl Source for Whole {
+    fn plan(&mut self, (eye, range): &From, loaded: &dyn Fn(u32) -> bool, failed: &dyn Fn(u32) -> bool) -> Plan {
+        let near = self.lod.near(eye, *range);
+        self.close.retain(|file, _| near.contains(file));
+        let more = read_close_files(&self.lod, &mut self.close, &near);
+        let cut = self.lod.cut(eye, *range, loaded, failed, self.close.values());
+        Plan { draw: cut.draw, wanted: cut.wanted, more }
+    }
+
+    fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
+        ready(self.lod.load(models, Quality::Near, &|_, _| {}))
+    }
+
+    fn sharpens(&self) -> bool {
+        true
+    }
+
+    fn load_better(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
+        ready(self.lod.load(models, Quality::Close, &|_, _| {}))
+    }
+}
+
+/// The models the thread keeps, and those it could not read.
+struct Worker {
+    models: HashMap<u32, Kept>,
+    /// Models that cannot be read are not tried again.
+    failed: HashSet<u32>,
+    turn: u64,
+}
+
+/// What a round loads after the picture is shown.
+#[derive(Debug, Default, PartialEq)]
+struct Next {
+    wanted: Vec<u32>,
+    better: Vec<u32>,
+    /// Another round follows without the camera moving.
+    more: bool,
+}
+
+impl Worker {
+    fn new(far: HashMap<u32, Arc<ModelPreview>>) -> Self {
+        let models = far.into_iter().map(|(m, p)| (m, kept(p, true))).collect();
+        Self { models, failed: HashSet::new(), turn: 0 }
+    }
+
+    /// A round from the camera: what to draw now, and what to load next.
+    fn plan(&mut self, source: &mut dyn Source, from: &From) -> (Drawn, Next) {
+        self.turn += 1;
+        let (models, failed) = (&self.models, &self.failed);
+        let plan = source.plan(from, &|m| models.contains_key(&m), &|m| failed.contains(&m));
+        let (drawn, mut better) = drawn_models(&mut self.models, plan.draw, &from.0, self.turn);
+        let wanted: Vec<u32> = plan.wanted.into_iter().take(AT_ONCE).collect();
+        if !source.sharpens() {
+            better.clear();
+        }
+        better.truncate(if wanted.is_empty() { AT_ONCE } else { 8 });
+        let more = plan.more || !wanted.is_empty() || !better.is_empty();
+        (drawn, Next { wanted, better, more })
+    }
+
+    /// Forgets idle models, then loads the next ones.
+    fn load(&mut self, source: &dyn Source, next: &Next) {
+        drop_idle(&mut self.models, self.turn, source.kept());
+        load_models(source, &mut self.models, &mut self.failed, (&next.wanted, &next.better), self.turn);
+    }
+}
+
 fn work(
-    lod: &Lod,
+    source: &mut dyn Source,
     far: HashMap<u32, Arc<ModelPreview>>,
     wish: &(Mutex<Wish>, Condvar),
     show: &dyn Fn(Drawn, bool) -> bool,
 ) {
-    let mut models: HashMap<u32, Kept> = far.into_iter().map(|(m, p)| (m, kept(p, true))).collect();
-    // Models that cannot be read are not tried again.
-    let mut failed: HashSet<u32> = HashSet::new();
-    let mut close: HashMap<u32, Close> = HashMap::new();
+    let mut worker = Worker::new(far);
     let mut from = None;
-    let mut turn = 0u64;
     let mut more = false;
     loop {
         if !wait_for_wish(wish, &mut from, more) {
             return;
         }
-        let Some((eye, range)) = from else { continue };
-        turn += 1;
-        let near = lod.near(&eye, range);
-        close.retain(|file, _| near.contains(file));
-        let files_left = read_close_files(lod, &mut close, &near);
-        let cut = lod.cut(&eye, range, &|m| models.contains_key(&m), &|m| failed.contains(&m), close.values());
-        let (drawn, mut better) = drawn_models(&mut models, cut.draw, &eye, turn);
-        let wanted: Vec<u32> = cut.wanted.into_iter().take(AT_ONCE).collect();
-        better.truncate(if wanted.is_empty() { AT_ONCE } else { 8 });
-        more = files_left || !wanted.is_empty() || !better.is_empty();
+        let Some(at) = from else { continue };
+        let (drawn, next) = worker.plan(source, &at);
+        more = next.more;
         if !show(drawn, more) {
             return;
         }
-        drop_idle(&mut models, turn);
-        load_models(lod, &mut models, &mut failed, (&wanted, &better), turn);
+        worker.load(source, &next);
     }
 }
 
@@ -216,13 +328,13 @@ fn drawn_models(
     (drawn, better)
 }
 
-/// The ones not drawn for longest go first.
-fn drop_idle(models: &mut HashMap<u32, Kept>, turn: u64) {
+/// The ones not drawn for longest go first, until `limit` are left of those not drawn.
+fn drop_idle(models: &mut HashMap<u32, Kept>, turn: u64, limit: usize) {
     let mut idle: Vec<(u64, u32)> =
         models.iter().filter(|(_, k)| !k.far && k.drawn < turn).map(|(m, k)| (k.drawn, *m)).collect();
-    if idle.len() > KEPT {
+    if idle.len() > limit {
         idle.sort_unstable();
-        for (_, m) in &idle[..idle.len() - KEPT] {
+        for (_, m) in &idle[..idle.len() - limit] {
             models.remove(m);
         }
     }
@@ -230,15 +342,14 @@ fn drop_idle(models: &mut HashMap<u32, Kept>, turn: u64) {
 
 /// Loads the `wanted` models and better versions of the `better` ones.
 fn load_models(
-    lod: &Lod,
+    source: &dyn Source,
     models: &mut HashMap<u32, Kept>,
     failed: &mut HashSet<u32>,
     (wanted, better): (&[u32], &[u32]),
     turn: u64,
 ) {
-    let quiet = &|_, _| {};
-    let loaded = ready(lod.load(wanted, Quality::Near, quiet));
-    for (m, preview) in ready(lod.load(better, Quality::Close, quiet)) {
+    let loaded = source.load(wanted);
+    for (m, preview) in source.load_better(better) {
         if let Some(kept) = models.get_mut(&m) {
             (kept.look, kept.preview, kept.best) = (scene_look(&preview), preview, true);
         }
@@ -258,3 +369,6 @@ fn load_models(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod source_tests;

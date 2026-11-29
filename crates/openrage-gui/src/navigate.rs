@@ -24,7 +24,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
         format!("OpenRAGE — {name}")
     });
     ui.set_window_title(title.into());
-    ui.set_has_world_map(with_app(|a| a.game_dir.as_deref().is_some_and(detect::is_gta6_dir)));
+    ui.set_has_world_map(with_app(|a| a.game_dir.as_deref().is_some_and(has_world_map)));
     start_index_update(ui);
     // GTA VI: its archives are read through once to find their files. That
     // starts now, not when an archive is opened first.
@@ -48,6 +48,11 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
             navigate(ui, &arg, true);
         }
     }
+}
+
+/// Whether the game's whole map can be shown (Tools → Map of the game): GTA VI, GTA V and GTA IV; not RDR2.
+pub(crate) fn has_world_map(dir: &Path) -> bool {
+    detect::is_gta6_dir(dir) || detect::is_gta5_dir(dir) || openrage_app::gta4::is_gta4_dir(dir)
 }
 
 pub(crate) fn rebuild_tree(ui: &AppWindow) {

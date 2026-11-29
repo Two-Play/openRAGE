@@ -1,5 +1,7 @@
+use std::path::Path;
+
 use openrage_app::metadata::{self, Encoding};
-use openrage_app::world::{self, Archetype, Files, World};
+use openrage_app::world::{self, Archetype, Files, NearField, World};
 
 use crate::support::Game;
 
@@ -95,6 +97,31 @@ fn objects_near_a_point_come_from_the_maps_that_reach_it() {
     let wide = world::objects_near(&world, &game.root, None, [50.0, 0.0, 0.0], 60.0);
     assert_eq!(wide.len(), 2);
     assert!(world::objects_near(&world, &game.root, None, [2000.0, 0.0, 0.0], 20.0).is_empty());
+}
+
+#[test]
+fn a_flight_finds_the_detailed_objects_near_the_camera_horizontally() {
+    let game = game();
+    let mut field = world::Field::new(world_with_chair(), Files::default(), &game.root, None);
+    let near = field.objects_near([10.0, 0.0, 500.0], 20.0);
+    assert_eq!(near.len(), 1, "high above it, too");
+    assert_eq!((near[0].0.as_str(), near[0].1[12]), ("prop_chair", 10.0));
+    assert_eq!(field.objects_near([50.0, 0.0, 0.0], 60.0).len(), 2);
+    assert!(field.objects_near([2000.0, 0.0, 0.0], 20.0).is_empty());
+    assert_eq!(field.objects_near([10.0, 0.0, 0.0], 20.0).len(), 1, "read again after flying away");
+    assert!(field.load(&["prop_chair".to_owned()]).is_empty(), "no model files");
+}
+
+#[test]
+fn a_flight_starts_amid_the_most_map_files() {
+    let mut w = world_with_chair();
+    w.maps.push(("b.ymap".into(), [5010.0, 0.0, 0.0], [5050.0, 10.0, 10.0]));
+    let field = world::Field::new(w, Files::default(), Path::new("/nowhere"), None);
+    // Two map files in the square from 4800 to 5200 m, one elsewhere.
+    assert_eq!(world::CELL, 400.0);
+    assert_eq!(field.start(), Some([5000.0, 200.0, 5.0]));
+    let empty = world::Field::new(World::default(), Files::default(), Path::new("/nowhere"), None);
+    assert_eq!(empty.start(), None);
 }
 
 #[test]

@@ -55,11 +55,11 @@ fn preview(name: &str, shaders: &[(&str, bool)]) -> Arc<ModelPreview> {
     Arc::new(ModelPreview { loaded, look, materials, name: name.to_owned() })
 }
 
-fn plain_preview() -> Arc<ModelPreview> {
+pub(super) fn plain_preview() -> Arc<ModelPreview> {
     preview("rock", &[(PLAIN_SHADER, false)])
 }
 
-fn at(x: f32, y: f32, z: f32) -> Mat4 {
+pub(super) fn at(x: f32, y: f32, z: f32) -> Mat4 {
     math::from_trs([x, y, z], [0.0, 0.0, 0.0, 1.0], [1.0; 3])
 }
 
@@ -154,7 +154,7 @@ fn the_models_idle_for_longest_are_dropped_first() {
         (0..KEPT as u32 + 3).map(|m| (m, kept_model(u64::from(m) + 1, false, false))).collect();
     models.insert(9000, kept_model(0, true, false));
     models.insert(9001, kept_model(10_000, false, false));
-    drop_idle(&mut models, 10_000);
+    drop_idle(&mut models, 10_000, KEPT);
     assert_eq!(models.len(), KEPT + 2);
     assert!((0..3).all(|m| !models.contains_key(&m)));
     assert!(models.contains_key(&3));
@@ -164,7 +164,7 @@ fn the_models_idle_for_longest_are_dropped_first() {
 #[test]
 fn few_idle_models_are_all_kept() {
     let mut models: HashMap<u32, Kept> = (0..KEPT as u32).map(|m| (m, kept_model(1, false, false))).collect();
-    drop_idle(&mut models, 5);
+    drop_idle(&mut models, 5, KEPT);
     assert_eq!(models.len(), KEPT);
 }
 
@@ -203,7 +203,7 @@ fn more_to_load_continues_without_a_new_wish() {
 }
 
 fn stream() -> Stream {
-    Stream { wish: wish(), last: None }
+    Stream { wish: wish(), last: None, step: 2.0 }
 }
 
 fn wished(s: &Stream) -> Option<From> {
