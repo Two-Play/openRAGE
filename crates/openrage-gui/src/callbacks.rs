@@ -400,6 +400,10 @@ fn wire_model(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
+    ui.on_audio_data_search(move |text| with_ui(&w, |ui| audiodata_ui::search(ui, &text)));
+    let w = ui.as_weak();
+    ui.on_audio_data_pick(move |row| with_ui(&w, |ui| audiodata_ui::pick(ui, row)));
+    let w = ui.as_weak();
     ui.on_model_resized(move || with_ui(&w, render_model));
     let w = ui.as_weak();
     ui.on_model_axis(move |axis| {

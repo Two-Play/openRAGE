@@ -98,6 +98,7 @@ struct Selected {
 enum SpecialPreview {
     ClipDictionary,
     AudioContainer,
+    AudioData,
     Sound,
     Video,
     Model,
@@ -251,6 +252,7 @@ fn reset_preview(ui: &AppWindow) {
         a.sound = None;
         a.video = None;
     });
+    audiodata_ui::reset(ui);
     ui.set_suggestions(ModelRc::default());
     ui.set_suggest_title(SharedString::new());
     ui.set_suggest_pending(false);
@@ -262,25 +264,39 @@ fn reset_preview(ui: &AppWindow) {
     });
 }
 
-fn special_preview(item: &Item) -> Option<SpecialPreview> {
-    let not_removed_file = item.kind == ItemKind::File && item.mark != Some(Mark::Removed);
-    if is_clip_dictionary(item) && item.mark != Some(Mark::Removed) {
-        Some(SpecialPreview::ClipDictionary)
-    } else if browser::is_audio(&item.name) && not_removed_file {
+/// The preview a file gets for its type alone.
+fn file_preview(name: &str) -> Option<SpecialPreview> {
+    if browser::is_audio(name) {
         Some(SpecialPreview::AudioContainer)
-    } else if item.kind == ItemKind::Sound {
-        Some(SpecialPreview::Sound)
-    } else if browser::is_video(&item.name) && not_removed_file {
-        Some(SpecialPreview::Video)
+    } else if openrage_app::audiodata::is_audio_data(name) {
+        Some(SpecialPreview::AudioData)
     } else {
-        is_model_item(item).then_some(SpecialPreview::Model)
+        browser::is_video(name).then_some(SpecialPreview::Video)
     }
+}
+
+fn special_preview(item: &Item) -> Option<SpecialPreview> {
+    let removed = item.mark == Some(Mark::Removed);
+    if is_clip_dictionary(item) && !removed {
+        return Some(SpecialPreview::ClipDictionary);
+    }
+    if item.kind == ItemKind::File
+        && !removed
+        && let Some(special) = file_preview(&item.name)
+    {
+        return Some(special);
+    }
+    if item.kind == ItemKind::Sound {
+        return Some(SpecialPreview::Sound);
+    }
+    is_model_item(item).then_some(SpecialPreview::Model)
 }
 
 fn show_special_preview(ui: &AppWindow, special: SpecialPreview, vpath: String, info: Meta, generation: u64) {
     match special {
         SpecialPreview::ClipDictionary => show_clip_dictionary(ui, vpath, info),
         SpecialPreview::AudioContainer => show_audio_container(ui, vpath, info, generation),
+        SpecialPreview::AudioData => audiodata_ui::show_audio_data(ui, &vpath, info),
         SpecialPreview::Sound => {
             let awc = with_app(|a| match a.listing.as_ref().map(|l| &l.location) {
                 Some(Location::Audio { awc }) => Some(Arc::clone(awc)),

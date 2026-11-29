@@ -1208,6 +1208,13 @@ export component AppWindow inherits Window {
     in property <bool> suggest-pending;
     // Icon of the rows: "model" for suggested models, "audio" for a container's sounds.
     in property <string> suggest-icon: "model";
+    // An audio data file (.rel): its entries as a list to search, and the picked entry's content.
+    in property <bool> audio-data-mode;
+    in property <[ClipRow]> audio-data-rows;
+    in property <string> audio-data-title;
+    in property <int> audio-data-selected: -1;
+    in property <string> audio-data-detail;
+    in-out property <string> audio-data-query;
     // Sound preview: waveform in the preview area, player controls above it.
     in property <bool> audio-mode;
     // The audio controls play a video (audio-mode is set too).
@@ -1335,6 +1342,8 @@ export component AppWindow inherits Window {
     callback model-zoom(float);
     callback model-axis(int);
     callback suggestion-open(int);
+    callback audio-data-search(string);
+    callback audio-data-pick(int);
     callback model-resized();
     callback export-gltf();
     // The game's whole map can be shown (GTA VI, GTA V, GTA IV).
@@ -3160,7 +3169,71 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    if !root.has-image && root.preview-text == "" && !root.preview-loading && !root.suggest-pending && root.suggestions.length == 0: Text {
+                    if root.audio-data-mode: VerticalLayout {
+                        padding: Theme.space-m;
+                        spacing: Theme.space-s;
+                        LineEdit {
+                            text <=> root.audio-data-query;
+                            placeholder-text: @tr("Search the entries by name, type or hash");
+                            accessible-label: @tr("Search the entries by name, type or hash");
+                            edited(text) => { root.audio-data-search(text); }
+                        }
+                        Text {
+                            text: root.audio-data-title;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            min-height: 80px;
+                            for m[i] in root.audio-data-rows: Rectangle {
+                                height: 36px;
+                                border-radius: Theme.radius-s;
+                                background: i == root.audio-data-selected ? Theme.accent-subtle : data-ta.has-hover ? Theme.hover : transparent;
+                                data-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.audio-data-pick(i); }
+                                }
+                                VerticalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    alignment: center;
+                                    Text {
+                                        text: m.name;
+                                        overflow: elide;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: m.info;
+                                        font-size: Theme.font-small;
+                                        overflow: elide;
+                                        color: Theme.text-faint;
+                                    }
+                                }
+                            }
+                        }
+                        if root.audio-data-detail != "": Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 80px;
+                            border-radius: Theme.radius-s;
+                            background: Theme.surface;
+                            ScrollView {
+                                content-width: max(self.visible-width, data-detail.preferred-width + 16px);
+                                content-height: max(self.visible-height, data-detail.preferred-height + 16px);
+                                data-detail := Text {
+                                    x: 8px;
+                                    y: 8px;
+                                    text: root.audio-data-detail;
+                                    font-family: root.mono-font;
+                                    font-size: 12px * Theme.text-scale;
+                                    wrap: no-wrap;
+                                    color: Theme.text;
+                                }
+                            }
+                        }
+                    }
+                    if !root.has-image && !root.audio-data-mode && root.preview-text == "" && !root.preview-loading && !root.suggest-pending && root.suggestions.length == 0: Text {
                         width: parent.width - 2 * Theme.space-xl;
                         horizontal-alignment: center;
                         wrap: word-wrap;

@@ -350,7 +350,14 @@ fn run() -> Result<()> {
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
         Command::Text { path, import: Some(file), .. } => cmd_import_wpl(&game_dir, &path, &file, keys),
         Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
-        Command::Audio { path, export } => cmd_audio(&game_dir, &path, export.as_deref(), keys),
+        Command::Audio { path, export, entries, find, entry } => {
+            if openrage_app::audiodata::is_audio_data(&path) {
+                let show = AudioDataShow::new(entries, find, entry);
+                cmd_audio_data(&game_dir, &path, &show, keys)
+            } else {
+                cmd_audio(&game_dir, &path, export.as_deref(), keys)
+            }
+        }
         Command::Put { file, target } => cmd_put(&game_dir, &file, &target, keys),
         Command::Rm { path } => cmd_edit(&game_dir, &path, Op::Remove, &format!("Removed {path}"), keys),
         Command::Mv { from, to } => cmd_mv(&game_dir, &from, &to, keys),

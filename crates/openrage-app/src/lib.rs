@@ -4,6 +4,7 @@
 
 pub mod anim;
 pub mod audio;
+pub mod audiodata;
 pub mod batch;
 pub mod config;
 pub mod cutscene;

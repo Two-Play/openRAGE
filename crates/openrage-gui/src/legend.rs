@@ -326,7 +326,7 @@ const ICON_GROUPS: &[(&str, &str, &str, &str)] = &[
     ("data", "a.ymt", "Data", "Metadata and other data"),
     ("anim", "a.ycd", "Animation", "Animations and cutscenes"),
     ("text", "a.txt", "Text", "Plain text files"),
-    ("audio", "a.awc", "Audio", "Sounds and audio data"),
+    ("audio", "a.awc", "Audio", "Sound containers (.awc) and audio data (.rel)"),
     ("script", "a.ysc", "Script", "Scripts and programs (.ysc, .asi, .dll, …)"),
     ("lang", "a.gxt2", "Language", "Text tables with the game's texts"),
     ("package", "a.oiv", "Package", "Packages (.oiv, .orp, .zip, …)"),

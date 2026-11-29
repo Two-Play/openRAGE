@@ -106,6 +106,10 @@ pub fn type_name(name: &str, kind: ItemKind) -> String {
     }
 }
 
+/// What an audio data file is, for the files named after their type number as well.
+const AUDIO_DATA: &str =
+    "Audio settings of GTA V (sounds, game audio, mixer, curves, speech); select a .rel to search its entries";
+
 /// File extension -> type name and a short meaning, for the extensions OpenRAGE knows.
 pub(crate) const KNOWN_NAMES: &[(&str, &str, &str)] = &[
     ("ytd", "Texture dictionary", "A set of textures that models and maps use"),
@@ -152,9 +156,9 @@ pub(crate) const KNOWN_NAMES: &[(&str, &str, &str)] = &[
     ("xml", "XML", "Text data in XML format"),
     ("meta", "Meta", "Game metadata, usually in XML text"),
     ("dat", "Data", "A data file; what it holds depends on the game"),
-    ("rel", "Audio data", "Audio configuration data of the game"),
-    ("dat151", "Audio data", "Audio configuration data of the game"),
-    ("dat54", "Audio data", "Audio configuration data of the game"),
+    ("rel", "Audio data", AUDIO_DATA),
+    ("dat151", "Audio data", AUDIO_DATA),
+    ("dat54", "Audio data", AUDIO_DATA),
     ("txt", "Text", "A plain text file"),
 ];
 

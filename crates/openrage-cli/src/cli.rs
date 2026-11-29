@@ -395,13 +395,25 @@ pub(crate) enum Command {
         #[arg(long)]
         map: Option<f32>,
     },
-    /// List the sounds of an audio container (.awc) and optionally export them as WAV.
+    /// List the sounds of an audio container (.awc) and optionally export them as WAV,
+    /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
-        /// Virtual path of the .awc file.
+        /// Virtual path of the .awc or .rel file.
         path: String,
-        /// Export every sound into this folder as .wav.
+        /// Export every sound into this folder as .wav (.awc only).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
+        /// For a .rel file: list all its entries (name or hash, type, size).
+        #[arg(long, conflicts_with = "export")]
+        entries: bool,
+        /// For a .rel file: list the entries whose name, type or hash matches this text
+        /// (the name behind a hash is found by typing it).
+        #[arg(long, value_name = "TEXT", conflicts_with = "export")]
+        find: Option<String>,
+        /// For a .rel file: show what this entry holds (its name, `hash_XXXXXXXX` or `0xXXXXXXXX`):
+        /// its decoded fields, or its references and bytes.
+        #[arg(long, value_name = "NAME", conflicts_with_all = ["export", "entries", "find"])]
+        entry: Option<String>,
     },
     /// GTA VI: count the textures of a texture pool (.ttpf) and optionally export them as PNG.
     Ttpf {

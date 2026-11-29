@@ -12,16 +12,20 @@ pub fn is_audio(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".awc")
 }
 
-/// Reads and decrypts an `.awc` (mods included).
-pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Awc> {
-    let (node, _) = rage_mods::resolve(game_dir, vpath, keys.clone())?;
-    let data = match node {
+/// Reads a file of the game as it sees it (mods included).
+pub fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Vec<u8>> {
+    let (node, _) = rage_mods::resolve(game_dir, vpath, keys)?;
+    Ok(match node {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::PlainFile(p) => std::fs::read(p)?,
         Node::Rpf9File(rpf, i) => rpf.read_at(i)?,
         _ => bail!("{vpath} is not a file"),
-    };
-    parse(data, keys.as_deref())
+    })
+}
+
+/// Reads and decrypts an `.awc` (mods included).
+pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Awc> {
+    parse(read(game_dir, keys.clone(), vpath)?, keys.as_deref())
 }
 
 pub fn parse(data: Vec<u8>, keys: Option<&GtaVKeys>) -> Result<Awc> {

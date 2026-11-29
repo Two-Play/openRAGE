@@ -9,6 +9,7 @@ mod accent;
 mod archive_ops;
 mod asi_ui;
 mod audio;
+mod audiodata_ui;
 mod backend;
 mod badges;
 mod batch_ui;
@@ -150,6 +151,8 @@ struct App {
     suggestions: Vec<String>,
     suggest_ycd: String,
     suggest_awc: String,
+    /// The audio data file (`.rel`) whose entries the preview lists.
+    audio_data: Option<audiodata_ui::View>,
     /// Models for `suggest_ycd` are still being looked for.
     suggest_pending: bool,
     /// The game whose index is being updated, and how to stop that.
@@ -291,6 +294,7 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         suggestions: Vec::new(),
         suggest_ycd: String::new(),
         suggest_awc: String::new(),
+        audio_data: None,
         suggest_pending: false,
         index_running: None,
         plugin_package: None,

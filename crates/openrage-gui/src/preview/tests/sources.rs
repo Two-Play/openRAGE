@@ -157,6 +157,7 @@ fn special(name: &str, kind: ItemKind) -> Option<&'static str> {
     special_preview(&item(name, kind)).map(|s| match s {
         SpecialPreview::ClipDictionary => "clips",
         SpecialPreview::AudioContainer => "audio",
+        SpecialPreview::AudioData => "audio data",
         SpecialPreview::Sound => "sound",
         SpecialPreview::Video => "video",
         SpecialPreview::Model => "model",
@@ -167,6 +168,8 @@ fn special(name: &str, kind: ItemKind) -> Option<&'static str> {
 fn special_previews_are_chosen_by_name_and_kind() {
     assert_eq!(special("walk.ycd", ItemKind::Resource), Some("clips"));
     assert_eq!(special("music.awc", ItemKind::File), Some("audio"));
+    assert_eq!(special("sounds.dat54.rel", ItemKind::File), Some("audio data"));
+    assert_eq!(special("sounds.dat54.rel", ItemKind::Archive), None);
     assert_eq!(special("sound 1", ItemKind::Sound), Some("sound"));
     assert_eq!(special("intro.bik", ItemKind::File), Some("video"));
     assert_eq!(special("car.ydr", ItemKind::Resource), Some("model"));
@@ -176,7 +179,7 @@ fn special_previews_are_chosen_by_name_and_kind() {
 
 #[test]
 fn a_removed_item_gets_no_special_preview() {
-    for name in ["walk.ycd", "music.awc", "intro.bik", "car.ydr"] {
+    for name in ["walk.ycd", "music.awc", "game.dat151.rel", "intro.bik", "car.ydr"] {
         let mut it = item(name, ItemKind::File);
         it.mark = Some(Mark::Removed);
         assert!(special_preview(&it).is_none(), "{name}");
