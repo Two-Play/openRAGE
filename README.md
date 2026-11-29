@@ -81,6 +81,8 @@ For the GTA VI preview, choose the folder containing `game_scarlett_master.exe` 
 
 The CLI also supports browsing, extraction and verification, for example `openrage --game <DIR> ls common.rpf` and `openrage --game <DIR> verify common.rpf` (or a folder or file inside it). Running `verify` without a path checks all RPF9 archives below the game folder. Verification decodes the entries with checksum, size and bounds checks and returns an error on a failed entry; in the recovery view, unread data is outside its coverage. Nested archives are checked when their path is given. `verify --animations <path>` reads the clip dictionaries below a path, nested archives included; other format-specific verification and `--rebuild` are not supported for GTA VI yet.
 
+**Linux, dropping files into the window:** in a Wayland session OpenRAGE opens its window on Wayland, where files dragged from a file manager do not arrive yet (the window library, winit 0.30, has no file drops on Wayland). To drop files, turn on Settings → Behaviour → "Open the window on X11 instead of Wayland" and restart, or start with `OPENRAGE_X11=1`: the window then runs through XWayland, which can look less sharp with fractional scaling. In an X11 session, on Windows and on macOS drops work as they are.
+
 To build from source (Rust, pinned in `rust-toolchain.toml`; on Linux also the fontconfig, xkbcommon, Wayland and ALSA development packages):
 
 ```sh

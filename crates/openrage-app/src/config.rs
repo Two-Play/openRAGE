@@ -37,6 +37,9 @@ pub struct Config {
     /// Whether a game file is copied once before it is changed in place (default: yes). The copy
     /// can be as large as the archive; without it only the journal's undo restores the file.
     pub keep_originals: Option<bool>,
+    /// Linux: open the window on X11 in a Wayland session, where files dropped from other
+    /// applications arrive (default: no, the window is opened on Wayland).
+    pub x11_for_drops: Option<bool>,
     /// Games whose hint "ASI mods will not load under Proton" was dismissed.
     pub asi_hint_off: Vec<PathBuf>,
 }
@@ -74,6 +77,7 @@ impl Config {
                 "file_view" => cfg.file_view = Some(v.to_owned()),
                 "write_in_game" => cfg.write_in_game.push(PathBuf::from(v)),
                 "keep_originals" => cfg.keep_originals = Some(v == "true"),
+                "x11_for_drops" => cfg.x11_for_drops = Some(v == "true"),
                 "asi_hint_off" => cfg.asi_hint_off.push(PathBuf::from(v)),
                 "plugin" => {
                     let (id, grants) = v.split_once(':').unwrap_or((v, ""));
@@ -126,6 +130,9 @@ impl Config {
         }
         if let Some(k) = self.keep_originals {
             text.push_str(&format!("keep_originals={k}\n"));
+        }
+        if let Some(x) = self.x11_for_drops {
+            text.push_str(&format!("x11_for_drops={x}\n"));
         }
         for g in &self.write_in_game {
             text.push_str(&format!("write_in_game={}\n", g.display()));
@@ -180,7 +187,7 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
-             history_window=true\ntext_size=125\nfile_view=icons\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\n\
+             history_window=true\ntext_size=125\nfile_view=icons\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
         assert_eq!(cfg.game_dir.as_deref(), Some(std::path::Path::new("/g/one")));
@@ -195,6 +202,7 @@ mod tests {
         assert_eq!(cfg.write_in_game, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.keep_originals, Some(false));
         assert_eq!(cfg.viewer_grid, Some(false));
+        assert_eq!(cfg.x11_for_drops, Some(true));
         assert_eq!(cfg.asi_hint_off, [PathBuf::from("/g/two")]);
         assert_eq!(
             cfg.plugins,
