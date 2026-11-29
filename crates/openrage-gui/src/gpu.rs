@@ -13,6 +13,8 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 use openrage_app::gta4_effects::{Image, Sprite};
 use openrage_app::models::Look;
 use openrage_app::render::{Camera, Image as Picture};
+
+use crate::grid::LineVertex;
 use rage_formats::drawable::param;
 use rage_formats::math;
 use rayon::prelude::*;
@@ -331,6 +333,25 @@ fn fs_sprite(i: SpriteOut) -> @location(0) vec4<f32> {
     let c = textureSample(tex, samp, i.uv) * i.colour;
     return vec4<f32>(c.rgb * c.a, c.a);
 }
+
+// Lines in world space (the viewer's grid and axes).
+struct LineOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) colour: vec4<f32>,
+};
+
+@vertex
+fn vs_line(@location(0) pos: vec3<f32>, @location(1) colour: vec4<f32>) -> LineOut {
+    var o: LineOut;
+    o.clip = globals.view_proj * vec4<f32>(pos, 1.0);
+    o.colour = colour;
+    return o;
+}
+
+@fragment
+fn fs_line(i: LineOut) -> @location(0) vec4<f32> {
+    return vec4<f32>(i.colour.rgb * i.colour.a, i.colour.a);
+}
 "#;
 
 #[repr(C)]
@@ -487,6 +508,8 @@ struct Gpu {
     /// Particles blended over the scene, and particles that add light.
     sprite_blend: wgpu::RenderPipeline,
     sprite_add: wgpu::RenderPipeline,
+    /// Lines blended over the scene, hidden behind models.
+    lines: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     decal: wgpu::RenderPipeline,
     sea: wgpu::RenderPipeline,
@@ -817,6 +840,7 @@ fn init() -> Option<Gpu> {
         })
     };
     let sprite_blend = sprite_pipeline(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    let lines = line_pipeline(&device, &module, &globals_layout);
     let sprite_add = sprite_pipeline(wgpu::BlendState {
         color: wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -845,6 +869,7 @@ fn init() -> Option<Gpu> {
     Some(Gpu {
         sprite_blend,
         sprite_add,
+        lines,
         sky,
         decal,
         sea,
@@ -865,6 +890,54 @@ fn init() -> Option<Gpu> {
 }
 
 /// Half of a picture in each direction.
+/// The pipeline of the viewer's grid and axes: line lists that models hide and that hide nothing.
+fn line_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    globals_layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("lines"),
+        bind_group_layouts: &[Some(globals_layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("lines"),
+        layout: Some(&layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_line"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<LineVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+            })],
+        },
+        primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::LineList, ..Default::default() },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_line"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: COLOR_FORMAT,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 fn halved(w: u32, h: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
     let (hw, hh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = Vec::with_capacity((hw * hh * 4) as usize);
@@ -1374,10 +1447,11 @@ pub fn render(
     look: &Look,
     camera: &Camera,
     skin: Option<&[math::Mat4]>,
-    w: u32,
-    h: u32,
+    lines: &[LineVertex],
+    (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &Around::default(), camera, w, h)
+    let around = Around { lines, ..Around::default() };
+    render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &around, camera, w, h)
 }
 
 /// One model of a scene: what is shown, where it stands and its pose.
@@ -1439,6 +1513,8 @@ fn sprite_vertices(sprites: &[Sprite], camera: &Camera) -> (Vec<SpriteVertex>, V
 pub struct Around<'a> {
     pub lights: &'a [SceneLight],
     pub sprites: &'a [Sprite],
+    /// Lines in world space, two vertices each (the viewer's grid and axes).
+    pub lines: &'a [LineVertex],
     pub outdoors: Option<Outdoors>,
     /// The number of a view that is drawn again and again: it may get the
     /// picture before, which is much quicker.
@@ -1461,7 +1537,7 @@ fn render_in(
     camera: &Camera,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let &Around { lights, sprites, outdoors, live } = around;
+    let &Around { lights, sprites, lines, outdoors, live } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
     sync_resources(gpu, st, items, sprites, (w, h));
@@ -1490,6 +1566,7 @@ fn render_in(
 
     let (sprite_vertices, sprite_runs) = sprite_vertices(sprites, camera);
     let sprite_buffer = vertex_buffer(gpu, "sprites", &sprite_vertices);
+    let line_buffer = vertex_buffer(gpu, "lines", lines);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let frame = Frame {
         gpu,
@@ -1503,6 +1580,7 @@ fn render_in(
         sprite_buffer: sprite_buffer.as_ref(),
         sprite_runs: &sprite_runs,
         sprite_textures: &st.sprite_textures,
+        lines: line_buffer.as_ref().map(|b| (b, lines.len() as u32)),
     };
     record_pass(&mut encoder, t, &frame);
     let here = t.pending.as_ref().map_or(0, |(_, other, _)| 1 - other);
@@ -1695,6 +1773,8 @@ struct Frame<'a> {
     sprite_buffer: Option<&'a wgpu::Buffer>,
     sprite_runs: &'a [SpriteRun],
     sprite_textures: &'a [(Weak<Image>, wgpu::BindGroup)],
+    /// The line buffer and its number of vertices.
+    lines: Option<(&'a wgpu::Buffer, u32)>,
 }
 
 fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
@@ -1729,6 +1809,11 @@ fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
             pass.set_pipeline(&frame.gpu.sea);
             pass.draw(0..4, 0..1);
         }
+    }
+    if let Some((buffer, count)) = frame.lines {
+        pass.set_pipeline(&frame.gpu.lines);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..count, 0..1);
     }
     // Particles last, over what they are in front of.
     if let Some(buffer) = frame.sprite_buffer {

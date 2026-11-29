@@ -345,13 +345,14 @@ fn skeleton_candidates(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, load: &[Str
 }
 
 /// Renders a model into an image of `w × h` pixels: on the GPU if there is
-/// one, else with the software renderer.
+/// one, else with the software renderer. With `grid`, the floor grid and the
+/// axes are drawn around it.
 pub(crate) fn render_image(
     model: &Arc<ModelPreview>,
     camera: impl FnOnce([f32; 3], [f32; 3]) -> openrage_app::render::Camera,
     skin: Option<&[rage_formats::math::Mat4]>,
-    w: usize,
-    h: usize,
+    grid: bool,
+    (w, h): (usize, usize),
 ) -> Option<(slint::Image, ModelRc<GizmoAxis>)> {
     let look = model.look.read().ok()?.clone();
     let Some((lo, hi)) = openrage_app::render::bounds(&model.loaded, &look.parts) else {
@@ -361,8 +362,10 @@ pub(crate) fn render_image(
     };
     let camera = camera(lo, hi);
     let gizmo = gizmo_axes(&camera);
+    // The grid and the axes are drawn by the GPU renderer only.
+    let lines = if grid { crate::grid::lines(lo, hi) } else { Vec::new() };
     if std::env::var_os("OPENRAGE_SOFTWARE_RENDERER").is_none()
-        && let Some(img) = gpu::render(model, &look, &camera, skin, w as u32, h as u32)
+        && let Some(img) = gpu::render(model, &look, &camera, skin, &lines, (w as u32, h as u32))
     {
         return Some((img, gizmo));
     }
@@ -410,7 +413,7 @@ pub(crate) fn render_model(ui: &AppWindow) {
     let Some((model, view)) = with_app(|a| a.model.clone().map(|m| (m, a.model_view))) else { return };
     let (w, h) = preview_pixels(ui);
     if let Some((img, gizmo)) =
-        render_image(&model, |lo, hi| openrage_app::render::orbit_camera(lo, hi, view), None, w, h)
+        render_image(&model, |lo, hi| openrage_app::render::orbit_camera(lo, hi, view), None, false, (w, h))
     {
         ui.set_gizmo(gizmo);
         ui.set_preview_image(img);

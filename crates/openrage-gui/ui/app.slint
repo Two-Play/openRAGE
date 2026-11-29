@@ -4285,6 +4285,9 @@ export component ViewerWindow inherits Window {
     in-out property <bool> show-info: true;
     // First-person camera (WASD + mouse) instead of orbiting.
     in property <bool> fly-mode;
+    // The floor grid (XY plane) and the X, Y and Z axes around the model.
+    in-out property <bool> show-grid: true;
+    callback grid-toggled(bool);
     // How fast the camera flies.
     in property <string> fly-speed;
     in property <[PartRow]> parts;
@@ -4413,6 +4416,16 @@ export component ViewerWindow inherits Window {
                         }
                     }
                     if root.model-mode: Button {
+                        text: @tr("Grid");
+                        checkable: true;
+                        checked: root.show-grid;
+                        clicked => {
+                            root.show-grid = self.checked;
+                            root.grid-toggled(self.checked);
+                            scope.focus();
+                        }
+                    }
+                    if root.model-mode: Button {
                         text: @tr("Reset view");
                         clicked => { root.reset-view(); }
                     }
@@ -4501,6 +4514,14 @@ export component ViewerWindow inherits Window {
                             if root.model-mode: MenuItem {
                                 title: @tr("View from above");
                                 activated => { root.look-along(2); }
+                            }
+                            if root.model-mode: MenuItem {
+                                title: root.show-grid ? @tr("Hide grid and axes") : @tr("Show grid and axes");
+                                activated => {
+                                    root.show-grid = !root.show-grid;
+                                    root.grid-toggled(root.show-grid);
+                                    scope.focus();
+                                }
                             }
                             if root.model-mode: MenuItem {
                                 title: root.fly-mode ? @tr("Orbit camera") : @tr("Fly camera");

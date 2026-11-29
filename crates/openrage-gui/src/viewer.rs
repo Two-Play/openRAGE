@@ -163,6 +163,7 @@ pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Op
             win.set_outfit_index(p.outfit as i32);
         }
     }
+    win.set_show_grid(crate::with_app(|a| a.cfg.viewer_grid.unwrap_or(true)));
     let has_skeleton = matches!(&content, Content::Model(m) if m.loaded.skeleton.is_some());
     win.set_has_skeleton(has_skeleton);
     let state = Rc::new(RefCell::new(State {
@@ -250,6 +251,11 @@ fn wire_zoom(win: &ViewerWindow, state: &SharedState) {
 fn wire_fly(win: &ViewerWindow, state: &SharedState) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_toggle_fly(move || toggle_fly(&w, &s));
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_grid_toggled(move |on| {
+        remember_grid(on);
+        render(&w, &s);
+    });
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_look_along(move |axis| {
         {
@@ -631,7 +637,9 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
         let width = (win.get_area_width() - 32.0).max(64.0) as usize;
         let height = (win.get_area_height() - 32.0).max(64.0) as usize;
         let skin = st.anim.as_ref().and_then(|a| a.skin(m));
-        if let Some((img, gizmo)) = crate::render_image(m, |lo, hi| st.camera(lo, hi), skin.as_deref(), width, height) {
+        let grid = win.get_show_grid();
+        let size = (width, height);
+        if let Some((img, gizmo)) = crate::render_image(m, |lo, hi| st.camera(lo, hi), skin.as_deref(), grid, size) {
             win.set_image(img);
             win.set_gizmo(gizmo);
         }
@@ -706,6 +714,16 @@ fn update_anim_ui(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
 }
 
 /// Switches between orbiting and flying, starting where the camera is.
+/// Keeps whether the grid and the axes are shown, for the next viewer and the next start.
+fn remember_grid(on: bool) {
+    if let Err(e) = crate::with_app(|a| {
+        a.cfg.viewer_grid = Some(on);
+        a.cfg.save()
+    }) {
+        eprintln!("settings: {e}");
+    }
+}
+
 fn toggle_fly(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     let mut st = state.borrow_mut();
     if st.model().is_none() {
