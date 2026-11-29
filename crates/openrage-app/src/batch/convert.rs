@@ -69,10 +69,20 @@ fn rdr2_xml(data: &[u8]) -> Result<Xml> {
 fn load_dictionary(ctx: &Context, path: &Path, vpath: &str) -> Result<TextureDictionary> {
     match ctx.game {
         Game::Gta6 => gta6_dictionary(ctx, vpath),
-        Game::Gta4 => Ok(rage_formats::ytd::parse_gta4(&Resource::from_rsc5(&fs::read(path)?)?)?),
+        Game::Gta4 => gta4_dictionary(path),
         Game::Rdr2 => rdr2_dictionary(&fs::read(path)?),
-        Game::Gta5 => Ok(rage_formats::ytd::parse(&Resource::from_rsc7(&fs::read(path)?)?)?),
+        Game::Gta5 => gta5_dictionary(path),
     }
+}
+
+fn gta4_dictionary(path: &Path) -> Result<TextureDictionary> {
+    let res = Resource::from_rsc5(&fs::read(path)?)?;
+    Ok(rage_formats::ytd::parse_gta4(&res)?)
+}
+
+fn gta5_dictionary(path: &Path) -> Result<TextureDictionary> {
+    let res = Resource::from_rsc7(&fs::read(path)?)?;
+    Ok(rage_formats::ytd::parse(&res)?)
 }
 
 fn gta6_dictionary(ctx: &Context, vpath: &str) -> Result<TextureDictionary> {
