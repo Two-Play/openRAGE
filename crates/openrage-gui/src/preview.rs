@@ -160,7 +160,7 @@ fn preview_source(
         (Location::Changes { .. }, _) => virtual_source(game_dir, item.vpath.clone().unwrap_or_default(), None, true),
         (Location::Search { query, .. }, _) => {
             let vpath = item.vpath.clone().unwrap_or_default();
-            let query = (item.info == "text").then(|| match rage_index::parse_hash(query) {
+            let query = (item.info == legend::HIT_TEXT).then(|| match rage_index::parse_hash(query) {
                 Some(h) => format!("0x{h:08X}"),
                 None => query.clone(),
             });

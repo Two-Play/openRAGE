@@ -23,7 +23,7 @@ use rage_rpf::vfs::Node;
 use slint::ComponentHandle;
 
 use crate::fly::Fly;
-use crate::stream::{Drawn, Stream, scene_look};
+use crate::stream::{Around, Drawn, Stream, Whole, scene_look};
 use crate::{AppWindow, ModelPreview, SceneWindow};
 
 struct SceneActor {
@@ -1263,8 +1263,9 @@ fn on_stage(dict: &ClipDictionary, clip: &rage_formats::clip::Clip, time: f32) -
 }
 
 /// Opens a map file (`.ymap`; GTA IV `.wpl` or a map archive) as a scene: every object it places, with its
-/// model and textures, an object list and glTF export. GTA VI: a `.#map` with what is around it; with an empty
-/// path, the whole map from afar.
+/// model and textures, an object list and glTF export. GTA VI: a `.#map` with what is around it. With an empty
+/// path, the whole map: GTA VI's from afar, GTA V's and GTA IV's as a flight through it (GTA IV: the map of
+/// the episode whose folder is open).
 pub fn open_map(ui: &AppWindow, vpath: String) {
     let Ok(win) = SceneWindow::new() else { return };
     win.set_theme_mode(ui.get_theme_mode());
@@ -1277,7 +1278,14 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     let state: Shared = Rc::new(RefCell::new(None));
     wire(&win, &state);
     wire_map(&win, &state, ui.as_weak(), name);
-    win.window().on_close_requested(|| {
+    let closing = Rc::downgrade(&state);
+    win.window().on_close_requested(move || {
+        // Loading the map around the camera stops with the window.
+        if let Some(s) = closing.upgrade()
+            && let Some(st) = s.borrow_mut().as_mut()
+        {
+            st.stream = None;
+        }
         forget_closed();
         slint::CloseRequestResponse::HideWindow
     });
@@ -1288,41 +1296,16 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     });
     OPEN.with(|o| o.borrow_mut().push((id, win.clone_strong(), Rc::clone(&state))));
     let Some((game_dir, keys)) = crate::with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
+    let episode = open_episode();
     let progress = watch_progress(&win);
     let weak = win.as_weak();
     std::thread::spawn(move || {
-        progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
-        let result = (|| -> anyhow::Result<MapLoaded> {
-            let scene = if openrage_app::gta4::is_gta4_dir(&game_dir) {
-                // GTA IV: a placement file (.wpl) or a map archive (.img).
-                openrage_app::gta4::load_map(&game_dir, &vpath, &|done, total| progress.step(done, total))?
-            } else if openrage_app::detect::is_gta6_dir(&game_dir) {
-                let show = |what: &str, done, total| progress.set(what, done, total);
-                if vpath.is_empty() {
-                    return load_whole_map(&game_dir, &show);
-                } else {
-                    gta6_world::place(&game_dir, &vpath, gta6_world::AROUND, &show)?
-                }
-            } else {
-                let world = openrage_app::world::load(&game_dir, keys.clone())?;
-                let files = openrage_app::world::files(&game_dir)?;
-                progress.set("Loading the map's models", 0, 0);
-                openrage_app::world::load_map(&world, &files, &game_dir, keys, &vpath, &|done, total| {
-                    progress.step(done, total)
-                })?
-            };
-            let models = scene
-                .models
-                .into_par_iter()
-                .map(|(name, loaded, transforms)| {
-                    let materials = render::Materials::new(&loaded);
-                    let look = std::sync::RwLock::new(loaded.default_look());
-                    (Arc::new(ModelPreview { loaded, look, materials, name }), transforms)
-                })
-                .collect();
-            let missing = scene.missing.iter().map(|(_, n)| n).sum();
-            Ok(MapLoaded { models, objects: scene.objects, missing, lod: None })
-        })();
+        let result = if vpath.is_empty() {
+            load_whole(&game_dir, keys, &episode, &progress)
+        } else {
+            progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
+            load_map_file(&game_dir, keys, &vpath, &progress)
+        };
         progress.set("", 0, 0);
         let _ = weak.upgrade_in_event_loop(move |win| {
             let Some(state) = OPEN.with(|o| o.borrow().iter().find(|(i, ..)| *i == id).map(|(_, _, s)| Rc::clone(s)))
@@ -1338,6 +1321,79 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     });
 }
 
+/// GTA IV: the episode whose folder is open (`""` the base game, `TLAD/`, `TBoGT/`).
+fn open_episode() -> String {
+    crate::with_app(|a| a.listing.as_ref().map(|l| gta4_cutscene::episode(&l.vpath).to_owned())).unwrap_or_default()
+}
+
+/// A map file (`.ymap`, `.wpl`, `.img`, GTA VI `.#map`) with its models, in the background.
+fn load_map_file(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    vpath: &str,
+    progress: &LoadProgress,
+) -> anyhow::Result<MapLoaded> {
+    let scene = if openrage_app::gta4::is_gta4_dir(game_dir) {
+        // GTA IV: a placement file (.wpl) or a map archive (.img).
+        openrage_app::gta4::load_map(game_dir, vpath, &|done, total| progress.step(done, total))?
+    } else if openrage_app::detect::is_gta6_dir(game_dir) {
+        gta6_world::place(game_dir, vpath, gta6_world::AROUND, &|what: &str, done, total| {
+            progress.set(what, done, total)
+        })?
+    } else {
+        let world = openrage_app::world::load(game_dir, keys.clone())?;
+        let files = openrage_app::world::files(game_dir)?;
+        progress.set("Loading the map's models", 0, 0);
+        openrage_app::world::load_map(&world, &files, game_dir, keys, vpath, &|done, total| progress.step(done, total))?
+    };
+    let models = scene
+        .models
+        .into_par_iter()
+        .map(|(name, loaded, transforms)| {
+            let materials = render::Materials::new(&loaded);
+            let look = std::sync::RwLock::new(loaded.default_look());
+            (Arc::new(ModelPreview { loaded, look, materials, name }), transforms)
+        })
+        .collect();
+    let missing = scene.missing.iter().map(|(_, n)| n).sum();
+    Ok(MapLoaded { models, objects: scene.objects, missing, lod: None, around: None })
+}
+
+/// The whole map of the game, in the background.
+fn load_whole(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    episode: &str,
+    progress: &LoadProgress,
+) -> anyhow::Result<MapLoaded> {
+    if openrage_app::detect::is_gta6_dir(game_dir) {
+        progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
+        return load_whole_map(game_dir, &|what: &str, done, total| progress.set(what, done, total));
+    }
+    let (field, start): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>) =
+        if openrage_app::gta4::is_gta4_dir(game_dir) {
+            progress.set("Reading the episode's placement files (once a session) …", 0, 0);
+            let field = openrage_app::gta4::Field::new(game_dir, episode);
+            let start = field.start();
+            (Box::new(field), start)
+        } else if openrage_app::detect::is_gta5_dir(game_dir) {
+            progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
+            let world = openrage_app::world::load(game_dir, keys.clone())?;
+            let files = openrage_app::world::files(game_dir)?;
+            let field = openrage_app::world::Field::new(world, files, game_dir, keys);
+            let start = field.start();
+            (Box::new(field), start)
+        } else {
+            anyhow::bail!("this game has no map to show");
+        };
+    let start = start.ok_or_else(|| anyhow::anyhow!("the game's map files place nothing"))?;
+    let around = Around::new(field, AROUND);
+    Ok(MapLoaded { models: Vec::new(), objects: 0, missing: 0, lod: None, around: Some((around, start)) })
+}
+
+/// How far around the camera a flight through GTA V's or GTA IV's map shows things (metres).
+const AROUND: f32 = 250.0;
+
 /// A map file's models with their placements, loaded in the background.
 struct MapLoaded {
     models: Vec<(Arc<ModelPreview>, Vec<Mat4>)>,
@@ -1347,6 +1403,9 @@ struct MapLoaded {
     /// The whole map of GTA VI, whose details are loaded around the camera,
     /// and the hashes of the models' names.
     lod: Option<(Arc<Lod>, Vec<u32>)>,
+    /// A map without levels of detail (GTA V, GTA IV), loaded around the
+    /// camera, and where the flight starts.
+    around: Option<(Around, [f32; 3])>,
 }
 
 /// GTA VI's whole map from afar.
@@ -1361,11 +1420,11 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
     let models: Vec<(Arc<ModelPreview>, Vec<Mat4>)> =
         models.into_iter().zip(&keys).map(|(p, key)| (p, places.remove(key).unwrap_or_default())).collect();
     let missing = places.values().map(Vec::len).sum();
-    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)) })
+    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None })
 }
 
 fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
-    let whole_map = scene.lod.is_some();
+    let whole_map = scene.lod.is_some() || scene.around.is_some();
     win.set_view_sea(whole_map);
     let mut surroundings: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)> = scene
         .models
@@ -1382,13 +1441,16 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     surroundings.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     let items: Vec<(&openrage_app::models::LoadedModel, &Look, &[Mat4])> =
         surroundings.iter().map(|(p, l, t)| (&p.loaded, l, t.as_slice())).collect();
-    let bounds = openrage_app::world::scene_bounds(&items).unwrap_or(([-1.0; 3], [1.0; 3]));
+    let bounds = match &scene.around {
+        Some((_, start)) => around_bounds(start),
+        None => openrage_app::world::scene_bounds(&items).unwrap_or(([-1.0; 3], [1.0; 3])),
+    };
     let rows: Vec<crate::PartRow> = surroundings
         .iter()
         .map(|(p, _, t)| crate::PartRow { name: p.name.clone().into(), visible: true, level: 0, count: t.len() as i32 })
         .collect();
     // What is there changes with the camera in a whole map.
-    win.set_objects(slint::ModelRc::new(slint::VecModel::from(if far.is_some() { Vec::new() } else { rows })));
+    win.set_objects(slint::ModelRc::new(slint::VecModel::from(if whole_map { Vec::new() } else { rows })));
     win.set_can_export(!surroundings.is_empty());
     win.set_can_fly(true);
     win.set_show_panel(true);
@@ -1438,18 +1500,66 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         water_timer: slint::Timer::default(),
         stream: None,
     });
-    if let (Some((lod, _)), Some(far)) = (scene.lod, far) {
-        let weak = win.as_weak();
-        let stream = Stream::start(lod, far, move |drawn, more| {
-            let weak = weak.clone();
-            weak.upgrade_in_event_loop(move |win| show_stream(&win, drawn, more)).is_ok()
-        });
-        if let Some(st) = state.borrow_mut().as_mut() {
-            st.stream = Some(stream);
-        }
-    }
+    start_streams(win, state, scene.lod.map(|(lod, _)| lod).zip(far), scene.around);
     move_water(win, state);
     render_frame(win, state);
+}
+
+/// GTA VI's models of the farthest level, by name hash.
+type FarModels = HashMap<u32, Arc<ModelPreview>>;
+
+/// A whole map loads what is around the camera: GTA VI's from its farthest level, GTA V's and GTA IV's
+/// flying from where it starts.
+fn start_streams(
+    win: &SceneWindow,
+    state: &Shared,
+    whole: Option<(Arc<Lod>, FarModels)>,
+    around: Option<(Around, [f32; 3])>,
+) {
+    if let Some((lod, far)) = whole {
+        start_stream(win, state, Whole::new(lod), far);
+    }
+    if let Some((around, start)) = around {
+        win.set_status("Loading the map around the camera …".into());
+        win.set_can_export(true);
+        fly_from(win, state, start);
+        start_stream(win, state, around, HashMap::new());
+    }
+}
+
+/// Loads the map around the camera from `source` from now on.
+fn start_stream(
+    win: &SceneWindow,
+    state: &Shared,
+    source: impl crate::stream::Source + 'static,
+    far: HashMap<u32, Arc<ModelPreview>>,
+) {
+    let weak = win.as_weak();
+    let stream = Stream::start(source, far, move |drawn, more| {
+        let weak = weak.clone();
+        weak.upgrade_in_event_loop(move |win| show_stream(&win, drawn, more)).is_ok()
+    });
+    if let Some(st) = state.borrow_mut().as_mut() {
+        st.stream = Some(stream);
+    }
+}
+
+/// The box a flight from `start` orbits when it stops flying: what is loaded around it.
+fn around_bounds(start: &[f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let [x, y, z] = *start;
+    ([x - AROUND, y - AROUND, z - 20.0], [x + AROUND, y + AROUND, z + 80.0])
+}
+
+/// Above `start`, looking down on it from the south, flying.
+fn fly_from(win: &SceneWindow, state: &Shared, start: [f32; 3]) {
+    if let Some(st) = state.borrow_mut().as_mut() {
+        let eye = [start[0], start[1] - 120.0, start[2] + 80.0];
+        let mut fly = Fly::new(&render::fly_camera(eye, std::f32::consts::FRAC_PI_2, -0.55, 1.0), 0.0);
+        fly.set_speed(30.0);
+        win.set_fly_speed(fly.speed_text().into());
+        st.fly = Some(fly);
+        win.set_fly_mode(true);
+    }
 }
 
 /// The whole map in the detail loaded by now.

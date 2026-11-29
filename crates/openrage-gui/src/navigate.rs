@@ -24,7 +24,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
         format!("OpenRAGE — {name}")
     });
     ui.set_window_title(title.into());
-    ui.set_has_world_map(with_app(|a| a.game_dir.as_deref().is_some_and(detect::is_gta6_dir)));
+    ui.set_has_world_map(with_app(|a| a.game_dir.as_deref().is_some_and(has_world_map)));
     start_index_update(ui);
     // GTA VI: its archives are read through once to find their files. That
     // starts now, not when an archive is opened first.
@@ -48,6 +48,11 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
             navigate(ui, &arg, true);
         }
     }
+}
+
+/// Whether the game's whole map can be shown (Tools → Map of the game): GTA VI, GTA V and GTA IV; not RDR2.
+pub(crate) fn has_world_map(dir: &Path) -> bool {
+    detect::is_gta6_dir(dir) || detect::is_gta5_dir(dir) || openrage_app::gta4::is_gta4_dir(dir)
 }
 
 pub(crate) fn rebuild_tree(ui: &AppWindow) {
@@ -279,6 +284,7 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     ui.set_texture_selected(texture_mode && selected_row.is_some());
     let history_mode = with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::History)));
     ui.set_history_mode(history_mode);
+    ui.set_search_shown(shown_search_query().into());
     if !history_mode {
         ui.set_history_group(SharedString::new());
     }
@@ -304,6 +310,14 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     if let (Some(row), Some(_)) = (selected_row, select) {
         select_row(ui, row);
     }
+}
+
+/// The query of the search results on show ("" when the list is something else).
+pub(crate) fn shown_search_query() -> String {
+    with_app(|a| match a.listing.as_ref().map(|l| &l.location) {
+        Some(Location::Search { query, .. }) => query.clone(),
+        _ => String::new(),
+    })
 }
 
 /// Mod status as the UI's mark index (see `Theme.mark-color`).
@@ -412,8 +426,12 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         (Some(m), false) if item.vpath.is_none() => format!("{} · {}", m.label(), item.info),
         _ => item.info.clone(),
     };
+    let type_name = badges::type_name(&item.name, item.kind);
     FileRow {
         mark: mark_index(item.mark),
+        mark_tip: legend::mark_tip(item.mark).into(),
+        kind_tip: legend::kind_tip(item, &type_name).into(),
+        info_tip: legend::info_tip(item).into(),
         dim: item.mark == Some(Mark::Removed),
         name: item.name.clone().into(),
         icon: icon.into(),
@@ -435,7 +453,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         kind: match &item.vpath {
             Some(_) if item.detail.is_some() => item.detail.clone().unwrap_or_default().into(),
             Some(vpath) => browser::short_location(&browser::parent(vpath).unwrap_or_default(), 40).into(),
-            None => badges::type_name(&item.name, item.kind).into(),
+            None => type_name.into(),
         },
         size: if item.kind.is_container() && item.size == 0 {
             SharedString::new()

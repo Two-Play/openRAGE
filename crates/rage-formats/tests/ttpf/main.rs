@@ -2,5 +2,6 @@
 //! tiled pixels of a few textures.
 
 mod builder;
+mod limit;
 mod open;
 mod read;

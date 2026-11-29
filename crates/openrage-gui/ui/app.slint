@@ -44,6 +44,35 @@ export struct XmlLine {
     spans: [XmlSpan],
 }
 
+// A field of a metadata structure, with what its value means.
+export struct XmlField {
+    key: string,
+    value: string,
+    // The name behind a hash, the unit, the bits of flags, … (may be empty).
+    note: string,
+    // What the value names ("model", "texture dictionary", …), or empty.
+    link: string,
+    // There is a file to open (else the name can only be searched for).
+    can-open: bool,
+}
+
+export struct XmlColumn {
+    title: string,
+}
+
+export struct XmlCell {
+    text: string,
+    note: string,
+    link: string,
+    can-open: bool,
+}
+
+// A row of the table of a list: the item's number in the list and its cells.
+export struct XmlTableRow {
+    number: int,
+    cells: [XmlCell],
+}
+
 // A game that has been set up, for the game switcher.
 export struct GameRow {
     name: string,
@@ -93,6 +122,20 @@ export struct MaterialRow {
     color: color,
     paint: bool,
     textured: bool,
+}
+
+// One line of the legend dialog: level 1 and 2 are headings (section, group), 0 an entry.
+export struct LegendRow {
+    level: int,
+    word: string,
+    detail: string,
+    meaning: string,
+    // Mark colour swatch (see `Theme.mark-color`), 0 for none.
+    mark: int,
+    // File icon (a name known to `Icons.get`), empty for none.
+    icon: string,
+    tint: color,
+    container: bool,
 }
 
 export struct HistoryRow {
@@ -173,6 +216,10 @@ export struct FileRow {
     kind: string,
     size: string,
     info: string,
+    // Tooltips: what the mark stripe, the Type cell and the Info cell say (empty: none).
+    mark-tip: string,
+    kind-tip: string,
+    info-tip: string,
     // Double-click navigates into it (folder, archive, texture dictionary, search hit).
     can-open: bool,
     // Has a 3D or image view (model, texture).
@@ -404,6 +451,14 @@ component FileItem inherits Rectangle {
         width: 3px;
         background: Theme.mark-color(item.mark);
     }
+    // A wider area for the stripe's tooltip.
+    if item.mark-tip != "": Rectangle {
+        x: 0;
+        width: 8px;
+        Tooltip {
+            text: @markdown("\{item.mark-tip}");
+        }
+    }
     if root.tile-icon > 0px: VerticalLayout {
         padding: Theme.space-xs;
         spacing: Theme.space-xs;
@@ -482,6 +537,9 @@ component FileItem inherits Rectangle {
                 overflow: elide;
                 color: selected && focused ? Theme.selection-text : Theme.text-muted;
             }
+            if item.kind-tip != "": Tooltip {
+                text: @markdown("\{item.kind-tip}");
+            }
         }
         Text {
             width: root.size-width;
@@ -490,12 +548,18 @@ component FileItem inherits Rectangle {
             horizontal-alignment: right;
             color: root.fg;
         }
-        Text {
+        Rectangle {
             width: root.info-width;
-            text: item.info;
-            vertical-alignment: center;
-            overflow: elide;
-            color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            Text {
+                width: 100%;
+                text: item.info;
+                vertical-alignment: center;
+                overflow: elide;
+                color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            }
+            if item.info-tip != "": Tooltip {
+                text: @markdown("\{item.info-tip}");
+            }
         }
     }
     // Last, so it is on top: a TouchArea inside would take the right click too.
@@ -1103,6 +1167,10 @@ export component AppWindow inherits Window {
     in property <float> preview-progress: -1;
     in property <string> preview-progress-text;
     in-out property <bool> shortcuts-visible;
+    // Legend dialog (Help → Legend…): marks, Info words, icons and file types.
+    in-out property <bool> legend-visible;
+    in property <[LegendRow]> legend-rows;
+    in-out property <string> legend-filter;
     // About dialog: version, licence notice, credits (NOTICE.md sections:
     // key = title, value = text) and the third-party crates.
     in-out property <bool> about-visible;
@@ -1163,7 +1231,7 @@ export component AppWindow inherits Window {
     callback suggestion-open(int);
     callback model-resized();
     callback export-gltf();
-    // The game's whole map can be shown (GTA VI).
+    // The game's whole map can be shown (GTA VI, GTA V, GTA IV).
     in property <bool> has-world-map;
     callback open-world-map();
     callback open-player();
@@ -1192,6 +1260,8 @@ export component AppWindow inherits Window {
     callback texture-replace();
     // Import a natives.json for script disassembly.
     callback load-natives();
+    callback legend-open();
+    callback legend-filter-edited(string);
     callback about-open();
     callback about-filter-edited(string);
     callback about-select(int);
@@ -1253,6 +1323,8 @@ export component AppWindow inherits Window {
     // Search and filter fields, folded into a button until used.
     in-out property <bool> search-open;
     in-out property <string> search-text;
+    // The query of the search results on show ("" when the list is not a search).
+    in property <string> search-shown;
     property <int> search-focus-tick;
     in-out property <bool> filter-open;
     property <int> filter-focus-tick;
@@ -1385,6 +1457,19 @@ export component AppWindow inherits Window {
     public function open-filter() {
         root.filter-open = true;
         root.filter-focus-tick += 1;
+    }
+
+    // The × of the search field: folds it and clears the text (shown results stay).
+    public function close-search() {
+        root.search-text = "";
+        root.search-open = false;
+    }
+
+    // The × of the filter field and Escape in it: shows the whole list again and folds.
+    public function close-filter() {
+        root.filter = "";
+        root.filter-edited("");
+        root.filter-open = false;
     }
 
     // Selections made by the app (opening a path, Back, sorting, …) are kept in view too.
@@ -1702,6 +1787,10 @@ export component AppWindow inherits Window {
                 activated => { root.shortcuts-visible = true; }
             }
             MenuItem {
+                title: @tr("Legend…");
+                activated => { root.legend-open(); }
+            }
+            MenuItem {
                 title: @tr("Load native names…");
                 activated => { root.load-natives(); }
             }
@@ -1823,7 +1912,8 @@ export component AppWindow inherits Window {
                 if !root.search-open: IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/search.svg");
-                    label: @tr("Search names, hashes, text… (Ctrl+F)");
+                    tint: root.search-shown != "" ? Theme.accent : Theme.text;
+                    label: root.search-shown != "" ? @tr("Results for \"{}\" — click to search again (Ctrl+F)", root.search-shown) : @tr("Search names, hashes, text… (Ctrl+F)");
                     clicked => { root.open-search(); }
                 }
                 if root.search-open: Rectangle {
@@ -1835,7 +1925,8 @@ export component AppWindow inherits Window {
                             activated => { root.search-open = false; }
                         }
                         search-edit := LineEdit {
-                            width: parent.width;
+                            x: 0px;
+                            width: parent.width - 30px;
                             height: parent.height;
                             text <=> root.search-text;
                             placeholder-text: @tr("Search names, hashes, text…");
@@ -1850,6 +1941,13 @@ export component AppWindow inherits Window {
                                     root.search-open = false;
                                 }
                             }
+                        }
+                        IconButton {
+                            x: parent.width - self.width;
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/close.svg");
+                            label: @tr("Close the search");
+                            clicked => { root.close-search(); }
                         }
                     }
                 }
@@ -2036,14 +2134,11 @@ export component AppWindow inherits Window {
                         FocusScope {
                             KeyBinding {
                                 keys: @keys(Escape);
-                                activated => {
-                                    root.filter = "";
-                                    root.filter-edited("");
-                                    root.filter-open = false;
-                                }
+                                activated => { root.close-filter(); }
                             }
                             filter-edit := LineEdit {
-                                width: parent.width;
+                                x: 0px;
+                                width: parent.width - 30px;
                                 height: parent.height;
                                 text <=> root.filter;
                                 placeholder-text: @tr("Filter this list");
@@ -2061,6 +2156,13 @@ export component AppWindow inherits Window {
                                         root.filter-open = false;
                                     }
                                 }
+                            }
+                            IconButton {
+                                x: parent.width - self.width;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("icons/close.svg");
+                                label: @tr("Clear the filter");
+                                clicked => { root.close-filter(); }
                             }
                         }
                     }
@@ -3172,6 +3274,83 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             vertical-stretch: 1;
+        }
+    }
+
+    // Legend: what the marks, the Info words, the icons and the file types mean.
+    if root.legend-visible: Dialog {
+        title: @tr("Legend");
+        subtitle: @tr("What the marks, abbreviations, icons and file types in the list mean");
+        panel-width: 760px;
+        panel-height: 640px;
+        close => { root.legend-visible = false; }
+        LineEdit {
+            placeholder-text: @tr("Filter the legend");
+            accessible-label: @tr("Filter the legend");
+            text <=> root.legend-filter;
+            edited(t) => { root.legend-filter-edited(t); }
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                for row in root.legend-rows: Rectangle {
+                    VerticalLayout {
+                        if row.level == 1: Text {
+                            text: row.word;
+                            font-size: Theme.font-title;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                        if row.level == 2: Text {
+                            text: row.word;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                        }
+                        if row.level == 0: HorizontalLayout {
+                            spacing: Theme.space-m;
+                            Rectangle {
+                                width: 28px;
+                                if row.mark > 0: Rectangle {
+                                    x: 4px;
+                                    y: 4px;
+                                    width: 6px;
+                                    height: 20px;
+                                    border-radius: 2px;
+                                    background: Theme.mark-color(row.mark);
+                                }
+                                if row.icon != "": FormatIcon {
+                                    name: row.icon;
+                                    tint: row.tint;
+                                    container: row.container;
+                                }
+                            }
+                            VerticalLayout {
+                                width: 190px;
+                                alignment: start;
+                                Text {
+                                    text: row.word;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                    color: Theme.text;
+                                }
+                                if row.detail != "": Text {
+                                    text: row.detail;
+                                    font-size: Theme.font-small;
+                                    wrap: word-wrap;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: row.meaning;
+                                wrap: word-wrap;
+                                color: Theme.text;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -4926,7 +5105,33 @@ export component XmlWindow inherits Window {
     in property <[XmlNodeRow]> nodes;
     in-out property <int> selected-node: -1;
     in property <string> node-title;
-    in property <[InfoRow]> fields;
+    in property <[XmlField]> fields;
+    // A field's link: "open", "show-in-folder" or "search".
+    callback field-action(int, string);
+    // What the file describes: a title and key figures, under the header.
+    in property <string> overview-title;
+    in property <[InfoRow]> overview-facts;
+    // The selected node is a list of structures of one kind: it can be shown as a table.
+    in property <bool> table-available;
+    in-out property <bool> table-open;
+    in property <string> table-title;
+    in property <string> table-count;
+    in property <[XmlColumn]> table-columns;
+    in property <[XmlTableRow]> table-rows;
+    in-out property <int> table-sort-column: -1;
+    in-out property <bool> table-sort-descending;
+    in-out property <int> table-selected: -1;
+    in-out property <string> table-filter;
+    property <length> table-column-width: 160px;
+    property <length> table-number-width: 56px;
+    property <length> table-row-width: Theme.space-s + root.table-number-width + root.table-columns.length * root.table-column-width;
+    callback open-table();
+    callback table-sort(int);
+    callback table-filter-edited(string);
+    // Selects the item of a row in the tree.
+    callback table-select(int);
+    // A cell's link: (row, column, "open" / "show-in-folder" / "search").
+    callback table-cell-action(int, int, string);
     in property <[XmlLine]> lines;
     in property <string> status;
     // Cutscenes (.cut): a tab with the cast.
@@ -4961,6 +5166,12 @@ export component XmlWindow inherits Window {
         root.tab = 1;
         root.marked-line = line;
         xml-list.content-y = -max(0px, (line - 3) * 18px);
+    }
+
+    // Scrolls the tree so that `row` is near the top.
+    public function reveal-node(row: int) {
+        root.tab = 0;
+        tree-list.content-y = -max(0px, (row - 3) * Theme.row-height);
     }
 
     changed theme-mode => { root.apply-theme(); }
@@ -5030,6 +5241,38 @@ export component XmlWindow inherits Window {
                 }
             }
         }
+        // What the file describes, in a few figures.
+        if root.overview-facts.length > 0: Rectangle {
+            background: Theme.surface;
+            VerticalLayout {
+                padding-left: Theme.space-l;
+                padding-right: Theme.space-l;
+                padding-bottom: Theme.space-s;
+                spacing: 2px;
+                Text {
+                    text: root.overview-title;
+                    font-weight: 600;
+                    overflow: elide;
+                    color: Theme.text;
+                }
+                for f in root.overview-facts: HorizontalLayout {
+                    spacing: Theme.space-m;
+                    Text {
+                        width: 180px;
+                        text: f.key;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                    }
+                    InfoValue {
+                        horizontal-stretch: 1;
+                        text: f.value;
+                        font-size: Theme.font-small;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
         Rectangle {
             height: 1px;
             background: Theme.border;
@@ -5062,14 +5305,17 @@ export component XmlWindow inherits Window {
                                 clicked => { root.expand-all(false); }
                             }
                         }
-                        ListView {
+                        tree-list := ListView {
                             vertical-stretch: 1;
                             for n[i] in root.nodes: Rectangle {
                                 height: Theme.row-height;
                                 border-radius: Theme.radius-s;
                                 background: i == root.selected-node ? Theme.selection : row-ta.has-hover ? Theme.hover : transparent;
                                 row-ta := TouchArea {
-                                    clicked => { root.select(i); }
+                                    clicked => {
+                                        root.table-open = false;
+                                        root.select(i);
+                                    }
                                     double-clicked => {
                                         if (n.expandable) {
                                             root.toggle(i);
@@ -5148,16 +5394,27 @@ export component XmlWindow inherits Window {
                         dragged(d) => { root.tree-width = max(200px, min(root.width - 300px, root.tree-width + d)); }
                     }
                     // Fields of the selected node
-                    VerticalLayout {
+                    if !root.table-open: VerticalLayout {
                         horizontal-stretch: 1;
                         padding: Theme.space-l;
                         spacing: Theme.space-s;
-                        Text {
-                            text: root.node-title;
-                            font-size: Theme.font-title;
-                            font-weight: 600;
-                            overflow: elide;
-                            color: Theme.text;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.node-title;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            if root.table-available: Button {
+                                text: @tr("Show as table");
+                                icon: @image-url("icons/view-list.svg");
+                                colorize-icon: true;
+                                clicked => { root.open-table(); }
+                            }
                         }
                         if root.fields.length == 0: Text {
                             text: @tr("No values of its own — open it in the tree to see what it contains.");
@@ -5167,7 +5424,7 @@ export component XmlWindow inherits Window {
                         ListView {
                             vertical-stretch: 1;
                             for f[i] in root.fields: Rectangle {
-                                height: max(Theme.row-height, value-text.preferred-height + 8px);
+                                height: max(Theme.row-height, value-column.preferred-height + 8px);
                                 background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
                                 HorizontalLayout {
                                     padding-left: Theme.space-s;
@@ -5180,15 +5437,51 @@ export component XmlWindow inherits Window {
                                         overflow: elide;
                                         color: Theme.text-muted;
                                     }
-                                    value-text := InfoValue {
+                                    value-column := VerticalLayout {
                                         horizontal-stretch: 1;
-                                        text: f.value;
-                                        vertical-alignment: center;
-                                        color: Theme.text;
+                                        alignment: center;
+                                        InfoValue {
+                                            text: f.value;
+                                            color: f.link != "" ? Theme.accent : Theme.text;
+                                        }
+                                        // What the value means, the hash behind a name, …
+                                        if f.note != "": Text {
+                                            text: f.note;
+                                            font-size: Theme.font-small;
+                                            wrap: word-wrap;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                    if f.link != "": Rectangle {
+                                        width: 100px;
+                                        Button {
+                                            y: (parent.height - self.height) / 2;
+                                            width: parent.width;
+                                            text: f.can-open ? @tr("Open") : @tr("Search");
+                                            icon: f.can-open ? @image-url("icons/open.svg") : @image-url("icons/search.svg");
+                                            colorize-icon: true;
+                                            clicked => { root.field-action(i, f.can-open ? "open" : "search"); }
+                                        }
                                     }
                                 }
                                 ContextMenuArea {
                                     Menu {
+                                        if f.can-open: MenuItem {
+                                            title: @tr("Open {}", f.link);
+                                            icon: @image-url("icons/menu/open.svg");
+                                            activated => { root.field-action(i, "open"); }
+                                        }
+                                        if f.can-open: MenuItem {
+                                            title: @tr("Show in folder");
+                                            icon: @image-url("icons/menu/folder.svg");
+                                            activated => { root.field-action(i, "show-in-folder"); }
+                                        }
+                                        if f.link != "": MenuItem {
+                                            title: @tr("Search for this name");
+                                            icon: @image-url("icons/menu/search.svg");
+                                            activated => { root.field-action(i, "search"); }
+                                        }
+                                        if f.link != "": MenuSeparator { }
                                         MenuItem {
                                             title: @tr("Copy value");
                                             icon: @image-url("icons/menu/copy.svg");
@@ -5203,6 +5496,145 @@ export component XmlWindow inherits Window {
                                             title: @tr("Copy name and value");
                                             icon: @image-url("icons/menu/copy.svg");
                                             activated => { root.copy-text(f.key + ": " + f.value); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // The selected list as a table: a row per item, a column per field.
+                    if root.table-open: VerticalLayout {
+                        horizontal-stretch: 1;
+                        padding: Theme.space-l;
+                        spacing: Theme.space-s;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.table-title;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            Button {
+                                text: @tr("Show fields");
+                                icon: @image-url("icons/text.svg");
+                                colorize-icon: true;
+                                clicked => { root.table-open = false; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: @tr("Filter the rows");
+                                text <=> root.table-filter;
+                                edited(t) => { root.table-filter-edited(t); }
+                            }
+                            Text {
+                                text: root.table-count;
+                                vertical-alignment: center;
+                                font-size: Theme.font-small;
+                                color: Theme.text-muted;
+                            }
+                        }
+                        // The header scrolls sideways with the rows.
+                        Rectangle {
+                            height: Theme.row-height;
+                            clip: true;
+                            HorizontalLayout {
+                                x: table-list.content-x;
+                                width: root.table-row-width;
+                                padding-left: Theme.space-s;
+                                Text {
+                                    width: root.table-number-width;
+                                    text: "#";
+                                    font-size: Theme.font-small;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    color: Theme.text-muted;
+                                }
+                                for c[ci] in root.table-columns: HeaderCell {
+                                    width: root.table-column-width;
+                                    label: c.title;
+                                    active: root.table-sort-column == ci;
+                                    descending: root.table-sort-descending;
+                                    clicked => { root.table-sort(ci); }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        table-list := ListView {
+                            vertical-stretch: 1;
+                            for r[i] in root.table-rows: Rectangle {
+                                min-width: root.table-row-width;
+                                height: Theme.row-height;
+                                background: i == root.table-selected ? Theme.selection : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                                TouchArea {
+                                    clicked => { root.table-select(i); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: Theme.space-s;
+                                    alignment: start;
+                                    Text {
+                                        width: root.table-number-width;
+                                        text: r.number;
+                                        font-size: Theme.font-small;
+                                        vertical-alignment: center;
+                                        color: i == root.table-selected ? Theme.selection-text : Theme.text-faint;
+                                    }
+                                    for c[ci] in r.cells: Rectangle {
+                                        width: root.table-column-width;
+                                        Text {
+                                            x: 0;
+                                            width: parent.width - Theme.space-s;
+                                            text: c.text;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                            color: c.link != "" ? Theme.accent : i == root.table-selected ? Theme.selection-text : Theme.text;
+                                        }
+                                        TouchArea {
+                                            clicked => { root.table-select(i); }
+                                            double-clicked => {
+                                                if (c.can-open) {
+                                                    root.table-cell-action(i, ci, "open");
+                                                }
+                                            }
+                                        }
+                                        ContextMenuArea {
+                                            Menu {
+                                                if c.can-open: MenuItem {
+                                                    title: @tr("Open {}", c.link);
+                                                    icon: @image-url("icons/menu/open.svg");
+                                                    activated => { root.table-cell-action(i, ci, "open"); }
+                                                }
+                                                if c.can-open: MenuItem {
+                                                    title: @tr("Show in folder");
+                                                    icon: @image-url("icons/menu/folder.svg");
+                                                    activated => { root.table-cell-action(i, ci, "show-in-folder"); }
+                                                }
+                                                if c.link != "": MenuItem {
+                                                    title: @tr("Search for this name");
+                                                    icon: @image-url("icons/menu/search.svg");
+                                                    activated => { root.table-cell-action(i, ci, "search"); }
+                                                }
+                                                if c.link != "": MenuSeparator { }
+                                                MenuItem {
+                                                    title: @tr("Show in the tree");
+                                                    icon: @image-url("icons/menu/path.svg");
+                                                    activated => { root.table-select(i); }
+                                                }
+                                                MenuItem {
+                                                    title: @tr("Copy value");
+                                                    icon: @image-url("icons/menu/copy.svg");
+                                                    activated => { root.copy-text(c.text); }
+                                                }
+                                            }
                                         }
                                     }
                                 }

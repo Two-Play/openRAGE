@@ -1,21 +1,34 @@
-//! Metadata in a readable form: the structure as a tree with the selected
-//! node's fields, and the XML with syntax colors (lines built on demand).
+//! Metadata in a readable form: a summary, the structure as a tree with the
+//! selected node's fields explained (names behind hashes, flags, units, links
+//! to other files), lists as tables, and the XML with syntax colors (lines,
+//! rows and names are all made on demand, for what is shown).
 
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use openrage_app::metadata::Xml;
+use openrage_app::xmltree::explain::Matcher;
 use openrage_app::xmltree::{self, Node, SpanKind};
 use slint::{ComponentHandle, Model, ModelRc, ModelTracker, SharedString, VecModel};
 
-use crate::{AppWindow, CastRow, InfoRow, XmlLine, XmlNodeRow, XmlSpan, XmlWindow};
+use crate::{AppWindow, CastRow, XmlLine, XmlNodeRow, XmlSpan, XmlWindow};
+
+mod fields;
+mod links;
+mod table;
+
+pub(crate) use links::{LinkAction, Services};
 
 /// A node of the tree in a flat arena (`id` = index).
 struct Entry {
     label: String,
     depth: usize,
     fields: Vec<(String, String)>,
+    /// The fields' names, the element name and type as in the XML (see [`Node`]).
+    keys: Vec<String>,
+    tag: String,
+    ty: Option<String>,
     children: Vec<usize>,
     /// Where the element is in the XML text (bytes).
     range: std::ops::Range<usize>,
@@ -28,7 +41,7 @@ struct State {
     expanded: HashSet<usize>,
     /// Ids of the rows currently shown.
     shown: Vec<usize>,
-    filter: String,
+    filter: Matcher,
 }
 
 fn flatten(node: &Node, depth: usize, out: &mut Vec<Entry>) -> usize {
@@ -44,6 +57,9 @@ fn flatten(node: &Node, depth: usize, out: &mut Vec<Entry>) -> usize {
         label: node.label.clone(),
         depth,
         fields: node.fields.clone(),
+        keys: node.keys.clone(),
+        tag: node.tag.clone(),
+        ty: node.ty.clone(),
         children: Vec::new(),
         range: node.range.clone(),
         haystack,
@@ -54,12 +70,17 @@ fn flatten(node: &Node, depth: usize, out: &mut Vec<Entry>) -> usize {
 }
 
 impl State {
+    /// The entry of a shown row.
+    fn entry_at(&self, row: i32) -> Option<&Entry> {
+        usize::try_from(row).ok().and_then(|r| self.shown.get(r)).map(|&id| &self.entries[id])
+    }
+
     /// Whether a node or one of its descendants matches the filter.
     fn matches(&self, id: usize, memo: &mut Vec<Option<bool>>) -> bool {
         if let Some(m) = memo[id] {
             return m;
         }
-        let own = self.entries[id].haystack.contains(&self.filter);
+        let own = self.filter.matches_lower(&self.entries[id].haystack);
         let any = own || self.entries[id].children.clone().into_iter().any(|c| self.matches(c, memo));
         memo[id] = Some(any);
         any
@@ -84,7 +105,7 @@ impl State {
                 depth: e.depth as i32,
                 expandable: !e.children.is_empty(),
                 expanded: open && !e.children.is_empty(),
-                hit: filtering && e.haystack.contains(&self.filter),
+                hit: filtering && self.filter.matches_lower(&e.haystack),
             });
             shown.push(id);
             if open {
@@ -141,6 +162,11 @@ fn copy(text: &str) -> String {
 
 /// Opens a window for a metadata file already converted to XML.
 pub fn open(ui: &AppWindow, vpath: String, xml: Xml) {
+    open_with(ui, vpath, xml, Services::of(ui));
+}
+
+/// [`open`] with the given name lookup and link opener (tests pass stubs).
+pub(crate) fn open_with(ui: &AppWindow, vpath: String, xml: Xml, services: Services) {
     let tree = match xmltree::parse(&xml.text) {
         Ok(t) => t,
         Err(e) => {
@@ -151,6 +177,7 @@ pub fn open(ui: &AppWindow, vpath: String, xml: Xml) {
     let Ok(win) = XmlWindow::new() else { return };
     let nodes = tree.count();
     describe(&win, ui, &vpath, &xml, nodes);
+    fields::show_summary(&win, &tree, services.names.as_ref());
 
     let mut entries = Vec::with_capacity(nodes);
     flatten(&tree, 0, &mut entries);
@@ -159,17 +186,19 @@ pub fn open(ui: &AppWindow, vpath: String, xml: Xml) {
     if entries[0].children.len() <= 50 {
         expanded.extend(entries[0].children.iter().copied());
     }
-    let state = Rc::new(RefCell::new(State { entries, expanded, shown: Vec::new(), filter: String::new() }));
+    let state = Rc::new(RefCell::new(State { entries, expanded, shown: Vec::new(), filter: Matcher::default() }));
 
     wire_map_and_cast(&win, ui, &vpath, &xml);
     let lines: Vec<String> = xml.text.lines().map(|l| l.replace('\t', "    ")).collect();
     win.set_lines(ModelRc::new(Lines { lines }));
 
-    let refresh = refresher(&win, &state);
-    let show_fields = field_shower(&win, &state);
+    let refresh = refresher(&win, &state, &services);
+    let show_fields = fields::shower(&win, &state, &services);
     refresh();
     show_fields(0);
     wire_tree(&win, &state, &refresh, &show_fields);
+    fields::wire_actions(&win, &state, &services);
+    table::wire(&win, &state, &services, (&refresh, &show_fields));
 
     let (main, p) = (ui.as_weak(), vpath.clone());
     win.on_export_xml(move || {
@@ -214,11 +243,7 @@ fn describe(win: &XmlWindow, ui: &AppWindow, vpath: &str, xml: &Xml, nodes: usiz
 
 /// The map button of map files, and the cast of cutscenes.
 fn wire_map_and_cast(win: &XmlWindow, ui: &AppWindow, vpath: &str, xml: &Xml) {
-    // Map files of GTA V and VI: their objects in a 3D scene.
-    let lower = vpath.to_ascii_lowercase();
-    if (lower.ends_with(".ymap") || lower.ends_with(".#map"))
-        && !crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir))
-    {
+    if shows_as_map(vpath) {
         win.set_is_map(true);
         let (main, path) = (ui.as_weak(), vpath.to_owned());
         win.on_show_map(move || {
@@ -234,9 +259,16 @@ fn wire_map_and_cast(win: &XmlWindow, ui: &AppWindow, vpath: &str, xml: &Xml) {
     }
 }
 
+/// Map files of GTA V and VI: their objects can be shown in a 3D scene.
+fn shows_as_map(vpath: &str) -> bool {
+    let lower = vpath.to_ascii_lowercase();
+    (lower.ends_with(".ymap") || lower.ends_with(".#map"))
+        && !crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir))
+}
+
 /// Refills the node list from the state, keeping the selected node if it is still shown.
-fn refresher(win: &XmlWindow, state: &Rc<RefCell<State>>) -> impl Fn() + Clone + use<> {
-    let (w, state) = (win.as_weak(), Rc::clone(state));
+fn refresher(win: &XmlWindow, state: &Rc<RefCell<State>>, services: &Services) -> impl Fn() + Clone + use<> {
+    let (w, state, names) = (win.as_weak(), Rc::clone(state), Rc::clone(&services.names));
     move || {
         let Some(win) = w.upgrade() else { return };
         let selected_id = {
@@ -244,26 +276,10 @@ fn refresher(win: &XmlWindow, state: &Rc<RefCell<State>>) -> impl Fn() + Clone +
             usize::try_from(win.get_selected_node()).ok().and_then(|r| s.shown.get(r).copied())
         };
         let rows = state.borrow_mut().rows();
-        win.set_nodes(ModelRc::new(VecModel::from(rows)));
+        win.set_nodes(ModelRc::new(fields::Labels { rows, names: Rc::clone(&names) }));
         // Keep the same node selected if it is still shown.
         let row = selected_id.and_then(|id| state.borrow().shown.iter().position(|&s| s == id));
         win.set_selected_node(row.map_or(-1, |r| r as i32));
-    }
-}
-
-/// Selects a row and shows the fields of its node.
-fn field_shower(win: &XmlWindow, state: &Rc<RefCell<State>>) -> impl Fn(i32) + Clone + use<> {
-    let (w, state) = (win.as_weak(), Rc::clone(state));
-    move |row: i32| {
-        let Some(win) = w.upgrade() else { return };
-        let s = state.borrow();
-        let Some(&id) = usize::try_from(row).ok().and_then(|r| s.shown.get(r)) else { return };
-        let e = &s.entries[id];
-        win.set_selected_node(row);
-        win.set_node_title(e.label.clone().into());
-        let fields: Vec<InfoRow> =
-            e.fields.iter().map(|(k, v)| InfoRow { key: k.clone().into(), value: v.clone().into() }).collect();
-        win.set_fields(ModelRc::new(VecModel::from(fields)));
     }
 }
 
@@ -289,7 +305,7 @@ fn wire_tree(
     win.on_select(f);
     let (st, r, f) = (Rc::clone(state), refresh.clone(), show_fields.clone());
     win.on_filter_edited(move |text: SharedString| {
-        st.borrow_mut().filter = text.trim().to_lowercase();
+        st.borrow_mut().filter = Matcher::new(&text);
         r();
         f(0);
     });
@@ -337,9 +353,7 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
     win.on_node_action(move |row, action: SharedString| {
         let Some(win) = w.upgrade() else { return };
         let s = st.borrow();
-        let Some(e) = usize::try_from(row).ok().and_then(|r| s.shown.get(r)).map(|&id| &s.entries[id]) else {
-            return;
-        };
+        let Some(e) = s.entry_at(row) else { return };
         match action.as_str() {
             "copy-values" => {
                 let values: Vec<String> = e.fields.iter().map(|(k, v)| format!("{k}: {v}")).collect();

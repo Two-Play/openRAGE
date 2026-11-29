@@ -706,6 +706,7 @@ fn wire_mods(ui: &AppWindow) {
 /// The About dialog and loading native names.
 fn wire_about(ui: &AppWindow) {
     register_about(ui);
+    legend::register_legend(ui);
     let w = ui.as_weak();
     ui.on_load_natives(move || {
         let w = w.clone();
@@ -922,7 +923,7 @@ fn copy_hash(ui: &AppWindow, stem: &str) {
     ui.set_status(msg.into());
 }
 
-fn show_in_folder(ui: &AppWindow, v: &str) {
+pub(crate) fn show_in_folder(ui: &AppWindow, v: &str) {
     let folder = browser::parent(v).unwrap_or_default();
     let file = v.rsplit('/').next().unwrap_or(v).to_owned();
     navigate_then(ui, &folder, true, move |ui| {

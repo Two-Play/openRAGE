@@ -10,6 +10,9 @@ use crate::drawable::{Drawable, Mesh, Shader, Skeleton};
 use crate::math::{self, Mat4};
 use crate::texture::Texture;
 
+mod rigid;
+pub use rigid::{Rigid, has_skin_weights, rigid_reason};
+
 fn esc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -119,30 +122,6 @@ fn matrix_json(m: &Mat4) -> String {
     m.iter().map(|v| format!("{}", finite(*v))).collect::<Vec<_>>().join(",")
 }
 
-/// A mesh can be bound when all its vertices have usable, resolved influences.
-pub fn has_skin_weights(mesh: &Mesh, bones: usize) -> bool {
-    !mesh.positions.is_empty()
-        && mesh.bone_tags.is_empty()
-        && mesh.bone_hashes.is_empty()
-        && mesh.bone_indices.len() == mesh.positions.len()
-        && mesh.bone_weights.len() == mesh.positions.len()
-        && mesh
-            .bone_indices
-            .iter()
-            .zip(&mesh.bone_weights)
-            .all(|(joints, weights)| usable_influences(joints, weights, bones))
-}
-
-/// A vertex's influences: weights that add up, each on a bone the skeleton has.
-fn usable_influences(joints: &[u16; 4], weights: &[f32; 4], bones: usize) -> bool {
-    let sum: f32 = weights.iter().sum();
-    sum.is_finite()
-        && sum > 0.0
-        && joints.iter().zip(weights).all(|(&joint, &weight)| {
-            weight.is_finite() && weight >= 0.0 && (weight == 0.0 || usize::from(joint) < bones)
-        })
-}
-
 fn joint_nodes(skeleton: &Skeleton, first_joint: usize) -> (Vec<usize>, Vec<String>) {
     let mut roots = Vec::new();
     let mut children = vec![Vec::new(); skeleton.bones.len()];
@@ -204,7 +183,7 @@ pub fn write_glb_scene_with_skins<'a, 's>(
     let mut parts = SceneParts::default();
     let mut meshes_json = Vec::new();
     let mut mesh_of = vec![[None; 2]; drawables.len()];
-    let mut binds = vec![None; drawables.len()];
+    let mut binds: Vec<Option<Bind>> = vec![None; drawables.len()];
 
     for (di, (dname, d)) in drawables.iter().enumerate() {
         if !nodes.iter().any(|n| n.mesh == di) {
@@ -222,7 +201,7 @@ pub fn write_glb_scene_with_skins<'a, 's>(
             meshes_json.push(format!("{{\"name\":\"{}\",\"primitives\":[{}]}}", esc(dname), primitives.join(",")));
         }
         if let Some(rig) = rig.filter(|_| mesh_of[di][1].is_some()) {
-            binds[di] = Some((rig, parts.b.inverse_bind_matrices(rig)));
+            binds[di] = Some(bind_to(&binds, rig, &mut parts.b));
         }
     }
 
@@ -237,13 +216,43 @@ pub fn write_glb_scene_with_skins<'a, 's>(
     glb_container(&json, &parts.b.bin)
 }
 
+/// A skeleton the skinned meshes of a drawable are bound to, and the
+/// accessor of its inverse bind matrices.
+#[derive(Clone, Copy)]
+struct Bind<'s> {
+    rig: &'s Skeleton,
+    inverse_bind: usize,
+}
+
+/// The bind of `rig`: drawables on the same skeleton share its inverse bind matrices.
+fn bind_to<'s>(binds: &[Option<Bind<'s>>], rig: &'s Skeleton, b: &mut Builder) -> Bind<'s> {
+    let shared = binds.iter().flatten().find(|bind| std::ptr::eq(bind.rig, rig));
+    shared.copied().unwrap_or_else(|| Bind { rig, inverse_bind: b.inverse_bind_matrices(rig) })
+}
+
+/// The skins of a scene. Placements with the same skeleton and the same
+/// transform (the parts of a ped) share one skin and one set of joints,
+/// which hang below the first of them.
+struct Skins<'a, 's> {
+    json: &'a mut Vec<String>,
+    /// Per skin: its skeleton and the transform of the placement its joints hang below.
+    of: Vec<(&'s Skeleton, Mat4)>,
+}
+
+impl Skins<'_, '_> {
+    fn find(&self, rig: &Skeleton, transform: &Mat4) -> Option<usize> {
+        self.of.iter().position(|(r, t)| std::ptr::eq(*r, rig) && t == transform)
+    }
+}
+
 /// The scene's nodes below the root (node 0), and which of them are its children.
 fn placement_nodes(
     nodes: &[Node],
     mesh_of: &[[Option<usize>; 2]],
-    binds: &[Option<(&Skeleton, usize)>],
+    binds: &[Option<Bind>],
     skins: &mut Vec<String>,
 ) -> (Vec<String>, Vec<String>) {
+    let mut skins = Skins { json: skins, of: Vec::new() };
     let mut nodes_json = Vec::new();
     let mut children = Vec::new();
     for n in nodes {
@@ -254,8 +263,8 @@ fn placement_nodes(
         children.push((nodes_json.len() + 1).to_string());
         let mesh = rigid.map(|i| format!(",\"mesh\":{i}")).unwrap_or_default();
         let placement = format!("\"name\":\"{}\",\"matrix\":[{}]{mesh}", esc(&n.name), matrix_json(&n.transform));
-        if let (Some(mesh), Some((rig, inverse_bind))) = (skinned, binds[n.mesh]) {
-            push_skinned_nodes(&mut nodes_json, skins, placement, &n.name, mesh, rig, inverse_bind);
+        if let (Some(mesh), Some(bind)) = (skinned, binds[n.mesh]) {
+            push_skinned_nodes(&mut nodes_json, &mut skins, placement, (n, mesh), bind);
         } else {
             nodes_json.push(format!("{{{placement}}}"));
         }
@@ -263,26 +272,37 @@ fn placement_nodes(
     (nodes_json, children)
 }
 
-/// The nodes of a placement whose mesh `mesh` is bound to a skeleton: the
-/// placement, below it the skinned mesh and the skeleton's joints.
-fn push_skinned_nodes(
+/// The nodes of placement `n` whose mesh `mesh` is bound to a skeleton: the
+/// placement, below it the skinned mesh and, unless an earlier placement
+/// with the same skeleton and transform has them, the skeleton's joints.
+fn push_skinned_nodes<'s>(
     nodes_json: &mut Vec<String>,
-    skins: &mut Vec<String>,
+    skins: &mut Skins<'_, 's>,
     mut placement: String,
-    name: &str,
-    mesh: usize,
-    rig: &Skeleton,
-    inverse_bind: usize,
+    (n, mesh): (&Node, usize),
+    bind: Bind<'s>,
 ) {
     let mesh_node = nodes_json.len() + 2;
-    let first_joint = mesh_node + 1;
-    let (roots, bone_nodes) = joint_nodes(rig, first_joint);
-    let roots = std::iter::once(mesh_node).chain(roots).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
-    let _ = write!(placement, ",\"children\":[{roots}]");
-    let joints = (first_joint..first_joint + rig.bones.len()).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
-    skins.push(format!("{{\"joints\":[{joints}],\"inverseBindMatrices\":{inverse_bind}}}"));
+    let (skin, children, bone_nodes) = match skins.find(bind.rig, &n.transform) {
+        Some(skin) => (skin, mesh_node.to_string(), Vec::new()),
+        None => {
+            let first_joint = mesh_node + 1;
+            let (roots, bone_nodes) = joint_nodes(bind.rig, first_joint);
+            let children = std::iter::once(mesh_node).chain(roots).map(|i| i.to_string()).collect::<Vec<_>>();
+            let joints: Vec<String> =
+                (first_joint..first_joint + bind.rig.bones.len()).map(|i| i.to_string()).collect();
+            skins.json.push(format!(
+                "{{\"joints\":[{}],\"inverseBindMatrices\":{}}}",
+                joints.join(","),
+                bind.inverse_bind
+            ));
+            skins.of.push((bind.rig, n.transform));
+            (skins.json.len() - 1, children.join(","), bone_nodes)
+        }
+    };
+    let _ = write!(placement, ",\"children\":[{children}]");
     nodes_json.push(format!("{{{placement}}}"));
-    nodes_json.push(format!("{{\"name\":\"{}\",\"mesh\":{mesh},\"skin\":{}}}", esc(name), skins.len() - 1));
+    nodes_json.push(format!("{{\"name\":\"{}\",\"mesh\":{mesh},\"skin\":{skin}}}", esc(&n.name)));
     nodes_json.extend(bone_nodes);
 }
 
@@ -485,3 +505,6 @@ fn glb_container(json: &[u8], bin: &[u8]) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod skin_tests;

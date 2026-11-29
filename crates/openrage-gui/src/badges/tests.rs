@@ -83,9 +83,10 @@ fn known_names_are_looked_up_by_extension() {
 #[test]
 fn every_known_name_is_listed_once_in_lowercase() {
     let mut seen = std::collections::HashSet::new();
-    for (ext, name) in KNOWN_NAMES {
+    for (ext, name, meaning) in KNOWN_NAMES {
         assert_eq!(*ext, ext.to_ascii_lowercase(), "{ext} is not lowercase");
         assert!(!name.is_empty(), "{ext} has no name");
+        assert!(!meaning.is_empty(), "{ext} has no meaning");
         assert!(seen.insert(*ext), "{ext} is listed twice");
     }
 }

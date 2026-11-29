@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::legend;
 use rage_crypto::GtaVKeys;
 use rage_mods::Origin;
 use rage_rpf::vfs::{self, Node};
@@ -48,6 +49,10 @@ pub enum Mark {
 }
 
 impl Mark {
+    /// Every mark, for the legend.
+    pub const ALL: [Mark; 6] =
+        [Self::Replaced, Self::New, Self::ContainsMods, Self::Added, Self::Changed, Self::Removed];
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Replaced => "mod",
@@ -159,7 +164,7 @@ fn list_pool(vpath: String, file: &Path, origin: Origin) -> Result<Listing, RpfE
                 name: format!("{from:06}-{to:06}"),
                 kind: ItemKind::Dir,
                 size: 0,
-                info: format!("{} textures", to - from + 1),
+                info: legend::textures(to - from + 1),
                 entry: None,
                 vpath: None,
                 mark: None,
@@ -606,7 +611,7 @@ fn list_textures(vpath: String, rpf: Arc<Rpf7>, id: EntryId, origin: Origin) -> 
             name: t.name.clone(),
             kind: ItemKind::Texture,
             size: t.data.len() as u64,
-            info: format!("{}×{} {}", t.width, t.height, t.format.name()),
+            info: legend::picture(t.width, t.height, &t.format.name()),
             entry: None,
             vpath: None,
             mark: None,
@@ -630,7 +635,7 @@ fn texture_listing(
             name: t.name.clone(),
             kind: ItemKind::Texture,
             size: t.data.len() as u64,
-            info: format!("{}×{} {}", t.width, t.height, t.format.name()),
+            info: legend::picture(t.width, t.height, &t.format.name()),
             entry: None,
             vpath: None,
             mark: None,
@@ -686,7 +691,7 @@ fn audio_listing(vpath: String, awc: rage_formats::awc::Awc, origin: Origin) -> 
             vec![item(
                 format!("{} (stream)", last_segment(&vpath).trim_end_matches(".awc")),
                 size,
-                format!("{} · {} ch", seconds(secs), f.channels),
+                format!("{} · {}", seconds(secs), legend::channels(f.channels)),
             )]
         }
         None => awc
@@ -761,18 +766,18 @@ pub(crate) fn rpf8_item(rpf: &rage_rpf::Rpf8, i: usize) -> Option<Item> {
     } else {
         let mut info = Vec::new();
         if let Some(v) = e.resource_version() {
-            info.push(format!("v{v}"));
+            info.push(legend::version(v));
         }
         match e.compression {
-            Compression::Oodle => info.push("oodle".into()),
-            Compression::Deflate => info.push("deflate".into()),
+            Compression::Oodle => info.push(legend::OODLE.into()),
+            Compression::Deflate => info.push(legend::DEFLATE.into()),
             _ => {}
         }
         if e.is_encrypted() {
-            info.push("enc".into());
+            info.push(legend::ENCRYPTED.into());
         }
         let kind = if openrage_app::models::is_rdr2_ped_file(&name, rpf.display_name()) {
-            info.insert(0, "ped".into());
+            info.insert(0, legend::PED.into());
             ItemKind::Ped
         } else if e.is_resource {
             ItemKind::Resource
@@ -798,9 +803,9 @@ fn list_rpf9(vpath: String, rpf: Arc<rage_rpf::Rpf9>, dir: String, origin: Origi
 pub(crate) fn rpf9_item(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry) -> Item {
     let full = rpf.entry_name(e);
     let info = match e.kind {
-        rage_rpf::rpf9::Kind::Bink2 => "video".to_owned(),
-        rage_rpf::rpf9::Kind::Awc => "sounds".to_owned(),
-        rage_rpf::rpf9::Kind::Zlib if e.streams > 1 => format!("{} chunks", e.streams),
+        rage_rpf::rpf9::Kind::Bink2 => legend::VIDEO.to_owned(),
+        rage_rpf::rpf9::Kind::Awc => legend::SOUNDS.to_owned(),
+        rage_rpf::rpf9::Kind::Zlib if e.streams > 1 => legend::chunks(e.streams),
         _ => String::new(),
     };
     // The entries known to be models open in the viewer.
@@ -830,7 +835,7 @@ pub(crate) fn gta4_item(a: &rage_rpf::Gta4Archive, id: rage_rpf::Gta4EntryId) ->
         (ItemKind::Resource, openrage_app::gta4::resource_type_name(t).to_owned())
     } else {
         match e.kind {
-            rage_rpf::Gta4EntryKind::File { compressed: true, .. } => (ItemKind::File, "zlib".to_owned()),
+            rage_rpf::Gta4EntryKind::File { compressed: true, .. } => (ItemKind::File, legend::ZLIB.to_owned()),
             _ => (ItemKind::File, String::new()),
         }
     };
@@ -851,15 +856,15 @@ pub(crate) fn archive_item(rpf: &Rpf7, id: EntryId) -> Item {
         EntryKind::Binary { stored_size, encrypted, .. } => {
             let mut info = Vec::new();
             if stored_size > 0 {
-                info.push("deflate");
+                info.push(legend::DEFLATE);
             }
             if encrypted {
-                info.push("enc");
+                info.push(legend::ENCRYPTED);
             }
             (ItemKind::File, info.join(", "))
         }
         EntryKind::Resource { .. } => {
-            (ItemKind::Resource, e.resource_version().map(|v| format!("v{v}")).unwrap_or_default())
+            (ItemKind::Resource, e.resource_version().map(legend::version).unwrap_or_default())
         }
     };
     Item { name: e.name.clone(), kind, size: e.size(), info, entry: Some(id), vpath: None, mark: None, detail: None }

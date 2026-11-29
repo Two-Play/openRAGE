@@ -83,26 +83,41 @@ const BASE_SKELETON_MARKER: &str = "ambient_femalebody.#ft";
 const MIN_WEIGHT: f32 = 0.3;
 
 type Skeletons = Arc<Vec<(String, Skeleton)>>;
+type Cache = Mutex<Option<(PathBuf, Skeletons)>>;
 
 /// The base skeletons of the game with their file names (read once).
 fn base_skeletons(game: &Path) -> Skeletons {
-    static CACHE: Mutex<Option<(PathBuf, Skeletons)>> = Mutex::new(None);
-    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    static CACHE: Cache = Mutex::new(None);
+    remembered(&CACHE, game, || rage_rpf::in_own_threads(|| read_base_skeletons(game)))
+}
+
+/// The skeletons of `game` from `cache`, else from `read`. A failed read is
+/// not kept, so the next call tries again. The lock is held while reading:
+/// everyone who waits for it needs the same skeletons, and reading them
+/// twice at once would open every archive inside `packs.rpf` twice.
+fn remembered(cache: &Cache, game: &Path, read: impl FnOnce() -> Result<Vec<(String, Skeleton)>>) -> Skeletons {
+    let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((of, found)) = &*cache
         && of == game
     {
         return Arc::clone(found);
     }
-    let found = Arc::new(rage_rpf::in_own_threads(|| read_base_skeletons(game)).unwrap_or_default());
+    let Ok(found) = read() else { return Skeletons::default() };
+    let found = Arc::new(found);
     *cache = Some((game.to_path_buf(), Arc::clone(&found)));
     found
 }
 
+/// The base skeletons; none (and no error) when `packs.rpf` was searched and
+/// has no archive of them, which reading again would not change.
 fn read_base_skeletons(game: &Path) -> Result<Vec<(String, Skeleton)>> {
     use rayon::prelude::*;
     let rpf = match rage_mods::resolve(game, BASE_SKELETONS, None) {
         Ok((rage_rpf::vfs::Node::Rpf9Dir(rpf, _), _)) => rpf,
-        Err(rage_rpf::RpfError::NotFound(_)) => recovered_base_archive(game)?,
+        Err(rage_rpf::RpfError::NotFound(_)) => match recovered_base_archive(game)? {
+            Some(rpf) => rpf,
+            None => return Ok(Vec::new()),
+        },
         Ok(_) => bail!("{BASE_SKELETONS} is not an archive"),
         Err(e) => return Err(e.into()),
     };
@@ -121,27 +136,30 @@ fn read_base_skeletons(game: &Path) -> Result<Vec<(String, Skeleton)>> {
 }
 
 /// Finds the base archive by content when its TOC is readable but its nested
-/// path is unknown. If several archives match, the parallel search picks one.
-fn recovered_base_archive(game: &Path) -> Result<Arc<Rpf9>> {
+/// path is unknown; `packs.rpf` comes from the mods folder if it has one, as
+/// on the normal path. If several archives match, the first in the table
+/// wins: their names, which would tell the base copy from an update's, are
+/// what is unknown here. `None` if no archive in `packs.rpf` has the skeleton.
+fn recovered_base_archive(game: &Path) -> Result<Option<Arc<Rpf9>>> {
     use rayon::prelude::*;
 
     let (rage_rpf::vfs::Node::Rpf9Dir(packs, _), _) = rage_mods::resolve(game, "packs.rpf", None)? else {
         bail!("no packs archive");
     };
-    packs
-        .entries()?
-        .par_iter()
-        .filter(|entry| packs.is_archive(entry))
-        .find_map_any(|entry| {
-            let child = packs.open_child(entry).ok()?;
-            let entries = child.entries().ok()?;
-            let has_body = entries.iter().any(|entry| {
-                let path = child.entry_name(entry);
-                path.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case(BASE_SKELETON_MARKER))
-            });
-            has_body.then(|| Arc::new(child))
-        })
-        .context("base skeleton archive not found in packs.rpf")
+    // Without its own table no archive inside it can be opened.
+    if !packs.is_native() {
+        bail!("the table of packs.rpf cannot be read");
+    }
+    let found = packs.entries()?.par_iter().filter(|entry| packs.is_archive(entry)).find_map_first(|entry| {
+        let child = packs.open_child(entry).ok()?;
+        let entries = child.entries().ok()?;
+        let has_body = entries.iter().any(|entry| {
+            let path = child.entry_name(entry);
+            path.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case(BASE_SKELETON_MARKER))
+        });
+        has_body.then(|| Arc::new(child))
+    });
+    Ok(found)
 }
 
 /// Binds meshes that name bones of another skeleton (parts of people and

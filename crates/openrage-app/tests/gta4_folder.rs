@@ -297,6 +297,23 @@ fn objects_near_a_point_come_from_the_maps_of_the_episode() {
 }
 
 #[test]
+fn a_flight_over_an_episode_starts_amid_its_objects_and_finds_those_near() {
+    use openrage_app::world::NearField;
+    let g = game("flight");
+    g.write(
+        "pc/data/maps/town.wpl",
+        &placement("inst\n10, 0, 2, 0, 0, 0, 1, Lamp, 0, -1, 0, 0\n20, 0, 4, 0, 0, 0, 1, Lamp, 0, -1, 0, 0\n900, 0, 0, 0, 0, 0, 1, Lamp, 0, -1, 0, 0\nend\n"),
+    );
+    // The episode has no map of its own: the base game's.
+    let mut field = gta4::Field::new(g.path(), "TLAD/");
+    assert_eq!(field.objects(), 3);
+    assert_eq!(field.start(), Some([200.0, 200.0, 4.0]));
+    let near = field.objects_near([0.0, 0.0, 0.0], 50.0);
+    assert_eq!(near.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["Lamp", "Lamp"]);
+    assert!(field.load(&["Lamp".to_owned()]).is_empty(), "the model file is not a drawable");
+}
+
+#[test]
 fn no_animation_models_are_offered_without_animation_bones() {
     let g = game("anim-models");
     assert!(gta4::animation_models(g.path(), &std::collections::HashSet::new()).is_empty());

@@ -1,8 +1,9 @@
 use rage_core::hash::joaat;
+use rage_formats::gltf::Rigid;
 use rage_formats::math::{self, Mat4};
 use serde_json::Value;
 
-use super::support::{dictionary, drawable, shader, texture, triangle};
+use super::support::{bone, dictionary, drawable, shader, skeleton, texture, triangle};
 use crate::models::{LoadedModel, MaterialLook, scene_to_glb, to_glb};
 
 fn json_of(glb: &[u8]) -> Value {
@@ -83,6 +84,38 @@ fn a_hidden_material_leaves_its_meshes_out() {
     look.materials[1].visible = false;
     let json = json_of(&to_glb(&model, "x", &look).unwrap());
     assert_eq!(json["meshes"][0]["primitives"].as_array().unwrap().len(), 1);
+}
+
+/// A model of one drawable with its own two-bone skeleton and a mesh weighted to `joints`.
+fn skinned(joints: [u16; 4]) -> LoadedModel {
+    let mut mesh = triangle(0);
+    (mesh.bone_indices, mesh.bone_weights) = (vec![joints; 3], vec![[0.5, 0.5, 0.0, 0.0]; 3]);
+    let mut d = drawable(vec![shader(joaat("ped"), &[])], vec![mesh, triangle(0)]);
+    d.skeleton = Some(skeleton(vec![bone("root", 0, -1, [0.0; 3]), bone("tip", 1, 0, [1.0, 0.0, 0.0])]));
+    LoadedModel::from_drawables(vec![("body".into(), d)])
+}
+
+#[test]
+fn a_model_skeleton_without_bones_leaves_the_drawables_own() {
+    let mut model = skinned([0, 1, 0, 0]);
+    model.skeleton = Some(skeleton(Vec::new()));
+    assert_eq!(model.export_skeleton(0).map(|s| s.bones.len()), Some(2));
+    let json = json_of(&to_glb(&model, "ped", &model.default_look()).unwrap());
+    assert_eq!(json["skins"].as_array().map(Vec::len), Some(1), "{json}");
+}
+
+#[test]
+fn meshes_left_rigid_are_counted_by_reason() {
+    let model = skinned([0, 5, 0, 0]);
+    let look = model.default_look();
+    // The unweighted triangle is rigid by nature and not counted.
+    assert_eq!(model.rigid_meshes(&look), [(Rigid::OutsideSkeleton, 1)]);
+    let mut bare = skinned([0, 1, 0, 0]);
+    assert!(bare.rigid_meshes(&look).is_empty());
+    bare.drawables[0].1.skeleton = None;
+    assert_eq!(bare.rigid_meshes(&look), [(Rigid::NoSkeleton, 1)]);
+    let hidden = crate::models::Look { parts: vec![false], materials: look.materials.clone() };
+    assert!(bare.rigid_meshes(&hidden).is_empty());
 }
 
 fn at(x: f32) -> Mat4 {

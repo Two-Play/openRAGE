@@ -192,9 +192,9 @@ pub(crate) fn show_search_results(
             },
             size: h.size,
             info: match h.reason {
-                HitReason::Name => "name",
-                HitReason::NameHash => "hash",
-                HitReason::Content => "text",
+                HitReason::Name => legend::HIT_NAME,
+                HitReason::NameHash => legend::HIT_HASH,
+                HitReason::Content => legend::HIT_TEXT,
             }
             .into(),
             entry: None,
@@ -426,7 +426,7 @@ pub(crate) fn show_changes(ui: &AppWindow, changes: Vec<rage_mods::Change>, ms: 
             },
             size: c.size,
             // The mark shows the kind; the info says where the change is.
-            info: if in_game { "in the game".into() } else { c.kind.label().into() },
+            info: if in_game { legend::IN_THE_GAME.into() } else { c.kind.label().into() },
             entry: None,
             vpath: Some(vpath.to_owned()),
             mark: Some(match c.kind {
