@@ -545,6 +545,13 @@ impl Rpf8 {
         self.entries.as_deref()
     }
 
+    /// Where an entry's data lies in the file on disk: its byte offset and the
+    /// bytes it takes there, as stored. For an entry of a nested archive the
+    /// offset counts from the start of the outermost file.
+    pub fn file_span(&self, entry: &Entry) -> (u64, u64) {
+        (self.base + entry.offset, entry.size_on_disk)
+    }
+
     /// An entry's bytes exactly as stored in the archive (still encrypted,
     /// compressed and signed where the entry is).
     pub fn read_stored(&self, entry: &Entry) -> Result<Vec<u8>, RpfError> {
@@ -853,11 +860,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("openrage-rpf8-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("t.rpf");
-        std::fs::write(&path, bytes).unwrap();
+        std::fs::write(&path, &bytes).unwrap();
         let rpf = Rpf8::open(&path).unwrap();
         let entries = rpf.entries().unwrap();
         assert_eq!(entries[0].path.as_deref(), Some("common/data/a.txt"));
         assert_eq!(entries[1].path.as_deref(), Some("common/data/b.ymt"));
+        // The span in the file holds the bytes as they are stored.
+        let (at, stored) = rpf.file_span(&entries[1]);
+        assert_eq!((at, stored), (second, (deflated.len() as u64).next_multiple_of(16)));
+        assert_eq!(bytes[at as usize..(at + stored) as usize], rpf.read_stored(&entries[1]).unwrap());
+        assert!(bytes[at as usize..].starts_with(&deflated));
         assert_eq!(rpf.read(&entries[0]).unwrap(), text);
         assert_eq!(rpf.read(&entries[1]).unwrap(), text);
         std::fs::remove_dir_all(dir).ok();

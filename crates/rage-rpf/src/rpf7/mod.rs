@@ -402,6 +402,20 @@ impl Rpf7 {
         parts.join("/")
     }
 
+    /// Where an entry's data lies in the file on disk: its byte offset and the
+    /// bytes it takes there, as stored (still compressed and encrypted; a
+    /// resource with its 16-byte header). For an entry of a nested archive the
+    /// offset counts from the start of the outermost file. `None` for folders.
+    pub fn file_span(&self, id: EntryId) -> Option<(u64, u64)> {
+        let (offset, stored) = match self.entries[id].kind {
+            EntryKind::Directory { .. } => return None,
+            EntryKind::Binary { offset, stored_size: 0, size, .. } => (offset, size),
+            EntryKind::Binary { offset, stored_size, .. } => (offset, stored_size),
+            EntryKind::Resource { offset, size, .. } => (offset, size),
+        };
+        Some((self.base + offset, u64::from(stored)))
+    }
+
     /// Case-insensitive child lookup by name.
     pub fn find_child(&self, dir: EntryId, name: &str) -> Option<EntryId> {
         self.children(dir).find(|&c| self.entries[c].name.eq_ignore_ascii_case(name))
