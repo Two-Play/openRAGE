@@ -24,11 +24,14 @@ pub mod pso;
 pub mod rbf;
 pub mod xml;
 
+mod node;
+
 use rage_core::bytes::{LeRead, f16_to_f32};
 use std::collections::HashMap;
 
 use rage_resource::{Resource, ResourceError};
 
+use node::Tag;
 use xml::Writer;
 
 /// Resource version of meta files.
@@ -541,14 +544,6 @@ fn hash_table_pairs(block: &Block, off: usize, groups: usize, stride: usize) -> 
     Ok((0..groups).flat_map(used).collect())
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Tag {
-    None,
-    Structure,
-    Item,
-    ItemAndType,
-}
-
 impl Meta {
     fn unpack(&self, ptr: u64) -> (usize, usize) {
         unpack_with(ptr, self.offset_shift)
@@ -627,62 +622,6 @@ impl Meta {
         let mut w = Writer::new();
         self.node(&mut w, 0, self.root_block, 0, Tag::Structure, 0, 0);
         w.finish()
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn node(
-        &self,
-        w: &mut Writer,
-        level: usize,
-        block_id: usize,
-        offset: usize,
-        tag: Tag,
-        struct_name: u32,
-        depth: usize,
-    ) {
-        if w.full() {
-            return;
-        }
-        let Some(block) = self.block(block_id) else {
-            return w.error(level, format!("block {block_id} not found"));
-        };
-        if depth > 64 {
-            return w.error(level, "structures nested too deeply".into());
-        }
-        let struct_name = if struct_name == 0 { block.name } else { struct_name };
-        let name = names::field(struct_name);
-        let Some(info) = self.structs.get(&struct_name) else {
-            return w.error(level, format!("structure info {name} not found"));
-        };
-        let tag_name = match tag {
-            Tag::None => None,
-            Tag::Structure if !self.name.is_empty() && depth == 0 => {
-                Some(format!("{name} name=\"{}\"", xml::escape(&self.name)))
-            }
-            Tag::Structure => Some(name.clone()),
-            Tag::Item => Some("Item".to_owned()),
-            Tag::ItemAndType => Some(format!("Item type=\"{name}\"")),
-        };
-        if let Some(t) = &tag_name {
-            w.open(level, t);
-        }
-        let inner = level + 1;
-        let mut array_info = Entry::default();
-        for entry in &info.entries {
-            if entry.name == ARRAYINFO {
-                array_info = *entry;
-                continue;
-            }
-            let ename = names::field(entry.name);
-            let site = Site { level: inner, block_id, data: &block.data, at: offset + entry.offset, depth };
-            let ctx = EntryCtx { entry, array_info: &array_info, owner: info };
-            if let Err(e) = self.entry(w, &site, &ctx, &ename) {
-                w.error(inner, format!("{ename}: {e}"));
-            }
-        }
-        if let Some(t) = tag_name {
-            w.close(level, if tag == Tag::Structure { t.split(' ').next().unwrap_or(&t) } else { "Item" });
-        }
     }
 
     fn entry(&self, w: &mut Writer, site: &Site, ctx: &EntryCtx, ename: &str) -> Result<(), String> {

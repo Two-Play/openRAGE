@@ -18,6 +18,12 @@
 
 use rage_resource::{Resource, ResourceError};
 
+mod packed;
+mod rdr2_animation;
+
+use packed::packed_float;
+use rdr2_animation::read_animation_rdr2;
+
 pub(crate) fn bad(msg: impl Into<String>) -> ResourceError {
     ResourceError::Format(msg.into())
 }
@@ -426,72 +432,6 @@ fn key_spans(
         spans.push(keyed.first().zip(keyed.last()).map(|(a, b)| (a * 4, (b + 1) * 4)));
     }
     Some(spans)
-}
-
-/// Frames of a chunk of delta-coded values.
-const CHUNK_FRAMES: usize = 64;
-/// Lanes of a packed channel.
-const LANES: usize = 8;
-
-/// GTA VI's kind-10 channels, the values before quantum and offset. The
-/// parameters are those of linear floats, but `count3` is the number of
-/// 32-byte groups of packed deltas at the end (a word for each of eight
-/// lanes). In front of them, LSB first: per chunk of 64 frames the bit its
-/// deltas start at in the lanes (`count1` bits), per chunk its start value
-/// (`count2` bits), then per eight frames of a chunk a unary number, the bits
-/// of a delta there (zeros, then a one). Each lane has the deltas of every
-/// eighth frame; they are zigzag numbers and change the increment to the next
-/// frame, so the last one of a full chunk leads to the next chunk's start.
-/// Streams that do not add up (offsets, chunk starts, length) are refused.
-fn packed_float(data: &[u8], frames: usize, counts: u32) -> Result<Vec<i64>, ResourceError> {
-    let [c1, c2, groups, _] = counts.to_le_bytes().map(usize::from);
-    let chunks = frames.div_ceil(CHUNK_FRAMES).max(1);
-    let lanes_at = data.len().checked_sub(groups * LANES * 4).ok_or_else(|| bad("packed channel cut off"))?;
-    if c1 > 32 || c2 > 32 || (chunks * (c1 + c2)).div_ceil(8) > lanes_at {
-        return Err(bad("impossible packed channel"));
-    }
-    let delta = |lane: usize, at: usize, width: u32| -> i64 {
-        let word = |i: usize| u64::from(bits(data, (lanes_at + (i * LANES + lane) * 4) * 8, 32));
-        let both = word(at / 32) | word(at / 32 + 1) << 32;
-        let z = (both >> (at % 32)) as i64 & ((1i64 << width) - 1);
-        (z >> 1) ^ -(z & 1)
-    };
-    let mut pos = chunks * (c1 + c2);
-    let mut lane_bit = 0;
-    let mut reached = None;
-    let mut out = Vec::with_capacity(frames);
-    for chunk in 0..chunks {
-        let start = i64::from(bits(data, chunks * c1 + chunk * c2, c2 as u32));
-        if bits(data, chunk * c1, c1 as u32) as usize != lane_bit || reached.is_some_and(|v| v != start) {
-            return Err(bad("packed channel whose chunks do not fit together"));
-        }
-        let n = (frames - chunk * CHUNK_FRAMES).min(CHUNK_FRAMES);
-        let (mut value, mut step) = (start, 0i64);
-        out.push(value);
-        for group in 0..n.saturating_sub(1).div_ceil(LANES) {
-            let mut width = 0;
-            while bits(data, pos, 1) == 0 {
-                (width, pos) = (width + 1, pos + 1);
-                if width > 32 || pos >= lanes_at * 8 {
-                    return Err(bad("packed channel without its widths"));
-                }
-            }
-            pos += 1;
-            for lane in 0..LANES {
-                step += delta(lane, lane_bit, width);
-                value += step;
-                if group * LANES + lane + 1 < n {
-                    out.push(value);
-                }
-            }
-            lane_bit += width as usize;
-        }
-        reached = (n == CHUNK_FRAMES).then_some(value);
-    }
-    if pos.div_ceil(32) * 4 != lanes_at || lane_bit.div_ceil(32) != groups {
-        return Err(bad("packed channel of another length"));
-    }
-    Ok(out)
 }
 
 fn linear_float(data: &[u8], base: usize, frames: usize, counts: u32, quantum: f32, offset: f32) -> Vec<f32> {
@@ -934,31 +874,6 @@ fn read_part_list(res: &Resource, clip: u64, anim_ptrs: &[u64]) -> Result<Vec<Cl
         }
     }
     Ok(parts)
-}
-
-/// A Red Dead Redemption 2 animation (`crAnimation` in clip dictionaries
-/// of version 58): the same sequence blocks as GTA V's, in a larger header.
-fn read_animation_rdr2(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
-    let frames = res.u16(ptr + 0x24)? as usize;
-    let frames_per_block = res.u16(ptr + 0x26)? as usize;
-    let duration = f32::from_bits(res.u32(ptr + 0x28)?);
-    let seq_ptr = res.u64(ptr + 0x50)?;
-    let seq_count = res.u16(ptr + 0x58)? as u64;
-    let track_ptr = res.u64(ptr + 0x60)?;
-    let track_count = res.u16(ptr + 0x68)? as u64;
-    if seq_count > 4096 || track_count > 4096 {
-        return Err(bad("implausible animation"));
-    }
-    let tracks: Vec<BoneTrack> = (0..track_count)
-        .map(|i| {
-            let v = res.u32(track_ptr + i * 4)?;
-            Ok(BoneTrack { bone: v as u16, format: (v >> 16) as u8, track: (v >> 24) as u8, ..Default::default() })
-        })
-        .collect::<Result<_, ResourceError>>()?;
-    let blocks = (0..seq_count)
-        .map(|i| read_block(res, res.u64(seq_ptr + i * 8)?, tracks.len(), Layout::Rdr2))
-        .collect::<Result<_, _>>()?;
-    Ok(Animation { flags: res.u16(ptr + 0x20)?, frames, frames_per_block, duration, tracks, blocks })
 }
 
 /// Walks a hash map (bucket pointers, entries chained at +0x10) and calls `f`

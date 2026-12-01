@@ -40,6 +40,11 @@ fn invalid(msg: impl Into<String>) -> PsinError {
     PsinError::Invalid(msg.into())
 }
 
+mod schema;
+
+#[cfg(test)]
+use schema::header_count;
+
 /// The member that describes the elements of an array or map.
 const ELEMENT: u32 = 0x100;
 /// Pointers nest at most this deep.
@@ -85,104 +90,16 @@ fn be32(d: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_be_bytes(d.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
-/// How many headers a schema section has: the one count whose headers and
-/// the elements they announce fill it exactly.
-fn header_count(d: &[u8], header: usize, element: usize, count_at: usize, wide: bool) -> Option<usize> {
-    if d.is_empty() {
-        return Some(0);
-    }
-    let mut elements = 0usize;
-    for k in 1..=d.len() / header {
-        let at = header * (k - 1) + count_at;
-        elements += if wide { d.u32_at(at)? as usize } else { usize::from(d.u16_at(at)?) };
-        if header * k + element * elements == d.len() {
-            return Some(k);
-        }
-    }
-    None
-}
-
 pub fn parse(data: &[u8]) -> Result<Psin<'_>, PsinError> {
     if !is_psin(data) {
         return Err(invalid("no LSCH section"));
     }
     let first = be32(data, 4).ok_or_else(|| invalid("truncated"))?;
-    let mut sections: HashMap<&[u8], &[u8]> = HashMap::new();
-    let mut at = first;
-    while let Some(tag) = data.get(at..at + 4) {
-        let size = be32(data, at + 4).ok_or_else(|| invalid("truncated section"))?;
-        let payload = (size >= 8).then(|| data.get(at + 8..at + size)).flatten();
-        sections.insert(tag, payload.ok_or_else(|| invalid("the file is cut off inside a section"))?);
-        at += size;
-    }
-
-    let lsch = sections[&b"LSCH"[..]];
-    let count = header_count(lsch, 32, 16, 30, false).ok_or_else(|| invalid("no struct count fills LSCH"))?;
-    let mut structs = HashMap::new();
-    let mut member = 32 * count;
-    for h in lsch[..32 * count].as_chunks::<32>().0 {
-        let members = (0..usize::from(u16::from_le_bytes([h[30], h[31]])))
-            .map(|i| {
-                let m = &lsch[member + 16 * i..member + 16 * i + 16];
-                Member {
-                    name: m.u32_at(0).unwrap_or(0),
-                    offset: m.u32_at(4).unwrap_or(0) as usize,
-                    kind: m[8],
-                    index: usize::from(m.u16_at(10).unwrap_or(0)),
-                    reference: m.u32_at(12).unwrap_or(0),
-                }
-            })
-            .collect::<Vec<_>>();
-        member += 16 * members.len();
-        let (name, size) = (h.u32_at(0).unwrap_or(0), h.u32_at(24).unwrap_or(0) as usize);
-        structs.insert(name, Struct { size, align: 1 << h[9].min(4), members });
-    }
-
-    let mut enums = HashMap::new();
-    if let Some(lenm) = sections.get(&b"LENM"[..]) {
-        let count = header_count(lenm, 24, 16, 16, true).ok_or_else(|| invalid("no enum count fills LENM"))?;
-        let mut value = 24 * count;
-        for h in lenm[..24 * count].as_chunks::<24>().0 {
-            let n = h.u32_at(16).unwrap_or(0) as usize;
-            let values = lenm[value..value + 16 * n]
-                .as_chunks::<16>()
-                .0
-                .iter()
-                .map(|v| (v.u64_at(0).unwrap_or(0) as i64, v.u32_at(8).unwrap_or(0)))
-                .collect();
-            value += 16 * n;
-            enums.insert(h.u32_at(0).unwrap_or(0), values);
-        }
-    }
-
+    let sections = schema::read_sections(data, first)?;
+    let (structs, enums) = schema::read_schema(&sections)?;
     // The block table, then the blocks.
-    let mut rows = Vec::new();
-    let mut at = 8;
-    loop {
-        let kind = data.u32_at(at).filter(|_| at + 8 <= first).ok_or_else(|| invalid("block table without end"))?;
-        if kind == 0x7070_7070 {
-            break;
-        }
-        let size = data.u32_at(at + 4).filter(|_| at + 16 <= first).ok_or_else(|| invalid("block table cut off"))?;
-        rows.push((kind, size as usize));
-        at += 16;
-    }
-    at = at.next_multiple_of(16);
-    let mut blocks = Vec::with_capacity(rows.len());
-    for (kind, size) in rows {
-        if at + size > first {
-            return Err(invalid("a block ends after the first section"));
-        }
-        blocks.push((kind, at, size));
-        at += size.next_multiple_of(16);
-    }
-
-    let lrsc = sections.get(&b"LRSC"[..]).filter(|s| s.starts_with(b"0DRP"));
-    let root = lrsc.and_then(|s| s.u32_at(0x10)).ok_or_else(|| invalid("no root (LRSC section)"))? as usize;
-    match blocks.get(root.wrapping_sub(1)) {
-        Some((kind, ..)) if structs.contains_key(kind) => {}
-        _ => return Err(invalid("the root is not a struct block")),
-    }
+    let blocks = schema::read_blocks(data, first)?;
+    let root = schema::find_root(&sections, &blocks, &structs)?;
     Ok(Psin { data, structs, enums, blocks, root })
 }
 
@@ -510,51 +427,11 @@ impl Psin<'_> {
         at: usize,
         open: &mut HashSet<(u32, usize)>,
     ) {
-        let d = self.data;
-        let element = members.get(m.index).filter(|e| e.name == ELEMENT);
-        // An empty array may name a struct that this file does not describe.
-        let empty = match m.kind {
-            0x5C => d.u32_at(at) == Some(0),
-            0x52 => d.u16_at(at + 8) == Some(0),
-            _ => false,
+        let (element, start, size, count) = match self.array_items(name, m, members, at) {
+            Ok(Some(items)) => items,
+            Ok(None) => return w.empty(level, name),
+            Err(message) => return w.error(level, message),
         };
-        if empty {
-            return w.empty(level, name);
-        }
-        let Some((element, size)) = element.and_then(|e| Some((e, self.size_of(e).filter(|s| *s > 0)?))) else {
-            let kind = members.get(m.index).map_or(0, |e| e.kind);
-            return w.error(level, format!("{name}: an array of type {kind:#04x}, which is not understood"));
-        };
-        let bad = |w: &mut Writer| w.error(level, format!("{name}: array outside its block"));
-        // Where the elements are, how many, and where their block ends.
-        let (start, count, end) = match m.kind {
-            0x50 | 0x53 => (at, (m.reference & 0xFFFF) as usize, self.block_end(at)),
-            0x54 => {
-                let (Some(capacity), Some(count)) = (d.u32_at(at), d.u32_at(at + 4)) else { return bad(w) };
-                (at + 8, count.min(capacity) as usize, self.block_end(at))
-            }
-            _ => {
-                let (count, pointer) = if m.kind == 0x5C {
-                    (d.u32_at(at).map(|c| c as usize), at + 8)
-                } else {
-                    (d.u16_at(at + 8).map(usize::from), at)
-                };
-                let Some(count) = count else { return bad(w) };
-                if count == 0 {
-                    return w.empty(level, name);
-                }
-                match self.pointer(pointer) {
-                    Some((_, target, end)) => (target, count, Some(end)),
-                    None => return bad(w),
-                }
-            }
-        };
-        if end.is_none_or(|end| start + size * count > end) {
-            return bad(w);
-        }
-        if count == 0 {
-            return w.empty(level, name);
-        }
         w.open(level, name);
         for i in 0..count {
             if w.full() {
@@ -563,6 +440,84 @@ impl Psin<'_> {
             self.value(w, level + 1, "Item", element, members, start + i * size, open);
         }
         w.close(level, name);
+    }
+
+    /// The elements of an array: their member, where they start, the size of
+    /// one and how many; `None` when there are none, the error when they
+    /// cannot be written.
+    fn array_items<'m>(
+        &self,
+        name: &str,
+        m: &Member,
+        members: &'m [Member],
+        at: usize,
+    ) -> Result<Option<(&'m Member, usize, usize, usize)>, String> {
+        // An empty array may name a struct that this file does not describe.
+        if self.array_is_empty(m.kind, at) {
+            return Ok(None);
+        }
+        let (element, size) = self.array_element(name, m, members)?;
+        let (start, count) = match self.array_extent(m, at) {
+            Extent::Elements(start, count, end) if end.is_some_and(|end| start + size * count <= end) => (start, count),
+            Extent::Empty => return Ok(None),
+            _ => return Err(format!("{name}: array outside its block")),
+        };
+        Ok((count != 0).then_some((element, start, size, count)))
+    }
+
+    /// Whether the header of an array says it has no elements.
+    fn array_is_empty(&self, kind: u8, at: usize) -> bool {
+        match kind {
+            0x5C => self.data.u32_at(at) == Some(0),
+            0x52 => self.data.u16_at(at + 8) == Some(0),
+            _ => false,
+        }
+    }
+
+    /// The member that describes an array's elements, and their size.
+    fn array_element<'m>(&self, name: &str, m: &Member, members: &'m [Member]) -> Result<(&'m Member, usize), String> {
+        let element = members.get(m.index).filter(|e| e.name == ELEMENT);
+        match element.and_then(|e| Some((e, self.size_of(e).filter(|s| *s > 0)?))) {
+            Some(found) => Ok(found),
+            None => {
+                let kind = members.get(m.index).map_or(0, |e| e.kind);
+                Err(format!("{name}: an array of type {kind:#04x}, which is not understood"))
+            }
+        }
+    }
+
+    /// Where the elements of an array are, how many, and where their block
+    /// ends.
+    fn array_extent(&self, m: &Member, at: usize) -> Extent {
+        let d = self.data;
+        match m.kind {
+            0x50 | 0x53 => Extent::Elements(at, (m.reference & 0xFFFF) as usize, self.block_end(at)),
+            0x54 => match (d.u32_at(at), d.u32_at(at + 4)) {
+                (Some(capacity), Some(count)) => {
+                    Extent::Elements(at + 8, count.min(capacity) as usize, self.block_end(at))
+                }
+                _ => Extent::Outside,
+            },
+            _ => self.pointed_extent(m.kind, at),
+        }
+    }
+
+    /// The extent of an array whose elements are behind a pointer.
+    fn pointed_extent(&self, kind: u8, at: usize) -> Extent {
+        let d = self.data;
+        let (count, pointer) = if kind == 0x5C {
+            (d.u32_at(at).map(|c| c as usize), at + 8)
+        } else {
+            (d.u16_at(at + 8).map(usize::from), at)
+        };
+        let Some(count) = count else { return Extent::Outside };
+        if count == 0 {
+            return Extent::Empty;
+        }
+        match self.pointer(pointer) {
+            Some((_, target, end)) => Extent::Elements(target, count, Some(end)),
+            None => Extent::Outside,
+        }
     }
 
     /// The offset of a map's value within a pair, and the size of a pair. The
@@ -670,6 +625,16 @@ impl Psin<'_> {
         }
         w.close(level, name);
     }
+}
+
+/// Where the elements of an array are.
+enum Extent {
+    /// Where they start, how many, and where their block ends.
+    Elements(usize, usize, Option<usize>),
+    /// None, by the array's header.
+    Empty,
+    /// The header or the elements lie outside the file or their block.
+    Outside,
 }
 
 fn outside(w: &mut Writer, level: usize, name: &str) {

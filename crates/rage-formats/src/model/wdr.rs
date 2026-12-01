@@ -26,10 +26,13 @@
 use rage_resource::{Resource, ResourceError};
 
 use crate::drawable::{
-    Bone, Drawable, Encoding, Fragment, FragmentChild, Mesh, Shader, Skeleton, VertexLayout, bad, floats,
-    legacy_layout, vec3,
+    Bone, Drawable, Encoding, Mesh, Shader, Skeleton, VertexLayout, bad, floats, legacy_layout, push_attributes, vec3,
 };
 use crate::ytd;
+
+mod fragment;
+
+pub use fragment::{fragment_bound, fragment_name, parse_wft};
 
 /// RSC5 resource types of GTA IV models.
 pub const TYPE_DRAWABLE: u32 = 110;
@@ -77,22 +80,7 @@ impl Vertices<'_> {
         let layout = self.layout;
         let p = pos.1.decode(&self.bytes[i * self.stride + pos.0..]);
         mesh.positions.push([p[0], p[1], p[2]]);
-        if let Some(n) = self.attr(layout.normal, i) {
-            mesh.normals.push([n[0], n[1], n[2]]);
-        }
-        if let Some(t) = self.attr(layout.uv, i) {
-            mesh.uvs.push([t[0], t[1]]);
-        }
-        if let Some(t) = self.attr(layout.uv1, i) {
-            mesh.uvs1.push([t[0], t[1]]);
-        }
-        if let Some(c) = self.attr(layout.color, i) {
-            mesh.colors.push(c);
-        }
-        if let (Some(w), Some(b)) = (self.attr(layout.weights, i), self.attr(layout.indices, i)) {
-            mesh.bone_weights.push(w);
-            mesh.bone_indices.push(b.map(|v| v as u16));
-        }
+        push_attributes(mesh, layout, |slot| self.attr(slot, i));
     }
 
     /// A mesh with the positions and the attributes of `count` vertices (no indices yet).
@@ -199,31 +187,38 @@ fn name_at(res: &Resource, p: u64) -> Option<String> {
 fn read_shaders(res: &Resource, group: u64) -> Result<Vec<Shader>, ResourceError> {
     let mut shaders = Vec::new();
     for s in pointer_list(res, group + 0x08)? {
-        let mut shader = Shader { name_hash: res.u32(s + 0x28)?, ..Default::default() };
-        let params = ptr(res, s + 0x14)?;
-        let count = res.u32(s + 0x1C)?.min(128) as u64;
-        let types = ptr(res, s + 0x24)?;
-        let hashes = ptr(res, s + 0x34)?;
-        for p in 0..count {
-            if res.u8(types + p)? != 0 {
-                continue;
-            }
-            let data = ptr(res, params + p * 4)?;
-            if !valid(res, data) {
-                continue;
-            }
-            let Some(name) = ptr(res, data + 0x14).ok().filter(|&n| valid(res, n)).and_then(|n| name_at(res, n)) else {
-                continue;
-            };
-            let name = ytd::gta4_texture_name(&name).to_owned();
-            shader.samplers.push((res.u32(hashes + p * 4).unwrap_or(0), name.clone()));
-            if !shader.textures.contains(&name) {
-                shader.textures.push(name);
-            }
-        }
-        shaders.push(shader);
+        shaders.push(read_shader(res, s)?);
     }
     Ok(shaders)
+}
+
+fn read_shader(res: &Resource, s: u64) -> Result<Shader, ResourceError> {
+    let mut shader = Shader { name_hash: res.u32(s + 0x28)?, ..Default::default() };
+    let (params, count, types, hashes) = shader_params(res, s)?;
+    for p in 0..count {
+        if let Some(name) = texture_param(res, params + p * 4, types + p)? {
+            shader.add_sampler(res.u32(hashes + p * 4).unwrap_or(0), name);
+        }
+    }
+    Ok(shader)
+}
+
+/// Where a shader's parameters are: data pointers, count, types, name hashes.
+fn shader_params(res: &Resource, s: u64) -> Result<(u64, u64, u64, u64), ResourceError> {
+    Ok((ptr(res, s + 0x14)?, res.u32(s + 0x1C)?.min(128) as u64, ptr(res, s + 0x24)?, ptr(res, s + 0x34)?))
+}
+
+/// The texture of the parameter whose data pointer is at `param` and type at `kind`, if it is a set one.
+fn texture_param(res: &Resource, param: u64, kind: u64) -> Result<Option<String>, ResourceError> {
+    if res.u8(kind)? != 0 {
+        return Ok(None);
+    }
+    let data = ptr(res, param)?;
+    if !valid(res, data) {
+        return Ok(None);
+    }
+    let name = ptr(res, data + 0x14).ok().filter(|&n| valid(res, n)).and_then(|n| name_at(res, n));
+    Ok(name.map(|name| ytd::gta4_texture_name(&name).to_owned()))
 }
 
 /// Name of a shader (`gta_default`, `gta_spec`, …).
@@ -345,60 +340,6 @@ pub fn parse_wdd(res: &Resource) -> Result<Vec<(u32, Drawable)>, ResourceError> 
         out.push((hash, read_drawable(res, p)?));
     }
     Ok(out)
-}
-
-/// The name a fragment keeps for itself (`pack:/admiral` → `admiral`).
-pub fn fragment_name(res: &Resource) -> Option<String> {
-    let n = name_at(res, ptr(res, Resource::ROOT + 0xB0).ok()?)?;
-    Some(n.strip_prefix("pack:/").unwrap_or(&n).to_owned())
-}
-
-/// The collision bound of a fragment (`0xEC`, usually a composite with one
-/// part per breakable or moving piece), read with [`crate::wbn::parse_bound`].
-pub fn fragment_bound(res: &Resource) -> Option<u64> {
-    let at = ptr(res, Resource::ROOT + 0xEC).ok()?;
-    (valid(res, at) && matches!(res.u8(at + 0x04).ok()?, 0 | 1 | 3 | 4 | 10 | 12)).then_some(at)
-}
-
-/// A `.wft` file: the main drawable and the children that have meshes of
-/// their own (vehicle wheels, …), attached to bones of the main skeleton.
-pub fn parse_wft(res: &Resource) -> Result<Fragment, ResourceError> {
-    let root = Resource::ROOT;
-    let main = ptr(res, root + 0xB4)?;
-    if !valid(res, main) {
-        return Err(bad("fragment without a drawable"));
-    }
-    let mut drawable = read_drawable(res, main)?;
-    drawable.name = fragment_name(res).unwrap_or_default();
-    let mut fragment = Fragment { drawable, ..Default::default() };
-    let list = ptr(res, root + 0xD4)?;
-    let count = res.u8(root + 0x1F2)? as u64;
-    if !valid(res, list) {
-        return Ok(fragment);
-    }
-    for i in 0..count {
-        let c = ptr(res, list + i * 4)?;
-        if !valid(res, c) {
-            continue;
-        }
-        let d = ptr(res, c + 0x90)?;
-        if !valid(res, d) {
-            continue;
-        }
-        let mut child = read_drawable(res, d)?;
-        if child.meshes.is_empty() {
-            continue;
-        }
-        // Children (wheels) use the main drawable's shaders.
-        if child.shaders.is_empty() {
-            child.shaders = fragment.drawable.shaders.clone();
-            child.textures = fragment.drawable.textures.clone();
-        }
-        let bone = res.u16(c + 0x0E)? as usize;
-        let tag = fragment.drawable.skeleton.as_ref().and_then(|s| s.bones.get(bone)).map_or(0, |b| b.tag);
-        fragment.children.push(FragmentChild { bone_tag: tag, drawable: child });
-    }
-    Ok(fragment)
 }
 
 #[cfg(test)]

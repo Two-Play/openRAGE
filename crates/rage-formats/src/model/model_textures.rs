@@ -24,7 +24,7 @@ use rage_resource::{Resource, ResourceError};
 
 use crate::texture::Texture;
 use crate::ytd::{self, Layout};
-use crate::ytd_write::{Edit, EditResult, name_hash, write_fields};
+use crate::ytd_write::{Edit, EditResult, check_pixel_data, name_hash, write_fields};
 
 const SYSTEM_BASE: u64 = 0x5000_0000;
 const GRAPHICS_BASE: u64 = 0x6000_0000;
@@ -99,9 +99,7 @@ fn parse_dictionaries(
 fn check_edits(edits: &[Edit], enhanced: bool) -> Result<(), ResourceError> {
     for e in edits {
         if let Edit::Set(t) = e {
-            if t.expected_size().is_none_or(|n| n > t.data.len()) {
-                return Err(bad(format!("{}: pixel data is shorter than its format and size require", t.name)));
-            }
+            check_pixel_data(t)?;
             if !enhanced && t.format.to_d3d9().is_none() {
                 return Err(bad(format!("{}: {} is not available in GTA V Legacy", t.name, t.format.name())));
             }

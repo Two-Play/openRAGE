@@ -24,7 +24,7 @@ use rage_resource::{Resource, ResourceError};
 
 use crate::texture::Texture;
 use crate::ytd::{Layout, TextureDictionary};
-use crate::ytd_write::{Edit, EditResult, name_hash};
+use crate::ytd_write::{Edit, EditResult, check_pixel_data, find_texture, name_hash, overwrite_pixels};
 
 const SYSTEM_BASE: u32 = 0x5000_0000;
 const GRAPHICS_BASE: u32 = 0x6000_0000;
@@ -112,19 +112,13 @@ pub fn rebuild(res: &Resource, kind: u32, flags: u32, dict: &TextureDictionary) 
 fn check_edits(edits: &[Edit]) -> Result<(), ResourceError> {
     for e in edits {
         if let Edit::Set(t) = e {
-            if t.expected_size().is_none_or(|n| n > t.data.len()) {
-                return Err(bad(format!("{}: pixel data is shorter than its format and size require", t.name)));
-            }
+            check_pixel_data(t)?;
             if t.depth > 1 || t.format.to_d3d9().is_none() {
                 return Err(bad(format!("{}: {} textures cannot go into GTA IV", t.name, t.format.name())));
             }
         }
     }
     Ok(())
-}
-
-fn find_texture(dict: &TextureDictionary, name: &str) -> Option<usize> {
-    dict.textures.iter().position(|t| t.name.eq_ignore_ascii_case(name))
 }
 
 /// Overwrites pixel data where only same-shape replacements are asked for.
@@ -142,12 +136,7 @@ fn write_in_place(
     if !in_place {
         return Ok(None);
     }
-    let mut out = res.clone();
-    for e in edits {
-        let Edit::Set(t) = e else { unreachable!() };
-        let i = find_texture(dict, &t.name).expect("checked");
-        out.bytes_mut(dict.stored[i].data_ptr, t.data.len())?.copy_from_slice(&t.data);
-    }
+    let out = overwrite_pixels(res, dict, edits)?;
     let file = rage_resource::write_rsc5(kind, flags, &out.system, &out.graphics)?;
     Ok(Some(EditResult { file, in_place: true, replaced: edits.len(), added: 0, removed: 0 }))
 }
