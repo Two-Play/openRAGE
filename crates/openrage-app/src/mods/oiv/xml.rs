@@ -133,46 +133,65 @@ pub fn select<'a>(doc: &'a Document<'a>, xpath: &str) -> Result<Vec<Node<'a, 'a>
             descendant = true; // `//`
             continue;
         }
-        let (name, preds) = match step.find('[') {
-            Some(i) => (&step[..i], &step[i..]),
-            None => (step, ""),
-        };
-        let mut predicates = Vec::new();
-        let mut rest = preds;
-        while let Some(stripped) = rest.strip_prefix('[') {
-            let close = closing_bracket(stripped).context("unbalanced [ ] in XPath")?;
-            predicates.push(&stripped[..close]);
-            rest = &stripped[close + 1..];
-        }
-        let mut next: Vec<Node<'a, 'a>> = Vec::new();
-        for ctx in &current {
-            let mut matches: Vec<Node<'a, 'a>> = match name {
-                "." => vec![*ctx],
-                ".." => ctx.parent().into_iter().filter(|p| p.is_element() || p.is_root()).collect(),
-                _ => {
-                    let pool: Vec<Node<'a, 'a>> = if descendant {
-                        ctx.descendants().filter(|d| d.id() != ctx.id()).collect()
-                    } else {
-                        ctx.children().collect()
-                    };
-                    pool.into_iter()
-                        .filter(|n| n.is_element() && (name == "*" || n.tag_name().name() == name))
-                        .collect()
-                }
-            };
-            for p in &predicates {
-                matches = apply_predicate(matches, p)?;
-            }
-            for m in matches {
-                if !next.iter().any(|x| x.id() == m.id()) {
-                    next.push(m);
-                }
-            }
-        }
-        current = next;
+        let (name, predicates) = parse_step(step)?;
+        current = select_step(&current, name, &predicates, descendant)?;
         descendant = false;
     }
     Ok(current.into_iter().filter(|n| n.is_element()).collect())
+}
+
+/// A step's node test and the predicates in its brackets.
+fn parse_step(step: &str) -> Result<(&str, Vec<&str>)> {
+    let (name, preds) = match step.find('[') {
+        Some(i) => (&step[..i], &step[i..]),
+        None => (step, ""),
+    };
+    let mut predicates = Vec::new();
+    let mut rest = preds;
+    while let Some(stripped) = rest.strip_prefix('[') {
+        let close = closing_bracket(stripped).context("unbalanced [ ] in XPath")?;
+        predicates.push(&stripped[..close]);
+        rest = &stripped[close + 1..];
+    }
+    Ok((name, predicates))
+}
+
+/// The nodes one step selects from each node of `current`, each once, in order.
+fn select_step<'a>(
+    current: &[Node<'a, 'a>],
+    name: &str,
+    predicates: &[&str],
+    descendant: bool,
+) -> Result<Vec<Node<'a, 'a>>> {
+    let mut next: Vec<Node<'a, 'a>> = Vec::new();
+    for ctx in current {
+        let mut matches = step_matches(*ctx, name, descendant);
+        for p in predicates {
+            matches = apply_predicate(matches, p)?;
+        }
+        for m in matches {
+            if !next.iter().any(|x| x.id() == m.id()) {
+                next.push(m);
+            }
+        }
+    }
+    Ok(next)
+}
+
+/// The nodes a step's node test (`.`, `..`, `*` or a name) matches from `ctx`.
+fn step_matches<'a>(ctx: Node<'a, 'a>, name: &str, descendant: bool) -> Vec<Node<'a, 'a>> {
+    match name {
+        "." => vec![ctx],
+        ".." => ctx.parent().into_iter().filter(|p| p.is_element() || p.is_root()).collect(),
+        _ => named_elements(ctx, name, descendant),
+    }
+}
+
+/// The child (or descendant) elements of `ctx` called `name` (any for `*`).
+fn named_elements<'a>(ctx: Node<'a, 'a>, name: &str, descendant: bool) -> Vec<Node<'a, 'a>> {
+    let pool: Vec<Node<'a, 'a>> =
+        if descendant { ctx.descendants().filter(|d| d.id() != ctx.id()).collect() } else { ctx.children().collect() };
+    pool.into_iter().filter(|n| n.is_element() && (name == "*" || n.tag_name().name() == name)).collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -236,98 +255,121 @@ fn child_indent(text: &str, node: Node<'_, '_>) -> String {
 /// Applies one XML command and returns the new text.
 pub fn apply(text: &str, cmd: &XmlCmd) -> Result<String> {
     let doc = Document::parse(text).context("the target file is not valid XML")?;
+    let node = target(&doc, cmd)?;
+    let out = match cmd {
+        XmlCmd::Add { append, content, .. } => add(text, node, *append, content),
+        XmlCmd::Replace { content, .. } => replace(text, node, content),
+        XmlCmd::Remove { .. } => remove(text, node),
+    };
+    Document::parse(&out).context("the edit would produce invalid XML")?;
+    Ok(out)
+}
+
+/// The first node the command's XPath selects.
+fn target<'a>(doc: &'a Document<'a>, cmd: &XmlCmd) -> Result<Node<'a, 'a>> {
     let xpath = match cmd {
         XmlCmd::Add { xpath, .. } | XmlCmd::Replace { xpath, .. } | XmlCmd::Remove { xpath } => xpath,
     };
-    let node = *select(&doc, xpath)?.first().with_context(|| format!("XPath {xpath} selects nothing"))?;
-    let nl = newline(text);
-    let range = node.range();
-    let own_indent = leading_indent(text, range.start).unwrap_or("").to_owned();
-    let mut out = String::with_capacity(text.len() + 256);
-    match cmd {
-        XmlCmd::Add { append, content, .. } => match append {
-            Append::First | Append::Last => {
-                let ci = child_indent(text, node);
-                let (tag_end, self_closing) = start_tag_end(text, node);
-                let block = indent_block(content, &ci, nl);
-                if self_closing {
-                    // <Paths/> → <Paths>…</Paths>
-                    let slash = text[..tag_end - 1].rfind('/').unwrap_or(tag_end - 2);
-                    out.push_str(text[..slash].trim_end());
-                    out.push('>');
-                    out.push_str(&format!("{nl}{block}{nl}{own_indent}</{}>", node.tag_name().name()));
-                    out.push_str(&text[tag_end..]);
-                } else if *append == Append::First {
-                    out.push_str(&text[..tag_end]);
-                    out.push_str(&format!("{nl}{block}"));
-                    out.push_str(&text[tag_end..]);
-                } else {
-                    let close = text[..range.end].rfind("</").unwrap_or(range.end);
-                    match leading_indent(text, close) {
-                        Some(_) => {
-                            let ls = line_start(text, close);
-                            out.push_str(&text[..ls]);
-                            out.push_str(&format!("{block}{nl}"));
-                            out.push_str(&text[ls..]);
-                        }
-                        None => {
-                            out.push_str(&text[..close]);
-                            out.push_str(&format!("{nl}{block}{nl}{own_indent}"));
-                            out.push_str(&text[close..]);
-                        }
-                    }
-                }
-            }
-            Append::Before => match leading_indent(text, range.start) {
-                Some(ind) => {
-                    let ls = line_start(text, range.start);
-                    out.push_str(&text[..ls]);
-                    out.push_str(&format!("{}{nl}", indent_block(content, ind, nl)));
-                    out.push_str(&text[ls..]);
-                }
-                None => {
-                    out.push_str(&text[..range.start]);
-                    out.push_str(content);
-                    out.push_str(&text[range.start..]);
-                }
-            },
-            Append::After => {
-                let rest = &text[range.end..];
-                let eol = rest.find('\n').map(|i| range.end + i + 1);
-                match eol.filter(|&e| text[range.end..e].trim().is_empty()) {
-                    Some(e) => {
-                        out.push_str(&text[..e]);
-                        out.push_str(&format!("{}{nl}", indent_block(content, &own_indent, nl)));
-                        out.push_str(&text[e..]);
-                    }
-                    None => {
-                        out.push_str(&text[..range.end]);
-                        out.push_str(content);
-                        out.push_str(&text[range.end..]);
-                    }
-                }
-            }
-        },
-        XmlCmd::Replace { content, .. } => {
-            let block = indent_block(content, &own_indent, nl);
-            out.push_str(&text[..range.start]);
-            out.push_str(block.trim_start());
-            out.push_str(&text[range.end..]);
-        }
-        XmlCmd::Remove { .. } => {
-            let rest = &text[range.end..];
-            let eol = rest.find('\n').map(|i| range.end + i + 1).unwrap_or(text.len());
-            if leading_indent(text, range.start).is_some() && text[range.end..eol].trim().is_empty() {
-                out.push_str(&text[..line_start(text, range.start)]);
-                out.push_str(&text[eol..]);
-            } else {
-                out.push_str(&text[..range.start]);
-                out.push_str(&text[range.end..]);
-            }
-        }
+    Ok(*select(doc, xpath)?.first().with_context(|| format!("XPath {xpath} selects nothing"))?)
+}
+
+/// `head`, then `mid`, then `tail`: the text with an edit in place.
+fn splice(head: &str, mid: &str, tail: &str) -> String {
+    let mut out = String::with_capacity(head.len() + mid.len() + tail.len());
+    out.push_str(head);
+    out.push_str(mid);
+    out.push_str(tail);
+    out
+}
+
+/// Indentation of the line `node` starts on (empty when something precedes it there).
+fn own_indent(text: &str, node: Node<'_, '_>) -> String {
+    leading_indent(text, node.range().start).unwrap_or("").to_owned()
+}
+
+fn add(text: &str, node: Node<'_, '_>, append: Append, content: &str) -> String {
+    match append {
+        Append::First | Append::Last => add_inside(text, node, append, content),
+        Append::Before => add_before(text, node, content),
+        Append::After => add_after(text, node, content),
     }
-    Document::parse(&out).context("the edit would produce invalid XML")?;
-    Ok(out)
+}
+
+/// `content` as the first or last children of `node`.
+fn add_inside(text: &str, node: Node<'_, '_>, append: Append, content: &str) -> String {
+    let nl = newline(text);
+    let own_indent = own_indent(text, node);
+    let ci = child_indent(text, node);
+    let (tag_end, self_closing) = start_tag_end(text, node);
+    let block = indent_block(content, &ci, nl);
+    if self_closing {
+        // <Paths/> → <Paths>…</Paths>
+        let slash = text[..tag_end - 1].rfind('/').unwrap_or(tag_end - 2);
+        let mid = format!(">{nl}{block}{nl}{own_indent}</{}>", node.tag_name().name());
+        splice(text[..slash].trim_end(), &mid, &text[tag_end..])
+    } else if append == Append::First {
+        splice(&text[..tag_end], &format!("{nl}{block}"), &text[tag_end..])
+    } else {
+        add_last(text, node, &block, &own_indent)
+    }
+}
+
+/// The indented `block` before the end tag of `node`.
+fn add_last(text: &str, node: Node<'_, '_>, block: &str, own_indent: &str) -> String {
+    let nl = newline(text);
+    let end = node.range().end;
+    let close = text[..end].rfind("</").unwrap_or(end);
+    match leading_indent(text, close) {
+        Some(_) => {
+            let ls = line_start(text, close);
+            splice(&text[..ls], &format!("{block}{nl}"), &text[ls..])
+        }
+        None => splice(&text[..close], &format!("{nl}{block}{nl}{own_indent}"), &text[close..]),
+    }
+}
+
+/// `content` before `node`: on its own lines when `node` starts a line.
+fn add_before(text: &str, node: Node<'_, '_>, content: &str) -> String {
+    let nl = newline(text);
+    let start = node.range().start;
+    match leading_indent(text, start) {
+        Some(ind) => {
+            let ls = line_start(text, start);
+            splice(&text[..ls], &format!("{}{nl}", indent_block(content, ind, nl)), &text[ls..])
+        }
+        None => splice(&text[..start], content, &text[start..]),
+    }
+}
+
+/// `content` after `node`: on its own lines when `node` ends a line.
+fn add_after(text: &str, node: Node<'_, '_>, content: &str) -> String {
+    let nl = newline(text);
+    let end = node.range().end;
+    let eol = text[end..].find('\n').map(|i| end + i + 1);
+    match eol.filter(|&e| text[end..e].trim().is_empty()) {
+        Some(e) => {
+            let block = indent_block(content, &own_indent(text, node), nl);
+            splice(&text[..e], &format!("{block}{nl}"), &text[e..])
+        }
+        None => splice(&text[..end], content, &text[end..]),
+    }
+}
+
+fn replace(text: &str, node: Node<'_, '_>, content: &str) -> String {
+    let range = node.range();
+    let block = indent_block(content, &own_indent(text, node), newline(text));
+    splice(&text[..range.start], block.trim_start(), &text[range.end..])
+}
+
+/// `text` without `node`, and without its line when nothing else is on it.
+fn remove(text: &str, node: Node<'_, '_>) -> String {
+    let range = node.range();
+    let eol = text[range.end..].find('\n').map(|i| range.end + i + 1).unwrap_or(text.len());
+    if leading_indent(text, range.start).is_some() && text[range.end..eol].trim().is_empty() {
+        splice(&text[..line_start(text, range.start)], "", &text[eol..])
+    } else {
+        splice(&text[..range.start], "", &text[range.end..])
+    }
 }
 
 #[cfg(test)]

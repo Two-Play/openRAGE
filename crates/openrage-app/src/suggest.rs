@@ -17,7 +17,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use rage_crypto::GtaVKeys;
 use rage_formats::clip::{Animation, ClipDictionary, TRACK_BONE_ROTATION, TRACK_BONE_SCALE, TRACK_BONE_TRANSLATION};
 use rage_formats::drawable;
-use rage_rpf::vfs::Node;
+
+mod skeleton;
 
 /// What an animation moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -535,52 +536,16 @@ pub fn skeleton_tags(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) 
     if let Some(hit) = cache.lock().ok()?.get(vpath) {
         return hit.clone();
     }
-    let load = || -> Option<drawable::Skeleton> {
-        let (node, _) = rage_mods::resolve(game_dir, vpath, keys).ok()?;
-        if let Node::Rpf8File(rpf, i) = node {
-            return rdr2_skeleton(&rpf, i);
-        }
-        let Node::ArchiveFile(rpf, id) = node else { return None };
-        let res = rpf.read_resource(id).ok()?;
-        let lower = vpath.to_ascii_lowercase();
-        if lower.ends_with(".yft") {
-            return drawable::parse_fragment(&res).ok()?.drawable.skeleton;
-        }
-        if lower.ends_with(".ydr") {
-            return drawable::parse_ydr(&res).ok()?.skeleton;
-        }
-        let own = drawable::parse_ydd(&res).ok()?.into_iter().find_map(|(_, d)| d.skeleton);
-        own.or_else(|| {
-            let dir = rpf.entry(id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
-            let tid = rpf.find_child(dir, &format!("{}.yft", model_stem(vpath)))?;
-            drawable::parse_fragment(&rpf.read_resource(tid).ok()?).ok()?.drawable.skeleton
-        })
-    };
-    let tags = load().map(|s| Arc::new(s.bones.iter().map(|b| b.tag).filter(|&t| t != 0).collect()));
+    let tags = skeleton::load(game_dir, keys, vpath).map(bone_tags);
     if let Ok(mut c) = cache.lock() {
         c.insert(vpath.to_owned(), tags.clone());
     }
     tags
 }
 
-/// The skeleton of an RDR2 model: a fragment's, a drawable's, a drawable
-/// dictionary's own or its ped's base skeleton, or a ped's (outfit file).
-fn rdr2_skeleton(rpf: &rage_rpf::Rpf8, i: usize) -> Option<drawable::Skeleton> {
-    let full = rpf.entry_name(i);
-    let stem = model_stem(&full);
-    if crate::models::is_rdr2_ped_file(&full, rpf.display_name()) {
-        return crate::models::rdr2_ped_skeleton(&crate::rdr2::game_folder(rpf.path())?, &stem);
-    }
-    let res = rpf.read_resource(rpf.entries()?.get(i)?).ok()?;
-    let lower = full.to_ascii_lowercase();
-    if lower.ends_with(".yft") {
-        return drawable::parse_fragment_rdr2(&res).ok()?.drawable.skeleton;
-    }
-    if lower.ends_with(".ydr") {
-        return drawable::parse_ydr_rdr2(&res).ok()?.skeleton;
-    }
-    let own = drawable::parse_ydd_rdr2(&res).ok()?.into_iter().find_map(|(_, d)| d.skeleton);
-    own.or_else(|| crate::models::rdr2_base_skeleton(rpf, &stem))
+/// The tags of a skeleton's bones (0, no tag, left out).
+fn bone_tags(skeleton: drawable::Skeleton) -> Arc<HashSet<u16>> {
+    Arc::new(skeleton.bones.iter().map(|b| b.tag).filter(|&t| t != 0).collect())
 }
 
 /// RDR2's peds and animals as candidates: their outfit files

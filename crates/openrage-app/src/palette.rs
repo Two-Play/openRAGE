@@ -22,8 +22,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rage_formats::drawable::{Drawable, Mesh, Shader, param};
-use rage_formats::texture::{Format, Texture};
+#[cfg(test)]
+use rage_formats::texture::Format;
+use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
+
+mod bake;
+use bake::{Bake, ensure_baked};
 
 /// Vehicle colour variations.
 pub const CARVARIATIONS: &str = "packs_0.rpf/packs/base/data/carvariations.ymt";
@@ -295,8 +300,21 @@ fn bake_shader(
     baked: &mut Vec<Texture>,
 ) -> Option<u16> {
     let kind = kinds.get(shader as usize)?.as_ref()?;
-    let original = d.shaders.get(shader as usize)?;
-    let shade_name = original.sampler(param::LYR0_DIFFUSE_TEX)?.to_owned();
+    let shade_name = d.shaders.get(shader as usize)?.sampler(param::LYR0_DIFFUSE_TEX)?.to_owned();
+    let (palette_name, new_name) = baked_name(kind, &shade_name, slot, vehicle_slots)?;
+    let bake = Bake { kind, slot, vehicle_slots, shade_name: &shade_name, palette_name: &palette_name };
+    ensure_baked(baked, d.textures.as_ref(), external, &bake, &new_name)?;
+    shader_using(d, shader, new_name)
+}
+
+/// The palette's name and the name of the texture baked from `shade_name` for
+/// `slot` (`None` when a vehicle has no such slot).
+fn baked_name(
+    kind: &Kind,
+    shade_name: &str,
+    slot: u8,
+    vehicle_slots: Option<&Vec<VehicleSlot>>,
+) -> Option<(String, String)> {
     let (palette_name, tag) = match kind {
         Kind::Vehicle { palette } => {
             let s = vehicle_slots?.get(slot as usize)?;
@@ -305,36 +323,17 @@ fn bake_shader(
         Kind::Tint { palette } => (palette.clone(), slot.to_string()),
     };
     let new_name = format!("{shade_name}+{palette_name}#{tag}");
-    if !baked.iter().any(|t| t.name == new_name) {
-        let find = |name: &str| {
-            let f = |t: &TextureDictionary| t.textures.iter().find(|x| x.name.eq_ignore_ascii_case(name)).cloned();
-            d.textures.as_ref().and_then(f).or_else(|| external.iter().find_map(|(_, t)| f(t)))
-        };
-        let shade = find(&shade_name)?;
-        let palette = find(&palette_name)?;
-        let (rgba, pal) = (shade.to_rgba()?, palette.to_rgba()?);
-        let (w, h) = (palette.width.max(1) as usize, palette.height.max(1) as usize);
-        let data = match kind {
-            Kind::Vehicle { .. } => bake_vehicle(&rgba, &pal, w, h, *vehicle_slots?.get(slot as usize)?),
-            Kind::Tint { .. } => bake_tint(&rgba, palette_at(&pal, w, h, 0, slot as f32)),
-        };
-        baked.push(Texture {
-            name: new_name.clone(),
-            width: shade.width.max(1),
-            height: shade.height.max(1),
-            depth: 1,
-            levels: 1,
-            format: Format::R8G8B8A8_UNORM,
-            dimension: shade.dimension,
-            usage: shade.usage,
-            data,
-        });
-    }
+    Some((palette_name, new_name))
+}
+
+/// The index of the shader that uses the baked texture `new_name`: an existing
+/// one, else a new copy of shader `shader` with it.
+fn shader_using(d: &mut Drawable, shader: u16, new_name: String) -> Option<u16> {
     // Slots with the same colours share one copy.
     if let Some(i) = d.shaders.iter().position(|s| s.sampler(param::LYR0_DIFFUSE_TEX) == Some(new_name.as_str())) {
         return u16::try_from(i).ok();
     }
-    let mut copy = original.clone();
+    let mut copy = d.shaders.get(shader as usize)?.clone();
     for (h, t) in copy.samplers.iter_mut() {
         if *h == param::LYR0_DIFFUSE_TEX {
             *t = new_name.clone();

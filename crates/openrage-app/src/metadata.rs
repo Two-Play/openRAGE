@@ -69,32 +69,49 @@ pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
 
 fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
     if data.starts_with(b"RSC7") {
-        let res = Resource::from_rsc7(data)?;
-        if !rage_formats::meta::is_meta(res.version) {
-            bail!("resource version {} is not a meta file", res.version);
-        }
-        return from_resource(&res);
+        return from_meta_resource(&Resource::from_rsc7(data)?);
     }
     if rage_formats::psin::is_psin(data) {
-        let psin = rage_formats::psin::parse(data)?;
-        let (text, errors) = psin.to_xml();
-        return Ok(Xml { text, encoding: Encoding::Pso, root: Some(psin.root_type()), errors });
+        return from_psin(data);
     }
     if rage_formats::pso::is_pso(data) {
-        let pso = if rdr2 { rage_formats::pso::parse_rdr2(data)? } else { rage_formats::pso::parse(data)? };
-        let (text, errors) = pso.to_xml();
-        return Ok(Xml { text, encoding: Encoding::Pso, root: pso.root_type(), errors });
+        return from_pso(data, rdr2);
     }
     if rage_formats::rbf::is_rbf(data) {
         let (text, errors, root) = rage_formats::rbf::to_xml(data)?;
         return Ok(Xml { text, encoding: Encoding::Rbf, root: Some(root), errors });
     }
-    let start = data.iter().position(|b| !b.is_ascii_whitespace() && *b != 0xEF && *b != 0xBB && *b != 0xBF);
-    if start.is_some_and(|s| data[s] == b'<') {
+    if is_xml_text(data) {
         let text = String::from_utf8_lossy(data).into_owned();
         return Ok(Xml { text, encoding: Encoding::Text, root: None, errors: Vec::new() });
     }
     bail!("unknown metadata encoding")
+}
+
+fn from_psin(data: &[u8]) -> Result<Xml> {
+    let psin = rage_formats::psin::parse(data)?;
+    let (text, errors) = psin.to_xml();
+    Ok(Xml { text, encoding: Encoding::Pso, root: Some(psin.root_type()), errors })
+}
+
+fn from_pso(data: &[u8], rdr2: bool) -> Result<Xml> {
+    let pso = if rdr2 { rage_formats::pso::parse_rdr2(data)? } else { rage_formats::pso::parse(data)? };
+    let (text, errors) = pso.to_xml();
+    Ok(Xml { text, encoding: Encoding::Pso, root: pso.root_type(), errors })
+}
+
+/// Whether the data starts with `<`, after white space and a byte order mark.
+fn is_xml_text(data: &[u8]) -> bool {
+    let start = data.iter().position(|b| !b.is_ascii_whitespace() && *b != 0xEF && *b != 0xBB && *b != 0xBF);
+    start.is_some_and(|s| data[s] == b'<')
+}
+
+/// Converts a resource that must be a meta resource.
+fn from_meta_resource(res: &Resource) -> Result<Xml> {
+    if !rage_formats::meta::is_meta(res.version) {
+        bail!("resource version {} is not a meta file", res.version);
+    }
+    from_resource(res)
 }
 
 /// Converts a meta resource (already decompressed).
@@ -108,11 +125,7 @@ pub fn from_resource(res: &Resource) -> Result<Xml> {
 pub fn from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
     if entry.is_resource {
-        let res = rpf.read_resource(entry)?;
-        if !rage_formats::meta::is_meta(res.version) {
-            bail!("resource version {} is not a meta file", res.version);
-        }
-        return from_resource(&res);
+        return from_meta_resource(&rpf.read_resource(entry)?);
     }
     from_bytes_rdr2(&rpf.read(entry)?)
 }
