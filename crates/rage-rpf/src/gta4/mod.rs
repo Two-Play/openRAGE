@@ -14,6 +14,7 @@
 //! stored as RSC5 files and are returned exactly as stored, which is also the
 //! form OpenIV exports.
 
+mod commit;
 mod img;
 pub mod img_editor;
 pub mod rpf_editor;

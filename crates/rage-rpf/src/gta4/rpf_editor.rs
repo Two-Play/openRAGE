@@ -16,13 +16,14 @@
 //! RPF3 (audio) stores name hashes instead of names; its entries are named by
 //! eight hex digits (`061b65da`), and new ones must be too.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use rage_core::io::read_exact_at;
 use rage_crypto::Gta4Key;
 
+use super::commit::{corrupt, keeping_backup, open_for_edit, padded_len, read_backup, write_padded};
 use crate::word;
 use crate::{Backup, CommitStats, RpfError};
 
@@ -90,10 +91,6 @@ struct Package {
     root: Node,
     data_key: Option<Gta4Key>,
     toc_key: Option<Gta4Key>,
-}
-
-fn corrupt(path: &Path, reason: impl Into<String>) -> RpfError {
-    RpfError::CorruptToc { archive: path.display().to_string(), reason: reason.into() }
 }
 
 /// Whether two entry names mean the same entry: RPF3 compares name hashes
@@ -347,11 +344,6 @@ fn plan_placement(pkg: &Package, file: &File, stats: &mut CommitStats) -> Result
     Ok((toc_len, placed))
 }
 
-/// The bytes a file takes up in the package: whole blocks, at least one.
-fn padded_len(len: usize) -> u64 {
-    (len as u64).div_ceil(BLOCK).max(1) * BLOCK
-}
-
 /// The offset of every file (appended ones from `end` on) and the new end.
 fn assign_offsets(placed: &Placed, mut end: u64) -> Result<(Vec<u64>, u64), RpfError> {
     let mut offsets = Vec::with_capacity(placed.len());
@@ -381,11 +373,7 @@ fn write_placed(
 ) -> Result<(), RpfError> {
     for ((_, bytes), offset) in placed.iter_mut().zip(offsets) {
         let Some(bytes) = bytes.take() else { continue };
-        file.seek(SeekFrom::Start(*offset))?;
-        file.write_all(&bytes)?;
-        let padded = padded_len(bytes.len());
-        file.write_all(&vec![0u8; (padded - bytes.len() as u64) as usize])?;
-        stats.appended += padded;
+        stats.appended += write_padded(file, *offset, &bytes)?;
     }
     Ok(())
 }
@@ -425,8 +413,7 @@ pub fn commit_rpf_with(
 
 /// The file opened for writing, its length and its table.
 fn open_package(path: &Path, key: Option<&Gta4Key>) -> Result<(File, u64, Package), RpfError> {
-    let file = OpenOptions::new().read(true).write(true).open(path)?;
-    let old_len = file.metadata()?.len();
+    let (file, old_len) = open_for_edit(path)?;
     let pkg = read_package(&file, path, key)?;
     Ok((file, old_len, pkg))
 }
@@ -453,9 +440,7 @@ fn take_backup(
     before: &mut dyn FnMut(&Backup) -> Result<(), RpfError>,
 ) -> Result<(), RpfError> {
     let (old_len, new_len, region_len) = lens;
-    let mut region = vec![0u8; region_len as usize];
-    read_exact_at(file, &mut region, 0)?;
-    before(&Backup { old_len, new_len, region })
+    before(&read_backup(file, old_len, new_len, region_len)?)
 }
 
 /// Encrypts the table if the package does, writes it with the header (`sizes` are the table
@@ -481,12 +466,7 @@ fn write_head_and_toc(
 
 /// Like [`commit_rpf_with`], returning the backup.
 pub fn commit_rpf(path: &Path, key: Option<&Gta4Key>, edits: &[RpfEdit]) -> Result<(Backup, CommitStats), RpfError> {
-    let mut taken = None;
-    let stats = commit_rpf_with(path, key, edits, &mut |b| {
-        taken = Some(b.clone());
-        Ok(())
-    })?;
-    Ok((taken.expect("backup taken"), stats))
+    keeping_backup(|before| commit_rpf_with(path, key, edits, before))
 }
 
 #[cfg(test)]
