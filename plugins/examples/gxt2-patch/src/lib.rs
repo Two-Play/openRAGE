@@ -116,29 +116,36 @@ fn parse_oxt(text: &str) -> Result<Vec<(u32, String)>, String> {
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.trim_start_matches('\u{feff}');
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed == "{"
-            || trimmed == "}"
-            || trimmed.starts_with("Version ")
-            || trimmed.starts_with('#')
-            || trimmed.starts_with("//")
-        {
+        if is_skipped(line.trim()) {
             continue;
         }
         let (label, value) = line
             .split_once(" = ")
             .or_else(|| line.split_once('='))
             .ok_or_else(|| format!("line {}: expected `label = text`", n + 1))?;
-        let label = label.trim();
-        let hash = match label.strip_prefix("0x").or_else(|| label.strip_prefix("0X")) {
-            Some(hex) => u32::from_str_radix(hex, 16).map_err(|_| format!("line {}: bad hash {label}", n + 1))?,
-            None if !label.is_empty() => joaat(label),
-            None => return Err(format!("line {}: empty label", n + 1)),
-        };
-        out.push((hash, unescape(value)));
+        out.push((label_hash(label.trim(), n)?, unescape(value)));
     }
     Ok(out)
+}
+
+/// Blank lines, braces, the `Version` line and comments carry no entry.
+fn is_skipped(trimmed: &str) -> bool {
+    trimmed.is_empty()
+        || trimmed == "{"
+        || trimmed == "}"
+        || trimmed.starts_with("Version ")
+        || trimmed.starts_with('#')
+        || trimmed.starts_with("//")
+}
+
+/// The hash of a label: written out as `0x…`, or the hash of its name.
+/// `n` is the zero-based line number for the error text.
+fn label_hash(label: &str, n: usize) -> Result<u32, String> {
+    Ok(match label.strip_prefix("0x").or_else(|| label.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16).map_err(|_| format!("line {}: bad hash {label}", n + 1))?,
+        None if !label.is_empty() => joaat(label),
+        None => return Err(format!("line {}: empty label", n + 1)),
+    })
 }
 
 fn unescape(text: &str) -> String {
