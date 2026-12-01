@@ -26,6 +26,9 @@ use rage_crypto::Gta4Key;
 use crate::word;
 use crate::{Backup, CommitStats, RpfError};
 
+mod read;
+use read::read_package;
+
 const TOC_OFFSET: u64 = 0x800;
 const BLOCK: u64 = 2048;
 const MAX_TOC: usize = 64 << 20;
@@ -97,75 +100,6 @@ fn corrupt(path: &Path, reason: impl Into<String>) -> RpfError {
 /// (a name and its hash match), RPF2 names ignoring ASCII case.
 fn same_name(rpf3: bool, a: &str, b: &str) -> bool {
     if rpf3 { crate::gta4::audio_hash(a) == crate::gta4::audio_hash(b) } else { a.eq_ignore_ascii_case(b) }
-}
-
-fn read_package(file: &File, path: &Path, key: Option<&Gta4Key>) -> Result<Package, RpfError> {
-    let mut head = [0u8; 24];
-    read_exact_at(file, &mut head, 0)?;
-    let rpf3 = match &head[..4] {
-        b"RPF2" => false,
-        b"RPF3" => true,
-        _ => return Err(corrupt(path, "not an RPF2 or RPF3 package")),
-    };
-    let toc_len = word(&head, 4) as usize;
-    let count = word(&head, 8) as usize;
-    if count == 0 || toc_len > MAX_TOC || toc_len < count * 16 || !toc_len.is_multiple_of(16) {
-        return Err(corrupt(path, format!("{count} entries in a {toc_len}-byte table")));
-    }
-    let need = || key.cloned().ok_or_else(|| RpfError::KeysRequired(path.display().to_string()));
-    let toc_key = if word(&head, 16) != 0 { Some(need()?) } else { None };
-    let data_key = if !rpf3 && word(&head, 20) != 0 { Some(need()?) } else { None };
-    let mut toc = vec![0u8; toc_len];
-    read_exact_at(file, &mut toc, TOC_OFFSET)?;
-    if let Some(k) = &toc_key {
-        k.decrypt(&mut toc);
-    }
-    let names = &toc[count * 16..];
-    let name_of = |i: usize| -> String {
-        let w0 = word(&toc, i * 16);
-        if rpf3 {
-            return format!("{w0:08x}");
-        }
-        let rest = names.get(w0 as usize..).unwrap_or_default();
-        let end = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
-        String::from_utf8_lossy(&rest[..end]).into_owned()
-    };
-    fn build(
-        i: usize,
-        depth: usize,
-        toc: &[u8],
-        count: usize,
-        name_of: &dyn Fn(usize) -> String,
-        path: &Path,
-    ) -> Result<Node, RpfError> {
-        if depth > 64 {
-            return Err(corrupt(path, "folders nested too deeply"));
-        }
-        let e = &toc[i * 16..i * 16 + 16];
-        let (w1, w2, w3) = (word(e, 4), word(e, 8), word(e, 12));
-        let kind = if w2 & 0x8000_0000 != 0 {
-            let first = (w2 & 0x7FFF_FFFF) as usize;
-            let n = (w3 & 0x3FFF_FFFF) as usize;
-            if first <= i || first + n > count {
-                return Err(corrupt(path, format!("folder {i} lists entries {first}..{}", first + n)));
-            }
-            let children =
-                (first..first + n).map(|c| build(c, depth + 1, toc, count, name_of, path)).collect::<Result<_, _>>()?;
-            Kind::Dir { children, w1, flags: w3 & 0xC000_0000 }
-        } else if w3 & 0xC000_0000 == 0xC000_0000 {
-            let offset = (w2 & 0x7FFF_FF00) as u64;
-            Kind::File { w1, w3, kind_byte: Some(w2 as u8), data: Data::Archive { offset, stored: w1 as u64 } }
-        } else {
-            let stored = (w3 & 0xBFFF_FFFF) as u64;
-            Kind::File { w1, w3, kind_byte: None, data: Data::Archive { offset: w2 as u64, stored } }
-        };
-        Ok(Node { name: if i == 0 { name_of(0) } else { name_of(i) }, kind })
-    }
-    let root = build(0, 0, &toc, count, &name_of, path)?;
-    if !matches!(root.kind, Kind::Dir { .. }) {
-        return Err(corrupt(path, "the first entry is not a folder"));
-    }
-    Ok(Package { rpf3, head, toc_len, toc, root, data_key, toc_key })
 }
 
 /// Sort key of a child: RPF2 by lowercase name, RPF3 by name hash.

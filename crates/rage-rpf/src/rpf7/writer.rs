@@ -215,39 +215,59 @@ impl ArchiveWriter {
     pub fn write_to<W: Write>(&self, out: &mut W) -> Result<u64, RpfError> {
         let items: Vec<&(String, Item)> = self.entries.values().collect();
         let metas: Vec<Meta> = items.iter().map(|(p, it)| it.meta(p)).collect::<Result<_, _>>()?;
-        let mut files: Vec<TocFile<'_>> =
-            items.iter().zip(&metas).map(|((p, _), m)| TocFile { path: p, meta: *m, block: 0 }).collect();
-        // First pass: table size and data order; second pass: real offsets.
-        let (probe, order) = toc::build(&files, &[])?;
-        let mut cursor = (probe.len() as u64).div_ceil(BLOCK) * BLOCK;
-        for &fi in &order {
-            files[fi].block = (cursor / BLOCK) as u32;
-            cursor += (files[fi].meta.len() as u64).div_ceil(BLOCK) * BLOCK;
-        }
-        let (mut header, _) = toc::build(&files, &[])?;
-        header.resize((header.len() as u64).div_ceil(BLOCK) as usize * BLOCK as usize, 0);
-
-        let mut written = 0u64;
-        let mut put = |out: &mut W, bytes: &[u8]| -> Result<(), RpfError> {
-            out.write_all(bytes)?;
-            written += bytes.len() as u64;
-            Ok(())
-        };
-        put(out, &header)?;
-        let zeros = [0u8; BLOCK as usize];
+        let (header, order) = layout(&items, &metas)?;
+        let mut sink = Counting { out, written: 0 };
+        sink.put(&header)?;
         for fi in order {
-            let bytes = items[fi].1.bytes()?;
-            if let Meta::Resource { len, .. } = metas[fi] {
-                let mut h = bytes[..16].to_vec();
-                toc::patch_large_resource_header(&mut h, len);
-                put(out, &h)?;
-                put(out, &bytes[16..])?;
-            } else {
-                put(out, &bytes)?;
-            }
-            let pad = (BLOCK as usize - bytes.len() % BLOCK as usize) % BLOCK as usize;
-            put(out, &zeros[..pad])?;
+            sink.put_entry(&items[fi].1.bytes()?, metas[fi])?;
         }
-        Ok(written)
+        Ok(sink.written)
+    }
+}
+
+/// The header (table of contents, padded to a block) with the real
+/// offsets, and the order in which the entries' data follows it.
+fn layout(items: &[&(String, Item)], metas: &[Meta]) -> Result<(Vec<u8>, Vec<usize>), RpfError> {
+    let mut files: Vec<TocFile<'_>> =
+        items.iter().zip(metas).map(|((p, _), m)| TocFile { path: p, meta: *m, block: 0 }).collect();
+    // First pass: table size and data order; second pass: real offsets.
+    let (probe, order) = toc::build(&files, &[])?;
+    let mut cursor = (probe.len() as u64).div_ceil(BLOCK) * BLOCK;
+    for &fi in &order {
+        files[fi].block = (cursor / BLOCK) as u32;
+        cursor += (files[fi].meta.len() as u64).div_ceil(BLOCK) * BLOCK;
+    }
+    let (mut header, _) = toc::build(&files, &[])?;
+    header.resize((header.len() as u64).div_ceil(BLOCK) as usize * BLOCK as usize, 0);
+    Ok((header, order))
+}
+
+/// A writer that counts the bytes written to it.
+struct Counting<'w, W> {
+    out: &'w mut W,
+    written: u64,
+}
+
+impl<W: Write> Counting<'_, W> {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), RpfError> {
+        self.out.write_all(bytes)?;
+        self.written += bytes.len() as u64;
+        Ok(())
+    }
+
+    /// The data of one entry, padded to a block; large resources get their
+    /// size patched into the header.
+    fn put_entry(&mut self, bytes: &[u8], meta: Meta) -> Result<(), RpfError> {
+        if let Meta::Resource { len, .. } = meta {
+            let mut h = bytes[..16].to_vec();
+            toc::patch_large_resource_header(&mut h, len);
+            self.put(&h)?;
+            self.put(&bytes[16..])?;
+        } else {
+            self.put(bytes)?;
+        }
+        let zeros = [0u8; BLOCK as usize];
+        let pad = (BLOCK as usize - bytes.len() % BLOCK as usize) % BLOCK as usize;
+        self.put(&zeros[..pad])
     }
 }
