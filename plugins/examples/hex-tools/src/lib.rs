@@ -85,63 +85,98 @@ pub fn convert(input: &str, read_as: &str) -> Result<Vec<(String, String)>, Stri
     if input.is_empty() {
         return Ok(Vec::new());
     }
-    let mut rows: Vec<(String, String)> = Vec::new();
-    let mut row = |k: &str, v: String| rows.push((k.to_owned(), v));
-    let as_int = || parse_int(input);
-    let as_float = || input.parse::<f64>().ok().filter(|f| f.is_finite());
-    let kind = match read_as {
-        "integer" => as_int().map(|_| "integer").ok_or("not an integer (0x1F, 31, 0b11111, -1)")?,
-        "float" => as_float().map(|_| "float").ok_or("not a number (1.5, -0.25, 1e3)")?,
-        "text" => "text",
-        _ if as_int().is_some() => "integer",
-        _ if as_float().is_some() => "float",
-        _ => "text",
-    };
-    match kind {
-        "integer" => {
-            let n = as_int().ok_or("not an integer")?;
-            if !(i128::from(i64::MIN)..=i128::from(u64::MAX)).contains(&n) {
-                return Err("outside the 64-bit range".into());
-            }
-            let bits = n as u64;
-            row("Decimal", n.to_string());
-            row("Hex", format!("0x{bits:X}"));
-            if bits <= u64::from(u32::MAX) || n < 0 && n >= i128::from(i32::MIN) {
-                let b32 = n as u32;
-                row("Unsigned 32-bit", b32.to_string());
-                row("Signed 32-bit", (b32 as i32).to_string());
-                row("Bytes (little-endian)", bytes_hex(&b32.to_le_bytes()));
-                row("Bytes (big-endian)", bytes_hex(&b32.to_be_bytes()));
-                row("Float32 from these bits", format!("{}", f32::from_bits(b32)));
-                row("Binary", format!("{b32:032b}"));
-            } else {
-                row("Unsigned 64-bit", bits.to_string());
-                row("Signed 64-bit", (bits as i64).to_string());
-                row("Bytes (little-endian)", bytes_hex(&bits.to_le_bytes()));
-                row("Bytes (big-endian)", bytes_hex(&bits.to_be_bytes()));
-                row("Float64 from these bits", format!("{}", f64::from_bits(bits)));
-                row("Binary", format!("{bits:064b}"));
-            }
-        }
-        "float" => {
-            let f = as_float().ok_or("not a number")?;
-            let f32_bits = (f as f32).to_bits();
-            row("Float32", format!("{}", f as f32));
-            row("Float32 bits", format!("0x{f32_bits:08X}"));
-            row("Float32 bytes (little-endian)", bytes_hex(&f32_bits.to_le_bytes()));
-            row("Float64 bits", format!("0x{:016X}", f.to_bits()));
-            row("Float64 bytes (little-endian)", bytes_hex(&f.to_bits().to_le_bytes()));
-        }
+    let mut rows = Rows(Vec::new());
+    match input_kind(input, read_as)? {
+        "integer" => integer_rows(input, &mut rows)?,
+        "float" => float_rows(input, &mut rows)?,
         _ => {
-            row("Text bytes (UTF-8)", bytes_hex(input.as_bytes()));
-            row("Length", format!("{} bytes", input.len()));
+            rows.row("Text bytes (UTF-8)", bytes_hex(input.as_bytes()));
+            rows.row("Length", format!("{} bytes", input.len()));
         }
     }
     // Every input is also a possible name: its hash, as the game stores it.
     let h = joaat(input);
-    row("joaat (RAGE hash)", format!("0x{h:08X}"));
-    row("joaat unsigned / signed", format!("{h} / {}", h as i32));
-    Ok(rows)
+    rows.row("joaat (RAGE hash)", format!("0x{h:08X}"));
+    rows.row("joaat unsigned / signed", format!("{h} / {}", h as i32));
+    Ok(rows.0)
+}
+
+/// The rows of the converter.
+struct Rows(Vec<(String, String)>);
+
+impl Rows {
+    fn row(&mut self, k: &str, v: String) {
+        self.0.push((k.to_owned(), v));
+    }
+}
+
+fn parse_float(input: &str) -> Option<f64> {
+    input.parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+/// How to read the input: as asked, or, for `auto`, as what it parses as.
+fn input_kind(input: &str, read_as: &str) -> Result<&'static str, &'static str> {
+    match read_as {
+        "integer" => parse_int(input).map(|_| "integer").ok_or("not an integer (0x1F, 31, 0b11111, -1)"),
+        "float" => parse_float(input).map(|_| "float").ok_or("not a number (1.5, -0.25, 1e3)"),
+        "text" => Ok("text"),
+        _ => Ok(guess_kind(input)),
+    }
+}
+
+fn guess_kind(input: &str) -> &'static str {
+    if parse_int(input).is_some() {
+        "integer"
+    } else if parse_float(input).is_some() {
+        "float"
+    } else {
+        "text"
+    }
+}
+
+fn integer_rows(input: &str, rows: &mut Rows) -> Result<(), String> {
+    let n = parse_int(input).ok_or("not an integer")?;
+    if !(i128::from(i64::MIN)..=i128::from(u64::MAX)).contains(&n) {
+        return Err("outside the 64-bit range".into());
+    }
+    let bits = n as u64;
+    rows.row("Decimal", n.to_string());
+    rows.row("Hex", format!("0x{bits:X}"));
+    if bits <= u64::from(u32::MAX) || n < 0 && n >= i128::from(i32::MIN) {
+        int32_rows(n as u32, rows);
+    } else {
+        int64_rows(bits, rows);
+    }
+    Ok(())
+}
+
+fn int32_rows(b32: u32, rows: &mut Rows) {
+    rows.row("Unsigned 32-bit", b32.to_string());
+    rows.row("Signed 32-bit", (b32 as i32).to_string());
+    rows.row("Bytes (little-endian)", bytes_hex(&b32.to_le_bytes()));
+    rows.row("Bytes (big-endian)", bytes_hex(&b32.to_be_bytes()));
+    rows.row("Float32 from these bits", format!("{}", f32::from_bits(b32)));
+    rows.row("Binary", format!("{b32:032b}"));
+}
+
+fn int64_rows(bits: u64, rows: &mut Rows) {
+    rows.row("Unsigned 64-bit", bits.to_string());
+    rows.row("Signed 64-bit", (bits as i64).to_string());
+    rows.row("Bytes (little-endian)", bytes_hex(&bits.to_le_bytes()));
+    rows.row("Bytes (big-endian)", bytes_hex(&bits.to_be_bytes()));
+    rows.row("Float64 from these bits", format!("{}", f64::from_bits(bits)));
+    rows.row("Binary", format!("{bits:064b}"));
+}
+
+fn float_rows(input: &str, rows: &mut Rows) -> Result<(), String> {
+    let f = parse_float(input).ok_or("not a number")?;
+    let f32_bits = (f as f32).to_bits();
+    rows.row("Float32", format!("{}", f as f32));
+    rows.row("Float32 bits", format!("0x{f32_bits:08X}"));
+    rows.row("Float32 bytes (little-endian)", bytes_hex(&f32_bits.to_le_bytes()));
+    rows.row("Float64 bits", format!("0x{:016X}", f.to_bits()));
+    rows.row("Float64 bytes (little-endian)", bytes_hex(&f.to_bits().to_le_bytes()));
+    Ok(())
 }
 
 /// A classic hex dump: offset, 16 bytes, and the printable characters.

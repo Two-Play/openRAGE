@@ -35,40 +35,8 @@ impl Plugin for ObjTools {
 
     fn run_action(action: String, inputs: Vec<Input>) -> Result<Vec<OutputFile>, String> {
         match action.as_str() {
-            "export" => {
-                let mut out = Vec::new();
-                for input in inputs.iter().filter(|i| !i.picked) {
-                    out.extend(export(&input.vpath)?);
-                }
-                Ok(out)
-            }
-            "replace" => {
-                let picked = |ext: &'static str| {
-                    inputs.iter().filter(move |i| i.picked && i.vpath.to_ascii_lowercase().ends_with(ext))
-                };
-                let obj = picked(".obj").next().ok_or("choose an OBJ file")?;
-                let mut model = parse_obj(&String::from_utf8_lossy(&obj.data))?;
-                let pngs: Vec<&Input> = picked(".png").collect();
-                for mtl in picked(".mtl") {
-                    apply_mtl(&mut model, &String::from_utf8_lossy(&mtl.data), &pngs);
-                }
-                for target in inputs.iter().filter(|i| !i.picked) {
-                    // The drawable keeps its shaders and textures; OpenRAGE writes the meshes.
-                    let file = build_model(&target.vpath, &model)?;
-                    write_mod_file(&target.vpath, &file)?;
-                    let triangles: usize = model.meshes.iter().map(|m| m.indices.len() / 3).sum();
-                    log(
-                        Level::Info,
-                        format!(
-                            "{}: {} meshes, {triangles} triangles from {}",
-                            target.vpath,
-                            model.meshes.len(),
-                            obj.vpath
-                        ),
-                    );
-                }
-                Ok(Vec::new())
-            }
+            "export" => export_all(&inputs),
+            "replace" => replace(&inputs),
             _ => Err(format!("unknown action {action:?}")),
         }
     }
@@ -76,6 +44,41 @@ impl Plugin for ObjTools {
 
 openrage_plugin_sdk::export_plugin!(ObjTools);
 
+/// Exports every model that was not picked.
+fn export_all(inputs: &[Input]) -> Result<Vec<OutputFile>, String> {
+    let mut out = Vec::new();
+    for input in inputs.iter().filter(|i| !i.picked) {
+        out.extend(export(&input.vpath)?);
+    }
+    Ok(out)
+}
+
+/// Replaces the meshes of every model that was not picked with the picked
+/// OBJ file (and its materials and textures).
+fn replace(inputs: &[Input]) -> Result<Vec<OutputFile>, String> {
+    let picked =
+        |ext: &'static str| inputs.iter().filter(move |i| i.picked && i.vpath.to_ascii_lowercase().ends_with(ext));
+    let obj = picked(".obj").next().ok_or("choose an OBJ file")?;
+    let mut model = parse_obj(&String::from_utf8_lossy(&obj.data))?;
+    let pngs: Vec<&Input> = picked(".png").collect();
+    for mtl in picked(".mtl") {
+        apply_mtl(&mut model, &String::from_utf8_lossy(&mtl.data), &pngs);
+    }
+    write_models(inputs, &model, &obj.vpath)?;
+    Ok(Vec::new())
+}
+
+/// Writes `model` into every model that was not picked.
+fn write_models(inputs: &[Input], model: &Model, obj: &str) -> Result<(), String> {
+    for target in inputs.iter().filter(|i| !i.picked) {
+        // The drawable keeps its shaders and textures; OpenRAGE writes the meshes.
+        let file = build_model(&target.vpath, model)?;
+        write_mod_file(&target.vpath, &file)?;
+        let triangles: usize = model.meshes.iter().map(|m| m.indices.len() / 3).sum();
+        log(Level::Info, format!("{}: {} meshes, {triangles} triangles from {obj}", target.vpath, model.meshes.len()));
+    }
+    Ok(())
+}
 /// A file name made of safe characters.
 fn safe(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()

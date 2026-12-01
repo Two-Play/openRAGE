@@ -49,58 +49,12 @@ impl Package {
         if zip.len() > MAX_FILES {
             bail!("it holds {} files, more than {MAX_FILES}", zip.len());
         }
-        let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
-        let mut total = 0u64;
-        for i in 0..zip.len() {
-            let mut file = zip.by_index(i)?;
-            if file.is_dir() {
-                continue;
-            }
-            let name = file.name()?.replace('\\', "/");
-            if manifest::safe_relative(&name).is_none() {
-                bail!("it contains a file named {name:?}, which is not allowed");
-            }
-            // The declared size cannot be trusted: read at most what is left.
-            let left = MAX_UNPACKED - total;
-            let mut content = Vec::new();
-            (&mut file).take(left + 1).read_to_end(&mut content)?;
-            total += content.len() as u64;
-            if total > MAX_UNPACKED {
-                bail!("it unpacks to more than {} MB", MAX_UNPACKED >> 20);
-            }
-            entries.push((name, content));
-        }
+        let entries = read_entries(&mut zip)?;
         // `plugin.toml` at the top, or inside a single folder.
-        let prefix = match entries.iter().find(|(n, _)| n == manifest::FILE_NAME) {
-            Some(_) => String::new(),
-            None => {
-                let tops: Vec<&str> = entries.iter().filter_map(|(n, _)| n.split_once('/').map(|(t, _)| t)).collect();
-                let top = tops.first().copied().context("it has no plugin.toml")?;
-                if tops.iter().any(|t| *t != top) || entries.iter().any(|(n, _)| !n.contains('/')) {
-                    bail!("it has no plugin.toml at the top or in a single folder");
-                }
-                format!("{top}/")
-            }
-        };
-        let files: Vec<(String, Vec<u8>)> = entries
-            .into_iter()
-            .filter_map(|(n, c)| n.strip_prefix(&prefix).map(|rest| (rest.to_owned(), c)))
-            .filter(|(n, _)| !n.is_empty())
-            .collect();
-        let toml = files
-            .iter()
-            .find(|(n, _)| n == manifest::FILE_NAME)
-            .map(|(_, c)| String::from_utf8_lossy(c).into_owned())
-            .context("it has no plugin.toml")?;
-        let manifest = Manifest::parse(&toml).context("in plugin.toml")?;
-        // File names use `/` (see above), whatever `plugin.toml` writes.
-        let wasm_name = manifest.wasm.replace('\\', "/");
-        let wasm = files.iter().find(|(n, _)| n.eq_ignore_ascii_case(&wasm_name));
-        match wasm {
-            None => bail!("it does not contain {}, which plugin.toml names", manifest.wasm),
-            Some((_, c)) if !c.starts_with(b"\0asm") => bail!("{} is not WebAssembly", manifest.wasm),
-            Some(_) => {}
-        }
+        let prefix = plugin_folder(&entries)?;
+        let files = strip_folder(entries, &prefix);
+        let manifest = read_manifest(&files)?;
+        check_wasm(&manifest, &files)?;
         Ok(Package { manifest, sha256, size: data.len() as u64, files })
     }
 
@@ -115,6 +69,14 @@ impl Package {
         let old = root.join(format!(".{id}.old"));
         let _ = fs::remove_dir_all(&staging);
         let _ = fs::remove_dir_all(&old);
+        self.write_files(&staging)?;
+        swap_in(&staging, &target, &old)?;
+        let _ = fs::remove_dir_all(&old);
+        Ok(target)
+    }
+
+    /// Writes the plugin's files into the folder `staging`.
+    fn write_files(&self, staging: &Path) -> Result<()> {
         for (name, content) in &self.files {
             let rel = manifest::safe_relative(name).context("bad file name")?;
             let path = staging.join(rel);
@@ -123,17 +85,22 @@ impl Package {
             }
             fs::write(&path, content).with_context(|| format!("writing {}", path.display()))?;
         }
-        if target.exists() {
-            fs::rename(&target, &old).with_context(|| format!("moving the old {} aside", target.display()))?;
-        }
-        if let Err(e) = fs::rename(&staging, &target) {
-            // Put the old version back.
-            let _ = fs::rename(&old, &target);
-            return Err(e).with_context(|| format!("installing into {}", target.display()));
-        }
-        let _ = fs::remove_dir_all(&old);
-        Ok(target)
+        Ok(())
     }
+}
+
+/// Moves `target` aside to `old` (if there) and `staging` into its place; on
+/// failure the old version is put back.
+fn swap_in(staging: &Path, target: &Path, old: &Path) -> Result<()> {
+    if target.exists() {
+        fs::rename(target, old).with_context(|| format!("moving the old {} aside", target.display()))?;
+    }
+    if let Err(e) = fs::rename(staging, target) {
+        // Put the old version back.
+        let _ = fs::rename(old, target);
+        return Err(e).with_context(|| format!("installing into {}", target.display()));
+    }
+    Ok(())
 }
 
 /// Removes an installed plugin folder; only folders directly inside `root`
@@ -154,12 +121,26 @@ pub fn uninstall(root: &Path, id: &str) -> Result<PathBuf> {
 /// folder), else from the folder as `plugin.toml` names it.
 pub fn pack(dir: &Path, wasm: Option<&Path>) -> Result<Vec<u8>> {
     let manifest = Manifest::load(dir)?;
-    let wasm_rel = manifest::safe_relative(&manifest.wasm).context("bad wasm path")?;
-    let wasm_path = wasm.map_or_else(|| dir.join(&wasm_rel), Path::to_path_buf);
-    let wasm =
-        fs::read(&wasm_path).with_context(|| format!("reading {} (build the plugin first)", wasm_path.display()))?;
+    let wasm = read_component(dir, &manifest, wasm)?;
     let mut files = vec![(manifest::FILE_NAME.to_owned(), fs::read(dir.join(manifest::FILE_NAME))?)];
     files.push((manifest.wasm.replace('\\', "/"), wasm));
+    files.extend(read_documents(dir)?);
+    let data = zip_files(&files)?;
+    // What we write must be what we accept.
+    Package::from_bytes(&data).context("the packed plugin does not check out")?;
+    Ok(data)
+}
+
+/// The component: from `wasm` if given, else from where `plugin.toml` says.
+fn read_component(dir: &Path, manifest: &Manifest, wasm: Option<&Path>) -> Result<Vec<u8>> {
+    let wasm_rel = manifest::safe_relative(&manifest.wasm).context("bad wasm path")?;
+    let wasm_path = wasm.map_or_else(|| dir.join(&wasm_rel), Path::to_path_buf);
+    fs::read(&wasm_path).with_context(|| format!("reading {} (build the plugin first)", wasm_path.display()))
+}
+
+/// The files authors usually ship beside a plugin (README, LICENSE,
+/// CHANGELOG, NOTICE), sorted by path.
+fn read_documents(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     let mut extra: Vec<PathBuf> = fs::read_dir(dir)?
         .flatten()
         .map(|e| e.path())
@@ -170,10 +151,16 @@ pub fn pack(dir: &Path, wasm: Option<&Path>) -> Result<Vec<u8>> {
         })
         .collect();
     extra.sort();
+    let mut files = Vec::new();
     for p in extra {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         files.push((name, fs::read(&p)?));
     }
+    Ok(files)
+}
+
+/// A ZIP file of `files`, the same for the same files.
+fn zip_files(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
     {
         let mut zip = zip::ZipWriter::new(&mut out);
@@ -181,16 +168,96 @@ pub fn pack(dir: &Path, wasm: Option<&Path>) -> Result<Vec<u8>> {
             .compression_method(zip::CompressionMethod::Deflated)
             // A fixed time, so the same files give the same package (and hash).
             .last_modified_time(zip::DateTime::default());
-        for (name, content) in &files {
+        for (name, content) in files {
             zip.start_file(name.as_str(), options)?;
             zip.write_all(content)?;
         }
         zip.finish()?;
     }
-    let data = out.into_inner();
-    // What we write must be what we accept.
-    Package::from_bytes(&data).context("the packed plugin does not check out")?;
-    Ok(data)
+    Ok(out.into_inner())
+}
+
+/// The files of a package (folders left out), names with `/`, each name
+/// checked and the unpacked total limited.
+fn read_entries(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut total = 0u64;
+    for i in 0..zip.len() {
+        let mut file = zip.by_index(i)?;
+        if file.is_dir() {
+            continue;
+        }
+        let name = file.name()?.replace('\\', "/");
+        if manifest::safe_relative(&name).is_none() {
+            bail!("it contains a file named {name:?}, which is not allowed");
+        }
+        let content = read_limited(&mut file, &mut total)?;
+        entries.push((name, content));
+    }
+    Ok(entries)
+}
+
+/// Reads one file and adds its size to `total`, failing once all files
+/// together pass [`MAX_UNPACKED`].
+fn read_limited(file: impl Read, total: &mut u64) -> Result<Vec<u8>> {
+    // The declared size cannot be trusted: read at most what is left.
+    let left = MAX_UNPACKED - *total;
+    let mut content = Vec::new();
+    file.take(left + 1).read_to_end(&mut content)?;
+    *total += content.len() as u64;
+    if *total > MAX_UNPACKED {
+        bail!("it unpacks to more than {} MB", MAX_UNPACKED >> 20);
+    }
+    Ok(content)
+}
+
+/// The folder (with a trailing `/`) that holds `plugin.toml`: empty when it
+/// is at the top, else the one folder all files are in.
+fn plugin_folder(entries: &[(String, Vec<u8>)]) -> Result<String> {
+    match entries.iter().find(|(n, _)| n == manifest::FILE_NAME) {
+        Some(_) => Ok(String::new()),
+        None => single_top_folder(entries),
+    }
+}
+
+fn single_top_folder(entries: &[(String, Vec<u8>)]) -> Result<String> {
+    let tops: Vec<&str> = entries.iter().filter_map(|(n, _)| n.split_once('/').map(|(t, _)| t)).collect();
+    let top = tops.first().copied().context("it has no plugin.toml")?;
+    if tops.iter().any(|t| *t != top) || entries.iter().any(|(n, _)| !n.contains('/')) {
+        bail!("it has no plugin.toml at the top or in a single folder");
+    }
+    Ok(format!("{top}/"))
+}
+
+/// The files inside `prefix`, named relative to it.
+fn strip_folder(entries: Vec<(String, Vec<u8>)>, prefix: &str) -> Vec<(String, Vec<u8>)> {
+    entries
+        .into_iter()
+        .filter_map(|(n, c)| n.strip_prefix(prefix).map(|rest| (rest.to_owned(), c)))
+        .filter(|(n, _)| !n.is_empty())
+        .collect()
+}
+
+fn read_manifest(files: &[(String, Vec<u8>)]) -> Result<Manifest> {
+    let toml = files
+        .iter()
+        .find(|(n, _)| n == manifest::FILE_NAME)
+        .map(|(_, c)| String::from_utf8_lossy(c).into_owned())
+        .context("it has no plugin.toml")?;
+    Manifest::parse(&toml).context("in plugin.toml")
+}
+
+/// The component `plugin.toml` names must be there and be WebAssembly.
+fn check_wasm(manifest: &Manifest, files: &[(String, Vec<u8>)]) -> Result<()> {
+    // File names use `/` (see above), whatever `plugin.toml` writes.
+    let wasm_name = manifest.wasm.replace('\\', "/");
+    let wasm = files.iter().find(|(n, _)| n.eq_ignore_ascii_case(&wasm_name));
+    match wasm {
+        None => bail!("it does not contain {}, which plugin.toml names", manifest.wasm),
+        Some((_, c)) if !c.starts_with(b"\0asm") => bail!("{} is not WebAssembly", manifest.wasm),
+        Some(_) => {}
+    }
+    Ok(())
 }
 
 fn hex(bytes: &[u8]) -> String {

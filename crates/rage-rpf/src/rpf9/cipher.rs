@@ -40,48 +40,10 @@ impl Cipher {
         if Sha256::digest(exe).as_slice() != EXE_SHA256 {
             return None;
         }
-        let initial = pe_bytes(exe, INITIAL_VA, 16 * 256)?.to_vec();
+        let (initial, middle) = read_tables(exe, INITIAL_VA, MIDDLE_VA)?;
         let header_iv = pe_bytes(exe, 0x1462fd470, 16)?.try_into().ok()?;
-        let ctr_initial = pe_bytes(exe, 0x146040f30, 16 * 256)?.to_vec();
-        let ctr_middle = pe_bytes(exe, 0x146041f30, 16 * 256 * 4)?
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|word| u32::from_le_bytes(*word))
-            .collect();
-        let middle = pe_bytes(exe, MIDDLE_VA, 16 * 256 * 4)?
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|word| u32::from_le_bytes(*word))
-            .collect();
-        let mut keys = BTreeMap::new();
-        let mut ctr_keys = BTreeMap::new();
-        for record in pe_bytes(exe, KEY_TABLE_VA, KEY_RECORDS * 24)?.as_chunks::<24>().0 {
-            let tag = u64::from_le_bytes(record[..8].try_into().ok()?);
-            // The native key lookup uses class 2 for decrypt state 1.
-            if tag as u32 != 0x02000000 {
-                continue;
-            }
-            let address = u64::from_le_bytes(record[8..16].try_into().ok()?);
-            let len = u64::from_le_bytes(record[16..24].try_into().ok()?);
-            if len != KEY_BLOB_LEN as u64 {
-                return None;
-            }
-            let blob = pe_bytes(exe, address, KEY_BLOB_LEN)?;
-            let magic = u32::from_le_bytes(blob[..4].try_into().ok()?);
-            if !matches!(magic, 0x4e3b9b8e | 0x2718ce5d) {
-                // Other algorithms share this key registry. Their serialized
-                // blobs have different magics and must not be treated as this
-                // transform's context.
-                continue;
-            }
-            let words = std::array::from_fn(|i| {
-                u32::from_le_bytes(blob[4 + i * 4..8 + i * 4].try_into().expect("bounded word"))
-            });
-            let target = if magic == 0x4e3b9b8e { &mut keys } else { &mut ctr_keys };
-            target.insert((tag >> 32) as u32, Key { words, end: blob[0xf4..].to_vec() });
-        }
+        let (ctr_initial, ctr_middle) = read_tables(exe, 0x146040f30, 0x146041f30)?;
+        let (keys, ctr_keys) = read_keys(exe)?;
         Some(Self { initial, middle, keys, header_iv, ctr_initial, ctr_middle, ctr_keys })
     }
 
@@ -96,46 +58,8 @@ impl Cipher {
     /// The pure block transform, without a chaining mode or padding.
     pub(crate) fn decrypt_block(&self, id: u32, input: &[u8; 16]) -> Option<[u8; 16]> {
         let key = self.keys.get(&id)?;
-        let mut state = [0u32; 4];
-        for (column, word) in state.iter_mut().enumerate() {
-            for byte in 0..4 {
-                let i = column * 4 + byte;
-                *word = (*word << 8) ^ u32::from(self.initial[i * 256 + usize::from(input[i])]);
-            }
-            *word ^= key.words[column];
-        }
-        let t = |table: usize, word: u32, shift: u32| self.middle[table * 256 + ((word >> shift) & 255) as usize];
-        // The native loop processes pairs of rounds, then exits after the
-        // first half of its seventh iteration (13 rounds in total).
-        for round in 1..=13 {
-            let [a, b, c, d] = state;
-            state = [
-                t(0, a, 24) ^ t(7, b, 0) ^ t(10, c, 8) ^ t(13, d, 16) ^ key.words[round * 4],
-                t(4, b, 24) ^ t(11, c, 0) ^ t(1, a, 16) ^ t(14, d, 8) ^ key.words[round * 4 + 1],
-                t(8, c, 24) ^ t(15, d, 0) ^ t(2, a, 8) ^ t(5, b, 16) ^ key.words[round * 4 + 2],
-                t(12, d, 24) ^ t(3, a, 0) ^ t(6, b, 8) ^ t(9, c, 16) ^ key.words[round * 4 + 3],
-            ];
-        }
-        let [a, b, c, d] = state;
-        let selected = [
-            a >> 24,
-            d >> 16,
-            c >> 8,
-            b,
-            b >> 24,
-            a >> 16,
-            d >> 8,
-            c,
-            c >> 24,
-            b >> 16,
-            a >> 8,
-            d,
-            d >> 24,
-            c >> 16,
-            b >> 8,
-            a,
-        ];
-        Some(std::array::from_fn(|i| key.end[i * 256 + (selected[i] & 255) as usize]))
+        let tables = Tables { initial: &self.initial, middle: &self.middle };
+        Some(tables.transform(key, input, cbc_round, cbc_output))
     }
 
     /// Decrypts complete CBC blocks and updates the caller-owned chaining
@@ -159,44 +83,8 @@ impl Cipher {
     /// separate transform from the CBC block primitive, with its own tables.
     pub(crate) fn counter_block(&self, id: u32, input: &[u8; 16]) -> Option<[u8; 16]> {
         let key = self.ctr_keys.get(&id)?;
-        let mut state = [0u32; 4];
-        for (column, word) in state.iter_mut().enumerate() {
-            for byte in 0..4 {
-                let i = column * 4 + byte;
-                *word = (*word << 8) ^ u32::from(self.ctr_initial[i * 256 + usize::from(input[i])]);
-            }
-            *word ^= key.words[column];
-        }
-        let t = |table: usize, word: u32, shift: u32| self.ctr_middle[table * 256 + ((word >> shift) & 255) as usize];
-        for round in 1..=13 {
-            let [a, b, c, d] = state;
-            state = [
-                t(0, a, 24) ^ t(5, b, 16) ^ t(10, c, 8) ^ t(15, d, 0) ^ key.words[round * 4],
-                t(4, b, 24) ^ t(9, c, 16) ^ t(14, d, 8) ^ t(3, a, 0) ^ key.words[round * 4 + 1],
-                t(8, c, 24) ^ t(13, d, 16) ^ t(2, a, 8) ^ t(7, b, 0) ^ key.words[round * 4 + 2],
-                t(12, d, 24) ^ t(1, a, 16) ^ t(6, b, 8) ^ t(11, c, 0) ^ key.words[round * 4 + 3],
-            ];
-        }
-        let [a, b, c, d] = state;
-        let selected = [
-            a >> 24,
-            b >> 16,
-            c >> 8,
-            d,
-            b >> 24,
-            c >> 16,
-            d >> 8,
-            a,
-            c >> 24,
-            d >> 16,
-            a >> 8,
-            b,
-            d >> 24,
-            a >> 16,
-            b >> 8,
-            c,
-        ];
-        Some(std::array::from_fn(|i| key.end[i * 256 + (selected[i] & 255) as usize]))
+        let tables = Tables { initial: &self.ctr_initial, middle: &self.ctr_middle };
+        Some(tables.transform(key, input, ctr_round, ctr_output))
     }
 
     /// XORs bytes with algorithm 17's stream at `offset` bytes from the
@@ -222,6 +110,127 @@ impl Cipher {
         }
         Some(())
     }
+}
+
+/// The lookup tables of one of the two transforms.
+struct Tables<'a> {
+    initial: &'a [u8],
+    middle: &'a [u32],
+}
+
+/// One round of a transform without its round key: the new state from the
+/// old one, through the middle tables.
+type Round = fn(&Tables, [u32; 4]) -> [u32; 4];
+/// The order in which the bytes of the final state pass the key's end table.
+type Output = fn([u32; 4]) -> [u32; 16];
+
+impl Tables<'_> {
+    /// The byte of `word` at `shift` through middle table `table`.
+    fn t(&self, table: usize, word: u32, shift: u32) -> u32 {
+        self.middle[table * 256 + ((word >> shift) & 255) as usize]
+    }
+
+    /// Both transforms: the initial table and first round key, 13 rounds,
+    /// then the key's end table; they differ in `round` and `output`.
+    fn transform(&self, key: &Key, input: &[u8; 16], round: Round, output: Output) -> [u8; 16] {
+        let mut state = [0u32; 4];
+        for (column, word) in state.iter_mut().enumerate() {
+            for byte in 0..4 {
+                let i = column * 4 + byte;
+                *word = (*word << 8) ^ u32::from(self.initial[i * 256 + usize::from(input[i])]);
+            }
+            *word ^= key.words[column];
+        }
+        // The native loop processes pairs of rounds, then exits after the
+        // first half of its seventh iteration (13 rounds in total).
+        for r in 1..=13 {
+            let mixed = round(self, state);
+            state = std::array::from_fn(|column| mixed[column] ^ key.words[r * 4 + column]);
+        }
+        let selected = output(state);
+        std::array::from_fn(|i| key.end[i * 256 + (selected[i] & 255) as usize])
+    }
+}
+
+fn cbc_round(t: &Tables, [a, b, c, d]: [u32; 4]) -> [u32; 4] {
+    [
+        t.t(0, a, 24) ^ t.t(7, b, 0) ^ t.t(10, c, 8) ^ t.t(13, d, 16),
+        t.t(4, b, 24) ^ t.t(11, c, 0) ^ t.t(1, a, 16) ^ t.t(14, d, 8),
+        t.t(8, c, 24) ^ t.t(15, d, 0) ^ t.t(2, a, 8) ^ t.t(5, b, 16),
+        t.t(12, d, 24) ^ t.t(3, a, 0) ^ t.t(6, b, 8) ^ t.t(9, c, 16),
+    ]
+}
+
+fn cbc_output([a, b, c, d]: [u32; 4]) -> [u32; 16] {
+    [a >> 24, d >> 16, c >> 8, b, b >> 24, a >> 16, d >> 8, c, c >> 24, b >> 16, a >> 8, d, d >> 24, c >> 16, b >> 8, a]
+}
+
+fn ctr_round(t: &Tables, [a, b, c, d]: [u32; 4]) -> [u32; 4] {
+    [
+        t.t(0, a, 24) ^ t.t(5, b, 16) ^ t.t(10, c, 8) ^ t.t(15, d, 0),
+        t.t(4, b, 24) ^ t.t(9, c, 16) ^ t.t(14, d, 8) ^ t.t(3, a, 0),
+        t.t(8, c, 24) ^ t.t(13, d, 16) ^ t.t(2, a, 8) ^ t.t(7, b, 0),
+        t.t(12, d, 24) ^ t.t(1, a, 16) ^ t.t(6, b, 8) ^ t.t(11, c, 0),
+    ]
+}
+
+fn ctr_output([a, b, c, d]: [u32; 4]) -> [u32; 16] {
+    [a >> 24, b >> 16, c >> 8, d, b >> 24, c >> 16, d >> 8, a, c >> 24, d >> 16, a >> 8, b, d >> 24, a >> 16, b >> 8, c]
+}
+
+/// The initial table and the middle tables of a transform.
+fn read_tables(exe: &[u8], initial_va: u64, middle_va: u64) -> Option<(Vec<u8>, Vec<u32>)> {
+    let initial = pe_bytes(exe, initial_va, 16 * 256)?.to_vec();
+    let middle = pe_bytes(exe, middle_va, 16 * 256 * 4)?
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|word| u32::from_le_bytes(*word))
+        .collect();
+    Some((initial, middle))
+}
+
+/// The keys of the CBC and of the counter transform, by id.
+fn read_keys(exe: &[u8]) -> Option<(BTreeMap<u32, Key>, BTreeMap<u32, Key>)> {
+    let mut keys = BTreeMap::new();
+    let mut ctr_keys = BTreeMap::new();
+    for record in pe_bytes(exe, KEY_TABLE_VA, KEY_RECORDS * 24)?.as_chunks::<24>().0 {
+        let Some((magic, id, key)) = read_key(exe, record)? else { continue };
+        let target = if magic == 0x4e3b9b8e { &mut keys } else { &mut ctr_keys };
+        target.insert(id, key);
+    }
+    Some((keys, ctr_keys))
+}
+
+/// The key of one record of the key table, with its magic and id: `None`
+/// for an inconsistent record, `Some(None)` for a key of another kind.
+fn read_key(exe: &[u8], record: &[u8; 24]) -> Option<Option<(u32, u32, Key)>> {
+    let Some((tag, blob)) = key_blob(exe, record)? else { return Some(None) };
+    let magic = u32::from_le_bytes(blob[..4].try_into().ok()?);
+    if !matches!(magic, 0x4e3b9b8e | 0x2718ce5d) {
+        // Other algorithms share this key registry. Their serialized
+        // blobs have different magics and must not be treated as this
+        // transform's context.
+        return Some(None);
+    }
+    let words =
+        std::array::from_fn(|i| u32::from_le_bytes(blob[4 + i * 4..8 + i * 4].try_into().expect("bounded word")));
+    Some(Some((magic, (tag >> 32) as u32, Key { words, end: blob[0xf4..].to_vec() })))
+}
+
+/// The tag and the serialized key of a record of the decrypt class.
+fn key_blob<'e>(exe: &'e [u8], record: &[u8; 24]) -> Option<Option<(u64, &'e [u8])>> {
+    let tag = u64::from_le_bytes(record[..8].try_into().ok()?);
+    // The native key lookup uses class 2 for decrypt state 1.
+    if tag as u32 != 0x02000000 {
+        return Some(None);
+    }
+    let address = u64::from_le_bytes(record[8..16].try_into().ok()?);
+    let len = u64::from_le_bytes(record[16..24].try_into().ok()?);
+    if len != KEY_BLOB_LEN as u64 {
+        return None;
+    }
+    Some(Some((tag, pe_bytes(exe, address, KEY_BLOB_LEN)?)))
 }
 
 /// `N` bytes at `at`.

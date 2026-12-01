@@ -19,40 +19,58 @@ impl Plugin for Gxt2Patch {
         if action != "apply" {
             return Err(format!("unknown action {action:?}"));
         }
-        let mut patch = Vec::new();
-        for p in inputs.iter().filter(|i| i.picked) {
-            let text = String::from_utf8_lossy(&p.data);
-            patch.extend(parse_oxt(&text).map_err(|e| format!("{}: {e}", p.vpath))?);
-        }
+        let patch = read_patch(&inputs)?;
         if patch.is_empty() {
             return Err("the patch has no entries".into());
         }
         for table in inputs.iter().filter(|i| !i.picked) {
-            let mut entries = parse_gxt2(&table.data).map_err(|e| format!("{}: {e}", table.vpath))?;
-            let (mut changed, mut added) = (0, 0);
-            for (hash, text) in &patch {
-                match entries.iter_mut().find(|(h, _)| h == hash) {
-                    Some((_, old)) if old == text => {}
-                    Some((_, old)) => {
-                        *old = text.clone();
-                        changed += 1;
-                    }
-                    None => {
-                        entries.push((*hash, text.clone()));
-                        added += 1;
-                    }
-                }
-            }
-            log(Level::Info, format!("{}: {changed} changed, {added} added", table.vpath));
-            if changed + added > 0 {
-                write_mod_file(&table.vpath, &write_gxt2(&entries))?;
-            }
+            patch_table(table, &patch)?;
         }
         Ok(Vec::new())
     }
 }
 
 openrage_plugin_sdk::export_plugin!(Gxt2Patch);
+
+/// The entries of all picked `.oxt` files.
+fn read_patch(inputs: &[Input]) -> Result<Vec<(u32, String)>, String> {
+    let mut patch = Vec::new();
+    for p in inputs.iter().filter(|i| i.picked) {
+        let text = String::from_utf8_lossy(&p.data);
+        patch.extend(parse_oxt(&text).map_err(|e| format!("{}: {e}", p.vpath))?);
+    }
+    Ok(patch)
+}
+
+/// Applies the patch to one table and writes it if anything changed.
+fn patch_table(table: &Input, patch: &[(u32, String)]) -> Result<(), String> {
+    let mut entries = parse_gxt2(&table.data).map_err(|e| format!("{}: {e}", table.vpath))?;
+    let (changed, added) = apply_patch(&mut entries, patch);
+    log(Level::Info, format!("{}: {changed} changed, {added} added", table.vpath));
+    if changed + added > 0 {
+        write_mod_file(&table.vpath, &write_gxt2(&entries))?;
+    }
+    Ok(())
+}
+
+/// Replaces or adds the entries of the patch; returns how many were changed and added.
+fn apply_patch(entries: &mut Vec<(u32, String)>, patch: &[(u32, String)]) -> (usize, usize) {
+    let (mut changed, mut added) = (0, 0);
+    for (hash, text) in patch {
+        match entries.iter_mut().find(|(h, _)| h == hash) {
+            Some((_, old)) if old == text => {}
+            Some((_, old)) => {
+                *old = text.clone();
+                changed += 1;
+            }
+            None => {
+                entries.push((*hash, text.clone()));
+                added += 1;
+            }
+        }
+    }
+    (changed, added)
+}
 
 const MAGIC: &[u8; 4] = b"2TXG";
 
@@ -116,29 +134,36 @@ fn parse_oxt(text: &str) -> Result<Vec<(u32, String)>, String> {
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let line = line.trim_start_matches('\u{feff}');
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed == "{"
-            || trimmed == "}"
-            || trimmed.starts_with("Version ")
-            || trimmed.starts_with('#')
-            || trimmed.starts_with("//")
-        {
+        if is_skipped(line.trim()) {
             continue;
         }
         let (label, value) = line
             .split_once(" = ")
             .or_else(|| line.split_once('='))
             .ok_or_else(|| format!("line {}: expected `label = text`", n + 1))?;
-        let label = label.trim();
-        let hash = match label.strip_prefix("0x").or_else(|| label.strip_prefix("0X")) {
-            Some(hex) => u32::from_str_radix(hex, 16).map_err(|_| format!("line {}: bad hash {label}", n + 1))?,
-            None if !label.is_empty() => joaat(label),
-            None => return Err(format!("line {}: empty label", n + 1)),
-        };
-        out.push((hash, unescape(value)));
+        out.push((label_hash(label.trim(), n)?, unescape(value)));
     }
     Ok(out)
+}
+
+/// Blank lines, braces, the `Version` line and comments carry no entry.
+fn is_skipped(trimmed: &str) -> bool {
+    trimmed.is_empty()
+        || trimmed == "{"
+        || trimmed == "}"
+        || trimmed.starts_with("Version ")
+        || trimmed.starts_with('#')
+        || trimmed.starts_with("//")
+}
+
+/// The hash of a label: written out as `0x…`, or the hash of its name.
+/// `n` is the zero-based line number for the error text.
+fn label_hash(label: &str, n: usize) -> Result<u32, String> {
+    Ok(match label.strip_prefix("0x").or_else(|| label.strip_prefix("0X")) {
+        Some(hex) => u32::from_str_radix(hex, 16).map_err(|_| format!("line {}: bad hash {label}", n + 1))?,
+        None if !label.is_empty() => joaat(label),
+        None => return Err(format!("line {}: empty label", n + 1)),
+    })
 }
 
 fn unescape(text: &str) -> String {

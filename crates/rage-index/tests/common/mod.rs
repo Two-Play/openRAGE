@@ -3,59 +3,41 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use rage_index::{Index, UpdateStats};
-use rage_rpf::ArchiveWriter;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+#[path = "../../../rage-rpf/tests/common/shared.rs"]
+mod shared;
 
-pub struct Scratch(PathBuf);
+pub use shared::rpf7;
+
+/// A scratch folder with the game below `game` and the index in `cache`.
+pub struct Scratch(shared::Scratch);
 
 impl Scratch {
     pub fn new() -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("rage-index-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(shared::Scratch::new())
     }
 
     pub fn game(&self) -> PathBuf {
-        let dir = self.0.join("game");
+        let dir = self.0.path().join("game");
         fs::create_dir_all(&dir).unwrap();
         dir
     }
 
     pub fn index_path(&self) -> PathBuf {
-        self.0.join("cache").join("index.sqlite")
+        self.0.path().join("cache").join("index.sqlite")
     }
 
     pub fn open(&self) -> Index {
         Index::open(&self.index_path()).unwrap()
     }
 
+    /// Writes `data` at `rel` inside the game folder.
     pub fn write(&self, rel: &str, data: &[u8]) -> PathBuf {
-        let mut path = self.game();
-        rel.split('/').for_each(|p| path.push(p));
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, data).unwrap();
-        path
+        self.0.write(&format!("game/{rel}"), data)
     }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
-
-pub fn rpf7(files: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut w = ArchiveWriter::new();
-    for (path, data) in files {
-        w.add_file(path, data.to_vec()).unwrap();
-    }
-    w.build().unwrap()
 }
 
 pub fn update(index: &mut Index, game: &Path) -> UpdateStats {

@@ -10,13 +10,14 @@
 //! Every commit returns a [`Backup`] of the overwritten start region and the
 //! old length, taken before anything is written.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use rage_core::io::read_exact_at;
 use rage_crypto::Gta4Key;
 
+use super::commit::{corrupt, keeping_backup, open_for_edit, padded_len, read_backup, write_padded};
 use crate::word;
 use crate::{Backup, CommitStats, RpfError};
 
@@ -55,22 +56,9 @@ struct Item {
     data: Option<Vec<u8>>,
 }
 
-fn corrupt(path: &Path, reason: impl Into<String>) -> RpfError {
-    RpfError::CorruptToc { archive: path.display().to_string(), reason: reason.into() }
-}
-
 /// Reads the table of contents (decrypting it if needed).
 fn read_items(file: &File, path: &Path, key: Option<&Gta4Key>) -> Result<(Vec<Item>, u64), RpfError> {
-    let mut head = [0u8; 20];
-    read_exact_at(file, &mut head, 0)?;
-    let encrypted = word(&head, 0) != MAGIC;
-    if encrypted {
-        let key = key.ok_or_else(|| RpfError::KeysRequired(path.display().to_string()))?;
-        key.decrypt(&mut head[..16]);
-        if word(&head, 0) != MAGIC {
-            return Err(corrupt(path, "not an IMG3 archive"));
-        }
-    }
+    let (head, encrypted) = read_head(file, path, key)?;
     let count = word(&head, 8) as usize;
     let toc_len = word(&head, 12) as usize;
     if toc_len < count * 16 || toc_len > 64 << 20 {
@@ -81,6 +69,26 @@ fn read_items(file: &File, path: &Path, key: Option<&Gta4Key>) -> Result<(Vec<It
     if encrypted {
         key.expect("checked").decrypt(&mut toc);
     }
+    Ok((parse_items(&toc, count, path)?, HEADER + toc_len as u64))
+}
+
+/// The header, decrypted if it is; and whether it is.
+fn read_head(file: &File, path: &Path, key: Option<&Gta4Key>) -> Result<([u8; 20], bool), RpfError> {
+    let mut head = [0u8; 20];
+    read_exact_at(file, &mut head, 0)?;
+    let encrypted = word(&head, 0) != MAGIC;
+    if encrypted {
+        let key = key.ok_or_else(|| RpfError::KeysRequired(path.display().to_string()))?;
+        key.decrypt(&mut head[..16]);
+        if word(&head, 0) != MAGIC {
+            return Err(corrupt(path, "not an IMG3 archive"));
+        }
+    }
+    Ok((head, encrypted))
+}
+
+/// The `count` entries of a decrypted table, names after them.
+fn parse_items(toc: &[u8], count: usize, path: &Path) -> Result<Vec<Item>, RpfError> {
     let mut names = toc[count * 16..].split(|b| *b == 0);
     let mut items = Vec::with_capacity(count);
     for i in 0..count {
@@ -96,7 +104,7 @@ fn read_items(file: &File, path: &Path, key: Option<&Gta4Key>) -> Result<(Vec<It
             data: None,
         });
     }
-    Ok((items, HEADER + toc_len as u64))
+    Ok(items)
 }
 
 /// An entry for new data.
@@ -141,7 +149,7 @@ pub fn commit_img_with(
     edits: &[ImgEdit],
     before: &mut dyn FnMut(&Backup) -> Result<(), RpfError>,
 ) -> Result<CommitStats, RpfError> {
-    let (mut file, old_len) = open_img(path)?;
+    let (mut file, old_len) = open_for_edit(path)?;
     let (mut items, old_toc_end) = read_items(&file, path, key)?;
     for edit in edits {
         apply_edit(&mut items, edit)?;
@@ -153,12 +161,6 @@ pub fn commit_img_with(
     write_header_and_table(&mut file, &items, backup.new_len)?;
     stats.new_len = backup.new_len;
     Ok(stats)
-}
-
-fn open_img(path: &Path) -> Result<(File, u64), RpfError> {
-    let file = OpenOptions::new().read(true).write(true).open(path)?;
-    let old_len = file.metadata()?.len();
-    Ok((file, old_len))
 }
 
 /// Makes room for the table (entries starting before its end move to the end), places the new data and
@@ -176,9 +178,7 @@ fn place_items(
     let new_len = end.max(new_toc_end);
     // Back up the start region before writing anything.
     let region_len = old_toc_end.max(new_toc_end).min(old_len);
-    let mut region = vec![0u8; region_len as usize];
-    read_exact_at(file, &mut region, 0)?;
-    Ok(Backup { old_len, new_len, region })
+    read_backup(file, old_len, new_len, region_len)
 }
 
 fn find_item(items: &[Item], name: &str) -> Option<usize> {
@@ -230,7 +230,7 @@ fn relocate_in_the_way(file: &File, items: &mut [Item]) -> Result<usize, RpfErro
 fn place_new_data(items: &mut [Item], start: u64) -> u64 {
     let mut end = start.div_ceil(BLOCK) * BLOCK;
     for it in items.iter_mut().filter(|i| i.data.is_some()) {
-        let padded = (it.data.as_ref().expect("filtered").len() as u64).div_ceil(BLOCK).max(1) * BLOCK;
+        let padded = padded_len(it.data.as_ref().expect("filtered").len());
         it.block = Some((end / BLOCK) as u32);
         end += padded;
     }
@@ -242,11 +242,7 @@ fn write_new_data(file: &mut File, items: &mut [Item]) -> Result<u64, RpfError> 
     let mut appended = 0;
     for it in items.iter_mut().filter(|i| i.data.is_some()) {
         let data = it.data.take().expect("filtered");
-        file.seek(SeekFrom::Start(it.block.expect("placed") as u64 * BLOCK))?;
-        file.write_all(&data)?;
-        let padded = (data.len() as u64).div_ceil(BLOCK).max(1) * BLOCK;
-        file.write_all(&vec![0u8; (padded - data.len() as u64) as usize])?;
-        appended += padded;
+        appended += write_padded(file, it.block.expect("placed") as u64 * BLOCK, &data)?;
     }
     Ok(appended)
 }
@@ -271,12 +267,7 @@ fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Resu
 
 /// Like [`commit_img_with`], returning the backup.
 pub fn commit_img(path: &Path, key: Option<&Gta4Key>, edits: &[ImgEdit]) -> Result<(Backup, CommitStats), RpfError> {
-    let mut taken = None;
-    let stats = commit_img_with(path, key, edits, &mut |b| {
-        taken = Some(b.clone());
-        Ok(())
-    })?;
-    Ok((taken.expect("backup taken"), stats))
+    keeping_backup(|before| commit_img_with(path, key, edits, before))
 }
 
 #[cfg(test)]

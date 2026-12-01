@@ -3,35 +3,11 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod common;
+
+use common::Scratch;
 use openrage_plugins::{API_VERSION, GameId, Permission, Registry, Status, parse_grants, search_dirs, user_dir};
-
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("plugins-registry-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn root(&self, name: &str) -> PathBuf {
-        let dir = self.0.join(name);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn plugin(root: &Path, folder: &str, id: &str, extra: &str) -> PathBuf {
     let dir = root.join(folder);
@@ -48,7 +24,7 @@ fn grants(entries: &[(&str, &[Permission])]) -> HashMap<String, Vec<Permission>>
 #[test]
 fn a_plugin_without_a_grant_entry_is_disabled() {
     let s = Scratch::new();
-    let root = s.root("p");
+    let root = s.dir("p");
     plugin(&root, "one", "one", "");
     let reg = Registry::discover(&[root], &HashMap::new());
     let p = reg.get("one").unwrap();
@@ -60,7 +36,7 @@ fn a_plugin_without_a_grant_entry_is_disabled() {
 #[test]
 fn a_granted_plugin_runs_with_the_permissions_it_asks_for() {
     let s = Scratch::new();
-    let root = s.root("p");
+    let root = s.dir("p");
     plugin(&root, "one", "one", "permissions = [\"read-game\"]\n");
     let reg = Registry::discover(&[root], &grants(&[("one", &[Permission::ReadGame, Permission::WriteMods])]));
     let p = reg.get("one").unwrap();
@@ -71,7 +47,7 @@ fn a_granted_plugin_runs_with_the_permissions_it_asks_for() {
 #[test]
 fn a_plugin_asking_for_more_than_granted_needs_approval() {
     let s = Scratch::new();
-    let root = s.root("p");
+    let root = s.dir("p");
     plugin(&root, "one", "one", "permissions = [\"read-game\", \"write-mods\"]\n");
     let reg = Registry::discover(&[root], &grants(&[("one", &[Permission::ReadGame])]));
     let p = reg.get("one").unwrap();
@@ -83,7 +59,7 @@ fn a_plugin_asking_for_more_than_granted_needs_approval() {
 #[test]
 fn folders_are_read_in_sorted_order_and_the_first_id_wins() {
     let s = Scratch::new();
-    let (a, b) = (s.root("a"), s.root("b"));
+    let (a, b) = (s.dir("a"), s.dir("b"));
     plugin(&a, "z-last", "zed", "");
     plugin(&a, "a-first", "alpha", "");
     plugin(&b, "copy", "alpha", "");
@@ -100,7 +76,7 @@ fn folders_are_read_in_sorted_order_and_the_first_id_wins() {
 #[test]
 fn a_manifest_with_an_error_is_listed_as_broken_with_its_reason() {
     let s = Scratch::new();
-    let root = s.root("p");
+    let root = s.dir("p");
     let dir = plugin(&root, "bad", "Bad Id", "");
     plugin(&root, "good", "good", "");
     let reg = Registry::discover(&[root], &HashMap::new());
@@ -114,7 +90,7 @@ fn a_manifest_with_an_error_is_listed_as_broken_with_its_reason() {
 #[test]
 fn folders_without_a_manifest_and_plain_files_are_ignored() {
     let s = Scratch::new();
-    let root = s.root("p");
+    let root = s.dir("p");
     fs::create_dir_all(root.join("empty")).unwrap();
     fs::write(root.join("file.txt"), "x").unwrap();
     fs::create_dir_all(root.join("has-dir-named-manifest").join("plugin.toml")).unwrap();
@@ -125,7 +101,7 @@ fn folders_without_a_manifest_and_plain_files_are_ignored() {
 #[test]
 fn a_plugin_is_found_by_id() {
     let s = Scratch::new();
-    let root = s.root("p");
+    let root = s.dir("p");
     plugin(&root, "one", "one", "");
     let reg = Registry::discover(&[root], &HashMap::new());
     assert!(reg.get("one").is_some());
@@ -135,14 +111,14 @@ fn a_plugin_is_found_by_id() {
 #[test]
 fn the_wasm_path_is_below_the_plugin_folder() {
     let s = Scratch::new();
-    let root = s.root("p");
+    let root = s.dir("p");
     plugin(&root, "one", "one", "wasm = \"bin/one.wasm\"\n");
     let reg = Registry::discover(std::slice::from_ref(&root), &HashMap::new());
     assert_eq!(reg.get("one").unwrap().wasm_path(), root.join("one").join("bin").join("one.wasm"));
 }
 
 fn busy_registry(s: &Scratch) -> Registry {
-    let root = s.root("p");
+    let root = s.dir("p");
     plugin(
         &root,
         "a-generic",
