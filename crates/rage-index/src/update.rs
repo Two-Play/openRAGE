@@ -20,12 +20,15 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use rage_core::hash::joaat;
 use rage_crypto::GtaVKeys;
 use rage_rpf::rpf9::Entry;
-use rage_rpf::{EntryKind, Gta4Archive, Gta4EntryKind, Rpf7, Rpf9, vfs};
+use rage_rpf::{Gta4Archive, Rpf9};
 use rayon::prelude::*;
 use rusqlite::params;
 
 use crate::content::{content_for, is_indexable, is_indexable_gta6, rpf9_content, without_numbers};
 use crate::{EntryTag, Index, IndexError, schema};
+
+mod readers;
+use readers::read_other_archive;
 
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
@@ -182,139 +185,6 @@ fn loose_text(
     None
 }
 
-/// Where a GTA IV entry's stored bytes lie in its archive (these are not nested).
-fn gta4_span(entry: &rage_rpf::Gta4Entry) -> Span {
-    match entry.kind {
-        Gta4EntryKind::Dir { .. } => None,
-        Gta4EntryKind::File { offset, stored, .. } | Gta4EntryKind::Resource { offset, stored, .. } => {
-            Some((offset, stored))
-        }
-    }
-}
-
-/// Reads one GTA IV archive (`.img`, RPF2/RPF3) into a batch, with the key
-/// registered by the application.
-fn read_gta4_archive(archive: &DiskArchive, mut batch: Batch) -> Batch {
-    let a = match Gta4Archive::open_default(&archive.path) {
-        Ok(a) => a,
-        Err(_) => {
-            batch.errors += 1;
-            return batch;
-        }
-    };
-    vfs::walk_gta4(&a, Gta4Archive::ROOT, &archive.rel, &mut |id, path| {
-        let e = a.entry(id);
-        let kind = if e.is_dir() {
-            EntryTag::Dir
-        } else if e.resource_type().is_some() {
-            EntryTag::Resource
-        } else {
-            EntryTag::File
-        };
-        let mut body = None;
-        if kind == EntryTag::File && is_indexable(&e.name) {
-            match a.read(id) {
-                Ok(data) => {
-                    if let Some((text, words)) = content_for(&e.name, &data) {
-                        body = Some(text);
-                        batch.dictionary.extend(words);
-                    }
-                }
-                Err(_) => batch.errors += 1,
-            }
-        }
-        batch.records.push(Record {
-            vpath: path.to_owned(),
-            name: e.name.clone(),
-            kind,
-            size: e.size(),
-            span: gta4_span(e),
-            body,
-            hash: None,
-        });
-    });
-    batch
-}
-
-/// Reads an RDR2 archive (RPF8) and the archives nested in it, with the keys
-/// and file names the application registered (`rpf8::set_defaults`). Without
-/// keys its entry table cannot be read: one read error.
-fn read_rdr2_archive(archive: &DiskArchive, mut batch: Batch) -> Batch {
-    use rage_rpf::Rpf8;
-    fn walk(rpf: &Rpf8, prefix: &str, depth: u8, batch: &mut Batch) {
-        let Some(entries) = rpf.entries() else {
-            batch.errors += 1;
-            return;
-        };
-        // RPF8 has no folders of its own: they come from the entries' paths.
-        let mut dirs: HashSet<String> = HashSet::new();
-        for (i, e) in entries.iter().enumerate() {
-            let name = rpf.entry_name(i);
-            let vpath = format!("{prefix}/{name}");
-            let mut parts: Vec<&str> = name.split('/').collect();
-            let base = parts.pop().unwrap_or_default().to_owned();
-            let mut dir = prefix.to_owned();
-            for part in parts {
-                dir = format!("{dir}/{part}");
-                if dirs.insert(dir.to_ascii_lowercase()) {
-                    batch.records.push(Record {
-                        vpath: dir.clone(),
-                        name: part.to_owned(),
-                        kind: EntryTag::Dir,
-                        size: 0,
-                        span: None,
-                        body: None,
-                        hash: None,
-                    });
-                }
-            }
-            if e.ext_id == 0 {
-                batch.records.push(Record {
-                    vpath: vpath.clone(),
-                    name: base,
-                    kind: EntryTag::Archive,
-                    size: e.size(),
-                    span: Some(rpf.file_span(e)),
-                    body: None,
-                    hash: None,
-                });
-                match rpf.open_child(e) {
-                    Ok(child) if depth < rage_rpf::MAX_NESTING => walk(&child, &vpath, depth + 1, batch),
-                    _ => batch.errors += 1,
-                }
-                continue;
-            }
-            let kind = if e.is_resource { EntryTag::Resource } else { EntryTag::File };
-            let mut body = None;
-            if kind == EntryTag::File && is_indexable(&base) {
-                match rpf.read(e) {
-                    Ok(data) => {
-                        if let Some((text, words)) = content_for(&base, &data) {
-                            body = Some(text);
-                            batch.dictionary.extend(words);
-                        }
-                    }
-                    Err(_) => batch.errors += 1,
-                }
-            }
-            batch.records.push(Record {
-                vpath,
-                name: base,
-                kind,
-                size: e.size(),
-                span: Some(rpf.file_span(e)),
-                body,
-                hash: None,
-            });
-        }
-    }
-    match Rpf8::open_default(&archive.path) {
-        Ok(rpf) => walk(&rpf, &archive.rel, 0, &mut batch),
-        Err(_) => batch.errors += 1,
-    }
-    batch
-}
-
 /// Larger members of GTA VI archives are not read for their text.
 const MAX_GTA6_TEXT: u64 = 64 << 20;
 /// Archives with gigabytes of metadata that is all numbers.
@@ -407,9 +277,7 @@ fn list_gta6_entries<'a>(
     let mut texts = Vec::new();
     for e in entries.iter() {
         let name = rpf.entry_name(e);
-        let vpath = format!("{prefix}/{name}");
-        let mut parts: Vec<&str> = name.split('/').collect();
-        let base = parts.pop().unwrap_or_default().to_owned();
+        let (vpath, parts, base) = split_path(prefix, &name);
         push_new_folders(batch, &mut dirs, prefix, parts);
         let is_archive = rpf.is_archive(e);
         if is_archive {
@@ -439,6 +307,15 @@ fn gta6_kind(rpf: &Rpf9, entry: &Entry, is_archive: bool) -> EntryTag {
     } else {
         EntryTag::File
     }
+}
+
+/// The virtual path of an archive entry, the folders on its path inside the
+/// archive and its file name.
+fn split_path<'n>(prefix: &str, name: &'n str) -> (String, Vec<&'n str>, String) {
+    let vpath = format!("{prefix}/{name}");
+    let mut parts: Vec<&str> = name.split('/').collect();
+    let base = parts.pop().unwrap_or_default().to_owned();
+    (vpath, parts, base)
 }
 
 /// Adds a record for each folder of an entry's path that was not seen yet.
@@ -540,63 +417,6 @@ fn read_archive(
         return read_gta6_archive(archive, archive.batch(), cancel, part);
     }
     Some(read_other_archive(archive, keys))
-}
-
-fn read_other_archive(archive: &DiskArchive, keys: Option<Arc<GtaVKeys>>) -> Batch {
-    let mut batch = archive.batch();
-    if archive.gta4 {
-        return read_gta4_archive(archive, batch);
-    }
-    if archive.rdr2 {
-        return read_rdr2_archive(archive, batch);
-    }
-    let rpf = match Rpf7::open(&archive.path, keys) {
-        Ok(r) => r,
-        Err(_) => {
-            batch.errors += 1;
-            return batch;
-        }
-    };
-    let errors = std::cell::Cell::new(0usize);
-    vfs::walk(
-        &rpf,
-        Rpf7::ROOT,
-        &archive.rel,
-        true,
-        &mut |a, id, path| {
-            let e = a.entry(id);
-            let kind = match e.kind {
-                EntryKind::Directory { .. } => EntryTag::Dir,
-                EntryKind::Binary { .. } if e.is_archive() => EntryTag::Archive,
-                EntryKind::Binary { .. } => EntryTag::File,
-                EntryKind::Resource { .. } => EntryTag::Resource,
-            };
-            let mut body = None;
-            if kind == EntryTag::File && is_indexable(&e.name) {
-                match a.read(id) {
-                    Ok(data) => {
-                        if let Some((text, words)) = content_for(&e.name, &data) {
-                            body = Some(text);
-                            batch.dictionary.extend(words);
-                        }
-                    }
-                    Err(_) => errors.set(errors.get() + 1),
-                }
-            }
-            batch.records.push(Record {
-                vpath: path.to_owned(),
-                name: e.name.clone(),
-                kind,
-                size: e.size(),
-                span: a.file_span(id),
-                body,
-                hash: None,
-            });
-        },
-        &mut |_| errors.set(errors.get() + 1),
-    );
-    batch.errors += errors.get();
-    batch
 }
 
 /// A source's id, size and modification time as stored in the index.
