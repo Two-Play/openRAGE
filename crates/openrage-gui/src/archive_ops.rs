@@ -2,6 +2,8 @@
 
 use crate::*;
 
+mod texture_edit;
+
 /// Exports the selected texture, or all textures of the open dictionary, as DDS or PNG.
 pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     let Some((dict, selected, dict_name)) = with_app(|a| {
@@ -415,21 +417,13 @@ pub(crate) enum TextureAction {
 /// Replaces, adds or removes a texture of the open dictionary and writes the
 /// result into the mods folder (in the background).
 pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
-    if with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Textures { read_only: true, .. })))
-    {
+    if texture_edit::read_only_textures() {
         ui.set_status(
             "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet.".into(),
         );
         return;
     }
-    let Some((game_dir, keys, ytd, selected)) = with_app(|a| {
-        let l = a.listing.as_ref()?;
-        if !matches!(l.location, Location::Textures { .. }) {
-            return None;
-        }
-        let selected = a.selected.map(|s| l.items[s].name.clone());
-        Some((a.game_dir.clone()?, a.keys.clone(), l.vpath.clone(), selected))
-    }) else {
+    let Some((game_dir, keys, ytd, selected)) = texture_edit::open_dictionary() else {
         return;
     };
     if action != TextureAction::Add && selected.is_none() {
@@ -438,58 +432,15 @@ pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
     }
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        use rage_formats::ytd_write::Edit;
-        let edit = match action {
-            TextureAction::Remove => Edit::Remove(selected.clone().unwrap_or_default()),
-            TextureAction::Replace | TextureAction::Add => {
-                let title =
-                    if action == TextureAction::Replace { "Replace texture with DDS" } else { "Add texture from DDS" };
-                let Some(file) =
-                    rfd::FileDialog::new().set_title(title).add_filter("DDS texture", &["dds"]).pick_file()
-                else {
-                    return;
-                };
-                let name = match action {
-                    TextureAction::Replace => selected.clone().unwrap_or_default(),
-                    _ => file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-                };
-                match openrage_app::textures::texture_from_dds(&name, &file) {
-                    Ok(t) => Edit::Set(t),
-                    Err(e) => {
-                        let msg = format!("{e:#}");
-                        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-                        return;
-                    }
-                }
-            }
+        let Some(edit) = texture_edit::pick_edit(action, &selected, &weak) else {
+            return;
         };
         let _ = weak.upgrade_in_event_loop(|ui| {
             set_busy(&ui, true, format!("Writing the changed dictionary into the {} folder…", write_folder()))
         });
         let started = Instant::now();
         let result = openrage_app::textures::edit_textures(&game_dir, keys, browser::texture_owner(&ytd), &[edit]);
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            let msg = match &result {
-                Ok((r, path)) => format!(
-                    "{} — written to {} in {:.1}s",
-                    if r.in_place { "Texture replaced in place" } else { "Dictionary rebuilt" },
-                    path.display(),
-                    started.elapsed().as_secs_f32()
-                ),
-                Err(e) => format!("Could not change the dictionary: {e:#}"),
-            };
-            set_busy(&ui, false, String::new());
-            if result.is_ok() {
-                // The change lives in the mods folder: show the game as it sees itself.
-                with_app(|a| a.overlay = true);
-                ui.set_mods_available(true);
-                ui.set_mods_overlay(true);
-                rebuild_tree(&ui);
-                navigate(&ui, &ytd, false);
-                refresh_undo(&ui);
-            }
-            ui.set_status(msg.into());
-        });
+        let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::show_written(&ui, &result, started, &ytd));
     });
 }
 

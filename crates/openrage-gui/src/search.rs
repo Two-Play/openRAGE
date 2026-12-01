@@ -2,6 +2,9 @@
 
 use crate::*;
 
+mod folder_diff;
+mod result_list;
+
 pub(crate) fn start_index_update(ui: &AppWindow) {
     let Some((game_dir, keys, cancel)) = with_app(claim_index_run) else {
         return;
@@ -179,73 +182,12 @@ pub(crate) fn show_search_results(
     record: bool,
 ) {
     let mods = with_app(|a| a.overlay.then(|| a.game_dir.as_deref().map(mod_files)).flatten()).unwrap_or_default();
-    let items: Vec<Item> = results
-        .hits
-        .iter()
-        .map(|h| Item {
-            name: h.name.clone(),
-            kind: match h.kind {
-                EntryTag::Dir => ItemKind::Dir,
-                EntryTag::Archive => ItemKind::Archive,
-                EntryTag::File => ItemKind::File,
-                EntryTag::Resource => ItemKind::Resource,
-            },
-            size: h.size,
-            info: match h.reason {
-                HitReason::Name => legend::HIT_NAME,
-                HitReason::NameHash => legend::HIT_HASH,
-                HitReason::Content => legend::HIT_TEXT,
-            }
-            .into(),
-            entry: None,
-            vpath: Some(h.vpath.clone()),
-            mark: mod_mark(&mods, &h.vpath),
-            detail: None,
-        })
-        .collect();
-    let mut summary = match results.hash {
-        Some(hash) => {
-            let names = if results.dictionary.is_empty() {
-                "no known name".to_owned()
-            } else {
-                results.dictionary.iter().map(|s| format!("\"{s}\"")).collect::<Vec<_>>().join(", ")
-            };
-            format!("Hash 0x{hash:08X} ({hash} / {}) = {names}", hash as i32)
-        }
-        None => format!("\"{query}\" · joaat 0x{:08X} ({})", results.query_hash, results.query_hash as i32),
-    };
-    summary.push_str(&format!(
-        " · {} hits{} in {ms} ms",
-        items.len(),
-        if results.limited { " (first 1000)" } else { "" }
-    ));
-    if !complete {
-        summary.push_str(" · the index is still being built, there may be more");
-    }
+    let items: Vec<Item> = results.hits.iter().map(|h| result_list::hit_item(h, &mods)).collect();
+    let summary = result_list::search_summary(&query, &results, items.len(), complete, ms);
     let vpath = format!("?{query}");
-    with_app(|a| {
-        if record {
-            a.history.push(&vpath);
-        }
-        a.listing = Some(Listing {
-            vpath: vpath.clone(),
-            origin: Origin::Base,
-            location: Location::Search { query: query.clone(), summary: summary.clone() },
-            items,
-        });
-        a.selected = None;
-        a.filter.clear();
-    });
-    ui.set_filter(SharedString::new());
-    set_location(ui, &vpath);
-    ui.set_search_mode(true);
-    ui.set_show_language(true);
-    ui.set_search_summary(summary.into());
-    ui.set_tree_selected(-1);
-    refresh_files(ui, None);
-    show_folder_info(ui);
-    ui.set_status(SharedString::new());
-    update_nav_buttons(ui);
+    let location = Location::Search { query, summary: summary.clone() };
+    let listing = Listing { vpath, origin: Origin::Base, location, items };
+    result_list::show_list(ui, listing, summary, record, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -275,59 +217,14 @@ fn mod_mark(mods: &ModFiles, vpath: &str) -> Option<Mark> {
 /// removed relative to the original). Runs in the background.
 pub(crate) fn start_folder_diff(ui: &AppWindow) {
     // GTA IV archives in the update folder: compared with the game's copy.
-    let gta4 = with_app(|a| {
-        let l = a.listing.as_ref()?;
-        let Location::Gta4(arc, dir) = &l.location else { return None };
-        (a.overlay && l.origin == Origin::Mods).then(|| (l.vpath.clone(), Arc::clone(arc), *dir, a.game_dir.clone()))
-    });
-    if let Some((vpath, arc, dir, Some(game_dir))) = gta4 {
-        let weak = ui.as_weak();
-        std::thread::spawn(move || {
-            let diff = match vfs::resolve(&game_dir, &vpath, None) {
-                Ok(Node::Gta4Dir(base, bdir)) => Some(rage_mods::compare_gta4_folders(&arc, dir, &base, bdir)),
-                _ => None,
-            };
-            let _ = weak.upgrade_in_event_loop(move |ui| apply_folder_diff(&ui, &vpath, diff));
-        });
+    if folder_diff::start_gta4(ui) {
         return;
     }
-    let Some((vpath, rpf, dir, game_dir, keys, generation, counter)) = with_app(|a| {
-        let l = a.listing.as_ref()?;
-        let Location::Archive(rpf, dir) = &l.location else { return None };
-        if !a.overlay || l.origin != Origin::Mods {
-            return None;
-        }
-        let generation = a.diff_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        Some((
-            l.vpath.clone(),
-            Arc::clone(rpf),
-            *dir,
-            a.game_dir.clone()?,
-            a.keys.clone(),
-            generation,
-            Arc::clone(&a.diff_generation),
-        ))
-    }) else {
+    let Some(job) = with_app(folder_diff::archive_folder) else {
         return;
     };
     let weak = ui.as_weak();
-    std::thread::spawn(move || {
-        let diff = match vfs::resolve(&game_dir, &vpath, keys) {
-            Ok(Node::ArchiveDir(base, bdir)) => {
-                Some(rage_mods::compare_folders(&rpf, dir, &base, bdir, CompareMode::Quick))
-            }
-            _ => None, // not in the game at all: everything here is new
-        };
-        if counter.load(Ordering::SeqCst) != generation {
-            return;
-        }
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            if counter.load(Ordering::SeqCst) != generation {
-                return;
-            }
-            apply_folder_diff(&ui, &vpath, diff);
-        });
-    });
+    std::thread::spawn(move || folder_diff::run_archive(job, weak));
 }
 
 /// Marks the items of the listing at `vpath` as added, changed or removed
@@ -335,46 +232,13 @@ pub(crate) fn start_folder_diff(ui: &AppWindow) {
 pub(crate) fn apply_folder_diff(ui: &AppWindow, vpath: &str, diff: Option<rage_mods::FolderDiff>) {
     let applied = with_app(|a| {
         let l = a.listing.as_mut().filter(|l| l.vpath == vpath)?;
-        match &diff {
-            Some(d) => {
-                for item in &mut l.items {
-                    item.mark = match d.marks.get(&item.name.to_ascii_lowercase()) {
-                        Some(rage_mods::Mark::Added) => Some(Mark::Added),
-                        Some(rage_mods::Mark::Changed) => Some(Mark::Changed),
-                        _ => None,
-                    };
-                }
-                for r in &d.removed {
-                    l.items.push(Item {
-                        name: r.name.clone(),
-                        kind: if r.is_archive {
-                            ItemKind::Archive
-                        } else if r.is_dir {
-                            ItemKind::Dir
-                        } else {
-                            ItemKind::File
-                        },
-                        size: r.size,
-                        info: String::new(),
-                        entry: None,
-                        vpath: None,
-                        mark: Some(Mark::Removed),
-                        detail: None,
-                    });
-                }
-            }
-            None => l.items.iter_mut().for_each(|i| i.mark = Some(Mark::New)),
-        }
+        folder_diff::mark_items(&mut l.items, &diff);
         Some(a.selected.map(|s| l.items[s].name.clone()))
     });
     if let Some(selected) = applied {
         refresh_files(ui, None);
         if let Some(name) = selected {
-            let row = with_app(|a| {
-                let l = a.listing.as_ref()?;
-                a.visible.iter().position(|&i| l.items[i].name == name)
-            });
-            ui.set_file_selected(row.map_or(-1, |r| r as i32));
+            folder_diff::reselect(ui, &name);
         }
     }
 }
@@ -409,75 +273,12 @@ pub(crate) fn start_changes(ui: &AppWindow, record: bool) {
 
 pub(crate) fn show_changes(ui: &AppWindow, changes: Vec<rage_mods::Change>, ms: u128, record: bool) {
     let files = with_app(|a| a.game_dir.as_deref().map(rage_mods::scan).unwrap_or_default());
-    let items: Vec<Item> = changes
-        .iter()
-        .map(|c| {
-            let in_game = c.vpath.strip_prefix('!');
-            (c, in_game.unwrap_or(&c.vpath), in_game.is_some())
-        })
-        .map(|(c, vpath, in_game)| Item {
-            name: vpath.rsplit('/').next().unwrap_or_default().to_owned(),
-            kind: if c.is_dir {
-                ItemKind::Dir
-            } else if vpath.to_ascii_lowercase().ends_with(".rpf") {
-                ItemKind::Archive
-            } else {
-                ItemKind::File
-            },
-            size: c.size,
-            // The mark shows the kind; the info says where the change is.
-            info: if in_game { legend::IN_THE_GAME.into() } else { c.kind.label().into() },
-            entry: None,
-            vpath: Some(vpath.to_owned()),
-            mark: Some(match c.kind {
-                ChangeKind::Added => Mark::Added,
-                ChangeKind::NewFile => Mark::New,
-                ChangeKind::Removed => Mark::Removed,
-                ChangeKind::Modified => Mark::Changed,
-                ChangeKind::ReplacedFile | ChangeKind::IdenticalCopy => Mark::Replaced,
-            }),
-            detail: None,
-        })
-        .collect();
-    let identical = changes.iter().filter(|c| c.kind == ChangeKind::IdenticalCopy).count();
-    let in_game = changes.iter().filter(|c| c.vpath.starts_with('!')).count();
-    let mut summary = format!(
-        "{} changes from {} files in the {} folder · {ms} ms",
-        items.len() - in_game,
-        files.len(),
-        overlay_name()
-    );
-    if in_game > 0 {
-        summary.push_str(&format!(" · {in_game} in the game files"));
-    }
-    if identical > 0 {
-        let noun = if identical == 1 { "copy" } else { "copies" };
-        summary.push_str(&format!(" · {identical} unchanged {noun} of game files (can be deleted)"));
-    }
+    let items: Vec<Item> = changes.iter().map(result_list::change_item).collect();
+    let summary = result_list::changes_summary(&changes, items.len(), files.len(), ms);
     let vpath = browser::CHANGES_PATH.to_owned();
-    with_app(|a| {
-        if record {
-            a.history.push(&vpath);
-        }
-        a.listing = Some(Listing {
-            vpath: vpath.clone(),
-            origin: Origin::Base,
-            location: Location::Changes { summary: summary.clone() },
-            items,
-        });
-        a.selected = None;
-        a.filter.clear();
-    });
-    ui.set_filter(SharedString::new());
-    set_location(ui, &vpath);
-    ui.set_search_mode(true);
-    ui.set_show_language(false);
-    ui.set_search_summary(summary.into());
-    ui.set_tree_selected(-1);
-    refresh_files(ui, None);
-    show_folder_info(ui);
-    ui.set_status(SharedString::new());
-    update_nav_buttons(ui);
+    let location = Location::Changes { summary: summary.clone() };
+    let listing = Listing { vpath, origin: Origin::Base, location, items };
+    result_list::show_list(ui, listing, summary, record, false);
 }
 
 #[cfg(test)]
