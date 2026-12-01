@@ -288,27 +288,33 @@ fn read_look_at_op(r1: &mut Reader) -> Result<Op, ResourceError> {
 /// RDR2 operations: (operand bytes in the vector data, in the other data,
 /// values popped, values pushed) for those not decoded on their own. Found by
 /// how every one of the game's 1,603 expression streams uses its data.
-fn rdr2_shape(code: u8) -> Option<(usize, usize, u8, u8)> {
-    Some(match code {
-        // Operations of one value whose meaning is not known.
-        0x0C | 0x0D | 0x0E | 0x14 => (0, 0, 1, 1),
-        0x24 => (0, 8, 1, 1),
-        0x3E => (0, 0, 3, 1),
-        0x4A | 0x4B | 0x4E | 0x54 | 0x6E => (0, 0, 0, 0),
-        0x4F => (0, 0, 2, 1),
-        // Values from elsewhere (ped state, other bones…).
-        0x45 | 0x57 | 0x67 | 0x6D | 0x71 | 0x72 => (0, 8, 0, 1),
-        0x46 | 0x56 => (0, 0, 0, 1),
-        0x60 | 0x61 => (0, 12, 0, 1),
-        0x62 => (80, 0, 0, 1),
-        0x65 => (0, 16, 0, 1),
-        0x59 | 0x5A => (0, 4, 1, 0),
-        0x5F => (0, 0, 1, 0),
-        0x5E => (0, 12, 0, 0),
-        0x5C | 0x5D => (32, 0, 4, 1),
-        _ => return None,
-    })
+fn rdr2_shape(code: u8) -> Option<Shape> {
+    RDR2_SHAPES.iter().find(|(codes, _)| codes.contains(&code)).map(|(_, shape)| *shape)
 }
+
+/// Operand bytes in the vector data and in the other data, values popped,
+/// values pushed.
+type Shape = (usize, usize, u8, u8);
+
+/// The operations of [`rdr2_shape`] and their shapes.
+const RDR2_SHAPES: [(&[u8], Shape); 14] = [
+    // Operations of one value whose meaning is not known.
+    (&[0x0C, 0x0D, 0x0E, 0x14], (0, 0, 1, 1)),
+    (&[0x24], (0, 8, 1, 1)),
+    (&[0x3E], (0, 0, 3, 1)),
+    (&[0x4A, 0x4B, 0x4E, 0x54, 0x6E], (0, 0, 0, 0)),
+    (&[0x4F], (0, 0, 2, 1)),
+    // Values from elsewhere (ped state, other bones…).
+    (&[0x45, 0x57, 0x67, 0x6D, 0x71, 0x72], (0, 8, 0, 1)),
+    (&[0x46, 0x56], (0, 0, 0, 1)),
+    (&[0x60, 0x61], (0, 12, 0, 1)),
+    (&[0x62], (80, 0, 0, 1)),
+    (&[0x65], (0, 16, 0, 1)),
+    (&[0x59, 0x5A], (0, 4, 1, 0)),
+    (&[0x5F], (0, 0, 1, 0)),
+    (&[0x5E], (0, 12, 0, 0)),
+    (&[0x5C, 0x5D], (32, 0, 4, 1)),
+];
 
 /// Reads the operations of a Red Dead Redemption 2 stream. Most keep their
 /// GTA V meaning; jumps differ (0x2B always, 0x70 when the popped condition
