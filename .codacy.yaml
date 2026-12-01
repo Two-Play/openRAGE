@@ -8,6 +8,10 @@ exclude_paths:
   # Name lists and lookup data, not code.
   - "crates/rage-formats/src/meta/meta_names.txt"
   - "**/*.txt"
+  # Tables of constants in Rust syntax: fingerprints of key material, and the
+  # frequency models and rank tables of the BCPack codec.
+  - "crates/rage-crypto/src/key_hashes.rs"
+  - "crates/rage-formats/src/texture/bcpack/tables.rs"
   # Build output.
   - "target/**"
   - "plugins/target/**"
