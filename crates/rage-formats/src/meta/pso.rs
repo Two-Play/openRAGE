@@ -19,9 +19,11 @@
 use rage_core::bytes::BeRead;
 use std::collections::HashMap;
 
+use super::node::Tag;
 use crate::names;
 use crate::xml::{self, Writer};
 
+mod node;
 mod write;
 
 pub const MAGIC: &[u8; 4] = b"PSIN";
@@ -506,14 +508,6 @@ fn bit_set(words: &[u32], bit: i32) -> bool {
     usize::try_from(bit).ok().is_some_and(|b| words.get(b / 32).is_some_and(|w| w & (1 << (b % 32)) != 0))
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Tag {
-    None,
-    Structure,
-    Item,
-    ItemAndType,
-}
-
 impl Pso {
     /// Splits a pointer into (block, offset). RDR2's files use both layouts
     /// (offset from bit 20 in most, from bit 12 in some arrays): the RDR2
@@ -554,58 +548,6 @@ impl Pso {
             .get(&key)
             .and_then(|v| v.iter().find(|(_, x)| *x == value))
             .map_or_else(|| value.to_string(), |(n, _)| names::field(*n))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn node(
-        &self,
-        w: &mut Writer,
-        level: usize,
-        block_id: usize,
-        offset: usize,
-        tag: Tag,
-        struct_name: u32,
-        depth: usize,
-    ) {
-        if w.full() {
-            return;
-        }
-        let Some(block) = self.block(block_id).copied() else {
-            return w.error(level, format!("block {block_id} not found"));
-        };
-        if depth > 64 {
-            return w.error(level, "structures nested too deeply".into());
-        }
-        // Some offsets are stored shifted by 8 bits.
-        let offset = if offset >= block.length { offset >> 8 } else { offset };
-        let struct_name = if struct_name == 0 { block.name } else { struct_name };
-        let name = names::field(struct_name);
-        let Some(info) = self.structs.get(&struct_name) else {
-            return w.error(level, format!("structure info {name} not found"));
-        };
-        let tag_name = match tag {
-            Tag::None => None,
-            Tag::Structure => Some(name.clone()),
-            Tag::Item => Some("Item".to_owned()),
-            Tag::ItemAndType => Some(format!("Item type=\"{name}\"")),
-        };
-        if let Some(t) = &tag_name {
-            w.open(level, t);
-        }
-        let inner = level + 1;
-        for entry in &info.entries {
-            if entry.name == ARRAYINFO {
-                continue;
-            }
-            let ename = names::field(entry.name);
-            let site = Site { level: inner, block_id, block, offset, depth };
-            if let Err(e) = self.entry(w, &site, entry, info, &ename) {
-                w.error(inner, format!("{ename}: {e}"));
-            }
-        }
-        if let Some(t) = tag_name {
-            w.close(level, if tag == Tag::Structure { &t } else { "Item" });
-        }
     }
 
     fn entry(&self, w: &mut Writer, site: &Site, entry: &Entry, info: &StructInfo, ename: &str) -> Result<(), String> {
