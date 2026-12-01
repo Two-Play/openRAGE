@@ -67,20 +67,29 @@ fn probe(input: &Input) -> Result<Option<OutputFile>, String> {
 
 /// Probes that read through the host and return what they got.
 fn host_read(name: &str, vpath: &str, arg: &str) -> Result<Option<OutputFile>, String> {
-    Ok(Some(match name {
-        "read" => OutputFile::new("read.bin", host::read_file(arg)?),
-        "list" => list(arg)?,
-        "game" => OutputFile::new("game.txt", format!("{:?}", host::current_game())),
-        // The XML of the metadata file named in the argument.
-        "xml" => OutputFile::new("xml.txt", host::load_xml(arg.trim())?),
-        "model.ydr" => model(vpath, arg)?,
+    let file = match name {
+        "read" => read(arg),
+        "list" => list(arg),
+        "game" => Ok(OutputFile::new("game.txt", format!("{:?}", host::current_game()))),
+        "xml" => xml(arg),
+        "model.ydr" => model(vpath, arg),
         _ => return Ok(None),
-    }))
+    };
+    Ok(Some(file?))
+}
+
+fn read(arg: &str) -> Result<OutputFile, String> {
+    Ok(OutputFile::new("read.bin", host::read_file(arg)?))
 }
 
 fn list(arg: &str) -> Result<OutputFile, String> {
     let names: Vec<String> = host::list_dir(arg)?.into_iter().map(|e| e.name).collect();
     Ok(OutputFile::new("list.txt", names.join("\n")))
+}
+
+/// The XML of the metadata file named in the argument.
+fn xml(arg: &str) -> Result<OutputFile, String> {
+    Ok(OutputFile::new("xml.txt", host::load_xml(arg.trim())?))
 }
 
 /// Loads the model it was handed, then the one named in the argument.
@@ -96,22 +105,28 @@ fn model(vpath: &str, arg: &str) -> Result<OutputFile, String> {
 
 /// Probes that write game files; `false` if `name` is none of them.
 fn host_write(name: &str, arg: &str) -> Result<bool, String> {
-    match name {
-        // Writes the argument into a game file, twice (the last one counts).
-        "write" => {
-            host::write_mod_file("a.rpf/x.txt", b"first")?;
-            host::write_mod_file("a.rpf/x.txt", arg.as_bytes())?;
-        }
+    let written = match name {
+        "write" => write_twice(arg),
         // Writes "written by probe" to the path given as argument.
-        "write-to" => host::write_mod_file(arg.trim(), b"written by probe")?,
-        "write-escape" => host::write_mod_file("../outside.txt", b"x")?,
-        "write-then-fail" => {
-            host::write_mod_file("a.rpf/x.txt", b"x")?;
-            return Err("failed after writing".into());
-        }
+        "write-to" => host::write_mod_file(arg.trim(), b"written by probe"),
+        "write-escape" => host::write_mod_file("../outside.txt", b"x"),
+        "write-then-fail" => write_then_fail(),
         _ => return Ok(false),
-    }
+    };
+    written?;
     Ok(true)
+}
+
+/// Writes the argument into a game file, twice (the last one counts).
+fn write_twice(arg: &str) -> Result<(), String> {
+    host::write_mod_file("a.rpf/x.txt", b"first")?;
+    host::write_mod_file("a.rpf/x.txt", arg.as_bytes())?;
+    Ok(())
+}
+
+fn write_then_fail() -> Result<(), String> {
+    host::write_mod_file("a.rpf/x.txt", b"x")?;
+    Err("failed after writing".into())
 }
 
 /// Probes that test the host's limits: escaping paths, looking around the

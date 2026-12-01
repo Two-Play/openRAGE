@@ -19,40 +19,58 @@ impl Plugin for Gxt2Patch {
         if action != "apply" {
             return Err(format!("unknown action {action:?}"));
         }
-        let mut patch = Vec::new();
-        for p in inputs.iter().filter(|i| i.picked) {
-            let text = String::from_utf8_lossy(&p.data);
-            patch.extend(parse_oxt(&text).map_err(|e| format!("{}: {e}", p.vpath))?);
-        }
+        let patch = read_patch(&inputs)?;
         if patch.is_empty() {
             return Err("the patch has no entries".into());
         }
         for table in inputs.iter().filter(|i| !i.picked) {
-            let mut entries = parse_gxt2(&table.data).map_err(|e| format!("{}: {e}", table.vpath))?;
-            let (mut changed, mut added) = (0, 0);
-            for (hash, text) in &patch {
-                match entries.iter_mut().find(|(h, _)| h == hash) {
-                    Some((_, old)) if old == text => {}
-                    Some((_, old)) => {
-                        *old = text.clone();
-                        changed += 1;
-                    }
-                    None => {
-                        entries.push((*hash, text.clone()));
-                        added += 1;
-                    }
-                }
-            }
-            log(Level::Info, format!("{}: {changed} changed, {added} added", table.vpath));
-            if changed + added > 0 {
-                write_mod_file(&table.vpath, &write_gxt2(&entries))?;
-            }
+            patch_table(table, &patch)?;
         }
         Ok(Vec::new())
     }
 }
 
 openrage_plugin_sdk::export_plugin!(Gxt2Patch);
+
+/// The entries of all picked `.oxt` files.
+fn read_patch(inputs: &[Input]) -> Result<Vec<(u32, String)>, String> {
+    let mut patch = Vec::new();
+    for p in inputs.iter().filter(|i| i.picked) {
+        let text = String::from_utf8_lossy(&p.data);
+        patch.extend(parse_oxt(&text).map_err(|e| format!("{}: {e}", p.vpath))?);
+    }
+    Ok(patch)
+}
+
+/// Applies the patch to one table and writes it if anything changed.
+fn patch_table(table: &Input, patch: &[(u32, String)]) -> Result<(), String> {
+    let mut entries = parse_gxt2(&table.data).map_err(|e| format!("{}: {e}", table.vpath))?;
+    let (changed, added) = apply_patch(&mut entries, patch);
+    log(Level::Info, format!("{}: {changed} changed, {added} added", table.vpath));
+    if changed + added > 0 {
+        write_mod_file(&table.vpath, &write_gxt2(&entries))?;
+    }
+    Ok(())
+}
+
+/// Replaces or adds the entries of the patch; returns how many were changed and added.
+fn apply_patch(entries: &mut Vec<(u32, String)>, patch: &[(u32, String)]) -> (usize, usize) {
+    let (mut changed, mut added) = (0, 0);
+    for (hash, text) in patch {
+        match entries.iter_mut().find(|(h, _)| h == hash) {
+            Some((_, old)) if old == text => {}
+            Some((_, old)) => {
+                *old = text.clone();
+                changed += 1;
+            }
+            None => {
+                entries.push((*hash, text.clone()));
+                added += 1;
+            }
+        }
+    }
+    (changed, added)
+}
 
 const MAGIC: &[u8; 4] = b"2TXG";
 
