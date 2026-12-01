@@ -15,6 +15,9 @@ use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 use rage_rpf::vfs::Node;
 
+mod bones;
+mod parts;
+
 /// One placed piece of a model: a drawable at a position.
 #[derive(Debug, Clone)]
 pub struct Part {
@@ -383,15 +386,7 @@ fn streamed_ped(rpf: &rage_rpf::Rpf7, folder: rage_rpf::EntryId) -> Result<Strea
     for group in STREAMED_GROUPS {
         let Some((stem, d, dict)) = streamed_component(rpf, &files, group) else { continue };
         textures.extend(dict);
-        parts.push(Part {
-            name: stem.clone(),
-            group: ped_group(&stem),
-            drawable: drawables.len(),
-            transform: math::IDENTITY,
-            visible: true,
-            bone: None,
-        });
-        drawables.push((stem, d));
+        parts::push_component(&mut drawables, &mut parts, stem, d);
     }
     if drawables.is_empty() {
         anyhow::bail!("no components in the ped's folder");
@@ -954,29 +949,10 @@ fn particle_body(f: &Gta5File) -> Result<Gta5Body> {
         bail!("{} contains no models", f.name);
     }
     let stem = f.stem;
-    let drawables: Vec<(String, Drawable)> = ptfx
-        .drawables
-        .into_iter()
-        .enumerate()
-        .map(|(i, (hash, d))| {
-            let label = rage_formats::names::value(hash);
-            let label = if hash == 0 || label.starts_with("hash_") { format!("{stem}#{i}") } else { label };
-            (label, d)
-        })
-        .collect();
+    let drawables: Vec<(String, Drawable)> =
+        ptfx.drawables.into_iter().enumerate().map(|(i, (hash, d))| (parts::hashed_label(hash, stem, i), d)).collect();
     let layout = thumbnail_layout(&drawables);
-    let parts = drawables
-        .iter()
-        .enumerate()
-        .map(|(i, (n, _))| Part {
-            name: n.clone(),
-            group: String::new(),
-            drawable: i,
-            transform: layout[i],
-            visible: true,
-            bone: None,
-        })
-        .collect();
+    let parts = parts::plain_parts(&drawables, &layout, usize::MAX);
     let external = ptfx.textures.map(|t| (format!("{stem}.ypt textures"), t)).into_iter().collect();
     Ok(Gta5Body::Parts((drawables, parts), external))
 }
@@ -986,22 +962,7 @@ fn dictionary_body(f: &Gta5File) -> Result<Gta5Body> {
     let hashes: Vec<u32> = parsed.iter().map(|(h, _)| *h).collect();
     let drawables: Vec<(String, Drawable)> =
         dictionary_names(f.stem, &hashes).into_iter().zip(parsed).map(|(name, (_, d))| (name, d)).collect();
-    let names: Vec<String> = drawables.iter().map(|(n, _)| n.clone()).collect();
-    // Peds are assembled in place; other dictionaries are laid out in a grid.
-    let layout =
-        if is_ped_dictionary(&names) { vec![math::IDENTITY; drawables.len()] } else { grid_layout(&drawables) };
-    let parts = default_visibility(&names)
-        .into_iter()
-        .enumerate()
-        .map(|(i, visible)| Part {
-            name: names[i].clone(),
-            group: ped_group(&names[i]),
-            drawable: i,
-            transform: layout[i],
-            visible,
-            bone: None,
-        })
-        .collect();
+    let parts = parts::dictionary_parts(&drawables);
     Ok(Gta5Body::plain((drawables, parts)))
 }
 
@@ -1104,18 +1065,7 @@ fn fit_to_skeleton(drawables: &mut [(String, Drawable)], skeleton: &drawable::Sk
             // nearest ancestor that it has, else the head.
             let head = skeleton.find_name("SKEL_Head");
             let map: Vec<u16> = (0..own.bones.len())
-                .map(|i| {
-                    let mut b = Some(i);
-                    let mut guard = 0;
-                    while let Some(k) = b.filter(|_| guard < 512) {
-                        if let Some(m) = skeleton.find_tag(own.bones[k].tag) {
-                            return m as u16;
-                        }
-                        b = usize::try_from(own.bones[k].parent).ok().filter(|&p| p < own.bones.len());
-                        guard += 1;
-                    }
-                    head.unwrap_or(i) as u16
-                })
+                .map(|i| bones::known_ancestor(skeleton, own, Some(i)).unwrap_or(head.unwrap_or(i) as u16))
                 .collect();
             if map.iter().enumerate().any(|(i, &m)| i as u16 != m) {
                 // Meshes that name their bones by tag are bound below.
@@ -1144,16 +1094,7 @@ fn bind_by_tags(d: &mut Drawable, skeleton: &drawable::Skeleton) {
             return b as u16;
         }
         let Some(own) = &own else { return head };
-        let mut b = own.find_tag(tag);
-        let mut guard = 0;
-        while let Some(k) = b.filter(|_| guard < 512) {
-            if let Some(m) = skeleton.find_tag(own.bones[k].tag) {
-                return m as u16;
-            }
-            b = usize::try_from(own.bones[k].parent).ok().filter(|&p| p < own.bones.len());
-            guard += 1;
-        }
-        head
+        bones::known_ancestor(skeleton, own, own.find_tag(tag)).unwrap_or(head)
     };
     for mesh in &mut d.meshes {
         if mesh.bone_tags.is_empty() {
@@ -1579,21 +1520,7 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
             (name, d)
         })
         .collect();
-    let names: Vec<String> = drawables.iter().map(|(n, _)| n.clone()).collect();
-    let layout =
-        if is_ped_dictionary(&names) { vec![math::IDENTITY; drawables.len()] } else { grid_layout(&drawables) };
-    let parts = default_visibility(&names)
-        .into_iter()
-        .enumerate()
-        .map(|(i, visible)| Part {
-            name: names[i].clone(),
-            group: ped_group(&names[i]),
-            drawable: i,
-            transform: layout[i],
-            visible,
-            bone: None,
-        })
-        .collect();
+    let parts = parts::dictionary_parts(&drawables);
     Ok((drawables, parts))
 }
 
@@ -1620,18 +1547,7 @@ fn gta4_bound_parts(
     register_gta4_materials(archive, &bounds);
     let drawables: Vec<(String, Drawable)> = bounds.into_iter().map(|(n, d, _)| (n, d)).collect();
     let layout = if drawables.len() > 1 { grid_layout(&drawables) } else { vec![math::IDENTITY] };
-    let parts = drawables
-        .iter()
-        .enumerate()
-        .map(|(i, (n, _))| Part {
-            name: n.clone(),
-            group: String::new(),
-            drawable: i,
-            transform: layout[i],
-            visible: i < SHOWN_AT_FIRST,
-            bone: None,
-        })
-        .collect();
+    let parts = parts::plain_parts(&drawables, &layout, SHOWN_AT_FIRST);
     Ok((drawables, parts))
 }
 
@@ -1655,15 +1571,7 @@ fn gta4_player(archive: &rage_rpf::Gta4Archive, skeleton: drawable::Skeleton) ->
     for group in GTA4_PLAYER_GROUPS {
         let Some((stem, d, dict)) = gta4_player_component(archive, &files, group) else { continue };
         external.extend(dict);
-        parts.push(Part {
-            name: stem.clone(),
-            group: ped_group(&stem),
-            drawable: drawables.len(),
-            transform: math::IDENTITY,
-            visible: true,
-            bone: None,
-        });
-        drawables.push((stem, d));
+        parts::push_component(&mut drawables, &mut parts, stem, d);
     }
     if drawables.is_empty() {
         bail!("no body parts (head_000_r.wdr, …) next to player.wft");
@@ -1786,11 +1694,7 @@ fn rdr2_drawables(
         drawable::parse_ydd_rdr2(res)?
             .into_iter()
             .enumerate()
-            .map(|(k, (hash, d))| {
-                let label = rage_formats::names::value(hash);
-                let label = if hash == 0 || label.starts_with("hash_") { format!("{stem}#{k}") } else { label };
-                (label, d)
-            })
+            .map(|(k, (hash, d))| (parts::hashed_label(hash, stem, k), d))
             .collect()
     } else if lower.ends_with(".yft") {
         Vec::new()
@@ -1815,18 +1719,7 @@ fn rdr2_parts(
     }
     let layout =
         if drawables.len() > 1 && !has_base { grid_layout(drawables) } else { vec![math::IDENTITY; drawables.len()] };
-    Ok(drawables
-        .iter()
-        .enumerate()
-        .map(|(k, (n, _))| Part {
-            name: n.clone(),
-            group: String::new(),
-            drawable: k,
-            transform: layout[k],
-            visible: true,
-            bone: None,
-        })
-        .collect())
+    Ok(parts::plain_parts(drawables, &layout, usize::MAX))
 }
 
 /// Texture dictionaries in the same folder: `<stem>.ytd` first, then those
@@ -1951,18 +1844,7 @@ fn load_rdr2_ped_inner(game: &Path, ped: &str, outfit: usize) -> Result<LoadedMo
         bail!("none of the parts of {ped}'s outfit {chosen} were found");
     }
     let base = ped_skeleton(game, ped, &mut drawables, &outfits[chosen].expressions);
-    let parts = drawables
-        .iter()
-        .enumerate()
-        .map(|(k, (n, _))| Part {
-            name: n.clone(),
-            group: String::new(),
-            drawable: k,
-            transform: math::IDENTITY,
-            visible: true,
-            bone: None,
-        })
-        .collect();
+    let parts = parts::plain_parts(&drawables, &vec![math::IDENTITY; drawables.len()], usize::MAX);
     let mut external = Vec::new();
     rdr2_shared_textures(game, &drawables, &mut external, 96);
     crate::progress::set("Colouring with tint palettes", 0, 0);
