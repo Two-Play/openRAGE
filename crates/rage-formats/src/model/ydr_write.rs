@@ -53,6 +53,14 @@ use crate::texture::{Dimension, Format, Texture};
 use crate::ytd::Layout as DictLayout;
 use crate::ytd_write::{guess_usage, name_hash, write_fields};
 
+mod fragment;
+mod source;
+
+use fragment::{child_drawables, fragment_child_tags};
+use source::{Layout, TemplateGeometry, template_geometries};
+#[cfg(test)]
+use source::{format_size, read_layout};
+
 const SYS: u64 = 0x5000_0000;
 const GFX: u64 = 0x6000_0000;
 
@@ -209,19 +217,6 @@ fn bad(msg: impl Into<String>) -> ResourceError {
     ResourceError::Format(msg.into())
 }
 
-/// A geometry of the template to copy for one shader.
-struct TemplateGeometry {
-    geometry: u64,
-    vertex_buffer: u64,
-    index_buffer: u64,
-    model: u64,
-    stride: usize,
-    layout: Layout,
-    /// Skinned: the geometry's bone table (skeleton indices); the vertices'
-    /// blend indices point into it.
-    bones: Option<Vec<u16>>,
-}
-
 /// The drawable of a template: the root of a `.ydr`, the main drawable of
 /// a `.yft` (at `0x30` of the fragment).
 fn drawable_root(res: &Resource) -> Result<u64, ResourceError> {
@@ -233,47 +228,6 @@ fn drawable_root(res: &Resource) -> Result<u64, ResourceError> {
         return Err(bad("the fragment has no drawable"));
     }
     Ok(d)
-}
-
-/// The slots of a vertex declaration that hold something.
-#[derive(Debug, Clone)]
-struct Layout {
-    /// (slot, byte offset, DXGI format)
-    slots: Vec<(usize, usize, u8)>,
-}
-
-fn format_size(format: u8) -> Option<usize> {
-    Some(match format {
-        2 => 16,                // R32G32B32A32_FLOAT
-        6 => 12,                // R32G32B32_FLOAT
-        10 => 8,                // R16G16B16A16_FLOAT
-        16 => 8,                // R32G32_FLOAT
-        24 | 28 | 30 | 34 => 4, // R10G10B10A2_UNORM, R8G8B8A8_UNORM, R8G8B8A8_UINT, R16G16_FLOAT
-        _ => return None,
-    })
-}
-
-fn read_layout(res: &Resource, decl: u64, stride: usize) -> Result<Layout, ResourceError> {
-    let offsets = res.bytes(decl, 52 * 4)?;
-    let formats = res.bytes(decl + 52 * 4 + 52, 52)?;
-    let mut slots = Vec::new();
-    for slot in 0..52 {
-        let f = formats[slot];
-        if f == 0 {
-            continue;
-        }
-        let off = u32::from_le_bytes(offsets[slot * 4..slot * 4 + 4].try_into().unwrap()) as usize;
-        let size =
-            format_size(f).ok_or_else(|| bad(format!("vertex slot {slot} has format {f}, which cannot be written")))?;
-        if off + size > stride {
-            return Err(bad(format!("vertex slot {slot} lies outside the vertex")));
-        }
-        slots.push((slot, off, f));
-    }
-    if !slots.iter().any(|&(s, _, f)| s == 0 && f == 6) {
-        return Err(bad("the template's vertices have no float3 positions"));
-    }
-    Ok(Layout { slots })
 }
 
 /// Where in the template meshes go.
@@ -321,33 +275,6 @@ pub fn child_models(template: &Resource) -> Vec<ChildModel> {
         .collect()
 }
 
-/// (drawable, bone tag) of every fragment child with a model, each drawable once.
-fn child_drawables(res: &Resource) -> Result<Vec<(u64, u16)>, ResourceError> {
-    if res.version != VERSION_YFT_ENHANCED {
-        return Ok(Vec::new());
-    }
-    let group = res.u64(SYS + 0xF0)?;
-    if group == 0 {
-        return Ok(Vec::new());
-    }
-    let Some(lod) = (0..3).map(|i| res.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| p != 0)) else {
-        return Ok(Vec::new());
-    };
-    let list = res.u64(lod + 0xD0)?;
-    let mut out: Vec<(u64, u16)> = Vec::new();
-    for i in 0..res.u8(lod + 0x11E)? as u64 {
-        let child = res.u64(list + i * 8)?;
-        if child == 0 {
-            continue;
-        }
-        let drawable = res.u64(child + 0xA0)?;
-        if drawable != 0 && res.u64(drawable + 0x50)? != 0 && !out.iter().any(|(d, _)| *d == drawable) {
-            out.push((drawable, res.u16(child + 0x12)?));
-        }
-    }
-    Ok(out)
-}
-
 /// The drawables of a `.ydd`: (name hash, drawable).
 fn entries(res: &Resource) -> Result<Vec<(u32, u64)>, ResourceError> {
     let hashes = res.u64(SYS + 0x20)?;
@@ -390,129 +317,12 @@ fn drawable_at(res: &Resource, place: Place) -> Result<u64, ResourceError> {
 /// The shader group a place's meshes use: a fragment child's is the main
 /// drawable's.
 fn group_at(res: &Resource, place: Place) -> Result<u64, ResourceError> {
-    let owner = if matches!(place, Place::Child(_)) { drawable_root(res)? } else { drawable_at(res, place)? };
-    res.u64(owner + 0x10)
+    res.u64(group_owner(res, place)? + 0x10)
 }
 
-/// A model of the template: whether it is skinned, where its geometries and their shaders are, their number.
-struct ModelHeader {
-    skinned: bool,
-    geoms: u64,
-    mapping: u64,
-    count: u64,
-}
-
-fn read_model_header(res: &Resource, model: u64) -> Result<ModelHeader, ResourceError> {
-    let skinned = (res.u32(model + 0x28)? >> 8) & 0xFF != 0;
-    let geoms = res.u64(model + 0x08)?;
-    let mapping = res.u64(model + 0x20)?;
-    Ok(ModelHeader { skinned, geoms, mapping, count: res.u16(model + 0x10)? as u64 })
-}
-
-/// A geometry's vertex layout and, if skinned, its bone table.
-type LayoutAndBones = (Layout, Option<Vec<u16>>);
-
-/// The bone table and blend slots of a skinned geometry this writer can fill; `None` for the others.
-fn skinned_layout(
-    res: &Resource,
-    geometry: u64,
-    table: u64,
-    decl: u64,
-    stride: usize,
-) -> Result<Option<LayoutAndBones>, ResourceError> {
-    // Skinned geometries this writer cannot fill are skipped.
-    let Ok(layout) = read_layout(res, decl, stride) else { return Ok(None) };
-    let blend = |slot, format| layout.slots.iter().any(|&(s, _, f)| s == slot && f == format);
-    let count = res.u16(geometry + 0x72)? as u64;
-    if table == 0 || count == 0 || count > 256 || !blend(16, 28) || !blend(20, 30) {
-        return Ok(None);
-    }
-    let bones = (0..count).map(|i| res.u16(table + i * 2)).collect::<Result<Vec<_>, _>>()?;
-    Ok(Some((layout, Some(bones))))
-}
-
-/// The layout of an unskinned geometry (one without a bone table).
-fn fixed_layout(res: &Resource, table: u64, decl: u64, stride: usize) -> Result<Option<LayoutAndBones>, ResourceError> {
-    if table != 0 {
-        return Ok(None);
-    }
-    Ok(Some((read_layout(res, decl, stride)?, None)))
-}
-
-/// The geometry of `model` to copy for its shader, if it can be copied.
-fn read_template_geometry(
-    res: &Resource,
-    model: u64,
-    skinned: bool,
-    geometry: u64,
-) -> Result<Option<TemplateGeometry>, ResourceError> {
-    let table = res.u64(geometry + 0x68)?;
-    let vertex_buffer = res.u64(geometry + 0x18)?;
-    let index_buffer = res.u64(geometry + 0x38)?;
-    let stride = res.u32(vertex_buffer + 0x0C)? as usize;
-    let decl = res.u64(vertex_buffer + 0x38)?;
-    let found = if skinned {
-        skinned_layout(res, geometry, table, decl, stride)?
-    } else {
-        fixed_layout(res, table, decl, stride)?
-    };
-    let Some((layout, bones)) = found else { return Ok(None) };
-    Ok(Some(TemplateGeometry { geometry, vertex_buffer, index_buffer, model, stride, layout, bones }))
-}
-
-/// Adds the geometries of `model` whose shader has none yet to `fixed` or `skinned`.
-fn collect_model_geometries(
-    res: &Resource,
-    model: u64,
-    fixed: &mut Vec<(u16, TemplateGeometry)>,
-    skinned: &mut Vec<(u16, TemplateGeometry)>,
-) -> Result<(), ResourceError> {
-    let header = read_model_header(res, model)?;
-    for g in 0..header.count {
-        let geometry = res.u64(header.geoms + g * 8)?;
-        let shader = if header.mapping != 0 { res.u16(header.mapping + g * 2)? } else { 0 };
-        let out = if header.skinned { &mut *skinned } else { &mut *fixed };
-        if out.iter().any(|(s, _)| *s == shader) {
-            continue;
-        }
-        if let Some(found) = read_template_geometry(res, model, header.skinned, geometry)? {
-            out.push((shader, found));
-        }
-    }
-    Ok(())
-}
-
-/// Adds the geometries of the models of the level of detail list at `list` to `fixed` or `skinned`.
-fn collect_lod_geometries(
-    res: &Resource,
-    list: u64,
-    fixed: &mut Vec<(u16, TemplateGeometry)>,
-    skinned: &mut Vec<(u16, TemplateGeometry)>,
-) -> Result<(), ResourceError> {
-    let models = res.u64(list)?;
-    for m in 0..res.u16(list + 8)? as u64 {
-        let model = res.u64(models + m * 8)?;
-        if model != 0 {
-            collect_model_geometries(res, model, fixed, skinned)?;
-        }
-    }
-    Ok(())
-}
-
-/// The template's geometries, one per shader index (the first found).
-/// Fixed (unskinned) geometries when the template has any; otherwise the
-/// skinned ones (vehicles: the whole body is one skinned model, every vertex
-/// moving with one bone).
-fn template_geometries(res: &Resource, root: u64) -> Result<Vec<(u16, TemplateGeometry)>, ResourceError> {
-    let mut fixed: Vec<(u16, TemplateGeometry)> = Vec::new();
-    let mut skinned: Vec<(u16, TemplateGeometry)> = Vec::new();
-    for lod in 0..4 {
-        let list = res.u64(root + 0x50 + lod * 8)?;
-        if list != 0 {
-            collect_lod_geometries(res, list, &mut fixed, &mut skinned)?;
-        }
-    }
-    Ok(if fixed.is_empty() { skinned } else { fixed })
+/// The drawable whose shader group a place's meshes use.
+fn group_owner(res: &Resource, place: Place) -> Result<u64, ResourceError> {
+    if matches!(place, Place::Child(_)) { drawable_root(res) } else { drawable_at(res, place) }
 }
 
 /// The shader indices of the template that meshes can use.
@@ -551,30 +361,44 @@ pub fn shader_infos(template: &Resource) -> Result<Vec<ShaderInfo>, ResourceErro
 pub fn shader_infos_at(template: &Resource, place: Place) -> Result<Vec<ShaderInfo>, ResourceError> {
     let usable = usable_shaders_at(template, place)?;
     let group = group_at(template, place)?;
-    let shaders = if group != 0 {
-        crate::drawable::read_drawable(
-            template,
-            if matches!(place, Place::Child(_)) { drawable_root(template)? } else { drawable_at(template, place)? },
-            true,
-        )?
-        .shaders
-    } else {
-        Vec::new()
-    };
+    let shaders = group_shaders(template, place, group)?;
     let list = if group != 0 { template.u64(group + 0x10)? } else { 0 };
     let mut out = Vec::new();
     for index in usable {
-        let ptr = if list != 0 { template.u64(list + u64::from(index) * 8)? } else { 0 };
-        let takes_texture = ptr != 0
-            && colour_slot(template, ptr).is_ok_and(|slot| {
-                template
-                    .u64(ptr + 0x10)
-                    .is_ok_and(|refs| refs != 0 && template.u64(refs + slot as u64 * 8).is_ok_and(|r| r != 0))
-            });
-        let texture = shaders.get(index as usize).and_then(|s| s.base_texture()).map(str::to_owned);
-        out.push(ShaderInfo { index, texture, takes_texture });
+        out.push(shader_info(template, list, &shaders, index)?);
     }
     Ok(out)
+}
+
+/// The shaders of the group a place's meshes use, as read (none without a
+/// group).
+fn group_shaders(template: &Resource, place: Place, group: u64) -> Result<Vec<crate::drawable::Shader>, ResourceError> {
+    if group == 0 {
+        return Ok(Vec::new());
+    }
+    Ok(crate::drawable::read_drawable(template, group_owner(template, place)?, true)?.shaders)
+}
+
+/// Shader `index` of the shader list at `list` (0: none).
+fn shader_info(
+    template: &Resource,
+    list: u64,
+    shaders: &[crate::drawable::Shader],
+    index: u16,
+) -> Result<ShaderInfo, ResourceError> {
+    let ptr = if list != 0 { template.u64(list + u64::from(index) * 8)? } else { 0 };
+    let takes_texture = ptr != 0 && has_colour_texture(template, ptr);
+    let texture = shaders.get(index as usize).and_then(|s| s.base_texture()).map(str::to_owned);
+    Ok(ShaderInfo { index, texture, takes_texture })
+}
+
+/// Whether the shader at `ptr` has a colour slot with a texture bound to it.
+fn has_colour_texture(template: &Resource, ptr: u64) -> bool {
+    colour_slot(template, ptr).is_ok_and(|slot| {
+        template
+            .u64(ptr + 0x10)
+            .is_ok_and(|refs| refs != 0 && template.u64(refs + slot as u64 * 8).is_ok_and(|r| r != 0))
+    })
 }
 
 /// The bone names of the template's skeleton when its meshes are skinned
@@ -619,38 +443,6 @@ pub fn bones_with_own_models(template: &Resource) -> Vec<String> {
     }
     add_wheel_bones(&skeleton, &mut out);
     out
-}
-
-/// The bone tags of every child of a fragment that has a model, also those
-/// sharing a model (the four wheels share one).
-fn fragment_child_tags(template: &Resource) -> Result<Vec<u16>, ResourceError> {
-    let Some(lod) = first_physics_lod(template)? else { return Ok(Vec::new()) };
-    let list = template.u64(lod + 0xD0)?;
-    let mut tags = Vec::new();
-    for i in 0..template.u8(lod + 0x11E)? as u64 {
-        tags.extend(child_tag(template, template.u64(list + i * 8)?)?);
-    }
-    Ok(tags)
-}
-
-fn first_physics_lod(template: &Resource) -> Result<Option<u64>, ResourceError> {
-    let group = template.u64(SYS + 0xF0)?;
-    if group == 0 {
-        return Ok(None);
-    }
-    Ok((0..3).map(|i| template.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| p != 0)))
-}
-
-/// The bone tag of a fragment child, if it has a model.
-fn child_tag(template: &Resource, child: u64) -> Result<Option<u16>, ResourceError> {
-    if child == 0 {
-        return Ok(None);
-    }
-    let drawable = template.u64(child + 0xA0)?;
-    if drawable == 0 || template.u64(drawable + 0x50)? == 0 {
-        return Ok(None);
-    }
-    template.u16(child + 0x12).map(Some)
 }
 
 /// The game puts a vehicle's wheel model on every wheel bone, also those
@@ -837,31 +629,59 @@ fn vertex_data(
     let normals = if m.normals.len() == n { m.normals.clone() } else { smooth_normals(m) };
     let needs_tangents = layout.slots.iter().any(|&(s, _, _)| (8..12).contains(&s));
     let tangents = if needs_tangents { tangents(m, &normals) } else { Vec::new() };
+    let source = VertexSource { m, normals: &normals, tangents: &tangents, blend };
     let mut data = vec![0u8; n * stride];
     for i in 0..n {
         let vertex = &mut data[i * stride..(i + 1) * stride];
         for &(slot, off, format) in &layout.slots {
-            let p = m.positions[i];
-            let nv = normals[i];
-            let uv = m.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
-            let value = match slot {
-                0..=3 => [p[0], p[1], p[2], 1.0],
-                4..=7 => [nv[0], nv[1], nv[2], 0.0],
-                8..=11 => tangents[i],
-                16..=23 => match blend.get(i) {
-                    Some((w, _)) if slot < 20 => *w,
-                    Some((_, b)) => b.map(f32::from),
-                    None => return Err(bad("the template's vertices carry bone weights (skinned)")),
-                },
-                24 => m.colors.get(i).copied().unwrap_or([1.0; 4]),
-                25..=27 => [1.0; 4],
-                28..=35 => [uv[0], uv[1], 0.0, 0.0],
-                _ => [0.0; 4],
-            };
-            encode(format, value, &mut vertex[off..]);
+            encode(format, source.value(i, slot)?, &mut vertex[off..]);
         }
     }
     Ok(data)
+}
+
+/// What the vertices of a mesh are written from.
+struct VertexSource<'a> {
+    m: &'a NewMesh,
+    normals: &'a [[f32; 3]],
+    tangents: &'a [[f32; 4]],
+    blend: &'a [([f32; 4], [u8; 4])],
+}
+
+impl VertexSource<'_> {
+    /// The value of declaration slot `slot` of vertex `i`.
+    fn value(&self, i: usize, slot: usize) -> Result<[f32; 4], ResourceError> {
+        match slot {
+            0..=11 => Ok(self.shape_value(i, slot)),
+            16..=23 => match self.blend.get(i) {
+                Some((w, _)) if slot < 20 => Ok(*w),
+                Some((_, b)) => Ok(b.map(f32::from)),
+                None => Err(bad("the template's vertices carry bone weights (skinned)")),
+            },
+            _ => Ok(self.surface_value(i, slot)),
+        }
+    }
+
+    /// Position, normal and tangent.
+    fn shape_value(&self, i: usize, slot: usize) -> [f32; 4] {
+        let (p, nv) = (self.m.positions[i], self.normals[i]);
+        match slot {
+            0..=3 => [p[0], p[1], p[2], 1.0],
+            4..=7 => [nv[0], nv[1], nv[2], 0.0],
+            _ => self.tangents[i],
+        }
+    }
+
+    /// Colours and texture coordinates; zeros for any other slot.
+    fn surface_value(&self, i: usize, slot: usize) -> [f32; 4] {
+        let uv = self.m.uvs.get(i).copied().unwrap_or([0.0, 0.0]);
+        match slot {
+            24 => self.m.colors.get(i).copied().unwrap_or([1.0; 4]),
+            25..=27 => [1.0; 4],
+            28..=35 => [uv[0], uv[1], 0.0, 0.0],
+            _ => [0.0; 4],
+        }
+    }
 }
 
 fn put_u16(d: &mut [u8], at: usize, v: u16) {
@@ -961,12 +781,7 @@ pub fn replace_embedded_textures(template: &Resource, textures: &[Texture]) -> R
     if group == 0 {
         return Err(bad("the model has no shader group"));
     }
-    let mut b = Builder::new();
-    let sys = b.add(Segment::System, template.system.clone());
-    if !template.graphics.is_empty() {
-        b.add(Segment::Graphics, template.graphics.clone());
-    }
-    b.add_pages_info(sys, 0x08);
+    let (mut b, sys) = template_builder(template);
     let mut list = Vec::new();
     for t in textures {
         let mut name = t.name.clone().into_bytes();
@@ -1134,46 +949,15 @@ fn check_part(template: &Resource, part: &Part) -> Result<(u64, Vec<(u16, Templa
 
 fn build(template: &Resource, parts: &[Part], donor: Option<&Resource>) -> Result<Vec<u8>, ResourceError> {
     check_template(template)?;
-    if parts.is_empty() {
-        return Err(bad("nothing to write"));
-    }
-    for (i, p) in parts.iter().enumerate() {
-        if parts[..i].iter().any(|q| q.place == p.place) {
-            return Err(bad(format!("{:?} is given twice", p.place)));
-        }
-    }
+    check_places(parts)?;
     // Material copies go to the end of each shader group, part after part.
     let mut groups: Vec<(u64, Vec<NewMaterial>)> = Vec::new();
     let mut prepared = Vec::new();
     for part in parts {
-        let (root, geometries) = check_part(template, part)?;
-        let group = group_at(template, part.place)?;
-        let mut first_material = 0;
-        if let Some(mats) = part.materials {
-            if group == 0 {
-                return Err(bad("the template has no shader group"));
-            }
-            let k = match groups.iter().position(|(g, _)| *g == group) {
-                Some(k) => k,
-                None => {
-                    groups.push((group, Vec::new()));
-                    groups.len() - 1
-                }
-            };
-            first_material = template.u16(group + 0x18)? + groups[k].1.len() as u16;
-            groups[k].1.extend_from_slice(mats);
-        }
-        let fragment = template.version == VERSION_YFT_ENHANCED && !matches!(part.place, Place::Entry(_));
-        prepared.push(Prepared { part, root, geometries, group, first_material, fragment });
+        prepared.push(prepare(template, part, &mut groups)?);
     }
 
-    let mut b = Builder::new();
-    // The template stays where it was: first block of each segment, offset 0.
-    let sys = b.add(Segment::System, template.system.clone());
-    if !template.graphics.is_empty() {
-        b.add(Segment::Graphics, template.graphics.clone());
-    }
-    b.add_pages_info(sys, 0x08);
+    let (mut b, sys) = template_builder(template);
     for (group, mats) in &groups {
         add_materials(&mut b, sys, template, *group, mats, donor)?;
     }
@@ -1182,6 +966,71 @@ fn build(template: &Resource, parts: &[Part], donor: Option<&Resource>) -> Resul
         write_part(&mut b, sys, template, p)?;
     }
     b.build(template.version)
+}
+
+/// There must be parts, each place at most once.
+fn check_places(parts: &[Part]) -> Result<(), ResourceError> {
+    if parts.is_empty() {
+        return Err(bad("nothing to write"));
+    }
+    for (i, p) in parts.iter().enumerate() {
+        if parts[..i].iter().any(|q| q.place == p.place) {
+            return Err(bad(format!("{:?} is given twice", p.place)));
+        }
+    }
+    Ok(())
+}
+
+/// Checks a part and finds what writing it needs; its materials are added
+/// to those of its shader group in `groups`.
+fn prepare<'a>(
+    template: &Resource,
+    part: &'a Part<'a>,
+    groups: &mut Vec<(u64, Vec<NewMaterial>)>,
+) -> Result<Prepared<'a>, ResourceError> {
+    let (root, geometries) = check_part(template, part)?;
+    let group = group_at(template, part.place)?;
+    let mut first_material = 0;
+    if let Some(mats) = part.materials {
+        first_material = add_group_materials(template, group, mats, groups)?;
+    }
+    let fragment = template.version == VERSION_YFT_ENHANCED && !matches!(part.place, Place::Entry(_));
+    Ok(Prepared { part, root, geometries, group, first_material, fragment })
+}
+
+/// Adds materials to those copied into shader group `group`; the shader
+/// index the first of them gets.
+fn add_group_materials(
+    template: &Resource,
+    group: u64,
+    mats: &[NewMaterial],
+    groups: &mut Vec<(u64, Vec<NewMaterial>)>,
+) -> Result<u16, ResourceError> {
+    if group == 0 {
+        return Err(bad("the template has no shader group"));
+    }
+    let k = match groups.iter().position(|(g, _)| *g == group) {
+        Some(k) => k,
+        None => {
+            groups.push((group, Vec::new()));
+            groups.len() - 1
+        }
+    };
+    let first_material = template.u16(group + 0x18)? + groups[k].1.len() as u16;
+    groups[k].1.extend_from_slice(mats);
+    Ok(first_material)
+}
+
+/// A builder that starts with the template's memory, which stays where it
+/// was: first block of each segment, offset 0. Its system block.
+fn template_builder(template: &Resource) -> (Builder, BlockId) {
+    let mut b = Builder::new();
+    let sys = b.add(Segment::System, template.system.clone());
+    if !template.graphics.is_empty() {
+        b.add(Segment::Graphics, template.graphics.clone());
+    }
+    b.add_pages_info(sys, 0x08);
+    (b, sys)
 }
 
 /// A copy of a template structure; it must lie in system memory.
