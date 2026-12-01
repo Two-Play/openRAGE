@@ -44,8 +44,7 @@ def collect(about: dict) -> dict:
 
 
 def licence_texts(about: dict) -> tuple[list[dict], dict[str, list[int]]]:
-    """The licence texts, each once, and for every third-party crate id the
-    indices of the texts it uses."""
+    """Return the licence texts, each once, and per third-party crate id the indices of its texts."""
     texts: list[dict] = []
     index: dict[tuple[str, str], int] = {}
     uses: dict[str, list[int]] = {}
