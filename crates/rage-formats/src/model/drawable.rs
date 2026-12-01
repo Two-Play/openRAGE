@@ -183,6 +183,14 @@ pub struct Shader {
 }
 
 impl Shader {
+    /// Binds texture `name` to parameter `hash`; the texture is listed once.
+    pub(crate) fn add_sampler(&mut self, hash: u32, name: String) {
+        self.samplers.push((hash, name.clone()));
+        if !self.textures.contains(&name) {
+            self.textures.push(name);
+        }
+    }
+
     /// The texture bound to a parameter.
     pub fn sampler(&self, hash: u32) -> Option<&str> {
         self.samplers.iter().find(|(h, _)| *h == hash).map(|(_, n)| n.as_str())
@@ -810,10 +818,7 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
     let mut shader = Shader { name_hash, ..Default::default() };
     for (hash, ptr) in refs {
         if let Some(name) = texture_name(res, ptr) {
-            shader.samplers.push((hash, name.clone()));
-            if !shader.textures.contains(&name) {
-                shader.textures.push(name);
-            }
+            shader.add_sampler(hash, name);
         }
     }
     Ok(shader)
