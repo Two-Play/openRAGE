@@ -65,6 +65,11 @@ use rage_core::bytes::LeRead;
 
 use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton};
 
+mod kind;
+
+use kind::is_drawable;
+pub use kind::root;
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ModelError {
@@ -109,11 +114,6 @@ const BASE_COLOUR: [u32; 4] = [0xC8E8_C282, 0x2D14_F172, 0x3463_94EA, 0xCE7B_968
 pub fn texture_name(key: u64) -> String {
     format!("{key:016x}")
 }
-
-mod kind;
-
-use kind::is_drawable;
-pub use kind::root;
 
 /// What a resource starts with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
