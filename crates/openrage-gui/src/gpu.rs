@@ -821,7 +821,6 @@ fn init() -> Option<Gpu> {
     })
 }
 
-/// Half of a picture in each direction.
 /// The pipeline of the viewer's grid and axes: line lists that models hide and that hide nothing.
 fn line_pipeline(
     device: &wgpu::Device,
@@ -856,6 +855,7 @@ fn line_pipeline(
     })
 }
 
+/// Half of a picture in each direction.
 fn halved(w: u32, h: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
     let (hw, hh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = Vec::with_capacity((hw * hh * 4) as usize);
