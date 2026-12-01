@@ -26,7 +26,7 @@
 use rage_resource::{Resource, ResourceError};
 
 use crate::drawable::{
-    Bone, Drawable, Encoding, Mesh, Shader, Skeleton, VertexLayout, bad, floats, legacy_layout, vec3,
+    Bone, Drawable, Encoding, Mesh, Shader, Skeleton, VertexLayout, bad, floats, legacy_layout, push_attributes, vec3,
 };
 use crate::ytd;
 
@@ -80,22 +80,7 @@ impl Vertices<'_> {
         let layout = self.layout;
         let p = pos.1.decode(&self.bytes[i * self.stride + pos.0..]);
         mesh.positions.push([p[0], p[1], p[2]]);
-        if let Some(n) = self.attr(layout.normal, i) {
-            mesh.normals.push([n[0], n[1], n[2]]);
-        }
-        if let Some(t) = self.attr(layout.uv, i) {
-            mesh.uvs.push([t[0], t[1]]);
-        }
-        if let Some(t) = self.attr(layout.uv1, i) {
-            mesh.uvs1.push([t[0], t[1]]);
-        }
-        if let Some(c) = self.attr(layout.color, i) {
-            mesh.colors.push(c);
-        }
-        if let (Some(w), Some(b)) = (self.attr(layout.weights, i), self.attr(layout.indices, i)) {
-            mesh.bone_weights.push(w);
-            mesh.bone_indices.push(b.map(|v| v as u16));
-        }
+        push_attributes(mesh, layout, |slot| self.attr(slot, i));
     }
 
     /// A mesh with the positions and the attributes of `count` vertices (no indices yet).

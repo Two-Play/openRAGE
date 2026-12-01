@@ -20,6 +20,7 @@ use rage_core::bytes::BeRead;
 use std::collections::HashMap;
 
 use super::node::Tag;
+use super::vector_attrs;
 use crate::names;
 use crate::xml::{self, Writer};
 
@@ -157,14 +158,6 @@ fn unpack_with(ptr: u64, offset_shift: u32) -> (usize, usize) {
         (ptr >> offset_shift) & 0xFFFFF
     };
     ((ptr & 0xFFF) as usize, offset as usize)
-}
-
-fn vector_attrs(name: &str, v: &[f32]) -> String {
-    let mut s = name.to_owned();
-    for (axis, value) in ["x", "y", "z", "w"].iter().zip(v) {
-        s.push_str(&format!(" {axis}=\"{}\"", xml::float(*value)));
-    }
-    s
 }
 
 pub fn parse(file: &[u8]) -> Result<Pso, PsoError> {

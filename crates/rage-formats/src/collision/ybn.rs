@@ -51,8 +51,27 @@ fn vec3(res: &Resource, at: u64) -> Result<[f32; 3], ResourceError> {
     Ok([0, 4, 8].map(|o| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])))
 }
 
-fn f32_at(res: &Resource, at: u64) -> Result<f32, ResourceError> {
+pub(crate) fn f32_at(res: &Resource, at: u64) -> Result<f32, ResourceError> {
     Ok(f32::from_bits(res.u32(at)?))
+}
+
+/// The `list.1` vertices at `list.0`: 3 × i16, × `quantum` + `centre`.
+pub(crate) fn quantized_vertices(
+    res: &Resource,
+    (verts_at, vert_count): (u64, u64),
+    quantum: [f32; 3],
+    centre: [f32; 3],
+) -> Result<Vec<[f32; 3]>, ResourceError> {
+    let raw = if vert_count > 0 { res.bytes(verts_at, vert_count as usize * 6)? } else { &[][..] };
+    Ok(raw
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .map(|c| {
+            let q = [0, 2, 4].map(|o| i16::from_le_bytes([c[o], c[o + 1]]) as f32);
+            [q[0] * quantum[0] + centre[0], q[1] * quantum[1] + centre[1], q[2] * quantum[2] + centre[2]]
+        })
+        .collect())
 }
 
 /// The state of walking a tree of bounds: the file and what is built from it.
@@ -63,7 +82,7 @@ struct Walk<'a> {
 }
 
 /// The transform of composite child `i` (identity without a transform list).
-fn child_transform(res: &Resource, transforms: u64, i: u64) -> Result<Mat4, ResourceError> {
+pub(crate) fn child_transform(res: &Resource, transforms: u64, i: u64) -> Result<Mat4, ResourceError> {
     let mut t = math::IDENTITY;
     if transforms != 0 {
         let raw = res.bytes(transforms + i * 64, 64)?;
@@ -189,17 +208,7 @@ impl GeometryHeader {
 
     /// The vertices: 3 × i16, × quantum + centre.
     fn vertices(&self, res: &Resource) -> Result<Vec<[f32; 3]>, ResourceError> {
-        let (quantum, centre) = (self.quantum, self.centre);
-        let raw = if self.vert_count > 0 { res.bytes(self.verts_at, self.vert_count as usize * 6)? } else { &[][..] };
-        Ok(raw
-            .as_chunks::<6>()
-            .0
-            .iter()
-            .map(|c| {
-                let q = [0, 2, 4].map(|o| i16::from_le_bytes([c[o], c[o + 1]]) as f32);
-                [q[0] * quantum[0] + centre[0], q[1] * quantum[1] + centre[1], q[2] * quantum[2] + centre[2]]
-            })
-            .collect())
+        quantized_vertices(res, (self.verts_at, self.vert_count), self.quantum, self.centre)
     }
 
     /// The material type of each entry of the material list.

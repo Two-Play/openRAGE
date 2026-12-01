@@ -450,7 +450,8 @@ pub(crate) fn legacy_layout(res: &Resource, decl: u64, stride: usize) -> Result<
     Ok(layout)
 }
 
-fn gen9_encoding(t: u8) -> Option<Encoding> {
+/// The encoding of a DXGI vertex format of the gen9 (Enhanced, RDR2) declarations.
+pub(crate) fn gen9_encoding(t: u8) -> Option<Encoding> {
     match t {
         2 => Some(Encoding::Float4),
         6 => Some(Encoding::Float3),
@@ -553,23 +554,32 @@ impl VertexReader<'_> {
     }
 
     fn push_attributes(&self, mesh: &mut Mesh, i: usize) {
-        let layout = self.layout;
-        if let Some(n) = self.attr(layout.normal, i) {
-            mesh.normals.push([n[0], n[1], n[2]]);
-        }
-        if let Some(t) = self.attr(layout.uv, i) {
-            mesh.uvs.push([t[0], t[1]]);
-        }
-        if let Some(t) = self.attr(layout.uv1, i) {
-            mesh.uvs1.push([t[0], t[1]]);
-        }
-        if let Some(c) = self.attr(layout.color, i) {
-            mesh.colors.push(c);
-        }
-        if let (Some(w), Some(b)) = (self.attr(layout.weights, i), self.attr(layout.indices, i)) {
-            mesh.bone_weights.push(w);
-            mesh.bone_indices.push(b.map(|v| v as u16));
-        }
+        push_attributes(mesh, self.layout, |slot| self.attr(slot, i));
+    }
+}
+
+/// Appends the attributes of a vertex but its position to `mesh`: those of
+/// `layout` that `attr` decodes.
+pub(crate) fn push_attributes(
+    mesh: &mut Mesh,
+    layout: &VertexLayout,
+    attr: impl Fn(Option<(usize, Encoding)>) -> Option<[f32; 4]>,
+) {
+    if let Some(n) = attr(layout.normal) {
+        mesh.normals.push([n[0], n[1], n[2]]);
+    }
+    if let Some(t) = attr(layout.uv) {
+        mesh.uvs.push([t[0], t[1]]);
+    }
+    if let Some(t) = attr(layout.uv1) {
+        mesh.uvs1.push([t[0], t[1]]);
+    }
+    if let Some(c) = attr(layout.color) {
+        mesh.colors.push(c);
+    }
+    if let (Some(w), Some(b)) = (attr(layout.weights), attr(layout.indices)) {
+        mesh.bone_weights.push(w);
+        mesh.bone_indices.push(b.map(|v| v as u16));
     }
 }
 

@@ -3,7 +3,7 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::*;
-use crate::drawable::{Encoding, VERSION_YDR_LEGACY, VERSION_YFT_LEGACY, bad, first_physics_lod};
+use crate::drawable::{Encoding, VERSION_YDR_LEGACY, VERSION_YFT_LEGACY, bad, first_physics_lod, gen9_encoding};
 use crate::ytd;
 
 mod shaders;
@@ -319,20 +319,6 @@ fn enhanced_component(slot: usize) -> Option<usize> {
     }
 }
 
-fn enhanced_encoding(format: u8) -> Option<Encoding> {
-    match format {
-        2 => Some(Encoding::Float4),
-        6 => Some(Encoding::Float3),
-        10 => Some(Encoding::Half4),
-        16 => Some(Encoding::Float2),
-        24 => Some(Encoding::R10G10B10A2),
-        28 => Some(Encoding::Unorm8x4),
-        30 => Some(Encoding::Uint8x4),
-        34 => Some(Encoding::Half2),
-        _ => None,
-    }
-}
-
 /// Enhanced declarations: 52 slots with offsets and DXGI formats. Each slot
 /// that holds something becomes the matching Legacy component with its
 /// usual type.
@@ -347,7 +333,7 @@ fn enhanced_layout(res: &Resource, decl: u64) -> Result<Layout, ResourceError> {
             continue;
         }
         let Some(k) = enhanced_component(slot) else { continue };
-        let enc = enhanced_encoding(format).ok_or_else(|| bad(format!("vertex slot {slot} has format {format}")))?;
+        let enc = gen9_encoding(format).ok_or_else(|| bad(format!("vertex slot {slot} has format {format}")))?;
         let off = u32::from_le_bytes(offsets[slot * 4..slot * 4 + 4].try_into().expect("4 bytes")) as usize;
         flags |= 1 << k;
         slots.push((k, off, enc));
