@@ -232,42 +232,65 @@ fn record_outcome(tally: &mut Tally, label: &str, problems: std::result::Result<
     }
 }
 
+/// A texture dictionary the writer can take: the RDR2 layout, read without errors, with textures.
+fn writable_dictionary(
+    rpf: &Rpf8,
+    e: &rage_rpf::rpf8::Entry,
+) -> Option<(rage_resource::Resource, rage_formats::ytd::TextureDictionary)> {
+    if !e.is_resource || rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).as_deref() != Some("ytd") {
+        return None;
+    }
+    let res = rpf.read_resource(e).ok()?;
+    let dict = rage_formats::ytd::parse_rdr2(&res).ok()?;
+    if dict.layout != rage_formats::ytd::Layout::Rdr2 || !dict.errors.is_empty() || dict.textures.is_empty() {
+        return None;
+    }
+    Some((res, dict))
+}
+
+/// Writing the textures' own pixels must give the same resource back.
+fn check_own_pixels(
+    res: &rage_resource::Resource,
+    dict: &rage_formats::ytd::TextureDictionary,
+) -> std::result::Result<(), String> {
+    use rage_formats::ytd_write::{Edit, apply_rdr2};
+    let same: Vec<Edit> = dict.textures.iter().cloned().map(Edit::Set).collect();
+    let back = apply_rdr2(res, dict, &same).map_err(|x| x.to_string())?;
+    if back.system != res.system || back.graphics != res.graphics {
+        return Err("writing the textures' own pixels changed the resource".into());
+    }
+    Ok(())
+}
+
+/// Changed pixels for the first texture must read back as written and leave the others alone.
+fn check_changed_pixels(
+    res: &rage_resource::Resource,
+    dict: &rage_formats::ytd::TextureDictionary,
+) -> std::result::Result<(), String> {
+    use rage_formats::ytd_write::{Edit, apply_rdr2};
+    let mut changed = dict.textures[0].clone();
+    changed.data.iter_mut().enumerate().for_each(|(k, b)| *b = !*b ^ k as u8);
+    let out = apply_rdr2(res, dict, &[Edit::Set(changed.clone())]).map_err(|x| x.to_string())?;
+    let reread = rage_formats::ytd::parse_rdr2(&out).map_err(|x| x.to_string())?;
+    if reread.textures[0].data != changed.data {
+        return Err(format!("{}: changed pixels read back differently", changed.name));
+    }
+    if reread.textures[1..].iter().zip(&dict.textures[1..]).any(|(a, b)| a.data != b.data) {
+        return Err(format!("changing {} changed other textures", changed.name));
+    }
+    Ok(())
+}
+
 /// Writes every texture of every dictionary in the archive in place (first
 /// its own pixels, which must give the same resource back, then changed
 /// pixels for the first texture, which must read back as written and leave
 /// the others alone).
 fn textures(rpf: &Rpf8, label: &str, tally: &mut Tally) {
-    use rage_formats::ytd_write::{Edit, apply_rdr2};
     let Some(entries) = rpf.entries() else { return };
     for (i, e) in entries.iter().enumerate() {
-        if !e.is_resource || rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).as_deref() != Some("ytd") {
-            continue;
-        }
-        let Ok(res) = rpf.read_resource(e) else { continue };
-        let Ok(dict) = rage_formats::ytd::parse_rdr2(&res) else { continue };
-        if dict.layout != rage_formats::ytd::Layout::Rdr2 || !dict.errors.is_empty() || dict.textures.is_empty() {
-            continue;
-        }
+        let Some((res, dict)) = writable_dictionary(rpf, e) else { continue };
         let name = format!("{label}/{}", rpf.entry_name(i));
-        let result = (|| -> std::result::Result<(), String> {
-            let same: Vec<Edit> = dict.textures.iter().cloned().map(Edit::Set).collect();
-            let back = apply_rdr2(&res, &dict, &same).map_err(|x| x.to_string())?;
-            if back.system != res.system || back.graphics != res.graphics {
-                return Err("writing the textures' own pixels changed the resource".into());
-            }
-            let mut changed = dict.textures[0].clone();
-            changed.data.iter_mut().enumerate().for_each(|(k, b)| *b = !*b ^ k as u8);
-            let out = apply_rdr2(&res, &dict, &[Edit::Set(changed.clone())]).map_err(|x| x.to_string())?;
-            let reread = rage_formats::ytd::parse_rdr2(&out).map_err(|x| x.to_string())?;
-            if reread.textures[0].data != changed.data {
-                return Err(format!("{}: changed pixels read back differently", changed.name));
-            }
-            if reread.textures[1..].iter().zip(&dict.textures[1..]).any(|(a, b)| a.data != b.data) {
-                return Err(format!("changing {} changed other textures", changed.name));
-            }
-            Ok(())
-        })();
-        match result {
+        match check_own_pixels(&res, &dict).and_then(|()| check_changed_pixels(&res, &dict)) {
             Ok(()) => {
                 tally.dictionaries += 1;
                 tally.textures += dict.textures.len();
