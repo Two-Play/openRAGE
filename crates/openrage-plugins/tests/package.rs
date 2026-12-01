@@ -2,38 +2,15 @@
 
 use std::fs;
 use std::io::{Cursor, Write};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::path::PathBuf;
 
+mod common;
+
+use common::Scratch;
 use openrage_plugins::API_VERSION;
 use openrage_plugins::package::{EXTENSION, Package, pack, uninstall};
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
 const WASM: &[u8] = b"\0asm\x01\0\0\0";
-
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("plugins-package-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    fn dir(&self, name: &str) -> PathBuf {
-        let dir = self.0.join(name);
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn manifest_text(id: &str) -> String {
     format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"1.0.0\"\napi = \"{API_VERSION}\"\nwasm = \"{id}.wasm\"\n")
