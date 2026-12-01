@@ -4,7 +4,7 @@ use rage_core::hash::{jenkins_bytes, joaat};
 use rage_core::io::u32_le;
 use rage_core::text::{decode_text, identifiers};
 use rage_rpf::vfs::Node;
-use rage_rpf::{Rpf9, RpfError, rpf9};
+use rage_rpf::{EntryId, Rpf7, Rpf8, Rpf9, RpfError, rpf9};
 
 const MAX_TEXT: usize = 4 << 20;
 
@@ -108,23 +108,36 @@ fn metadata_content(converted: Option<(String, Vec<String>)>, data: &[u8]) -> Op
 
 /// The text of an indexed file, read back from where it is.
 pub fn node_text(node: &Node) -> Option<String> {
-    let of = |name: &str, data: &[u8]| content_for(name, data).map(|(text, _)| text);
     match node {
-        Node::ArchiveFile(rpf, id) => of(&rpf.entry(*id).name, &rpf.read(*id).ok()?),
-        Node::Gta4File(archive, id) => of(&archive.entry(*id).name, &archive.read(*id).ok()?),
-        Node::PlainFile(path) => of(&path.file_name()?.to_string_lossy(), &std::fs::read(path).ok()?),
-        Node::Rpf8File(rpf, i) => of(&rpf.entry_name(*i), &rpf.read(rpf.entries()?.get(*i)?).ok()?),
-        Node::Rpf9File(rpf, i) => {
-            let entries = rpf.entries().ok()?;
-            let entry = entries.get(*i)?;
-            let name = rpf.entry_name(entry);
-            if !is_indexable_gta6(&name) {
-                return None;
-            }
-            rpf9_content(rpf, entry, &name).ok()?.map(|(text, _)| text)
-        }
+        Node::ArchiveFile(rpf, id) => rpf7_text(rpf, *id),
+        Node::Gta4File(archive, id) => text_of(&archive.entry(*id).name, &archive.read(*id).ok()?),
+        Node::PlainFile(path) => text_of(&path.file_name()?.to_string_lossy(), &std::fs::read(path).ok()?),
+        Node::Rpf8File(rpf, i) => rpf8_text(rpf, *i),
+        Node::Rpf9File(rpf, i) => rpf9_text(rpf, *i),
         _ => None,
     }
+}
+
+fn text_of(name: &str, data: &[u8]) -> Option<String> {
+    content_for(name, data).map(|(text, _)| text)
+}
+
+fn rpf7_text(rpf: &Rpf7, id: EntryId) -> Option<String> {
+    text_of(&rpf.entry(id).name, &rpf.read(id).ok()?)
+}
+
+fn rpf8_text(rpf: &Rpf8, i: usize) -> Option<String> {
+    text_of(&rpf.entry_name(i), &rpf.read(rpf.entries()?.get(i)?).ok()?)
+}
+
+fn rpf9_text(rpf: &Rpf9, i: usize) -> Option<String> {
+    let entries = rpf.entries().ok()?;
+    let entry = entries.get(i)?;
+    let name = rpf.entry_name(entry);
+    if !is_indexable_gta6(&name) {
+        return None;
+    }
+    rpf9_content(rpf, entry, &name).ok()?.map(|(text, _)| text)
 }
 
 /// How metadata of unknown names refers to `name`: by its hash, of the name
@@ -191,37 +204,66 @@ fn parse_gxt(data: &[u8]) -> Option<String> {
     if data.len() < 12 || data[0..4] != [4, 0, 16, 0] || &data[4..8] != b"TABL" {
         return None;
     }
-    let word = |at: usize| data.get(at..)?.first_chunk::<4>().map(|b| u32::from_le_bytes(*b));
-    let block = |at: usize, magic: &[u8; 4]| -> Option<(usize, usize)> {
-        (data.get(at..)?.first_chunk::<4>()? == magic).then_some((at + 8, word(at + 4)? as usize))
-    };
-    let (tabl, tabl_len) = block(4, b"TABL")?;
+    let gxt = Gxt { data };
+    let (tabl, tabl_len) = gxt.block(4, b"TABL")?;
     let mut out = String::new();
     for k in 0..tabl_len / 12 {
-        let rec = tabl + k * 12;
-        let name = data.get(rec..rec + 8)?;
-        let mut at = word(rec + 8)? as usize;
+        gxt.table(tabl + k * 12, &mut out)?;
+    }
+    Some(out)
+}
+
+/// A GTA IV GXT file; every read is checked against its end.
+struct Gxt<'a> {
+    data: &'a [u8],
+}
+
+impl Gxt<'_> {
+    fn word(&self, at: usize) -> Option<u32> {
+        self.data.get(at..)?.first_chunk::<4>().map(|b| u32::from_le_bytes(*b))
+    }
+
+    /// A block with this magic at `at`: where its data starts and its length.
+    fn block(&self, at: usize, magic: &[u8; 4]) -> Option<(usize, usize)> {
+        (self.data.get(at..)?.first_chunk::<4>()? == magic).then_some((at + 8, self.word(at + 4)? as usize))
+    }
+
+    /// Appends the strings of the table whose `TABL` record is at `rec`.
+    fn table(&self, rec: usize, out: &mut String) -> Option<()> {
+        let name = self.data.get(rec..rec + 8)?;
+        let mut at = self.word(rec + 8)? as usize;
         if !name.starts_with(b"MAIN\0") {
             at += 8;
         }
-        let (keys, keys_len) = block(at, b"TKEY")?;
-        let (strings, _) = block(keys + keys_len, b"TDAT")?;
-        for i in 0..keys_len / 8 {
-            let offset = word(keys + i * 8)? as usize;
-            let hash = word(keys + i * 8 + 4)?;
-            let start = strings + offset;
-            let units: Vec<u16> = data
-                .get(start..)?
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|c| u16::from_le_bytes(*c))
-                .take_while(|&u| u != 0)
-                .collect();
-            out.push_str(&format!("0x{hash:08X} {}\n", String::from_utf16_lossy(&units)));
-        }
+        let (keys, keys_len) = self.block(at, b"TKEY")?;
+        let (strings, _) = self.block(keys + keys_len, b"TDAT")?;
+        self.strings(keys, keys_len, strings, out)
     }
-    Some(out)
+
+    /// Appends one `0xHASH text` line per `TKEY` pair.
+    fn strings(&self, keys: usize, keys_len: usize, strings: usize, out: &mut String) -> Option<()> {
+        for i in 0..keys_len / 8 {
+            let offset = self.word(keys + i * 8)? as usize;
+            let hash = self.word(keys + i * 8 + 4)?;
+            let text = self.utf16_at(strings + offset)?;
+            out.push_str(&format!("0x{hash:08X} {text}\n"));
+        }
+        Some(())
+    }
+
+    /// The NUL-terminated UTF-16 string at `start`.
+    fn utf16_at(&self, start: usize) -> Option<String> {
+        let units: Vec<u16> = self
+            .data
+            .get(start..)?
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .take_while(|&u| u != 0)
+            .collect();
+        Some(String::from_utf16_lossy(&units))
+    }
 }
 
 /// The line of `text` with the most of the query terms (the first such,
@@ -230,31 +272,38 @@ fn parse_gxt(data: &[u8]) -> Option<String> {
 pub fn snippet(text: &str, query: &str) -> Option<String> {
     let query = query.trim();
     let terms: Vec<String> = query.split_whitespace().map(|t| t.trim_matches('"').to_lowercase()).collect();
-    let find = |terms: &[String]| {
-        let mut best = (0, None);
-        for line in text.lines() {
-            let lower = line.to_lowercase();
-            let found = terms.iter().filter(|t| !t.is_empty() && lower.contains(t.as_str())).count();
-            if found > best.0 {
-                best = (found, Some(line));
-            }
-            if found == terms.len() {
-                break;
-            }
-        }
-        best.1
-    };
-    let hashed = || match query.strip_prefix("0x") {
-        Some(hash) if hash.len() == 8 => find(&[format!("hash_{}", hash.to_lowercase())]),
-        _ => find(&hashed_names(query)?),
-    };
-    let line = find(&terms).or_else(hashed)?;
+    let line = best_line(text, &terms).or_else(|| hashed_line(text, query))?;
     let line = line.trim();
     Some(if line.chars().count() > 200 {
         format!("{}…", line.chars().take(200).collect::<String>())
     } else {
         line.into()
     })
+}
+
+/// The first line with the most of `terms` (lowercase) in it.
+fn best_line<'t>(text: &'t str, terms: &[String]) -> Option<&'t str> {
+    let mut best = (0, None);
+    for line in text.lines() {
+        let lower = line.to_lowercase();
+        let found = terms.iter().filter(|t| !t.is_empty() && lower.contains(t.as_str())).count();
+        if found > best.0 {
+            best = (found, Some(line));
+        }
+        if found == terms.len() {
+            break;
+        }
+    }
+    best.1
+}
+
+/// The line with the query as a hash: a `0x1234ABCD` hash, or the hash of
+/// the query as a name.
+fn hashed_line<'t>(text: &'t str, query: &str) -> Option<&'t str> {
+    match query.strip_prefix("0x") {
+        Some(hash) if hash.len() == 8 => best_line(text, &[format!("hash_{}", hash.to_lowercase())]),
+        _ => best_line(text, &hashed_names(query)?),
+    }
 }
 
 #[cfg(test)]
