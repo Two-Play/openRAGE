@@ -153,7 +153,7 @@ impl Journal {
     /// the mods folder), recording its previous content first.
     pub fn write_file(&self, in_game: bool, rel: &str, data: &[u8], description: &str) -> Result<PathBuf> {
         let safe = vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
-        let root = if in_game { self.game_dir() } else { self.mods.clone() };
+        let root = self.root(in_game);
         let path = vfs::find_case_insensitive(&root, rel).unwrap_or_else(|| root.join(safe));
         let previous = path.is_file().then(|| fs::read(&path)).transpose()?;
         self.write(&Kind::FileWritten { in_game, existed: previous.is_some() }, rel, description, previous.as_deref())?;
@@ -212,39 +212,50 @@ impl Journal {
         Ok(out)
     }
 
+    /// The folder a change's path is relative to: the game folder if `in_game`, else the mods folder.
+    fn root(&self, in_game: bool) -> PathBuf {
+        if in_game { self.game_dir() } else { self.mods.clone() }
+    }
+
     fn undo(&self, entry: &Entry) -> Result<()> {
         let txt = self.dir.join(format!("{:06}.txt", entry.id));
         let bin = self.dir.join(format!("{:06}.bin", entry.id));
         match entry.kind {
-            Kind::Created => {
-                let path = vfs::find_case_insensitive(&self.mods, &entry.archive)
-                    .with_context(|| format!("{} no longer exists in the mods folder", entry.archive))?;
-                fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
-            }
-            Kind::Edited { old_len, new_len, in_game } => {
-                let root = if in_game { self.game_dir() } else { self.mods.clone() };
-                let path = vfs::find_case_insensitive(&root, &entry.archive)
-                    .with_context(|| format!("{} no longer exists", entry.archive))?;
-                let region = fs::read(&bin).with_context(|| format!("reading {}", bin.display()))?;
-                let backup = Backup { old_len, new_len, region };
-                if let Err(e) = backup.restore(&path) {
-                    bail!("cannot undo \"{}\": {e}", entry.description);
-                }
-            }
-            Kind::FileWritten { in_game, existed } => {
-                let root = if in_game { self.game_dir() } else { self.mods.clone() };
-                let path =
-                    vfs::find_case_insensitive(&root, &entry.archive).unwrap_or_else(|| root.join(&entry.archive));
-                if existed {
-                    fs::write(&path, fs::read(&bin)?).with_context(|| format!("restoring {}", path.display()))?;
-                } else if path.exists() {
-                    fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
-                }
-            }
+            Kind::Created => self.undo_created(entry)?,
+            Kind::Edited { old_len, new_len, in_game } => self.undo_edit(entry, &bin, (old_len, new_len), in_game)?,
+            Kind::FileWritten { in_game, existed } => self.undo_file_write(entry, &bin, in_game, existed)?,
         }
         let _ = fs::remove_file(&bin);
         fs::remove_file(&txt)?;
         Ok(())
+    }
+
+    /// Deletes the file the change created in the mods folder.
+    fn undo_created(&self, entry: &Entry) -> Result<()> {
+        let path = vfs::find_case_insensitive(&self.mods, &entry.archive)
+            .with_context(|| format!("{} no longer exists in the mods folder", entry.archive))?;
+        fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+        Ok(())
+    }
+
+    /// Puts the bytes an archive edit overwrote (kept in `bin`) back.
+    fn undo_edit(&self, entry: &Entry, bin: &Path, (old_len, new_len): (u64, u64), in_game: bool) -> Result<()> {
+        let root = self.root(in_game);
+        let path = vfs::find_case_insensitive(&root, &entry.archive)
+            .with_context(|| format!("{} no longer exists", entry.archive))?;
+        let region = fs::read(bin).with_context(|| format!("reading {}", bin.display()))?;
+        let backup = Backup { old_len, new_len, region };
+        if let Err(e) = backup.restore(&path) {
+            bail!("cannot undo \"{}\": {e}", entry.description);
+        }
+        Ok(())
+    }
+
+    /// Restores a loose file's previous content (kept in `bin`), or deletes it if it did not exist.
+    fn undo_file_write(&self, entry: &Entry, bin: &Path, in_game: bool, existed: bool) -> Result<()> {
+        let root = self.root(in_game);
+        let path = vfs::find_case_insensitive(&root, &entry.archive).unwrap_or_else(|| root.join(&entry.archive));
+        restore_file(&path, bin, existed)
     }
 
     /// Undoes the newest change, or the newest step (all its changes). Returns
@@ -296,4 +307,14 @@ impl Journal {
         }
         Ok(out)
     }
+}
+
+/// Writes the content kept in `bin` to `path` if the file `existed`, else deletes `path`.
+fn restore_file(path: &Path, bin: &Path, existed: bool) -> Result<()> {
+    if existed {
+        fs::write(path, fs::read(bin)?).with_context(|| format!("restoring {}", path.display()))?;
+    } else if path.exists() {
+        fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
+    }
+    Ok(())
 }

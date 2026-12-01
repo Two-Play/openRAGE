@@ -17,6 +17,8 @@ use anyhow::{Context, Result, bail};
 
 use crate::journal::Journal;
 
+mod scan;
+
 /// Where disabled `.asi` files wait, inside the game folder.
 const DISABLED: &str = "disabled-asi";
 
@@ -142,46 +144,15 @@ pub fn status(game_dir: &Path) -> Result<Status> {
         bail!("{} is not a GTA V folder: ASI mods are for GTA V", game_dir.display());
     }
     let enhanced = game_dir.join("GTA5_Enhanced.exe").is_file();
-    let mut loaders = Vec::new();
-    let mut mods = Vec::new();
-    let mut script_hook = false;
-    for entry in fs::read_dir(game_dir)?.flatten() {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        let lower = name.to_ascii_lowercase();
-        let Ok(meta) = entry.metadata() else { continue };
-        if !meta.is_file() {
-            continue;
-        }
-        if lower == "scripthookv.dll" {
-            script_hook = true;
-        } else if lower.ends_with(".asi") {
-            mods.push(AsiMod { name, enabled: true, size: meta.len() });
-        } else if lower.ends_with(".dll")
-            && is_loader_name(&lower)
-            && meta.len() < 16 << 20
-            && let Ok(data) = fs::read(entry.path())
-            && let Some(loader) = identify_loader(&name, &data)
-        {
-            loaders.push(loader);
-        }
-    }
-    if let Ok(entries) = fs::read_dir(disabled_dir(game_dir)) {
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.to_ascii_lowercase().ends_with(".asi")
-                && let Ok(meta) = entry.metadata()
-            {
-                mods.push(AsiMod { name, enabled: false, size: meta.len() });
-            }
-        }
-    }
-    mods.sort_by_key(|m| m.name.to_ascii_lowercase());
-    loaders.sort_by(|a, b| a.file.cmp(&b.file));
+    let mut found = scan::game_folder(game_dir)?;
+    scan::disabled(&disabled_dir(game_dir), &mut found.mods);
+    found.mods.sort_by_key(|m| m.name.to_ascii_lowercase());
+    found.loaders.sort_by(|a, b| a.file.cmp(&b.file));
     Ok(Status {
         enhanced,
-        loaders,
-        script_hook,
-        mods,
+        loaders: found.loaders,
+        script_hook: found.script_hook,
+        mods: found.mods,
         proton: if cfg!(windows) { None } else { find_proton(game_dir) },
         battleye: game_dir.join("GTA5_Enhanced_BE.exe").is_file(),
     })
