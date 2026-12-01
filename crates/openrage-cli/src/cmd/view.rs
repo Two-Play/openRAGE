@@ -2,6 +2,10 @@
 
 use crate::*;
 
+mod map;
+
+pub(crate) use map::*;
+
 /// What `openrage model` writes besides the listing.
 pub(crate) struct ModelOutput<'a> {
     pub(crate) export: Option<&'a Path>,
@@ -160,320 +164,6 @@ fn render_model(
     Ok(())
 }
 
-pub(crate) fn cmd_map(
-    game_dir: &Path,
-    path: Option<&str>,
-    render: Option<&Path>,
-    yaw: f32,
-    export: Option<&Path>,
-    check: bool,
-    keys: Option<Arc<GtaVKeys>>,
-) -> Result<()> {
-    use openrage_app::world;
-    let started = Instant::now();
-    let Some(scene) = load_map_scene(game_dir, path, check, keys, started)? else { return Ok(()) };
-    let path = path.unwrap_or("map");
-    eprintln!();
-    print_map_summary(path, &scene, started);
-    let looks: Vec<openrage_app::models::Look> = scene.models.iter().map(|(_, m, _)| m.default_look()).collect();
-    let items: Vec<(&openrage_app::models::LoadedModel, &openrage_app::models::Look, &[rage_formats::math::Mat4])> =
-        scene.models.iter().zip(&looks).map(|((_, m, t), l)| (m, l, t.as_slice())).collect();
-    let (lo, hi) = world::scene_bounds(&items).context("nothing to show")?;
-    let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
-    outln!(
-        "extent {:.0} × {:.0} × {:.0} m around ({:.0}, {:.0}, {:.0})",
-        hi[0] - lo[0],
-        hi[1] - lo[1],
-        hi[2] - lo[2],
-        center[0],
-        center[1],
-        center[2]
-    );
-    let stem = path.rsplit('/').next().unwrap_or(path).split('.').next().unwrap_or("map");
-    if let Some(out) = export {
-        let glb = openrage_app::models::scene_to_glb(stem, &items, center).context("nothing to export")?;
-        fs::write(out, &glb)?;
-        outln!("Wrote {} ({})", out.display(), human(glb.len() as u64));
-    }
-    if let Some(out) = render {
-        render_map(out, &scene, &looks, (lo, hi), yaw)?;
-    }
-    Ok(())
-}
-
-/// Loads the scene of a map file (GTA VI: around it or the overview); `None` after `--check` has run.
-fn load_map_scene(
-    game_dir: &Path,
-    path: Option<&str>,
-    check: bool,
-    keys: Option<Arc<GtaVKeys>>,
-    started: Instant,
-) -> Result<Option<openrage_app::world::MapScene>> {
-    use openrage_app::world;
-    if openrage_app::detect::is_gta6_dir(game_dir) {
-        return gta6_map_scene(game_dir, path, check).map(Some);
-    }
-    let w = world::load(game_dir, keys.clone())?;
-    let files = world::files(game_dir)?;
-    if check {
-        check_maps(game_dir, &w, &files, keys, started)?;
-        return Ok(None);
-    }
-    let path = path.context("which map file? (or --check for all)")?;
-    let scene =
-        world::load_map(&w, &files, game_dir, keys, path, &|done, total| show_progress("loading models", done, total))?;
-    Ok(Some(scene))
-}
-
-fn show_progress(what: &str, done: usize, total: usize) {
-    if done.is_multiple_of(25) || done == total {
-        eprint!("\r{what}: {done}/{total}    ");
-    }
-}
-
-fn gta6_map_scene(game_dir: &Path, path: Option<&str>, check: bool) -> Result<openrage_app::world::MapScene> {
-    if check {
-        bail!("--check is not supported for GTA VI yet");
-    }
-    match path {
-        Some(path) => openrage_app::gta6_world::place(game_dir, path, openrage_app::gta6_world::AROUND, &show_progress),
-        None => openrage_app::gta6_world::overview(game_dir, &show_progress),
-    }
-}
-
-fn print_map_summary(path: &str, scene: &openrage_app::world::MapScene, started: Instant) {
-    let placed: usize = scene.models.iter().map(|(_, _, t)| t.len()).sum();
-    outln!(
-        "{}: {} objects, {} models loaded ({placed} placed), {} archetypes without a model ({:.1}s)",
-        path,
-        scene.objects,
-        scene.models.len(),
-        scene.missing.len(),
-        started.elapsed().as_secs_f32()
-    );
-    for (name, n) in scene.missing.iter().take(10) {
-        outln!("  no model: {n:>3} × {name}");
-    }
-}
-
-/// Software-renders the whole scene to a PNG.
-fn render_map(
-    out: &Path,
-    scene: &openrage_app::world::MapScene,
-    looks: &[openrage_app::models::Look],
-    (lo, hi): ([f32; 3], [f32; 3]),
-    yaw: f32,
-) -> Result<()> {
-    use openrage_app::render;
-    let materials: Vec<render::Materials> = scene.models.iter().map(|(_, m, _)| render::Materials::new(m)).collect();
-    let mut soft = Vec::new();
-    for (((_, m, ts), l), mat) in scene.models.iter().zip(looks).zip(&materials) {
-        for t in ts {
-            soft.push(render::SceneItem { model: m, look: l, materials: mat, transform: *t, skin: None });
-        }
-    }
-    let camera = render::orbit_camera(lo, hi, render::View { yaw: yaw.to_radians(), ..Default::default() });
-    let rgba = render::render_scene(&soft, &camera, 1280, 800);
-    fs::write(out, rage_formats::png(1280, 800, &rgba)?)?;
-    outln!("Rendered {}", out.display());
-    Ok(())
-}
-
-/// A GTA IV placement file (`.wpl`) as a scene: summary, glTF export, picture.
-/// With `check`, every placement file of the game: how many objects have a model.
-pub(crate) fn cmd_map_gta4(
-    game_dir: &Path,
-    path: Option<&str>,
-    render: Option<&Path>,
-    yaw: f32,
-    export: Option<&Path>,
-    check: bool,
-) -> Result<()> {
-    use openrage_app::gta4;
-    let started = Instant::now();
-    if check {
-        return check_maps_gta4(game_dir, started);
-    }
-    let path = path.context("which placement file (.wpl)? (or --check for all)")?;
-    let scene = gta4::load_map(game_dir, path, &|done, total| {
-        if done % 25 == 0 || done == total {
-            eprint!("\rloading models: {done}/{total}");
-        }
-    })?;
-    eprintln!();
-    let placed: usize = scene.models.iter().map(|(_, _, t)| t.len()).sum();
-    outln!(
-        "{path}: {} objects, {} models loaded ({placed} placed), {} models not found ({:.1}s)",
-        scene.objects,
-        scene.models.len(),
-        scene.missing.len(),
-        started.elapsed().as_secs_f32()
-    );
-    for (name, n) in scene.missing.iter().take(10) {
-        outln!("  no model: {n:>3} × {name}");
-    }
-    let looks: Vec<openrage_app::models::Look> = scene.models.iter().map(|(_, m, _)| m.default_look()).collect();
-    let items: Vec<(&openrage_app::models::LoadedModel, &openrage_app::models::Look, &[rage_formats::math::Mat4])> =
-        scene.models.iter().zip(&looks).map(|((_, m, t), l)| (m, l, t.as_slice())).collect();
-    let (lo, hi) = openrage_app::world::scene_bounds(&items).context("nothing to show")?;
-    let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
-    outln!(
-        "extent {:.0} × {:.0} × {:.0} m around ({:.0}, {:.0}, {:.0})",
-        hi[0] - lo[0],
-        hi[1] - lo[1],
-        hi[2] - lo[2],
-        center[0],
-        center[1],
-        center[2]
-    );
-    let stem = path.rsplit('/').next().unwrap_or(path).split('.').next().unwrap_or("map");
-    if let Some(out) = export {
-        let glb = openrage_app::models::scene_to_glb(stem, &items, center).context("nothing to export")?;
-        fs::write(out, &glb)?;
-        outln!("Wrote {} ({})", out.display(), human(glb.len() as u64));
-    }
-    if let Some(out) = render {
-        use openrage_app::render;
-        let materials: Vec<render::Materials> =
-            scene.models.iter().map(|(_, m, _)| render::Materials::new(m)).collect();
-        let mut soft = Vec::new();
-        for (((_, m, ts), l), mat) in scene.models.iter().zip(&looks).zip(&materials) {
-            for t in ts {
-                soft.push(render::SceneItem { model: m, look: l, materials: mat, transform: *t, skin: None });
-            }
-        }
-        let camera = render::orbit_camera(lo, hi, render::View { yaw: yaw.to_radians(), ..Default::default() });
-        let rgba = render::render_scene(&soft, &camera, 1280, 800);
-        fs::write(out, rage_formats::png(1280, 800, &rgba)?)?;
-        outln!("Rendered {}", out.display());
-    }
-    Ok(())
-}
-
-/// Every GTA IV placement file: how many of its objects name a model the
-/// game's `.ide` files define and an archive holds.
-pub(crate) fn check_maps_gta4(game_dir: &Path, started: Instant) -> Result<()> {
-    use openrage_app::gta4;
-    let index = gta4::texture_index(game_dir);
-    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
-    let mut disk = Vec::new();
-    collect_archives(game_dir, &["wpl"], &mut disk);
-    for p in disk {
-        let rel = p.strip_prefix(game_dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-        files.push((rel, fs::read(&p)?));
-    }
-    let (starts, _) = gta4_starts(game_dir, "")?;
-    for (prefix, a, root) in &starts {
-        vfs::walk_gta4(a, *root, prefix, &mut |id, p| {
-            if a.entry(id).name.to_ascii_lowercase().ends_with(".wpl")
-                && let Ok(d) = a.read(id)
-            {
-                files.push((p.to_owned(), d));
-            }
-        });
-    }
-    let (mut objects, mut unnamed, mut no_file, mut interiors) = (0usize, 0usize, 0usize, 0usize);
-    let mut missing: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut check = |name: &str| {
-        objects += 1;
-        // Without a name (counted by the caller) or without a file.
-        if !name.is_empty() && index.model_source(name, game_dir, game_dir).is_none() {
-            no_file += 1;
-            *missing.entry(name.to_owned()).or_default() += 1;
-        }
-    };
-    for (_, data) in &files {
-        let Ok(wpl) = rage_formats::wpl::parse(data) else { continue };
-        for i in &wpl.instances {
-            // An interior: the objects inside it.
-            if let Some(inside) = index.mlo_entities(i.model_hash) {
-                interiors += 1;
-                inside.iter().for_each(|e| check(&e.model));
-                continue;
-            }
-            match index.model_name(i.model_hash) {
-                None => {
-                    check("");
-                    unnamed += 1;
-                }
-                Some(n) => check(&n),
-            }
-        }
-    }
-    let mut missing: Vec<(String, usize)> = missing.into_iter().collect();
-    missing.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    for (name, n) in missing.iter().take(15) {
-        outln!("  no model file: {n:>4} × {name}");
-    }
-    outln!(
-        "{} placement files, {objects} objects ({interiors} interiors expanded): {} with a model, {unnamed} with an unknown model name, {no_file} whose model was not found ({:.1}s)",
-        files.len(),
-        objects - unnamed - no_file,
-        started.elapsed().as_secs_f32()
-    );
-    Ok(())
-}
-
-/// Every map file: how many of its objects have a model.
-pub(crate) fn check_maps(
-    game_dir: &Path,
-    w: &openrage_app::world::World,
-    files: &openrage_app::world::Files,
-    keys: Option<Arc<GtaVKeys>>,
-    started: Instant,
-) -> Result<()> {
-    use rayon::prelude::*;
-    use std::collections::HashMap;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let done = AtomicUsize::new(0);
-    let total = w.maps.len();
-    let results: Vec<Option<(usize, Vec<String>)>> = w
-        .maps
-        .par_iter()
-        .map(|(vpath, _, _)| {
-            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n.is_multiple_of(500) || n == total {
-                eprint!("\r{n}/{total} map files");
-            }
-            let xml = openrage_app::world::read_map(game_dir, keys.clone(), vpath)?;
-            let placed = openrage_app::world::scene_entities(w, &xml);
-            let missing = placed
-                .iter()
-                .filter(|p| !files.models.contains_key(&p.archetype))
-                .map(|p| p.archetype.clone())
-                .collect();
-            Some((placed.len(), missing))
-        })
-        .collect();
-    eprintln!();
-    let unreadable = results.iter().filter(|r| r.is_none()).count();
-    let (mut objects, mut missing_n) = (0usize, 0usize);
-    let mut missing: HashMap<String, usize> = HashMap::new();
-    let mut empty = 0;
-    for (n, m) in results.into_iter().flatten() {
-        objects += n;
-        if n == 0 {
-            empty += 1;
-        }
-        missing_n += m.len();
-        for a in m {
-            *missing.entry(a).or_default() += 1;
-        }
-    }
-    outln!(
-        "{total} map files ({unreadable} unreadable, {empty} without objects to show), {objects} objects; \
-         {missing_n} objects ({} archetypes) without a model",
-        missing.len()
-    );
-    let mut top: Vec<(String, usize)> = missing.into_iter().collect();
-    top.sort_by_key(|t| std::cmp::Reverse(t.1));
-    for (name, n) in top.iter().take(15) {
-        outln!("  {n:>5} × {name}");
-    }
-    eprintln!("{:.1} s", started.elapsed().as_secs_f32());
-    Ok(())
-}
-
 pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let dict = openrage_app::anim::load_clips(game_dir, keys, path)?;
     outln!("{} clips, {} animations", dict.clips.len(), dict.animations.len());
@@ -540,6 +230,15 @@ pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: O
 
 pub(crate) fn cmd_audio(game_dir: &Path, path: &str, export: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let awc = openrage_app::audio::load(game_dir, keys, path)?;
+    print_awc(&awc);
+    if let Some(dir) = export {
+        export_awc(&awc, path, dir)?;
+    }
+    Ok(())
+}
+
+/// The container's sounds and the first chunks of its first streams.
+fn print_awc(awc: &rage_formats::awc::Awc) {
     outln!("flags {:#06x}, {} streams{}", awc.flags, awc.streams.len(), if awc.encrypted { ", encrypted" } else { "" });
     if let Some(f) = &awc.stream_format {
         outln!(
@@ -565,25 +264,27 @@ pub(crate) fn cmd_audio(game_dir: &Path, path: &str, export: Option<&Path>, keys
             outln!("  stream {i} {id:08x} chunk {:02x} {:>8} @ {:>8}: {}", c.kind, c.size, c.offset, hex(head));
         }
     }
-    if let Some(dir) = export {
-        fs::create_dir_all(dir)?;
-        let stem = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".awc");
-        let started = Instant::now();
-        if awc.stream_format.is_some() {
-            let pcm = awc.decode_stream()?;
-            let out = dir.join(format!("{stem}.wav"));
+}
+
+/// Writes the container's sounds (or its one multi-channel stream) as WAV files into `dir`.
+fn export_awc(awc: &rage_formats::awc::Awc, path: &str, dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    let stem = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".awc");
+    let started = Instant::now();
+    if awc.stream_format.is_some() {
+        let pcm = awc.decode_stream()?;
+        let out = dir.join(format!("{stem}.wav"));
+        fs::write(&out, pcm.to_wav())?;
+        outln!("Wrote {} ({:.1}s, {} channels)", out.display(), pcm.duration_secs(), pcm.channels);
+    } else {
+        for (i, s) in awc.sounds.iter().enumerate() {
+            let pcm = awc.decode_sound(i)?;
+            let out = dir.join(format!("{stem}_{:08x}.wav", s.id));
             fs::write(&out, pcm.to_wav())?;
-            outln!("Wrote {} ({:.1}s, {} channels)", out.display(), pcm.duration_secs(), pcm.channels);
-        } else {
-            for (i, s) in awc.sounds.iter().enumerate() {
-                let pcm = awc.decode_sound(i)?;
-                let out = dir.join(format!("{stem}_{:08x}.wav", s.id));
-                fs::write(&out, pcm.to_wav())?;
-                outln!("Wrote {} ({:.2}s)", out.display(), pcm.duration_secs());
-            }
+            outln!("Wrote {} ({:.2}s)", out.display(), pcm.duration_secs());
         }
-        outln!("in {} ms", started.elapsed().as_millis());
     }
+    outln!("in {} ms", started.elapsed().as_millis());
     Ok(())
 }
 
@@ -768,25 +469,40 @@ pub(crate) fn cmd_script(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let (node, _) = rage_mods::resolve(game_dir, path, keys)?;
-    if let Node::Gta4File(a, id) = &node {
-        let data = a.read(*id)?;
-        let text = if strings {
-            openrage_app::gta4::read_sco(&data)?.strings().join("\n") + "\n"
-        } else {
-            openrage_app::gta4::sco_listing(&a.entry(*id).name, &data)?
-        };
-        match out {
-            Some(file) => {
-                fs::write(file, &text)?;
-                outln!("Wrote {}", file.display());
-            }
-            None => outln!("{}", text.trim_end()),
+    let text = match &node {
+        Node::Gta4File(a, id) => sco_text(a, *id, strings)?,
+        Node::ArchiveFile(rpf, id) => ysc_text(rpf, *id, strings)?,
+        _ => bail!("{path} is not a file inside an archive"),
+    };
+    write_listing(out, &text)
+}
+
+/// Writes a listing to `out`, or prints it.
+fn write_listing(out: Option<&Path>, text: &str) -> Result<()> {
+    match out {
+        Some(file) => {
+            fs::write(file, text)?;
+            outln!("Wrote {}", file.display());
         }
-        return Ok(());
+        None => outln!("{}", text.trim_end()),
     }
-    let Node::ArchiveFile(rpf, id) = node else { bail!("{path} is not a file inside an archive") };
+    Ok(())
+}
+
+/// A GTA IV script as a listing, or its strings.
+fn sco_text(a: &rage_rpf::Gta4Archive, id: rage_rpf::Gta4EntryId, strings: bool) -> Result<String> {
+    let data = a.read(id)?;
+    Ok(if strings {
+        openrage_app::gta4::read_sco(&data)?.strings().join("\n") + "\n"
+    } else {
+        openrage_app::gta4::sco_listing(&a.entry(id).name, &data)?
+    })
+}
+
+/// A GTA V script as a listing under a header, or its strings.
+fn ysc_text(rpf: &Rpf7, id: EntryId, strings: bool) -> Result<String> {
     let s = rage_formats::ysc::parse(&rpf.read_resource(id)?)?;
-    let text = if strings {
+    Ok(if strings {
         s.all_strings().join("\n") + "\n"
     } else {
         let header = format!(
@@ -799,15 +515,7 @@ pub(crate) fn cmd_script(
             s.table.map_or("unknown (jumps do not line up)".to_owned(), |t| format!("{t:?}"))
         );
         header + &s.listing(openrage_app::natives::name).map_err(|e| anyhow::anyhow!(e))?
-    };
-    match out {
-        Some(file) => {
-            fs::write(file, &text)?;
-            outln!("Wrote {}", file.display());
-        }
-        None => outln!("{}", text.trim_end()),
-    }
-    Ok(())
+    })
 }
 
 pub(crate) fn cmd_particles(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
@@ -842,13 +550,30 @@ pub(crate) fn cmd_particles(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKe
 /// Shows a GTA IV effect list (`.wpfl`): effects with their emitters and
 /// particle rules, textures.
 fn gta4_particles(game_dir: &Path, path: &str) -> Result<()> {
-    use rage_formats::wpfl::{self, ParticleKind};
-    let data = match rage_mods::resolve(game_dir, path, None)?.0 {
+    let data = read_gta4_or_plain_file(game_dir, path, None)?;
+    let list = rage_formats::wpfl::parse(&rage_resource::Resource::from_rsc5(&data)?)?;
+    print_wpfl_summary(&list);
+    for fx in &list.effects {
+        outln!("  effect  {} ({:.2}s)", fx.name, fx.duration(&list));
+        for ev in &fx.events {
+            print_wpfl_event(&list, ev);
+        }
+    }
+    Ok(())
+}
+
+/// A file in a GTA IV archive, or on disk.
+fn read_gta4_or_plain_file(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<Vec<u8>> {
+    Ok(match rage_mods::resolve(game_dir, path, keys)?.0 {
         Node::Gta4File(a, id) => a.read(id)?,
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
-    };
-    let list = wpfl::parse(&rage_resource::Resource::from_rsc5(&data)?)?;
+    })
+}
+
+/// What an effect list holds, and its problems.
+fn print_wpfl_summary(list: &rage_formats::wpfl::EffectList) {
+    use rage_formats::wpfl::ParticleKind;
     let sprites = list.particles.iter().filter(|p| p.kind == ParticleKind::Sprite).count();
     outln!(
         "{} effects, {} emitters, {} particle rules ({sprites} sprites, {} models), {} textures, {} models",
@@ -865,30 +590,27 @@ fn gta4_particles(game_dir: &Path, path: &str) -> Result<()> {
     for e in &list.errors {
         outln!("problem: {e}");
     }
-    for fx in &list.effects {
-        outln!("  effect  {} ({:.2}s)", fx.name, fx.duration(&list));
-        for ev in &fx.events {
-            let (em, pr) = (&list.emitters[ev.emitter], &list.particles[ev.particle]);
-            let what = match pr.kind {
-                ParticleKind::Sprite => format!(
-                    "sprite {}{}",
-                    pr.texture.as_deref().unwrap_or("-"),
-                    if pr.additive { ", glows" } else { "" }
-                ),
-                ParticleKind::Model => "model".to_owned(),
-            };
-            let life = em.life.at(0.0);
-            outln!(
-                "            {}: {:.2}s{}, life {:.2}–{:.2}s, {what}",
-                em.name,
-                em.duration,
-                if em.one_shot { " once" } else { "" },
-                life[0],
-                life[1]
-            );
+}
+
+/// One event of an effect: its emitter and what it emits.
+fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wpfl::EffectEvent) {
+    use rage_formats::wpfl::ParticleKind;
+    let (em, pr) = (&list.emitters[ev.emitter], &list.particles[ev.particle]);
+    let what = match pr.kind {
+        ParticleKind::Sprite => {
+            format!("sprite {}{}", pr.texture.as_deref().unwrap_or("-"), if pr.additive { ", glows" } else { "" })
         }
-    }
-    Ok(())
+        ParticleKind::Model => "model".to_owned(),
+    };
+    let life = em.life.at(0.0);
+    outln!(
+        "            {}: {:.2}s{}, life {:.2}–{:.2}s, {what}",
+        em.name,
+        em.duration,
+        if em.one_shot { " once" } else { "" },
+        life[0],
+        life[1]
+    );
 }
 
 pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
@@ -921,11 +643,7 @@ fn read_text_source(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) ->
 
 /// A GTA IV placement file as text.
 fn text_wpl(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let data = match rage_mods::resolve(game_dir, path, keys)?.0 {
-        Node::Gta4File(a, id) => a.read(id)?,
-        Node::PlainFile(p) => fs::read(p)?,
-        _ => bail!("{path} is not a file"),
-    };
+    let data = read_gta4_or_plain_file(game_dir, path, keys)?;
     let (text, count) = openrage_app::gta4::wpl_to_text(Some(game_dir), &data)?;
     write_or_print(out, &text, count, "records")
 }

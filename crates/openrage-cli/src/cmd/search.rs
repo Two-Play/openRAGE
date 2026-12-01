@@ -50,6 +50,28 @@ pub(crate) fn cmd_search(
     lang: Option<&str>,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
+    let index = searchable_index(game_dir, lang)?;
+    let started = Instant::now();
+    let results = index.search(query, limit, lang)?;
+    let elapsed = started.elapsed();
+    let needle = results.hash.map(|h| format!("0x{h:08X}")).unwrap_or_else(|| query.to_owned());
+    if json() {
+        print_search_json(game_dir, query, &results, &needle, keys);
+        return Ok(());
+    }
+    print_search_hash(query, &results);
+    print_search_hits(game_dir, &results, &needle, keys);
+    eprintln!(
+        "{} hits{} in {:.0} ms",
+        results.hits.len(),
+        if results.limited { " (limited, use -n for more)" } else { "" },
+        elapsed.as_secs_f64() * 1000.0
+    );
+    Ok(())
+}
+
+/// The index to search in `lang`: the language must be known and the index built.
+fn searchable_index(game_dir: &Path, lang: Option<&str>) -> Result<rage_index::Index> {
     if let Some(l) = lang.filter(|l| !rage_index::LANGUAGES.contains(l)) {
         bail!("unknown language {l:?}; use one of {} or `all`", rage_index::LANGUAGES.join(", "));
     }
@@ -57,46 +79,70 @@ pub(crate) fn cmd_search(
     if index.stats()?.updated_at.is_none() {
         bail!("the search index has not been built yet; run `openrage index` first");
     }
-    let started = Instant::now();
-    let results = index.search(query, limit, lang)?;
-    let elapsed = started.elapsed();
-    let reason = |r: &rage_index::HitReason| match r {
+    Ok(index)
+}
+
+/// One line per hit, with the matching line of text hits below.
+fn print_search_hits(game_dir: &Path, results: &rage_index::SearchResults, needle: &str, keys: Option<Arc<GtaVKeys>>) {
+    for hit in &results.hits {
+        outln!("{:<5} {:>8}  {}", hit_reason(&hit.reason), human(hit.size), hit.vpath);
+        if hit.reason == rage_index::HitReason::Content
+            && let Some(line) = content_snippet(game_dir, &hit.vpath, needle, keys.clone())
+        {
+            outln!("      └ {line}");
+        }
+    }
+}
+
+/// Why a hit matched, as one word.
+fn hit_reason(r: &rage_index::HitReason) -> &'static str {
+    match r {
         rage_index::HitReason::Name => "name",
         rage_index::HitReason::NameHash => "hash",
         rage_index::HitReason::Content => "text",
-    };
-    let needle = results.hash.map(|h| format!("0x{h:08X}")).unwrap_or_else(|| query.to_owned());
-    if json() {
-        let hits: Vec<_> = results
-            .hits
-            .iter()
-            .map(|hit| {
-                let snippet = (hit.reason == rage_index::HitReason::Content)
-                    .then(|| content_snippet(game_dir, &hit.vpath, &needle, keys.clone()))
-                    .flatten();
-                serde_json::json!({
-                    "match": reason(&hit.reason),
-                    "size": hit.size,
-                    "path": hit.vpath,
-                    "archive": archive_of(hit),
-                    "inner_path": hit.inner_path,
-                    "offset": hit.offset,
-                    "stored_size": hit.stored_size,
-                    "line": snippet,
-                })
-            })
-            .collect();
-        let value = serde_json::json!({
-            "query": query,
-            "query_hash": format!("0x{:08X}", results.query_hash),
-            "hash": results.hash.map(|h| format!("0x{h:08X}")),
-            "hash_strings": results.dictionary,
-            "hits": hits,
-            "limited": results.limited,
-        });
-        outln!("{value:#}");
-        return Ok(());
     }
+}
+
+/// The results as one JSON document, the matching line of text hits included.
+fn print_search_json(
+    game_dir: &Path,
+    query: &str,
+    results: &rage_index::SearchResults,
+    needle: &str,
+    keys: Option<Arc<GtaVKeys>>,
+) {
+    let hits: Vec<_> = results
+        .hits
+        .iter()
+        .map(|hit| {
+            let snippet = (hit.reason == rage_index::HitReason::Content)
+                .then(|| content_snippet(game_dir, &hit.vpath, needle, keys.clone()))
+                .flatten();
+            serde_json::json!({
+                "match": hit_reason(&hit.reason),
+                "size": hit.size,
+                "path": hit.vpath,
+                "archive": archive_of(hit),
+                "inner_path": hit.inner_path,
+                "offset": hit.offset,
+                "stored_size": hit.stored_size,
+                "line": snippet,
+            })
+        })
+        .collect();
+    let value = serde_json::json!({
+        "query": query,
+        "query_hash": format!("0x{:08X}", results.query_hash),
+        "hash": results.hash.map(|h| format!("0x{h:08X}")),
+        "hash_strings": results.dictionary,
+        "hits": hits,
+        "limited": results.limited,
+    });
+    outln!("{value:#}");
+}
+
+/// The hash the query names and its known strings, or the hash of the query.
+fn print_search_hash(query: &str, results: &rage_index::SearchResults) {
     match results.hash {
         Some(hash) => {
             outln!("Hash 0x{hash:08X} = {} (signed {})", hash, hash as i32);
@@ -109,21 +155,6 @@ pub(crate) fn cmd_search(
         }
         None => outln!("joaat(\"{query}\") = 0x{:08X}", results.query_hash),
     }
-    for hit in &results.hits {
-        outln!("{:<5} {:>8}  {}", reason(&hit.reason), human(hit.size), hit.vpath);
-        if hit.reason == rage_index::HitReason::Content
-            && let Some(line) = content_snippet(game_dir, &hit.vpath, &needle, keys.clone())
-        {
-            outln!("      └ {line}");
-        }
-    }
-    eprintln!(
-        "{} hits{} in {:.0} ms",
-        results.hits.len(),
-        if results.limited { " (limited, use -n for more)" } else { "" },
-        elapsed.as_secs_f64() * 1000.0
-    );
-    Ok(())
 }
 
 /// The archive file on disk a hit lies in; `None` for loose files and folders.

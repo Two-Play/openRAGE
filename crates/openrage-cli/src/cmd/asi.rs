@@ -47,26 +47,38 @@ fn print_status(game_dir: &Path) -> Result<()> {
         (p, dll.as_deref().and_then(|d| p.override_of(d)))
     });
     if json() {
-        let value = serde_json::json!({
-            "edition": if s.enhanced { "enhanced" } else { "legacy" },
-            "loaders": s.loaders.iter().map(|l| serde_json::json!({
-                "file": l.file, "description": l.description, "for_enhanced": l.for_enhanced,
-            })).collect::<Vec<_>>(),
-            "loader": s.loader().map(|l| &l.file),
-            "loader_runs": s.loader_runs(),
-            "script_hook": s.script_hook,
-            "mods": s.mods.iter().map(|m| serde_json::json!({
-                "name": m.name, "enabled": m.enabled, "size": m.size,
-            })).collect::<Vec<_>>(),
-            "proton": proton.as_ref().map(|(p, value)| serde_json::json!({
-                "app_id": p.app_id, "prefix": p.prefix, "override": value,
-            })),
-            "battleye": s.battleye,
-            "problems": s.problems(),
-        });
-        outln!("{value:#}");
-        return Ok(());
+        print_status_json(&s, proton.as_ref());
+    } else {
+        print_status_text(&s, proton.as_ref());
     }
+    Ok(())
+}
+
+/// Proton's prefix and the loader's DLL override in it, if any.
+type ProtonOverride<'a> = (&'a asi::Proton, Option<String>);
+
+fn print_status_json(s: &asi::Status, proton: Option<&ProtonOverride>) {
+    let value = serde_json::json!({
+        "edition": if s.enhanced { "enhanced" } else { "legacy" },
+        "loaders": s.loaders.iter().map(|l| serde_json::json!({
+            "file": l.file, "description": l.description, "for_enhanced": l.for_enhanced,
+        })).collect::<Vec<_>>(),
+        "loader": s.loader().map(|l| &l.file),
+        "loader_runs": s.loader_runs(),
+        "script_hook": s.script_hook,
+        "mods": s.mods.iter().map(|m| serde_json::json!({
+            "name": m.name, "enabled": m.enabled, "size": m.size,
+        })).collect::<Vec<_>>(),
+        "proton": proton.map(|(p, value)| serde_json::json!({
+            "app_id": p.app_id, "prefix": p.prefix, "override": value,
+        })),
+        "battleye": s.battleye,
+        "problems": s.problems(),
+    });
+    outln!("{value:#}");
+}
+
+fn print_status_text(s: &asi::Status, proton: Option<&ProtonOverride>) {
     outln!("Game:        GTA V {}", if s.enhanced { "Enhanced" } else { "Legacy" });
     if s.loaders.is_empty() {
         outln!("Loader:      none");
@@ -76,9 +88,13 @@ fn print_status(game_dir: &Path) -> Result<()> {
         outln!("Loader:      {} — {}{}", l.file, l.description, if fits { "" } else { " (not for this edition)" });
     }
     outln!("Script Hook: {}", if s.script_hook { "ScriptHookV.dll" } else { "missing" });
-    if let Some((p, value)) = &proton {
+    if let Some((p, value)) = proton {
         outln!("Proton:      app {}, override: {}", p.app_id, value.as_deref().unwrap_or("none"));
     }
+    print_mods_and_problems(s);
+}
+
+fn print_mods_and_problems(s: &asi::Status) {
     if s.mods.is_empty() {
         outln!("ASI mods:    none");
     }
@@ -93,5 +109,4 @@ fn print_status(game_dir: &Path) -> Result<()> {
             "\nASI mods are for story mode only: GTA Online bans modified games, and the anti-cheat BattlEye that GTA V Enhanced starts with may stop ASI loaders."
         );
     }
-    Ok(())
 }
