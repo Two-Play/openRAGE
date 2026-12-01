@@ -84,19 +84,7 @@ fn verify_rpf9(node: Node, within: &str) -> Result<()> {
     match node {
         Node::Rpf9Dir(rpf, dir) => verify_rpf9_archive(&rpf, &dir, None, &mut total)?,
         Node::Rpf9File(rpf, i) => verify_rpf9_archive(&rpf, "", Some(i), &mut total)?,
-        Node::Dir(dir) => {
-            let mut found = Vec::new();
-            collect_rpfs(&dir, &mut found);
-            for path in found.into_iter().filter(|p| rage_rpf::Rpf9::file_is_rpf9(p)) {
-                match rage_rpf::Rpf9::open(&path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|rpf| verify_rpf9_archive(&rpf, "", None, &mut total))
-                {
-                    Ok(()) => {}
-                    Err(e) => total.errors.push(format!("{}: {e:#}", path.display())),
-                }
-            }
-        }
+        Node::Dir(dir) => verify_rpf9_folder(&dir, &mut total),
         _ => bail!("{within}: not an RPF9 recovery path"),
     }
     if total.archives == 0 && total.errors.is_empty() {
@@ -118,6 +106,20 @@ fn verify_rpf9(node: Node, within: &str) -> Result<()> {
         bail!("verification found {} errors", total.errors.len());
     }
     Ok(())
+}
+
+/// Every RPF9 archive below a folder on disk; one that cannot be opened or read is an error of its own.
+fn verify_rpf9_folder(dir: &Path, total: &mut VerifyStats) {
+    let mut found = Vec::new();
+    collect_rpfs(dir, &mut found);
+    for path in found.into_iter().filter(|p| rage_rpf::Rpf9::file_is_rpf9(p)) {
+        let checked = rage_rpf::Rpf9::open(&path)
+            .map_err(anyhow::Error::from)
+            .and_then(|rpf| verify_rpf9_archive(&rpf, "", None, total));
+        if let Err(e) = checked {
+            total.errors.push(format!("{}: {e:#}", path.display()));
+        }
+    }
 }
 
 fn verify_rpf9_archive(rpf: &rage_rpf::Rpf9, dir: &str, file: Option<usize>, total: &mut VerifyStats) -> Result<()> {
@@ -162,7 +164,13 @@ mod rpf9_tests {
     use super::*;
 
     fn archive(name: &str) -> (PathBuf, rage_rpf::Rpf9) {
-        let dir = std::env::temp_dir().join(format!("openrage-cli-rpf9-{}-{name}", std::process::id()));
+        // Below the workspace's `target/tmp`, joined part by part (Windows keeps no `..` in a joined literal).
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("target")
+            .join("tmp")
+            .join(format!("openrage-cli-rpf9-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let mut bytes = vec![0u8; 64];
