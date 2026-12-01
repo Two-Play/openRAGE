@@ -161,16 +161,23 @@ fn apply_inner(
     Ok(EditResult { file, in_place: false, replaced: merged.replaced, added: merged.added, removed: merged.removed })
 }
 
-fn find_texture(dict: &TextureDictionary, name: &str) -> Option<usize> {
+/// The texture of the dictionary named `name` (case-insensitive).
+pub(crate) fn find_texture(dict: &TextureDictionary, name: &str) -> Option<usize> {
     dict.textures.iter().position(|t| t.name.eq_ignore_ascii_case(name))
+}
+
+/// A replacement must have the pixel data its format and size require.
+pub(crate) fn check_pixel_data(t: &Texture) -> Result<(), ResourceError> {
+    if t.expected_size().is_none_or(|n| n > t.data.len()) {
+        return Err(bad(format!("{}: pixel data is shorter than its format and size require", t.name)));
+    }
+    Ok(())
 }
 
 fn check_edits(edits: &[Edit]) -> Result<(), ResourceError> {
     for e in edits {
-        if let Edit::Set(t) = e
-            && t.expected_size().is_none_or(|n| n > t.data.len())
-        {
-            return Err(bad(format!("{}: pixel data is shorter than its format and size require", t.name)));
+        if let Edit::Set(t) = e {
+            check_pixel_data(t)?;
         }
     }
     Ok(())
@@ -191,13 +198,24 @@ fn write_in_place(
     dict: &TextureDictionary,
     edits: &[Edit],
 ) -> Result<Vec<u8>, ResourceError> {
+    let out = overwrite_pixels(res, dict, edits)?;
+    rage_resource::builder::repack(&out, system_flags, graphics_flags)
+}
+
+/// A copy of `res` with the pixel data of the textures `edits` replace (all
+/// of them replacements of the same shape) overwritten.
+pub(crate) fn overwrite_pixels(
+    res: &Resource,
+    dict: &TextureDictionary,
+    edits: &[Edit],
+) -> Result<Resource, ResourceError> {
     let mut out = res.clone();
     for e in edits {
         let Edit::Set(t) = e else { unreachable!() };
         let i = find_texture(dict, &t.name).expect("checked");
         out.bytes_mut(dict.stored[i].data_ptr, t.data.len())?.copy_from_slice(&t.data);
     }
-    rage_resource::builder::repack(&out, system_flags, graphics_flags)
+    Ok(out)
 }
 
 /// The textures of the rebuilt dictionary (texture, template structure, whether it is new)

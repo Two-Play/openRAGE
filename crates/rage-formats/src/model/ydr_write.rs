@@ -952,20 +952,35 @@ fn build(template: &Resource, parts: &[Part], donor: Option<&Resource>) -> Resul
     check_places(parts)?;
     // Material copies go to the end of each shader group, part after part.
     let mut groups: Vec<(u64, Vec<NewMaterial>)> = Vec::new();
-    let mut prepared = Vec::new();
-    for part in parts {
-        prepared.push(prepare(template, part, &mut groups)?);
-    }
+    let prepared = parts.iter().map(|part| prepare(template, part, &mut groups)).collect::<Result<Vec<_>, _>>()?;
 
     let (mut b, sys) = template_builder(template);
-    for (group, mats) in &groups {
-        add_materials(&mut b, sys, template, *group, mats, donor)?;
-    }
-    for p in &prepared {
-        debug_assert!(p.part.materials.is_none() || p.group != 0);
-        write_part(&mut b, sys, template, p)?;
-    }
+    add_group_copies(&mut b, sys, template, &groups, donor)?;
+    write_parts(&mut b, sys, template, &prepared)?;
     b.build(template.version)
+}
+
+/// Writes the meshes of every part.
+fn write_parts(b: &mut Builder, sys: BlockId, template: &Resource, prepared: &[Prepared]) -> Result<(), ResourceError> {
+    for p in prepared {
+        debug_assert!(p.part.materials.is_none() || p.group != 0);
+        write_part(b, sys, template, p)?;
+    }
+    Ok(())
+}
+
+/// Adds the material copies of every shader group.
+fn add_group_copies(
+    b: &mut Builder,
+    sys: BlockId,
+    template: &Resource,
+    groups: &[(u64, Vec<NewMaterial>)],
+    donor: Option<&Resource>,
+) -> Result<(), ResourceError> {
+    for (group, mats) in groups {
+        add_materials(b, sys, template, *group, mats, donor)?;
+    }
+    Ok(())
 }
 
 /// There must be parts, each place at most once.

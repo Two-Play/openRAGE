@@ -274,15 +274,20 @@ fn place_array(d: &Descriptor, span: u64, tile: usize, depth: u32) -> Option<(La
     (span == offset).then_some((layout, places))
 }
 
+/// Where the full cube map starts in an allocation of `span` bytes, after
+/// the smaller copies; `all` is its size.
+fn cube_start(d: &Descriptor, span: u64, all: u64) -> Option<u64> {
+    if d.earlier_copies == 0 {
+        return (span == all).then_some(0);
+    }
+    let padded = if all >= 36 * 4096 { all.checked_next_multiple_of(65536)? } else { all };
+    span.checked_sub(padded)
+}
+
 fn place_cube(d: &Descriptor, span: u64) -> Option<(Layout, Vec<(u64, u64)>)> {
     let layout = layout_of(d, 4096)?;
     let all = (layout.size as u64).checked_mul(6)?;
-    let start = if d.earlier_copies == 0 {
-        (span == all).then_some(0)?
-    } else {
-        let padded = if all >= 36 * 4096 { all.checked_next_multiple_of(65536)? } else { all };
-        span.checked_sub(padded)?
-    };
+    let start = cube_start(d, span, all)?;
     let places = layout.levels.iter().map(|l| (start + l.offset as u64, layout.size as u64)).collect();
     Some((layout, places))
 }
