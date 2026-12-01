@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use rage_crypto::{GtaVKeys, decode_codewalker_magic, scan_executable};
+use rage_crypto::{ExeScan, GtaVKeys, decode_codewalker_magic, scan_executable};
 use rage_rpf::Rpf7;
 
 /// Game executables, in order of preference.
@@ -144,43 +144,14 @@ pub fn derive_keys(
     magic: Option<&Path>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<(Arc<GtaVKeys>, SetupReport)> {
-    let exe = match exe {
-        Some(p) => p.to_owned(),
-        None => find_exe(game_dir).context("no GTA5_Enhanced.exe or GTA5.exe in the game directory")?,
-    };
-    progress(&format!("Scanning {} …", exe.display()));
-    let started = Instant::now();
-    let data = fs::read(&exe).with_context(|| format!("reading {}", exe.display()))?;
-    let scan = scan_executable(&data);
-    let scan_seconds = started.elapsed().as_secs_f32();
+    let exe = exe_path(game_dir, exe)?;
+    let (scan, scan_seconds) = scan_exe(&exe, progress)?;
     let aes = scan.aes_key.context("AES key not found — is this a GTA V executable?")?;
-
-    let (keys, source) = if let Some(keys) = GtaVKeys::from_scan(&scan) {
-        (keys, KeySource::Executable)
-    } else if let Some(magic) = magic {
-        progress("Decoding key blob …");
-        let blob = fs::read(magic).with_context(|| format!("reading {}", magic.display()))?;
-        let contents = decode_codewalker_magic(&blob, &aes)?;
-        if scan.hash_lut.is_some_and(|lut| lut != contents.hash_lut) {
-            bail!("the key blob does not match this executable (hash LUT differs)");
-        }
-        (GtaVKeys::from_magic(aes, &contents).context("key blob has an unexpected layout")?, KeySource::KeyBlob)
-    } else {
-        return Err(KeyBlobRequired { exe }.into());
-    };
+    let (keys, source) = choose_keys(&scan, aes, magic, &exe, progress)?;
 
     let keys = Arc::new(keys);
-    let probe = game_dir.join("common.rpf");
-    let verified_entries = if probe.is_file() {
-        progress("Verifying keys against common.rpf …");
-        let rpf = Rpf7::open(&probe, Some(Arc::clone(&keys))).context("the keys failed to decrypt common.rpf")?;
-        Some(rpf.entries().len())
-    } else {
-        None
-    };
-
-    let cache_path = crate::paths::gtav_keys().context("no per-user config directory available")?;
-    keys.save(&cache_path)?;
+    let verified_entries = verify(game_dir, &keys, progress)?;
+    let cache_path = cache(&keys)?;
     let report = SetupReport {
         exe,
         scan_seconds,
@@ -191,6 +162,67 @@ pub fn derive_keys(
         cache_path,
     };
     Ok((keys, report))
+}
+
+/// The executable given, else the one found in the game folder.
+fn exe_path(game_dir: &Path, exe: Option<&Path>) -> Result<PathBuf> {
+    match exe {
+        Some(p) => Ok(p.to_owned()),
+        None => find_exe(game_dir).context("no GTA5_Enhanced.exe or GTA5.exe in the game directory"),
+    }
+}
+
+/// What a scan of the executable found, and how many seconds it took.
+fn scan_exe(exe: &Path, progress: &mut dyn FnMut(&str)) -> Result<(ExeScan, f32)> {
+    progress(&format!("Scanning {} …", exe.display()));
+    let started = Instant::now();
+    let data = fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
+    let scan = scan_executable(&data);
+    Ok((scan, started.elapsed().as_secs_f32()))
+}
+
+/// The keys from the executable if it holds them, else from the key blob `magic`.
+fn choose_keys(
+    scan: &ExeScan,
+    aes: [u8; 32],
+    magic: Option<&Path>,
+    exe: &Path,
+    progress: &mut dyn FnMut(&str),
+) -> Result<(GtaVKeys, KeySource)> {
+    if let Some(keys) = GtaVKeys::from_scan(scan) {
+        return Ok((keys, KeySource::Executable));
+    }
+    let Some(magic) = magic else { return Err(KeyBlobRequired { exe: exe.to_owned() }.into()) };
+    Ok((keys_from_blob(scan, aes, magic, progress)?, KeySource::KeyBlob))
+}
+
+/// The keys from CodeWalker's key blob, checked against the executable's hash LUT.
+fn keys_from_blob(scan: &ExeScan, aes: [u8; 32], magic: &Path, progress: &mut dyn FnMut(&str)) -> Result<GtaVKeys> {
+    progress("Decoding key blob …");
+    let blob = fs::read(magic).with_context(|| format!("reading {}", magic.display()))?;
+    let contents = decode_codewalker_magic(&blob, &aes)?;
+    if scan.hash_lut.is_some_and(|lut| lut != contents.hash_lut) {
+        bail!("the key blob does not match this executable (hash LUT differs)");
+    }
+    GtaVKeys::from_magic(aes, &contents).context("key blob has an unexpected layout")
+}
+
+/// The entry count of `common.rpf` opened with `keys`, when the game has one.
+fn verify(game_dir: &Path, keys: &Arc<GtaVKeys>, progress: &mut dyn FnMut(&str)) -> Result<Option<usize>> {
+    let probe = game_dir.join("common.rpf");
+    if !probe.is_file() {
+        return Ok(None);
+    }
+    progress("Verifying keys against common.rpf …");
+    let rpf = Rpf7::open(&probe, Some(Arc::clone(keys))).context("the keys failed to decrypt common.rpf")?;
+    Ok(Some(rpf.entries().len()))
+}
+
+/// Saves the keys in the key cache; returns where.
+fn cache(keys: &GtaVKeys) -> Result<PathBuf> {
+    let cache_path = crate::paths::gtav_keys().context("no per-user config directory available")?;
+    keys.save(&cache_path)?;
+    Ok(cache_path)
 }
 
 #[cfg(test)]

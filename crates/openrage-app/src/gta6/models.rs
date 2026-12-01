@@ -17,6 +17,7 @@ use rage_formats::drawable::{Bone, Drawable, Skeleton};
 use rage_formats::drawable6::{self, ModelError};
 use rage_formats::math;
 use rage_rpf::Rpf9;
+use rage_rpf::rpf9::Entry;
 
 /// Streams unpack to this many bytes, the last one of a part to fewer.
 const STREAM: usize = 0x10000;
@@ -30,7 +31,7 @@ const MAX_ENTRIES: usize = 4096;
 pub fn load(rpf: &Rpf9, index: usize) -> Result<Vec<(String, Drawable)>> {
     let entries = rpf.entries()?;
     let first = entries.get(index).context("no such entry")?;
-    let mut data = rpf.read(first)?;
+    let data = rpf.read(first)?;
     if drawable6::root(&data).is_none() {
         bail!("this resource is not a model");
     }
@@ -38,31 +39,57 @@ pub fn load(rpf: &Rpf9, index: usize) -> Result<Vec<(String, Drawable)>> {
         let (system, graphics) = data.split_at_checked(system as usize).context("the resource is cut off")?;
         return Ok(named(drawable6::parse(system, graphics)?));
     }
+    find_parts(rpf, &entries, index, data)
+}
+
+/// Finds the end of the system part by trying every cut between streams,
+/// reading the following entries while the graphics part goes on in them.
+fn find_parts(rpf: &Rpf9, entries: &[Entry], index: usize, mut data: Vec<u8>) -> Result<Vec<(String, Drawable)>> {
     // Where streams end: the possible ends of the system part.
-    let mut cuts: Vec<usize> = (1..=data.len().div_ceil(STREAM)).map(|i| (i * STREAM).min(data.len())).collect();
+    let mut cuts: Vec<usize> = stream_ends(0, data.len()).collect();
     let mut last = index;
     loop {
-        let mut needs_more = false;
-        let mut failure = None;
-        for cut in cuts.iter().copied().take_while(|c| *c <= MAX_SYSTEM) {
-            match drawable6::parse(&data[..cut], &data[cut..]) {
-                Ok(drawables) => return Ok(named(drawables)),
-                Err(ModelError::Graphics(_)) => needs_more = true,
-                Err(e) => failure = failure.or(Some(e)),
-            }
-        }
+        let (needs_more, failure) = match try_cuts(&data, &cuts) {
+            Ok(drawables) => return Ok(named(drawables)),
+            Err(tried) => tried,
+        };
         // The graphics part goes on in the next entry.
-        if !needs_more || !Rpf9::follows(&entries, last) || last - index >= MAX_ENTRIES || data.len() >= MAX_RESOURCE {
-            match failure {
-                Some(e) if !needs_more => bail!(e),
-                _ => bail!("the model's vertex and index data was not found after it"),
-            }
+        if !needs_more || !Rpf9::follows(entries, last) || last - index >= MAX_ENTRIES || data.len() >= MAX_RESOURCE {
+            return Err(not_found(needs_more, failure));
         }
         last += 1;
         let more = rpf.read(&entries[last])?;
         let start = data.len();
         data.extend_from_slice(&more);
-        cuts.extend((1..=more.len().div_ceil(STREAM)).map(|i| start + (i * STREAM).min(more.len())));
+        cuts.extend(stream_ends(start, more.len()));
+    }
+}
+
+/// The ends of the streams of `len` bytes that start at `start`.
+fn stream_ends(start: usize, len: usize) -> impl Iterator<Item = usize> {
+    (1..=len.div_ceil(STREAM)).map(move |i| start + (i * STREAM).min(len))
+}
+
+/// The model of the first cut that reads; else whether a cut lacked graphics
+/// data, and the first other error.
+fn try_cuts(data: &[u8], cuts: &[usize]) -> Result<Vec<Drawable>, (bool, Option<ModelError>)> {
+    let mut needs_more = false;
+    let mut failure = None;
+    for cut in cuts.iter().copied().take_while(|c| *c <= MAX_SYSTEM) {
+        match drawable6::parse(&data[..cut], &data[cut..]) {
+            Ok(drawables) => return Ok(drawables),
+            Err(ModelError::Graphics(_)) => needs_more = true,
+            Err(e) => failure = failure.or(Some(e)),
+        }
+    }
+    Err((needs_more, failure))
+}
+
+/// The error when no cut gave a model.
+fn not_found(needs_more: bool, failure: Option<ModelError>) -> anyhow::Error {
+    match failure {
+        Some(e) if !needs_more => anyhow::anyhow!(e),
+        _ => anyhow::anyhow!("the model's vertex and index data was not found after it"),
     }
 }
 

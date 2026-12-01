@@ -43,36 +43,47 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 
 /// The `.rsrc` section and its virtual address.
 fn resource_section(file: &File) -> Option<(Vec<u8>, u32)> {
-    let mut head = vec![0u8; 4096];
-    read_exact_at(file, &mut head[..64], 0).ok()?;
-    if &head[..2] != b"MZ" {
-        return None;
-    }
-    let pe = u32_at(&head, 0x3C)? as usize;
-    let len = file.metadata().ok()?.len();
-    let want = (pe + 4096).min(len as usize);
-    head.resize(want, 0);
-    read_exact_at(file, &mut head, 0).ok()?;
-    if head.get(pe..pe + 4)? != b"PE\0\0" {
-        return None;
-    }
+    let (head, pe, len) = pe_headers(file)?;
     let sections = u16_at(&head, pe + 6)? as usize;
     let optional = u16_at(&head, pe + 20)? as usize;
     let table = pe + 24 + optional;
     for i in 0..sections.min(96) {
         let s = table + i * 40;
         if head.get(s..s + 8)?.starts_with(b".rsrc") {
-            let (va, raw_size, raw) = (u32_at(&head, s + 12)?, u32_at(&head, s + 16)?, u32_at(&head, s + 20)?);
-            let size = raw_size.min(MAX_RSRC);
-            if u64::from(raw) + u64::from(size) > len {
-                return None;
-            }
-            let mut data = vec![0u8; size as usize];
-            read_exact_at(file, &mut data, u64::from(raw)).ok()?;
-            return Some((data, va));
+            return read_section(file, &head, s, len);
         }
     }
     None
+}
+
+/// The start of a PE file (its headers and the section table), the offset of
+/// its PE header and the file's length.
+fn pe_headers(file: &File) -> Option<(Vec<u8>, usize, u64)> {
+    let mut head = vec![0u8; 64];
+    read_exact_at(file, &mut head, 0).ok()?;
+    if &head[..2] != b"MZ" {
+        return None;
+    }
+    let pe = u32_at(&head, 0x3C)? as usize;
+    let len = file.metadata().ok()?.len();
+    head.resize((pe + 4096).min(len as usize), 0);
+    read_exact_at(file, &mut head, 0).ok()?;
+    if head.get(pe..pe + 4)? != b"PE\0\0" {
+        return None;
+    }
+    Some((head, pe, len))
+}
+
+/// The data and virtual address of the section whose table entry is at `s`.
+fn read_section(file: &File, head: &[u8], s: usize, len: u64) -> Option<(Vec<u8>, u32)> {
+    let (va, raw_size, raw) = (u32_at(head, s + 12)?, u32_at(head, s + 16)?, u32_at(head, s + 20)?);
+    let size = raw_size.min(MAX_RSRC);
+    if u64::from(raw) + u64::from(size) > len {
+        return None;
+    }
+    let mut data = vec![0u8; size as usize];
+    read_exact_at(file, &mut data, u64::from(raw)).ok()?;
+    Some((data, va))
 }
 
 /// The data of every RT_ICON resource: type → name → language → data.
