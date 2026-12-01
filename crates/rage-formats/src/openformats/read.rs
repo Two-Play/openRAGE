@@ -3,7 +3,7 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::*;
-use crate::drawable::{Encoding, VERSION_YDR_LEGACY, VERSION_YFT_LEGACY, bad};
+use crate::drawable::{Encoding, VERSION_YDR_LEGACY, VERSION_YFT_LEGACY, bad, first_physics_lod};
 use crate::ytd;
 
 mod shaders;
@@ -40,19 +40,10 @@ pub fn read_yft(res: &Resource, name: &str) -> Result<OfFragment, ResourceError>
     let mut drawable = read_drawable_at(res, main, enhanced)?;
     drawable.name = name.to_owned();
     let mut out = OfFragment { drawable, children: Vec::new() };
-    if let Some(lod) = fragment_lod(res)? {
+    if let Some(lod) = first_physics_lod(res)? {
         read_fragment_children(res, lod, enhanced, &mut out)?;
     }
     Ok(out)
-}
-
-/// The first physics LOD of a fragment, if it has one.
-fn fragment_lod(res: &Resource) -> Result<Option<u64>, ResourceError> {
-    let group = res.u64(SYS + 0xF0)?;
-    if group == 0 {
-        return Ok(None);
-    }
-    Ok((0..3).map(|i| res.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| p != 0)))
 }
 
 /// Adds the parts of the physics LOD that have models, each drawable once.

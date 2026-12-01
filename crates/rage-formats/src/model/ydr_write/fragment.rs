@@ -3,8 +3,7 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use super::SYS;
-use crate::drawable::VERSION_YFT_ENHANCED;
+use crate::drawable::{VERSION_YFT_ENHANCED, first_physics_lod};
 
 /// (drawable, bone tag) of every fragment child with a model, each drawable once.
 pub(super) fn child_drawables(res: &Resource) -> Result<Vec<(u64, u16)>, ResourceError> {
@@ -52,14 +51,6 @@ fn for_each_child(
         f(res.u64(list + i * 8)?)?;
     }
     Ok(())
-}
-
-fn first_physics_lod(template: &Resource) -> Result<Option<u64>, ResourceError> {
-    let group = template.u64(SYS + 0xF0)?;
-    if group == 0 {
-        return Ok(None);
-    }
-    Ok((0..3).map(|i| template.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| p != 0)))
 }
 
 /// The drawable of a fragment child, if it has a model.
