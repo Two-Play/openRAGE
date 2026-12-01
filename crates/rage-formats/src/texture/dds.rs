@@ -73,8 +73,31 @@ fn legacy_pixel_format(f: Format) -> Option<(u32, u32, u32, [u32; 4])> {
 /// Serializes a texture (all mip levels and slices) as a DDS file.
 pub fn to_dds(tex: &Texture) -> Vec<u8> {
     let mut h = [0u32; 31]; // DDS_HEADER, 124 bytes
+    put_surface(&mut h, tex);
+    // h[7..18] reserved; pixel format at h[18..26]
+    // Arrays of 2D textures need the DX10 header for their size.
+    let array = tex.dimension == Dimension::Texture2D && tex.depth > 1;
+    let dx10 = put_pixel_format(&mut h, tex.format, array);
+    put_caps(&mut h, tex);
+
+    let mut out = Vec::with_capacity(4 + 124 + 20 + tex.data.len());
+    out.extend_from_slice(b"DDS ");
+    h.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
+    if dx10 {
+        for v in dx10_header(tex, array) {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&tex.data);
+    out
+}
+
+/// The header's size, flags, dimensions, pitch, depth and mip count
+/// (`h[0..7]`).
+fn put_surface(h: &mut [u32; 31], tex: &Texture) {
     let (row, slice) = tex.format.pitch(tex.width, tex.height).unwrap_or((0, 0));
     let compressed = tex.format.block_bytes().is_some();
+    let volume = tex.dimension == Dimension::Texture3D;
     h[0] = 124;
     h[1] = DDSD_CAPS
         | DDSD_HEIGHT
@@ -82,30 +105,36 @@ pub fn to_dds(tex: &Texture) -> Vec<u8> {
         | DDSD_PIXELFORMAT
         | DDSD_MIPMAPCOUNT
         | if compressed { DDSD_LINEARSIZE } else { DDSD_PITCH }
-        | if tex.dimension == Dimension::Texture3D { DDSD_DEPTH } else { 0 };
+        | if volume { DDSD_DEPTH } else { 0 };
     h[2] = tex.height;
     h[3] = tex.width;
     h[4] = if compressed { slice as u32 } else { row as u32 };
-    h[5] = if tex.dimension == Dimension::Texture3D { tex.depth } else { 0 };
+    h[5] = if volume { tex.depth } else { 0 };
     h[6] = tex.levels.max(1);
-    // h[7..18] reserved; pixel format at h[18..26]
+}
+
+/// The pixel format (`h[18..26]`): a classic one where Direct3D 9 can
+/// express it, else `DX10`. Whether a DX10 header follows.
+fn put_pixel_format(h: &mut [u32; 31], format: Format, array: bool) -> bool {
     h[18] = 32;
-    // Arrays of 2D textures need the DX10 header for their size.
-    let array = tex.dimension == Dimension::Texture2D && tex.depth > 1;
-    let legacy = legacy_pixel_format(tex.format).filter(|_| !array);
-    let dx10 = legacy.is_none();
-    match legacy {
+    match legacy_pixel_format(format).filter(|_| !array) {
         Some((flags, cc, bits, masks)) => {
             h[19] = flags;
             h[20] = cc;
             h[21] = bits;
             h[22..26].copy_from_slice(&masks);
+            false
         }
         None => {
             h[19] = DDPF_FOURCC;
             h[20] = fourcc(b"DX10");
+            true
         }
     }
+}
+
+/// The capabilities (`h[26]` and `h[27]`).
+fn put_caps(h: &mut [u32; 31], tex: &Texture) {
     h[26] = DDSCAPS_TEXTURE
         | if tex.levels > 1 { DDSCAPS_MIPMAP | DDSCAPS_COMPLEX } else { 0 }
         | if tex.dimension != Dimension::Texture2D { DDSCAPS_COMPLEX } else { 0 };
@@ -114,20 +143,14 @@ pub fn to_dds(tex: &Texture) -> Vec<u8> {
         Dimension::Texture3D => DDSCAPS2_VOLUME,
         Dimension::Texture2D => 0,
     };
+}
 
-    let mut out = Vec::with_capacity(4 + 124 + 20 + tex.data.len());
-    out.extend_from_slice(b"DDS ");
-    h.iter().for_each(|v| out.extend_from_slice(&v.to_le_bytes()));
-    if dx10 {
-        let resource_dimension = if tex.dimension == Dimension::Texture3D { 4 } else { 3 };
-        let misc = if tex.dimension == Dimension::Cube { 0x4 } else { 0 };
-        let array_size = if array { tex.depth } else { 1 };
-        for v in [tex.format.0, resource_dimension, misc, array_size, 0] {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-    }
-    out.extend_from_slice(&tex.data);
-    out
+/// `DDS_HEADER_DXT10`: format, resource dimension, flags, array size.
+fn dx10_header(tex: &Texture, array: bool) -> [u32; 5] {
+    let resource_dimension = if tex.dimension == Dimension::Texture3D { 4 } else { 3 };
+    let misc = if tex.dimension == Dimension::Cube { 0x4 } else { 0 };
+    let array_size = if array { tex.depth } else { 1 };
+    [tex.format.0, resource_dimension, misc, array_size, 0]
 }
 
 /// Size of the DDS magic plus `DDS_HEADER`; the pixel data starts here without a DX10 header.

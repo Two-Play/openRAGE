@@ -74,32 +74,7 @@ impl Reader<'_> {
             return Err(BnError("bounds nested too deeply"));
         }
         match self.sys.get(at + 16) {
-            Some(6) => {
-                let count = usize::from(self.sys.u16_at(at + 0x98).ok_or(BnError("a bound is cut off"))?);
-                if count == 0 {
-                    return Ok(());
-                }
-                let children = self.pointer(at + 0x70, count * 8)?;
-                let transforms = match self.sys.u64_at(at + 0x78) {
-                    Some(0) => None,
-                    _ => Some(self.pointer(at + 0x78, count * 64)?),
-                };
-                for i in 0..count {
-                    if self.sys.u64_at(children + i * 8) == Some(0) {
-                        continue;
-                    }
-                    let child = self.pointer(children + i * 8, 0x70)?;
-                    let mut t = math::IDENTITY;
-                    if let Some(transforms) = transforms {
-                        for (k, v) in t.iter_mut().enumerate() {
-                            *v = self.sys.f32_at(transforms + i * 64 + k * 4).unwrap_or(0.0);
-                        }
-                        (t[3], t[7], t[11], t[15]) = (0.0, 0.0, 0.0, 1.0);
-                    }
-                    self.bound(child, &math::mul(m, &t), depth + 1)?;
-                }
-                Ok(())
-            }
+            Some(6) => self.composite(at, m, depth),
             Some(5) => self.geometry(at, m),
             Some(_) => {
                 self.stats.unknown += 1;
@@ -109,22 +84,86 @@ impl Reader<'_> {
         }
     }
 
+    /// A composite: its children, each with its transform.
+    fn composite(&mut self, at: usize, m: &Mat4, depth: usize) -> Result<(), BnError> {
+        let count = usize::from(self.sys.u16_at(at + 0x98).ok_or(BnError("a bound is cut off"))?);
+        if count == 0 {
+            return Ok(());
+        }
+        let children = self.pointer(at + 0x70, count * 8)?;
+        let transforms = self.transforms(at, count)?;
+        for i in 0..count {
+            self.child(children + i * 8, transforms.map(|t| t + i * 64), m, depth)?;
+        }
+        Ok(())
+    }
+
+    /// Where the transforms of a composite's `count` children are, if it has
+    /// any.
+    fn transforms(&self, at: usize, count: usize) -> Result<Option<usize>, BnError> {
+        match self.sys.u64_at(at + 0x78) {
+            Some(0) => Ok(None),
+            _ => Ok(Some(self.pointer(at + 0x78, count * 64)?)),
+        }
+    }
+
+    /// The child of a composite whose pointer is at `at` (none if it is
+    /// null), with its transform at `transform` (none: the identity).
+    fn child(&mut self, at: usize, transform: Option<usize>, m: &Mat4, depth: usize) -> Result<(), BnError> {
+        if self.sys.u64_at(at) == Some(0) {
+            return Ok(());
+        }
+        let child = self.pointer(at, 0x70)?;
+        let mut t = math::IDENTITY;
+        if let Some(transform) = transform {
+            for (k, v) in t.iter_mut().enumerate() {
+                *v = self.sys.f32_at(transform + k * 4).unwrap_or(0.0);
+            }
+            (t[3], t[7], t[11], t[15]) = (0.0, 0.0, 0.0, 1.0);
+        }
+        self.bound(child, &math::mul(m, &t), depth + 1)
+    }
+
     fn geometry(&mut self, at: usize, m: &Mat4) -> Result<(), BnError> {
+        let (vertex_count, polygon_count) = self.geometry_counts(at)?;
+        if vertex_count == 0 || polygon_count == 0 {
+            return Ok(());
+        }
+        self.count_polygons(polygon_count)?;
+        let vertices = self.vertices(at, vertex_count)?;
+        let polygons = self.pointer(at + 0x88, polygon_count * 16)?;
+        let material_count = usize::from(self.sys.get(at + 0x120).copied().unwrap_or(0));
+        let materials = PolygonMaterials {
+            count: material_count,
+            types: self.pointer(at + 0xF0, material_count * 8).ok(),
+            numbers: self.pointer(at + 0x118, polygon_count).ok(),
+        };
+        self.polygons(&self.sys[polygons..polygons + polygon_count * 16], &materials, &vertices, m)
+    }
+
+    /// The vertex and polygon counts of a geometry.
+    fn geometry_counts(&self, at: usize) -> Result<(usize, usize), BnError> {
         let sys = self.sys;
         let count = |at: usize| sys.u32_at(at).map(|n| n as usize).filter(|n| *n <= 1 << 21);
         let vertex_count = count(at + 0xD0).ok_or(BnError("impossible vertex count"))?;
         let polygon_count = count(at + 0xD4).ok_or(BnError("impossible polygon count"))?;
-        if vertex_count == 0 || polygon_count == 0 {
-            return Ok(());
-        }
-        self.polygons += polygon_count;
+        Ok((vertex_count, polygon_count))
+    }
+
+    /// Adds `count` to the polygons read so far, which have a limit.
+    fn count_polygons(&mut self, count: usize) -> Result<(), BnError> {
+        self.polygons += count;
         if self.polygons > MAX_POLYGONS {
             return Err(BnError("too many polygons"));
         }
+        Ok(())
+    }
+
+    /// The `count` vertices of a geometry, unquantized.
+    fn vertices(&self, at: usize, count: usize) -> Result<Vec<[f32; 3]>, BnError> {
         let (quantum, centre) = (self.vec3(at + 0x90)?, self.vec3(at + 0xA0)?);
-        let vertices_at = self.pointer(at + 0xB0, vertex_count * 6)?;
-        let polygons = self.pointer(at + 0x88, polygon_count * 16)?;
-        let vertices: Vec<[f32; 3]> = sys[vertices_at..vertices_at + vertex_count * 6]
+        let vertices_at = self.pointer(at + 0xB0, count * 6)?;
+        Ok(self.sys[vertices_at..vertices_at + count * 6]
             .as_chunks::<6>()
             .0
             .iter()
@@ -133,34 +172,55 @@ impl Reader<'_> {
                     f32::from(i16::from_le_bytes([c[k * 2], c[k * 2 + 1]])) * quantum[k] + centre[k]
                 })
             })
-            .collect();
-        let material_count = usize::from(sys.get(at + 0x120).copied().unwrap_or(0));
-        let types = self.pointer(at + 0xF0, material_count * 8).ok();
-        let numbers = self.pointer(at + 0x118, polygon_count).ok();
-        for (i, p) in sys[polygons..polygons + polygon_count * 16].as_chunks::<16>().0.iter().enumerate() {
-            let number = numbers.map_or(0, |n| usize::from(sys[n + i]));
-            let kind = types.filter(|_| number < material_count).and_then(|t| sys.u16_at(t + number * 8)).unwrap_or(0);
-            let material = self.material(kind);
-            let vertex = |at: usize| vertices.get(usize::from(u16::from_le_bytes([p[at], p[at + 1]]))).copied();
-            match p[3] {
-                0 => {
-                    let (Some(a), Some(b), Some(c)) = (vertex(4), vertex(6), vertex(8)) else {
-                        return Err(BnError("a triangle names no vertex"));
-                    };
-                    self.builder.triangle(material, m, [a, b, c]);
-                    self.stats.triangles += 1;
-                }
-                2 | 4 => {
-                    let radius = f32::from_le_bytes([p[4], p[5], p[6], p[7]]);
-                    let (Some(a), Some(b), true) = (vertex(0), vertex(8), radius.is_finite()) else {
-                        return Err(BnError("a capsule names no vertex"));
-                    };
-                    self.builder.round(material, m, a, b, radius, p[3] == 2);
-                    self.stats.primitives += 1;
-                }
-                _ => self.stats.unknown += 1,
-            }
+            .collect())
+    }
+
+    /// Adds the polygons (16 bytes each) of a geometry.
+    fn polygons(
+        &mut self,
+        polygons: &[u8],
+        materials: &PolygonMaterials,
+        vertices: &[[f32; 3]],
+        m: &Mat4,
+    ) -> Result<(), BnError> {
+        for (i, p) in polygons.as_chunks::<16>().0.iter().enumerate() {
+            let material = self.material(materials.kind(self.sys, i));
+            self.polygon(p, material, vertices, m)?;
         }
+        Ok(())
+    }
+
+    /// Adds a polygon by its kind: a triangle, a capsule or a cylinder.
+    fn polygon(&mut self, p: &[u8; 16], material: u8, vertices: &[[f32; 3]], m: &Mat4) -> Result<(), BnError> {
+        let vertex = |at: usize| vertices.get(usize::from(u16::from_le_bytes([p[at], p[at + 1]]))).copied();
+        match p[3] {
+            0 => {
+                let (Some(a), Some(b), Some(c)) = (vertex(4), vertex(6), vertex(8)) else {
+                    return Err(BnError("a triangle names no vertex"));
+                };
+                self.builder.triangle(material, m, [a, b, c]);
+                self.stats.triangles += 1;
+            }
+            2 | 4 => self.round(p, material, (vertex(0), vertex(8)), m)?,
+            _ => self.stats.unknown += 1,
+        }
+        Ok(())
+    }
+
+    /// Adds a capsule (kind 2) or a cylinder (kind 4) between two vertices.
+    fn round(
+        &mut self,
+        p: &[u8; 16],
+        material: u8,
+        ends: (Option<[f32; 3]>, Option<[f32; 3]>),
+        m: &Mat4,
+    ) -> Result<(), BnError> {
+        let radius = f32::from_le_bytes([p[4], p[5], p[6], p[7]]);
+        let (Some(a), Some(b), true) = (ends.0, ends.1, radius.is_finite()) else {
+            return Err(BnError("a capsule names no vertex"));
+        };
+        self.builder.round(material, m, a, b, radius, p[3] == 2);
+        self.stats.primitives += 1;
         Ok(())
     }
 
@@ -175,6 +235,23 @@ impl Reader<'_> {
             known.len() - 1
         });
         i as u8
+    }
+}
+
+/// Where the material types of a geometry's polygons are.
+struct PolygonMaterials {
+    count: usize,
+    /// The types (8 bytes each, the type in the low 16 bits).
+    types: Option<usize>,
+    /// The number of each polygon's material.
+    numbers: Option<usize>,
+}
+
+impl PolygonMaterials {
+    /// The material type of polygon `i` (0 when it is not known).
+    fn kind(&self, sys: &[u8], i: usize) -> u16 {
+        let number = self.numbers.map_or(0, |n| usize::from(sys[n + i]));
+        self.types.filter(|_| number < self.count).and_then(|t| sys.u16_at(t + number * 8)).unwrap_or(0)
     }
 }
 
