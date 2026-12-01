@@ -22,28 +22,43 @@ pub fn parse_fragment_rdr2(res: &Resource) -> Result<Fragment, ResourceError> {
 /// shaders of its own uses the body's. Returns the drawables' addresses too
 /// (a cloth's drawable can also be a child of the physics LOD).
 fn read_cloths_rdr2(res: &Resource, body: &Drawable) -> Result<(Vec<u64>, Vec<Drawable>), ResourceError> {
-    let ok = |p: u64| (0x5000_0000..0x6000_0000).contains(&p);
     let list = res.u64(Resource::ROOT + 0x48)?;
-    if !ok(list) {
+    if !in_system_block(list) {
         return Ok(Default::default());
     }
     let (mut ptrs, mut out) = (Vec::new(), Vec::new());
     for i in 0..res.u16(Resource::ROOT + 0x50)?.min(64) as u64 {
-        let cloth = res.u64(list + i * 16)?;
-        let ptr = if ok(cloth) { res.u64(cloth + 0x18)? } else { 0 };
-        if !ok(ptr) || ptrs.contains(&ptr) {
+        let ptr = cloth_drawable_pointer(res, list + i * 16)?;
+        if !in_system_block(ptr) || ptrs.contains(&ptr) {
             continue;
         }
-        let mut drawable = read_drawable_gen(res, ptr, Gen::Rdr2)?;
-        if drawable.shaders.is_empty() {
-            drawable.shaders = body.shaders.clone();
-        }
+        let drawable = cloth_drawable(res, ptr, body)?;
         ptrs.push(ptr);
         if !drawable.meshes.is_empty() {
             out.push(drawable);
         }
     }
     Ok((ptrs, out))
+}
+
+/// Whether an address lies in the resource's system block.
+fn in_system_block(p: u64) -> bool {
+    (0x5000_0000..0x6000_0000).contains(&p)
+}
+
+/// The address of the drawable of the cloth listed at `entry`; 0 when the entry names no cloth.
+fn cloth_drawable_pointer(res: &Resource, entry: u64) -> Result<u64, ResourceError> {
+    let cloth = res.u64(entry)?;
+    if in_system_block(cloth) { res.u64(cloth + 0x18) } else { Ok(0) }
+}
+
+/// A cloth's drawable, with the body's shaders when it has none of its own.
+fn cloth_drawable(res: &Resource, ptr: u64, body: &Drawable) -> Result<Drawable, ResourceError> {
+    let mut drawable = read_drawable_gen(res, ptr, Gen::Rdr2)?;
+    if drawable.shaders.is_empty() {
+        drawable.shaders = body.shaders.clone();
+    }
+    Ok(drawable)
 }
 
 /// Only the skeleton of an RDR2 `.yft` (much faster than reading the meshes).

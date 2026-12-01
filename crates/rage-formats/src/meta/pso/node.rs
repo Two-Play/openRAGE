@@ -21,7 +21,7 @@ impl Pso {
         if let Some(t) = &tag_name {
             w.open(level, t);
         }
-        self.node_entries(w, level + 1, (block_id, block), offset, info, depth);
+        self.node_entries(w, level + 1, &Place { block_id, block, offset, depth }, info);
         if let Some(t) = tag_name {
             w.close(level, if tag == Tag::Structure { &t } else { "Item" });
         }
@@ -59,15 +59,8 @@ impl Pso {
     }
 
     /// The entries of the structure `info` at `offset` of a block, at `inner`.
-    fn node_entries(
-        &self,
-        w: &mut Writer,
-        inner: usize,
-        (block_id, block): (usize, Block),
-        offset: usize,
-        info: &StructInfo,
-        depth: usize,
-    ) {
+    fn node_entries(&self, w: &mut Writer, inner: usize, place: &Place, info: &StructInfo) {
+        let &Place { block_id, block, offset, depth } = place;
         for entry in &info.entries {
             if entry.name == ARRAYINFO {
                 continue;
@@ -79,4 +72,12 @@ impl Pso {
             }
         }
     }
+}
+
+/// Where a structure lies: its block, the offset in it and how deep it is nested.
+struct Place {
+    block_id: usize,
+    block: Block,
+    offset: usize,
+    depth: usize,
 }

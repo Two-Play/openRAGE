@@ -39,7 +39,7 @@ impl Filter<'_> {
         let (dx, dy) = (usize::from(vertical), usize::from(!vertical));
         for by in dy..rows {
             for bx in dx..blocks.stride {
-                if self.edge_skipped((s, comp), vertical, (bx, by), rows) {
+                if self.edge_skipped(&Edge { s, comp, vertical, bx, by, rows }) {
                     continue;
                 }
                 let Some((sa, sb)) = self.edge_strengths(blocks, s, (bx - dx, by - dy), (bx, by)) else { continue };
@@ -50,9 +50,9 @@ impl Filter<'_> {
         }
     }
 
-    /// Whether the edge in front of block (`bx`, `by`) of component `comp`
-    /// (its size shifted by `s`) is one to leave alone.
-    fn edge_skipped(&self, (s, comp): (usize, usize), vertical: bool, (bx, by): (usize, usize), rows: usize) -> bool {
+    /// Whether an edge is one to leave alone.
+    fn edge_skipped(&self, edge: &Edge) -> bool {
+        let &Edge { s, comp, vertical, bx, by, rows } = edge;
         let off = |list: &[bool], i: usize| list.get(i).copied().unwrap_or(true);
         if vertical {
             off(&self.edges[1], (bx << s) - 1)
@@ -81,6 +81,17 @@ impl Filter<'_> {
         let (va, vb) = (mv(ax, ay), mv(bx, by));
         (va[0] - vb[0]).abs() >= 2 || (va[1] - vb[1]).abs() >= 2
     }
+}
+
+/// The edge in front of block (`bx`, `by`) of component `comp` (its size shifted by `s`), in a plane of
+/// `rows` rows of blocks.
+struct Edge {
+    s: usize,
+    comp: usize,
+    vertical: bool,
+    bx: usize,
+    by: usize,
+    rows: usize,
 }
 
 /// The filter strength of a block's side of an edge: intra blocks have one.

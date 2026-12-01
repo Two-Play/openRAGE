@@ -40,7 +40,7 @@ impl Meta {
         if let Some(t) = &tag_name {
             w.open(level, t);
         }
-        self.node_entries(w, level + 1, (block_id, block), offset, info, depth);
+        self.node_entries(w, level + 1, &Place { block_id, block, offset, depth }, info);
         if let Some(t) = tag_name {
             w.close(level, if tag == Tag::Structure { t.split(' ').next().unwrap_or(&t) } else { "Item" });
         }
@@ -88,15 +88,8 @@ impl Meta {
     }
 
     /// The entries of the structure `info` at `offset` of a block, at `inner`.
-    fn node_entries(
-        &self,
-        w: &mut Writer,
-        inner: usize,
-        (block_id, block): (usize, &Block),
-        offset: usize,
-        info: &StructInfo,
-        depth: usize,
-    ) {
+    fn node_entries(&self, w: &mut Writer, inner: usize, place: &Place, info: &StructInfo) {
+        let &Place { block_id, block, offset, depth } = place;
         let mut array_info = Entry::default();
         for entry in &info.entries {
             if entry.name == ARRAYINFO {
@@ -111,4 +104,12 @@ impl Meta {
             }
         }
     }
+}
+
+/// Where a structure lies: its block, the offset in it and how deep it is nested.
+struct Place<'a> {
+    block_id: usize,
+    block: &'a Block,
+    offset: usize,
+    depth: usize,
 }
