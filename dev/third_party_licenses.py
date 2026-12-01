@@ -38,6 +38,14 @@ def about_json() -> dict:
 def collect(about: dict) -> dict:
     """Licence texts (deduplicated) and the crates that use them, without
     OpenRAGE's own crates and without local paths."""
+    texts, uses = licence_texts(about)
+    crates = third_party_crates(about, uses)
+    return {"crates": crates, "licenses": keep_used_texts(crates, texts)}
+
+
+def licence_texts(about: dict) -> tuple[list[dict], dict[str, list[int]]]:
+    """The licence texts, each once, and for every third-party crate id the
+    indices of the texts it uses."""
     texts: list[dict] = []
     index: dict[tuple[str, str], int] = {}
     uses: dict[str, list[int]] = {}
@@ -53,6 +61,11 @@ def collect(about: dict) -> dict:
             if crate["source"] is None:
                 continue
             uses.setdefault(crate["id"], []).append(index[key])
+    return texts, uses
+
+
+def third_party_crates(about: dict, uses: dict[str, list[int]]) -> list[dict]:
+    """The crates that do not come from a local path, sorted by name."""
     crates = []
     for entry in about["crates"]:
         pkg = entry["package"]
@@ -68,12 +81,16 @@ def collect(about: dict) -> dict:
             }
         )
     crates.sort(key=lambda c: (c["name"].lower(), c["version"]))
-    # Keep only texts some third-party crate uses, renumbered.
+    return crates
+
+
+def keep_used_texts(crates: list[dict], texts: list[dict]) -> list[dict]:
+    """Keeps only texts some third-party crate uses, renumbered in `crates`."""
     used = sorted({t for c in crates for t in c["texts"]})
     renumber = {old: new for new, old in enumerate(used)}
     for c in crates:
         c["texts"] = [renumber[t] for t in c["texts"]]
-    return {"crates": crates, "licenses": [texts[t] for t in used]}
+    return [texts[t] for t in used]
 
 
 def markdown(data: dict) -> str:
