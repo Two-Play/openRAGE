@@ -201,22 +201,33 @@ impl Builder {
 
     /// Lays out all blocks and writes a standalone RSC7 file (header + deflated pages).
     pub fn build(mut self, version: u32) -> Result<Vec<u8>, ResourceError> {
-        let segment_blocks = |b: &Builder, seg: Segment| -> Vec<(BlockId, u64)> {
-            b.blocks
-                .iter()
-                .enumerate()
-                .filter(|(_, blk)| blk.segment == seg)
-                .map(|(i, blk)| (BlockId(i), blk.data.len().max(1) as u64))
-                .collect()
-        };
+        let (sys, gfx) = self.lay_out()?;
+        let address = self.resolve_pointers(&sys, &gfx);
+        let (system, graphics) = self.segments(&address, sys.size, gfx.size);
+        let sys_flags = sys.flags | ((version >> 4) & 0xF) << 28;
+        let gfx_flags = gfx.flags | (version & 0xF) << 28;
+        rsc7_file(version, (sys_flags, gfx_flags), &system, &graphics)
+    }
+
+    fn segment_blocks(&self, seg: Segment) -> Vec<(BlockId, u64)> {
+        self.blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, blk)| blk.segment == seg)
+            .map(|(i, blk)| (BlockId(i), blk.data.len().max(1) as u64))
+            .collect()
+    }
+
+    /// Places the blocks of both segments, and fills in the page counts.
+    fn lay_out(&mut self) -> Result<(Layout, Layout), ResourceError> {
         // The pages-info block grows with the page count, which depends on the layout: iterate.
         let mut guess = 2usize;
         let (sys, gfx) = loop {
             if let Some(pi) = self.pages_info {
                 self.blocks[pi.0].data.resize(16 + 8 * guess, 0);
             }
-            let sys = layout(&segment_blocks(&self, Segment::System), MAX_PAGES)?;
-            let gfx = layout(&segment_blocks(&self, Segment::Graphics), MAX_PAGES - sys.pages)?;
+            let sys = layout(&self.segment_blocks(Segment::System), MAX_PAGES)?;
+            let gfx = layout(&self.segment_blocks(Segment::Graphics), MAX_PAGES - sys.pages)?;
             if self.pages_info.is_none() || sys.pages + gfx.pages == guess {
                 break (sys, gfx);
             }
@@ -227,7 +238,11 @@ impl Builder {
             d[8] = sys.pages as u8;
             d[9] = gfx.pages as u8;
         }
+        Ok((sys, gfx))
+    }
 
+    /// The address of every block; pointers are written with them.
+    fn resolve_pointers(&mut self, sys: &Layout, gfx: &Layout) -> Vec<u64> {
         let mut address = vec![0u64; self.blocks.len()];
         for &(id, pos) in &sys.positions {
             address[id.0] = SYSTEM_BASE + pos;
@@ -239,9 +254,13 @@ impl Builder {
             let value = address[p.to.0] + p.plus;
             self.blocks[p.from.0].data[p.at..p.at + 8].copy_from_slice(&value.to_le_bytes());
         }
+        address
+    }
 
-        let mut system = vec![0u8; sys.size as usize];
-        let mut graphics = vec![0u8; gfx.size as usize];
+    /// The system and the graphics segment with every block at its address.
+    fn segments(&self, address: &[u64], sys_size: u64, gfx_size: u64) -> (Vec<u8>, Vec<u8>) {
+        let mut system = vec![0u8; sys_size as usize];
+        let mut graphics = vec![0u8; gfx_size as usize];
         for (i, blk) in self.blocks.iter().enumerate() {
             let (buf, base) = match blk.segment {
                 Segment::System => (&mut system, SYSTEM_BASE),
@@ -250,35 +269,27 @@ impl Builder {
             let start = (address[i] - base) as usize;
             buf[start..start + blk.data.len()].copy_from_slice(&blk.data);
         }
-
-        let sys_flags = sys.flags | ((version >> 4) & 0xF) << 28;
-        let gfx_flags = gfx.flags | (version & 0xF) << 28;
-        let mut out = Vec::with_capacity(16 + (system.len() + graphics.len()) / 4);
-        out.extend_from_slice(b"RSC7");
-        out.extend_from_slice(&version.to_le_bytes());
-        out.extend_from_slice(&sys_flags.to_le_bytes());
-        out.extend_from_slice(&gfx_flags.to_le_bytes());
-        let mut enc = flate2::write::DeflateEncoder::new(out, flate2::Compression::default());
-        enc.write_all(&system)
-            .and_then(|_| enc.write_all(&graphics))
-            .map_err(|e| ResourceError::Format(e.to_string()))?;
-        enc.finish().map_err(|e| ResourceError::Format(e.to_string()))
+        (system, graphics)
     }
+}
+
+/// A standalone RSC7 file: the header with `flags` (system, graphics), then
+/// both segments deflated.
+fn rsc7_file(version: u32, flags: (u32, u32), system: &[u8], graphics: &[u8]) -> Result<Vec<u8>, ResourceError> {
+    let mut out = Vec::with_capacity(16 + (system.len() + graphics.len()) / 4);
+    out.extend_from_slice(b"RSC7");
+    out.extend_from_slice(&version.to_le_bytes());
+    out.extend_from_slice(&flags.0.to_le_bytes());
+    out.extend_from_slice(&flags.1.to_le_bytes());
+    let mut enc = flate2::write::DeflateEncoder::new(out, flate2::Compression::default());
+    enc.write_all(system).and_then(|_| enc.write_all(graphics)).map_err(|e| ResourceError::Format(e.to_string()))?;
+    enc.finish().map_err(|e| ResourceError::Format(e.to_string()))
 }
 
 /// Re-deflates an existing resource whose segments were modified in place
 /// (same page flags).
 pub fn repack(res: &crate::Resource, system_flags: u32, graphics_flags: u32) -> Result<Vec<u8>, ResourceError> {
-    let mut out = Vec::new();
-    out.extend_from_slice(b"RSC7");
-    out.extend_from_slice(&res.version.to_le_bytes());
-    out.extend_from_slice(&system_flags.to_le_bytes());
-    out.extend_from_slice(&graphics_flags.to_le_bytes());
-    let mut enc = flate2::write::DeflateEncoder::new(out, flate2::Compression::default());
-    enc.write_all(&res.system)
-        .and_then(|_| enc.write_all(&res.graphics))
-        .map_err(|e| ResourceError::Format(e.to_string()))?;
-    enc.finish().map_err(|e| ResourceError::Format(e.to_string()))
+    rsc7_file(res.version, (system_flags, graphics_flags), &res.system, &res.graphics)
 }
 
 #[cfg(test)]

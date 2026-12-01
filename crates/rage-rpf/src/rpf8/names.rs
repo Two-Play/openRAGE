@@ -296,6 +296,45 @@ pub fn entry_hashes(files: &[PathBuf], keys: &Arc<Rdr2Keys>) -> HashSet<u32> {
         })
 }
 
+/// Hits by hash: the name and in how many files it was found.
+type Hits = HashMap<u32, (String, u32)>;
+
+/// Counts the names of `wanted` hashes in the files of `r` and its nested archives.
+fn walk_for_names(r: &Rpf8, wanted: &HashSet<u32>, out: &mut Hits) {
+    let Some(es) = r.entries() else { return };
+    for e in es {
+        if e.ext_id == 0 {
+            if let Ok(c) = r.open_child(e) {
+                walk_for_names(&c, wanted, out);
+            }
+        } else if e.size() < 16 << 20
+            && let Ok(data) = r.read(e)
+        {
+            count_names_in(e, &data, wanted, out);
+        }
+    }
+}
+
+/// Counts the names of `wanted` hashes in one file; each once per file.
+fn count_names_in(e: &Entry, data: &[u8], wanted: &HashSet<u32>, out: &mut Hits) {
+    // A resource's physical pages hold pixel and vertex data, whose
+    // random letter runs only produce chance matches; names live in
+    // the virtual pages (the structures).
+    let virtual_len = if e.is_resource { (e.size_or_flags & 0xFFFF_FFF0) as usize } else { data.len() };
+    let mut in_file: HashMap<u32, String> = HashMap::new();
+    strings_in(&data[..virtual_len.min(data.len())], |s| {
+        for c in candidates(s) {
+            let h = joaat(&c);
+            if wanted.contains(&h) {
+                in_file.entry(h).or_insert(c);
+            }
+        }
+    });
+    for (h, name) in in_file {
+        out.entry(h).or_insert((name, 0)).1 += 1;
+    }
+}
+
 /// Searches every file below 16 MiB for names of the `wanted` hashes.
 /// `progress` is called after each archive file with (done, total).
 ///
@@ -308,44 +347,13 @@ pub fn build(
 ) -> NameIndex {
     use rayon::prelude::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    /// Hits by hash: the name and in how many files it was found.
-    type Hits = HashMap<u32, (String, u32)>;
-    fn walk(r: &Rpf8, wanted: &HashSet<u32>, out: &mut Hits) {
-        let Some(es) = r.entries() else { return };
-        for e in es {
-            if e.ext_id == 0 {
-                if let Ok(c) = r.open_child(e) {
-                    walk(&c, wanted, out);
-                }
-            } else if e.size() < 16 << 20
-                && let Ok(data) = r.read(e)
-            {
-                // A resource's physical pages hold pixel and vertex data, whose
-                // random letter runs only produce chance matches; names live in
-                // the virtual pages (the structures).
-                let virtual_len = if e.is_resource { (e.size_or_flags & 0xFFFF_FFF0) as usize } else { data.len() };
-                let mut in_file: HashMap<u32, String> = HashMap::new();
-                strings_in(&data[..virtual_len.min(data.len())], |s| {
-                    for c in candidates(s) {
-                        let h = joaat(&c);
-                        if wanted.contains(&h) {
-                            in_file.entry(h).or_insert(c);
-                        }
-                    }
-                });
-                for (h, name) in in_file {
-                    out.entry(h).or_insert((name, 0)).1 += 1;
-                }
-            }
-        }
-    }
     let done = AtomicUsize::new(0);
     let hits: Hits = files
         .par_iter()
         .map(|p| {
             let mut out = Hits::new();
             if let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone())) {
-                walk(&r, wanted, &mut out);
+                walk_for_names(&r, wanted, &mut out);
             }
             progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
             out

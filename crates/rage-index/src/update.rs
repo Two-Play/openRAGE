@@ -626,14 +626,29 @@ fn inner_path<'a>(source: &str, vpath: &'a str) -> &'a str {
 }
 
 fn write_batch(tx: &rusqlite::Transaction<'_>, batch: &Batch) -> Result<u64, IndexError> {
+    let source = upsert_source(tx, batch)?;
+    insert_records(tx, batch, source)?;
+    let mut dict = tx.prepare_cached("INSERT OR IGNORE INTO hashes(hash, string) VALUES(?1, ?2)")?;
+    for word in &batch.dictionary {
+        dict.execute(params![joaat(word) as i64, word])?;
+    }
+    Ok(batch.records.len() as u64)
+}
+
+/// The id of the batch's source, its size and time set.
+fn upsert_source(tx: &rusqlite::Transaction<'_>, batch: &Batch) -> Result<i64, IndexError> {
     // An archive that is not complete matches no size on disk.
     let (size, mtime) = if batch.partial { (-1, -1) } else { (batch.size, batch.mtime) };
-    let source: i64 = tx.query_row(
+    Ok(tx.query_row(
         "INSERT INTO sources(path, size, mtime) VALUES(?1, ?2, ?3)
          ON CONFLICT(path) DO UPDATE SET size = excluded.size, mtime = excluded.mtime RETURNING id",
         params![batch.rel, size, mtime],
         |r| r.get(0),
-    )?;
+    )?)
+}
+
+/// The entries of the batch, with the text of those that have one.
+fn insert_records(tx: &rusqlite::Transaction<'_>, batch: &Batch, source: i64) -> Result<(), IndexError> {
     let mut entry = tx.prepare_cached(
         "INSERT INTO entries(source, vpath, name, kind, size, name_hash, stem_hash, has_text,
              inner_path, offset, stored_size)
@@ -641,28 +656,34 @@ fn write_batch(tx: &rusqlite::Transaction<'_>, batch: &Batch) -> Result<u64, Ind
     )?;
     let mut text = tx.prepare_cached("INSERT INTO content(rowid, body) VALUES(?1, ?2)")?;
     for r in &batch.records {
-        entry.execute(params![
-            source,
-            r.vpath,
-            r.name,
-            r.kind as i64,
-            r.size as i64,
-            r.hash.unwrap_or_else(|| joaat(&r.name)) as i64,
-            r.hash.unwrap_or_else(|| joaat(stem(&r.name))) as i64,
-            r.body.is_some() as i64,
-            inner_path(&batch.rel, &r.vpath),
-            r.span.map(|(offset, _)| offset as i64),
-            r.span.map(|(_, stored)| stored as i64)
-        ])?;
+        insert_entry(&mut entry, source, &batch.rel, r)?;
         if let Some(body) = &r.body {
             text.execute(params![tx.last_insert_rowid(), body])?;
         }
     }
-    let mut dict = tx.prepare_cached("INSERT OR IGNORE INTO hashes(hash, string) VALUES(?1, ?2)")?;
-    for word in &batch.dictionary {
-        dict.execute(params![joaat(word) as i64, word])?;
-    }
-    Ok(batch.records.len() as u64)
+    Ok(())
+}
+
+/// One row of `entries`; names without a known hash are hashed here.
+fn insert_entry(
+    entry: &mut rusqlite::CachedStatement<'_>,
+    source: i64,
+    rel: &str,
+    r: &Record,
+) -> rusqlite::Result<usize> {
+    entry.execute(params![
+        source,
+        r.vpath,
+        r.name,
+        r.kind as i64,
+        r.size as i64,
+        r.hash.unwrap_or_else(|| joaat(&r.name)) as i64,
+        r.hash.unwrap_or_else(|| joaat(stem(&r.name))) as i64,
+        r.body.is_some() as i64,
+        inner_path(rel, &r.vpath),
+        r.span.map(|(offset, _)| offset as i64),
+        r.span.map(|(_, stored)| stored as i64)
+    ])
 }
 
 #[cfg(test)]

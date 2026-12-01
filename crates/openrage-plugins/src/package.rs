@@ -69,6 +69,14 @@ impl Package {
         let old = root.join(format!(".{id}.old"));
         let _ = fs::remove_dir_all(&staging);
         let _ = fs::remove_dir_all(&old);
+        self.write_files(&staging)?;
+        swap_in(&staging, &target, &old)?;
+        let _ = fs::remove_dir_all(&old);
+        Ok(target)
+    }
+
+    /// Writes the plugin's files into the folder `staging`.
+    fn write_files(&self, staging: &Path) -> Result<()> {
         for (name, content) in &self.files {
             let rel = manifest::safe_relative(name).context("bad file name")?;
             let path = staging.join(rel);
@@ -77,17 +85,22 @@ impl Package {
             }
             fs::write(&path, content).with_context(|| format!("writing {}", path.display()))?;
         }
-        if target.exists() {
-            fs::rename(&target, &old).with_context(|| format!("moving the old {} aside", target.display()))?;
-        }
-        if let Err(e) = fs::rename(&staging, &target) {
-            // Put the old version back.
-            let _ = fs::rename(&old, &target);
-            return Err(e).with_context(|| format!("installing into {}", target.display()));
-        }
-        let _ = fs::remove_dir_all(&old);
-        Ok(target)
+        Ok(())
     }
+}
+
+/// Moves `target` aside to `old` (if there) and `staging` into its place; on
+/// failure the old version is put back.
+fn swap_in(staging: &Path, target: &Path, old: &Path) -> Result<()> {
+    if target.exists() {
+        fs::rename(target, old).with_context(|| format!("moving the old {} aside", target.display()))?;
+    }
+    if let Err(e) = fs::rename(staging, target) {
+        // Put the old version back.
+        let _ = fs::rename(old, target);
+        return Err(e).with_context(|| format!("installing into {}", target.display()));
+    }
+    Ok(())
 }
 
 /// Removes an installed plugin folder; only folders directly inside `root`
@@ -108,12 +121,26 @@ pub fn uninstall(root: &Path, id: &str) -> Result<PathBuf> {
 /// folder), else from the folder as `plugin.toml` names it.
 pub fn pack(dir: &Path, wasm: Option<&Path>) -> Result<Vec<u8>> {
     let manifest = Manifest::load(dir)?;
-    let wasm_rel = manifest::safe_relative(&manifest.wasm).context("bad wasm path")?;
-    let wasm_path = wasm.map_or_else(|| dir.join(&wasm_rel), Path::to_path_buf);
-    let wasm =
-        fs::read(&wasm_path).with_context(|| format!("reading {} (build the plugin first)", wasm_path.display()))?;
+    let wasm = read_component(dir, &manifest, wasm)?;
     let mut files = vec![(manifest::FILE_NAME.to_owned(), fs::read(dir.join(manifest::FILE_NAME))?)];
     files.push((manifest.wasm.replace('\\', "/"), wasm));
+    files.extend(read_documents(dir)?);
+    let data = zip_files(&files)?;
+    // What we write must be what we accept.
+    Package::from_bytes(&data).context("the packed plugin does not check out")?;
+    Ok(data)
+}
+
+/// The component: from `wasm` if given, else from where `plugin.toml` says.
+fn read_component(dir: &Path, manifest: &Manifest, wasm: Option<&Path>) -> Result<Vec<u8>> {
+    let wasm_rel = manifest::safe_relative(&manifest.wasm).context("bad wasm path")?;
+    let wasm_path = wasm.map_or_else(|| dir.join(&wasm_rel), Path::to_path_buf);
+    fs::read(&wasm_path).with_context(|| format!("reading {} (build the plugin first)", wasm_path.display()))
+}
+
+/// The files authors usually ship beside a plugin (README, LICENSE,
+/// CHANGELOG, NOTICE), sorted by path.
+fn read_documents(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
     let mut extra: Vec<PathBuf> = fs::read_dir(dir)?
         .flatten()
         .map(|e| e.path())
@@ -124,10 +151,16 @@ pub fn pack(dir: &Path, wasm: Option<&Path>) -> Result<Vec<u8>> {
         })
         .collect();
     extra.sort();
+    let mut files = Vec::new();
     for p in extra {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         files.push((name, fs::read(&p)?));
     }
+    Ok(files)
+}
+
+/// A ZIP file of `files`, the same for the same files.
+fn zip_files(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
     {
         let mut zip = zip::ZipWriter::new(&mut out);
@@ -135,16 +168,13 @@ pub fn pack(dir: &Path, wasm: Option<&Path>) -> Result<Vec<u8>> {
             .compression_method(zip::CompressionMethod::Deflated)
             // A fixed time, so the same files give the same package (and hash).
             .last_modified_time(zip::DateTime::default());
-        for (name, content) in &files {
+        for (name, content) in files {
             zip.start_file(name.as_str(), options)?;
             zip.write_all(content)?;
         }
         zip.finish()?;
     }
-    let data = out.into_inner();
-    // What we write must be what we accept.
-    Package::from_bytes(&data).context("the packed plugin does not check out")?;
-    Ok(data)
+    Ok(out.into_inner())
 }
 
 /// The files of a package (folders left out), names with `/`, each name

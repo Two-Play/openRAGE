@@ -1,10 +1,12 @@
 //! Turns indexable files into searchable text.
 
+use std::path::Path;
+
 use rage_core::hash::{jenkins_bytes, joaat};
 use rage_core::io::u32_le;
 use rage_core::text::{decode_text, identifiers};
 use rage_rpf::vfs::Node;
-use rage_rpf::{EntryId, Rpf7, Rpf8, Rpf9, RpfError, rpf9};
+use rage_rpf::{EntryId, Gta4Archive, Gta4EntryId, Rpf7, Rpf8, Rpf9, RpfError, rpf9};
 
 const MAX_TEXT: usize = 4 << 20;
 
@@ -110,8 +112,8 @@ fn metadata_content(converted: Option<(String, Vec<String>)>, data: &[u8]) -> Op
 pub fn node_text(node: &Node) -> Option<String> {
     match node {
         Node::ArchiveFile(rpf, id) => rpf7_text(rpf, *id),
-        Node::Gta4File(archive, id) => text_of(&archive.entry(*id).name, &archive.read(*id).ok()?),
-        Node::PlainFile(path) => text_of(&path.file_name()?.to_string_lossy(), &std::fs::read(path).ok()?),
+        Node::Gta4File(archive, id) => gta4_text(archive, *id),
+        Node::PlainFile(path) => plain_text(path),
         Node::Rpf8File(rpf, i) => rpf8_text(rpf, *i),
         Node::Rpf9File(rpf, i) => rpf9_text(rpf, *i),
         _ => None,
@@ -120,6 +122,14 @@ pub fn node_text(node: &Node) -> Option<String> {
 
 fn text_of(name: &str, data: &[u8]) -> Option<String> {
     content_for(name, data).map(|(text, _)| text)
+}
+
+fn plain_text(path: &Path) -> Option<String> {
+    text_of(&path.file_name()?.to_string_lossy(), &std::fs::read(path).ok()?)
+}
+
+fn gta4_text(archive: &Gta4Archive, id: Gta4EntryId) -> Option<String> {
+    text_of(&archive.entry(id).name, &archive.read(id).ok()?)
 }
 
 fn rpf7_text(rpf: &Rpf7, id: EntryId) -> Option<String> {

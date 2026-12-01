@@ -193,52 +193,49 @@ impl Rpf8Editor {
         if path.is_empty() {
             return Err(err("empty path"));
         }
-        let (mut entry, data) = match resource_file_flags(&data) {
-            Some(flags) => {
-                let size = (flags & 0xFFFF_FFF0) + (flags >> 32 & 0xFFFF_FFF0);
-                let mut stored = data;
-                stored.truncate(16 + size as usize);
-                (Entry::new_plain(0, 0, true, flags), stored)
-            }
-            None => {
-                let len = data.len() as u64;
-                (Entry::new_plain(0, 0, false, len), data)
-            }
-        };
+        let (entry, data) = new_entry(data);
         match self.find(&path) {
-            Some(i) => {
-                let old = &self.slots[i].entry;
-                if old.is_resource != entry.is_resource {
-                    let what = |r: bool| if r { "a resource (RSC8 file)" } else { "a plain file" };
-                    return Err(err(format!(
-                        "{path} is {} in the archive; the new data is {}",
-                        what(old.is_resource),
-                        what(entry.is_resource)
-                    )));
-                }
-                entry.hash = old.hash;
-                entry.ext_id = old.ext_id;
-                entry.path = old.path.clone();
-                self.slots[i] = Slot { entry, data: Data::New(data) };
-            }
-            None => {
-                if self.is_dir(&path) {
-                    return Err(err(format!("{path} is a folder")));
-                }
-                let (hash, ext) = self.new_key(&path);
-                if entry.is_resource && ext == 0xFF {
-                    return Err(err(format!("{path}: resources need one of the archive's resource extensions")));
-                }
-                entry.hash = hash;
-                entry.ext_id = ext;
-                entry.path = hash_name(&path, self.platform()).is_none().then(|| path.clone());
-                if entry.path.is_some() {
-                    self.added_names.push(path.clone());
-                }
-                self.slots.push(Slot { entry, data: Data::New(data) });
-            }
+            Some(i) => self.replace(i, &path, entry, data)?,
+            None => self.add(path, entry, data)?,
         }
         self.changed = true;
+        Ok(())
+    }
+
+    /// Puts `entry` in place of slot `i`, keeping its hash, extension and name.
+    fn replace(&mut self, i: usize, path: &str, mut entry: Entry, data: Vec<u8>) -> Result<(), RpfError> {
+        let old = &self.slots[i].entry;
+        if old.is_resource != entry.is_resource {
+            let what = |r: bool| if r { "a resource (RSC8 file)" } else { "a plain file" };
+            return Err(err(format!(
+                "{path} is {} in the archive; the new data is {}",
+                what(old.is_resource),
+                what(entry.is_resource)
+            )));
+        }
+        entry.hash = old.hash;
+        entry.ext_id = old.ext_id;
+        entry.path = old.path.clone();
+        self.slots[i] = Slot { entry, data: Data::New(data) };
+        Ok(())
+    }
+
+    /// Adds `entry` as a new file at `path`.
+    fn add(&mut self, path: String, mut entry: Entry, data: Vec<u8>) -> Result<(), RpfError> {
+        if self.is_dir(&path) {
+            return Err(err(format!("{path} is a folder")));
+        }
+        let (hash, ext) = self.new_key(&path);
+        if entry.is_resource && ext == 0xFF {
+            return Err(err(format!("{path}: resources need one of the archive's resource extensions")));
+        }
+        entry.hash = hash;
+        entry.ext_id = ext;
+        entry.path = hash_name(&path, self.platform()).is_none().then(|| path.clone());
+        if entry.path.is_some() {
+            self.added_names.push(path.clone());
+        }
+        self.slots.push(Slot { entry, data: Data::New(data) });
         Ok(())
     }
 
@@ -420,6 +417,24 @@ type Writes = Vec<(u64, Vec<u8>)>;
 /// Largest `size_on_disk` and offset an entry can hold (28 bits, in 16-byte units).
 const MAX_SIZE_ON_DISK: u64 = 0x0FFF_FFFF << 4;
 const MAX_OFFSET: u64 = 0x7FFF_FFFF << 4;
+
+/// The entry (hash, extension and name still to fill in) and stored bytes
+/// for new data: a resource if it starts with an `RSC8` header, cut to the
+/// size its header gives, else a plain file.
+fn new_entry(data: Vec<u8>) -> (Entry, Vec<u8>) {
+    match resource_file_flags(&data) {
+        Some(flags) => {
+            let size = (flags & 0xFFFF_FFF0) + (flags >> 32 & 0xFFFF_FFF0);
+            let mut stored = data;
+            stored.truncate(16 + size as usize);
+            (Entry::new_plain(0, 0, true, flags), stored)
+        }
+        None => {
+            let len = data.len() as u64;
+            (Entry::new_plain(0, 0, false, len), data)
+        }
+    }
+}
 
 /// Gives one slot its new data position, if its data is written again.
 fn place_slot(

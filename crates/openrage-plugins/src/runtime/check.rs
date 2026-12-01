@@ -2,21 +2,23 @@
 
 use anyhow::{Result, bail};
 
-use super::{ImageView, Mesh, Model, OutputFile, Preview, TreeNode, View};
+use super::{ImageView, Mesh, Model, OutputFile, Preview, Table, TreeNode, View};
 use crate::manifest;
 
 /// Rejects previews the GUI could not show safely.
 pub(super) fn check_preview(p: &Preview) -> Result<()> {
     match &p.view {
-        Some(View::Image(img)) => check_image(img)?,
-        Some(View::Tree(nodes)) => check_tree(nodes)?,
-        Some(View::Table(t)) => {
-            if t.rows.iter().any(|r| r.len() != t.columns.len()) {
-                bail!("the plugin returned a table with rows of the wrong length");
-            }
-        }
-        Some(View::Model(model)) => check_model(model)?,
-        Some(View::Text(_)) | None => {}
+        Some(View::Image(img)) => check_image(img),
+        Some(View::Tree(nodes)) => check_tree(nodes),
+        Some(View::Table(t)) => check_table(t),
+        Some(View::Model(model)) => check_model(model),
+        Some(View::Text(_)) | None => Ok(()),
+    }
+}
+
+fn check_table(t: &Table) -> Result<()> {
+    if t.rows.iter().any(|r| r.len() != t.columns.len()) {
+        bail!("the plugin returned a table with rows of the wrong length");
     }
     Ok(())
 }

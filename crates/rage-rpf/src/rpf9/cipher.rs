@@ -86,6 +86,7 @@ impl Cipher {
         let tables = Tables { initial: &self.ctr_initial, middle: &self.ctr_middle };
         Some(tables.transform(key, input, ctr_round, ctr_output))
     }
+
     /// XORs bytes with algorithm 17's stream at `offset` bytes from the
     /// beginning of an encrypted member. The native implementation increments
     /// the full 16-byte counter in big-endian order after using each block.

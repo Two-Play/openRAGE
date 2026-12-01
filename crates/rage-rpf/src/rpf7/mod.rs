@@ -448,44 +448,58 @@ impl Rpf7 {
     /// binaries decrypted and decompressed, resources as a standalone RSC7 file
     /// (header + compressed pages), the same layout OpenIV and CodeWalker export.
     pub fn read(&self, id: EntryId) -> Result<Vec<u8>, RpfError> {
-        let entry = &self.entries[id];
-        match entry.kind {
+        match self.entries[id].kind {
             EntryKind::Directory { .. } => Err(RpfError::NotFound(self.path_of(id))),
             EntryKind::Binary { offset, stored_size, size, encrypted } => {
-                let on_disk = if stored_size == 0 { size } else { stored_size };
-                let mut data = self.read_raw(id, offset, on_disk as u64)?;
-                if encrypted {
-                    self.decrypt(&mut data, &entry.name, size)?;
-                }
-                if stored_size == 0 {
-                    return Ok(data);
-                }
-                // `size` comes from the archive: reserve little, inflate no more than it says.
-                let mut out = Vec::with_capacity(u64::from(size).min(crate::PREALLOCATE) as usize);
-                DeflateDecoder::new(&data[..]).take(u64::from(size)).read_to_end(&mut out).map_err(|source| {
-                    RpfError::Inflate { archive: self.display_path.clone(), entry: self.path_of(id), source }
-                })?;
-                Ok(out)
+                self.read_binary(id, offset, (stored_size, size), encrypted)
             }
             EntryKind::Resource { offset, size, system_flags, graphics_flags } => {
-                let mut data = self.read_raw(id, offset, size as u64)?;
-                if data.len() < RESOURCE_HEADER {
-                    return Err(RpfError::OutOfBounds { archive: self.display_path.clone(), entry: self.path_of(id) });
-                }
-                // Scripts are the only resources stored encrypted.
-                if entry.name.to_ascii_lowercase().ends_with(".ysc") {
-                    self.decrypt(&mut data[RESOURCE_HEADER..], &entry.name, size)?;
-                }
-                // Inside the archive the first 16 bytes are archive bookkeeping, not a
-                // standalone header. Exported files get a proper RSC7 header instead.
-                let version = entry.resource_version().unwrap_or_default();
-                data[0..4].copy_from_slice(&RSC7_MAGIC.to_le_bytes());
-                data[4..8].copy_from_slice(&version.to_le_bytes());
-                data[8..12].copy_from_slice(&system_flags.to_le_bytes());
-                data[12..16].copy_from_slice(&graphics_flags.to_le_bytes());
-                Ok(data)
+                self.read_resource_file(id, offset, size, (system_flags, graphics_flags))
             }
         }
+    }
+
+    /// A binary file, decrypted and inflated. `sizes` are its stored size
+    /// (0 for a file stored as it is) and its size.
+    fn read_binary(&self, id: EntryId, offset: u64, sizes: (u32, u32), encrypted: bool) -> Result<Vec<u8>, RpfError> {
+        let entry = &self.entries[id];
+        let (stored_size, size) = sizes;
+        let on_disk = if stored_size == 0 { size } else { stored_size };
+        let mut data = self.read_raw(id, offset, on_disk as u64)?;
+        if encrypted {
+            self.decrypt(&mut data, &entry.name, size)?;
+        }
+        if stored_size == 0 {
+            return Ok(data);
+        }
+        // `size` comes from the archive: reserve little, inflate no more than it says.
+        let mut out = Vec::with_capacity(u64::from(size).min(crate::PREALLOCATE) as usize);
+        DeflateDecoder::new(&data[..]).take(u64::from(size)).read_to_end(&mut out).map_err(|source| {
+            RpfError::Inflate { archive: self.display_path.clone(), entry: self.path_of(id), source }
+        })?;
+        Ok(out)
+    }
+
+    /// A resource as a standalone RSC7 file. `flags` are its system and graphics flags.
+    fn read_resource_file(&self, id: EntryId, offset: u64, size: u32, flags: (u32, u32)) -> Result<Vec<u8>, RpfError> {
+        let entry = &self.entries[id];
+        let (system_flags, graphics_flags) = flags;
+        let mut data = self.read_raw(id, offset, size as u64)?;
+        if data.len() < RESOURCE_HEADER {
+            return Err(RpfError::OutOfBounds { archive: self.display_path.clone(), entry: self.path_of(id) });
+        }
+        // Scripts are the only resources stored encrypted.
+        if entry.name.to_ascii_lowercase().ends_with(".ysc") {
+            self.decrypt(&mut data[RESOURCE_HEADER..], &entry.name, size)?;
+        }
+        // Inside the archive the first 16 bytes are archive bookkeeping, not a
+        // standalone header. Exported files get a proper RSC7 header instead.
+        let version = entry.resource_version().unwrap_or_default();
+        data[0..4].copy_from_slice(&RSC7_MAGIC.to_le_bytes());
+        data[4..8].copy_from_slice(&version.to_le_bytes());
+        data[8..12].copy_from_slice(&system_flags.to_le_bytes());
+        data[12..16].copy_from_slice(&graphics_flags.to_le_bytes());
+        Ok(data)
     }
 
     /// Returns an entry's stored bytes unchanged (still compressed/encrypted),

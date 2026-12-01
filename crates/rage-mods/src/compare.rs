@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use rage_crypto::GtaVKeys;
 use rage_rpf::vfs;
-use rage_rpf::{EntryId, EntryKind, RawEntry, Rpf7};
+use rage_rpf::{Entry, EntryId, EntryKind, RawEntry, Rpf7};
 
 use crate::overlay::{ModFile, ModFileKind, mods_dir, scan};
 
@@ -76,25 +76,14 @@ fn decoded(rpf: &Rpf7, id: EntryId) -> Option<Vec<u8>> {
 /// Whether two non-directory entries hold the same data.
 fn files_equal(m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, mode: CompareMode) -> bool {
     let (me, be) = (m.entry(mid), b.entry(bid));
-    match (&me.kind, &be.kind) {
-        (EntryKind::Binary { size: s1, .. }, EntryKind::Binary { size: s2, .. }) if s1 != s2 => return false,
-        (
-            EntryKind::Resource { system_flags: f1, graphics_flags: g1, .. },
-            EntryKind::Resource { system_flags: f2, graphics_flags: g2, .. },
-        ) if (f1, g1) != (f2, g2) => return false,
-        (EntryKind::Binary { .. }, EntryKind::Binary { .. })
-        | (EntryKind::Resource { .. }, EntryKind::Resource { .. }) => {}
-        _ => return false,
+    if !same_kind_and_size(me, be) {
+        return false;
     }
     let stored = me.size().max(be.size());
     if mode == CompareMode::Quick && stored > SMALL_ENTRY {
         // Large entry with identical metadata: assume unchanged in quick mode,
         // unless the stored sizes give it away.
-        return match (&me.kind, &be.kind) {
-            (EntryKind::Binary { stored_size: a, .. }, EntryKind::Binary { stored_size: b, .. }) => a == b,
-            (EntryKind::Resource { size: a, .. }, EntryKind::Resource { size: b, .. }) => a == b,
-            _ => false,
-        };
+        return same_stored_size(me, be);
     }
     if let (Ok(x), Ok(y)) = (m.read_raw_entry(mid), b.read_raw_entry(bid))
         && same_raw(&x, &y)
@@ -102,6 +91,26 @@ fn files_equal(m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, mode: CompareMode
         return true;
     }
     matches!((decoded(m, mid), decoded(b, bid)), (Some(x), Some(y)) if x == y)
+}
+
+/// Both binary files of the same size, or both resources with the same flags.
+fn same_kind_and_size(me: &Entry, be: &Entry) -> bool {
+    match (&me.kind, &be.kind) {
+        (EntryKind::Binary { size: s1, .. }, EntryKind::Binary { size: s2, .. }) => s1 == s2,
+        (
+            EntryKind::Resource { system_flags: f1, graphics_flags: g1, .. },
+            EntryKind::Resource { system_flags: f2, graphics_flags: g2, .. },
+        ) => (f1, g1) == (f2, g2),
+        _ => false,
+    }
+}
+
+fn same_stored_size(me: &Entry, be: &Entry) -> bool {
+    match (&me.kind, &be.kind) {
+        (EntryKind::Binary { stored_size: a, .. }, EntryKind::Binary { stored_size: b, .. }) => a == b,
+        (EntryKind::Resource { size: a, .. }, EntryKind::Resource { size: b, .. }) => a == b,
+        _ => false,
+    }
 }
 
 /// Whether two subtrees (directories or nested archives) are identical.
@@ -163,31 +172,15 @@ pub fn compare_gta4_folders(
     b: &rage_rpf::Gta4Archive,
     bdir: rage_rpf::Gta4EntryId,
 ) -> FolderDiff {
-    use rage_rpf::Gta4EntryKind as K;
-    let place = |k: &K| match k {
-        K::Dir { .. } => None,
-        K::File { offset, stored, .. } | K::Resource { offset, stored, .. } => Some((*offset, *stored)),
-    };
     let base_children: HashMap<String, rage_rpf::Gta4EntryId> =
         b.children(bdir).map(|id| (b.entry(id).name.to_ascii_lowercase(), id)).collect();
     let mut diff = FolderDiff::default();
     for mid in m.children(mdir) {
-        let me = m.entry(mid);
-        let key = me.name.to_ascii_lowercase();
+        let key = m.entry(mid).name.to_ascii_lowercase();
         let mark = match base_children.get(&key) {
             None => Mark::Added,
-            Some(&bid) => {
-                let be = b.entry(bid);
-                let same = match (place(&me.kind), place(&be.kind)) {
-                    (None, None) => true,
-                    (Some(x), Some(y)) if x == y => true,
-                    (Some((_, xs)), Some((_, ys))) if xs == ys => {
-                        matches!((m.read(mid), b.read(bid)), (Ok(x), Ok(y)) if x == y)
-                    }
-                    _ => false,
-                };
-                if same { Mark::Unchanged } else { Mark::Changed }
-            }
+            Some(&bid) if gta4_same(m, mid, b, bid) => Mark::Unchanged,
+            Some(_) => Mark::Changed,
         };
         diff.marks.insert(key, mark);
     }
@@ -204,6 +197,33 @@ pub fn compare_gta4_folders(
     }
     diff.removed.sort_by_key(|x| x.name.to_lowercase());
     diff
+}
+
+/// Where a GTA IV entry's stored bytes lie; `None` for a folder.
+fn gta4_place(k: &rage_rpf::Gta4EntryKind) -> Option<(u64, u64)> {
+    use rage_rpf::Gta4EntryKind as K;
+    match k {
+        K::Dir { .. } => None,
+        K::File { offset, stored, .. } | K::Resource { offset, stored, .. } => Some((*offset, *stored)),
+    }
+}
+
+/// Two folders, two entries at the same place, or two entries of the same
+/// size with the same stored bytes.
+fn gta4_same(
+    m: &rage_rpf::Gta4Archive,
+    mid: rage_rpf::Gta4EntryId,
+    b: &rage_rpf::Gta4Archive,
+    bid: rage_rpf::Gta4EntryId,
+) -> bool {
+    match (gta4_place(&m.entry(mid).kind), gta4_place(&b.entry(bid).kind)) {
+        (None, None) => true,
+        (Some(x), Some(y)) if x == y => true,
+        (Some((_, xs)), Some((_, ys))) if xs == ys => {
+            matches!((m.read(mid), b.read(bid)), (Ok(x), Ok(y)) if x == y)
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
