@@ -2,6 +2,8 @@
 
 use crate::*;
 
+mod plugin_actions;
+
 pub(crate) fn wire_callbacks(ui: &AppWindow) {
     wire_navigation(ui);
     wire_files(ui);
@@ -430,94 +432,19 @@ fn wire_model(ui: &AppWindow) {
 fn wire_plugins(ui: &AppWindow) {
     refresh_plugin_rows(ui);
     let w = ui.as_weak();
-    ui.on_plugin_toggled(move |id, on| {
-        with_ui(&w, |ui| {
-            let result = with_app(|a| plugins::set_enabled(&mut a.cfg, &id, on));
-            if let Err(e) = result {
-                show_error(ui, format!("Cannot change plugin {id}: {e:#}"));
-            }
-            after_plugins_change(ui);
-        });
-    });
+    ui.on_plugin_toggled(move |id, on| with_ui(&w, |ui| plugin_actions::toggle_plugin(ui, &id, on)));
     let w = ui.as_weak();
-    ui.on_reload_plugins(move || {
-        with_ui(&w, |ui| {
-            with_app(|a| plugins::reload(&a.cfg));
-            after_plugins_change(ui);
-            ui.set_status("Plugins reloaded".into());
-        });
-    });
+    ui.on_reload_plugins(move || with_ui(&w, plugin_actions::reload_plugins));
     let w = ui.as_weak();
-    ui.on_pick_plugin_package(move || {
-        let w = w.clone();
-        std::thread::spawn(move || {
-            let Some(path) = rfd::FileDialog::new()
-                .set_title("Install a plugin")
-                .add_filter("OpenRAGE plugin", &["orp"])
-                .pick_file()
-            else {
-                return;
-            };
-            let _ = w.upgrade_in_event_loop(move |ui| offer_plugin_package(&ui, path));
-        });
-    });
+    ui.on_pick_plugin_package(move || plugin_actions::pick_plugin_package(w.clone()));
     let w = ui.as_weak();
-    ui.on_plugin_pkg_confirm(move || {
-        with_ui(&w, |ui| {
-            ui.set_plugin_pkg_visible(false);
-            let Some(package) = with_app(|a| a.plugin_package.take()) else { return };
-            let name = format!("{} {}", package.manifest.name, package.manifest.version);
-            let result = with_app(|a| plugins::install(&a.cfg, &package));
-            after_plugins_change(ui);
-            ui.set_status(
-                match result {
-                    Ok(_) if plugins::is_enabled(&package.manifest.id) => {
-                        format!("Installed {name}; it is on.")
-                    }
-                    Ok(_) => format!("Installed {name}. Turn it on in Settings → Plugins."),
-                    Err(e) => format!("Installing {name} failed: {e:#}"),
-                }
-                .into(),
-            );
-        });
-    });
+    ui.on_plugin_pkg_confirm(move || with_ui(&w, plugin_actions::confirm_plugin_package));
     let w = ui.as_weak();
-    ui.on_uninstall_plugin(move |id| {
-        with_ui(&w, |ui| {
-            let result = with_app(|a| plugins::uninstall(&mut a.cfg, &id));
-            after_plugins_change(ui);
-            ui.set_status(
-                match result {
-                    Ok(()) => format!("Uninstalled {id}."),
-                    Err(e) => format!("Cannot uninstall {id}: {e:#}"),
-                }
-                .into(),
-            );
-        });
-    });
+    ui.on_uninstall_plugin(move |id| with_ui(&w, |ui| plugin_actions::uninstall_plugin(ui, &id)));
     let w = ui.as_weak();
-    ui.on_open_plugin_folder(move || {
-        with_ui(&w, |ui| {
-            let Some(dir) = plugins::user_folder() else { return };
-            if let Err(e) = std::fs::create_dir_all(&dir) {
-                return show_error(ui, format!("Cannot create {}: {e}", dir.display()));
-            }
-            if let Err(e) = file_manager::open(&dir) {
-                show_error(ui, e);
-            }
-        });
-    });
+    ui.on_open_plugin_folder(move || with_ui(&w, plugin_actions::open_plugin_folder));
     let w = ui.as_weak();
-    ui.on_open_game_folder(move || {
-        with_ui(&w, |ui| match with_app(|a| a.game_dir.clone()) {
-            Some(dir) => {
-                if let Err(e) = file_manager::open(&dir) {
-                    show_error(ui, e);
-                }
-            }
-            None => ui.set_status("Open a game first.".into()),
-        });
-    });
+    ui.on_open_game_folder(move || with_ui(&w, plugin_actions::open_game_folder));
 }
 
 /// Settings, appearance, quitting and cancelling work.

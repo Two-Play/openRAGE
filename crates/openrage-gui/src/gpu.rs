@@ -642,86 +642,32 @@ fn init() -> Option<Gpu> {
     });
     let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("globals"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
+        entries: &[descriptors::uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)],
     });
     let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("texture"),
         entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
+            descriptors::texture_entry(0),
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 4,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
+            descriptors::texture_entry(2),
+            descriptors::texture_entry(3),
+            descriptors::texture_entry(4),
         ],
     });
     let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("skin"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
+        entries: &[descriptors::uniform_entry(wgpu::ShaderStages::VERTEX)],
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("model"),
-        bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout), Some(&skin_layout)],
-        immediate_size: 0,
-    });
+    let layout = descriptors::pipeline_layout(
+        &device,
+        "model",
+        &[Some(&globals_layout), Some(&texture_layout), Some(&skin_layout)],
+    );
     let model_pipeline = |decal: bool| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("model"),
@@ -761,22 +707,14 @@ fn init() -> Option<Gpu> {
             module: &module,
             entry_point: Some(if decal { "fs_decal" } else { "fs_main" }),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: COLOR_FORMAT,
-                blend: decal.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[descriptors::color_target(decal.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
         }),
         multiview_mask: None,
         cache: None,
     })
     };
     let (pipeline, decal) = (model_pipeline(false), model_pipeline(true));
-    let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("sky"),
-        bind_group_layouts: &[Some(&globals_layout)],
-        immediate_size: 0,
-    });
+    let sky_layout = descriptors::pipeline_layout(&device, "sky", &[Some(&globals_layout)]);
     let outdoor_pipeline = |vertex, fragment, topology, blend| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(vertex),
@@ -788,23 +726,13 @@ fn init() -> Option<Gpu> {
                 buffers: &[],
             },
             primitive: wgpu::PrimitiveState { topology, ..Default::default() },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(descriptors::depth_test_only(wgpu::CompareFunction::GreaterEqual)),
             multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[descriptors::color_target(blend)],
             }),
             multiview_mask: None,
             cache: None,
@@ -813,11 +741,8 @@ fn init() -> Option<Gpu> {
     let sky = outdoor_pipeline("vs_sky", "fs_sky", wgpu::PrimitiveTopology::TriangleList, None);
     let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
     let sea = outdoor_pipeline("vs_sea", "fs_sea", wgpu::PrimitiveTopology::TriangleStrip, Some(over));
-    let sprite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("sprite"),
-        bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout)],
-        immediate_size: 0,
-    });
+    let sprite_layout =
+        descriptors::pipeline_layout(&device, "sprite", &[Some(&globals_layout), Some(&texture_layout)]);
     let sprite_pipeline = |blend: wgpu::BlendState| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sprite"),
@@ -834,23 +759,13 @@ fn init() -> Option<Gpu> {
             },
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             // Hidden behind models, but not hiding each other.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(descriptors::depth_test_only(wgpu::CompareFunction::Greater)),
             multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs_sprite"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[descriptors::color_target(Some(blend))],
             }),
             multiview_mask: None,
             cache: None,
@@ -906,18 +821,13 @@ fn init() -> Option<Gpu> {
     })
 }
 
-/// Half of a picture in each direction.
 /// The pipeline of the viewer's grid and axes: line lists that models hide and that hide nothing.
 fn line_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     globals_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("lines"),
-        bind_group_layouts: &[Some(globals_layout)],
-        immediate_size: 0,
-    });
+    let layout = descriptors::pipeline_layout(device, "lines", &[Some(globals_layout)]);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("lines"),
         layout: Some(&layout),
@@ -932,29 +842,20 @@ fn line_pipeline(
             })],
         },
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::LineList, ..Default::default() },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Greater),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
+        depth_stencil: Some(descriptors::depth_test_only(wgpu::CompareFunction::Greater)),
         multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
         fragment: Some(wgpu::FragmentState {
             module,
             entry_point: Some("fs_line"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: COLOR_FORMAT,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[descriptors::color_target(Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
         }),
         multiview_mask: None,
         cache: None,
     })
 }
 
+/// Half of a picture in each direction.
 fn halved(w: u32, h: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
     let (hw, hh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = Vec::with_capacity((hw * hh * 4) as usize);
@@ -2066,6 +1967,8 @@ mod tests {
             .expect("WGSL validates");
     }
 }
+
+mod descriptors;
 
 #[cfg(test)]
 mod cpu;

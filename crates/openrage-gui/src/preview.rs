@@ -3,7 +3,9 @@
 use crate::*;
 use std::fmt::Write;
 
+mod entry;
 mod hit;
+mod image;
 
 const MAX_TEXT_BYTES: usize = 192 * 1024;
 const MAX_TEXT_LINES: usize = 4000;
@@ -645,47 +647,14 @@ pub(crate) fn texture_image(t: &rage_formats::texture::Texture) -> Option<Rgba> 
 pub(crate) fn load_preview(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -> (Meta, String, Option<Rgba>) {
     match source {
         virt @ PreviewSource::Virtual { .. } => load_found(resolve_job_source(virt, &keys), keys),
-        PreviewSource::Rpf9(rpf, i) if rpf9_texture_dict(&rpf, i) => {
-            match openrage_app::textures::gta6_dictionary(&rpf, i) {
-                Ok(dict) => texture_dict_preview(&dict),
-                Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new(), None),
+        PreviewSource::Texture(dict, idx) => image::texture_preview(&dict, idx),
+        other => match image::dictionary_preview(other) {
+            Ok(shown) => shown,
+            Err(other) => {
+                let (meta, body) = load_preview_text(other, keys);
+                (meta, body, None)
             }
-        }
-        PreviewSource::Texture(dict, idx) => match dict.textures.get(idx) {
-            Some(t) => {
-                let image = texture_image(t);
-                let mut meta = texture_info(t);
-                if image.is_none() {
-                    meta.push(note("No preview decoder for this format (DDS export works)."));
-                }
-                (meta, String::new(), image)
-            }
-            None => (Meta::new(), String::new(), None),
         },
-        PreviewSource::Gta4(a, id) if browser::is_texture_dict(&a.entry(id).name) => {
-            match a
-                .read_resource(id)
-                .map_err(|e| e.to_string())
-                .and_then(|r| rage_formats::ytd::parse_gta4(&r).map_err(|e| e.to_string()))
-            {
-                Ok(dict) => texture_dict_preview(&dict),
-                Err(e) => (vec![kv("Error", e)], String::new(), None),
-            }
-        }
-        PreviewSource::Entry(rpf, id) if browser::is_texture_dict(&rpf.entry(id).name) => {
-            match rpf
-                .read_resource(id)
-                .map_err(|e| e.to_string())
-                .and_then(|r| rage_formats::ytd::parse(&r).map_err(|e| e.to_string()))
-            {
-                Ok(dict) => texture_dict_preview(&dict),
-                Err(e) => (vec![kv("Error", e)], String::new(), None),
-            }
-        }
-        other => {
-            let (meta, body) = load_preview_text(other, keys);
-            (meta, body, None)
-        }
     }
 }
 
@@ -811,10 +780,7 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
 
 fn disk_archive_preview(path: &Path, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
     if rage_rpf::Gta4Archive::file_is_gta4(path) {
-        return match rage_rpf::Gta4Archive::open_default(path) {
-            Ok(a) => (gta4_archive_info(&a), String::new()),
-            Err(e) => (vec![kv("Error", e)], String::new()),
-        };
+        return entry::info_or_error(rage_rpf::Gta4Archive::open_default(path), gta4_archive_info);
     }
     // GTA VI: a texture pool.
     if browser::is_texture_pool(&path.to_string_lossy()) {
@@ -822,22 +788,13 @@ fn disk_archive_preview(path: &Path, keys: Option<Arc<GtaVKeys>>) -> (Meta, Stri
     }
     // GTA VI: RPF9. Described from its header and a stored index: no scan here.
     if rage_rpf::Rpf9::file_is_rpf9(path) {
-        return match rage_rpf::Rpf9::open(path) {
-            Ok(rpf) => (rpf9_archive_info(&rpf), String::new()),
-            Err(e) => (vec![kv("Error", e)], String::new()),
-        };
+        return entry::info_or_error(rage_rpf::Rpf9::open(path), rpf9_archive_info);
     }
     // RDR2: RPF8, not RPF7.
     if rage_rpf::Rpf8::file_is_rpf8(path) {
-        return match rage_rpf::Rpf8::open_default(path) {
-            Ok(rpf) => (rpf8_archive_info(&rpf), String::new()),
-            Err(e) => (vec![kv("Error", e)], String::new()),
-        };
+        return entry::info_or_error(rage_rpf::Rpf8::open_default(path), rpf8_archive_info);
     }
-    match Rpf7::open(path, keys) {
-        Ok(rpf) => (archive_info(&rpf), String::new()),
-        Err(e) => (vec![kv("Error", e)], String::new()),
-    }
+    entry::info_or_error(Rpf7::open(path, keys), archive_info)
 }
 
 fn texture_pool_preview(path: &Path) -> (Meta, String) {
@@ -863,46 +820,15 @@ fn texture_pool_preview(path: &Path) -> (Meta, String) {
 fn entry_preview(rpf: &Rpf7, id: EntryId) -> (Meta, String) {
     let entry = rpf.entry(id).clone();
     if entry.is_archive() {
-        return match rpf.open_child(id) {
-            Ok(child) => (archive_info(&child), String::new()),
-            Err(e) => (vec![kv("Error", e)], String::new()),
-        };
+        return entry::info_or_error(rpf.open_child(id), archive_info);
     }
     if let Some(preview) = entry_special_preview(rpf, id, &entry.name) {
         return preview;
     }
     match entry.kind {
-        EntryKind::Resource { size, .. } => {
-            let (sys, gfx) = entry.resource_page_sizes().unwrap_or_default();
-            let mut meta = vec![
-                kv("Resource version", entry.resource_version().unwrap_or_default()),
-                kv("Stored", human_size(size as u64)),
-                kv("System pages", human_size(sys)),
-                kv("Graphics pages", human_size(gfx)),
-            ];
-            match rpf.read_resource_pages(id) {
-                Ok(pages) => (meta, preview::hex_dump(&pages)),
-                Err(e) => {
-                    meta.push(kv("Error", e));
-                    (meta, String::new())
-                }
-            }
-        }
+        EntryKind::Resource { size, .. } => entry::rpf7_resource(rpf, id, &entry, size),
         EntryKind::Binary { stored_size, size, encrypted, .. } => {
-            let mut meta = Meta::new();
-            if stored_size > 0 {
-                meta.push(kv(
-                    "Compressed",
-                    format!("{} → {}", human_size(stored_size as u64), human_size(size as u64)),
-                ));
-            }
-            if encrypted {
-                meta.push(kv("Encrypted", "yes"));
-            }
-            match rpf.read(id) {
-                Ok(data) => (meta, preview::render(&data)),
-                Err(e) => (vec![kv("Error", e)], String::new()),
-            }
+            entry::rpf7_file(rpf, id, stored_size, size, encrypted)
         }
         EntryKind::Directory { .. } => (Meta::new(), String::new()),
     }
@@ -958,16 +884,12 @@ pub(crate) fn wpl_preview((meta, text): (Meta, String)) -> (Meta, String) {
 
 /// A text table already converted to text (with its entry count) for the preview.
 pub(crate) fn table_text_preview(format: &str, converted: anyhow::Result<(String, usize)>) -> (Meta, String) {
-    const LIMIT: usize = 256 * 1024;
     match converted {
         Ok((text, count)) => {
             // The preview font has no tab glyph.
             let mut text = text.replace('\t', "    ");
             let mut meta = vec![kv("Format", format), kv("Entries", count)];
-            if text.len() > LIMIT {
-                let cut = (0..=LIMIT).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
-                text.truncate(cut);
-                text.push_str("\n…\n");
+            if entry::cut_long_text(&mut text) {
                 meta.push(note("Showing the start; double-click to open all of it in the editor."));
             } else {
                 meta.push(note("Double-click to open it in the editor."));
@@ -985,7 +907,6 @@ pub(crate) fn metadata_preview(rpf: &Rpf7, id: EntryId) -> Option<(Meta, String)
 }
 
 pub(crate) fn metadata_lines(xml: openrage_app::metadata::Xml) -> (Meta, String) {
-    const LIMIT: usize = 256 * 1024;
     let mut meta = vec![kv("Format", xml.encoding.name())];
     if let Some(root) = &xml.root {
         meta.push(kv("Content", root));
@@ -995,10 +916,7 @@ pub(crate) fn metadata_lines(xml: openrage_app::metadata::Xml) -> (Meta, String)
         meta.push(kv("Unreadable parts", xml.errors.len()));
     }
     let mut text = xml.text;
-    if text.len() > LIMIT {
-        let cut = (0..=LIMIT).rev().find(|&i| text.is_char_boundary(i)).unwrap_or(0);
-        text.truncate(cut);
-        text.push_str("\n…\n");
+    if entry::cut_long_text(&mut text) {
         meta.push(note("Showing the start; double-click to see all of it."));
     } else {
         meta.push(note("Double-click to open it as XML."));
@@ -1008,57 +926,21 @@ pub(crate) fn metadata_lines(xml: openrage_app::metadata::Xml) -> (Meta, String)
 
 /// Facts about a file in an RDR2 archive, and its text when it is text.
 pub(crate) fn rpf8_preview(rpf: &rage_rpf::Rpf8, i: usize) -> (Meta, String) {
-    use rage_rpf::rpf8::Compression;
     let Some(e) = rpf.entries().and_then(|es| es.get(i)) else { return (Meta::new(), String::new()) };
     // Type and size are already in the file's general info.
-    let mut meta = Meta::new();
-    meta.push(kv("Stored", openrage_app::extract::human_size(e.size_on_disk)));
-    meta.push(kv(
-        "Compression",
-        match e.compression {
-            Compression::None => "none".to_owned(),
-            Compression::Deflate => "deflate".to_owned(),
-            Compression::Oodle => "Oodle".to_owned(),
-            Compression::Unknown(n) => format!("unknown ({n})"),
-        },
-    ));
-    meta.push(kv("Encrypted", if e.is_encrypted() { format!("yes (key {})", e.key_id) } else { "no".to_owned() }));
-    if let Some(v) = e.resource_version() {
-        meta.push(kv("Resource version", v));
-    }
-    meta.push(kv("Hash", format!("0x{:08X}", e.hash)));
-    if e.is_resource && openrage_app::texttable::is_rdr2_text_table(&rpf.entry_name(i)) {
+    let mut meta = entry::rpf8_facts(e);
+    if entry::rpf8_is_text_table(rpf, i, e) {
         let (table, text) = table_text_preview("RDR2 text table", openrage_app::texttable::rdr2_entry_to_text(rpf, i));
         meta.extend(table);
         return (meta, text);
     }
-    if e.ext_id != 0 && openrage_app::metadata::is_metadata(&rpf.entry_name(i)) && e.size() <= 64 << 20 {
-        return match openrage_app::metadata::from_rpf8(rpf, i) {
-            Ok(xml) => {
-                let (more, text) = metadata_lines(xml);
-                meta.extend(more);
-                (meta, text)
-            }
-            Err(err) => {
-                meta.push(kv("Error", format!("{err:#}")));
-                (meta, String::new())
-            }
-        };
+    if entry::rpf8_is_metadata(rpf, i, e) {
+        return entry::rpf8_metadata(rpf, i, meta);
     }
-    if e.ext_id == 0 || e.is_resource || e.size() > 4 << 20 {
+    if entry::rpf8_never_text(e) {
         return (meta, String::new());
     }
-    match rpf.read(e) {
-        Ok(data) => {
-            let text = String::from_utf8_lossy(&data[..data.len().min(256 << 10)]).replace('\t', "    ");
-            let printable = text.chars().filter(|c| !c.is_control() || c.is_whitespace()).count();
-            if printable * 100 >= text.chars().count().max(1) * 95 { (meta, text) } else { (meta, String::new()) }
-        }
-        Err(err) => {
-            meta.push(kv("Error", err));
-            (meta, String::new())
-        }
-    }
+    entry::rpf8_text(meta, rpf.read(e))
 }
 
 /// Format, encryption and counts of a GTA IV archive.
@@ -1082,76 +964,12 @@ pub(crate) fn gta4_archive_info(a: &rage_rpf::Gta4Archive) -> Meta {
 /// Details of a file in a GTA IV archive; plain text files are shown as text.
 pub(crate) fn gta4_preview(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let e = a.entry(i);
-    let mut meta = Meta::new();
     match e.kind {
-        rage_rpf::Gta4EntryKind::Resource { resource_type, .. } => {
-            let (sys, gfx) = e.resource_sizes().unwrap_or_default();
-            meta.push(kv(
-                "Resource",
-                format!("RSC5 type {resource_type} ({})", openrage_app::gta4::resource_type_name(resource_type)),
-            ));
-            meta.push(kv("System memory", human_size(sys as u64)));
-            meta.push(kv("Graphics memory", human_size(gfx as u64)));
-            match a.read_resource(i) {
-                Ok(res) => {
-                    let mut pages = res.system;
-                    pages.truncate(64 * 1024);
-                    (meta, preview::hex_dump(&pages))
-                }
-                Err(err) => {
-                    meta.push(kv("Error", err));
-                    (meta, String::new())
-                }
-            }
-        }
-        rage_rpf::Gta4EntryKind::File { .. } if e.name.to_ascii_lowercase().ends_with(".wpl") => {
-            let game = openrage_app::gta4::game_folder(a.path());
-            let converted = a
-                .read(i)
-                .map_err(anyhow::Error::from)
-                .and_then(|d| openrage_app::gta4::wpl_to_text(game.as_deref(), &d));
-            let (more, text) = wpl_preview(table_text_preview("GTA IV placement file", converted));
-            meta.extend(more);
-            (meta, text)
-        }
-        rage_rpf::Gta4EntryKind::File { .. } if e.name.to_ascii_lowercase().ends_with(".sco") => {
-            let data = a.read(i).ok();
-            match data.as_deref().and_then(openrage_app::gta4::sco_rows) {
-                Some(rows) => {
-                    meta.extend(rows.into_iter().map(|(k, v)| kv(&k, v)));
-                    meta.push(note("Double-click to read the disassembly."));
-                }
-                None => meta.push(kv("Error", "not a GTA IV script")),
-            }
-            // The strings the script uses, like for GTA V scripts.
-            let strings =
-                data.and_then(|d| openrage_app::gta4::read_sco(&d).ok()).map(|s| s.strings()).unwrap_or_default();
-            let mut text = String::new();
-            if !strings.is_empty() {
-                text.push_str("Strings used by the script:\n\n");
-                for st in strings.iter().take(400) {
-                    text.push_str(st);
-                    text.push('\n');
-                }
-                if strings.len() > 400 {
-                    text.push_str(&format!("… ({} in all)\n", strings.len()));
-                }
-            }
-            (meta, text)
-        }
-        rage_rpf::Gta4EntryKind::File { stored, compressed, .. } => {
-            if compressed {
-                meta.push(kv("Compressed", format!("{} → {}", human_size(stored), human_size(e.size()))));
-            }
-            if e.size() > 4 << 20 {
-                return (meta, String::new());
-            }
-            match a.read(i) {
-                Ok(data) => (meta, preview::render(&data)),
-                Err(err) => (vec![kv("Error", err)], String::new()),
-            }
-        }
-        rage_rpf::Gta4EntryKind::Dir { .. } => (meta, String::new()),
+        rage_rpf::Gta4EntryKind::Resource { resource_type, .. } => entry::gta4_resource(a, i, resource_type),
+        rage_rpf::Gta4EntryKind::File { .. } if e.name.to_ascii_lowercase().ends_with(".wpl") => entry::gta4_wpl(a, i),
+        rage_rpf::Gta4EntryKind::File { .. } if e.name.to_ascii_lowercase().ends_with(".sco") => entry::gta4_sco(a, i),
+        rage_rpf::Gta4EntryKind::File { stored, compressed, .. } => entry::gta4_file(a, i, stored, compressed),
+        rage_rpf::Gta4EntryKind::Dir { .. } => (Meta::new(), String::new()),
     }
 }
 
@@ -1191,82 +1009,23 @@ pub(crate) fn rpf9_archive_info(rpf: &rage_rpf::Rpf9) -> Meta {
     meta
 }
 
-/// Whether an entry of a GTA VI archive is a texture dictionary.
-fn rpf9_texture_dict(rpf: &rage_rpf::Rpf9, i: usize) -> bool {
-    let name = rpf.loaded().and_then(|entries| Some(rpf.entry_name(entries.get(i)?)));
-    name.is_some_and(|name| browser::is_texture_dict(&name))
-}
-
 /// Facts about a recovered file of a GTA VI archive, and the start of it as
 /// text or hex.
 pub(crate) fn rpf9_preview(rpf: &rage_rpf::Rpf9, i: usize) -> (Meta, String) {
     let Some(entries) = rpf.loaded() else { return (Meta::new(), String::new()) };
     let Some(e) = entries.get(i) else { return (Meta::new(), String::new()) };
-    let mut meta = vec![
-        kv("Offset", format!("0x{:x}", e.offset)),
-        kv("Stored", openrage_app::extract::human_size(e.stored)),
-        kv(
-            "Stored as",
-            match e.kind {
-                rage_rpf::rpf9::Kind::Bink2 => "Bink 2 video".to_owned(),
-                rage_rpf::rpf9::Kind::Awc => "audio container".to_owned(),
-                rage_rpf::rpf9::Kind::Zlib if e.streams > 1 => format!("{} zlib streams", e.streams),
-                rage_rpf::rpf9::Kind::Zlib => "zlib stream".to_owned(),
-                rage_rpf::rpf9::Kind::Native { slot } => format!("slot {slot}"),
-            },
-        ),
-    ];
-    if let Some((system, graphics)) = rpf.resource_parts(e) {
-        meta.push(kv("System part", openrage_app::extract::human_size(system)));
-        meta.push(kv("Graphics part", openrage_app::extract::human_size(graphics)));
-    }
-    if openrage_app::metadata::is_metadata(&rpf.entry_name(e))
-        && e.size <= 64 << 20
-        && let Ok(xml) = openrage_app::metadata::from_rpf9(rpf, i)
-    {
+    let mut meta = entry::rpf9_facts(rpf, e);
+    if let Some(xml) = entry::rpf9_metadata(rpf, i, e) {
         let (more, text) = metadata_lines(xml);
         meta.extend(more);
         return (meta, text);
     }
-    if matches!(e.kind, rage_rpf::rpf9::Kind::Bink2 | rage_rpf::rpf9::Kind::Awc) || rpf.is_archive(e) {
+    if entry::rpf9_never_text(rpf, e) {
         return (meta, String::new());
     }
-    // The start is enough for a look; large files are not unpacked whole.
-    let mut start = Vec::new();
-    let mut limited = LimitedWriter { out: &mut start, left: 1 << 20 };
-    match rpf.copy_to(e, &mut limited) {
-        Ok(_) => {}
-        Err(_) if limited.left == 0 => meta.push(note("Showing the start; Extract… saves all of it.")),
-        Err(err) => {
-            meta.push(kv("Error", err));
-            return (meta, String::new());
-        }
-    }
-    // A start that was cut off ends in the middle of a string.
-    let whole = start.iter().rposition(|b| *b == 0).map_or(&start[..], |end| &start[..=end]);
-    let text = crate::docs::zero_ended_strings(whole);
-    (meta, preview::render(text.as_deref().unwrap_or(&start)))
-}
-
-/// Takes up to `left` bytes, then fails, which ends the unpacking.
-struct LimitedWriter<'a> {
-    out: &'a mut Vec<u8>,
-    left: usize,
-}
-
-impl std::io::Write for LimitedWriter<'_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.left == 0 {
-            return Err(std::io::ErrorKind::WriteZero.into());
-        }
-        let n = buf.len().min(self.left);
-        self.out.extend_from_slice(&buf[..n]);
-        self.left -= n;
-        Ok(n)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+    match entry::rpf9_start(rpf, e, &mut meta) {
+        Some(start) => (meta, entry::rpf9_text(&start)),
+        None => (meta, String::new()),
     }
 }
 
@@ -1321,13 +1080,7 @@ pub(crate) fn script_preview(rpf: &Rpf7, id: EntryId) -> Option<(Meta, String)> 
         note("Double-click to read the disassembly."),
     ];
     let mut text = String::from("Strings used by the script:\n\n");
-    for st in strings.iter().take(400) {
-        text.push_str(st);
-        text.push('\n');
-    }
-    if strings.len() > 400 {
-        text.push_str(&format!("… ({} in all)\n", strings.len()));
-    }
+    entry::push_strings(&mut text, &strings);
     Some((meta, text))
 }
 

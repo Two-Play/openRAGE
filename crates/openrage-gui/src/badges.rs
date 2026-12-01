@@ -40,25 +40,27 @@ pub fn icon(name: &str, kind: ItemKind) -> (&'static str, Color) {
     }
 }
 
+/// File types OpenRAGE knows itself: their extensions, icon and tint, the first match wins.
+const CORE_ICONS: &[(&[&str], &str, Color)] = &[
+    (&["ytd", "wtd", "dds", "png", "jpg", "bmp", "tga"], "texture", rgb(0x9061D8)),
+    (&["ydr", "ydd", "yft", "yld", "wdr", "wdd", "wft"], "model", rgb(0x3B82F6)),
+    (&["ypt"], "particles", rgb(0xE0679B)),
+    (&["ybn", "wbn", "wbd"], "collision", rgb(0x14A08F)),
+    (&["ynv", "ynvs", "ycov", "ynd", "yvr", "ywr", "nod"], "path", rgb(0x14A08F)),
+    (&["ymap", "wpl", "ytyp", "ipl", "ide"], "map", rgb(0x2FA866)),
+    (&["ymt", "ymf", "yhdat", "ymsk", "ykit", "meta", "xml", "dat", "json", "pso"], "data", rgb(0x2FA866)),
+    (&["cut"], "anim", rgb(0xDB4F8A)),
+    (&["txt", "log", "ini", "cfg"], "text", rgb(0x7C8592)),
+    (&["ycd", "yed", "yas", "yascd", "ysmm"], "anim", rgb(0xDB4F8A)),
+    (&["awc", "rel", "dat151", "dat54", "dat4", "dat10", "dat15", "dat16", "dat22"], "audio", rgb(0xDB4F8A)),
+    (&["ysc", "yscript", "sco", "asi", "dll", "lua", "cs"], "script", rgb(0xE05252)),
+    (&["gxt2", "gxt", "yldb", "yldbmt"], "lang", rgb(0x5B76DE)),
+    (&["oiv", "orp", "zip", "7z", "rar"], "package", rgb(0xD9822B)),
+];
+
 /// Icons of the file types OpenRAGE knows itself.
 fn core_icon(ext: &str) -> Option<(&'static str, Color)> {
-    Some(match ext {
-        "ytd" | "wtd" | "dds" | "png" | "jpg" | "bmp" | "tga" => ("texture", rgb(0x9061D8)),
-        "ydr" | "ydd" | "yft" | "yld" | "wdr" | "wdd" | "wft" => ("model", rgb(0x3B82F6)),
-        "ypt" => ("particles", rgb(0xE0679B)),
-        "ybn" | "wbn" | "wbd" => ("collision", rgb(0x14A08F)),
-        "ynv" | "ynvs" | "ycov" | "ynd" | "yvr" | "ywr" | "nod" => ("path", rgb(0x14A08F)),
-        "ymap" | "wpl" | "ytyp" | "ipl" | "ide" => ("map", rgb(0x2FA866)),
-        "ymt" | "ymf" | "yhdat" | "ymsk" | "ykit" | "meta" | "xml" | "dat" | "json" | "pso" => ("data", rgb(0x2FA866)),
-        "cut" => ("anim", rgb(0xDB4F8A)),
-        "txt" | "log" | "ini" | "cfg" => ("text", rgb(0x7C8592)),
-        "ycd" | "yed" | "yas" | "yascd" | "ysmm" => ("anim", rgb(0xDB4F8A)),
-        "awc" | "rel" | "dat151" | "dat54" | "dat4" | "dat10" | "dat15" | "dat16" | "dat22" => ("audio", rgb(0xDB4F8A)),
-        "ysc" | "yscript" | "sco" | "asi" | "dll" | "lua" | "cs" => ("script", rgb(0xE05252)),
-        "gxt2" | "gxt" | "yldb" | "yldbmt" => ("lang", rgb(0x5B76DE)),
-        "oiv" | "orp" | "zip" | "7z" | "rar" => ("package", rgb(0xD9822B)),
-        _ => return None,
-    })
+    CORE_ICONS.iter().find(|(exts, ..)| exts.contains(&ext)).map(|&(_, icon, tint)| (icon, tint))
 }
 
 /// Icon and tint of a plugin's file-type category (`plugin.toml`).
