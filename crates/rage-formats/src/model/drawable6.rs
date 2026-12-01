@@ -110,6 +110,11 @@ pub fn texture_name(key: u64) -> String {
     format!("{key:016x}")
 }
 
+mod kind;
+
+use kind::is_drawable;
+pub use kind::root;
+
 /// What a resource starts with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Root {
@@ -126,71 +131,6 @@ fn system_pointer(d: &[u8], at: usize) -> Option<usize> {
 fn vec3(d: &[u8], at: usize) -> Option<[f32; 3]> {
     let f = |o| d.u32_at(at + o).map(f32::from_bits).filter(|v: &f32| v.is_finite() && v.abs() < 1e7);
     Some([f(0)?, f(4)?, f(8)?])
-}
-
-/// Whether a drawable starts at `at`: bounds that make sense, and pointers
-/// where it has them. One inside another resource has no page counts.
-fn is_drawable(d: &[u8], at: usize, inside: bool) -> bool {
-    let check = || -> Option<bool> {
-        let (min, max) = (vec3(d, at + 48)?, vec3(d, at + 64)?);
-        let radius = f32::from_bits(d.u32_at(at + 44)?);
-        let pages = if inside { d.u64_at(at + 8)? == 0 } else { system_pointer(d, at + 8).is_some() };
-        let name = system_pointer(d, at + 168).is_some() || (inside && d.u64_at(at + 168)? == 0);
-        Some(
-            d.u64_at(at)? == 0
-                && pages
-                && name
-                && system_pointer(d, at + 16).is_some()
-                && system_pointer(d, at + 80).is_some()
-                && (0..3).all(|i| min[i] <= max[i])
-                && (0.0..1e6).contains(&radius),
-        )
-    };
-    check().unwrap_or(false)
-}
-
-/// Whether the pointers and counts of a fragment are there; `None` if the bytes end before the counts.
-fn has_fragment_fields(system: &[u8]) -> Option<bool> {
-    let optional = |at| system.u64_at(at) == Some(0) || system_pointer(system, at).is_some();
-    let counts = |at| system.u16_at(at).filter(|n| *n <= 4096);
-    Some(
-        system_pointer(system, 24).is_some()
-            && system_pointer(system, 168).is_some()
-            && [16, 32, 40].into_iter().all(optional)
-            && counts(48)? > 0
-            && counts(50).is_some()
-            && counts(52)? <= counts(54)?,
-    )
-}
-
-/// Whether the root is a drawable dictionary; `None` if the bytes end before its count.
-fn is_dictionary(system: &[u8]) -> Option<bool> {
-    let count = system.u16_at(56)?;
-    let first = || is_drawable(system, system_pointer(system, system_pointer(system, 48)?)?, true).then_some(());
-    Some(
-        count > 0
-            && [40, 42, 58].into_iter().all(|at| system.u16_at(at) == Some(count))
-            && system_pointer(system, 32).is_some()
-            && first().is_some(),
-    )
-}
-
-/// What the resource whose system part starts with these bytes is; `None`
-/// if it is no model, or if the bytes end before the drawable of a fragment
-/// or the first one of a dictionary.
-pub fn root(system: &[u8]) -> Option<Root> {
-    if system.u64_at(0)? != 0 || system_pointer(system, 8).is_none() {
-        return None;
-    }
-    if is_drawable(system, 0, false) {
-        return Some(Root::Drawable);
-    }
-    if has_fragment_fields(system)? {
-        // Other resources have pointers and small numbers there too: what
-        // tells a fragment is the drawable it points to.
-        return is_drawable(system, system_pointer(system, 24)?, true).then_some(Root::Fragment);
-    }
-    is_dictionary(system)?.then_some(Root::Dictionary)
 }
 
 /// The name of the model whose system part starts with these bytes: a
@@ -350,28 +290,34 @@ impl<'a> Reader<'a> {
         let at = self.s(drawable + 24, 112).ok()?;
         let count = self.u16(at + 108).ok().filter(|n| (1..=MAX_BONES).contains(n))?;
         let list = self.s(at + 40, count * 80).ok()?;
-        let bones = (0..count)
-            .map(|i| {
-                let bone = list + i * 80;
-                let parent = self.sys.u16_at(bone + 70)? as i16;
-                let turn = vec3(self.sys, bone)?;
-                let w = f32::from_bits(self.sys.u32_at(bone + 12)?);
-                let length = turn.iter().map(|v| v * v).sum::<f32>() + w * w;
-                // Parents come first; a rotation is a unit quaternion.
-                if i32::from(parent) >= i as i32 || parent < -1 || !(0.99..1.01).contains(&length) {
-                    return None;
-                }
-                Some(Bone {
-                    name: self.name(bone + 48).ok()?,
-                    tag: self.sys.u16_at(bone + 74)?,
-                    parent,
-                    translation: vec3(self.sys, bone + 16)?,
-                    rotation: [turn[0], turn[1], turn[2], w],
-                    scale: vec3(self.sys, bone + 32)?,
-                })
-            })
-            .collect::<Option<Vec<Bone>>>()?;
+        let bones = (0..count).map(|i| self.bone(list + i * 80, i)).collect::<Option<Vec<Bone>>>()?;
         Some(Skeleton { bones })
+    }
+
+    /// Bone `i` of a skeleton, at `bone`; `None` if it does not make sense.
+    fn bone(&self, bone: usize, i: usize) -> Option<Bone> {
+        let (parent, rotation) = self.bone_parent_and_rotation(bone, i)?;
+        Some(Bone {
+            name: self.name(bone + 48).ok()?,
+            tag: self.sys.u16_at(bone + 74)?,
+            parent,
+            translation: vec3(self.sys, bone + 16)?,
+            rotation,
+            scale: vec3(self.sys, bone + 32)?,
+        })
+    }
+
+    /// The parent and rotation of bone `i`: parents come first, and a
+    /// rotation is a unit quaternion.
+    fn bone_parent_and_rotation(&self, bone: usize, i: usize) -> Option<(i16, [f32; 4])> {
+        let parent = self.sys.u16_at(bone + 70)? as i16;
+        let turn = vec3(self.sys, bone)?;
+        let w = f32::from_bits(self.sys.u32_at(bone + 12)?);
+        let length = turn.iter().map(|v| v * v).sum::<f32>() + w * w;
+        if i32::from(parent) >= i as i32 || parent < -1 || !(0.99..1.01).contains(&length) {
+            return None;
+        }
+        Some((parent, [turn[0], turn[1], turn[2], w]))
     }
 
     /// The key of the texture a shader binds to one of the parameters for
