@@ -1451,6 +1451,23 @@ export component AppWindow inherits Window {
     in property <string> asi-hint;
     callback asi-hint-fix();
     callback asi-hint-dismiss();
+    // A new version: the notice above the file list (empty text: hidden).
+    // update-state: 0 on offer, 1 downloading, 2 installed (restart to use it).
+    in property <string> update-text;
+    in property <bool> update-can-install;
+    in property <int> update-state;
+    callback update-install();
+    callback update-restart();
+    callback update-open-page();
+    callback update-dismiss();
+    // Settings → Behaviour: the check at start, pre-releases, checking now.
+    in-out property <bool> update-check: true;
+    in-out property <bool> update-prereleases;
+    in property <string> update-version;
+    in property <string> update-status;
+    callback update-check-changed(bool);
+    callback update-prereleases-changed(bool);
+    callback update-check-now();
     in property <string> plugin-folder;
     // Settings tab: 0 appearance, 1 game, 2 behaviour, 3 plugins.
     in-out property <int> settings-tab;
@@ -1978,6 +1995,10 @@ export component AppWindow inherits Window {
                 activated => { root.load-natives(); }
             }
             MenuItem {
+                title: @tr("Check for updates…");
+                activated => { root.update-check-now(); }
+            }
+            MenuItem {
                 title: @tr("About OpenRAGE");
                 activated => { root.about-open(); }
             }
@@ -2248,6 +2269,44 @@ export component AppWindow inherits Window {
                     icon: @image-url("icons/close.svg");
                     label: @tr("Dismiss (for this game)");
                     clicked => { root.asi-hint-dismiss(); }
+                }
+            }
+        }
+
+        if root.update-text != "": Rectangle {
+            background: Theme.accent-subtle;
+            accessible-role: groupbox;
+            accessible-label: @tr("Update");
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                    text: root.update-text;
+                }
+                if root.update-state == 0 && root.update-can-install: Button {
+                    text: @tr("Update now");
+                    primary: true;
+                    clicked => { root.update-install(); }
+                }
+                if root.update-state == 0: Button {
+                    text: @tr("What's new…");
+                    clicked => { root.update-open-page(); }
+                }
+                if root.update-state == 2: Button {
+                    text: @tr("Restart now");
+                    primary: true;
+                    clicked => { root.update-restart(); }
+                }
+                if root.update-state != 1: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/close.svg");
+                    label: root.update-state == 0 ? @tr("Not now (skip this version)") : @tr("Close");
+                    clicked => { root.update-dismiss(); }
                 }
             }
         }
@@ -4175,6 +4234,36 @@ export component AppWindow inherits Window {
                             toggled => {
                                 root.mods-overlay = self.checked;
                                 root.overlay-toggled(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Look for a new version at start (asks GitHub at most once a day)");
+                            checked: root.update-check;
+                            toggled => {
+                                root.update-check = self.checked;
+                                root.update-check-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Offer pre-releases (betas and release candidates) too");
+                            checked: root.update-prereleases;
+                            toggled => {
+                                root.update-prereleases = self.checked;
+                                root.update-prereleases-changed(self.checked);
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Button {
+                                text: @tr("Check for updates now");
+                                clicked => { root.update-check-now(); }
+                            }
+                            Text {
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                                text: root.update-status != "" ? root.update-status : root.update-version;
                             }
                         }
                     }
