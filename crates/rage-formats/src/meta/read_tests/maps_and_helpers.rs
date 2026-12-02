@@ -215,7 +215,7 @@ fn array_items_know_their_sizes_and_texts() {
         let items = array_items(kind).unwrap_or_else(|| panic!("no items for {kind:#x}"));
         assert_eq!((items.size, items.columns), (size, columns), "type {kind:#x}");
     }
-    assert!(array_items(ty::BOOLEAN).is_none());
+    assert_eq!((array_items(ty::BOOLEAN).unwrap().text)(&[2]), "true");
     assert!(array_items(ty::STRUCTURE).is_none());
     assert_eq!((array_items(ty::SINT).unwrap().text)(&(-3i32).to_le_bytes()), "-3");
     assert_eq!((array_items(ty::UBYTE).unwrap().text)(&[200]), "200");

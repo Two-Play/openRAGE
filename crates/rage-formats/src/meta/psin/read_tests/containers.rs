@@ -91,6 +91,7 @@ fn sizes_and_alignments_of_member_types() {
         (0x01, 1),
         (0x63, 1),
         (0x13, 2),
+        (0x61, 2),
         (0x64, 2),
         (0x21, 4),
         (0x65, 4),
