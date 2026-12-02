@@ -105,7 +105,10 @@ fn flatpak_and_own_builds_are_only_told() {
 }
 
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("openrage-update-{}-{name}", std::process::id()));
+    // Below the workspace's target folder, not the shared temporary folder.
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp/openrage-app-tests")
+        .join(format!("update-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir

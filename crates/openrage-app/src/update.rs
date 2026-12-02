@@ -60,16 +60,7 @@ impl Version {
             Some(_) => return None,
             None => (text, None),
         };
-        let mut parts = core.split('.');
-        let mut next = |required: bool| match parts.next() {
-            Some(p) => p.parse::<u64>().ok(),
-            None if required => None,
-            None => Some(0),
-        };
-        let (major, minor, patch) = (next(true)?, next(false)?, next(false)?);
-        if parts.next().is_some() {
-            return None;
-        }
+        let [major, minor, patch] = version_numbers(core)?;
         Some(Self { major, minor, patch, pre })
     }
 
@@ -81,6 +72,19 @@ impl Version {
     pub fn is_prerelease(&self) -> bool {
         self.pre.is_some()
     }
+}
+
+/// `1.2.3` or `1.2` (patch 0) or `1` (minor and patch 0); `None` for more parts or no number.
+fn version_numbers(core: &str) -> Option<[u64; 3]> {
+    let parts: Vec<&str> = core.split('.').collect();
+    if parts.len() > 3 {
+        return None;
+    }
+    let mut numbers = [0u64; 3];
+    for (n, p) in numbers.iter_mut().zip(&parts) {
+        *n = p.parse().ok()?;
+    }
+    Some(numbers)
 }
 
 impl Ord for Version {
@@ -273,8 +277,11 @@ impl Install {
         {
             return Self::AppImage(path);
         }
-        let dir =
-            std::env::current_exe().and_then(|e| e.canonicalize()).ok().and_then(|e| e.parent().map(Path::to_path_buf));
+        // Only decides where the update goes: the folder the running program
+        // already runs from (resolved through links), and only when it is a
+        // release folder (checked below).
+        let exe = std::env::current_exe(); // nosemgrep: rust.lang.security.current-exe.current-exe
+        let dir = exe.and_then(|e| e.canonicalize()).ok().and_then(|e| e.parent().map(Path::to_path_buf));
         match dir {
             Some(dir) if is_release_folder(&dir) => Self::Folder(dir),
             _ => Self::Unmanaged,
@@ -347,12 +354,22 @@ pub fn installable<'a>(release: &'a Release, install: &Install) -> Result<&'a As
 /// ([`restart`]).
 pub fn install(release: &Release, install: &Install, progress: &mut dyn FnMut(u64, u64)) -> Result<()> {
     let asset = installable(release, install).map_err(anyhow::Error::msg)?;
+    let agent = crate::net::agent(Duration::from_secs(30 * 60))?;
+    let expected = published_hash(&agent, release, &asset.name)?;
+    match install {
+        Install::AppImage(path) => install_appimage(&agent, asset, &expected, path, progress),
+        Install::Folder(dir) => install_folder(&agent, asset, &expected, dir, progress),
+        Install::Flatpak | Install::Unmanaged => unreachable!("installable() refused these"),
+    }
+}
+
+/// The SHA-256 the release's `SHA256SUMS.txt` gives for `name`.
+fn published_hash(agent: &ureq::Agent, release: &Release, name: &str) -> Result<String> {
     let sums = release
         .assets
         .iter()
         .find(|a| a.name == CHECKSUMS)
         .with_context(|| format!("release {} has no {CHECKSUMS}: not installing it unchecked", release.tag))?;
-    let agent = crate::net::agent(Duration::from_secs(30 * 60))?;
     let sums = agent
         .get(&sums.url)
         .call()
@@ -362,31 +379,43 @@ pub fn install(release: &Release, install: &Install, progress: &mut dyn FnMut(u6
         .limit(1 << 20)
         .read_to_string()
         .with_context(|| format!("reading {CHECKSUMS}"))?;
-    let expected = expected_hash(&sums, &asset.name)
-        .with_context(|| format!("{CHECKSUMS} of release {} lists no {}", release.tag, asset.name))?;
-    match install {
-        Install::AppImage(path) => {
-            let part = with_suffix(path, ".update-part");
-            download(&agent, asset, &part, &expected, progress)?;
-            make_executable(&part)?;
-            fs::rename(&part, path).with_context(|| format!("replacing {}", path.display()))
-        }
-        Install::Folder(dir) => {
-            let staging = dir.join(STAGING);
-            let _ = fs::remove_dir_all(&staging);
-            fs::create_dir_all(&staging)
-                .with_context(|| format!("cannot write into {} (no permission?)", dir.display()))?;
-            let file = staging.join(&asset.name);
-            download(&agent, asset, &file, &expected, progress)?;
-            let unpacked = staging.join("unpacked");
-            unpack(&file, &unpacked)?;
-            let root = single_folder(&unpacked)?;
-            replace_tree(&root, dir)?;
-            let _ = fs::remove_dir_all(&staging);
-            Ok(())
-        }
-        Install::Flatpak | Install::Unmanaged => unreachable!("installable() refused these"),
-    }
+    expected_hash(&sums, name).with_context(|| format!("{CHECKSUMS} of release {} lists no {name}", release.tag))
+}
+
+/// Downloads the new AppImage next to the old one and puts it in its place.
+fn install_appimage(
+    agent: &ureq::Agent,
+    asset: &Asset,
+    expected: &str,
+    path: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<()> {
+    let part = with_suffix(path, ".update-part");
+    download(agent, asset, &part, expected, progress)?;
+    make_executable(&part)?;
+    fs::rename(&part, path).with_context(|| format!("replacing {}", path.display()))
+}
+
+/// Downloads and unpacks the release archive inside the installation folder,
+/// then moves its files over the installed ones.
+fn install_folder(
+    agent: &ureq::Agent,
+    asset: &Asset,
+    expected: &str,
+    dir: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<()> {
+    let staging = dir.join(STAGING);
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging).with_context(|| format!("cannot write into {} (no permission?)", dir.display()))?;
+    let file = staging.join(&asset.name);
+    download(agent, asset, &file, expected, progress)?;
+    let unpacked = staging.join("unpacked");
+    unpack(&file, &unpacked)?;
+    let root = single_folder(&unpacked)?;
+    replace_tree(&root, dir)?;
+    let _ = fs::remove_dir_all(&staging);
+    Ok(())
 }
 
 /// The SHA-256 a `sha256sum` listing gives for `name`.
