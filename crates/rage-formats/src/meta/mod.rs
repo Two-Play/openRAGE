@@ -442,6 +442,30 @@ fn matrix_entry(w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<()
     Ok(())
 }
 
+/// Arrays kept in the structure itself: bytes, characters, or a fixed array.
+fn inline_array(w: &mut Writer, site: &Site, entry: &Entry, infos: &[Entry], ename: &str) -> Result<(), String> {
+    let len = entry.key as usize;
+    match entry.kind {
+        ty::ARRAY_OF_BYTES => {
+            let text = byte_array_text(site.data, site.at, len, split_infos(infos).0.kind)?;
+            w.text(site.level, ename, &text.join(" "));
+        }
+        ty::ARRAY_OF_CHARS => chars_entry(w, site, len, ename),
+        _ => fixed_array(w, site, len, infos.last(), ename)?,
+    }
+    Ok(())
+}
+
+/// The pointer and item count of an array: `ARRAY` is pointer, count (u16),
+/// capacity (u16); GTA VI's `ARRAY32` is count, capacity (u32 each), pointer.
+fn array_header(data: &[u8], at: usize, kind: u8) -> Result<(u64, usize), String> {
+    if kind == ty::ARRAY32 {
+        Ok((u64_at(data, at + 8)?, u32_at(data, at)? as usize))
+    } else {
+        Ok((u64_at(data, at)?, u16_at(data, at + 8)? as usize))
+    }
+}
+
 /// Writes the items of a number array.
 fn write_items(w: &mut Writer, level: usize, ename: &str, items: &ArrayItems, bytes: &[u8]) {
     let v: Vec<String> = bytes.chunks_exact(items.size).map(items.text).collect();
@@ -669,21 +693,13 @@ impl Meta {
     }
 
     fn entry(&self, w: &mut Writer, site: &Site, ctx: &EntryCtx, ename: &str) -> Result<(), String> {
-        let Site { level, data, at, .. } = *site;
         let EntryCtx { entry, array_infos, owner } = *ctx;
         match entry.kind {
             ty::ARRAY | ty::ARRAY32 => self.array_node(w, site, entry.kind, array_infos, ename),
             ty::MAP | ty::HASH_TABLE => self.map_node(w, site, entry, owner, ename),
-            ty::ARRAY_OF_BYTES => {
-                let text = byte_array_text(data, at, entry.key as usize, split_infos(array_infos).0.kind)?;
-                w.text(level, ename, &text.join(" "));
-                Ok(())
+            ty::ARRAY_OF_BYTES | ty::ARRAY_OF_CHARS | ty::FIXED_ARRAY => {
+                inline_array(w, site, entry, array_infos, ename)
             }
-            ty::ARRAY_OF_CHARS => {
-                chars_entry(w, site, entry.key as usize, ename);
-                Ok(())
-            }
-            ty::FIXED_ARRAY => fixed_array(w, site, entry.key as usize, array_infos.last(), ename),
             ty::CHAR_POINTER => self.char_pointer(w, site, ename),
             ty::STRING_POINTER => self.string_pointer(w, site, ename),
             ty::DATA_BLOCK_POINTER => self.data_block_pointer(w, site, ename),
@@ -900,15 +916,10 @@ impl Meta {
         Ok(true)
     }
 
-    /// An array: `ARRAY` is pointer, count (u16), capacity (u16); GTA VI's
-    /// `ARRAY32` is count, capacity (u32 each), pointer.
+    /// An array (`ARRAY` or `ARRAY32`) and its items.
     fn array_node(&self, w: &mut Writer, site: &Site, kind: u8, infos: &[Entry], ename: &str) -> Result<(), String> {
         let Site { level, data, at, depth, .. } = *site;
-        let (ptr, count) = if kind == ty::ARRAY32 {
-            (u64_at(data, at + 8)?, u32_at(data, at)? as usize)
-        } else {
-            (u64_at(data, at)?, u16_at(data, at + 8)? as usize)
-        };
+        let (ptr, count) = array_header(data, at, kind)?;
         let loc = ArrayRef { ptr, count, level, depth };
         let (item, inner) = split_infos(infos);
         match item.kind {
