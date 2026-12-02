@@ -21,6 +21,12 @@ pub fn downloaded_magic() -> Option<PathBuf> {
     Some(config_dir()?.join("magic.dat"))
 }
 
+/// Where the GTA VI name list offered for download is kept
+/// (`<config dir>/openrage/rpf9-names.txt`).
+pub fn downloaded_gta6_names() -> Option<PathBuf> {
+    Some(config_dir()?.join("rpf9-names.txt"))
+}
+
 /// The GTA V key cache (`<config dir>/openrage/gtav.keys`).
 pub fn gtav_keys() -> Option<PathBuf> {
     Some(config_dir()?.join("gtav.keys"))

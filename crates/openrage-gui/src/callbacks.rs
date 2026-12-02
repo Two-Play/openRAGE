@@ -10,6 +10,7 @@ pub(crate) fn wire_callbacks(ui: &AppWindow) {
     wire_list(ui);
     wire_model(ui);
     wire_plugins(ui);
+    crate::names_ui::wire_names(ui);
     wire_asi(ui);
     wire_tools(ui);
     wire_settings(ui);

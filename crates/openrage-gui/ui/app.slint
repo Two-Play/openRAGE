@@ -1493,6 +1493,17 @@ export component AppWindow inherits Window {
     // Whether a game archive is copied once before it is changed in place.
     in-out property <bool> keep-originals: true;
     callback keep-originals-changed(bool);
+    // GTA VI: the list of paths tried as names of archive entries.
+    in property <string> gta6-names-text;
+    in property <bool> gta6-names-set;
+    in property <string> gta6-names-notice;
+    in property <bool> gta6-names-busy;
+    callback gta6-names-choose();
+    callback gta6-names-remove();
+    callback gta6-names-download();
+    // Asked once, when a GTA VI game is first opened: download the name list?
+    in-out property <bool> gta6-names-ask;
+    callback gta6-names-answer(bool);
     // Linux: open the window on X11 instead of Wayland, where files dropped from other applications arrive.
     in property <bool> x11-offered;
     in-out property <bool> x11-for-drops;
@@ -4177,6 +4188,39 @@ export component AppWindow inherits Window {
                                 root.overlay-toggled(self.checked);
                             }
                         }
+                        Text {
+                            text: @tr("GTA VI name list: a text file with one path per line that OpenRAGE tries as names of archive entries. A path only names an entry whose stored hash it has. OpenRAGE ships no such list.");
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Button {
+                                text: @tr("Choose name list…");
+                                enabled: !root.gta6-names-busy;
+                                clicked => { root.gta6-names-choose(); }
+                            }
+                            Button {
+                                text: @tr("Download list…");
+                                enabled: !root.gta6-names-busy;
+                                clicked => { root.gta6-names-download(); }
+                            }
+                            Button {
+                                text: @tr("Remove");
+                                enabled: root.gta6-names-set;
+                                clicked => { root.gta6-names-remove(); }
+                            }
+                        }
+                        Text {
+                            text: root.gta6-names-notice;
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            text: root.gta6-names-text;
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }
@@ -4438,6 +4482,43 @@ export component AppWindow inherits Window {
                 primary: true;
                 enabled: !root.setup-running && root.setup-game-dir != "";
                 clicked => { root.setup-run(); }
+            }
+        }
+    }
+
+    // Asked once, when a GTA VI game is first opened.
+    if root.gta6-names-ask: Dialog {
+        title: @tr("Name more of GTA VI's files?");
+        subtitle: @tr("Download a list of file names (about 1.7 MB)");
+        panel-width: 540px;
+        panel-height: 440px;
+        close => {
+            root.gta6-names-ask = false;
+            root.gta6-names-answer(false);
+        }
+        Text {
+            vertical-stretch: 1;
+            wrap: word-wrap;
+            color: Theme.text;
+            text: @tr("GTA VI's archives keep only a hash of each file's name, not the name itself. OpenRAGE finds about a third of the names on its own; the other files are listed under \"entries\" with a number.\n\nA contributor collected a list of file paths that names many more of them, for example almost all textures and most animations. It comes from their GitHub repository (bosseurdinternet/openrage), not from OpenRAGE. A path from it is only used when it matches the hash in your game, and nothing in the game is changed.\n\nYou can download, choose or remove a list later in Settings → Behaviour.");
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("No, thanks");
+                clicked => {
+                    root.gta6-names-ask = false;
+                    root.gta6-names-answer(false);
+                }
+            }
+            Button {
+                text: @tr("Download");
+                primary: true;
+                clicked => {
+                    root.gta6-names-ask = false;
+                    root.gta6-names-answer(true);
+                }
             }
         }
     }

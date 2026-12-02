@@ -35,6 +35,29 @@ pub fn add_names(names: impl IntoIterator<Item = String>) {
     OPENED.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
+/// Paths from a list the user gave (see [`set_name_list`]).
+static LISTED: RwLock<Option<rpf9_names::Dictionary>> = RwLock::new(None);
+
+/// Uses these paths (`mount:/path`, paths or plain names, one per text) as
+/// further candidates for the names of entries; an empty list stops using
+/// any. Like the names OpenRAGE finds itself, a path names an entry only
+/// when it has the entry's hashes. Archives opened from now on use them.
+/// Returns how many names (with and without extension, and each part after
+/// a slash) the list adds.
+pub fn set_name_list(texts: impl IntoIterator<Item = String>) -> usize {
+    let mut names = rpf9_names::Dictionary::default();
+    texts.into_iter().for_each(|text| names.add(&text));
+    let count = names.len();
+    *LISTED.write().unwrap_or_else(|e| e.into_inner()) = (!names.is_empty()).then_some(names);
+    OPENED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    count
+}
+
+/// The name of an entry with these hashes and type from the user's list.
+fn listed_name(hash64: u64, hash32: Option<u32>, type_id: u8) -> Option<String> {
+    LISTED.read().unwrap_or_else(|e| e.into_inner()).as_ref()?.find(hash64, hash32, type_id)
+}
+
 type OpenedKey = (PathBuf, u64, u64, Option<std::time::SystemTime>);
 static OPENED: Mutex<Vec<(OpenedKey, Arc<NativeArchive>)>> = Mutex::new(Vec::new());
 
@@ -244,6 +267,7 @@ impl NativeArchive {
                     let hash = entry.name_hash64?;
                     self.materials.names.find(hash, entry.name_hash32, entry.type_id)
                 })
+                .or_else(|| listed_name(entry.name_hash64?, entry.name_hash32, entry.type_id))
                 .or_else(|| {
                     // Archives keep the place they were found at.
                     let hash = entry.name_hash64.filter(|_| entry.type_id != 0)?;
@@ -622,6 +646,24 @@ fn inflate_exact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_list_names_entries_with_its_hashes_until_it_is_emptied() {
+        let path = "Platform:/Data/Weather/Clouds.xml";
+        let added = set_name_list([path.to_owned(), String::new()]);
+        assert!(added >= 4, "{added}");
+        let name = |text: &str, with32: bool| {
+            let hash32 = with32.then(|| rpf9_names::hash32(text.as_bytes()));
+            listed_name(rpf9_names::hash64(text.as_bytes()), hash32, u8::MAX)
+        };
+        assert_eq!(name("data/weather/clouds.xml", true).as_deref(), Some("data/weather/Clouds.xml"));
+        assert_eq!(name("clouds.xml", false).as_deref(), Some("Clouds.xml"));
+        assert_eq!(name("weather", false), None);
+        // The short hash must match as well.
+        assert_eq!(listed_name(rpf9_names::hash64(b"clouds.xml"), Some(1), u8::MAX), None);
+        assert_eq!(set_name_list(Vec::new()), 0);
+        assert_eq!(name("clouds.xml", false), None);
+    }
 
     #[test]
     fn encryption_patterns_name_the_encrypted_spans() {

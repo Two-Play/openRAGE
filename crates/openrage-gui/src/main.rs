@@ -30,6 +30,7 @@ mod legend;
 mod marks;
 mod model_ui;
 mod mods_ui;
+mod names_ui;
 mod navigate;
 mod openformats_ui;
 mod player;
@@ -186,6 +187,7 @@ fn main() -> anyhow::Result<()> {
     let cfg = Config::load();
     plugins::reload(&cfg);
     show_indexing_progress(&ui);
+    openrage_app::gta6::names::use_configured_list(&cfg);
     let keys = load_keys().unwrap_or(None);
     let (ask, game_dir) = pick_game_dir(&cfg);
     let rdr2_ready = register_game_formats(game_dir.as_deref());

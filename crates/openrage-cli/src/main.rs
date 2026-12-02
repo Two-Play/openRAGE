@@ -130,6 +130,16 @@ fn run() -> Result<()> {
         };
         return cmd_rpf8(path, *list, checks);
     }
+    if let Command::Gta6Names { list, download, no_list, count, only } = &cli.command {
+        let opts = Gta6NamesOpts {
+            list: list.as_deref(),
+            download: *download,
+            no_list: *no_list,
+            count: *count,
+            only: only.as_deref(),
+        };
+        return cmd_gta6_names(&mut cfg, game_dir.as_deref(), &opts);
+    }
     // Managing plugins needs no game; previews and actions use it when there is one.
     if let Command::Plugin(cmd) = &cli.command
         && (game_dir.is_none()
@@ -189,6 +199,7 @@ fn run() -> Result<()> {
             _ => {}
         }
     }));
+    openrage_app::gta6::names::use_configured_list(&cfg);
 
     match cli.command {
         Command::Keys { .. }
@@ -196,6 +207,7 @@ fn run() -> Result<()> {
         | Command::Ttpf { .. }
         | Command::Rdr2Keys { .. }
         | Command::Rdr2Names { .. }
+        | Command::Gta6Names { .. }
         | Command::Licenses { .. } => {
             unreachable!()
         }
