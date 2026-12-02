@@ -98,21 +98,9 @@ pub const CODEWALKER_MAGIC_NOTICE: &str = "OpenRAGE ships no keys. This download
 /// Returns where it was saved.
 pub fn download_codewalker_magic() -> Result<PathBuf> {
     use sha2::{Digest, Sha256};
-    use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
     let path = crate::paths::downloaded_magic().context("no per-user config directory available")?;
-    // The system's certificate authorities (no bundled list).
-    let native = rustls_native_certs::load_native_certs();
-    let certs: Vec<Certificate<'static>> =
-        native.certs.iter().map(|c| Certificate::from_der(c.as_ref()).to_owned()).collect();
-    if certs.is_empty() {
-        bail!("no certificate authorities found on this system to check the download with");
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(60)))
-        .tls_config(TlsConfig::builder().root_certs(RootCerts::new_with_certs(&certs)).build())
-        .build()
-        .into();
+    let agent = crate::net::agent(std::time::Duration::from_secs(60))?;
     let data = agent
         .get(CODEWALKER_MAGIC_URL)
         .call()
