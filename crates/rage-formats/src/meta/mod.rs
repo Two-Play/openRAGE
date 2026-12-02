@@ -67,8 +67,10 @@ mod ty {
     pub const VEC3_PADDED: u8 = 0x31;
     /// RDR2: 4×4 float matrix.
     pub const MATRIX: u8 = 0x36;
-    /// RDR2: a 32-byte value of unknown layout (shown as bytes).
-    pub const OPAQUE32: u8 = 0x53;
+    /// An array of fixed length inside the structure: as many items as the
+    /// entry's key says, of the type of the array info before it, then the
+    /// count in use (u32). Without such an array info (RDR2): 32 bytes shown as bytes.
+    pub const FIXED_ARRAY: u8 = 0x53;
     /// RDR2: a map; the entry's key holds the key and value type indices.
     pub const MAP: u8 = 0x71;
     /// GTA VI: 2D vector, 3D vector without padding, 3×4 matrix.
@@ -79,8 +81,9 @@ mod ty {
     pub const HASH2: u8 = 0x4D;
     pub const HASH64: u8 = 0x4F;
     pub const SHORT_ENUM: u8 = 0x61;
+    /// GTA VI: an array with a 32-bit count: count, capacity (u32 each), pointer.
+    pub const ARRAY32: u8 = 0x5C;
     /// GTA VI: 16-byte values of unknown layout (shown as bytes).
-    pub const OPAQUE16: u8 = 0x5C;
     pub const OPAQUE16B: u8 = 0x67;
     /// GTA VI: pointer to a zero-ended string.
     pub const STRING_POINTER: u8 = 0x42;
@@ -333,12 +336,27 @@ struct Site<'a> {
     depth: usize,
 }
 
-/// The entry being read, the array info before it and the structure it belongs to.
+/// The entry being read, the array infos right before it (the last one
+/// describes its items; the one before that the items of those, when they
+/// are arrays too) and the structure it belongs to.
 #[derive(Clone, Copy)]
 struct EntryCtx<'a> {
     entry: &'a Entry,
-    array_info: &'a Entry,
+    array_infos: &'a [Entry],
     owner: &'a StructInfo,
+}
+
+/// The info of the items of an array, and the infos for arrays inside it.
+fn split_infos(infos: &[Entry]) -> (Entry, &[Entry]) {
+    match infos.split_last() {
+        Some((last, rest)) => (*last, rest),
+        None => (Entry::default(), &[]),
+    }
+}
+
+/// Whether entries of this type are arrays (16 bytes: where and how many).
+fn is_array(kind: u8) -> bool {
+    matches!(kind, ty::ARRAY | ty::ARRAY32)
 }
 
 /// Where an array is: its packed pointer, its item count, and the output level and depth.
@@ -360,7 +378,7 @@ struct ArrayItems {
     text: ItemText,
 }
 
-/// Four little-endian floats in 16 bytes.
+/// Little-endian floats (up to four), separated by commas.
 fn float4_text(b: &[u8]) -> String {
     b.as_chunks::<4>().0.iter().map(|c| xml::float(f32::from_le_bytes(*c))).collect::<Vec<_>>().join(", ")
 }
@@ -370,6 +388,7 @@ fn integer_items(kind: u8) -> Option<ArrayItems> {
         ty::UINT => (4, |b| u32::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::USHORT => (2, |b| u16::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::UBYTE => (1, |b| b[0].to_string()),
+        ty::BOOLEAN => (1, |b| (b[0] != 0).to_string()),
         ty::ULONG | ty::ULONG2 => (8, |b| u64::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::SINT => (4, |b| i32::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::SSHORT => (2, |b| i16::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
@@ -382,6 +401,9 @@ fn other_items(kind: u8) -> Option<ArrayItems> {
     let (size, columns, text): (usize, Option<usize>, ItemText) = match kind {
         ty::FLOAT => (4, Some(10), |b| xml::float(f32::from_le_bytes(b.try_into().unwrap_or_default()))),
         ty::FLOAT_XYZ | ty::FLOAT_XYZW => (16, None, float4_text),
+        ty::VEC3_PADDED => (16, None, |b| float4_text(&b[..12])),
+        ty::VEC3 => (12, None, float4_text),
+        ty::VEC2 => (8, None, float4_text),
         ty::HASH64 => (8, None, |b| hash64_text(u64::from_le_bytes(b.try_into().unwrap_or_default()))),
         ty::HASH | ty::HASH2 => (4, None, |b| names::value(u32::from_le_bytes(b.try_into().unwrap_or_default()))),
         _ => return None,
@@ -420,9 +442,55 @@ fn matrix_entry(w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<()
     Ok(())
 }
 
+/// Arrays kept in the structure itself: bytes, characters, or a fixed array.
+fn inline_array(w: &mut Writer, site: &Site, entry: &Entry, infos: &[Entry], ename: &str) -> Result<(), String> {
+    let len = entry.key as usize;
+    match entry.kind {
+        ty::ARRAY_OF_BYTES => {
+            let text = byte_array_text(site.data, site.at, len, split_infos(infos).0.kind)?;
+            w.text(site.level, ename, &text.join(" "));
+        }
+        ty::ARRAY_OF_CHARS => chars_entry(w, site, len, ename),
+        _ => fixed_array(w, site, len, infos.last(), ename)?,
+    }
+    Ok(())
+}
+
+/// The pointer and item count of an array: `ARRAY` is pointer, count (u16),
+/// capacity (u16); GTA VI's `ARRAY32` is count, capacity (u32 each), pointer.
+fn array_header(data: &[u8], at: usize, kind: u8) -> Result<(u64, usize), String> {
+    if kind == ty::ARRAY32 {
+        Ok((u64_at(data, at + 8)?, u32_at(data, at)? as usize))
+    } else {
+        Ok((u64_at(data, at)?, u16_at(data, at + 8)? as usize))
+    }
+}
+
+/// Writes the items of a number array.
+fn write_items(w: &mut Writer, level: usize, ename: &str, items: &ArrayItems, bytes: &[u8]) {
+    let v: Vec<String> = bytes.chunks_exact(items.size).map(items.text).collect();
+    match items.columns {
+        Some(columns) => w.raw_array(level, ename, &v, columns),
+        None => w.item_array(level, ename, &v),
+    }
+}
+
+/// An array of fixed length: `len` items, then the count in use;
+/// only the items in use are written. Without an array info of plain numbers,
+/// 32 bytes are written as bytes.
+fn fixed_array(w: &mut Writer, site: &Site, len: usize, info: Option<&Entry>, ename: &str) -> Result<(), String> {
+    let items = info.and_then(|i| array_items(i.kind)).filter(|_| len > 0);
+    let Some(items) = items else { return opaque_entry(w, site, ty::FIXED_ARRAY, ename) };
+    let Site { level, data, at, .. } = *site;
+    let used = (u32_at(data, at + len * items.size)? as usize).min(len);
+    let bytes = data.get(at..at + used * items.size).ok_or("array beyond its block")?;
+    write_items(w, level, ename, &items, bytes);
+    Ok(())
+}
+
 fn opaque_entry(w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<(), String> {
     let Site { level, data, at, .. } = *site;
-    let size = if kind == ty::OPAQUE32 { 32 } else { 16 };
+    let size = if kind == ty::FIXED_ARRAY { 32 } else { 16 };
     let b: Vec<String> =
         (0..size).map(|i| byte_at(data, at + i).map(|v| format!("{v:02X}"))).collect::<Result<_, _>>()?;
     w.raw_array(level, ename, &b, 16);
@@ -625,19 +693,12 @@ impl Meta {
     }
 
     fn entry(&self, w: &mut Writer, site: &Site, ctx: &EntryCtx, ename: &str) -> Result<(), String> {
-        let Site { level, data, at, .. } = *site;
-        let EntryCtx { entry, array_info, owner } = *ctx;
+        let EntryCtx { entry, array_infos, owner } = *ctx;
         match entry.kind {
-            ty::ARRAY => self.array_node(w, site, array_info, ename),
+            ty::ARRAY | ty::ARRAY32 => self.array_node(w, site, entry.kind, array_infos, ename),
             ty::MAP | ty::HASH_TABLE => self.map_node(w, site, entry, owner, ename),
-            ty::ARRAY_OF_BYTES => {
-                let text = byte_array_text(data, at, entry.key as usize, array_info.kind)?;
-                w.text(level, ename, &text.join(" "));
-                Ok(())
-            }
-            ty::ARRAY_OF_CHARS => {
-                chars_entry(w, site, entry.key as usize, ename);
-                Ok(())
+            ty::ARRAY_OF_BYTES | ty::ARRAY_OF_CHARS | ty::FIXED_ARRAY => {
+                inline_array(w, site, entry, array_infos, ename)
             }
             ty::CHAR_POINTER => self.char_pointer(w, site, ename),
             ty::STRING_POINTER => self.string_pointer(w, site, ename),
@@ -647,8 +708,17 @@ impl Meta {
         }
     }
 
+    /// A string: pointer, length (u16), capacity (u16). GTA VI keeps strings
+    /// of up to 15 bytes in the 16 bytes themselves: the last byte is then
+    /// `0x80` plus the length (elsewhere it is padding, 0).
     fn char_pointer(&self, w: &mut Writer, site: &Site, ename: &str) -> Result<(), String> {
         let Site { level, data, at, .. } = *site;
+        let last = data.get(at + 15).copied().unwrap_or_default();
+        if last & 0x80 != 0 && usize::from(last & 0x7F) < 16 {
+            let bytes = &data[at..at + usize::from(last & 0x7F)];
+            w.text(level, ename, &String::from_utf8_lossy(bytes));
+            return Ok(());
+        }
         let ptr = u64_at(data, at)?;
         let len = u16_at(data, at + 8)? as usize;
         let text = if ptr == 0 || len == 0 { String::new() } else { self.string(ptr, len)? };
@@ -732,7 +802,7 @@ impl Meta {
             ty::HASH | ty::HASH2 => w.string(level, ename, &names::value(u32_at(data, at)?)),
             ty::HASH64 => w.text(level, ename, &hash64_text(u64_at(data, at)?)),
             ty::MATRIX | ty::MATRIX34 => matrix_entry(w, site, kind, ename)?,
-            ty::OPAQUE32 | ty::OPAQUE16 | ty::OPAQUE16B => opaque_entry(w, site, kind, ename)?,
+            ty::OPAQUE16B => opaque_entry(w, site, kind, ename)?,
             other => return Err(format!("unexpected data type {other:#04x}")),
         }
         Ok(())
@@ -809,7 +879,7 @@ impl Meta {
     /// The size of a map value, which sets the stride of the pairs.
     fn map_value_size(&self, value_entry: &Entry) -> usize {
         match value_entry.kind {
-            ty::ARRAY => 16,
+            ty::ARRAY | ty::ARRAY32 => 16,
             ty::STRUCTURE => self.structs.get(&value_entry.key).map_or(8, |s| s.size),
             ty::INT_FLAGS1 if self.offset_shift == 20 => 1,
             ty::HASH | ty::HASH2 | ty::UINT | ty::SINT | ty::FLOAT | ty::INT_ENUM | ty::INT_FLAGS1 | ty::INT_FLAGS2 => {
@@ -837,7 +907,7 @@ impl Meta {
         if let Err(e) = self.entry(
             w,
             &site,
-            &EntryCtx { entry: &m.value_entry, array_info: &m.value_info, owner: m.owner },
+            &EntryCtx { entry: &m.value_entry, array_infos: std::slice::from_ref(&m.value_info), owner: m.owner },
             "Value",
         ) {
             w.error(m.level + 1, format!("map value: {e}"));
@@ -846,14 +916,45 @@ impl Meta {
         Ok(true)
     }
 
-    fn array_node(&self, w: &mut Writer, site: &Site, item: &Entry, ename: &str) -> Result<(), String> {
+    /// An array (`ARRAY` or `ARRAY32`) and its items.
+    fn array_node(&self, w: &mut Writer, site: &Site, kind: u8, infos: &[Entry], ename: &str) -> Result<(), String> {
         let Site { level, data, at, depth, .. } = *site;
-        let loc = ArrayRef { ptr: u64_at(data, at)?, count: u16_at(data, at + 8)? as usize, level, depth };
+        let (ptr, count) = array_header(data, at, kind)?;
+        let loc = ArrayRef { ptr, count, level, depth };
+        let (item, inner) = split_infos(infos);
         match item.kind {
-            ty::STRUCTURE => self.structure_array(w, &loc, item, ename),
+            ty::STRUCTURE => self.structure_array(w, &loc, &item, ename),
             ty::STRUCTURE_POINTER => self.structure_pointer_array(w, &loc, ename),
+            kind if is_array(kind) => self.array_array(w, &loc, kind, inner, ename),
+            ty::INT_ENUM | ty::INT_FLAGS1 | ty::INT_FLAGS2 => self.enum_array(w, &loc, &item, ename),
             kind => self.number_array(w, &loc, kind, ename),
         }
+    }
+
+    /// An array of arrays; each item is written as an `Item` array.
+    fn array_array(
+        &self,
+        w: &mut Writer,
+        loc: &ArrayRef,
+        kind: u8,
+        inner: &[Entry],
+        ename: &str,
+    ) -> Result<(), String> {
+        let ArrayRef { ptr, count, level, depth } = *loc;
+        if count == 0 {
+            w.empty(level, ename);
+            return Ok(());
+        }
+        let items = self.array(ptr, count, 16)?;
+        w.open(level, ename);
+        for i in 0..count {
+            let site = Site { level: level + 1, block_id: 0, data: &items, at: i * 16, depth: depth + 1 };
+            if let Err(e) = self.array_node(w, &site, kind, inner, "Item") {
+                w.error(level + 1, format!("Item: {e}"));
+            }
+        }
+        w.close(level, ename);
+        Ok(())
     }
 
     fn structure_array(&self, w: &mut Writer, loc: &ArrayRef, item: &Entry, ename: &str) -> Result<(), String> {
@@ -899,15 +1000,20 @@ impl Meta {
         Ok(())
     }
 
+    /// An array of enum values (32 bits each), written as their names.
+    fn enum_array(&self, w: &mut Writer, loc: &ArrayRef, item: &Entry, ename: &str) -> Result<(), String> {
+        let bytes = self.array(loc.ptr, loc.count, 4)?;
+        let v: Vec<String> =
+            bytes.as_chunks::<4>().0.iter().map(|b| self.enum_string(item, i32::from_le_bytes(*b))).collect();
+        w.item_array(loc.level, ename, &v);
+        Ok(())
+    }
+
     /// An array of plain numbers, hashes or vectors.
     fn number_array(&self, w: &mut Writer, loc: &ArrayRef, kind: u8, ename: &str) -> Result<(), String> {
         let Some(items) = array_items(kind) else { return Err(format!("unexpected array item type {kind:#04x}")) };
         let bytes = self.array(loc.ptr, loc.count, items.size)?;
-        let v: Vec<String> = bytes.chunks_exact(items.size).map(items.text).collect();
-        match items.columns {
-            Some(columns) => w.raw_array(loc.level, ename, &v, columns),
-            None => w.item_array(loc.level, ename, &v),
-        }
+        write_items(w, loc.level, ename, &items, &bytes);
         Ok(())
     }
 }

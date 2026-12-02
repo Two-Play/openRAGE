@@ -90,18 +90,20 @@ impl Meta {
     /// The entries of the structure `info` at `offset` of a block, at `inner`.
     fn node_entries(&self, w: &mut Writer, inner: usize, place: &Place, info: &StructInfo) {
         let &Place { block_id, block, offset, depth } = place;
-        let mut array_info = Entry::default();
+        // The array infos right before the current entry.
+        let mut infos: Vec<Entry> = Vec::new();
         for entry in &info.entries {
             if entry.name == ARRAYINFO {
-                array_info = *entry;
+                infos.push(*entry);
                 continue;
             }
             let ename = names::field(entry.name);
             let site = Site { level: inner, block_id, data: &block.data, at: offset + entry.offset, depth };
-            let ctx = EntryCtx { entry, array_info: &array_info, owner: info };
+            let ctx = EntryCtx { entry, array_infos: &infos, owner: info };
             if let Err(e) = self.entry(w, &site, &ctx, &ename) {
                 w.error(inner, format!("{ename}: {e}"));
             }
+            infos.clear();
         }
     }
 }

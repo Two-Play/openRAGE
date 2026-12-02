@@ -153,8 +153,8 @@ fn a_number_array_continues_in_the_next_block() {
 
 #[test]
 fn an_array_of_an_unsupported_item_type_is_an_error() {
-    let m = single(vec![entry("", 0, ty::BOOLEAN, 0), entry("tarr", 0, ty::ARRAY, 0)], vec![0; 16]);
-    assert_eq!(m.to_xml().1, ["tarr: unexpected array item type 0x01"]);
+    let m = single(vec![entry("", 0, ty::STRING_POINTER, 0), entry("tarr", 0, ty::ARRAY, 0)], vec![0; 16]);
+    assert_eq!(m.to_xml().1, ["tarr: unexpected array item type 0x42"]);
 }
 
 #[test]

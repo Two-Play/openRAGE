@@ -126,7 +126,7 @@ impl Psin<'_> {
     fn size_of(&self, m: &Member) -> Option<usize> {
         Some(match m.kind {
             0x01 | 0x10 | 0x11 | 0x60 | 0x63 => 1,
-            0x12 | 0x13 | 0x20 | 0x64 => 2,
+            0x12 | 0x13 | 0x20 | 0x61 | 0x64 => 2,
             0x14 | 0x15 | 0x21 | 0x4A | 0x4B | 0x4D | 0x62 | 0x65 => 4,
             0x07 | 0x08 | 0x16 | 0x17 | 0x30 | 0x42 | 0x4F | 0x68 => 8,
             0x32 => 12,
@@ -232,7 +232,7 @@ impl Psin<'_> {
             0x30 | 0x32 | 0x31 | 0x33 | 0x34 | 0x35 | 0x0C | 0x0D | 0x36 => {
                 self.float_value(w, level, name, m.kind, at)
             }
-            0x60 | 0x63 | 0x64 | 0x62 | 0x65 | 0x68 => self.enumeration(w, level, name, m, at),
+            0x60 | 0x61 | 0x63 | 0x64 | 0x62 | 0x65 | 0x68 => self.enumeration(w, level, name, m, at),
             0x05 | 0x07 => self.struct_value(w, level, name, m, at, open),
             0x42 | 0x44 | 0x40 => self.text_value(w, level, name, m, at),
             0x50 | 0x53 | 0x54 | 0x5C | 0x52 => self.array(w, level, name, m, members, at, open),
@@ -389,7 +389,7 @@ impl Psin<'_> {
         let d = self.data;
         let raw = match m.kind {
             0x60 | 0x63 => d.get(at).map(|b| i64::from(*b)),
-            0x64 => d.u16_at(at).map(i64::from),
+            0x61 | 0x64 => d.u16_at(at).map(i64::from),
             0x62 => d.u32_at(at).map(|v| i64::from(v as i32)),
             0x65 => d.u32_at(at).map(i64::from),
             _ => d.u64_at(at).map(|v| v as i64),
