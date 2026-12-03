@@ -379,7 +379,9 @@ fn debug_scene_ready(path: &str) {
 fn debug_final_snapshot(ui: &AppWindow, path: String) {
     let weak = ui.as_weak();
     // An outfit loading in the background needs a few more seconds.
-    let wait = if std::env::var("OPENRAGE_OUTFIT").is_ok() { 30 } else { 2 };
+    // `OPENRAGE_FINAL_WAIT=<seconds>`: for windows that open slowly.
+    let asked = std::env::var("OPENRAGE_FINAL_WAIT").ok().and_then(|s| s.parse().ok());
+    let wait = asked.unwrap_or(if std::env::var("OPENRAGE_OUTFIT").is_ok() { 30 } else { 2 });
     slint::Timer::single_shot(Duration::from_secs(wait), move || {
         let Some(ui) = weak.upgrade() else { return };
         match front_window_snapshot(&ui) {

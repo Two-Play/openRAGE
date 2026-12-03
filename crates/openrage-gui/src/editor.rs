@@ -20,6 +20,8 @@ pub const TAB_HIDDEN: char = '\u{a0}';
 const SCRIPT: &str = "script";
 /// `Document::converted` value of Red Dead Redemption 2 text tables.
 const RDR2_TEXT: &str = "RDR2 text table";
+/// What a GTA VI file holds, as a list.
+const LISTING: &str = "list of contents";
 
 /// A file loaded for editing.
 pub struct Document {
@@ -125,6 +127,23 @@ impl Document {
             tab_mark: false,
             locked_reason: "Disassembled from the compiled script for reading; scripts cannot be edited here.".into(),
             converted: Some(SCRIPT.into()),
+            table: None,
+            placement: None,
+        }
+    }
+
+    /// A read-only list of what a GTA VI file holds (see `openrage_app::gta6::facts`).
+    pub fn listing(vpath: String, text: String) -> Self {
+        let name = format!("{} (contents)", vpath.rsplit('/').next().unwrap_or(&vpath));
+        Self {
+            vpath,
+            name,
+            text,
+            crlf: false,
+            bom: false,
+            tab_mark: false,
+            locked_reason: "A list of what the file holds, for reading; the file itself is not text.".into(),
+            converted: Some(LISTING.into()),
             table: None,
             placement: None,
         }
@@ -425,6 +444,9 @@ fn status_line(doc: &Document) -> String {
     if let Some(format) = &doc.converted {
         if format == SCRIPT {
             return format!("{lines} lines · script disassembly");
+        }
+        if format == LISTING {
+            return format!("{lines} lines · {LISTING}, read-only");
         }
         if format == RDR2_TEXT {
             return format!("{lines} lines · {RDR2_TEXT}, read-only");

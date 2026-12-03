@@ -68,7 +68,8 @@ fn check_clip6_animation(a: &clip::Animation) -> Result<(usize, usize)> {
 /// Clips, animations, tracks, values checked and bad values of one GTA VI clip dictionary.
 fn check_clip6((rpf, i): &Clip6File) -> Result<[usize; 5]> {
     let (system, graphics) = openrage_app::rpf9::resource(rpf, *i)?;
-    let dict = rage_formats::clip6::parse(&rage_resource::Resource { version: 0, system, graphics })?;
+    let dict =
+        openrage_app::anim::rpf9_clip_dictionary(rpf, &rage_resource::Resource { version: 0, system, graphics })?;
     let (mut tracks, mut values, mut bad) = (0, 0, 0);
     for a in &dict.animations {
         tracks += a.tracks.len();

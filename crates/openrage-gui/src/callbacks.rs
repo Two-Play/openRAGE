@@ -229,7 +229,13 @@ fn open_document_row(ui: &AppWindow, i: i32) -> bool {
         open_script_view(ui, vpath);
         return true;
     }
-    false
+    // GTA VI files that are shown as a list of what they hold.
+    let listed = row_vpath_if(i, |item| {
+        matches!(item.kind, ItemKind::File | ItemKind::Resource)
+            && item.mark != Some(Mark::Removed)
+            && openrage_app::gta6::facts::is_listed(&item.name.to_ascii_lowercase())
+    });
+    listed.is_some_and(|vpath| docs::open_contents_list(ui, &vpath))
 }
 
 fn open_video_row(ui: &AppWindow, i: i32) -> bool {
@@ -275,6 +281,12 @@ fn open_clip_dictionary_row(ui: &AppWindow, i: i32) -> bool {
     select_row_if_other(ui, i);
     if let Some((model, ycd)) = with_app(|a| Some((a.suggestions.first()?.clone(), a.suggest_ycd.clone()))) {
         open_model_with_animation(ui, model, ycd);
+    } else if with_app(|a| a.suggest_pending) {
+        // Opens once the models are found.
+        with_app(|a| a.play_when_ready = true);
+        ui.set_status("Looking for a model to play the animation on…".into());
+    } else {
+        model_ui::clip_dictionary_without_model(ui);
     }
     true
 }
@@ -468,6 +480,20 @@ fn wire_settings(ui: &AppWindow) {
     ui.on_accent_chosen(move |mode, color| {
         accent::set(mode, color);
         with_app(|a| a.cfg.accent = Some(accent::to_setting(mode, color)));
+        if let Some(ui) = w.upgrade() {
+            save_settings(&ui);
+            accent::apply(&ui);
+        }
+        viewer::set_accent();
+        player::set_accent();
+        editor::set_accent();
+        xmlview::set_accent();
+        history::set_accent();
+    });
+    let w = ui.as_weak();
+    ui.on_icon_style_chosen(move |colourful| {
+        accent::set_colour_icons(colourful);
+        with_app(|a| a.cfg.icon_style = Some(accent::icon_style(colourful).to_owned()));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);

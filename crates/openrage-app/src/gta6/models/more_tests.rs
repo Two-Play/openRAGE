@@ -219,3 +219,190 @@ fn base_skeletons_are_kept_once_read_but_a_failed_read_is_tried_again() {
     assert!(remembered(&cache, other, found).is_empty());
     assert_eq!(calls.get(), 2);
 }
+
+#[test]
+fn an_animals_parts_are_its_body_then_its_head_without_fur_and_finer_copies() {
+    let hits = [
+        ("crm_coyote_m_00_teeth_00.#dd", "c/teeth"),
+        ("crm_coyote_m_00_head_00.#dd", "c/head"),
+        ("crm_coyote_m_00_body_00+hi.#dd", "c/body+hi"),
+        ("crm_coyote_m_00_fur_body_00.#dd", "c/fur"),
+        ("CRM_Coyote_M_00_Body_00.#dd", "c/body"),
+        ("crm_coyote_m_00.#ft", "f/skeleton"),
+        ("crm_coyote_m_001_body_00.#dd", "c/other"),
+    ];
+    assert_eq!(part_query("crm_coyote_m_00.#ft"), ("crm_coyote_m_00_".to_owned(), MAX_ANIMAL_PARTS));
+    assert_eq!(pick_parts(hits.into_iter(), "crm_coyote_m_00.#ft", 3), ["c/body", "c/head", "c/teeth"]);
+    assert_eq!(pick_parts(hits.into_iter(), "crm_coyote_m_00.#ft", 1), ["c/body"]);
+}
+
+#[test]
+fn a_persons_parts_are_whole_clothes_of_their_sex() {
+    let hits = [
+        ("fullbodyscuba_mr1_000_compression_ws00_cull_00.#dd", "f/cut"),
+        ("fullbodyoveralls_mr1_001_regular_ws00_full.#dd", "f/overalls"),
+        ("fullbodyoveralls_mr1_001_regular_ws00_full.#dd", "update/f/overalls"),
+        ("fullbodyoveralls_mr1_001_regular_ws00_full+hi.#dd", "f/overalls+hi"),
+        ("fullbodyromper_fr1_000_compression_ws00_full.#dd", "f/romper"),
+        ("shirtcasual_mr1_000_regular_ws00_full.#dd", "s/shirt"),
+        ("fullbodyboilersuit_mr1_000_regular_ws00_full.#dd", "f/boilersuit"),
+    ];
+    assert_eq!(part_query("ambient_malebody_upper.#ft").0, "fullbody");
+    assert_eq!(pick_parts(hits.into_iter(), "ambient_malebody.#ft", 9), ["f/boilersuit", "f/overalls"]);
+    assert_eq!(pick_parts(hits.into_iter(), "ambient_femalebody_upper.#ft", 9), ["f/romper"]);
+}
+
+#[test]
+fn only_whole_people_and_animals_have_a_body_to_put_together() {
+    for name in ["ambient_malebody.#ft", "Ambient_FemaleBody.#ft", "crm_coyote_m_00.#ft", "crb_eagle_bald_m_00.#ft"] {
+        assert!(has_body(name), "{name}");
+    }
+    for name in ["ambient_malebody_upper.#ft", "ambient_kidbody.#ft", "ambient_femalexxl.#ft"] {
+        assert!(!has_body(name), "{name}");
+        assert!(body_parts(Path::new("/no/game"), name).is_empty());
+    }
+    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft").is_none());
+    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft")).is_none());
+}
+
+#[test]
+fn a_persons_body_is_head_hands_feet_and_clothes_of_their_sex() {
+    let parts = person_parts("fr1");
+    assert!(parts.iter().all(|name| name.contains("_fr1_") && name.ends_with(".#dd")));
+    assert_eq!(parts[0], "head_fr1_cau_000_m_full.#dd");
+    assert_eq!(parts[3], "hand_fr1_000_nude_cull.#dd");
+}
+
+#[test]
+fn an_animals_body_is_its_default_parts() {
+    let stem = "crm_dog_maltese_m_00";
+    for part in ["body_00", "head_00", "eye_00", "teeth_00", "upper_tail_00"] {
+        assert!(is_default_animal_part(&format!("{stem}_{part}.#dd"), stem), "{part}");
+    }
+    let others = [
+        "body_00+hi",
+        "fur_body_long_00",
+        "generic_harness_00",
+        "collar_03_badgroom",
+        "hat_00",
+        "body_03_corpse_roadkill",
+        "eye_10_css_mmghh_02",
+    ];
+    for part in others {
+        assert!(!is_default_animal_part(&format!("{stem}_{part}.#dd"), stem), "{part}");
+    }
+    assert!(!is_default_animal_part("crm_dog_maltese_m_001_body_00.#dd", stem));
+    assert!(!is_default_animal_part("crm_dog_maltese_m_00.#ft", stem));
+}
+
+/// A body with a left calf below the spine.
+fn body_with_calf() -> Skeleton {
+    let mut skeleton = body();
+    skeleton.bones.push(plain("SKEL_L_Calf", 1, [0.2, 0.0, -1.5]));
+    skeleton
+}
+
+#[test]
+fn a_garments_bones_hang_from_the_bodys_bone_they_are_named_after() {
+    let skeleton = body_with_calf();
+    let places = garment_bones(&skeleton);
+    let at = |name: &str| places.get(&rage_core::hash::joaat(name)).copied();
+    assert_eq!(at("GM_L01_L_Calf02_CB"), Some(3));
+    assert_eq!(at("GM_CULL_L_Knee"), Some(3));
+    assert_eq!(at("GM_U02_L_Calf01_O"), Some(3));
+    // No such bone in this body, and names outside the scheme.
+    assert_eq!(at("GM_L01_R_Calf02_CB"), None);
+    assert_eq!(at("GM_L01_C_Pelvis_CF"), None);
+    assert_eq!(at("GM_Cape"), None);
+}
+
+#[test]
+fn a_garments_loose_bone_keeps_its_place_below_the_bone_it_is_named_after() {
+    // The file gives it no parent, and its place from the calf.
+    let own = Skeleton { bones: vec![plain("GM_L01_L_Calf02_CB", -1, [0.4, 0.0, 0.0])] };
+    let mesh = Mesh { bone_indices: vec![[0, 0, 0, 0]], ..Default::default() };
+    let mut drawables =
+        vec![("suit".to_owned(), Drawable { meshes: vec![mesh], skeleton: Some(own), ..Default::default() })];
+    let mut skeleton = body_with_calf();
+    bind_to(&mut skeleton, &mut drawables);
+    let bone = &skeleton.bones[4];
+    assert_eq!((bone.name.as_str(), bone.parent, bone.translation), ("GM_L01_L_Calf02_CB", 3, [0.4, 0.0, 0.0]));
+    assert_eq!(drawables[0].1.meshes[0].bone_indices, [[4; 4]]);
+}
+
+#[test]
+fn a_garments_bone_that_no_file_has_moves_with_the_bodys_bone() {
+    let mesh = Mesh {
+        positions: vec![[0.0, 0.0, 1.0]],
+        bone_hashes: vec![rage_core::hash::joaat("GM_SRFL_L_Calf01_I")],
+        bone_indices: vec![[0, 0, 0, 0]],
+        bone_weights: vec![[1.0, 0.0, 0.0, 0.0]],
+        ..Default::default()
+    };
+    let mut drawables = vec![("suit".to_owned(), Drawable { meshes: vec![mesh], ..Default::default() })];
+    let mut skeleton = body_with_calf();
+    bind_to(&mut skeleton, &mut drawables);
+    // Not the spine, which is nearest to the vertex.
+    assert_eq!(drawables[0].1.meshes[0].bone_indices, [[3; 4]]);
+}
+
+#[test]
+fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
+    use rage_formats::drawable::Shader;
+    let shader = |textures: &[&str]| Shader {
+        name_hash: 1,
+        textures: textures.iter().map(|t| (*t).to_owned()).collect(),
+        samplers: textures.iter().map(|t| (DIFFUSE_TEX, (*t).to_owned())).chain([(7, "normal".to_owned())]).collect(),
+    };
+    let part = |name: &str, textures: &[&str]| {
+        (name.to_owned(), Drawable { shaders: vec![shader(textures)], ..Default::default() })
+    };
+    let mut drawables = vec![
+        part("hand_mr1_000_nude_cull 0", &["00000000000000aa"]),
+        part("head_mr1_cau_000_m_eyes_full 0", &["00000000000000bb"]),
+        part("fullbodysport_mr1_000_slim_ws00_full 0", &[]),
+    ];
+    // Only the eyes' texture is stored.
+    let stand_ins = colour_in(&mut drawables, &|name| name == "00000000000000bb", &|_| None);
+    let names: Vec<&str> = stand_ins.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["skin (stand-in)", "cloth (stand-in)"]);
+    assert_eq!(stand_ins[0].to_rgba().map(|p| p[..4].to_vec()), Some(vec![196, 152, 124, 255]));
+    let shaders: Vec<&Shader> = drawables.iter().map(|(_, d)| &d.shaders[0]).collect();
+    assert_eq!(shaders[0].textures, ["skin (stand-in)"]);
+    assert_eq!(shaders[0].samplers, [(DIFFUSE_TEX, "skin (stand-in)".to_owned()), (7, "normal".to_owned())]);
+    assert_eq!(shaders[1].textures, ["00000000000000bb"]);
+    assert_eq!(shaders[2].textures, ["cloth (stand-in)"]);
+    // Nothing to stand in for: no textures.
+    assert!(colour_in(&mut drawables[1..2], &|_| true, &|_| None).is_empty());
+}
+
+#[test]
+fn skin_wears_what_the_kits_have_for_its_part() {
+    use rage_formats::drawable::Shader;
+    let part = |name: &str| {
+        let shader = Shader { name_hash: 1, textures: vec!["placeholder".to_owned()], samplers: Vec::new() };
+        (name.to_owned(), Drawable { shaders: vec![shader], ..Default::default() })
+    };
+    let mut drawables = vec![
+        part("head_mr1_cau_000_m_full 0"),
+        part("hand_mr1_000_nude_cull 0"),
+        part("feet_mr1_000_nude_cull 0"),
+        part("fullbodysport_mr1_000_slim_ws00_full 0"),
+    ];
+    let skin = |part: &str| match part {
+        "head_mr1_cau_000_m_full" => Some(Skin::Texture(0xAB)),
+        "hand_mr1_000_nude_cull" => Some(Skin::Colour(0xCD, [1, 2, 3])),
+        // A kit's picture for clothes is not used.
+        "fullbodysport_mr1_000_slim_ws00_full" => Some(Skin::Texture(0xEF)),
+        _ => None,
+    };
+    let plain = colour_in(&mut drawables, &|_| false, &skin);
+    let worn: Vec<&str> = drawables.iter().map(|(_, d)| d.shaders[0].textures[0].as_str()).collect();
+    let hand = "00000000000000cd (average colour)";
+    assert_eq!(worn, ["00000000000000ab", hand, "skin (stand-in)", "cloth (stand-in)"]);
+    assert_eq!(drawables[0].1.shaders[0].samplers, [(DIFFUSE_TEX, "00000000000000ab".to_owned())]);
+    // The pools' texture is not among the plain ones.
+    let names: Vec<&str> = plain.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, [hand, "skin (stand-in)", "cloth (stand-in)"]);
+    assert_eq!(plain[0].to_rgba().map(|p| p[..4].to_vec()), Some(vec![1, 2, 3, 255]));
+}

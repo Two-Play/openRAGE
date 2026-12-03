@@ -269,7 +269,7 @@ component FormatIcon inherits Rectangle {
         width: 100%;
         height: 100%;
         source: Icons.get(root.name);
-        colorize: root.tint;
+        colorize: Icons.coloured(root.name) ? transparent : root.tint;
         image-rendering: smooth;
     }
     if root.container: Rectangle {
@@ -522,7 +522,7 @@ component FileItem inherits Rectangle {
                 height: root.tile-icon;
                 name: item.icon;
                 tint: selected && focused ? Theme.selection-text : item.tint;
-                container: item.can-open && item.icon != "folder" && item.icon != "archive";
+                container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
                 Tooltip {
                     text: @markdown("\{item.name + " · " + item.kind}");
                 }
@@ -560,9 +560,9 @@ component FileItem inherits Rectangle {
             y: (parent.height - self.height) / 2;
             name: item.icon;
             tint: selected && focused ? Theme.selection-text : item.tint;
-            container: item.can-open && item.icon != "folder" && item.icon != "archive";
+            container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
             Tooltip {
-                text: @markdown("\{item.can-open && item.icon != "folder" && item.icon != "archive" ? @tr("Contains files — double-click to open") : item.kind}");
+                text: @markdown("\{item.can-open && !Icons.folder(item.icon) && item.icon != "archive" ? @tr("Contains files — double-click to open") : item.kind}");
             }
         }
         HorizontalLayout {
@@ -1483,6 +1483,8 @@ export component AppWindow inherits Window {
     callback view-mode-changed(int);
     // Text size (View → Text size, saved as `text_size`).
     callback text-scale-chosen(float);
+    // The file icons (View menu, saved as `icon_style`): colourful or line drawings.
+    callback icon-style-chosen(bool);
     // Search and filter fields, folded into a button until used.
     in-out property <bool> search-open;
     in-out property <string> search-text;
@@ -1880,6 +1882,17 @@ export component AppWindow inherits Window {
                 icon: @image-url("icons/menu/view-large.svg");
                 shortcut: @keys(Control + "3");
                 activated => { root.set-view(2); }
+            }
+            Menu {
+                title: @tr("File icons");
+                MenuItem {
+                    title: (Theme.colour-icons ? "✓ " : "") + @tr("Colourful");
+                    activated => { root.icon-style-chosen(true); }
+                }
+                MenuItem {
+                    title: (!Theme.colour-icons ? "✓ " : "") + @tr("Line drawings");
+                    activated => { root.icon-style-chosen(false); }
+                }
             }
             Menu {
                 title: @tr("Text size");
@@ -4150,6 +4163,25 @@ export component AppWindow inherits Window {
                                 text: @tr("Large icons");
                                 primary: root.view-mode == 2;
                                 clicked => { root.set-view(2); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("File icons");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("Colourful");
+                                primary: Theme.colour-icons;
+                                clicked => { root.icon-style-chosen(true); }
+                            }
+                            Button {
+                                text: @tr("Line drawings");
+                                primary: !Theme.colour-icons;
+                                clicked => { root.icon-style-chosen(false); }
                             }
                         }
                     }

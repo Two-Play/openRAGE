@@ -809,7 +809,7 @@ fn anim_search(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, text: 
     // A full path (from "Copy path") opens directly: RDR2 has no search index.
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
-    let found = if text.contains('/') && (lower.ends_with(".ycd") || lower.ends_with(".#cd")) {
+    let found = if text.contains('/') && (lower.ends_with(".ycd") || crate::model_ui::is_gta6_clips(&lower)) {
         vec![text.to_owned()]
     } else {
         let gta6 = crate::with_app(|a| a.game_dir.as_deref().is_some_and(openrage_app::detect::is_gta6_dir));

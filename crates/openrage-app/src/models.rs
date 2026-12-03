@@ -624,11 +624,25 @@ fn is_wheel_variant(bone: &str) -> bool {
 }
 
 /// File extensions of models: GTA V and RDR2 (drawables, fragments, dictionaries,
-/// particles, collisions), GTA IV, and GTA VI (`#dr`, `#ft`, `#dd`, `#bn`, `#nv`).
+/// particles, collisions), GTA IV, and GTA VI (`#dr`, `#ft`, `#dd`, `#bn`, `#nv`, and the ray-tracing
+/// structures of models, see [`GTA6_BVH`]).
 const MODEL_EXTENSIONS: &[&str] = &[
     ".ydr", ".yft", ".ydd", ".ypt", ".ybn", ".wdr", ".wdd", ".wft", ".wbn", ".wbd", ".#dr", ".#ft", ".#dd", ".#bn",
-    ".#nv",
+    ".#nv", ".#bdr", ".#bft", ".#bdd",
 ];
+
+/// GTA VI's ray-tracing structures (the `…_bvh4` archives) and the kind of model each is built
+/// for. Such a file has the tree over its model's triangles, which is not read; it is shown as
+/// that model, the file of the same name.
+const GTA6_BVH: &[(&str, &str)] = &[(".#bdr", ".#dr"), (".#bft", ".#ft"), (".#bdd", ".#dd")];
+
+/// The name of the model a GTA VI ray-tracing structure belongs to (`house.#bdr` → `house.#dr`),
+/// or `None` for any other file.
+pub fn gta6_bvh_model(name: &str) -> Option<String> {
+    let lower = name.to_ascii_lowercase();
+    let (bvh, model) = GTA6_BVH.iter().find(|(bvh, _)| lower.ends_with(bvh))?;
+    Some(format!("{}{model}", &name[..name.len() - bvh.len()]))
+}
 
 pub fn is_model(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
@@ -833,15 +847,39 @@ fn gta6_nav_mesh(rpf: &rage_rpf::Rpf9, i: usize) -> Result<LoadedModel> {
 /// A GTA VI model: a collision (`.#bn`), a nav mesh (`.#nv`) or a drawable.
 fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Result<LoadedModel> {
     let lower = vpath.to_ascii_lowercase();
+    if let Some(model) = gta6_bvh_model(vpath.rsplit('/').next().unwrap_or(vpath)) {
+        let Some(found) = crate::cutscene::find_file(game_dir, &model) else {
+            bail!(
+                "this is the ray-tracing structure of {model}, which was not found (files without a name cannot \
+                 be matched, and the search index must be built)"
+            )
+        };
+        return load_model(game_dir, None, &found);
+    }
     if lower.ends_with(".#bn") {
         return gta6_collision(rpf, i);
     }
     if lower.ends_with(".#nv") {
         return gta6_nav_mesh(rpf, i);
     }
+    // A base skeleton has no body of its own: show the person or animal.
+    if let Some(whole) = crate::gta6_models::assemble(game_dir, vpath) {
+        let textures = crate::gta6_textures::for_drawables(game_dir, &whole.drawables);
+        let mut model = LoadedModel::from_drawables(whole.drawables);
+        model.skeleton = Some(whole.skeleton);
+        if let Some(textures) = textures {
+            model.add_textures("texture pools".to_owned(), textures);
+        }
+        if !whole.stand_ins.is_empty() {
+            let stand_ins = crate::gta6_textures::dictionary(whole.stand_ins);
+            model.add_textures(PLAIN_COLOURS.to_owned(), stand_ins);
+        }
+        return Ok(model);
+    }
     let mut drawables = crate::gta6_models::load(rpf, i)?;
-    let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
+    let plain = crate::gta6_models::wear_skin(game_dir, name, &mut drawables);
+    let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
     // A dictionary's drawables have skeletons of their own.
     let worn_on = crate::gta6_models::bind(game_dir, name, &mut drawables);
     let skeleton = worn_on.or_else(|| match drawables.as_slice() {
@@ -853,8 +891,14 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     if let Some(textures) = textures {
         model.add_textures("texture pools".to_owned(), textures);
     }
+    if !plain.is_empty() {
+        model.add_textures(PLAIN_COLOURS.to_owned(), crate::gta6_textures::dictionary(plain));
+    }
     Ok(model)
 }
+
+/// What the textures are called that stand for a colour without a picture.
+const PLAIN_COLOURS: &str = "plain colours where the game has no picture";
 
 /// The file of a GTA V model being loaded.
 struct Gta5File<'a> {
@@ -2272,6 +2316,16 @@ mod unit;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gta6_ray_tracing_structures_name_their_model() {
+        assert_eq!(gta6_bvh_model("House_01.#bdr").as_deref(), Some("House_01.#dr"));
+        assert_eq!(gta6_bvh_model("door.#BFT").as_deref(), Some("door.#ft"));
+        assert_eq!(gta6_bvh_model("lod_children.#bdd").as_deref(), Some("lod_children.#dd"));
+        assert_eq!(gta6_bvh_model("House_01.#dr"), None);
+        assert_eq!(gta6_bvh_model("bdr"), None);
+        assert!(is_model("a.#bdr") && is_model("a.#bft") && is_model("a.#bdd"));
+    }
 
     #[test]
     fn ped_textures() {

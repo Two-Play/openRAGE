@@ -29,7 +29,7 @@ fn an_archive_folder_shows_the_archive_it_is_in() {
     let s = game_folder();
     let l = listed(&s, "common.rpf/data");
     let (title, path, meta, icon) = info(&l);
-    assert_eq!((title.as_str(), path.as_str(), icon.0), ("data", "common.rpf/data", "folder"));
+    assert_eq!((title.as_str(), path.as_str(), icon.0), ("data", "common.rpf/data", "folder-data"));
     let rows = rows_of(&meta);
     assert_eq!(rows[0], ("Type", "Inside an archive"));
     assert_eq!(rows[1].0, "Archive");
