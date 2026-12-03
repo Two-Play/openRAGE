@@ -309,3 +309,44 @@ fn clip_names_are_read_from_a_pointer_or_in_place() {
     assert_eq!(clip_name(&m.res(), BASE).unwrap(), "in_place");
     assert!(clip_name(&Resource { version: 0, system: vec![0; 4], graphics: vec![] }, BASE).is_err());
 }
+
+/// An animation dictionary (`.#ad`): the animations in the root's own buckets, each with a path.
+fn animation_dictionary(anims: &[(AnimSpec, &str)]) -> Img {
+    let mut m = Img(vec![0; 0x2000]);
+    m.ptr(0x38, 0x100);
+    m.put(0x100, b"test\0");
+    m.ptr(0x48, 0x260);
+    m.u16(0x50, anims.len() as u16);
+    for (k, (a, path)) in anims.iter().enumerate() {
+        put_animation(&mut m, k, a);
+        m.ptr(0x260 + k * 8, 0x280 + k * 0x20);
+        m.ptr(0x280 + k * 0x20 + 8, animation_at(k));
+        if !path.is_empty() {
+            m.ptr(animation_at(k) + 0x30, animation_at(k) + 0x180);
+            m.put(animation_at(k) + 0x180, path.as_bytes());
+        }
+    }
+    m
+}
+
+#[test]
+fn an_animation_dictionary_gives_each_animation_as_a_clip_named_after_its_path() {
+    let m = animation_dictionary(&[(anim("b", 9, 2.0), "pack:/walk@loop.anim"), (anim("a", 5, 1.0), "")]);
+    let dict = parse_animations(&m.res()).unwrap();
+    let names: Vec<&str> = dict.clips.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["animation_0001", "walk@loop"]);
+    assert_eq!(dict.animations.len(), 2);
+    let walk = &dict.clips[1];
+    assert!(!walk.sequential);
+    assert_eq!((walk.parts[0].start, walk.parts[0].end, walk.parts[0].rate), (0.0, 2.0, 1.0));
+    assert_eq!(dict.animations[walk.parts[0].animation].frames, 9);
+}
+
+#[test]
+fn an_animation_dictionary_without_animations_is_refused() {
+    let m = animation_dictionary(&[]);
+    assert_eq!(
+        parse_animations(&m.res()).unwrap_err().to_string(),
+        bad("an animation dictionary without animations").to_string()
+    );
+}

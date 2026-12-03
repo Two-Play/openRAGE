@@ -230,6 +230,39 @@ pub fn parse(res: &Resource) -> Result<ClipDictionary, ResourceError> {
     Ok(out)
 }
 
+/// Parses an animation dictionary (`.#ad`): the animations a clip dictionary
+/// of another file plays. Each is shown as a clip of its own, named after
+/// the animation's path (`pack:/name.anim`), in full length.
+pub fn parse_animations(res: &Resource) -> Result<ClipDictionary, ResourceError> {
+    let root = Resource::ROOT;
+    check_dictionary(res)?;
+    let mut out = ClipDictionary::default();
+    let mut seen = HashSet::new();
+    for at in map_objects(res, res.u64(root + 0x48)?, u64::from(res.u16(root + 0x50)?))? {
+        if !seen.insert(at) {
+            continue;
+        }
+        let animation = read_animation(res, at)?;
+        let part = ClipPart { animation: out.animations.len(), start: 0.0, end: animation.duration, rate: 1.0 };
+        let name = animation_name(res, at).unwrap_or_else(|| format!("animation_{:04}", out.animations.len()));
+        out.animations.push(animation);
+        out.clips.push(Clip { name, parts: vec![part], sequential: false });
+    }
+    if out.clips.is_empty() {
+        return Err(bad("an animation dictionary without animations"));
+    }
+    out.clips.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(out)
+}
+
+/// The name of an animation: its path at `0x30` without the mount and `.anim`.
+fn animation_name(res: &Resource, at: u64) -> Option<String> {
+    let path = res.string(res.u64(at + 0x30).ok()?).ok()?;
+    let name = path.rsplit_once('/').map_or(path.as_str(), |(_, name)| name);
+    let name = name.strip_suffix(".anim").unwrap_or(name);
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
 fn check_dictionary(res: &Resource) -> Result<(), ResourceError> {
     let root = Resource::ROOT;
     if res.u64(root)? != 0 || res.string(res.u64(root + 0x38)?)?.is_empty() {

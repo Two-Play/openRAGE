@@ -10,7 +10,7 @@ pub(super) fn entry(name: &str, offset: usize, kind: u8, key: u32) -> Entry {
 }
 
 pub(super) fn info(entries: Vec<Entry>) -> StructInfo {
-    StructInfo { size: 0x40, entries }
+    StructInfo { size: 0x40, align: 1, entries }
 }
 
 pub(super) fn ptr(block: u64, offset: u64) -> u64 {

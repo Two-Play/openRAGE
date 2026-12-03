@@ -165,6 +165,14 @@ fn render_model(
 }
 
 pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    if openrage_app::anim::is_motion_dictionary(path) {
+        let dict = openrage_app::anim::load_motions(game_dir, path)?;
+        outln!("{}: {} motions", dict.name, dict.motions.len());
+        for m in &dict.motions {
+            outln!("  {:<40} {:>6.2}s  {:08x}", m.name, m.duration, m.hash);
+        }
+        return Ok(());
+    }
     let dict = openrage_app::anim::load_clips(game_dir, keys, path)?;
     outln!("{} clips, {} animations", dict.clips.len(), dict.animations.len());
     for c in &dict.clips {
@@ -518,11 +526,39 @@ fn ysc_text(rpf: &Rpf7, id: EntryId, strings: bool) -> Result<String> {
     })
 }
 
+/// A GTA VI particle dictionary (`.#pt`): its rules by name, and the hashes of what it uses.
+fn gta6_particles(rpf: &rage_rpf::Rpf9, i: usize) -> Result<()> {
+    let (system, graphics) = openrage_app::rpf9::resource(rpf, i)?;
+    let p = rage_formats::pt6::parse(&rage_resource::Resource { version: 0, system, graphics })?;
+    outln!(
+        "{}: {} effects, {} emitters, {} particle rules, {} models, {} samplers",
+        p.name,
+        p.effects.len(),
+        p.emitters.len(),
+        p.particles.len(),
+        p.models.len(),
+        p.samplers.len()
+    );
+    for (title, names) in [("effects", &p.effects), ("emitters", &p.emitters), ("particle rules", &p.particles)] {
+        outln!("{title}:");
+        for name in names {
+            outln!("  {name}");
+        }
+    }
+    for e in &p.errors {
+        outln!("unreadable: {e}");
+    }
+    Ok(())
+}
+
 pub(crate) fn cmd_particles(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     if path.to_ascii_lowercase().ends_with(".wpfl") {
         return gta4_particles(game_dir, path);
     }
     let (node, _) = rage_mods::resolve(game_dir, path, keys)?;
+    if let Node::Rpf9File(rpf, i) = &node {
+        return gta6_particles(rpf, *i);
+    }
     let Node::ArchiveFile(rpf, id) = node else { bail!("{path} is not a file inside an archive") };
     let p = rage_formats::ypt::parse(&rpf.read_resource(id)?)?;
     outln!(

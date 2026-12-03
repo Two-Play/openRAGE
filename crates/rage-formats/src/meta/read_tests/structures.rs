@@ -2,7 +2,7 @@ use super::support::{entry, info, lines, meta, nm, ptr, put, single};
 use super::*;
 
 fn item_struct(entries: Vec<Entry>) -> Vec<(&'static str, StructInfo)> {
-    vec![("TI", StructInfo { size: 4, entries: vec![entry("tv", 0, ty::UINT, 0)] }), ("TS", info(entries))]
+    vec![("TI", StructInfo { size: 4, align: 1, entries: vec![entry("tv", 0, ty::UINT, 0)] }), ("TS", info(entries))]
 }
 
 #[test]

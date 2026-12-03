@@ -527,16 +527,22 @@ pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWin
 // ---------------------------------------------------------------------------
 // Animations
 
-/// Whether an item is a clip dictionary (`.ycd`; GTA IV `.wad`; GTA VI `.#cd`).
+/// Whether an item is a clip dictionary (`.ycd`; GTA IV `.wad`; GTA VI `.#cd`, and its animation
+/// dictionaries, `.#ad`).
 pub(crate) fn is_clip_dictionary(item: &Item) -> bool {
     let n = item.name.to_ascii_lowercase();
-    n.ends_with(".ycd") || n.ends_with(".#cd") || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
+    n.ends_with(".ycd") || is_gta6_clips(&n) || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
+}
+
+/// A GTA VI clip dictionary (`.#cd`) or animation dictionary (`.#ad`), by its lower-case name.
+pub(crate) fn is_gta6_clips(lower: &str) -> bool {
+    lower.ends_with(".#cd") || lower.ends_with(".#ad")
 }
 
 /// Selecting a `.ycd` (or `.wad`): its clips and (found in the background) the models it fits.
 pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta) {
     match load_clip_dictionary(&vpath) {
-        Ok(dict) if vpath.to_ascii_lowercase().ends_with(".#cd") => {
+        Ok(dict) if is_gta6_clips(&vpath.to_ascii_lowercase()) => {
             // Bones are named by hash there, so no models are looked for.
             info.push(kv("Clips", dict.clips.len()));
             for c in dict.clips.iter().take(40) {
