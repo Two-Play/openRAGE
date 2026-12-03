@@ -1,0 +1,28 @@
+//! The collision of a model, to show it with the model: the `.ybn` next to it, or the one inside the file.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use anyhow::{Result, bail};
+use rage_crypto::GtaVKeys;
+use rage_rpf::vfs::Node;
+
+use super::LoadedModel;
+
+/// The collision of the model at `vpath` (GTA V: a `.ybn` of the same name beside it, else the collision inside
+/// the `.ydr` or `.yft`; other games: the `.ybn`/`.wbn` beside it).
+pub fn load_collision(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<LoadedModel> {
+    let (stem, ext) = vpath.rsplit_once('.').unwrap_or((vpath, ""));
+    for beside in ["ybn", "wbn"] {
+        if let Ok(model) = super::load(game_dir, keys.clone(), &format!("{stem}.{beside}")) {
+            return Ok(model);
+        }
+    }
+    let (node, _) = rage_mods::resolve(game_dir, vpath, keys)?;
+    let Node::ArchiveFile(rpf, id) = node else { bail!("this model has no collision to show") };
+    let res = rpf.read_resource(id)?;
+    let Some((collision, _)) = rage_formats::ybn::parse_embedded(&res, ext.eq_ignore_ascii_case("ydr")) else {
+        bail!("this model has no collision");
+    };
+    Ok(LoadedModel::from_drawables(vec![("collision".to_owned(), collision)]))
+}

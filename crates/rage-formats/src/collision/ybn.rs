@@ -317,6 +317,32 @@ pub fn parse_at(res: &Resource, at: u64) -> Result<(Drawable, Stats), ResourceEr
     Ok(finish(b, stats))
 }
 
+/// The collision embedded in a drawable (`.ydr`, at `0xC8`) or a fragment (`.yft`: in the archetypes of its
+/// physics LOD), as a drawable; `None` if there is none.
+pub fn parse_embedded(res: &Resource, ydr: bool) -> Option<(Drawable, Stats)> {
+    let at = if ydr { res.u64(Resource::ROOT + 0xC8).ok()? } else { fragment_bound(res)? };
+    parse_at(res, at).ok().filter(|(d, _)| !d.meshes.is_empty())
+}
+
+/// A fragment's bound: its physics LOD points to it, or to an archetype that does (the places differ between
+/// the game's versions, so this looks at all pointers of the LOD's middle part). A composite is preferred.
+fn fragment_bound(res: &Resource) -> Option<u64> {
+    let lod = crate::drawable::first_physics_lod(res).ok()??;
+    let candidates: Vec<u64> = (0x80u64..0x140)
+        .step_by(8)
+        .filter_map(|o| res.u64(lod + o).ok().filter(|p| (0x5000_0000..0x6000_0000).contains(p)))
+        .flat_map(|p| std::iter::once(p).chain((0x10u64..=0x40).step_by(8).filter_map(move |o| res.u64(p + o).ok())))
+        .filter(|p| (0x5000_0000..0x6000_0000).contains(p))
+        .collect();
+    let usable = |kinds: &[u8]| {
+        candidates.iter().copied().find(|&p| {
+            res.u8(p + 0x10).is_ok_and(|k| kinds.contains(&k))
+                && parse_at(res, p).is_ok_and(|(d, _)| !d.meshes.is_empty())
+        })
+    };
+    usable(&[kind::COMPOSITE]).or_else(|| usable(&[kind::BVH, kind::GEOMETRY]))
+}
+
 /// Turns built collision meshes into a drawable: one mesh per material type,
 /// shader name hash [`MATERIAL_BASE`] + material type.
 pub(crate) fn finish(b: Builder, mut stats: Stats) -> (Drawable, Stats) {
@@ -357,3 +383,19 @@ pub fn material_names(materials_dat: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod embedded_tests {
+    use super::*;
+
+    /// Both layouts: the game's own files, when a path is given (`OPENRAGE_YFT_LEGACY` / `_ENHANCED`).
+    #[test]
+    fn a_vehicle_fragment_gives_its_collision() {
+        for var in ["OPENRAGE_YFT_LEGACY", "OPENRAGE_YFT_ENHANCED"] {
+            let Ok(path) = std::env::var(var) else { continue };
+            let res = Resource::from_rsc7(&std::fs::read(path).unwrap()).unwrap();
+            let (d, stats) = parse_embedded(&res, false).unwrap_or_else(|| panic!("{var}: no collision"));
+            assert!(!d.meshes.is_empty() && stats.triangles > 100, "{var}");
+        }
+    }
+}

@@ -1379,18 +1379,21 @@ pub fn render(
     render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &around, camera, w, h)
 }
 
-/// Like [`render`], with `overlay` lines drawn over the model's surface and the model itself left out when
-/// `hide_models` is set (the viewer's edges, points and geometry switches).
+/// Like [`render`], with `overlay` lines drawn over the model's surface and a collision model drawn with it (the
+/// viewer's edges, points and bounds switches).
 pub fn render_with(
     preview: &Arc<crate::ModelPreview>,
     look: &Look,
     camera: &Camera,
     skin: Option<&[math::Mat4]>,
-    (lines, overlay, hide_models): (&[LineVertex], &[LineVertex], bool),
+    (lines, overlay): (&[LineVertex], &[LineVertex]),
+    collision: Option<(&Arc<crate::ModelPreview>, &Look)>,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let around = Around { lines, overlay, hide_models, ..Around::default() };
-    render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &around, camera, w, h)
+    let around = Around { lines, overlay, ..Around::default() };
+    let mut items = vec![SceneItem { preview, look, model: math::IDENTITY, skin }];
+    items.extend(collision.map(|(preview, look)| SceneItem { preview, look, model: math::IDENTITY, skin: None }));
+    render_scene(&items, &around, camera, w, h)
 }
 
 /// One model of a scene: what is shown, where it stands and its pose.
@@ -1456,8 +1459,6 @@ pub struct Around<'a> {
     pub lines: &'a [LineVertex],
     /// Lines over the models' surfaces (edges, points), two vertices each.
     pub overlay: &'a [LineVertex],
-    /// Leaves the models out, so only the lines show.
-    pub hide_models: bool,
     pub outdoors: Option<Outdoors>,
     /// The number of a view that is drawn again and again: it may get the
     /// picture before, which is much quicker.
@@ -1480,7 +1481,7 @@ fn render_in(
     camera: &Camera,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let &Around { lights, sprites, lines, overlay, hide_models, outdoors, live } = around;
+    let &Around { lights, sprites, lines, overlay, outdoors, live } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
     sync_resources(gpu, st, items, sprites, (w, h));
@@ -1526,7 +1527,6 @@ fn render_in(
         sprite_textures: &st.sprite_textures,
         lines: line_buffer.as_ref().map(|b| (b, lines.len() as u32)),
         overlay: overlay_buffer.as_ref().map(|b| (b, overlay.len() as u32)),
-        hide_models,
     };
     record_pass(&mut encoder, t, &frame);
     let here = t.pending.as_ref().map_or(0, |(_, other, _)| 1 - other);
@@ -1723,7 +1723,6 @@ struct Frame<'a> {
     lines: Option<(&'a wgpu::Buffer, u32)>,
     /// The lines over the models' surfaces.
     overlay: Option<(&'a wgpu::Buffer, u32)>,
-    hide_models: bool,
 }
 
 fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
@@ -1748,7 +1747,7 @@ fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
         multiview_mask: None,
     });
     pass.set_bind_group(0, frame.globals_group, &[]);
-    if let Some(buffer) = frame.instance_buffer.filter(|_| !frame.hide_models) {
+    if let Some(buffer) = frame.instance_buffer {
         draw_models(&mut pass, frame, buffer);
     }
     if frame.outdoors.is_some() {

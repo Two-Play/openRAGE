@@ -87,7 +87,7 @@ pub const HELP: &[HelpEntry] = &[
     key("T", "Shows the edges of the faces over the model"),
     key("P", "Shows the vertices as points"),
     key("G", "Shows and hides the geometry (the shaded model)"),
-    key("B", "Shows the collision model (the .ybn next to the model)"),
+    key("B", "Shows the collision model, with or instead of the geometry"),
     key("K", "Shows the skeleton of the model in its rest pose"),
     key("H", "Hold to hide the buttons on the picture"),
     key("Esc", "Closes this help, then the viewer window"),
@@ -119,7 +119,6 @@ impl Flags {
 const MAX_TRIANGLES: usize = 300_000;
 const MAX_POINTS: usize = 80_000;
 const EDGE: [f32; 4] = [0.2, 0.62, 1.0, 0.9];
-const BOUNDS: [f32; 4] = [0.3, 0.85, 0.4, 0.9];
 const BONE: [f32; 4] = [1.0, 0.35, 0.3, 1.0];
 const POINT: [f32; 4] = [1.0, 0.78, 0.16, 1.0];
 /// How far the lines of the model's own surface are moved towards the camera, as a part of its radius.
@@ -182,13 +181,6 @@ pub fn skeleton_lines(skeleton: &rage_formats::drawable::Skeleton) -> Vec<LineVe
     out
 }
 
-/// The collision model's edges (green).
-pub fn bounds_lines(meshes: &[PosedMesh]) -> Vec<LineVertex> {
-    let mut lines = edge_lines(meshes);
-    lines.iter_mut().for_each(|v| v.colour = BOUNDS);
-    lines
-}
-
 /// The overlay lines for the options that are on.
 pub fn overlay(meshes: &[PosedMesh], flags: Flags, radius: f32) -> Vec<LineVertex> {
     let mut lines = if flags.edges { edge_lines(meshes) } else { Vec::new() };
@@ -198,43 +190,37 @@ pub fn overlay(meshes: &[PosedMesh], flags: Flags, radius: f32) -> Vec<LineVerte
     lines
 }
 
-/// The picture of a model with the options in `flags`: the GPU path only (`None` without a GPU).
-#[allow(clippy::too_many_arguments)]
+/// The picture of a model with the options in `flags`: the GPU path only (`None` without a GPU). `collision` is
+/// drawn with the model for the bounds option.
 pub fn render_image(
     model: &std::sync::Arc<crate::ModelPreview>,
     flags: Flags,
-    collision: &[LineVertex],
+    collision: Option<&std::sync::Arc<crate::ModelPreview>>,
     camera: impl FnOnce([f32; 3], [f32; 3]) -> openrage_app::render::Camera,
     skin: Option<&[rage_formats::math::Mat4]>,
     grid: bool,
     (w, h): (usize, usize),
 ) -> Option<(slint::Image, slint::ModelRc<crate::GizmoAxis>)> {
-    let look = model.look.read().ok()?.clone();
+    let mut look = model.look.read().ok()?.clone();
     let (lo, hi) = openrage_app::render::bounds(&model.loaded, &look.parts)?;
     let camera = camera(lo, hi);
-    let radius = camera.radius;
     let lines = if grid { crate::grid::lines(lo, hi) } else { Vec::new() };
     let meshes = openrage_app::render::posed_meshes(&model.loaded, &look, skin);
-    let mut overlay = overlay(&meshes, flags, radius);
-    if flags.bounds {
-        overlay.extend_from_slice(collision);
-    }
+    let mut overlay = overlay(&meshes, flags, camera.radius);
     if let Some(skeleton) = model.loaded.skeleton.as_ref().filter(|_| flags.skeleton) {
         overlay.extend(skeleton_lines(skeleton));
     }
     // Lines cannot take a depth bias: lift them off the surface towards the camera instead.
-    let lift = radius * LIFT;
+    let lift = camera.radius * LIFT;
     for v in &mut overlay {
         v.pos = std::array::from_fn(|k| v.pos[k] - camera.forward[k] * lift);
     }
-    let img = crate::gpu::render_with(
-        model,
-        &look,
-        &camera,
-        skin,
-        (&lines, &overlay, !flags.geometry),
-        (w as u32, h as u32),
-    )?;
+    if !flags.geometry {
+        look.parts.iter_mut().for_each(|v| *v = false);
+    }
+    let bounds_look = collision.filter(|_| flags.bounds).and_then(|c| Some((c, c.look.read().ok()?.clone())));
+    let extra = bounds_look.as_ref().map(|(c, l)| (*c, l));
+    let img = crate::gpu::render_with(model, &look, &camera, skin, (&lines, &overlay), extra, (w as u32, h as u32))?;
     Some((img, crate::gizmo_axes(&camera)))
 }
 

@@ -16,7 +16,10 @@ use rage_formats::ytd::TextureDictionary;
 use rage_rpf::vfs::Node;
 
 mod bones;
+mod collision;
 mod parts;
+
+pub use collision::load_collision;
 
 /// Dictionaries the user added to a model are named with this prefix and win over the model's own textures.
 pub const ADDED_PREFIX: &str = "+ ";

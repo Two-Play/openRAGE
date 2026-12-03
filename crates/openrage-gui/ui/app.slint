@@ -4828,16 +4828,6 @@ export component ViewerWindow inherits Window {
                         }
                     }
                     if root.model-mode: Button {
-                        text: @tr("Fly (F)");
-                        checkable: true;
-                        checked: root.fly-mode;
-                        clicked => {
-                            self.checked = root.fly-mode;
-                            root.toggle-fly();
-                            scope.focus();
-                        }
-                    }
-                    if root.model-mode: Button {
                         text: @tr("Grid");
                         checkable: true;
                         checked: root.show-grid;
@@ -4863,12 +4853,15 @@ export component ViewerWindow inherits Window {
                         colorize-icon: true;
                         clicked => { root.save-png(); }
                     }
-                    IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/data.svg");
-                        label: @tr("Show details (I)");
-                        active: root.show-info;
-                        clicked => { root.show-info = !root.show-info; }
+                    Button {
+                        text: @tr("Details (F2)");
+                        checkable: true;
+                        checked: root.show-info;
+                        clicked => {
+                            self.checked = root.show-info;
+                            root.show-info = !root.show-info;
+                            scope.focus();
+                        }
                     }
                 }
             }

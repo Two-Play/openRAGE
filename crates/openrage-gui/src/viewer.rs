@@ -12,7 +12,6 @@ use openrage_app::render::{self, Camera, View};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::fly::Fly;
-use crate::grid::LineVertex;
 use crate::{AppWindow, ClipRow, MaterialRow, ModelPreview, PartRow, ViewerWindow};
 use openrage_app::anim::Binding;
 use rage_formats::clip::ClipDictionary;
@@ -76,8 +75,8 @@ struct State {
     orbit: options::OrbitKeys,
     /// Ctrl is held: slower movement.
     ctrl: bool,
-    /// The collision model's edges, once looked for (`Some(empty)`: there is none).
-    collision: Option<Vec<LineVertex>>,
+    /// The collision model, once looked for (`Some(None)`: there is none).
+    collision: Option<Option<Arc<ModelPreview>>>,
 }
 
 impl State {
@@ -735,7 +734,7 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
         options::render_image(
             m,
             flags,
-            st.collision.as_deref().unwrap_or_default(),
+            st.collision.as_ref().and_then(Option::as_ref),
             |lo, hi| st.camera(lo, hi),
             skin.as_deref(),
             grid,
@@ -749,24 +748,13 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     }
 }
 
-/// Looks for the collision model next to the model (`name.ybn`) and keeps its edges.
+/// Looks for the model's collision (beside it or inside it) and keeps it as a model of its own.
 fn load_collision(win: &ViewerWindow, st: &mut State) {
     let path = win.get_path().to_string();
-    let ybn = path.rsplit_once('.').map(|(stem, _)| format!("{stem}.ybn"));
-    let loaded = ybn.and_then(|v| {
-        let (game_dir, keys) = crate::with_app(|a| (a.game_dir.clone(), a.keys.clone()));
-        openrage_app::models::load(&game_dir?, keys, &v).ok()
-    });
-    let lines = loaded.map(|model| {
-        let look = model.default_look();
-        options::bounds_lines(&openrage_app::render::posed_meshes(&model, &look, None))
-    });
-    win.set_texture_status(if lines.as_ref().is_some_and(|l| !l.is_empty()) {
-        "".into()
-    } else {
-        "No collision model (.ybn) next to this model.".into()
-    });
-    st.collision = Some(lines.unwrap_or_default());
+    let (game_dir, keys) = crate::with_app(|a| (a.game_dir.clone(), a.keys.clone()));
+    let loaded = game_dir.and_then(|g| openrage_app::models::load_collision(&g, keys, &path).ok());
+    win.set_texture_status(if loaded.is_some() { "".into() } else { "This model has no collision.".into() });
+    st.collision = Some(loaded.map(|model| Arc::new(crate::model_preview(model))));
 }
 
 /// The numbers shown at the top left of the picture.
