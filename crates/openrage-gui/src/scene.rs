@@ -3,7 +3,7 @@
 
 use rayon::prelude::*;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -1411,15 +1411,17 @@ struct MapLoaded {
 /// GTA VI's whole map from afar.
 fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<MapLoaded> {
     let lod = Arc::new(Lod::open(game, show)?);
-    let loaded =
-        lod.load(&lod.far(), gta6_world::Quality::Far, &|done, total| show("Loading the map's models", done, total));
-    let mut places = lod.cut(&[0.0, 0.0, 1e6], 1.0, &|_| true, &|_| false, std::iter::empty()).draw;
-    let objects = places.values().map(Vec::len).sum();
+    let far = lod.far();
+    let loaded = lod.load(&far, gta6_world::Quality::Far, &|done, total| show("Loading the map's models", done, total));
     let (keys, models): (Vec<u32>, Vec<Arc<ModelPreview>>) = crate::stream::ready(loaded).into_iter().unzip();
     anyhow::ensure!(!models.is_empty(), "the map files of this game have no distant view");
+    // What else is seen from afar is loaded while the map is shown.
+    let known: HashSet<u32> = keys.iter().copied().collect();
+    let mut places = lod.cut(&[0.0, 0.0, 1e6], 1.0, &|m| known.contains(&m), &|_| false, std::iter::empty()).draw;
+    let objects = places.values().map(Vec::len).sum();
     let models: Vec<(Arc<ModelPreview>, Vec<Mat4>)> =
         models.into_iter().zip(&keys).map(|(p, key)| (p, places.remove(key).unwrap_or_default())).collect();
-    let missing = places.values().map(Vec::len).sum();
+    let missing = far.len() - keys.len();
     Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None })
 }
 
@@ -1888,6 +1890,12 @@ pub fn fly_to(place: [f32; 5]) {
         {
             w.hour = hour;
             win.set_view_hour(hour);
+        }
+        // `OPENRAGE_HAZE=<percent>`: how soon things fade into the distance.
+        if let (Some(w), Some(haze)) =
+            (&mut st.outdoors, std::env::var("OPENRAGE_HAZE").ok().and_then(|h| h.parse().ok()))
+        {
+            w.haze = haze;
         }
     }
     render_frame(&win, &state);

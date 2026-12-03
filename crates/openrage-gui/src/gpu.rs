@@ -1254,6 +1254,8 @@ pub fn prepare(previews: &[Arc<crate::ModelPreview>]) {
         let built = previews.par_iter().map(|p| build(gpu, p)).collect();
         previews.iter().for_each(|p| p.materials.release());
         let models = upload(gpu, built);
+        // Sent from here: the next picture does not have to send the textures first.
+        gpu.queue.submit(std::iter::empty());
         READY.lock().unwrap_or_else(|e| e.into_inner()).extend(models);
     }
 }
@@ -1624,29 +1626,54 @@ fn is_in_view(item: &SceneItem, d: &Draw, cull: &Cull) -> bool {
         && !(cull.outdoors.is_some() && cull.too_small(&item.model, d.sphere))
 }
 
+/// The threads that put a picture together. Not the ones that load models:
+/// while a map loads around the camera those are busy for a long time, and
+/// every picture would wait for them.
+static DRAWING: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4));
+    rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("draw-{i}")).build().ok()
+});
+
+/// Fewer items than this are looked through on the thread that draws: that
+/// takes a millisecond or two, less than waking other threads on a busy machine.
+const FEW_ITEMS: usize = 20_000;
+
+/// The shown draws of one item (number `index` of the scene) with their colours.
+fn draws_of<'a>(
+    index: usize,
+    item: &'a SceneItem<'a>,
+    model: Option<(usize, &'a GpuModel)>,
+    cull: &'a Cull<'a>,
+) -> impl Iterator<Item = (Key, Instance)> + 'a {
+    let skin = if item.skin.is_some() { index } else { NO_SKIN };
+    let draws = model.into_iter().flat_map(|(number, model)| model.draws.iter().enumerate().map(move |d| (number, d)));
+    draws.filter_map(move |(number, (k, d))| {
+        if !item.look.parts.get(d.part).copied().unwrap_or(false) || !is_in_view(item, d, cull) {
+            return None;
+        }
+        let tint = item.preview.loaded.tint(item.look, d.drawable, d.shader)?;
+        Some(((d.decal, skin, number, k), Instance { model: item.model, tint }))
+    })
+}
+
 /// Shown draws of every item with their colours (hidden parts and
 /// materials left out, and unskinned ones outside the view), sorted by key.
 fn shown_draws(items: &[SceneItem], models: &[GpuModel], cull: &Cull) -> Vec<(Key, Instance)> {
     let model_of: HashMap<usize, usize> =
         models.iter().enumerate().map(|(i, m)| (m.owner.as_ptr() as usize, i)).collect();
-    let mut shown: Vec<(Key, Instance)> = items
-        .par_iter()
-        .enumerate()
-        .flat_map_iter(|(index, item)| {
-            let number = model_of.get(&(Arc::as_ptr(item.preview) as usize)).copied();
-            let draws = number.map_or(&[][..], |n| &models[n].draws[..]);
-            let skin = if item.skin.is_some() { index } else { NO_SKIN };
-            draws.iter().enumerate().filter_map(move |(k, d)| {
-                if !item.look.parts.get(d.part).copied().unwrap_or(false) || !is_in_view(item, d, cull) {
-                    return None;
-                }
-                let tint = item.preview.loaded.tint(item.look, d.drawable, d.shader)?;
-                Some(((d.decal, skin, number?, k), Instance { model: item.model, tint }))
-            })
-        })
-        .collect();
-    shown.par_sort_unstable_by_key(|(key, _)| *key);
-    shown
+    let model = |item: &SceneItem| model_of.get(&(Arc::as_ptr(item.preview) as usize)).map(|n| (*n, &models[*n]));
+    let Some(pool) = DRAWING.as_ref().filter(|_| items.len() >= FEW_ITEMS) else {
+        let all = items.iter().enumerate().flat_map(|(i, item)| draws_of(i, item, model(item), cull));
+        let mut shown: Vec<(Key, Instance)> = all.collect();
+        shown.sort_unstable_by_key(|(key, _)| *key);
+        return shown;
+    };
+    pool.install(|| {
+        let all = items.par_iter().enumerate().flat_map_iter(|(i, item)| draws_of(i, item, model(item), cull));
+        let mut shown: Vec<(Key, Instance)> = all.collect();
+        shown.par_sort_unstable_by_key(|(key, _)| *key);
+        shown
+    })
 }
 
 /// A vertex buffer holding `data`; `None` if there is nothing.

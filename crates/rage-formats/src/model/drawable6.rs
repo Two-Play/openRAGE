@@ -104,11 +104,26 @@ const COLOUR: usize = 24;
 /// Most bones a skeleton has.
 const MAX_BONES: usize = 4096;
 
-/// The parameters of shaders that hold the base colour, the best first:
-/// `diffusetex`, `diffusetexture`, and the first layer of the layered ones
-/// (`lyr0diffusetex`, `diffusetexture_layer0`). Other textures of a shader
-/// (normals, specular, masks) are not colours and must not stand in.
-const BASE_COLOUR: [u32; 4] = [0xC8E8_C282, 0x2D14_F172, 0x3463_94EA, 0xCE7B_968E];
+/// The parameters of shaders that hold the base colour, the best first: the
+/// ground's colours seen from above (terrain: the only one of its colour
+/// textures that runs along the first texture coordinates, which say where
+/// a place is in its region; the others are laid by where it is in the
+/// world), `diffusetex`, `diffusetexture`, and the first layer of the layered
+/// ones (`lyr0diffusetex`, `diffusetexture_layer0`). Other textures of a
+/// shader (normals, specular, masks) are not colours and must not stand in.
+const BASE_COLOUR: [u32; 5] = [GROUND_COLOUR, 0xC8E8_C282, 0x2D14_F172, 0x3463_94EA, 0xCE7B_968E];
+const GROUND_COLOUR: u32 = 0x3FB7_964F;
+/// The shader of terrain seen from some way off, and the parameter of its
+/// colours (`diffusetex2`): they lie along the first texture coordinates;
+/// its `diffusetex` is a pattern repeated over them.
+const TERRAIN_AFAR: (u32, u32) = (0x3187_3A26, 0x0DF4_7048);
+
+/// The texture a shader's base colour comes from, among those it binds.
+fn base_colour(shader: u32, bound: &[(u32, u64)]) -> Option<&(u32, u64)> {
+    let named = |wanted: &u32| bound.iter().find(|(name, _)| name == wanted);
+    let afar = (shader == TERRAIN_AFAR.0).then_some(&TERRAIN_AFAR.1).and_then(named);
+    afar.or_else(|| BASE_COLOUR.iter().find_map(named))
+}
 
 /// The name a texture of the pools goes by in a model: its key.
 pub fn texture_name(key: u64) -> String {
@@ -360,16 +375,18 @@ impl<'a> Reader<'a> {
             .map(|i| {
                 let shader = self.s(list + i * 8, 64)?;
                 let bound = self.bound_textures(shader).unwrap_or_default();
-                let base = BASE_COLOUR.iter().find_map(|wanted| bound.iter().find(|(name, _)| name == wanted));
+                let name_hash = self.u32(shader)?;
+                let base = base_colour(name_hash, &bound);
                 // The base colour first, under the name it has in other games.
                 let mut samplers: Vec<(u32, String)> = base
                     .map(|(_, key)| (crate::drawable::param::DIFFUSE_TEX, texture_name(*key)))
                     .into_iter()
                     .collect();
-                let others = bound.iter().filter(|b| Some(*b) != base);
+                // Only one can go by the base colour's name.
+                let others = bound.iter().filter(|b| Some(*b) != base && b.0 != crate::drawable::param::DIFFUSE_TEX);
                 samplers.extend(others.map(|(name, key)| (*name, texture_name(*key))));
                 let textures = base.map(|(_, key)| texture_name(*key)).into_iter().collect();
-                Ok(Shader { name_hash: self.u32(shader)?, textures, samplers })
+                Ok(Shader { name_hash, textures, samplers })
             })
             .collect()
     }
