@@ -13,6 +13,10 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
         ui.set_theme_mode(theme_mode(Some(&theme)));
     }
     let Ok(path) = std::env::var("OPENRAGE_SNAPSHOT") else { return };
+    // `OPENRAGE_OPEN_MODEL=<path>` opens that model in a viewer (give a long `OPENRAGE_SNAPSHOT_DELAY`).
+    if let Ok(model) = std::env::var("OPENRAGE_OPEN_MODEL") {
+        open_model(ui, model, None);
+    }
     let weak = ui.as_weak();
     // `OPENRAGE_SNAPSHOT_DELAY=<seconds>`: for folders that open slowly.
     let delay = std::env::var("OPENRAGE_SNAPSHOT_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(5);
@@ -35,6 +39,24 @@ fn debug_set_state(ui: &AppWindow) {
         && let Some(v) = viewer::newest()
     {
         v.invoke_toggle_fly();
+    }
+    // `OPENRAGE_VIEWER_OPTS=edges,points,geometry,bounds,skeleton,help` switches those on in the viewer
+    // (`geometry` switches it off).
+    if let Ok(opts) = std::env::var("OPENRAGE_VIEWER_OPTS")
+        && let Some(v) = viewer::newest()
+    {
+        for o in opts.split(',') {
+            match o {
+                "edges" => v.set_edges(true),
+                "points" => v.set_points(true),
+                "geometry" => v.set_geometry(false),
+                "bounds" => v.set_bounds(true),
+                "skeleton" => v.set_skeleton(true),
+                "help" => v.set_help_visible(true),
+                _ => {}
+            }
+        }
+        v.invoke_options_changed();
     }
     if std::env::var("OPENRAGE_EDIT").is_ok() {
         ui.set_edit_mode(true);
@@ -443,7 +465,11 @@ pub(crate) fn debug_launcher(win: &LauncherWindow) {
         let Some(win) = w.upgrade() else { return };
         if let Some(i) = &pick {
             // As a click does: the window shows that it is opening the game.
-            let i: i32 = i.parse().unwrap_or(0);
+            // A number, or part of the game's name ("Enhanced"): the list's order is not always the same.
+            let games = win.get_games();
+            let by_name = (0..slint::Model::row_count(&games))
+                .find(|&k| slint::Model::row_data(&games, k).is_some_and(|g| g.name.contains(i.as_str())));
+            let i: i32 = i.parse().unwrap_or_else(|_| by_name.unwrap_or(0) as i32);
             let name = slint::Model::row_data(&win.get_games(), i.max(0) as usize).map(|g| g.name).unwrap_or_default();
             win.set_loading(format!("Opening {name}…").into());
             win.invoke_chosen(i, false);
