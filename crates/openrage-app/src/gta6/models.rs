@@ -21,6 +21,8 @@ use rage_formats::texture::Texture;
 use rage_rpf::Rpf9;
 use rage_rpf::rpf9::Entry;
 
+use super::skins::Skin;
+
 /// Streams unpack to this many bytes, the last one of a part to fewer.
 const STREAM: usize = 0x10000;
 /// A system part is at most this long.
@@ -387,9 +389,7 @@ pub(crate) fn assemble(game: &Path, vpath: &str) -> Option<Assembled> {
     let bases = base_skeletons(game);
     let mut skeleton = bases.iter().find(|(name, _)| name.eq_ignore_ascii_case(file))?.1.clone();
     bind_to(&mut skeleton, &mut drawables);
-    let catalog = crate::gta6_textures::catalog(game);
-    let stored = |name: &str| u64::from_str_radix(name, 16).is_ok_and(|key| catalog.texture(key).is_some());
-    let stand_ins = colour_in(&mut drawables, &stored);
+    let stand_ins = colour_in(&mut drawables, &in_pools(game), &skin_of(game));
     Some(Assembled { drawables, skeleton, stand_ins })
 }
 
@@ -397,7 +397,7 @@ pub(crate) fn assemble(game: &Path, vpath: &str) -> Option<Assembled> {
 pub(crate) struct Assembled {
     pub drawables: Vec<(String, Drawable)>,
     pub skeleton: Skeleton,
-    /// Plain colours for the parts whose colour the game makes itself.
+    /// Plain colours for the parts that have no picture of their colour.
     pub stand_ins: Vec<Texture>,
 }
 
@@ -406,32 +406,87 @@ const STAND_INS: [(&str, [u8; 3]); 2] = [("skin (stand-in)", [196, 152, 124]), (
 /// The parts of a person that are skin.
 const SKIN_PARTS: [&str; 3] = ["head_", "hand_", "feet_"];
 
-/// The game has no picture of a person's skin or of the colour of most
-/// clothes: it makes them for each person, from a tone and from palettes
-/// that are not read. Shaders without a colour texture that is stored
-/// (`stored` says so for a texture's name) get a plain colour to stand in:
-/// one for skin, one for cloth. The textures of the colours used.
-fn colour_in(drawables: &mut [(String, Drawable)], stored: &dyn Fn(&str) -> bool) -> Vec<Texture> {
-    let mut used = [false; 2];
+/// The game has no picture of the colour of most clothes: it makes it for
+/// each person from palettes that are not read. And a model does not name
+/// the picture of its skin: the character kits do (`skin` gives it for a
+/// part's name). Shaders without a colour texture that is stored (`stored`
+/// says so for a texture's name) get the skin of their part, else a plain
+/// colour to stand in: one for skin, one for cloth. The textures of the
+/// plain colours used.
+fn colour_in(
+    drawables: &mut [(String, Drawable)],
+    stored: &dyn Fn(&str) -> bool,
+    skin: &dyn Fn(&str) -> Option<Skin>,
+) -> Vec<Texture> {
+    let mut plain = Vec::new();
     for (name, drawable) in drawables.iter_mut() {
         let lower = name.to_ascii_lowercase();
-        let kind = usize::from(!SKIN_PARTS.iter().any(|part| lower.starts_with(part)));
-        for shader in &mut drawable.shaders {
-            if shader.textures.iter().any(|texture| stored(texture)) {
-                continue;
-            }
-            shader.samplers.retain(|(parameter, _)| *parameter != DIFFUSE_TEX);
-            shader.samplers.insert(0, (DIFFUSE_TEX, STAND_INS[kind].0.to_owned()));
-            shader.textures = vec![STAND_INS[kind].0.to_owned()];
-            used[kind] = true;
+        let part = lower.split(' ').next().unwrap_or(&lower);
+        let is_skin = SKIN_PARTS.iter().any(|skin| part.starts_with(skin));
+        let stand_in = STAND_INS[usize::from(!is_skin)];
+        // A kit's picture for clothes is not their colour.
+        let known = is_skin.then(|| skin(part)).flatten();
+        let colour = known.map_or_else(|| plain_texture(stand_in.0, stand_in.1), skin_texture);
+        let new = !colour.data.is_empty() && plain.iter().all(|known: &Texture| known.name != colour.name);
+        if paint(drawable, &colour.name, stored) && new {
+            plain.push(colour);
         }
     }
-    STAND_INS
-        .iter()
-        .zip(used)
-        .filter(|(_, used)| *used)
-        .map(|((name, colour), _)| plain_texture(name, *colour))
-        .collect()
+    plain
+}
+
+/// The texture a skin is shown with: one of the pools by its name alone
+/// (without data), or a plain one of its average colour.
+fn skin_texture(skin: Skin) -> Texture {
+    match skin {
+        Skin::Texture(key) => Texture { data: Vec::new(), ..plain_texture(&drawable6::texture_name(key), [0; 3]) },
+        Skin::Colour(key, colour) => {
+            plain_texture(&format!("{} (average colour)", drawable6::texture_name(key)), colour)
+        }
+    }
+}
+
+/// Gives the shaders without a stored colour texture the texture `name`;
+/// whether there was one.
+fn paint(drawable: &mut Drawable, name: &str, stored: &dyn Fn(&str) -> bool) -> bool {
+    let mut painted = false;
+    for shader in &mut drawable.shaders {
+        if shader.textures.iter().any(|texture| stored(texture)) {
+            continue;
+        }
+        shader.samplers.retain(|(parameter, _)| *parameter != DIFFUSE_TEX);
+        shader.samplers.insert(0, (DIFFUSE_TEX, name.to_owned()));
+        shader.textures = vec![name.to_owned()];
+        painted = true;
+    }
+    painted
+}
+
+/// Whether the pools of `game` have the texture with this name.
+fn in_pools(game: &Path) -> impl Fn(&str) -> bool {
+    let catalog = crate::gta6_textures::catalog(game);
+    move |name: &str| u64::from_str_radix(name, 16).is_ok_and(|key| catalog.texture(key).is_some())
+}
+
+/// The skin of the model `name` (without extension), from the kits.
+fn skin_of(game: &Path) -> impl Fn(&str) -> Option<Skin> {
+    let (skins, catalog) = (super::skins::skins(game), crate::gta6_textures::catalog(game));
+    move |name: &str| skins.of(name, &|key| catalog.texture(key).is_some())
+}
+
+/// Gives a part of a person opened on its own (`file`: a head, a hand) the
+/// skin the kits have for it. The textures of plain colours used; nothing
+/// changes for a model no kit knows.
+pub(crate) fn wear_skin(game: &Path, file: &str, drawables: &mut [(String, Drawable)]) -> Vec<Texture> {
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_ascii_lowercase();
+    // Only people are put together from parts with kits.
+    if !SKIN_PARTS.iter().any(|part| stem.starts_with(part) || stem.contains(&format!("_{part}"))) {
+        return Vec::new();
+    }
+    let Some(colour) = skin_of(game)(&stem).map(skin_texture) else { return Vec::new() };
+    let stored = in_pools(game);
+    let painted = drawables.iter_mut().fold(false, |any, (_, drawable)| paint(drawable, &colour.name, &stored) || any);
+    if painted && !colour.data.is_empty() { vec![colour] } else { Vec::new() }
 }
 
 /// A small texture of one colour.

@@ -40,7 +40,10 @@ fn invalid(msg: impl Into<String>) -> PsinError {
     PsinError::Invalid(msg.into())
 }
 
+mod access;
 mod schema;
+
+pub use access::Pairs;
 
 #[cfg(test)]
 use schema::header_count;
@@ -152,7 +155,11 @@ impl Psin<'_> {
     /// Where a pointer leads: the block's type, the offset in the file, and
     /// the end of the block. `None` for no target or one outside its block.
     fn pointer(&self, at: usize) -> Option<(u32, usize, usize)> {
-        let v = self.data.u64_at(at)?;
+        self.resolve(self.data.u64_at(at)?)
+    }
+
+    /// Where the pointer `v` leads, like [`Self::pointer`].
+    fn resolve(&self, v: u64) -> Option<(u32, usize, usize)> {
         let (number, offset) = ((v & 0xF_FFFF) as usize, usize::try_from(v >> 20).ok()?);
         let (kind, base, size) = *self.blocks.get(number.checked_sub(1)?)?;
         (offset < size).then_some((kind, base + offset, base + size))

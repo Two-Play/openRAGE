@@ -856,13 +856,14 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         }
         if !whole.stand_ins.is_empty() {
             let stand_ins = crate::gta6_textures::dictionary(whole.stand_ins);
-            model.add_textures("stand-ins for colours the game makes".to_owned(), stand_ins);
+            model.add_textures(PLAIN_COLOURS.to_owned(), stand_ins);
         }
         return Ok(model);
     }
     let mut drawables = crate::gta6_models::load(rpf, i)?;
-    let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
+    let plain = crate::gta6_models::wear_skin(game_dir, name, &mut drawables);
+    let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
     // A dictionary's drawables have skeletons of their own.
     let worn_on = crate::gta6_models::bind(game_dir, name, &mut drawables);
     let skeleton = worn_on.or_else(|| match drawables.as_slice() {
@@ -874,8 +875,14 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     if let Some(textures) = textures {
         model.add_textures("texture pools".to_owned(), textures);
     }
+    if !plain.is_empty() {
+        model.add_textures(PLAIN_COLOURS.to_owned(), crate::gta6_textures::dictionary(plain));
+    }
     Ok(model)
 }
+
+/// What the textures are called that stand for a colour without a picture.
+const PLAIN_COLOURS: &str = "plain colours where the game has no picture";
 
 /// The file of a GTA V model being loaded.
 struct Gta5File<'a> {

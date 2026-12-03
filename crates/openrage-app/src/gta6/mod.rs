@@ -4,5 +4,6 @@ pub mod facts;
 pub mod models;
 pub mod names;
 pub mod rpf9;
+pub mod skins;
 pub mod textures;
 pub mod world;

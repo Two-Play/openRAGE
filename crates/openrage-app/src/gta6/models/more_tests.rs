@@ -363,7 +363,7 @@ fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
         part("fullbodysport_mr1_000_slim_ws00_full 0", &[]),
     ];
     // Only the eyes' texture is stored.
-    let stand_ins = colour_in(&mut drawables, &|name| name == "00000000000000bb");
+    let stand_ins = colour_in(&mut drawables, &|name| name == "00000000000000bb", &|_| None);
     let names: Vec<&str> = stand_ins.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["skin (stand-in)", "cloth (stand-in)"]);
     assert_eq!(stand_ins[0].to_rgba().map(|p| p[..4].to_vec()), Some(vec![196, 152, 124, 255]));
@@ -373,5 +373,36 @@ fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
     assert_eq!(shaders[1].textures, ["00000000000000bb"]);
     assert_eq!(shaders[2].textures, ["cloth (stand-in)"]);
     // Nothing to stand in for: no textures.
-    assert!(colour_in(&mut drawables[1..2], &|_| true).is_empty());
+    assert!(colour_in(&mut drawables[1..2], &|_| true, &|_| None).is_empty());
+}
+
+#[test]
+fn skin_wears_what_the_kits_have_for_its_part() {
+    use rage_formats::drawable::Shader;
+    let part = |name: &str| {
+        let shader = Shader { name_hash: 1, textures: vec!["placeholder".to_owned()], samplers: Vec::new() };
+        (name.to_owned(), Drawable { shaders: vec![shader], ..Default::default() })
+    };
+    let mut drawables = vec![
+        part("head_mr1_cau_000_m_full 0"),
+        part("hand_mr1_000_nude_cull 0"),
+        part("feet_mr1_000_nude_cull 0"),
+        part("fullbodysport_mr1_000_slim_ws00_full 0"),
+    ];
+    let skin = |part: &str| match part {
+        "head_mr1_cau_000_m_full" => Some(Skin::Texture(0xAB)),
+        "hand_mr1_000_nude_cull" => Some(Skin::Colour(0xCD, [1, 2, 3])),
+        // A kit's picture for clothes is not used.
+        "fullbodysport_mr1_000_slim_ws00_full" => Some(Skin::Texture(0xEF)),
+        _ => None,
+    };
+    let plain = colour_in(&mut drawables, &|_| false, &skin);
+    let worn: Vec<&str> = drawables.iter().map(|(_, d)| d.shaders[0].textures[0].as_str()).collect();
+    let hand = "00000000000000cd (average colour)";
+    assert_eq!(worn, ["00000000000000ab", hand, "skin (stand-in)", "cloth (stand-in)"]);
+    assert_eq!(drawables[0].1.shaders[0].samplers, [(DIFFUSE_TEX, "00000000000000ab".to_owned())]);
+    // The pools' texture is not among the plain ones.
+    let names: Vec<&str> = plain.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, [hand, "skin (stand-in)", "cloth (stand-in)"]);
+    assert_eq!(plain[0].to_rgba().map(|p| p[..4].to_vec()), Some(vec![1, 2, 3, 255]));
 }

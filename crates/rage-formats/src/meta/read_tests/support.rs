@@ -32,6 +32,7 @@ pub(super) fn meta(structs: Vec<(&str, StructInfo)>, blocks: Vec<(&str, Vec<u8>)
         enums: HashMap::new(),
         blocks: blocks.into_iter().map(|(n, data)| Block { name: nm(n), data }).collect(),
         offset_shift: 12,
+        gta6: false,
     }
 }
 

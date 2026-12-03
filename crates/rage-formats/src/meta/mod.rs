@@ -24,6 +24,7 @@ pub mod pso;
 pub mod rbf;
 pub mod xml;
 
+mod access;
 mod node;
 
 use rage_core::bytes::{LeRead, f16_to_f32};
@@ -149,6 +150,8 @@ pub struct Meta {
     blocks: Vec<Block>,
     /// Bit where the offset of a packed pointer starts (12, or 20 in RDR2).
     offset_shift: u32,
+    /// GTA VI: a sorted map names its key in the low half of the entry's key.
+    gta6: bool,
 }
 
 /// The name of a block that holds the items of a map.
@@ -281,7 +284,7 @@ pub fn parse(res: &Resource) -> Result<Meta, MetaError> {
     let name = meta_name(res, shift)?;
     let (structs, enums, blocks) = read_lists(res, shift, counts)?;
     let offset_shift = if rdr2 { 20 } else { 12 };
-    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift })
+    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift, gta6: is_gta6(&res.system) })
 }
 
 /// Parses a meta file and writes it as XML (see [`Meta::to_xml`]).
@@ -602,7 +605,8 @@ fn map_header(data: &[u8], at: usize, table: bool) -> Result<MapHeader, String> 
     Ok(MapHeader { ptr, groups, count })
 }
 
-/// The key and value entry indices of a map entry's key; a hash table has them the other way round.
+/// The key and value entry indices of a map entry's key; a hash table and
+/// every map of GTA VI have them the other way round.
 fn map_entry_indices(key: u32, table: bool) -> (usize, usize) {
     let (ki, vi) = ((key >> 16) as usize, (key & 0xFFFF) as usize);
     if table { (vi, ki) } else { (ki, vi) }
@@ -720,6 +724,9 @@ impl Meta {
         match entry.kind {
             ty::ARRAY | ty::ARRAY32 => self.array_node(w, site, entry.kind, array_infos, ename),
             ty::MAP | ty::HASH_TABLE | ty::SLOT_MAP => self.map_node(w, site, entry, owner, ename),
+            ty::ARRAY_OF_BYTES if array_infos.last().is_some_and(|i| i.kind == ty::STRUCTURE) => {
+                self.inline_structures(w, site, entry, array_infos[array_infos.len() - 1].key, ename)
+            }
             ty::ARRAY_OF_BYTES | ty::ARRAY_OF_CHARS | ty::FIXED_ARRAY => {
                 inline_array(w, site, entry, array_infos, ename)
             }
@@ -763,6 +770,26 @@ impl Meta {
             None => Vec::new(),
         };
         w.raw_array(site.level, ename, &bytes, 32);
+        Ok(())
+    }
+
+    /// GTA VI: structures kept in the structure itself, as many as the
+    /// entry's key says.
+    fn inline_structures(
+        &self,
+        w: &mut Writer,
+        site: &Site,
+        entry: &Entry,
+        item: u32,
+        ename: &str,
+    ) -> Result<(), String> {
+        let Site { level, block_id, at, depth, .. } = *site;
+        let size = self.structs.get(&item).ok_or("array item structure not found")?.size;
+        w.open(level, &format!("{ename} itemType=\"{}\"", names::field(item)));
+        for n in 0..(entry.key & 0xFFFF) as usize {
+            self.node(w, level + 1, block_id, at + n * size, Tag::Item, item, depth + 1);
+        }
+        w.close(level, ename);
         Ok(())
     }
 
@@ -879,7 +906,7 @@ impl Meta {
     ) -> Result<(MapPairs<'a>, Vec<usize>), String> {
         let MapHeader { ptr, groups, count } = header;
         let table = matches!(entry.kind, ty::HASH_TABLE | ty::SLOT_MAP);
-        let (ki, vi) = map_entry_indices(entry.key, table);
+        let (ki, vi) = map_entry_indices(entry.key, table || self.gta6);
         let key_entry = *owner.entries.get(ki).ok_or("map key type not found")?;
         let value_entry = *owner.entries.get(vi).ok_or("map value type not found")?;
         // An array value's item type is the type entry before it.
@@ -937,7 +964,8 @@ impl Meta {
     /// The size of a map value, which sets the stride of the pairs.
     fn map_value_size(&self, value_entry: &Entry) -> usize {
         match value_entry.kind {
-            ty::ARRAY | ty::ARRAY32 => 16,
+            ty::ARRAY | ty::ARRAY32 | ty::HASH_TABLE | ty::SLOT_MAP => 16,
+            ty::MAP => 24,
             ty::STRUCTURE => self.structs.get(&value_entry.key).map_or(8, |s| s.size),
             ty::INT_FLAGS1 if self.offset_shift == 20 => 1,
             ty::HASH | ty::HASH2 | ty::UINT | ty::SINT | ty::FLOAT | ty::INT_ENUM | ty::INT_FLAGS1 | ty::INT_FLAGS2 => {
@@ -1103,6 +1131,7 @@ mod tests {
             enums: HashMap::new(),
             blocks,
             offset_shift: 20,
+            gta6: true,
         };
         assert_eq!(meta.label_texts(), [(7, "Motel".to_owned())]);
     }
