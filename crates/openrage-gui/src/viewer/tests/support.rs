@@ -42,6 +42,7 @@ pub(super) fn state(content: Content) -> SharedState {
         outfit_timer: slint::Timer::default(),
         orbit: options::OrbitKeys::default(),
         ctrl: false,
+        lod: 0,
         collision: None,
     }))
 }

@@ -9,6 +9,12 @@ use rage_rpf::vfs::Node;
 
 use super::LoadedModel;
 
+/// Loads the model at `vpath` with its detail level `level` (0 the most detailed, 3 the least): GTA V drawables
+/// and fragments; other models come as they are.
+pub fn load_lod(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, level: u64) -> Result<LoadedModel> {
+    rage_formats::drawable::with_first_lod(level, || super::load(game_dir, keys, vpath))
+}
+
 /// The collision of the model at `vpath` (GTA V: a `.ybn` of the same name beside it, else the collision inside
 /// the `.ydr` or `.yft`; other games: the `.ybn`/`.wbn` beside it).
 pub fn load_collision(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<LoadedModel> {

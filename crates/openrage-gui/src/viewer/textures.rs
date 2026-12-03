@@ -95,14 +95,26 @@ fn change(state: &SharedState, f: impl FnOnce(&mut openrage_app::models::LoadedM
     let Content::Model(old) = &st.content else { bail!("only models take textures") };
     let mut loaded = old.loaded.clone();
     f(&mut loaded);
+    swap_model(&mut st, loaded);
+    Ok(())
+}
+
+/// Shows `loaded` in place of the shown model: its parts stay shown or hidden as they were.
+pub(super) fn swap_model(st: &mut super::State, loaded: openrage_app::models::LoadedModel) {
     let preview = crate::model_preview(loaded);
-    if let (Ok(old_look), Ok(mut look)) = (old.look.read(), preview.look.write())
+    if let Content::Model(old) = &st.content
+        && let (Ok(old_look), Ok(mut look)) = (old.look.read(), preview.look.write())
         && old_look.parts.len() == look.parts.len()
     {
         look.parts.clone_from(&old_look.parts);
     }
     st.content = Content::Model(Arc::new(preview));
-    Ok(())
+}
+
+/// The textures the user added to a model (to put on another copy of it).
+pub(super) fn added(model: &ModelPreview) -> Vec<(String, TextureDictionary)> {
+    let prefix = openrage_app::models::ADDED_PREFIX;
+    model.loaded.external.iter().filter(|(n, _)| n.starts_with(prefix)).cloned().collect()
 }
 
 fn finish(w: &slint::Weak<ViewerWindow>, state: &SharedState, result: Result<String>) {

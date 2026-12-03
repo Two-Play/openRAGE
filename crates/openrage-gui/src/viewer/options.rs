@@ -19,6 +19,8 @@ pub enum Command {
     /// The collision model (`.ybn` next to the model).
     Bounds,
     Skeleton,
+    /// The next level of detail.
+    Lod,
 }
 
 /// The command of a (lower-case) key.
@@ -32,6 +34,7 @@ pub fn command(key: &str) -> Option<Command> {
         "g" => Command::Geometry,
         "b" => Command::Bounds,
         "k" => Command::Skeleton,
+        "l" => Command::Lod,
         _ => return None,
     })
 }
@@ -89,6 +92,7 @@ pub const HELP: &[HelpEntry] = &[
     key("G", "Shows and hides the geometry (the shaded model)"),
     key("B", "Shows the collision model, with or instead of the geometry"),
     key("K", "Shows the skeleton of the model in its rest pose"),
+    key("L", "Loads the next level of detail of the model (GTA V)"),
     key("H", "Hold to hide the buttons on the picture"),
     key("Esc", "Closes this help, then the viewer window"),
 ];
@@ -324,7 +328,7 @@ mod tests {
 
     #[test]
     fn every_command_has_a_line_in_the_help() {
-        for key in ["f", "c", "r", "t", "p", "g", "b", "k"] {
+        for key in ["f", "c", "r", "t", "p", "g", "b", "k", "l"] {
             assert!(command(key).is_some());
             assert!(HELP.iter().any(|e| e.keys.to_lowercase().split([' ', '·']).any(|t| t.trim() == key)), "{key}");
         }

@@ -4707,6 +4707,9 @@ export component ViewerWindow inherits Window {
     in-out property <bool> bounds;
     in-out property <bool> skeleton;
     callback options-changed();
+    // The model's level of detail (0 the most detailed) and loading the next one.
+    in property <int> lod-level;
+    callback lod-next();
     // The help page, and hiding the buttons on the picture while H is held.
     in-out property <bool> help-visible;
     in-out property <bool> hud-hidden;
@@ -4906,6 +4909,7 @@ export component ViewerWindow inherits Window {
                             { label: @tr("Geometry (G)"), on: root.geometry },
                             { label: @tr("Bounds (B)"), on: root.bounds },
                             { label: @tr("Skeleton (K)"), on: root.skeleton },
+                            { label: @tr("Detail (L)"), on: root.lod-level > 0 },
                         ]: Button {
                             text: o.label;
                             checkable: true;
@@ -4929,9 +4933,11 @@ export component ViewerWindow inherits Window {
                                 } else if (i == 5) {
                                     root.bounds = !root.bounds;
                                     root.options-changed();
-                                } else {
+                                } else if (i == 6) {
                                     root.skeleton = !root.skeleton;
                                     root.options-changed();
+                                } else {
+                                    root.lod-next();
                                 }
                                 scope.focus();
                             }

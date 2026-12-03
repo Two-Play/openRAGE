@@ -53,6 +53,8 @@ fn debug_set_state(ui: &AppWindow) {
                 "bounds" => v.set_bounds(true),
                 "skeleton" => v.set_skeleton(true),
                 "help" => v.set_help_visible(true),
+                "lod" => v.invoke_lod_next(),
+                "lod3" => (0..3).for_each(|_| v.invoke_lod_next()),
                 _ => {}
             }
         }

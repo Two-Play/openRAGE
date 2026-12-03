@@ -75,6 +75,8 @@ struct State {
     orbit: options::OrbitKeys,
     /// Ctrl is held: slower movement.
     ctrl: bool,
+    /// The detail level of the model (0 the most detailed).
+    lod: u64,
     /// The collision model, once looked for (`Some(None)`: there is none).
     collision: Option<Option<Arc<ModelPreview>>>,
 }
@@ -184,6 +186,7 @@ pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Op
         outfit_timer: slint::Timer::default(),
         orbit: options::OrbitKeys::default(),
         ctrl: false,
+        lod: 0,
         collision: None,
     }));
 
@@ -352,6 +355,7 @@ fn run_command(w: &slint::Weak<ViewerWindow>, s: &SharedState, command: options:
             flip(&win, w, s, ViewerWindow::get_skeleton, ViewerWindow::set_skeleton);
         }
         options::Command::Skeleton => {}
+        options::Command::Lod => lod::next(w, s),
     }
 }
 
@@ -375,6 +379,8 @@ fn wire_options(win: &ViewerWindow, state: &SharedState) {
     }
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_options_changed(move || render(&w, &s));
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_lod_next(move || lod::next(&w, &s));
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_add_texture(move || textures::pick_and_add(&w, &s));
     let (w, s) = (win.as_weak(), Rc::clone(state));
@@ -727,7 +733,7 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     let skin = st.anim.as_ref().and_then(|a| a.skin(m));
     let grid = win.get_show_grid();
     let size = (width, height);
-    win.set_stats(stats_text(m).into());
+    win.set_stats(stats_text(m, st.lod).into());
     let drawn = if flags.plain() {
         None
     } else {
@@ -758,16 +764,17 @@ fn load_collision(win: &ViewerWindow, st: &mut State) {
 }
 
 /// The numbers shown at the top left of the picture.
-fn stats_text(m: &ModelPreview) -> String {
+fn stats_text(m: &ModelPreview, lod: u64) -> String {
     let Ok(look) = m.look.read() else { return String::new() };
     let l = &m.loaded;
     let bones = l.skeleton.as_ref().map_or(0, |s| s.bones.len());
     let mut text = format!(
-        "Polygons: {}\nVertices: {}\nParts: {}\nMaterials: {}",
+        "Polygons: {}\nVertices: {}\nParts: {}\nMaterials: {}\nLevel of detail: {}",
         l.triangle_count(&look.parts),
         l.vertex_count(&look.parts),
         look.parts.iter().filter(|v| **v).count(),
-        l.materials.len()
+        l.materials.len(),
+        lod::name(lod)
     );
     if bones > 0 {
         text.push_str(&format!("\nBones: {bones}"));
@@ -1033,6 +1040,7 @@ pub fn set_accent() {
     OPEN.with(|o| o.borrow().iter().for_each(|(_, w)| crate::accent::apply(w)));
 }
 
+mod lod;
 mod options;
 mod textures;
 

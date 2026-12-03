@@ -19,7 +19,7 @@ mod bones;
 mod collision;
 mod parts;
 
-pub use collision::load_collision;
+pub use collision::{load_collision, load_lod};
 
 /// Dictionaries the user added to a model are named with this prefix and win over the model's own textures.
 pub const ADDED_PREFIX: &str = "+ ";
