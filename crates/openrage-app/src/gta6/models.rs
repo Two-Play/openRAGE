@@ -13,9 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
+use rage_formats::drawable::param::DIFFUSE_TEX;
 use rage_formats::drawable::{Bone, Drawable, Skeleton};
 use rage_formats::drawable6::{self, ModelError};
 use rage_formats::math;
+use rage_formats::texture::Texture;
 use rage_rpf::Rpf9;
 use rage_rpf::rpf9::Entry;
 
@@ -364,7 +366,7 @@ fn body_parts(game: &Path, skeleton: &str) -> Vec<String> {
 /// skeletons) together from its parts: a person or an animal as a whole,
 /// bound to that skeleton. `None` for other files, a skeleton without a
 /// body, and if no part can be read.
-pub(crate) fn assemble(game: &Path, vpath: &str) -> Option<(Vec<(String, Drawable)>, Skeleton)> {
+pub(crate) fn assemble(game: &Path, vpath: &str) -> Option<Assembled> {
     let (dir, file) = vpath.rsplit_once('/')?;
     // The path may start at the game folder or be a full one.
     if !dir.to_ascii_lowercase().ends_with(BASE_SKELETONS) {
@@ -385,7 +387,66 @@ pub(crate) fn assemble(game: &Path, vpath: &str) -> Option<(Vec<(String, Drawabl
     let bases = base_skeletons(game);
     let mut skeleton = bases.iter().find(|(name, _)| name.eq_ignore_ascii_case(file))?.1.clone();
     bind_to(&mut skeleton, &mut drawables);
-    Some((drawables, skeleton))
+    let catalog = crate::gta6_textures::catalog(game);
+    let stored = |name: &str| u64::from_str_radix(name, 16).is_ok_and(|key| catalog.texture(key).is_some());
+    let stand_ins = colour_in(&mut drawables, &stored);
+    Some(Assembled { drawables, skeleton, stand_ins })
+}
+
+/// A person or an animal put together from its parts.
+pub(crate) struct Assembled {
+    pub drawables: Vec<(String, Drawable)>,
+    pub skeleton: Skeleton,
+    /// Plain colours for the parts whose colour the game makes itself.
+    pub stand_ins: Vec<Texture>,
+}
+
+/// The colours that stand in for skin and for cloth.
+const STAND_INS: [(&str, [u8; 3]); 2] = [("skin (stand-in)", [196, 152, 124]), ("cloth (stand-in)", [72, 88, 112])];
+/// The parts of a person that are skin.
+const SKIN_PARTS: [&str; 3] = ["head_", "hand_", "feet_"];
+
+/// The game has no picture of a person's skin or of the colour of most
+/// clothes: it makes them for each person, from a tone and from palettes
+/// that are not read. Shaders without a colour texture that is stored
+/// (`stored` says so for a texture's name) get a plain colour to stand in:
+/// one for skin, one for cloth. The textures of the colours used.
+fn colour_in(drawables: &mut [(String, Drawable)], stored: &dyn Fn(&str) -> bool) -> Vec<Texture> {
+    let mut used = [false; 2];
+    for (name, drawable) in drawables.iter_mut() {
+        let lower = name.to_ascii_lowercase();
+        let kind = usize::from(!SKIN_PARTS.iter().any(|part| lower.starts_with(part)));
+        for shader in &mut drawable.shaders {
+            if shader.textures.iter().any(|texture| stored(texture)) {
+                continue;
+            }
+            shader.samplers.retain(|(parameter, _)| *parameter != DIFFUSE_TEX);
+            shader.samplers.insert(0, (DIFFUSE_TEX, STAND_INS[kind].0.to_owned()));
+            shader.textures = vec![STAND_INS[kind].0.to_owned()];
+            used[kind] = true;
+        }
+    }
+    STAND_INS
+        .iter()
+        .zip(used)
+        .filter(|(_, used)| *used)
+        .map(|((name, colour), _)| plain_texture(name, *colour))
+        .collect()
+}
+
+/// A small texture of one colour.
+fn plain_texture(name: &str, [r, g, b]: [u8; 3]) -> Texture {
+    Texture {
+        name: name.to_owned(),
+        width: 4,
+        height: 4,
+        depth: 1,
+        levels: 1,
+        format: rage_formats::texture::Format::R8G8B8A8_UNORM,
+        dimension: rage_formats::texture::Dimension::Texture2D,
+        usage: 0,
+        data: [r, g, b, 255].repeat(16),
+    }
 }
 
 /// Binds meshes that name bones of another skeleton (parts of people and

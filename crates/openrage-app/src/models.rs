@@ -847,12 +847,16 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         return gta6_nav_mesh(rpf, i);
     }
     // A base skeleton has no body of its own: show the person or animal.
-    if let Some((drawables, skeleton)) = crate::gta6_models::assemble(game_dir, vpath) {
-        let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
-        let mut model = LoadedModel::from_drawables(drawables);
-        model.skeleton = Some(skeleton);
+    if let Some(whole) = crate::gta6_models::assemble(game_dir, vpath) {
+        let textures = crate::gta6_textures::for_drawables(game_dir, &whole.drawables);
+        let mut model = LoadedModel::from_drawables(whole.drawables);
+        model.skeleton = Some(whole.skeleton);
         if let Some(textures) = textures {
             model.add_textures("texture pools".to_owned(), textures);
+        }
+        if !whole.stand_ins.is_empty() {
+            let stand_ins = crate::gta6_textures::dictionary(whole.stand_ins);
+            model.add_textures("stand-ins for colours the game makes".to_owned(), stand_ins);
         }
         return Ok(model);
     }

@@ -345,3 +345,33 @@ fn a_garments_bone_that_no_file_has_moves_with_the_bodys_bone() {
     // Not the spine, which is nearest to the vertex.
     assert_eq!(drawables[0].1.meshes[0].bone_indices, [[3; 4]]);
 }
+
+#[test]
+fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
+    use rage_formats::drawable::Shader;
+    let shader = |textures: &[&str]| Shader {
+        name_hash: 1,
+        textures: textures.iter().map(|t| (*t).to_owned()).collect(),
+        samplers: textures.iter().map(|t| (DIFFUSE_TEX, (*t).to_owned())).chain([(7, "normal".to_owned())]).collect(),
+    };
+    let part = |name: &str, textures: &[&str]| {
+        (name.to_owned(), Drawable { shaders: vec![shader(textures)], ..Default::default() })
+    };
+    let mut drawables = vec![
+        part("hand_mr1_000_nude_cull 0", &["00000000000000aa"]),
+        part("head_mr1_cau_000_m_eyes_full 0", &["00000000000000bb"]),
+        part("fullbodysport_mr1_000_slim_ws00_full 0", &[]),
+    ];
+    // Only the eyes' texture is stored.
+    let stand_ins = colour_in(&mut drawables, &|name| name == "00000000000000bb");
+    let names: Vec<&str> = stand_ins.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["skin (stand-in)", "cloth (stand-in)"]);
+    assert_eq!(stand_ins[0].to_rgba().map(|p| p[..4].to_vec()), Some(vec![196, 152, 124, 255]));
+    let shaders: Vec<&Shader> = drawables.iter().map(|(_, d)| &d.shaders[0]).collect();
+    assert_eq!(shaders[0].textures, ["skin (stand-in)"]);
+    assert_eq!(shaders[0].samplers, [(DIFFUSE_TEX, "skin (stand-in)".to_owned()), (7, "normal".to_owned())]);
+    assert_eq!(shaders[1].textures, ["00000000000000bb"]);
+    assert_eq!(shaders[2].textures, ["cloth (stand-in)"]);
+    // Nothing to stand in for: no textures.
+    assert!(colour_in(&mut drawables[1..2], &|_| true).is_empty());
+}
