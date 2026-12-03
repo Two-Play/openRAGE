@@ -56,18 +56,36 @@ pub struct GraphData<'a> {
     pub in_graphics: bool,
 }
 
+/// Whether a program may have this length and capacity in bytes.
+fn is_program_len(len: usize, capacity: usize) -> bool {
+    len != 0 && len == capacity && len.is_multiple_of(4) && len <= MAX_BYTES
+}
+
+/// The length of a graph's program in bytes.
+fn program_len(res: &Resource) -> Result<usize, ResourceError> {
+    let root = Resource::ROOT;
+    let (len, capacity) = (res.u32(root + 0x10)? as usize, res.u32(root + 0x14)? as usize);
+    if res.u64(root)? != 0 || !is_program_len(len, capacity) {
+        return Err(bad("not a GTA VI compute graph"));
+    }
+    Ok(len)
+}
+
+/// The five numbers at `0x34` of a graph.
+fn numbers(res: &Resource) -> Result<[u32; 5], ResourceError> {
+    let mut numbers = [0; 5];
+    for (i, n) in numbers.iter_mut().enumerate() {
+        *n = res.u32(Resource::ROOT + 0x34 + i as u64 * 4)?;
+    }
+    Ok(numbers)
+}
+
 /// Reads a compute graph.
 pub fn parse(res: &Resource) -> Result<ComputeGraph, ResourceError> {
     let root = Resource::ROOT;
-    let (len, capacity) = (res.u32(root + 0x10)? as usize, res.u32(root + 0x14)? as usize);
-    if res.u64(root)? != 0 || len == 0 || len != capacity || len % 4 != 0 || len > MAX_BYTES {
-        return Err(bad("not a GTA VI compute graph"));
-    }
+    let len = program_len(res)?;
     let program = res.bytes(res.u64(root + 0x18)?, len)?;
-    let mut numbers = [0; 5];
-    for (i, n) in numbers.iter_mut().enumerate() {
-        *n = res.u32(root + 0x34 + i as u64 * 4)?;
-    }
+    let numbers = numbers(res)?;
     Ok(ComputeGraph {
         key: res.u64(root + 0x48)?,
         program: program.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect(),
@@ -76,23 +94,34 @@ pub fn parse(res: &Resource) -> Result<ComputeGraph, ResourceError> {
     })
 }
 
-/// Reads the data of a compute graph.
-pub fn parse_data(res: &Resource) -> Result<GraphData<'_>, ResourceError> {
+/// Where the data is: its buffer, its pointer in the system part (one of the two is zero) and its length.
+fn data_place(res: &Resource) -> Result<(u64, u64, usize), ResourceError> {
     let root = Resource::ROOT;
     let (buffer, inline) = (res.u64(root + 0x10)?, res.u64(root + 0x18)?);
     let len = usize::try_from(res.u64(root + 0x28)?).ok().filter(|n| (1..=MAX_BYTES).contains(n));
     let (Some(len), true) = (len, res.u64(root)? == 0 && (buffer == 0) != (inline == 0)) else {
         return Err(bad("not the data of a GTA VI compute graph"));
     };
-    let key = res.u64(root + 0x20)?;
-    if buffer == 0 {
-        return Ok(GraphData { key, data: res.bytes(inline, len)?, in_graphics: false });
-    }
+    Ok((buffer, inline, len))
+}
+
+/// The data of a buffer of the graphics part, which must have `len` bytes.
+fn buffer_data(res: &Resource, buffer: u64, len: usize) -> Result<&[u8], ResourceError> {
     let (elements, stride) = (res.u32(buffer + 8)? as usize, usize::from(res.u16(buffer + 12)?));
     if elements.checked_mul(stride) != Some(len) {
         return Err(bad("the data of a compute graph has another length than named"));
     }
-    Ok(GraphData { key, data: res.bytes(res.u64(buffer + 24)?, len)?, in_graphics: true })
+    res.bytes(res.u64(buffer + 24)?, len)
+}
+
+/// Reads the data of a compute graph.
+pub fn parse_data(res: &Resource) -> Result<GraphData<'_>, ResourceError> {
+    let (buffer, inline, len) = data_place(res)?;
+    let key = res.u64(Resource::ROOT + 0x20)?;
+    if buffer == 0 {
+        return Ok(GraphData { key, data: res.bytes(inline, len)?, in_graphics: false });
+    }
+    Ok(GraphData { key, data: buffer_data(res, buffer, len)?, in_graphics: true })
 }
 
 #[cfg(test)]

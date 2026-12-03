@@ -135,16 +135,19 @@ fn share(tracks: &mut [Track], values: &[u16], size: impl Fn(&Track) -> usize) -
     Ok(())
 }
 
-fn facial(res: &Resource, at: u64) -> Result<Vec<Track>, ResourceError> {
-    let ((pairs, count), (values, value_count), (sizes, size_count)) =
-        (list(res, at)?, list(res, at + 16)?, list(res, at + 32)?);
-    if size_count != count {
-        return Err(bad("facial tracks without their sizes"));
+/// The `N` lists that follow each other from `at`.
+fn lists<const N: usize>(res: &Resource, at: u64) -> Result<[(u64, usize); N], ResourceError> {
+    let mut lists = [(0, 0); N];
+    for (i, entry) in lists.iter_mut().enumerate() {
+        *entry = list(res, at + i as u64 * 16)?;
     }
-    let mut tracks = tracks(res, pairs, sizes, count)?;
-    share(&mut tracks, &numbers(res, values, value_count)?, |t| usize::from(t.flags))?;
+    Ok(lists)
+}
+
+/// Checks the four counts of the facial tracks at `at`: of those with 0, 1, 2 and 3 values.
+fn check_facial_counts(res: &Resource, at: u64, tracks: &[Track]) -> Result<(), ResourceError> {
     let mut by_size = [0u32; 4];
-    for track in &tracks {
+    for track in tracks {
         *by_size.get_mut(usize::from(track.flags)).ok_or_else(|| bad("a facial track of an impossible size"))? += 1;
     }
     for (i, n) in by_size.into_iter().enumerate() {
@@ -152,24 +155,40 @@ fn facial(res: &Resource, at: u64) -> Result<Vec<Track>, ResourceError> {
             return Err(bad("facial tracks that are not counted right"));
         }
     }
+    Ok(())
+}
+
+fn facial(res: &Resource, at: u64) -> Result<Vec<Track>, ResourceError> {
+    let [(pairs, count), (values, value_count), (sizes, size_count)] = lists(res, at)?;
+    if size_count != count {
+        return Err(bad("facial tracks without their sizes"));
+    }
+    let mut tracks = tracks(res, pairs, sizes, count)?;
+    share(&mut tracks, &numbers(res, values, value_count)?, |t| usize::from(t.flags))?;
+    check_facial_counts(res, at, &tracks)?;
     Ok(tracks)
 }
 
-fn bones(res: &Resource, at: u64) -> Result<Vec<Track>, ResourceError> {
-    let ((pairs, count), (values, value_count), (starts, start_count), (flags, flag_count)) =
-        (list(res, at)?, list(res, at + 16)?, list(res, at + 32)?, list(res, at + 48)?);
-    if start_count != count || flag_count != count {
-        return Err(bad("bone tracks without their values"));
-    }
-    let mut tracks = tracks(res, pairs, flags, count)?;
-    share(&mut tracks, &numbers(res, values, value_count)?, |t| (t.flags & 7).count_ones() as usize)?;
+/// Checks that each bone track's numbers start where the list at `starts` says.
+fn check_bone_starts(res: &Resource, starts: u64, tracks: &[Track]) -> Result<(), ResourceError> {
     let mut start = 0;
-    for (track, stored) in tracks.iter().zip(numbers(res, starts, count)?) {
+    for (track, stored) in tracks.iter().zip(numbers(res, starts, tracks.len())?) {
         if usize::from(stored) != start {
             return Err(bad("a bone track that starts elsewhere than its list says"));
         }
         start += track.values.len();
     }
+    Ok(())
+}
+
+fn bones(res: &Resource, at: u64) -> Result<Vec<Track>, ResourceError> {
+    let [(pairs, count), (values, value_count), (starts, start_count), (flags, flag_count)] = lists(res, at)?;
+    if start_count != count || flag_count != count {
+        return Err(bad("bone tracks without their values"));
+    }
+    let mut tracks = tracks(res, pairs, flags, count)?;
+    share(&mut tracks, &numbers(res, values, value_count)?, |t| (t.flags & 7).count_ones() as usize)?;
+    check_bone_starts(res, starts, &tracks)?;
     Ok(tracks)
 }
 

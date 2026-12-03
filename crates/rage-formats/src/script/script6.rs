@@ -159,29 +159,46 @@ pub fn data(res: &Resource) -> Result<&[u8], ResourceError> {
     table(res, Resource::ROOT + 0xF0, res.u32(Resource::ROOT + 0xFC)?, 1)
 }
 
-/// Parses a script.
-pub fn parse(res: &Resource) -> Result<Script, ResourceError> {
+/// How many entries the script has; they must be in order.
+fn read_entries(res: &Resource) -> Result<u32, ResourceError> {
     let root = Resource::ROOT;
-    check_header(res)?;
     let entries = count(res, root + 0x28)?;
     let records = table(res, root + 0x30, entries, ENTRY)?;
     if records.as_chunks::<ENTRY>().0.iter().enumerate().any(|(i, r)| word(r, 0x1C) as usize != i) {
         return Err(bad("a script entry out of order"));
     }
+    Ok(entries)
+}
+
+/// How many natives the script names; both of their tables must be there.
+fn read_natives(res: &Resource) -> Result<u32, ResourceError> {
+    let root = Resource::ROOT;
     let natives = res.u32(root + 0xB8)?;
     table(res, root + 0xA8, natives, 8)?;
     table(res, root + 0xB0, natives, 4)?;
-    let (code_size, data_size) = (code(res)?.len() as u32, data(res)?.len() as u32);
-    Ok(Script {
-        name_hash: res.u32(root + 0x10)?,
-        stamp: res.u32(root + 0x114)?,
-        code_size,
-        data_size,
-        entries,
-        natives,
-        imports: read_imports(res, entries)?,
-        entry_points: read_entry_points(res, code_size)?,
-    })
+    Ok(natives)
+}
+
+/// The bytes of the code and of the data block.
+fn sizes(res: &Resource) -> Result<(u32, u32), ResourceError> {
+    Ok((code(res)?.len() as u32, data(res)?.len() as u32))
+}
+
+/// The hash of the name and the stamp.
+fn identity(res: &Resource) -> Result<(u32, u32), ResourceError> {
+    Ok((res.u32(Resource::ROOT + 0x10)?, res.u32(Resource::ROOT + 0x114)?))
+}
+
+/// Parses a script.
+pub fn parse(res: &Resource) -> Result<Script, ResourceError> {
+    check_header(res)?;
+    let entries = read_entries(res)?;
+    let natives = read_natives(res)?;
+    let (code_size, data_size) = sizes(res)?;
+    let (name_hash, stamp) = identity(res)?;
+    let imports = read_imports(res, entries)?;
+    let entry_points = read_entry_points(res, code_size)?;
+    Ok(Script { name_hash, stamp, code_size, data_size, entries, natives, imports, entry_points })
 }
 
 #[cfg(test)]

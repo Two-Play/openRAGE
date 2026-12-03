@@ -39,17 +39,30 @@ pub struct FacialIdentity {
     pub header: [f32; 6],
 }
 
-/// Parses a facial identity.
-pub fn parse(res: &Resource) -> Result<FacialIdentity, ResourceError> {
+/// The object the root points at.
+fn object(res: &Resource) -> Result<u64, ResourceError> {
     let root = Resource::ROOT;
     let object = res.u64(root + 0x10)?;
     if res.u64(root)? != 0 || object == 0 {
         return Err(bad("not a GTA VI facial identity"));
     }
+    Ok(object)
+}
+
+/// The length of the object's data in words.
+fn word_count(res: &Resource, object: u64) -> Result<usize, ResourceError> {
     let words = res.u32(object + 8)? as usize;
     if res.u16(object + 0xC)? != WORD || !(7..=MAX_WORDS).contains(&words) {
         return Err(bad("not a GTA VI facial identity"));
     }
+    Ok(words)
+}
+
+/// Parses a facial identity.
+pub fn parse(res: &Resource) -> Result<FacialIdentity, ResourceError> {
+    let root = Resource::ROOT;
+    let object = object(res)?;
+    let words = word_count(res, object)?;
     let data = res.bytes(res.u64(object + 0x18)?, words * usize::from(WORD))?.as_chunks::<4>().0;
     if u32::from_le_bytes(data[0]) != 1 {
         return Err(bad(format!("facial identity data of kind {}", u32::from_le_bytes(data[0]))));

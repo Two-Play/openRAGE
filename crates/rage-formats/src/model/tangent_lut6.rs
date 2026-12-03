@@ -27,18 +27,28 @@ pub struct TangentLut {
     pub vertices: Vec<[u16; 4]>,
 }
 
-/// Reads a tangent space table.
-pub fn parse(res: &Resource) -> Result<TangentLut, ResourceError> {
+/// Whether a buffer of that many elements of `stride` bytes can be a table.
+fn is_table(elements: usize, stride: u16) -> bool {
+    stride == 4 && elements.is_multiple_of(2) && (1..=MAX_VERTICES).contains(&(elements / 2))
+}
+
+/// Where the buffer of a table is and how many vertices it has.
+fn layout(res: &Resource) -> Result<(u64, usize), ResourceError> {
     let root = Resource::ROOT;
     if res.u64(root)? != 0 {
         return Err(bad("not a GTA VI tangent space table"));
     }
     let buffer = res.u64(root + 16)?;
     let (elements, stride) = (res.u32(buffer + 8)? as usize, res.u16(buffer + 12)?);
-    let count = elements / 2;
-    if stride != 4 || elements % 2 != 0 || !(1..=MAX_VERTICES).contains(&count) {
+    if !is_table(elements, stride) {
         return Err(bad("not a GTA VI tangent space table"));
     }
+    Ok((buffer, elements / 2))
+}
+
+/// Reads a tangent space table.
+pub fn parse(res: &Resource) -> Result<TangentLut, ResourceError> {
+    let (buffer, count) = layout(res)?;
     let data = res.bytes(res.u64(buffer + 24)?, count * 8)?;
     let vertices: Vec<[u16; 4]> = data
         .as_chunks::<8>()

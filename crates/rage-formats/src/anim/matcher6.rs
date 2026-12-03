@@ -112,23 +112,50 @@ fn count(res: &Resource, at: u64, what: &str) -> Result<usize, ResourceError> {
     if count > MAX_ITEMS { Err(bad(format!("too many {what}"))) } else { Ok(count) }
 }
 
-fn read_bones(res: &Resource, skeleton: u64) -> Result<Vec<MatcherBone>, ResourceError> {
+/// The number of bones of a skeleton, checked against twice that.
+fn bone_count(res: &Resource, skeleton: u64) -> Result<usize, ResourceError> {
     let count = usize::from(res.u16(skeleton + 0x6C)?);
     if count > MAX_ITEMS || res.u32(skeleton + 0x1C)? as usize != count * 2 {
         return Err(bad("an implausible skeleton"));
     }
+    Ok(count)
+}
+
+/// The bone `i` at `bone`, with its parent from the list at `parents`.
+fn read_bone(res: &Resource, bone: u64, parents: u64, i: u64) -> Result<MatcherBone, ResourceError> {
+    let name = res.string(res.u64(bone + 0x30)?)?;
+    let parent = res.u16(parents + i * 2)?;
+    if parent != NO_PARENT && u64::from(parent) >= i {
+        return Err(bad(format!("{name}: a bone before its parent")));
+    }
+    Ok(MatcherBone { name, hash: res.u32(bone + 0x1C)?, parent: (parent != NO_PARENT).then_some(parent) })
+}
+
+fn read_bones(res: &Resource, skeleton: u64) -> Result<Vec<MatcherBone>, ResourceError> {
+    let count = bone_count(res, skeleton)?;
     let (bones, parents) = (res.u64(skeleton + 0x28)?, res.u64(skeleton + 0x40)?);
     let mut out = Vec::with_capacity(count);
     for i in 0..count as u64 {
-        let bone = bones + i * BONE_SIZE;
-        let name = res.string(res.u64(bone + 0x30)?)?;
-        let parent = res.u16(parents + i * 2)?;
-        if parent != NO_PARENT && u64::from(parent) >= i {
-            return Err(bad(format!("{name}: a bone before its parent")));
-        }
-        out.push(MatcherBone { name, hash: res.u32(bone + 0x1C)?, parent: (parent != NO_PARENT).then_some(parent) });
+        out.push(read_bone(res, bones + i * BONE_SIZE, parents, i)?);
     }
     Ok(out)
+}
+
+/// The feature at `at`, which has to start at `expected` in a row.
+fn read_feature(
+    res: &Resource,
+    at: u64,
+    expected: u32,
+    bones: &[MatcherBone],
+) -> Result<MatcherFeature, ResourceError> {
+    let (offset, width) = (res.u32(at + 0x08)?, res.u16(at + 0x0C)?);
+    if offset != expected {
+        return Err(bad("features that do not follow each other"));
+    }
+    let bone = res.u32(at + 0x18)?;
+    let bone_index = bones.iter().position(|b| b.hash == bone);
+    let (class, kind) = (res.u16(at + 0x0E)?, res.u32(at + 0x1C)?);
+    Ok(MatcherFeature { class, bone, bone_index, offset, width, kind })
 }
 
 fn read_features(res: &Resource, table: u64, bones: &[MatcherBone]) -> Result<Vec<MatcherFeature>, ResourceError> {
@@ -137,16 +164,9 @@ fn read_features(res: &Resource, table: u64, bones: &[MatcherBone]) -> Result<Ve
     let mut out = Vec::with_capacity(count);
     let mut next = 0u32;
     for i in 0..count as u64 {
-        let at = res.u64(list + i * 8)?;
-        let (offset, width) = (res.u32(at + 0x08)?, res.u16(at + 0x0C)?);
-        if offset != next {
-            return Err(bad("features that do not follow each other"));
-        }
-        next = offset + u32::from(width);
-        let bone = res.u32(at + 0x18)?;
-        let bone_index = bones.iter().position(|b| b.hash == bone);
-        let (class, kind) = (res.u16(at + 0x0E)?, res.u32(at + 0x1C)?);
-        out.push(MatcherFeature { class, bone, bone_index, offset, width, kind });
+        let feature = read_feature(res, res.u64(list + i * 8)?, next, bones)?;
+        next = feature.offset + u32::from(feature.width);
+        out.push(feature);
     }
     Ok(out)
 }

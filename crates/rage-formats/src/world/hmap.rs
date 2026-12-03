@@ -56,28 +56,47 @@ fn corner(data: &[u8], at: usize) -> Option<[f32; 3]> {
     Some([v[0]?, v[1]?, v[2]?]).filter(|c| c.iter().all(|x| x.is_finite()))
 }
 
-pub fn parse(data: &[u8]) -> Result<HeightMap, HmapError> {
-    if !is_height_map(data) {
-        return Err(invalid("missing HMAP header"));
-    }
-    let header = || invalid("header cut off");
-    let name_bytes = data.get(5..12).ok_or_else(header)?;
+/// What the header says: the name, the size in cells, the corners, and the length of what follows.
+struct Header {
+    name: String,
+    width: usize,
+    height: usize,
+    min: [f32; 3],
+    max: [f32; 3],
+    length: usize,
+}
+
+fn read_header(data: &[u8]) -> Option<Header> {
+    let name_bytes = data.get(5..12)?;
     let name_len = name_bytes.iter().position(|b| *b == 0).unwrap_or(name_bytes.len());
-    let name = String::from_utf8_lossy(&name_bytes[..name_len]).into_owned();
-    let (width, height) =
-        (usize::from(data.u16_at(12).ok_or_else(header)?), usize::from(data.u16_at(14).ok_or_else(header)?));
-    let (min, max) = (corner(data, 16).ok_or_else(header)?, corner(data, 28).ok_or_else(header)?);
-    let length = data.u32_at(40).ok_or_else(header)? as usize;
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return Err(invalid(format!("{width} by {height} cells")));
+    Some(Header {
+        name: String::from_utf8_lossy(&name_bytes[..name_len]).into_owned(),
+        width: usize::from(data.u16_at(12)?),
+        height: usize::from(data.u16_at(14)?),
+        min: corner(data, 16)?,
+        max: corner(data, 28)?,
+        length: data.u32_at(40)? as usize,
+    })
+}
+
+/// The header, if it is whole and the tile has a size that can be.
+fn checked_header(data: &[u8]) -> Result<Header, HmapError> {
+    let header = read_header(data).ok_or(invalid("header cut off"))?;
+    let sides = 1..=MAX_SIDE;
+    if sides.contains(&header.width) && sides.contains(&header.height) {
+        Ok(header)
+    } else {
+        Err(invalid(format!("{} by {} cells", header.width, header.height)))
     }
-    let body = data.get(HEADER..).filter(|b| b.len() == length).ok_or_else(|| invalid("another length than named"))?;
-    let rows = body.get(..height * ROW).ok_or_else(|| invalid("rows cut off"))?;
-    let lists = &body[height * ROW..];
+}
+
+/// The cells of a tile `width` wide from its rows and its lists of highest and lowest ground.
+fn read_cells(rows: &[u8], lists: &[u8], width: usize) -> Result<Vec<Option<(u8, u8)>>, HmapError> {
     let total = lists.len() / 2;
     let (highest, lowest) = lists.split_at(total);
-    let mut cells = vec![None; width * height];
-    for (y, row) in rows.as_chunks::<ROW>().0.iter().enumerate() {
+    let rows = rows.as_chunks::<ROW>().0;
+    let mut cells = vec![None; width * rows.len()];
+    for (y, row) in rows.iter().enumerate() {
         let first = usize::from(u16::from_le_bytes([row[0], row[1]]));
         let count = usize::from(u16::from_le_bytes([row[2], row[3]]));
         let at = u32::from_le_bytes([row[4], row[5], row[6], row[7]]) as usize;
@@ -88,6 +107,17 @@ pub fn parse(data: &[u8]) -> Result<HeightMap, HmapError> {
             cells[y * width + first + i] = Some((lowest[at + i], highest[at + i]));
         }
     }
+    Ok(cells)
+}
+
+pub fn parse(data: &[u8]) -> Result<HeightMap, HmapError> {
+    if !is_height_map(data) {
+        return Err(invalid("missing HMAP header"));
+    }
+    let Header { name, width, height, min, max, length } = checked_header(data)?;
+    let body = data.get(HEADER..).filter(|b| b.len() == length).ok_or(invalid("another length than named"))?;
+    let (rows, lists) = body.split_at_checked(height * ROW).ok_or(invalid("rows cut off"))?;
+    let cells = read_cells(rows, lists, width)?;
     Ok(HeightMap { name, width, height, min, max, cells })
 }
 

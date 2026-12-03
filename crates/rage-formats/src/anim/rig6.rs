@@ -94,15 +94,20 @@ fn u32_at(data: &[u8], at: usize) -> Result<u32, ResourceError> {
     Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
 }
 
-/// Where the sections of a rig's body start and end.
-fn section_ranges(body: &[u8]) -> Result<Vec<(usize, usize)>, ResourceError> {
+/// Where the sections of a rig's body start, as its list says.
+fn section_starts(body: &[u8]) -> Result<Vec<usize>, ResourceError> {
     let count = u32_at(body, 0x10)? as usize;
     if count == 0 || count > MAX_SECTIONS {
         return Err(bad("an implausible number of sections"));
     }
-    let starts = (0..count).map(|i| Ok(u32_at(body, 0x14 + i * 4)? as usize)).collect::<Result<Vec<_>, _>>()?;
-    let mut ranges = Vec::with_capacity(count);
-    let mut expected = 0x14 + count * 4;
+    (0..count).map(|i| Ok(u32_at(body, 0x14 + i * 4)? as usize)).collect()
+}
+
+/// Where the sections of a rig's body start and end.
+fn section_ranges(body: &[u8]) -> Result<Vec<(usize, usize)>, ResourceError> {
+    let starts = section_starts(body)?;
+    let mut ranges = Vec::with_capacity(starts.len());
+    let mut expected = 0x14 + starts.len() * 4;
     for (i, &start) in starts.iter().enumerate() {
         let end = starts.get(i + 1).copied().unwrap_or(body.len());
         if start != expected || end < start + 8 || end > body.len() || u32_at(body, start + 4)? as usize != end - start
@@ -140,31 +145,60 @@ fn read_name(section: &[u8]) -> Result<(u32, String, u32), ResourceError> {
     Ok((u32_at(section, 8)?, name, u32_at(section, 12 + len + 1)?))
 }
 
-fn read_rig(res: &Resource, object: u64) -> Result<Rig, ResourceError> {
+/// Where the rig of an object is and its size in bytes.
+fn rig_block(res: &Resource, object: u64) -> Result<(u64, usize), ResourceError> {
     let at = res.u64(object + 0x20)?;
     let size = res.u32(at + 4)? as usize;
     if res.bytes(at, 4)? != b"RIG\x02" || size < BODY + 0x18 {
         return Err(bad("not a rig"));
     }
+    Ok((at, size))
+}
+
+/// The size of the rig of an object and its body: what starts with `RIG0`.
+fn rig_body(res: &Resource, object: u64) -> Result<(usize, &[u8]), ResourceError> {
+    let (at, size) = rig_block(res, object)?;
     let body = &res.bytes(at, size)?[BODY..];
     if body[..8] != BODY_MAGIC || u32_at(body, 8)? as usize != size {
         return Err(bad("a rig of another kind"));
     }
-    let mut rig = None;
-    let (mut sections, mut first, mut second) = (Vec::new(), Vec::new(), Vec::new());
+    Ok((size, body))
+}
+
+/// What the sections of a rig say: its name and its two lists of names.
+#[derive(Default)]
+struct RigParts {
+    /// The hash before the name, the name and its hash.
+    name: Option<(u32, String, u32)>,
+    first: Vec<RigChannel>,
+    second: Vec<RigChannel>,
+}
+
+impl RigParts {
+    /// Reads a section, when it is one of the three that are known.
+    fn read(&mut self, tag: u32, section: &[u8]) -> Result<(), ResourceError> {
+        if tag == NAME_SECTION {
+            self.name = Some(read_name(section)?);
+        } else if FIRST_LIST.contains(&tag) {
+            self.first = read_channels(section)?;
+        } else if SECOND_LIST.contains(&tag) {
+            self.second = read_channels(section)?;
+        }
+        Ok(())
+    }
+}
+
+fn read_rig(res: &Resource, object: u64) -> Result<Rig, ResourceError> {
+    let (size, body) = rig_body(res, object)?;
+    let mut parts = RigParts::default();
+    let mut sections = Vec::new();
     for (start, end) in section_ranges(body)? {
         let (tag, section) = (u32_at(body, start)?, &body[start..end]);
         sections.push(RigSection { tag, size: end - start });
-        if tag == NAME_SECTION {
-            rig = Some(read_name(section)?);
-        } else if FIRST_LIST.contains(&tag) {
-            first = read_channels(section)?;
-        } else if SECOND_LIST.contains(&tag) {
-            second = read_channels(section)?;
-        }
+        parts.read(tag, section)?;
     }
-    let (group, name, hash) = rig.ok_or_else(|| bad("a rig without a name"))?;
-    Ok(Rig { name, hash, group, size, sections, first, second })
+    let (group, name, hash) = parts.name.ok_or_else(|| bad("a rig without a name"))?;
+    Ok(Rig { name, hash, group, size, sections, first: parts.first, second: parts.second })
 }
 
 /// Parses a rig dictionary.

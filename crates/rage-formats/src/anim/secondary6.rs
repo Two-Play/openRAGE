@@ -101,28 +101,39 @@ impl AssetMap {
     }
 }
 
-/// The addresses of the used slots of the hash table whose header (groups,
-/// entries, pointer) is at `at`, with their control bytes. `slot` is the
-/// size of a slot, `max` the most entries to accept.
-pub(crate) fn table_slots(res: &Resource, at: u64, slot: u64, max: usize) -> Result<Vec<(u64, u8)>, ResourceError> {
+/// The groups and the entries of the hash table whose header is at `at`.
+fn table_header(res: &Resource, at: u64, max: usize) -> Result<(u64, usize), ResourceError> {
     let (groups, count) = (u64::from(res.u32(at)?), res.u32(at + 4)? as usize);
     if count > max || count as u64 > groups * GROUP {
         return Err(bad(format!("a hash table of {count} entries in {groups} groups")));
     }
+    Ok((groups, count))
+}
+
+/// Adds the used slots of the group at `base` to `slots`.
+fn group_slots(res: &Resource, base: u64, slot: u64, slots: &mut Vec<(u64, u8)>) -> Result<(), ResourceError> {
+    for (i, control) in res.bytes(base, GROUP as usize)?.iter().enumerate() {
+        match *control {
+            FREE => {}
+            c if c < FREE => slots.push((base + GROUP + i as u64 * slot, c)),
+            c => return Err(bad(format!("a hash table slot marked {c:#x}"))),
+        }
+    }
+    Ok(())
+}
+
+/// The addresses of the used slots of the hash table whose header (groups,
+/// entries, pointer) is at `at`, with their control bytes. `slot` is the
+/// size of a slot, `max` the most entries to accept.
+pub(crate) fn table_slots(res: &Resource, at: u64, slot: u64, max: usize) -> Result<Vec<(u64, u8)>, ResourceError> {
+    let (groups, count) = table_header(res, at, max)?;
     let mut slots = Vec::with_capacity(count);
     if groups == 0 {
         return Ok(slots);
     }
     let first = res.u64(at + 8)?;
     for group in 0..groups {
-        let base = first + group * GROUP * (1 + slot);
-        for (i, control) in res.bytes(base, GROUP as usize)?.iter().enumerate() {
-            match *control {
-                FREE => {}
-                c if c < FREE => slots.push((base + GROUP + i as u64 * slot, c)),
-                c => return Err(bad(format!("a hash table slot marked {c:#x}"))),
-            }
-        }
+        group_slots(res, first + group * GROUP * (1 + slot), slot, &mut slots)?;
         if slots.len() > count {
             break;
         }
@@ -146,29 +157,52 @@ fn hashes(res: &Resource, at: u64, count: usize) -> Result<Vec<u64>, ResourceErr
     Ok(res.bytes(at, count * 8)?.as_chunks::<8>().0.iter().map(|b| u64::from_le_bytes(*b)).collect())
 }
 
+/// The files of the asset `hash`, those of the first and of the second
+/// count; none where `at` is null.
+fn asset_files(res: &Resource, at: u64, hash: u64) -> Result<(Vec<u64>, Vec<u64>), ResourceError> {
+    if at == 0 {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let counts = res.u32(at)?;
+    let (first, second) = ((counts & 7) as usize, (counts >> 3) as usize);
+    if second > MAX_LIST {
+        return Err(bad(format!("asset {hash:016x} with {second} files")));
+    }
+    Ok((hashes(res, at + 4, first)?, hashes(res, at + 4 + first as u64 * 8, second)?))
+}
+
+/// The tags of an asset; none where `at` is null.
+fn asset_tags(res: &Resource, at: u64) -> Result<Vec<Tag>, ResourceError> {
+    let mut tags = Vec::new();
+    if at != 0 {
+        let (count, at) = list(res, at)?;
+        for i in 0..count as u64 {
+            tags.push(Tag { kind: res.u32(at + i * 16)?, hash: res.u64(at + i * 16 + 8)? });
+        }
+    }
+    Ok(tags)
+}
+
 fn read_asset(res: &Resource, slot: u64, control: u8) -> Result<Asset, ResourceError> {
     let hash = res.u64(slot)?;
     if (hash & 0x7F) as u8 != control {
         return Err(bad(format!("asset {hash:016x} in a slot of another hash")));
     }
     let (tags_at, files_at) = (res.u64(slot + 8)?, res.u64(slot + 0x18)?);
-    let mut asset = Asset { hash, ..Asset::default() };
-    if files_at != 0 {
-        let counts = res.u32(files_at)?;
-        let (first, second) = ((counts & 7) as usize, (counts >> 3) as usize);
-        if second > MAX_LIST {
-            return Err(bad(format!("asset {hash:016x} with {second} files")));
-        }
-        asset.first = hashes(res, files_at + 4, first)?;
-        asset.second = hashes(res, files_at + 4 + first as u64 * 8, second)?;
-    }
-    if tags_at != 0 {
-        let (count, at) = list(res, tags_at)?;
-        for i in 0..count as u64 {
-            asset.tags.push(Tag { kind: res.u32(at + i * 16)?, hash: res.u64(at + i * 16 + 8)? });
+    let (first, second) = asset_files(res, files_at, hash)?;
+    Ok(Asset { hash, first, second, tags: asset_tags(res, tags_at)? })
+}
+
+/// The entries of the four tables behind the one of the assets.
+fn read_groups(res: &Resource, root: u64) -> Result<Vec<Group>, ResourceError> {
+    let mut groups = Vec::new();
+    for table in 0..4 {
+        for (slot, _) in table_slots(res, root + 0x20 + table as u64 * 0x10, 24, MAX_ASSETS)? {
+            let (count, at) = list(res, slot + 8)?;
+            groups.push(Group { table, hash: res.u64(slot)?, assets: hashes(res, at, count)? });
         }
     }
-    Ok(asset)
+    Ok(groups)
 }
 
 /// Parses a secondary motion asset map (`.#smam`).
@@ -181,14 +215,7 @@ pub fn parse_map(res: &Resource) -> Result<AssetMap, ResourceError> {
         .into_iter()
         .map(|(slot, control)| read_asset(res, slot, control))
         .collect::<Result<Vec<_>, _>>()?;
-    let mut groups = Vec::new();
-    for table in 0..4 {
-        for (slot, _) in table_slots(res, root + 0x20 + table as u64 * 0x10, 24, MAX_ASSETS)? {
-            let (count, at) = list(res, slot + 8)?;
-            groups.push(Group { table, hash: res.u64(slot)?, assets: hashes(res, at, count)? });
-        }
-    }
-    Ok(AssetMap { assets, groups })
+    Ok(AssetMap { assets, groups: read_groups(res, root)? })
 }
 
 /// The elements of a file that share a hash.
@@ -217,31 +244,48 @@ const KIND_ELEMENTS: u8 = 5;
 /// Size of an element.
 const ELEMENT: usize = 0x90;
 
-/// Parses a secondary motion file (`.#sm`).
-pub fn parse_motion(res: &Resource) -> Result<SecondaryMotion, ResourceError> {
+/// The kind and the tag of a secondary motion file.
+fn motion_header(res: &Resource) -> Result<(u8, u32), ResourceError> {
     let root = Resource::ROOT;
     let (kind, tag) = (res.u8(root + 0x1A)?, res.u32(root + 0x1C)?);
     if res.u64(root)? != 0 || !(1..=5).contains(&kind) {
         return Err(bad("not a GTA VI secondary motion file"));
     }
+    Ok((kind, tag))
+}
+
+/// How many elements the list at `at` has, all of them in the file.
+fn element_count(res: &Resource, at: u64) -> Result<usize, ResourceError> {
+    let (count, at) = list(res, at)?;
+    if count != 0 {
+        res.bytes(at, count * ELEMENT)?;
+    }
+    Ok(count)
+}
+
+/// The set in a slot of the table of a file of `count` elements.
+fn read_set(res: &Resource, slot: u64, control: u8, count: usize) -> Result<ElementSet, ResourceError> {
+    let hash = res.u32(slot)?;
+    let (members, at) = list(res, slot + 8)?;
+    let elements: Vec<u16> =
+        res.bytes(at, members * 2)?.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
+    if (hash & 0x7F) as u8 != control || elements.iter().any(|e| usize::from(*e) >= count) {
+        return Err(bad(format!("set {hash:08x} of elements the file does not have")));
+    }
+    Ok(ElementSet { hash, elements })
+}
+
+/// Parses a secondary motion file (`.#sm`).
+pub fn parse_motion(res: &Resource) -> Result<SecondaryMotion, ResourceError> {
+    let root = Resource::ROOT;
+    let (kind, tag) = motion_header(res)?;
     let mut motion = SecondaryMotion { kind, tag, elements: 0, sets: Vec::new() };
     if kind != KIND_ELEMENTS {
         return Ok(motion);
     }
-    let (count, at) = list(res, root + 0x28)?;
-    if count != 0 {
-        res.bytes(at, count * ELEMENT)?;
-    }
-    motion.elements = count;
+    motion.elements = element_count(res, root + 0x28)?;
     for (slot, control) in table_slots(res, root + 0x38, 24, MAX_LIST)? {
-        let hash = res.u32(slot)?;
-        let (members, at) = list(res, slot + 8)?;
-        let elements: Vec<u16> =
-            res.bytes(at, members * 2)?.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
-        if (hash & 0x7F) as u8 != control || elements.iter().any(|e| usize::from(*e) >= count) {
-            return Err(bad(format!("set {hash:08x} of elements the file does not have")));
-        }
-        motion.sets.push(ElementSet { hash, elements });
+        motion.sets.push(read_set(res, slot, control, motion.elements)?);
     }
     motion.sets.sort_by_key(|s| s.hash);
     Ok(motion)

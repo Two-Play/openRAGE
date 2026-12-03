@@ -88,20 +88,34 @@ fn valid_code(code: u64) -> bool {
     code != 0 && bits % 3 == 1 && bits <= MAX_DEPTH * 3 + 1
 }
 
-/// Parses a spatial swap tree.
-pub fn parse(res: &Resource) -> Result<SpatialTree, ResourceError> {
+/// How many nodes the tree has.
+fn node_count(res: &Resource) -> Result<usize, ResourceError> {
     let root = Resource::ROOT;
     let count = res.u32(root + 0x14)? as usize;
     if res.u64(root)? != 0 || count == 0 || res.u64(root + 0x50)? != count as u64 {
         return Err(bad("not a GTA VI spatial swap tree"));
     }
-    let size = [res.u32(root + 0x28)?, res.u32(root + 0x2C)?, res.u32(root + 0x30)?];
-    let float = |at| res.u32(root + at).map(f32::from_bits);
-    let origin = [float(0x40)?, float(0x44)?, float(0x48)?];
+    Ok(count)
+}
+
+/// Three numbers of 32 bits in a row.
+fn triple(res: &Resource, at: u64) -> Result<[u32; 3], ResourceError> {
+    Ok([res.u32(at)?, res.u32(at + 4)?, res.u32(at + 8)?])
+}
+
+/// The size and the origin of the cube.
+fn cube(res: &Resource) -> Result<([u32; 3], [f32; 3]), ResourceError> {
+    let size = triple(res, Resource::ROOT + 0x28)?;
+    let origin = triple(res, Resource::ROOT + 0x40)?.map(f32::from_bits);
     if size.contains(&0) || origin.iter().any(|v| !v.is_finite()) {
         return Err(bad("a spatial swap tree without a cube"));
     }
-    let cell = res.u32(root + 0x34)?;
+    Ok((size, origin))
+}
+
+/// The nodes as the table has them, each with its value; all count as leaves.
+fn table_nodes(res: &Resource, count: usize) -> Result<Vec<Node>, ResourceError> {
+    let root = Resource::ROOT;
     let slots = table_slots(res, root + 0x10, 16, MAX_NODES)?;
     let values = res.bytes(res.u64(root + 0x20)?, count * 4)?.as_chunks::<4>().0;
     let (mut nodes, mut used) = (Vec::with_capacity(count), vec![false; count]);
@@ -114,18 +128,33 @@ pub fn parse(res: &Resource) -> Result<SpatialTree, ResourceError> {
         used[index as usize] = true;
         nodes.push(Node { code, value: *value, leaf: true });
     }
-    nodes.sort_by_key(|n| n.code);
+    Ok(nodes)
+}
+
+/// Checks that every node is there once and has its parent, and marks the leaves.
+fn link(nodes: &mut [Node]) -> Result<(), ResourceError> {
     let parents: HashSet<u64> = nodes.iter().map(|n| n.code >> 3).collect();
     let codes: HashSet<u64> = nodes.iter().map(|n| n.code).collect();
     if codes.len() != nodes.len() {
         return Err(bad("a node twice"));
     }
-    for node in &mut nodes {
+    for node in nodes {
         if node.code != 1 && !codes.contains(&(node.code >> 3)) {
             return Err(bad(format!("node {:#x} without a parent", node.code)));
         }
         node.leaf = !parents.contains(&node.code);
     }
+    Ok(())
+}
+
+/// Parses a spatial swap tree.
+pub fn parse(res: &Resource) -> Result<SpatialTree, ResourceError> {
+    let count = node_count(res)?;
+    let (size, origin) = cube(res)?;
+    let cell = res.u32(Resource::ROOT + 0x34)?;
+    let mut nodes = table_nodes(res, count)?;
+    nodes.sort_by_key(|n| n.code);
+    link(&mut nodes)?;
     Ok(SpatialTree { cell: (cell & 0x1FF, cell >> 9), origin, size, nodes })
 }
 

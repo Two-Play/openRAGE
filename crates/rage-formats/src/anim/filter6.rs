@@ -85,13 +85,20 @@ fn read_filter(res: &Resource, at: u64, hash: u32) -> Result<Filter, ResourceErr
     Ok(Filter { name: name.to_owned(), hash, entries })
 }
 
-/// Parses a filter dictionary.
-pub fn parse(res: &Resource) -> Result<FilterDictionary, ResourceError> {
+/// The number of filters of a dictionary.
+fn filter_count(res: &Resource) -> Result<u16, ResourceError> {
     let root = Resource::ROOT;
     let count = res.u16(root + 0x28)?;
     if res.u64(root)? != 0 || res.u16(root + 0x38)? != count {
         return Err(bad("not a GTA VI filter dictionary"));
     }
+    Ok(count)
+}
+
+/// Parses a filter dictionary.
+pub fn parse(res: &Resource) -> Result<FilterDictionary, ResourceError> {
+    let root = Resource::ROOT;
+    let count = filter_count(res)?;
     let (hashes, pointers) = (res.u64(root + 0x20)?, res.u64(root + 0x30)?);
     let mut filters = (0..u64::from(count))
         .map(|i| read_filter(res, res.u64(pointers + i * 8)?, res.u32(hashes + i * 4)?))

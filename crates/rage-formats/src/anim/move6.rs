@@ -83,38 +83,82 @@ fn hashes(c: &mut Cursor) -> Option<Vec<u32>> {
     (0..count).map(|_| c.u32()).collect()
 }
 
-/// Reads the header of a network.
-pub fn parse(data: &[u8]) -> Result<MoveNetwork, MoveError> {
+fn cut() -> MoveError {
+    invalid("header cut off")
+}
+
+/// The version of a network, which must be GTA VI's.
+fn known_version(data: &[u8]) -> Result<u32, MoveError> {
     let version = version(data).ok_or(MoveError::NotMove)?;
     if version != VERSION {
         return Err(MoveError::Version(version));
     }
-    let cut = || invalid("header cut off");
+    Ok(version)
+}
+
+/// The hash of the network's name and the length at `0x18`.
+fn name_and_length(data: &[u8]) -> Result<(u32, usize), MoveError> {
     if data.get(8..0x14).ok_or_else(cut)?.iter().any(|b| *b != 0) || data.u32_at(0x1C).ok_or_else(cut)? != 0 {
         return Err(invalid("an unknown header"));
     }
-    let (name_hash, length) = (data.u32_at(0x14).ok_or_else(cut)?, data.u32_at(0x18).ok_or_else(cut)? as usize);
-    let mut c = Cursor::at(data, 0x20);
-    let (first, second) = (hashes(&mut c).ok_or_else(cut)?, hashes(&mut c).ok_or_else(cut)?);
-    let (number, count) = (c.u32().ok_or_else(cut)?, c.u32().ok_or_else(cut)? as usize);
+    Ok((data.u32_at(0x14).ok_or_else(cut)?, data.u32_at(0x18).ok_or_else(cut)? as usize))
+}
+
+/// The third list: a hash and a byte each.
+fn third(c: &mut Cursor) -> Result<Vec<(u32, u8)>, MoveError> {
+    let count = c.u32().ok_or_else(cut)? as usize;
     if count > MAX_ENTRIES || c.remaining() < count * 5 {
         return Err(cut());
     }
-    let third = (0..count).map(|_| Some((c.u32()?, c.u8()?))).collect::<Option<Vec<_>>>().ok_or_else(cut)?;
-    if data.len().checked_sub(COUNTED_FROM + 5 * count) != Some(length) {
-        return Err(invalid("another length than named"));
-    }
+    (0..count).map(|_| Some((c.u32()?, c.u8()?))).collect::<Option<Vec<_>>>().ok_or_else(cut)
+}
+
+/// The three lists of a header and the number between the second and the third.
+struct Lists {
+    first: Vec<u32>,
+    second: Vec<u32>,
+    number: u32,
+    third: Vec<(u32, u8)>,
+}
+
+/// Reads the three lists and the number between them.
+fn lists(c: &mut Cursor) -> Result<Lists, MoveError> {
+    let (first, second) = (hashes(c).ok_or_else(cut)?, hashes(c).ok_or_else(cut)?);
+    let number = c.u32().ok_or_else(cut)?;
+    Ok(Lists { first, second, number, third: third(c)? })
+}
+
+/// The pair of hashes after the lists, in the networks that have one.
+fn pair(c: &mut Cursor) -> Result<Option<(u32, u32)>, MoveError> {
     let (pairs, pair) = (c.u16().ok_or_else(cut)?, (c.u32().ok_or_else(cut)?, c.u32().ok_or_else(cut)?));
-    let pair = match (pairs, pair) {
-        (0, (0, 0)) => None,
-        (1, pair) => Some(pair),
-        _ => return Err(invalid("an unknown header")),
-    };
+    match (pairs, pair) {
+        (0, (0, 0)) => Ok(None),
+        (1, pair) => Ok(Some(pair)),
+        _ => Err(invalid("an unknown header")),
+    }
+}
+
+/// The kind of the first node and the hash after it.
+fn first_node(c: &mut Cursor) -> Result<(u16, u32), MoveError> {
     let (root_kind, root_number, root_hash) =
         (c.u16().ok_or_else(cut)?, c.u16().ok_or_else(cut)?, c.u32().ok_or_else(cut)?);
     if root_kind == 0 || root_number != 0 {
         return Err(invalid("no first node"));
     }
+    Ok((root_kind, root_hash))
+}
+
+/// Reads the header of a network.
+pub fn parse(data: &[u8]) -> Result<MoveNetwork, MoveError> {
+    let version = known_version(data)?;
+    let (name_hash, length) = name_and_length(data)?;
+    let mut c = Cursor::at(data, 0x20);
+    let Lists { first, second, number, third } = lists(&mut c)?;
+    if data.len().checked_sub(COUNTED_FROM + 5 * third.len()) != Some(length) {
+        return Err(invalid("another length than named"));
+    }
+    let pair = pair(&mut c)?;
+    let (root_kind, root_hash) = first_node(&mut c)?;
     Ok(MoveNetwork { version, name_hash, first, second, number, third, pair, root_kind, root_hash })
 }
 

@@ -32,37 +32,45 @@ fn grouped(n: usize) -> String {
 
 /// Whether a file (by its lower-case name) is shown as such a list.
 pub fn is_listed(lower: &str) -> bool {
-    lower.rsplit_once('.').is_some_and(|(_, extension)| EXTENSIONS.contains(&extension))
+    lower.rsplit_once('.').is_some_and(|(_, extension)| extension == MOVE || reader_of(extension).is_some())
 }
 
-/// The extensions [`listing`] knows.
-const EXTENSIONS: &[&str] = &[
-    "#pm", "#pt", "#script", "#mmd", "#rd", "#fd", "#vert", "#tsl", "#cps", "#cg", "#cgc", "mrf", "#smam", "#sm",
-    "#sp", "#fid",
+/// What reads a resource into its rows.
+type Reader = fn(&rage_resource::Resource) -> Result<Meta, String>;
+
+/// MoVE networks are plain files, not resources.
+const MOVE: &str = "mrf";
+
+/// The resources shown as a list: their extensions and what reads them.
+const READERS: &[(&str, Reader)] = &[
+    ("#pm", motion_facts),
+    ("#pt", particle_facts),
+    ("#script", script_facts),
+    ("#mmd", matcher_facts),
+    ("#rd", rig_facts),
+    ("#fd", filter_facts),
+    ("#vert", vertex_facts),
+    ("#tsl", tangent_facts),
+    ("#cps", scheme_facts),
+    ("#cg", graph_facts),
+    ("#cgc", graph_data_facts),
+    ("#smam", asset_map_facts),
+    ("#sm", secondary_facts),
+    ("#sp", spatial_facts),
+    ("#fid", identity_facts),
 ];
+
+fn reader_of(extension: &str) -> Option<Reader> {
+    READERS.iter().find(|(e, _)| *e == extension).map(|(_, reader)| *reader)
+}
 
 /// GTA VI files shown as a list of what they hold, by their lower-case name; `None` for other files.
 pub fn listing(rpf: &rage_rpf::Rpf9, i: usize, lower: &str) -> Option<Meta> {
     let extension = lower.rsplit_once('.')?.1;
-    Some(match extension {
-        "#pm" => rpf9_motions(rpf, i),
-        "#pt" => rpf9_listed(rpf, i, particle_facts),
-        "#script" => rpf9_listed(rpf, i, script_facts),
-        "#mmd" => rpf9_listed(rpf, i, matcher_facts),
-        "#rd" => rpf9_listed(rpf, i, rig_facts),
-        "#fd" => rpf9_listed(rpf, i, filter_facts),
-        "#vert" => rpf9_listed(rpf, i, vertex_facts),
-        "#tsl" => rpf9_listed(rpf, i, tangent_facts),
-        "#cps" => rpf9_listed(rpf, i, scheme_facts),
-        "#cg" => rpf9_listed(rpf, i, graph_facts),
-        "#cgc" => rpf9_listed(rpf, i, graph_data_facts),
-        "#smam" => rpf9_listed(rpf, i, asset_map_facts),
-        "#sm" => rpf9_listed(rpf, i, secondary_facts),
-        "#sp" => rpf9_listed(rpf, i, spatial_facts),
-        "#fid" => rpf9_listed(rpf, i, identity_facts),
-        "mrf" => move_facts(rpf.read_at(i).map_err(|e| e.to_string())),
-        _ => return None,
-    })
+    if extension == MOVE {
+        return Some(move_facts(rpf.read_at(i).map_err(|e| e.to_string())));
+    }
+    Some(rpf9_listed(rpf, i, reader_of(extension)?))
 }
 
 /// Names for the preview: the first of them, and how many more there are.
@@ -302,17 +310,14 @@ fn particle_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// The motions of a GTA VI motion dictionary (`.#pm`): their names and lengths.
-fn rpf9_motions(rpf: &rage_rpf::Rpf9, i: usize) -> Meta {
+fn motion_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
     const SHOWN: usize = 40;
-    let dict = match crate::anim::rpf9_motions(rpf, i) {
-        Ok(dict) => dict,
-        Err(e) => return vec![kv("Error", format!("{e:#}"))],
-    };
+    let dict = rage_formats::motion6::parse(res).map_err(|e| e.to_string())?;
     let mut meta = vec![kv("Format", "Motion dictionary (GTA VI)"), kv("Motions", dict.motions.len())];
     meta.extend(dict.motions.iter().take(SHOWN).map(|m| kv(&m.name, format!("{:.2} s", m.duration))));
     if dict.motions.len() > SHOWN {
         meta.push(note(format!("… and {} more", dict.motions.len() - SHOWN)));
     }
     meta.push(note("Motions are listed, not played: what they hold besides their name and length is not known."));
-    meta
+    Ok(meta)
 }

@@ -70,27 +70,38 @@ fn names(res: &Resource, dict: u64, name_at: u64) -> Result<Vec<String>, Resourc
     Ok(out)
 }
 
+/// How many slots and entries the hash map at `at` has.
+fn map_size(res: &Resource, at: u64) -> Result<(u32, u32), ResourceError> {
+    let (slot_count, count) = (res.u32(at + 0x08)?, res.u32(at + 0x10)?);
+    if slot_count > MAX_MAP || count > MAX_MAP {
+        return Err(ResourceError::Format(format!("a hash map of {slot_count} slots and {count} entries")));
+    }
+    Ok((slot_count, count))
+}
+
+/// Adds the hashes of the chain of a slot that starts at `entry`; the map has `count` entries.
+fn chain(res: &Resource, mut entry: u64, count: u32, out: &mut Vec<u32>) -> Result<(), ResourceError> {
+    while entry != 0 {
+        // A chain that runs in a circle would never end.
+        if out.len() == count as usize {
+            return Err(ResourceError::Format(format!("a hash map with more than its {count} entries")));
+        }
+        out.push(res.u32(entry)?);
+        entry = res.u64(entry + 0x10)?;
+    }
+    Ok(())
+}
+
 /// The hashes of the hash map at `at`, in rising order.
 fn keys(res: &Resource, at: u64) -> Result<Vec<u32>, ResourceError> {
     let slots = res.u64(at)?;
     if slots == 0 {
         return Ok(Vec::new());
     }
-    let (slot_count, count) = (res.u32(at + 0x08)?, res.u32(at + 0x10)?);
-    if slot_count > MAX_MAP || count > MAX_MAP {
-        return Err(ResourceError::Format(format!("a hash map of {slot_count} slots and {count} entries")));
-    }
+    let (slot_count, count) = map_size(res, at)?;
     let mut out = Vec::with_capacity(count as usize);
     for slot in 0..u64::from(slot_count) {
-        let mut entry = res.u64(slots + slot * 8)?;
-        while entry != 0 {
-            // A chain that runs in a circle would never end.
-            if out.len() == count as usize {
-                return Err(ResourceError::Format(format!("a hash map with more than its {count} entries")));
-            }
-            out.push(res.u32(entry)?);
-            entry = res.u64(entry + 0x10)?;
-        }
+        chain(res, res.u64(slots + slot * 8)?, count, &mut out)?;
     }
     out.sort_unstable();
     Ok(out)

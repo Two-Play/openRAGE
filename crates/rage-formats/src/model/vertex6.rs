@@ -106,29 +106,18 @@ impl<'a> Data<'a> {
         self.bytes.f32_at(at).filter(|v| v.is_finite()).ok_or_else(|| bad("a vertex buffer without its numbers"))
     }
 
+    /// Three floats in a row.
+    fn vector(&self, at: usize) -> Result<[f32; 3], ResourceError> {
+        Ok([self.f32(at)?, self.f32(at + 4)?, self.f32(at + 8)?])
+    }
+
     /// Fixed point: 24 bits, 24 bits (the lowest byte and two more above the
     /// first number) and 16 bits, times a scale, plus a bias.
     fn positions(&self) -> Result<Vec<[f32; 3]>, ResourceError> {
         let numbers = self.part(POSITION, 8, 16).ok_or_else(|| bad("positions of an unknown kind"))?;
-        let bias = [self.f32(96)?, self.f32(100)?, self.f32(104)?];
-        let scale = [self.f32(112)?, self.f32(116)?, self.f32(120)?];
+        let (bias, scale) = (self.vector(96)?, self.vector(112)?);
         let axes = self.bytes.u32_at(108).filter(|a| *a <= 2).ok_or_else(|| bad("an unknown order of the axes"))?;
-        Ok(numbers
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|c| {
-                let q = u64::from_le_bytes(*c);
-                let parts = [q >> 8 & 0xFF_FFFF, (q >> 32 & 0xFFFF) << 8 | q & 0xFF, q >> 48];
-                let p: [f32; 3] =
-                    std::array::from_fn(|k| (f64::from(bias[k]) + f64::from(scale[k]) * parts[k] as f64) as f32);
-                match axes {
-                    0 => [p[2], p[1], p[0]],
-                    1 => [p[1], p[2], p[0]],
-                    _ => p,
-                }
-            })
-            .collect())
+        Ok(numbers.as_chunks::<8>().0.iter().map(|c| position(u64::from_le_bytes(*c), bias, scale, axes)).collect())
     }
 
     fn uvs(&self) -> Vec<[f32; 2]> {
@@ -143,26 +132,53 @@ impl<'a> Data<'a> {
     }
 }
 
-fn buffer(res: &Resource, at: u64) -> Result<VertexBuffer, ResourceError> {
+/// A position of fixed point numbers `q`, with its axes in the usual order.
+fn position(q: u64, bias: [f32; 3], scale: [f32; 3], axes: u32) -> [f32; 3] {
+    let parts = [q >> 8 & 0xFF_FFFF, (q >> 32 & 0xFFFF) << 8 | q & 0xFF, q >> 48];
+    let p: [f32; 3] = std::array::from_fn(|k| (f64::from(bias[k]) + f64::from(scale[k]) * parts[k] as f64) as f32);
+    match axes {
+        0 => [p[2], p[1], p[0]],
+        1 => [p[1], p[2], p[0]],
+        _ => p,
+    }
+}
+
+/// The data of the buffer at `at`, with the 128 bytes before the parts.
+fn data_bytes(res: &Resource, at: u64) -> Result<&[u8], ResourceError> {
     let (elements, stride) = (res.u32(at + 8)? as usize, usize::from(res.u16(at + 12)?));
     let len = elements.checked_mul(stride).filter(|n| (DATA_HEADER..=MAX_BYTES).contains(n));
-    let bytes = res.bytes(res.u64(at + 24)?, len.ok_or_else(|| bad("a vertex buffer of an impossible size"))?)?;
-    let format = res.u64(at + 64)?;
+    res.bytes(res.u64(at + 24)?, len.ok_or_else(|| bad("a vertex buffer of an impossible size"))?)
+}
+
+/// How many vertices a format says its buffer has.
+fn vertex_count(res: &Resource, format: u64) -> Result<usize, ResourceError> {
     let flags = res.u32(format + FLAGS)?;
     let count = (flags >> 10) as usize;
     if flags & 1 == 0 || !(1..=MAX_VERTICES).contains(&count) {
         return Err(bad("an impossible vertex count"));
     }
+    Ok(count)
+}
+
+/// The parts that `count` vertices have by a format, and where each starts in data of `len` bytes.
+fn parts(res: &Resource, format: u64, count: usize, len: usize) -> Result<Vec<(VertexPart, usize)>, ResourceError> {
     let (sizes, encodings) = (res.bytes(format + SIZES, PARTS)?, res.bytes(format + ENCODINGS, PARTS)?);
     let mut parts = Vec::new();
     for slot in (0..PARTS).filter(|slot| sizes[*slot] != 0) {
         let offset = res.u32(format + slot as u64 * 4)? as usize;
-        if offset < DATA_HEADER || offset + count * usize::from(sizes[slot]) > bytes.len() {
+        if offset < DATA_HEADER || offset + count * usize::from(sizes[slot]) > len {
             return Err(bad(format!("part {slot} of the vertices lies outside their buffer")));
         }
         parts.push((VertexPart { slot, size: sizes[slot], encoding: encodings[slot] }, offset));
     }
-    let data = Data { bytes, parts, count };
+    Ok(parts)
+}
+
+fn buffer(res: &Resource, at: u64) -> Result<VertexBuffer, ResourceError> {
+    let bytes = data_bytes(res, at)?;
+    let format = res.u64(at + 64)?;
+    let count = vertex_count(res, format)?;
+    let data = Data { bytes, parts: parts(res, format, count, bytes.len())?, count };
     Ok(VertexBuffer {
         positions: data.positions()?,
         uvs: data.uvs(),
@@ -171,14 +187,24 @@ fn buffer(res: &Resource, at: u64) -> Result<VertexBuffer, ResourceError> {
     })
 }
 
-/// Reads the vertex buffers of a list.
-pub fn parse(res: &Resource) -> Result<Vec<VertexBuffer>, ResourceError> {
+/// Whether a root that starts with `first` can have a list of `count` buffers.
+fn is_list(first: u64, count: usize, capacity: usize) -> bool {
+    first == 0 && count != 0 && count == capacity && count <= MAX_BUFFERS
+}
+
+/// Where the list of pointers to the buffers is and how many it has.
+fn list(res: &Resource) -> Result<(u64, usize), ResourceError> {
     let root = Resource::ROOT;
     let (count, capacity) = (usize::from(res.u16(root + 24)?), usize::from(res.u16(root + 26)?));
-    if res.u64(root)? != 0 || count == 0 || count != capacity || count > MAX_BUFFERS {
+    if !is_list(res.u64(root)?, count, capacity) {
         return Err(bad("not a GTA VI vertex buffer list"));
     }
-    let list = res.u64(root + 16)?;
+    Ok((res.u64(root + 16)?, count))
+}
+
+/// Reads the vertex buffers of a list.
+pub fn parse(res: &Resource) -> Result<Vec<VertexBuffer>, ResourceError> {
+    let (list, count) = list(res)?;
     let mut left = MAX_VERTICES * 4;
     let mut buffers = Vec::with_capacity(count);
     for i in 0..count as u64 {

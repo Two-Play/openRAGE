@@ -86,53 +86,125 @@ fn run<'a>(data: &[u8], at: usize, length: usize, stored: &'a [u8]) -> Option<(u
     Some((start, stored.get(first * 2..(first + end - start) * 2)?))
 }
 
+/// The header of a tile, as far as the cells need it.
+struct Header {
+    width: usize,
+    height: usize,
+    by_columns: bool,
+    /// The lines the file has runs for: `first..end`.
+    first: usize,
+    end: usize,
+    weights: [f32; 2],
+}
+
+impl Header {
+    /// How many cells a line has: a line is a row, or a column of a tile kept by columns.
+    fn length(&self) -> usize {
+        if self.by_columns { self.height } else { self.width }
+    }
+
+    /// Where cell `i` of a line is in the cells by rows.
+    fn cell(&self, line: usize, i: usize) -> usize {
+        let (x, y) = if self.by_columns { (line, i) } else { (i, line) };
+        y * self.width + x
+    }
+}
+
+fn cut_off() -> MskError {
+    invalid("header cut off")
+}
+
+/// A 16-bit number of the header.
+fn side(data: &[u8], at: usize) -> Result<usize, MskError> {
+    data.u16_at(at).map(usize::from).ok_or_else(cut_off)
+}
+
+/// The width and the height, which the header has twice.
+fn size(data: &[u8]) -> Result<(usize, usize), MskError> {
+    let (width, height) = (side(data, 4)?, side(data, 6)?);
+    let sides = 1..=MAX_SIDE;
+    if !(sides.contains(&width) && sides.contains(&height)) {
+        return Err(invalid(format!("{width} by {height} cells")));
+    }
+    if (side(data, 12)?, side(data, 14)?) != (width, height) {
+        return Err(invalid("two different sizes"));
+    }
+    Ok((width, height))
+}
+
+/// Whether the flags say that the file keeps columns.
+fn by_columns(flags: u32) -> Result<bool, MskError> {
+    if flags > 3 {
+        return Err(invalid(format!("unknown flags {flags:#x}")));
+    }
+    Ok(flags & 1 != 0)
+}
+
+/// The lines the file has runs for, of the `lines` a tile has.
+fn line_range(data: &[u8], lines: usize) -> Result<(usize, usize), MskError> {
+    let (first, end) = (side(data, 16)?, side(data, 18)?);
+    if first > end || end > lines {
+        return Err(invalid(format!("lines {first} to {end} of {lines}")));
+    }
+    Ok((first, end))
+}
+
+/// What a stored 0 and a stored 65535 stand for.
+fn weights(data: &[u8]) -> Result<[f32; 2], MskError> {
+    let weights = [data.f32_at(20).ok_or_else(cut_off)?, data.f32_at(24).ok_or_else(cut_off)?];
+    if weights.iter().any(|w| !w.is_finite()) {
+        return Err(invalid("values that are not numbers"));
+    }
+    Ok(weights)
+}
+
+fn header(data: &[u8]) -> Result<Header, MskError> {
+    let flags = data.u32_at(8).ok_or_else(cut_off)?;
+    let (width, height) = size(data)?;
+    let by_columns = by_columns(flags)?;
+    let (first, end) = line_range(data, if by_columns { width } else { height })?;
+    Ok(Header { width, height, by_columns, first, end, weights: weights(data)? })
+}
+
+/// The stored cells: what follows the table of the lines.
+fn stored_cells<'a>(data: &'a [u8], header: &Header) -> Result<&'a [u8], MskError> {
+    let count = data.u32_at(28).ok_or_else(cut_off)? as usize;
+    let table = (header.end - header.first) * LINE;
+    data.get(HEADER + table..)
+        .filter(|s| count.checked_mul(2) == Some(s.len()))
+        .ok_or_else(|| invalid("another length than named"))
+}
+
+/// The cells by rows, from the two runs of every line.
+fn cells(data: &[u8], header: &Header, stored: &[u8]) -> Result<Vec<Option<u16>>, MskError> {
+    let mut cells = vec![None; header.width * header.height];
+    for line in header.first..header.end {
+        let at = HEADER + (line - header.first) * LINE;
+        for at in [at, at + 8] {
+            let (start, values) = run(data, at, header.length(), stored)
+                .ok_or_else(|| invalid(format!("line {line} outside the tile or its data")))?;
+            for (i, v) in values.as_chunks::<2>().0.iter().enumerate() {
+                cells[header.cell(line, start + i)] = Some(u16::from_le_bytes(*v));
+            }
+        }
+    }
+    Ok(cells)
+}
+
 pub fn parse(data: &[u8]) -> Result<Mask, MskError> {
     if !is_mask(data) {
         return Err(invalid("missing header"));
     }
-    let header = || invalid("header cut off");
-    let side = |at: usize| data.u16_at(at).map(usize::from).ok_or_else(header);
-    let (width, height) = (side(4)?, side(6)?);
-    let flags = data.u32_at(8).ok_or_else(header)?;
-    if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE {
-        return Err(invalid(format!("{width} by {height} cells")));
-    }
-    if (side(12)?, side(14)?) != (width, height) {
-        return Err(invalid("two different sizes"));
-    }
-    if flags > 3 {
-        return Err(invalid(format!("unknown flags {flags:#x}")));
-    }
-    let by_columns = flags & 1 != 0;
-    // A line is a row, or a column of a tile kept by columns.
-    let (lines, length) = if by_columns { (width, height) } else { (height, width) };
-    let (first, end) = (side(16)?, side(18)?);
-    if first > end || end > lines {
-        return Err(invalid(format!("lines {first} to {end} of {lines}")));
-    }
-    let weights = [data.f32_at(20).ok_or_else(header)?, data.f32_at(24).ok_or_else(header)?];
-    if weights.iter().any(|w| !w.is_finite()) {
-        return Err(invalid("values that are not numbers"));
-    }
-    let count = data.u32_at(28).ok_or_else(header)? as usize;
-    let table = (end - first) * LINE;
-    let stored = data
-        .get(HEADER + table..)
-        .filter(|s| count.checked_mul(2) == Some(s.len()))
-        .ok_or_else(|| invalid("another length than named"))?;
-    let mut cells = vec![None; width * height];
-    for line in first..end {
-        let at = HEADER + (line - first) * LINE;
-        for at in [at, at + 8] {
-            let (start, values) = run(data, at, length, stored)
-                .ok_or_else(|| invalid(format!("line {line} outside the tile or its data")))?;
-            for (i, v) in values.as_chunks::<2>().0.iter().enumerate() {
-                let (x, y) = if by_columns { (line, start + i) } else { (start + i, line) };
-                cells[y * width + x] = Some(u16::from_le_bytes(*v));
-            }
-        }
-    }
-    Ok(Mask { width, height, by_columns, weights, cells })
+    let header = header(data)?;
+    let stored = stored_cells(data, &header)?;
+    let cells = cells(data, &header, stored)?;
+    Ok(Mask {
+        width: header.width,
+        height: header.height,
+        by_columns: header.by_columns,
+        weights: header.weights,
+        cells,
+    })
 }
 
 impl Mask {
