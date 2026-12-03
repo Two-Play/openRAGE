@@ -176,7 +176,7 @@ fn matrices_and_opaque_values_are_written_as_rows_and_bytes() {
     put(&mut d, 64, &[0xAB, 0x01]);
     put(&mut d, 80, &[0]);
     let m = single(
-        vec![entry("tm4", 0, ty::MATRIX, 0), entry("tm34", 0, ty::MATRIX34, 0), entry("topq", 64, ty::OPAQUE16, 0)],
+        vec![entry("tm4", 0, ty::MATRIX, 0), entry("tm34", 0, ty::MATRIX34, 0), entry("topq", 64, ty::OPAQUE16B, 0)],
         d,
     );
     assert_eq!(

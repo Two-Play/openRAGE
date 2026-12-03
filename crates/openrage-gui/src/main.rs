@@ -47,6 +47,7 @@ mod stream;
 #[cfg(test)]
 mod test_env;
 mod tools_ui;
+mod update_ui;
 mod util;
 mod video_ui;
 mod viewer;
@@ -204,6 +205,7 @@ fn main() -> anyhow::Result<()> {
     if !launch(&ui, ask, ready) {
         return Ok(());
     }
+    update_ui::check_at_start(&ui);
     #[cfg(debug_assertions)]
     debug_snapshot(&ui);
     // The start window (if any) closes once the explorer's event loop runs.

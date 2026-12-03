@@ -170,6 +170,19 @@ pub(crate) enum Command {
     },
     /// Import native names for script disassembly from a NativeDB-style natives.json.
     Natives { file: PathBuf },
+    /// Look for a new OpenRAGE version on GitHub and install it.
+    ///
+    /// Release downloads (the AppImage, or the folder of a .tar.gz or .zip)
+    /// are updated in place after the download was checked against the
+    /// release's SHA-256 sums; the Flatpak and own builds are only told.
+    Update {
+        /// Only tell whether there is a new version, install nothing.
+        #[arg(long)]
+        check: bool,
+        /// Offer pre-releases too (default: the `update_prereleases` setting).
+        #[arg(long)]
+        pre: bool,
+    },
     /// Show OpenRAGE's licence, its credits and the licences of all third-party crates it contains.
     Licenses {
         /// Show the full licence text of this crate (or of `openrage` for the GPL, `notice` for NOTICE.md).

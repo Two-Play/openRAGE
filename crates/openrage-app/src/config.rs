@@ -47,6 +47,12 @@ pub struct Config {
     pub gta6_names: Option<PathBuf>,
     /// Whether the user was asked to download a GTA VI name list (asked once).
     pub gta6_names_asked: Option<bool>,
+    /// Ask GitHub for a new version at start, at most once a day (default: yes).
+    pub update_check: Option<bool>,
+    /// Offer pre-releases (betas, release candidates) as updates too (default: no).
+    pub update_prereleases: Option<bool>,
+    /// The release whose notice the user closed: not shown again at start (`v0.8.0`).
+    pub update_skip: Option<String>,
 }
 
 fn dir() -> Option<PathBuf> {
@@ -108,6 +114,9 @@ impl Config {
         opt_line(&mut text, "gta6_names_asked", self.gta6_names_asked);
         path_lines(&mut text, "write_in_game", &self.write_in_game);
         path_lines(&mut text, "asi_hint_off", &self.asi_hint_off);
+        opt_line(&mut text, "update_check", self.update_check);
+        opt_line(&mut text, "update_prereleases", self.update_prereleases);
+        opt_line(&mut text, "update_skip", self.update_skip.as_deref());
         for (id, grants) in &self.plugins {
             text.push_str(&format!("plugin={id}:{grants}\n"));
         }
@@ -136,6 +145,9 @@ const KEYS: &[(&str, Setter)] = &[
     ("asi_hint_off", |c, v| c.asi_hint_off.push(PathBuf::from(v))),
     ("gta6_names", |c, v| c.gta6_names = Some(PathBuf::from(v))),
     ("gta6_names_asked", |c, v| c.gta6_names_asked = Some(v == "true")),
+    ("update_check", |c, v| c.update_check = Some(v == "true")),
+    ("update_prereleases", |c, v| c.update_prereleases = Some(v == "true")),
+    ("update_skip", |c, v| c.update_skip = Some(v.to_owned())),
     ("plugin", |c, v| {
         let (id, grants) = v.split_once(':').unwrap_or((v, ""));
         c.plugins.push((id.trim().to_owned(), grants.trim().to_owned()));
@@ -196,6 +208,7 @@ mod tests {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
              history_window=true\ntext_size=125\nfile_view=icons\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
+             update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
         assert_eq!(cfg.game_dir.as_deref(), Some(std::path::Path::new("/g/one")));
@@ -214,6 +227,8 @@ mod tests {
         assert_eq!(cfg.asi_hint_off, [PathBuf::from("/g/two")]);
         assert_eq!(cfg.gta6_names.as_deref(), Some(std::path::Path::new("/n/list.txt")));
         assert_eq!(cfg.gta6_names_asked, Some(true));
+        assert_eq!((cfg.update_check, cfg.update_prereleases), (Some(false), Some(true)));
+        assert_eq!(cfg.update_skip.as_deref(), Some("v0.8.0"));
         assert_eq!(
             cfg.plugins,
             [("strings".to_owned(), "read-game+write-mods".to_owned()), ("bare".to_owned(), String::new())]
@@ -234,7 +249,8 @@ mod tests {
         let text = "game_dir=/g/one\ngame=/g/two\ngame=/g/one\ndefault_game=/g/two\nmagic_path=/k/magic.dat\n\
                     theme=dark\naccent=#ff8800\nhistory_window=true\nviewer_grid=false\ntext_size=125\n\
                     file_view=icons\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
-                    write_in_game=/g/two\nasi_hint_off=/g/two\nplugin=strings:read-game+write-mods\nplugin=bare:\n";
+                    write_in_game=/g/two\nasi_hint_off=/g/two\nupdate_check=false\n\
+                    update_prereleases=true\nupdate_skip=v0.8.0\nplugin=strings:read-game+write-mods\nplugin=bare:\n";
         assert_eq!(Config::parse(text).to_text(), text);
         assert_eq!(Config::default().to_text(), "");
     }

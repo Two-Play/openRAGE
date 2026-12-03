@@ -19,6 +19,7 @@ pub(crate) fn wire_callbacks(ui: &AppWindow) {
     wire_mods(ui);
     wire_about(ui);
     wire_setup(ui);
+    crate::update_ui::wire_update(ui);
 }
 
 /// The address bar, back/forward/up and the folder tree.

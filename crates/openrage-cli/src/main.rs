@@ -156,6 +156,9 @@ fn run() -> Result<()> {
     {
         return cmd_plugin(&mut cfg, None, cmd);
     }
+    if let Command::Update { check, pre } = &cli.command {
+        return cmd_update(&cfg, *check, *pre);
+    }
     if let Command::Licenses { text, all } = &cli.command {
         return cmd_licenses(text.as_deref(), *all);
     }
@@ -208,6 +211,7 @@ fn run() -> Result<()> {
         | Command::Rdr2Keys { .. }
         | Command::Rdr2Names { .. }
         | Command::Gta6Names { .. }
+        | Command::Update { .. }
         | Command::Licenses { .. } => {
             unreachable!()
         }
