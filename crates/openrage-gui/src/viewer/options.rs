@@ -196,17 +196,27 @@ pub fn overlay(meshes: &[PosedMesh], flags: Flags, radius: f32) -> Vec<LineVerte
     lines
 }
 
+/// A corner of a bounding box.
+pub type Corner = [f32; 3];
+
+/// How a picture is made besides the model: its pose, whether the grid is drawn, and its width and height.
+#[derive(Clone, Copy)]
+pub struct Shot<'a> {
+    pub skin: Option<&'a [rage_formats::math::Mat4]>,
+    pub grid: bool,
+    pub size: (usize, usize),
+}
+
 /// The picture of a model with the options in `flags`: the GPU path only (`None` without a GPU). `collision` is
 /// drawn with the model for the bounds option.
 pub fn render_image(
     model: &std::sync::Arc<crate::ModelPreview>,
     flags: Flags,
     collision: Option<&std::sync::Arc<crate::ModelPreview>>,
-    camera: impl FnOnce([f32; 3], [f32; 3]) -> openrage_app::render::Camera,
-    skin: Option<&[rage_formats::math::Mat4]>,
-    grid: bool,
-    (w, h): (usize, usize),
+    camera: impl FnOnce(Corner, Corner) -> openrage_app::render::Camera,
+    shot: Shot,
 ) -> Option<(slint::Image, slint::ModelRc<crate::GizmoAxis>)> {
+    let Shot { skin, grid, size: (w, h) } = shot;
     let mut look = model.look.read().ok()?.clone();
     let (lo, hi) = openrage_app::render::bounds(&model.loaded, &look.parts)?;
     let camera = camera(lo, hi);
@@ -218,7 +228,8 @@ pub fn render_image(
     }
     let bounds_look = collision.filter(|_| flags.bounds).and_then(|c| Some((c, c.look.read().ok()?.clone())));
     let extra = bounds_look.as_ref().map(|(c, l)| (*c, l));
-    let img = crate::gpu::render_with(model, &look, &camera, skin, (&lines, &overlay), extra, (w as u32, h as u32))?;
+    let extras = crate::gpu::Extras { lines: &lines, overlay: &overlay, collision: extra, size: (w as u32, h as u32) };
+    let img = crate::gpu::render_with(model, &look, &camera, skin, &extras)?;
     Some((img, crate::gizmo_axes(&camera)))
 }
 

@@ -1379,21 +1379,35 @@ pub fn render(
     render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &around, camera, w, h)
 }
 
-/// Like [`render`], with `overlay` lines drawn over the model's surface and a collision model drawn with it (the
-/// viewer's edges, points and bounds switches).
+/// What [`render_with`] draws besides the model.
+pub struct Extras<'a> {
+    /// Grid lines.
+    pub lines: &'a [LineVertex],
+    /// Lines drawn over the model's surface (edges, points, skeleton).
+    pub overlay: &'a [LineVertex],
+    /// A collision model drawn with the model.
+    pub collision: Option<(&'a Arc<crate::ModelPreview>, &'a Look)>,
+    /// The picture's width and height.
+    pub size: (u32, u32),
+}
+
+/// Like [`render`], with the viewer's edges, points and bounds switches (`extras`).
 pub fn render_with(
     preview: &Arc<crate::ModelPreview>,
     look: &Look,
     camera: &Camera,
     skin: Option<&[math::Mat4]>,
-    (lines, overlay): (&[LineVertex], &[LineVertex]),
-    collision: Option<(&Arc<crate::ModelPreview>, &Look)>,
-    (w, h): (u32, u32),
+    extras: &Extras,
 ) -> Option<slint::Image> {
-    let around = Around { lines, overlay, ..Around::default() };
+    let around = Around { lines: extras.lines, overlay: extras.overlay, ..Around::default() };
     let mut items = vec![SceneItem { preview, look, model: math::IDENTITY, skin }];
-    items.extend(collision.map(|(preview, look)| SceneItem { preview, look, model: math::IDENTITY, skin: None }));
-    render_scene(&items, &around, camera, w, h)
+    items.extend(extras.collision.map(|(preview, look)| SceneItem {
+        preview,
+        look,
+        model: math::IDENTITY,
+        skin: None,
+    }));
+    render_scene(&items, &around, camera, extras.size.0, extras.size.1)
 }
 
 /// One model of a scene: what is shown, where it stands and its pose.

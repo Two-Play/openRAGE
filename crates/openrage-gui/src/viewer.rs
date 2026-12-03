@@ -757,9 +757,7 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
             flags,
             st.collision.as_ref().and_then(Option::as_ref),
             |lo, hi| st.camera(lo, hi),
-            skin.as_deref(),
-            grid,
-            size,
+            options::Shot { skin: skin.as_deref(), grid, size },
         )
     };
     let drawn = drawn.or_else(|| crate::render_image(m, |lo, hi| st.camera(lo, hi), skin.as_deref(), grid, size));
