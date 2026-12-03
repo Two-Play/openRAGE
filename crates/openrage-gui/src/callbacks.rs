@@ -229,7 +229,13 @@ fn open_document_row(ui: &AppWindow, i: i32) -> bool {
         open_script_view(ui, vpath);
         return true;
     }
-    false
+    // GTA VI files that are shown as a list of what they hold.
+    let listed = row_vpath_if(i, |item| {
+        matches!(item.kind, ItemKind::File | ItemKind::Resource)
+            && item.mark != Some(Mark::Removed)
+            && openrage_app::gta6::facts::is_listed(&item.name.to_ascii_lowercase())
+    });
+    listed.is_some_and(|vpath| docs::open_contents_list(ui, &vpath))
 }
 
 fn open_video_row(ui: &AppWindow, i: i32) -> bool {

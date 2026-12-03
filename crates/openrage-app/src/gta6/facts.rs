@@ -36,7 +36,7 @@ pub fn is_listed(lower: &str) -> bool {
 }
 
 /// What reads a resource into its rows.
-type Reader = fn(&rage_resource::Resource) -> Result<Meta, String>;
+type Reader = fn(&rage_resource::Resource, bool) -> Result<Meta, String>;
 
 /// MoVE networks are plain files, not resources.
 const MOVE: &str = "mrf";
@@ -65,80 +65,102 @@ fn reader_of(extension: &str) -> Option<Reader> {
 }
 
 /// GTA VI files shown as a list of what they hold, by their lower-case name; `None` for other files.
+/// Long lists are cut short, for the preview.
 pub fn listing(rpf: &rage_rpf::Rpf9, i: usize, lower: &str) -> Option<Meta> {
+    facts(rpf, i, lower, false)
+}
+
+/// The same as text, a row a line, with every list in full; `None` for other files.
+pub fn report(rpf: &rage_rpf::Rpf9, i: usize, lower: &str) -> Option<String> {
+    let mut text = String::new();
+    for (name, value) in facts(rpf, i, lower, true)? {
+        match name.as_str() {
+            "" => text.push_str(&format!("  {value}\n")),
+            _ => text.push_str(&format!("{name}: {value}\n")),
+        }
+    }
+    Some(text)
+}
+
+fn facts(rpf: &rage_rpf::Rpf9, i: usize, lower: &str, full: bool) -> Option<Meta> {
     let extension = lower.rsplit_once('.')?.1;
     if extension == MOVE {
         return Some(move_facts(rpf.read_at(i).map_err(|e| e.to_string())));
     }
-    Some(rpf9_listed(rpf, i, reader_of(extension)?))
+    Some(rpf9_listed(rpf, i, reader_of(extension)?, full))
+}
+
+/// How many items of a list are shown: all of them, or the first `preview`.
+fn limit(full: bool, preview: usize) -> usize {
+    if full { usize::MAX } else { preview }
 }
 
 /// Names for the preview: the first of them, and how many more there are.
-fn name_list(meta: &mut Meta, title: &str, names: &[String]) {
-    const SHOWN: usize = 12;
+fn name_list(meta: &mut Meta, full: bool, title: &str, names: &[String]) {
+    let shown = limit(full, 12);
     meta.push(kv(title, names.len()));
-    meta.extend(names.iter().take(SHOWN).map(|n| kv("", n)));
-    if names.len() > SHOWN {
-        meta.push(note(format!("… and {} more", names.len() - SHOWN)));
+    meta.extend(names.iter().take(shown).map(|n| kv("", n)));
+    if names.len() > shown {
+        meta.push(note(format!("… and {} more", names.len() - shown)));
     }
 }
 
 /// The facts of a GTA VI resource that `read` understands, or the error that kept it from being read.
-fn rpf9_listed(rpf: &rage_rpf::Rpf9, i: usize, read: fn(&rage_resource::Resource) -> Result<Meta, String>) -> Meta {
+fn rpf9_listed(rpf: &rage_rpf::Rpf9, i: usize, read: Reader, full: bool) -> Meta {
     let facts = crate::rpf9::resource(rpf, i)
         .map_err(|e| format!("{e:#}"))
-        .and_then(|(system, graphics)| read(&rage_resource::Resource { version: 0, system, graphics }));
+        .and_then(|(system, graphics)| read(&rage_resource::Resource { version: 0, system, graphics }, full));
     facts.unwrap_or_else(|e| vec![kv("Error", e)])
 }
 
 /// A GTA VI motion matcher dictionary (`.#mmd`): its matchers with their tables and bones.
-fn matcher_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn matcher_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, String> {
     let dict = rage_formats::anim::matcher6::parse(res).map_err(|e| e.to_string())?;
     let mut meta =
         vec![kv("Format", "Motion matchers (GTA VI)"), kv("Name", &dict.name), kv("Matchers", dict.matchers.len())];
-    for m in dict.matchers.iter().take(20) {
+    for m in dict.matchers.iter().take(limit(full, 20)) {
         let size =
             format!("{} rows × {} · {} features · {} bones", m.rows, m.row_width, m.features.len(), m.bones.len());
         meta.push(kv(&m.name, size));
     }
     if let [only] = dict.matchers.as_slice() {
         let bones: Vec<String> = only.bones.iter().map(|b| b.name.clone()).collect();
-        name_list(&mut meta, "Bones", &bones);
+        name_list(&mut meta, full, "Bones", &bones);
     }
     meta.push(note("What the features measure, and the rows themselves, are not understood yet."));
     Ok(meta)
 }
 
 /// A GTA VI rig dictionary (`.#rd`): its rigs by name.
-fn rig_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
-    const SHOWN: usize = 40;
+fn rig_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, String> {
+    let shown = limit(full, 40);
     let dict = rage_formats::anim::rig6::parse(res).map_err(|e| e.to_string())?;
     let mut meta = vec![kv("Format", "Rigs (GTA VI)"), kv("Name", &dict.name), kv("Rigs", dict.rigs.len())];
-    for rig in dict.rigs.iter().take(SHOWN) {
+    for rig in dict.rigs.iter().take(shown) {
         let size = human_size(rig.size as u64);
         meta.push(kv(&rig.name, format!("{size} · {} and {} channels", rig.first.len(), rig.second.len())));
     }
-    if dict.rigs.len() > SHOWN {
-        meta.push(note(format!("… and {} more", dict.rigs.len() - SHOWN)));
+    if dict.rigs.len() > shown {
+        meta.push(note(format!("… and {} more", dict.rigs.len() - shown)));
     }
     meta.push(note("What a rig computes is not understood yet; its two lists name what it works on."));
     Ok(meta)
 }
 
 /// A GTA VI filter dictionary (`.#fd`): its animation filters and how many tracks each names.
-fn filter_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
-    const SHOWN: usize = 60;
+fn filter_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, String> {
+    let shown = limit(full, 60);
     let dict = rage_formats::anim::filter6::parse(res).map_err(|e| e.to_string())?;
     let mut meta = vec![kv("Format", "Animation filters (GTA VI)"), kv("Filters", dict.filters.len())];
-    meta.extend(dict.filters.iter().take(SHOWN).map(|f| kv(&f.name, format!("{} tracks", f.entries.len()))));
-    if dict.filters.len() > SHOWN {
-        meta.push(note(format!("… and {} more", dict.filters.len() - SHOWN)));
+    meta.extend(dict.filters.iter().take(shown).map(|f| kv(&f.name, format!("{} tracks", f.entries.len()))));
+    if dict.filters.len() > shown {
+        meta.push(note(format!("… and {} more", dict.filters.len() - shown)));
     }
     Ok(meta)
 }
 
 /// GTA VI vertex buffers on their own (`.#vert`): how many vertices, and where they lie.
-fn vertex_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn vertex_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let buffers = rage_formats::model::vertex6::parse(res).map_err(|e| e.to_string())?;
     let vertices: usize = buffers.iter().map(|b| b.positions.len()).sum();
     let mut meta =
@@ -155,7 +177,7 @@ fn vertex_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI tangent table (`.#tsl`).
-fn tangent_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn tangent_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let table = rage_formats::model::tangent_lut6::parse(res).map_err(|e| e.to_string())?;
     Ok(vec![
         kv("Format", "Tangent table (GTA VI)"),
@@ -165,7 +187,7 @@ fn tangent_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI compute scheme (`.#cps`): the tracks of its two halves.
-fn scheme_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn scheme_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let scheme = rage_formats::anim::compute_scheme6::parse(res).map_err(|e| e.to_string())?;
     let mut meta =
         vec![kv("Format", "Compute scheme (GTA VI)"), kv("Name", rage_formats::names::value(scheme.name_hash))];
@@ -183,7 +205,7 @@ fn scheme_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI compute graph (`.#cg`): the size of its program.
-fn graph_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn graph_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let graph = rage_formats::anim::compute_graph6::parse(res).map_err(|e| e.to_string())?;
     Ok(vec![
         kv("Format", "Compute graph (GTA VI)"),
@@ -195,7 +217,7 @@ fn graph_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// The data of a GTA VI compute graph (`.#cgc`).
-fn graph_data_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn graph_data_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let data = rage_formats::anim::compute_graph6::parse_data(res).map_err(|e| e.to_string())?;
     Ok(vec![
         kv("Format", "Compute graph data (GTA VI)"),
@@ -222,7 +244,7 @@ fn move_facts(data: Result<Vec<u8>, String>) -> Meta {
 }
 
 /// A GTA VI secondary motion asset map (`.#smam`): its assets and the files they name.
-fn asset_map_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn asset_map_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let map = rage_formats::anim::secondary6::parse_map(res).map_err(|e| e.to_string())?;
     Ok(vec![
         kv("Format", "Secondary motion asset map (GTA VI)"),
@@ -234,7 +256,7 @@ fn asset_map_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI secondary motion file (`.#sm`): its kind, and for the kind that is read its elements.
-fn secondary_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn secondary_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let motion = rage_formats::anim::secondary6::parse_motion(res).map_err(|e| e.to_string())?;
     let mut meta = vec![kv("Format", "Secondary motion (GTA VI)"), kv("Kind", motion.kind)];
     if motion.kind == 5 {
@@ -248,7 +270,7 @@ fn secondary_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI spatial tree of a navigation mesh cell (`.#sp`).
-fn spatial_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn spatial_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let tree = rage_formats::world::sp6::parse(res).map_err(|e| e.to_string())?;
     Ok(vec![
         kv("Format", "Spatial tree of a navigation mesh cell (GTA VI)"),
@@ -263,7 +285,7 @@ fn spatial_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI facial identity (`.#fid`): only its size is read.
-fn identity_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn identity_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, String> {
     let identity = rage_formats::anim::fid6::parse(res).map_err(|e| e.to_string())?;
     Ok(vec![
         kv("Format", "Facial identity (GTA VI)"),
@@ -274,7 +296,7 @@ fn identity_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI script (`.#script`): its sizes and the scripts it builds on.
-fn script_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn script_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, String> {
     let script = rage_formats::script6::parse(res).map_err(|e| e.to_string())?;
     let mut meta = vec![
         kv("Format", "Script (GTA VI)"),
@@ -288,7 +310,7 @@ fn script_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
     // The first import is an empty record.
     let imports: Vec<String> =
         script.imports.iter().filter(|i| i.name_hash != 0).map(|i| rage_formats::names::value(i.name_hash)).collect();
-    name_list(&mut meta, "Builds on scripts", &imports);
+    name_list(&mut meta, full, "Builds on scripts", &imports);
     meta.push(note(
         "The code of GTA VI scripts is not understood yet, so there is no disassembly and no list of texts.",
     ));
@@ -296,12 +318,12 @@ fn script_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// A GTA VI particle dictionary (`.#pt`): its rules by name.
-fn particle_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
+fn particle_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, String> {
     let p = rage_formats::pt6::parse(res).map_err(|e| e.to_string())?;
     let mut meta = vec![kv("Format", "Particle dictionary (GTA VI)"), kv("Name", &p.name)];
-    name_list(&mut meta, "Effects", &p.effects);
-    name_list(&mut meta, "Emitters", &p.emitters);
-    name_list(&mut meta, "Particle rules", &p.particles);
+    name_list(&mut meta, full, "Effects", &p.effects);
+    name_list(&mut meta, full, "Emitters", &p.emitters);
+    name_list(&mut meta, full, "Particle rules", &p.particles);
     meta.push(kv("Models used", p.models.len()));
     if !p.errors.is_empty() {
         meta.push(kv("Unreadable parts", p.errors.len()));
@@ -310,13 +332,13 @@ fn particle_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
 }
 
 /// The motions of a GTA VI motion dictionary (`.#pm`): their names and lengths.
-fn motion_facts(res: &rage_resource::Resource) -> Result<Meta, String> {
-    const SHOWN: usize = 40;
+fn motion_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, String> {
+    let shown = limit(full, 40);
     let dict = rage_formats::motion6::parse(res).map_err(|e| e.to_string())?;
     let mut meta = vec![kv("Format", "Motion dictionary (GTA VI)"), kv("Motions", dict.motions.len())];
-    meta.extend(dict.motions.iter().take(SHOWN).map(|m| kv(&m.name, format!("{:.2} s", m.duration))));
-    if dict.motions.len() > SHOWN {
-        meta.push(note(format!("… and {} more", dict.motions.len() - SHOWN)));
+    meta.extend(dict.motions.iter().take(shown).map(|m| kv(&m.name, format!("{:.2} s", m.duration))));
+    if dict.motions.len() > shown {
+        meta.push(note(format!("… and {} more", dict.motions.len() - shown)));
     }
     meta.push(note("Motions are listed, not played: what they hold besides their name and length is not known."));
     Ok(meta)

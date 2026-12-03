@@ -162,14 +162,9 @@ fn info_rpf9_file(rpf: &rage_rpf::Rpf9, i: usize) -> Result<()> {
         }
     }
     // What the file holds, for the GTA VI types that are shown as a list.
-    if let Some(facts) = openrage_app::gta6::facts::listing(rpf, i, &rpf.entry_name(e).to_ascii_lowercase()) {
+    if let Some(report) = openrage_app::gta6::facts::report(rpf, i, &rpf.entry_name(e).to_ascii_lowercase()) {
         outln!();
-        for (name, value) in facts {
-            match name.as_str() {
-                "" => outln!("  {value}"),
-                _ => outln!("{name}: {value}"),
-            }
-        }
+        outln!("{}", report.trim_end());
     }
     Ok(())
 }

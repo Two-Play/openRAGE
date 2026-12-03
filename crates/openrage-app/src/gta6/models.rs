@@ -189,6 +189,39 @@ fn recovered_base_archive(game: &Path) -> Result<Option<Arc<Rpf9>>> {
     Ok(found)
 }
 
+/// Most models offered for a clip dictionary.
+const MAX_ANIMATION_MODELS: usize = 24;
+
+/// The models a GTA VI clip dictionary (`file`) can be played on: the base skeletons
+/// of people and animals that have bones its animations move, the one with
+/// the most of them first. Their paths; none if no skeleton has such a bone.
+pub fn animation_models(game: &Path, file: &str, dict: &rage_formats::clip::ClipDictionary) -> Vec<String> {
+    let moved: HashSet<u32> =
+        dict.animations.iter().flat_map(|a| &a.tracks).map(|t| t.bone_hash).filter(|h| *h != 0).collect();
+    // Of skeletons with as many bones: a whole body before its parts, and a
+    // woman's first only if the file says so (`…@female_generic@…`).
+    let female = file.to_ascii_lowercase().contains("female");
+    let whole = if female { "ambient_femalebody.#ft" } else { "ambient_malebody.#ft" };
+    let mut rated: Vec<((usize, bool, bool), &str)> = Vec::new();
+    let bases = base_skeletons(game);
+    for (name, skeleton) in bases.iter() {
+        let has = skeleton.bones.iter().filter(|b| moved.contains(&rage_core::hash::joaat(&b.name))).count();
+        if has > 0 {
+            rated.push(((has, name == whole, name.ends_with("body.#ft")), name));
+        }
+    }
+    rated.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
+    rated
+        .into_iter()
+        .take(MAX_ANIMATION_MODELS)
+        .filter_map(|(_, name)| {
+            let direct = format!("{BASE_SKELETONS}/{name}");
+            let found = rage_mods::resolve(game, &direct, None).is_ok();
+            if found { Some(direct) } else { crate::cutscene::find_file(game, name) }
+        })
+        .collect()
+}
+
 /// Binds meshes that name bones of another skeleton (parts of people and
 /// animals) to it, and gives that skeleton. `None` if there are none, or the
 /// game has no skeleton for them.

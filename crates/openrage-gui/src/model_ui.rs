@@ -539,31 +539,29 @@ pub(crate) fn is_gta6_clips(lower: &str) -> bool {
     lower.ends_with(".#cd") || lower.ends_with(".#ad")
 }
 
-/// Selecting a `.ycd` (or `.wad`): its clips and (found in the background) the models it fits.
+/// What kind of animation a clip dictionary holds, for its preview.
+fn clip_kind(gta6: bool, gta4: bool, profile: &suggest::Profile) -> String {
+    if gta6 {
+        "GTA VI animation".to_owned()
+    } else if gta4 {
+        "GTA IV animation".to_owned()
+    } else {
+        profile.describe()
+    }
+}
+
+/// Selecting a `.ycd` (or `.wad`, `.#cd`, `.#ad`): its clips and (found in the background) the models it fits.
 pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta) {
     match load_clip_dictionary(&vpath) {
-        Ok(dict) if is_gta6_clips(&vpath.to_ascii_lowercase()) => {
-            // Bones are named by hash there, so no models are looked for.
-            info.push(kv("Clips", dict.clips.len()));
-            for c in dict.clips.iter().take(40) {
-                let animation = c.parts.first().and_then(|p| dict.animations.get(p.animation));
-                let size = animation
-                    .map_or_else(String::new, |a| format!(" · {} frames · {} tracks", a.frames, a.tracks.len()));
-                info.push(kv(&c.name, format!("{:.2} s{size}", c.duration())));
-            }
-            if dict.clips.len() > 40 {
-                info.push(note(format!("… and {} more", dict.clips.len() - 40)));
-            }
-            info.push(note("To play it on a model with a skeleton, open the model and search for this file there."));
-            set_meta(ui, &info);
-        }
         Ok(dict) => {
             let profile = suggest::Profile::new(&vpath, &dict);
             info.push(kv("Clips", dict.clips.len()));
             info.push(kv("Animations", dict.animations.len()));
-            // The kinds are told apart by GTA V's bone tags.
+            // The kinds are told apart by GTA V's bone tags. GTA VI names bones by hash:
+            // its fitting models are the skeletons that have the bones the animations move.
+            let gta6 = is_gta6_clips(&vpath.to_ascii_lowercase());
             let gta4 = with_app(|a| a.game_dir.as_deref().is_some_and(is_gta4_dir));
-            info.push(kv("Kind", if gta4 { "GTA IV animation".to_owned() } else { profile.describe() }));
+            info.push(kv("Kind", clip_kind(gta6, gta4, &profile)));
             let names: Vec<&str> = dict.clips.iter().take(12).map(|c| c.name.as_str()).collect();
             let more = if dict.clips.len() > 12 { ", …" } else { "" };
             info.push(kv("Clips", format!("{}{more}", names.join(", "))));
@@ -583,7 +581,11 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
             };
             let weak = ui.as_weak();
             std::thread::spawn(move || {
-                let models = suggest_models(&game_dir, keys, &profile);
+                let models = if gta6 {
+                    openrage_app::gta6_models::animation_models(&game_dir, &vpath, &dict)
+                } else {
+                    suggest_models(&game_dir, keys, &profile)
+                };
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     // Another file may have been selected meanwhile.
                     if !with_app(|a| a.suggest_ycd == vpath) {

@@ -175,6 +175,11 @@ pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: O
     }
     let dict = openrage_app::anim::load_clips(game_dir, keys, path)?;
     outln!("{} clips, {} animations", dict.clips.len(), dict.animations.len());
+    if openrage_app::detect::is_gta6_dir(game_dir) {
+        for model in openrage_app::gta6_models::animation_models(game_dir, path, &dict) {
+            outln!("fits {model}");
+        }
+    }
     for c in &dict.clips {
         let parts: Vec<String> = c
             .parts
