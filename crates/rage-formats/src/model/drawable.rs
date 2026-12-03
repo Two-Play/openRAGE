@@ -909,6 +909,25 @@ fn read_drawable_bounds(res: &Resource, ptr: u64) -> Result<Drawable, ResourceEr
     Ok(Drawable { bounds_min: vec3(res, ptr + 0x30)?, bounds_max: vec3(res, ptr + 0x40)?, ..Default::default() })
 }
 
+thread_local! {
+    /// The detail level drawables are read from first (0: the most detailed).
+    static FIRST_LOD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs `read` with drawables taking the meshes of detail level `level` (0 most detailed, up to 3), or the
+/// next level that has any, instead of the most detailed. Only the calling thread is affected.
+pub fn with_first_lod<T>(level: u64, read: impl FnOnce() -> T) -> T {
+    let before = FIRST_LOD.replace(level.min(3));
+    let out = read();
+    FIRST_LOD.set(before);
+    out
+}
+
+/// The detail level readers of the other games start with (see [`with_first_lod`]).
+pub(crate) fn first_lod() -> u64 {
+    FIRST_LOD.get()
+}
+
 /// The meshes of the first detail level of the drawable at `ptr` that has
 /// any, those on a bone moved to their place in model space.
 fn read_first_lod(
@@ -919,7 +938,8 @@ fn read_first_lod(
 ) -> Result<Vec<Mesh>, ResourceError> {
     let world = skeleton.map(Skeleton::world_transforms).unwrap_or_default();
     let mut out = Vec::new();
-    for lod in 0..4 {
+    let start = first_lod();
+    for lod in (start..4).chain(0..start) {
         let list = res.u64(ptr + 0x50 + lod * 8)?;
         if list != 0 {
             let mut meshes = Vec::new();

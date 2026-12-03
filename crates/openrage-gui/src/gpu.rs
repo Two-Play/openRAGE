@@ -510,6 +510,8 @@ struct Gpu {
     sprite_add: wgpu::RenderPipeline,
     /// Lines blended over the scene, hidden behind models.
     lines: wgpu::RenderPipeline,
+    /// Lines and points drawn over the model itself (the viewer's edges and vertices).
+    overlay: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     decal: wgpu::RenderPipeline,
     sea: wgpu::RenderPipeline,
@@ -772,7 +774,9 @@ fn init() -> Option<Gpu> {
         })
     };
     let sprite_blend = sprite_pipeline(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-    let lines = line_pipeline(&device, &module, &globals_layout);
+    let lines = line_pipeline(&device, &module, &globals_layout, wgpu::CompareFunction::Greater, Default::default());
+    let overlay =
+        line_pipeline(&device, &module, &globals_layout, wgpu::CompareFunction::GreaterEqual, Default::default());
     let sprite_add = sprite_pipeline(wgpu::BlendState {
         color: wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -802,6 +806,7 @@ fn init() -> Option<Gpu> {
         sprite_blend,
         sprite_add,
         lines,
+        overlay,
         sky,
         decal,
         sea,
@@ -826,6 +831,8 @@ fn line_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     globals_layout: &wgpu::BindGroupLayout,
+    compare: wgpu::CompareFunction,
+    bias: wgpu::DepthBiasState,
 ) -> wgpu::RenderPipeline {
     let layout = descriptors::pipeline_layout(device, "lines", &[Some(globals_layout)]);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -842,7 +849,7 @@ fn line_pipeline(
             })],
         },
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::LineList, ..Default::default() },
-        depth_stencil: Some(descriptors::depth_test_only(wgpu::CompareFunction::Greater)),
+        depth_stencil: Some(wgpu::DepthStencilState { bias, ..descriptors::depth_test_only(compare) }),
         multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
         fragment: Some(wgpu::FragmentState {
             module,
@@ -1372,6 +1379,37 @@ pub fn render(
     render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &around, camera, w, h)
 }
 
+/// What [`render_with`] draws besides the model.
+pub struct Extras<'a> {
+    /// Grid lines.
+    pub lines: &'a [LineVertex],
+    /// Lines drawn over the model's surface (edges, points, skeleton).
+    pub overlay: &'a [LineVertex],
+    /// A collision model drawn with the model.
+    pub collision: Option<(&'a Arc<crate::ModelPreview>, &'a Look)>,
+    /// The picture's width and height.
+    pub size: (u32, u32),
+}
+
+/// Like [`render`], with the viewer's edges, points and bounds switches (`extras`).
+pub fn render_with(
+    preview: &Arc<crate::ModelPreview>,
+    look: &Look,
+    camera: &Camera,
+    skin: Option<&[math::Mat4]>,
+    extras: &Extras,
+) -> Option<slint::Image> {
+    let around = Around { lines: extras.lines, overlay: extras.overlay, ..Around::default() };
+    let mut items = vec![SceneItem { preview, look, model: math::IDENTITY, skin }];
+    items.extend(extras.collision.map(|(preview, look)| SceneItem {
+        preview,
+        look,
+        model: math::IDENTITY,
+        skin: None,
+    }));
+    render_scene(&items, &around, camera, extras.size.0, extras.size.1)
+}
+
 /// One model of a scene: what is shown, where it stands and its pose.
 pub struct SceneItem<'a> {
     pub preview: &'a Arc<crate::ModelPreview>,
@@ -1433,6 +1471,8 @@ pub struct Around<'a> {
     pub sprites: &'a [Sprite],
     /// Lines in world space, two vertices each (the viewer's grid and axes).
     pub lines: &'a [LineVertex],
+    /// Lines over the models' surfaces (edges, points), two vertices each.
+    pub overlay: &'a [LineVertex],
     pub outdoors: Option<Outdoors>,
     /// The number of a view that is drawn again and again: it may get the
     /// picture before, which is much quicker.
@@ -1455,7 +1495,7 @@ fn render_in(
     camera: &Camera,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let &Around { lights, sprites, lines, outdoors, live } = around;
+    let &Around { lights, sprites, lines, overlay, outdoors, live } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
     sync_resources(gpu, st, items, sprites, (w, h));
@@ -1485,6 +1525,7 @@ fn render_in(
     let (sprite_vertices, sprite_runs) = sprite_vertices(sprites, camera);
     let sprite_buffer = vertex_buffer(gpu, "sprites", &sprite_vertices);
     let line_buffer = vertex_buffer(gpu, "lines", lines);
+    let overlay_buffer = vertex_buffer(gpu, "overlay", overlay);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let frame = Frame {
         gpu,
@@ -1499,6 +1540,7 @@ fn render_in(
         sprite_runs: &sprite_runs,
         sprite_textures: &st.sprite_textures,
         lines: line_buffer.as_ref().map(|b| (b, lines.len() as u32)),
+        overlay: overlay_buffer.as_ref().map(|b| (b, overlay.len() as u32)),
     };
     record_pass(&mut encoder, t, &frame);
     let here = t.pending.as_ref().map_or(0, |(_, other, _)| 1 - other);
@@ -1693,6 +1735,8 @@ struct Frame<'a> {
     sprite_textures: &'a [(Weak<Image>, wgpu::BindGroup)],
     /// The line buffer and its number of vertices.
     lines: Option<(&'a wgpu::Buffer, u32)>,
+    /// The lines over the models' surfaces.
+    overlay: Option<(&'a wgpu::Buffer, u32)>,
 }
 
 fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
@@ -1730,6 +1774,11 @@ fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
     }
     if let Some((buffer, count)) = frame.lines {
         pass.set_pipeline(&frame.gpu.lines);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..count, 0..1);
+    }
+    if let Some((buffer, count)) = frame.overlay {
+        pass.set_pipeline(&frame.gpu.overlay);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..count, 0..1);
     }

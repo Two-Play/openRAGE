@@ -272,7 +272,8 @@ pub fn read_drawable(res: &Resource, p: u64) -> Result<Drawable, ResourceError> 
     if valid(res, skel) {
         d.skeleton = read_skeleton(res, skel).ok();
     }
-    for lod in 0..4 {
+    let start = super::drawable::first_lod();
+    for lod in (start..4).chain(0..start) {
         let header = ptr(res, p + 0x40 + lod * 4)?;
         if valid(res, header) {
             read_models(res, header, &mut d.meshes)?;

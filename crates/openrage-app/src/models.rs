@@ -16,7 +16,13 @@ use rage_formats::ytd::TextureDictionary;
 use rage_rpf::vfs::Node;
 
 mod bones;
+mod collision;
 mod parts;
+
+pub use collision::{load_collision, load_lod};
+
+/// Dictionaries the user added to a model are named with this prefix and win over the model's own textures.
+pub const ADDED_PREFIX: &str = "+ ";
 
 /// One placed piece of a model: a drawable at a position.
 #[derive(Debug, Clone)]
@@ -33,6 +39,7 @@ pub struct Part {
     pub bone: Option<usize>,
 }
 
+#[derive(Clone)]
 pub struct LoadedModel {
     /// Drawables with display names (one for `.ydr`, the body and its children
     /// for `.yft`, several for `.ydd`).
@@ -129,7 +136,10 @@ impl LoadedModel {
     /// Finds a texture by name: embedded in the drawable first, then next to the model.
     pub fn texture<'a>(&'a self, drawable: &'a Drawable, name: &str) -> Option<&'a Texture> {
         let find = |d: &'a TextureDictionary| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name));
-        let own = drawable.textures.as_ref().and_then(find).or_else(|| self.external.iter().find_map(|(_, d)| find(d)));
+        let added = self.external.iter().filter(|(n, _)| n.starts_with(ADDED_PREFIX)).find_map(|(_, d)| find(d));
+        let own = added
+            .or_else(|| drawable.textures.as_ref().and_then(find))
+            .or_else(|| self.external.iter().find_map(|(_, d)| find(d)));
         own.or_else(|| self.shared_texture(name).map(|t| &**t))
     }
 
@@ -245,6 +255,12 @@ impl LoadedModel {
     /// its archetype) and sorts the materials again.
     pub fn add_textures(&mut self, name: String, dict: TextureDictionary) {
         self.external.push((name, dict));
+        self.collect_materials();
+    }
+
+    /// Takes away the dictionaries called `name` (added with [`ADDED_PREFIX`]) and sorts the materials again.
+    pub fn remove_added_textures(&mut self, name: &str) {
+        self.external.retain(|(n, _)| n != name);
         self.collect_materials();
     }
 

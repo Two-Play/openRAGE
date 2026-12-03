@@ -71,6 +71,16 @@ struct State {
     timer: slint::Timer,
     /// Waits for an outfit loading in the background.
     outfit_timer: slint::Timer,
+    /// Keys held while orbiting (the flying camera has its own).
+    orbit: options::OrbitKeys,
+    /// Ctrl is held: slower movement.
+    ctrl: bool,
+    /// The detail level of the model (0 the most detailed).
+    lod: u64,
+    /// Smoothed pictures per second the renderer manages (1 / time of one picture).
+    fps: std::cell::Cell<f32>,
+    /// The collision model, once looked for (`Some(None)`: there is none).
+    collision: Option<Option<Arc<ModelPreview>>>,
 }
 
 impl State {
@@ -176,6 +186,11 @@ pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Op
         fly: None,
         timer: slint::Timer::default(),
         outfit_timer: slint::Timer::default(),
+        orbit: options::OrbitKeys::default(),
+        ctrl: false,
+        lod: 0,
+        fps: std::cell::Cell::new(0.0),
+        collision: None,
     }));
 
     wire_orbit(&win, &state);
@@ -188,6 +203,7 @@ pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Op
     wire_reset_view(&win, &state);
     wire_exports(ui, &win, &state);
     wire_animation(&win, &state);
+    wire_options(&win, &state);
     wire_window_close(&win, id);
 
     start_initial_animation(&win, &state, animation, has_skeleton);
@@ -269,32 +285,27 @@ fn wire_fly(win: &ViewerWindow, state: &SharedState) {
         render(&w, &s);
     });
     let (w, s) = (win.as_weak(), Rc::clone(state));
-    win.on_key_down(move |text, shift| {
-        let key = text.to_lowercase();
-        if key == "f" {
-            toggle_fly(&w, &s);
-            return;
-        }
-        if key == "r" {
-            if let Some(win) = w.upgrade() {
-                win.invoke_reset_view();
-            }
-            return;
-        }
+    win.on_key_down(move |text, shift| key_down(&w, &s, &options::normalize(&text), shift));
+    let s = Rc::clone(state);
+    win.on_key_up(move |text, shift| {
+        let key = options::normalize(&text);
         let mut st = s.borrow_mut();
-        if !st.fly.as_mut().is_some_and(|f| f.key_down(&key, shift)) {
-            return;
-        }
-        if !st.timer.running() {
-            let (w2, s2) = (w.clone(), Rc::clone(&s));
-            st.timer.start(slint::TimerMode::Repeated, FLY_FRAME, move || tick(&w2, &s2));
+        let st = &mut *st;
+        let moving = match st.fly.as_mut() {
+            Some(f) => f.key_up(&key, shift),
+            None => st.orbit.release(&key, shift),
+        };
+        if !moving {
+            st.timer.stop();
         }
     });
     let s = Rc::clone(state);
-    win.on_key_up(move |text, shift| {
+    win.on_ctrl_changed(move |ctrl| {
         let mut st = s.borrow_mut();
-        if !st.fly.as_mut().is_some_and(|f| f.key_up(&text.to_lowercase(), shift)) {
-            st.timer.stop();
+        st.ctrl = ctrl;
+        st.orbit.set_ctrl(ctrl);
+        if let Some(f) = &mut st.fly {
+            f.set_slow(ctrl);
         }
     });
     let s = Rc::clone(state);
@@ -303,8 +314,92 @@ fn wire_fly(win: &ViewerWindow, state: &SharedState) {
         if let Some(f) = &mut st.fly {
             f.release();
         }
+        st.orbit.clear();
         st.timer.stop();
     });
+}
+
+/// A key pressed in the viewer: a command, or a key that moves the camera while it is held.
+fn key_down(w: &slint::Weak<ViewerWindow>, s: &SharedState, key: &str, shift: bool) {
+    if let Some(command) = options::command(key) {
+        run_command(w, s, command);
+        return;
+    }
+    let mut st = s.borrow_mut();
+    if st.model().is_none() {
+        return;
+    }
+    let st = &mut *st;
+    let ctrl = st.ctrl;
+    let moves = match st.fly.as_mut() {
+        Some(f) => {
+            f.set_slow(ctrl);
+            f.key_down(key, shift)
+        }
+        None => st.orbit.press(key, shift),
+    };
+    if moves && !st.timer.running() {
+        let (w2, s2) = (w.clone(), Rc::clone(s));
+        st.timer.start(slint::TimerMode::Repeated, FLY_FRAME, move || tick(&w2, &s2));
+    }
+}
+
+fn run_command(w: &slint::Weak<ViewerWindow>, s: &SharedState, command: options::Command) {
+    let Some(win) = w.upgrade() else { return };
+    match command {
+        options::Command::Camera => toggle_fly(w, s),
+        options::Command::Reset => win.invoke_reset_view(),
+        options::Command::Lod if win.get_model_mode() => lod::next(w, s),
+        options::Command::Lod => {}
+        _ if win.get_model_mode() => run_option(&win, w, s, command),
+        _ => {}
+    }
+}
+
+/// A render option of the window: how to read and how to set it.
+type OptionAccess = (fn(&ViewerWindow) -> bool, fn(&ViewerWindow, bool));
+
+/// The render option switches: they only make sense for a model.
+fn run_option(win: &ViewerWindow, w: &slint::Weak<ViewerWindow>, s: &SharedState, command: options::Command) {
+    let (get, set): OptionAccess = match command {
+        options::Command::Edges => (ViewerWindow::get_edges, ViewerWindow::set_edges),
+        options::Command::Points => (ViewerWindow::get_points, ViewerWindow::set_points),
+        options::Command::Geometry => (ViewerWindow::get_geometry, ViewerWindow::set_geometry),
+        options::Command::Bounds => (ViewerWindow::get_bounds, ViewerWindow::set_bounds),
+        options::Command::Skeleton if win.get_has_skeleton() => {
+            (ViewerWindow::get_skeleton, ViewerWindow::set_skeleton)
+        }
+        _ => return,
+    };
+    flip(win, w, s, get, set);
+}
+
+/// Flips a render option of the window and shows the model again.
+fn flip(
+    win: &ViewerWindow,
+    w: &slint::Weak<ViewerWindow>,
+    s: &SharedState,
+    get: fn(&ViewerWindow) -> bool,
+    set: fn(&ViewerWindow, bool),
+) {
+    set(win, !get(win));
+    render(w, s);
+}
+
+/// The render option switches, the help page and the extra textures.
+fn wire_options(win: &ViewerWindow, state: &SharedState) {
+    win.set_help_rows(ModelRc::new(VecModel::from(options::help_rows())));
+    if let Content::Model(m) = &state.borrow().content {
+        win.set_added_textures(ModelRc::new(VecModel::from(textures::names(m))));
+    }
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_options_changed(move || render(&w, &s));
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_lod_next(move || lod::next(&w, &s));
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_add_texture(move || textures::pick_and_add(&w, &s));
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_remove_texture(move |name| textures::remove(&w, &s, &name));
 }
 
 /// Showing and hiding parts, and the outfit of a ped.
@@ -632,18 +727,81 @@ fn forget(id: u64) {
 
 fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     let Some(win) = w.upgrade() else { return };
-    let st = state.borrow();
-    if let Content::Model(m) = &st.content {
-        let width = (win.get_area_width() - 32.0).max(64.0) as usize;
-        let height = (win.get_area_height() - 32.0).max(64.0) as usize;
-        let skin = st.anim.as_ref().and_then(|a| a.skin(m));
-        let grid = win.get_show_grid();
-        let size = (width, height);
-        if let Some((img, gizmo)) = crate::render_image(m, |lo, hi| st.camera(lo, hi), skin.as_deref(), grid, size) {
-            win.set_image(img);
-            win.set_gizmo(gizmo);
-        }
+    let mut st = state.borrow_mut();
+    if !matches!(st.content, Content::Model(_)) {
+        return;
     }
+    let flags = options::Flags {
+        edges: win.get_edges(),
+        points: win.get_points(),
+        geometry: win.get_geometry(),
+        bounds: win.get_bounds(),
+        skeleton: win.get_skeleton(),
+    };
+    if flags.bounds && st.collision.is_none() {
+        load_collision(&win, &mut st);
+    }
+    let started = Instant::now();
+    let st = &*st;
+    let Content::Model(m) = &st.content else { return };
+    let width = (win.get_area_width() - 32.0).max(64.0) as usize;
+    let height = (win.get_area_height() - 32.0).max(64.0) as usize;
+    let skin = st.anim.as_ref().and_then(|a| a.skin(m));
+    let grid = win.get_show_grid();
+    let size = (width, height);
+    let drawn = if flags.plain() {
+        None
+    } else {
+        options::render_image(
+            m,
+            flags,
+            st.collision.as_ref().and_then(Option::as_ref),
+            |lo, hi| st.camera(lo, hi),
+            options::Shot { skin: skin.as_deref(), grid, size },
+        )
+    };
+    let drawn = drawn.or_else(|| crate::render_image(m, |lo, hi| st.camera(lo, hi), skin.as_deref(), grid, size));
+    if let Some((img, gizmo)) = drawn {
+        win.set_image(img);
+        win.set_gizmo(gizmo);
+    }
+    let fps = smooth_fps(st.fps.get(), started.elapsed());
+    win.set_stats(stats_text(m, st.lod, fps).into());
+    st.fps.set(fps);
+}
+
+/// Pictures per second from the time one took, smoothed over the last ones.
+fn smooth_fps(previous: f32, took: Duration) -> f32 {
+    let now = 1.0 / took.as_secs_f32().max(0.001);
+    if previous <= 0.0 { now } else { previous * 0.7 + now * 0.3 }
+}
+
+/// Looks for the model's collision (beside it or inside it) and keeps it as a model of its own.
+fn load_collision(win: &ViewerWindow, st: &mut State) {
+    let path = win.get_path().to_string();
+    let (game_dir, keys) = crate::with_app(|a| (a.game_dir.clone(), a.keys.clone()));
+    let loaded = game_dir.and_then(|g| openrage_app::models::load_collision(&g, keys, &path).ok());
+    win.set_texture_status(if loaded.is_some() { "".into() } else { "This model has no collision.".into() });
+    st.collision = Some(loaded.map(|model| Arc::new(crate::model_preview(model))));
+}
+
+/// The numbers shown at the top left of the picture.
+fn stats_text(m: &ModelPreview, lod: u64, fps: f32) -> String {
+    let Ok(look) = m.look.read() else { return String::new() };
+    let l = &m.loaded;
+    let bones = l.skeleton.as_ref().map_or(0, |s| s.bones.len());
+    let mut text = format!(
+        "FPS: {fps:.0}\nPolygons: {}\nVertices: {}\nParts: {}\nMaterials: {}\nLevel of detail: {}",
+        l.triangle_count(&look.parts),
+        l.vertex_count(&look.parts),
+        look.parts.iter().filter(|v| **v).count(),
+        l.materials.len(),
+        lod::name(lod)
+    );
+    if bones > 0 {
+        text.push_str(&format!("\nBones: {bones}"));
+    }
+    text
 }
 
 fn anim_search(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, text: &str) {
@@ -745,10 +903,15 @@ fn toggle_fly(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     render(w, state);
 }
 
-/// Moves the flying camera while movement keys are held.
+/// Moves the camera while movement keys are held.
 fn tick(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
-    if let Some(f) = &mut state.borrow_mut().fly {
-        f.tick();
+    {
+        let mut st = state.borrow_mut();
+        let st = &mut *st;
+        match &mut st.fly {
+            Some(f) => f.tick(),
+            None => st.orbit.tick(&mut st.view),
+        }
     }
     render(w, state);
 }
@@ -898,6 +1061,10 @@ pub fn newest() -> Option<ViewerWindow> {
 pub fn set_accent() {
     OPEN.with(|o| o.borrow().iter().for_each(|(_, w)| crate::accent::apply(w)));
 }
+
+mod lod;
+mod options;
+mod textures;
 
 #[cfg(test)]
 mod tests;
