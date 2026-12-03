@@ -23,20 +23,22 @@ pub enum Command {
     Lod,
 }
 
+/// The keys of the commands (F was the fly key before C was added: both stay).
+const COMMAND_KEYS: [(&str, Command); 9] = [
+    ("f", Command::Camera),
+    ("c", Command::Camera),
+    ("r", Command::Reset),
+    ("t", Command::Edges),
+    ("p", Command::Points),
+    ("g", Command::Geometry),
+    ("b", Command::Bounds),
+    ("k", Command::Skeleton),
+    ("l", Command::Lod),
+];
+
 /// The command of a (lower-case) key.
 pub fn command(key: &str) -> Option<Command> {
-    Some(match key {
-        // F was the fly key before C was added: both stay.
-        "f" | "c" => Command::Camera,
-        "r" => Command::Reset,
-        "t" => Command::Edges,
-        "p" => Command::Points,
-        "g" => Command::Geometry,
-        "b" => Command::Bounds,
-        "k" => Command::Skeleton,
-        "l" => Command::Lod,
-        _ => return None,
-    })
+    COMMAND_KEYS.iter().find(|(k, _)| *k == key).map(|(_, c)| *c)
 }
 
 /// Keys that move the camera while they are held: W A S D, Q E and the number pad's 8 2 4 6.
@@ -210,15 +212,7 @@ pub fn render_image(
     let camera = camera(lo, hi);
     let lines = if grid { crate::grid::lines(lo, hi) } else { Vec::new() };
     let meshes = openrage_app::render::posed_meshes(&model.loaded, &look, skin);
-    let mut overlay = overlay(&meshes, flags, camera.radius);
-    if let Some(skeleton) = model.loaded.skeleton.as_ref().filter(|_| flags.skeleton) {
-        overlay.extend(skeleton_lines(skeleton));
-    }
-    // Lines cannot take a depth bias: lift them off the surface towards the camera instead.
-    let lift = camera.radius * LIFT;
-    for v in &mut overlay {
-        v.pos = std::array::from_fn(|k| v.pos[k] - camera.forward[k] * lift);
-    }
+    let overlay = lifted_overlay(model, &meshes, flags, &camera);
     if !flags.geometry {
         look.parts.iter_mut().for_each(|v| *v = false);
     }
@@ -226,6 +220,25 @@ pub fn render_image(
     let extra = bounds_look.as_ref().map(|(c, l)| (*c, l));
     let img = crate::gpu::render_with(model, &look, &camera, skin, (&lines, &overlay), extra, (w as u32, h as u32))?;
     Some((img, crate::gizmo_axes(&camera)))
+}
+
+/// The overlay lines of the options in `flags`. Lines cannot take a depth bias, so they are lifted off the
+/// surface towards the camera instead.
+fn lifted_overlay(
+    model: &crate::ModelPreview,
+    meshes: &[openrage_app::render::PosedMesh],
+    flags: Flags,
+    camera: &openrage_app::render::Camera,
+) -> Vec<LineVertex> {
+    let mut overlay = overlay(meshes, flags, camera.radius);
+    if let Some(skeleton) = model.loaded.skeleton.as_ref().filter(|_| flags.skeleton) {
+        overlay.extend(skeleton_lines(skeleton));
+    }
+    let lift = camera.radius * LIFT;
+    for v in &mut overlay {
+        v.pos = std::array::from_fn(|k| v.pos[k] - camera.forward[k] * lift);
+    }
+    overlay
 }
 
 /// Keys of the orbiting camera that are held down (it moves while they are).

@@ -923,6 +923,11 @@ pub fn with_first_lod<T>(level: u64, read: impl FnOnce() -> T) -> T {
     out
 }
 
+/// The detail level readers of the other games start with (see [`with_first_lod`]).
+pub(crate) fn first_lod() -> u64 {
+    FIRST_LOD.get()
+}
+
 /// The meshes of the first detail level of the drawable at `ptr` that has
 /// any, those on a bone moved to their place in model space.
 fn read_first_lod(
@@ -933,7 +938,7 @@ fn read_first_lod(
 ) -> Result<Vec<Mesh>, ResourceError> {
     let world = skeleton.map(Skeleton::world_transforms).unwrap_or_default();
     let mut out = Vec::new();
-    let start = FIRST_LOD.get();
+    let start = first_lod();
     for lod in (start..4).chain(0..start) {
         let list = res.u64(ptr + 0x50 + lod * 8)?;
         if list != 0 {

@@ -216,9 +216,25 @@ impl<'a> Reader<'a> {
         Ok((self.g(at + 24, len.ok_or_else(|| bad("a buffer of an impossible size"))?)?, stride))
     }
 
-    /// The list of the most detailed level's models and their number.
+    /// The list of the models of the wanted level of detail (the most detailed unless the reader was asked for
+    /// another, see `with_first_lod`; a level without models gives way to the next) and their number.
     fn models(&self, at: usize) -> Result<(usize, usize), ModelError> {
-        let lod = self.s(at + 80, 16)?;
+        let start = super::drawable::first_lod() as usize;
+        let mut first_error = None;
+        for lod in (start..4).chain(0..start) {
+            match self.level(at + 80 + lod * 8) {
+                Ok(found) => return Ok(found),
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        Err(first_error.unwrap_or_else(|| bad("an impossible number of models")))
+    }
+
+    /// The models listed by the level of detail whose pointer is at `at`, and their number.
+    fn level(&self, at: usize) -> Result<(usize, usize), ModelError> {
+        let lod = self.s(at, 16)?;
         let models = self.u16(lod + 8)?;
         if !(1..=MAX_MODELS).contains(&models) {
             return Err(bad("an impossible number of models"));
@@ -267,7 +283,7 @@ impl<'a> Reader<'a> {
         }
         let name = if self.sys.u64_at(at + 168) == Some(0) { fallback_name.to_owned() } else { self.name(at + 168)? };
         let bounds = |o| vec3(self.sys, at + o).ok_or_else(|| bad("bounds that are no numbers"));
-        // The most detailed level.
+        // The wanted level.
         let (list, models) = self.models(at)?;
         let skeleton = self.skeleton(at);
         let mut meshes = Vec::new();

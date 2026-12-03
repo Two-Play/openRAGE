@@ -349,17 +349,29 @@ fn run_command(w: &slint::Weak<ViewerWindow>, s: &SharedState, command: options:
     match command {
         options::Command::Camera => toggle_fly(w, s),
         options::Command::Reset => win.invoke_reset_view(),
-        _ if !win.get_model_mode() => {}
-        options::Command::Edges => flip(&win, w, s, ViewerWindow::get_edges, ViewerWindow::set_edges),
-        options::Command::Points => flip(&win, w, s, ViewerWindow::get_points, ViewerWindow::set_points),
-        options::Command::Geometry => flip(&win, w, s, ViewerWindow::get_geometry, ViewerWindow::set_geometry),
-        options::Command::Bounds => flip(&win, w, s, ViewerWindow::get_bounds, ViewerWindow::set_bounds),
-        options::Command::Skeleton if win.get_has_skeleton() => {
-            flip(&win, w, s, ViewerWindow::get_skeleton, ViewerWindow::set_skeleton);
-        }
-        options::Command::Skeleton => {}
-        options::Command::Lod => lod::next(w, s),
+        options::Command::Lod if win.get_model_mode() => lod::next(w, s),
+        options::Command::Lod => {}
+        _ if win.get_model_mode() => run_option(&win, w, s, command),
+        _ => {}
     }
+}
+
+/// A render option of the window: how to read and how to set it.
+type OptionAccess = (fn(&ViewerWindow) -> bool, fn(&ViewerWindow, bool));
+
+/// The render option switches: they only make sense for a model.
+fn run_option(win: &ViewerWindow, w: &slint::Weak<ViewerWindow>, s: &SharedState, command: options::Command) {
+    let (get, set): OptionAccess = match command {
+        options::Command::Edges => (ViewerWindow::get_edges, ViewerWindow::set_edges),
+        options::Command::Points => (ViewerWindow::get_points, ViewerWindow::set_points),
+        options::Command::Geometry => (ViewerWindow::get_geometry, ViewerWindow::set_geometry),
+        options::Command::Bounds => (ViewerWindow::get_bounds, ViewerWindow::set_bounds),
+        options::Command::Skeleton if win.get_has_skeleton() => {
+            (ViewerWindow::get_skeleton, ViewerWindow::set_skeleton)
+        }
+        _ => return,
+    };
+    flip(win, w, s, get, set);
 }
 
 /// Flips a render option of the window and shows the model again.

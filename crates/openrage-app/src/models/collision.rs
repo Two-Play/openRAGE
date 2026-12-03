@@ -10,7 +10,8 @@ use rage_rpf::vfs::Node;
 use super::LoadedModel;
 
 /// Loads the model at `vpath` with its detail level `level` (0 the most detailed, 3 the least): GTA V drawables
-/// and fragments; other models come as they are.
+/// and fragments, GTA IV, RDR2 and GTA VI models (a level a model lacks gives way to the next one); other
+/// models come as they are.
 pub fn load_lod(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, level: u64) -> Result<LoadedModel> {
     rage_formats::drawable::with_first_lod(level, || super::load(game_dir, keys, vpath))
 }
