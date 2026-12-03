@@ -31,7 +31,10 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     // GTA VI: its archives are read through once to find their files. That
     // starts now, not when an archive is opened first.
     match with_app(|a| a.game_dir.clone()).filter(|d| detect::is_gta6_dir(d)) {
-        Some(dir) => openrage_app::rpf9::index_in_background(&dir),
+        Some(dir) => {
+            openrage_app::rpf9::index_in_background(&dir);
+            crate::names_ui::offer_list(ui);
+        }
         None => openrage_app::rpf9::stop_background(),
     }
     refresh_asi(ui);

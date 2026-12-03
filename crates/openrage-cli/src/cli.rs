@@ -218,6 +218,27 @@ pub(crate) enum Command {
         #[arg(long)]
         import: Option<PathBuf>,
     },
+    /// GTA VI: use a list of paths (one per line) to name archive entries, and count how many
+    /// entries have a name. OpenRAGE ships no such list; a path only names an entry whose
+    /// stored hashes it has. The environment variable OPENRAGE_GTA6_NAMES takes the place of the
+    /// remembered list (empty: none).
+    Gta6Names {
+        /// Remember this list and use it from now on.
+        #[arg(long, conflicts_with_all = ["no_list", "download"])]
+        list: Option<PathBuf>,
+        /// Download the list a contributor offers (checked by its SHA-256), remember and use it.
+        #[arg(long, conflicts_with = "no_list")]
+        download: bool,
+        /// Forget the remembered list.
+        #[arg(long)]
+        no_list: bool,
+        /// Count the named entries of the game's archives, without and with the list.
+        #[arg(long)]
+        count: bool,
+        /// With --count: only archives whose path starts with this, e.g. `data.rpf`.
+        #[arg(long, requires = "count")]
+        only: Option<String>,
+    },
     /// Show a Red Dead Redemption 2 ped (people and animals): its outfits and the files of their parts.
     Rdr2Ped {
         /// The ped, e.g. `cs_johnmarston` (none: list all peds).

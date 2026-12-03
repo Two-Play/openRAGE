@@ -1,6 +1,7 @@
 //! One-time key setup from the user's own game installation.
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -97,30 +98,65 @@ pub const CODEWALKER_MAGIC_NOTICE: &str = "OpenRAGE ships no keys. This download
 /// that it is the expected file and saves it in OpenRAGE's settings folder.
 /// Returns where it was saved.
 pub fn download_codewalker_magic() -> Result<PathBuf> {
+    let path = crate::paths::downloaded_magic().context("no per-user config directory available")?;
+    let data =
+        download_checked(CODEWALKER_MAGIC_URL, CODEWALKER_MAGIC_SHA256, MAGIC_MAX_BYTES, "magic.dat", &mut |_, _| {})?;
+    save_download(&path, &data)?;
+    Ok(path)
+}
+
+/// How far a download is: bytes received, and the size when the server says it.
+pub type DownloadProgress<'a> = &'a mut dyn FnMut(u64, Option<u64>);
+
+/// Downloads a file (at most `limit` bytes) and checks that it has the
+/// SHA-256 `sha256`; `what` names it in errors. `progress` is called as data arrives.
+pub(crate) fn download_checked(
+    url: &str,
+    sha256: &str,
+    limit: u64,
+    what: &str,
+    progress: DownloadProgress,
+) -> Result<Vec<u8>> {
     use sha2::{Digest, Sha256};
 
-    let path = crate::paths::downloaded_magic().context("no per-user config directory available")?;
     let agent = crate::net::agent(std::time::Duration::from_secs(60))?;
-    let data = agent
-        .get(CODEWALKER_MAGIC_URL)
-        .call()
-        .context("downloading magic.dat from CodeWalker's repository")?
-        .into_body()
-        .with_config()
-        .limit(MAGIC_MAX_BYTES)
-        .read_to_vec()
-        .context("reading magic.dat")?;
+    let response = agent.get(url).call().with_context(|| format!("downloading {what}"))?;
+    let total = response.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok());
+    let mut reader = response.into_body().into_with_config().limit(limit).reader();
+    let data = read_with_progress(&mut reader, total, progress).with_context(|| format!("reading {what}"))?;
     let hash: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
-    if hash != CODEWALKER_MAGIC_SHA256 {
-        bail!("the downloaded file is not CodeWalker's magic.dat (SHA-256 {hash})");
+    if hash != sha256 {
+        bail!("the downloaded file is not the expected {what} (SHA-256 {hash})");
     }
+    Ok(data)
+}
+
+/// Reads all of `reader`, calling `progress` after each piece.
+fn read_with_progress(reader: &mut dyn Read, total: Option<u64>, progress: DownloadProgress) -> Result<Vec<u8>> {
+    let mut data = Vec::with_capacity(total.unwrap_or(0).min(64 << 20) as usize);
+    let mut buf = vec![0u8; 64 << 10];
+    progress(0, total);
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            return Ok(data);
+        }
+        data.extend_from_slice(&buf[..n]);
+        progress(data.len() as u64, total);
+    }
+}
+
+/// Saves downloaded data at `path`: written beside it and renamed, so a
+/// stopped write leaves no half file.
+pub(crate) fn save_download(path: &Path, data: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    let partial = path.with_extension("dat.part");
-    fs::write(&partial, &data).with_context(|| format!("writing {}", partial.display()))?;
-    fs::rename(&partial, &path).with_context(|| format!("saving {}", path.display()))?;
-    Ok(path)
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".part");
+    let partial = PathBuf::from(partial);
+    fs::write(&partial, data).with_context(|| format!("writing {}", partial.display()))?;
+    fs::rename(&partial, path).with_context(|| format!("saving {}", path.display()))
 }
 
 /// Derives the key set, verifies it against `common.rpf` and caches it.
@@ -216,6 +252,17 @@ fn cache(keys: &GtaVKeys) -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_download_reports_its_progress_up_to_the_end() {
+        let data: Vec<u8> = (0..200_000u32).map(|i| i as u8).collect();
+        let mut seen = Vec::new();
+        let read = read_with_progress(&mut &data[..], Some(200_000), &mut |done, total| seen.push((done, total)));
+        assert_eq!(read.unwrap(), data);
+        assert_eq!(seen.first(), Some(&(0, Some(200_000))));
+        assert_eq!(seen.last(), Some(&(200_000, Some(200_000))));
+        assert!(seen.windows(2).all(|w| w[0].0 < w[1].0), "{seen:?}");
+    }
 
     #[test]
     fn key_blob_message_names_the_executable_not_an_edition() {
