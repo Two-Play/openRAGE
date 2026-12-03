@@ -251,3 +251,97 @@ fn a_persons_parts_are_whole_clothes_of_their_sex() {
     assert_eq!(pick_parts(hits.into_iter(), "ambient_malebody.#ft", 9), ["f/boilersuit", "f/overalls"]);
     assert_eq!(pick_parts(hits.into_iter(), "ambient_femalebody_upper.#ft", 9), ["f/romper"]);
 }
+
+#[test]
+fn only_whole_people_and_animals_have_a_body_to_put_together() {
+    for name in ["ambient_malebody.#ft", "Ambient_FemaleBody.#ft", "crm_coyote_m_00.#ft", "crb_eagle_bald_m_00.#ft"] {
+        assert!(has_body(name), "{name}");
+    }
+    for name in ["ambient_malebody_upper.#ft", "ambient_kidbody.#ft", "ambient_femalexxl.#ft"] {
+        assert!(!has_body(name), "{name}");
+        assert!(body_parts(Path::new("/no/game"), name).is_empty());
+    }
+    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft").is_none());
+    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft")).is_none());
+}
+
+#[test]
+fn a_persons_body_is_head_hands_feet_and_clothes_of_their_sex() {
+    let parts = person_parts("fr1");
+    assert!(parts.iter().all(|name| name.contains("_fr1_") && name.ends_with(".#dd")));
+    assert_eq!(parts[0], "head_fr1_cau_000_m_full.#dd");
+    assert_eq!(parts[3], "hand_fr1_000_nude_cull.#dd");
+}
+
+#[test]
+fn an_animals_body_is_its_default_parts() {
+    let stem = "crm_dog_maltese_m_00";
+    for part in ["body_00", "head_00", "eye_00", "teeth_00", "upper_tail_00"] {
+        assert!(is_default_animal_part(&format!("{stem}_{part}.#dd"), stem), "{part}");
+    }
+    let others = [
+        "body_00+hi",
+        "fur_body_long_00",
+        "generic_harness_00",
+        "collar_03_badgroom",
+        "hat_00",
+        "body_03_corpse_roadkill",
+        "eye_10_css_mmghh_02",
+    ];
+    for part in others {
+        assert!(!is_default_animal_part(&format!("{stem}_{part}.#dd"), stem), "{part}");
+    }
+    assert!(!is_default_animal_part("crm_dog_maltese_m_001_body_00.#dd", stem));
+    assert!(!is_default_animal_part("crm_dog_maltese_m_00.#ft", stem));
+}
+
+/// A body with a left calf below the spine.
+fn body_with_calf() -> Skeleton {
+    let mut skeleton = body();
+    skeleton.bones.push(plain("SKEL_L_Calf", 1, [0.2, 0.0, -1.5]));
+    skeleton
+}
+
+#[test]
+fn a_garments_bones_hang_from_the_bodys_bone_they_are_named_after() {
+    let skeleton = body_with_calf();
+    let places = garment_bones(&skeleton);
+    let at = |name: &str| places.get(&rage_core::hash::joaat(name)).copied();
+    assert_eq!(at("GM_L01_L_Calf02_CB"), Some(3));
+    assert_eq!(at("GM_CULL_L_Knee"), Some(3));
+    assert_eq!(at("GM_U02_L_Calf01_O"), Some(3));
+    // No such bone in this body, and names outside the scheme.
+    assert_eq!(at("GM_L01_R_Calf02_CB"), None);
+    assert_eq!(at("GM_L01_C_Pelvis_CF"), None);
+    assert_eq!(at("GM_Cape"), None);
+}
+
+#[test]
+fn a_garments_loose_bone_keeps_its_place_below_the_bone_it_is_named_after() {
+    // The file gives it no parent, and its place from the calf.
+    let own = Skeleton { bones: vec![plain("GM_L01_L_Calf02_CB", -1, [0.4, 0.0, 0.0])] };
+    let mesh = Mesh { bone_indices: vec![[0, 0, 0, 0]], ..Default::default() };
+    let mut drawables =
+        vec![("suit".to_owned(), Drawable { meshes: vec![mesh], skeleton: Some(own), ..Default::default() })];
+    let mut skeleton = body_with_calf();
+    bind_to(&mut skeleton, &mut drawables);
+    let bone = &skeleton.bones[4];
+    assert_eq!((bone.name.as_str(), bone.parent, bone.translation), ("GM_L01_L_Calf02_CB", 3, [0.4, 0.0, 0.0]));
+    assert_eq!(drawables[0].1.meshes[0].bone_indices, [[4; 4]]);
+}
+
+#[test]
+fn a_garments_bone_that_no_file_has_moves_with_the_bodys_bone() {
+    let mesh = Mesh {
+        positions: vec![[0.0, 0.0, 1.0]],
+        bone_hashes: vec![rage_core::hash::joaat("GM_SRFL_L_Calf01_I")],
+        bone_indices: vec![[0, 0, 0, 0]],
+        bone_weights: vec![[1.0, 0.0, 0.0, 0.0]],
+        ..Default::default()
+    };
+    let mut drawables = vec![("suit".to_owned(), Drawable { meshes: vec![mesh], ..Default::default() })];
+    let mut skeleton = body_with_calf();
+    bind_to(&mut skeleton, &mut drawables);
+    // Not the spine, which is nearest to the vertex.
+    assert_eq!(drawables[0].1.meshes[0].bone_indices, [[3; 4]]);
+}

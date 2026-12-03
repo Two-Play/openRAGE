@@ -8,7 +8,7 @@
 //! the system part, and the reader says whether the graphics part reaches
 //! far enough.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -212,7 +212,10 @@ pub fn animation_models(game: &Path, file: &str, dict: &rage_formats::clip::Clip
         let (query, keep) = part_query(name);
         let Some(hits) = index.as_ref().and_then(|i| i.search(&query, 400, None).ok()) else { continue };
         let hits = hits.hits.iter().map(|h| (h.name.as_str(), h.vpath.as_str()));
-        for path in pick_parts(hits, name, keep) {
+        let parts = pick_parts(hits, name, keep);
+        // The whole person or animal, which opening its skeleton puts together.
+        let whole = (!parts.is_empty() && has_body(name)).then(|| format!("{BASE_SKELETONS}/{name}"));
+        for path in whole.into_iter().chain(parts) {
             if !out.contains(&path) {
                 out.push(path);
             }
@@ -301,6 +304,90 @@ fn is_animal_part(lower: &str, stem: &str) -> bool {
     named && lower.ends_with(".#dd") && !lower.contains("_fur_") && !lower.contains("+hi")
 }
 
+/// Whether opening this base skeleton shows a body put together from parts
+/// ([`assemble`]): a man's, a woman's or an animal's. Not the skeletons of
+/// parts of people (`ambient_malebody_upper.#ft`), children and builds.
+fn has_body(skeleton: &str) -> bool {
+    let lower = skeleton.to_ascii_lowercase();
+    matches!(lower.as_str(), "ambient_malebody.#ft" | "ambient_femalebody.#ft") || !lower.starts_with("ambient_")
+}
+
+/// What an animal wears or is in another state, not its body.
+const NOT_THE_BODY: [&str; 6] = ["_fur_", "harness", "collar", "hat", "corpse", "+hi"];
+
+/// The names of the files a person's body is put together from: head, eyes
+/// and teeth, arms and legs, and clothes over them. `sex` is `mr1` or `fr1`.
+fn person_parts(sex: &str) -> [String; 6] {
+    [
+        format!("head_{sex}_cau_000_m_full.#dd"),
+        format!("head_{sex}_cau_000_m_eyes_full.#dd"),
+        format!("teeth_{sex}_000_straight.#dd"),
+        format!("hand_{sex}_000_nude_cull.#dd"),
+        format!("feet_{sex}_000_nude_cull.#dd"),
+        format!("fullbodysport_{sex}_000_slim_ws00_full.#dd"),
+    ]
+}
+
+/// Whether a file is a part of the animal's body as it is by default:
+/// `crm_coyote_m_00_body_00.#dd`, `…_head_00.#dd`, `…_upper_tail_00.#dd`.
+fn is_default_animal_part(lower: &str, stem: &str) -> bool {
+    let rest = lower.strip_prefix(stem).and_then(|rest| rest.strip_suffix("_00.#dd"));
+    rest.is_some_and(|rest| rest.starts_with('_')) && !NOT_THE_BODY.iter().any(|word| lower.contains(word))
+}
+
+/// The paths of the files the body of a base skeleton is put together from;
+/// none if it has none ([`has_body`]) or they are not found.
+fn body_parts(game: &Path, skeleton: &str) -> Vec<String> {
+    let lower = skeleton.to_ascii_lowercase();
+    if !has_body(&lower) {
+        return Vec::new();
+    }
+    let stem = lower.strip_suffix(".#ft").unwrap_or(&lower);
+    if stem.starts_with("ambient_") {
+        let sex = if stem.contains("female") { "fr1" } else { "mr1" };
+        return person_parts(sex).iter().filter_map(|name| crate::cutscene::find_file(game, name)).collect();
+    }
+    let index = crate::index_path(game).filter(|p| p.exists()).and_then(|p| rage_index::Index::open(&p).ok());
+    let Some(hits) = index.and_then(|i| i.search(&format!("{stem}_"), 400, None).ok()) else { return Vec::new() };
+    let mut parts: Vec<(String, String)> = hits
+        .hits
+        .into_iter()
+        .map(|h| (h.name.to_ascii_lowercase(), h.vpath))
+        .filter(|(name, _)| is_default_animal_part(name, stem))
+        .collect();
+    parts.sort();
+    parts.dedup_by(|a, b| a.0 == b.0);
+    parts.into_iter().map(|(_, path)| path).collect()
+}
+
+/// Puts the body of a base skeleton (`file`, in the archive of base
+/// skeletons) together from its parts: a person or an animal as a whole,
+/// bound to that skeleton. `None` for other files, a skeleton without a
+/// body, and if no part can be read.
+pub(crate) fn assemble(game: &Path, vpath: &str) -> Option<(Vec<(String, Drawable)>, Skeleton)> {
+    let (dir, file) = vpath.rsplit_once('/')?;
+    // The path may start at the game folder or be a full one.
+    if !dir.to_ascii_lowercase().ends_with(BASE_SKELETONS) {
+        return None;
+    }
+    let mut drawables = Vec::new();
+    for part in body_parts(game, file) {
+        let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, &part, None) else { continue };
+        let name = part.rsplit('/').next().unwrap_or(&part);
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        // A dictionary's drawables are named by number: say whose they are.
+        let read = load(&rpf, i).unwrap_or_default();
+        drawables.extend(read.into_iter().map(|(n, d)| (format!("{stem} {n}"), d)));
+    }
+    if drawables.is_empty() {
+        return None;
+    }
+    let bases = base_skeletons(game);
+    let mut skeleton = bases.iter().find(|(name, _)| name.eq_ignore_ascii_case(file))?.1.clone();
+    bind_to(&mut skeleton, &mut drawables);
+    Some((drawables, skeleton))
+}
+
 /// Binds meshes that name bones of another skeleton (parts of people and
 /// animals) to it, and gives that skeleton. `None` if there are none, or the
 /// game has no skeleton for them.
@@ -353,6 +440,7 @@ fn bind_to(skeleton: &mut Skeleton, drawables: &mut [(String, Drawable)]) {
         let far = |p: &[f32; 3]| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f32>();
         body.iter().min_by(|a, b| far(&a.1).total_cmp(&far(&b.1))).map(|(i, _)| *i)
     };
+    let garment = garment_bones(skeleton);
     // Where the bones of each drawable's own skeleton are.
     let mut of_own: Vec<Vec<i16>> = Vec::new();
     for (_, d) in drawables.iter() {
@@ -368,8 +456,11 @@ fn bind_to(skeleton: &mut Skeleton, drawables: &mut [(String, Drawable)]) {
                 continue;
             }
             let mut bone = b.clone();
-            bone.parent = match usize::try_from(b.parent).ok().and_then(|p| placed.get(p)) {
-                Some(&p) => p,
+            let hangs = usize::try_from(b.parent).ok().and_then(|p| placed.get(p)).copied();
+            // A garment's bone is placed from the body's bone it is named after.
+            let named = || garment.get(&rage_core::hash::joaat(&b.name)).map(|&p| p as i16);
+            bone.parent = match hangs.or_else(named) {
+                Some(p) => p,
                 // Loose: it hangs from the nearest bone of the body.
                 None => {
                     let Some(nearest) = nearest(&at[i]) else {
@@ -394,8 +485,9 @@ fn bind_to(skeleton: &mut Skeleton, drawables: &mut [(String, Drawable)]) {
                 mesh.bone_indices.iter_mut().flatten().for_each(|b| *b = there(*b));
                 continue;
             }
-            let map: Vec<Option<u16>> =
-                mesh.bone_hashes.iter().map(|&h| skeleton.find_hash(h).map(|b| b as u16)).collect();
+            // A garment's bone that no file has moves with the body's bone it hangs from.
+            let find = |h: u32| skeleton.find_hash(h).or_else(|| garment.get(&h).copied());
+            let map: Vec<Option<u16>> = mesh.bone_hashes.iter().map(|&h| find(h).map(|b| b as u16)).collect();
             mesh.bone_hashes.clear();
             let vertices = mesh.positions.iter().zip(mesh.bone_indices.iter_mut().zip(&mut mesh.bone_weights));
             for (position, (bones, weights)) in vertices {
@@ -416,6 +508,57 @@ fn bind_to(skeleton: &mut Skeleton, drawables: &mut [(String, Drawable)]) {
             }
         }
     }
+}
+
+/// The layers clothes are worn in: under and lower ones, the surface, and
+/// what is cut away under other clothes.
+const GARMENT_LAYERS: [&str; 10] = ["CULL", "SRFL", "L00", "L01", "L02", "L03", "U00", "U01", "U02", "U03"];
+/// Where around the body a garment's bone is: centre, left, right, back,
+/// front, inside, outside; or nowhere in particular.
+const GARMENT_SIDES: [&str; 14] =
+    ["", "_B", "_CB", "_CF", "_CM", "_F", "_I", "_L", "_LB", "_LF", "_O", "_R", "_RB", "_RF"];
+/// The limbs with rings of garment bones along them (`Calf01`, `Calf02`).
+const GARMENT_LIMBS: [&str; 7] = ["Clavicle", "UpperArm", "Forearm", "Hand", "Thigh", "Calf", "Foot"];
+/// Garment bones named after another place than the bone they hang from.
+const GARMENT_PLACES: [(&str, &str); 5] =
+    [("Trap", "Clavicle"), ("Armpit", "UpperArm"), ("Delt", "UpperArm"), ("Knee", "Calf"), ("ThighButt", "Thigh")];
+
+/// Clothes have bones of their own around the body (`GM_L01_L_Calf02_CB`:
+/// lower layer 1, left calf, second ring, back), which hang from the body's
+/// bone there (`SKEL_L_Calf`). A file has few of them or none, and names the
+/// others by hash only: the bone each name the scheme allows hangs from, by
+/// the hash of that name.
+fn garment_bones(skeleton: &Skeleton) -> HashMap<u32, usize> {
+    let mut places: Vec<(String, usize)> = Vec::new();
+    let mut place = |part: String, bone: &str| {
+        if let Some(i) = skeleton.find_name(bone) {
+            places.push((part, i));
+        }
+    };
+    place("C_Pelvis".to_owned(), "SKEL_Pelvis");
+    place("C_Trap".to_owned(), "SKEL_Spine6");
+    for n in 0..8 {
+        place(format!("C_Spine{n}"), &format!("SKEL_Spine{n}"));
+        place(format!("C_Neck{n}"), &format!("SKEL_Neck{n}"));
+        // Between the thighs.
+        place(format!("C_Thigh{n:02}"), "SKEL_Pelvis");
+    }
+    for side in ["L", "R"] {
+        for (part, limb) in GARMENT_PLACES {
+            place(format!("{side}_{part}"), &format!("SKEL_{side}_{limb}"));
+        }
+        for (limb, ring) in GARMENT_LIMBS.iter().flat_map(|limb| (0..8).map(move |ring| (limb, ring))) {
+            place(format!("{side}_{limb}{ring:02}"), &format!("SKEL_{side}_{limb}"));
+        }
+    }
+    let mut out = HashMap::new();
+    for (part, bone) in &places {
+        for (layer, side) in GARMENT_LAYERS.iter().flat_map(|layer| GARMENT_SIDES.iter().map(move |side| (layer, side)))
+        {
+            out.insert(rage_core::hash::joaat(&format!("GM_{layer}_{part}{side}")), *bone);
+        }
+    }
+    out
 }
 
 /// Moves a bone without a parent under one of the skeleton's, where it stays.
