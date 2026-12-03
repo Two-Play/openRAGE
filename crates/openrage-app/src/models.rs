@@ -16,7 +16,11 @@ use rage_formats::ytd::TextureDictionary;
 use rage_rpf::vfs::Node;
 
 mod bones;
+mod kept;
+mod lean;
 mod parts;
+
+pub use kept::keep_small_on_this_thread;
 
 /// One placed piece of a model: a drawable at a position.
 #[derive(Debug, Clone)]
@@ -1758,11 +1762,8 @@ fn rdr2_folder_textures(
     let folder_count = folder.len() as u64;
     for (n, (_, k, base)) in folder.into_iter().enumerate() {
         crate::progress::set("Loading textures", n as u64, folder_count);
-        if let Ok(dict) = rpf
-            .read_resource(&entries[k])
-            .map_err(anyhow::Error::from)
-            .and_then(|r| rage_formats::ytd::parse_rdr2(&r).context("texture dictionary"))
-        {
+        let read = || rage_formats::ytd::parse_rdr2(&rpf.read_resource(&entries[k]).ok()?).ok();
+        if let Some(dict) = kept::dictionary(&format!("{}|{}", rpf.path().display(), rpf.entry_name(k)), read) {
             external.push((base, dict));
         }
     }
@@ -1800,7 +1801,8 @@ fn rdr2_shared_textures(
     let total = needed.len() as u64;
     for (k, (name, loc)) in needed.into_iter().enumerate() {
         crate::progress::set("Loading shared textures", k as u64, total);
-        if let Some(dict) = crate::rdr2::open_dictionary(game, &loc) {
+        let read = || crate::rdr2::open_dictionary(game, &loc);
+        if let Some(dict) = kept::dictionary(&format!("{}|{:?}", loc.archive, loc.chain), read) {
             external.push((format!("{name} (shared)"), dict));
         }
     }

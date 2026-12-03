@@ -166,6 +166,39 @@ pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
             Some(part)
         })
         .collect();
+    Ok(merged(parts))
+}
+
+/// Reads every map placement and archetype file the search index lists: for
+/// a game whose archives are not walked here (RDR2).
+fn build_listed(game_dir: &Path) -> Result<World> {
+    let index = crate::index_path(game_dir).filter(|p| p.exists()).context("the search index is not built yet")?;
+    let list = rage_index::Index::open(&index)?.files_with_extensions(&[".ymap", ".ytyp"])?;
+    let (done, total) = (std::sync::atomic::AtomicU64::new(0), list.len() as u64);
+    let parts = list
+        .par_iter()
+        .fold(World::default, |mut part, (name, vpath)| {
+            let at = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::progress::set("Reading map files", at, total);
+            read_listed(game_dir, name, vpath, &mut part);
+            part
+        })
+        .collect();
+    Ok(merged(parts))
+}
+
+/// Adds what one listed map or archetype file holds.
+fn read_listed(game_dir: &Path, name: &str, vpath: &str, part: &mut World) {
+    let Ok(xml) = crate::progress::quietly(|| crate::metadata::load(game_dir, None, vpath)) else { return };
+    if !name.ends_with(".ymap") {
+        part.archetypes.extend(read_ytyp(&xml.text));
+    } else if let Some((lo, hi)) = ymap_extents(&xml.text) {
+        part.maps.push((vpath.to_owned(), lo, hi));
+    }
+}
+
+/// The parts read side by side as one world.
+fn merged(parts: Vec<World>) -> World {
     let mut world = World::default();
     for p in parts {
         world.maps.extend(p.maps);
@@ -177,9 +210,7 @@ pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
     for m in world.maps {
         let name = m.0.rsplit('/').next().unwrap_or(&m.0).to_owned();
         match by_name.get(&name) {
-            Some(&i) if !m.0.starts_with("update") => {
-                let _ = i;
-            }
+            Some(_) if !m.0.starts_with("update") => {}
             Some(&i) => maps[i] = m,
             None => {
                 by_name.insert(name, maps.len());
@@ -188,7 +219,7 @@ pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
         }
     }
     world.maps = maps;
-    Ok(world)
+    world
 }
 
 /// The first line of the cache: its format and the index state it was built from.
@@ -269,7 +300,7 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
     if let Some(w) = load_cache(&path, index_changed) {
         return Ok(w);
     }
-    let world = build(game_dir, keys)?;
+    let world = if crate::detect::is_rdr2_dir(game_dir) { build_listed(game_dir)? } else { build(game_dir, keys)? };
     let _ = save(&world, &path, index_changed);
     Ok(world)
 }
@@ -435,17 +466,25 @@ pub struct Files {
     pub textures: HashMap<String, String>,
 }
 
+/// The name map files call a file by: one whose name is not known (RDR2:
+/// listed by its hash in a folder `hash`) goes by `hash_…` there.
+fn named(stem: &str, vpath: &str) -> String {
+    let unnamed = vpath.rsplit('/').nth(1) == Some("hash") && stem.len() == 8;
+    if unnamed { format!("hash_{stem}") } else { stem.to_owned() }
+}
+
 pub fn files(game_dir: &Path) -> Result<Files> {
     let index = crate::index_path(game_dir).filter(|p| p.exists()).context("the search index is not built yet")?;
     let list = rage_index::Index::open(&index)?.files_with_extensions(&[".ydr", ".yft", ".ydd", ".ytd"])?;
     let mut out = Files::default();
     for (name, vpath) in list {
         let Some((stem, ext)) = name.rsplit_once('.') else { continue };
+        let stem = &named(stem, &vpath);
         let map = if ext == "ytd" { &mut out.textures } else { &mut out.models };
         // `_hi` models are the high-detail copies of vehicles; the plain name is used.
         let keep = map.get(stem).is_none_or(|old: &String| !old.starts_with("update") || vpath.starts_with("update"));
         if keep {
-            map.insert(stem.to_owned(), vpath);
+            map.insert(stem.clone(), vpath);
         }
     }
     Ok(out)

@@ -127,6 +127,15 @@ pub mod param {
     pub const DIFFUSE_TEX2: u32 = 0x0df47048;
     /// GTA VI: the colour of the second layer of layered shaders.
     pub const LAYER_1_TEX: u32 = 0x7d4f_12e2;
+    /// GTA VI terrain: the colours of its first layer, which repeat over the
+    /// ground; its base colour is a picture from above, or only wide shades
+    /// (tyre marks, worn paths). Not a name of the game: the texture is kept
+    /// under this one too (`detailtex`).
+    pub const GROUND_DETAIL_TEX: u32 = 0x8dc1_631c;
+    /// What the shaders of ground in several layers bind (RDR2 and GTA VI
+    /// name them alike): how the layers mix, the colours of the first layer,
+    /// and the colours that lie over the whole area.
+    pub const GROUND: [u32; 3] = [0xc075_f9b6, 0x32b9_df09, 0x3fb7_964f];
     /// `DiffuseSampler2` (Legacy).
     pub const DIFFUSE_SAMPLER2: u32 = 0x0ad3a268;
     /// `DirtTex`, `SpecularTex`, `BumpTex`, `DamageTexture`.
@@ -191,6 +200,17 @@ impl Shader {
         }
     }
 
+    /// Ground in several layers (RDR2): its base colour is what lies over the
+    /// whole area, not the first texture it binds, which says how the layers
+    /// mix; the colours of its first layer repeat over it.
+    fn lay_ground(&mut self) {
+        let [mix, layer, wide] = param::GROUND;
+        let Some(layer) = self.sampler(mix).and(self.sampler(layer)).map(str::to_owned) else { return };
+        let base = self.sampler(wide).map_or_else(|| layer.clone(), str::to_owned);
+        self.samplers.insert(0, (param::DIFFUSE_TEX, base));
+        self.samplers.push((param::GROUND_DETAIL_TEX, layer));
+    }
+
     /// The texture bound to a parameter.
     pub fn sampler(&self, hash: u32) -> Option<&str> {
         self.samplers.iter().find(|(h, _)| *h == hash).map(|(_, n)| n.as_str())
@@ -237,6 +257,11 @@ impl Shader {
     pub fn overlay_texture(&self) -> Option<&str> {
         let overlay = self.sampler(param::DIFFUSE_TEX2).or_else(|| self.sampler(param::DIFFUSE_SAMPLER2));
         overlay.or_else(|| self.sampler(param::LAYER_1_TEX))
+    }
+
+    /// The colours repeated over ground (GTA VI terrain).
+    pub fn ground_texture(&self) -> Option<&str> {
+        self.sampler(param::GROUND_DETAIL_TEX)
     }
 }
 
@@ -831,6 +856,7 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
             shader.add_sampler(hash, name);
         }
     }
+    shader.lay_ground();
     Ok(shader)
 }
 

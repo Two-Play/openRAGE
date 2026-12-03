@@ -72,6 +72,11 @@ struct Globals {
 // What a placement's colour says it is (its alpha).
 const WATER: f32 = 2.0;
 const LAMP: f32 = 3.0;
+// How often the pattern of the ground repeats in a metre, and how far it shows (metres).
+const GROUND_REPEATS: f32 = 0.3;
+const GROUND_SHOWS: f32 = 140.0;
+// How much the wide shades (tyre marks, worn paths) darken ground in its own colours.
+const GROUND_SHADES: f32 = 0.35;
 
 fn sky_colour(dir: vec3<f32>) -> vec3<f32> {
     var c = mix(globals.horizon.rgb, globals.zenith.rgb, pow(clamp(dir.z, 0.0, 1.0), 0.55));
@@ -181,7 +186,8 @@ struct VsOut {
     @location(4) tint: vec3<f32>,
     @location(5) @interpolate(flat) kind: f32,
     // How much sky it sees, and how much of what is put on the base shows.
-    @location(6) shading: vec2<f32>,
+    // And whether the overlay is a pattern repeated over the ground.
+    @location(6) shading: vec3<f32>,
 };
 
 @vertex
@@ -203,10 +209,31 @@ fn vs_main(v: VsIn) -> VsOut {
     o.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     o.tint = v.tint.rgb;
     o.kind = v.tint.a;
-    o.shading = v.shading.ra;
+    o.shading = v.shading.rag;
     o.uv = v.uv;
     o.uv1 = v.uv1;
+    if (v.shading.g > 0.5) {
+        o.uv1 = world.xy * GROUND_REPEATS;
+    }
     return o;
+}
+
+// Ground: the colours of its first layer repeat over it (`layer`), and `base`
+// lies over the whole area.
+fn ground_colour(i: VsOut, base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
+    let wide = max(textureSampleLevel(tex, samp, vec2<f32>(0.5), 16.0).rgb, vec3<f32>(0.04));
+    let lightest = max(wide.r, max(wide.g, wide.b));
+    let darkest = min(wide.r, min(wide.g, wide.b));
+    if (darkest > 0.62 && lightest - darkest < 0.2 * lightest) {
+        // Light and grey all in all: only shades (tyre marks, worn paths) on the layer's colours.
+        let shade = clamp(base / wide, vec3<f32>(0.15), vec3<f32>(1.6));
+        return layer * i.tint * mix(vec3<f32>(1.0), shade, GROUND_SHADES);
+    }
+    // A picture from above: up close with the light and dark of the layer.
+    let mean = max(textureSampleLevel(overlay, samp, vec2<f32>(0.5), 16.0).rgb, vec3<f32>(0.04));
+    let near = exp(-length(globals.eye.xyz - i.world) / GROUND_SHOWS);
+    let pattern = clamp(layer / mean, vec3<f32>(0.35), vec3<f32>(2.4));
+    return base * i.tint * mix(vec3<f32>(1.0), pattern, near);
 }
 
 // The colour, with the base texture's alpha.
@@ -269,7 +296,10 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
             light = light + l.color.rgb * amount;
         }
     }
-    let colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    if (i.shading.z > 0.5) {
+        colour = ground_colour(i, base.rgb, layer.rgb);
+    }
     // What shines towards the viewer.
     let glint = pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25;
     var lit = colour * light + vec3<f32>(glint);
@@ -1085,8 +1115,9 @@ impl Assembly<'_> {
             .shaders
             .get(usize::from(mesh.shader))
             .is_some_and(|s| s.sampler(param::LAYER_1_TEX).is_some() && s.sampler(param::DIFFUSE_TEX2).is_none());
-        let vertices = placed_vertices(part, mesh, layered);
-        let usable = [has_uv, has_uv1 || (layered && has_uv), has_uv, has_uv];
+        let ground = self.materials.ground(part.drawable, mesh.shader);
+        let vertices = placed_vertices(part, mesh, layered, ground);
+        let usable = [has_uv, has_uv1 || (layered && has_uv) || ground, has_uv, has_uv];
         let mut pictures = self.materials.pictures(part.drawable, mesh.shader);
         pictures.iter_mut().zip(usable).for_each(|(p, usable)| *p = p.filter(|_| usable));
         // A shader without a picture among others of its material that have
@@ -1146,6 +1177,7 @@ fn placed_vertices(
     part: &openrage_app::models::Part,
     mesh: &rage_formats::drawable::Mesh,
     layered: bool,
+    ground: bool,
 ) -> Vec<Vertex> {
     let has_n = mesh.normals.len() == mesh.positions.len();
     let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1163,9 +1195,16 @@ fn placed_vertices(
                 (false, true) => mesh.uvs1[i],
                 _ => [0.0; 2],
             },
-            shading: mesh.shading.get(i).copied().unwrap_or([255; 4]),
+            shading: ground_mark(mesh.shading.get(i).copied().unwrap_or([255; 4]), ground),
         })
         .collect()
+}
+
+/// A vertex's shading with the mark of ground that something repeats over
+/// (see [`openrage_app::render::Materials::ground`]): its second value, which
+/// says nothing else.
+fn ground_mark(shading: [u8; 4], ground: bool) -> [u8; 4] {
+    [shading[0], if ground { 255 } else { 0 }, shading[2], shading[3]]
 }
 
 /// Uploads the pictures of one material as a bind group and returns its index in `textures`.

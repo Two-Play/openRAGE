@@ -1383,6 +1383,11 @@ fn load_whole(
             let field = openrage_app::world::Field::new(world, files, game_dir, keys);
             let start = field.start();
             (Box::new(field), start)
+        } else if openrage_app::detect::is_rdr2_dir(game_dir) {
+            progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
+            let field = rdr2_field(game_dir)?;
+            let start = field.start();
+            (Box::new(field), start)
         } else {
             anyhow::bail!("this game has no map to show");
         };
@@ -1391,7 +1396,14 @@ fn load_whole(
     Ok(MapLoaded { models: Vec::new(), objects: 0, missing: 0, lod: None, around: Some((around, start)) })
 }
 
-/// How far around the camera a flight through GTA V's or GTA IV's map shows things (metres).
+/// RDR2's map around the camera: as GTA V's, with the objects whose name is not known.
+fn rdr2_field(game_dir: &Path) -> anyhow::Result<openrage_app::world::Field> {
+    let world = openrage_app::world::load(game_dir, None)?;
+    let files = openrage_app::world::files(game_dir)?;
+    Ok(openrage_app::world::Field::new(world, files, game_dir, None).with_unnamed())
+}
+
+/// How far around the camera a flight through GTA V's, RDR2's or GTA IV's map shows things (metres).
 const AROUND: f32 = 250.0;
 
 /// A map file's models with their placements, loaded in the background.
@@ -1427,7 +1439,9 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
 
 fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     let whole_map = scene.lod.is_some() || scene.around.is_some();
-    win.set_view_sea(whole_map);
+    // RDR2's land lies well above where the sea is drawn, and its waters are objects of the map.
+    let inland = crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir));
+    win.set_view_sea(whole_map && !inland);
     let mut surroundings: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)> = scene
         .models
         .into_iter()
@@ -1498,7 +1512,7 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         fly: None,
         fly_timer: slint::Timer::default(),
         number: scene_number(),
-        outdoors: Some(Weather { sea: whole_map, ..Weather::default() }),
+        outdoors: Some(Weather { sea: whole_map && !inland, ..Weather::default() }),
         water_timer: slint::Timer::default(),
         stream: None,
     });

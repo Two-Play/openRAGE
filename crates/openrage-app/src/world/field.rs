@@ -10,7 +10,7 @@ use rage_crypto::GtaVKeys;
 use rage_formats::math::{IDENTITY, Mat4};
 use rayon::prelude::*;
 
-use super::{Files, MapEntity, Placed, World, load_models, map_entities, read_map, shown_in_scenes};
+use super::{Files, MapEntity, Placed, World, load_placed, map_entities, read_map, shown_in_scenes};
 use crate::models::LoadedModel;
 
 /// The objects of a map around a point, and their models.
@@ -21,7 +21,24 @@ pub trait NearField: Send {
     /// The models of these names with their textures; those that cannot be
     /// loaded are left out.
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)>;
+    /// Whether the model of this name is ground, which is loaded before what stands on it.
+    fn is_ground(&self, _name: &str) -> bool {
+        false
+    }
+    /// How many models are shown at the same time at most (the nearest).
+    fn most(&self) -> usize {
+        usize::MAX
+    }
 }
+
+/// How wide and high the textures of the map's models are kept at most, and
+/// how many models are read at the same time: each brings the whole
+/// dictionaries of its textures until it is made lean.
+const LEAN: (u32, usize) = (1024, 8);
+/// The same for RDR2, whose models bring far more and larger ones.
+const LEAN_UNNAMED: (u32, usize) = (512, 4);
+/// How many of RDR2's models are shown at most, so that a town does not fill the memory.
+const LEAN_MOST: usize = 2000;
 
 /// The side of the squares in which [`densest`] counts (metres).
 pub const CELL: f32 = 400.0;
@@ -50,11 +67,25 @@ pub struct Field {
     keys: Option<Arc<GtaVKeys>>,
     /// Detailed objects shown in scenes, by map file.
     read: HashMap<String, Arc<Vec<MapEntity>>>,
+    /// RDR2: objects whose name is not known are shown too (their files are
+    /// found by the hash), and the models keep only small textures.
+    unnamed: bool,
+    /// The threads that read RDR2's models (they keep small dictionaries).
+    few: Option<rayon::ThreadPool>,
 }
 
 impl Field {
     pub fn new(world: World, files: Files, game: &Path, keys: Option<Arc<GtaVKeys>>) -> Self {
-        Self { world, files, game: game.to_owned(), keys, read: HashMap::new() }
+        Self { world, files, game: game.to_owned(), keys, read: HashMap::new(), unnamed: false, few: None }
+    }
+
+    /// The same, showing the objects without a known name too.
+    pub fn with_unnamed(mut self) -> Self {
+        self.unnamed = true;
+        let (side, at_once) = LEAN_UNNAMED;
+        let small = move |_| crate::models::keep_small_on_this_thread(side);
+        self.few = rayon::ThreadPoolBuilder::new().num_threads(at_once).start_handler(small).build().ok();
+        self
     }
 
     /// Where a flight starts: amid the most map files.
@@ -76,18 +107,29 @@ pub(super) fn reach(e: &MapEntity, radius: f32) -> f32 {
     if e.in_interior && e.placed.archetype.contains("shell") { radius * 2.5 } else { radius }
 }
 
+/// Whether an object is shown: as in scenes, with `unnamed` those without a known name too.
+fn shown(archetype: &str, unnamed: bool) -> bool {
+    if !unnamed {
+        return shown_in_scenes(archetype);
+    }
+    // Without the names of the shaders, what only helps the game (tracks pressed into the
+    // ground, tests for what is hidden) cannot be told from what is seen: left out by name.
+    let helps = ["heighttracks", "_decal", "_occ"].iter().any(|h| archetype.contains(h));
+    !helps && shown_in_scenes(archetype.trim_start_matches("hash_"))
+}
+
 impl NearField for Field {
     fn objects_near(&mut self, centre: [f32; 3], radius: f32) -> Vec<(String, Mat4)> {
         let wanted: Vec<String> = self.maps_near(centre, radius).into_iter().map(str::to_owned).collect();
         let unread: Vec<&String> = wanted.iter().filter(|p| !self.read.contains_key(*p)).collect();
-        let (world, game, keys) = (&self.world, &self.game, &self.keys);
+        let (world, game, keys, unnamed) = (&self.world, &self.game, &self.keys, self.unnamed);
         let fresh: Vec<(String, Arc<Vec<MapEntity>>)> = unread
             .par_iter()
             .map(|vpath| {
                 let xml = read_map(game, keys.clone(), vpath).unwrap_or_default();
                 let shown = map_entities(world, &xml)
                     .into_iter()
-                    .filter(|e| e.high_detail && shown_in_scenes(&e.placed.archetype));
+                    .filter(|e| e.high_detail && shown(&e.placed.archetype, unnamed));
                 ((*vpath).clone(), Arc::new(shown.collect()))
             })
             .collect();
@@ -105,9 +147,39 @@ impl NearField for Field {
             .collect()
     }
 
+    fn is_ground(&self, name: &str) -> bool {
+        self.files.models.get(name).is_some_and(|path| path.contains("/terrain/"))
+    }
+
+    fn most(&self) -> usize {
+        if self.unnamed { LEAN_MOST } else { usize::MAX }
+    }
+
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)> {
+        match &self.few {
+            Some(few) => few.install(|| self.load_lean(names, LEAN_UNNAMED)),
+            None => self.load_lean(names, LEAN),
+        }
+    }
+}
+
+impl Field {
+    /// The models of these names made lean, `at_once` at the same time.
+    fn load_lean(&self, names: &[String], (side, at_once): (u32, usize)) -> Vec<(String, LoadedModel)> {
+        let lean = |(name, mut model): (String, LoadedModel)| {
+            model.make_lean(side);
+            (name, model)
+        };
+        names
+            .chunks(at_once)
+            .flat_map(|some| self.load_some(some).into_par_iter().map(lean).collect::<Vec<_>>())
+            .collect()
+    }
+
+    /// The models of these names, all at the same time.
+    fn load_some(&self, names: &[String]) -> Vec<(String, LoadedModel)> {
         let placed: Vec<Placed> = names.iter().map(|n| Placed { archetype: n.clone(), transform: IDENTITY }).collect();
-        load_models(&self.world, &self.files, &self.game, self.keys.clone(), &placed, &|_, _| {})
+        load_placed(&self.world, &self.files, &self.game, self.keys.clone(), &placed, &|_, _| {})
             .into_iter()
             .map(|(name, model, _)| (name, model))
             .collect()
@@ -137,6 +209,14 @@ mod tests {
         let b = [[810.0, 10.0, 0.0], [10.0, 10.0, 0.0]];
         assert_eq!(densest(a, 400.0), densest(b, 400.0));
         assert_eq!(densest(a, 400.0), Some([200.0, 200.0, 0.0]));
+    }
+
+    #[test]
+    fn objects_without_a_known_name_are_shown_only_when_asked_for() {
+        assert!(shown("house_01", false) && shown("house_01", true));
+        assert!(!shown("hash_0a1b2c3d", false) && shown("hash_0a1b2c3d", true));
+        assert!(!shown("house_01_lod", true) && !shown("door_proxy", true));
+        assert!(!shown("l_09_decal_mud001", true) && shown("l_09_decal_mud001", false));
     }
 
     #[test]

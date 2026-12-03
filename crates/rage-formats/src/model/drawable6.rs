@@ -112,7 +112,7 @@ const MAX_BONES: usize = 4096;
 /// ones (`lyr0diffusetex`, `diffusetexture_layer0`). Other textures of a
 /// shader (normals, specular, masks) are not colours and must not stand in.
 const BASE_COLOUR: [u32; 5] = [GROUND_COLOUR, 0xC8E8_C282, 0x2D14_F172, 0x3463_94EA, 0xCE7B_968E];
-const GROUND_COLOUR: u32 = 0x3FB7_964F;
+const GROUND_COLOUR: u32 = crate::drawable::param::GROUND[2];
 /// The shader of terrain seen from some way off, and the parameter of its
 /// colours (`diffusetex2`): they lie along the first texture coordinates;
 /// its `diffusetex` is a pattern repeated over them.
@@ -123,6 +123,15 @@ fn base_colour(shader: u32, bound: &[(u32, u64)]) -> Option<&(u32, u64)> {
     let named = |wanted: &u32| bound.iter().find(|(name, _)| name == wanted);
     let afar = (shader == TERRAIN_AFAR.0).then_some(&TERRAIN_AFAR.1).and_then(named);
     afar.or_else(|| BASE_COLOUR.iter().find_map(named))
+}
+
+/// The colours repeated over ground in layers.
+fn ground_detail(bound: &[(u32, u64)]) -> Option<(u32, String)> {
+    let named = |wanted: u32| bound.iter().find(|b| b.0 == wanted);
+    let [mix, layer, _] = crate::drawable::param::GROUND;
+    named(mix)?;
+    let (_, key) = named(layer)?;
+    Some((crate::drawable::param::GROUND_DETAIL_TEX, texture_name(*key)))
 }
 
 /// The name a texture of the pools goes by in a model: its key.
@@ -385,6 +394,7 @@ impl<'a> Reader<'a> {
                 // Only one can go by the base colour's name.
                 let others = bound.iter().filter(|b| Some(*b) != base && b.0 != crate::drawable::param::DIFFUSE_TEX);
                 samplers.extend(others.map(|(name, key)| (*name, texture_name(*key))));
+                samplers.extend(ground_detail(&bound));
                 let textures = base.map(|(_, key)| texture_name(*key)).into_iter().collect();
                 Ok(Shader { name_hash, textures, samplers })
             })

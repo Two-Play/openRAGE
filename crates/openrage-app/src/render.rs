@@ -109,6 +109,8 @@ struct Slots {
     base: Option<usize>,
     /// Drawn over the base on the second UV set (liveries, signs).
     overlay: Option<usize>,
+    /// Repeated over the ground, instead of an overlay.
+    detail: Option<usize>,
     normal: Option<usize>,
     specular: Option<usize>,
 }
@@ -147,6 +149,7 @@ impl Materials {
                         Slots {
                             base: decode(d, s.base_texture(), opaque),
                             overlay: decode(d, s.overlay_texture(), false),
+                            detail: decode(d, s.ground_texture(), false),
                             normal: decode(d, s.sampler(param::BUMP_TEX), false),
                             specular: decode(d, s.sampler(param::SPECULAR_TEX), false),
                         }
@@ -172,10 +175,18 @@ impl Materials {
     }
 
     /// The base texture of a drawable's shader, the overlay drawn over it with
-    /// its alpha on the second UV set, the normal and the specular map.
+    /// its alpha on the second UV set, the normal and the specular map. Ground
+    /// has what repeats over it in place of the overlay ([`Self::ground`]).
     pub fn pictures(&self, drawable: usize, shader: u16) -> [Option<&Arc<Image>>; 4] {
-        let Slots { base, overlay, normal, specular } = self.slot(drawable, shader);
-        [base, overlay, normal, specular].map(|i| i.map(|i| &self.images[i]))
+        let Slots { base, overlay, detail, normal, specular } = self.slot(drawable, shader);
+        [base, overlay.or(detail), normal, specular].map(|i| i.map(|i| &self.images[i]))
+    }
+
+    /// Whether the second of a shader's pictures is repeated over the ground,
+    /// not an overlay.
+    pub fn ground(&self, drawable: usize, shader: u16) -> bool {
+        let slots = self.slot(drawable, shader);
+        slots.overlay.is_none() && slots.detail.is_some()
     }
 
     /// Lets go of what is on the graphics card now.

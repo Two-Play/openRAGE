@@ -77,11 +77,18 @@ impl Source for Around {
             self.asked = Some((*eye, places));
         }
         let Some((_, places)) = &self.asked else { return Plan::default() };
-        let mut wanted: Vec<(f32, u32)> =
-            places.iter().filter(|(m, _)| !loaded(**m) && !failed(**m)).map(|(m, at)| (nearest(eye, at), *m)).collect();
-        wanted.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let draw = places.iter().filter(|(m, _)| loaded(**m)).map(|(m, at)| (*m, at.clone())).collect();
-        Plan { draw, wanted: wanted.into_iter().map(|(_, m)| m).collect(), more: false }
+        // The ground first, then the nearest.
+        let above = |m: u32| !self.names.get(m as usize).is_some_and(|n| self.field.is_ground(n));
+        let mut wanted: Vec<(bool, f32, u32)> = places
+            .iter()
+            .filter(|(m, _)| !loaded(**m) && !failed(**m))
+            .map(|(m, at)| (above(*m), nearest(eye, at), *m))
+            .collect();
+        wanted.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let draw: HashMap<u32, Vec<Mat4>> =
+            places.iter().filter(|(m, _)| loaded(**m)).map(|(m, at)| (*m, at.clone())).collect();
+        wanted.truncate(self.field.most().saturating_sub(draw.len()));
+        Plan { draw, wanted: wanted.into_iter().map(|(_, _, m)| m).collect(), more: false }
     }
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {

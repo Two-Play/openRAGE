@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use rage_formats::drawable::Drawable;
-use rage_formats::drawable::param::{BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, SPECULAR_TEX};
+use rage_formats::drawable::param::{
+    BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, GROUND_DETAIL_TEX, LAYER_1_TEX, SPECULAR_TEX,
+};
 use rage_formats::drawable6::texture_name;
 use rage_formats::texture::Texture;
 use rage_formats::ttpf::Pool;
@@ -123,9 +125,9 @@ fn names<'a>(drawables: &'a [(String, Drawable)], wanted: &[u32]) -> Vec<&'a str
 /// `all` normal and specular maps too.
 pub fn shared_for(game_dir: &Path, drawables: &[(String, Drawable)], side: u32, all: bool) -> Vec<Arc<Texture>> {
     let wanted: &[u32] = if all {
-        &[DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, BUMP_TEX, SPECULAR_TEX]
+        &[DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, GROUND_DETAIL_TEX, BUMP_TEX, SPECULAR_TEX]
     } else if side > 256 {
-        &[DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX]
+        &[DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, GROUND_DETAIL_TEX]
     } else {
         &[DIFFUSE_TEX]
     };
