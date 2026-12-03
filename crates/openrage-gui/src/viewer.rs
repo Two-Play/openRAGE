@@ -77,6 +77,8 @@ struct State {
     ctrl: bool,
     /// The detail level of the model (0 the most detailed).
     lod: u64,
+    /// Smoothed pictures per second the renderer manages (1 / time of one picture).
+    fps: std::cell::Cell<f32>,
     /// The collision model, once looked for (`Some(None)`: there is none).
     collision: Option<Option<Arc<ModelPreview>>>,
 }
@@ -187,6 +189,7 @@ pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Op
         orbit: options::OrbitKeys::default(),
         ctrl: false,
         lod: 0,
+        fps: std::cell::Cell::new(0.0),
         collision: None,
     }));
 
@@ -726,6 +729,7 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     if flags.bounds && st.collision.is_none() {
         load_collision(&win, &mut st);
     }
+    let started = Instant::now();
     let st = &*st;
     let Content::Model(m) = &st.content else { return };
     let width = (win.get_area_width() - 32.0).max(64.0) as usize;
@@ -733,7 +737,6 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     let skin = st.anim.as_ref().and_then(|a| a.skin(m));
     let grid = win.get_show_grid();
     let size = (width, height);
-    win.set_stats(stats_text(m, st.lod).into());
     let drawn = if flags.plain() {
         None
     } else {
@@ -752,6 +755,15 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
         win.set_image(img);
         win.set_gizmo(gizmo);
     }
+    let fps = smooth_fps(st.fps.get(), started.elapsed());
+    win.set_stats(stats_text(m, st.lod, fps).into());
+    st.fps.set(fps);
+}
+
+/// Pictures per second from the time one took, smoothed over the last ones.
+fn smooth_fps(previous: f32, took: Duration) -> f32 {
+    let now = 1.0 / took.as_secs_f32().max(0.001);
+    if previous <= 0.0 { now } else { previous * 0.7 + now * 0.3 }
 }
 
 /// Looks for the model's collision (beside it or inside it) and keeps it as a model of its own.
@@ -764,12 +776,12 @@ fn load_collision(win: &ViewerWindow, st: &mut State) {
 }
 
 /// The numbers shown at the top left of the picture.
-fn stats_text(m: &ModelPreview, lod: u64) -> String {
+fn stats_text(m: &ModelPreview, lod: u64, fps: f32) -> String {
     let Ok(look) = m.look.read() else { return String::new() };
     let l = &m.loaded;
     let bones = l.skeleton.as_ref().map_or(0, |s| s.bones.len());
     let mut text = format!(
-        "Polygons: {}\nVertices: {}\nParts: {}\nMaterials: {}\nLevel of detail: {}",
+        "FPS: {fps:.0}\nPolygons: {}\nVertices: {}\nParts: {}\nMaterials: {}\nLevel of detail: {}",
         l.triangle_count(&look.parts),
         l.vertex_count(&look.parts),
         look.parts.iter().filter(|v| **v).count(),
