@@ -191,11 +191,51 @@ fn recovered_base_archive(game: &Path) -> Result<Option<Arc<Rpf9>>> {
 
 /// Most models offered for a clip dictionary.
 const MAX_ANIMATION_MODELS: usize = 24;
+/// Models shown of one animal.
+const MAX_ANIMAL_PARTS: usize = 3;
 
-/// The models a GTA VI clip dictionary (`file`) can be played on: the base skeletons
-/// of people and animals that have bones its animations move, the one with
-/// the most of them first. Their paths; none if no skeleton has such a bone.
+/// The models a GTA VI clip dictionary (`file`) can be played on. The game
+/// puts people and animals together from parts that share a base skeleton,
+/// and that skeleton's own file has no body: these are parts with one, of
+/// the skeletons that have bones the animations move, the skeleton with the
+/// most of them first. An animal's are its body and head, a person's the
+/// clothes for the whole body. Their paths; the skeletons' own files if no
+/// part is found, none if no skeleton has such a bone.
 pub fn animation_models(game: &Path, file: &str, dict: &rage_formats::clip::ClipDictionary) -> Vec<String> {
+    let skeletons = animation_skeletons(game, file, dict);
+    let index = crate::index_path(game).filter(|p| p.exists()).and_then(|p| rage_index::Index::open(&p).ok());
+    let mut out: Vec<String> = Vec::new();
+    for name in &skeletons {
+        if out.len() >= MAX_ANIMATION_MODELS {
+            break;
+        }
+        let (query, keep) = part_query(name);
+        let Some(hits) = index.as_ref().and_then(|i| i.search(&query, 400, None).ok()) else { continue };
+        let hits = hits.hits.iter().map(|h| (h.name.as_str(), h.vpath.as_str()));
+        for path in pick_parts(hits, name, keep) {
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out.truncate(MAX_ANIMATION_MODELS);
+    if !out.is_empty() {
+        return out;
+    }
+    skeletons
+        .iter()
+        .take(MAX_ANIMATION_MODELS)
+        .filter_map(|name| {
+            let direct = format!("{BASE_SKELETONS}/{name}");
+            let found = rage_mods::resolve(game, &direct, None).is_ok();
+            if found { Some(direct) } else { crate::cutscene::find_file(game, name) }
+        })
+        .collect()
+}
+
+/// The base skeletons that have bones the animations move, the one with the
+/// most of them first: their file names.
+fn animation_skeletons(game: &Path, file: &str, dict: &rage_formats::clip::ClipDictionary) -> Vec<String> {
     let moved: HashSet<u32> =
         dict.animations.iter().flat_map(|a| &a.tracks).map(|t| t.bone_hash).filter(|h| *h != 0).collect();
     // Of skeletons with as many bones: a whole body before its parts, and a
@@ -211,15 +251,54 @@ pub fn animation_models(game: &Path, file: &str, dict: &rage_formats::clip::Clip
         }
     }
     rated.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(b.1)));
-    rated
-        .into_iter()
-        .take(MAX_ANIMATION_MODELS)
-        .filter_map(|(_, name)| {
-            let direct = format!("{BASE_SKELETONS}/{name}");
-            let found = rage_mods::resolve(game, &direct, None).is_ok();
-            if found { Some(direct) } else { crate::cutscene::find_file(game, name) }
+    rated.into_iter().map(|(_, name)| name.to_owned()).collect()
+}
+
+/// What to look for in the search index to find the parts of a base
+/// skeleton, and how many of them to show. A person's skeleton
+/// (`ambient_malebody.#ft`) has the clothes for the whole body, an animal's
+/// (`crm_coyote_m_00.#ft`) the files named after it.
+fn part_query(skeleton: &str) -> (String, usize) {
+    let stem = skeleton.strip_suffix(".#ft").unwrap_or(skeleton);
+    if stem.starts_with("ambient_") {
+        ("fullbody".to_owned(), MAX_ANIMATION_MODELS)
+    } else {
+        (format!("{stem}_"), MAX_ANIMAL_PARTS)
+    }
+}
+
+/// Of the files found (name and path), the parts of the skeleton to show,
+/// at most `keep`: no finer copies (`+hi`), no fur. An animal's body comes
+/// first, then its head; a person's are the clothes of their sex
+/// (`…_mr1_…` a man's, `…_fr1_…` a woman's), whole ones (`…_full`).
+fn pick_parts<'a>(hits: impl Iterator<Item = (&'a str, &'a str)>, skeleton: &str, keep: usize) -> Vec<String> {
+    let stem = skeleton.strip_suffix(".#ft").unwrap_or(skeleton).to_ascii_lowercase();
+    let person = stem.starts_with("ambient_");
+    let sex = if stem.contains("female") { "_fr1_" } else { "_mr1_" };
+    let mut parts: Vec<(usize, String, &str)> = hits
+        .filter_map(|(name, path)| {
+            let lower = name.to_ascii_lowercase();
+            let fits = if person { is_whole_garment(&lower, sex) } else { is_animal_part(&lower, &stem) };
+            let rank = [lower.contains("_body_"), lower.contains("_head_")].iter().position(|is| *is).unwrap_or(2);
+            fits.then_some((rank, lower, path))
         })
-        .collect()
+        .collect();
+    parts.sort();
+    parts.dedup_by(|a, b| a.1 == b.1);
+    parts.into_iter().take(keep).map(|(_, _, path)| path.to_owned()).collect()
+}
+
+/// `fullbodyoveralls_mr1_001_regular_ws00_full.#dd`: clothes for the whole
+/// body of that sex, not cut for what is worn over them.
+fn is_whole_garment(lower: &str, sex: &str) -> bool {
+    lower.starts_with("fullbody") && lower.contains(sex) && lower.ends_with("_full.#dd")
+}
+
+/// `crm_coyote_m_00_body_00.#dd`: a part of the animal with that skeleton,
+/// not its finer copy (`+hi`) or its fur.
+fn is_animal_part(lower: &str, stem: &str) -> bool {
+    let named = lower.strip_prefix(stem).is_some_and(|rest| rest.starts_with('_'));
+    named && lower.ends_with(".#dd") && !lower.contains("_fur_") && !lower.contains("+hi")
 }
 
 /// Binds meshes that name bones of another skeleton (parts of people and

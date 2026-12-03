@@ -206,27 +206,99 @@ fn join_layers(layers: &[ClipPart], animations: &[Animation], duration: f32) -> 
     Ok(Animation::from_frames(frames, duration, tracks, values))
 }
 
-/// Parses a clip dictionary.
+/// Parses a clip dictionary whose clips play animations of its own only.
 pub fn parse(res: &Resource) -> Result<ClipDictionary, ResourceError> {
+    parse_with(res, &[])
+}
+
+/// The name hashes of the animation dictionaries of other files (`.#ad`)
+/// the clips play animations of: cutscenes keep theirs apart. They are in
+/// the clip dictionary's archive, named `<its name>-<number>`.
+pub fn outside_dictionaries(res: &Resource) -> Result<Vec<u32>, ResourceError> {
     let root = Resource::ROOT;
     check_dictionary(res)?;
-    let (stored, by_pointer) = read_stored(res)?;
+    let dicts = res.u64(root + 0x70)?;
+    let mut out = Vec::new();
+    for d in 0..u64::from(res.u16(root + 0x78)?) {
+        if res.u64(dicts + d * 16)? == 0 {
+            out.push(res.u32(dicts + d * 16 + 8)?);
+        }
+    }
+    Ok(out)
+}
+
+/// Parses a clip dictionary. `outside` are the animation dictionaries of
+/// other files ([`outside_dictionaries`]) that were found; clips that play an
+/// animation of one that is missing are left out.
+pub fn parse_with(res: &Resource, outside: &[Resource]) -> Result<ClipDictionary, ResourceError> {
+    check_dictionary(res)?;
+    let (mut stored, by_pointer) = read_stored(res)?;
+    let by_hash = read_outside(outside, &mut stored)?;
 
     let mut st = Placing {
         stored: &stored,
         by_pointer: &by_pointer,
+        by_hash: &by_hash,
         out: ClipDictionary::default(),
         placed: HashMap::new(),
         used: vec![false; stored.len()],
     };
-    for clip in map_objects(res, res.u64(root + 0x48)?, u64::from(res.u16(root + 0x50)?))? {
-        let clip = read_clip(res, clip, &mut st)?;
-        st.out.clips.push(clip);
-    }
+    let missing = read_clips(res, &mut st)?;
     let Placing { mut out, used, .. } = st;
+    if out.clips.is_empty() && missing > 0 {
+        return Err(bad(format!("the animations of its {missing} clips are in other files that were not found")));
+    }
     out.clips.sort_by(|a, b| a.name.cmp(&b.name));
     // Animations no clip plays.
     out.animations.extend(stored.into_iter().zip(used).filter(|(_, used)| !used).map(|(a, _)| a));
+    Ok(out)
+}
+
+/// Reads the clips; says how many were left out for an animation of a file
+/// that is missing.
+fn read_clips(res: &Resource, st: &mut Placing) -> Result<usize, ResourceError> {
+    let root = Resource::ROOT;
+    let mut missing = 0;
+    for clip in map_objects(res, res.u64(root + 0x48)?, u64::from(res.u16(root + 0x50)?))? {
+        match read_clip(res, clip, st)? {
+            Some(clip) => st.out.clips.push(clip),
+            None => missing += 1,
+        }
+    }
+    Ok(missing)
+}
+
+/// Adds the animations of the animation dictionaries of other files, and
+/// says where each is by the hash of its name (the first of a name).
+fn read_outside(outside: &[Resource], stored: &mut Vec<Animation>) -> Result<HashMap<u32, usize>, ResourceError> {
+    let mut by_hash = HashMap::new();
+    for res in outside {
+        for (hash, at) in named_animations(res)? {
+            if let std::collections::hash_map::Entry::Vacant(e) = by_hash.entry(hash) {
+                e.insert(stored.len());
+                stored.push(read_animation(res, at)?);
+            }
+        }
+    }
+    Ok(by_hash)
+}
+
+/// The animations of an animation dictionary: the hash of each one's name,
+/// and where it is.
+fn named_animations(res: &Resource) -> Result<Vec<(u32, u64)>, ResourceError> {
+    let root = Resource::ROOT;
+    let buckets = res.u64(root + 0x48)?;
+    let mut out = Vec::new();
+    for b in 0..u64::from(res.u16(root + 0x50)?) {
+        let mut node = res.u64(buckets + b * 8)?;
+        let mut guard = 0;
+        while node != 0 && guard < 100_000 {
+            out.push((res.u32(node)?, res.u64(node + 8)?));
+            node = res.u64(node + 0x10)?;
+            guard += 1;
+        }
+    }
+    out.retain(|(_, at)| *at != 0);
     Ok(out)
 }
 
@@ -279,7 +351,11 @@ fn read_stored(res: &Resource) -> Result<(Vec<Animation>, HashMap<u64, usize>), 
     let mut by_pointer: HashMap<u64, usize> = HashMap::new();
     let dicts = res.u64(root + 0x70)?;
     for d in 0..u64::from(res.u16(root + 0x78)?) {
-        read_dict(res, res.u64(dicts + d * 16)?, &mut stored, &mut by_pointer)?;
+        // A null one is another file's: `outside_dictionaries`.
+        let dict = res.u64(dicts + d * 16)?;
+        if dict != 0 {
+            read_dict(res, dict, &mut stored, &mut by_pointer)?;
+        }
     }
     Ok((stored, by_pointer))
 }
@@ -304,6 +380,8 @@ fn read_dict(
 struct Placing<'a> {
     stored: &'a [Animation],
     by_pointer: &'a HashMap<u64, usize>,
+    /// Animations of other files, by the hash of their name.
+    by_hash: &'a HashMap<u32, usize>,
     out: ClipDictionary,
     /// Where an animation, or a set of layers, is in `out`.
     placed: HashMap<Vec<(usize, [u32; 3])>, usize>,
@@ -311,7 +389,8 @@ struct Placing<'a> {
     used: Vec<bool>,
 }
 
-fn read_clip(res: &Resource, clip: u64, st: &mut Placing) -> Result<Clip, ResourceError> {
+/// Reads a clip; `None` if it plays an animation of a file that is missing.
+fn read_clip(res: &Resource, clip: u64, st: &mut Placing) -> Result<Option<Clip>, ResourceError> {
     let name = clip_name(res, clip + 0x28)?;
     let kind = res.u32(clip + 0x20)?;
     if kind != CLIP_PARTS {
@@ -320,35 +399,59 @@ fn read_clip(res: &Resource, clip: u64, st: &mut Placing) -> Result<Clip, Resour
     let list = res.u64(clip + 0x68)?;
     let mut parts = Vec::new();
     for p in 0..u64::from(res.u16(clip + 0x70)?) {
-        parts.extend(read_part(res, list + p * PART_SIZE, &name, st)?);
+        match read_part(res, list + p * PART_SIZE, &name, st)? {
+            Part::Missing => return Ok(None),
+            Part::Empty => {}
+            Part::Plays(part) => parts.push(part),
+        }
     }
     let sequential = parts.len() > 1;
-    Ok(Clip { name, parts, sequential })
+    Ok(Some(Clip { name, parts, sequential }))
 }
 
-/// Reads a part of a clip and places its animation (`None` for a part
-/// without layers).
-fn read_part(res: &Resource, part: u64, name: &str, st: &mut Placing) -> Result<Option<ClipPart>, ResourceError> {
+/// A part of a clip.
+enum Part {
+    /// Without layers.
+    Empty,
+    /// A layer's animation is in a file that is missing.
+    Missing,
+    Plays(ClipPart),
+}
+
+/// Reads a part of a clip and places its animation.
+fn read_part(res: &Resource, part: u64, name: &str, st: &mut Placing) -> Result<Part, ResourceError> {
     let (layers_at, count) = (res.u64(part)?, u64::from(res.u16(part + 8)?));
     let duration = float(res, part + 0x10)?;
     let mut layers = Vec::new();
     for l in 0..count {
-        layers.push(read_layer(res, layers_at + l * LAYER_SIZE, name, st)?);
+        let Some(layer) = read_layer(res, layers_at + l * LAYER_SIZE, name, st)? else {
+            return Ok(Part::Missing);
+        };
+        layers.push(layer);
     }
-    match layers.as_slice() {
-        [] => Ok(None),
-        [one] => Ok(Some(place_single(one, st))),
-        _ => place_joined(&layers, duration, st).map(Some),
-    }
+    Ok(match layers.as_slice() {
+        [] => Part::Empty,
+        [one] => Part::Plays(place_single(one, st)),
+        _ => Part::Plays(place_joined(&layers, duration, st)?),
+    })
 }
 
-fn read_layer(res: &Resource, at: u64, name: &str, st: &mut Placing) -> Result<ClipPart, ResourceError> {
-    let Some(&animation) = st.by_pointer.get(&res.u64(at)?) else {
-        return Err(bad(format!("{name}: a layer without its animation")));
+/// Reads a layer: its animation by pointer, or one of another file by the
+/// hash of its name (`None` if that file is missing).
+fn read_layer(res: &Resource, at: u64, name: &str, st: &mut Placing) -> Result<Option<ClipPart>, ResourceError> {
+    let pointer = res.u64(at)?;
+    let animation = if pointer == 0 {
+        let Some(&animation) = st.by_hash.get(&res.u32(at + 8)?) else { return Ok(None) };
+        animation
+    } else {
+        let Some(&animation) = st.by_pointer.get(&pointer) else {
+            return Err(bad(format!("{name}: a layer without its animation")));
+        };
+        animation
     };
     st.used[animation] = true;
     let (start, end, rate) = (float(res, at + 0x28)?, float(res, at + 0x2C)?, float(res, at + 0x30)?);
-    Ok(ClipPart { animation, start, end, rate })
+    Ok(Some(ClipPart { animation, start, end, rate }))
 }
 
 /// A part of one layer plays that animation of `stored`, as it is.
@@ -491,6 +594,51 @@ mod tests {
             assert!((q[1] - y).abs() < 1e-3, "track {t} frame {f}: {q:?}");
             assert!((q.iter().map(|c| c * c).sum::<f32>() - 1.0).abs() < 1e-5);
         }
+    }
+
+    /// The dictionary, its animations in an animation dictionary of another
+    /// file named by hash, and that file.
+    fn with_outside_animations() -> (Resource, Resource) {
+        let mut res = dictionary();
+        let m = &mut res.system;
+        put(m, 0x130, &[0; 8]);
+        put(m, 0x138, &joaat("test@dictionary-1").to_le_bytes());
+        for (layer, name) in [(0x2D0, "root"), (0x308, "head")] {
+            put(m, layer, &[0; 8]);
+            put(m, layer + 8, &joaat(name).to_le_bytes());
+        }
+        let mut o = vec![0u8; 0x800];
+        pointer(&mut o, 0x38, 0x100);
+        put(&mut o, 0x100, b"test@dictionary-1\0");
+        pointer(&mut o, 0x48, 0x120);
+        put(&mut o, 0x50, &[1]);
+        pointer(&mut o, 0x120, 0x140); // bucket -> two entries
+        put(&mut o, 0x140, &joaat("root").to_le_bytes());
+        pointer(&mut o, 0x148, 0x400);
+        pointer(&mut o, 0x150, 0x160);
+        put(&mut o, 0x160, &joaat("head").to_le_bytes());
+        pointer(&mut o, 0x168, 0x600);
+        animation(&mut o, 0x400, "SKEL_ROOT", 5, 0.4);
+        animation(&mut o, 0x600, "SKEL_HEAD", 2, 0.2);
+        (res, Resource { version: 0, system: o, graphics: Vec::new() })
+    }
+
+    #[test]
+    fn plays_animations_of_other_files_by_the_hash_of_their_name() {
+        let (res, outside) = with_outside_animations();
+        assert_eq!(outside_dictionaries(&res).unwrap(), [joaat("test@dictionary-1")]);
+        assert!(outside_dictionaries(&dictionary()).unwrap().is_empty());
+        let dict = parse_with(&res, &[outside]).unwrap();
+        let own = parse(&dictionary()).unwrap();
+        assert_eq!((dict.clips.len(), dict.animations.len()), (1, 1));
+        let (a, b) = (&dict.animations[0], &own.animations[0]);
+        assert_eq!((a.frames, a.tracks.len()), (b.frames, b.tracks.len()));
+        for (t, f) in [(0, 0), (0, 2), (1, 1)] {
+            assert_eq!(a.value(t, f as f32), b.value(t, f as f32));
+        }
+        // Without that file the clip is left out, and with it the dictionary.
+        let error = parse(&res).unwrap_err().to_string();
+        assert!(error.contains("its 1 clips are in other files"), "{error}");
     }
 
     #[test]

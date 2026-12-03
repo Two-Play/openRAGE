@@ -608,10 +608,18 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
                     );
                     ui.set_suggestions(ModelRc::new(VecModel::from(rows)));
                     ui.set_suggest_pending(false);
-                    with_app(|a| {
+                    let first = models.first().cloned();
+                    let open = with_app(|a| {
                         a.suggestions = models;
                         a.suggest_pending = false;
+                        std::mem::take(&mut a.play_when_ready)
                     });
+                    // The file was double-clicked while the models were looked for.
+                    match first {
+                        Some(model) if open => open_model_with_animation(&ui, model, vpath),
+                        None if open => clip_dictionary_without_model(&ui),
+                        _ => {}
+                    }
                 });
             });
         }
@@ -619,6 +627,23 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
             info.push(kv("Error", format!("{e:#}")));
             set_meta(ui, &info);
         }
+    }
+}
+
+/// Says in the status bar why double-clicking the selected clip dictionary
+/// opens nothing: it cannot be read, or no model fits it.
+pub(crate) fn clip_dictionary_without_model(ui: &AppWindow) {
+    let selected = with_app(|a| {
+        let l = a.listing.as_ref()?;
+        Some(browser::join(&l.vpath, &l.items[a.selected?].name))
+    });
+    let Some(vpath) = selected else { return };
+    let name = vpath.rsplit('/').next().unwrap_or(&vpath);
+    match load_clip_dictionary(&vpath) {
+        Ok(_) => {
+            show_error(ui, format!("No model to play {name} on was found (the search index may still be building)."))
+        }
+        Err(e) => show_error(ui, format!("Cannot open {name}: {e:#}")),
     }
 }
 

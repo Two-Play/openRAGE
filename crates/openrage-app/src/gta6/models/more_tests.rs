@@ -219,3 +219,35 @@ fn base_skeletons_are_kept_once_read_but_a_failed_read_is_tried_again() {
     assert!(remembered(&cache, other, found).is_empty());
     assert_eq!(calls.get(), 2);
 }
+
+#[test]
+fn an_animals_parts_are_its_body_then_its_head_without_fur_and_finer_copies() {
+    let hits = [
+        ("crm_coyote_m_00_teeth_00.#dd", "c/teeth"),
+        ("crm_coyote_m_00_head_00.#dd", "c/head"),
+        ("crm_coyote_m_00_body_00+hi.#dd", "c/body+hi"),
+        ("crm_coyote_m_00_fur_body_00.#dd", "c/fur"),
+        ("CRM_Coyote_M_00_Body_00.#dd", "c/body"),
+        ("crm_coyote_m_00.#ft", "f/skeleton"),
+        ("crm_coyote_m_001_body_00.#dd", "c/other"),
+    ];
+    assert_eq!(part_query("crm_coyote_m_00.#ft"), ("crm_coyote_m_00_".to_owned(), MAX_ANIMAL_PARTS));
+    assert_eq!(pick_parts(hits.into_iter(), "crm_coyote_m_00.#ft", 3), ["c/body", "c/head", "c/teeth"]);
+    assert_eq!(pick_parts(hits.into_iter(), "crm_coyote_m_00.#ft", 1), ["c/body"]);
+}
+
+#[test]
+fn a_persons_parts_are_whole_clothes_of_their_sex() {
+    let hits = [
+        ("fullbodyscuba_mr1_000_compression_ws00_cull_00.#dd", "f/cut"),
+        ("fullbodyoveralls_mr1_001_regular_ws00_full.#dd", "f/overalls"),
+        ("fullbodyoveralls_mr1_001_regular_ws00_full.#dd", "update/f/overalls"),
+        ("fullbodyoveralls_mr1_001_regular_ws00_full+hi.#dd", "f/overalls+hi"),
+        ("fullbodyromper_fr1_000_compression_ws00_full.#dd", "f/romper"),
+        ("shirtcasual_mr1_000_regular_ws00_full.#dd", "s/shirt"),
+        ("fullbodyboilersuit_mr1_000_regular_ws00_full.#dd", "f/boilersuit"),
+    ];
+    assert_eq!(part_query("ambient_malebody_upper.#ft").0, "fullbody");
+    assert_eq!(pick_parts(hits.into_iter(), "ambient_malebody.#ft", 9), ["f/boilersuit", "f/overalls"]);
+    assert_eq!(pick_parts(hits.into_iter(), "ambient_femalebody_upper.#ft", 9), ["f/romper"]);
+}

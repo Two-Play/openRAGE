@@ -78,7 +78,29 @@ fn rpf9_clips(rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> anyhow::Result<rag
     if vpath.to_ascii_lowercase().ends_with(".#ad") {
         return Ok(rage_formats::clip6::parse_animations(&res)?);
     }
-    Ok(rage_formats::clip6::parse(&res)?)
+    rpf9_clip_dictionary(rpf, &res)
+}
+
+/// Parses a GTA VI clip dictionary of an archive. A cutscene's plays
+/// animations of animation dictionaries (`.#ad`) beside it, which the archive
+/// has by the hash of their name only.
+pub fn rpf9_clip_dictionary(
+    rpf: &rage_rpf::Rpf9,
+    res: &rage_resource::Resource,
+) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
+    let wanted = rage_formats::clip6::outside_dictionaries(res)?;
+    let mut outside = Vec::new();
+    if !wanted.is_empty() {
+        let entries = rpf.entries()?;
+        // In the order the clip dictionary names them.
+        for hash in &wanted {
+            let found = entries.iter().position(|e| rpf.unnamed_hash(e) == Some(*hash));
+            if let Some((system, graphics)) = found.and_then(|i| crate::rpf9::resource(rpf, i).ok()) {
+                outside.push(rage_resource::Resource { version: 0, system, graphics });
+            }
+        }
+    }
+    Ok(rage_formats::clip6::parse_with(res, &outside)?)
 }
 
 /// GTA IV's twist and roll helpers (`Char_L_ForeTwist`, `L_ArmRoll`, …) are
