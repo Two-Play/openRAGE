@@ -13,11 +13,28 @@ thread_local! {
     static CURRENT: Cell<(i32, Color)> = const { Cell::new((0, Color::from_rgb_u8(0xc2, 0x41, 0x0c))) };
     /// The text size (View → Text size), 1.0 = normal; saved as `text_size`.
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
+    /// The file icons (View → File icons): colourful, or line drawings; saved as `icon_style`.
+    static COLOUR_ICONS: Cell<bool> = const { Cell::new(true) };
 }
 
 /// Sets the text size (applying it is up to the caller, like the accent).
 pub fn set_text_scale(scale: f32) {
     TEXT_SCALE.with(|c| c.set(scale.clamp(0.75, 1.6)));
+}
+
+/// Sets the file icons' style (applying it is up to the caller, like the accent).
+pub fn set_colour_icons(on: bool) {
+    COLOUR_ICONS.with(|c| c.set(on));
+}
+
+/// The file icons' style of the setting `icon_style` (colourful unless it says `line`).
+pub fn colour_icons(setting: Option<&str>) -> bool {
+    setting != Some("line")
+}
+
+/// The setting's text for the file icons' style.
+pub fn icon_style(colourful: bool) -> &'static str {
+    if colourful { "colour" } else { "line" }
 }
 
 /// The text size setting in percent.
@@ -36,6 +53,7 @@ where
     theme.set_accent_custom(color);
     theme.set_accent_mode(mode);
     theme.set_text_scale(TEXT_SCALE.with(Cell::get));
+    theme.set_colour_icons(COLOUR_ICONS.with(Cell::get));
 }
 
 /// Sets the current accent (applying it is up to the caller).
@@ -149,7 +167,22 @@ mod tests {
         assert_eq!(theme.get_accent_mode(), 2);
         assert_eq!(theme.get_accent_custom(), Color::from_rgb_u8(1, 2, 3));
         assert_eq!(theme.get_text_scale(), 1.5);
+        assert!(theme.get_colour_icons());
         set(0, Color::from_rgb_u8(0xc2, 0x41, 0x0c));
         set_text_scale(1.0);
+    }
+
+    #[test]
+    fn the_icon_style_is_colourful_unless_the_setting_says_line_and_reaches_the_window() {
+        crate::test_env::headless();
+        assert!(colour_icons(None) && colour_icons(Some("colour")) && !colour_icons(Some("line")));
+        assert_eq!((icon_style(true), icon_style(false)), ("colour", "line"));
+        set_colour_icons(false);
+        let ui = crate::AppWindow::new().expect("window");
+        apply(&ui);
+        assert!(!ui.global::<Theme>().get_colour_icons());
+        set_colour_icons(true);
+        apply(&ui);
+        assert!(ui.global::<Theme>().get_colour_icons());
     }
 }

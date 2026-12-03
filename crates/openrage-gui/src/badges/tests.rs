@@ -33,6 +33,55 @@ fn containers_get_their_own_icons_whatever_the_name() {
 }
 
 #[test]
+fn folders_the_games_use_for_one_kind_of_thing_get_their_own_icon() {
+    let folder = |name| icon(name, ItemKind::Dir);
+    assert_eq!(folder("Models"), ("folder-models", color(0xC7962C)));
+    assert_eq!(folder("levels"), ("folder-maps", color(0xC7962C)));
+    assert_eq!(folder("AUDIO").0, "folder-sounds");
+    assert_eq!(folder("movies").0, "folder-movies");
+    assert_eq!(folder("lang").0, "folder-text");
+    assert_eq!(folder("data").0, "folder-data");
+    assert_eq!(folder("config").0, "folder-config");
+    assert_eq!(folder("textures").0, "folder-images");
+    assert_eq!(folder("dlcpacks").0, "folder-update");
+    assert_eq!(folder("cache").0, "folder-temp");
+    assert_eq!(folder("profiles").0, "folder-user");
+    assert_eq!(folder("mods").0, "folder-mods");
+    assert_eq!(folder("x64").0, "folder");
+    assert_eq!(folder("data.old").0, "folder", "only the whole name counts");
+}
+
+#[test]
+fn every_icon_has_a_line_drawing_and_a_colourful_one() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/icons");
+    let theme = std::fs::read_to_string(dir.join("../theme.slint")).expect("theme.slint");
+    let mut names: Vec<&str> = SPECIAL_FOLDERS.iter().map(|&(_, icon)| icon).collect();
+    names.extend(CORE_ICONS.iter().map(|&(_, icon, _)| icon));
+    names.extend(["folder", "archive", "file"]);
+    for name in names {
+        assert!(dir.join(format!("{name}.svg")).is_file(), "line drawing of {name}");
+        assert!(dir.join(format!("color/{name}.svg")).is_file(), "colourful {name}");
+        if name != "file" {
+            assert!(theme.contains(&format!("\"icons/{name}.svg\"")), "{name} in Icons.line");
+            assert!(theme.contains(&format!("\"icons/color/{name}.svg\"")), "{name} in Icons.colour");
+        }
+    }
+}
+
+#[test]
+fn pictures_fragments_and_other_types_have_icons_of_their_own() {
+    assert_eq!(icon("logo.png", ItemKind::File), ("image", color(0x9061D8)));
+    assert_eq!(icon("pack.ytd", ItemKind::Resource), ("texture", color(0x9061D8)));
+    assert_eq!(icon("adder.yft", ItemKind::Resource), ("fragment", color(0x3B82F6)));
+    assert_eq!(icon("adder.#ft", ItemKind::Resource), ("fragment", color(0x3B82F6)));
+    assert_eq!(icon("tile.yhdat", ItemKind::File), ("terrain", color(0x2FA866)));
+    assert_eq!(icon("handling.meta", ItemKind::File), ("xml", color(0x3B82F6)));
+    assert_eq!(icon("list.csv", ItemKind::File), ("table", color(0x2FA866)));
+    assert_eq!(icon("intro.bik", ItemKind::File), ("video", color(0xDB4F8A)));
+    assert_eq!(icon("commandline.ini", ItemKind::File), ("settings", color(0x7C8592)));
+}
+
+#[test]
 fn files_get_the_icon_of_their_extension() {
     assert_eq!(icon("adder.ydr", ItemKind::Resource), ("model", color(0x3B82F6)));
     assert_eq!(icon("adder.#dr", ItemKind::Resource), ("model", color(0x3B82F6)));

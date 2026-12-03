@@ -314,6 +314,7 @@ fn apply_settings(ui: &AppWindow) {
     let (mode, color) = with_app(|a| accent::from_setting(a.cfg.accent.as_deref()));
     accent::set(mode, color);
     accent::set_text_scale(with_app(|a| a.cfg.text_size.unwrap_or(100)) as f32 / 100.0);
+    accent::set_colour_icons(with_app(|a| accent::colour_icons(a.cfg.icon_style.as_deref())));
     accent::apply(ui);
     ui.set_view_mode(with_app(|a| view_mode(a.cfg.file_view.as_deref())));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));

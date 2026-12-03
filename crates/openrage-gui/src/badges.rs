@@ -25,7 +25,7 @@ fn extension(name: &str) -> String {
 /// stay readable on light and dark backgrounds.
 pub fn icon(name: &str, kind: ItemKind) -> (&'static str, Color) {
     match kind {
-        ItemKind::Dir => return ("folder", rgb(0xC7962C)),
+        ItemKind::Dir => return (folder_icon(name), FOLDER),
         ItemKind::Archive => return ("archive", rgb(0xD9822B)),
         ItemKind::Texture => return ("texture", rgb(0x9061D8)),
         ItemKind::Sound => return ("audio", rgb(0xDB4F8A)),
@@ -40,17 +40,49 @@ pub fn icon(name: &str, kind: ItemKind) -> (&'static str, Color) {
     }
 }
 
+/// Tint of folders.
+const FOLDER: Color = rgb(0xC7962C);
+
+/// Folders that hold one kind of thing in the games: their names (lower case) and icon.
+const SPECIAL_FOLDERS: &[(&[&str], &str)] = &[
+    (&["models", "vehicles", "peds", "props"], "folder-models"),
+    (&["maps", "levels", "map", "world"], "folder-maps"),
+    (&["audio", "sfx", "sounds", "sound", "music"], "folder-sounds"),
+    (&["movies", "movie", "videos", "cutscene", "cutscenes"], "folder-movies"),
+    (&["text", "lang", "language", "languages"], "folder-text"),
+    (&["data", "metadata"], "folder-data"),
+    (&["config", "settings"], "folder-config"),
+    (&["textures", "images", "screenshots"], "folder-images"),
+    (&["update", "updates", "patch", "dlcpacks", "dlc"], "folder-update"),
+    (&["temp", "tmp", "cache"], "folder-temp"),
+    (&["profiles", "profile", "user", "savegames", "saves"], "folder-user"),
+    (&["mods", "plugins"], "folder-mods"),
+];
+
+/// The icon of a folder: its own for the folders of `SPECIAL_FOLDERS`, the plain one otherwise.
+fn folder_icon(name: &str) -> &'static str {
+    let name = name.to_ascii_lowercase();
+    SPECIAL_FOLDERS.iter().find(|(names, _)| names.contains(&name.as_str())).map_or("folder", |&(_, icon)| icon)
+}
+
 /// File types OpenRAGE knows itself: their extensions, icon and tint, the first match wins.
 const CORE_ICONS: &[(&[&str], &str, Color)] = &[
-    (&["ytd", "wtd", "dds", "png", "jpg", "bmp", "tga"], "texture", rgb(0x9061D8)),
-    (&["ydr", "ydd", "yft", "yld", "wdr", "wdd", "wft", "ybdr", "ybdd", "ybft"], "model", rgb(0x3B82F6)),
+    (&["ytd", "wtd"], "texture", rgb(0x9061D8)),
+    (&["dds", "png", "jpg", "jpeg", "bmp", "tga"], "image", rgb(0x9061D8)),
+    (&["yft", "wft", "ybft"], "fragment", rgb(0x3B82F6)),
+    (&["ydr", "ydd", "yld", "wdr", "wdd", "ybdr", "ybdd"], "model", rgb(0x3B82F6)),
     (&["ypt"], "particles", rgb(0xE0679B)),
     (&["ybn", "wbn", "wbd"], "collision", rgb(0x14A08F)),
     (&["ynv", "ynvs", "ycov", "ynd", "yvr", "ywr", "nod"], "path", rgb(0x14A08F)),
     (&["ymap", "wpl", "ytyp", "ipl", "ide"], "map", rgb(0x2FA866)),
-    (&["ymt", "ymf", "yhdat", "ymsk", "ykit", "meta", "xml", "dat", "json", "pso"], "data", rgb(0x2FA866)),
+    (&["yhdat", "ymsk"], "terrain", rgb(0x2FA866)),
+    (&["xml", "meta"], "xml", rgb(0x3B82F6)),
+    (&["csv", "nametable"], "table", rgb(0x2FA866)),
+    (&["ymt", "ymf", "ykit", "dat", "json", "pso"], "data", rgb(0x2FA866)),
     (&["cut"], "anim", rgb(0xDB4F8A)),
-    (&["txt", "log", "ini", "cfg"], "text", rgb(0x7C8592)),
+    (&["bik", "bk2", "gfx"], "video", rgb(0xDB4F8A)),
+    (&["ini", "cfg"], "settings", rgb(0x7C8592)),
+    (&["txt", "log"], "text", rgb(0x7C8592)),
     (&["ycd", "yad", "ypm", "yed", "yas", "yascd", "ysmm"], "anim", rgb(0xDB4F8A)),
     (&["awc", "rel", "dat151", "dat54", "dat4", "dat10", "dat15", "dat16", "dat22"], "audio", rgb(0xDB4F8A)),
     (&["ysc", "yscript", "sco", "asi", "dll", "lua", "cs"], "script", rgb(0xE05252)),
@@ -67,6 +99,8 @@ fn core_icon(ext: &str) -> Option<(&'static str, Color)> {
 fn category_icon(category: &str) -> (&'static str, Color) {
     match category {
         "texture" => ("texture", rgb(0x9061D8)),
+        "image" => ("image", rgb(0x9061D8)),
+        "video" => ("video", rgb(0xDB4F8A)),
         "model" => ("model", rgb(0x3B82F6)),
         "map" => ("map", rgb(0x2FA866)),
         "data" => ("data", rgb(0x2FA866)),

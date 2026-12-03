@@ -491,6 +491,20 @@ fn wire_settings(ui: &AppWindow) {
         history::set_accent();
     });
     let w = ui.as_weak();
+    ui.on_icon_style_chosen(move |colourful| {
+        accent::set_colour_icons(colourful);
+        with_app(|a| a.cfg.icon_style = Some(accent::icon_style(colourful).to_owned()));
+        if let Some(ui) = w.upgrade() {
+            save_settings(&ui);
+            accent::apply(&ui);
+        }
+        viewer::set_accent();
+        player::set_accent();
+        editor::set_accent();
+        xmlview::set_accent();
+        history::set_accent();
+    });
+    let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
         accent::set_text_scale(scale);
         with_app(|a| a.cfg.text_size = Some(accent::text_size_setting()));
