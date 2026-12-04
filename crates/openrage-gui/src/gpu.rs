@@ -617,6 +617,9 @@ static GPU: LazyLock<Option<Gpu>> = LazyLock::new(init);
 /// Models uploaded by other threads.
 static READY: Mutex<Vec<GpuModel>> = Mutex::new(Vec::new());
 
+/// The program is ending: nothing is uploaded any more.
+static ENDED: std::sync::RwLock<bool> = std::sync::RwLock::new(false);
+
 /// The textures of pictures that several models share.
 type Views = HashMap<usize, (Weak<Picture>, wgpu::TextureView)>;
 static VIEWS: LazyLock<Mutex<Views>> = LazyLock::new(Default::default);
@@ -1105,7 +1108,8 @@ impl Assembly<'_> {
         d: &rage_formats::drawable::Drawable,
         mesh: &rage_formats::drawable::Mesh,
     ) {
-        if mesh.positions.is_empty() || mesh.indices.is_empty() {
+        let shader = d.shaders.get(usize::from(mesh.shader));
+        if mesh.positions.is_empty() || mesh.indices.is_empty() || shader.is_some_and(|s| s.is_unseen()) {
             return;
         }
         let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1128,10 +1132,8 @@ impl Assembly<'_> {
                 .material_index(part.drawable, mesh.shader)
                 .and_then(|m| self.model.materials.get(m))
                 .is_some_and(|m| m.textured);
-        let decal = d
-            .shaders
-            .get(usize::from(mesh.shader))
-            .is_some_and(|s| rage_formats::names::value(s.name_hash).contains("decal"));
+        let decal =
+            d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash));
         if plain && decal {
             return;
         }
@@ -1289,6 +1291,11 @@ fn upload(gpu: &Gpu, built: Vec<Built>) -> Vec<GpuModel> {
 
 /// Uploads models ahead of their first picture; from any thread.
 pub fn prepare(previews: &[Arc<crate::ModelPreview>]) {
+    // Held while the graphics card is used: the program does not end in the middle of it.
+    let ended = ENDED.read().unwrap_or_else(|e| e.into_inner());
+    if *ended {
+        return;
+    }
     if let Some(gpu) = &*GPU {
         let built = previews.par_iter().map(|p| build(gpu, p)).collect();
         previews.iter().for_each(|p| p.materials.release());
@@ -1930,6 +1937,8 @@ fn read_pixels(t: &Targets, taken: usize, (w, h): (u32, u32)) -> Option<slint::S
 /// Releases all GPU resources. Must run before the program exits: wgpu's own
 /// thread-local state is gone once thread-locals are destroyed.
 pub fn shutdown() {
+    // Waits for an upload from another thread: the driver must not be used while the program ends.
+    *ENDED.write().unwrap_or_else(|e| e.into_inner()) = true;
     let _ = STATE.try_with(|state| state.take());
 }
 

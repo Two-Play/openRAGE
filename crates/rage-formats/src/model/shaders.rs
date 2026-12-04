@@ -353,9 +353,29 @@ pub fn alpha_is_not_opacity(hash: u32) -> bool {
     OPAQUE.get_or_init(|| [joaat("gta_ped_skin"), joaat("gta_ped_skin_blendshape")]).contains(&hash)
 }
 
+/// Shaders of what lies on other things and is blended over them (road
+/// markings, dirt, tracks): those named so, and RDR2's, whose names are not
+/// known.
+pub fn is_decal(hash: u32) -> bool {
+    const RDR2: [u32; 3] = [0xe0b4_c573, 0xd41d_dcc3, 0xec8e_6107];
+    RDR2.contains(&hash) || crate::names::value(hash).contains("decal")
+}
+
+/// Shaders that draw nothing of their own: RDR2's meshes that only cast
+/// shadows.
+pub fn is_unseen(hash: u32) -> bool {
+    hash == 0xe5d7_af85
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decals_are_known_by_their_name_or_as_those_of_rdr2() {
+        assert!(is_decal(0xec8e_6107) && !is_decal(joaat("default")));
+        assert!(is_unseen(0xe5d7_af85) && !is_unseen(joaat("default")));
+    }
 
     #[test]
     fn gta4_skin_shaders_are_opaque() {

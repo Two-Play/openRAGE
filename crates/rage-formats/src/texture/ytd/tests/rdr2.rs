@@ -98,6 +98,19 @@ fn rows_of_a_wider_texture_are_taken_from_their_padded_positions() {
 }
 
 #[test]
+fn the_small_mip_levels_lie_tightly_one_after_another() {
+    // 64×64 BC1 with 5 levels: grids of 16×16, 8×8, 4×4, 2×2 and 1×1 blocks, the last three padded to 8×8.
+    let blocks = 256 + 64 + 3 * 64;
+    let data: Vec<u8> = (0..blocks * 8).map(|i| (i / 8 % 251) as u8).collect();
+    let r = R2 { width: 64, height: 64, levels: 5, stored_blocks: blocks as u32, data: data.clone(), ..R2::default() };
+    let dict = parse_rdr2(&dictionary_of(&[r])).unwrap();
+    assert!(dict.errors.is_empty(), "{:?}", dict.errors);
+    // As in the game: 16 + 4 + 1 blocks follow each other where the first small level starts.
+    let small = (256 + 64) * 8;
+    assert_eq!(dict.textures[0].data, data[..small + 21 * 8]);
+}
+
+#[test]
 fn cube_and_volume_dimensions_are_decoded() {
     let cube = R2 { dimension: 2, depth: 0, stored_blocks: 384, data: vec![0; 3072], ..R2::default() };
     let volume = R2 { dimension: 3, depth: 2, stored_blocks: 128, data: vec![0; 1024], ..R2::default() };

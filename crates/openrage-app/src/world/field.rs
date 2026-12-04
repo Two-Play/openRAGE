@@ -114,7 +114,7 @@ fn shown(archetype: &str, unnamed: bool) -> bool {
     }
     // Without the names of the shaders, what only helps the game (tracks pressed into the
     // ground, tests for what is hidden) cannot be told from what is seen: left out by name.
-    let helps = ["heighttracks", "_decal", "_occ"].iter().any(|h| archetype.contains(h));
+    let helps = ["heighttracks", "_occ"].iter().any(|h| archetype.contains(h));
     !helps && shown_in_scenes(archetype.trim_start_matches("hash_"))
 }
 
@@ -216,7 +216,7 @@ mod tests {
         assert!(shown("house_01", false) && shown("house_01", true));
         assert!(!shown("hash_0a1b2c3d", false) && shown("hash_0a1b2c3d", true));
         assert!(!shown("house_01_lod", true) && !shown("door_proxy", true));
-        assert!(!shown("l_09_decal_mud001", true) && shown("l_09_decal_mud001", false));
+        assert!(!shown("l_09_heighttracks_decals02", true) && shown("l_09_decal_mud001", true));
     }
 
     #[test]

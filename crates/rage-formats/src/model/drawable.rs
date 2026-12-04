@@ -216,6 +216,14 @@ impl Shader {
         self.samplers.iter().find(|(h, _)| *h == hash).map(|(_, n)| n.as_str())
     }
 
+    /// Whether nothing is drawn with this shader: it only casts shadows, or
+    /// is a helper of effects that shows the game's test pattern.
+    pub fn is_unseen(&self) -> bool {
+        const DEFAULT: u32 = 0xe4df_46d5;
+        let helper = self.name_hash == DEFAULT && self.textures.iter().any(|t| t == "givemechecker");
+        helper || crate::shaders::is_unseen(self.name_hash)
+    }
+
     /// The base colour texture: the one bound to `DiffuseTex`/`DiffuseSampler`,
     /// else the first texture that is not bound to a known other parameter
     /// and does not look like a normal/specular/… map by its name.

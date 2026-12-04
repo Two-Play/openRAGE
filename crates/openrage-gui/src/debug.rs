@@ -456,6 +456,7 @@ pub(crate) fn debug_launcher(win: &LauncherWindow) {
                 let _ =
                     rage_formats::png(img.width(), img.height(), img.as_bytes()).map(|png| std::fs::write(path, png));
             }
+            crate::gpu::shutdown();
             std::process::exit(0);
         }
     });
