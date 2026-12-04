@@ -916,20 +916,28 @@ fn containers(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>, overlay
     out
 }
 
+/// The nodes of the folders and archives in `parent`, `depth` deep. A folder shows the arrow only if it holds a
+/// folder or an archive itself; an archive always does (looking inside would mean opening it).
+fn child_nodes(
+    game_dir: &Path,
+    parent: &str,
+    depth: usize,
+    keys: Option<Arc<GtaVKeys>>,
+    overlay: bool,
+) -> Vec<TreeNode> {
+    containers(game_dir, parent, keys.clone(), overlay)
+        .into_iter()
+        .map(|(name, kind)| {
+            let vpath = join(parent, &name);
+            let expandable = kind != ItemKind::Dir || !containers(game_dir, &vpath, keys.clone(), overlay).is_empty();
+            TreeNode { vpath, name, depth, kind, expandable, expanded: false }
+        })
+        .collect()
+}
+
 impl Tree {
     pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, overlay: bool) -> Self {
-        let nodes = containers(game_dir, "", keys, overlay)
-            .into_iter()
-            .map(|(name, kind)| TreeNode {
-                vpath: name.clone(),
-                name,
-                depth: 0,
-                kind,
-                expandable: true,
-                expanded: false,
-            })
-            .collect();
-        Self { nodes }
+        Self { nodes: child_nodes(game_dir, "", 0, keys, overlay) }
     }
 
     pub fn toggle(&mut self, idx: usize, game_dir: &Path, keys: Option<Arc<GtaVKeys>>, overlay: bool) {
@@ -942,17 +950,7 @@ impl Tree {
             return;
         }
         let (depth, vpath) = (node.depth + 1, node.vpath.clone());
-        let children: Vec<TreeNode> = containers(game_dir, &vpath, keys, overlay)
-            .into_iter()
-            .map(|(name, kind)| TreeNode {
-                vpath: join(&vpath, &name),
-                name,
-                depth,
-                kind,
-                expandable: true,
-                expanded: false,
-            })
-            .collect();
+        let children = child_nodes(game_dir, &vpath, depth, keys, overlay);
         let node = &mut self.nodes[idx];
         node.expandable = !children.is_empty();
         node.expanded = !children.is_empty();
