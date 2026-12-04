@@ -8,7 +8,12 @@ use crate::*;
 thread_local! {
     /// The window that manages the favourites, once it was opened.
     static WINDOW: std::cell::RefCell<Option<FavouritesWindow>> = const { std::cell::RefCell::new(None) };
+    /// The place waiting in the folder dialog (Add to favourites → Choose folder…).
+    static PENDING: std::cell::RefCell<Option<Place>> = const { std::cell::RefCell::new(None) };
 }
+
+/// How many of the folders used last the context menu offers.
+const RECENT: usize = 3;
 
 /// The favourites window, if it was opened.
 pub(crate) fn window() -> Option<FavouritesWindow> {
@@ -46,6 +51,10 @@ fn create_window(ui: &AppWindow) -> Option<FavouritesWindow> {
     win.on_favourite_move(move |i, delta| with_ui(&main, |ui| shift(ui, i, delta)));
     let main = ui.as_weak();
     win.on_favourite_edited(move |i, name, group| with_ui(&main, |ui| edit(ui, i, &name, &group)));
+    let main = ui.as_weak();
+    win.on_folder_edited(move |path, name, parent| with_ui(&main, |ui| edit_folder(ui, &path, &name, &parent)));
+    let main = ui.as_weak();
+    win.on_folder_remove(move |path, keep| with_ui(&main, |ui| remove_folder(ui, &path, keep)));
     WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
     Some(win)
 }
@@ -87,37 +96,136 @@ fn shown(path: &str, file: &str) -> String {
     }
 }
 
-/// The favourites as the menu shows them: those without a group, and the groups in the order they first occur.
-fn menu(rows: &[FavouriteRow]) -> (Vec<FavouriteRow>, Vec<(String, Vec<FavouriteRow>)>) {
-    let mut top = Vec::new();
-    let mut groups: Vec<(String, Vec<FavouriteRow>)> = Vec::new();
+/// The folders of `rows` and those above them, each once, in the order they first occur.
+fn folder_paths(rows: &[FavouriteRow]) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
     for row in rows {
-        if row.group.is_empty() {
-            top.push(row.clone());
-            continue;
-        }
-        match groups.iter_mut().find(|g| g.0 == row.group.as_str()) {
-            Some(group) => group.1.push(row.clone()),
-            None => groups.push((row.group.to_string(), vec![row.clone()])),
+        let parts = favourites::folders(&row.group);
+        for n in 1..=parts.len() {
+            let path = parts[..n].join(favourites::FOLDER_SEPARATOR);
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
         }
     }
-    (top, groups)
+    paths
 }
 
-/// Shows the open game's favourites in the menu and in the dialog.
+/// The favourites of `rows` directly in `folder`.
+fn in_folder<'r>(rows: &'r [FavouriteRow], folder: &str) -> impl Iterator<Item = &'r FavouriteRow> {
+    rows.iter().filter(move |r| r.group == folder)
+}
+
+/// The lines of the favourites as a tree under `folder`, `depth` deep: each folder with what is in it, then the
+/// favourites (only the folders without `with_items`).
+fn tree_under(
+    rows: &[FavouriteRow],
+    paths: &[String],
+    folder: &str,
+    depth: i32,
+    with_items: bool,
+    out: &mut Vec<FavouriteNode>,
+) {
+    for path in paths.iter().filter(|p| favourites::parent_folder(p) == folder) {
+        let title = favourites::folders(path).last().copied().unwrap_or_default();
+        out.push(FavouriteNode {
+            depth,
+            index: -1,
+            title: title.into(),
+            group: path.as_str().into(),
+            parent: favourites::parent_folder(path).into(),
+            count: rows.iter().filter(|r| favourites::in_folder(&r.group, path)).count() as i32,
+            ..Default::default()
+        });
+        tree_under(rows, paths, path, depth + 1, with_items, out);
+    }
+    if !with_items {
+        return;
+    }
+    let items: Vec<&FavouriteRow> = in_folder(rows, folder).collect();
+    for (n, row) in items.iter().enumerate() {
+        out.push(FavouriteNode {
+            depth,
+            index: row.index,
+            title: row.name.clone(),
+            group: row.group.clone(),
+            path: row.path.clone(),
+            first: n == 0,
+            last: n + 1 == items.len(),
+            ..Default::default()
+        });
+    }
+}
+
+/// The favourites as a tree: folders, what is in them, and the favourites at the top last.
+fn tree(rows: &[FavouriteRow]) -> Vec<FavouriteNode> {
+    let mut out = Vec::new();
+    tree_under(rows, &folder_paths(rows), "", 0, true, &mut out);
+    out
+}
+
+/// The folders to save to: the top (the favourites themselves), then every folder beneath it.
+fn folder_tree(rows: &[FavouriteRow]) -> Vec<FavouriteNode> {
+    let mut out = vec![FavouriteNode { depth: 0, index: -1, ..Default::default() }];
+    tree_under(rows, &folder_paths(rows), "", 1, false, &mut out);
+    out
+}
+
+/// The favourites as the menu shows them: those at the top, and a submenu per top folder with its favourites
+/// and a submenu per folder beneath it (deeper ones named by their path from the top folder).
+fn menu(rows: &[FavouriteRow]) -> (Vec<FavouriteRow>, Vec<FavouriteGroup>) {
+    let model = |items: Vec<FavouriteRow>| ModelRc::new(VecModel::from(items));
+    let paths = folder_paths(rows);
+    let groups = paths
+        .iter()
+        .filter(|p| favourites::parent_folder(p).is_empty())
+        .map(|top| {
+            let prefix = format!("{top}{}", favourites::FOLDER_SEPARATOR);
+            let subgroups: Vec<FavouriteSubgroup> = paths
+                .iter()
+                .filter_map(|p| p.strip_prefix(&prefix).map(|title| (p, title)))
+                .map(|(p, title)| (title, in_folder(rows, p).cloned().collect::<Vec<_>>()))
+                .filter(|(_, items)| !items.is_empty())
+                .map(|(title, items)| FavouriteSubgroup { title: title.into(), items: model(items) })
+                .collect();
+            FavouriteGroup {
+                title: top.as_str().into(),
+                items: model(in_folder(rows, top).cloned().collect()),
+                subgroups: ModelRc::new(VecModel::from(subgroups)),
+            }
+        })
+        .collect();
+    (in_folder(rows, "").cloned().collect(), groups)
+}
+
+/// The folders of `rows`, the one saved to last first: new favourites are added at the end.
+fn recent_folders(rows: &[FavouriteRow], count: usize) -> Vec<SharedString> {
+    let mut folders: Vec<SharedString> = Vec::new();
+    for row in rows.iter().rev() {
+        if !row.group.is_empty() && !folders.contains(&row.group) {
+            folders.push(row.group.clone());
+        }
+    }
+    folders.truncate(count);
+    folders
+}
+
+/// Shows the open game's favourites in the menu, the folder dialog and the favourites window.
 pub(crate) fn show(ui: &AppWindow) {
     let rows: Vec<FavouriteRow> =
         with_app(|a| own(a).iter().enumerate().map(|(n, &i)| row(n, &a.cfg.favourites[i])).collect());
     let (top, groups) = menu(&rows);
-    let groups: Vec<FavouriteGroup> = groups
-        .into_iter()
-        .map(|(title, items)| FavouriteGroup { title: title.into(), items: ModelRc::new(VecModel::from(items)) })
-        .collect();
-    let rows = ModelRc::new(VecModel::from(rows));
+    ui.set_favourite_recent(ModelRc::new(VecModel::from(recent_folders(&rows, RECENT))));
+    ui.set_favourite_folders(ModelRc::new(VecModel::from(folder_tree(&rows))));
+    let nodes = tree(&rows);
     if let Some(win) = window() {
-        win.set_favourites(rows.clone());
+        let picked = nodes.iter().find(|n| n.index >= 0 && n.index == win.get_favourite_picked());
+        win.set_picked_first(picked.is_none_or(|n| n.first));
+        win.set_picked_last(picked.is_none_or(|n| n.last));
+        win.set_nodes(ModelRc::new(VecModel::from(nodes)));
+        win.set_favourites(ModelRc::new(VecModel::from(rows.clone())));
     }
-    ui.set_favourites(rows);
+    ui.set_favourites(ModelRc::new(VecModel::from(rows)));
     ui.set_favourites_top(ModelRc::new(VecModel::from(top)));
     ui.set_favourite_groups(ModelRc::new(VecModel::from(groups)));
 }
@@ -127,8 +235,32 @@ pub(crate) fn add(ui: &AppWindow, path: &str) {
     add_place(ui, Place::at(path));
 }
 
+/// The context menu's Add to favourites: `favourite` saves the place without a folder, `favourite:<folder>`
+/// in that folder, and `favourite-pick` asks for the folder first.
+pub(crate) fn add_by_action(ui: &AppWindow, mut place: Place, action: &str) {
+    if action == "favourite-pick" {
+        ui.set_favourite_pick_place(shown(place.path.trim_matches('/'), &place.file).into());
+        ui.set_favourite_pick_folder(SharedString::new());
+        ui.set_favourite_pick_visible(true);
+        PENDING.with(|p| *p.borrow_mut() = Some(place));
+        return;
+    }
+    place.group = favourites::clean_group(action.strip_prefix("favourite:").unwrap_or(""));
+    add_place(ui, place);
+}
+
+/// The folder dialog was answered: saves the waiting place in `folder` ("" for none).
+pub(crate) fn pick_accepted(ui: &AppWindow, folder: &str) {
+    ui.set_favourite_pick_visible(false);
+    if let Some(mut place) = PENDING.with(|p| p.borrow_mut().take()) {
+        place.group = favourites::clean_group(folder);
+        add_place(ui, place);
+    }
+}
+
 fn add_place(ui: &AppWindow, place: Place) {
     let shown = shown(place.path.trim_matches('/'), &place.file);
+    let group = place.group.clone();
     let added = with_app(|a| {
         let game = a.game_dir.clone()?;
         Some(favourites::add(&mut a.cfg.favourites, &game, place, &game_label()))
@@ -138,7 +270,12 @@ fn add_place(ui: &AppWindow, place: Place) {
         Some(true) => {
             save_settings(ui);
             show(ui);
-            ui.set_status(format!("Added {place} to the favourites").into());
+            let message = if group.is_empty() {
+                format!("Added {place} to the favourites")
+            } else {
+                format!("Added {place} to the favourites in {group}")
+            };
+            ui.set_status(message.into());
         }
         Some(false) => ui.set_status(format!("{place} is a favourite already").into()),
         None => {}
@@ -157,8 +294,9 @@ pub(crate) fn add_current(ui: &AppWindow) {
     }
 }
 
-/// Saves row `row` of the file list: a folder or an archive as a place, a file as a file in its place.
-pub(crate) fn add_row(ui: &AppWindow, row: usize) {
+/// Saves row `row` of the file list: a folder or an archive as a place, a file as a file in its place. `action`
+/// says in which folder (see `add_by_action`).
+pub(crate) fn add_row(ui: &AppWindow, row: usize, action: &str) {
     let place = with_app(|a| {
         let listing = a.listing.as_ref()?;
         let item = listing.items.get(*a.visible.get(row)?)?;
@@ -170,7 +308,7 @@ pub(crate) fn add_row(ui: &AppWindow, row: usize) {
         Some(Place::file(folder, &item.name))
     });
     if let Some(place) = place {
-        add_place(ui, place);
+        add_by_action(ui, place, action);
     }
 }
 
@@ -239,10 +377,16 @@ pub(crate) fn remove(ui: &AppWindow, index: i32) {
 
 /// Moves a favourite one place up (`delta` -1) or down (1).
 pub(crate) fn shift(ui: &AppWindow, index: i32, delta: i32) {
-    change(ui, |a| {
-        let (Some(game), Ok(index)) = (a.game_dir.clone(), usize::try_from(index)) else { return false };
+    let moved = with_app(|a| {
+        let (Some(game), Ok(index)) = (a.game_dir.clone(), usize::try_from(index)) else { return None };
         favourites::shift(&mut a.cfg.favourites, &game, index, delta)
     });
+    let Some(moved) = moved else { return };
+    if let Some(win) = window().filter(|w| w.get_favourite_picked() == index) {
+        win.set_favourite_picked(moved as i32);
+    }
+    save_settings(ui);
+    show(ui);
 }
 
 /// Gives a favourite another name and group; an empty name keeps the old one.
@@ -254,8 +398,43 @@ pub(crate) fn edit(ui: &AppWindow, index: i32, name: &str, group: &str) {
         if !name.is_empty() {
             favourite.name = name;
         }
-        favourite.group = favourites::clean(group);
+        favourite.group = favourites::clean_group(group);
         true
+    });
+}
+
+/// Renames folder `path` to `name` and puts it in folder `parent` ("" for the top); an empty name keeps its own.
+/// The window keeps it picked under its new path.
+pub(crate) fn edit_folder(ui: &AppWindow, path: &str, name: &str, parent: &str) {
+    let name = favourites::clean(name);
+    let last = |folder: &str| favourites::folders(folder).last().copied().unwrap_or_default().to_owned();
+    let name = if name.is_empty() { last(path) } else { name };
+    let to = favourites::clean_group(&format!("{parent}/{name}"));
+    let moved = with_app(|a| {
+        let game = a.game_dir.clone()?;
+        favourites::move_folder(&mut a.cfg.favourites, &game, path, &to).then_some(())
+    });
+    if moved.is_none() {
+        return;
+    }
+    if let Some(win) = window() {
+        win.set_folder_picked(to.as_str().into());
+        win.set_favourite_name(last(&to).into());
+        win.set_favourite_group(favourites::parent_folder(&to).into());
+    }
+    save_settings(ui);
+    show(ui);
+}
+
+/// Removes folder `path` with its favourites, or (`keep`) moves what is in it to the folder above.
+pub(crate) fn remove_folder(ui: &AppWindow, path: &str, keep: bool) {
+    change(ui, |a| {
+        let Some(game) = a.game_dir.clone() else { return false };
+        if keep {
+            favourites::move_folder(&mut a.cfg.favourites, &game, path, &favourites::parent_folder(path))
+        } else {
+            favourites::remove_folder(&mut a.cfg.favourites, &game, path) > 0
+        }
     });
 }
 

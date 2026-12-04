@@ -69,7 +69,9 @@ fn wire_navigation(ui: &AppWindow) {
             match action.as_str() {
                 "extract" => navigate_then(ui, &vpath, true, start_extract),
                 "duplicate" => duplicate_ui::duplicate_tree_node(ui, &vpath),
-                "favourite" => favourites_ui::add(ui, &vpath),
+                a if a == "favourite" || a.starts_with("favourite:") || a == "favourite-pick" => {
+                    favourites_ui::add_by_action(ui, openrage_app::favourites::Place::at(&vpath), a)
+                }
                 "copy-path" => {
                     let msg = match copy_to_clipboard(&vpath) {
                         Ok(()) => format!("Copied {vpath}"),
@@ -350,6 +352,8 @@ fn wire_list(ui: &AppWindow) {
     ui.on_favourite_move(move |i, delta| with_ui(&w, |ui| favourites_ui::shift(ui, i, delta)));
     let w = ui.as_weak();
     ui.on_favourite_edited(move |i, name, group| with_ui(&w, |ui| favourites_ui::edit(ui, i, &name, &group)));
+    let w = ui.as_weak();
+    ui.on_favourite_pick_accepted(move |folder| with_ui(&w, |ui| favourites_ui::pick_accepted(ui, &folder)));
     let w = ui.as_weak();
     ui.on_group_toggled(move |group| with_ui(&w, |ui| groups::toggle(ui, group)));
     let w = ui.as_weak();
@@ -883,7 +887,9 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         "replace" | "rename" | "delete" | "uninstall" => row_archive_action(ui, action),
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
         "copy-name" | "copy-path" => row_copy_action(ui, row, action),
-        "favourite" => favourites_ui::add_row(ui, row),
+        a if a == "favourite" || a.starts_with("favourite:") || a == "favourite-pick" => {
+            favourites_ui::add_row(ui, row, a)
+        }
         "duplicate" => duplicate_ui::duplicate_row(ui, row),
         _ => row_extract_as(ui, action),
     }

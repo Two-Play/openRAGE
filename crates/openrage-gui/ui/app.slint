@@ -231,10 +231,32 @@ export struct FavouriteRow {
     path: string,
 }
 
-// The favourites of one group, a submenu of the Favourites menu.
+// The favourites of a folder beneath a top folder, a submenu of its submenu; `title` is its path from there.
+export struct FavouriteSubgroup {
+    title: string,
+    items: [FavouriteRow],
+}
+
+// The favourites of one top folder, a submenu of the Favourites menu, with the folders beneath it.
 export struct FavouriteGroup {
     title: string,
     items: [FavouriteRow],
+    subgroups: [FavouriteSubgroup],
+}
+
+// A line of the favourites as a tree, `depth` folders deep: a folder (`index` -1; `group` is its path, "" for
+// the top; `parent` the folder it is in; `count` the favourites in it) or favourite `index` (`group` is its
+// folder, `path` its place). `first` and `last`: the favourite cannot move further in its folder.
+export struct FavouriteNode {
+    depth: int,
+    index: int,
+    title: string,
+    group: string,
+    parent: string,
+    path: string,
+    count: int,
+    first: bool,
+    last: bool,
 }
 
 // A line of the file list: the heading of group `header` (-1: none) or row `row`.
@@ -426,6 +448,8 @@ component TreeItem inherits Rectangle {
     in property <bool> duplicable;
     in property <bool> can-edit;
     in property <string> overlay-folder: "mods";
+    // The favourite folders used last, offered in the context menu.
+    in property <[string]> favourite-recent;
     callback toggle();
     callback activate();
     callback action(string);
@@ -490,9 +514,25 @@ component TreeItem inherits Rectangle {
                 activated => { root.action("duplicate"); }
             }
             MenuSeparator { }
-            MenuItem {
+Menu {
                 title: @tr("Add to favourites");
-                activated => { root.action("favourite"); }
+                icon: @image-url("icons/menu/star.svg");
+                MenuItem {
+                    title: @tr("Favourites");
+                    icon: @image-url("icons/menu/star.svg");
+                    activated => { root.action("favourite"); }
+                }
+                for folder in root.favourite-recent: MenuItem {
+                    title: folder;
+                    icon: @image-url("icons/menu/folder.svg");
+                    activated => { root.action("favourite:" + folder); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Choose folder…");
+                    icon: @image-url("icons/menu/new-folder.svg");
+                    activated => { root.action("favourite-pick"); }
+                }
             }
             MenuItem {
                 title: @tr("Copy path");
@@ -560,6 +600,8 @@ component FileItem inherits Rectangle {
     in property <bool> history-mode;
     in property <bool> can-edit;
     in property <string> overlay-folder: "mods";
+    // The favourite folders used last, offered in the context menu.
+    in property <[string]> favourite-recent;
     // Icon view: the size of the icon (0: a row of the list).
     in property <length> tile-icon: 0px;
     // The selection of several rows this row may be part of, and what "Extract as" offers for it.
@@ -872,9 +914,25 @@ component FileItem inherits Rectangle {
                 activated => { root.action("search-name"); }
             }
             MenuSeparator { }
-            if !root.history-mode: MenuItem {
+if !root.history-mode: Menu {
                 title: @tr("Add to favourites");
-                activated => { root.action("favourite"); }
+                icon: @image-url("icons/menu/star.svg");
+                MenuItem {
+                    title: @tr("Favourites");
+                    icon: @image-url("icons/menu/star.svg");
+                    activated => { root.action("favourite"); }
+                }
+                for folder in root.favourite-recent: MenuItem {
+                    title: folder;
+                    icon: @image-url("icons/menu/folder.svg");
+                    activated => { root.action("favourite:" + folder); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Choose folder…");
+                    icon: @image-url("icons/menu/new-folder.svg");
+                    activated => { root.action("favourite-pick"); }
+                }
             }
             MenuItem {
                 title: @tr("Copy name");
@@ -1332,6 +1390,14 @@ export component AppWindow inherits Window {
     callback favourite-move(int, int);
     // A favourite's new name and group.
     callback favourite-edited(int, string, string);
+    // The favourite folders used last (context menu) and all of them as a tree under the top (folder dialog).
+    in property <[string]> favourite-recent;
+    in property <[FavouriteNode]> favourite-folders;
+    // Add to favourites → Choose folder…: the place to save and the folder it goes to.
+    in-out property <bool> favourite-pick-visible;
+    in property <string> favourite-pick-place;
+    in-out property <string> favourite-pick-folder;
+    callback favourite-pick-accepted(string);
     // What the status bar says about the selection ("Selected: 2, 1.4 MB"), empty for none.
     in property <string> selection-summary;
     in property <int> file-selected: -1;
@@ -2211,16 +2277,25 @@ export component AppWindow inherits Window {
                 title: @tr("No favourites yet");
                 enabled: false;
             }
-            for f in root.favourites-top: MenuItem {
-                title: f.name;
-                activated => { root.favourite-open(f.index); }
-            }
             for g in root.favourite-groups: Menu {
                 title: g.title;
+                icon: @image-url("icons/menu/folder.svg");
+                for sg in g.subgroups: Menu {
+                    title: sg.title;
+                    icon: @image-url("icons/menu/folder.svg");
+                    for f in sg.items: MenuItem {
+                        title: f.name;
+                        activated => { root.favourite-open(f.index); }
+                    }
+                }
                 for f in g.items: MenuItem {
                     title: f.name;
                     activated => { root.favourite-open(f.index); }
                 }
+            }
+            for f in root.favourites-top: MenuItem {
+                title: f.name;
+                activated => { root.favourite-open(f.index); }
             }
         }
         Menu {
@@ -2709,6 +2784,7 @@ export component AppWindow inherits Window {
                             duplicable: root.tree-duplicate;
                             can-edit: root.can-edit;
                             overlay-folder: root.overlay-folder;
+                            favourite-recent: root.favourite-recent;
                             toggle => { root.tree-toggle(i); }
                             activate => { root.tree-activate(i); }
                             action(a) => { root.tree-action(i, a); }
@@ -3102,6 +3178,7 @@ export component AppWindow inherits Window {
                                         history-mode: root.history-mode;
                                         can-edit: root.can-edit;
                                         overlay-folder: root.overlay-folder;
+                                        favourite-recent: root.favourite-recent;
                                         select => {
                                             list-scope.focus();
                                             root.file-select(i);
@@ -3153,6 +3230,7 @@ export component AppWindow inherits Window {
                                                 history-mode: root.history-mode;
                                                 can-edit: root.can-edit;
                                                 overlay-folder: root.overlay-folder;
+                                                favourite-recent: root.favourite-recent;
                                                 select => {
                                                     list-scope.focus();
                                                     root.file-select(i);
@@ -4017,6 +4095,78 @@ export component AppWindow inherits Window {
             }
         }
         init => { prompt-edit.focus(); }
+    }
+
+    // Add to favourites → Choose folder…
+    if root.favourite-pick-visible: Dialog {
+        title: @tr("Add to favourites");
+        subtitle: root.favourite-pick-place;
+        panel-width: 420px;
+        panel-height: 420px;
+        close => { root.favourite-pick-visible = false; }
+        Text {
+            text: @tr("Pick a folder or type the name of a new one; “/” makes a folder inside another, e.g. Cars / Sports.");
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                for folder in root.favourite-folders: Rectangle {
+                    height: Theme.row-height;
+                    border-radius: Theme.radius-s;
+                    background: folder.group == root.favourite-pick-folder ? Theme.accent-subtle : folder-area.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: folder.group == "" ? @tr("Favourites") : folder.group;
+                    accessible-item-selected: folder.group == root.favourite-pick-folder;
+                    folder-area := TouchArea {
+                        clicked => { root.favourite-pick-folder = folder.group; }
+                        double-clicked => { root.favourite-pick-accepted(folder.group); }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s + folder.depth * 18px;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: folder.group == "" ? @image-url("icons/menu/star.svg") : @image-url("icons/menu/folder.svg");
+                            colorize: Theme.text-muted;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: folder.group == "" ? @tr("Favourites") : folder.title;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-weight: folder.group == "" ? 600 : 400;
+                            color: Theme.text;
+                        }
+                    }
+                }
+            }
+        }
+        folder-edit := LineEdit {
+            text <=> root.favourite-pick-folder;
+            placeholder-text: @tr("Favourites (no folder)");
+            accessible-label: @tr("Folder of the favourite");
+            accepted(text) => { root.favourite-pick-accepted(text); }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.favourite-pick-visible = false; }
+            }
+            Button {
+                text: @tr("Add");
+                primary: true;
+                clicked => { root.favourite-pick-accepted(root.favourite-pick-folder); }
+            }
+        }
+        init => { folder-edit.focus(); }
     }
 
     // Keyboard shortcuts
@@ -8531,17 +8681,38 @@ export component FavouritesWindow inherits Window {
 
     in-out property <int> theme-mode;
     in property <[FavouriteRow]> favourites;
-    // The favourite picked (-1: none) and what its fields say.
+    // The favourites as a tree of their folders.
+    in property <[FavouriteNode]> nodes;
+    // The favourite picked (-1: none), whether it is the first or the last of its folder, and what its fields say.
     in-out property <int> favourite-picked: -1;
-    property <string> favourite-name;
-    property <string> favourite-group;
+    in-out property <bool> picked-first: true;
+    in-out property <bool> picked-last: true;
+    // The folder picked instead ("" none), how many favourites are in it, and whether its removal is asked about.
+    in-out property <string> folder-picked;
+    in-out property <int> folder-count;
+    in-out property <bool> confirm-remove;
+    property <bool> picked: root.favourite-picked >= 0 || root.folder-picked != "";
+    in-out property <string> favourite-name;
+    in-out property <string> favourite-group;
     callback favourite-open(int);
     callback favourite-remove(int);
-    // Moves a favourite one place up (-1) or down (1).
+    // Moves a favourite one place up (-1) or down (1) among those of its folder.
     callback favourite-move(int, int);
     // A favourite's new name and group.
     callback favourite-edited(int, string, string);
+    // A folder's new name and the folder it goes in.
+    callback folder-edited(string, string, string);
+    // Removes a folder: with its favourites, or (`true`) moving them to the folder above.
+    callback folder-remove(string, bool);
     callback close-window();
+
+    function apply() {
+        if root.folder-picked != "" {
+            root.folder-edited(root.folder-picked, root.favourite-name, root.favourite-group);
+        } else {
+            root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group);
+        }
+    }
 
     changed theme-mode => { root.apply-theme(); }
     init => { root.apply-theme(); }
@@ -8554,7 +8725,7 @@ export component FavouritesWindow inherits Window {
         padding: Theme.space-m;
         spacing: Theme.space-m;
         Text {
-            text: @tr("The places saved for this game. Double-click opens one; pick one to change it.");
+            text: @tr("The places saved for this game, in their folders. Double-click opens one; pick a favourite or a folder to rename it, move it to another folder or remove it.");
             color: Theme.text-muted;
             wrap: word-wrap;
         }
@@ -8562,45 +8733,54 @@ export component FavouritesWindow inherits Window {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: start;
-                for f in root.favourites: Rectangle {
+                for n in root.nodes: Rectangle {
                     height: Theme.row-height;
                     border-radius: Theme.radius-s;
-                    background: f.index == root.favourite-picked ? Theme.accent-subtle : fav-area.has-hover ? Theme.hover : transparent;
+                    property <bool> is-picked: n.index >= 0 ? n.index == root.favourite-picked : n.group == root.folder-picked;
+                    background: self.is-picked ? Theme.accent-subtle : fav-area.has-hover ? Theme.hover : transparent;
                     accessible-role: list-item;
-                    accessible-label: f.name + ", " + f.path;
-                    accessible-item-selected: f.index == root.favourite-picked;
+                    accessible-label: n.index < 0 ? @tr("Folder {}, {} favourites", n.group, n.count) : n.title + ", " + n.path;
+                    accessible-item-selected: self.is-picked;
                     fav-area := TouchArea {
                         clicked => {
-                            root.favourite-picked = f.index;
-                            root.favourite-name = f.name;
-                            root.favourite-group = f.group;
+                            root.confirm-remove = false;
+                            root.favourite-picked = n.index;
+                            root.folder-picked = n.index < 0 ? n.group : "";
+                            root.folder-count = n.count;
+                            root.picked-first = n.first;
+                            root.picked-last = n.last;
+                            root.favourite-name = n.title;
+                            root.favourite-group = n.index < 0 ? n.parent : n.group;
                         }
                         double-clicked => {
-                            root.close-window();
-                            root.favourite-open(f.index);
+                            if n.index >= 0 {
+                                root.close-window();
+                                root.favourite-open(n.index);
+                            }
                         }
                     }
                     HorizontalLayout {
-                        padding-left: Theme.space-s;
+                        padding-left: Theme.space-s + n.depth * 18px;
                         padding-right: Theme.space-s;
-                        spacing: Theme.space-m;
+                        spacing: Theme.space-s;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: n.index < 0 ? @image-url("icons/menu/folder.svg") : @image-url("icons/menu/star.svg");
+                            colorize: Theme.text-muted;
+                        }
                         Text {
-                            width: 190px;
-                            text: f.name;
+                            width: max(120px, 230px - n.depth * 18px);
+                            text: n.title;
                             vertical-alignment: center;
                             overflow: elide;
+                            font-weight: n.index < 0 ? 600 : 400;
                             color: Theme.text;
                         }
                         Text {
-                            width: 120px;
-                            text: f.group;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            color: Theme.text-muted;
-                        }
-                        Text {
                             horizontal-stretch: 1;
-                            text: f.path;
+                            text: n.index < 0 ? (n.count == 1 ? @tr("1 favourite") : @tr("{} favourites", n.count)) : n.path;
                             vertical-alignment: center;
                             overflow: elide;
                             color: Theme.text-muted;
@@ -8618,28 +8798,60 @@ export component FavouritesWindow inherits Window {
             }
             LineEdit {
                 horizontal-stretch: 2;
-                enabled: root.favourite-picked >= 0;
+                enabled: root.picked;
                 text <=> root.favourite-name;
-                accessible-label: @tr("Name of the favourite");
-                accepted => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
+                accessible-label: root.folder-picked != "" ? @tr("Name of the folder") : @tr("Name of the favourite");
+                accepted => { root.apply(); }
             }
             Text {
-                text: @tr("Group");
+                text: root.folder-picked != "" ? @tr("Inside") : @tr("Folder");
                 vertical-alignment: center;
                 color: Theme.text-muted;
             }
             LineEdit {
                 horizontal-stretch: 1;
-                enabled: root.favourite-picked >= 0;
+                enabled: root.picked;
                 text <=> root.favourite-group;
-                placeholder-text: @tr("none");
-                accessible-label: @tr("Group of the favourite");
-                accepted => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
+                placeholder-text: @tr("Favourites");
+                accessible-label: @tr("The folder it is in, “/” between nested folders");
+                accepted => { root.apply(); }
             }
             Button {
                 text: @tr("Apply");
-                enabled: root.favourite-picked >= 0;
-                clicked => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
+                enabled: root.picked;
+                clicked => { root.apply(); }
+            }
+        }
+        if root.confirm-remove: HorizontalLayout {
+            spacing: Theme.space-s;
+            Text {
+                horizontal-stretch: 1;
+                text: root.folder-count == 1 ? @tr("Remove the folder “{}” and the favourite in it?", root.folder-picked)
+                    : @tr("Remove the folder “{}” and the {} favourites in it?", root.folder-picked, root.folder-count);
+                vertical-alignment: center;
+                wrap: word-wrap;
+                color: Theme.text;
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.confirm-remove = false; }
+            }
+            Button {
+                text: @tr("Keep the favourites");
+                clicked => {
+                    root.folder-remove(root.folder-picked, true);
+                    root.confirm-remove = false;
+                    root.folder-picked = "";
+                }
+            }
+            Button {
+                text: @tr("Remove all");
+                primary: true;
+                clicked => {
+                    root.folder-remove(root.folder-picked, false);
+                    root.confirm-remove = false;
+                    root.folder-picked = "";
+                }
             }
         }
         HorizontalLayout {
@@ -8655,29 +8867,27 @@ export component FavouritesWindow inherits Window {
             }
             Button {
                 text: @tr("Move up");
-                enabled: root.favourite-picked > 0;
-                clicked => {
-                    root.favourite-move(root.favourite-picked, -1);
-                    root.favourite-picked -= 1;
-                }
+                enabled: root.favourite-picked >= 0 && !root.picked-first;
+                clicked => { root.favourite-move(root.favourite-picked, -1); }
             }
             Button {
                 text: @tr("Move down");
-                enabled: root.favourite-picked >= 0 && root.favourite-picked < root.favourites.length - 1;
-                clicked => {
-                    root.favourite-move(root.favourite-picked, 1);
-                    root.favourite-picked += 1;
-                }
+                enabled: root.favourite-picked >= 0 && !root.picked-last;
+                clicked => { root.favourite-move(root.favourite-picked, 1); }
             }
             Rectangle {
                 horizontal-stretch: 1;
             }
             Button {
-                text: @tr("Remove");
-                enabled: root.favourite-picked >= 0;
+                text: root.folder-picked != "" ? @tr("Remove folder…") : @tr("Remove");
+                enabled: root.picked && !root.confirm-remove;
                 clicked => {
-                    root.favourite-remove(root.favourite-picked);
-                    root.favourite-picked = -1;
+                    if root.folder-picked != "" {
+                        root.confirm-remove = true;
+                    } else {
+                        root.favourite-remove(root.favourite-picked);
+                        root.favourite-picked = -1;
+                    }
                 }
             }
         }

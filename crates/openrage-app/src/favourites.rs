@@ -45,6 +45,19 @@ pub fn clean(text: &str) -> String {
     text.replace(['\t', '\n', '\r'], " ").trim().to_owned()
 }
 
+/// How the folders of a nested group are joined, outermost first: `Cars / Sports`.
+pub const FOLDER_SEPARATOR: &str = " / ";
+
+/// A group as it is kept: its folders cleaned and joined with `FOLDER_SEPARATOR`; `/` separates them when typed.
+pub fn clean_group(group: &str) -> String {
+    folders(&clean(group)).join(FOLDER_SEPARATOR)
+}
+
+/// The folders of a group, outermost first (none for the top).
+pub fn folders(group: &str) -> Vec<&str> {
+    group.split('/').map(str::trim).filter(|f| !f.is_empty()).collect()
+}
+
 /// The name a place gets when it is saved: its last part, or the game's name for the game folder itself.
 pub fn default_name(path: &str, game: &str) -> String {
     match path.trim_end_matches('/').rsplit('/').next() {
@@ -96,16 +109,51 @@ pub fn add(all: &mut Vec<Favourite>, game: &Path, place: Place, game_name: &str)
     true
 }
 
-/// Moves the game's favourite number `index` one place up (`delta` -1) or down (1) among the game's own.
-/// `false` at either end.
-pub fn shift(all: &mut [Favourite], game: &Path, index: usize, delta: i32) -> bool {
-    let own = of_game(all, game);
-    let target = index as i64 + i64::from(delta.signum());
-    let (Some(&from), Some(&to)) = (own.get(index), usize::try_from(target).ok().and_then(|t| own.get(t))) else {
+/// Whether `group` is `folder` or a folder inside it.
+pub fn in_folder(group: &str, folder: &str) -> bool {
+    group == folder || group.strip_prefix(folder).is_some_and(|rest| rest.starts_with(FOLDER_SEPARATOR))
+}
+
+/// Gives folder `from` of `game`, with the folders in it, the path `to` (typed: cleaned first): renames it, moves
+/// it into another folder, or merges it with one that is there already; "" moves what is in it to the top.
+/// `false` if nothing changed or it would go into itself.
+pub fn move_folder(all: &mut [Favourite], game: &Path, from: &str, to: &str) -> bool {
+    let to = clean_group(to);
+    if from.is_empty() || to == from || in_folder(&to, from) {
         return false;
-    };
-    all.swap(from, to);
-    true
+    }
+    let mut changed = false;
+    for f in all.iter_mut().filter(|f| f.game == game && in_folder(&f.group, from)) {
+        let rest = &f.group[from.len()..];
+        f.group =
+            if to.is_empty() { rest.trim_start_matches(FOLDER_SEPARATOR).to_owned() } else { format!("{to}{rest}") };
+        changed = true;
+    }
+    changed
+}
+
+/// Removes folder `folder` of `game` with everything in it; how many favourites went.
+pub fn remove_folder(all: &mut Vec<Favourite>, game: &Path, folder: &str) -> usize {
+    let before = all.len();
+    all.retain(|f| f.game != game || folder.is_empty() || !in_folder(&f.group, folder));
+    before - all.len()
+}
+
+/// The folder that holds `folder` ("" for the top).
+pub fn parent_folder(folder: &str) -> String {
+    let parts = folders(folder);
+    parts[..parts.len().saturating_sub(1)].join(FOLDER_SEPARATOR)
+}
+
+/// Moves the game's favourite number `index` one place up (`delta` -1) or down (1) among those of its folder.
+/// Its new number, `None` at either end of the folder.
+pub fn shift(all: &mut [Favourite], game: &Path, index: usize, delta: i32) -> Option<usize> {
+    let own = of_game(all, game);
+    let &from = own.get(index)?;
+    let same = |n: &usize| all[own[*n]].group == all[from].group;
+    let target = if delta < 0 { (0..index).rev().find(same) } else { (index + 1..own.len()).find(same) }?;
+    all.swap(from, own[target]);
+    Some(target)
 }
 
 /// The parts of a Windows or Unix path.
@@ -327,16 +375,62 @@ mod tests {
     }
 
     #[test]
-    fn moving_a_favourite_swaps_it_with_its_neighbour_of_the_same_game() {
+    fn moving_a_favourite_swaps_it_with_its_neighbour_of_the_same_game_and_folder() {
         let mut all = vec![fav("/a", "", "one", "1"), fav("/b", "", "other", "x"), fav("/a", "", "two", "2")];
         assert_eq!(parts("C:\\a/b\\"), ["C:", "a", "b"]);
         let game = Path::new("/a");
-        assert!(shift(&mut all, game, 0, 1));
+        assert_eq!(shift(&mut all, game, 0, 1), Some(1));
         assert_eq!((all[0].name.as_str(), all[1].name.as_str(), all[2].name.as_str()), ("two", "other", "one"));
-        assert!(shift(&mut all, game, 1, -1));
+        assert_eq!(shift(&mut all, game, 1, -1), Some(0));
         assert_eq!(all[0].name, "one");
-        assert!(!shift(&mut all, game, 0, -1), "already the first");
-        assert!(!shift(&mut all, game, 1, 1), "already the last");
-        assert!(!shift(&mut all, game, 5, 1), "no such favourite");
+        assert_eq!(shift(&mut all, game, 0, -1), None, "already the first");
+        assert_eq!(shift(&mut all, game, 1, 1), None, "already the last");
+        assert_eq!(shift(&mut all, game, 5, 1), None, "no such favourite");
+
+        let mut all = vec![fav("/a", "Cars", "c1", "1"), fav("/a", "", "top", "2"), fav("/a", "Cars", "c2", "3")];
+        assert_eq!(shift(&mut all, game, 0, 1), Some(2), "over the one of another folder");
+        assert_eq!((all[0].name.as_str(), all[1].name.as_str(), all[2].name.as_str()), ("c2", "top", "c1"));
+        assert_eq!(shift(&mut all, game, 1, 1), None, "the only one at the top");
+    }
+
+    #[test]
+    fn nested_folders_are_kept_joined_with_a_slash() {
+        assert_eq!(clean_group(" Cars/ Sports /\tFast "), "Cars / Sports / Fast");
+        assert_eq!(clean_group("Cars / Sports"), "Cars / Sports");
+        assert_eq!(clean_group(" / "), "");
+        assert_eq!(folders("Cars / Sports"), ["Cars", "Sports"]);
+        assert!(folders("").is_empty());
+    }
+
+    #[test]
+    fn a_folder_is_renamed_moved_and_removed_with_what_is_in_it() {
+        let game = Path::new("/a");
+        let mut all = vec![
+            fav("/a", "Cars", "c", "1"),
+            fav("/a", "Cars / Sports", "s", "2"),
+            fav("/a", "Carsten", "other", "3"),
+            fav("/b", "Cars", "elsewhere", "4"),
+            fav("/a", "", "top", "5"),
+        ];
+        let groups = |all: &[Favourite]| all.iter().map(|f| f.group.clone()).collect::<Vec<_>>();
+        assert!(move_folder(&mut all, game, "Cars", "Autos"));
+        assert_eq!(groups(&all), ["Autos", "Autos / Sports", "Carsten", "Cars", ""], "only that folder of that game");
+        assert!(move_folder(&mut all, game, "Autos / Sports", "Fast/Sports"));
+        assert_eq!(groups(&all)[1], "Fast / Sports");
+        assert!(!move_folder(&mut all, game, "Fast", "Fast / Sports / Inner"), "not into itself");
+        assert!(!move_folder(&mut all, game, "Autos", "Autos"));
+        assert!(!move_folder(&mut all, game, "", "Somewhere"), "the top is no folder");
+        assert!(move_folder(&mut all, game, "Fast", ""));
+        assert_eq!(groups(&all)[1], "Sports", "what was in it moves to the top");
+
+        assert_eq!(remove_folder(&mut all, game, "Autos"), 1);
+        assert_eq!(remove_folder(&mut all, game, "Cars"), 0, "the other game's");
+        assert_eq!(remove_folder(&mut all, game, ""), 0);
+        assert_eq!(groups(&all), ["Sports", "Carsten", "Cars", ""]);
+        assert_eq!(
+            (parent_folder("A / B / C"), parent_folder("A"), parent_folder("")),
+            ("A / B".into(), "".into(), "".into())
+        );
+        assert!(in_folder("A / B", "A") && in_folder("A", "A") && !in_folder("AB", "A"));
     }
 }
