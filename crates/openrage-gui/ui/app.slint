@@ -1776,6 +1776,8 @@ export component AppWindow inherits Window {
     callback setup-download-magic();
     /// The question before downloading CodeWalker's key blob is shown.
     in-out property <bool> setup-magic-ask;
+    /// The game needs a key blob and none was given: once downloaded, the setup goes on with it.
+    in-out property <bool> setup-magic-needed;
     callback setup-pick-detected(string);
     /// The detected install that matches the game directory ("" if none).
     in-out property <string> setup-detected-value;
