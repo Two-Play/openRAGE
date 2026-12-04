@@ -215,6 +215,28 @@ export struct PluginRow {
     removable: bool,
 }
 
+// A line of the file list: the heading of group `header` (-1: none) or row `row`.
+export struct ListLine {
+    header: int,
+    row: int,
+}
+
+// A line of the icon view: the heading of group `header` (-1: none) or `count` tiles from row `start`.
+export struct TileLine {
+    header: int,
+    start: int,
+    count: int,
+    // How many headings stand above this line (the others are lines of tiles).
+    headers-before: int,
+}
+
+// A group of the file list (View → Group by).
+export struct FileGroup {
+    title: string,
+    count: int,
+    collapsed: bool,
+}
+
 export struct FileRow {
     // Mod status: 0 none, 1 added/new, 2 changed, 3 contains mods, 4 removed.
     mark: int,
@@ -433,6 +455,46 @@ component TreeItem inherits Rectangle {
                 icon: @image-url("icons/menu/copy.svg");
                 activated => { root.action("copy-path"); }
             }
+        }
+    }
+}
+
+// The heading of a group of files: click folds the group away or shows it again.
+component GroupHeader inherits Rectangle {
+    in property <FileGroup> group;
+    callback toggle();
+    height: Theme.row-height;
+    accessible-role: button;
+    accessible-label: group.collapsed ? @tr("{} ({}), folded", group.title, group.count) : @tr("{} ({})", group.title, group.count);
+    accessible-action-default => { root.toggle(); }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        Text {
+            text: group.title + " (" + group.count + ")";
+            vertical-alignment: center;
+            font-weight: 600;
+            color: area.has-hover ? Theme.text : Theme.accent;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+        }
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            source: group.collapsed ? @image-url("icons/chevron-right.svg") : @image-url("icons/chevron-down.svg");
+            colorize: area.has-hover ? Theme.text : Theme.text-muted;
         }
     }
 }
@@ -1181,6 +1243,23 @@ export component AppWindow inherits Window {
 
     // File list
     in property <[FileRow]> files;
+    // The file list as lines (headings of groups and rows), for the list and for the icon view.
+    in property <[ListLine]> list-lines;
+    in property <[TileLine]> tile-lines;
+    in property <[FileGroup]> file-groups;
+    // View → Group by (saved as `group_by`): 0 none, 1 file type, 2 category.
+    in property <int> group-by;
+    callback group-by-chosen(int);
+    callback group-toggled(int);
+    // Folds every group away (true) or shows them all.
+    callback groups-fold(bool);
+    // The icon view is now this many tiles wide.
+    callback tile-layout(int);
+    // The line of the list / of the icon view that shows a row.
+    callback list-line-of(int) -> int;
+    callback tile-line-of(int) -> int;
+    // What the status bar says about the selection ("Selected: 2, 1.4 MB"), empty for none.
+    in property <string> selection-summary;
     in property <int> file-selected: -1;
     in property <int> sort-column: 0;
     in property <bool> sort-descending: false;
@@ -1497,8 +1576,9 @@ export component AppWindow inherits Window {
     property <length> tile-icon: round((root.view-mode == 2 ? 72px : 40px) * Theme.text-scale / 1px) * 1px;
     property <length> tile-width: round((root.view-mode == 2 ? 136px : 100px) * Theme.text-scale / 1px) * 1px;
     property <length> tile-height: root.tile-icon + Theme.font-body * 2.8 + Theme.font-small * 1.5 + 6 * Theme.space-xs;
-    property <int> per-line: root.view-mode == 0 ? 1 : max(1, floor((list-box.width - 16px) / root.tile-width));
+    out property <int> per-line: root.view-mode == 0 ? 1 : max(1, floor((list-box.width - 16px) / root.tile-width));
     property <length> line-height: root.view-mode == 0 ? Theme.row-height : root.tile-height;
+    changed per-line => { root.tile-layout(root.per-line); }
     callback plugin-toggled(string, bool);
     callback open-plugin-folder();
     callback reload-plugins();
@@ -1608,21 +1688,27 @@ export component AppWindow inherits Window {
             return;
         }
         // One row of context stays visible above and below the selection.
-        if (max(0, i - 1) * Theme.row-height < -list.content-y) {
-            list.content-y = -max(0, i - 1) * Theme.row-height;
-        } else if ((i + 2) * Theme.row-height > list.visible-height - list.content-y) {
-            list.content-y = min(0, list.visible-height - min(i + 2, root.files.length) * Theme.row-height);
+        let n = root.list-line-of(i);
+        if (max(0, n - 1) * Theme.row-height < -list.content-y) {
+            list.content-y = -max(0, n - 1) * Theme.row-height;
+        } else if ((n + 2) * Theme.row-height > list.visible-height - list.content-y) {
+            list.content-y = min(0, list.visible-height - min(n + 2, root.list-lines.length) * Theme.row-height);
         }
     }
 
     // The same for the icon view: scrolls to the line of tile `i`.
     function reveal-tile(i: int) {
-        let line = floor(i / root.per-line);
-        let lines = ceil(root.files.length / root.per-line);
-        if (line * root.tile-height < -grid.content-y) {
-            grid.content-y = -line * root.tile-height;
-        } else if ((line + 1) * root.tile-height > grid.visible-height - grid.content-y) {
-            grid.content-y = min(0, grid.visible-height - min(line + 1, lines) * root.tile-height);
+        let line = root.tile-line-of(i);
+        if (line < 0 || line >= root.tile-lines.length) {
+            return;
+        }
+        // Headings are as high as a row of the list, the other lines as high as a tile.
+        let headers = root.tile-lines[line].headers-before;
+        let top = headers * Theme.row-height + (line - headers) * root.tile-height;
+        if (top < -grid.content-y) {
+            grid.content-y = -top;
+        } else if (top + root.tile-height > grid.visible-height - grid.content-y) {
+            grid.content-y = min(0, grid.visible-height - top - root.tile-height);
         }
     }
 
@@ -1882,6 +1968,32 @@ export component AppWindow inherits Window {
                 icon: @image-url("icons/menu/view-large.svg");
                 shortcut: @keys(Control + "3");
                 activated => { root.set-view(2); }
+            }
+            Menu {
+                title: @tr("Group by");
+                MenuItem {
+                    title: (root.group-by == 1 ? "✓ " : "") + @tr("File type");
+                    activated => { root.group-by-chosen(1); }
+                }
+                MenuItem {
+                    title: (root.group-by == 2 ? "✓ " : "") + @tr("Category");
+                    activated => { root.group-by-chosen(2); }
+                }
+                MenuItem {
+                    title: (root.group-by == 0 ? "✓ " : "") + @tr("Nothing");
+                    activated => { root.group-by-chosen(0); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Fold all groups");
+                    enabled: root.file-groups.length > 0;
+                    activated => { root.groups-fold(true); }
+                }
+                MenuItem {
+                    title: @tr("Show all groups");
+                    enabled: root.file-groups.length > 0;
+                    activated => { root.groups-fold(false); }
+                }
             }
             Menu {
                 title: @tr("File icons");
@@ -2258,6 +2370,96 @@ export component AppWindow inherits Window {
             background: Theme.border;
         }
 
+        // Action bar: what the Edit menu offers for the folder and the selection, as icons.
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: 2px;
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                spacing: 2px;
+                alignment: start;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/new-folder.svg");
+                    label: @tr("New folder…");
+                    enabled: root.archive-mode && root.can-edit;
+                    clicked => { root.archive-new-folder(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/import.svg");
+                    label: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
+                    enabled: (root.archive-mode || root.texture-mode) && root.can-edit;
+                    clicked => { if (root.texture-mode) { root.texture-add(); } else { root.archive-import(); } }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/replace.svg");
+                    label: @tr("Replace…");
+                    enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                    clicked => { root.replace-selected(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/rename.svg");
+                    label: @tr("Rename… (F2)");
+                    enabled: root.archive-mode && root.entry-selected && root.can-edit;
+                    clicked => { root.archive-rename(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/trash.svg");
+                    label: root.texture-mode ? @tr("Remove texture") : @tr("Delete (Del)");
+                    enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                    clicked => { root.delete-selected(); }
+                }
+                VSeparator { }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/extract.svg");
+                    label: @tr("Extract…");
+                    enabled: root.can-extract && !root.busy;
+                    clicked => { root.extract-selected(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/open.svg");
+                    label: @tr("Open in viewer");
+                    enabled: root.can-view;
+                    clicked => { root.open-viewer(); }
+                }
+                VSeparator { }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/undo.svg");
+                    label: root.can-undo ? @tr("Undo: {}", root.undo-label) : @tr("Undo");
+                    enabled: root.can-undo && root.can-edit;
+                    clicked => { root.undo(); }
+                }
+                VSeparator { }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/chevron-right.svg");
+                    label: @tr("Fold all groups");
+                    enabled: root.file-groups.length > 0;
+                    clicked => { root.groups-fold(true); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/chevron-down.svg");
+                    label: @tr("Show all groups");
+                    enabled: root.file-groups.length > 0;
+                    clicked => { root.groups-fold(false); }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+
         if root.edit-mode: EditModeStrip {
             folder: root.overlay-folder;
             in-game: root.write-in-game;
@@ -2513,36 +2715,6 @@ export component AppWindow inherits Window {
                         enabled: root.can-edit;
                         clicked => { root.archive-import(); }
                     }
-                    if root.edit-mode: IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/new-folder.svg");
-                        label: @tr("New folder… (Ctrl+Shift+N)");
-                        enabled: root.can-edit;
-                        clicked => { root.archive-new-folder(); }
-                    }
-                    if root.edit-mode: IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/replace.svg");
-                        label: @tr("Replace…");
-                        enabled: root.entry-selected && root.can-edit;
-                        clicked => { root.archive-replace(); }
-                    }
-                    if root.edit-mode: IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/rename.svg");
-                        label: @tr("Rename… (F2)");
-                        enabled: root.entry-selected && root.can-edit;
-                        clicked => { root.archive-rename(); }
-                    }
-                    if root.edit-mode: VSeparator { }
-                    if root.edit-mode: IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/trash.svg");
-                        tint: Theme.danger;
-                        label: @tr("Delete (Del)");
-                        enabled: root.entry-selected && root.can-edit;
-                        clicked => { root.archive-delete(); }
-                    }
                 }
                 if root.texture-mode && root.textures-locked: ContextBar {
                     title: root.textures-game != "" ? @tr("{} textures", root.textures-game) : @tr("Particle textures");
@@ -2582,22 +2754,6 @@ export component AppWindow inherits Window {
                         primary: true;
                         enabled: root.can-edit;
                         clicked => { root.texture-add(); }
-                    }
-                    if root.edit-mode: IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/replace.svg");
-                        label: @tr("Replace…");
-                        enabled: root.texture-selected && root.can-edit;
-                        clicked => { root.texture-replace(); }
-                    }
-                    if root.edit-mode: VSeparator { }
-                    if root.edit-mode: IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/trash.svg");
-                        tint: Theme.danger;
-                        label: @tr("Remove (Del)");
-                        enabled: root.texture-selected && root.can-edit;
-                        clicked => { root.texture-remove(); }
                     }
                 }
                 if root.audio-mode-folder: ContextBar {
@@ -2761,14 +2917,24 @@ export component AppWindow inherits Window {
                                 }
                                 list := ListView {
                                     visible: root.view-mode == 0;
-                                    for row[i] in root.files: FileItem {
-                                        item: row;
+                                    for line in root.list-lines: Rectangle {
+                                        height: Theme.row-height;
+                                        property <int> i: line.row;
+                                        property <FileRow> file: root.files[max(0, line.row)];
+                                        if line.header >= 0: GroupHeader {
+                                            width: 100%;
+                                            group: root.file-groups[line.header];
+                                            toggle => { root.group-toggled(line.header); }
+                                        }
+                                        if line.header < 0: FileItem {
+                                        width: 100%;
+                                        item: file;
                                         wide-kind: root.search-mode;
                                         kind-width: root.search-mode ? root.col-location-width : root.col-kind-width;
                                         size-width: root.col-size-width;
                                         info-width: root.col-info-width;
                                         odd: Math.mod(i, 2) == 1;
-                                        selected: root.marked-count > 0 ? row.marked : i == root.file-selected;
+                                        selected: root.marked-count > 0 ? file.marked : i == root.file-selected;
                                         marked-count: root.marked-count;
                                         marked-textures: root.marked-textures;
                                         marked-xml: root.marked-xml;
@@ -2792,18 +2958,26 @@ export component AppWindow inherits Window {
                                             list-scope.focus();
                                             root.row-action(i, a);
                                         }
+                                        }
                                     }
                                 }
                                 // Icon view: lines of tiles (a ListView, so only the visible lines exist).
                                 grid := ListView {
                                     visible: root.view-mode != 0;
-                                    for line in root.view-mode == 0 ? 0 : ceil(root.files.length / root.per-line): HorizontalLayout {
+                                    for line in root.tile-lines: Rectangle {
+                                        height: line.header >= 0 ? Theme.row-height : root.tile-height;
+                                        if line.header >= 0: GroupHeader {
+                                            width: 100%;
+                                            group: root.file-groups[line.header];
+                                            toggle => { root.group-toggled(line.header); }
+                                        }
+                                        if line.header < 0 && root.view-mode != 0: HorizontalLayout {
                                         padding-left: Theme.space-xs;
                                         alignment: start;
-                                        for c in root.per-line: Rectangle {
+                                        for c in line.count: Rectangle {
                                             width: root.tile-width;
                                             height: root.tile-height;
-                                            property <int> i: line * root.per-line + c;
+                                            property <int> i: line.start + c;
                                             if i < root.files.length: FileItem {
                                                 x: 2px;
                                                 y: 2px;
@@ -2836,6 +3010,7 @@ export component AppWindow inherits Window {
                                                     root.row-action(i, a);
                                                 }
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -3395,6 +3570,20 @@ export component AppWindow inherits Window {
                 padding-right: Theme.space-m;
                 spacing: Theme.space-m;
                 height: 30px;
+                Text {
+                    text: @tr("{} items shown", root.files.length);
+                    font-size: Theme.font-small;
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+                if root.selection-summary != "": VSeparator { }
+                if root.selection-summary != "": Text {
+                    text: root.selection-summary;
+                    font-size: Theme.font-small;
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+                VSeparator { }
                 Text {
                     horizontal-stretch: 1;
                     text: root.status;
@@ -4163,6 +4352,30 @@ export component AppWindow inherits Window {
                                 text: @tr("Large icons");
                                 primary: root.view-mode == 2;
                                 clicked => { root.set-view(2); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("Group by");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("File type");
+                                primary: root.group-by == 1;
+                                clicked => { root.group-by-chosen(1); }
+                            }
+                            Button {
+                                text: @tr("Category");
+                                primary: root.group-by == 2;
+                                clicked => { root.group-by-chosen(2); }
+                            }
+                            Button {
+                                text: @tr("Nothing");
+                                primary: root.group-by == 0;
+                                clicked => { root.group-by-chosen(0); }
                             }
                         }
                         HorizontalLayout {

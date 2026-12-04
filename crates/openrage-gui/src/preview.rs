@@ -109,6 +109,7 @@ enum SpecialPreview {
 pub(crate) fn select_row(ui: &AppWindow, row: usize) {
     marks::drop_marks(ui);
     let Some(sel) = with_app(|a| select_state(a, row)) else { return };
+    groups::show_selection(ui);
     mark_selected(ui, row, &sel.item);
     let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item) };
     set_info(ui, &sel.item.name, &sel.vpath, &info, badges::icon(&sel.item.name, sel.item.kind));

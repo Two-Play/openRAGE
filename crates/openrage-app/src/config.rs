@@ -31,6 +31,8 @@ pub struct Config {
     pub file_view: Option<String>,
     /// GUI file icons: `colour` (default) or `line`.
     pub icon_style: Option<String>,
+    /// GUI file list groups: `type` (default), `category` or `none`.
+    pub group_by: Option<String>,
     /// Enabled plugins with the permissions the user granted them:
     /// `(id, "perm+perm")` (see `crate::plugins`).
     pub plugins: Vec<(String, String)>,
@@ -111,6 +113,7 @@ impl Config {
         opt_line(&mut text, "text_size", self.text_size);
         opt_line(&mut text, "file_view", self.file_view.as_deref());
         opt_line(&mut text, "icon_style", self.icon_style.as_deref());
+        opt_line(&mut text, "group_by", self.group_by.as_deref());
         opt_line(&mut text, "keep_originals", self.keep_originals);
         opt_line(&mut text, "x11_for_drops", self.x11_for_drops);
         opt_line(&mut text, "gta6_names", self.gta6_names.as_deref().map(Path::display));
@@ -143,6 +146,7 @@ const KEYS: &[(&str, Setter)] = &[
     ("text_size", |c, v| c.text_size = v.parse().ok()),
     ("file_view", |c, v| c.file_view = Some(v.to_owned())),
     ("icon_style", |c, v| c.icon_style = Some(v.to_owned())),
+    ("group_by", |c, v| c.group_by = Some(v.to_owned())),
     ("write_in_game", |c, v| c.write_in_game.push(PathBuf::from(v))),
     ("keep_originals", |c, v| c.keep_originals = Some(v == "true")),
     ("x11_for_drops", |c, v| c.x11_for_drops = Some(v == "true")),
@@ -211,7 +215,7 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
-             history_window=true\ntext_size=125\nfile_view=icons\nicon_style=line\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
+             history_window=true\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
              update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
@@ -225,6 +229,7 @@ mod tests {
             (Some(true), Some(125), Some("icons"))
         );
         assert_eq!(cfg.icon_style.as_deref(), Some("line"));
+        assert_eq!(cfg.group_by.as_deref(), Some("category"));
         assert_eq!(cfg.write_in_game, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.keep_originals, Some(false));
         assert_eq!(cfg.viewer_grid, Some(false));
@@ -253,7 +258,7 @@ mod tests {
     fn settings_are_written_in_a_fixed_order_and_read_back() {
         let text = "game_dir=/g/one\ngame=/g/two\ngame=/g/one\ndefault_game=/g/two\nmagic_path=/k/magic.dat\n\
                     theme=dark\naccent=#ff8800\nhistory_window=true\nviewer_grid=false\ntext_size=125\n\
-                    file_view=icons\nicon_style=line\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
+                    file_view=icons\nicon_style=line\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
                     write_in_game=/g/two\nasi_hint_off=/g/two\nupdate_check=false\n\
                     update_prereleases=true\nupdate_skip=v0.8.0\nplugin=strings:read-game+write-mods\nplugin=bare:\n";
         assert_eq!(Config::parse(text).to_text(), text);

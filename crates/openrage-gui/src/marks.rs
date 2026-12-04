@@ -172,6 +172,7 @@ fn shown(a: &App) -> Shown {
 /// Shows the marks in the file list; `announce` also says how many there are.
 pub(crate) fn show(ui: &AppWindow, announce: bool) {
     let shown = with_app(|a| shown(a));
+    groups::show_selection(ui);
     if shown.count == 0 && ui.get_marked_count() == 0 && !announce {
         return; // nothing was marked and nothing is: the rows are as they should be
     }

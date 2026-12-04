@@ -334,6 +334,20 @@ fn wire_list(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
+    ui.on_group_toggled(move |group| with_ui(&w, |ui| groups::toggle(ui, group)));
+    let w = ui.as_weak();
+    ui.on_groups_fold(move |fold| with_ui(&w, |ui| groups::fold_all(ui, fold)));
+    let w = ui.as_weak();
+    ui.on_group_by_chosen(move |by| with_ui(&w, |ui| groups::choose(ui, by)));
+    let w = ui.as_weak();
+    ui.on_tile_layout(move |per_line| with_ui(&w, |ui| groups::lay_out_tiles(ui, per_line)));
+    ui.on_list_line_of(|row| with_app(|a| groups::list_line_of(&a.groups, row.max(0) as usize)) as i32);
+    let w = ui.as_weak();
+    ui.on_tile_line_of(move |row| {
+        let per_line = w.upgrade().map_or(1, |ui| ui.get_per_line().max(1)) as usize;
+        with_app(|a| groups::tile_line_of(&a.groups, row.max(0) as usize, per_line)) as i32
+    });
+    let w = ui.as_weak();
     ui.on_filter_edited(move |text| {
         with_ui(&w, |ui| {
             with_app(|a| a.filter = text.to_string());

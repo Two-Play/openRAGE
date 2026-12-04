@@ -352,6 +352,13 @@ const ICON_GROUPS: &[(&str, &str, &str, &str)] = &[
     ("file", "a.bin", "Other file", "Other files; plugins can add types with their own icons"),
 ];
 
+/// The category a file belongs to: the name of its icon's group ("Folder" for every folder).
+pub(crate) fn category(name: &str, kind: ItemKind) -> &'static str {
+    let icon = badges::icon(name, kind).0;
+    let icon = if icon.starts_with("folder") { "folder" } else { icon };
+    ICON_GROUPS.iter().find(|g| g.0 == icon).map_or("Other file", |g| g.2)
+}
+
 fn icon_lines() -> Vec<Line> {
     let container = Line {
         icon: "texture",

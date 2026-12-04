@@ -25,6 +25,7 @@ mod file_manager;
 mod fly;
 mod gpu;
 mod grid;
+mod groups;
 mod history;
 mod legend;
 mod marks;
@@ -114,6 +115,10 @@ struct App {
     sort_column: i32,
     sort_descending: bool,
     filter: String,
+    /// What the file list is grouped by, the groups on show and the headings folded away.
+    group_by: groups::GroupBy,
+    groups: Vec<groups::Group>,
+    folded_groups: std::collections::HashSet<String>,
     tree: Tree,
     history: History,
     preview_generation: Arc<AtomicU64>,
@@ -274,6 +279,9 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         sort_column: 0,
         sort_descending: false,
         filter: String::new(),
+        group_by: groups::GroupBy::None,
+        groups: Vec::new(),
+        folded_groups: std::collections::HashSet::new(),
         tree: Tree::default(),
         history: History::default(),
         preview_generation: Arc::new(AtomicU64::new(0)),
@@ -317,6 +325,8 @@ fn apply_settings(ui: &AppWindow) {
     accent::set_colour_icons(with_app(|a| accent::colour_icons(a.cfg.icon_style.as_deref())));
     accent::apply(ui);
     ui.set_view_mode(with_app(|a| view_mode(a.cfg.file_view.as_deref())));
+    with_app(|a| a.group_by = groups::GroupBy::from_setting(a.cfg.group_by.as_deref()));
+    ui.set_group_by(with_app(|a| a.group_by.index()));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));
     ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     ui.set_x11_offered(backend::offers_x11());
