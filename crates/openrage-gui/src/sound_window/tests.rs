@@ -139,3 +139,14 @@ fn export_writes_one_wav_per_track() {
     assert!(msg.starts_with("Saved 1 WAV file(s)"), "{msg}");
     assert!(out.path().join("sounds_00000007.wav").is_file());
 }
+
+#[test]
+fn toggling_pauses_and_resumes_a_running_sound_and_waits_for_one_still_decoding() {
+    assert!(State::default().toggle().is_none(), "nothing decoded yet");
+    let mut s = State { pcm: Some(silence(10)), ..State::default() };
+    s.output = Some(audio::Output::silent(silence(10), Duration::ZERO));
+    assert_eq!(s.toggle(), Some(Ok(())));
+    assert!(!s.output.as_ref().expect("an output").is_playing());
+    assert_eq!(s.toggle(), Some(Ok(())));
+    assert!(s.output.as_ref().expect("an output").is_playing());
+}

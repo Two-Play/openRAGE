@@ -57,6 +57,30 @@ impl State {
         self.running().map_or(self.start, |o| o.position().as_secs_f32()).min(self.total())
     }
 
+    /// Pauses a playing sound, resumes a paused one (from the start at its end) or starts it anew;
+    /// `None` while the sound is not decoded yet.
+    fn toggle(&mut self) -> Option<Result<(), String>> {
+        let pcm = self.pcm.clone()?;
+        let end = self.total() - SOUND_END_MARGIN;
+        if let Some(o) = self.running() {
+            if o.is_playing() {
+                o.pause();
+            } else {
+                if o.position().as_secs_f32() >= end {
+                    o.seek(Duration::ZERO);
+                }
+                o.resume();
+            }
+            return Some(Ok(()));
+        }
+        let start = if self.start >= end { 0.0 } else { self.start };
+        let output = audio::Output::play(pcm, Duration::from_secs_f32(start)).map_err(|e| e.to_string());
+        Some(output.map(|o| {
+            o.set_volume(VOLUME.with(Cell::get));
+            self.output = Some(o);
+        }))
+    }
+
     fn seek(&mut self, secs: f32) {
         let secs = secs.clamp(0.0, self.total());
         match self.running() {
@@ -245,36 +269,8 @@ fn toggle(win: &SoundWindow, state: &Shared) {
         play_track(win, state, picked);
         return;
     }
-    let failed_to_play = {
-        let mut s = state.borrow_mut();
-        let Some(pcm) = s.pcm.clone() else { return };
-        let end = s.total() - SOUND_END_MARGIN;
-        match s.running() {
-            Some(o) if o.is_playing() => {
-                o.pause();
-                None
-            }
-            Some(o) => {
-                if o.position().as_secs_f32() >= end {
-                    o.seek(Duration::ZERO);
-                }
-                o.resume();
-                None
-            }
-            None => {
-                let start = if s.start >= end { 0.0 } else { s.start };
-                match audio::Output::play(pcm, Duration::from_secs_f32(start)) {
-                    Ok(o) => {
-                        o.set_volume(VOLUME.with(Cell::get));
-                        s.output = Some(o);
-                        None
-                    }
-                    Err(e) => Some(e.to_string()),
-                }
-            }
-        }
-    };
-    if let Some(e) = failed_to_play {
+    let Some(played) = state.borrow_mut().toggle() else { return };
+    if let Err(e) = played {
         win.set_status(failed(format!("Cannot play audio: {e}")).into());
         return;
     }
