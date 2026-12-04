@@ -2815,6 +2815,10 @@ export component AppWindow inherits Window {
                                 grid := ListView {
                                     visible: root.view-mode != 0;
                                     for line in root.view-mode == 0 ? 0 : ceil(root.files.length / root.per-line): HorizontalLayout {
+                                        // Given, not taken from the tiles: they exist only a pass after their
+                                        // line, and a line without height made the ListView fetch lines again and
+                                        // again at the end of the list ("long callback/instantiation chain").
+                                        height: root.tile-height;
                                         padding-left: Theme.space-xs;
                                         alignment: start;
                                         for c in root.per-line: Rectangle {
