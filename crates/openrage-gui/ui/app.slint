@@ -113,6 +113,16 @@ component InfoValue inherits TextInput {
     read-only: true;
     single-line: false;
     wrap: char-wrap;
+    text-cursor-width: 0px;
+    selection-background-color: Theme.accent.with-alpha(0.35);
+    selection-foreground-color: self.color;
+}
+
+// Text that can be selected with the mouse and copied (Ctrl+C) without a text cursor: messages, logs, errors.
+// One line unless `single-line` is false; a line too long for it is cut off (its window shows the rest).
+component CopyText inherits TextInput {
+    read-only: true;
+    text-cursor-width: 0px;
     selection-background-color: Theme.accent.with-alpha(0.35);
     selection-foreground-color: self.color;
 }
@@ -3765,9 +3775,10 @@ export component AppWindow inherits Window {
                     if !root.has-image && root.preview-text != "": ScrollView {
                         content-width: max(self.visible-width, preview.preferred-width + 16px);
                         content-height: max(self.visible-height, preview.preferred-height + 16px);
-                        preview := Text {
+                        preview := CopyText {
                             x: 8px;
                             y: 8px;
+                            single-line: false;
                             text: root.preview-text;
                             font-family: root.mono-font;
                             font-size: 12px * Theme.text-scale;
@@ -3971,15 +3982,18 @@ export component AppWindow inherits Window {
                     color: Theme.text-muted;
                 }
                 VSeparator { }
-                Text {
+                Rectangle {
                     horizontal-stretch: 1;
-                    text: root.status;
-                    font-size: Theme.font-small;
-                    vertical-alignment: center;
-                    overflow: elide;
-                    color: root.status-is-error ? Theme.danger : Theme.text-muted;
-                    accessible-role: text;
-                    accessible-label: root.status-is-error ? @tr("Error: {}", root.status) : root.status;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                        color: root.status-is-error ? Theme.danger : Theme.text-muted;
+                        accessible-label: root.status-is-error ? @tr("Error: {}", root.status) : root.status;
+                    }
                     Tooltip {
                         text: @markdown("\{root.status}");
                     }
@@ -4729,10 +4743,12 @@ export component AppWindow inherits Window {
             clip: true;
             background: Theme.surface-raised;
             border-radius: Theme.radius;
-            Text {
+            CopyText {
                 x: 8px;
                 y: 8px;
                 width: parent.width - 16px;
+                height: parent.height - 16px;
+                single-line: false;
                 text: root.setup-log;
                 wrap: word-wrap;
                 font-family: root.mono-font;
@@ -5936,12 +5952,17 @@ export component EditorWindow inherits Window {
                     padding-left: Theme.space-l;
                     padding-right: Theme.space-l;
                     height: 28px;
-                    Text {
-                        text: root.status;
-                        vertical-alignment: center;
-                        font-size: Theme.font-small;
-                        overflow: elide;
-                        color: Theme.text-muted;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        clip: true;
+                        CopyText {
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.status;
+                            vertical-alignment: center;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
                     }
                 }
             }
@@ -6691,12 +6712,17 @@ export component XmlWindow inherits Window {
                 padding-left: Theme.space-l;
                 padding-right: Theme.space-l;
                 height: 28px;
-                Text {
-                    text: root.status;
-                    vertical-alignment: center;
-                    font-size: Theme.font-small;
-                    overflow: elide;
-                    color: Theme.text-muted;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
                 }
             }
         }
@@ -7243,12 +7269,17 @@ export component SceneWindow inherits Window {
                 padding-left: Theme.space-l;
                 padding-right: Theme.space-l;
                 height: 28px;
-                Text {
-                    text: root.status;
-                    vertical-alignment: center;
-                    font-size: Theme.font-small;
-                    overflow: elide;
-                    color: Theme.text-muted;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
                 }
             }
         }
@@ -7709,13 +7740,17 @@ export component HistoryWindow inherits Window {
                 padding: Theme.space-s;
                 padding-left: Theme.space-l;
                 spacing: Theme.space-s;
-                Text {
+                Rectangle {
                     horizontal-stretch: 1;
-                    text: root.status;
-                    vertical-alignment: center;
-                    font-size: Theme.font-small;
-                    overflow: elide;
-                    color: Theme.text-muted;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
                 }
                 if root.originals > 0: Button {
                     text: @tr("Restore game files ({})", root.originals);
@@ -7924,12 +7959,17 @@ export component AsiWindow inherits Window {
             HorizontalLayout {
                 padding-left: Theme.space-l;
                 padding-right: Theme.space-l;
-                Text {
-                    text: root.status;
-                    vertical-alignment: center;
-                    font-size: Theme.font-small;
-                    overflow: elide;
-                    color: Theme.text-muted;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
                 }
             }
         }
@@ -8164,11 +8204,11 @@ export component ToolWindow inherits Window {
                     toggled => { root.changed(i, self.checked ? "true" : "false"); }
                 }
             }
-            if root.error != "": Text {
+            if root.error != "": CopyText {
+                single-line: false;
                 text: root.error;
                 wrap: word-wrap;
                 color: Theme.danger;
-                accessible-role: text;
                 accessible-label: @tr("Problem: {}", root.error);
             }
             if root.info != "": Text {
