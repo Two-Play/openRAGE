@@ -36,7 +36,19 @@ you like. File contents and keys (`gtav.keys`, `magic.dat` and the other key fil
 
 ## More detail
 
-The environment variable `OPENRAGE_LOG` sets the level: `error`, `warn`, `info` (the default), `debug`,
-`trace`, or `off` for no log at all. Started from a terminal, the explorer also writes the log to stderr.
+How much is logged is chosen in **Settings → Log**, and applies at once:
+
+| In the settings      | `log_level` in `settings.conf` | What is logged                         |
+|----------------------|--------------------------------|----------------------------------------|
+| Off (no log)         | `off`                          | nothing                                |
+| Errors only          | `error`                        | errors and crashes                     |
+| Errors and warnings  | `warn`                         | also warnings                          |
+| Normal (the default) | `info`                         | also the start: version, game, adapter |
+| Detailed (debug)     | `debug`                        | also the folders and archives opened   |
+| Everything (trace)   | `trace`                        | everything OpenRAGE's own code reports |
+
+The libraries OpenRAGE uses are logged from warnings on, whatever the level. The environment variable
+`OPENRAGE_LOG` (`OPENRAGE_LOG=debug`, with the names of the middle column) overrides the setting for one start.
+Started from a terminal, the explorer also writes the log to stderr.
 
 The command line tool `openrage` has no log file; it reports on the terminal.

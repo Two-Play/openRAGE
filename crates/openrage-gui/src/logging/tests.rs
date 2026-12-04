@@ -99,15 +99,43 @@ fn a_text_longer_than_the_cap_gets_a_file_of_its_own() {
 
 #[test]
 fn the_level_comes_from_the_setting() {
-    assert_eq!(level_from(None), LevelFilter::Info);
-    assert_eq!(level_from(Some("debug")), LevelFilter::Debug);
-    assert_eq!(level_from(Some(" OFF ")), LevelFilter::Off);
-    assert_eq!(level_from(Some("loud")), LevelFilter::Info);
+    assert_eq!(level_from(None, None), LevelFilter::Info);
+    assert_eq!(level_from(None, Some("debug")), LevelFilter::Debug);
+    assert_eq!(level_from(None, Some(" OFF ")), LevelFilter::Off);
+    assert_eq!(level_from(None, Some("loud")), LevelFilter::Info);
+}
+
+#[test]
+fn the_environment_overrides_the_setting() {
+    assert_eq!(level_from(Some("trace"), Some("error")), LevelFilter::Trace);
+    assert_eq!(level_from(Some("loud"), Some("error")), LevelFilter::Error);
+}
+
+#[test]
+fn every_level_of_the_list_is_saved_under_a_name_that_is_read_back() {
+    for (i, (level, label)) in LEVELS.iter().enumerate() {
+        assert!(!label.is_empty());
+        assert_eq!(level_index(Some(&level_name(*level))), i);
+    }
+    assert_eq!(level_name(LevelFilter::Warn), "warn");
+    // No setting, or one that is no level: "Normal".
+    assert_eq!(LEVELS[level_index(None)].0, LevelFilter::Info);
+    assert_eq!(LEVELS[level_index(Some("loud"))].0, LevelFilter::Info);
+}
+
+#[test]
+fn the_level_of_a_logger_can_be_changed() {
+    let logger = Logger::new(None, LevelFilter::Info);
+    let debug = Metadata::builder().level(Level::Debug).target("openrage_gui").build();
+    assert!(!logger.enabled(&debug));
+    logger.level.store(LevelFilter::Debug as usize, Ordering::Relaxed);
+    assert_eq!(logger.level(), LevelFilter::Debug);
+    assert!(logger.enabled(&debug));
 }
 
 #[test]
 fn libraries_are_logged_from_warnings_on() {
-    let logger = Logger { file: None, level: LevelFilter::Debug };
+    let logger = Logger::new(None, LevelFilter::Debug);
     let enabled = |level, target| logger.enabled(&Metadata::builder().level(level).target(target).build());
     assert!(enabled(Level::Debug, "openrage_gui::navigate"));
     assert!(enabled(Level::Info, "rage_rpf::vfs"));
@@ -116,7 +144,7 @@ fn libraries_are_logged_from_warnings_on() {
     assert!(!enabled(Level::Info, "wgpu_core::device"));
     assert!(enabled(Level::Error, PANIC_TARGET));
     // A lower level of our own also silences the libraries.
-    let quiet = Logger { file: None, level: LevelFilter::Error };
+    let quiet = Logger::new(None, LevelFilter::Error);
     assert!(!quiet.enabled(&Metadata::builder().level(Level::Warn).target("wgpu_core").build()));
 }
 
@@ -147,8 +175,7 @@ fn a_panic_ends_up_in_the_log_with_its_place() {
     // into a file.
     let scratch = Scratch::new("log-panic");
     let path = scratch.path().join("openrage.log");
-    let logger =
-        Logger { file: Some(Mutex::new(Writer::open(&path, MAX_BYTES).expect("log file"))), level: LevelFilter::Info };
+    let logger = Logger::new(Some(Writer::open(&path, MAX_BYTES).expect("log file")), LevelFilter::Info);
     let report = panic_report("main", Some("src/main.rs:1:1"), "boom", "0: main");
     logger.log(&log::Record::builder().level(Level::Error).target(PANIC_TARGET).args(format_args!("{report}")).build());
     let text = read(&path);

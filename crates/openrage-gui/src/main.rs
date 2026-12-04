@@ -176,7 +176,7 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
 }
 
 fn main() -> anyhow::Result<()> {
-    logging::init();
+    logging::init(Config::load().log_level.as_deref());
     let result = run();
     if let Err(e) = &result {
         log::error!("OpenRAGE ends with an error: {e:#}");

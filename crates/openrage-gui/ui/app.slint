@@ -1410,6 +1410,10 @@ export component AppWindow inherits Window {
     // Help → Open log / Show log folder.
     callback open-log();
     callback open-log-folder();
+    // Settings: how much is logged (index into log-levels).
+    in property <[string]> log-levels;
+    in-out property <int> log-level-index;
+    callback log-level-changed(int);
     callback legend-filter-edited(string);
     callback about-open();
     callback about-filter-edited(string);
@@ -4327,6 +4331,27 @@ export component AppWindow inherits Window {
                                 wrap: word-wrap;
                                 color: Theme.text-muted;
                                 text: root.update-status != "" ? root.update-status : root.update-version;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Text {
+                                vertical-alignment: center;
+                                color: Theme.text;
+                                text: @tr("Log:");
+                            }
+                            ComboBox {
+                                model: root.log-levels;
+                                current-index: root.log-level-index;
+                                selected => {
+                                    root.log-level-index = self.current-index;
+                                    root.log-level-changed(self.current-index);
+                                }
+                            }
+                            Button {
+                                text: @tr("Open log");
+                                clicked => { root.open-log(); }
                             }
                         }
                         Text {

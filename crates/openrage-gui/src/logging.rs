@@ -5,15 +5,16 @@
 //! becomes `openrage.old.log` (replacing the one before) and a new file is begun, so at most twice that is kept.
 //!
 //! A line is `2026-12-04 18:03:11.042Z WARN  openrage_gui::viewer: message`, the time in UTC. OpenRAGE's own
-//! crates are logged from `info` on (`OPENRAGE_LOG=debug` and the other level names change that), the libraries
-//! it uses from `warn` on.
+//! crates are logged from `info` on, the libraries it uses from `warn` on. The level is a setting (`log_level`,
+//! Settings → "Log", applied at once); `OPENRAGE_LOG=debug` and the other level names override it for one start.
 //!
 //! Paths are logged; file contents and keys never are.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use log::{Level, LevelFilter, Log, Metadata, Record};
@@ -113,20 +114,78 @@ fn is_own(target: &str) -> bool {
     target.starts_with("openrage") || target.starts_with("rage_") || target == PANIC_TARGET
 }
 
-/// The level asked for with `OPENRAGE_LOG` (`off`, `error`, `warn`, `info`, `debug`, `trace`), else `info`.
-pub(crate) fn level_from(setting: Option<&str>) -> LevelFilter {
-    setting.and_then(|s| s.trim().parse().ok()).unwrap_or(LevelFilter::Info)
+/// The levels in the order of the settings' list, with what the list calls them.
+pub(crate) const LEVELS: [(LevelFilter, &str); 6] = [
+    (LevelFilter::Off, "Off (no log)"),
+    (LevelFilter::Error, "Errors only"),
+    (LevelFilter::Warn, "Errors and warnings"),
+    (LevelFilter::Info, "Normal"),
+    (LevelFilter::Debug, "Detailed (debug)"),
+    (LevelFilter::Trace, "Everything (trace)"),
+];
+
+/// A level by name (`off`, `error`, `warn`, `info`, `debug`, `trace`); `None` for anything else.
+fn parse_level(name: &str) -> Option<LevelFilter> {
+    name.trim().parse().ok()
+}
+
+/// The level to log at: what `OPENRAGE_LOG` says, else the setting, else `info`. A name that is no level
+/// counts as not given.
+pub(crate) fn level_from(env: Option<&str>, setting: Option<&str>) -> LevelFilter {
+    env.and_then(parse_level).or_else(|| setting.and_then(parse_level)).unwrap_or(LevelFilter::Info)
+}
+
+/// The place of the setting's level in [`LEVELS`].
+pub(crate) fn level_index(setting: Option<&str>) -> usize {
+    let level = level_from(None, setting);
+    LEVELS.iter().position(|(l, _)| *l == level).unwrap_or(3)
+}
+
+/// The name a level is saved under in the settings.
+pub(crate) fn level_name(level: LevelFilter) -> String {
+    level.as_str().to_lowercase()
 }
 
 struct Logger {
     /// `None` if the log file could not be opened: stderr is all there is then.
     file: Option<Mutex<Writer>>,
-    level: LevelFilter,
+    /// A `LevelFilter` as a number; changed while running by the setting.
+    level: AtomicUsize,
+}
+
+impl Logger {
+    fn new(file: Option<Writer>, level: LevelFilter) -> Self {
+        Self { file: file.map(Mutex::new), level: AtomicUsize::new(level as usize) }
+    }
+
+    fn level(&self) -> LevelFilter {
+        let n = self.level.load(Ordering::Relaxed);
+        LevelFilter::iter().find(|l| *l as usize == n).unwrap_or(LevelFilter::Info)
+    }
+}
+
+/// The logger in use, for changing its level.
+static ACTIVE: OnceLock<&'static Logger> = OnceLock::new();
+
+/// Changes the level while running (the setting was changed) and notes that in the log.
+pub(crate) fn set_level(level: LevelFilter) {
+    let Some(logger) = ACTIVE.get() else { return };
+    // Said before the log gets too quiet to say it, so that the change itself is in the log.
+    let quiet = level < LevelFilter::Info;
+    if quiet {
+        log::info!("Log level: {}", level_name(level));
+    }
+    logger.level.store(level as usize, Ordering::Relaxed);
+    log::set_max_level(level);
+    if !quiet {
+        log::info!("Log level: {}", level_name(level));
+    }
 }
 
 impl Log for Logger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        let limit = if is_own(metadata.target()) { self.level } else { LIBRARY_LEVEL.min(self.level) };
+        let level = self.level();
+        let limit = if is_own(metadata.target()) { level } else { LIBRARY_LEVEL.min(level) };
         metadata.level() <= limit
     }
 
@@ -151,18 +210,21 @@ pub(crate) fn file() -> Option<PathBuf> {
     paths::log_file()
 }
 
-/// Starts logging to the log file and stderr, and makes panics end up in the log. Called once, first thing.
-pub(crate) fn init() {
-    let level = level_from(std::env::var("OPENRAGE_LOG").ok().as_deref());
+/// Starts logging to the log file and stderr, and makes panics end up in the log. Called once, first thing,
+/// with the level of the settings.
+pub(crate) fn init(setting: Option<&str>) {
+    let level = level_from(std::env::var("OPENRAGE_LOG").ok().as_deref(), setting);
     let opened = file().map(|path| Writer::open(&path, MAX_BYTES).map_err(|e| (path, e)));
     let (writer, failure) = match opened {
         Some(Ok(writer)) => (Some(writer), None),
         Some(Err((path, e))) => (None, Some(format!("Cannot write the log file {}: {e}", path.display()))),
         None => (None, Some("No folder for the log file on this system".to_owned())),
     };
-    if log::set_boxed_logger(Box::new(Logger { file: writer.map(Mutex::new), level })).is_err() {
+    let logger: &'static Logger = Box::leak(Box::new(Logger::new(writer, level)));
+    if log::set_logger(logger).is_err() {
         return;
     }
+    let _ = ACTIVE.set(logger);
     log::set_max_level(level);
     install_panic_hook();
     log::info!("OpenRAGE {} started ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
