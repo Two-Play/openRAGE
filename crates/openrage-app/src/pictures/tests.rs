@@ -133,7 +133,9 @@ fn the_icon_of_a_program_is_its_largest_picture() {
     assert_eq!((icon.width, icon.height, icon.format), (48, 48, "Program icon"));
     assert_eq!(&icon.rgba[..4], [0, 0, 255, 255]);
 
-    let path = std::env::temp_dir().join(format!("openrage-icon-{}.exe", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/openrage-app-pictures");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(format!("icon-{}.exe", std::process::id()));
     std::fs::write(&path, &exe).unwrap();
     assert_eq!(program_icon_file(&path).unwrap(), icon);
     let _ = std::fs::remove_file(&path);
