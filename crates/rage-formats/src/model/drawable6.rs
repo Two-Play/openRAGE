@@ -247,7 +247,10 @@ impl<'a> Reader<'a> {
         let mut first_error = None;
         for lod in (start..4).chain(0..start) {
             match self.level(at + 80 + lod * 8) {
-                Ok(found) => return Ok(found),
+                Ok(found) => {
+                    super::drawable::note_lod(lod as u64);
+                    return Ok(found);
+                }
                 Err(e) => {
                     first_error.get_or_insert(e);
                 }

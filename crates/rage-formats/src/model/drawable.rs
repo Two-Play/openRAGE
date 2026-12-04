@@ -946,15 +946,28 @@ fn read_drawable_bounds(res: &Resource, ptr: u64) -> Result<Drawable, ResourceEr
 thread_local! {
     /// The detail level drawables are read from first (0: the most detailed).
     static FIRST_LOD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The detail level a reader took meshes from (the first one noted since [`with_first_lod`] began).
+    static USED_LOD: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
 }
 
 /// Runs `read` with drawables taking the meshes of detail level `level` (0 most detailed, up to 3), or the
-/// next level that has any, instead of the most detailed. Only the calling thread is affected.
-pub fn with_first_lod<T>(level: u64, read: impl FnOnce() -> T) -> T {
-    let before = FIRST_LOD.replace(level.min(3));
+/// next level that has any, instead of the most detailed. Only the calling thread is affected. Gives what `read`
+/// returned and the level the meshes really came from (the asked one if the readers named none).
+pub fn with_first_lod<T>(level: u64, read: impl FnOnce() -> T) -> (T, u64) {
+    let level = level.min(3);
+    let before = FIRST_LOD.replace(level);
+    let used_before = USED_LOD.replace(None);
     let out = read();
     FIRST_LOD.set(before);
-    out
+    let used = USED_LOD.replace(used_before).unwrap_or(level);
+    (out, used)
+}
+
+/// Notes that meshes were read from detail level `level`.
+pub(crate) fn note_lod(level: u64) {
+    if USED_LOD.get().is_none() {
+        USED_LOD.set(Some(level));
+    }
 }
 
 /// The detail level readers of the other games start with (see [`with_first_lod`]).
@@ -980,6 +993,7 @@ fn read_first_lod(
             read_models(res, list, layout_gen, &mut meshes)?;
             out.extend(meshes.into_iter().map(|(mesh, bone)| place_on_bone(mesh, bone, &world)));
             if !out.is_empty() {
+                note_lod(lod);
                 break;
             }
         }
