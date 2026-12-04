@@ -1503,7 +1503,9 @@ export component AppWindow inherits Window {
     // Icon view: tile and icon size, and how many tiles fit in a line.
     property <length> tile-icon: round((root.view-mode == 2 ? 72px : 40px) * Theme.text-scale / 1px) * 1px;
     property <length> tile-width: round((root.view-mode == 2 ? 136px : 100px) * Theme.text-scale / 1px) * 1px;
-    property <length> tile-height: root.tile-icon + Theme.font-body * 2.8 + Theme.font-small * 1.5 + 6 * Theme.space-xs;
+    // A whole number of pixels: with a fraction (148.9px) the ListView's scroll position never settles at some
+    // offsets, and Slint reports "long callback/instantiation chain detected".
+    property <length> tile-height: round((root.tile-icon + Theme.font-body * 2.8 + Theme.font-small * 1.5 + 6 * Theme.space-xs) / 1px) * 1px;
     property <int> per-line: root.view-mode == 0 ? 1 : max(1, floor((list-box.width - 16px) / root.tile-width));
     property <length> line-height: root.view-mode == 0 ? Theme.row-height : root.tile-height;
     callback plugin-toggled(string, bool);
@@ -2815,10 +2817,6 @@ export component AppWindow inherits Window {
                                 grid := ListView {
                                     visible: root.view-mode != 0;
                                     for line in root.view-mode == 0 ? 0 : ceil(root.files.length / root.per-line): HorizontalLayout {
-                                        // Given, not taken from the tiles: they exist only a pass after their
-                                        // line, and a line without height made the ListView fetch lines again and
-                                        // again at the end of the list ("long callback/instantiation chain").
-                                        height: root.tile-height;
                                         padding-left: Theme.space-xs;
                                         alignment: start;
                                         for c in root.per-line: Rectangle {
