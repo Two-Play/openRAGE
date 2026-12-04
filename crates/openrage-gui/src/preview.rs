@@ -683,8 +683,16 @@ fn load_found(found: Found, keys: Option<Arc<GtaVKeys>>) -> (Meta, String, Optio
     (meta, body, image)
 }
 
-/// Returns (metadata, preview body).
+/// Returns (metadata, preview body). A file that cannot be read shows an "Error" row, which is logged too.
 pub(crate) fn load_preview_text(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
+    let (meta, body) = preview_text(source, keys);
+    for (_, error) in meta.iter().filter(|(key, _)| key == "Error") {
+        log::warn!("Preview: {error}");
+    }
+    (meta, body)
+}
+
+fn preview_text(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
     match source {
         PreviewSource::Virtual { game_dir, vpath, query: Some(query), overlay } => {
             virtual_match_preview(game_dir, vpath, query, overlay, keys)
@@ -713,7 +721,7 @@ fn virtual_match_preview(
     let matching = vfs::resolve(&game_dir, &vpath, keys.clone())
         .ok()
         .and_then(|node| rage_index::snippet(&rage_index::node_text(&node)?, &query));
-    let (mut meta, body) = load_preview_text(PreviewSource::Virtual { game_dir, vpath, query: None, overlay }, keys);
+    let (mut meta, body) = preview_text(PreviewSource::Virtual { game_dir, vpath, query: None, overlay }, keys);
     if let Some(line) = matching {
         meta.insert(0, kv("Match", line));
     }

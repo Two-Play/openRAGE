@@ -6,6 +6,14 @@ import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, Sl
 import { Theme, Icons } from "theme.slint";
 export { Theme }
 
+// A part of a map that is loaded only when switched on.
+export struct ViewExtra {
+    name: string,
+    on: bool,
+    // A heading above this row, where a group of rows starts.
+    head: string,
+}
+
 export struct TreeRow {
     name: string,
     path: string,
@@ -1519,6 +1527,13 @@ export component AppWindow inherits Window {
     // Import a natives.json for script disassembly.
     callback load-natives();
     callback legend-open();
+    // Help → Open log / Show log folder.
+    callback open-log();
+    callback open-log-folder();
+    // Settings: how much is logged (index into log-levels).
+    in property <[string]> log-levels;
+    in-out property <int> log-level-index;
+    callback log-level-changed(int);
     callback about-open();
     callback about-filter-edited(string);
     callback about-select(int);
@@ -1611,7 +1626,9 @@ export component AppWindow inherits Window {
     // Icon view: tile and icon size, and how many tiles fit in a line.
     property <length> tile-icon: round((root.view-mode == 2 ? 72px : 40px) * Theme.text-scale / 1px) * 1px;
     property <length> tile-width: round((root.view-mode == 2 ? 136px : 100px) * Theme.text-scale / 1px) * 1px;
-    property <length> tile-height: root.tile-icon + Theme.font-body * 2.8 + Theme.font-small * 1.5 + 6 * Theme.space-xs;
+    // A whole number of pixels: with a fraction (148.9px) the ListView's scroll position never settles at some
+    // offsets, and Slint reports "long callback/instantiation chain detected".
+    property <length> tile-height: round((root.tile-icon + Theme.font-body * 2.8 + Theme.font-small * 1.5 + 6 * Theme.space-xs) / 1px) * 1px;
     out property <int> per-line: root.view-mode == 0 ? 1 : max(1, floor((list-box.width - 16px) / root.tile-width));
     property <length> line-height: root.view-mode == 0 ? Theme.row-height : root.tile-height;
     changed per-line => { root.tile-layout(root.per-line); }
@@ -2217,6 +2234,16 @@ export component AppWindow inherits Window {
                 title: @tr("Check for updates…");
                 activated => { root.update-check-now(); }
             }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open log");
+                activated => { root.open-log(); }
+            }
+            MenuItem {
+                title: @tr("Show log folder");
+                activated => { root.open-log-folder(); }
+            }
+            MenuSeparator { }
             MenuItem {
                 title: @tr("About OpenRAGE");
                 activated => { root.about-open(); }
@@ -6445,6 +6472,10 @@ export component SceneWindow inherits Window {
     in-out property <float> view-range: 1;
     in-out property <bool> view-water: true;
     in-out property <bool> view-sea;
+    // What of the map is loaded only when switched on: the interiors, and parts that are not always there.
+    in property <bool> view-has-more;
+    in-out property <[ViewExtra]> view-extras;
+    callback view-extra-toggled(int, bool);
     callback view-changed();
     callback toggle-fly();
     callback key-down(string, bool);
@@ -6729,6 +6760,24 @@ export component SceneWindow inherits Window {
                         text: @tr("Moving water");
                         checked <=> root.view-water;
                         toggled => { root.view-changed(); }
+                    }
+                    if root.view-has-more: Text {
+                        text: @tr("Load as well");
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    for extra[i] in root.view-extras: VerticalLayout {
+                        spacing: Theme.space-m;
+                        if extra.head != "": Text {
+                            text: extra.head;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                        CheckBox {
+                            text: extra.name;
+                            checked: extra.on;
+                            toggled => { root.view-extra-toggled(i, self.checked); }
+                        }
                     }
                     Text {
                         text: @tr("Camera");
@@ -7926,6 +7975,11 @@ export component SettingsWindow inherits Window {
     in-out property <bool> update-check;
     callback update-check-changed(bool);
     callback update-check-now();
+    // How much is logged (index into log-levels), and the log file itself.
+    in property <[string]> log-levels;
+    in-out property <int> log-level-index;
+    callback log-level-changed(int);
+    callback open-log();
     in-out property <bool> update-prereleases;
     callback update-prereleases-changed(bool);
     in property <string> update-status;
@@ -8270,6 +8324,28 @@ export component SettingsWindow inherits Window {
                                 wrap: word-wrap;
                                 color: Theme.text-muted;
                                 text: root.update-status != "" ? root.update-status : root.update-version;
+                            }
+                        }
+                        SectionTitle { title: @tr("Log"); }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Text {
+                                vertical-alignment: center;
+                                color: Theme.text;
+                                text: @tr("Log:");
+                            }
+                            ComboBox {
+                                model: root.log-levels;
+                                current-index: root.log-level-index;
+                                selected => {
+                                    root.log-level-index = self.current-index;
+                                    root.log-level-changed(self.current-index);
+                                }
+                            }
+                            Button {
+                                text: @tr("Open log");
+                                clicked => { root.open-log(); }
                             }
                         }
                         SectionTitle { title: @tr("GTA VI names"); }

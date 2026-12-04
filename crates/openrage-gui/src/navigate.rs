@@ -55,9 +55,10 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     }
 }
 
-/// Whether the game's whole map can be shown (Tools → Map of the game): GTA VI, GTA V and GTA IV; not RDR2.
+/// Whether the game's whole map can be shown (Tools → Map of the game): GTA VI, GTA V, RDR2 and GTA IV.
 pub(crate) fn has_world_map(dir: &Path) -> bool {
-    detect::is_gta6_dir(dir) || detect::is_gta5_dir(dir) || openrage_app::gta4::is_gta4_dir(dir)
+    let placed_by_map_files = detect::is_gta6_dir(dir) || detect::is_gta5_dir(dir) || detect::is_rdr2_dir(dir);
+    placed_by_map_files || openrage_app::gta4::is_gta4_dir(dir)
 }
 
 pub(crate) fn rebuild_tree(ui: &AppWindow) {
@@ -81,6 +82,7 @@ pub(crate) fn navigate(ui: &AppWindow, path: &str, record: bool) {
 /// [`navigate`], then `then` once the folder is shown (not when listing it
 /// failed or a newer navigation took its place).
 pub(crate) fn navigate_then(ui: &AppWindow, path: &str, record: bool, then: impl FnOnce(&AppWindow) + Send + 'static) {
+    log::debug!("Open {path:?}");
     if navigate_special(ui, path, record) {
         then(ui);
         return;

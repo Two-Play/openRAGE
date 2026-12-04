@@ -139,11 +139,11 @@ pub(crate) fn open_game(ui: &AppWindow, index: usize, remember: bool) {
 
 /// Loads the RDR2 archive keys (from `openrage rdr2-keys`) and the cached file
 /// names for archives opened through the virtual file system; false without
-/// keys. A damaged key file is reported on stderr and counts as no keys (the
+/// keys. A damaged key file is logged and counts as no keys (the
 /// setup then asks for them again).
 pub(crate) fn register_rdr2(game_dir: &Path) -> bool {
     openrage_app::rdr2::register(game_dir).unwrap_or_else(|e| {
-        eprintln!("RDR2 keys: {e:#}");
+        log::warn!("RDR2 keys: {e:#}");
         false
     })
 }

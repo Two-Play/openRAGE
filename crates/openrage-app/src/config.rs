@@ -63,6 +63,9 @@ pub struct Config {
     pub update_prereleases: Option<bool>,
     /// The release whose notice the user closed: not shown again at start (`v0.8.0`).
     pub update_skip: Option<String>,
+    /// How much the explorer writes to its log: `off`, `error`, `warn`, `info` (the default),
+    /// `debug` or `trace`.
+    pub log_level: Option<String>,
 }
 
 fn dir() -> Option<PathBuf> {
@@ -131,6 +134,7 @@ impl Config {
         opt_line(&mut text, "update_check", self.update_check);
         opt_line(&mut text, "update_prereleases", self.update_prereleases);
         opt_line(&mut text, "update_skip", self.update_skip.as_deref());
+        opt_line(&mut text, "log_level", self.log_level.as_deref());
         for favourite in &self.favourites {
             text.push_str(&format!("favourite={}\n", favourite.to_value()));
         }
@@ -169,6 +173,7 @@ const KEYS: &[(&str, Setter)] = &[
     ("update_check", |c, v| c.update_check = Some(v == "true")),
     ("update_prereleases", |c, v| c.update_prereleases = Some(v == "true")),
     ("update_skip", |c, v| c.update_skip = Some(v.to_owned())),
+    ("log_level", |c, v| c.log_level = Some(v.to_owned())),
     ("favourite", |c, v| c.favourites.extend(crate::favourites::Favourite::parse(v))),
     ("plugin", |c, v| {
         let (id, grants) = v.split_once(':').unwrap_or((v, ""));
@@ -230,7 +235,7 @@ mod tests {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
              history_window=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
-             update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\n\
+             update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
         assert_eq!(cfg.game_dir.as_deref(), Some(std::path::Path::new("/g/one")));
@@ -255,6 +260,7 @@ mod tests {
         assert_eq!(cfg.gta6_names_asked, Some(true));
         assert_eq!((cfg.update_check, cfg.update_prereleases), (Some(false), Some(true)));
         assert_eq!(cfg.update_skip.as_deref(), Some("v0.8.0"));
+        assert_eq!(cfg.log_level.as_deref(), Some("debug"));
         assert_eq!(
             cfg.plugins,
             [("strings".to_owned(), "read-game+write-mods".to_owned()), ("bare".to_owned(), String::new())]
@@ -276,7 +282,7 @@ mod tests {
                     theme=dark\naccent=#ff8800\nhistory_window=true\npreview_pane=false\nviewer_grid=false\ntext_size=125\n\
                     file_view=icons\nicon_style=line\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
                     write_in_game=/g/two\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nupdate_check=false\n\
-                    update_prereleases=true\nupdate_skip=v0.8.0\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\
+                    update_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\
                     plugin=strings:read-game+write-mods\nplugin=bare:\n";
         assert_eq!(Config::parse(text).to_text(), text);
         let favourites = Config::parse(text).favourites;

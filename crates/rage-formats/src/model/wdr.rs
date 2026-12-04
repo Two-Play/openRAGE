@@ -278,6 +278,7 @@ pub fn read_drawable(res: &Resource, p: u64) -> Result<Drawable, ResourceError> 
         if valid(res, header) {
             read_models(res, header, &mut d.meshes)?;
             if !d.meshes.is_empty() {
+                super::drawable::note_lod(lod);
                 break;
             }
         }

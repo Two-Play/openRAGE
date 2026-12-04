@@ -678,8 +678,11 @@ pub fn place(game: &Path, vpath: &str, around: f32, progress: &Progress) -> Resu
 
 /// How near the camera a map file has to be for its close objects (metres).
 const NEAR: f32 = 200.0;
-/// How near objects have to be that stand for others but have none above them.
-const ALONE: [f32; 4] = [0.0, 800.0, 4000.0, f32::MAX];
+/// How near objects have to be that stand for others but have none above them. Those of the two
+/// farthest levels are seen from everywhere: nothing else stands where they are.
+const ALONE: [f32; 4] = [0.0, 800.0, f32::MAX, f32::MAX];
+/// Models wanted from farther away than this are seen from afar only (metres).
+const AFAR: f32 = 1500.0;
 
 /// The whole map in the detail that fits where the camera is.
 pub struct Lod {
@@ -705,6 +708,8 @@ pub struct Close {
 pub struct Cut {
     pub draw: HashMap<u32, Vec<Mat4>>,
     pub wanted: Vec<u32>,
+    /// How many of the wanted ones are near; the rest only shows from afar.
+    pub near: usize,
 }
 
 fn distance(a: &[f32; 3], b: &[f32; 3]) -> f32 {
@@ -824,7 +829,8 @@ impl Lod {
         for object in cut.draw {
             draw.entry(object.model).or_default().push(object.transform());
         }
-        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect() }
+        let near = wanted.partition_point(|(_, far)| *far < AFAR * range);
+        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect(), near }
     }
 }
 

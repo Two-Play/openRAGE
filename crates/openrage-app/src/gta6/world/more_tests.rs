@@ -308,13 +308,17 @@ fn missing_models_are_wanted_nearest_first_unless_unreadable_or_unknown() {
 }
 
 #[test]
-fn a_far_standing_node_shows_only_up_close_enough() {
+fn a_node_with_none_above_it_shows_from_everywhere_unless_of_the_nearest_level() {
     let mut far = node((1, 0), None, 2, 10);
     far.object.position = [5000.0, 0.0, 0.0];
-    let lod = lod(vec![far], &[10]);
+    let mut near = node((2, 0), None, 1, 11);
+    near.object.position = [5000.0, 0.0, 0.0];
+    let lod = lod(vec![far, near], &[10, 11]);
     let none = Close::default();
-    assert!(cut_of(&lod, 0.0, &[10], &[], &none).draw.is_empty());
-    let cut = cut_of(&lod, 3000.0, &[10], &[], &none);
-    assert_eq!(cut.draw[&10].len(), 1);
-    assert!(cut_of(&lod, 3000.0, &[], &[], &none).wanted == [10]);
+    let cut = cut_of(&lod, 0.0, &[10, 11], &[], &none);
+    assert_eq!(cut.draw.keys().collect::<Vec<_>>(), [&10]);
+    assert_eq!(cut_of(&lod, 4500.0, &[10, 11], &[], &none).draw.len(), 2);
+    let cut = cut_of(&lod, 0.0, &[], &[], &none);
+    assert_eq!((cut.wanted, cut.near), (vec![10], 0), "wanted, but only seen from afar");
+    assert_eq!(cut_of(&lod, 4000.0, &[], &[], &none).near, 1);
 }

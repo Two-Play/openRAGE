@@ -31,10 +31,10 @@ fn next_level(win: &ViewerWindow, state: &SharedState) -> Result<(u64, openrage_
     let game_dir = game_dir.ok_or("No game folder.")?;
     for step in 1..LEVELS {
         let level = (current + step) % LEVELS;
-        let loaded = openrage_app::models::load_lod(&game_dir, keys.clone(), &path, level)
+        let (loaded, used) = openrage_app::models::load_lod(&game_dir, keys.clone(), &path, level)
             .map_err(|e| format!("Cannot load the model again: {e:#}"))?;
-        if triangles(&loaded) != shown {
-            return Ok((level, loaded));
+        if used != current && triangles(&loaded) != shown {
+            return Ok((used, loaded));
         }
     }
     Err("This model has only one level of detail.".into())

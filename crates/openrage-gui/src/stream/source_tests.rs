@@ -181,6 +181,7 @@ fn a_stream_stops_loading_when_its_pictures_are_not_wanted_any_more() {
 struct Named {
     objects: Vec<(&'static str, f32)>,
     asked: Arc<Mutex<usize>>,
+    most: usize,
 }
 
 impl NearField for Named {
@@ -193,11 +194,58 @@ impl NearField for Named {
     fn load(&self, _names: &[String]) -> Vec<(String, LoadedModel)> {
         Vec::new()
     }
+
+    fn is_ground(&self, name: &str) -> bool {
+        name.starts_with("ground")
+    }
+
+    fn most(&self) -> usize {
+        self.most
+    }
+
+    fn revision(&self) -> u64 {
+        // Changes once it was asked three times.
+        u64::from(*self.asked.lock().unwrap() >= 3)
+    }
+}
+
+#[test]
+fn around_the_camera_the_field_is_asked_again_when_its_revision_changes() {
+    let (mut a, asked) = around(&[("near", 5.0)]);
+    for _ in 0..2 {
+        a.plan(&from(0.0), &|_| false, &|_| false);
+    }
+    assert_eq!(*asked.lock().unwrap(), 1);
+    a.plan(&from(60.0), &|_| false, &|_| false);
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    // The same place, but something was switched since.
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    assert_eq!(*asked.lock().unwrap(), 4);
+}
+
+#[test]
+fn around_the_camera_no_more_models_are_wanted_than_are_shown_at_most() {
+    let asked = Arc::new(Mutex::new(0));
+    let objects = vec![("far", 150.0), ("near", 5.0), ("middle", -60.0)];
+    let mut a = Around::new(Box::new(Named { objects, asked, most: 2 }), 200.0);
+    let near = a.plan(&from(0.0), &|_| false, &|_| false).wanted[0];
+    let plan = a.plan(&from(0.0), &|m| m == near, &|_| false);
+    let names: Vec<&str> = plan.wanted.iter().map(|m| a.names[*m as usize].as_str()).collect();
+    assert_eq!((plan.draw.len(), names), (1, vec!["middle"]));
+}
+
+#[test]
+fn around_the_camera_the_ground_is_wanted_before_what_stands_on_it() {
+    let (mut a, _) = around(&[("near", 5.0), ("ground far", 150.0), ("ground near", 40.0)]);
+    let plan = a.plan(&from(0.0), &|_| false, &|_| false);
+    let names: Vec<&str> = plan.wanted.iter().map(|m| a.names[*m as usize].as_str()).collect();
+    assert_eq!(names, ["ground near", "ground far", "near"]);
 }
 
 fn around(objects: &[(&'static str, f32)]) -> (Around, Arc<Mutex<usize>>) {
     let asked = Arc::new(Mutex::new(0));
-    let named = Named { objects: objects.to_vec(), asked: Arc::clone(&asked) };
+    let named = Named { objects: objects.to_vec(), asked: Arc::clone(&asked), most: usize::MAX };
     (Around::new(Box::new(named), 200.0), asked)
 }
 

@@ -189,7 +189,7 @@ pub(crate) fn spawn_extract(
                 }
                 m
             }
-            Err(e) => format!("Extraction failed: {e:#}"),
+            Err(e) => failed(format!("Extraction failed: {e:#}")),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, false, msg));
     });
@@ -206,7 +206,7 @@ fn extract_message(result: anyhow::Result<openrage_app::extract::ExtractSummary>
             }
             m
         }
-        Err(e) => format!("Extraction failed: {e:#}"),
+        Err(e) => failed(format!("Extraction failed: {e:#}")),
     }
 }
 

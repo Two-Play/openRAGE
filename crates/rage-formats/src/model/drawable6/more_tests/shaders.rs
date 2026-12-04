@@ -89,6 +89,38 @@ fn the_best_parameter_for_the_base_colour_wins() {
 }
 
 #[test]
+fn terrain_takes_the_colours_of_the_ground_seen_from_above() {
+    let params = [texture_param(DIFFUSETEX, 0), texture_param(super::super::GROUND_COLOUR, 1)];
+    let shaders = with_shader(&[texture(0x11), texture(0x22)], &params);
+    assert_eq!(shaders[0].textures, [texture_name(0x22)]);
+    assert_eq!(shaders[0].samplers, [(crate::drawable::param::DIFFUSE_TEX, texture_name(0x22))]);
+    assert_eq!(shaders[0].ground_texture(), None);
+}
+
+#[test]
+fn ground_in_layers_repeats_the_colours_of_its_first_layer() {
+    let [mix, layer, _] = crate::drawable::param::GROUND;
+    let all = [texture(0x11), texture(0x22), texture(0x33)];
+    let params = [texture_param(DIFFUSETEX, 0), texture_param(mix, 1), texture_param(layer, 2)];
+    let shaders = with_shader(&all, &params);
+    assert_eq!(shaders[0].textures, [texture_name(0x11)]);
+    assert_eq!(shaders[0].ground_texture(), Some(texture_name(0x33).as_str()));
+    // Not ground in layers: nothing repeats.
+    assert_eq!(with_shader(&all, &params[..1])[0].ground_texture(), None);
+    assert_eq!(with_shader(&all, &[texture_param(DIFFUSETEX, 0), texture_param(layer, 2)])[0].ground_texture(), None);
+}
+
+#[test]
+fn terrain_seen_from_afar_takes_its_second_colour_texture() {
+    use super::super::{TERRAIN_AFAR, base_colour};
+    let bound = [(DIFFUSETEX, 1), (TERRAIN_AFAR.1, 2)];
+    assert_eq!(base_colour(TERRAIN_AFAR.0, &bound), Some(&bound[1]));
+    assert_eq!(base_colour(TERRAIN_AFAR.0, &bound[..1]), Some(&bound[0]));
+    assert_eq!(base_colour(0x1234, &bound), Some(&bound[0]));
+    assert_eq!(base_colour(0x1234, &bound[1..]), None);
+}
+
+#[test]
 fn the_losing_base_colour_parameters_stay_as_samplers() {
     let params = [texture_param(DIFFUSETEXTURE, 1), texture_param(DIFFUSETEX, 0)];
     let shaders = with_shader(&[texture(0x11), texture(0x22)], &params);

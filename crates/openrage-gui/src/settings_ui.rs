@@ -57,6 +57,8 @@ fn sync(ui: &AppWindow, win: &SettingsWindow) {
     win.set_gta6_names_text(ui.get_gta6_names_text());
     win.set_history_in_window(ui.get_history_in_window());
     win.set_keep_originals(ui.get_keep_originals());
+    win.set_log_levels(ui.get_log_levels());
+    win.set_log_level_index(ui.get_log_level_index());
     win.set_mods_available(ui.get_mods_available());
     win.set_mods_overlay(ui.get_mods_overlay());
     win.set_plugin_folder(ui.get_plugin_folder());
@@ -127,6 +129,14 @@ fn wire(ui: &AppWindow, win: &SettingsWindow) {
     hand_on!(ui, win, on_update_check_changed => invoke_update_check_changed(on));
     hand_on!(ui, win, on_update_prereleases_changed => invoke_update_prereleases_changed(on));
     hand_on!(ui, win, on_update_check_now => invoke_update_check_now());
+    let (main, own) = (ui.as_weak(), win.as_weak());
+    win.on_log_level_changed(move |index| {
+        change(&main, &own, |ui| {
+            ui.set_log_level_index(index);
+            ui.invoke_log_level_changed(index);
+        });
+    });
+    hand_on!(ui, win, on_open_log => invoke_open_log());
     hand_on!(ui, win, on_gta6_names_choose => invoke_gta6_names_choose());
     hand_on!(ui, win, on_gta6_names_download => invoke_gta6_names_download());
     hand_on!(ui, win, on_gta6_names_remove => invoke_gta6_names_remove());

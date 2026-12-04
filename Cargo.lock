@@ -4075,6 +4075,7 @@ dependencies = [
  "arboard",
  "bytemuck",
  "i-slint-backend-testing",
+ "log",
  "openrage-app",
  "openrage-plugins",
  "pollster 1.0.1",

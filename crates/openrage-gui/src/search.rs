@@ -20,7 +20,7 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
         let text = match result {
             Ok(s) if stopped => format!("Index stopped: {} entries so far", s.entries),
             Ok(s) => format!("Index: {} entries", s.entries),
-            Err(e) => format!("Index error: {e}"),
+            Err(e) => failed(format!("Index error: {e}")),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             // The status belongs to the newest run.
