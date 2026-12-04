@@ -23,55 +23,45 @@ fn shown(ui: &AppWindow) {
     slint::platform::update_timers_and_animations();
 }
 
-fn row_words(ui: &AppWindow, level: i32) -> Vec<String> {
-    let rows = ui.get_legend_rows();
-    (0..rows.row_count())
-        .filter_map(|i| rows.row_data(i))
-        .filter(|r| r.level == level)
-        .map(|r| r.word.to_string())
-        .collect()
+fn words(rows: slint::ModelRc<LegendRow>, level: i32) -> Vec<String> {
+    rows.iter().filter(|r| r.level == level).map(|r| r.word.to_string()).collect()
 }
 
 #[test]
-fn the_legend_dialog_opens_from_the_help_menu_with_all_sections_filled() {
+fn the_legend_window_opens_from_the_help_menu_with_all_pages_filled() {
     let ui = main_window();
     register_legend(&ui);
-    assert!(!ui.get_legend_visible());
     ui.invoke_legend_open();
-    assert!(ui.get_legend_visible());
-    assert_eq!(row_words(&ui, 1), ["Marks", "Info column", "Icons and badges", "File types"]);
-    let rows = ui.get_legend_rows();
-    assert_eq!(rows.row_count(), lines("").len());
-    let mod_row = (0..rows.row_count()).filter_map(|i| rows.row_data(i)).find(|r| r.word == "mod").expect("mod");
-    assert_eq!(mod_row.mark, 2);
-    assert_eq!(mod_row.meaning, mark_meaning(Mark::Replaced));
-    assert!(row_words(&ui, 0).contains(&"Texture dictionary".to_owned()));
-    assert!(row_words(&ui, 0).contains(&"Stacked lines".to_owned()));
+    let win = window().expect("the legend window");
+    let pages = pages("");
+    assert_eq!(win.get_types().row_count(), pages.types.len());
+    assert_eq!(win.get_folders().row_count(), pages.folders.len());
+    assert_eq!(win.get_info().row_count(), pages.info.len());
+    let mod_row = win.get_marks().iter().find(|r| r.word == "mod").expect("mod");
+    assert_eq!((mod_row.mark, mod_row.meaning.as_str()), (2, mark_meaning(Mark::Replaced)));
+    assert!(words(win.get_types(), 0).contains(&"Texture dictionary".to_owned()));
+    assert!(words(win.get_types(), 2).contains(&"Model".to_owned()));
+    assert!(words(win.get_folders(), 0).contains(&"Stacked lines".to_owned()));
 }
 
 #[test]
-fn typing_in_the_legend_filter_narrows_the_lines_and_opening_again_resets_it() {
+fn typing_in_the_legend_filter_narrows_the_pages_and_opening_again_resets_it() {
     let ui = main_window();
     register_legend(&ui);
     ui.invoke_legend_open();
-    let all = ui.get_legend_rows().row_count();
-    ui.invoke_legend_filter_edited("gxt2".into());
-    assert!(ui.get_legend_rows().row_count() < all);
-    assert_eq!(row_words(&ui, 1), ["File types"]);
-    assert_eq!(row_words(&ui, 0), ["Text table"]);
-    ui.set_legend_visible(false);
+    let win = window().expect("the legend window");
+    let all = win.get_types().row_count();
+    win.set_filter("gxt2".into());
+    win.invoke_filter_edited("gxt2".into());
+    assert_eq!(words(win.get_types(), 0), ["Text table"]);
+    assert_eq!((win.get_marks().row_count(), win.get_folders().row_count(), win.get_info().row_count()), (0, 0, 0));
+    win.invoke_close_window();
     ui.invoke_legend_open();
-    assert_eq!(ui.get_legend_filter(), "");
-    assert_eq!(ui.get_legend_rows().row_count(), all);
-}
-
-#[test]
-fn the_legend_dialog_builds_with_its_rows_on_the_testing_backend() {
-    let ui = main_window();
-    register_legend(&ui);
-    ui.invoke_legend_open();
-    shown(&ui);
-    assert!(present(&ui, "Filter the legend"));
+    assert_eq!(win.get_filter(), "");
+    assert_eq!(win.get_types().row_count(), all);
+    set_theme(2);
+    set_accent();
+    assert_eq!(win.get_theme_mode(), 2);
 }
 
 #[test]

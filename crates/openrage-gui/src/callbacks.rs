@@ -524,6 +524,7 @@ fn wire_settings(ui: &AppWindow) {
         history::set_accent();
         favourites_ui::set_accent();
         search_ui::set_accent();
+        legend::set_accent();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
@@ -540,6 +541,7 @@ fn wire_settings(ui: &AppWindow) {
         history::set_accent();
         favourites_ui::set_accent();
         search_ui::set_accent();
+        legend::set_accent();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
@@ -556,6 +558,7 @@ fn wire_settings(ui: &AppWindow) {
         history::set_accent();
         favourites_ui::set_accent();
         search_ui::set_accent();
+        legend::set_accent();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
@@ -575,6 +578,7 @@ fn wire_settings(ui: &AppWindow) {
         history::set_theme(mode);
         favourites_ui::set_theme(mode);
         search_ui::set_theme(mode);
+        legend::set_theme(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {

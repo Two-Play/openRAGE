@@ -359,8 +359,20 @@ pub(crate) fn category(name: &str, kind: ItemKind) -> &'static str {
     ICON_GROUPS.iter().find(|g| g.0 == icon).map_or("Other file", |g| g.2)
 }
 
-fn icon_lines() -> Vec<Line> {
-    let container = Line {
+/// Whether an icon group is one of folders (archives open like folders and stand with them).
+fn of_folders(icon: &str) -> bool {
+    icon.starts_with("folder") || icon == "archive"
+}
+
+/// The folders and archives with their icons, and the badge of files that hold other files.
+fn folder_lines() -> Vec<Line> {
+    let mut lines = Vec::new();
+    for (icon, sample, title, meaning) in ICON_GROUPS.iter().filter(|g| of_folders(g.0)) {
+        let kind = if *icon == "archive" { ItemKind::Archive } else { ItemKind::Dir };
+        let (name, tint) = badges::icon(sample, kind);
+        lines.push(Line { icon: name, tint, ..Line::entry(title, "", meaning) });
+    }
+    lines.push(Line {
         icon: "texture",
         tint: badges::icon("a.ytd", ItemKind::Resource).1,
         container: true,
@@ -369,52 +381,77 @@ fn icon_lines() -> Vec<Line> {
             "badge on an icon",
             "The file holds other files, for example textures or sounds; double-click opens it like a folder",
         )
-    };
-    let mut lines = vec![container];
-    for (icon, sample, title, meaning) in ICON_GROUPS {
-        let kind = match *icon {
-            "archive" => ItemKind::Archive,
-            folder if folder.starts_with("folder") => ItemKind::Dir,
-            _ => ItemKind::File,
-        };
-        let (name, tint) = badges::icon(sample, kind);
-        lines.push(Line { icon: name, tint, ..Line::entry(title, "", meaning) });
-    }
+    });
     lines
 }
 
-/// The file types OpenRAGE knows: one line per type name, with its extensions.
-fn type_lines() -> Vec<Line> {
-    let mut lines: Vec<Line> = Vec::new();
+/// The file types OpenRAGE knows, one line per type name with its extensions.
+fn known_types() -> Vec<(Line, &'static str)> {
+    let mut lines: Vec<(Line, &'static str)> = Vec::new();
     for (ext, name, meaning) in badges::KNOWN_NAMES {
-        match lines.iter_mut().find(|l| l.word == *name && l.meaning == *meaning) {
-            Some(line) => line.detail.push_str(&format!(", .{ext}")),
-            None => lines.push(Line::entry(name, &format!(".{ext}"), meaning)),
+        match lines.iter_mut().find(|(l, _)| l.word == *name && l.meaning == *meaning) {
+            Some((line, _)) => line.detail.push_str(&format!(", .{ext}")),
+            None => {
+                let (icon, tint) = badges::icon(&format!("a.{ext}"), ItemKind::File);
+                lines.push((Line { icon, tint, ..Line::entry(name, &format!(".{ext}"), meaning) }, icon));
+            }
         }
     }
-    lines.sort_by_key(|l| l.word.to_lowercase());
+    lines.sort_by_key(|(l, _)| l.word.to_lowercase());
     lines
 }
 
-/// The whole legend. With a `filter`, only the entries that contain it (any case) are kept, and the
+/// The file types under the icon they are shown with: a heading per icon, then the types that get it.
+fn type_lines() -> Vec<Line> {
+    let mut types = known_types();
+    let mut lines = Vec::new();
+    for (icon, sample, title, meaning) in ICON_GROUPS.iter().filter(|g| !of_folders(g.0)) {
+        let tint = badges::icon(sample, ItemKind::File).1;
+        lines.push(Line { icon, tint, meaning: (*meaning).into(), ..Line::heading(2, title) });
+        // The last group takes what has an icon of no group.
+        let last = *icon == "file";
+        let (mine, rest): (Vec<_>, Vec<_>) = types.into_iter().partition(|(_, i)| last || i == icon);
+        types = rest;
+        lines.extend(mine.into_iter().map(|(line, _)| line));
+    }
+    lines
+}
+
+/// The pages of the legend, in the order of its tabs.
+pub(crate) struct Pages {
+    pub types: Vec<Line>,
+    pub folders: Vec<Line>,
+    pub marks: Vec<Line>,
+    pub info: Vec<Line>,
+}
+
+/// The pages of the legend. With a `filter`, only the entries that contain it (any case) are kept, and the
 /// headings above them.
-pub(crate) fn lines(filter: &str) -> Vec<Line> {
-    let sections = [
-        ("Marks", mark_lines()),
-        ("Info column", info_lines()),
-        ("Icons and badges", icon_lines()),
-        ("File types", type_lines()),
-    ];
+pub(crate) fn pages(filter: &str) -> Pages {
     let needle = filter.trim().to_lowercase();
+    let kept = |lines: Vec<Line>| if needle.is_empty() { lines } else { keep_matching(lines, &needle) };
+    Pages {
+        types: kept(type_lines()),
+        folders: kept(folder_lines()),
+        marks: kept(mark_lines()),
+        info: kept(info_lines()),
+    }
+}
+
+/// The whole legend as one list, each page under its title (pages without entries left out).
+#[cfg(test)]
+pub(crate) fn lines(filter: &str) -> Vec<Line> {
+    let pages = pages(filter);
+    let sections =
+        [("File types", pages.types), ("Folders", pages.folders), ("Marks", pages.marks), ("Info column", pages.info)];
     let mut out: Vec<Line> = Vec::new();
     for (title, entries) in sections {
-        out.push(Line::heading(1, title));
-        out.extend(entries);
+        if !entries.is_empty() {
+            out.push(Line::heading(1, title));
+            out.extend(entries);
+        }
     }
-    if needle.is_empty() {
-        return out;
-    }
-    keep_matching(out, &needle)
+    out
 }
 
 /// Keeps the entries that match, and the headings that have one below them.
@@ -446,22 +483,72 @@ fn legend_row(l: &Line) -> LegendRow {
     }
 }
 
-fn show_lines(ui: &AppWindow, filter: &str) {
-    let rows: Vec<LegendRow> = lines(filter).iter().map(legend_row).collect();
-    ui.set_legend_rows(ModelRc::new(VecModel::from(rows)));
+thread_local! {
+    /// The legend window, once it was opened.
+    static WINDOW: std::cell::RefCell<Option<LegendWindow>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The legend window, if it was opened.
+pub(crate) fn window() -> Option<LegendWindow> {
+    WINDOW.with(|w| w.borrow().as_ref().map(ComponentHandle::clone_strong))
+}
+
+fn rows(lines: &[Line]) -> ModelRc<LegendRow> {
+    ModelRc::new(VecModel::from(lines.iter().map(legend_row).collect::<Vec<_>>()))
+}
+
+fn show_pages(win: &LegendWindow, filter: &str) {
+    let pages = pages(filter);
+    win.set_types(rows(&pages.types));
+    win.set_folders(rows(&pages.folders));
+    win.set_marks(rows(&pages.marks));
+    win.set_info(rows(&pages.info));
+}
+
+fn create() -> Option<LegendWindow> {
+    let win = LegendWindow::new().ok()?;
+    let own = win.as_weak();
+    win.on_filter_edited(move |f| {
+        if let Some(win) = own.upgrade() {
+            show_pages(&win, &f);
+        }
+    });
+    let own = win.as_weak();
+    win.on_close_window(move || {
+        if let Some(win) = own.upgrade() {
+            let _ = win.hide();
+        }
+    });
+    WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
+    Some(win)
+}
+
+/// Help → Legend: shows the legend window, unfiltered.
+pub(crate) fn open(ui: &AppWindow) {
+    let Some(win) = window().or_else(create) else { return };
+    win.set_theme_mode(ui.get_theme_mode());
+    accent::apply(&win);
+    win.set_filter(SharedString::new());
+    show_pages(&win, "");
+    let _ = win.show();
+}
+
+/// The legend window follows the main window's theme and accent.
+pub(crate) fn set_theme(mode: i32) {
+    if let Some(win) = window() {
+        win.set_theme_mode(mode);
+    }
+}
+
+pub(crate) fn set_accent() {
+    if let Some(win) = window() {
+        accent::apply(&win);
+    }
 }
 
 pub(crate) fn register_legend(ui: &AppWindow) {
     let w = ui.as_weak();
-    ui.on_legend_open(move || {
-        with_ui(&w, |ui| {
-            ui.set_legend_filter(SharedString::new());
-            show_lines(ui, "");
-            ui.set_legend_visible(true);
-        })
-    });
-    let w = ui.as_weak();
-    ui.on_legend_filter_edited(move |f| with_ui(&w, |ui| show_lines(ui, &f)));
+    ui.on_legend_open(move || with_ui(&w, open));
 }
 
 #[cfg(test)]

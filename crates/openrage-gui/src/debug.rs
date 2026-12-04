@@ -94,6 +94,13 @@ fn debug_open_dialogs(ui: &AppWindow) {
     if std::env::var("OPENRAGE_PREVIEW").as_deref() == Ok("off") {
         ui.set_preview_visible(false);
     }
+    // `OPENRAGE_LEGEND=<tab>` opens the legend window on that tab (0–3).
+    if let Ok(tab) = std::env::var("OPENRAGE_LEGEND") {
+        legend::open(ui);
+        if let Some(win) = legend::window() {
+            win.set_tab(tab.parse().unwrap_or(0));
+        }
+    }
     // `OPENRAGE_SEARCH=<text>` opens the search window and searches for the text.
     if let Ok(text) = std::env::var("OPENRAGE_SEARCH") {
         search_ui::open(ui, &text);
@@ -414,6 +421,7 @@ fn debug_final_snapshot(ui: &AppWindow, path: String) {
 #[cfg(debug_assertions)]
 fn front_window_snapshot(ui: &AppWindow) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, slint::PlatformError> {
     match (viewer::newest(), editor::newest(), history::window()) {
+        _ if let Some(l) = legend::window().filter(|l| l.window().is_visible()) => l.window().take_snapshot(),
         _ if let Some(s) = search_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(s) = settings_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => f.window().take_snapshot(),
