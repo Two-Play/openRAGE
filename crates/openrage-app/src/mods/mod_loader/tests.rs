@@ -7,7 +7,9 @@ const LOADER: &[u8] = b"MZ..Ultimate ASI Loader";
 
 /// A GTA V folder with something in `mods`, and the files named.
 fn game(name: &str, files: &[(&str, &[u8])]) -> PathBuf {
-    let game = std::env::temp_dir().join(format!("openrage-mod-loader-{}-{name}", std::process::id()));
+    let game = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp/openrage-app-mod-loader")
+        .join(format!("{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&game);
     fs::create_dir_all(game.join("mods/update")).unwrap();
     fs::write(game.join("GTA5.exe"), b"MZ").unwrap();
