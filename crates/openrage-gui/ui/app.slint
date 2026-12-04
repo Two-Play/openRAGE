@@ -360,6 +360,9 @@ export struct FileRow {
     picture: image,
     // Double-click navigates into it (folder, archive, texture dictionary, search hit).
     can-open: bool,
+    // A texture dictionary or audio container: the context menu offers the other way to open it than a
+    // double-click's: 1 showing what it holds in the file list, 2 its own window.
+    other-way: int,
     // Has a 3D or image view (model, texture).
     can-view: bool,
     is-model: bool,
@@ -896,6 +899,11 @@ component FileItem inherits Rectangle {
                 title: @tr("Open");
                 icon: @image-url("icons/menu/open.svg");
                 activated => { root.action("open"); }
+            }
+            if item.other-way > 0: MenuItem {
+                title: item.other-way == 1 ? @tr("Show the contents in the file list") : @tr("Open in its own window");
+                icon: item.other-way == 1 ? @image-url("icons/menu/folder.svg") : @image-url("icons/menu/expand.svg");
+                activated => { root.action("open-other"); }
             }
             if item.can-view: MenuItem {
                 title: @tr("Open in viewer");
@@ -1649,6 +1657,9 @@ export component AppWindow inherits Window {
     in-out property <int> about-tab;
     // History opens in its own window (else in the file list).
     in-out property <bool> history-in-window: true;
+    // Texture dictionaries and audio containers open in a window of their own (else as a list).
+    in-out property <bool> own-windows: true;
+    callback own-windows-changed(bool);
 
     // Status / background task
     in property <string> status;
@@ -8321,6 +8332,8 @@ export component SettingsWindow inherits Window {
     callback icon-style-chosen(bool);
     in-out property <bool> keep-originals;
     callback keep-originals-changed(bool);
+    in-out property <bool> own-windows: true;
+    callback own-windows-changed(bool);
     in property <bool> mods-available;
     in-out property <bool> mods-overlay;
     callback open-game-chooser(bool);
@@ -8634,6 +8647,14 @@ export component SettingsWindow inherits Window {
                             toggled => {
                                 root.history-in-window = self.checked;
                                 root.history-window-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Open texture dictionaries and audio containers in a window of their own (otherwise what they hold is listed in the file list)");
+                            checked: root.own-windows;
+                            toggled => {
+                                root.own-windows = self.checked;
+                                root.own-windows-changed(self.checked);
                             }
                         }
                         if root.x11-offered: CheckBox {
@@ -9451,6 +9472,669 @@ export component LegendWindow inherits Window {
                 Tab {
                     title: root.filter == "" ? @tr("Info column") : @tr("Info column ({})", root.info.length);
                     LegendList { rows: root.info; }
+                }
+            }
+        }
+    }
+}
+
+// A texture of a dictionary in the texture window.
+export struct TextureRow {
+    // The texture's place in the dictionary.
+    index: int,
+    name: string,
+    // "64 × 64, DXT1, 7 mip maps".
+    info: string,
+    // A small picture for the grid view.
+    thumb: image,
+    has-thumb: bool,
+}
+
+// A texture dictionary in a window of its own: its textures listed on the left, the picked one large on the right.
+export component TextureWindow inherits Window {
+    title: root.heading + @tr(" — Textures — OpenRAGE");
+    icon: @image-url("logo.svg");
+    preferred-width: 1040px;
+    preferred-height: 640px;
+    min-width: 560px;
+    min-height: 320px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <string> heading;
+    // The textures the search lets through, and how many the dictionary has.
+    in property <[TextureRow]> rows;
+    in property <int> total;
+    in-out property <string> query;
+    // The picked row (-1: none).
+    in-out property <int> picked: -1;
+    in property <string> name;
+    in property <string> details;
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <int> picture-width;
+    in property <int> picture-height;
+    // Why the picked texture shows no picture.
+    in property <string> picture-note;
+    in property <image> checker;
+    in-out property <bool> original-size;
+    in-out property <bool> alpha-background;
+    in-out property <bool> grid;
+    // 0 DDS, 1 PNG.
+    in-out property <int> export-format;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> status;
+    callback query-edited(string);
+    callback pick(int);
+    callback export-all();
+    callback export-selected();
+    callback show-in-list();
+    callback close-window();
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    function step(delta: int) {
+        if root.rows.length > 0 {
+            root.pick(max(0, min(root.rows.length - 1, root.picked + delta)));
+        }
+    }
+
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.UpArrow || e.text == Key.LeftArrow {
+                root.step(-1);
+            } else if e.text == Key.DownArrow || e.text == Key.RightArrow {
+                root.step(1);
+            } else if e.text == Key.Escape {
+                root.close-window();
+            } else {
+                return reject;
+            }
+            return accept;
+        }
+        VerticalLayout {
+            Rectangle {
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    padding-left: Theme.space-m;
+                    spacing: Theme.space-m;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.loading ? @tr("Reading {}…", root.heading) : root.total == 1 ? @tr("1 texture") : @tr("{} textures", root.total);
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
+                    CheckBox {
+                        text: @tr("Original size");
+                        checked <=> root.original-size;
+                    }
+                    CheckBox {
+                        text: @tr("Alpha background");
+                        checked <=> root.alpha-background;
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: @tr("View:");
+                        color: Theme.text-muted;
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/view-list.svg");
+                        label: @tr("One texture, large");
+                        active: !root.grid;
+                        clicked => { root.grid = false; }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/view-grid.svg");
+                        label: @tr("All textures side by side");
+                        active: root.grid;
+                        clicked => { root.grid = true; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-s;
+                spacing: Theme.space-s;
+                VerticalLayout {
+                    width: 270px;
+                    spacing: Theme.space-s;
+                    LineEdit {
+                        text <=> root.query;
+                        placeholder-text: @tr("Search textures");
+                        accessible-label: @tr("Search textures");
+                        edited(text) => { root.query-edited(text); }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        border-radius: Theme.radius-s;
+                        clip: true;
+                        ListView {
+                            for r[i] in root.rows: Rectangle {
+                                height: Theme.row-height * 1.7;
+                                background: i == root.picked ? Theme.accent-subtle : row-area.has-hover ? Theme.hover : transparent;
+                                accessible-role: list-item;
+                                accessible-label: r.name + ", " + r.info;
+                                accessible-item-selected: i == root.picked;
+                                row-area := TouchArea {
+                                    clicked => { root.pick(i); }
+                                    double-clicked => {
+                                        root.pick(i);
+                                        root.grid = false;
+                                    }
+                                }
+                                VerticalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    alignment: center;
+                                    Text {
+                                        text: r.name;
+                                        overflow: elide;
+                                        color: i == root.picked ? Theme.accent : Theme.text;
+                                    }
+                                    Text {
+                                        text: r.info;
+                                        overflow: elide;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                            }
+                        }
+                        if root.rows.length == 0 && !root.loading: Text {
+                            x: Theme.space-s;
+                            width: parent.width - 2 * Theme.space-s;
+                            text: root.error != "" ? "" : root.query != "" ? @tr("No texture matches the search.") : @tr("No textures.");
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Theme.space-xs;
+                    if !root.grid: CopyText {
+                        text: root.name;
+                        font-size: Theme.font-heading;
+                        color: Theme.text;
+                    }
+                    if !root.grid: CopyText {
+                        text: root.details;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                    }
+                    stage := Rectangle {
+                        vertical-stretch: 1;
+                        border-radius: Theme.radius-s;
+                        clip: true;
+                        background: @linear-gradient(180deg, Theme.dark ? #4a5563 : #8a97a8 0%, Theme.dark ? #1c2027 : #3b424c 100%);
+                        if root.alpha-background: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.checker;
+                            horizontal-tiling: repeat;
+                            vertical-tiling: repeat;
+                            image-rendering: pixelated;
+                        }
+                        // The picked texture, fitted into the stage or at its own size.
+                        if !root.grid && root.has-picture: Flickable {
+                            property <length> natural-w: root.picture-width * 1px;
+                            property <length> natural-h: root.picture-height * 1px;
+                            property <float> fit: min(self.width / max(1px, self.natural-w), self.height / max(1px, self.natural-h));
+                            property <length> shown-w: root.original-size ? self.natural-w : self.natural-w * self.fit;
+                            property <length> shown-h: root.original-size ? self.natural-h : self.natural-h * self.fit;
+                            content-width: max(self.width, self.shown-w);
+                            content-height: max(self.height, self.shown-h);
+                            Image {
+                                x: (parent.content-width - self.width) / 2;
+                                y: (parent.content-height - self.height) / 2;
+                                width: parent.shown-w;
+                                height: parent.shown-h;
+                                source: root.picture;
+                                image-fit: fill;
+                                image-rendering: parent.shown-w > parent.natural-w ? pixelated : smooth;
+                                accessible-role: image;
+                                accessible-label: root.name;
+                            }
+                        }
+                        // Every texture the search lets through, side by side.
+                        if root.grid: Flickable {
+                            property <length> cell: 132px;
+                            property <int> columns: max(1, floor((self.width - 8px) / self.cell));
+                            content-height: ceil(root.rows.length / self.columns) * self.cell + 8px;
+                            for r[i] in root.rows: Rectangle {
+                                x: 4px + mod(i, parent.columns) * parent.cell;
+                                y: 4px + floor(i / parent.columns) * parent.cell;
+                                width: parent.cell - 4px;
+                                height: parent.cell - 4px;
+                                border-radius: Theme.radius-s;
+                                border-width: i == root.picked ? 2px : 0px;
+                                border-color: Theme.accent;
+                                background: tile-area.has-hover ? #ffffff20 : transparent;
+                                accessible-role: list-item;
+                                accessible-label: r.name + ", " + r.info;
+                                accessible-item-selected: i == root.picked;
+                                if r.has-thumb: Image {
+                                    x: (parent.width - self.width) / 2;
+                                    y: 6px;
+                                    width: parent.width - 16px;
+                                    height: parent.height - 30px;
+                                    source: r.thumb;
+                                    image-fit: contain;
+                                }
+                                Text {
+                                    x: 4px;
+                                    y: parent.height - 22px;
+                                    width: parent.width - 8px;
+                                    height: 18px;
+                                    text: r.name;
+                                    overflow: elide;
+                                    horizontal-alignment: center;
+                                    font-size: Theme.font-small;
+                                    color: white;
+                                }
+                                tile-area := TouchArea {
+                                    clicked => { root.pick(i); }
+                                    double-clicked => {
+                                        root.pick(i);
+                                        root.grid = false;
+                                    }
+                                }
+                            }
+                        }
+                        if root.loading: Spinner {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 40px;
+                            height: 40px;
+                            indeterminate: true;
+                        }
+                        if !root.loading && (root.error != "" || (!root.grid && !root.has-picture && root.picture-note != "")): Text {
+                            x: Theme.space-l;
+                            width: parent.width - 2 * Theme.space-l;
+                            text: root.error != "" ? root.error : root.picture-note;
+                            color: white;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            accessible-role: text;
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    padding-left: Theme.space-m;
+                    spacing: Theme.space-s;
+                    Button {
+                        text: @tr("Export all textures");
+                        enabled: root.total > 0;
+                        clicked => { root.export-all(); }
+                    }
+                    Button {
+                        text: @tr("Export selected");
+                        enabled: root.picked >= 0;
+                        clicked => { root.export-selected(); }
+                    }
+                    ComboBox {
+                        width: 110px;
+                        model: [@tr("as DDS"), @tr("as PNG")];
+                        current-index <=> root.export-format;
+                    }
+                    CopyText {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.status;
+                        color: Theme.text-muted;
+                    }
+                    Button {
+                        text: @tr("Show in the file list");
+                        enabled: root.error == "";
+                        clicked => { root.show-in-list(); }
+                    }
+                    Button {
+                        text: @tr("Close");
+                        clicked => { root.close-window(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A track of an audio container in the audio player.
+export struct TrackRow {
+    name: string,
+    // "48,000 Hz".
+    rate: string,
+    codec: string,
+    length: string,
+}
+
+// An audio container in a small player of its own: its tracks, and the controls to play them.
+export component SoundWindow inherits Window {
+    title: root.heading + @tr(" — Audio player — OpenRAGE");
+    icon: @image-url("logo.svg");
+    preferred-width: 640px;
+    preferred-height: 440px;
+    min-width: 420px;
+    min-height: 260px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+    forward-focus: keys;
+
+    in-out property <int> theme-mode;
+    in property <string> heading;
+    in property <string> mono-font;
+    in property <[TrackRow]> tracks;
+    // "19 tracks, 0:07".
+    in property <string> summary;
+    in-out property <int> picked: -1;
+    // The track that plays or is paused (-1: none).
+    in property <int> current: -1;
+    in property <bool> playing;
+    // The current track is stopped part-way and goes on from there.
+    in property <bool> paused;
+    in property <float> position;
+    in property <string> time;
+    in-out property <float> volume: 1;
+    in-out property <bool> autoplay: true;
+    in-out property <bool> play-next;
+    in-out property <bool> show-hash;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> status;
+    callback pick(int);
+    callback play-track(int);
+    callback toggle();
+    callback stop();
+    callback step(int);
+    callback seek(float);
+    callback volume-changed();
+    callback options-changed();
+    callback export-all();
+    callback export-selected();
+    callback close-window();
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    MenuBar {
+        Menu {
+            title: @tr("Export");
+            MenuItem {
+                title: @tr("Export all as WAV…");
+                icon: @image-url("icons/menu/export.svg");
+                enabled: root.tracks.length > 0;
+                activated => { root.export-all(); }
+            }
+            MenuItem {
+                title: @tr("Export the selected track as WAV…");
+                icon: @image-url("icons/menu/export.svg");
+                enabled: root.picked >= 0;
+                activated => { root.export-selected(); }
+            }
+        }
+        Menu {
+            title: @tr("Options");
+            MenuItem {
+                title: @tr("Start playing when the file is opened");
+                icon: root.autoplay ? @image-url("icons/menu/check.svg") : @image-url("");
+                activated => {
+                    root.autoplay = !root.autoplay;
+                    root.options-changed();
+                }
+            }
+            MenuItem {
+                title: @tr("Play the next track automatically");
+                icon: root.play-next ? @image-url("icons/menu/check.svg") : @image-url("");
+                activated => {
+                    root.play-next = !root.play-next;
+                    root.options-changed();
+                }
+            }
+            MenuItem {
+                title: @tr("Show the track name hash");
+                icon: root.show-hash ? @image-url("icons/menu/check.svg") : @image-url("");
+                activated => {
+                    root.show-hash = !root.show-hash;
+                    root.options-changed();
+                }
+            }
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == " " {
+                root.toggle();
+            } else if e.text == Key.UpArrow {
+                if root.tracks.length > 0 {
+                    root.pick(max(0, root.picked - 1));
+                }
+            } else if e.text == Key.DownArrow {
+                if root.tracks.length > 0 {
+                    root.pick(min(root.tracks.length - 1, root.picked + 1));
+                }
+            } else if e.text == Key.Return {
+                if root.picked >= 0 {
+                    root.play-track(root.picked);
+                }
+            } else if e.text == Key.LeftArrow {
+                root.step(-1);
+            } else if e.text == Key.RightArrow {
+                root.step(1);
+            } else if e.text == Key.Escape {
+                root.close-window();
+            } else {
+                return reject;
+            }
+            return accept;
+        }
+        VerticalLayout {
+            Rectangle {
+                vertical-stretch: 1;
+                ListView {
+                    for t[i] in root.tracks: Rectangle {
+                        height: Theme.row-height;
+                        background: i == root.picked ? Theme.accent-subtle : track-area.has-hover ? Theme.hover : mod(i, 2) == 1 ? Theme.stripe : transparent;
+                        accessible-role: list-item;
+                        accessible-label: t.name + ", " + t.rate + ", " + t.codec + ", " + t.length;
+                        accessible-item-selected: i == root.picked;
+                        track-area := TouchArea {
+                            clicked => {
+                                keys.focus();
+                                root.pick(i);
+                            }
+                            double-clicked => { root.play-track(i); }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-s;
+                            padding-right: Theme.space-m;
+                            spacing: Theme.space-s;
+                            Image {
+                                width: 14px;
+                                source: i == root.current && root.playing ? @image-url("icons/play.svg") : i == root.current && root.paused ? @image-url("icons/pause.svg") : @image-url("");
+                                colorize: Theme.accent;
+                                image-fit: contain;
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                text: t.name;
+                                font-family: root.show-hash ? root.mono-font : "";
+                                color: i == root.current ? Theme.accent : Theme.text;
+                            }
+                            Text {
+                                width: 90px;
+                                vertical-alignment: center;
+                                text: t.rate;
+                                overflow: elide;
+                                color: Theme.text-muted;
+                            }
+                            Text {
+                                width: 110px;
+                                vertical-alignment: center;
+                                text: t.codec;
+                                overflow: elide;
+                                color: Theme.text-muted;
+                            }
+                            Text {
+                                width: 52px;
+                                vertical-alignment: center;
+                                horizontal-alignment: right;
+                                text: t.length;
+                                font-family: root.mono-font;
+                                color: Theme.text-muted;
+                            }
+                        }
+                    }
+                }
+                if root.loading: Spinner {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 36px;
+                    height: 36px;
+                    indeterminate: true;
+                }
+                if root.error != "": Text {
+                    x: Theme.space-l;
+                    width: parent.width - 2 * Theme.space-l;
+                    y: Theme.space-l;
+                    text: root.error;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                padding-top: Theme.space-xs;
+                padding-bottom: Theme.space-xs;
+                spacing: Theme.space-s;
+                CopyText {
+                    horizontal-stretch: 1;
+                    text: root.status != "" ? root.status : root.summary;
+                    font-size: Theme.font-small;
+                    color: Theme.text-muted;
+                }
+            }
+            Rectangle {
+                background: Theme.surface;
+                VerticalLayout {
+                    padding: Theme.space-s;
+                    spacing: Theme.space-xs;
+                    Rectangle {
+                        height: 18px;
+                        Rectangle {
+                            x: 4px;
+                            y: (parent.height - self.height) / 2;
+                            width: parent.width - 8px;
+                            height: 5px;
+                            border-radius: 2.5px;
+                            background: Theme.border;
+                            Rectangle {
+                                x: 0;
+                                width: parent.width * root.position;
+                                border-radius: 2.5px;
+                                background: Theme.accent;
+                            }
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            accessible-role: slider;
+                            accessible-label: @tr("Position in the track");
+                            accessible-value-minimum: 0;
+                            accessible-value-maximum: 1;
+                            accessible-value: root.position;
+                            clicked => { root.seek(max(0, min(1, (self.mouse-x - 4px) / (self.width - 8px)))); }
+                            moved => {
+                                if self.pressed {
+                                    root.seek(max(0, min(1, (self.mouse-x - 4px) / (self.width - 8px))));
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        Text {
+                            width: 124px;
+                            vertical-alignment: center;
+                            text: root.time;
+                            font-family: root.mono-font;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        IconButton {
+                            icon: @image-url("icons/stop.svg");
+                            label: @tr("Stop");
+                            enabled: root.current >= 0;
+                            clicked => { root.stop(); }
+                        }
+                        IconButton {
+                            icon: @image-url("icons/prev.svg");
+                            label: @tr("Previous track (←)");
+                            enabled: root.tracks.length > 1;
+                            clicked => { root.step(-1); }
+                        }
+                        IconButton {
+                            width: 40px;
+                            height: 40px;
+                            border-radius: 20px;
+                            background: Theme.accent-subtle;
+                            icon: root.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                            label: root.playing ? @tr("Pause (Space)") : @tr("Play (Space)");
+                            enabled: root.tracks.length > 0;
+                            tint: Theme.accent;
+                            clicked => { root.toggle(); }
+                        }
+                        IconButton {
+                            icon: @image-url("icons/next.svg");
+                            label: @tr("Next track (→)");
+                            enabled: root.tracks.length > 1;
+                            clicked => { root.step(1); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Image {
+                            width: 18px;
+                            source: @image-url("icons/audio.svg");
+                            colorize: Theme.text-muted;
+                            image-fit: contain;
+                        }
+                        Slider {
+                            width: 96px;
+                            minimum: 0;
+                            maximum: 1;
+                            value <=> root.volume;
+                            accessible-label: @tr("Volume");
+                            changed(v) => { root.volume-changed(); }
+                        }
+                    }
                 }
             }
         }

@@ -23,6 +23,14 @@ pub struct Config {
     pub accent: Option<String>,
     /// Show the change history in its own window (default) instead of the file list.
     pub history_window: Option<bool>,
+    /// Texture dictionaries and audio containers open in a window of their own (unset: yes)
+    /// instead of only in the preview and the file list.
+    pub own_windows: Option<bool>,
+    /// The audio player's options: play the first track when a container opens (unset: yes),
+    /// go on with the next track (unset: no), and show the tracks' name hashes (unset: no).
+    pub track_autoplay: Option<bool>,
+    pub track_next: Option<bool>,
+    pub track_hash: Option<bool>,
     /// The info and preview pane beside the file list is shown (unset: yes).
     pub preview_pane: Option<bool>,
     /// Whether the 3D viewer shows the floor grid and the axes (default: yes).
@@ -118,6 +126,10 @@ impl Config {
         opt_line(&mut text, "theme", self.theme.as_deref());
         opt_line(&mut text, "accent", self.accent.as_deref());
         opt_line(&mut text, "history_window", self.history_window);
+        opt_line(&mut text, "own_windows", self.own_windows);
+        opt_line(&mut text, "track_autoplay", self.track_autoplay);
+        opt_line(&mut text, "track_next", self.track_next);
+        opt_line(&mut text, "track_hash", self.track_hash);
         opt_line(&mut text, "preview_pane", self.preview_pane);
         opt_line(&mut text, "viewer_grid", self.viewer_grid);
         opt_line(&mut text, "text_size", self.text_size);
@@ -157,6 +169,10 @@ const KEYS: &[(&str, Setter)] = &[
     ("theme", |c, v| c.theme = Some(v.to_owned())),
     ("accent", |c, v| c.accent = Some(v.to_owned())),
     ("history_window", |c, v| c.history_window = Some(v == "true")),
+    ("own_windows", |c, v| c.own_windows = Some(v == "true")),
+    ("track_autoplay", |c, v| c.track_autoplay = Some(v == "true")),
+    ("track_next", |c, v| c.track_next = Some(v == "true")),
+    ("track_hash", |c, v| c.track_hash = Some(v == "true")),
     ("preview_pane", |c, v| c.preview_pane = Some(v == "true")),
     ("viewer_grid", |c, v| c.viewer_grid = Some(v == "true")),
     ("text_size", |c, v| c.text_size = v.parse().ok()),
@@ -234,7 +250,7 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
-             history_window=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
+             history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
              update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
@@ -248,6 +264,8 @@ mod tests {
             (Some(true), Some(125), Some("icons"))
         );
         assert_eq!(cfg.preview_pane, Some(false));
+        assert_eq!(cfg.own_windows, Some(false));
+        assert_eq!((cfg.track_autoplay, cfg.track_next, cfg.track_hash), (Some(false), Some(true), Some(true)));
         assert_eq!(cfg.icon_style.as_deref(), Some("line"));
         assert_eq!(cfg.group_by.as_deref(), Some("category"));
         assert_eq!(cfg.write_in_game, [PathBuf::from("/g/one")]);
@@ -279,7 +297,8 @@ mod tests {
     #[test]
     fn settings_are_written_in_a_fixed_order_and_read_back() {
         let text = "game_dir=/g/one\ngame=/g/two\ngame=/g/one\ndefault_game=/g/two\nmagic_path=/k/magic.dat\n\
-                    theme=dark\naccent=#ff8800\nhistory_window=true\npreview_pane=false\nviewer_grid=false\ntext_size=125\n\
+                    theme=dark\naccent=#ff8800\nhistory_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\n\
+                    track_hash=true\npreview_pane=false\nviewer_grid=false\ntext_size=125\n\
                     file_view=icons\nicon_style=line\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
                     write_in_game=/g/two\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nupdate_check=false\n\
                     update_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\

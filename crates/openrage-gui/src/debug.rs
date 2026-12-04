@@ -109,6 +109,14 @@ fn debug_open_dialogs(ui: &AppWindow) {
     if std::env::var("OPENRAGE_FAVOURITES").is_ok() {
         favourites_ui::open_window(ui);
     }
+    // `OPENRAGE_OPEN_WINDOW=<path>` opens a texture dictionary or audio container in its own window.
+    if let Ok(vpath) = std::env::var("OPENRAGE_OPEN_WINDOW") {
+        if browser::is_audio(&vpath) {
+            sound_window::open(ui, &vpath);
+        } else {
+            texture_window::open(ui, &vpath);
+        }
+    }
     // `OPENRAGE_SETUP=magic` shows the setup as it is when the game needs a key blob; `running` while it works.
     let setup = std::env::var("OPENRAGE_SETUP").unwrap_or_default();
     if setup == "running" {
@@ -463,6 +471,19 @@ fn front_window_snapshot(ui: &AppWindow) -> Result<slint::SharedPixelBuffer<slin
         _ if let Some(s) = search_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(s) = settings_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => f.window().take_snapshot(),
+        _ if let Some(t) = texture_window::newest() => {
+            // `OPENRAGE_TEXTURE_VIEW=grid,original,alpha` switches those on first.
+            let view = std::env::var("OPENRAGE_TEXTURE_VIEW").unwrap_or_default();
+            t.set_grid(view.contains("grid"));
+            t.set_original_size(view.contains("original"));
+            t.set_alpha_background(view.contains("alpha"));
+            debug_click(t.window(), "OPENRAGE_WINDOW_CLICK");
+            t.window().take_snapshot()
+        }
+        _ if let Some(s) = sound_window::newest() => {
+            debug_click(s.window(), "OPENRAGE_WINDOW_CLICK");
+            s.window().take_snapshot()
+        }
         _ if let Some(p) = player::newest() => p.window().take_snapshot(),
         _ if let Some(x) = xmlview::newest() => debug_xml_snapshot(&x),
         (Some(v), ..) => {

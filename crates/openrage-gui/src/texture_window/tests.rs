@@ -1,0 +1,113 @@
+use slint::Model;
+
+use super::*;
+use crate::util::test_support::*;
+
+fn dict() -> Arc<TextureDictionary> {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    match container_window::list("common.rpf/textures/test.ytd")().expect("listed").location {
+        Location::Textures { dict, .. } => dict,
+        _ => panic!("not a texture dictionary"),
+    }
+}
+
+/// A window with the test dictionary read into it.
+fn window() -> (AppWindow, TextureWindow, Shared) {
+    let dict = dict();
+    let ui = headless();
+    open(&ui, "common.rpf/textures/test.ytd");
+    let (id, win, state) =
+        OPEN.with(|o| o.borrow().last().map(|(i, w, s)| (*i, w.clone_strong(), Rc::clone(s)))).expect("a window");
+    loaded(&win, id, Ok(dict));
+    (ui, win, state)
+}
+
+fn names(win: &TextureWindow) -> Vec<String> {
+    win.get_rows().iter().map(|r| r.name.to_string()).collect()
+}
+
+#[test]
+fn a_texture_is_described_by_its_size_format_and_mip_maps() {
+    let dict = dict();
+    let t = &dict.textures[0];
+    assert_eq!(summary(t), format!("8 × 8, {}, 1 mip map", t.format.name()));
+    let details = details(t);
+    assert!(details.starts_with("Width: 8 · Height: 8 · Pixel format: "), "{details}");
+    assert!(details.contains("Mip maps: 1 · Usage: "), "{details}");
+}
+
+#[test]
+fn the_search_finds_names_in_any_case() {
+    let dict = dict();
+    assert_eq!(matching(&dict, ""), [0, 1]);
+    assert_eq!(matching(&dict, " BET "), [1]);
+    assert!(matching(&dict, "gamma").is_empty());
+}
+
+#[test]
+fn pictures_are_shrunk_for_the_grid_but_never_grown() {
+    let small = (4, 2, vec![7; 4 * 2 * 4]);
+    assert_eq!(shrink(small.clone(), 128), small);
+    let (w, h, rgba) = shrink((256, 64, vec![1; 256 * 64 * 4]), 128);
+    assert_eq!((w, h, rgba.len()), (128, 32, 128 * 32 * 4));
+}
+
+#[test]
+fn the_window_lists_the_textures_and_shows_the_first() {
+    let (_ui, win, state) = window();
+    assert!(!win.get_loading());
+    assert_eq!((win.get_total(), names(&win)), (2, vec!["alpha".to_owned(), "beta".to_owned()]));
+    assert_eq!((win.get_picked(), win.get_name().as_str()), (0, "alpha"));
+    assert!(win.get_details().starts_with("Width: 8"));
+    assert_eq!(win.get_rows().row_data(1).map(|r| r.index), Some(1));
+
+    // A search keeps the picked texture while it is listed, else picks the first it finds.
+    win.invoke_query_edited("ALP".into());
+    assert_eq!((names(&win), win.get_picked()), (vec!["alpha".to_owned()], 0));
+    win.invoke_query_edited("beta".into());
+    assert_eq!((names(&win), win.get_name().as_str()), (vec!["beta".to_owned()], "beta"));
+    win.invoke_query_edited("nothing".into());
+    assert_eq!((win.get_rows().row_count(), win.get_picked()), (0, -1));
+    win.invoke_query_edited("".into());
+    win.invoke_pick(1);
+    assert_eq!(win.get_name(), "beta");
+    assert_eq!(state.borrow().shown, [0, 1]);
+}
+
+#[test]
+fn a_file_that_is_no_dictionary_says_so() {
+    let (_ui, win, _) = window();
+    let id = OPEN.with(|o| o.borrow().last().map(|(i, ..)| *i)).expect("open");
+    loaded(&win, id, Err("This file is not a texture dictionary.".into()));
+    assert_eq!(win.get_error(), "This file is not a texture dictionary.");
+}
+
+#[test]
+fn opening_it_again_brings_the_same_window_and_closing_keeps_the_view() {
+    let (ui, win, _) = window();
+    let count = OPEN.with(|o| o.borrow().len());
+    open(&ui, "common.rpf/textures/test.ytd");
+    assert_eq!(OPEN.with(|o| o.borrow().len()), count, "no second window for the same dictionary");
+    win.set_grid(true);
+    win.set_alpha_background(true);
+    win.invoke_close_window();
+    assert_eq!(OPEN.with(|o| o.borrow().len()), count - 1);
+    assert_eq!(VIEW.with(Cell::get), (false, true, true));
+    open(&ui, "common.rpf/textures/test.ytd");
+    let next = newest().expect("a new window");
+    assert!(next.get_grid() && next.get_alpha_background() && !next.get_original_size());
+    VIEW.with(|v| v.set((false, false, false)));
+}
+
+#[test]
+fn exports_write_dds_files_into_a_folder_of_the_dictionarys_name() {
+    let dict = dict();
+    let out = Scratch::new("texture-window-export");
+    let msg = write_textures(&dict, None, out.path(), "test", false);
+    assert!(msg.starts_with("Exported 2 texture(s)"), "{msg}");
+    assert!(out.path().join("test/alpha.dds").is_file() && out.path().join("test/beta.dds").is_file());
+    let msg = write_textures(&dict, Some(&[1]), out.path(), "test", true);
+    assert!(msg.starts_with("Exported 1 texture(s)"), "{msg}");
+    assert!(out.path().join("beta.png").is_file());
+}

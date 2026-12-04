@@ -393,6 +393,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         has_picture: false,
         picture: Default::default(),
         can_open: is_openable(item),
+        other_way: container_window::other_way(item),
         can_view: is_viewable(item),
         is_model: is_model_item(item),
         is_openformats: openformats.is_some(),
