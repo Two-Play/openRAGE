@@ -1,0 +1,12 @@
+# Windows (MSVC): link the C runtime into the programs. Without this the
+# `.exe` files load `vcruntime140.dll` and `vcruntime140_1.dll` from the
+# Visual C++ redistributable, which is not installed on every machine, and
+# Windows stops them with "vcruntime140_1.dll was not found" before any of
+# our code runs. The C code among the dependencies (SQLite, ring, wasmtime)
+# is built by the `cc` crate, which follows this setting.
+#
+# A `RUSTFLAGS` environment variable replaces these flags: add
+# `-C target-feature=+crt-static` to it when you set one for a Windows build.
+# CI checks the result (dev/check-windows-imports.sh).
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
