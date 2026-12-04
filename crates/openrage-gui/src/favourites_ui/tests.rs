@@ -281,3 +281,11 @@ fn folders_are_renamed_moved_and_removed_in_the_window() {
     assert_eq!(names(&ui), ["b|Fast|b", "c||c", "d||d"]);
     win.invoke_close_window();
 }
+
+#[test]
+fn the_import_starts_in_the_openiv_folder_of_the_open_game() {
+    let folder = |game| openiv_folder(Some(game));
+    assert_eq!((folder("GTA V"), folder("GTA V Enhanced")), (Some("Five"), Some("Five")));
+    assert_eq!((folder("GTA IV"), folder("RDR2"), folder("Max Payne 3")), (Some("IV"), Some("RDR3"), Some("Payne")));
+    assert_eq!((folder("GTA VI"), openiv_folder(None)), (None, None));
+}
