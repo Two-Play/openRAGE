@@ -67,9 +67,9 @@ const SPECIAL_FOLDERS: &[(&[&str], &str)] = &[
 /// folder, the updates and the game's own archives.
 fn folder_tint(icon: &str) -> Color {
     match icon {
-        "folder-mods" => rgb(0xD9682B),
-        "folder-update" => rgb(0x2F9A5E),
-        "folder-x64" => rgb(0x3B82F6),
+        "folder-mods" => rgb(0x8B5CD6),
+        "folder-update" => rgb(0x3B82F6),
+        "folder-x64" => rgb(0x2F9A5E),
         _ => FOLDER,
     }
 }
