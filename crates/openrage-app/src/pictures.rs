@@ -38,27 +38,34 @@ pub fn is_program(name: &str) -> bool {
     extension(name) == "exe"
 }
 
+/// What a format that is read is called.
+fn format_name(format: Option<image::ImageFormat>) -> Result<&'static str> {
+    use image::ImageFormat::{Bmp, Gif, Ico, Jpeg, Png, Tga, WebP};
+    const NAMES: [(image::ImageFormat, &str); 7] = [
+        (Png, "PNG image"),
+        (Jpeg, "JPEG image"),
+        (Bmp, "Windows bitmap"),
+        (Gif, "GIF image"),
+        (Tga, "Targa image"),
+        (WebP, "WebP image"),
+        (Ico, "Windows icon"),
+    ];
+    let name = NAMES.iter().find(|(f, _)| Some(*f) == format).map(|(_, name)| *name);
+    name.context("not a picture format that is read")
+}
+
 /// Decodes a picture. The content decides the format; the name only says what to call it when the content
 /// does not (Targa files have no signature).
 pub fn decode(name: &str, data: &[u8]) -> Result<Picture> {
-    let ext = extension(name);
     let mut reader = image::ImageReader::new(Cursor::new(data)).with_guessed_format()?;
     if reader.format().is_none() {
-        reader.set_format(image::ImageFormat::from_extension(&ext).context("not a picture format that is read")?);
+        let by_name = image::ImageFormat::from_extension(extension(name));
+        reader.set_format(by_name.context("not a picture format that is read")?);
     }
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_DECODED);
     reader.limits(limits);
-    let format = match reader.format() {
-        Some(image::ImageFormat::Png) => "PNG image",
-        Some(image::ImageFormat::Jpeg) => "JPEG image",
-        Some(image::ImageFormat::Bmp) => "Windows bitmap",
-        Some(image::ImageFormat::Gif) => "GIF image",
-        Some(image::ImageFormat::Tga) => "Targa image",
-        Some(image::ImageFormat::WebP) => "WebP image",
-        Some(image::ImageFormat::Ico) => "Windows icon",
-        _ => bail!("not a picture format that is read"),
-    };
+    let format = format_name(reader.format())?;
     let image = reader.decode().context("decoding the picture")?.into_rgba8();
     Ok(Picture { width: image.width(), height: image.height(), rgba: image.into_raw(), format })
 }
@@ -93,40 +100,55 @@ const RT_GROUP_ICON: u32 = 14;
 /// The resource section read at most.
 const MAX_RESOURCES: u32 = 64 << 20;
 
+/// Where a program's headers are: the offset of its section table, how many sections it has, and its
+/// optional header.
+fn headers(read: ReadAt) -> Result<(u64, usize, Vec<u8>)> {
+    let dos = read(0, 64)?;
+    if !dos.starts_with(b"MZ") {
+        bail!("not a Windows program");
+    }
+    let pe = u32_at(&dos, 60)? as u64;
+    let head = read(pe, 24)?;
+    if !head.starts_with(b"PE\0\0") {
+        bail!("not a Windows program");
+    }
+    let optional_size = u16_at(&head, 20)? as usize;
+    Ok((pe + 24 + optional_size as u64, u16_at(&head, 6)? as usize, read(pe + 24, optional_size)?))
+}
+
+/// The address and the size of the resources, from the optional header.
+fn resource_directory(optional: &[u8]) -> Result<(u32, u32)> {
+    // The data directories follow the fields of the optional header: 96 bytes in, or 112 for 64 bit.
+    let directories = match u16_at(optional, 0)? {
+        0x10b => 96,
+        0x20b => 112,
+        _ => bail!("not a Windows program"),
+    };
+    let found = (u32_at(optional, directories + 16)?, u32_at(optional, directories + 20)?);
+    if found.0 == 0 || found.1 == 0 {
+        bail!("the program has no resources");
+    }
+    Ok(found)
+}
+
+/// The section that holds `address`.
+fn section_of(table: &[u8], address: u32) -> Option<Section> {
+    table
+        .as_chunks::<40>()
+        .0
+        .iter()
+        .filter_map(|s| {
+            Some(Section { size: u32_at(s, 16).ok()?, address: u32_at(s, 12).ok()?, offset: u32_at(s, 20).ok()? })
+        })
+        .find(|s| address >= s.address && address - s.address < s.size)
+}
+
 impl Resources {
     fn open(read: ReadAt) -> Result<Self> {
-        let dos = read(0, 64)?;
-        if !dos.starts_with(b"MZ") {
-            bail!("not a Windows program");
-        }
-        let pe = u32_at(&dos, 60)? as u64;
-        let head = read(pe, 24)?;
-        if !head.starts_with(b"PE\0\0") {
-            bail!("not a Windows program");
-        }
-        let sections = u16_at(&head, 6)? as usize;
-        let optional_size = u16_at(&head, 20)? as usize;
-        let optional = read(pe + 24, optional_size)?;
-        // The data directories follow the fields of the optional header: 96 bytes in, or 112 for 64 bit.
-        let directories = match u16_at(&optional, 0)? {
-            0x10b => 96,
-            0x20b => 112,
-            _ => bail!("not a Windows program"),
-        };
-        let (address, size) = (u32_at(&optional, directories + 16)?, u32_at(&optional, directories + 20)?);
-        if address == 0 || size == 0 {
-            bail!("the program has no resources");
-        }
-        let table = read(pe + 24 + optional_size as u64, sections.min(96) * 40)?;
-        let section = table
-            .as_chunks::<40>()
-            .0
-            .iter()
-            .filter_map(|s| {
-                Some(Section { size: u32_at(s, 16).ok()?, address: u32_at(s, 12).ok()?, offset: u32_at(s, 20).ok()? })
-            })
-            .find(|s| address >= s.address && address - s.address < s.size)
-            .context("the program's resources are in no section")?;
+        let (table_at, sections, optional) = headers(read)?;
+        let (address, size) = resource_directory(&optional)?;
+        let table = read(table_at, sections.min(96) * 40)?;
+        let section = section_of(&table, address).context("the program's resources are in no section")?;
         let start = (section.offset + (address - section.address)) as u64;
         let available = section.size - (address - section.address);
         let data = read(start, size.min(available).min(MAX_RESOURCES) as usize)?;
@@ -177,26 +199,34 @@ impl Resources {
     }
 }
 
+/// The entry of an icon group with the largest picture and the most colours. Each entry: width, height
+/// (0 for 256), colours, reserved, planes, bits a pixel, size, id.
+fn best_entry(group: &[u8]) -> Result<&[u8]> {
+    let count = u16_at(group, 4)? as usize;
+    (0..count)
+        .filter_map(|i| group.get(6 + i * 14..20 + i * 14))
+        .max_by_key(|e| (if e[0] == 0 { 256 } else { e[0] as u32 }, u16::from_le_bytes([e[6], e[7]])))
+        .context("the program's icon has no pictures")
+}
+
+/// An `.ico` file with one picture: its header, the entry (with the offset of the picture), the picture.
+fn ico_of(entry: &[u8], picture: &[u8]) -> Vec<u8> {
+    let mut ico = vec![0, 0, 1, 0, 1, 0];
+    ico.extend_from_slice(&entry[..8]);
+    ico.extend_from_slice(&(picture.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(picture);
+    ico
+}
+
 /// The icon of a Windows program: the largest picture of its first icon group, with the most colours.
 pub fn program_icon(read: ReadAt) -> Result<Picture> {
     let resources = Resources::open(read)?;
     let group = *resources.kind(RT_GROUP_ICON)?.first().context("the program has no icon")?;
-    let group = resources.resource(group)?;
-    let count = u16_at(group, 4)? as usize;
-    // Each entry: width, height (0 for 256), colours, reserved, planes, bits a pixel, size, id.
-    let best = (0..count)
-        .filter_map(|i| group.get(6 + i * 14..20 + i * 14))
-        .max_by_key(|e| (if e[0] == 0 { 256 } else { e[0] as u32 }, u16::from_le_bytes([e[6], e[7]])))
-        .context("the program's icon has no pictures")?;
+    let best = best_entry(resources.resource(group)?)?;
     let id = u16::from_le_bytes([best[12], best[13]]) as u32;
     let icon = resources.kind(RT_ICON)?.into_iter().find(|(i, ..)| *i == Some(id)).context("an icon is missing")?;
-    let icon = resources.resource(icon)?;
-    // An .ico file with this one picture: its header, the entry (now with the offset of the picture), the picture.
-    let mut ico = vec![0, 0, 1, 0, 1, 0];
-    ico.extend_from_slice(&best[..8]);
-    ico.extend_from_slice(&(icon.len() as u32).to_le_bytes());
-    ico.extend_from_slice(&22u32.to_le_bytes());
-    ico.extend_from_slice(icon);
+    let ico = ico_of(best, resources.resource(icon)?);
     let image = image::load_from_memory_with_format(&ico, image::ImageFormat::Ico)
         .context("decoding the program's icon")?
         .into_rgba8();
