@@ -88,8 +88,12 @@ pub(crate) fn failed(msg: String) -> String {
     msg
 }
 
-/// Saves the settings; a failure shows in the status bar.
+/// Saves the settings; a failure shows in the status bar. Tests keep theirs in memory, so that running them
+/// never touches the settings of whoever runs them.
 pub(crate) fn save_settings(ui: &AppWindow) {
+    if cfg!(test) {
+        return;
+    }
     if let Err(e) = with_app(|a| a.cfg.save()) {
         show_error(ui, format!("Could not save the settings: {e}"));
     }

@@ -25,7 +25,10 @@ fn extension(name: &str) -> String {
 /// stay readable on light and dark backgrounds.
 pub fn icon(name: &str, kind: ItemKind) -> (&'static str, Color) {
     match kind {
-        ItemKind::Dir => return (folder_icon(name), FOLDER),
+        ItemKind::Dir => {
+            let icon = folder_icon(name);
+            return (icon, folder_tint(icon));
+        }
         ItemKind::Archive => return ("archive", rgb(0xD9822B)),
         ItemKind::Texture => return ("texture", rgb(0x9061D8)),
         ItemKind::Sound => return ("audio", rgb(0xDB4F8A)),
@@ -57,7 +60,19 @@ const SPECIAL_FOLDERS: &[(&[&str], &str)] = &[
     (&["temp", "tmp", "cache"], "folder-temp"),
     (&["profiles", "profile", "user", "savegames", "saves"], "folder-user"),
     (&["mods", "plugins"], "folder-mods"),
+    (&["x64"], "folder-x64"),
 ];
+
+/// The folders that matter most when modding have a colour of their own, to be found at a glance: the mods
+/// folder, the updates and the game's own archives.
+fn folder_tint(icon: &str) -> Color {
+    match icon {
+        "folder-mods" => rgb(0x8B5CD6),
+        "folder-update" => rgb(0x3B82F6),
+        "folder-x64" => rgb(0x2F9A5E),
+        _ => FOLDER,
+    }
+}
 
 /// The icon of a folder: its own for the folders of `SPECIAL_FOLDERS`, the plain one otherwise.
 fn folder_icon(name: &str) -> &'static str {
@@ -68,7 +83,7 @@ fn folder_icon(name: &str) -> &'static str {
 /// File types OpenRAGE knows itself: their extensions, icon and tint, the first match wins.
 const CORE_ICONS: &[(&[&str], &str, Color)] = &[
     (&["ytd", "wtd"], "texture", rgb(0x9061D8)),
-    (&["dds", "png", "jpg", "jpeg", "bmp", "tga"], "image", rgb(0x9061D8)),
+    (&["dds", "png", "jpg", "jpeg", "bmp", "tga", "gif", "webp", "ico"], "image", rgb(0x9061D8)),
     (&["yft", "wft", "ybft"], "fragment", rgb(0x3B82F6)),
     (&["ydr", "ydd", "yld", "wdr", "wdd", "ybdr", "ybdd"], "model", rgb(0x3B82F6)),
     (&["ypt"], "particles", rgb(0xE0679B)),
@@ -150,6 +165,15 @@ const AUDIO_DATA: &str =
 pub(crate) const KNOWN_NAMES: &[(&str, &str, &str)] = &[
     ("ytd", "Texture dictionary", "A set of textures that models and maps use"),
     ("wtd", "Texture dictionary", "A set of textures that models and maps use"),
+    ("dds", "DDS texture", "A single texture as a file of its own"),
+    ("png", "PNG image", "A picture; shown in the preview"),
+    ("jpg", "JPEG image", "A picture; shown in the preview"),
+    ("jpeg", "JPEG image", "A picture; shown in the preview"),
+    ("bmp", "Windows bitmap", "A picture; shown in the preview"),
+    ("gif", "GIF image", "A picture; shown in the preview"),
+    ("tga", "Targa image", "A picture; shown in the preview"),
+    ("webp", "WebP image", "A picture; shown in the preview"),
+    ("ico", "Windows icon", "An icon with pictures of several sizes; the largest is shown"),
     ("ydr", "Drawable", "A 3D model"),
     ("wdr", "Drawable", "A 3D model"),
     ("ydd", "Drawable dict", "Several 3D models stored together"),

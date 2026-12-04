@@ -73,7 +73,7 @@ fn debug_set_state(ui: &AppWindow) {
     }
 }
 
-/// `OPENRAGE_FIELD`, `OPENRAGE_SETTINGS` and `OPENRAGE_ABOUT`.
+/// `OPENRAGE_FIELD`, `OPENRAGE_SETTINGS`, `OPENRAGE_FAVOURITES` and `OPENRAGE_ABOUT`.
 #[cfg(debug_assertions)]
 fn debug_open_dialogs(ui: &AppWindow) {
     // `OPENRAGE_FIELD=search|filter`: unfold that field.
@@ -85,6 +85,29 @@ fn debug_open_dialogs(ui: &AppWindow) {
     if let Ok(page) = std::env::var("OPENRAGE_SETTINGS") {
         let tab = ["appearance", "game", "behaviour", "plugins"].iter().position(|t| *t == page).unwrap_or(0);
         ui.invoke_open_settings_at(tab as i32);
+    }
+    // `OPENRAGE_LIST_FILTER=<text>` filters the file list; `OPENRAGE_PREVIEW=off` hides the preview pane.
+    if let Ok(text) = std::env::var("OPENRAGE_LIST_FILTER") {
+        ui.set_filter(text.as_str().into());
+        ui.invoke_filter_edited(text.into());
+    }
+    if std::env::var("OPENRAGE_PREVIEW").as_deref() == Ok("off") {
+        ui.set_preview_visible(false);
+    }
+    // `OPENRAGE_LEGEND=<tab>` opens the legend window on that tab (0–3).
+    if let Ok(tab) = std::env::var("OPENRAGE_LEGEND") {
+        legend::open(ui);
+        if let Some(win) = legend::window() {
+            win.set_tab(tab.parse().unwrap_or(0));
+        }
+    }
+    // `OPENRAGE_SEARCH=<text>` opens the search window and searches for the text.
+    if let Ok(text) = std::env::var("OPENRAGE_SEARCH") {
+        search_ui::open(ui, &text);
+    }
+    // `OPENRAGE_FAVOURITES=1` opens the window that manages the favourites.
+    if std::env::var("OPENRAGE_FAVOURITES").is_ok() {
+        favourites_ui::open_window(ui);
     }
     // `OPENRAGE_ABOUT=<tab>` opens the About dialog on that tab (0–2).
     if let Ok(tab) = std::env::var("OPENRAGE_ABOUT") {
@@ -422,6 +445,10 @@ fn debug_final_snapshot(ui: &AppWindow, path: String) {
 #[cfg(debug_assertions)]
 fn front_window_snapshot(ui: &AppWindow) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, slint::PlatformError> {
     match (viewer::newest(), editor::newest(), history::window()) {
+        _ if let Some(l) = legend::window().filter(|l| l.window().is_visible()) => l.window().take_snapshot(),
+        _ if let Some(s) = search_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
+        _ if let Some(s) = settings_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
+        _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => f.window().take_snapshot(),
         _ if let Some(p) = player::newest() => p.window().take_snapshot(),
         _ if let Some(x) = xmlview::newest() => debug_xml_snapshot(&x),
         (Some(v), ..) => {

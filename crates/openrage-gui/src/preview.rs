@@ -109,6 +109,7 @@ enum SpecialPreview {
 pub(crate) fn select_row(ui: &AppWindow, row: usize) {
     marks::drop_marks(ui);
     let Some(sel) = with_app(|a| select_state(a, row)) else { return };
+    groups::show_selection(ui);
     mark_selected(ui, row, &sel.item);
     let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item) };
     set_info(ui, &sel.item.name, &sel.vpath, &info, badges::icon(&sel.item.name, sel.item.kind));
@@ -650,10 +651,18 @@ pub(crate) fn load_preview(source: PreviewSource, keys: Option<Arc<GtaVKeys>>) -
         PreviewSource::Texture(dict, idx) => image::texture_preview(&dict, idx),
         other => match image::dictionary_preview(other) {
             Ok(shown) => shown,
-            Err(other) => {
-                let (meta, body) = load_preview_text(other, keys);
-                (meta, body, None)
-            }
+            Err(other) => match image::picture_preview(other) {
+                Ok(shown) => shown,
+                Err(other) => {
+                    // A program shows its icon above what else is known about it.
+                    let icon = image::program_icon(&other);
+                    let (mut meta, body) = load_preview_text(other, keys);
+                    if icon.is_some() {
+                        meta.insert(0, kv("Icon", "the program's own"));
+                    }
+                    (meta, body, icon)
+                }
+            },
         },
     }
 }

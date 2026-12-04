@@ -69,6 +69,7 @@ fn wire_navigation(ui: &AppWindow) {
             match action.as_str() {
                 "extract" => navigate_then(ui, &vpath, true, start_extract),
                 "duplicate" => duplicate_ui::duplicate_tree_node(ui, &vpath),
+                "favourite" => favourites_ui::add(ui, &vpath),
                 "copy-path" => {
                     let msg = match copy_to_clipboard(&vpath) {
                         Ok(()) => format!("Copied {vpath}"),
@@ -334,6 +335,36 @@ fn wire_list(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
+    ui.on_settings_requested(move |tab| with_ui(&w, |ui| settings_ui::open(ui, tab)));
+    let w = ui.as_weak();
+    ui.on_favourites_requested(move || with_ui(&w, favourites_ui::open_window));
+    let w = ui.as_weak();
+    ui.on_favourite_add(move || with_ui(&w, favourites_ui::add_current));
+    let w = ui.as_weak();
+    ui.on_favourite_import(move || with_ui(&w, favourites_ui::import));
+    let w = ui.as_weak();
+    ui.on_favourite_open(move |i| with_ui(&w, |ui| favourites_ui::open(ui, i)));
+    let w = ui.as_weak();
+    ui.on_favourite_remove(move |i| with_ui(&w, |ui| favourites_ui::remove(ui, i)));
+    let w = ui.as_weak();
+    ui.on_favourite_move(move |i, delta| with_ui(&w, |ui| favourites_ui::shift(ui, i, delta)));
+    let w = ui.as_weak();
+    ui.on_favourite_edited(move |i, name, group| with_ui(&w, |ui| favourites_ui::edit(ui, i, &name, &group)));
+    let w = ui.as_weak();
+    ui.on_group_toggled(move |group| with_ui(&w, |ui| groups::toggle(ui, group)));
+    let w = ui.as_weak();
+    ui.on_groups_fold(move |fold| with_ui(&w, |ui| groups::fold_all(ui, fold)));
+    let w = ui.as_weak();
+    ui.on_group_by_chosen(move |by| with_ui(&w, |ui| groups::choose(ui, by)));
+    let w = ui.as_weak();
+    ui.on_tile_layout(move |per_line| with_ui(&w, |ui| groups::lay_out_tiles(ui, per_line)));
+    ui.on_list_line_of(|row| with_app(|a| groups::list_line_of(&a.groups, row.max(0) as usize)) as i32);
+    let w = ui.as_weak();
+    ui.on_tile_line_of(move |row| {
+        let per_line = w.upgrade().map_or(1, |ui| ui.get_per_line().max(1)) as usize;
+        with_app(|a| groups::tile_line_of(&a.groups, row.max(0) as usize, per_line)) as i32
+    });
+    let w = ui.as_weak();
     ui.on_filter_edited(move |text| {
         with_ui(&w, |ui| {
             with_app(|a| a.filter = text.to_string());
@@ -349,6 +380,8 @@ fn wire_list(ui: &AppWindow) {
             }
         })
     });
+    let w = ui.as_weak();
+    ui.on_search_requested(move |text| with_ui(&w, |ui| search_ui::open(ui, &text)));
     let w = ui.as_weak();
     ui.on_language_picked(move |i| {
         with_ui(&w, |ui| {
@@ -489,6 +522,9 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
+        favourites_ui::set_accent();
+        search_ui::set_accent();
+        legend::set_accent();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
@@ -503,6 +539,9 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
+        favourites_ui::set_accent();
+        search_ui::set_accent();
+        legend::set_accent();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
@@ -517,6 +556,9 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
+        favourites_ui::set_accent();
+        search_ui::set_accent();
+        legend::set_accent();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
@@ -534,6 +576,9 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_theme(mode);
         xmlview::set_theme(mode);
         history::set_theme(mode);
+        favourites_ui::set_theme(mode);
+        search_ui::set_theme(mode);
+        legend::set_theme(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {
@@ -670,6 +715,11 @@ fn wire_mods(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_history_window_changed(move |on| {
         with_app(|a| a.cfg.history_window = Some(on));
+        with_ui(&w, save_settings);
+    });
+    let w = ui.as_weak();
+    ui.on_preview_visible_changed(move |on| {
+        with_app(|a| a.cfg.preview_pane = Some(on));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
@@ -833,6 +883,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         "replace" | "rename" | "delete" | "uninstall" => row_archive_action(ui, action),
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
         "copy-name" | "copy-path" => row_copy_action(ui, row, action),
+        "favourite" => favourites_ui::add_row(ui, row),
         "duplicate" => duplicate_ui::duplicate_row(ui, row),
         _ => row_extract_as(ui, action),
     }
@@ -939,7 +990,7 @@ fn row_name_action(ui: &AppWindow, row: usize, action: &str) {
     let stem = name.split('.').next().unwrap_or(&name).to_owned();
     match action {
         "copy-hash" => copy_hash(ui, &stem),
-        "search-name" => start_search(ui, stem, true),
+        "search-name" => search_ui::open(ui, &stem),
         _ => {
             if let Some(v) = vpath {
                 show_in_folder(ui, &v);

@@ -68,6 +68,7 @@ pub(crate) fn rebuild_tree(ui: &AppWindow) {
         }
     });
     refresh_tree(ui, None);
+    favourites_ui::show(ui);
 }
 
 /// Opens a folder (or archive) in the file list. Listing it can take a while
@@ -247,11 +248,13 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     let dup = duplicate_ui::dup_game();
     let (rows, total, selected_row) = with_app(|a| file_list::list(a, select, dup));
     ui.set_files(ModelRc::new(VecModel::from(rows)));
+    groups::show(ui);
     ui.set_total_count(total as i32);
     ui.set_sort_column(with_app(|a| a.sort_column));
     ui.set_sort_descending(with_app(|a| a.sort_descending));
     ui.set_file_selected(selected_row.map_or(-1, |r| r as i32));
     marks::show(ui, false);
+    groups::show_selection(ui);
     file_list::show_texture_mode(ui, selected_row);
     file_list::show_history_mode(ui);
     file_list::show_archive_mode(ui, selected_row);
@@ -288,8 +291,11 @@ pub(crate) fn is_model_item(item: &Item) -> bool {
 pub(crate) fn is_viewable(item: &Item) -> bool {
     let lower = item.name.to_ascii_lowercase();
     // GTA VI's height map and mask tiles are shown as pictures.
-    const PICTURES: [&str; 5] = [".ytd", ".dds", ".png", ".#hdat", ".#msk"];
-    is_model_item(item) || item.kind == ItemKind::Texture || PICTURES.iter().any(|e| lower.ends_with(e))
+    const PICTURES: [&str; 4] = [".ytd", ".dds", ".#hdat", ".#msk"];
+    is_model_item(item)
+        || item.kind == ItemKind::Texture
+        || PICTURES.iter().any(|e| lower.ends_with(e))
+        || openrage_app::pictures::is_picture(&lower)
 }
 
 /// Files that open in the text editor (by extension; binary contents are

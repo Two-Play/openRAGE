@@ -23,6 +23,8 @@ pub struct Config {
     pub accent: Option<String>,
     /// Show the change history in its own window (default) instead of the file list.
     pub history_window: Option<bool>,
+    /// The info and preview pane beside the file list is shown (unset: yes).
+    pub preview_pane: Option<bool>,
     /// Whether the 3D viewer shows the floor grid and the axes (default: yes).
     pub viewer_grid: Option<bool>,
     /// GUI text size in percent (100 = normal).
@@ -31,6 +33,10 @@ pub struct Config {
     pub file_view: Option<String>,
     /// GUI file icons: `colour` (default) or `line`.
     pub icon_style: Option<String>,
+    /// GUI file list groups: `type` (default), `category` or `none`.
+    pub group_by: Option<String>,
+    /// The places the user saved (see `crate::favourites`).
+    pub favourites: Vec<crate::favourites::Favourite>,
     /// Enabled plugins with the permissions the user granted them:
     /// `(id, "perm+perm")` (see `crate::plugins`).
     pub plugins: Vec<(String, String)>,
@@ -45,6 +51,8 @@ pub struct Config {
     pub x11_for_drops: Option<bool>,
     /// Games whose hint "ASI mods will not load under Proton" was dismissed.
     pub asi_hint_off: Vec<PathBuf>,
+    /// Games whose hint about a mods folder that is not loaded was dismissed.
+    pub mod_loader_hint_off: Vec<PathBuf>,
     /// A list of paths for naming GTA VI's archive entries (see `crate::gta6::names`).
     pub gta6_names: Option<PathBuf>,
     /// Whether the user was asked to download a GTA VI name list (asked once).
@@ -110,20 +118,26 @@ impl Config {
         opt_line(&mut text, "theme", self.theme.as_deref());
         opt_line(&mut text, "accent", self.accent.as_deref());
         opt_line(&mut text, "history_window", self.history_window);
+        opt_line(&mut text, "preview_pane", self.preview_pane);
         opt_line(&mut text, "viewer_grid", self.viewer_grid);
         opt_line(&mut text, "text_size", self.text_size);
         opt_line(&mut text, "file_view", self.file_view.as_deref());
         opt_line(&mut text, "icon_style", self.icon_style.as_deref());
+        opt_line(&mut text, "group_by", self.group_by.as_deref());
         opt_line(&mut text, "keep_originals", self.keep_originals);
         opt_line(&mut text, "x11_for_drops", self.x11_for_drops);
         opt_line(&mut text, "gta6_names", self.gta6_names.as_deref().map(Path::display));
         opt_line(&mut text, "gta6_names_asked", self.gta6_names_asked);
         path_lines(&mut text, "write_in_game", &self.write_in_game);
         path_lines(&mut text, "asi_hint_off", &self.asi_hint_off);
+        path_lines(&mut text, "mod_loader_hint_off", &self.mod_loader_hint_off);
         opt_line(&mut text, "update_check", self.update_check);
         opt_line(&mut text, "update_prereleases", self.update_prereleases);
         opt_line(&mut text, "update_skip", self.update_skip.as_deref());
         opt_line(&mut text, "log_level", self.log_level.as_deref());
+        for favourite in &self.favourites {
+            text.push_str(&format!("favourite={}\n", favourite.to_value()));
+        }
         for (id, grants) in &self.plugins {
             text.push_str(&format!("plugin={id}:{grants}\n"));
         }
@@ -143,20 +157,24 @@ const KEYS: &[(&str, Setter)] = &[
     ("theme", |c, v| c.theme = Some(v.to_owned())),
     ("accent", |c, v| c.accent = Some(v.to_owned())),
     ("history_window", |c, v| c.history_window = Some(v == "true")),
+    ("preview_pane", |c, v| c.preview_pane = Some(v == "true")),
     ("viewer_grid", |c, v| c.viewer_grid = Some(v == "true")),
     ("text_size", |c, v| c.text_size = v.parse().ok()),
     ("file_view", |c, v| c.file_view = Some(v.to_owned())),
     ("icon_style", |c, v| c.icon_style = Some(v.to_owned())),
+    ("group_by", |c, v| c.group_by = Some(v.to_owned())),
     ("write_in_game", |c, v| c.write_in_game.push(PathBuf::from(v))),
     ("keep_originals", |c, v| c.keep_originals = Some(v == "true")),
     ("x11_for_drops", |c, v| c.x11_for_drops = Some(v == "true")),
     ("asi_hint_off", |c, v| c.asi_hint_off.push(PathBuf::from(v))),
+    ("mod_loader_hint_off", |c, v| c.mod_loader_hint_off.push(PathBuf::from(v))),
     ("gta6_names", |c, v| c.gta6_names = Some(PathBuf::from(v))),
     ("gta6_names_asked", |c, v| c.gta6_names_asked = Some(v == "true")),
     ("update_check", |c, v| c.update_check = Some(v == "true")),
     ("update_prereleases", |c, v| c.update_prereleases = Some(v == "true")),
     ("update_skip", |c, v| c.update_skip = Some(v.to_owned())),
     ("log_level", |c, v| c.log_level = Some(v.to_owned())),
+    ("favourite", |c, v| c.favourites.extend(crate::favourites::Favourite::parse(v))),
     ("plugin", |c, v| {
         let (id, grants) = v.split_once(':').unwrap_or((v, ""));
         c.plugins.push((id.trim().to_owned(), grants.trim().to_owned()));
@@ -216,7 +234,7 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
-             history_window=true\ntext_size=125\nfile_view=icons\nicon_style=line\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
+             history_window=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
              update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
@@ -229,12 +247,15 @@ mod tests {
             (cfg.history_window, cfg.text_size, cfg.file_view.as_deref()),
             (Some(true), Some(125), Some("icons"))
         );
+        assert_eq!(cfg.preview_pane, Some(false));
         assert_eq!(cfg.icon_style.as_deref(), Some("line"));
+        assert_eq!(cfg.group_by.as_deref(), Some("category"));
         assert_eq!(cfg.write_in_game, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.keep_originals, Some(false));
         assert_eq!(cfg.viewer_grid, Some(false));
         assert_eq!(cfg.x11_for_drops, Some(true));
         assert_eq!(cfg.asi_hint_off, [PathBuf::from("/g/two")]);
+        assert_eq!(cfg.mod_loader_hint_off, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.gta6_names.as_deref(), Some(std::path::Path::new("/n/list.txt")));
         assert_eq!(cfg.gta6_names_asked, Some(true));
         assert_eq!((cfg.update_check, cfg.update_prereleases), (Some(false), Some(true)));
@@ -258,11 +279,14 @@ mod tests {
     #[test]
     fn settings_are_written_in_a_fixed_order_and_read_back() {
         let text = "game_dir=/g/one\ngame=/g/two\ngame=/g/one\ndefault_game=/g/two\nmagic_path=/k/magic.dat\n\
-                    theme=dark\naccent=#ff8800\nhistory_window=true\nviewer_grid=false\ntext_size=125\n\
-                    file_view=icons\nicon_style=line\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
-                    write_in_game=/g/two\nasi_hint_off=/g/two\nupdate_check=false\n\
-                    update_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\nplugin=strings:read-game+write-mods\nplugin=bare:\n";
+                    theme=dark\naccent=#ff8800\nhistory_window=true\npreview_pane=false\nviewer_grid=false\ntext_size=125\n\
+                    file_view=icons\nicon_style=line\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
+                    write_in_game=/g/two\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nupdate_check=false\n\
+                    update_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\
+                    plugin=strings:read-game+write-mods\nplugin=bare:\n";
         assert_eq!(Config::parse(text).to_text(), text);
+        let favourites = Config::parse(text).favourites;
+        assert_eq!((favourites.len(), favourites[0].name.as_str(), favourites[1].path.as_str()), (2, "Vehicles", ""));
         assert_eq!(Config::default().to_text(), "");
     }
 

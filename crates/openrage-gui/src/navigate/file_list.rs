@@ -36,7 +36,15 @@ pub(super) fn list(
 ) -> (Vec<FileRow>, usize, Option<usize>) {
     let Some(listing) = &a.listing else { return (Vec::new(), 0, None) };
     let needle = a.filter.to_lowercase();
-    a.visible = visible_order(listing, &needle, a.sort_column, a.sort_descending);
+    let order = visible_order(listing, &needle, a.sort_column, a.sort_descending);
+    // Search results and the history keep their order, so they are not grouped.
+    let by = if matches!(listing.location, Location::Search { .. } | Location::History) {
+        groups::GroupBy::None
+    } else {
+        a.group_by
+    };
+    let reverse = a.sort_column == 1 && a.sort_descending;
+    (a.visible, a.groups) = groups::arrange(&listing.items, order, by, &a.folded_groups, reverse);
     if let Some(name) = select {
         a.selected = listing.items.iter().position(|i| i.name.eq_ignore_ascii_case(name));
     }
