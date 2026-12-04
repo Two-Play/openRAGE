@@ -161,12 +161,17 @@ pub fn for_drawables(game_dir: &Path, drawables: &[(String, Drawable)]) -> Optio
             textures.push(texture);
         }
     }
-    (!textures.is_empty()).then(|| TextureDictionary {
+    (!textures.is_empty()).then(|| dictionary(textures))
+}
+
+/// A dictionary of these textures.
+pub(crate) fn dictionary(textures: Vec<Texture>) -> TextureDictionary {
+    TextureDictionary {
         textures,
         errors: Vec::new(),
         layout: Layout::Enhanced,
         version: 0,
         root: Vec::new(),
         stored: Vec::new(),
-    })
+    }
 }

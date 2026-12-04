@@ -6,5 +6,7 @@ pub mod geometry;
 pub mod gltf;
 pub mod model_textures;
 pub mod shaders;
+pub mod tangent_lut6;
+pub mod vertex6;
 pub mod wdr;
 pub mod ydr_write;

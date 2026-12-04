@@ -94,6 +94,13 @@ export struct GameRow {
     has-icon: bool,
 }
 
+// A line of the viewer's help page: a heading, or keys and what they do.
+export struct HelpRow {
+    keys: string,
+    text: string,
+    heading: bool,
+}
+
 export struct InfoRow {
     // Empty key: a note spanning the whole row.
     key: string,
@@ -270,7 +277,7 @@ component FormatIcon inherits Rectangle {
         width: 100%;
         height: 100%;
         source: Icons.get(root.name);
-        colorize: root.tint;
+        colorize: Icons.coloured(root.name) ? transparent : root.tint;
         image-rendering: smooth;
     }
     if root.container: Rectangle {
@@ -523,7 +530,7 @@ component FileItem inherits Rectangle {
                 height: root.tile-icon;
                 name: item.icon;
                 tint: selected && focused ? Theme.selection-text : item.tint;
-                container: item.can-open && item.icon != "folder" && item.icon != "archive";
+                container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
                 Tooltip {
                     text: @markdown("\{item.name + " · " + item.kind}");
                 }
@@ -561,9 +568,9 @@ component FileItem inherits Rectangle {
             y: (parent.height - self.height) / 2;
             name: item.icon;
             tint: selected && focused ? Theme.selection-text : item.tint;
-            container: item.can-open && item.icon != "folder" && item.icon != "archive";
+            container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
             Tooltip {
-                text: @markdown("\{item.can-open && item.icon != "folder" && item.icon != "archive" ? @tr("Contains files — double-click to open") : item.kind}");
+                text: @markdown("\{item.can-open && !Icons.folder(item.icon) && item.icon != "archive" ? @tr("Contains files — double-click to open") : item.kind}");
             }
         }
         HorizontalLayout {
@@ -1484,6 +1491,8 @@ export component AppWindow inherits Window {
     callback view-mode-changed(int);
     // Text size (View → Text size, saved as `text_size`).
     callback text-scale-chosen(float);
+    // The file icons (View menu, saved as `icon_style`): colourful or line drawings.
+    callback icon-style-chosen(bool);
     // Search and filter fields, folded into a button until used.
     in-out property <bool> search-open;
     in-out property <string> search-text;
@@ -1881,6 +1890,17 @@ export component AppWindow inherits Window {
                 icon: @image-url("icons/menu/view-large.svg");
                 shortcut: @keys(Control + "3");
                 activated => { root.set-view(2); }
+            }
+            Menu {
+                title: @tr("File icons");
+                MenuItem {
+                    title: (Theme.colour-icons ? "✓ " : "") + @tr("Colourful");
+                    activated => { root.icon-style-chosen(true); }
+                }
+                MenuItem {
+                    title: (!Theme.colour-icons ? "✓ " : "") + @tr("Line drawings");
+                    activated => { root.icon-style-chosen(false); }
+                }
             }
             Menu {
                 title: @tr("Text size");
@@ -4153,6 +4173,25 @@ export component AppWindow inherits Window {
                                 clicked => { root.set-view(2); }
                             }
                         }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("File icons");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("Colourful");
+                                primary: Theme.colour-icons;
+                                clicked => { root.icon-style-chosen(true); }
+                            }
+                            Button {
+                                text: @tr("Line drawings");
+                                primary: !Theme.colour-icons;
+                                clicked => { root.icon-style-chosen(false); }
+                            }
+                        }
                     }
                 }
             }
@@ -4701,6 +4740,28 @@ export component ViewerWindow inherits Window {
     in-out property <int> anim-speed-index: 2;
     in-out property <bool> anim-loop: true;
     in-out property <int> panel-tab;
+    // Render options: the shaded model, the edges of its faces, its vertices, the collision model and the skeleton.
+    in-out property <bool> geometry: true;
+    in-out property <bool> edges;
+    in-out property <bool> points;
+    in-out property <bool> bounds;
+    in-out property <bool> skeleton;
+    callback options-changed();
+    // The model's level of detail (0 the most detailed) and loading the next one.
+    in property <int> lod-level;
+    callback lod-next();
+    // The help page, and hiding the buttons on the picture while H is held.
+    in-out property <bool> help-visible;
+    in-out property <bool> hud-hidden;
+    in property <[HelpRow]> help-rows;
+    // Numbers about the shown model (one line each).
+    in property <string> stats;
+    // Textures the user added, and what happened to the last one.
+    in property <[string]> added-textures;
+    in property <string> texture-status;
+    callback add-texture();
+    callback remove-texture(string);
+    callback ctrl-changed(bool);
     property <int> editing-material: -1;
     out property <length> area-width: area.width;
     out property <length> area-height: area.height;
@@ -4747,15 +4808,28 @@ export component ViewerWindow inherits Window {
     scope := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape) {
-                root.close-viewer();
-            } else if (e.text == "i" || e.text == "I") {
+                if (root.help-visible) {
+                    root.help-visible = false;
+                } else {
+                    root.close-viewer();
+                }
+            } else if (e.text == Key.F1) {
+                root.help-visible = !root.help-visible;
+            } else if (e.text == Key.F2 || e.text == "i" || e.text == "I") {
                 root.show-info = !root.show-info;
+            } else if (e.text == "h" || e.text == "H") {
+                root.hud-hidden = true;
             } else {
+                root.ctrl-changed(e.modifiers.control);
                 root.key-down(e.text, e.modifiers.shift);
             }
             return accept;
         }
         key-released(e) => {
+            if (e.text == "h" || e.text == "H") {
+                root.hud-hidden = false;
+            }
+            root.ctrl-changed(e.modifiers.control);
             root.key-up(e.text, e.modifiers.shift);
             return accept;
         }
@@ -4797,16 +4871,6 @@ export component ViewerWindow inherits Window {
                         }
                     }
                     if root.model-mode: Button {
-                        text: @tr("Fly (F)");
-                        checkable: true;
-                        checked: root.fly-mode;
-                        clicked => {
-                            self.checked = root.fly-mode;
-                            root.toggle-fly();
-                            scope.focus();
-                        }
-                    }
-                    if root.model-mode: Button {
                         text: @tr("Grid");
                         checkable: true;
                         checked: root.show-grid;
@@ -4832,12 +4896,15 @@ export component ViewerWindow inherits Window {
                         colorize-icon: true;
                         clicked => { root.save-png(); }
                     }
-                    IconButton {
-                        y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/data.svg");
-                        label: @tr("Show details (I)");
-                        active: root.show-info;
-                        clicked => { root.show-info = !root.show-info; }
+                    Button {
+                        text: @tr("Details (F2)");
+                        checkable: true;
+                        checked: root.show-info;
+                        clicked => {
+                            self.checked = root.show-info;
+                            root.show-info = !root.show-info;
+                            scope.focus();
+                        }
                     }
                 }
             }
@@ -4868,7 +4935,108 @@ export component ViewerWindow inherits Window {
                         double-clicked => { root.reset-view(); }
                         pressed-down => { scope.focus(); }
                     }
-                    if root.model-mode: AxisGizmo {
+                    if root.model-mode && !root.hud-hidden: VerticalLayout {
+                        x: parent.width - self.width - Theme.space-m;
+                        y: Theme.space-m;
+                        width: 128px;
+                        height: self.preferred-height;
+                        spacing: Theme.space-xs;
+                        for o[i] in [
+                            { label: @tr("Help (F1)"), on: root.help-visible },
+                            { label: @tr("Camera (C)"), on: root.fly-mode },
+                            { label: @tr("Edges (T)"), on: root.edges },
+                            { label: @tr("Points (P)"), on: root.points },
+                            { label: @tr("Geometry (G)"), on: root.geometry },
+                            { label: @tr("Bounds (B)"), on: root.bounds },
+                            { label: @tr("Skeleton (K)"), on: root.skeleton },
+                            { label: @tr("Detail (L)"), on: root.lod-level > 0 },
+                        ]: Button {
+                            text: o.label;
+                            checkable: true;
+                            checked: o.on;
+                            enabled: i != 6 || root.has-skeleton;
+                            clicked => {
+                                self.checked = o.on;
+                                if (i == 0) {
+                                    root.help-visible = !root.help-visible;
+                                } else if (i == 1) {
+                                    root.toggle-fly();
+                                } else if (i == 2) {
+                                    root.edges = !root.edges;
+                                    root.options-changed();
+                                } else if (i == 3) {
+                                    root.points = !root.points;
+                                    root.options-changed();
+                                } else if (i == 4) {
+                                    root.geometry = !root.geometry;
+                                    root.options-changed();
+                                } else if (i == 5) {
+                                    root.bounds = !root.bounds;
+                                    root.options-changed();
+                                } else if (i == 6) {
+                                    root.skeleton = !root.skeleton;
+                                    root.options-changed();
+                                } else {
+                                    root.lod-next();
+                                }
+                                scope.focus();
+                            }
+                        }
+                    }
+                    if root.model-mode && !root.hud-hidden: Text {
+                        x: Theme.space-m;
+                        y: Theme.space-m;
+                        text: root.stats;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
+                    if root.model-mode && !root.hud-hidden: VerticalLayout {
+                        x: parent.width - self.width - 96px - 2 * Theme.space-m;
+                        y: parent.height - self.height - Theme.space-m;
+                        width: 220px;
+                        height: self.preferred-height;
+                        spacing: Theme.space-xs;
+                        alignment: end;
+                        Text {
+                            text: @tr("Added textures");
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                        }
+                        for t in root.added-textures: HorizontalLayout {
+                            spacing: Theme.space-xs;
+                            alignment: end;
+                            Text {
+                                text: t;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            Button {
+                                text: "−";
+                                accessible-label: @tr("Remove {}", t);
+                                clicked => {
+                                    root.remove-texture(t);
+                                    scope.focus();
+                                }
+                            }
+                        }
+                        if root.texture-status != "": Text {
+                            text: root.texture-status;
+                            font-size: Theme.font-small;
+                            color: Theme.text-faint;
+                            wrap: word-wrap;
+                            horizontal-alignment: right;
+                        }
+                        Button {
+                            text: @tr("+ Add texture");
+                            clicked => {
+                                root.add-texture();
+                                scope.focus();
+                            }
+                        }
+                    }
+                    if root.model-mode && !root.hud-hidden: AxisGizmo {
                         x: parent.width - self.width - Theme.space-m;
                         y: parent.height - self.height - Theme.space-m;
                         width: 96px;
@@ -4881,10 +5049,67 @@ export component ViewerWindow inherits Window {
                         x: Theme.space-m;
                         y: parent.height - self.height - Theme.space-s;
                         text: !root.model-mode ? @tr("Esc closes")
-                            : root.fly-mode ? @tr("{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · F orbits · Esc closes", root.fly-speed)
-                            : @tr("Drag to rotate · scroll to zoom · F flies · R or double-click resets · Esc closes");
+                            : root.fly-mode ? @tr("{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · C orbits · F1 help · Esc closes", root.fly-speed)
+                            : @tr("Drag to rotate · scroll to zoom · C flies · R or double-click resets · F1 help · Esc closes");
                         font-size: Theme.font-small;
                         color: Theme.text-faint;
+                    }
+                    if root.help-visible: Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        background: Theme.background;
+                        TouchArea { }
+                        VerticalLayout {
+                            padding: Theme.space-l;
+                            spacing: Theme.space-m;
+                            HorizontalLayout {
+                                spacing: Theme.space-m;
+                                alignment: start;
+                                Button {
+                                    width: 90px;
+                                    text: @tr("‹ Back");
+                                    clicked => {
+                                        root.help-visible = false;
+                                        scope.focus();
+                                    }
+                                }
+                                Text {
+                                    text: @tr("Viewer help");
+                                    font-size: Theme.font-title;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    color: Theme.text;
+                                }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for r in root.help-rows: HorizontalLayout {
+                                    height: r.heading ? 40px : 26px;
+                                    spacing: Theme.space-l;
+                                    Text {
+                                        width: 160px;
+                                        text: r.keys;
+                                        font-family: root.mono-font;
+                                        vertical-alignment: center;
+                                        color: Theme.accent;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: r.text;
+                                        vertical-alignment: r.heading ? bottom : center;
+                                        font-weight: r.heading ? 600 : 400;
+                                        color: r.heading ? Theme.text : Theme.text-muted;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: @tr("F1 or Esc closes this page.");
+                                font-size: Theme.font-small;
+                                color: Theme.text-faint;
+                            }
+                        }
                     }
                     // Last, so it is on top; left clicks and drags pass through to the controls.
                     ContextMenuArea {

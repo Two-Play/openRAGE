@@ -286,7 +286,9 @@ pub(crate) fn is_model_item(item: &Item) -> bool {
 /// Items with a large view: models, textures and images.
 pub(crate) fn is_viewable(item: &Item) -> bool {
     let lower = item.name.to_ascii_lowercase();
-    is_model_item(item) || item.kind == ItemKind::Texture || [".ytd", ".dds", ".png"].iter().any(|e| lower.ends_with(e))
+    // GTA VI's height map and mask tiles are shown as pictures.
+    const PICTURES: [&str; 5] = [".ytd", ".dds", ".png", ".#hdat", ".#msk"];
+    is_model_item(item) || item.kind == ItemKind::Texture || PICTURES.iter().any(|e| lower.ends_with(e))
 }
 
 /// Files that open in the text editor (by extension; binary contents are

@@ -1,7 +1,7 @@
 //! GTA VI's additions to the meta format: arrays with 32-bit counts, arrays of
 //! arrays, fixed arrays, vector arrays and short strings kept inline.
 
-use super::support::{entry, info, lines, meta, ptr, put, single};
+use super::support::{entry, info, lines, meta, nm, ptr, put, single};
 use super::*;
 
 /// The 16 bytes of an `ARRAY32`: count, capacity, pointer.
@@ -194,4 +194,66 @@ fn boolean_and_enum_arrays() {
             "</TS>",
         ])
     );
+}
+
+#[test]
+fn structures_kept_in_the_structure_itself() {
+    let mut d = Vec::new();
+    put(&mut d, 0, &[1, 0, 0, 0, 2, 0, 0, 0]);
+    let part = StructInfo { size: 4, align: 4, entries: vec![entry("txnumber", 0, ty::UINT, 0)] };
+    let whole = info(vec![entry("", 0, ty::STRUCTURE, nm("TXPiece")), entry("txpieces", 0, ty::ARRAY_OF_BYTES, 2)]);
+    let m = meta(vec![("TS", whole), ("TXPiece", part)], vec![("TS", d)]);
+    assert_eq!(
+        m.to_xml().0,
+        lines(&[
+            "<TS>",
+            " <txpieces itemType=\"TXPiece\">",
+            "  <Item>",
+            "   <txnumber value=\"1\" />",
+            "  </Item>",
+            "  <Item>",
+            "   <txnumber value=\"2\" />",
+            "  </Item>",
+            " </txpieces>",
+            "</TS>",
+        ])
+    );
+}
+
+/// A sorted map from a number to a hash: the key is the first type entry,
+/// which GTA VI names in the low half of the map's key.
+#[test]
+fn a_sorted_map_names_its_key_in_the_low_half() {
+    let mut d = vec![0; 0x20];
+    put(&mut d, 8, &(2u64).to_le_bytes());
+    put(&mut d, 16, &1u16.to_le_bytes());
+    let mut pairs = vec![0u8; 16];
+    put(&mut pairs, 0, &7u32.to_le_bytes());
+    put(&mut pairs, 8, &nm("txworn").to_le_bytes());
+    let entries = vec![entry("", 0, ty::UINT, 0), entry("", 0, ty::HASH, 0), entry("txmap", 0, ty::MAP, 1 << 16)];
+    let mut m = meta(vec![("TS", info(entries))], vec![("TS", d), ("Map", pairs)]);
+    m.gta6 = true;
+    let expected = [
+        "<TS>",
+        " <txmap>",
+        "  <Item key=\"hash_00000007\">",
+        "   <Value>txworn</Value>",
+        "  </Item>",
+        " </txmap>",
+        "</TS>",
+    ];
+    assert_eq!(m.to_xml().0, lines(&expected));
+}
+
+#[test]
+fn blocks_members_and_pointers_can_be_read_directly() {
+    let part = StructInfo { size: 4, align: 4, entries: vec![entry("txnumber", 2, ty::USHORT, 0)] };
+    let m =
+        meta(vec![("TS", info(vec![])), ("TXPiece", part)], vec![("TS", vec![0; 8]), ("TXPiece", vec![1, 2, 3, 4])]);
+    assert_eq!(m.blocks_of(nm("TXPiece")), [&[1u8, 2, 3, 4][..]]);
+    assert!(m.blocks_of(0x0BAD_0001).is_empty());
+    assert_eq!((m.struct_size(nm("TXPiece")), m.struct_size(1)), (Some(4), None));
+    assert_eq!((m.member_offset(nm("TXPiece"), nm("txnumber")), m.member_offset(nm("TXPiece"), 1)), (Some(2), None));
+    assert_eq!(m.target(ptr(2, 1)), Some(&[2u8, 3, 4][..]));
+    assert_eq!((m.target(0), m.target(ptr(9, 0)), m.target(ptr(2, 9))), (None, None, None));
 }

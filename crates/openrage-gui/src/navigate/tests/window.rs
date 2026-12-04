@@ -152,7 +152,7 @@ fn the_tree_rows_carry_name_path_depth_and_icon() {
         ("common.rpf", "common.rpf", 0, "archive")
     );
     assert!(archive.expandable && !archive.expanded);
-    assert_eq!(tree.row_data(0).unwrap().icon, "folder");
+    assert_eq!(tree.row_data(0).unwrap().icon, "folder-mods");
     assert_eq!(ui.get_tree_selected(), -1);
 }
 

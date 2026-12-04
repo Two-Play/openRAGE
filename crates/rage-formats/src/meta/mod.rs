@@ -24,6 +24,7 @@ pub mod pso;
 pub mod rbf;
 pub mod xml;
 
+mod access;
 mod node;
 
 use rage_core::bytes::{LeRead, f16_to_f32};
@@ -42,6 +43,8 @@ pub const VERSION: u32 = 2;
 pub const VERSION_RDR2: u32 = 3;
 
 const ARRAYINFO: u32 = 0x100;
+/// The size of a map's key.
+const MAP_KEY_SIZE: usize = 4;
 /// Zero-ended strings are cut off here.
 const MAX_STRING: usize = 1 << 20;
 
@@ -89,6 +92,8 @@ mod ty {
     pub const STRING_POINTER: u8 = 0x42;
     /// GTA VI: a hash table; its key is like a map's, the halves swapped.
     pub const HASH_TABLE: u8 = 0x75;
+    /// GTA VI: a map of slots; laid out like a hash table's header, a slot whose key is zero is free.
+    pub const SLOT_MAP: u8 = 0x73;
     pub const STRUCTURE: u8 = 0x05;
     pub const STRUCTURE_POINTER: u8 = 0x07;
     pub const SBYTE: u8 = 0x10;
@@ -124,6 +129,7 @@ struct Entry {
 #[derive(Debug, Clone)]
 struct StructInfo {
     size: usize,
+    align: usize,
     entries: Vec<Entry>,
 }
 
@@ -144,6 +150,8 @@ pub struct Meta {
     blocks: Vec<Block>,
     /// Bit where the offset of a packed pointer starts (12, or 20 in RDR2).
     offset_shift: u32,
+    /// GTA VI: a sorted map names its key in the low half of the entry's key.
+    gta6: bool,
 }
 
 /// The name of a block that holds the items of a map.
@@ -200,7 +208,9 @@ fn read_struct(res: &Resource, at: u64) -> Result<(u32, StructInfo), MetaError> 
             key: res.u32(p + 12)?,
         });
     }
-    Ok((res.u32(at)?, StructInfo { size, entries }))
+    // GTA VI: the alignment as a power of two (zero in the older games, whose maps do not need it).
+    let align = 1 << res.u8(at + 9)?.min(4);
+    Ok((res.u32(at)?, StructInfo { size, align, entries }))
 }
 
 fn read_structs(res: &Resource, infos: u64, count: usize) -> Result<HashMap<u32, StructInfo>, MetaError> {
@@ -274,7 +284,7 @@ pub fn parse(res: &Resource) -> Result<Meta, MetaError> {
     let name = meta_name(res, shift)?;
     let (structs, enums, blocks) = read_lists(res, shift, counts)?;
     let offset_shift = if rdr2 { 20 } else { 12 };
-    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift })
+    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift, gta6: is_gta6(&res.system) })
 }
 
 /// Parses a meta file and writes it as XML (see [`Meta::to_xml`]).
@@ -421,6 +431,8 @@ struct MapPairs<'a> {
     id: usize,
     block: &'a Block,
     stride: usize,
+    /// Where the value starts in a pair.
+    value_at: usize,
     key_kind: u8,
     value_entry: Entry,
     value_info: Entry,
@@ -587,16 +599,31 @@ struct MapHeader {
 
 fn map_header(data: &[u8], at: usize, table: bool) -> Result<MapHeader, String> {
     let ptr = u64_at(data, at + 8)?;
-    // A hash table has its groups of 16 places and its count in front.
+    // A hash table has its groups of 16 places and its count in front; a slot map its slots and its count.
     let groups = if table { u32_at(data, at)? as usize } else { 0 };
     let count = if table { u32_at(data, at + 4)? as usize } else { u16_at(data, at + 16)? as usize };
     Ok(MapHeader { ptr, groups, count })
 }
 
-/// The key and value entry indices of a map entry's key; a hash table has them the other way round.
+/// The key and value entry indices of a map entry's key; a hash table and
+/// every map of GTA VI have them the other way round.
 fn map_entry_indices(key: u32, table: bool) -> (usize, usize) {
     let (ki, vi) = ((key >> 16) as usize, (key & 0xFFFF) as usize);
     if table { (vi, ki) } else { (ki, vi) }
+}
+
+/// Where a slot map's pairs are: the slots whose key is not zero.
+fn slot_map_pairs(
+    block: &Block,
+    off: usize,
+    slots: usize,
+    stride: usize,
+    value_at: usize,
+) -> Result<Vec<usize>, String> {
+    let end = slots.checked_mul(stride).and_then(|len| off.checked_add(len));
+    let bytes = end.and_then(|end| block.data.get(off..end)).ok_or("slot map beyond its block")?;
+    let used = |i: &usize| bytes[i * stride..i * stride + value_at.min(stride)].iter().any(|b| *b != 0);
+    Ok((0..slots).filter(used).map(|i| off + i * stride).collect())
 }
 
 /// Where a hash table's pairs are: its used places. Each group is 16 control
@@ -696,7 +723,10 @@ impl Meta {
         let EntryCtx { entry, array_infos, owner } = *ctx;
         match entry.kind {
             ty::ARRAY | ty::ARRAY32 => self.array_node(w, site, entry.kind, array_infos, ename),
-            ty::MAP | ty::HASH_TABLE => self.map_node(w, site, entry, owner, ename),
+            ty::MAP | ty::HASH_TABLE | ty::SLOT_MAP => self.map_node(w, site, entry, owner, ename),
+            ty::ARRAY_OF_BYTES if array_infos.last().is_some_and(|i| i.kind == ty::STRUCTURE) => {
+                self.inline_structures(w, site, entry, array_infos[array_infos.len() - 1].key, ename)
+            }
             ty::ARRAY_OF_BYTES | ty::ARRAY_OF_CHARS | ty::FIXED_ARRAY => {
                 inline_array(w, site, entry, array_infos, ename)
             }
@@ -740,6 +770,26 @@ impl Meta {
             None => Vec::new(),
         };
         w.raw_array(site.level, ename, &bytes, 32);
+        Ok(())
+    }
+
+    /// GTA VI: structures kept in the structure itself, as many as the
+    /// entry's key says.
+    fn inline_structures(
+        &self,
+        w: &mut Writer,
+        site: &Site,
+        entry: &Entry,
+        item: u32,
+        ename: &str,
+    ) -> Result<(), String> {
+        let Site { level, block_id, at, depth, .. } = *site;
+        let size = self.structs.get(&item).ok_or("array item structure not found")?.size;
+        w.open(level, &format!("{ename} itemType=\"{}\"", names::field(item)));
+        for n in 0..(entry.key & 0xFFFF) as usize {
+            self.node(w, level + 1, block_id, at + n * size, Tag::Item, item, depth + 1);
+        }
+        w.close(level, ename);
         Ok(())
     }
 
@@ -828,7 +878,7 @@ impl Meta {
         ename: &str,
     ) -> Result<(), String> {
         let Site { level, data, at, depth, .. } = *site;
-        let table = entry.kind == ty::HASH_TABLE;
+        let table = matches!(entry.kind, ty::HASH_TABLE | ty::SLOT_MAP);
         let header = map_header(data, at, table)?;
         if header.count == 0 {
             w.empty(level, ename);
@@ -855,16 +905,20 @@ impl Meta {
         depth: usize,
     ) -> Result<(MapPairs<'a>, Vec<usize>), String> {
         let MapHeader { ptr, groups, count } = header;
-        let table = entry.kind == ty::HASH_TABLE;
-        let (ki, vi) = map_entry_indices(entry.key, table);
+        let table = matches!(entry.kind, ty::HASH_TABLE | ty::SLOT_MAP);
+        let (ki, vi) = map_entry_indices(entry.key, table || self.gta6);
         let key_entry = *owner.entries.get(ki).ok_or("map key type not found")?;
         let value_entry = *owner.entries.get(vi).ok_or("map value type not found")?;
         // An array value's item type is the type entry before it.
         let value_info = vi.checked_sub(1).and_then(|i| owner.entries.get(i)).copied().unwrap_or_default();
-        let stride = (8 + self.map_value_size(&value_entry)).next_multiple_of(8);
+        let value_size = self.map_value_size(&value_entry);
         let (id, off) = self.unpack(ptr);
         let block = self.block(id).ok_or_else(|| format!("map block {id} not found"))?;
-        let pairs: Vec<usize> = if table {
+        // GTA VI starts the value where its type's alignment allows.
+        let (stride, value_at) = self.pair_layout(entry.kind, block, &value_entry, value_size);
+        let pairs: Vec<usize> = if entry.kind == ty::SLOT_MAP {
+            slot_map_pairs(block, off, groups, stride, value_at)?
+        } else if table {
             hash_table_pairs(block, off, groups, stride)?
         } else {
             (0..count).map(|i| off + i * stride).collect()
@@ -873,13 +927,45 @@ impl Meta {
             return Err(format!("{} places used, the table names {count}", pairs.len()));
         }
         let key_kind = key_entry.kind;
-        Ok((MapPairs { level, id, block, stride, key_kind, value_entry, value_info, owner, depth }, pairs))
+        Ok((MapPairs { level, id, block, stride, value_at, key_kind, value_entry, value_info, owner, depth }, pairs))
+    }
+
+    /// The size of a map's pair and where its value starts.
+    ///
+    /// GTA VI describes the block of a hash table or slot map with a structure
+    /// of its own: a group of a hash table (16 control bytes and 16 pairs),
+    /// or one slot. With it the value starts where its alignment allows.
+    /// Without it, and in a sorted map, the value follows 8 bytes of key.
+    fn pair_layout(&self, kind: u8, block: &Block, value: &Entry, value_size: usize) -> (usize, usize) {
+        let described = self.structs.get(&block.name).map(|s| s.size);
+        let stride = match (kind, described) {
+            (ty::SLOT_MAP, Some(slot)) => Some(slot),
+            (ty::HASH_TABLE, Some(group)) if group > 16 && group.is_multiple_of(16) => Some((group - 16) / 16),
+            _ => None,
+        };
+        let value_at = MAP_KEY_SIZE.next_multiple_of(self.value_align(value));
+        match stride {
+            Some(stride) if stride >= value_at + value_size => (stride, value_at),
+            _ if kind == ty::SLOT_MAP => ((value_at + value_size).next_multiple_of(value_at), value_at),
+            _ => ((8 + value_size).next_multiple_of(8), 8),
+        }
+    }
+
+    /// The alignment of a GTA VI map value.
+    fn value_align(&self, entry: &Entry) -> usize {
+        match entry.kind {
+            ty::STRUCTURE => self.structs.get(&entry.key).map_or(8, |s| s.align),
+            ty::FLOAT_XYZ | ty::FLOAT_XYZW | ty::VEC3_PADDED | ty::MATRIX | ty::MATRIX34 => 16,
+            ty::VEC3 => 4,
+            _ => self.map_value_size(entry).min(8),
+        }
     }
 
     /// The size of a map value, which sets the stride of the pairs.
     fn map_value_size(&self, value_entry: &Entry) -> usize {
         match value_entry.kind {
-            ty::ARRAY | ty::ARRAY32 => 16,
+            ty::ARRAY | ty::ARRAY32 | ty::HASH_TABLE | ty::SLOT_MAP => 16,
+            ty::MAP => 24,
             ty::STRUCTURE => self.structs.get(&value_entry.key).map_or(8, |s| s.size),
             ty::INT_FLAGS1 if self.offset_shift == 20 => 1,
             ty::HASH | ty::HASH2 | ty::UINT | ty::SINT | ty::FLOAT | ty::INT_ENUM | ty::INT_FLAGS1 | ty::INT_FLAGS2 => {
@@ -903,7 +989,8 @@ impl Meta {
             _ => u32_at(&m.block.data, pair)?.to_string(),
         };
         w.open(m.level, &format!("Item key=\"{}\"", xml::escape(&key)));
-        let site = Site { level: m.level + 1, block_id: m.id, data: &m.block.data, at: pair + 8, depth: m.depth };
+        let site =
+            Site { level: m.level + 1, block_id: m.id, data: &m.block.data, at: pair + m.value_at, depth: m.depth };
         if let Err(e) = self.entry(
             w,
             &site,
@@ -1044,6 +1131,7 @@ mod tests {
             enums: HashMap::new(),
             blocks,
             offset_shift: 20,
+            gta6: true,
         };
         assert_eq!(meta.label_texts(), [(7, "Motel".to_owned())]);
     }

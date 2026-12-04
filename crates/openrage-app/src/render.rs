@@ -567,6 +567,28 @@ fn mesh_shade<'a>(
     })
 }
 
+/// A mesh of the shown parts as it stands in the scene (placed and posed).
+pub struct PosedMesh<'a> {
+    pub positions: Vec<[f32; 3]>,
+    /// Triangle corners, indices into `positions`.
+    pub indices: &'a [u32],
+}
+
+/// The meshes of the shown parts and visible materials with their vertices in the scene, for drawing edges
+/// and points over the model.
+pub fn posed_meshes<'a>(model: &'a LoadedModel, look: &'a Look, skin: Option<&[math::Mat4]>) -> Vec<PosedMesh<'a>> {
+    let placement = math::IDENTITY;
+    let mut out = Vec::new();
+    for (part, d) in model.shown(&look.parts) {
+        for mesh in d.meshes.iter().filter(|m| model.tint(look, part.drawable, m.shader).is_some()) {
+            let deform = Deform { part, mesh, placement: &placement, skin };
+            let positions = mesh.positions.iter().enumerate().map(|(i, p)| deform.vertex(i, *p, false)).collect();
+            out.push(PosedMesh { positions, indices: &mesh.indices });
+        }
+    }
+    out
+}
+
 /// Renders several models into one RGBA image (software; for previews and
 /// when there is no GPU).
 pub fn render_scene(items: &[SceneItem], camera: &Camera, width: usize, height: usize) -> Vec<u8> {

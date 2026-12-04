@@ -20,6 +20,8 @@ export global Theme {
     // Text size (View → Text size, saved as `text_size`): text, list rows and
     // file icons grow with it.
     in-out property <float> text-scale: 1.0;
+    // The setting `icon_style`: the colourful file icons instead of the tinted line drawings.
+    in-out property <bool> colour-icons: true;
     out property <length> row-height: round(26px * text-scale / 1px) * 1px;
     out property <length> icon-size: round(16px * text-scale / 1px) * 1px;
 
@@ -74,9 +76,21 @@ export global Theme {
     }
 }
 
-// Icons for file formats and toolbar glyphs (white strokes, tinted with `colorize`).
+// Icons for file formats: line drawings (white strokes, tinted with `colorize`) and a colourful set.
 export global Icons {
+    // Whether the colourful set has this icon (the glyphs of places like the search have none).
+    pure public function coloured(name: string) -> bool {
+        return Theme.colour-icons && name != "search" && name != "filter";
+    }
+    // Whether this is a folder's icon, plain or special.
+    pure public function folder(name: string) -> bool {
+        return name == "folder"
+            || name == "folder-models" || name == "folder-maps" || name == "folder-sounds" || name == "folder-movies" || name == "folder-text" || name == "folder-data" || name == "folder-config" || name == "folder-images" || name == "folder-update" || name == "folder-temp" || name == "folder-user" || name == "folder-mods";
+    }
     pure public function get(name: string) -> image {
+        return root.coloured(name) ? root.colour(name) : root.line(name);
+    }
+    pure function line(name: string) -> image {
         if (name == "folder") { return @image-url("icons/folder.svg"); }
         if (name == "archive") { return @image-url("icons/archive.svg"); }
         if (name == "texture") { return @image-url("icons/texture.svg"); }
@@ -94,6 +108,62 @@ export global Icons {
         if (name == "package") { return @image-url("icons/package.svg"); }
         if (name == "search") { return @image-url("icons/search.svg"); }
         if (name == "filter") { return @image-url("icons/filter.svg"); }
+        if (name == "fragment") { return @image-url("icons/fragment.svg"); }
+        if (name == "video") { return @image-url("icons/video.svg"); }
+        if (name == "table") { return @image-url("icons/table.svg"); }
+        if (name == "terrain") { return @image-url("icons/terrain.svg"); }
+        if (name == "xml") { return @image-url("icons/xml.svg"); }
+        if (name == "image") { return @image-url("icons/image.svg"); }
+        if (name == "settings") { return @image-url("icons/settings.svg"); }
+        if (name == "folder-models") { return @image-url("icons/folder-models.svg"); }
+        if (name == "folder-maps") { return @image-url("icons/folder-maps.svg"); }
+        if (name == "folder-sounds") { return @image-url("icons/folder-sounds.svg"); }
+        if (name == "folder-movies") { return @image-url("icons/folder-movies.svg"); }
+        if (name == "folder-text") { return @image-url("icons/folder-text.svg"); }
+        if (name == "folder-data") { return @image-url("icons/folder-data.svg"); }
+        if (name == "folder-config") { return @image-url("icons/folder-config.svg"); }
+        if (name == "folder-images") { return @image-url("icons/folder-images.svg"); }
+        if (name == "folder-update") { return @image-url("icons/folder-update.svg"); }
+        if (name == "folder-temp") { return @image-url("icons/folder-temp.svg"); }
+        if (name == "folder-user") { return @image-url("icons/folder-user.svg"); }
+        if (name == "folder-mods") { return @image-url("icons/folder-mods.svg"); }
         return @image-url("icons/file.svg");
+    }
+    pure function colour(name: string) -> image {
+        if (name == "anim") { return @image-url("icons/color/anim.svg"); }
+        if (name == "archive") { return @image-url("icons/color/archive.svg"); }
+        if (name == "audio") { return @image-url("icons/color/audio.svg"); }
+        if (name == "collision") { return @image-url("icons/color/collision.svg"); }
+        if (name == "data") { return @image-url("icons/color/data.svg"); }
+        if (name == "folder") { return @image-url("icons/color/folder.svg"); }
+        if (name == "folder-config") { return @image-url("icons/color/folder-config.svg"); }
+        if (name == "folder-data") { return @image-url("icons/color/folder-data.svg"); }
+        if (name == "folder-images") { return @image-url("icons/color/folder-images.svg"); }
+        if (name == "folder-maps") { return @image-url("icons/color/folder-maps.svg"); }
+        if (name == "folder-models") { return @image-url("icons/color/folder-models.svg"); }
+        if (name == "folder-mods") { return @image-url("icons/color/folder-mods.svg"); }
+        if (name == "folder-movies") { return @image-url("icons/color/folder-movies.svg"); }
+        if (name == "folder-sounds") { return @image-url("icons/color/folder-sounds.svg"); }
+        if (name == "folder-temp") { return @image-url("icons/color/folder-temp.svg"); }
+        if (name == "folder-text") { return @image-url("icons/color/folder-text.svg"); }
+        if (name == "folder-update") { return @image-url("icons/color/folder-update.svg"); }
+        if (name == "folder-user") { return @image-url("icons/color/folder-user.svg"); }
+        if (name == "fragment") { return @image-url("icons/color/fragment.svg"); }
+        if (name == "image") { return @image-url("icons/color/image.svg"); }
+        if (name == "lang") { return @image-url("icons/color/lang.svg"); }
+        if (name == "map") { return @image-url("icons/color/map.svg"); }
+        if (name == "model") { return @image-url("icons/color/model.svg"); }
+        if (name == "package") { return @image-url("icons/color/package.svg"); }
+        if (name == "particles") { return @image-url("icons/color/particles.svg"); }
+        if (name == "path") { return @image-url("icons/color/path.svg"); }
+        if (name == "script") { return @image-url("icons/color/script.svg"); }
+        if (name == "settings") { return @image-url("icons/color/settings.svg"); }
+        if (name == "table") { return @image-url("icons/color/table.svg"); }
+        if (name == "terrain") { return @image-url("icons/color/terrain.svg"); }
+        if (name == "text") { return @image-url("icons/color/text.svg"); }
+        if (name == "texture") { return @image-url("icons/color/texture.svg"); }
+        if (name == "video") { return @image-url("icons/color/video.svg"); }
+        if (name == "xml") { return @image-url("icons/color/xml.svg"); }
+        return @image-url("icons/color/file.svg");
     }
 }
