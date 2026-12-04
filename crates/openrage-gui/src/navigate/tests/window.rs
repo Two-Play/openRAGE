@@ -278,3 +278,22 @@ fn nothing_is_open_yet_so_no_navigation_is_possible() {
     update_nav_buttons(&ui);
     assert!(!ui.get_can_back() && !ui.get_can_forward() && !ui.get_can_up());
 }
+
+#[test]
+fn the_arrow_of_a_crumb_lists_the_folders_and_archives_in_it() {
+    let s = game_folder();
+    let ui = started(&s);
+    let children = |ui: &AppWindow| -> Vec<(String, String, bool)> {
+        ui.get_crumb_children().iter().map(|c| (c.label.to_string(), c.path.to_string(), c.archive)).collect()
+    };
+    show_crumb_children(&ui, "");
+    assert_eq!(
+        children(&ui),
+        [("mods".into(), "mods".into(), false), ("common.rpf".into(), "common.rpf".into(), true)]
+    );
+    show_crumb_children(&ui, "common.rpf");
+    let inside: Vec<String> = children(&ui).into_iter().map(|c| c.1).collect();
+    assert_eq!(inside, ["common.rpf/data", "common.rpf/textures", "common.rpf/inner.rpf"]);
+    show_crumb_children(&ui, "common.rpf/textures");
+    assert!(children(&ui).is_empty(), "a place without folders lists none");
+}

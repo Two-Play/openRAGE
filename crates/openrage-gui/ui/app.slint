@@ -181,6 +181,56 @@ export struct Crumb {
     path: string,
 }
 
+// A folder or an archive in a place of the address bar, offered by the arrow after it.
+export struct CrumbChild {
+    label: string,
+    path: string,
+    archive: bool,
+}
+
+// The arrow between two parts of the address bar: click lists the folders and archives in the place before it.
+component CrumbArrow inherits Rectangle {
+    // The place before the arrow.
+    in property <string> path;
+    in property <string> label;
+    in property <[CrumbChild]> children;
+    callback requested(string);
+    callback navigate(string);
+    width: 18px;
+    border-radius: Theme.radius-s;
+    background: arrow-area.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Folders in {}", root.label);
+    accessible-action-default => { root.open(); }
+    function open() {
+        root.requested(root.path);
+        arrow-menu.show({ x: 0, y: root.height });
+    }
+    Text {
+        text: "›";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: arrow-area.has-hover ? Theme.text : Theme.text-faint;
+    }
+    arrow-menu := ContextMenuArea {
+        arrow-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(); }
+        }
+        Menu {
+            if root.children.length == 0: MenuItem {
+                title: @tr("No folders");
+                enabled: false;
+            }
+            for child in root.children: MenuItem {
+                title: child.label;
+                icon: child.archive ? @image-url("icons/menu/archive.svg") : @image-url("icons/menu/folder.svg");
+                activated => { root.navigate(child.path); }
+            }
+        }
+    }
+}
+
 // An installed plugin on the settings page.
 // A plugin tool in the Tools menu.
 export struct ToolMenuRow {
@@ -1366,6 +1416,9 @@ export component AppWindow inherits Window {
     // Navigation
     in-out property <string> address;
     in property <[Crumb]> crumbs;
+    // The folders and archives in the place whose arrow in the address bar was clicked last.
+    in property <[CrumbChild]> crumb-children;
+    callback crumb-children-requested(string);
     in-out property <bool> address-editing;
     in property <bool> can-back;
     in property <bool> can-forward;
@@ -2465,10 +2518,12 @@ export component AppWindow inherits Window {
                             padding-right: Theme.space-xs;
                             alignment: start;
                             for c[i] in root.crumbs: HorizontalLayout {
-                                if i > 0: Text {
-                                    text: "›";
-                                    vertical-alignment: center;
-                                    color: Theme.text-faint;
+                                if i > 0: CrumbArrow {
+                                    path: root.crumbs[i - 1].path;
+                                    label: root.crumbs[i - 1].label;
+                                    children: root.crumb-children;
+                                    requested(path) => { root.crumb-children-requested(path); }
+                                    navigate(path) => { root.navigate(path); }
                                 }
                                 Rectangle {
                                     max-width: 240px;
@@ -2491,6 +2546,13 @@ export component AppWindow inherits Window {
                                             color: i == root.crumbs.length - 1 ? Theme.text : Theme.text-muted;
                                         }
                                     }
+                                }
+                                if i == root.crumbs.length - 1 && !root.search-mode && !root.history-mode: CrumbArrow {
+                                    path: c.path;
+                                    label: c.label;
+                                    children: root.crumb-children;
+                                    requested(path) => { root.crumb-children-requested(path); }
+                                    navigate(path) => { root.navigate(path); }
                                 }
                             }
                         }

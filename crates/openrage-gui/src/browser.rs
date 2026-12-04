@@ -906,7 +906,12 @@ pub struct Tree {
     pub nodes: Vec<TreeNode>,
 }
 
-fn containers(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>, overlay: bool) -> Vec<(String, ItemKind)> {
+pub(crate) fn containers(
+    game_dir: &Path,
+    vpath: &str,
+    keys: Option<Arc<GtaVKeys>>,
+    overlay: bool,
+) -> Vec<(String, ItemKind)> {
     let Ok((listing, None)) = list(game_dir, vpath, keys, overlay) else { return Vec::new() };
     let mut out: Vec<(String, ItemKind)> =
         listing.items.into_iter().filter(|i| i.kind.is_container()).map(|i| (i.name, i.kind)).collect();

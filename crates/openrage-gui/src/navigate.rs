@@ -420,6 +420,24 @@ pub(crate) fn set_location(ui: &AppWindow, vpath: &str) {
     ui.set_crumbs(ModelRc::new(VecModel::from(crumbs(vpath))));
 }
 
+/// The arrow after a place of the address bar was clicked: lists the folders and archives in it, folders first.
+pub(crate) fn show_crumb_children(ui: &AppWindow, vpath: &str) {
+    let children = with_app(|a| {
+        let game = a.game_dir.clone()?;
+        Some(browser::containers(&game, vpath, a.keys.clone(), a.overlay))
+    });
+    let children: Vec<CrumbChild> = children
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, kind)| CrumbChild {
+            path: browser::join(vpath, &name).into(),
+            label: name.into(),
+            archive: kind != ItemKind::Dir,
+        })
+        .collect();
+    ui.set_crumb_children(ModelRc::new(VecModel::from(children)));
+}
+
 pub(crate) fn crumbs(vpath: &str) -> Vec<Crumb> {
     let crumb = |label: &str, path: &str| Crumb { label: label.into(), path: path.into() };
     let mut out = vec![crumb(&game_label(), "")];

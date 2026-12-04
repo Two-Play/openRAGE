@@ -27,6 +27,8 @@ fn wire_navigation(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_navigate(move |path| with_ui(&w, |ui| navigate(ui, &path, true)));
     let w = ui.as_weak();
+    ui.on_crumb_children_requested(move |path| with_ui(&w, |ui| show_crumb_children(ui, &path)));
+    let w = ui.as_weak();
     ui.on_go_back(move || {
         with_ui(&w, |ui| {
             if let Some(p) = with_app(|a| a.history.back()) {
