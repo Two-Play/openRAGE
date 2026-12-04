@@ -40,10 +40,12 @@ for exe in "$@"; do
     continue
   fi
   echo "$exe imports:"
-  echo "$dlls" | sed 's/^/  /'
-  bad=$(echo "$dlls" | grep -Ei "$forbidden" || true)
+  while IFS= read -r dll; do
+    echo "  $dll"
+  done <<< "$dlls"
+  bad=$(grep -Ei "$forbidden" <<< "$dlls" || true)
   if [ -n "$bad" ]; then
-    echo "::error::$exe needs the Visual C++ redistributable: $(echo "$bad" | tr '\n' ' ')"
+    echo "::error::$exe needs the Visual C++ redistributable: ${bad//$'\n'/ }"
     status=1
   fi
 done
