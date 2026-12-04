@@ -41,6 +41,7 @@ mod plugins_ui;
 mod preview;
 mod scene;
 mod search;
+mod settings_ui;
 mod setup_ui;
 mod sound_ui;
 #[cfg(test)]

@@ -335,6 +335,10 @@ fn wire_list(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
+    ui.on_settings_requested(move |tab| with_ui(&w, |ui| settings_ui::open(ui, tab)));
+    let w = ui.as_weak();
+    ui.on_favourites_requested(move || with_ui(&w, favourites_ui::open_window));
+    let w = ui.as_weak();
     ui.on_favourite_add(move || with_ui(&w, favourites_ui::add_current));
     let w = ui.as_weak();
     ui.on_favourite_import(move || with_ui(&w, favourites_ui::import));
@@ -516,6 +520,7 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
+        favourites_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
@@ -530,6 +535,7 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
+        favourites_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
@@ -544,6 +550,7 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
+        favourites_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
@@ -561,6 +568,7 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_theme(mode);
         xmlview::set_theme(mode);
         history::set_theme(mode);
+        favourites_ui::set_theme(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {

@@ -114,6 +114,29 @@ fn favourites_are_renamed_grouped_moved_and_removed() {
 }
 
 #[test]
+fn the_favourites_window_lists_the_favourites_and_changes_them() {
+    let s = Scratch::new("favourites-window");
+    let ui = window(&s);
+    add(&ui, "a");
+    add(&ui, "b");
+    open_window(&ui);
+    let win = super::window().expect("the favourites window");
+    let listed =
+        |win: &FavouritesWindow| -> Vec<String> { win.get_favourites().iter().map(|f| f.name.to_string()).collect() };
+    assert_eq!(listed(&win), ["a", "b"]);
+    assert_eq!(win.get_favourite_picked(), -1);
+    win.invoke_favourite_move(0, 1);
+    win.invoke_favourite_edited(0, "Bee".into(), "Letters".into());
+    assert_eq!(listed(&win), ["Bee", "a"]);
+    win.invoke_favourite_remove(1);
+    assert_eq!((listed(&win), names(&ui)), (vec!["Bee".to_owned()], vec!["Bee|Letters|b".to_owned()]));
+    set_theme(2);
+    set_accent();
+    assert_eq!(win.get_theme_mode(), 2);
+    win.invoke_close_window();
+}
+
+#[test]
 fn opening_a_favourite_goes_to_its_place() {
     let s = game_folder();
     install_app(Some(&game_path(&s)));

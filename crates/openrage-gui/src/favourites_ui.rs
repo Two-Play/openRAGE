@@ -5,6 +5,64 @@ use openrage_app::favourites::{self, Favourite, Place};
 
 use crate::*;
 
+thread_local! {
+    /// The window that manages the favourites, once it was opened.
+    static WINDOW: std::cell::RefCell<Option<FavouritesWindow>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The favourites window, if it was opened.
+pub(crate) fn window() -> Option<FavouritesWindow> {
+    WINDOW.with(|w| w.borrow().as_ref().map(ComponentHandle::clone_strong))
+}
+
+/// Favourites → Manage…: shows the favourites in their own window.
+pub(crate) fn open_window(ui: &AppWindow) {
+    let Some(win) = window().or_else(|| create_window(ui)) else { return };
+    win.set_theme_mode(ui.get_theme_mode());
+    accent::apply(&win);
+    win.set_favourite_picked(-1);
+    show(ui);
+    let _ = win.show();
+}
+
+fn create_window(ui: &AppWindow) -> Option<FavouritesWindow> {
+    let win = FavouritesWindow::new().ok()?;
+    let own = win.as_weak();
+    win.on_close_window(move || {
+        if let Some(win) = own.upgrade() {
+            let _ = win.hide();
+        }
+    });
+    let main = ui.as_weak();
+    win.on_favourite_open(move |i| {
+        with_ui(&main, |ui| {
+            open(ui, i);
+            let _ = ui.show();
+        });
+    });
+    let main = ui.as_weak();
+    win.on_favourite_remove(move |i| with_ui(&main, |ui| remove(ui, i)));
+    let main = ui.as_weak();
+    win.on_favourite_move(move |i, delta| with_ui(&main, |ui| shift(ui, i, delta)));
+    let main = ui.as_weak();
+    win.on_favourite_edited(move |i, name, group| with_ui(&main, |ui| edit(ui, i, &name, &group)));
+    WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
+    Some(win)
+}
+
+/// The favourites window follows the main window's theme and accent.
+pub(crate) fn set_theme(mode: i32) {
+    if let Some(win) = window() {
+        win.set_theme_mode(mode);
+    }
+}
+
+pub(crate) fn set_accent() {
+    if let Some(win) = window() {
+        accent::apply(&win);
+    }
+}
+
 /// The open game's favourites as positions in the settings' list, in the order they are listed.
 fn own(a: &App) -> Vec<usize> {
     a.game_dir.as_deref().map(|game| favourites::of_game(&a.cfg.favourites, game)).unwrap_or_default()
@@ -55,7 +113,11 @@ pub(crate) fn show(ui: &AppWindow) {
         .into_iter()
         .map(|(title, items)| FavouriteGroup { title: title.into(), items: ModelRc::new(VecModel::from(items)) })
         .collect();
-    ui.set_favourites(ModelRc::new(VecModel::from(rows)));
+    let rows = ModelRc::new(VecModel::from(rows));
+    if let Some(win) = window() {
+        win.set_favourites(rows.clone());
+    }
+    ui.set_favourites(rows);
     ui.set_favourites_top(ModelRc::new(VecModel::from(top)));
     ui.set_favourite_groups(ModelRc::new(VecModel::from(groups)));
 }

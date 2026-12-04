@@ -1284,11 +1284,8 @@ export component AppWindow inherits Window {
     in property <[FavouriteRow]> favourites;
     in property <[FavouriteRow]> favourites-top;
     in property <[FavouriteGroup]> favourite-groups;
-    in-out property <bool> favourites-visible;
-    // The favourite picked in the dialog (-1: none) and what its fields say.
-    property <int> favourite-picked: -1;
-    property <string> favourite-name;
-    property <string> favourite-group;
+    // Opens the window that manages the favourites.
+    callback favourites-requested();
     callback favourite-add();
     callback favourite-import();
     callback favourite-open(int);
@@ -1629,7 +1626,6 @@ export component AppWindow inherits Window {
     in property <string> plugin-pkg-subtitle;
     in property <string> plugin-pkg-details;
     callback plugin-pkg-confirm();
-    in-out property <bool> settings-visible;
     // The configured game for the settings page: short name and folder.
     in property <string> settings-game;
     in property <string> settings-game-dir;
@@ -1697,17 +1693,19 @@ export component AppWindow inherits Window {
         root.game-chooser-visible = true;
     }
 
+    // Opens the settings window on a tab (0 appearance, 1 game, 2 behaviour, 3 plugins).
+    callback settings-requested(int);
+
     public function open-settings() {
-        root.accent-hex = root.color-hex(Theme.accent);
-        root.settings-visible = true;
+        root.settings-requested(root.settings-tab);
     }
 
     public function open-settings-at(tab: int) {
         root.settings-tab = tab;
-        root.open-settings();
+        root.settings-requested(tab);
     }
 
-    function set-theme(mode: int) {
+    public function set-theme(mode: int) {
         root.theme-mode = mode;
         root.theme-changed(mode);
     }
@@ -1751,7 +1749,7 @@ export component AppWindow inherits Window {
         }
     }
 
-    function set-view(mode: int) {
+    public function set-view(mode: int) {
         root.view-mode = mode;
         root.view-mode-changed(mode);
         root.reveal-row(root.file-selected);
@@ -2139,10 +2137,7 @@ export component AppWindow inherits Window {
             MenuItem {
                 title: @tr("Manage…");
                 enabled: root.favourites.length > 0;
-                activated => {
-                    root.favourite-picked = -1;
-                    root.favourites-visible = true;
-                }
+                activated => { root.favourites-requested(); }
             }
             MenuSeparator { }
             if root.favourites.length == 0: MenuItem {
@@ -3971,136 +3966,6 @@ export component AppWindow inherits Window {
     }
 
     // Legend: what the marks, the Info words, the icons and the file types mean.
-    if root.favourites-visible: Dialog {
-        title: @tr("Favourites");
-        subtitle: @tr("The places saved for this game. Double-click opens one; pick one to change it.");
-        panel-width: 760px;
-        panel-height: 560px;
-        close => { root.favourites-visible = false; }
-        ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
-                for f in root.favourites: Rectangle {
-                    height: Theme.row-height;
-                    border-radius: Theme.radius-s;
-                    background: f.index == root.favourite-picked ? Theme.accent-subtle : fav-area.has-hover ? Theme.hover : transparent;
-                    accessible-role: list-item;
-                    accessible-label: f.name + ", " + f.path;
-                    accessible-item-selected: f.index == root.favourite-picked;
-                    fav-area := TouchArea {
-                        clicked => {
-                            root.favourite-picked = f.index;
-                            root.favourite-name = f.name;
-                            root.favourite-group = f.group;
-                        }
-                        double-clicked => {
-                            root.favourites-visible = false;
-                            root.favourite-open(f.index);
-                        }
-                    }
-                    HorizontalLayout {
-                        padding-left: Theme.space-s;
-                        padding-right: Theme.space-s;
-                        spacing: Theme.space-m;
-                        Text {
-                            width: 190px;
-                            text: f.name;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            color: Theme.text;
-                        }
-                        Text {
-                            width: 120px;
-                            text: f.group;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            color: Theme.text-muted;
-                        }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: f.path;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            color: Theme.text-muted;
-                        }
-                    }
-                }
-            }
-        }
-        HorizontalLayout {
-            spacing: Theme.space-s;
-            Text {
-                text: @tr("Name");
-                vertical-alignment: center;
-                color: Theme.text-muted;
-            }
-            LineEdit {
-                horizontal-stretch: 2;
-                enabled: root.favourite-picked >= 0;
-                text <=> root.favourite-name;
-                accessible-label: @tr("Name of the favourite");
-                accepted => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
-            }
-            Text {
-                text: @tr("Group");
-                vertical-alignment: center;
-                color: Theme.text-muted;
-            }
-            LineEdit {
-                horizontal-stretch: 1;
-                enabled: root.favourite-picked >= 0;
-                text <=> root.favourite-group;
-                placeholder-text: @tr("none");
-                accessible-label: @tr("Group of the favourite");
-                accepted => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
-            }
-            Button {
-                text: @tr("Apply");
-                enabled: root.favourite-picked >= 0;
-                clicked => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
-            }
-        }
-        HorizontalLayout {
-            spacing: Theme.space-s;
-            Button {
-                text: @tr("Open");
-                primary: true;
-                enabled: root.favourite-picked >= 0;
-                clicked => {
-                    root.favourites-visible = false;
-                    root.favourite-open(root.favourite-picked);
-                }
-            }
-            Button {
-                text: @tr("Move up");
-                enabled: root.favourite-picked > 0;
-                clicked => {
-                    root.favourite-move(root.favourite-picked, -1);
-                    root.favourite-picked -= 1;
-                }
-            }
-            Button {
-                text: @tr("Move down");
-                enabled: root.favourite-picked >= 0 && root.favourite-picked < root.favourites.length - 1;
-                clicked => {
-                    root.favourite-move(root.favourite-picked, 1);
-                    root.favourite-picked += 1;
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: @tr("Remove");
-                enabled: root.favourite-picked >= 0;
-                clicked => {
-                    root.favourite-remove(root.favourite-picked);
-                    root.favourite-picked = -1;
-                }
-            }
-        }
-    }
     if root.legend-visible: Dialog {
         title: @tr("Legend");
         subtitle: @tr("What the marks, abbreviations, icons and file types in the list mean");
@@ -4412,449 +4277,6 @@ export component AppWindow inherits Window {
     }
 
     // Settings: appearance, game, behaviour and plugins, one tab each.
-    if root.settings-visible: Dialog {
-        title: @tr("Settings");
-        panel-width: 560px;
-        panel-height: 560px;
-        closable: true;
-        close => { root.settings-visible = false; }
-        property <color> chosen: root.parse-hex(root.accent-hex);
-        TabWidget {
-            vertical-stretch: 1;
-            current-index <=> root.settings-tab;
-            Tab {
-                title: @tr("Appearance");
-                ScrollView {
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: Theme.space-m;
-                        padding: Theme.space-m;
-                        padding-left: 0;
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Theme");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("System");
-                                primary: root.theme-mode == 0;
-                                clicked => { root.set-theme(0); }
-                            }
-                            Button {
-                                text: @tr("Light");
-                                primary: root.theme-mode == 1;
-                                clicked => { root.set-theme(1); }
-                            }
-                            Button {
-                                text: @tr("Dark");
-                                primary: root.theme-mode == 2;
-                                clicked => { root.set-theme(2); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Accent color");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("OpenRAGE orange");
-                                primary: Theme.accent-mode == 1;
-                                clicked => { root.accent-chosen(1, Theme.accent-custom); }
-                            }
-                            Button {
-                                text: @tr("System default");
-                                primary: Theme.accent-mode == 0;
-                                clicked => { root.accent-chosen(0, Theme.accent-custom); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            padding-left: 120px + Theme.space-s;
-                            for c in [#c2410c, #2563eb, #0891b2, #16a34a, #9333ea, #db2777, #ca8a04]: Rectangle {
-                                width: 28px;
-                                height: 28px;
-                                border-radius: 14px;
-                                background: c;
-                                border-width: Theme.accent-mode == 2 && Theme.accent-custom == c ? 3px : 0px;
-                                border-color: Theme.text;
-                                accessible-role: button;
-                                accessible-label: root.color-hex(c);
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.accent-hex = root.color-hex(c);
-                                        root.accent-chosen(2, c);
-                                    }
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            padding-left: 120px + Theme.space-s;
-                            Rectangle {
-                                width: 28px;
-                                height: 28px;
-                                border-radius: Theme.radius;
-                                border-width: 1px;
-                                border-color: Theme.border;
-                                background: chosen;
-                            }
-                            LineEdit {
-                                horizontal-stretch: 1;
-                                text <=> root.accent-hex;
-                                accessible-label: @tr("Own color as #rrggbb");
-                                placeholder-text: @tr("Own color, e.g. #c2410c");
-                                accepted => {
-                                    if (chosen.alpha > 0) {
-                                        root.accent-chosen(2, chosen);
-                                    }
-                                }
-                            }
-                            Button {
-                                text: @tr("Use");
-                                enabled: chosen.alpha > 0;
-                                clicked => { root.accent-chosen(2, chosen); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Text size");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            for s[i] in [{ label: @tr("Small"), scale: 0.9 }, { label: @tr("Normal"), scale: 1.0 }, { label: @tr("Large"), scale: 1.15 }, { label: @tr("Larger"), scale: 1.3 }]: Button {
-                                text: s.label;
-                                primary: Math.abs(Theme.text-scale - s.scale) < 0.01;
-                                clicked => { root.text-scale-chosen(s.scale); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Files");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("List");
-                                primary: root.view-mode == 0;
-                                clicked => { root.set-view(0); }
-                            }
-                            Button {
-                                text: @tr("Icons");
-                                primary: root.view-mode == 1;
-                                clicked => { root.set-view(1); }
-                            }
-                            Button {
-                                text: @tr("Large icons");
-                                primary: root.view-mode == 2;
-                                clicked => { root.set-view(2); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Group by");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("File type");
-                                primary: root.group-by == 1;
-                                clicked => { root.group-by-chosen(1); }
-                            }
-                            Button {
-                                text: @tr("Category");
-                                primary: root.group-by == 2;
-                                clicked => { root.group-by-chosen(2); }
-                            }
-                            Button {
-                                text: @tr("Nothing");
-                                primary: root.group-by == 0;
-                                clicked => { root.group-by-chosen(0); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("File icons");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("Colourful");
-                                primary: Theme.colour-icons;
-                                clicked => { root.icon-style-chosen(true); }
-                            }
-                            Button {
-                                text: @tr("Line drawings");
-                                primary: !Theme.colour-icons;
-                                clicked => { root.icon-style-chosen(false); }
-                            }
-                        }
-                    }
-                }
-            }
-            Tab {
-                title: @tr("Game");
-                ScrollView {
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: Theme.space-m;
-                        padding: Theme.space-m;
-                        padding-left: 0;
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Image {
-                                source: @image-url("logo.svg");
-                                width: 32px;
-                                height: 32px;
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                Text {
-                                    text: root.settings-game;
-                                    font-weight: 600;
-                                    color: Theme.text;
-                                }
-                                Text {
-                                    text: root.settings-game-dir;
-                                    font-size: Theme.font-small;
-                                    wrap: char-wrap;
-                                    color: Theme.text-muted;
-                                }
-                            }
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Button {
-                                text: @tr("Switch game…");
-                                enabled: root.games.length > 1;
-                                clicked => {
-                                    root.settings-visible = false;
-                                    root.open-game-chooser(true);
-                                }
-                            }
-                            Button {
-                                text: @tr("Add or change a game…");
-                                clicked => {
-                                    root.settings-visible = false;
-                                    root.open-setup();
-                                }
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Ask which game to open at start");
-                            enabled: root.games.length > 1;
-                            checked: root.ask-game;
-                            toggled => { root.ask-game-changed(self.checked); }
-                        }
-                    }
-                }
-            }
-            Tab {
-                title: @tr("Behaviour");
-                ScrollView {
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: Theme.space-m;
-                        padding: Theme.space-m;
-                        padding-left: 0;
-                        CheckBox {
-                            text: @tr("Show the change history in its own window");
-                            checked: root.history-in-window;
-                            toggled => {
-                                root.history-in-window = self.checked;
-                                root.history-window-changed(self.checked);
-                            }
-                        }
-                        if root.x11-offered: CheckBox {
-                            text: @tr("Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)");
-                            checked: root.x11-for-drops;
-                            toggled => {
-                                root.x11-for-drops = self.checked;
-                                root.x11-for-drops-changed(self.checked);
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
-                            checked: root.keep-originals;
-                            toggled => {
-                                root.keep-originals = self.checked;
-                                root.keep-originals-changed(self.checked);
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Show the game as it sees itself with mods (mods overlay)");
-                            enabled: root.mods-available;
-                            checked: root.mods-overlay;
-                            toggled => {
-                                root.mods-overlay = self.checked;
-                                root.overlay-toggled(self.checked);
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Look for a new version at start (asks GitHub at most once a day)");
-                            checked: root.update-check;
-                            toggled => {
-                                root.update-check = self.checked;
-                                root.update-check-changed(self.checked);
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Offer pre-releases (betas and release candidates) too");
-                            checked: root.update-prereleases;
-                            toggled => {
-                                root.update-prereleases = self.checked;
-                                root.update-prereleases-changed(self.checked);
-                            }
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Button {
-                                text: @tr("Check for updates now");
-                                clicked => { root.update-check-now(); }
-                            }
-                            Text {
-                                vertical-alignment: center;
-                                wrap: word-wrap;
-                                color: Theme.text-muted;
-                                text: root.update-status != "" ? root.update-status : root.update-version;
-                            }
-                        }
-                        Text {
-                            text: @tr("GTA VI name list: a text file with one path per line that OpenRAGE tries as names of archive entries. A path only names an entry whose stored hash it has. OpenRAGE ships no such list.");
-                            wrap: word-wrap;
-                            color: Theme.text-muted;
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Button {
-                                text: @tr("Choose name list…");
-                                enabled: !root.gta6-names-busy;
-                                clicked => { root.gta6-names-choose(); }
-                            }
-                            Button {
-                                text: @tr("Download list…");
-                                enabled: !root.gta6-names-busy;
-                                clicked => { root.gta6-names-download(); }
-                            }
-                            Button {
-                                text: @tr("Remove");
-                                enabled: root.gta6-names-set;
-                                clicked => { root.gta6-names-remove(); }
-                            }
-                        }
-                        Text {
-                            text: root.gta6-names-notice;
-                            wrap: word-wrap;
-                            color: Theme.text-muted;
-                        }
-                        Text {
-                            text: root.gta6-names-text;
-                            wrap: word-wrap;
-                        }
-                    }
-                }
-            }
-            Tab {
-                title: @tr("Plugins");
-                ScrollView {
-                    VerticalLayout {
-                        alignment: start;
-                        spacing: Theme.space-m;
-                        padding: Theme.space-m;
-                        padding-left: 0;
-                        Text {
-                            text: @tr("Plugins add previews and actions for more file types. They run in a sandbox: they see only the files you open with them, plus the game's files if you allow it, and cannot change anything or go online. New plugins stay off until you turn them on.");
-                            wrap: word-wrap;
-                            color: Theme.text-muted;
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Button {
-                                text: @tr("Install plugin…");
-                                primary: true;
-                                clicked => { root.pick-plugin-package(); }
-                            }
-                            Button {
-                                text: @tr("Open plugin folder");
-                                clicked => { root.open-plugin-folder(); }
-                            }
-                            Button {
-                                text: @tr("Reload plugins");
-                                clicked => { root.reload-plugins(); }
-                            }
-                        }
-                        if root.plugins.length == 0: Text {
-                            text: @tr("No plugins installed. Put a plugin's folder into the plugin folder, then reload.");
-                            wrap: word-wrap;
-                            color: Theme.text-muted;
-                        }
-                        for p in root.plugins: HorizontalLayout {
-                            spacing: Theme.space-s;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
-                                Text {
-                                    text: p.title + "  ·  " + p.status;
-                                    font-weight: 600;
-                                    color: p.broken ? Theme.danger : Theme.text;
-                                }
-                                if p.description != "": Text {
-                                    text: p.description;
-                                    font-size: Theme.font-small;
-                                    wrap: word-wrap;
-                                    color: Theme.text-muted;
-                                }
-                                Text {
-                                    text: p.permissions;
-                                    font-size: Theme.font-small;
-                                    wrap: word-wrap;
-                                    color: p.broken ? Theme.danger : Theme.text-muted;
-                                }
-                            }
-                            if !p.broken: CheckBox {
-                                text: @tr("On");
-                                checked: p.enabled;
-                                accessible-label: @tr("Enable {}", p.title);
-                                toggled => { root.plugin-toggled(p.id, self.checked); }
-                            }
-                            if p.removable: VerticalLayout {
-                                alignment: center;
-                                Button {
-                                    text: @tr("Uninstall");
-                                    accessible-label: @tr("Uninstall {}", p.title);
-                                    clicked => { root.uninstall-plugin(p.id); }
-                                }
-                            }
-                        }
-                        Text {
-                            text: root.plugin-folder;
-                            font-size: Theme.font-small;
-                            wrap: char-wrap;
-                            color: Theme.text-muted;
-                        }
-                    }
-                }
-            }
-        }
-    }
 
     // Installing a plugin package: what it is and may do, before anything is written.
     if root.plugin-pkg-visible: Dialog {
@@ -8466,6 +7888,685 @@ export component ToolWindow inherits Window {
                     text: @tr("Copy result");
                     enabled: root.result != "" || root.rows.length > 0;
                     clicked => { root.copy-result(); }
+                }
+            }
+        }
+    }
+}
+
+// The settings, in a window of their own. It shows the main window's settings and hands every change to it.
+export component SettingsWindow inherits Window {
+    title: @tr("Settings — OpenRAGE");
+    icon: @image-url("logo.svg");
+    preferred-width: 900px;
+    preferred-height: 620px;
+    min-width: 560px;
+    min-height: 360px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    callback accent-chosen(int, color);
+    in-out property <string> accent-hex;
+    in property <bool> ask-game;
+    callback ask-game-changed(bool);
+    pure callback color-hex(color) -> string;
+    in property <[GameRow]> games;
+    in property <int> group-by;
+    callback group-by-chosen(int);
+    in property <bool> gta6-names-busy;
+    callback gta6-names-choose();
+    callback gta6-names-download();
+    in property <string> gta6-names-notice;
+    callback gta6-names-remove();
+    in property <bool> gta6-names-set;
+    in property <string> gta6-names-text;
+    in-out property <bool> history-in-window;
+    callback history-window-changed(bool);
+    callback icon-style-chosen(bool);
+    in-out property <bool> keep-originals;
+    callback keep-originals-changed(bool);
+    in property <bool> mods-available;
+    in-out property <bool> mods-overlay;
+    callback open-game-chooser(bool);
+    callback open-plugin-folder();
+    callback open-setup();
+    callback overlay-toggled(bool);
+    callback pick-plugin-package();
+    in property <string> plugin-folder;
+    callback plugin-toggled(string, bool);
+    in property <[PluginRow]> plugins;
+    callback reload-plugins();
+    callback set-theme(int);
+    callback set-view(int);
+    in property <string> settings-game;
+    in property <string> settings-game-dir;
+    in-out property <int> settings-tab;
+    callback text-scale-chosen(float);
+    callback uninstall-plugin(string);
+    in-out property <bool> update-check;
+    callback update-check-changed(bool);
+    callback update-check-now();
+    in-out property <bool> update-prereleases;
+    callback update-prereleases-changed(bool);
+    in property <string> update-status;
+    in property <string> update-version;
+    in-out property <int> view-mode;
+    in-out property <bool> x11-for-drops;
+    callback x11-for-drops-changed(bool);
+    in property <bool> x11-offered;
+    pure callback parse-hex(string) -> color;
+    // Closes this window (before the main window shows a dialog of its own).
+    callback close-window();
+    property <color> chosen: root.parse-hex(root.accent-hex);
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    VerticalLayout {
+        padding: Theme.space-m;
+        TabWidget {
+            vertical-stretch: 1;
+            current-index <=> root.settings-tab;
+            Tab {
+                title: @tr("Appearance");
+                ScrollView {
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-m;
+                        padding: Theme.space-m;
+                        padding-left: 0;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("Theme");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("System");
+                                primary: root.theme-mode == 0;
+                                clicked => { root.set-theme(0); }
+                            }
+                            Button {
+                                text: @tr("Light");
+                                primary: root.theme-mode == 1;
+                                clicked => { root.set-theme(1); }
+                            }
+                            Button {
+                                text: @tr("Dark");
+                                primary: root.theme-mode == 2;
+                                clicked => { root.set-theme(2); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("Accent color");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("OpenRAGE orange");
+                                primary: Theme.accent-mode == 1;
+                                clicked => { root.accent-chosen(1, Theme.accent-custom); }
+                            }
+                            Button {
+                                text: @tr("System default");
+                                primary: Theme.accent-mode == 0;
+                                clicked => { root.accent-chosen(0, Theme.accent-custom); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            padding-left: 120px + Theme.space-s;
+                            for c in [#c2410c, #2563eb, #0891b2, #16a34a, #9333ea, #db2777, #ca8a04]: Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 14px;
+                                background: c;
+                                border-width: Theme.accent-mode == 2 && Theme.accent-custom == c ? 3px : 0px;
+                                border-color: Theme.text;
+                                accessible-role: button;
+                                accessible-label: root.color-hex(c);
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.accent-hex = root.color-hex(c);
+                                        root.accent-chosen(2, c);
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            padding-left: 120px + Theme.space-s;
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: Theme.radius;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: chosen;
+                            }
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                text <=> root.accent-hex;
+                                accessible-label: @tr("Own color as #rrggbb");
+                                placeholder-text: @tr("Own color, e.g. #c2410c");
+                                accepted => {
+                                    if (chosen.alpha > 0) {
+                                        root.accent-chosen(2, chosen);
+                                    }
+                                }
+                            }
+                            Button {
+                                text: @tr("Use");
+                                enabled: chosen.alpha > 0;
+                                clicked => { root.accent-chosen(2, chosen); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("Text size");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            for s[i] in [{ label: @tr("Small"), scale: 0.9 }, { label: @tr("Normal"), scale: 1.0 }, { label: @tr("Large"), scale: 1.15 }, { label: @tr("Larger"), scale: 1.3 }]: Button {
+                                text: s.label;
+                                primary: Math.abs(Theme.text-scale - s.scale) < 0.01;
+                                clicked => { root.text-scale-chosen(s.scale); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("Files");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("List");
+                                primary: root.view-mode == 0;
+                                clicked => { root.set-view(0); }
+                            }
+                            Button {
+                                text: @tr("Icons");
+                                primary: root.view-mode == 1;
+                                clicked => { root.set-view(1); }
+                            }
+                            Button {
+                                text: @tr("Large icons");
+                                primary: root.view-mode == 2;
+                                clicked => { root.set-view(2); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("Group by");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("File type");
+                                primary: root.group-by == 1;
+                                clicked => { root.group-by-chosen(1); }
+                            }
+                            Button {
+                                text: @tr("Category");
+                                primary: root.group-by == 2;
+                                clicked => { root.group-by-chosen(2); }
+                            }
+                            Button {
+                                text: @tr("Nothing");
+                                primary: root.group-by == 0;
+                                clicked => { root.group-by-chosen(0); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                width: 120px;
+                                text: @tr("File icons");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            Button {
+                                text: @tr("Colourful");
+                                primary: Theme.colour-icons;
+                                clicked => { root.icon-style-chosen(true); }
+                            }
+                            Button {
+                                text: @tr("Line drawings");
+                                primary: !Theme.colour-icons;
+                                clicked => { root.icon-style-chosen(false); }
+                            }
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: @tr("Game");
+                ScrollView {
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-m;
+                        padding: Theme.space-m;
+                        padding-left: 0;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Image {
+                                source: @image-url("logo.svg");
+                                width: 32px;
+                                height: 32px;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: root.settings-game;
+                                    font-weight: 600;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: root.settings-game-dir;
+                                    font-size: Theme.font-small;
+                                    wrap: char-wrap;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Button {
+                                text: @tr("Switch game…");
+                                enabled: root.games.length > 1;
+                                clicked => {
+                                    root.close-window();
+                                    root.open-game-chooser(true);
+                                }
+                            }
+                            Button {
+                                text: @tr("Add or change a game…");
+                                clicked => {
+                                    root.close-window();
+                                    root.open-setup();
+                                }
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Ask which game to open at start");
+                            enabled: root.games.length > 1;
+                            checked: root.ask-game;
+                            toggled => { root.ask-game-changed(self.checked); }
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: @tr("Behaviour");
+                ScrollView {
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-m;
+                        padding: Theme.space-m;
+                        padding-left: 0;
+                        CheckBox {
+                            text: @tr("Show the change history in its own window");
+                            checked: root.history-in-window;
+                            toggled => {
+                                root.history-in-window = self.checked;
+                                root.history-window-changed(self.checked);
+                            }
+                        }
+                        if root.x11-offered: CheckBox {
+                            text: @tr("Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)");
+                            checked: root.x11-for-drops;
+                            toggled => {
+                                root.x11-for-drops = self.checked;
+                                root.x11-for-drops-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
+                            checked: root.keep-originals;
+                            toggled => {
+                                root.keep-originals = self.checked;
+                                root.keep-originals-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Show the game as it sees itself with mods (mods overlay)");
+                            enabled: root.mods-available;
+                            checked: root.mods-overlay;
+                            toggled => {
+                                root.mods-overlay = self.checked;
+                                root.overlay-toggled(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Look for a new version at start (asks GitHub at most once a day)");
+                            checked: root.update-check;
+                            toggled => {
+                                root.update-check = self.checked;
+                                root.update-check-changed(self.checked);
+                            }
+                        }
+                        CheckBox {
+                            text: @tr("Offer pre-releases (betas and release candidates) too");
+                            checked: root.update-prereleases;
+                            toggled => {
+                                root.update-prereleases = self.checked;
+                                root.update-prereleases-changed(self.checked);
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Button {
+                                text: @tr("Check for updates now");
+                                clicked => { root.update-check-now(); }
+                            }
+                            Text {
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                                text: root.update-status != "" ? root.update-status : root.update-version;
+                            }
+                        }
+                        Text {
+                            text: @tr("GTA VI name list: a text file with one path per line that OpenRAGE tries as names of archive entries. A path only names an entry whose stored hash it has. OpenRAGE ships no such list.");
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Button {
+                                text: @tr("Choose name list…");
+                                enabled: !root.gta6-names-busy;
+                                clicked => { root.gta6-names-choose(); }
+                            }
+                            Button {
+                                text: @tr("Download list…");
+                                enabled: !root.gta6-names-busy;
+                                clicked => { root.gta6-names-download(); }
+                            }
+                            Button {
+                                text: @tr("Remove");
+                                enabled: root.gta6-names-set;
+                                clicked => { root.gta6-names-remove(); }
+                            }
+                        }
+                        Text {
+                            text: root.gta6-names-notice;
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            text: root.gta6-names-text;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: @tr("Plugins");
+                ScrollView {
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: Theme.space-m;
+                        padding: Theme.space-m;
+                        padding-left: 0;
+                        Text {
+                            text: @tr("Plugins add previews and actions for more file types. They run in a sandbox: they see only the files you open with them, plus the game's files if you allow it, and cannot change anything or go online. New plugins stay off until you turn them on.");
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: Theme.space-s;
+                            Button {
+                                text: @tr("Install plugin…");
+                                primary: true;
+                                clicked => { root.pick-plugin-package(); }
+                            }
+                            Button {
+                                text: @tr("Open plugin folder");
+                                clicked => { root.open-plugin-folder(); }
+                            }
+                            Button {
+                                text: @tr("Reload plugins");
+                                clicked => { root.reload-plugins(); }
+                            }
+                        }
+                        if root.plugins.length == 0: Text {
+                            text: @tr("No plugins installed. Put a plugin's folder into the plugin folder, then reload.");
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        for p in root.plugins: HorizontalLayout {
+                            spacing: Theme.space-s;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 2px;
+                                Text {
+                                    text: p.title + "  ·  " + p.status;
+                                    font-weight: 600;
+                                    color: p.broken ? Theme.danger : Theme.text;
+                                }
+                                if p.description != "": Text {
+                                    text: p.description;
+                                    font-size: Theme.font-small;
+                                    wrap: word-wrap;
+                                    color: Theme.text-muted;
+                                }
+                                Text {
+                                    text: p.permissions;
+                                    font-size: Theme.font-small;
+                                    wrap: word-wrap;
+                                    color: p.broken ? Theme.danger : Theme.text-muted;
+                                }
+                            }
+                            if !p.broken: CheckBox {
+                                text: @tr("On");
+                                checked: p.enabled;
+                                accessible-label: @tr("Enable {}", p.title);
+                                toggled => { root.plugin-toggled(p.id, self.checked); }
+                            }
+                            if p.removable: VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    text: @tr("Uninstall");
+                                    accessible-label: @tr("Uninstall {}", p.title);
+                                    clicked => { root.uninstall-plugin(p.id); }
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.plugin-folder;
+                            font-size: Theme.font-small;
+                            wrap: char-wrap;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The favourites of the open game, in a window of their own: open, rename, group, move and remove them.
+export component FavouritesWindow inherits Window {
+    title: @tr("Favourites — OpenRAGE");
+    icon: @image-url("logo.svg");
+    preferred-width: 780px;
+    preferred-height: 520px;
+    min-width: 520px;
+    min-height: 280px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <[FavouriteRow]> favourites;
+    // The favourite picked (-1: none) and what its fields say.
+    in-out property <int> favourite-picked: -1;
+    property <string> favourite-name;
+    property <string> favourite-group;
+    callback favourite-open(int);
+    callback favourite-remove(int);
+    // Moves a favourite one place up (-1) or down (1).
+    callback favourite-move(int, int);
+    // A favourite's new name and group.
+    callback favourite-edited(int, string, string);
+    callback close-window();
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    VerticalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-m;
+        Text {
+            text: @tr("The places saved for this game. Double-click opens one; pick one to change it.");
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                for f in root.favourites: Rectangle {
+                    height: Theme.row-height;
+                    border-radius: Theme.radius-s;
+                    background: f.index == root.favourite-picked ? Theme.accent-subtle : fav-area.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: f.name + ", " + f.path;
+                    accessible-item-selected: f.index == root.favourite-picked;
+                    fav-area := TouchArea {
+                        clicked => {
+                            root.favourite-picked = f.index;
+                            root.favourite-name = f.name;
+                            root.favourite-group = f.group;
+                        }
+                        double-clicked => {
+                            root.close-window();
+                            root.favourite-open(f.index);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-m;
+                        Text {
+                            width: 190px;
+                            text: f.name;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: Theme.text;
+                        }
+                        Text {
+                            width: 120px;
+                            text: f.group;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: f.path;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("Name");
+                vertical-alignment: center;
+                color: Theme.text-muted;
+            }
+            LineEdit {
+                horizontal-stretch: 2;
+                enabled: root.favourite-picked >= 0;
+                text <=> root.favourite-name;
+                accessible-label: @tr("Name of the favourite");
+                accepted => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
+            }
+            Text {
+                text: @tr("Group");
+                vertical-alignment: center;
+                color: Theme.text-muted;
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                enabled: root.favourite-picked >= 0;
+                text <=> root.favourite-group;
+                placeholder-text: @tr("none");
+                accessible-label: @tr("Group of the favourite");
+                accepted => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
+            }
+            Button {
+                text: @tr("Apply");
+                enabled: root.favourite-picked >= 0;
+                clicked => { root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Open");
+                primary: true;
+                enabled: root.favourite-picked >= 0;
+                clicked => {
+                    root.close-window();
+                    root.favourite-open(root.favourite-picked);
+                }
+            }
+            Button {
+                text: @tr("Move up");
+                enabled: root.favourite-picked > 0;
+                clicked => {
+                    root.favourite-move(root.favourite-picked, -1);
+                    root.favourite-picked -= 1;
+                }
+            }
+            Button {
+                text: @tr("Move down");
+                enabled: root.favourite-picked >= 0 && root.favourite-picked < root.favourites.length - 1;
+                clicked => {
+                    root.favourite-move(root.favourite-picked, 1);
+                    root.favourite-picked += 1;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: @tr("Remove");
+                enabled: root.favourite-picked >= 0;
+                clicked => {
+                    root.favourite-remove(root.favourite-picked);
+                    root.favourite-picked = -1;
                 }
             }
         }
