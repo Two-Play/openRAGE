@@ -75,31 +75,35 @@ fn the_legend_dialog_builds_with_its_rows_on_the_testing_backend() {
 }
 
 #[test]
-fn the_cross_of_the_search_field_folds_it_and_clears_the_text() {
+fn the_search_button_asks_for_the_search_window() {
     let ui = main_window();
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&asked);
+    ui.on_search_requested(move |text| seen.borrow_mut().push(text.to_string()));
     shown(&ui);
+    press(&ui, "Search names, hashes, text… (Ctrl+F)");
     ui.invoke_open_search();
-    ui.set_search_text("adder".into());
+    // With results on show it asks for them again.
+    ui.set_search_shown("adder".into());
     shown(&ui);
-    assert!(ui.get_search_open());
-    press(&ui, "Close the search");
-    assert!(!ui.get_search_open());
-    assert_eq!(ui.get_search_text(), "");
+    press(&ui, "Results for \"adder\" — click to search again (Ctrl+F)");
+    assert_eq!(*asked.borrow(), ["", "", "adder"]);
 }
 
 #[test]
-fn the_search_can_be_opened_again_after_the_cross() {
+fn a_filter_that_matches_nothing_offers_the_search_and_its_own_end() {
     let ui = main_window();
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&asked);
+    ui.on_search_requested(move |text| seen.borrow_mut().push(text.to_string()));
     shown(&ui);
-    ui.invoke_open_search();
+    assert!(!present(&ui, "Clear the filter"));
+    ui.set_filter("ladder".into());
     shown(&ui);
-    press(&ui, "Close the search");
-    shown(&ui);
-    assert!(!present(&ui, "Close the search"));
-    press(&ui, "Search names, hashes, text… (Ctrl+F)");
-    assert!(ui.get_search_open());
-    shown(&ui);
-    assert!(present(&ui, "Close the search"));
+    press(&ui, "Search “ladder” in all archives");
+    assert_eq!(*asked.borrow(), ["ladder"]);
+    press(&ui, "Clear the filter");
+    assert_eq!(ui.get_filter(), "");
 }
 
 #[test]
@@ -157,4 +161,20 @@ fn the_filter_opens_again_after_it_was_closed() {
     assert!(!ui.get_filter_open());
     ui.invoke_open_filter();
     assert!(ui.get_filter_open());
+}
+
+#[test]
+fn the_preview_pane_can_be_hidden_and_shown_again() {
+    let ui = main_window();
+    let said = Rc::new(RefCell::new(Vec::new()));
+    let seen = Rc::clone(&said);
+    ui.on_preview_visible_changed(move |on| seen.borrow_mut().push(on));
+    shown(&ui);
+    assert!(ui.get_preview_visible());
+    press(&ui, "Hide the preview (F9)");
+    shown(&ui);
+    assert!(!ui.get_preview_visible());
+    press(&ui, "Show the preview (F9)");
+    ui.invoke_toggle_preview();
+    assert_eq!(*said.borrow(), [false, true, false]);
 }

@@ -381,6 +381,8 @@ fn wire_list(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
+    ui.on_search_requested(move |text| with_ui(&w, |ui| search_ui::open(ui, &text)));
+    let w = ui.as_weak();
     ui.on_language_picked(move |i| {
         with_ui(&w, |ui| {
             let query = with_app(|a| {
@@ -521,6 +523,7 @@ fn wire_settings(ui: &AppWindow) {
         xmlview::set_accent();
         history::set_accent();
         favourites_ui::set_accent();
+        search_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
@@ -536,6 +539,7 @@ fn wire_settings(ui: &AppWindow) {
         xmlview::set_accent();
         history::set_accent();
         favourites_ui::set_accent();
+        search_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
@@ -551,6 +555,7 @@ fn wire_settings(ui: &AppWindow) {
         xmlview::set_accent();
         history::set_accent();
         favourites_ui::set_accent();
+        search_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
@@ -569,6 +574,7 @@ fn wire_settings(ui: &AppWindow) {
         xmlview::set_theme(mode);
         history::set_theme(mode);
         favourites_ui::set_theme(mode);
+        search_ui::set_theme(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {
@@ -705,6 +711,11 @@ fn wire_mods(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_history_window_changed(move |on| {
         with_app(|a| a.cfg.history_window = Some(on));
+        with_ui(&w, save_settings);
+    });
+    let w = ui.as_weak();
+    ui.on_preview_visible_changed(move |on| {
+        with_app(|a| a.cfg.preview_pane = Some(on));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
@@ -956,7 +967,7 @@ fn row_name_action(ui: &AppWindow, row: usize, action: &str) {
     let stem = name.split('.').next().unwrap_or(&name).to_owned();
     match action {
         "copy-hash" => copy_hash(ui, &stem),
-        "search-name" => start_search(ui, stem, true),
+        "search-name" => search_ui::open(ui, &stem),
         _ => {
             if let Some(v) = vpath {
                 show_in_folder(ui, &v);

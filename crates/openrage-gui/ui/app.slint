@@ -1600,12 +1600,11 @@ export component AppWindow inherits Window {
     callback text-scale-chosen(float);
     // The file icons (View menu, saved as `icon_style`): colourful or line drawings.
     callback icon-style-chosen(bool);
-    // Search and filter fields, folded into a button until used.
-    in-out property <bool> search-open;
-    in-out property <string> search-text;
+    // The search has a window of its own; the filter field is folded into a button until used.
     // The query of the search results on show ("" when the list is not a search).
     in property <string> search-shown;
-    property <int> search-focus-tick;
+    // Opens the search window, searching for the text right away unless it is empty.
+    callback search-requested(string);
     in-out property <bool> filter-open;
     property <int> filter-focus-tick;
     // Icon view: tile and icon size, and how many tiles fit in a line.
@@ -1666,6 +1665,13 @@ export component AppWindow inherits Window {
     property <length> col-size-width: 72px;
     property <length> col-info-width: 96px;
     property <length> preview-width: 460px;
+    // The info and preview pane on the right can be hidden (View → Preview pane, F9).
+    in-out property <bool> preview-visible: true;
+    callback preview-visible-changed(bool);
+    public function toggle-preview() {
+        root.preview-visible = !root.preview-visible;
+        root.preview-visible-changed(root.preview-visible);
+    }
     property <bool> has-selection: root.file-selected >= 0;
     property <bool> can-view: (root.model-mode || (root.has-image && root.image-viewable)) && !root.audio-mode;
     property <bool> can-edit: root.edit-mode && !root.busy && !root.textures-locked;
@@ -1756,19 +1762,12 @@ export component AppWindow inherits Window {
     }
 
     public function open-search() {
-        root.search-open = true;
-        root.search-focus-tick += 1;
+        root.search-requested("");
     }
 
     public function open-filter() {
         root.filter-open = true;
         root.filter-focus-tick += 1;
-    }
-
-    // The × of the search field: folds it and clears the text (shown results stay).
-    public function close-search() {
-        root.search-text = "";
-        root.search-open = false;
     }
 
     // The × of the filter field and Escape in it: shows the whole list again and folds.
@@ -2005,6 +2004,11 @@ export component AppWindow inherits Window {
                 icon: @image-url("icons/menu/view-large.svg");
                 shortcut: @keys(Control + "3");
                 activated => { root.set-view(2); }
+            }
+            MenuItem {
+                title: (root.preview-visible ? "✓ " : "") + @tr("Preview pane");
+                shortcut: @keys(F9);
+                activated => { root.toggle-preview(); }
             }
             Menu {
                 title: @tr("Group by");
@@ -2327,47 +2331,12 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
-                if !root.search-open: IconButton {
+                IconButton {
                     y: (parent.height - self.height) / 2;
                     icon: @image-url("icons/search.svg");
                     tint: root.search-shown != "" ? Theme.accent : Theme.text;
                     label: root.search-shown != "" ? @tr("Results for \"{}\" — click to search again (Ctrl+F)", root.search-shown) : @tr("Search names, hashes, text… (Ctrl+F)");
-                    clicked => { root.open-search(); }
-                }
-                if root.search-open: Rectangle {
-                    width: 280px;
-                    min-height: 32px;
-                    FocusScope {
-                        KeyBinding {
-                            keys: @keys(Escape);
-                            activated => { root.search-open = false; }
-                        }
-                        search-edit := LineEdit {
-                            x: 0px;
-                            width: parent.width - 30px;
-                            height: parent.height;
-                            text <=> root.search-text;
-                            placeholder-text: @tr("Search names, hashes, text…");
-                            accessible-label: @tr("Search");
-                            accepted(text) => { root.search(text); }
-                            property <int> tick: root.search-focus-tick;
-                            changed tick => { self.focus(); }
-                            init => { self.focus(); }
-                            // Folds back into the button when left empty.
-                            changed has-focus => {
-                                if (!self.has-focus && self.text == "") {
-                                    root.search-open = false;
-                                }
-                            }
-                        }
-                        IconButton {
-                            x: parent.width - self.width;
-                            y: (parent.height - self.height) / 2;
-                            icon: @image-url("icons/close.svg");
-                            label: @tr("Close the search");
-                            clicked => { root.close-search(); }
-                        }
-                    }
+                    clicked => { root.search-requested(root.search-shown); }
                 }
                 VSeparator { }
                 if root.mods-available: Button {
@@ -2737,6 +2706,14 @@ export component AppWindow inherits Window {
                             active: root.view-mode == 2;
                             clicked => { root.set-view(2); }
                         }
+                        VSeparator { }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("icons/panel-right.svg");
+                            label: root.preview-visible ? @tr("Hide the preview (F9)") : @tr("Show the preview (F9)");
+                            active: root.preview-visible;
+                            clicked => { root.toggle-preview(); }
+                        }
                     }
                 }
 
@@ -3104,10 +3081,29 @@ export component AppWindow inherits Window {
                                         horizontal-alignment: center;
                                         wrap: word-wrap;
                                         color: Theme.text-faint;
-                                        text: root.filter != "" ? @tr("Clear the filter to see all items.")
+                                        text: root.filter != "" ? @tr("The filter only looks at the items of this list.")
                                             : root.search-mode ? @tr("Try another term, a hash such as 0xB779A091, or search all languages.")
                                             : root.history-mode ? @tr("Changes you make to archives and installed packages appear here and can be undone.")
                                             : root.archive-mode ? @tr("Import files or drop them here.") : @tr("Drop files here to copy them.");
+                                    }
+                                    // Nothing here matches the filter: the search looks everywhere.
+                                    if root.filter != "": HorizontalLayout {
+                                        alignment: center;
+                                        spacing: Theme.space-s;
+                                        padding-top: Theme.space-s;
+                                        Button {
+                                            text: @tr("Search “{}” in all archives", root.filter);
+                                            icon: @image-url("icons/search.svg");
+                                            colorize-icon: true;
+                                            primary: true;
+                                            clicked => { root.search-requested(root.filter); }
+                                        }
+                                        Button {
+                                            text: @tr("Clear the filter");
+                                            icon: @image-url("icons/close.svg");
+                                            colorize-icon: true;
+                                            clicked => { root.close-filter(); }
+                                        }
                                     }
                                 }
                             }
@@ -3116,14 +3112,15 @@ export component AppWindow inherits Window {
                 }
             }
 
-            Splitter {
+            if root.preview-visible: Splitter {
                 dragged(d) => { root.preview-width = max(280px, min(root.width / 2, root.preview-width - d)); }
             }
 
             // Info + preview
             VerticalLayout {
-                width: root.preview-width;
-                padding: Theme.space-l;
+                visible: root.preview-visible;
+                width: root.preview-visible ? root.preview-width : 0px;
+                padding: root.preview-visible ? Theme.space-l : 0px;
                 padding-top: Theme.space-m;
                 spacing: Theme.space-m;
 
@@ -8567,6 +8564,223 @@ export component FavouritesWindow inherits Window {
                 clicked => {
                     root.favourite-remove(root.favourite-picked);
                     root.favourite-picked = -1;
+                }
+            }
+        }
+    }
+}
+
+// A hit of the search window.
+export struct SearchHit {
+    name: string,
+    icon: string,
+    tint: color,
+    // Size, type and why it was found.
+    detail: string,
+    // The folder or archive it is in.
+    location: string,
+}
+
+// The search, in a window of its own: names, hashes and text in every archive of the game.
+export component SearchWindow inherits Window {
+    title: @tr("Search — OpenRAGE");
+    icon: @image-url("logo.svg");
+    preferred-width: 720px;
+    preferred-height: 560px;
+    min-width: 440px;
+    min-height: 300px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in-out property <string> query;
+    in property <[SearchHit]> hits;
+    in property <bool> busy;
+    // What was looked for and how much was found; an error in `failed`.
+    in property <string> summary;
+    in property <bool> failed;
+    // The query of the hits on show ("" before the first search).
+    in property <string> shown;
+    in-out property <int> selected: -1;
+
+    callback search(string);
+    callback open-hit(int);
+    callback show-in-main();
+    callback close-window();
+
+    public function focus-field() {
+        field.focus();
+        field.select-all();
+    }
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    function pick(row: int) {
+        if (row >= 0 && row < root.hits.length) {
+            root.selected = row;
+            list.content-y = min(0px, max(list.content-y, -row * 44px), min(list.content-y, list.visible-height - (row + 1) * 44px));
+        }
+    }
+
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-window();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.pick(root.selected + 1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.pick(max(0, root.selected - 1));
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            Rectangle {
+                background: Theme.surface;
+                VerticalLayout {
+                    padding: Theme.space-m;
+                    spacing: Theme.space-s;
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        field := LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> root.query;
+                            placeholder-text: @tr("Search names, hashes, text…");
+                            accessible-label: @tr("Search");
+                            accepted(text) => { root.search(text); }
+                            init => { self.focus(); }
+                        }
+                        Button {
+                            text: root.busy ? @tr("Searching…") : @tr("Search");
+                            icon: @image-url("icons/search.svg");
+                            colorize-icon: true;
+                            primary: true;
+                            enabled: !root.busy && root.query != "";
+                            clicked => { root.search(root.query); }
+                        }
+                    }
+                    Text {
+                        text: root.summary != "" ? root.summary : @tr("Looks in every archive of the game: file names, hashes such as 0xB779A091, and text.");
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                        color: root.failed ? Theme.danger : Theme.text-muted;
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                list := ListView {
+                    for h[i] in root.hits: Rectangle {
+                        height: 44px;
+                        background: i == root.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+                        area := TouchArea {
+                            clicked => { root.selected = i; }
+                            double-clicked => {
+                                root.selected = i;
+                                root.open-hit(i);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-m;
+                            padding-right: Theme.space-m;
+                            spacing: Theme.space-s;
+                            VerticalLayout {
+                                alignment: center;
+                                FormatIcon {
+                                    name: h.icon;
+                                    tint: i == root.selected ? Theme.selection-text : h.tint;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: h.name;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                        color: i == root.selected ? Theme.selection-text : Theme.text;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: h.detail;
+                                        font-size: Theme.font-small;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        color: i == root.selected ? Theme.selection-text : Theme.text-muted;
+                                    }
+                                }
+                                Text {
+                                    text: h.location;
+                                    font-size: Theme.font-small;
+                                    overflow: elide;
+                                    color: i == root.selected ? Theme.selection-text : Theme.text-faint;
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.hits.length == 0 && !root.busy: VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.space-xs;
+                    padding: Theme.space-xl;
+                    Text {
+                        horizontal-alignment: center;
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                        text: root.shown == "" ? @tr("Search the whole game") : @tr("Nothing found for “{}”", root.shown);
+                    }
+                    Text {
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.text-faint;
+                        text: root.shown == "" ? @tr("Type a name, a part of one, a hash or some text and press Enter.") : @tr("Try another term or a hash such as 0xB779A091.");
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+            Rectangle {
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    padding-left: Theme.space-m;
+                    spacing: Theme.space-s;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                        text: root.shown == "" ? "" : root.selected >= 0 ? @tr("{} results · {}", root.hits.length, root.hits[root.selected].location) : @tr("{} results", root.hits.length);
+                    }
+                    Button {
+                        text: @tr("Show in folder");
+                        enabled: root.selected >= 0 && root.selected < root.hits.length;
+                        clicked => { root.open-hit(root.selected); }
+                    }
+                    Button {
+                        text: @tr("List in main window");
+                        enabled: root.shown != "" && root.hits.length > 0;
+                        clicked => { root.show-in-main(); }
+                    }
                 }
             }
         }

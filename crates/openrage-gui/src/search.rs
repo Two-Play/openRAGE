@@ -139,18 +139,25 @@ pub(crate) fn stop_index_update(ui: &AppWindow) {
     }
 }
 
-pub(crate) fn start_search(ui: &AppWindow, query: String, record: bool) {
-    let Some((game_dir, language, generation, counter)) = with_app(|a| {
-        let generation = a.search_generation.fetch_add(1, Ordering::SeqCst) + 1;
-        a.game_dir.clone().map(|d| (d, a.language.clone(), generation, Arc::clone(&a.search_generation)))
-    }) else {
-        return;
+/// What a search found and whether the index was complete, or why it failed.
+pub(crate) type Found = Result<(rage_index::SearchResults, bool), String>;
+
+/// Searches the index in the background and hands the result to `done`, unless a newer search counted by
+/// `counter` was started meanwhile. False when no game is open.
+pub(crate) fn search_then(
+    ui: &AppWindow,
+    query: String,
+    counter: Arc<AtomicU64>,
+    done: impl FnOnce(&AppWindow, String, Found, u128) + Send + 'static,
+) -> bool {
+    let Some((game_dir, language)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.language.clone()))) else {
+        return false;
     };
-    ui.set_status(format!("Searching for \"{query}\"…").into());
+    let generation = counter.fetch_add(1, Ordering::SeqCst) + 1;
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
-        let result = index_path(&game_dir)
+        let found = index_path(&game_dir)
             .ok_or_else(|| "no cache directory".to_owned())
             .and_then(|p| Index::open(&p).map_err(|e| e.to_string()))
             .and_then(|idx| {
@@ -166,11 +173,32 @@ pub(crate) fn start_search(ui: &AppWindow, query: String, record: bool) {
         if counter.load(Ordering::SeqCst) != generation {
             return;
         }
-        let _ = weak.upgrade_in_event_loop(move |ui| match result {
-            Ok((results, complete)) => show_search_results(&ui, query, results, complete, ms, record),
-            Err(e) => show_error(&ui, format!("Search failed: {e}")),
-        });
+        let _ = weak.upgrade_in_event_loop(move |ui| done(&ui, query, found, ms));
     });
+    true
+}
+
+/// Searches and lists the results in the main window's file list.
+pub(crate) fn start_search(ui: &AppWindow, query: String, record: bool) {
+    let counter = with_app(|a| Arc::clone(&a.search_generation));
+    ui.set_status(format!("Searching for \"{query}\"…").into());
+    search_then(ui, query, counter, move |ui, query, found, ms| match found {
+        Ok((results, complete)) => show_search_results(ui, query, results, complete, ms, record),
+        Err(e) => show_error(ui, format!("Search failed: {e}")),
+    });
+}
+
+/// The items of the hits and the line that sums them up.
+pub(crate) fn found_items(
+    query: &str,
+    results: &rage_index::SearchResults,
+    complete: bool,
+    ms: u128,
+) -> (Vec<Item>, String) {
+    let mods = with_app(|a| a.overlay.then(|| a.game_dir.as_deref().map(mod_files)).flatten()).unwrap_or_default();
+    let items: Vec<Item> = results.hits.iter().map(|h| result_list::hit_item(h, &mods)).collect();
+    let summary = result_list::search_summary(query, results, items.len(), complete, ms);
+    (items, summary)
 }
 
 pub(crate) fn show_search_results(
@@ -181,9 +209,7 @@ pub(crate) fn show_search_results(
     ms: u128,
     record: bool,
 ) {
-    let mods = with_app(|a| a.overlay.then(|| a.game_dir.as_deref().map(mod_files)).flatten()).unwrap_or_default();
-    let items: Vec<Item> = results.hits.iter().map(|h| result_list::hit_item(h, &mods)).collect();
-    let summary = result_list::search_summary(&query, &results, items.len(), complete, ms);
+    let (items, summary) = found_items(&query, &results, complete, ms);
     let vpath = format!("?{query}");
     let location = Location::Search { query, summary: summary.clone() };
     let listing = Listing { vpath, origin: Origin::Base, location, items };

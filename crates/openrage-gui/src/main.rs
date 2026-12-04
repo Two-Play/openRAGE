@@ -41,6 +41,7 @@ mod plugins_ui;
 mod preview;
 mod scene;
 mod search;
+mod search_ui;
 mod settings_ui;
 mod setup_ui;
 mod sound_ui;
@@ -330,6 +331,7 @@ fn apply_settings(ui: &AppWindow) {
     with_app(|a| a.group_by = groups::GroupBy::from_setting(a.cfg.group_by.as_deref()));
     ui.set_group_by(with_app(|a| a.group_by.index()));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));
+    ui.set_preview_visible(with_app(|a| a.cfg.preview_pane.unwrap_or(true)));
     ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     ui.set_x11_offered(backend::offers_x11());
     ui.set_x11_for_drops(with_app(|a| a.cfg.x11_for_drops.unwrap_or(false)));
