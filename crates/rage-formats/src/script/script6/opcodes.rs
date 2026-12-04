@@ -5,553 +5,118 @@
 //! `j`/`J` a jump of 8/32 bits (from where the operand starts), `s` a script the
 //! script builds on (0: itself), `o`/`O` a code offset of 32/16 bits, `x` a byte
 //! whose meaning is not known. An empty name: the opcode is not understood, not
-//! even its length. Names `op_N` have a known length only.
+//! even its length. Names `op_N` have a known length only. Five opcodes a row;
+//! the number behind a row is that of its first.
 
 #[rustfmt::skip]
 pub(super) static OPS: [(&str, &str); 545] = [
-    ("nop", ""), // 0
-    ("arg_get", "b"), // 1
-    ("arg_get_0", ""), // 2
-    ("arg_get_1", ""), // 3
-    ("arg_get_2", ""), // 4
-    ("arg_get_3", ""), // 5
-    ("arg_get_4", ""), // 6
-    ("arg_get_n", "bb"), // 7
-    ("arg_get_wide", "bb"), // 8
-    ("arg_set", "b"), // 9
-    ("arg_set_n", "bb"), // 10
-    ("arg_addr", "b"), // 11
-    ("local_get", "b"), // 12
-    ("local_get_0", ""), // 13
-    ("local_get_1", ""), // 14
-    ("local_get_2", ""), // 15
-    ("local_get_3", ""), // 16
-    ("local_get_4", ""), // 17
-    ("local_get_5", ""), // 18
-    ("local_get_6", ""), // 19
-    ("local_get_n", "bb"), // 20
-    ("local_get_wide", "bb"), // 21
-    ("local_addr", "b"), // 22
-    ("local_set", "b"), // 23
-    ("local_set_0", ""), // 24
-    ("local_set_1", ""), // 25
-    ("local_set_2", ""), // 26
-    ("local_set_3", ""), // 27
-    ("local_set_4", ""), // 28
-    ("local_set_5", ""), // 29
-    ("local_set_6", ""), // 30
-    ("local_set_n", "bb"), // 31
-    ("local_put", "b"), // 32
-    ("push_0", ""), // 33
-    ("push_1", ""), // 34
-    ("push_2", ""), // 35
-    ("push_3", ""), // 36
-    ("push_4", ""), // 37
-    ("push_5", ""), // 38
-    ("push_6", ""), // 39
-    ("push_7", ""), // 40
-    ("push_8", ""), // 41
-    ("push_9", ""), // 42
-    ("push_m1", ""), // 43
-    ("push_f1", ""), // 44
-    ("push_u8", "b"), // 45
-    ("push_i32", "d"), // 46
-    ("push_f32", "f"), // 47
-    ("push_i64", "q"), // 48
-    ("push_u8x4", "bbbb"), // 49
-    ("push_i32x4", "dddd"), // 50
-    ("push_bit", "b"), // 51
-    ("push_data", "d"), // 52
-    ("dup", ""), // 53
-    ("dup_n", "b"), // 54
-    ("pick", "B"), // 55
-    ("obj_get_s8", "b"), // 56
-    ("obj_get_u8", "b"), // 57
-    ("obj_get_s16", "b"), // 58
-    ("obj_get_u16", "b"), // 59
-    ("obj_get_i32", "b"), // 60
-    ("this_get_i32", "b"), // 61
-    ("obj_get_i64", "b"), // 62
-    ("this_get_i64", "b"), // 63
-    ("obj_get_n", "bb"), // 64
-    ("obj_addr", "b"), // 65
-    ("ext_get_s8", "b"), // 66
-    ("ext_get_u8", "b"), // 67
-    ("ext_get_s16", "b"), // 68
-    ("ext_get_u16", "b"), // 69
-    ("ext_get_i32", "b"), // 70
-    ("ext_get_i64", "b"), // 71
-    ("ext_get_n", "bb"), // 72
-    ("stk_get_s8", "bb"), // 73
-    ("stk_get_u8", "bb"), // 74
-    ("stk_get_s16", "bb"), // 75
-    ("stk_get_u16", "bb"), // 76
-    ("stk_get_i32", "bb"), // 77
-    ("stk_get_i64", "bb"), // 78
-    ("stk_get_n", "bbb"), // 79
-    ("ptr_get_s8", "b"), // 80
-    ("ptr_get_u8", "b"), // 81
-    ("ptr_get_s16", "b"), // 82
-    ("ptr_get_u16", "b"), // 83
-    ("ptr_get_i32", "b"), // 84
-    ("this_raw_get_i32", "b"), // 85
-    ("ptr_get_i64", "b"), // 86
-    ("this_raw_get_i64", "b"), // 87
-    ("ptr_get_n", "bb"), // 88
-    ("ptr_add", "b"), // 89
-    ("global_get_s8", "bb"), // 90
-    ("global_get_u8", "bb"), // 91
-    ("global_get_s16", "bb"), // 92
-    ("global_get_u16", "bb"), // 93
-    ("global_get_i32", "bb"), // 94
-    ("global_get_i64", "bb"), // 95
-    ("global_get_n", "bbb"), // 96
-    ("global_addr", "bb"), // 97
-    ("op_98", "x"), // 98
-    ("obj_set_u8", "b"), // 99
-    ("obj_set_u16", "b"), // 100
-    ("obj_set_i32", "b"), // 101
-    ("obj_set_i64", "b"), // 102
-    ("obj_set_ref", "b"), // 103
-    ("obj_set_n", "bb"), // 104
-    ("obj_set_i32_n", "bb"), // 105
-    ("op_106", "xx"), // 106
-    ("ext_set_u8", "b"), // 107
-    ("ext_set_u16", "b"), // 108
-    ("ext_set_i32", "b"), // 109
-    ("ext_set_i64", "b"), // 110
-    ("ext_set_ref", "b"), // 111
-    ("ext_set_n", "bb"), // 112
-    ("ptr_set_u8", "b"), // 113
-    ("ptr_set_u16", "b"), // 114
-    ("ptr_set_i32", "b"), // 115
-    ("ptr_set_i64", "b"), // 116
-    ("ptr_set_ref", "b"), // 117
-    ("ptr_set_n", "bb"), // 118
-    ("ptr_set_i32_n", "bb"), // 119
-    ("op_120", "xx"), // 120
-    ("global_set_u8", "bb"), // 121
-    ("global_set_u16", "bb"), // 122
-    ("global_set_i32", "bb"), // 123
-    ("global_set_i64", "bb"), // 124
-    ("global_set_n", "bbb"), // 125
-    ("op_126", "xxxxx"), // 126
-    ("op_127", "xxxxx"), // 127
-    ("drop", ""), // 128
-    ("drop_n", "b"), // 129
-    ("nip_n", "b"), // 130
-    ("enter", "n"), // 131
-    ("enter_aligned", "nb"), // 132
-    ("call", "so"), // 133
-    ("call", "sO"), // 134
-    ("call_method", "bdb"), // 135
-    ("call_method", "bwb"), // 136
-    ("call_method", "bbb"), // 137
-    ("op_138", "xx"), // 138
-    ("call_native", "hbb"), // 139
-    ("op_140", "xxxx"), // 140
-    ("op_141", "xxxxx"), // 141
-    ("op_142", "xx"), // 142
-    ("op_143", "x"), // 143
-    ("ret", ""), // 144
-    ("ret_value", ""), // 145
-    ("ret_n", "b"), // 146
-    ("op_147", "x"), // 147
-    ("op_148", ""), // 148
-    ("op_149", "x"), // 149
-    ("op_150", "d"), // 150
-    ("new", "db"), // 151
-    ("op_152", ""), // 152
-    ("op_153", "d"), // 153
-    ("array_get_i64", ""), // 154
-    ("array_addr", ""), // 155
-    ("jmp", "J"), // 156
-    ("jmp", "j"), // 157
-    ("switch", "dd"), // 158
-    ("jz", "J"), // 159
-    ("jz", "j"), // 160
-    ("jz_i64", "J"), // 161
-    ("jnz", "J"), // 162
-    ("jnz", "j"), // 163
-    ("jnz_i64", "J"), // 164
-    ("jeq_i32", "J"), // 165
-    ("jeq_i64", "J"), // 166
-    ("jeq_f32", "J"), // 167
-    ("jeq_f64", "J"), // 168
-    ("jne_i32", "J"), // 169
-    ("jne_i64", "J"), // 170
-    ("jne_f32", "J"), // 171
-    ("jne_f64", "J"), // 172
-    ("jgt_i32", "J"), // 173
-    ("jgt_u32", "J"), // 174
-    ("jgt_i64", "J"), // 175
-    ("jgt_u64", "J"), // 176
-    ("jgt_f32", "J"), // 177
-    ("jgt_f64", "J"), // 178
-    ("jge_i32", "J"), // 179
-    ("jge_u32", "J"), // 180
-    ("jge_i64", "J"), // 181
-    ("jge_u64", "J"), // 182
-    ("jge_f32", "J"), // 183
-    ("jge_f64", "J"), // 184
-    ("jlt_i32", "J"), // 185
-    ("jlt_u32", "J"), // 186
-    ("jlt_i64", "J"), // 187
-    ("jlt_u64", "J"), // 188
-    ("jlt_f32", "J"), // 189
-    ("jlt_f64", "J"), // 190
-    ("jle_i32", "J"), // 191
-    ("jle_u32", "J"), // 192
-    ("jle_i64", "J"), // 193
-    ("jle_u64", "J"), // 194
-    ("jle_f32", "J"), // 195
-    ("jle_f64", "J"), // 196
-    ("not_i32", ""), // 197
-    ("not_i64", ""), // 198
-    ("bool_i32", ""), // 199
-    ("bool_i64", ""), // 200
-    ("eq_i32", ""), // 201
-    ("eq_i64", ""), // 202
-    ("eq_f32", ""), // 203
-    ("eq_f64", ""), // 204
-    ("gt_i32", ""), // 205
-    ("gt_u32", ""), // 206
-    ("gt_i64", ""), // 207
-    ("gt_u64", ""), // 208
-    ("gt_f32", ""), // 209
-    ("gt_f64", ""), // 210
-    ("lt_i32", ""), // 211
-    ("lt_u32", ""), // 212
-    ("lt_i64", ""), // 213
-    ("lt_u64", ""), // 214
-    ("lt_f32", ""), // 215
-    ("lt_f64", ""), // 216
-    ("ne_i32", ""), // 217
-    ("ne_i64", ""), // 218
-    ("ne_f32", ""), // 219
-    ("ne_f64", ""), // 220
-    ("ge_i32", ""), // 221
-    ("ge_u32", ""), // 222
-    ("ge_i64", ""), // 223
-    ("ge_u64", ""), // 224
-    ("ge_f32", ""), // 225
-    ("ge_f64", ""), // 226
-    ("le_i32", ""), // 227
-    ("le_u32", ""), // 228
-    ("le_i64", ""), // 229
-    ("le_u64", ""), // 230
-    ("le_f32", ""), // 231
-    ("le_f64", ""), // 232
-    ("select", ""), // 233
-    ("select_u8", "bb"), // 234
-    ("select_i32", "dd"), // 235
-    ("select_i64", "qq"), // 236
-    ("load_s8", ""), // 237
-    ("load_u8", ""), // 238
-    ("load_s16", ""), // 239
-    ("load_u16", ""), // 240
-    ("load_i32", ""), // 241
-    ("load_i64", ""), // 242
-    ("load_n", "w"), // 243
-    ("store_u8", ""), // 244
-    ("store_u16", ""), // 245
-    ("store_i32", ""), // 246
-    ("store_i64", ""), // 247
-    ("store_ref", ""), // 248
-    ("load_at", "b"), // 249
-    ("add_i32", ""), // 250
-    ("add_i64", ""), // 251
-    ("add_f32", ""), // 252
-    ("add_f64", ""), // 253
-    ("sub_i32", ""), // 254
-    ("sub_i64", ""), // 255
-    ("sub_f32", ""), // 256
-    ("sub_f64", ""), // 257
-    ("inc_i32", ""), // 258
-    ("arg_inc", "b"), // 259
-    ("local_inc", "b"), // 260
-    ("obj_inc", "b"), // 261
-    ("ptr_inc", "b"), // 262
-    ("arg_postinc", "b"), // 263
-    ("local_postinc", "b"), // 264
-    ("dec_i32", ""), // 265
-    ("arg_dec", "b"), // 266
-    ("local_dec", "b"), // 267
-    ("obj_dec", "b"), // 268
-    ("ptr_dec", "b"), // 269
-    ("arg_postdec", "b"), // 270
-    ("local_postdec", "b"), // 271
-    ("mul_i32", ""), // 272
-    ("mul_i64", ""), // 273
-    ("mul_f32", ""), // 274
-    ("mul_f64", ""), // 275
-    ("div_i32", ""), // 276
-    ("div_u32", ""), // 277
-    ("div_i64", ""), // 278
-    ("div_u64", ""), // 279
-    ("div_f32", ""), // 280
-    ("div_f64", ""), // 281
-    ("mod_i32", ""), // 282
-    ("mod_u32", ""), // 283
-    ("mod_i64", ""), // 284
-    ("mod_u64", ""), // 285
-    ("mod_f32", ""), // 286
-    ("mod_f64", ""), // 287
-    ("and_i32", ""), // 288
-    ("and_i64", ""), // 289
-    ("or_i32", ""), // 290
-    ("or_i64", ""), // 291
-    ("xor_i32", ""), // 292
-    ("xor_i64", ""), // 293
-    ("bnot_i32", ""), // 294
-    ("bnot_i64", ""), // 295
-    ("shl_i32", ""), // 296
-    ("shl_i64", ""), // 297
-    ("sar_i32", ""), // 298
-    ("shr_u32", ""), // 299
-    ("sar_i64", ""), // 300
-    ("shr_u64", ""), // 301
-    ("neg_i32", ""), // 302
-    ("neg_i64", ""), // 303
-    ("neg_f32", ""), // 304
-    ("neg_f64", ""), // 305
-    ("abs_i32", ""), // 306
-    ("abs_i64", ""), // 307
-    ("abs_f32", ""), // 308
-    ("sqrt_f32", ""), // 309
-    ("sqr_f32", ""), // 310
-    ("pow_i32", ""), // 311
-    ("pow_i64", ""), // 312
-    ("op_313", ""), // 313
-    ("op_314", ""), // 314
-    ("op_315", ""), // 315
-    ("op_316", ""), // 316
-    ("op_317", ""), // 317
-    ("op_318", ""), // 318
-    ("op_319", ""), // 319
-    ("op_320", ""), // 320
-    ("max_i32", ""), // 321
-    ("max_u32", ""), // 322
-    ("max_i64", ""), // 323
-    ("max_u64", ""), // 324
-    ("max_f32", ""), // 325
-    ("min_i32", ""), // 326
-    ("min_u32", ""), // 327
-    ("min_i64", ""), // 328
-    ("min_u64", ""), // 329
-    ("min_f32", ""), // 330
-    ("round_f32", ""), // 331
-    ("floor_f32", ""), // 332
-    ("ceil_f32", ""), // 333
-    ("clamp_i32", ""), // 334
-    ("clamp_u32", ""), // 335
-    ("clamp_f32", ""), // 336
-    ("lerp_f32", ""), // 337
-    ("sign_i32", ""), // 338
-    ("sign_i64", ""), // 339
-    ("sign_f32", ""), // 340
-    ("sext8", ""), // 341
-    ("sext8", ""), // 342
-    ("zext8", ""), // 343
-    ("zext8", ""), // 344
-    ("sext16", ""), // 345
-    ("sext16", ""), // 346
-    ("zext16", ""), // 347
-    ("zext16", ""), // 348
-    ("nop_cast", ""), // 349
-    ("f32_to_i32", ""), // 350
-    ("f64_to_i32", ""), // 351
-    ("nop_cast", ""), // 352
-    ("i32_to_i64", ""), // 353
-    ("f32_to_i64", ""), // 354
-    ("f64_to_i64", ""), // 355
-    ("u32_to_i64", ""), // 356
-    ("i32_to_f32", ""), // 357
-    ("u32_to_f32", ""), // 358
-    ("i64_to_f32", ""), // 359
-    ("u64_to_f32", ""), // 360
-    ("f64_to_f32", ""), // 361
-    ("i32_to_f64", ""), // 362
-    ("u32_to_f64", ""), // 363
-    ("i64_to_f64", ""), // 364
-    ("u64_to_f64", ""), // 365
-    ("f32_to_f64", ""), // 366
-    ("op_367", "xx"), // 367
-    ("op_368", "xx"), // 368
-    ("op_369", "xx"), // 369
-    ("op_370", "x"), // 370
-    ("op_371", "xxxx"), // 371
-    ("op_372", ""), // 372
-    ("op_373", "xx"), // 373
-    ("op_374", "xxxxx"), // 374
-    ("op_375", "d"), // 375
-    ("op_376", "x"), // 376
-    ("zero_n", "w"), // 377
-    ("equal_n", "w"), // 378
-    ("op_379", "d"), // 379
-    ("op_380", ""), // 380
-    ("array_len", ""), // 381
-    ("array_get_s8", ""), // 382
-    ("array_get_u8", ""), // 383
-    ("array_get_s16", ""), // 384
-    ("array_get_u16", ""), // 385
-    ("array_get_i32", ""), // 386
-    ("array_get_n", ""), // 387
-    ("array_set_u8", ""), // 388
-    ("array_set_u16", ""), // 389
-    ("array_set_i32", ""), // 390
-    ("op_391", ""), // 391
-    ("op_392", "x"), // 392
-    ("local_get", "w"), // 393
-    ("local_get_n", "ww"), // 394
-    ("local_addr", "w"), // 395
-    ("local_set", "w"), // 396
-    ("local_set_n", "ww"), // 397
-    ("enter_wide", "bwb"), // 398
-    ("", ""), // 399
-    ("op_400", "xxxxxx"), // 400
-    ("op_401", "xx"), // 401
-    ("op_402", "xxx"), // 402
-    ("obj_get_s8", "w"), // 403
-    ("obj_get_u8", "w"), // 404
-    ("obj_get_s16", "w"), // 405
-    ("obj_get_u16", "w"), // 406
-    ("obj_get_i32", "w"), // 407
-    ("obj_get_i64", "w"), // 408
-    ("obj_get_n", "ww"), // 409
-    ("obj_addr", "w"), // 410
-    ("stk_get_s8", "ww"), // 411
-    ("stk_get_u8", "ww"), // 412
-    ("stk_get_s16", "ww"), // 413
-    ("stk_get_u16", "ww"), // 414
-    ("stk_get_i32", "ww"), // 415
-    ("stk_get_i64", "ww"), // 416
-    ("stk_get_n", "www"), // 417
-    ("ptr_get_s8", "w"), // 418
-    ("ptr_get_u8", "w"), // 419
-    ("ptr_get_s16", "w"), // 420
-    ("ptr_get_u16", "w"), // 421
-    ("ptr_get_i32", "w"), // 422
-    ("ptr_get_i64", "w"), // 423
-    ("ptr_get_n", "ww"), // 424
-    ("ptr_add", "w"), // 425
-    ("global_get_s8", "bd"), // 426
-    ("global_get_u8", "bd"), // 427
-    ("global_get_s16", "bd"), // 428
-    ("global_get_u16", "bd"), // 429
-    ("global_get_i32", "bd"), // 430
-    ("global_get_i64", "bd"), // 431
-    ("global_get_n", "bdw"), // 432
-    ("global_addr", "bd"), // 433
-    ("obj_set_u8", "w"), // 434
-    ("obj_set_u16", "w"), // 435
-    ("obj_set_i32", "w"), // 436
-    ("obj_set_i64", "w"), // 437
-    ("obj_set_ref", "w"), // 438
-    ("obj_set_n", "ww"), // 439
-    ("ptr_set_u8", "w"), // 440
-    ("ptr_set_u16", "w"), // 441
-    ("ptr_set_i32", "w"), // 442
-    ("ptr_set_i64", "w"), // 443
-    ("ptr_set_ref", "w"), // 444
-    ("ptr_set_n", "ww"), // 445
-    ("global_set_u8", "bd"), // 446
-    ("global_set_u16", "bd"), // 447
-    ("global_set_i32", "bd"), // 448
-    ("global_set_i64", "bd"), // 449
-    ("global_set_n", "bdw"), // 450
-    ("global_read_s8", "bd"), // 451
-    ("global_read_u8", "bd"), // 452
-    ("global_read_s16", "bd"), // 453
-    ("global_read_u16", "bd"), // 454
-    ("global_read_i32", "bd"), // 455
-    ("global_read_i64", "bd"), // 456
-    ("global_read_n", "bdw"), // 457
-    ("global_read_addr", "bd"), // 458
-    ("op_459", "xxxxxxx"), // 459
-    ("array_len_i64", ""), // 460
-    ("op_461", "xxxx"), // 461
-    ("op_462", "xxxx"), // 462
-    ("op_463", "xxxx"), // 463
-    ("op_464", "xxxx"), // 464
-    ("op_465", "xx"), // 465
-    ("op_466", "xx"), // 466
-    ("op_467", ""), // 467
-    ("op_468", "x"), // 468
-    ("op_469", ""), // 469
-    ("op_470", "x"), // 470
-    ("op_471", "x"), // 471
-    ("stack_addr", "b"), // 472
-    ("vec_add", ""), // 473
-    ("vec_sub", ""), // 474
-    ("vec_mul", ""), // 475
-    ("vec_div", ""), // 476
-    ("vec_min", ""), // 477
-    ("vec_max", ""), // 478
-    ("vec_clamp", ""), // 479
-    ("vec_lerp", ""), // 480
-    ("vec_scale", ""), // 481
-    ("vec_madd", ""), // 482
-    ("vec_dot4", ""), // 483
-    ("vec_normalize4", ""), // 484
-    ("vec_splat", ""), // 485
-    ("vec_dot3", ""), // 486
-    ("vec_normalize3", ""), // 487
-    ("vec3_make", ""), // 488
-    ("push_vec3", "fff"), // 489
-    ("arg_get_vec", "b"), // 490
-    ("arg_set_vec", "b"), // 491
-    ("local_get_vec", "b"), // 492
-    ("local_set_vec", "b"), // 493
-    ("local_put_vec", "b"), // 494
-    ("obj_get_vec", "b"), // 495
-    ("obj_set_vec", "b"), // 496
-    ("ext_get_vec", "b"), // 497
-    ("ext_set_vec", "b"), // 498
-    ("ptr_get_vec", "b"), // 499
-    ("ptr_set_vec", "b"), // 500
-    ("global_get_vec", "bd"), // 501
-    ("global_set_vec", "bd"), // 502
-    ("stk_get_vec", "bb"), // 503
-    ("global_read_vec", "bd"), // 504
-    ("", ""), // 505
-    ("op_506", ""), // 506
-    ("op_507", "xxxxx"), // 507
-    ("op_508", "xxxxx"), // 508
-    ("op_509", "xxxxxx"), // 509
-    ("op_510", "xxxxxx"), // 510
-    ("op_511", "xx"), // 511
-    ("op_512", "xx"), // 512
-    ("op_513", "xx"), // 513
-    ("op_514", "xx"), // 514
-    ("op_515", ""), // 515
-    ("op_516", "xxxx"), // 516
-    ("op_517", "xxxxxx"), // 517
-    ("op_518", "xxxxx"), // 518
-    ("op_519", "xxxxx"), // 519
-    ("op_520", "xxxx"), // 520
-    ("op_521", ""), // 521
-    ("op_522", "xxxx"), // 522
-    ("op_523", "xxxx"), // 523
-    ("op_524", ""), // 524
-    ("op_525", ""), // 525
-    ("op_526", ""), // 526
-    ("op_527", "xxxx"), // 527
-    ("op_528", "xxxx"), // 528
-    ("op_529", "xxxxx"), // 529
-    ("", ""), // 530
-    ("", ""), // 531
-    ("", ""), // 532
-    ("", ""), // 533
-    ("", ""), // 534
-    ("", ""), // 535
-    ("", ""), // 536
-    ("", ""), // 537
-    ("", ""), // 538
-    ("", ""), // 539
-    ("", ""), // 540
-    ("", ""), // 541
-    ("", ""), // 542
-    ("", ""), // 543
-    ("", ""), // 544
+    ("nop", ""), ("arg_get", "b"), ("arg_get_0", ""), ("arg_get_1", ""), ("arg_get_2", ""), // 0
+    ("arg_get_3", ""), ("arg_get_4", ""), ("arg_get_n", "bb"), ("arg_get_wide", "bb"), ("arg_set", "b"), // 5
+    ("arg_set_n", "bb"), ("arg_addr", "b"), ("local_get", "b"), ("local_get_0", ""), ("local_get_1", ""), // 10
+    ("local_get_2", ""), ("local_get_3", ""), ("local_get_4", ""), ("local_get_5", ""), ("local_get_6", ""), // 15
+    ("local_get_n", "bb"), ("local_get_wide", "bb"), ("local_addr", "b"), ("local_set", "b"), ("local_set_0", ""), // 20
+    ("local_set_1", ""), ("local_set_2", ""), ("local_set_3", ""), ("local_set_4", ""), ("local_set_5", ""), // 25
+    ("local_set_6", ""), ("local_set_n", "bb"), ("local_put", "b"), ("push_0", ""), ("push_1", ""), // 30
+    ("push_2", ""), ("push_3", ""), ("push_4", ""), ("push_5", ""), ("push_6", ""), // 35
+    ("push_7", ""), ("push_8", ""), ("push_9", ""), ("push_m1", ""), ("push_f1", ""), // 40
+    ("push_u8", "b"), ("push_i32", "d"), ("push_f32", "f"), ("push_i64", "q"), ("push_u8x4", "bbbb"), // 45
+    ("push_i32x4", "dddd"), ("push_bit", "b"), ("push_data", "d"), ("dup", ""), ("dup_n", "b"), // 50
+    ("pick", "B"), ("obj_get_s8", "b"), ("obj_get_u8", "b"), ("obj_get_s16", "b"), ("obj_get_u16", "b"), // 55
+    ("obj_get_i32", "b"), ("this_get_i32", "b"), ("obj_get_i64", "b"), ("this_get_i64", "b"), ("obj_get_n", "bb"), // 60
+    ("obj_addr", "b"), ("ext_get_s8", "b"), ("ext_get_u8", "b"), ("ext_get_s16", "b"), ("ext_get_u16", "b"), // 65
+    ("ext_get_i32", "b"), ("ext_get_i64", "b"), ("ext_get_n", "bb"), ("stk_get_s8", "bb"), ("stk_get_u8", "bb"), // 70
+    ("stk_get_s16", "bb"), ("stk_get_u16", "bb"), ("stk_get_i32", "bb"), ("stk_get_i64", "bb"), ("stk_get_n", "bbb"), // 75
+    ("ptr_get_s8", "b"), ("ptr_get_u8", "b"), ("ptr_get_s16", "b"), ("ptr_get_u16", "b"), ("ptr_get_i32", "b"), // 80
+    ("this_raw_get_i32", "b"), ("ptr_get_i64", "b"), ("this_raw_get_i64", "b"), ("ptr_get_n", "bb"), ("ptr_add", "b"), // 85
+    ("global_get_s8", "bb"), ("global_get_u8", "bb"), ("global_get_s16", "bb"), ("global_get_u16", "bb"), ("global_get_i32", "bb"), // 90
+    ("global_get_i64", "bb"), ("global_get_n", "bbb"), ("global_addr", "bb"), ("op_98", "x"), ("obj_set_u8", "b"), // 95
+    ("obj_set_u16", "b"), ("obj_set_i32", "b"), ("obj_set_i64", "b"), ("obj_set_ref", "b"), ("obj_set_n", "bb"), // 100
+    ("obj_set_i32_n", "bb"), ("op_106", "xx"), ("ext_set_u8", "b"), ("ext_set_u16", "b"), ("ext_set_i32", "b"), // 105
+    ("ext_set_i64", "b"), ("ext_set_ref", "b"), ("ext_set_n", "bb"), ("ptr_set_u8", "b"), ("ptr_set_u16", "b"), // 110
+    ("ptr_set_i32", "b"), ("ptr_set_i64", "b"), ("ptr_set_ref", "b"), ("ptr_set_n", "bb"), ("ptr_set_i32_n", "bb"), // 115
+    ("op_120", "xx"), ("global_set_u8", "bb"), ("global_set_u16", "bb"), ("global_set_i32", "bb"), ("global_set_i64", "bb"), // 120
+    ("global_set_n", "bbb"), ("op_126", "xxxxx"), ("op_127", "xxxxx"), ("drop", ""), ("drop_n", "b"), // 125
+    ("nip_n", "b"), ("enter", "n"), ("enter_aligned", "nb"), ("call", "so"), ("call", "sO"), // 130
+    ("call_method", "bdb"), ("call_method", "bwb"), ("call_method", "bbb"), ("op_138", "xx"), ("call_native", "hbb"), // 135
+    ("op_140", "xxxx"), ("op_141", "xxxxx"), ("op_142", "xx"), ("op_143", "x"), ("ret", ""), // 140
+    ("ret_value", ""), ("ret_n", "b"), ("op_147", "x"), ("op_148", ""), ("op_149", "x"), // 145
+    ("op_150", "d"), ("new", "db"), ("op_152", ""), ("op_153", "d"), ("array_get_i64", ""), // 150
+    ("array_addr", ""), ("jmp", "J"), ("jmp", "j"), ("switch", "dd"), ("jz", "J"), // 155
+    ("jz", "j"), ("jz_i64", "J"), ("jnz", "J"), ("jnz", "j"), ("jnz_i64", "J"), // 160
+    ("jeq_i32", "J"), ("jeq_i64", "J"), ("jeq_f32", "J"), ("jeq_f64", "J"), ("jne_i32", "J"), // 165
+    ("jne_i64", "J"), ("jne_f32", "J"), ("jne_f64", "J"), ("jgt_i32", "J"), ("jgt_u32", "J"), // 170
+    ("jgt_i64", "J"), ("jgt_u64", "J"), ("jgt_f32", "J"), ("jgt_f64", "J"), ("jge_i32", "J"), // 175
+    ("jge_u32", "J"), ("jge_i64", "J"), ("jge_u64", "J"), ("jge_f32", "J"), ("jge_f64", "J"), // 180
+    ("jlt_i32", "J"), ("jlt_u32", "J"), ("jlt_i64", "J"), ("jlt_u64", "J"), ("jlt_f32", "J"), // 185
+    ("jlt_f64", "J"), ("jle_i32", "J"), ("jle_u32", "J"), ("jle_i64", "J"), ("jle_u64", "J"), // 190
+    ("jle_f32", "J"), ("jle_f64", "J"), ("not_i32", ""), ("not_i64", ""), ("bool_i32", ""), // 195
+    ("bool_i64", ""), ("eq_i32", ""), ("eq_i64", ""), ("eq_f32", ""), ("eq_f64", ""), // 200
+    ("gt_i32", ""), ("gt_u32", ""), ("gt_i64", ""), ("gt_u64", ""), ("gt_f32", ""), // 205
+    ("gt_f64", ""), ("lt_i32", ""), ("lt_u32", ""), ("lt_i64", ""), ("lt_u64", ""), // 210
+    ("lt_f32", ""), ("lt_f64", ""), ("ne_i32", ""), ("ne_i64", ""), ("ne_f32", ""), // 215
+    ("ne_f64", ""), ("ge_i32", ""), ("ge_u32", ""), ("ge_i64", ""), ("ge_u64", ""), // 220
+    ("ge_f32", ""), ("ge_f64", ""), ("le_i32", ""), ("le_u32", ""), ("le_i64", ""), // 225
+    ("le_u64", ""), ("le_f32", ""), ("le_f64", ""), ("select", ""), ("select_u8", "bb"), // 230
+    ("select_i32", "dd"), ("select_i64", "qq"), ("load_s8", ""), ("load_u8", ""), ("load_s16", ""), // 235
+    ("load_u16", ""), ("load_i32", ""), ("load_i64", ""), ("load_n", "w"), ("store_u8", ""), // 240
+    ("store_u16", ""), ("store_i32", ""), ("store_i64", ""), ("store_ref", ""), ("load_at", "b"), // 245
+    ("add_i32", ""), ("add_i64", ""), ("add_f32", ""), ("add_f64", ""), ("sub_i32", ""), // 250
+    ("sub_i64", ""), ("sub_f32", ""), ("sub_f64", ""), ("inc_i32", ""), ("arg_inc", "b"), // 255
+    ("local_inc", "b"), ("obj_inc", "b"), ("ptr_inc", "b"), ("arg_postinc", "b"), ("local_postinc", "b"), // 260
+    ("dec_i32", ""), ("arg_dec", "b"), ("local_dec", "b"), ("obj_dec", "b"), ("ptr_dec", "b"), // 265
+    ("arg_postdec", "b"), ("local_postdec", "b"), ("mul_i32", ""), ("mul_i64", ""), ("mul_f32", ""), // 270
+    ("mul_f64", ""), ("div_i32", ""), ("div_u32", ""), ("div_i64", ""), ("div_u64", ""), // 275
+    ("div_f32", ""), ("div_f64", ""), ("mod_i32", ""), ("mod_u32", ""), ("mod_i64", ""), // 280
+    ("mod_u64", ""), ("mod_f32", ""), ("mod_f64", ""), ("and_i32", ""), ("and_i64", ""), // 285
+    ("or_i32", ""), ("or_i64", ""), ("xor_i32", ""), ("xor_i64", ""), ("bnot_i32", ""), // 290
+    ("bnot_i64", ""), ("shl_i32", ""), ("shl_i64", ""), ("sar_i32", ""), ("shr_u32", ""), // 295
+    ("sar_i64", ""), ("shr_u64", ""), ("neg_i32", ""), ("neg_i64", ""), ("neg_f32", ""), // 300
+    ("neg_f64", ""), ("abs_i32", ""), ("abs_i64", ""), ("abs_f32", ""), ("sqrt_f32", ""), // 305
+    ("sqr_f32", ""), ("pow_i32", ""), ("pow_i64", ""), ("op_313", ""), ("op_314", ""), // 310
+    ("op_315", ""), ("op_316", ""), ("op_317", ""), ("op_318", ""), ("op_319", ""), // 315
+    ("op_320", ""), ("max_i32", ""), ("max_u32", ""), ("max_i64", ""), ("max_u64", ""), // 320
+    ("max_f32", ""), ("min_i32", ""), ("min_u32", ""), ("min_i64", ""), ("min_u64", ""), // 325
+    ("min_f32", ""), ("round_f32", ""), ("floor_f32", ""), ("ceil_f32", ""), ("clamp_i32", ""), // 330
+    ("clamp_u32", ""), ("clamp_f32", ""), ("lerp_f32", ""), ("sign_i32", ""), ("sign_i64", ""), // 335
+    ("sign_f32", ""), ("sext8", ""), ("sext8", ""), ("zext8", ""), ("zext8", ""), // 340
+    ("sext16", ""), ("sext16", ""), ("zext16", ""), ("zext16", ""), ("nop_cast", ""), // 345
+    ("f32_to_i32", ""), ("f64_to_i32", ""), ("nop_cast", ""), ("i32_to_i64", ""), ("f32_to_i64", ""), // 350
+    ("f64_to_i64", ""), ("u32_to_i64", ""), ("i32_to_f32", ""), ("u32_to_f32", ""), ("i64_to_f32", ""), // 355
+    ("u64_to_f32", ""), ("f64_to_f32", ""), ("i32_to_f64", ""), ("u32_to_f64", ""), ("i64_to_f64", ""), // 360
+    ("u64_to_f64", ""), ("f32_to_f64", ""), ("op_367", "xx"), ("op_368", "xx"), ("op_369", "xx"), // 365
+    ("op_370", "x"), ("op_371", "xxxx"), ("op_372", ""), ("op_373", "xx"), ("op_374", "xxxxx"), // 370
+    ("op_375", "d"), ("op_376", "x"), ("zero_n", "w"), ("equal_n", "w"), ("op_379", "d"), // 375
+    ("op_380", ""), ("array_len", ""), ("array_get_s8", ""), ("array_get_u8", ""), ("array_get_s16", ""), // 380
+    ("array_get_u16", ""), ("array_get_i32", ""), ("array_get_n", ""), ("array_set_u8", ""), ("array_set_u16", ""), // 385
+    ("array_set_i32", ""), ("op_391", ""), ("op_392", "x"), ("local_get", "w"), ("local_get_n", "ww"), // 390
+    ("local_addr", "w"), ("local_set", "w"), ("local_set_n", "ww"), ("enter_wide", "bwb"), ("", ""), // 395
+    ("op_400", "xxxxxx"), ("op_401", "xx"), ("op_402", "xxx"), ("obj_get_s8", "w"), ("obj_get_u8", "w"), // 400
+    ("obj_get_s16", "w"), ("obj_get_u16", "w"), ("obj_get_i32", "w"), ("obj_get_i64", "w"), ("obj_get_n", "ww"), // 405
+    ("obj_addr", "w"), ("stk_get_s8", "ww"), ("stk_get_u8", "ww"), ("stk_get_s16", "ww"), ("stk_get_u16", "ww"), // 410
+    ("stk_get_i32", "ww"), ("stk_get_i64", "ww"), ("stk_get_n", "www"), ("ptr_get_s8", "w"), ("ptr_get_u8", "w"), // 415
+    ("ptr_get_s16", "w"), ("ptr_get_u16", "w"), ("ptr_get_i32", "w"), ("ptr_get_i64", "w"), ("ptr_get_n", "ww"), // 420
+    ("ptr_add", "w"), ("global_get_s8", "bd"), ("global_get_u8", "bd"), ("global_get_s16", "bd"), ("global_get_u16", "bd"), // 425
+    ("global_get_i32", "bd"), ("global_get_i64", "bd"), ("global_get_n", "bdw"), ("global_addr", "bd"), ("obj_set_u8", "w"), // 430
+    ("obj_set_u16", "w"), ("obj_set_i32", "w"), ("obj_set_i64", "w"), ("obj_set_ref", "w"), ("obj_set_n", "ww"), // 435
+    ("ptr_set_u8", "w"), ("ptr_set_u16", "w"), ("ptr_set_i32", "w"), ("ptr_set_i64", "w"), ("ptr_set_ref", "w"), // 440
+    ("ptr_set_n", "ww"), ("global_set_u8", "bd"), ("global_set_u16", "bd"), ("global_set_i32", "bd"), ("global_set_i64", "bd"), // 445
+    ("global_set_n", "bdw"), ("global_read_s8", "bd"), ("global_read_u8", "bd"), ("global_read_s16", "bd"), ("global_read_u16", "bd"), // 450
+    ("global_read_i32", "bd"), ("global_read_i64", "bd"), ("global_read_n", "bdw"), ("global_read_addr", "bd"), ("op_459", "xxxxxxx"), // 455
+    ("array_len_i64", ""), ("op_461", "xxxx"), ("op_462", "xxxx"), ("op_463", "xxxx"), ("op_464", "xxxx"), // 460
+    ("op_465", "xx"), ("op_466", "xx"), ("op_467", ""), ("op_468", "x"), ("op_469", ""), // 465
+    ("op_470", "x"), ("op_471", "x"), ("stack_addr", "b"), ("vec_add", ""), ("vec_sub", ""), // 470
+    ("vec_mul", ""), ("vec_div", ""), ("vec_min", ""), ("vec_max", ""), ("vec_clamp", ""), // 475
+    ("vec_lerp", ""), ("vec_scale", ""), ("vec_madd", ""), ("vec_dot4", ""), ("vec_normalize4", ""), // 480
+    ("vec_splat", ""), ("vec_dot3", ""), ("vec_normalize3", ""), ("vec3_make", ""), ("push_vec3", "fff"), // 485
+    ("arg_get_vec", "b"), ("arg_set_vec", "b"), ("local_get_vec", "b"), ("local_set_vec", "b"), ("local_put_vec", "b"), // 490
+    ("obj_get_vec", "b"), ("obj_set_vec", "b"), ("ext_get_vec", "b"), ("ext_set_vec", "b"), ("ptr_get_vec", "b"), // 495
+    ("ptr_set_vec", "b"), ("global_get_vec", "bd"), ("global_set_vec", "bd"), ("stk_get_vec", "bb"), ("global_read_vec", "bd"), // 500
+    ("", ""), ("op_506", ""), ("op_507", "xxxxx"), ("op_508", "xxxxx"), ("op_509", "xxxxxx"), // 505
+    ("op_510", "xxxxxx"), ("op_511", "xx"), ("op_512", "xx"), ("op_513", "xx"), ("op_514", "xx"), // 510
+    ("op_515", ""), ("op_516", "xxxx"), ("op_517", "xxxxxx"), ("op_518", "xxxxx"), ("op_519", "xxxxx"), // 515
+    ("op_520", "xxxx"), ("op_521", ""), ("op_522", "xxxx"), ("op_523", "xxxx"), ("op_524", ""), // 520
+    ("op_525", ""), ("op_526", ""), ("op_527", "xxxx"), ("op_528", "xxxx"), ("op_529", "xxxxx"), // 525
+    ("", ""), ("", ""), ("", ""), ("", ""), ("", ""), // 530
+    ("", ""), ("", ""), ("", ""), ("", ""), ("", ""), // 535
+    ("", ""), ("", ""), ("", ""), ("", ""), ("", ""), // 540
 ];
