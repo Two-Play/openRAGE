@@ -2,7 +2,7 @@
 // All user-visible strings go through @tr() so the UI can be translated.
 // Spacing, sizes and colors come from the Theme tokens (theme.slint).
 
-import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, Slider, Spinner, TabWidget, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, Slider, TabWidget, TextEdit } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 export { Theme }
 
@@ -437,6 +437,56 @@ component FormatIcon inherits Rectangle {
             width: 5px;
             height: 1px;
             background: Theme.background;
+        }
+    }
+}
+
+// Busy indicator: a ring with an arc that circles at a steady pace (endless), or fills with `progress` (0..1).
+// Used instead of the standard one, whose arc grows and shrinks while it turns and jumps back at its shortest.
+component Spinner inherits Rectangle {
+    in property <float> progress;
+    in property <bool> indeterminate;
+    preferred-width: 24px;
+    preferred-height: 24px;
+    accessible-role: progress-indicator;
+    accessible-value: root.indeterminate ? "" : round(root.progress * 100) + "%";
+    property <length> side: min(root.width, root.height);
+    // Where the arc starts and how much of the ring it covers, in turns.
+    property <float> start: root.indeterminate ? mod(animation-tick(), 900ms) / 900ms : 0;
+    property <float> span: root.indeterminate ? 0.28 : clamp(root.progress, 0, 0.9999);
+    Path {
+        x: (root.width - root.side) / 2;
+        y: (root.height - root.side) / 2;
+        width: root.side;
+        height: root.side;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.border;
+        stroke-width: max(2px, root.side / 9);
+        MoveTo { x: 50; y: 6; }
+        ArcTo { radius-x: 44; radius-y: 44; x: 50; y: 94; sweep: true; }
+        ArcTo { radius-x: 44; radius-y: 44; x: 50; y: 6; sweep: true; }
+    }
+    if root.span > 0: Path {
+        x: (root.width - root.side) / 2;
+        y: (root.height - root.side) / 2;
+        width: root.side;
+        height: root.side;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.accent;
+        stroke-width: max(2px, root.side / 9);
+        MoveTo {
+            x: 50 + 44 * sin(root.start * 360deg);
+            y: 50 - 44 * cos(root.start * 360deg);
+        }
+        ArcTo {
+            radius-x: 44;
+            radius-y: 44;
+            x: 50 + 44 * sin((root.start + root.span) * 360deg);
+            y: 50 - 44 * cos((root.start + root.span) * 360deg);
+            sweep: true;
+            large-arc: root.span > 0.5;
         }
     }
 }
