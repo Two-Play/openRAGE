@@ -22,7 +22,7 @@ use rage_formats::math::{self, Mat4};
 use crate::detect::collect_rpfs;
 
 mod field;
-pub use field::{CELL, Field, NearField, densest};
+pub use field::{CELL, Field, NearField, Switches, densest};
 
 const CACHE_VERSION: &str = "openrage-world 3";
 

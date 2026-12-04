@@ -98,6 +98,8 @@ struct State {
     water_timer: slint::Timer,
     /// Loads the details of GTA VI's whole map around the camera.
     stream: Option<Stream>,
+    /// What of the map is loaded only when switched on.
+    more: Option<More>,
 }
 
 impl State {
@@ -764,6 +766,7 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
         outdoors: None,
         water_timer: slint::Timer::default(),
         stream: None,
+        more: None,
     });
     if let Some(st) = state.borrow_mut().as_mut() {
         st.sync_sound();
@@ -1356,7 +1359,7 @@ fn load_map_file(
         })
         .collect();
     let missing = scene.missing.iter().map(|(_, n)| n).sum();
-    Ok(MapLoaded { models, objects: scene.objects, missing, lod: None, around: None })
+    Ok(MapLoaded { models, objects: scene.objects, missing, lod: None, around: None, more: None })
 }
 
 /// The whole map of the game, in the background.
@@ -1370,30 +1373,33 @@ fn load_whole(
         progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
         return load_whole_map(game_dir, &|what: &str, done, total| progress.set(what, done, total));
     }
-    let (field, start): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>) =
+    let more_of = |f: &openrage_app::world::Field| Some(More { switches: f.switches(), extras: f.extras() });
+    let (field, start, more): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>, Option<More>) =
         if openrage_app::gta4::is_gta4_dir(game_dir) {
             progress.set("Reading the episode's placement files (once a session) …", 0, 0);
             let field = openrage_app::gta4::Field::new(game_dir, episode);
             let start = field.start();
-            (Box::new(field), start)
+            (Box::new(field), start, None)
         } else if openrage_app::detect::is_gta5_dir(game_dir) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let world = openrage_app::world::load(game_dir, keys.clone())?;
             let files = openrage_app::world::files(game_dir)?;
             let field = openrage_app::world::Field::new(world, files, game_dir, keys);
             let start = field.start();
-            (Box::new(field), start)
+            let more = more_of(&field);
+            (Box::new(field), start, more)
         } else if openrage_app::detect::is_rdr2_dir(game_dir) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let field = rdr2_field(game_dir)?;
             let start = field.start();
-            (Box::new(field), start)
+            let more = more_of(&field);
+            (Box::new(field), start, more)
         } else {
             anyhow::bail!("this game has no map to show");
         };
     let start = start.ok_or_else(|| anyhow::anyhow!("the game's map files place nothing"))?;
     let around = Around::new(field, AROUND);
-    Ok(MapLoaded { models: Vec::new(), objects: 0, missing: 0, lod: None, around: Some((around, start)) })
+    Ok(MapLoaded { models: Vec::new(), objects: 0, missing: 0, lod: None, around: Some((around, start)), more })
 }
 
 /// RDR2's map around the camera: as GTA V's, with the objects whose name is not known.
@@ -1418,6 +1424,15 @@ struct MapLoaded {
     /// A map without levels of detail (GTA V, GTA IV), loaded around the
     /// camera, and where the flight starts.
     around: Option<(Around, [f32; 3])>,
+    /// What of that map is loaded only when switched on.
+    more: Option<More>,
+}
+
+/// What of a map is loaded only when switched on: the interiors, and parts
+/// that are not always there, each with its number, its name and where a flight to it starts.
+struct More {
+    switches: Arc<openrage_app::world::Switches>,
+    extras: Vec<(usize, &'static str, [f32; 3])>,
 }
 
 /// GTA VI's whole map from afar.
@@ -1434,7 +1449,7 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
     let models: Vec<(Arc<ModelPreview>, Vec<Mat4>)> =
         models.into_iter().zip(&keys).map(|(p, key)| (p, places.remove(key).unwrap_or_default())).collect();
     let missing = far.len() - keys.len();
-    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None })
+    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None, more: None })
 }
 
 fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
@@ -1442,6 +1457,7 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     // RDR2's land lies well above where the sea is drawn, and its waters are objects of the map.
     let inland = crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir));
     win.set_view_sea(whole_map && !inland);
+    show_more(win, scene.more.as_ref());
     let mut surroundings: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)> = scene
         .models
         .into_iter()
@@ -1515,6 +1531,7 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         outdoors: Some(Weather { sea: whole_map && !inland, ..Weather::default() }),
         water_timer: slint::Timer::default(),
         stream: None,
+        more: scene.more,
     });
     start_streams(win, state, scene.lod.map(|(lod, _)| lod).zip(far), scene.around);
     move_water(win, state);
@@ -1645,12 +1662,56 @@ fn wire_map(win: &SceneWindow, state: &Shared, main: slint::Weak<AppWindow>, nam
 
 fn wire(win: &SceneWindow, state: &Shared) {
     wire_view(win, state);
+    wire_more(win, state);
     wire_fly(win, state);
     wire_fly_release(win, state);
     wire_playback(win, state);
     wire_sound_and_camera(win, state);
     wire_camera(win, state);
     wire_toggles(win, state);
+}
+
+/// Offers what of the map is loaded only when switched on (nothing of it is at first).
+fn show_more(win: &SceneWindow, more: Option<&More>) {
+    let extras = more.map(|m| m.extras.as_slice()).unwrap_or_default();
+    let rows: Vec<crate::ViewExtra> =
+        extras.iter().map(|(_, name, _)| crate::ViewExtra { name: (*name).into(), on: false }).collect();
+    win.set_view_has_more(more.is_some());
+    win.set_view_interiors(false);
+    win.set_view_extras(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
+/// The switches for what of the map is loaded only when switched on.
+fn wire_more(win: &SceneWindow, state: &Shared) {
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_view_interiors_toggled(move |on| {
+        let Some(win) = w.upgrade() else { return };
+        switch_more(&win, &s, |more| {
+            more.switches.show_interiors(on);
+            None
+        });
+    });
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_view_extra_toggled(move |row, on| {
+        let Some(win) = w.upgrade() else { return };
+        switch_more(&win, &s, |more| {
+            let (number, _, at) = *more.extras.get(usize::try_from(row).ok()?)?;
+            more.switches.show_extra(number, on);
+            on.then_some(at)
+        });
+    });
+}
+
+/// Switches something of the map on or off with `switch`, flies to where it says, and loads what is there now.
+fn switch_more(win: &SceneWindow, state: &Shared, switch: impl FnOnce(&More) -> Option<[f32; 3]>) {
+    let to = state.borrow().as_ref().and_then(|st| st.more.as_ref()).and_then(switch);
+    if let Some(to) = to {
+        fly_from(win, state, to);
+    }
+    if let Some(stream) = state.borrow_mut().as_mut().and_then(|st| st.stream.as_mut()) {
+        stream.look_again();
+    }
+    render_frame(win, state);
 }
 
 /// Weather sliders.

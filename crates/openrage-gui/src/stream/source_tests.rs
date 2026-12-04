@@ -202,6 +202,26 @@ impl NearField for Named {
     fn most(&self) -> usize {
         self.most
     }
+
+    fn revision(&self) -> u64 {
+        // Changes once it was asked three times.
+        u64::from(*self.asked.lock().unwrap() >= 3)
+    }
+}
+
+#[test]
+fn around_the_camera_the_field_is_asked_again_when_its_revision_changes() {
+    let (mut a, asked) = around(&[("near", 5.0)]);
+    for _ in 0..2 {
+        a.plan(&from(0.0), &|_| false, &|_| false);
+    }
+    assert_eq!(*asked.lock().unwrap(), 1);
+    a.plan(&from(60.0), &|_| false, &|_| false);
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    // The same place, but something was switched since.
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    assert_eq!(*asked.lock().unwrap(), 4);
 }
 
 #[test]

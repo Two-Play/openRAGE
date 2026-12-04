@@ -118,6 +118,15 @@ impl Stream {
     }
 }
 
+impl Stream {
+    /// What is around the camera has changed though the camera has not moved: it is asked for again.
+    pub fn look_again(&mut self) {
+        if let Some((eye, range)) = self.last.take() {
+            self.look_from(eye, range);
+        }
+    }
+}
+
 impl Drop for Stream {
     fn drop(&mut self) {
         let (lock, changed) = &*self.wish;

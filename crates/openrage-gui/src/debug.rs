@@ -284,9 +284,18 @@ fn debug_map_snapshot(path: String) {
     let to: Vec<f32> = std::env::var("OPENRAGE_FLY_TO")
         .map(|t| t.split(',').filter_map(|v| v.parse().ok()).collect())
         .unwrap_or_default();
+    // `OPENRAGE_MORE=interiors,0,…`: the interiors and the extra parts of these rows are switched on.
+    for more in std::env::var("OPENRAGE_MORE").unwrap_or_default().split(',') {
+        let Some(win) = scene::newest() else { break };
+        match more.parse::<i32>() {
+            Ok(row) => win.invoke_view_extra_toggled(row, true),
+            Err(_) if more == "interiors" => win.invoke_view_interiors_toggled(true),
+            Err(_) => {}
+        }
+    }
     let mut wait = 800;
-    if let Ok(to) = <[f32; 5]>::try_from(to) {
-        scene::fly_to(to);
+    let flies = <[f32; 5]>::try_from(to).map(scene::fly_to).is_ok();
+    if flies || std::env::var("OPENRAGE_MORE").is_ok() {
         wait += std::env::var("OPENRAGE_FLY_WAIT").ok().and_then(|s| s.parse().ok()).unwrap_or(20) * 1000;
     }
     slint::Timer::single_shot(Duration::from_millis(wait), move || {

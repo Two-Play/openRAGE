@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use rage_crypto::GtaVKeys;
 use rage_formats::math::{IDENTITY, Mat4};
@@ -28,6 +29,73 @@ pub trait NearField: Send {
     /// How many models are shown at the same time at most (the nearest).
     fn most(&self) -> usize {
         usize::MAX
+    }
+    /// Changes when other objects are near the same place than before (something was switched on or off).
+    fn revision(&self) -> u64 {
+        0
+    }
+}
+
+/// A part of the map that is not there in the game until its story asks
+/// for it, and lies where other parts lie: shown only when switched on.
+pub struct Extra {
+    pub label: &'static str,
+    /// What the names of its map files start with.
+    starts: &'static [&'static str],
+    /// The square its map files lie in (west, south, east, north), where the names are not enough.
+    within: Option<[f32; 4]>,
+}
+
+/// GTA V's: the prologue's town, the island of the Cayo Perico heist and the aircraft carrier.
+pub const GTA5_EXTRAS: &[Extra] = &[
+    Extra { label: "North Yankton", starts: &["prologue", "plg_"], within: None },
+    Extra { label: "Cayo Perico", starts: &["h4_"], within: Some([3000.0, -7500.0, 7000.0, -3500.0]) },
+    Extra { label: "Aircraft carrier", starts: &["hei_carrier"], within: None },
+];
+
+impl Extra {
+    /// Whether the map file at `vpath` between `lo` and `hi` belongs to it.
+    fn has(&self, vpath: &str, lo: &[f32; 3], hi: &[f32; 3]) -> bool {
+        let name = vpath.rsplit('/').next().unwrap_or(vpath).to_ascii_lowercase();
+        let (x, y) = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0);
+        let inside = self.within.is_none_or(|[w, s, e, n]| x >= w && x <= e && y >= s && y <= n);
+        inside && self.starts.iter().any(|start| name.starts_with(start))
+    }
+}
+
+/// What of a map is shown only when switched on; shared with whoever switches.
+#[derive(Default)]
+pub struct Switches {
+    interiors: AtomicBool,
+    /// One bit for each of the map's [`Extra`]s.
+    extras: AtomicU32,
+}
+
+impl Switches {
+    pub fn show_interiors(&self, on: bool) {
+        self.interiors.store(on, Ordering::Relaxed);
+    }
+
+    /// Shows or hides the extra of this number.
+    pub fn show_extra(&self, number: usize, on: bool) {
+        let bit = 1u32.checked_shl(number as u32).unwrap_or(0);
+        if on {
+            self.extras.fetch_or(bit, Ordering::Relaxed);
+        } else {
+            self.extras.fetch_and(!bit, Ordering::Relaxed);
+        }
+    }
+
+    fn interiors(&self) -> bool {
+        self.interiors.load(Ordering::Relaxed)
+    }
+
+    fn extra(&self, number: usize) -> bool {
+        self.extras.load(Ordering::Relaxed) >> number.min(31) & 1 == 1
+    }
+
+    fn revision(&self) -> u64 {
+        u64::from(self.extras.load(Ordering::Relaxed)) << 1 | u64::from(self.interiors())
     }
 }
 
@@ -72,16 +140,57 @@ pub struct Field {
     unnamed: bool,
     /// The threads that read RDR2's models (they keep small dictionaries).
     few: Option<rayon::ThreadPool>,
+    /// The parts of the map shown only when switched on, the one each map
+    /// file belongs to (as [`World::maps`]), and what is switched on.
+    extras: &'static [Extra],
+    extra_of: Vec<Option<usize>>,
+    switches: Arc<Switches>,
 }
 
 impl Field {
     pub fn new(world: World, files: Files, game: &Path, keys: Option<Arc<GtaVKeys>>) -> Self {
-        Self { world, files, game: game.to_owned(), keys, read: HashMap::new(), unnamed: false, few: None }
+        let mut field = Self {
+            world,
+            files,
+            game: game.to_owned(),
+            keys,
+            read: HashMap::new(),
+            unnamed: false,
+            few: None,
+            extras: &[],
+            extra_of: Vec::new(),
+            switches: Arc::default(),
+        };
+        field.set_extras(GTA5_EXTRAS);
+        field
+    }
+
+    fn set_extras(&mut self, extras: &'static [Extra]) {
+        let of = |(vpath, lo, hi): &(String, [f32; 3], [f32; 3])| extras.iter().position(|e| e.has(vpath, lo, hi));
+        self.extra_of = self.world.maps.iter().map(of).collect();
+        self.extras = extras;
+    }
+
+    /// The switches for what is shown only when asked for.
+    pub fn switches(&self) -> Arc<Switches> {
+        Arc::clone(&self.switches)
+    }
+
+    /// The parts of the map that can be switched on, each with where a flight to it starts;
+    /// those the game does not have are left out (their number stays).
+    pub fn extras(&self) -> Vec<(usize, &'static str, [f32; 3])> {
+        let middle = |(_, lo, hi): &(String, [f32; 3], [f32; 3])| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
+        let at = |number: usize| {
+            let own = self.world.maps.iter().zip(&self.extra_of).filter(|(_, of)| **of == Some(number));
+            densest(own.map(|(map, _)| middle(map)), CELL)
+        };
+        self.extras.iter().enumerate().filter_map(|(n, e)| Some((n, e.label, at(n)?))).collect()
     }
 
     /// The same, showing the objects without a known name too.
     pub fn with_unnamed(mut self) -> Self {
         self.unnamed = true;
+        self.set_extras(&[]);
         let (side, at_once) = LEAN_UNNAMED;
         let small = move |_| crate::models::keep_small_on_this_thread(side);
         self.few = rayon::ThreadPoolBuilder::new().num_threads(at_once).start_handler(small).build().ok();
@@ -90,14 +199,17 @@ impl Field {
 
     /// Where a flight starts: amid the most map files.
     pub fn start(&self) -> Option<[f32; 3]> {
-        densest(self.world.maps.iter().map(|(_, lo, hi)| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0)), CELL)
+        let always = self.world.maps.iter().zip(&self.extra_of).filter(|(_, of)| of.is_none());
+        densest(always.map(|((_, lo, hi), _)| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0)), CELL)
     }
 
     /// The map files whose extents reach within `radius` of `centre` (horizontally).
     fn maps_near(&self, centre: [f32; 3], radius: f32) -> Vec<&str> {
         let reaches =
             |lo: &[f32; 3], hi: &[f32; 3]| (0..2).all(|k| centre[k] + radius >= lo[k] && centre[k] - radius <= hi[k]);
-        self.world.maps.iter().filter(|(_, lo, hi)| reaches(lo, hi)).map(|(p, ..)| p.as_str()).collect()
+        let on = |of: &Option<usize>| of.is_none_or(|number| self.switches.extra(number));
+        let shown = self.world.maps.iter().zip(&self.extra_of).filter(|(_, of)| on(of));
+        shown.filter(|((_, lo, hi), _)| reaches(lo, hi)).map(|((p, ..), _)| p.as_str()).collect()
     }
 }
 
@@ -138,11 +250,12 @@ impl NearField for Field {
         let kept: HashSet<String> = self.maps_near(centre, radius * 2.0).into_iter().map(str::to_owned).collect();
         self.read.retain(|p, _| kept.contains(p));
         let within = |t: &Mat4, r: f32| (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2) <= r * r;
+        let interiors = self.switches.interiors();
         wanted
             .iter()
             .filter_map(|p| self.read.get(p))
             .flat_map(|entities| entities.iter())
-            .filter(|e| within(&e.placed.transform, reach(e, radius)))
+            .filter(|e| (interiors || !e.in_interior) && within(&e.placed.transform, reach(e, radius)))
             .map(|e| (e.placed.archetype.clone(), e.placed.transform))
             .collect()
     }
@@ -153,6 +266,10 @@ impl NearField for Field {
 
     fn most(&self) -> usize {
         if self.unnamed { LEAN_MOST } else { usize::MAX }
+    }
+
+    fn revision(&self) -> u64 {
+        self.switches.revision()
     }
 
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)> {
@@ -217,6 +334,50 @@ mod tests {
         assert!(!shown("hash_0a1b2c3d", false) && shown("hash_0a1b2c3d", true));
         assert!(!shown("house_01_lod", true) && !shown("door_proxy", true));
         assert!(!shown("l_09_heighttracks_decals02", true) && shown("l_09_decal_mud001", true));
+    }
+
+    fn field(maps: &[(&str, f32, f32)]) -> Field {
+        let map = |(name, x, y): &(&str, f32, f32)| {
+            ((*name).to_owned(), [x - 50.0, y - 50.0, 0.0], [x + 50.0, y + 50.0, 9.0])
+        };
+        let world = World { maps: maps.iter().map(map).collect(), archetypes: HashMap::new() };
+        Field::new(world, Files::default(), Path::new("/nowhere"), None)
+    }
+
+    #[test]
+    fn parts_that_are_not_always_there_are_left_out_until_switched_on() {
+        let f = field(&[
+            ("a/town_01.ymap", 0.0, 0.0),
+            ("b/Prologue03.ymap", 20.0, 0.0),
+            ("c/h4_islandx.ymap", 4500.0, -5000.0),
+        ]);
+        assert_eq!(f.maps_near([0.0; 3], 100.0), ["a/town_01.ymap"]);
+        assert_eq!(f.start(), Some([200.0, 200.0, 4.5]));
+        let (switches, before) = (f.switches(), f.revision());
+        switches.show_extra(0, true);
+        assert_eq!(f.maps_near([0.0; 3], 100.0), ["a/town_01.ymap", "b/Prologue03.ymap"]);
+        assert_ne!(f.revision(), before);
+        switches.show_extra(0, false);
+        assert_eq!((f.maps_near([0.0; 3], 100.0).len(), f.revision()), (1, before));
+    }
+
+    #[test]
+    fn the_parts_a_game_has_are_offered_with_where_they_lie() {
+        // A club's poster of the island's update is in the town, not on the island.
+        let f = field(&[("b/prologue03.ymap", 3300.0, -4900.0), ("c/h4_clubposter.ymap", 900.0, 100.0)]);
+        assert_eq!(f.extras(), [(0, "North Yankton", [3400.0, -5000.0, 4.5])]);
+        assert_eq!(f.maps_near([900.0, 100.0, 0.0], 100.0), ["c/h4_clubposter.ymap"]);
+        assert!(field(&[("b/prologue03.ymap", 0.0, 0.0)]).with_unnamed().extras().is_empty());
+    }
+
+    #[test]
+    fn switching_the_interiors_changes_the_revision() {
+        let switches = Switches::default();
+        assert!(!switches.interiors() && !switches.extra(2));
+        switches.show_interiors(true);
+        switches.show_extra(2, true);
+        assert!(switches.interiors() && switches.extra(2) && !switches.extra(1));
+        assert_eq!(switches.revision(), 0b1001);
     }
 
     #[test]

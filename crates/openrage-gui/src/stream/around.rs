@@ -22,8 +22,8 @@ pub struct Around {
     /// Model names by number, and numbers by name.
     pub(super) names: Vec<String>,
     pub(super) numbers: HashMap<String, u32>,
-    /// Where the field was asked last, and the models there with their places.
-    asked: Option<([f32; 3], Places)>,
+    /// Where the field was asked last and its revision then, and the models there with their places.
+    asked: Option<(([f32; 3], u64), Places)>,
 }
 
 /// Models by number with their places.
@@ -72,9 +72,10 @@ impl Source for Around {
 
     fn plan(&mut self, (eye, _): &From, loaded: &dyn Fn(u32) -> bool, failed: &dyn Fn(u32) -> bool) -> Plan {
         // Rounds that load more from the same place do not ask again.
-        if self.asked.as_ref().is_none_or(|(at, _)| at != eye) {
+        let now = (*eye, self.field.revision());
+        if self.asked.as_ref().is_none_or(|(then, _)| *then != now) {
             let places = self.ask(*eye);
-            self.asked = Some((*eye, places));
+            self.asked = Some((now, places));
         }
         let Some((_, places)) = &self.asked else { return Plan::default() };
         // The ground first, then the nearest.
