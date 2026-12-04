@@ -80,6 +80,7 @@ pub(crate) fn navigate(ui: &AppWindow, path: &str, record: bool) {
 /// [`navigate`], then `then` once the folder is shown (not when listing it
 /// failed or a newer navigation took its place).
 pub(crate) fn navigate_then(ui: &AppWindow, path: &str, record: bool, then: impl FnOnce(&AppWindow) + Send + 'static) {
+    log::debug!("Open {path:?}");
     if navigate_special(ui, path, record) {
         then(ui);
         return;

@@ -73,6 +73,26 @@ pub(super) fn open_plugin_folder(ui: &AppWindow) {
     }
 }
 
+/// Help → Open log: the log file in the program the system has for it.
+pub(super) fn open_log(ui: &AppWindow) {
+    let Some(file) = crate::logging::file() else {
+        return show_error(ui, "There is no log file on this system.".into());
+    };
+    if let Err(e) = file_manager::open_file(&file) {
+        show_error(ui, e);
+    }
+}
+
+/// Help → Show log folder: the folder of the log files in the file manager.
+pub(super) fn open_log_folder(ui: &AppWindow) {
+    let Some(dir) = openrage_app::paths::log_dir() else {
+        return show_error(ui, "There is no log folder on this system.".into());
+    };
+    if let Err(e) = file_manager::open(&dir) {
+        show_error(ui, e);
+    }
+}
+
 /// Opens the game folder in the file manager.
 pub(super) fn open_game_folder(ui: &AppWindow) {
     match with_app(|a| a.game_dir.clone()) {

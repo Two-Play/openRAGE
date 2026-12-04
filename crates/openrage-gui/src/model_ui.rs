@@ -469,7 +469,7 @@ pub(crate) fn save_scene_glb(
             .and_then(|glb| std::fs::write(&path, glb).map_err(|e| e.to_string()));
         let message = match result {
             Ok(()) => format!("Exported {}", path.display()),
-            Err(e) => format!("Cannot export {stem}: {e}"),
+            Err(e) => failed(format!("Cannot export {stem}: {e}")),
         };
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(message.into()));
     });
@@ -492,7 +492,7 @@ pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>) {
             .and_then(|glb| std::fs::write(&path, glb).map_err(|e| e.to_string()));
         let msg = match result {
             Ok(()) => format!("Exported {}", path.display()),
-            Err(e) => format!("Export failed: {e}"),
+            Err(e) => failed(format!("Export failed: {e}")),
         };
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });
@@ -518,7 +518,7 @@ pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWin
             .and_then(|png| std::fs::write(&path, png).map_err(|e| e.to_string()));
         let msg = match result {
             Ok(()) => format!("Saved {}", path.display()),
-            Err(e) => format!("Saving failed: {e}"),
+            Err(e) => failed(format!("Saving failed: {e}")),
         };
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });

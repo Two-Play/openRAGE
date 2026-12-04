@@ -259,7 +259,7 @@ pub(crate) fn save_wav(ui: &AppWindow) {
         };
         let msg = match std::fs::write(&path, pcm.to_wav()) {
             Ok(()) => format!("Saved {}", path.display()),
-            Err(e) => format!("Saving failed: {e}"),
+            Err(e) => failed(format!("Saving failed: {e}")),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });

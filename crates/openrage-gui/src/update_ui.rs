@@ -41,7 +41,7 @@ pub(crate) fn check_at_start(ui: &AppWindow) {
             });
         }
         Ok(None) => {}
-        Err(e) => eprintln!("update check: {e:#}"),
+        Err(e) => log::warn!("update check: {e:#}"),
     });
 }
 

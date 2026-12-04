@@ -388,7 +388,7 @@ pub(crate) fn start_undo(ui: &AppWindow) {
             let msg = match result {
                 Ok(Some(e)) => format!("Undone: {}", e.description),
                 Ok(None) => "Nothing to undo.".into(),
-                Err(e) => format!("Undo failed: {e:#}"),
+                Err(e) => failed(format!("Undo failed: {e:#}")),
             };
             rebuild_tree(&ui);
             // The current folder may no longer exist after undoing.

@@ -690,9 +690,28 @@ fn wire_mods(ui: &AppWindow) {
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
 }
 
-/// The About dialog and loading native names.
+/// Settings → Log: the level, applied at once and kept for the next start.
+fn wire_log_level(ui: &AppWindow) {
+    let labels: Vec<SharedString> = crate::logging::LEVELS.iter().map(|(_, label)| (*label).into()).collect();
+    ui.set_log_levels(ModelRc::new(VecModel::from(labels)));
+    ui.set_log_level_index(with_app(|a| crate::logging::level_index(a.cfg.log_level.as_deref())) as i32);
+    let w = ui.as_weak();
+    ui.on_log_level_changed(move |i| {
+        let Some((level, _)) = usize::try_from(i).ok().and_then(|i| crate::logging::LEVELS.get(i)) else { return };
+        crate::logging::set_level(*level);
+        with_app(|a| a.cfg.log_level = Some(crate::logging::level_name(*level)));
+        with_ui(&w, save_settings);
+    });
+}
+
+/// The About dialog, the log and loading native names.
 fn wire_about(ui: &AppWindow) {
     register_about(ui);
+    let w = ui.as_weak();
+    ui.on_open_log(move || with_ui(&w, plugin_actions::open_log));
+    let w = ui.as_weak();
+    ui.on_open_log_folder(move || with_ui(&w, plugin_actions::open_log_folder));
+    wire_log_level(ui);
     legend::register_legend(ui);
     let w = ui.as_weak();
     ui.on_load_natives(move || {
