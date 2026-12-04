@@ -622,7 +622,12 @@ fn adapter() -> Option<wgpu::Adapter> {
 }
 
 fn init() -> Option<Gpu> {
-    let adapter = adapter()?;
+    let Some(adapter) = adapter() else {
+        log::warn!("No graphics adapter: models are drawn without the GPU");
+        return None;
+    };
+    let info = adapter.get_info();
+    log::info!("Graphics adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
     let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
     // People of GTA VI have about 600 bones.
     let wanted = adapter.limits().max_uniform_buffer_binding_size.min((MAX_BONES as u32 * BONE).into());

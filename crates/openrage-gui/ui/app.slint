@@ -1407,6 +1407,9 @@ export component AppWindow inherits Window {
     // Import a natives.json for script disassembly.
     callback load-natives();
     callback legend-open();
+    // Help → Open log / Show log folder.
+    callback open-log();
+    callback open-log-folder();
     callback legend-filter-edited(string);
     callback about-open();
     callback about-filter-edited(string);
@@ -2029,6 +2032,16 @@ export component AppWindow inherits Window {
                 title: @tr("Check for updates…");
                 activated => { root.update-check-now(); }
             }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open log");
+                activated => { root.open-log(); }
+            }
+            MenuItem {
+                title: @tr("Show log folder");
+                activated => { root.open-log-folder(); }
+            }
+            MenuSeparator { }
             MenuItem {
                 title: @tr("About OpenRAGE");
                 activated => { root.about-open(); }

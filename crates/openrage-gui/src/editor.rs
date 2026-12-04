@@ -301,6 +301,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
         let bytes = match doc.save_bytes(&text) {
             Ok(b) => b,
             Err(e) => {
+                log::error!("Cannot save: {e}");
                 win.set_status(format!("Cannot save: {e}").into());
                 return;
             }
@@ -319,7 +320,10 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
                         win.set_confirm_close(false);
                     }
                 }
-                Err(e) => win.set_status(format!("Saving failed: {e}").into()),
+                Err(e) => {
+                    log::error!("Saving failed: {e}");
+                    win.set_status(format!("Saving failed: {e}").into());
+                }
             }
         });
     });
@@ -393,7 +397,10 @@ fn wire_reload(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) 
                 *d.borrow_mut() = new;
             }
             Ok(None) => win.set_status("The file is no longer text.".into()),
-            Err(e) => win.set_status(format!("Cannot read the file: {e:#}").into()),
+            Err(e) => {
+                log::error!("Cannot read the file: {e:#}");
+                win.set_status(format!("Cannot read the file: {e:#}").into());
+            }
         }
     });
 }

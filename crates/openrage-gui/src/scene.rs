@@ -451,6 +451,7 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
             Err(e) => {
                 progress.set("", 0, 0);
                 win.set_loading(false);
+                log::error!("Cannot load the cutscene: {e:#}");
                 win.set_status(format!("Cannot load the cutscene: {e:#}").into());
             }
         });
@@ -1315,7 +1316,10 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
             win.set_loading(false);
             match result {
                 Ok(loaded) => start_map(&win, &state, loaded),
-                Err(e) => win.set_status(format!("Cannot show the map: {e:#}").into()),
+                Err(e) => {
+                    log::error!("Cannot show the map: {e:#}");
+                    win.set_status(format!("Cannot show the map: {e:#}").into());
+                }
             }
         });
     });
@@ -1909,7 +1913,7 @@ pub fn bench(pictures: u32) {
         }
         draw(&win, &state, true);
     }
-    eprintln!("bench: {:.2} ms a picture", started.elapsed().as_secs_f32() * 1000.0 / pictures as f32);
+    log::info!("bench: {:.2} ms a picture", started.elapsed().as_secs_f32() * 1000.0 / pictures as f32);
 }
 
 /// Whether the newest scene has loaded (for debug snapshots).

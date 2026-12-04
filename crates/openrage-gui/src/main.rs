@@ -27,6 +27,7 @@ mod gpu;
 mod grid;
 mod history;
 mod legend;
+mod logging;
 mod marks;
 mod model_ui;
 mod mods_ui;
@@ -175,6 +176,15 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
 }
 
 fn main() -> anyhow::Result<()> {
+    logging::init();
+    let result = run();
+    if let Err(e) = &result {
+        log::error!("OpenRAGE ends with an error: {e:#}");
+    }
+    result
+}
+
+fn run() -> anyhow::Result<()> {
     backend::prefer_file_drops(Config::load().x11_for_drops.unwrap_or(false));
     let ui = AppWindow::new()?;
     // Wayland shows a window's icon only through its app id and the desktop
@@ -183,7 +193,7 @@ fn main() -> anyhow::Result<()> {
     // Flatpak the desktop entry is named after the Flatpak's id.
     let app_id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "openrage".to_owned());
     if let Err(e) = slint::set_xdg_app_id(&app_id) {
-        eprintln!("app id: {e}");
+        log::warn!("app id: {e}");
     }
     let cfg = Config::load();
     plugins::reload(&cfg);
@@ -192,6 +202,7 @@ fn main() -> anyhow::Result<()> {
     let keys = load_keys().unwrap_or(None);
     let (ask, game_dir) = pick_game_dir(&cfg);
     let rdr2_ready = register_game_formats(game_dir.as_deref());
+    log_start(game_dir.as_deref(), keys.is_some());
 
     APP.with(|a| *a.borrow_mut() = Some(initial_app(cfg, game_dir, keys)));
 
@@ -215,6 +226,19 @@ fn main() -> anyhow::Result<()> {
     result?;
     drop(progress_timer);
     Ok(())
+}
+
+/// Notes what a problem report needs to say about the start: the game and whether its keys are there.
+fn log_start(game_dir: Option<&Path>, gta5_keys: bool) {
+    match game_dir {
+        Some(dir) => log::info!(
+            "Game folder: {} ({}), GTA V keys {}",
+            dir.display(),
+            detect::game_name(dir).unwrap_or("unknown game"),
+            if gta5_keys { "loaded" } else { "not loaded" }
+        ),
+        None => log::info!("No game folder chosen yet"),
+    }
 }
 
 /// The game to open at start-up, and whether to ask first.
@@ -368,7 +392,7 @@ fn launch(ui: &AppWindow, ask: bool, ready: bool) -> bool {
             Ok(Some(LaunchChoice::AddGame)) => show_setup(ui, false),
             Ok(None) => return false,
             Err(e) => {
-                eprintln!("start window: {e}");
+                log::error!("start window: {e}");
                 ui.invoke_open_game_chooser(false);
             }
         }

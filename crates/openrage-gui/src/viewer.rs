@@ -632,7 +632,7 @@ fn wire_window_close(win: &ViewerWindow, id: u64) {
         if let Some(win) = wp.upgrade() {
             let path = win.get_path();
             if let Err(e) = crate::copy_to_clipboard(&path) {
-                eprintln!("Cannot copy to the clipboard: {e}");
+                log::warn!("Cannot copy to the clipboard: {e}");
             }
         }
     });
@@ -878,7 +878,7 @@ fn remember_grid(on: bool) {
         a.cfg.viewer_grid = Some(on);
         a.cfg.save()
     }) {
-        eprintln!("settings: {e}");
+        log::warn!("Could not save the settings: {e}");
     }
 }
 

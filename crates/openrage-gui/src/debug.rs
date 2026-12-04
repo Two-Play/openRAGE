@@ -389,7 +389,7 @@ fn debug_final_snapshot(ui: &AppWindow, path: String) {
                 let _ =
                     rage_formats::png(img.width(), img.height(), img.as_bytes()).map(|png| std::fs::write(&path, png));
             }
-            Err(e) => eprintln!("snapshot failed: {e}"),
+            Err(e) => log::error!("snapshot failed: {e}"),
         }
         let _ = slint::quit_event_loop();
     });

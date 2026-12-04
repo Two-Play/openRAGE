@@ -690,9 +690,13 @@ fn wire_mods(ui: &AppWindow) {
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
 }
 
-/// The About dialog and loading native names.
+/// The About dialog, the log and loading native names.
 fn wire_about(ui: &AppWindow) {
     register_about(ui);
+    let w = ui.as_weak();
+    ui.on_open_log(move || with_ui(&w, plugin_actions::open_log));
+    let w = ui.as_weak();
+    ui.on_open_log_folder(move || with_ui(&w, plugin_actions::open_log_folder));
     legend::register_legend(ui);
     let w = ui.as_weak();
     ui.on_load_natives(move || {

@@ -20,6 +20,7 @@ rage-mods.workspace = true
 rage-formats.workspace = true
 rage-resource.workspace = true
 anyhow.workspace = true
+log = "0.4"
 rayon.workspace = true
 rfd = "0.15"
 wgpu = "30"

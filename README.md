@@ -104,6 +104,8 @@ cargo build --release      # target/release/openrage-gui and target/release/open
 - [Writing plugins](https://openrage.dev/plugins/): sandboxed WebAssembly plugins, SDK and API
 - [Development](https://openrage.dev/development/): building from source, build environment, releases, project layout
 
+When reporting a problem with the explorer, attach its log (**Help → Open log**); [docs/logging.md](docs/logging.md) says where it is kept and what it contains.
+
 The website has its own repository, [openRAGE-org/website](https://github.com/openRAGE-org/website), and is built from Markdown.
 
 ## Community
