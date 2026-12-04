@@ -73,7 +73,7 @@ fn debug_set_state(ui: &AppWindow) {
     }
 }
 
-/// `OPENRAGE_FIELD`, `OPENRAGE_SETTINGS`, `OPENRAGE_FAVOURITES` and `OPENRAGE_ABOUT`.
+/// `OPENRAGE_FIELD`, `OPENRAGE_SETTINGS`, `OPENRAGE_FAVOURITES`, `OPENRAGE_SETUP` and `OPENRAGE_ABOUT`.
 #[cfg(debug_assertions)]
 fn debug_open_dialogs(ui: &AppWindow) {
     // `OPENRAGE_FIELD=search|filter`: unfold that field.
@@ -108,6 +108,20 @@ fn debug_open_dialogs(ui: &AppWindow) {
     // `OPENRAGE_FAVOURITES=1` opens the window that manages the favourites.
     if std::env::var("OPENRAGE_FAVOURITES").is_ok() {
         favourites_ui::open_window(ui);
+    }
+    // `OPENRAGE_SETUP=magic` shows the setup as it is when the game needs a key blob; `running` while it works.
+    let setup = std::env::var("OPENRAGE_SETUP").unwrap_or_default();
+    if setup == "running" {
+        ui.set_setup_visible(true);
+        ui.set_setup_running(true);
+    }
+    if setup == "magic" {
+        ui.set_setup_visible(true);
+        ui.set_setup_can_cancel(true);
+        ui.set_setup_magic_needed(true);
+        ui.set_setup_log("GTA5_Enhanced.exe does not contain the NG keys in plain form.\nChoose a CodeWalker key blob (magic.dat) with Browse and press Open, or click Download to get it; the game then opens on its own.".into());
+        ui.set_status_error("Cannot open x64e.rpf: the archive is damaged".into());
+        ui.set_status("Cannot open x64e.rpf: the archive is damaged".into());
     }
     // `OPENRAGE_ABOUT=<tab>` opens the About dialog on that tab (0–2).
     if let Ok(tab) = std::env::var("OPENRAGE_ABOUT") {

@@ -226,7 +226,12 @@ pub(crate) fn download_magic(w: Weak<AppWindow>) {
             match result {
                 Ok(path) => {
                     ui.set_setup_magic_path(path.display().to_string().into());
-                    ui.set_setup_log(format!("Saved {}. Press Open to use it.", path.display()).into());
+                    // The game asked for it: open it with the key blob right away.
+                    if ui.get_setup_magic_needed() && ui.get_setup_game_dir() != "" {
+                        run_setup(&ui);
+                    } else {
+                        ui.set_setup_log(format!("Saved {}. Press Open to use it.", path.display()).into());
+                    }
                 }
                 Err(e) => ui.set_setup_log(
                     format!(
@@ -271,6 +276,7 @@ fn open_without_keys(ui: &AppWindow, game_dir: PathBuf) {
 }
 
 pub(crate) fn run_setup(ui: &AppWindow) {
+    ui.set_setup_magic_needed(false);
     let game_dir = openrage_app::gta4::normalize_dir(&PathBuf::from(ui.get_setup_game_dir().trim()));
     if detect::is_gta6_dir(&game_dir) {
         open_without_keys(ui, game_dir);
@@ -357,7 +363,10 @@ pub(crate) fn run_setup(ui: &AppWindow) {
                 if let Some(required) = e.downcast_ref::<KeyBlobRequired>() {
                     push(&format!("{} does not contain the NG keys in plain form.", required.exe_name()));
                     push("This is so for GTA V Enhanced, and for some updates of GTA V Legacy.");
-                    push("Select a CodeWalker key blob (magic.dat) and try again.");
+                    push(
+                        "Choose a CodeWalker key blob (magic.dat) with Browse and press Open, or click Download to get it; the game then opens on its own.",
+                    );
+                    let _ = weak.upgrade_in_event_loop(|ui| ui.set_setup_magic_needed(true));
                 } else {
                     push(&format!("Error: {e:#}"));
                 }

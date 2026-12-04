@@ -42,10 +42,10 @@ fn the_place_on_show_and_a_row_of_the_list_can_be_saved_but_not_search_results()
     let items = vec![item("gta5", ItemKind::Dir), item("notes.txt", ItemKind::File)];
     show_items("x64/levels", Location::Disk(s.path().join("x64/levels")), items);
     add_current(&ui);
-    add_row(&ui, 0);
-    add_row(&ui, 1);
+    add_row(&ui, 0, "favourite");
+    add_row(&ui, 1, "favourite");
     assert_eq!(ui.get_status(), "Added x64/levels/notes.txt to the favourites");
-    add_row(&ui, 7); // no such row
+    add_row(&ui, 7, "favourite"); // no such row
     assert_eq!(names(&ui), ["levels||x64/levels", "gta5||x64/levels/gta5", "notes.txt||x64/levels/notes.txt"]);
     with_app(|a| {
         assert_eq!((a.cfg.favourites[2].path.as_str(), a.cfg.favourites[2].file.as_str()), ("x64/levels", "notes.txt"))
@@ -102,11 +102,12 @@ fn favourites_are_renamed_grouped_moved_and_removed() {
     let items: Vec<(i32, String)> = group.items.iter().map(|f| (f.index, f.name.to_string())).collect();
     assert_eq!((group.title.as_str(), items), ("Letters", vec![(1, "Bee".to_owned()), (2, "c".to_owned())]));
 
-    shift(&ui, 0, 1);
-    shift(&ui, 0, -1); // already the first
+    shift(&ui, 0, 1); // the only one at the top: nothing to move past
+    shift(&ui, 1, 1);
+    shift(&ui, 1, -1); // already the first of its folder
     shift(&ui, -1, 1);
-    assert_eq!(names(&ui)[..2], ["Bee|Letters|b", "a||a"]);
-    remove(&ui, 0);
+    assert_eq!(names(&ui), ["a||a", "c|Letters|c", "Bee|Letters|b"]);
+    remove(&ui, 2);
     remove(&ui, 5);
     assert_eq!(names(&ui), ["a||a", "c|Letters|c"]);
     edit(&ui, 1, "c", "");
@@ -146,4 +147,115 @@ fn opening_a_favourite_goes_to_its_place() {
     assert_eq!(with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())), None);
     with_app(|a| assert_eq!(position(a, 0).map(|i| a.cfg.favourites[i].path.as_str()), Some("common.rpf")));
     assert_eq!(with_app(|a| position(a, -1)), None);
+}
+
+#[test]
+fn the_context_menu_saves_into_a_folder_offers_the_last_three_and_asks_for_one() {
+    let s = Scratch::new("favourites-folders");
+    let ui = window(&s);
+    let strings = |m: ModelRc<SharedString>| -> Vec<String> { m.iter().map(|f| f.to_string()).collect() };
+    for (path, action) in [
+        ("a", "favourite:Cars"),
+        ("b", "favourite:Maps"),
+        ("c", "favourite"),
+        ("d", "favourite:Peds"),
+        ("e", "favourite:Props"),
+    ] {
+        add_by_action(&ui, Place::at(path), action);
+    }
+    assert_eq!(ui.get_status(), "Added e to the favourites in Props");
+    assert_eq!(names(&ui)[..3], ["a|Cars|a", "b|Maps|b", "c||c"]);
+    assert_eq!(strings(ui.get_favourite_recent()), ["Props", "Peds", "Maps"]);
+    let folders: Vec<String> = ui.get_favourite_folders().iter().map(|f| f.group.to_string()).collect();
+    assert_eq!(folders, ["", "Cars", "Maps", "Peds", "Props"]);
+
+    add_by_action(&ui, Place::file("x64", "notes.txt"), "favourite-pick");
+    assert!(ui.get_favourite_pick_visible());
+    assert_eq!(ui.get_favourite_pick_place(), "x64/notes.txt");
+    assert_eq!(names(&ui).len(), 5, "nothing is saved before the folder is picked");
+    pick_accepted(&ui, " New\tone ");
+    assert!(!ui.get_favourite_pick_visible());
+    assert_eq!(names(&ui)[5], "notes.txt|New one|x64/notes.txt");
+    assert_eq!(strings(ui.get_favourite_recent())[0], "New one");
+    pick_accepted(&ui, "Cars"); // nothing waits any more
+    assert_eq!(names(&ui).len(), 6);
+}
+
+/// The tree of a window's favourites: a line per folder or favourite, indented by its depth.
+fn lines(nodes: ModelRc<FavouriteNode>) -> Vec<String> {
+    let line = |n: FavouriteNode| {
+        let kind = if n.index < 0 { "+" } else { "" };
+        format!("{}{kind}{}", "  ".repeat(n.depth as usize), n.title)
+    };
+    nodes.iter().map(line).collect()
+}
+
+#[test]
+fn nested_folders_show_as_a_tree_in_the_window_the_folder_dialog_and_the_menu() {
+    let s = Scratch::new("favourites-tree");
+    let ui = window(&s);
+    for (path, folder) in [
+        ("a", "Cars / Sports"),
+        ("b", ""),
+        ("c", "Cars"),
+        ("d", "Maps"),
+        ("e", "Cars/Sports/Fast"),
+        ("f", "Cars / Sports"),
+    ] {
+        add_by_action(&ui, Place::at(path), &format!("favourite:{folder}"));
+    }
+    open_window(&ui);
+    let win = super::window().expect("the favourites window");
+    let tree = ["+Cars", "  +Sports", "    +Fast", "      e", "    a", "    f", "  c", "+Maps", "  d", "b"];
+    assert_eq!(lines(win.get_nodes()), tree);
+    let folders = ["+", "  +Cars", "    +Sports", "      +Fast", "  +Maps"];
+    assert_eq!(lines(ui.get_favourite_folders()), folders);
+
+    let groups = ui.get_favourite_groups();
+    let cars = groups.row_data(0).unwrap();
+    let subgroups: Vec<String> = cars.subgroups.iter().map(|g| g.title.to_string()).collect();
+    assert_eq!((cars.title.as_str(), subgroups), ("Cars", vec!["Sports".to_owned(), "Sports / Fast".to_owned()]));
+    assert_eq!(cars.items.iter().map(|f| f.name.to_string()).collect::<Vec<_>>(), ["c"]);
+    assert_eq!(ui.get_favourites_top().iter().map(|f| f.name.to_string()).collect::<Vec<_>>(), ["b"]);
+
+    // "a" moves down past "b", "c", "d" and "e", which are in other folders, to below "f".
+    win.set_favourite_picked(0);
+    shift(&ui, 0, 1);
+    assert_eq!(win.get_favourite_picked(), 5);
+    assert!(!win.get_picked_first() && win.get_picked_last());
+    assert_eq!(lines(win.get_nodes())[4..6], ["    f", "    a"]);
+    shift(&ui, 5, 1); // the last of its folder
+    assert_eq!(win.get_favourite_picked(), 5);
+
+    edit(&ui, 5, "", " Maps/ Old ");
+    assert_eq!(names(&ui)[5], "a|Maps / Old|a");
+    win.invoke_close_window();
+}
+
+#[test]
+fn folders_are_renamed_moved_and_removed_in_the_window() {
+    let s = Scratch::new("favourites-folders-edit");
+    let ui = window(&s);
+    for (path, folder) in [("a", "Cars"), ("b", "Cars / Sports"), ("c", "Maps"), ("d", "")] {
+        add_by_action(&ui, Place::at(path), &format!("favourite:{folder}"));
+    }
+    open_window(&ui);
+    let win = super::window().expect("the favourites window");
+    let cars = win.get_nodes().row_data(0).unwrap();
+    assert_eq!((cars.title.as_str(), cars.count, cars.parent.as_str()), ("Cars", 2, ""));
+
+    win.set_folder_picked("Cars / Sports".into());
+    win.invoke_folder_edited("Cars / Sports".into(), "Fast".into(), "Maps".into());
+    assert_eq!(names(&ui)[1], "b|Maps / Fast|b");
+    assert_eq!(win.get_folder_picked(), "Maps / Fast", "it stays picked");
+    assert_eq!((win.get_favourite_name().as_str(), win.get_favourite_group().as_str()), ("Fast", "Maps"));
+    edit_folder(&ui, "Maps", "", "Maps / Fast"); // not into itself
+    edit_folder(&ui, "Cars", " Autos ", "");
+    assert_eq!(names(&ui)[0], "a|Autos|a");
+
+    win.invoke_folder_remove("Maps".into(), true);
+    assert_eq!(names(&ui)[1..3], ["b|Fast|b", "c||c"], "what was in it moves up");
+    win.invoke_folder_remove("Autos".into(), false);
+    assert_eq!(names(&ui), ["b|Fast|b", "c||c", "d||d"]);
+    win.invoke_close_window();
 }

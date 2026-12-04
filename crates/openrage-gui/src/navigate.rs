@@ -261,6 +261,7 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     if let (Some(row), Some(_)) = (selected_row, select) {
         select_row(ui, row);
     }
+    program_icons::show(ui);
 }
 
 /// The query of the search results on show ("" when the list is something else).
@@ -389,6 +390,8 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         name: item.name.clone().into(),
         icon: icon.into(),
         tint,
+        has_picture: false,
+        picture: Default::default(),
         can_open: is_openable(item),
         can_view: is_viewable(item),
         is_model: is_model_item(item),
@@ -415,6 +418,24 @@ pub(crate) fn set_location(ui: &AppWindow, vpath: &str) {
     ui.set_address(vpath.into());
     ui.set_address_editing(false);
     ui.set_crumbs(ModelRc::new(VecModel::from(crumbs(vpath))));
+}
+
+/// The arrow after a place of the address bar was clicked: lists the folders and archives in it, folders first.
+pub(crate) fn show_crumb_children(ui: &AppWindow, vpath: &str) {
+    let children = with_app(|a| {
+        let game = a.game_dir.clone()?;
+        Some(browser::containers(&game, vpath, a.keys.clone(), a.overlay))
+    });
+    let children: Vec<CrumbChild> = children
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, kind)| CrumbChild {
+            path: browser::join(vpath, &name).into(),
+            label: name.into(),
+            archive: kind != ItemKind::Dir,
+        })
+        .collect();
+    ui.set_crumb_children(ModelRc::new(VecModel::from(children)));
 }
 
 pub(crate) fn crumbs(vpath: &str) -> Vec<Crumb> {

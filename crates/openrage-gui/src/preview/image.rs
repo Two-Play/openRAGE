@@ -179,7 +179,7 @@ pub(super) fn picture_preview(source: PreviewSource) -> Result<Shown, PreviewSou
 }
 
 /// The icon of a program (`.exe`), if the source is one and has an icon.
-pub(super) fn program_icon(source: &PreviewSource) -> Option<Rgba> {
+pub(crate) fn program_icon(source: &PreviewSource) -> Option<Rgba> {
     use openrage_app::pictures;
     let icon = match source {
         PreviewSource::DiskFile(path) if pictures::is_program(&path.to_string_lossy()) => {
