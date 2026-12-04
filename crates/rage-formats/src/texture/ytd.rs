@@ -19,7 +19,9 @@
 //! texture has mips; arrays, cube maps and volumes with mips reserve a power
 //! of two of slices. Single-level one-byte textures pad their rows to
 //! multiples of 8 and their width irregularly (as do a few render targets);
-//! their row pitch follows from the stored size.
+//! their row pitch follows from the stored size. The small mip levels of a
+//! block-compressed texture (from the first whose grid is padded on) lie
+//! tightly one after another at the start of the space reserved for them.
 //! Reading repacks the data tightly, so the rest of OpenRAGE sees the same
 //! layout as for GTA V. (Based on texfury by Hancapo, MIT, and checked
 //! against the block counts of every texture in the game.)
@@ -360,15 +362,31 @@ fn rdr2_size_mismatch(tex: &Texture, store: &Rdr2Store, slices: usize) -> Resour
     ))
 }
 
-/// The tightly packed rows inside the padded data: slices one after another, each with its mip levels.
-fn rdr2_row_layout(grids: &[[usize; 4]], slices: usize, block: usize) -> Vec<Row> {
+/// The first of the small mip levels of a block-compressed texture with
+/// mips: from the first level whose grid of blocks is padded on, the levels
+/// are stored tightly one after another (the space of their padded grids is
+/// still reserved). `None` where that was not seen: no mips, no blocks, slices.
+fn rdr2_tail(tex: &Texture) -> Option<u32> {
+    if tex.levels < 2 || tex.depth > 1 || tex.format.block_bytes().is_none() {
+        return None;
+    }
+    let blocks = |side: u32, level: u32| (side.max(1).next_power_of_two() >> level).max(1).div_ceil(4);
+    (0..tex.levels).find(|l| blocks(tex.width, *l) < 8 || blocks(tex.height, *l) < 8)
+}
+
+/// The tightly packed rows inside the padded data: slices one after another,
+/// each with its mip levels; the levels from `tail` on lie tightly one after
+/// another where the first of them starts.
+fn rdr2_row_layout(grids: &[[usize; 4]], slices: usize, block: usize, tail: Option<u32>) -> Vec<Row> {
     let mut out = Vec::new();
     let mut at = 0;
     for _ in 0..slices {
-        for &[cols, rows, pcols, prows] in grids {
-            for r in 0..rows {
-                out.push((at + r * pcols * block, cols * block));
-            }
+        let mut tight = None;
+        for (level, &[cols, rows, pcols, prows]) in grids.iter().enumerate() {
+            let small = tail.is_some_and(|t| level >= t as usize);
+            let (start, pitch) = if small { (*tight.get_or_insert(at), cols) } else { (at, pcols) };
+            out.extend((0..rows).map(|r| (start + r * pitch * block, cols * block)));
+            tight = small.then_some(start + rows * cols * block);
             at += pcols * prows * block;
         }
     }
@@ -396,7 +414,7 @@ pub(crate) fn rdr2_rows(res: &Resource, p: u64) -> Result<(Texture, u64, Vec<Row
         return Err(rdr2_size_mismatch(&tex, &store, slices));
     }
     res.bytes(store.data_ptr, store.stored_blocks * store.stride)?;
-    let rows = rdr2_row_layout(&grids, slices, block);
+    let rows = rdr2_row_layout(&grids, slices, block, rdr2_tail(&tex));
     Ok((tex, store.data_ptr, rows))
 }
 

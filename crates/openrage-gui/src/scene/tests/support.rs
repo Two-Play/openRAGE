@@ -96,6 +96,7 @@ pub(super) fn state(dict: ClipDictionary, actors: Vec<SceneActor>) -> State {
         light_clips: Vec::new(),
         brightest_light: 0.0,
         show_lights: false,
+        more: None,
         subtitles: Vec::new(),
         audio: None,
         output: None,

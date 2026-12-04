@@ -92,7 +92,13 @@ impl Stream {
         let wish = Arc::new((Mutex::new(Wish::default()), Condvar::new()));
         let theirs = Arc::clone(&wish);
         let step = source.step();
-        std::thread::spawn(move || work(&mut source, far, &theirs, &show));
+        std::thread::spawn(move || {
+            let work = move || work(&mut source, far, &theirs, &show);
+            match LOADING.as_ref() {
+                Some(pool) => pool.install(work),
+                None => work(),
+            }
+        });
         Self { wish, last: None, step }
     }
 
@@ -108,6 +114,15 @@ impl Stream {
             let (lock, changed) = &*self.wish;
             lock.lock().unwrap_or_else(|e| e.into_inner()).from = Some((eye, range));
             changed.notify_one();
+        }
+    }
+}
+
+impl Stream {
+    /// What is around the camera has changed though the camera has not moved: it is asked for again.
+    pub fn look_again(&mut self) {
+        if let Some((eye, range)) = self.last.take() {
+            self.look_from(eye, range);
         }
     }
 }
@@ -177,11 +192,13 @@ fn kept(preview: Arc<ModelPreview>, far: bool) -> Kept {
 pub struct Whole {
     lod: Arc<Lod>,
     close: HashMap<u32, Close>,
+    /// Wanted models that are only seen from afar: their textures can be small.
+    afar: HashSet<u32>,
 }
 
 impl Whole {
     pub fn new(lod: Arc<Lod>) -> Self {
-        Self { lod, close: HashMap::new() }
+        Self { lod, close: HashMap::new(), afar: HashSet::new() }
     }
 }
 
@@ -191,11 +208,15 @@ impl Source for Whole {
         self.close.retain(|file, _| near.contains(file));
         let more = read_close_files(&self.lod, &mut self.close, &near);
         let cut = self.lod.cut(eye, *range, loaded, failed, self.close.values());
+        self.afar = cut.wanted[cut.near..].iter().copied().collect();
         Plan { draw: cut.draw, wanted: cut.wanted, more }
     }
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
-        ready(self.lod.load(models, Quality::Near, &|_, _| {}))
+        let (afar, near): (Vec<u32>, Vec<u32>) = models.iter().partition(|m| self.afar.contains(m));
+        let mut loaded = self.lod.load(&near, Quality::Near, &|_, _| {});
+        loaded.extend(self.lod.load(&afar, Quality::Far, &|_, _| {}));
+        ready(loaded)
     }
 
     fn sharpens(&self) -> bool {
@@ -251,6 +272,13 @@ impl Worker {
         load_models(source, &mut self.models, &mut self.failed, (&next.wanted, &next.better), self.turn);
     }
 }
+
+/// The threads streams load with: all but two, which are left to draw the
+/// pictures while they load.
+static LOADING: std::sync::LazyLock<Option<rayon::ThreadPool>> = std::sync::LazyLock::new(|| {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).max(1));
+    rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("stream-{i}")).build().ok()
+});
 
 fn work(
     source: &mut dyn Source,

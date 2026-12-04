@@ -6,6 +6,14 @@ import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, Sl
 import { Theme, Icons } from "theme.slint";
 export { Theme }
 
+// A part of a map that is loaded only when switched on.
+export struct ViewExtra {
+    name: string,
+    on: bool,
+    // A heading above this row, where a group of rows starts.
+    head: string,
+}
+
 export struct TreeRow {
     name: string,
     path: string,
@@ -6687,6 +6695,10 @@ export component SceneWindow inherits Window {
     in-out property <float> view-range: 1;
     in-out property <bool> view-water: true;
     in-out property <bool> view-sea;
+    // What of the map is loaded only when switched on: the interiors, and parts that are not always there.
+    in property <bool> view-has-more;
+    in-out property <[ViewExtra]> view-extras;
+    callback view-extra-toggled(int, bool);
     callback view-changed();
     callback toggle-fly();
     callback key-down(string, bool);
@@ -6971,6 +6983,24 @@ export component SceneWindow inherits Window {
                         text: @tr("Moving water");
                         checked <=> root.view-water;
                         toggled => { root.view-changed(); }
+                    }
+                    if root.view-has-more: Text {
+                        text: @tr("Load as well");
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    for extra[i] in root.view-extras: VerticalLayout {
+                        spacing: Theme.space-m;
+                        if extra.head != "": Text {
+                            text: extra.head;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                        CheckBox {
+                            text: extra.name;
+                            checked: extra.on;
+                            toggled => { root.view-extra-toggled(i, self.checked); }
+                        }
                     }
                     Text {
                         text: @tr("Camera");

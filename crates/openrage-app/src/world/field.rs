@@ -5,12 +5,13 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use rage_crypto::GtaVKeys;
 use rage_formats::math::{IDENTITY, Mat4};
 use rayon::prelude::*;
 
-use super::{Files, MapEntity, Placed, World, load_models, map_entities, read_map, shown_in_scenes};
+use super::{Files, MapEntity, Placed, World, load_placed, map_entities, read_map, shown_in_scenes};
 use crate::models::LoadedModel;
 
 /// The objects of a map around a point, and their models.
@@ -21,7 +22,106 @@ pub trait NearField: Send {
     /// The models of these names with their textures; those that cannot be
     /// loaded are left out.
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)>;
+    /// Whether the model of this name is ground, which is loaded before what stands on it.
+    fn is_ground(&self, _name: &str) -> bool {
+        false
+    }
+    /// How many models are shown at the same time at most (the nearest).
+    fn most(&self) -> usize {
+        usize::MAX
+    }
+    /// Changes when other objects are near the same place than before (something was switched on or off).
+    fn revision(&self) -> u64 {
+        0
+    }
 }
+
+/// A part of the map that is not there in the game until its story asks
+/// for it, and lies where other parts lie: shown only when switched on.
+pub struct Extra {
+    pub label: &'static str,
+    /// What the names of its map files start with.
+    starts: &'static [&'static str],
+    /// The square its map files lie in (west, south, east, north), where the names are not enough.
+    within: Option<[f32; 4]>,
+}
+
+/// GTA V's: the prologue's town, the island of the Cayo Perico heist and the aircraft carrier.
+pub const GTA5_EXTRAS: &[Extra] = &[
+    Extra { label: "North Yankton", starts: &["prologue", "plg_"], within: None },
+    Extra { label: "Cayo Perico", starts: &["h4_"], within: Some([3000.0, -7500.0, 7000.0, -3500.0]) },
+    Extra { label: "Aircraft carrier", starts: &["hei_carrier"], within: None },
+];
+
+impl Extra {
+    /// Whether the map file at `vpath` between `lo` and `hi` belongs to it.
+    fn has(&self, vpath: &str, lo: &[f32; 3], hi: &[f32; 3]) -> bool {
+        let name = vpath.rsplit('/').next().unwrap_or(vpath).to_ascii_lowercase();
+        let (x, y) = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0);
+        let inside = self.within.is_none_or(|[w, s, e, n]| x >= w && x <= e && y >= s && y <= n);
+        inside && self.starts.iter().any(|start| name.starts_with(start))
+    }
+}
+
+/// The update a file of the game came with (`mpheist` of `…/dlcpacks/mpheist/…`); none: the game itself.
+fn pack(vpath: &str) -> String {
+    let lower = vpath.to_ascii_lowercase();
+    let after = |folder: &str| lower.split_once(folder).and_then(|(_, rest)| rest.split('/').next().map(str::to_owned));
+    after("dlcpacks/").or_else(|| after("dlc_patch/")).unwrap_or_default()
+}
+
+/// What of a map is shown only when switched on; shared with whoever switches.
+#[derive(Default)]
+pub struct Switches {
+    /// One bit for each group of interiors.
+    interiors: AtomicU64,
+    /// One bit for each of the map's [`Extra`]s.
+    extras: AtomicU32,
+}
+
+impl Switches {
+    /// Shows or hides the interiors of this group.
+    pub fn show_interiors(&self, group: usize, on: bool) {
+        let one = 1u64 << group.min(63);
+        if on {
+            self.interiors.fetch_or(one, Ordering::Relaxed);
+        } else {
+            self.interiors.fetch_and(!one, Ordering::Relaxed);
+        }
+    }
+
+    /// Shows or hides the extra of this number.
+    pub fn show_extra(&self, number: usize, on: bool) {
+        let one = 1u32 << number.min(31);
+        if on {
+            self.extras.fetch_or(one, Ordering::Relaxed);
+        } else {
+            self.extras.fetch_and(!one, Ordering::Relaxed);
+        }
+    }
+
+    fn interiors(&self, group: usize) -> bool {
+        self.interiors.load(Ordering::Relaxed) >> group.min(63) & 1 == 1
+    }
+
+    fn extra(&self, number: usize) -> bool {
+        self.extras.load(Ordering::Relaxed) >> number.min(31) & 1 == 1
+    }
+
+    fn revision(&self) -> u64 {
+        let extras = u64::from(self.extras.load(Ordering::Relaxed));
+        self.interiors.load(Ordering::Relaxed) ^ extras.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+    }
+}
+
+/// How wide and high the textures of the map's models are kept at most, and
+/// how many models are read at the same time: each brings the whole
+/// dictionaries of its textures until it is made lean.
+const LEAN: (u32, usize) = (1024, 8);
+/// The same for RDR2, whose models bring far more and larger ones.
+const LEAN_UNNAMED: (u32, usize) = (512, 4);
+/// How many of RDR2's models are shown at most, so that a town does not fill the memory.
+const LEAN_MOST: usize = 2000;
 
 /// The side of the squares in which [`densest`] counts (metres).
 pub const CELL: f32 = 400.0;
@@ -41,6 +141,14 @@ pub fn densest(points: impl IntoIterator<Item = [f32; 3]>, cell: f32) -> Option<
     Some([(x as f32 + 0.5) * cell, (y as f32 + 0.5) * cell, z])
 }
 
+/// The middle of the `points` in the square around `square` (as [`densest`] gives it), at its height.
+fn amid(points: &[[f32; 3]], square: [f32; 3]) -> Option<[f32; 3]> {
+    let inside: Vec<&[f32; 3]> =
+        points.iter().filter(|p| (0..2).all(|k| (p[k] - square[k]).abs() <= CELL / 2.0)).collect();
+    let mean = |k: usize| inside.iter().map(|p| p[k]).sum::<f32>() / inside.len() as f32;
+    (!inside.is_empty()).then(|| [mean(0), mean(1), square[2]])
+}
+
 /// GTA V's map around the camera: the detailed objects of the map files
 /// (`.ymap`) whose extents reach it. Files read are kept while they are near.
 pub struct Field {
@@ -50,23 +158,103 @@ pub struct Field {
     keys: Option<Arc<GtaVKeys>>,
     /// Detailed objects shown in scenes, by map file.
     read: HashMap<String, Arc<Vec<MapEntity>>>,
+    /// RDR2: objects whose name is not known are shown too (their files are
+    /// found by the hash), and the models keep only small textures.
+    unnamed: bool,
+    /// The threads that read RDR2's models (they keep small dictionaries).
+    few: Option<rayon::ThreadPool>,
+    /// The parts of the map shown only when switched on, the one each map
+    /// file belongs to (as [`World::maps`]), and what is switched on.
+    extras: &'static [Extra],
+    extra_of: Vec<Option<usize>>,
+    switches: Arc<Switches>,
+    /// The updates whose map files place interiors (the game itself: empty), each a group to switch on.
+    interiors: Vec<String>,
 }
 
 impl Field {
     pub fn new(world: World, files: Files, game: &Path, keys: Option<Arc<GtaVKeys>>) -> Self {
-        Self { world, files, game: game.to_owned(), keys, read: HashMap::new() }
+        let mut field = Self {
+            world,
+            files,
+            game: game.to_owned(),
+            keys,
+            read: HashMap::new(),
+            unnamed: false,
+            few: None,
+            extras: &[],
+            extra_of: Vec::new(),
+            switches: Arc::default(),
+            interiors: Vec::new(),
+        };
+        field.interiors = field.world.with_interiors.iter().map(|vpath| pack(vpath)).collect();
+        field.interiors.sort_unstable();
+        field.interiors.dedup();
+        field.set_extras(GTA5_EXTRAS);
+        field
+    }
+
+    fn set_extras(&mut self, extras: &'static [Extra]) {
+        let of = |(vpath, lo, hi): &(String, [f32; 3], [f32; 3])| extras.iter().position(|e| e.has(vpath, lo, hi));
+        self.extra_of = self.world.maps.iter().map(of).collect();
+        self.extras = extras;
+    }
+
+    /// The switches for what is shown only when asked for.
+    pub fn switches(&self) -> Arc<Switches> {
+        Arc::clone(&self.switches)
+    }
+
+    /// The parts of the map that can be switched on, each with where a flight to it starts;
+    /// those the game does not have are left out (their number stays).
+    pub fn extras(&self) -> Vec<(usize, &'static str, [f32; 3])> {
+        let middle = |(_, lo, hi): &(String, [f32; 3], [f32; 3])| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0);
+        let at = |number: usize| {
+            let own = self.world.maps.iter().zip(&self.extra_of).filter(|(_, of)| **of == Some(number));
+            let middles: Vec<[f32; 3]> = own.map(|(map, _)| middle(map)).collect();
+            amid(&middles, densest(middles.iter().copied(), CELL)?)
+        };
+        self.extras.iter().enumerate().filter_map(|(n, e)| Some((n, e.label, at(n)?))).collect()
+    }
+
+    /// The groups of interiors that can be switched on, each with its number and the update
+    /// it came with (the game itself: empty). One group for all where the map files do not tell.
+    pub fn interiors(&self) -> Vec<(usize, String)> {
+        if self.interiors.is_empty() {
+            return vec![(0, String::new())];
+        }
+        self.interiors.iter().cloned().enumerate().map(|(n, pack)| (n.min(63), pack)).collect()
+    }
+
+    /// Whether the interiors the map file at `vpath` places are shown.
+    fn shows_interiors(&self, vpath: &str) -> bool {
+        let group = self.interiors.binary_search(&pack(vpath)).unwrap_or(0);
+        self.switches.interiors(group)
+    }
+
+    /// The same, showing the objects without a known name too.
+    pub fn with_unnamed(mut self) -> Self {
+        self.unnamed = true;
+        self.set_extras(&[]);
+        let (side, at_once) = LEAN_UNNAMED;
+        let small = move |_| crate::models::keep_small_on_this_thread(side);
+        self.few = rayon::ThreadPoolBuilder::new().num_threads(at_once).start_handler(small).build().ok();
+        self
     }
 
     /// Where a flight starts: amid the most map files.
     pub fn start(&self) -> Option<[f32; 3]> {
-        densest(self.world.maps.iter().map(|(_, lo, hi)| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0)), CELL)
+        let always = self.world.maps.iter().zip(&self.extra_of).filter(|(_, of)| of.is_none());
+        densest(always.map(|((_, lo, hi), _)| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0)), CELL)
     }
 
     /// The map files whose extents reach within `radius` of `centre` (horizontally).
     fn maps_near(&self, centre: [f32; 3], radius: f32) -> Vec<&str> {
         let reaches =
             |lo: &[f32; 3], hi: &[f32; 3]| (0..2).all(|k| centre[k] + radius >= lo[k] && centre[k] - radius <= hi[k]);
-        self.world.maps.iter().filter(|(_, lo, hi)| reaches(lo, hi)).map(|(p, ..)| p.as_str()).collect()
+        let on = |of: &Option<usize>| of.is_none_or(|number| self.switches.extra(number));
+        let shown = self.world.maps.iter().zip(&self.extra_of).filter(|(_, of)| on(of));
+        shown.filter(|((_, lo, hi), _)| reaches(lo, hi)).map(|((p, ..), _)| p.as_str()).collect()
     }
 }
 
@@ -76,18 +264,29 @@ pub(super) fn reach(e: &MapEntity, radius: f32) -> f32 {
     if e.in_interior && e.placed.archetype.contains("shell") { radius * 2.5 } else { radius }
 }
 
+/// Whether an object is shown: as in scenes, with `unnamed` those without a known name too.
+fn shown(archetype: &str, unnamed: bool) -> bool {
+    if !unnamed {
+        return shown_in_scenes(archetype);
+    }
+    // Without the names of the shaders, what only helps the game (tracks pressed into the
+    // ground, tests for what is hidden) cannot be told from what is seen: left out by name.
+    let helps = ["heighttracks", "_occ"].iter().any(|h| archetype.contains(h));
+    !helps && shown_in_scenes(archetype.trim_start_matches("hash_"))
+}
+
 impl NearField for Field {
     fn objects_near(&mut self, centre: [f32; 3], radius: f32) -> Vec<(String, Mat4)> {
         let wanted: Vec<String> = self.maps_near(centre, radius).into_iter().map(str::to_owned).collect();
         let unread: Vec<&String> = wanted.iter().filter(|p| !self.read.contains_key(*p)).collect();
-        let (world, game, keys) = (&self.world, &self.game, &self.keys);
+        let (world, game, keys, unnamed) = (&self.world, &self.game, &self.keys, self.unnamed);
         let fresh: Vec<(String, Arc<Vec<MapEntity>>)> = unread
             .par_iter()
             .map(|vpath| {
                 let xml = read_map(game, keys.clone(), vpath).unwrap_or_default();
                 let shown = map_entities(world, &xml)
                     .into_iter()
-                    .filter(|e| e.high_detail && shown_in_scenes(&e.placed.archetype));
+                    .filter(|e| e.high_detail && shown(&e.placed.archetype, unnamed));
                 ((*vpath).clone(), Arc::new(shown.collect()))
             })
             .collect();
@@ -98,16 +297,51 @@ impl NearField for Field {
         let within = |t: &Mat4, r: f32| (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2) <= r * r;
         wanted
             .iter()
-            .filter_map(|p| self.read.get(p))
-            .flat_map(|entities| entities.iter())
+            .filter_map(|p| Some((self.shows_interiors(p), self.read.get(p)?)))
+            .flat_map(|(inside, entities)| entities.iter().filter(move |e| inside || !e.in_interior))
             .filter(|e| within(&e.placed.transform, reach(e, radius)))
             .map(|e| (e.placed.archetype.clone(), e.placed.transform))
             .collect()
     }
 
+    fn is_ground(&self, name: &str) -> bool {
+        self.files.models.get(name).is_some_and(|path| path.contains("/terrain/"))
+    }
+
+    fn most(&self) -> usize {
+        if self.unnamed { LEAN_MOST } else { usize::MAX }
+    }
+
+    fn revision(&self) -> u64 {
+        self.switches.revision()
+    }
+
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)> {
+        match &self.few {
+            Some(few) => few.install(|| self.load_lean(names, LEAN_UNNAMED)),
+            None => self.load_lean(names, LEAN),
+        }
+    }
+}
+
+impl Field {
+    /// The models of these names made lean, `at_once` at the same time.
+    fn load_lean(&self, names: &[String], (side, at_once): (u32, usize)) -> Vec<(String, LoadedModel)> {
+        let lean = |(name, mut model): (String, LoadedModel)| {
+            model.make_lean(side);
+            (name, model)
+        };
+        names
+            .chunks(at_once)
+            .flat_map(|some| self.load_some(some, side).into_par_iter().map(lean).collect::<Vec<_>>())
+            .collect()
+    }
+
+    /// The models of these names, all at the same time; the dictionaries
+    /// they share are read with textures of at most `side`.
+    fn load_some(&self, names: &[String], side: u32) -> Vec<(String, LoadedModel)> {
         let placed: Vec<Placed> = names.iter().map(|n| Placed { archetype: n.clone(), transform: IDENTITY }).collect();
-        load_models(&self.world, &self.files, &self.game, self.keys.clone(), &placed, &|_, _| {})
+        load_placed(&self.world, &self.files, (&self.game, self.keys.clone(), side), &placed, &|_, _| {})
             .into_iter()
             .map(|(name, model, _)| (name, model))
             .collect()
@@ -137,6 +371,77 @@ mod tests {
         let b = [[810.0, 10.0, 0.0], [10.0, 10.0, 0.0]];
         assert_eq!(densest(a, 400.0), densest(b, 400.0));
         assert_eq!(densest(a, 400.0), Some([200.0, 200.0, 0.0]));
+    }
+
+    #[test]
+    fn objects_without_a_known_name_are_shown_only_when_asked_for() {
+        assert!(shown("house_01", false) && shown("house_01", true));
+        assert!(!shown("hash_0a1b2c3d", false) && shown("hash_0a1b2c3d", true));
+        assert!(!shown("house_01_lod", true) && !shown("door_proxy", true));
+        assert!(!shown("l_09_heighttracks_decals02", true) && shown("l_09_decal_mud001", true));
+    }
+
+    fn field(maps: &[(&str, f32, f32)]) -> Field {
+        let map = |(name, x, y): &(&str, f32, f32)| {
+            ((*name).to_owned(), [x - 50.0, y - 50.0, 0.0], [x + 50.0, y + 50.0, 9.0])
+        };
+        let world = World { maps: maps.iter().map(map).collect(), ..World::default() };
+        Field::new(world, Files::default(), Path::new("/nowhere"), None)
+    }
+
+    #[test]
+    fn parts_that_are_not_always_there_are_left_out_until_switched_on() {
+        let f = field(&[
+            ("a/town_01.ymap", 0.0, 0.0),
+            ("b/Prologue03.ymap", 20.0, 0.0),
+            ("c/h4_islandx.ymap", 4500.0, -5000.0),
+        ]);
+        assert_eq!(f.maps_near([0.0; 3], 100.0), ["a/town_01.ymap"]);
+        assert_eq!(f.start(), Some([200.0, 200.0, 4.5]));
+        let (switches, before) = (f.switches(), f.revision());
+        switches.show_extra(0, true);
+        assert_eq!(f.maps_near([0.0; 3], 100.0), ["a/town_01.ymap", "b/Prologue03.ymap"]);
+        assert_ne!(f.revision(), before);
+        switches.show_extra(0, false);
+        assert_eq!((f.maps_near([0.0; 3], 100.0).len(), f.revision()), (1, before));
+    }
+
+    #[test]
+    fn the_parts_a_game_has_are_offered_with_where_they_lie() {
+        // A club's poster of the island's update is in the town, not on the island.
+        let f = field(&[("b/prologue03.ymap", 3300.0, -4900.0), ("c/h4_clubposter.ymap", 900.0, 100.0)]);
+        assert_eq!(f.extras(), [(0, "North Yankton", [3300.0, -4900.0, 4.5])]);
+        assert_eq!(f.maps_near([900.0, 100.0, 0.0], 100.0), ["c/h4_clubposter.ymap"]);
+        assert!(field(&[("b/prologue03.ymap", 0.0, 0.0)]).with_unnamed().extras().is_empty());
+    }
+
+    #[test]
+    fn switching_changes_the_revision_and_back() {
+        let switches = Switches::default();
+        assert!(!switches.interiors(0) && !switches.extra(2));
+        let before = switches.revision();
+        switches.show_interiors(3, true);
+        switches.show_extra(2, true);
+        assert!(switches.interiors(3) && !switches.interiors(0) && switches.extra(2) && !switches.extra(1));
+        assert_ne!(switches.revision(), before);
+        switches.show_interiors(3, false);
+        switches.show_extra(2, false);
+        assert_eq!(switches.revision(), before);
+    }
+
+    #[test]
+    fn interiors_are_grouped_by_the_update_they_came_with() {
+        assert_eq!(pack("update/x64/dlcpacks/MPHeist/dlc.rpf/a.ymap"), "mpheist");
+        assert_eq!(pack("update/update.rpf/dlc_patch/mpbiker/a.ymap"), "mpbiker");
+        assert_eq!(pack("x64h.rpf/levels/a.ymap"), "");
+        let mut f = field(&[("x64h.rpf/a.ymap", 0.0, 0.0)]);
+        assert_eq!(f.interiors(), [(0, String::new())]);
+        f.world.with_interiors = vec!["dlcpacks/mpheist/b.ymap".into(), "x64h.rpf/a.ymap".into()];
+        let f = Field::new(f.world, Files::default(), Path::new("/nowhere"), None);
+        assert_eq!(f.interiors(), [(0, String::new()), (1, "mpheist".to_owned())]);
+        assert!(!f.shows_interiors("dlcpacks/mpheist/b.ymap"));
+        f.switches().show_interiors(1, true);
+        assert!(f.shows_interiors("dlcpacks/mpheist/b.ymap") && !f.shows_interiors("x64h.rpf/a.ymap"));
     }
 
     #[test]

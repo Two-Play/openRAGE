@@ -72,6 +72,11 @@ struct Globals {
 // What a placement's colour says it is (its alpha).
 const WATER: f32 = 2.0;
 const LAMP: f32 = 3.0;
+// How often the pattern of the ground repeats in a metre, and how far it shows (metres).
+const GROUND_REPEATS: f32 = 0.3;
+const GROUND_SHOWS: f32 = 140.0;
+// How much the wide shades (tyre marks, worn paths) darken ground in its own colours.
+const GROUND_SHADES: f32 = 0.35;
 
 fn sky_colour(dir: vec3<f32>) -> vec3<f32> {
     var c = mix(globals.horizon.rgb, globals.zenith.rgb, pow(clamp(dir.z, 0.0, 1.0), 0.55));
@@ -181,7 +186,8 @@ struct VsOut {
     @location(4) tint: vec3<f32>,
     @location(5) @interpolate(flat) kind: f32,
     // How much sky it sees, and how much of what is put on the base shows.
-    @location(6) shading: vec2<f32>,
+    // And whether the overlay is a pattern repeated over the ground.
+    @location(6) shading: vec3<f32>,
 };
 
 @vertex
@@ -203,10 +209,31 @@ fn vs_main(v: VsIn) -> VsOut {
     o.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     o.tint = v.tint.rgb;
     o.kind = v.tint.a;
-    o.shading = v.shading.ra;
+    o.shading = v.shading.rag;
     o.uv = v.uv;
     o.uv1 = v.uv1;
+    if (v.shading.g > 0.5) {
+        o.uv1 = world.xy * GROUND_REPEATS;
+    }
     return o;
+}
+
+// Ground: the colours of its first layer repeat over it (`layer`), and `base`
+// lies over the whole area.
+fn ground_colour(i: VsOut, base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
+    let wide = max(textureSampleLevel(tex, samp, vec2<f32>(0.5), 16.0).rgb, vec3<f32>(0.04));
+    let lightest = max(wide.r, max(wide.g, wide.b));
+    let darkest = min(wide.r, min(wide.g, wide.b));
+    if (darkest > 0.62 && lightest - darkest < 0.2 * lightest) {
+        // Light and grey all in all: only shades (tyre marks, worn paths) on the layer's colours.
+        let shade = clamp(base / wide, vec3<f32>(0.15), vec3<f32>(1.6));
+        return layer * i.tint * mix(vec3<f32>(1.0), shade, GROUND_SHADES);
+    }
+    // A picture from above: up close with the light and dark of the layer.
+    let mean = max(textureSampleLevel(overlay, samp, vec2<f32>(0.5), 16.0).rgb, vec3<f32>(0.04));
+    let near = exp(-length(globals.eye.xyz - i.world) / GROUND_SHOWS);
+    let pattern = clamp(layer / mean, vec3<f32>(0.35), vec3<f32>(2.4));
+    return base * i.tint * mix(vec3<f32>(1.0), pattern, near);
 }
 
 // The colour, with the base texture's alpha.
@@ -269,7 +296,10 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
             light = light + l.color.rgb * amount;
         }
     }
-    let colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    if (i.shading.z > 0.5) {
+        colour = ground_colour(i, base.rgb, layer.rgb);
+    }
     // What shines towards the viewer.
     let glint = pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25;
     var lit = colour * light + vec3<f32>(glint);
@@ -588,6 +618,9 @@ static GPU: LazyLock<Option<Gpu>> = LazyLock::new(init);
 
 /// Models uploaded by other threads.
 static READY: Mutex<Vec<GpuModel>> = Mutex::new(Vec::new());
+
+/// The program is ending: nothing is uploaded any more.
+static ENDED: std::sync::RwLock<bool> = std::sync::RwLock::new(false);
 
 /// The textures of pictures that several models share.
 type Views = HashMap<usize, (Weak<Picture>, wgpu::TextureView)>;
@@ -1087,7 +1120,8 @@ impl Assembly<'_> {
         d: &rage_formats::drawable::Drawable,
         mesh: &rage_formats::drawable::Mesh,
     ) {
-        if mesh.positions.is_empty() || mesh.indices.is_empty() {
+        let shader = d.shaders.get(usize::from(mesh.shader));
+        if mesh.positions.is_empty() || mesh.indices.is_empty() || shader.is_some_and(|s| s.is_unseen()) {
             return;
         }
         let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1097,8 +1131,9 @@ impl Assembly<'_> {
             .shaders
             .get(usize::from(mesh.shader))
             .is_some_and(|s| s.sampler(param::LAYER_1_TEX).is_some() && s.sampler(param::DIFFUSE_TEX2).is_none());
-        let vertices = placed_vertices(part, mesh, layered);
-        let usable = [has_uv, has_uv1 || (layered && has_uv), has_uv, has_uv];
+        let ground = self.materials.ground(part.drawable, mesh.shader);
+        let vertices = placed_vertices(part, mesh, layered, ground);
+        let usable = [has_uv, has_uv1 || (layered && has_uv) || ground, has_uv, has_uv];
         let mut pictures = self.materials.pictures(part.drawable, mesh.shader);
         pictures.iter_mut().zip(usable).for_each(|(p, usable)| *p = p.filter(|_| usable));
         // A shader without a picture among others of its material that have
@@ -1109,10 +1144,8 @@ impl Assembly<'_> {
                 .material_index(part.drawable, mesh.shader)
                 .and_then(|m| self.model.materials.get(m))
                 .is_some_and(|m| m.textured);
-        let decal = d
-            .shaders
-            .get(usize::from(mesh.shader))
-            .is_some_and(|s| rage_formats::names::value(s.name_hash).contains("decal"));
+        let decal =
+            d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash));
         if plain && decal {
             return;
         }
@@ -1158,6 +1191,7 @@ fn placed_vertices(
     part: &openrage_app::models::Part,
     mesh: &rage_formats::drawable::Mesh,
     layered: bool,
+    ground: bool,
 ) -> Vec<Vertex> {
     let has_n = mesh.normals.len() == mesh.positions.len();
     let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1175,9 +1209,16 @@ fn placed_vertices(
                 (false, true) => mesh.uvs1[i],
                 _ => [0.0; 2],
             },
-            shading: mesh.shading.get(i).copied().unwrap_or([255; 4]),
+            shading: ground_mark(mesh.shading.get(i).copied().unwrap_or([255; 4]), ground),
         })
         .collect()
+}
+
+/// A vertex's shading with the mark of ground that something repeats over
+/// (see [`openrage_app::render::Materials::ground`]): its second value, which
+/// says nothing else.
+fn ground_mark(shading: [u8; 4], ground: bool) -> [u8; 4] {
+    [shading[0], if ground { 255 } else { 0 }, shading[2], shading[3]]
 }
 
 /// Uploads the pictures of one material as a bind group and returns its index in `textures`.
@@ -1262,10 +1303,17 @@ fn upload(gpu: &Gpu, built: Vec<Built>) -> Vec<GpuModel> {
 
 /// Uploads models ahead of their first picture; from any thread.
 pub fn prepare(previews: &[Arc<crate::ModelPreview>]) {
+    // Held while the graphics card is used: the program does not end in the middle of it.
+    let ended = ENDED.read().unwrap_or_else(|e| e.into_inner());
+    if *ended {
+        return;
+    }
     if let Some(gpu) = &*GPU {
         let built = previews.par_iter().map(|p| build(gpu, p)).collect();
         previews.iter().for_each(|p| p.materials.release());
         let models = upload(gpu, built);
+        // Sent from here: the next picture does not have to send the textures first.
+        gpu.queue.submit(std::iter::empty());
         READY.lock().unwrap_or_else(|e| e.into_inner()).extend(models);
     }
 }
@@ -1671,29 +1719,54 @@ fn is_in_view(item: &SceneItem, d: &Draw, cull: &Cull) -> bool {
         && !(cull.outdoors.is_some() && cull.too_small(&item.model, d.sphere))
 }
 
+/// The threads that put a picture together. Not the ones that load models:
+/// while a map loads around the camera those are busy for a long time, and
+/// every picture would wait for them.
+static DRAWING: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4));
+    rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("draw-{i}")).build().ok()
+});
+
+/// Fewer items than this are looked through on the thread that draws: that
+/// takes a millisecond or two, less than waking other threads on a busy machine.
+const FEW_ITEMS: usize = 20_000;
+
+/// The shown draws of one item (number `index` of the scene) with their colours.
+fn draws_of<'a>(
+    index: usize,
+    item: &'a SceneItem<'a>,
+    model: Option<(usize, &'a GpuModel)>,
+    cull: &'a Cull<'a>,
+) -> impl Iterator<Item = (Key, Instance)> + 'a {
+    let skin = if item.skin.is_some() { index } else { NO_SKIN };
+    let draws = model.into_iter().flat_map(|(number, model)| model.draws.iter().enumerate().map(move |d| (number, d)));
+    draws.filter_map(move |(number, (k, d))| {
+        if !item.look.parts.get(d.part).copied().unwrap_or(false) || !is_in_view(item, d, cull) {
+            return None;
+        }
+        let tint = item.preview.loaded.tint(item.look, d.drawable, d.shader)?;
+        Some(((d.decal, skin, number, k), Instance { model: item.model, tint }))
+    })
+}
+
 /// Shown draws of every item with their colours (hidden parts and
 /// materials left out, and unskinned ones outside the view), sorted by key.
 fn shown_draws(items: &[SceneItem], models: &[GpuModel], cull: &Cull) -> Vec<(Key, Instance)> {
     let model_of: HashMap<usize, usize> =
         models.iter().enumerate().map(|(i, m)| (m.owner.as_ptr() as usize, i)).collect();
-    let mut shown: Vec<(Key, Instance)> = items
-        .par_iter()
-        .enumerate()
-        .flat_map_iter(|(index, item)| {
-            let number = model_of.get(&(Arc::as_ptr(item.preview) as usize)).copied();
-            let draws = number.map_or(&[][..], |n| &models[n].draws[..]);
-            let skin = if item.skin.is_some() { index } else { NO_SKIN };
-            draws.iter().enumerate().filter_map(move |(k, d)| {
-                if !item.look.parts.get(d.part).copied().unwrap_or(false) || !is_in_view(item, d, cull) {
-                    return None;
-                }
-                let tint = item.preview.loaded.tint(item.look, d.drawable, d.shader)?;
-                Some(((d.decal, skin, number?, k), Instance { model: item.model, tint }))
-            })
-        })
-        .collect();
-    shown.par_sort_unstable_by_key(|(key, _)| *key);
-    shown
+    let model = |item: &SceneItem| model_of.get(&(Arc::as_ptr(item.preview) as usize)).map(|n| (*n, &models[*n]));
+    let Some(pool) = DRAWING.as_ref().filter(|_| items.len() >= FEW_ITEMS) else {
+        let all = items.iter().enumerate().flat_map(|(i, item)| draws_of(i, item, model(item), cull));
+        let mut shown: Vec<(Key, Instance)> = all.collect();
+        shown.sort_unstable_by_key(|(key, _)| *key);
+        return shown;
+    };
+    pool.install(|| {
+        let all = items.par_iter().enumerate().flat_map_iter(|(i, item)| draws_of(i, item, model(item), cull));
+        let mut shown: Vec<(Key, Instance)> = all.collect();
+        shown.par_sort_unstable_by_key(|(key, _)| *key);
+        shown
+    })
 }
 
 /// A vertex buffer holding `data`; `None` if there is nothing.
@@ -1918,6 +1991,8 @@ fn read_pixels(t: &Targets, taken: usize, (w, h): (u32, u32)) -> Option<slint::S
 /// Releases all GPU resources. Must run before the program exits: wgpu's own
 /// thread-local state is gone once thread-locals are destroyed.
 pub fn shutdown() {
+    // Waits for an upload from another thread: the driver must not be used while the program ends.
+    *ENDED.write().unwrap_or_else(|e| e.into_inner()) = true;
     let _ = STATE.try_with(|state| state.take());
 }
 
