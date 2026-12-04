@@ -41,6 +41,7 @@ mod player;
 mod plugins;
 mod plugins_ui;
 mod preview;
+mod program_icons;
 mod scene;
 mod search;
 mod search_ui;

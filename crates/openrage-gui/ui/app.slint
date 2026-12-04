@@ -295,6 +295,9 @@ export struct FileRow {
     mark-tip: string,
     kind-tip: string,
     info-tip: string,
+    // The file's own picture in place of the type's icon (a program's icon), if it has one.
+    has-picture: bool,
+    picture: image,
     // Double-click navigates into it (folder, archive, texture dictionary, search hit).
     can-open: bool,
     // Has a 3D or image view (model, texture).
@@ -349,9 +352,19 @@ component FormatIcon inherits Rectangle {
     in property <color> tint;
     // A file that holds other files (opens like a folder): marked with a badge.
     in property <bool> container;
+    // The file's own picture (a program's icon), shown instead of the type's icon.
+    in property <bool> has-picture;
+    in property <image> picture;
     width: Theme.icon-size;
     height: Theme.icon-size;
-    Image {
+    if root.has-picture: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: contain;
+        image-rendering: smooth;
+    }
+    if !root.has-picture: Image {
         width: 100%;
         height: 100%;
         source: Icons.get(root.name);
@@ -670,6 +683,8 @@ component FileItem inherits Rectangle {
                 height: root.tile-icon;
                 name: item.icon;
                 tint: selected && focused ? Theme.selection-text : item.tint;
+                has-picture: item.has-picture;
+                picture: item.picture;
                 container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
                 Tooltip {
                     text: @markdown("\{item.name + " · " + item.kind}");
@@ -708,6 +723,8 @@ component FileItem inherits Rectangle {
             y: (parent.height - self.height) / 2;
             name: item.icon;
             tint: selected && focused ? Theme.selection-text : item.tint;
+            has-picture: item.has-picture;
+            picture: item.picture;
             container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
             Tooltip {
                 text: @markdown("\{item.can-open && !Icons.folder(item.icon) && item.icon != "archive" ? @tr("Contains files — double-click to open") : item.kind}");

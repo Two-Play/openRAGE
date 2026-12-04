@@ -5,7 +5,7 @@ use std::fmt::Write;
 
 mod entry;
 mod hit;
-mod image;
+pub(crate) mod image;
 
 const MAX_TEXT_BYTES: usize = 192 * 1024;
 const MAX_TEXT_LINES: usize = 4000;
@@ -148,7 +148,7 @@ fn virtual_source(
     game_dir.clone().map(|game_dir| PreviewSource::Virtual { game_dir, vpath, query, overlay })
 }
 
-fn preview_source(
+pub(crate) fn preview_source(
     listing: &Listing,
     item: &Item,
     idx: usize,

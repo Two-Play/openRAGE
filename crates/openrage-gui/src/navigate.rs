@@ -261,6 +261,7 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     if let (Some(row), Some(_)) = (selected_row, select) {
         select_row(ui, row);
     }
+    program_icons::show(ui);
 }
 
 /// The query of the search results on show ("" when the list is something else).
@@ -389,6 +390,8 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         name: item.name.clone().into(),
         icon: icon.into(),
         tint,
+        has_picture: false,
+        picture: Default::default(),
         can_open: is_openable(item),
         can_view: is_viewable(item),
         is_model: is_model_item(item),
