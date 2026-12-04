@@ -258,6 +258,26 @@ export struct FileRow {
     as-models: bool,
 }
 
+// A small filled triangle, drawn as a shape. The arrows that fonts have (▸ ▾ ▴ ▶) are missing from the
+// interface font of some systems (Segoe UI on Windows), where a box showed in their place.
+component Arrow inherits Rectangle {
+    // 0 points right, 1 down, 2 up.
+    in property <int> direction;
+    in property <brush> colour;
+    in property <length> size: 8px;
+    width: root.size;
+    height: root.size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        fill: root.colour;
+        stroke-width: 0px;
+        commands: root.direction == 0 ? "M 2.5 1 L 8 5 L 2.5 9 Z" : root.direction == 1 ? "M 1 2.5 L 9 2.5 L 5 8 Z" : "M 1 7.5 L 9 7.5 L 5 2 Z";
+    }
+}
+
 component FormatIcon inherits Rectangle {
     in property <string> name;
     in property <color> tint;
@@ -380,11 +400,9 @@ component TreeItem inherits Rectangle {
         spacing: Theme.space-xs;
         Rectangle {
             width: 16px;
-            Text {
-                text: item.expandable ? (item.expanded ? "▾" : "▸") : "";
-                color: selected ? Theme.selection-text : Theme.text-muted;
-                vertical-alignment: center;
-                horizontal-alignment: center;
+            if item.expandable: Arrow {
+                direction: item.expanded ? 1 : 0;
+                colour: selected ? Theme.selection-text : Theme.text-muted;
             }
             TouchArea {
                 clicked => { root.toggle(); }
@@ -821,14 +839,26 @@ component HeaderCell inherits Rectangle {
             }
         }
     }
-    Text {
+    HorizontalLayout {
         width: 100%;
-        text: root.label + (root.active ? (root.descending ? " ▾" : " ▴") : "");
-        font-size: Theme.font-small;
-        font-weight: 600;
-        vertical-alignment: center;
-        horizontal-alignment: root.align;
-        color: ta.has-hover || root.active ? Theme.text : Theme.text-muted;
+        alignment: root.align == TextHorizontalAlignment.right ? end : root.align == TextHorizontalAlignment.center ? center : start;
+        spacing: 4px;
+        Text {
+            text: root.label;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            color: ta.has-hover || root.active ? Theme.text : Theme.text-muted;
+        }
+        // The column the list is sorted by: down for the largest or last first.
+        if root.active: Rectangle {
+            width: 8px;
+            Arrow {
+                direction: root.descending ? 1 : 2;
+                colour: Theme.text;
+            }
+        }
     }
 }
 
@@ -3277,10 +3307,13 @@ export component AppWindow inherits Window {
                                             color: Theme.text-faint;
                                         }
                                     }
-                                    Text {
-                                        text: "▶";
-                                        vertical-alignment: center;
-                                        color: Theme.accent;
+                                    Rectangle {
+                                        width: 10px;
+                                        Arrow {
+                                            direction: 0;
+                                            colour: Theme.accent;
+                                            size: 10px;
+                                        }
                                     }
                                 }
                             }
@@ -6098,11 +6131,9 @@ export component XmlWindow inherits Window {
                                     spacing: Theme.space-xs;
                                     Rectangle {
                                         width: 16px;
-                                        Text {
-                                            text: n.expandable ? (n.expanded ? "▾" : "▸") : "";
-                                            vertical-alignment: center;
-                                            horizontal-alignment: center;
-                                            color: i == root.selected-node ? Theme.selection-text : Theme.text-muted;
+                                        if n.expandable: Arrow {
+                                            direction: n.expanded ? 1 : 0;
+                                            colour: i == root.selected-node ? Theme.selection-text : Theme.text-muted;
                                         }
                                         TouchArea {
                                             clicked => { root.toggle(i); }
