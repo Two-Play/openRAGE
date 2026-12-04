@@ -2009,7 +2009,8 @@ export component AppWindow inherits Window {
             }
             MenuSeparator { }
             MenuItem {
-                title: root.mods-overlay ? @tr("✓ Show mods overlay") : @tr("Show mods overlay");
+                title: @tr("Show mods overlay");
+                icon: root.mods-overlay ? @image-url("icons/menu/check.svg") : @image-url("");
                 enabled: root.mods-available;
                 activated => {
                     root.mods-overlay = !root.mods-overlay;
@@ -2022,7 +2023,8 @@ export component AppWindow inherits Window {
                 activated => { root.show-changes(); }
             }
             MenuItem {
-                title: (root.history-in-window ? "✓ " : "") + @tr("History in its own window");
+                title: @tr("History in its own window");
+                icon: root.history-in-window ? @image-url("icons/menu/check.svg") : @image-url("");
                 activated => {
                     root.history-in-window = !root.history-in-window;
                     root.history-window-changed(root.history-in-window);
@@ -2036,40 +2038,44 @@ export component AppWindow inherits Window {
             }
             MenuSeparator { }
             MenuItem {
-                title: (root.view-mode == 0 ? "✓ " : "") + @tr("List");
-                icon: @image-url("icons/menu/view-list.svg");
+                title: @tr("List");
+                icon: root.view-mode == 0 ? @image-url("icons/menu/check.svg") : @image-url("icons/menu/view-list.svg");
                 shortcut: @keys(Control + "1");
                 activated => { root.set-view(0); }
             }
             MenuItem {
-                title: (root.view-mode == 1 ? "✓ " : "") + @tr("Icons");
-                icon: @image-url("icons/menu/view-grid.svg");
+                title: @tr("Icons");
+                icon: root.view-mode == 1 ? @image-url("icons/menu/check.svg") : @image-url("icons/menu/view-grid.svg");
                 shortcut: @keys(Control + "2");
                 activated => { root.set-view(1); }
             }
             MenuItem {
-                title: (root.view-mode == 2 ? "✓ " : "") + @tr("Large icons");
-                icon: @image-url("icons/menu/view-large.svg");
+                title: @tr("Large icons");
+                icon: root.view-mode == 2 ? @image-url("icons/menu/check.svg") : @image-url("icons/menu/view-large.svg");
                 shortcut: @keys(Control + "3");
                 activated => { root.set-view(2); }
             }
             MenuItem {
-                title: (root.preview-visible ? "✓ " : "") + @tr("Preview pane");
+                title: @tr("Preview pane");
+                icon: root.preview-visible ? @image-url("icons/menu/check.svg") : @image-url("");
                 shortcut: @keys(F9);
                 activated => { root.toggle-preview(); }
             }
             Menu {
                 title: @tr("Group by");
                 MenuItem {
-                    title: (root.group-by == 1 ? "✓ " : "") + @tr("File type");
+                    title: @tr("File type");
+                    icon: root.group-by == 1 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.group-by-chosen(1); }
                 }
                 MenuItem {
-                    title: (root.group-by == 2 ? "✓ " : "") + @tr("Category");
+                    title: @tr("Category");
+                    icon: root.group-by == 2 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.group-by-chosen(2); }
                 }
                 MenuItem {
-                    title: (root.group-by == 0 ? "✓ " : "") + @tr("Nothing");
+                    title: @tr("Nothing");
+                    icon: root.group-by == 0 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.group-by-chosen(0); }
                 }
                 MenuSeparator { }
@@ -2087,30 +2093,36 @@ export component AppWindow inherits Window {
             Menu {
                 title: @tr("File icons");
                 MenuItem {
-                    title: (Theme.colour-icons ? "✓ " : "") + @tr("Colourful");
+                    title: @tr("Colourful");
+                    icon: Theme.colour-icons ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.icon-style-chosen(true); }
                 }
                 MenuItem {
-                    title: (!Theme.colour-icons ? "✓ " : "") + @tr("Line drawings");
+                    title: @tr("Line drawings");
+                    icon: !Theme.colour-icons ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.icon-style-chosen(false); }
                 }
             }
             Menu {
                 title: @tr("Text size");
                 MenuItem {
-                    title: (Theme.text-scale < 0.95 ? "✓ " : "") + @tr("Small");
+                    title: @tr("Small");
+                    icon: Theme.text-scale < 0.95 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.text-scale-chosen(0.9); }
                 }
                 MenuItem {
-                    title: (Theme.text-scale >= 0.95 && Theme.text-scale < 1.05 ? "✓ " : "") + @tr("Normal");
+                    title: @tr("Normal");
+                    icon: Theme.text-scale >= 0.95 && Theme.text-scale < 1.05 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.text-scale-chosen(1.0); }
                 }
                 MenuItem {
-                    title: (Theme.text-scale >= 1.05 && Theme.text-scale < 1.2 ? "✓ " : "") + @tr("Large");
+                    title: @tr("Large");
+                    icon: Theme.text-scale >= 1.05 && Theme.text-scale < 1.2 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.text-scale-chosen(1.15); }
                 }
                 MenuItem {
-                    title: (Theme.text-scale >= 1.2 ? "✓ " : "") + @tr("Larger");
+                    title: @tr("Larger");
+                    icon: Theme.text-scale >= 1.2 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.text-scale-chosen(1.3); }
                 }
             }
@@ -2118,15 +2130,18 @@ export component AppWindow inherits Window {
             Menu {
                 title: @tr("Theme");
                 MenuItem {
-                    title: (root.theme-mode == 0 ? "✓ " : "") + @tr("System");
+                    title: @tr("System");
+                    icon: root.theme-mode == 0 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.set-theme(0); }
                 }
                 MenuItem {
-                    title: (root.theme-mode == 1 ? "✓ " : "") + @tr("Light");
+                    title: @tr("Light");
+                    icon: root.theme-mode == 1 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.set-theme(1); }
                 }
                 MenuItem {
-                    title: (root.theme-mode == 2 ? "✓ " : "") + @tr("Dark");
+                    title: @tr("Dark");
+                    icon: root.theme-mode == 2 ? @image-url("icons/menu/check.svg") : @image-url("");
                     activated => { root.set-theme(2); }
                 }
             }
