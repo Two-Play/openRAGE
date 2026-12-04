@@ -111,3 +111,84 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
         other => Err(other),
     }
 }
+
+/// The name and the bytes of a file that may be a picture, a DDS texture or a program; any other source is
+/// handed back. Programs on disk are not read here: only their icon is, later.
+fn named_bytes(
+    source: PreviewSource,
+    wanted: fn(&str) -> bool,
+) -> Result<(String, Result<Vec<u8>, String>), PreviewSource> {
+    match source {
+        PreviewSource::DiskFile(path) if wanted(&path.to_string_lossy()) => {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            let data = match std::fs::metadata(&path) {
+                Ok(m) if m.len() > openrage_app::pictures::MAX_FILE => Err("the file is too large to show".to_owned()),
+                _ => std::fs::read(&path).map_err(|e| e.to_string()),
+            };
+            Ok((name, data))
+        }
+        PreviewSource::Entry(rpf, id) if wanted(&rpf.entry(id).name) => {
+            Ok((rpf.entry(id).name.clone(), rpf.read(id).map_err(|e| e.to_string())))
+        }
+        PreviewSource::Gta4(a, id) if wanted(&a.entry(id).name) => {
+            Ok((a.entry(id).name.clone(), a.read(id).map_err(|e| e.to_string())))
+        }
+        other => Err(other),
+    }
+}
+
+fn is_dds(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".dds")
+}
+
+/// A picture file: what it is, how large, and the picture.
+fn picture_shown(name: &str, data: Result<Vec<u8>, String>) -> Shown {
+    let picture = data.and_then(|d| openrage_app::pictures::decode(name, &d).map_err(|e| format!("{e:#}")));
+    match picture {
+        Ok(p) => {
+            let meta = vec![kv("Format", p.format), kv("Size", format!("{} × {}", p.width, p.height))];
+            (meta, String::new(), Some((p.width, p.height, p.rgba)))
+        }
+        Err(e) => (vec![kv("Error", e)], String::new(), None),
+    }
+}
+
+/// A loose DDS texture.
+fn dds_shown(name: &str, data: Result<Vec<u8>, String>) -> Shown {
+    let texture = data.and_then(|d| rage_formats::texture::dds::from_dds(name, &d).map_err(|e| e.to_string()));
+    match texture {
+        Ok(t) => {
+            let image = texture_image(&t);
+            let mut meta = texture_info(&t);
+            if image.is_none() {
+                meta.push(note("No preview decoder for this format."));
+            }
+            (meta, String::new(), image)
+        }
+        Err(e) => (vec![kv("Error", e)], String::new(), None),
+    }
+}
+
+/// The preview of a picture file (`.png`, `.jpg`, `.dds`, …); any other source is handed back.
+pub(super) fn picture_preview(source: PreviewSource) -> Result<Shown, PreviewSource> {
+    let source = match named_bytes(source, openrage_app::pictures::is_picture) {
+        Ok((name, data)) => return Ok(picture_shown(&name, data)),
+        Err(other) => other,
+    };
+    named_bytes(source, is_dds).map(|(name, data)| dds_shown(&name, data))
+}
+
+/// The icon of a program (`.exe`), if the source is one and has an icon.
+pub(super) fn program_icon(source: &PreviewSource) -> Option<Rgba> {
+    use openrage_app::pictures;
+    let icon = match source {
+        PreviewSource::DiskFile(path) if pictures::is_program(&path.to_string_lossy()) => {
+            pictures::program_icon_file(path)
+        }
+        PreviewSource::Entry(rpf, id) if pictures::is_program(&rpf.entry(*id).name) => {
+            pictures::program_icon_of(&rpf.read(*id).ok()?)
+        }
+        _ => return None,
+    };
+    icon.ok().map(|p| (p.width, p.height, p.rgba))
+}

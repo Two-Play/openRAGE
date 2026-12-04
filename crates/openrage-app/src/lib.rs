@@ -26,6 +26,7 @@ pub mod obj;
 pub mod openformats;
 pub mod palette;
 pub mod paths;
+pub mod pictures;
 pub mod plugins;
 pub mod progress;
 pub mod rdr2;

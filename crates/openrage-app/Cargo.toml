@@ -21,6 +21,8 @@ roxmltree.workspace = true
 serde_json.workspace = true
 openrage-plugins = { path = "../openrage-plugins" }
 png = "0.18"
+# Pictures shown in the preview (.png, .jpg, .bmp, .gif, .tga, .webp, .ico and the icons of programs).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "tga", "webp", "ico"] }
 zip.workspace = true
 sha2.workspace = true
 # Downloads CodeWalker's key blob when the user asks for it: rustls with the

@@ -68,7 +68,7 @@ fn folder_icon(name: &str) -> &'static str {
 /// File types OpenRAGE knows itself: their extensions, icon and tint, the first match wins.
 const CORE_ICONS: &[(&[&str], &str, Color)] = &[
     (&["ytd", "wtd"], "texture", rgb(0x9061D8)),
-    (&["dds", "png", "jpg", "jpeg", "bmp", "tga"], "image", rgb(0x9061D8)),
+    (&["dds", "png", "jpg", "jpeg", "bmp", "tga", "gif", "webp", "ico"], "image", rgb(0x9061D8)),
     (&["yft", "wft", "ybft"], "fragment", rgb(0x3B82F6)),
     (&["ydr", "ydd", "yld", "wdr", "wdd", "ybdr", "ybdd"], "model", rgb(0x3B82F6)),
     (&["ypt"], "particles", rgb(0xE0679B)),
