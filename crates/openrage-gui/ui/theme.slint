@@ -85,7 +85,7 @@ export global Icons {
     // Whether this is a folder's icon, plain or special.
     pure public function folder(name: string) -> bool {
         return name == "folder"
-            || name == "folder-models" || name == "folder-maps" || name == "folder-sounds" || name == "folder-movies" || name == "folder-text" || name == "folder-data" || name == "folder-config" || name == "folder-images" || name == "folder-update" || name == "folder-temp" || name == "folder-user" || name == "folder-mods";
+            || name == "folder-models" || name == "folder-maps" || name == "folder-sounds" || name == "folder-movies" || name == "folder-text" || name == "folder-data" || name == "folder-config" || name == "folder-images" || name == "folder-update" || name == "folder-temp" || name == "folder-user" || name == "folder-mods" || name == "folder-x64";
     }
     pure public function get(name: string) -> image {
         return root.coloured(name) ? root.colour(name) : root.line(name);
@@ -127,6 +127,7 @@ export global Icons {
         if (name == "folder-temp") { return @image-url("icons/folder-temp.svg"); }
         if (name == "folder-user") { return @image-url("icons/folder-user.svg"); }
         if (name == "folder-mods") { return @image-url("icons/folder-mods.svg"); }
+        if (name == "folder-x64") { return @image-url("icons/folder-x64.svg"); }
         return @image-url("icons/file.svg");
     }
     pure function colour(name: string) -> image {
@@ -148,6 +149,7 @@ export global Icons {
         if (name == "folder-text") { return @image-url("icons/color/folder-text.svg"); }
         if (name == "folder-update") { return @image-url("icons/color/folder-update.svg"); }
         if (name == "folder-user") { return @image-url("icons/color/folder-user.svg"); }
+        if (name == "folder-x64") { return @image-url("icons/color/folder-x64.svg"); }
         if (name == "fragment") { return @image-url("icons/color/fragment.svg"); }
         if (name == "image") { return @image-url("icons/color/image.svg"); }
         if (name == "lang") { return @image-url("icons/color/lang.svg"); }

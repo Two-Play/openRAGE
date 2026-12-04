@@ -43,11 +43,12 @@ fn folders_the_games_use_for_one_kind_of_thing_get_their_own_icon() {
     assert_eq!(folder("data").0, "folder-data");
     assert_eq!(folder("config").0, "folder-config");
     assert_eq!(folder("textures").0, "folder-images");
-    assert_eq!(folder("dlcpacks").0, "folder-update");
+    assert_eq!(folder("dlcpacks"), ("folder-update", color(0x2F9A5E)));
     assert_eq!(folder("cache").0, "folder-temp");
     assert_eq!(folder("profiles").0, "folder-user");
-    assert_eq!(folder("mods").0, "folder-mods");
-    assert_eq!(folder("x64").0, "folder");
+    assert_eq!(folder("mods"), ("folder-mods", color(0xD9682B)));
+    assert_eq!(folder("X64"), ("folder-x64", color(0x3B82F6)));
+    assert_eq!(folder("x64a").0, "folder");
     assert_eq!(folder("data.old").0, "folder", "only the whole name counts");
 }
 

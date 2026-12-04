@@ -25,7 +25,10 @@ fn extension(name: &str) -> String {
 /// stay readable on light and dark backgrounds.
 pub fn icon(name: &str, kind: ItemKind) -> (&'static str, Color) {
     match kind {
-        ItemKind::Dir => return (folder_icon(name), FOLDER),
+        ItemKind::Dir => {
+            let icon = folder_icon(name);
+            return (icon, folder_tint(icon));
+        }
         ItemKind::Archive => return ("archive", rgb(0xD9822B)),
         ItemKind::Texture => return ("texture", rgb(0x9061D8)),
         ItemKind::Sound => return ("audio", rgb(0xDB4F8A)),
@@ -57,7 +60,19 @@ const SPECIAL_FOLDERS: &[(&[&str], &str)] = &[
     (&["temp", "tmp", "cache"], "folder-temp"),
     (&["profiles", "profile", "user", "savegames", "saves"], "folder-user"),
     (&["mods", "plugins"], "folder-mods"),
+    (&["x64"], "folder-x64"),
 ];
+
+/// The folders that matter most when modding have a colour of their own, to be found at a glance: the mods
+/// folder, the updates and the game's own archives.
+fn folder_tint(icon: &str) -> Color {
+    match icon {
+        "folder-mods" => rgb(0xD9682B),
+        "folder-update" => rgb(0x2F9A5E),
+        "folder-x64" => rgb(0x3B82F6),
+        _ => FOLDER,
+    }
+}
 
 /// The icon of a folder: its own for the folders of `SPECIAL_FOLDERS`, the plain one otherwise.
 fn folder_icon(name: &str) -> &'static str {
