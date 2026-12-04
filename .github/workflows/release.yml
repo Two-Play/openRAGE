@@ -56,6 +56,14 @@ jobs:
           key: release
       - name: Build
         run: cargo build --release --locked -p openrage-cli -p openrage-gui
+      # The programs must start without the Visual C++ redistributable: the C
+      # runtime is linked in (.cargo/config.toml).
+      - name: Check that the programs need no Visual C++ runtime DLLs
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          rustup component add llvm-tools
+          dev/check-windows-imports.sh target/release/openrage.exe target/release/openrage-gui.exe
       # The example plugins ship in `plugins/` next to the programs (off until
       # the user enables them). The same .wasm works on every system.
       - name: Build the example plugins
