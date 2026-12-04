@@ -3172,7 +3172,7 @@ export component AppWindow inherits Window {
                                     }
                                 }
                                 // Empty states
-                                if root.files.length == 0 && !root.busy: VerticalLayout {
+                                if root.files.length == 0 && root.file-groups.length == 0 && !root.busy: VerticalLayout {
                                     alignment: center;
                                     spacing: Theme.space-xs;
                                     padding: Theme.space-xl;
