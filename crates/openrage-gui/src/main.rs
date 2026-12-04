@@ -30,6 +30,7 @@ mod groups;
 mod history;
 mod legend;
 mod marks;
+mod mod_loader_ui;
 mod model_ui;
 mod mods_ui;
 mod names_ui;
