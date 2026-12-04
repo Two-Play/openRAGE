@@ -1,17 +1,13 @@
 name: CI
 
-# Changes that only touch documentation skip the Rust build. The website lives in
+# Changes that only touch documentation (docs/**, *.md) skip the Rust build. The
+# jobs still start and skip their steps, so the checks the branch rules require
+# report success instead of waiting forever. The website lives in
 # openRAGE-org/website and has its own checks there.
 on:
   push:
     branches: [main, develop]
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
   pull_request:
-    paths-ignore:
-      - "docs/**"
-      - "**/*.md"
 
 # A newer push to the same branch or PR cancels the run still in progress.
 concurrency:
@@ -25,6 +21,28 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
+  # Whether anything besides documentation changed: "code" is "true" or "false".
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          code=true
+          if [ -n "$BASE" ] && ! [[ "$BASE" =~ ^0+$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            if ! git diff --name-only "$(git merge-base "$BASE" "$GITHUB_SHA")" "$GITHUB_SHA" | grep -qvE '^docs/|\.md$'; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Code changed: $code"
+
   test:
     # The release pull request (develop into main) has the commit that the push to develop already
     # tested: only the push run is needed. Forks have no push run, so their pull requests always run.
@@ -40,42 +58,50 @@ jobs:
           - os: macos-latest
             experimental: true
     runs-on: ${{ matrix.os }}
+    needs: changes
+    # Documentation only: every step is skipped and the check passes.
+    env:
+      CODE: ${{ needs.changes.outputs.code }}
     continue-on-error: ${{ matrix.experimental || false }}
     steps:
       - uses: actions/checkout@v5
+        if: env.CODE == 'true'
       - name: Install system libraries for the GUI (Slint, audio output)
-        if: runner.os == 'Linux'
+        if: env.CODE == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libudev-dev libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
+        if: env.CODE == 'true'
         with:
           components: clippy, rustfmt
       # Caches compiled dependencies; runs on main fill the cache that PRs reuse.
       - uses: Swatinem/rust-cache@v2
+        if: env.CODE == 'true'
         with:
           workspaces: |
             . -> target
             plugins -> target
       - run: cargo fmt --check
-        if: runner.os == 'Linux'
+        if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo fmt --all --check --manifest-path plugins/Cargo.toml
-        if: runner.os == 'Linux'
+        if: env.CODE == 'true' && runner.os == 'Linux'
       # Lints are the same on both systems; checking them once saves a full build on Windows.
       - run: cargo clippy --all-targets -- -D warnings
-        if: runner.os == 'Linux'
+        if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo clippy --manifest-path plugins/Cargo.toml --target wasm32-wasip2 --all-targets -- -D warnings
-        if: runner.os == 'Linux'
+        if: env.CODE == 'true' && runner.os == 'Linux'
       # The plugin SDK and examples (native unit tests); the host tests in
       # `cargo test` build them for wasm32-wasip2 and run them.
       - run: cargo test --manifest-path plugins/Cargo.toml
-        if: runner.os == 'Linux'
+        if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo test
+        if: env.CODE == 'true'
       # The Windows programs must start without the Visual C++ redistributable
       # (vcruntime140.dll, vcruntime140_1.dll, msvcp140.dll): the C runtime is
       # linked in (.cargo/config.toml), for debug builds as for the release.
       - name: Check that the Windows programs need no Visual C++ runtime DLLs
-        if: runner.os == 'Windows'
+        if: env.CODE == 'true' && runner.os == 'Windows'
         shell: bash
         run: |
           cargo build -p openrage-cli -p openrage-gui
@@ -90,8 +116,10 @@ jobs:
     # The release pull request (develop into main) has the commit that the push to develop already
     # tested: only the push run is needed. Forks have no push run, so their pull requests always run.
     if: >-
-      github.event_name != 'pull_request' || github.head_ref != 'develop'
-      || github.event.pull_request.head.repo.full_name != github.repository
+      (github.event_name != 'pull_request' || github.head_ref != 'develop'
+      || github.event.pull_request.head.repo.full_name != github.repository)
+      && needs.changes.outputs.code == 'true'
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -135,15 +163,26 @@ jobs:
       github.event_name != 'pull_request' || github.head_ref != 'develop'
       || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
+    needs: changes
+    # Documentation only: every step is skipped and the check passes.
+    env:
+      CODE: ${{ needs.changes.outputs.code }}
     steps:
       - uses: actions/checkout@v5
+        if: env.CODE == 'true'
       - uses: dtolnay/rust-toolchain@stable
+        if: env.CODE == 'true'
       - uses: taiki-e/install-action@v2
+        if: env.CODE == 'true'
         with:
           tool: cargo-deny@0.20.2,cargo-about@0.9.3
       - run: cargo deny check licenses
+        if: env.CODE == 'true'
       # The plugin SDK and examples (MIT OR Apache-2.0) are checked against the same list.
       - run: cargo deny --manifest-path plugins/Cargo.toml check licenses
+        if: env.CODE == 'true'
       - run: cargo fetch --locked
+        if: env.CODE == 'true'
       - name: Check that the licence list is current
+        if: env.CODE == 'true'
         run: python3 dev/third_party_licenses.py --check
