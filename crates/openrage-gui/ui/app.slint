@@ -317,6 +317,8 @@ export struct FavouriteNode {
     count: int,
     first: bool,
     last: bool,
+    // A folder whose contents are folded away (favourites window).
+    folded: bool,
 }
 
 // A line of the file list: the heading of group `header` (-1: none) or row `row`.
@@ -8875,6 +8877,8 @@ export component FavouritesWindow inherits Window {
     callback folder-edited(string, string, string);
     // Removes a folder: with its favourites, or (`true`) moving them to the folder above.
     callback folder-remove(string, bool);
+    // Folds a folder away or shows what is in it again.
+    callback folder-toggled(string);
     callback close-window();
 
     function apply() {
@@ -8912,6 +8916,9 @@ export component FavouritesWindow inherits Window {
                     accessible-role: list-item;
                     accessible-label: n.index < 0 ? @tr("Folder {}, {} favourites", n.group, n.count) : n.title + ", " + n.path;
                     accessible-item-selected: self.is-picked;
+                    accessible-expandable: n.index < 0;
+                    accessible-expanded: n.index < 0 && !n.folded;
+                    accessible-action-expand => { root.folder-toggled(n.group); }
                     fav-area := TouchArea {
                         clicked => {
                             root.confirm-remove = false;
@@ -8927,13 +8934,25 @@ export component FavouritesWindow inherits Window {
                             if n.index >= 0 {
                                 root.close-window();
                                 root.favourite-open(n.index);
+                            } else {
+                                root.folder-toggled(n.group);
                             }
                         }
                     }
                     HorizontalLayout {
-                        padding-left: Theme.space-s + n.depth * 18px;
+                        padding-left: Theme.space-xs + n.depth * 18px;
                         padding-right: Theme.space-s;
                         spacing: Theme.space-s;
+                        Rectangle {
+                            width: 16px;
+                            if n.index < 0: Arrow {
+                                direction: n.folded ? 0 : 1;
+                                colour: Theme.text-muted;
+                            }
+                            if n.index < 0: TouchArea {
+                                clicked => { root.folder-toggled(n.group); }
+                            }
+                        }
                         Image {
                             y: (parent.height - self.height) / 2;
                             width: 16px;

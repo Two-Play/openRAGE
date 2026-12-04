@@ -10,6 +10,9 @@ thread_local! {
     static WINDOW: std::cell::RefCell<Option<FavouritesWindow>> = const { std::cell::RefCell::new(None) };
     /// The place waiting in the folder dialog (Add to favourites → Choose folder…).
     static PENDING: std::cell::RefCell<Option<Place>> = const { std::cell::RefCell::new(None) };
+    /// The folders folded away in the favourites window.
+    static FOLDED: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
 /// How many of the folders used last the context menu offers.
@@ -55,6 +58,8 @@ fn create_window(ui: &AppWindow) -> Option<FavouritesWindow> {
     win.on_folder_edited(move |path, name, parent| with_ui(&main, |ui| edit_folder(ui, &path, &name, &parent)));
     let main = ui.as_weak();
     win.on_folder_remove(move |path, keep| with_ui(&main, |ui| remove_folder(ui, &path, keep)));
+    let main = ui.as_weak();
+    win.on_folder_toggled(move |path| with_ui(&main, |ui| toggle_folder(ui, &path)));
     WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
     Some(win)
 }
@@ -164,6 +169,28 @@ fn tree(rows: &[FavouriteRow]) -> Vec<FavouriteNode> {
     out
 }
 
+/// The lines of `nodes` still shown with the folders of `folded` folded away: what is in them goes, they stay
+/// (marked folded).
+fn unfolded(nodes: Vec<FavouriteNode>, folded: &std::collections::HashSet<String>) -> Vec<FavouriteNode> {
+    let hidden = |group: &str| folded.iter().any(|f| favourites::in_folder(group, f));
+    nodes
+        .into_iter()
+        .filter(|n| if n.index < 0 { !hidden(&n.parent) } else { !hidden(&n.group) })
+        .map(|n| FavouriteNode { folded: n.index < 0 && folded.contains(n.group.as_str()), ..n })
+        .collect()
+}
+
+/// Folds a folder of the favourites window away, or shows what is in it again.
+pub(crate) fn toggle_folder(ui: &AppWindow, folder: &str) {
+    FOLDED.with(|f| {
+        let mut f = f.borrow_mut();
+        if !f.remove(folder) {
+            f.insert(folder.to_owned());
+        }
+    });
+    show(ui);
+}
+
 /// The folders to save to: the top (the favourites themselves), then every folder beneath it.
 fn folder_tree(rows: &[FavouriteRow]) -> Vec<FavouriteNode> {
     let mut out = vec![FavouriteNode { depth: 0, index: -1, ..Default::default() }];
@@ -217,7 +244,7 @@ pub(crate) fn show(ui: &AppWindow) {
     let (top, groups) = menu(&rows);
     ui.set_favourite_recent(ModelRc::new(VecModel::from(recent_folders(&rows, RECENT))));
     ui.set_favourite_folders(ModelRc::new(VecModel::from(folder_tree(&rows))));
-    let nodes = tree(&rows);
+    let nodes = FOLDED.with(|f| unfolded(tree(&rows), &f.borrow()));
     if let Some(win) = window() {
         let picked = nodes.iter().find(|n| n.index >= 0 && n.index == win.get_favourite_picked());
         win.set_picked_first(picked.is_none_or(|n| n.first));
