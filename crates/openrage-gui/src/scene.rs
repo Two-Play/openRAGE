@@ -1373,7 +1373,6 @@ fn load_whole(
         progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
         return load_whole_map(game_dir, &|what: &str, done, total| progress.set(what, done, total));
     }
-    let more_of = |f: &openrage_app::world::Field| Some(More { switches: f.switches(), extras: f.extras() });
     let (field, start, more): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>, Option<More>) =
         if openrage_app::gta4::is_gta4_dir(game_dir) {
             progress.set("Reading the episode's placement files (once a session) …", 0, 0);
@@ -1428,11 +1427,30 @@ struct MapLoaded {
     more: Option<More>,
 }
 
-/// What of a map is loaded only when switched on: the interiors, and parts
-/// that are not always there, each with its number, its name and where a flight to it starts.
+/// What of a map is loaded only when switched on, a row of the menu each.
 struct More {
     switches: Arc<openrage_app::world::Switches>,
-    extras: Vec<(usize, &'static str, [f32; 3])>,
+    /// Each with its name; the first of the interiors is headed so.
+    rows: Vec<(String, Part)>,
+    /// Where a flight over the map starts: back there when a part away from it is switched off.
+    home: Option<[f32; 3]>,
+}
+
+/// A part of a map that is switched on or off.
+#[derive(Clone, Copy)]
+enum Part {
+    /// A part that is not always there, by its number, and where a flight to it starts.
+    Extra(usize, [f32; 3]),
+    /// A group of interiors, by its number.
+    Interiors(usize),
+}
+
+/// The rows for what of this map is loaded only when switched on.
+fn more_of(field: &openrage_app::world::Field) -> Option<More> {
+    let extras = field.extras().into_iter().map(|(n, name, at)| (name.to_owned(), Part::Extra(n, at)));
+    let label = |pack: String| if pack.is_empty() { "Base game".to_owned() } else { pack };
+    let interiors = field.interiors().into_iter().map(|(n, pack)| (label(pack), Part::Interiors(n)));
+    Some(More { switches: field.switches(), rows: extras.chain(interiors).collect(), home: field.start() })
 }
 
 /// GTA VI's whole map from afar.
@@ -1673,31 +1691,40 @@ fn wire(win: &SceneWindow, state: &Shared) {
 
 /// Offers what of the map is loaded only when switched on (nothing of it is at first).
 fn show_more(win: &SceneWindow, more: Option<&More>) {
-    let extras = more.map(|m| m.extras.as_slice()).unwrap_or_default();
-    let rows: Vec<crate::ViewExtra> =
-        extras.iter().map(|(_, name, _)| crate::ViewExtra { name: (*name).into(), on: false }).collect();
+    let rows = more.map(|m| m.rows.as_slice()).unwrap_or_default();
+    let first = rows.iter().position(|(_, part)| matches!(part, Part::Interiors(_)));
+    let head = |row: usize| if first == Some(row) { "Interiors" } else { "" };
+    let row = |(n, (name, _)): (usize, &(String, Part))| crate::ViewExtra {
+        name: name.into(),
+        on: false,
+        head: head(n).into(),
+    };
+    let rows: Vec<crate::ViewExtra> = rows.iter().enumerate().map(row).collect();
     win.set_view_has_more(more.is_some());
-    win.set_view_interiors(false);
     win.set_view_extras(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
 
 /// The switches for what of the map is loaded only when switched on.
 fn wire_more(win: &SceneWindow, state: &Shared) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
-    win.on_view_interiors_toggled(move |on| {
-        let Some(win) = w.upgrade() else { return };
-        switch_more(&win, &s, |more| {
-            more.switches.show_interiors(on);
-            None
-        });
-    });
-    let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_view_extra_toggled(move |row, on| {
         let Some(win) = w.upgrade() else { return };
-        switch_more(&win, &s, |more| {
-            let (number, _, at) = *more.extras.get(usize::try_from(row).ok()?)?;
-            more.switches.show_extra(number, on);
-            on.then_some(at)
+        // The row knows it too: it is drawn anew when the menu is opened again.
+        use slint::Model;
+        let rows = win.get_view_extras();
+        if let Some(shown) = usize::try_from(row).ok().and_then(|r| Some((r, rows.row_data(r)?))) {
+            rows.set_row_data(shown.0, crate::ViewExtra { on, ..shown.1 });
+        }
+        switch_more(&win, &s, |more| match more.rows.get(usize::try_from(row).ok()?)?.1 {
+            Part::Interiors(group) => {
+                more.switches.show_interiors(group, on);
+                None
+            }
+            // A part away from the map: there when it is switched on, back when it is switched off.
+            Part::Extra(number, at) => {
+                more.switches.show_extra(number, on);
+                if on { Some(at) } else { more.home }
+            }
         });
     });
 }

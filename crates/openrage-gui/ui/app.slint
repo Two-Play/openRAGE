@@ -10,6 +10,8 @@ export { Theme }
 export struct ViewExtra {
     name: string,
     on: bool,
+    // A heading above this row, where a group of rows starts.
+    head: string,
 }
 
 export struct TreeRow {
@@ -6430,9 +6432,7 @@ export component SceneWindow inherits Window {
     in-out property <bool> view-sea;
     // What of the map is loaded only when switched on: the interiors, and parts that are not always there.
     in property <bool> view-has-more;
-    in-out property <bool> view-interiors;
     in-out property <[ViewExtra]> view-extras;
-    callback view-interiors-toggled(bool);
     callback view-extra-toggled(int, bool);
     callback view-changed();
     callback toggle-fly();
@@ -6724,15 +6724,18 @@ export component SceneWindow inherits Window {
                         font-weight: 600;
                         color: Theme.text;
                     }
-                    if root.view-has-more: CheckBox {
-                        text: @tr("Interiors");
-                        checked <=> root.view-interiors;
-                        toggled => { root.view-interiors-toggled(self.checked); }
-                    }
-                    for extra[i] in root.view-extras: CheckBox {
-                        text: extra.name;
-                        checked: extra.on;
-                        toggled => { root.view-extra-toggled(i, self.checked); }
+                    for extra[i] in root.view-extras: VerticalLayout {
+                        spacing: Theme.space-m;
+                        if extra.head != "": Text {
+                            text: extra.head;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                        CheckBox {
+                            text: extra.name;
+                            checked: extra.on;
+                            toggled => { root.view-extra-toggled(i, self.checked); }
+                        }
                     }
                     Text {
                         text: @tr("Camera");

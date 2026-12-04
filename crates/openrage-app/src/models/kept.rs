@@ -54,7 +54,16 @@ fn kept() -> std::sync::MutexGuard<'static, Kept> {
 /// The dictionary of this `key` as `read` gives it; on a thread that keeps
 /// small ones, the kept one or `read`'s with smaller textures.
 pub(super) fn dictionary(key: &str, read: impl FnOnce() -> Option<TextureDictionary>) -> Option<TextureDictionary> {
-    let side = SIDE.get();
+    dictionary_at(key, SIDE.get(), read)
+}
+
+/// The dictionary of this `key` as `read` gives it (`side` 0), or the kept
+/// one or `read`'s with textures of at most `side`.
+pub fn dictionary_at(
+    key: &str,
+    side: u32,
+    read: impl FnOnce() -> Option<TextureDictionary>,
+) -> Option<TextureDictionary> {
     if side == 0 {
         return read();
     }

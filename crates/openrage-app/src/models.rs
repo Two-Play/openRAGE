@@ -20,6 +20,7 @@ mod kept;
 mod lean;
 mod parts;
 
+pub(crate) use kept::dictionary_at;
 pub use kept::keep_small_on_this_thread;
 
 /// One placed piece of a model: a drawable at a position.

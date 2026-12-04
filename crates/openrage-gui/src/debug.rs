@@ -284,18 +284,17 @@ fn debug_map_snapshot(path: String) {
     let to: Vec<f32> = std::env::var("OPENRAGE_FLY_TO")
         .map(|t| t.split(',').filter_map(|v| v.parse().ok()).collect())
         .unwrap_or_default();
-    // `OPENRAGE_MORE=interiors,0,…`: the interiors and the extra parts of these rows are switched on.
-    for more in std::env::var("OPENRAGE_MORE").unwrap_or_default().split(',') {
-        let Some(win) = scene::newest() else { break };
-        match more.parse::<i32>() {
-            Ok(row) => win.invoke_view_extra_toggled(row, true),
-            Err(_) if more == "interiors" => win.invoke_view_interiors_toggled(true),
-            Err(_) => {}
-        }
+    // `OPENRAGE_MORE=interiors,0,-0,…`: the rows of "Load as well" switched on (`-`: off; `interiors`:
+    // all of those) one after the other, `OPENRAGE_MORE_GAP` seconds apart.
+    let rows: Vec<String> =
+        std::env::var("OPENRAGE_MORE").map(|m| m.split(',').map(str::to_owned).collect()).unwrap_or_default();
+    let gap: u64 = std::env::var("OPENRAGE_MORE_GAP").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    for (n, row) in rows.iter().cloned().enumerate() {
+        slint::Timer::single_shot(Duration::from_secs(gap * n as u64), move || switch_row(&row));
     }
-    let mut wait = 800;
+    let mut wait = 800 + gap * 1000 * rows.len().saturating_sub(1) as u64;
     let flies = <[f32; 5]>::try_from(to).map(scene::fly_to).is_ok();
-    if flies || std::env::var("OPENRAGE_MORE").is_ok() {
+    if flies || !rows.is_empty() {
         wait += std::env::var("OPENRAGE_FLY_WAIT").ok().and_then(|s| s.parse().ok()).unwrap_or(20) * 1000;
     }
     slint::Timer::single_shot(Duration::from_millis(wait), move || {
@@ -305,6 +304,22 @@ fn debug_map_snapshot(path: String) {
         }
         save_snapshot_and_quit(scene::newest().map(|w| w.window().take_snapshot()), &path);
     });
+}
+
+/// Switches a row of "Load as well" as [`debug_map_snapshot`] reads it.
+#[cfg(debug_assertions)]
+fn switch_row(row: &str) {
+    use slint::Model;
+    let Some(win) = scene::newest() else { return };
+    let (name, on) = row.strip_prefix('-').map_or((row, true), |off| (off, false));
+    // The interiors are the rows from the one headed so.
+    let rows: Vec<crate::ViewExtra> = win.get_view_extras().iter().collect();
+    let first = rows.iter().position(|r| !r.head.is_empty()).unwrap_or(rows.len());
+    for i in 0..rows.len() {
+        if name.parse() == Ok(i) || (name == "interiors" && i >= first) {
+            win.invoke_view_extra_toggled(i as i32, on);
+        }
+    }
 }
 
 /// Takes the picture of the scene window after `delay`, then quits.

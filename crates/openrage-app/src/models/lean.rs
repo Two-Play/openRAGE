@@ -79,6 +79,11 @@ fn share(name: &str, side: u32, make: impl FnOnce() -> Texture) -> Arc<Texture> 
 }
 
 impl LoadedModel {
+    /// Whether a texture the shaders show is in none of the model's dictionaries.
+    pub fn lacks_textures(&self) -> bool {
+        self.drawables.iter().any(|(_, d)| shown(d).any(|name| self.texture(d, name).is_none()))
+    }
+
     /// Keeps only the textures the shaders show, at most `side` wide
     /// and high and shared with the other models that were made lean; the
     /// dictionaries they came from are let go of. Textures of the same name
