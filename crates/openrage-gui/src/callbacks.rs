@@ -69,6 +69,7 @@ fn wire_navigation(ui: &AppWindow) {
             match action.as_str() {
                 "extract" => navigate_then(ui, &vpath, true, start_extract),
                 "duplicate" => duplicate_ui::duplicate_tree_node(ui, &vpath),
+                "favourite" => favourites_ui::add(ui, &vpath),
                 "copy-path" => {
                     let msg = match copy_to_clipboard(&vpath) {
                         Ok(()) => format!("Copied {vpath}"),
@@ -333,6 +334,18 @@ fn wire_list(ui: &AppWindow) {
             refresh_files(ui, None);
         })
     });
+    let w = ui.as_weak();
+    ui.on_favourite_add(move || with_ui(&w, favourites_ui::add_current));
+    let w = ui.as_weak();
+    ui.on_favourite_import(move || with_ui(&w, favourites_ui::import));
+    let w = ui.as_weak();
+    ui.on_favourite_open(move |i| with_ui(&w, |ui| favourites_ui::open(ui, i)));
+    let w = ui.as_weak();
+    ui.on_favourite_remove(move |i| with_ui(&w, |ui| favourites_ui::remove(ui, i)));
+    let w = ui.as_weak();
+    ui.on_favourite_move(move |i, delta| with_ui(&w, |ui| favourites_ui::shift(ui, i, delta)));
+    let w = ui.as_weak();
+    ui.on_favourite_edited(move |i, name, group| with_ui(&w, |ui| favourites_ui::edit(ui, i, &name, &group)));
     let w = ui.as_weak();
     ui.on_group_toggled(move |group| with_ui(&w, |ui| groups::toggle(ui, group)));
     let w = ui.as_weak();
@@ -828,6 +841,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         "replace" | "rename" | "delete" | "uninstall" => row_archive_action(ui, action),
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
         "copy-name" | "copy-path" => row_copy_action(ui, row, action),
+        "favourite" => favourites_ui::add_row(ui, row),
         "duplicate" => duplicate_ui::duplicate_row(ui, row),
         _ => row_extract_as(ui, action),
     }

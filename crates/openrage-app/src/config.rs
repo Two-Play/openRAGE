@@ -33,6 +33,8 @@ pub struct Config {
     pub icon_style: Option<String>,
     /// GUI file list groups: `type` (default), `category` or `none`.
     pub group_by: Option<String>,
+    /// The places the user saved (see `crate::favourites`).
+    pub favourites: Vec<crate::favourites::Favourite>,
     /// Enabled plugins with the permissions the user granted them:
     /// `(id, "perm+perm")` (see `crate::plugins`).
     pub plugins: Vec<(String, String)>,
@@ -123,6 +125,9 @@ impl Config {
         opt_line(&mut text, "update_check", self.update_check);
         opt_line(&mut text, "update_prereleases", self.update_prereleases);
         opt_line(&mut text, "update_skip", self.update_skip.as_deref());
+        for favourite in &self.favourites {
+            text.push_str(&format!("favourite={}\n", favourite.to_value()));
+        }
         for (id, grants) in &self.plugins {
             text.push_str(&format!("plugin={id}:{grants}\n"));
         }
@@ -156,6 +161,7 @@ const KEYS: &[(&str, Setter)] = &[
     ("update_check", |c, v| c.update_check = Some(v == "true")),
     ("update_prereleases", |c, v| c.update_prereleases = Some(v == "true")),
     ("update_skip", |c, v| c.update_skip = Some(v.to_owned())),
+    ("favourite", |c, v| c.favourites.extend(crate::favourites::Favourite::parse(v))),
     ("plugin", |c, v| {
         let (id, grants) = v.split_once(':').unwrap_or((v, ""));
         c.plugins.push((id.trim().to_owned(), grants.trim().to_owned()));
@@ -260,8 +266,11 @@ mod tests {
                     theme=dark\naccent=#ff8800\nhistory_window=true\nviewer_grid=false\ntext_size=125\n\
                     file_view=icons\nicon_style=line\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
                     write_in_game=/g/two\nasi_hint_off=/g/two\nupdate_check=false\n\
-                    update_prereleases=true\nupdate_skip=v0.8.0\nplugin=strings:read-game+write-mods\nplugin=bare:\n";
+                    update_prereleases=true\nupdate_skip=v0.8.0\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\
+                    plugin=strings:read-game+write-mods\nplugin=bare:\n";
         assert_eq!(Config::parse(text).to_text(), text);
+        let favourites = Config::parse(text).favourites;
+        assert_eq!((favourites.len(), favourites[0].name.as_str(), favourites[1].path.as_str()), (2, "Vehicles", ""));
         assert_eq!(Config::default().to_text(), "");
     }
 

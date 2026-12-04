@@ -67,6 +67,7 @@ pub(crate) fn rebuild_tree(ui: &AppWindow) {
         }
     });
     refresh_tree(ui, None);
+    favourites_ui::show(ui);
 }
 
 /// Opens a folder (or archive) in the file list. Listing it can take a while

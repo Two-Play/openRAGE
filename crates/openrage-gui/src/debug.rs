@@ -73,7 +73,7 @@ fn debug_set_state(ui: &AppWindow) {
     }
 }
 
-/// `OPENRAGE_FIELD`, `OPENRAGE_SETTINGS` and `OPENRAGE_ABOUT`.
+/// `OPENRAGE_FIELD`, `OPENRAGE_SETTINGS`, `OPENRAGE_FAVOURITES` and `OPENRAGE_ABOUT`.
 #[cfg(debug_assertions)]
 fn debug_open_dialogs(ui: &AppWindow) {
     // `OPENRAGE_FIELD=search|filter`: unfold that field.
@@ -85,6 +85,10 @@ fn debug_open_dialogs(ui: &AppWindow) {
     if let Ok(page) = std::env::var("OPENRAGE_SETTINGS") {
         let tab = ["appearance", "game", "behaviour", "plugins"].iter().position(|t| *t == page).unwrap_or(0);
         ui.invoke_open_settings_at(tab as i32);
+    }
+    // `OPENRAGE_FAVOURITES=1` opens the dialog that manages the favourites.
+    if std::env::var("OPENRAGE_FAVOURITES").is_ok() {
+        ui.set_favourites_visible(true);
     }
     // `OPENRAGE_ABOUT=<tab>` opens the About dialog on that tab (0–2).
     if let Ok(tab) = std::env::var("OPENRAGE_ABOUT") {

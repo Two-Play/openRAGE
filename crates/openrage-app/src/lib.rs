@@ -12,6 +12,7 @@ pub mod detect;
 pub mod exe_icon;
 pub mod expr;
 pub mod extract;
+pub mod favourites;
 pub mod gta4;
 pub mod gta6;
 pub mod licenses;
