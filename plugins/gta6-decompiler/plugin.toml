@@ -1,0 +1,25 @@
+# OpenRAGE plugin: decompiles GTA VI scripts.
+id = "gta6-decompiler"
+name = "GTA VI script decompiler"
+version = "0.1.0"
+api = "0.3"
+description = "Shows GTA VI scripts (.#script) as C-like code and exports them, one .c file per script. Native names and types come from natives-db.openrage.dev."
+authors = ["OpenRAGE contributors"]
+license = "MIT OR Apache-2.0"
+homepage = "https://github.com/Two-Play/openrage"
+wasm = "gta6_decompiler.wasm"
+# Calls into other scripts get their arguments right only when the plugin can
+# read those scripts too: the preview looks for them next to the file.
+permissions = ["read-game"]
+
+[[preview]]
+extensions = ["#script"]
+
+[[actions]]
+id = "export"
+title = "Export as C-like code…"
+kind = "export"
+extensions = ["#script"]
+# Also on folders and archives (story000_script.rpf): every script inside,
+# with calls between them resolved.
+batch = true
