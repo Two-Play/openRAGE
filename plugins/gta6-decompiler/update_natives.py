@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""
-Write natives.tsv, the plugin's table of native names and types.
+"""Write natives.tsv, the plugin's table of native names and types."""
 
-It is made from a checkout of https://github.com/openRAGE-org/gta6-natives (CC0):
-
-    python3 -I update_natives.py ~/gta6-natives [--build xbox-scarlett-1.0.2.1]
-
-One line per native: address (8 hex digits), name (empty if unknown), result
-type, parameter types (comma separated). Hand-written fields win over the
-inferred ones; "?" marks a weak guess, as on the website.
-"""
+# It is made from a checkout of https://github.com/openRAGE-org/gta6-natives (CC0):
+#
+#     python3 -I update_natives.py ~/gta6-natives [--build xbox-scarlett-1.0.2.1]
+#
+# One line per native: address (8 hex digits), name (empty if unknown), result
+# type, parameter types (comma separated). Hand-written fields win over the
+# inferred ones; "?" marks a weak guess, as on the website.
 
 import argparse
 import json

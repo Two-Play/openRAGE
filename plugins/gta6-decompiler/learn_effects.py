@@ -1,20 +1,18 @@
 #!/usr/bin/env python3
-"""
-Learn the stack effects of instructions the decompiler does not know.
+"""Learn the stack effects of instructions the decompiler does not know."""
 
-They are learned from scripts extracted from your own copy of GTA VI, and
-written to effects.tsv:
-
-    python3 -I learn_effects.py ~/gta6-scripts
-
-Compiled code leaves the stack empty between statements. So in a stretch of
-code between jumps and labels that holds exactly one instruction of unknown
-effect, that instruction must make up for what the known ones leave: its net
-effect, and the depth before it (taken as what it takes). Kept are effects
-that at least 85 % of at least 30 such stretches (or 70 % of 200) agree on, by
-opcode and operands (`call_method 01 2a000000 00`) or, where all operands
-agree, by opcode alone. Only these numbers are written; nothing of the scripts.
-"""
+# They are learned from scripts extracted from your own copy of GTA VI, and
+# written to effects.tsv:
+#
+#     python3 -I learn_effects.py ~/gta6-scripts
+#
+# Compiled code leaves the stack empty between statements. So in a stretch of
+# code between jumps and labels that holds exactly one instruction of unknown
+# effect, that instruction must make up for what the known ones leave: its net
+# effect, and the depth before it (taken as what it takes). Kept are effects
+# that at least 85 % of at least 30 such stretches (or 70 % of 200) agree on, by
+# opcode and operands (`call_method 01 2a000000 00`) or, where all operands
+# agree, by opcode alone. Only these numbers are written; nothing of the scripts.
 
 import re
 import struct
@@ -217,12 +215,7 @@ def known_effect(n, o):
 
 
 def lone_unknown(block):
-    """
-    Find the one instruction of unknown effect in a stretch.
-
-    Returns ((opcode, operands), (net effect, depth before)), or None when the
-    stretch has none or more than one.
-    """
+    """Find the one instruction of unknown effect: ((opcode, operands), (net, depth before)), else None."""
     unknown, depth, before = None, 0, 0
     for _, op, o in block:
         n = NAMES[op]
@@ -272,12 +265,9 @@ def effect_rows(stats):
 
 
 def method_rows(stats):
-    """
-    Fallback rows for call_method: what it gives back, by its last operand.
-
-    It takes its first operand's slots; what it gives back follows its last
-    operand more often than not.
-    """
+    """Fallback rows for call_method: what it gives back, by its last operand."""
+    # It takes its first operand's slots; what it gives back follows its last
+    # operand more often than not.
     give = defaultdict(Counter)
     for (op, o), c in stats.items():
         if NAMES[op] != "call_method":
@@ -292,6 +282,8 @@ def method_rows(stats):
 
 def main():
     """Learn from the scripts in the folder given and write effects.tsv."""
+    if len(sys.argv) != 2 or not Path(sys.argv[1]).is_dir():
+        sys.exit("usage: python3 -I learn_effects.py <folder of extracted .#script files>")
     stats = collect(sys.argv[1])
     rows = effect_rows(stats) + method_rows(stats)
     head = "# learned stack effects: opcode, operands (hex, * = any), slots taken, slots put back\n"
