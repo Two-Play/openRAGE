@@ -41,6 +41,7 @@
 #![forbid(unsafe_code)]
 
 mod content;
+mod filter;
 mod gta6;
 mod schema;
 mod search;
@@ -51,6 +52,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 pub use content::{content_for, node_text, snippet};
+pub use filter::{MatchScope, Query, SearchFilter, parse_size};
 pub use search::{Hit, HitReason, LANGUAGES, SearchResults, language_of, parse_hash};
 pub use update::{Progress, UpdateStats};
 

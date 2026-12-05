@@ -165,9 +165,10 @@ pub(crate) fn preview_source(
         (Location::Changes { .. }, _) => virtual_source(game_dir, item.vpath.clone().unwrap_or_default(), None, true),
         (Location::Search { query, .. }, _) => {
             let vpath = item.vpath.clone().unwrap_or_default();
-            let query = (item.info == legend::HIT_TEXT).then(|| match rage_index::parse_hash(query) {
+            let text = rage_index::Query::parse(query).text;
+            let query = (item.info == legend::HIT_TEXT).then(|| match rage_index::parse_hash(&text) {
                 Some(h) => format!("0x{h:08X}"),
-                None => query.clone(),
+                None => text,
             });
             virtual_source(game_dir, vpath, query, overlay)
         }

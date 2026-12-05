@@ -54,12 +54,17 @@ pub(crate) fn cmd_search(
     let started = Instant::now();
     let results = index.search(query, limit, lang)?;
     let elapsed = started.elapsed();
-    let needle = results.hash.map(|h| format!("0x{h:08X}")).unwrap_or_else(|| query.to_owned());
+    let needle = results.hash.map(|h| format!("0x{h:08X}")).unwrap_or_else(|| results.text.clone());
     if json() {
         print_search_json(game_dir, query, &results, &needle, keys);
         return Ok(());
     }
-    print_search_hash(query, &results);
+    if !results.text.is_empty() {
+        print_search_hash(&results.text, &results);
+    }
+    if !results.filter.is_empty() {
+        outln!("Filters: {}", results.filter.describe());
+    }
     print_search_hits(game_dir, &results, &needle, keys);
     eprintln!(
         "{} hits{} in {:.0} ms",
@@ -132,6 +137,8 @@ fn print_search_json(
         .collect();
     let value = serde_json::json!({
         "query": query,
+        "text": results.text,
+        "filters": results.filter.describe(),
         "query_hash": format!("0x{:08X}", results.query_hash),
         "hash": results.hash.map(|h| format!("0x{h:08X}")),
         "hash_strings": results.dictionary,
