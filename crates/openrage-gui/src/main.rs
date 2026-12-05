@@ -15,6 +15,7 @@ mod badges;
 mod batch_ui;
 mod browser;
 mod callbacks;
+mod container_window;
 mod debug;
 mod docs;
 mod drop_ui;
@@ -48,11 +49,13 @@ mod search_ui;
 mod settings_ui;
 mod setup_ui;
 mod sound_ui;
+mod sound_window;
 #[cfg(test)]
 mod startup_tests;
 mod stream;
 #[cfg(test)]
 mod test_env;
+mod texture_window;
 mod tools_ui;
 mod update_ui;
 mod util;
@@ -357,6 +360,9 @@ fn apply_settings(ui: &AppWindow) {
     with_app(|a| a.group_by = groups::GroupBy::from_setting(a.cfg.group_by.as_deref()));
     ui.set_group_by(with_app(|a| a.group_by.index()));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));
+    let own_windows = with_app(|a| a.cfg.own_windows.unwrap_or(true));
+    container_window::set_enabled(own_windows);
+    ui.set_own_windows(own_windows);
     ui.set_preview_visible(with_app(|a| a.cfg.preview_pane.unwrap_or(true)));
     ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     ui.set_x11_offered(backend::offers_x11());

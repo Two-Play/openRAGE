@@ -278,38 +278,44 @@ pub(crate) fn export_sounds(ui: &AppWindow) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title("Save WAV files to folder").pick_folder() else { return };
-        let mut jobs: Vec<(String, Result<rage_formats::awc::Pcm, String>)> = Vec::new();
-        if awc.stream_format.is_some() {
-            jobs.push((format!("{name}.wav"), awc.decode_stream().map_err(|e| e.to_string())));
-        } else {
-            let picked: Vec<usize> = match selected {
-                Some(i) => vec![i],
-                None => (0..awc.sounds.len()).collect(),
-            };
-            for i in picked {
-                let file = format!("{name}_{:08x}.wav", awc.sounds[i].id);
-                jobs.push((file, awc.decode_sound(i).map_err(|e| e.to_string())));
-            }
-        }
-        // Several sounds go into a subfolder named after the container, like OpenIV.
-        let dir = if jobs.len() > 1 { out.join(&name) } else { out };
-        let mut written = 0;
-        let mut problems = Vec::new();
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            problems.push(e.to_string());
-        }
-        for (file, pcm) in jobs {
-            match pcm.and_then(|p| std::fs::write(dir.join(&file), p.to_wav()).map_err(|e| e.to_string())) {
-                Ok(()) => written += 1,
-                Err(e) => problems.push(format!("{file}: {e}")),
-            }
-        }
-        let mut msg = format!("Saved {written} WAV file(s) to {}", dir.display());
-        if let Some(first) = problems.first() {
-            msg.push_str(&format!(" — {} problem(s), first: {first}", problems.len()));
-        }
+        let msg = write_sounds(&awc, selected, &out, &name);
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });
+}
+
+/// Writes the sounds of a container (or the one at `selected`) into `out` as WAV files and says how that went.
+/// Several sounds go into a subfolder named after the container, like OpenIV does.
+pub(crate) fn write_sounds(awc: &rage_formats::awc::Awc, selected: Option<usize>, out: &Path, name: &str) -> String {
+    let mut jobs: Vec<(String, Result<rage_formats::awc::Pcm, String>)> = Vec::new();
+    if awc.stream_format.is_some() {
+        jobs.push((format!("{name}.wav"), awc.decode_stream().map_err(|e| e.to_string())));
+    } else {
+        let picked: Vec<usize> = match selected {
+            Some(i) => vec![i],
+            None => (0..awc.sounds.len()).collect(),
+        };
+        for i in picked.into_iter().filter(|&i| i < awc.sounds.len()) {
+            let file = format!("{name}_{:08x}.wav", awc.sounds[i].id);
+            jobs.push((file, awc.decode_sound(i).map_err(|e| e.to_string())));
+        }
+    }
+    let dir = if jobs.len() > 1 { out.join(name) } else { out.to_path_buf() };
+    let mut written = 0;
+    let mut problems = Vec::new();
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        problems.push(e.to_string());
+    }
+    for (file, pcm) in jobs {
+        match pcm.and_then(|p| std::fs::write(dir.join(&file), p.to_wav()).map_err(|e| e.to_string())) {
+            Ok(()) => written += 1,
+            Err(e) => problems.push(format!("{file}: {e}")),
+        }
+    }
+    let mut msg = format!("Saved {written} WAV file(s) to {}", dir.display());
+    if let Some(first) = problems.first() {
+        msg.push_str(&format!(" — {} problem(s), first: {first}", problems.len()));
+    }
+    msg
 }
 
 #[cfg(test)]

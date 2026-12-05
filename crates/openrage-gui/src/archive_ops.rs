@@ -18,47 +18,56 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     std::thread::spawn(move || {
         let title = if png { "Save PNG to folder" } else { "Export DDS to folder" };
         let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
-        // Exporting a whole dictionary goes into its own subfolder, like OpenIV.
-        let (out, picked): (PathBuf, Vec<usize>) = if selected.is_empty() {
-            (out.join(&dict_name), (0..dict.textures.len()).collect())
-        } else {
-            (out, selected)
-        };
-        let mut written = 0;
-        let mut problems = Vec::new();
-        if let Err(e) = std::fs::create_dir_all(&out) {
-            problems.push(e.to_string());
-        }
-        for i in picked {
-            let t = &dict.textures[i];
-            let Some(name) = vfs::safe_relative_path(&t.name) else {
-                problems.push(format!("{}: unsafe name", t.name));
-                continue;
-            };
-            let result = if png {
-                match t.to_rgba() {
-                    Some(rgba) => {
-                        rage_formats::png(t.width, t.height, &rgba).map_err(|e| e.to_string()).and_then(|b| {
-                            std::fs::write(out.join(&name).with_extension("png"), b).map_err(|e| e.to_string())
-                        })
-                    }
-                    None => Err(format!("no PNG decoder for {}", t.format.name())),
-                }
-            } else {
-                std::fs::write(out.join(&name).with_extension("dds"), rage_formats::dds::to_dds(t))
-                    .map_err(|e| e.to_string())
-            };
-            match result {
-                Ok(()) => written += 1,
-                Err(e) => problems.push(format!("{}: {e}", t.name)),
-            }
-        }
-        let mut msg = format!("Exported {written} texture(s) to {}", out.display());
-        if let Some(first) = problems.first() {
-            msg.push_str(&format!(" — {} problem(s), first: {first}", problems.len()));
-        }
+        let msg = write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png);
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });
+}
+
+/// Writes textures of a dictionary into `out` as DDS or PNG files and says how that went. Without `picked`,
+/// all of them go into a subfolder named after the dictionary, like OpenIV does.
+pub(crate) fn write_textures(
+    dict: &rage_formats::ytd::TextureDictionary,
+    picked: Option<&[usize]>,
+    out: &Path,
+    dict_name: &str,
+    png: bool,
+) -> String {
+    let (out, picked): (PathBuf, Vec<usize>) = match picked {
+        Some(picked) => (out.to_path_buf(), picked.to_vec()),
+        None => (out.join(dict_name), (0..dict.textures.len()).collect()),
+    };
+    let mut written = 0;
+    let mut problems = Vec::new();
+    if let Err(e) = std::fs::create_dir_all(&out) {
+        problems.push(e.to_string());
+    }
+    for i in picked {
+        let Some(t) = dict.textures.get(i) else { continue };
+        let Some(name) = vfs::safe_relative_path(&t.name) else {
+            problems.push(format!("{}: unsafe name", t.name));
+            continue;
+        };
+        let result = if png {
+            match t.to_rgba() {
+                Some(rgba) => rage_formats::png(t.width, t.height, &rgba)
+                    .map_err(|e| e.to_string())
+                    .and_then(|b| std::fs::write(out.join(&name).with_extension("png"), b).map_err(|e| e.to_string())),
+                None => Err(format!("no PNG decoder for {}", t.format.name())),
+            }
+        } else {
+            std::fs::write(out.join(&name).with_extension("dds"), rage_formats::dds::to_dds(t))
+                .map_err(|e| e.to_string())
+        };
+        match result {
+            Ok(()) => written += 1,
+            Err(e) => problems.push(format!("{}: {e}", t.name)),
+        }
+    }
+    let mut msg = format!("Exported {written} texture(s) to {}", out.display());
+    if let Some(first) = problems.first() {
+        msg.push_str(&format!(" — {} problem(s), first: {first}", problems.len()));
+    }
+    msg
 }
 
 // ---------------------------------------------------------------------------

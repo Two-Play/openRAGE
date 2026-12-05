@@ -168,6 +168,7 @@ fn select_row_if_other(ui: &AppWindow, i: i32) {
 /// Double click / Enter on a row.
 fn open_row(ui: &AppWindow, i: i32) {
     let handled = open_sound_row(ui, i)
+        || (container_window::enabled() && open_container_window_row(ui, i))
         || open_scene_row(ui, i)
         || open_document_row(ui, i)
         || open_video_row(ui, i)
@@ -178,6 +179,26 @@ fn open_row(ui: &AppWindow, i: i32) {
         return;
     }
     if let Some(p) = open_target(i) {
+        navigate(ui, &p, true);
+    }
+}
+
+/// A texture dictionary or audio container: in its own window.
+fn open_container_window_row(ui: &AppWindow, i: i32) -> bool {
+    let target = with_row(i, |listing, item| {
+        container_window::kind_of(item).map(|kind| (browser::join(&listing.vpath, &item.name), kind))
+    });
+    let Some((vpath, kind)) = target else { return false };
+    select_row_if_other(ui, i);
+    container_window::open(ui, &vpath, kind);
+    true
+}
+
+/// The context menu's other way to open a texture dictionary or audio container than a double-click's.
+fn open_other_way(ui: &AppWindow, i: i32) {
+    if !container_window::enabled() {
+        open_container_window_row(ui, i);
+    } else if let Some(p) = open_target(i) {
         navigate(ui, &p, true);
     }
 }
@@ -525,6 +546,7 @@ fn wire_settings(ui: &AppWindow) {
         }
         viewer::set_accent();
         player::set_accent();
+        container_window::set_accent();
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
@@ -542,6 +564,7 @@ fn wire_settings(ui: &AppWindow) {
         }
         viewer::set_accent();
         player::set_accent();
+        container_window::set_accent();
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
@@ -559,6 +582,7 @@ fn wire_settings(ui: &AppWindow) {
         }
         viewer::set_accent();
         player::set_accent();
+        container_window::set_accent();
         editor::set_accent();
         xmlview::set_accent();
         history::set_accent();
@@ -579,6 +603,7 @@ fn wire_settings(ui: &AppWindow) {
         with_ui(&w, save_settings);
         viewer::set_theme(mode);
         player::set_theme(mode);
+        container_window::set_theme(mode);
         editor::set_theme(mode);
         xmlview::set_theme(mode);
         history::set_theme(mode);
@@ -722,6 +747,16 @@ fn wire_mods(ui: &AppWindow) {
     ui.on_history_window_changed(move |on| {
         with_app(|a| a.cfg.history_window = Some(on));
         with_ui(&w, save_settings);
+    });
+    let w = ui.as_weak();
+    ui.on_own_windows_changed(move |on| {
+        with_app(|a| a.cfg.own_windows = Some(on));
+        container_window::set_enabled(on);
+        with_ui(&w, |ui| {
+            save_settings(ui);
+            // The context menu offers the other way.
+            refresh_files(ui, None);
+        });
     });
     let w = ui.as_weak();
     ui.on_preview_visible_changed(move |on| {
@@ -935,6 +970,7 @@ fn row_plugin_action(ui: &AppWindow, row: usize, index: usize) {
 fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
     match action {
         "open" => ui.invoke_file_open(row as i32),
+        "open-other" => open_other_way(ui, row as i32),
         "play" => player::open_selected(ui),
         "view" => open_viewer(ui),
         "edit" | "system" => row_edit_action(ui, row, action),
