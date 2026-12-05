@@ -53,25 +53,38 @@ fn block(d: &[u8], at: usize, len: usize) -> Result<&[u8], String> {
 impl Script {
     /// Reads a script from the bytes of a `.#script` file.
     pub fn parse(d: &[u8]) -> Result<Script, String> {
-        let sig = [u32_at(d, 0x18)?, u32_at(d, 0x1C)?, u32_at(d, 0x20)?];
-        if sig != SIGNATURE {
+        if [0x18, 0x1C, 0x20].map(|at| u32_at(d, at)) != SIGNATURE.map(Ok) {
             return Err("not a GTA VI script (.#script)".into());
         }
         let name_hash = u32_at(d, 0x10)?;
         let code = block(d, 0xE8, u32_at(d, 0xF8)? as usize)?.to_vec();
-        let count = u32_at(d, 0x140)? as usize;
-        let table = block(d, 0x148, count * IMPORT)?;
-        let mut imports: Vec<u32> = table.as_chunks::<IMPORT>().0.iter().map(|r| u32_at(r, 8).unwrap_or(0)).collect();
-        if imports.is_empty() {
-            imports.push(0);
-        }
-        imports[0] = name_hash; // the first record is empty: "itself"
-        let count = u32_at(d, 0xC8)? as usize;
-        let table = block(d, 0x100, count * ENTRY_POINT)?;
-        let entry_points =
-            table.as_chunks::<ENTRY_POINT>().0.iter().map(|r| (u32_at(r, 0).unwrap(), u32_at(r, 4).unwrap())).collect();
-        Ok(Script { name_hash, code, imports, entry_points })
+        Ok(Script { name_hash, code, imports: imports(d, name_hash)?, entry_points: entry_points(d)? })
     }
+}
+
+/// Name hashes of the scripts in the header's import list; the first record
+/// is empty and stands for the script itself.
+fn imports(d: &[u8], name_hash: u32) -> Result<Vec<u32>, String> {
+    let count = u32_at(d, 0x140)? as usize;
+    let table = block(d, 0x148, count * IMPORT)?;
+    let mut out: Vec<u32> = table.as_chunks::<IMPORT>().0.iter().map(|r| u32_at(r, 8).unwrap_or(0)).collect();
+    if out.is_empty() {
+        out.push(0);
+    }
+    out[0] = name_hash;
+    Ok(out)
+}
+
+/// (hash, code offset) of the entry points.
+fn entry_points(d: &[u8]) -> Result<Vec<(u32, u32)>, String> {
+    let count = u32_at(d, 0xC8)? as usize;
+    let table = block(d, 0x100, count * ENTRY_POINT)?;
+    Ok(table
+        .as_chunks::<ENTRY_POINT>()
+        .0
+        .iter()
+        .map(|r| (u32_at(r, 0).unwrap_or(0), u32_at(r, 4).unwrap_or(0)))
+        .collect())
 }
 
 /// Bytes of an operand of this kind.
