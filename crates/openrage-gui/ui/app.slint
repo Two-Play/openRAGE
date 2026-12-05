@@ -3498,26 +3498,33 @@ export component AppWindow inherits Window {
                     background: Theme.surface;
                     border-width: 1px;
                     border-color: Theme.border;
-                    VerticalLayout {
-                        padding: Theme.space-m;
-                        padding-top: Theme.space-s;
-                        padding-bottom: Theme.space-s;
-                        spacing: Theme.space-xs;
-                        for r in root.info-rows: HorizontalLayout {
-                            spacing: Theme.space-m;
-                            if r.key != "": Text {
-                                width: 120px;
-                                text: r.key;
-                                font-size: Theme.font-small;
-                                color: Theme.text-muted;
-                                overflow: elide;
-                                vertical-alignment: top;
-                            }
-                            InfoValue {
-                                horizontal-stretch: 1;
-                                text: r.value;
-                                color: r.key == "" ? Theme.text-muted : r.key == "Error" ? Theme.danger : Theme.text;
-                                font-size: r.key == "" ? Theme.font-small : Theme.font-body;
+                    // As tall as its rows, up to a fixed height (not one from the window's:
+                    // that depends on this layout); longer lists scroll.
+                    preferred-height: info-list.preferred-height;
+                    max-height: 360px;
+                    vertical-stretch: 0;
+                    ScrollView {
+                        info-list := VerticalLayout {
+                            padding: Theme.space-m;
+                            padding-top: Theme.space-s;
+                            padding-bottom: Theme.space-s;
+                            spacing: Theme.space-xs;
+                            for r in root.info-rows: HorizontalLayout {
+                                spacing: Theme.space-m;
+                                if r.key != "": Text {
+                                    width: 120px;
+                                    text: r.key;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                    vertical-alignment: top;
+                                }
+                                InfoValue {
+                                    horizontal-stretch: 1;
+                                    text: r.value;
+                                    color: r.key == "" ? Theme.text-muted : r.key == "Error" ? Theme.danger : Theme.text;
+                                    font-size: r.key == "" ? Theme.font-small : Theme.font-body;
+                                }
                             }
                         }
                     }
@@ -5766,8 +5773,12 @@ export component EditorWindow inherits Window {
     in-out property <bool> wrap: false;
     in property <bool> has-tabs;
     in-out property <bool> tabs-shown;
+    // Other ways to show the same file (e.g. a plugin's and OpenRAGE's own); empty for one.
+    in property <[string]> views;
+    in-out property <int> view;
 
     callback save();
+    callback pick-view(int);
     // Unlocking or locking edit mode (applies to the main window and all editors).
     callback set-edit-mode(bool);
     in-out property <bool> unlock-visible;
@@ -5824,6 +5835,12 @@ export component EditorWindow inherits Window {
                             overflow: elide;
                             color: Theme.text-muted;
                         }
+                    }
+                    if root.views.length > 1: ComboBox {
+                        width: 220px;
+                        model: root.views;
+                        current-index <=> root.view;
+                        selected => { root.pick-view(root.view); }
                     }
                     if root.has-tabs: Button {
                         text: root.tabs-shown ? @tr("Hide tabs") : @tr("Show tabs");

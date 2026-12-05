@@ -29,12 +29,16 @@ pub(crate) fn read_vpath(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys
 /// Opens the list of what a GTA VI file holds (motions, rigs, particle rules, a script's sizes, …)
 /// in a window of its own, with every list in full. `false` if the file is not of such a kind.
 pub(crate) fn open_contents_list(ui: &AppWindow, vpath: &str) -> bool {
-    let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
-    let Some(game_dir) = game_dir else { return false };
-    let Ok((Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(&game_dir, vpath, keys) else { return false };
-    let Some(text) = openrage_app::gta6::facts::report(&rpf, i, &vpath.to_ascii_lowercase()) else { return false };
+    let Some(text) = contents_text(vpath) else { return false };
     editor::open(ui, editor::Document::listing(vpath.to_owned(), text));
     true
+}
+
+/// The list of what a GTA VI file holds, as text; `None` if the file is not of such a kind.
+pub(crate) fn contents_text(vpath: &str) -> Option<String> {
+    let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
+    let Ok((Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(&game_dir?, vpath, keys) else { return None };
+    openrage_app::gta6::facts::report(&rpf, i, &vpath.to_ascii_lowercase())
 }
 
 /// Reads a Red Dead Redemption 2 text table (`.yldb`) as text.
