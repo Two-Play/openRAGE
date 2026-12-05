@@ -46,7 +46,10 @@ fn create(ui: &AppWindow) -> Option<SearchWindow> {
     let (main, own) = (ui.as_weak(), win.as_weak());
     win.on_search(move |text| {
         if let (Some(ui), Some(win)) = (main.upgrade(), own.upgrade()) {
-            run(&ui, &win, text.trim());
+            match with_filters(&win, &text) {
+                Ok(query) => run(&ui, &win, &query),
+                Err(e) => show(&win, text.trim(), Err(e), 0),
+            }
         }
     });
     let main = ui.as_weak();
@@ -60,6 +63,74 @@ fn create(ui: &AppWindow) -> Option<SearchWindow> {
     });
     WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
     Some(win)
+}
+
+/// The query with the window's filters added as operators (`ext:ydr in:x64e.rpf …`), or what is wrong with them.
+fn with_filters(win: &SearchWindow, text: &str) -> Result<String, String> {
+    let filters = Filters {
+        ext: win.get_filter_ext().into(),
+        within: win.get_filter_in().into(),
+        kind: win.get_filter_kind(),
+        scope: win.get_filter_match(),
+        min_size: win.get_filter_min_size().into(),
+        max_size: win.get_filter_max_size().into(),
+    };
+    filters.query(text)
+}
+
+/// The filters of the window, as typed.
+#[derive(Default)]
+struct Filters {
+    ext: String,
+    within: String,
+    kind: i32,
+    scope: i32,
+    min_size: String,
+    max_size: String,
+}
+
+impl Filters {
+    /// The text followed by the filters as operators.
+    fn query(&self, text: &str) -> Result<String, String> {
+        let mut parts: Vec<String> = text.split_whitespace().map(str::to_owned).collect();
+        list_operator(&mut parts, "ext", &self.ext);
+        list_operator(&mut parts, "in", &self.within);
+        if let Some(kind) =
+            ["", "file", "resource", "archive", "folder"].get(self.kind as usize).filter(|k| !k.is_empty())
+        {
+            parts.push(format!("kind:{kind}"));
+        }
+        if let Some(scope) = ["", "name", "hash", "text"].get(self.scope as usize).filter(|s| !s.is_empty()) {
+            parts.push(format!("only:{scope}"));
+        }
+        let size = |s: &str| -> Result<Option<String>, String> {
+            let s = s.trim().replace(' ', "");
+            if s.is_empty() {
+                return Ok(None);
+            }
+            rage_index::parse_size(&s)
+                .map(|_| Some(s.clone()))
+                .ok_or_else(|| format!("\"{s}\" is no size (try 500, 10kb, 1.5mb)"))
+        };
+        match (size(&self.min_size)?, size(&self.max_size)?) {
+            (None, None) => {}
+            (min, max) => parts.push(format!("size:{}..{}", min.unwrap_or_default(), max.unwrap_or_default())),
+        }
+        Ok(parts.join(" "))
+    }
+}
+
+/// `key:a,b` for the values of a list, and `-key:c,d` for those led by `-`.
+fn list_operator(parts: &mut Vec<String>, key: &str, list: &str) {
+    let values = list.split([',', ' ', ';']).map(str::trim).filter(|v| !v.is_empty() && *v != "-");
+    let (not, yes): (Vec<&str>, Vec<&str>) = values.partition(|v| v.starts_with('-'));
+    if !yes.is_empty() {
+        parts.push(format!("{key}:{}", yes.join(",")));
+    }
+    if !not.is_empty() {
+        let not: Vec<&str> = not.iter().map(|v| &v[1..]).collect();
+        parts.push(format!("-{key}:{}", not.join(",")));
+    }
 }
 
 /// Starts a search; its hits replace those on show when it is done.

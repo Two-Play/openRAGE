@@ -9148,6 +9148,21 @@ export component SearchWindow inherits Window {
     in property <string> shown;
     in-out property <int> selected: -1;
 
+    // Advanced search: the filters, folded away until wanted. Lists are split at commas or spaces, a
+    // leading "-" leaves out what matches.
+    in-out property <bool> show-filters;
+    in-out property <string> filter-ext;
+    in-out property <string> filter-in;
+    // 0 any, 1 file, 2 resource, 3 archive, 4 folder.
+    in-out property <int> filter-kind;
+    // 0 names, hashes and text, 1 names, 2 hashes, 3 text.
+    in-out property <int> filter-match;
+    in-out property <string> filter-min-size;
+    in-out property <string> filter-max-size;
+    out property <int> filter-count: (root.filter-ext != "" ? 1 : 0) + (root.filter-in != "" ? 1 : 0)
+        + (root.filter-kind != 0 ? 1 : 0) + (root.filter-match != 0 ? 1 : 0)
+        + (root.filter-min-size != "" || root.filter-max-size != "" ? 1 : 0);
+
     callback search(string);
     callback open-hit(int);
     callback show-in-main();
@@ -9209,12 +9224,105 @@ export component SearchWindow inherits Window {
                             icon: @image-url("icons/search.svg");
                             colorize-icon: true;
                             primary: true;
-                            enabled: !root.busy && root.query != "";
+                            enabled: !root.busy && (root.query != "" || root.filter-count > 0);
                             clicked => { root.search(root.query); }
+                        }
+                        Button {
+                            text: root.filter-count > 0 ? @tr("Filters ({})", root.filter-count) : @tr("Filters");
+                            icon: root.show-filters ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+                            colorize-icon: true;
+                            checkable: true;
+                            checked <=> root.show-filters;
+                            accessible-label: @tr("Advanced search filters");
+                        }
+                    }
+                    if root.show-filters: GridLayout {
+                        spacing: Theme.space-s;
+                        Row {
+                            Text {
+                                text: @tr("Extensions");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            LineEdit {
+                                text <=> root.filter-ext;
+                                placeholder-text: @tr("ydr, ytd, -xml");
+                                accessible-label: @tr("File extensions");
+                                accepted => { root.search(root.query); }
+                            }
+                            Text {
+                                text: @tr("In");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            LineEdit {
+                                text <=> root.filter-in;
+                                placeholder-text: @tr("x64e.rpf, levels/gta5, -mods");
+                                accessible-label: @tr("In archive or folder");
+                                accepted => { root.search(root.query); }
+                            }
+                        }
+                        Row {
+                            Text {
+                                text: @tr("Kind");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            ComboBox {
+                                model: [@tr("Any"), @tr("File"), @tr("Resource"), @tr("Archive"), @tr("Folder")];
+                                current-index <=> root.filter-kind;
+                            }
+                            Text {
+                                text: @tr("Match");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            ComboBox {
+                                model: [@tr("Names, hashes and text"), @tr("Names only"), @tr("Name hashes only"), @tr("Text only")];
+                                current-index <=> root.filter-match;
+                            }
+                        }
+                        Row {
+                            Text {
+                                text: @tr("Size");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.space-s;
+                                LineEdit {
+                                    text <=> root.filter-min-size;
+                                    placeholder-text: @tr("from, e.g. 10kb");
+                                    accessible-label: @tr("Smallest size");
+                                    accepted => { root.search(root.query); }
+                                }
+                                LineEdit {
+                                    text <=> root.filter-max-size;
+                                    placeholder-text: @tr("to, e.g. 2mb");
+                                    accessible-label: @tr("Largest size");
+                                    accepted => { root.search(root.query); }
+                                }
+                            }
+                            Rectangle {}
+                            HorizontalLayout {
+                                alignment: end;
+                                Button {
+                                    text: @tr("Clear filters");
+                                    enabled: root.filter-count > 0;
+                                    clicked => {
+                                        root.filter-ext = "";
+                                        root.filter-in = "";
+                                        root.filter-kind = 0;
+                                        root.filter-match = 0;
+                                        root.filter-min-size = "";
+                                        root.filter-max-size = "";
+                                    }
+                                }
+                            }
                         }
                     }
                     Text {
-                        text: root.summary != "" ? root.summary : @tr("Looks in every archive of the game: file names, hashes such as 0xB779A091, and text.");
+                        text: root.summary != "" ? root.summary : @tr("Looks in every archive of the game: file names, hashes such as 0xB779A091, and text. Filters, or operators such as ext:ydr in:x64e.rpf kind:resource only:name size:>1mb, narrow it down.");
                         font-size: Theme.font-small;
                         wrap: word-wrap;
                         color: root.failed ? Theme.danger : Theme.text-muted;
@@ -9294,7 +9402,7 @@ export component SearchWindow inherits Window {
                         horizontal-alignment: center;
                         wrap: word-wrap;
                         color: Theme.text-faint;
-                        text: root.shown == "" ? @tr("Type a name, a part of one, a hash or some text and press Enter.") : @tr("Try another term or a hash such as 0xB779A091.");
+                        text: root.shown == "" ? @tr("Type a name, a part of one, a hash or some text and press Enter.") : @tr("Try another term, a hash such as 0xB779A091, or fewer filters.");
                     }
                 }
             }

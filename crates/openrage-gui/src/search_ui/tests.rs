@@ -89,3 +89,42 @@ fn a_hit_is_shown_in_its_folder_in_the_main_window() {
     assert_eq!(win.get_theme_mode(), 1);
     win.invoke_close_window();
 }
+
+#[test]
+fn the_filters_become_operators_of_the_query() {
+    let none = Filters::default();
+    assert_eq!(none.query(" adder ").as_deref(), Ok("adder"));
+    let all = Filters {
+        ext: ".ydr, ytd -xml".into(),
+        within: "x64e.rpf;-mods".into(),
+        kind: 2,
+        scope: 1,
+        min_size: "10 kb".into(),
+        max_size: String::new(),
+    };
+    assert_eq!(
+        all.query("adder").as_deref(),
+        Ok("adder ext:.ydr,ytd -ext:xml in:x64e.rpf -in:mods kind:resource only:name size:10kb..")
+    );
+    let q = rage_index::Query::parse(&all.query("adder").unwrap());
+    assert_eq!(
+        (q.text.as_str(), q.filter.exts.clone(), q.filter.min_size),
+        ("adder", vec!["ydr".to_owned(), "ytd".to_owned()], Some(10 << 10))
+    );
+    let bad = Filters { max_size: "lots".into(), ..Filters::default() };
+    assert!(bad.query("adder").unwrap_err().contains("\"lots\""));
+}
+
+#[test]
+fn the_search_window_counts_its_filters() {
+    install_app(None);
+    let ui = headless();
+    open(&ui, "");
+    let win = window().expect("the search window");
+    assert_eq!(win.get_filter_count(), 0);
+    win.set_filter_ext("ydr".into());
+    win.set_filter_kind(1);
+    win.set_filter_max_size("1mb".into());
+    assert_eq!(win.get_filter_count(), 3);
+    assert_eq!(with_filters(&win, "adder").as_deref(), Ok("adder ext:ydr kind:file size:..1mb"));
+}

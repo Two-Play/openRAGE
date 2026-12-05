@@ -488,6 +488,15 @@ pub(crate) enum Command {
     /// Build or update the search index (only changed archives are re-read).
     Index,
     /// Search the index: names, hashes (`0xB779A091`, decimal) and file contents.
+    ///
+    /// Operators narrow the hits down, and may stand alone:
+    ///   ext:ydr,ytd        the name ends in one of these extensions
+    ///   in:x64e.rpf        the path has a part starting with this (in:levels/gta5)
+    ///   kind:resource      file, resource, archive or folder
+    ///   only:name          only name, hash or text hits
+    ///   size:>1mb          >, >=, <, <=, a range 10kb..2mb, or an exact size
+    /// ext:, in: and kind: can be negated: -ext:xml, -in:mods.
+    #[command(verbatim_doc_comment)]
     Search {
         query: String,
         /// Maximum number of hits.
