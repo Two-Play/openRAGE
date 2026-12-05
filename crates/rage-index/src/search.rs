@@ -6,7 +6,7 @@ use rage_core::hash::joaat;
 use rusqlite::params;
 
 use crate::content::hashed_names;
-use crate::{EntryTag, Index, IndexError};
+use crate::{EntryTag, Index, IndexError, MatchScope, Query, SearchFilter};
 
 /// Why an entry matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,6 +40,10 @@ pub struct Hit {
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchResults {
+    /// The text searched for: the query without its operators.
+    pub text: String,
+    /// The filters the query's operators set.
+    pub filter: SearchFilter,
     /// joaat of the query text, shown so users can look up names quickly.
     pub query_hash: u32,
     /// The query, if it was a hash (`0x…` or a decimal, possibly negative).
@@ -131,6 +135,9 @@ struct Collector<'a> {
     /// How many rows to ask the database for: one more than `limit`.
     fetch: i64,
     language: Option<&'a str>,
+    /// The query's filters as SQL conditions on `entries e`.
+    filter: String,
+    scope: MatchScope,
     seen: HashSet<String>,
     results: SearchResults,
 }
@@ -174,20 +181,52 @@ fn row_to_hit(reason: HitReason) -> impl Fn(&rusqlite::Row<'_>) -> rusqlite::Res
 impl Index {
     /// Searches names, hashes and text. Name and hash hits come first.
     ///
-    /// With `language`, text hits in localized files of other languages are skipped.
+    /// With `language`, text hits in localized files of other languages are skipped. Operators in the query
+    /// (`ext:ydr`, `in:x64e.rpf`, `kind:resource`, `only:name`, `size:>1mb`, see [`Query`]) narrow the hits
+    /// down; with operators alone, every entry that passes them is listed.
     pub fn search(&self, query: &str, limit: usize, language: Option<&str>) -> Result<SearchResults, IndexError> {
-        let query = query.trim();
-        let results = SearchResults { query_hash: joaat(query), hash: parse_hash(query), ..Default::default() };
-        if query.is_empty() {
+        let Query { text, filter } = Query::parse(query);
+        let query = text.trim();
+        let results = SearchResults {
+            text: query.to_owned(),
+            query_hash: joaat(query),
+            hash: parse_hash(query),
+            ..Default::default()
+        };
+        if query.is_empty() && filter.is_empty() {
             return Ok(results);
         }
         let hash = results.hash;
-        let mut collector = Collector { limit, fetch: limit as i64 + 1, language, seen: HashSet::new(), results };
+        let mut collector = Collector {
+            limit,
+            fetch: limit as i64 + 1,
+            language,
+            filter: filter.sql(),
+            scope: filter.scope,
+            seen: HashSet::new(),
+            results: SearchResults { filter, ..results },
+        };
         match hash {
+            _ if query.is_empty() => self.list_filtered(&mut collector)?,
             Some(hash) => self.search_hash(hash, &mut collector)?,
             None => self.search_words(query, &mut collector)?,
         }
         Ok(collector.results)
+    }
+
+    /// Every entry that passes the filters, when there is no text to search for.
+    fn list_filtered(&self, c: &mut Collector) -> Result<(), IndexError> {
+        if c.scope == MatchScope::Text {
+            return Ok(());
+        }
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT e.vpath, e.name, e.kind, e.size, e.inner_path, e.offset, e.stored_size FROM entries e
+             WHERE 1{} ORDER BY e.id LIMIT ?1",
+            c.filter
+        ))?;
+        let hits = stmt.query_map([c.fetch], row_to_hit(HitReason::Name))?.collect::<Result<_, _>>()?;
+        c.push(hits);
+        Ok(())
     }
 
     /// Hits for a query that is a hash: dictionary strings, names with that hash, and texts that contain it.
@@ -196,18 +235,19 @@ impl Index {
         let mut stmt =
             self.conn.prepare_cached("SELECT string FROM hashes WHERE hash = ?1 ORDER BY string LIMIT 50")?;
         c.results.dictionary = stmt.query_map([hash as i64], |r| r.get(0))?.collect::<Result<_, _>>()?;
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT vpath, name, kind, size, inner_path, offset, stored_size FROM entries WHERE name_hash = ?1 OR stem_hash = ?1 ORDER BY vpath LIMIT ?2",
-        )?;
-        let hits =
-            stmt.query_map(params![hash as i64, fetch], row_to_hit(HitReason::NameHash))?.collect::<Result<_, _>>()?;
-        c.push(hits);
+        if c.scope != MatchScope::Text {
+            c.push(self.search_name_hash(hash, c)?);
+        }
+        if !matches!(c.scope, MatchScope::All | MatchScope::Text) {
+            return Ok(());
+        }
         // GXT2 labels are indexed as `0xHASH text` lines, unknown names in
         // metadata as `hash_HASH`.
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT e.vpath, e.name, e.kind, e.size, e.inner_path, e.offset, e.stored_size FROM content JOIN entries e ON e.id = content.rowid
-                 WHERE content MATCH ?1 ORDER BY rank LIMIT ?2",
-        )?;
+                 WHERE content MATCH ?1{} ORDER BY rank LIMIT ?2",
+            c.filter
+        ))?;
         let hits: Vec<Hit> = stmt
             .query_map(
                 params![format!("\"0x{hash:08x}\" OR \"hash_{hash:08x}\""), fetch * 20],
@@ -220,8 +260,15 @@ impl Index {
 
     /// Hits for a query that is a name, a path or words of a text.
     fn search_words(&self, query: &str, c: &mut Collector) -> Result<(), IndexError> {
-        let mut names = self.search_names(query, c.fetch)?;
-        let texts = self.search_texts(query, c)?;
+        let mut names = match c.scope {
+            MatchScope::All | MatchScope::Names => self.search_names(query, c)?,
+            MatchScope::Hashes => self.search_name_hash(joaat(query), c)?,
+            MatchScope::Text => Vec::new(),
+        };
+        let texts = match c.scope {
+            MatchScope::All | MatchScope::Text => self.search_texts(query, c)?,
+            _ => Vec::new(),
+        };
         // Names come first, but leave room for some text hits: a common word
         // is in more names than are shown.
         let limit = c.limit;
@@ -236,17 +283,32 @@ impl Index {
         Ok(())
     }
 
-    fn search_names(&self, query: &str, fetch: i64) -> Result<Vec<Hit>, IndexError> {
-        let mut stmt = self.conn.prepare_cached(
-            "SELECT vpath, name, kind, size, inner_path, offset, stored_size FROM entries
-             WHERE name LIKE ?1 ESCAPE '\\' OR ?5 AND vpath LIKE ?1 ESCAPE '\\'
-                 OR name_hash = ?3 OR stem_hash = ?3         -- also where only the hash is known
+    /// Entries whose name, or name without extension, has the hash.
+    fn search_name_hash(&self, hash: u32, c: &Collector) -> Result<Vec<Hit>, IndexError> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT vpath, name, kind, size, inner_path, offset, stored_size FROM entries e
+             WHERE (name_hash = ?1 OR stem_hash = ?1){} ORDER BY vpath LIMIT ?2",
+            c.filter
+        ))?;
+        let hits = stmt
+            .query_map(params![hash as i64, c.fetch], row_to_hit(HitReason::NameHash))?
+            .collect::<Result<_, _>>()?;
+        Ok(hits)
+    }
+
+    fn search_names(&self, query: &str, c: &Collector) -> Result<Vec<Hit>, IndexError> {
+        let fetch = c.fetch;
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT vpath, name, kind, size, inner_path, offset, stored_size FROM entries e
+             WHERE (name LIKE ?1 ESCAPE '\\' OR ?5 AND vpath LIKE ?1 ESCAPE '\\'
+                 OR name_hash = ?3 OR stem_hash = ?3){}        -- also where only the hash is known
              ORDER BY CASE
                  WHEN name_hash = ?3 OR stem_hash = ?3 THEN 0   -- exact name or stem
                  WHEN name LIKE ?4 ESCAPE '\\' THEN 1          -- prefix
                  ELSE 2 END,
              length(name), vpath LIMIT ?2",
-        )?;
+            c.filter
+        ))?;
         let prefix = format!("{}%", like_pattern(query).trim_start_matches('%'));
         let path = query.contains(['/', '\\']);
         let pattern = like_pattern(&query.replace('\\', "/"));
@@ -261,10 +323,11 @@ impl Index {
         let Some(fts) = fts_query(query) else {
             return Ok(Vec::new());
         };
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT e.vpath, e.name, e.kind, e.size, e.inner_path, e.offset, e.stored_size FROM content JOIN entries e ON e.id = content.rowid
-                 WHERE content MATCH ?1 ORDER BY rank LIMIT ?2",
-        )?;
+                 WHERE content MATCH ?1{} ORDER BY rank LIMIT ?2",
+            c.filter
+        ))?;
         let mut texts: Vec<Hit> =
             stmt.query_map(params![fts, c.fetch * 20], row_to_hit(HitReason::Content))?.collect::<Result<_, _>>()?;
         texts.retain(|h| c.wanted_language(&h.vpath));
@@ -317,6 +380,50 @@ mod tests {
         assert_eq!(hits("cars/add"), ["a.rpf/cars/adder.#ft"]);
         assert_eq!(hits("cars\\add"), ["a.rpf/cars/adder.#ft"]);
         assert!(hits("cars").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn filters_narrow_the_hits_down() {
+        let dir = std::env::temp_dir().join(format!("openrage-index-filter-{}", std::process::id()));
+        let index = Index::open(&dir.join("index.sqlite")).unwrap();
+        let entries = [
+            ("x64e.rpf/levels/adder.ydr", 3, 2048),
+            ("x64e.rpf/levels/adder.ytd", 3, 10),
+            ("x64a.rpf/adder.xml", 2, 500),
+            ("mods/x64e.rpf/adder.ydr", 3, 4096),
+        ];
+        for (i, (vpath, kind, size)) in entries.into_iter().enumerate() {
+            let name = vpath.rsplit('/').next().unwrap();
+            let insert = "INSERT INTO entries(id, source, vpath, inner_path, name, kind, size, name_hash, stem_hash)
+                          VALUES(?1, 1, ?2, ?2, ?3, ?4, ?5, ?6, ?7)";
+            let stem = name.split('.').next().unwrap();
+            index
+                .conn
+                .execute(insert, params![i as i64, vpath, name, kind, size, joaat(name) as i64, joaat(stem) as i64])
+                .unwrap();
+        }
+        index.conn.execute("INSERT INTO content(rowid, body) VALUES(2, 'the adder handling')", []).unwrap();
+        let hits = |q: &str| -> Vec<String> {
+            let mut v: Vec<String> = index.search(q, 20, None).unwrap().hits.into_iter().map(|h| h.vpath).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(hits("adder ext:ydr -in:mods"), ["x64e.rpf/levels/adder.ydr"]);
+        assert_eq!(
+            hits("adder in:x64e.rpf"),
+            ["mods/x64e.rpf/adder.ydr", "x64e.rpf/levels/adder.ydr", "x64e.rpf/levels/adder.ytd"]
+        );
+        assert_eq!(hits("adder in:levels size:>1kb"), ["x64e.rpf/levels/adder.ydr"]);
+        assert_eq!(hits("adder kind:file"), ["x64a.rpf/adder.xml"]);
+        assert_eq!(hits("handling only:text"), ["x64a.rpf/adder.xml"]);
+        assert!(hits("handling only:name").is_empty());
+        assert_eq!(hits("adder only:hash").len(), 4);
+        assert_eq!(hits("0xB779A091 ext:xml"), ["x64a.rpf/adder.xml"]);
+        // Operators alone list what passes them.
+        assert_eq!(hits("ext:ydr,ytd size:<=2kb"), ["x64e.rpf/levels/adder.ydr", "x64e.rpf/levels/adder.ytd"]);
+        let results = index.search("adder ext:ydr", 20, None).unwrap();
+        assert_eq!((results.text.as_str(), results.filter.describe().as_str()), ("adder", "ext:ydr"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
