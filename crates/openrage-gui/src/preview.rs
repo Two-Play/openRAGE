@@ -240,8 +240,8 @@ fn selection_info(item: &Item) -> Meta {
     info
 }
 
-/// Clears what was showing: it belongs to the row before.
-fn reset_preview(ui: &AppWindow) {
+/// Clears what was showing: it belongs to the row (or folder) before.
+pub(crate) fn reset_preview(ui: &AppWindow) {
     ui.set_preview_loading(false);
     ui.set_preview_text(SharedString::new());
     ui.set_has_image(false);

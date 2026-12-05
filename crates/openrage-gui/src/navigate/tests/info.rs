@@ -195,6 +195,22 @@ fn the_folder_info_of_the_window_fills_the_panel_and_resets_the_preview() {
 }
 
 #[test]
+fn the_folder_info_stops_what_the_preview_played_and_drops_a_preview_still_on_its_way() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    with_app(|a| a.listing = Some(listed(&s, "common.rpf/data")));
+    ui.set_audio_mode(true);
+    ui.set_video_mode(true);
+    ui.set_suggest_title("old".into());
+    let before = with_app(|a| a.preview_generation.load(Ordering::SeqCst));
+    show_folder_info(&ui);
+    assert!(!ui.get_audio_mode() && !ui.get_video_mode());
+    assert_eq!(ui.get_suggest_title(), "");
+    assert!(with_app(|a| a.preview_generation.load(Ordering::SeqCst)) > before);
+}
+
+#[test]
 fn the_folder_info_without_a_listing_is_empty() {
     install_app(None);
     let ui = headless();
