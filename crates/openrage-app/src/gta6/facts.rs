@@ -295,7 +295,10 @@ fn identity_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, St
     ])
 }
 
-/// A GTA VI script (`.#script`): its sizes and the scripts it builds on.
+/// How many lines of a script's code the text of a file shows at most.
+const SCRIPT_LINES: usize = 200_000;
+
+/// A GTA VI script (`.#script`): its sizes, the scripts it builds on and its code.
 fn script_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, String> {
     let script = rage_formats::script6::parse(res).map_err(|e| e.to_string())?;
     let mut meta = vec![
@@ -307,14 +310,34 @@ fn script_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, Strin
         kv("Natives", script.natives),
         kv("Entry points", script.entry_points.len()),
     ];
-    // The first import is an empty record.
+    // The first import is an empty record: calls name the scripts built on from 1.
+    let imports = script.imports.iter().enumerate().filter(|(_, i)| i.name_hash != 0);
     let imports: Vec<String> =
-        script.imports.iter().filter(|i| i.name_hash != 0).map(|i| rage_formats::names::value(i.name_hash)).collect();
+        imports.map(|(n, i)| format!("script {}: {}", n + 1, rage_formats::names::value(i.name_hash))).collect();
     name_list(&mut meta, full, "Builds on scripts", &imports);
-    meta.push(note(
-        "The code of GTA VI scripts is not understood yet, so there is no disassembly and no list of texts.",
-    ));
+    let code = rage_formats::script6::code(res).map_err(|e| e.to_string())?;
+    script_code(&mut meta, code, if full { SCRIPT_LINES } else { 40 });
     Ok(meta)
+}
+
+/// The code of a script: how much there is, and its first `shown` lines.
+fn script_code(meta: &mut Meta, code: &[u8], shown: usize) {
+    let listing = rage_formats::script6::bytecode::listing(code, shown);
+    meta.push(kv("Functions", grouped(listing.functions)));
+    meta.push(kv("Instructions", grouped(listing.instructions)));
+    meta.push(kv("Code listing", ""));
+    meta.extend(listing.lines.iter().map(note));
+    let lines = listing.instructions + listing.functions;
+    if lines > listing.lines.len() {
+        meta.push(note(format!("… and {} more lines", grouped(lines - listing.lines.len()))));
+    }
+    if let Some(stop) = listing.stop {
+        meta.push(note(format!("The listing ends early: {stop}.")));
+    }
+    meta.push(note(
+        "Instructions named op_N are not understood yet, only their length. \
+         No texts are known: scripts hold no readable strings.",
+    ));
 }
 
 /// A GTA VI particle dictionary (`.#pt`): its rules by name.
@@ -342,4 +365,48 @@ fn motion_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, Strin
     }
     meta.push(note("Motions are listed, not played: what they hold besides their name and length is not known."));
     Ok(meta)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A script of one function, `enter 0 0` and `ret`, as the game stores it.
+    fn script() -> rage_resource::Resource {
+        let mut d = vec![0u8; 0x200];
+        for (at, word) in [(0x18usize, 0x6Fu32), (0x1C, 0xEADB_CE67), (0x20, 0x5936_CAB2), (0xF8, 13)] {
+            d[at..at + 4].copy_from_slice(&word.to_le_bytes());
+        }
+        d[0xE8..0xF0].copy_from_slice(&0x5000_0180u64.to_le_bytes());
+        d[0x180..0x185].copy_from_slice(&[0x37, 0xAB, 0x85, 0x50, 0x62]);
+        rage_resource::Resource { version: 0, system: d, graphics: Vec::new() }
+    }
+
+    fn value<'a>(meta: &'a Meta, name: &str) -> &'a str {
+        &meta.iter().find(|(n, _)| n == name).unwrap().1
+    }
+
+    #[test]
+    fn a_script_lists_its_code() {
+        let meta = script_facts(&script(), false).unwrap();
+        assert_eq!((value(&meta, "Format"), value(&meta, "Code")), ("Script (GTA VI)", "13B"));
+        assert_eq!((value(&meta, "Functions"), value(&meta, "Instructions")), ("1", "2"));
+        let notes: Vec<&str> = meta.iter().filter(|(n, _)| n.is_empty()).map(|(_, v)| v.as_str()).collect();
+        assert_eq!(notes[..3], ["func_000000:", "  000000  enter 0 0", "  000003  ret"]);
+        assert!(notes[3].starts_with("Instructions named op_N"));
+    }
+
+    #[test]
+    fn a_long_listing_is_cut_and_a_bad_one_says_why() {
+        let mut meta = Meta::new();
+        script_code(&mut meta, &script().system[0x180..0x18D], 1);
+        assert_eq!(meta[3..5], [note("func_000000:"), note("… and 2 more lines")]);
+        let mut meta = Meta::new();
+        script_code(&mut meta, &[0x50, 0x62, 0xFF, 0xFF, 0x01], 9);
+        assert_eq!(meta[5], note("The listing ends early: opcode 52459 at 000002 is not understood."));
+        assert!(
+            script_facts(&rage_resource::Resource { version: 0, system: vec![0; 0x200], graphics: Vec::new() }, true)
+                .is_err()
+        );
+    }
 }

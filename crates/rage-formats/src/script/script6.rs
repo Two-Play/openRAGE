@@ -17,19 +17,21 @@
 //!   `0x10`/`0x14`. The first is empty. Ids `0..entries` are the script's own
 //!   entries, each script built on follows with as many ids as it has entries.
 //!
-//! Found by looking at the files, all 746 of the game. Not known:
+//! Found by looking at the files, all 746 of the game. The code itself is
+//! read by [`bytecode`]. Not known:
 //!
-//! * the code. It is no known opcode set: instructions seem to start with two
-//!   bytes (`37 AB` at nearly every entry point) and small operands are
-//!   stored scrambled, so there is no disassembly;
 //! * strings. No file holds readable text, neither in code nor in data;
 //! * the natives' numbers: no two of the game's 146 093 are equal, so they
 //!   are scrambled per script and only counted;
-//! * what an entry is (function, type, variable) and the rest of its fields;
+//! * what an entry is (a type, it seems: the code makes objects of entries)
+//!   and the rest of its fields;
 //!   the counts of statics and globals; the header words `0x24`, `0xBC` (a
 //!   code offset or -1), `0x118`…`0x130`; the blocks at `0x08`, `0x60`,
 //!   `0x98`, `0xA0` and `0x170`; the extra tables of the five largest scripts
 //!   (`0x38`…`0x90`).
+
+pub mod bytecode;
+mod opcodes;
 
 use rage_resource::{Resource, ResourceError};
 
