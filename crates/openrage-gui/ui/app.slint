@@ -1779,6 +1779,8 @@ export component AppWindow inherits Window {
     // "gpl", "agpl" or "notice": shows that text in the licences tab.
     callback about-show(string);
     callback about-open-source();
+    // Opens the Matrix room in the browser.
+    callback join-matrix();
     callback texture-add();
     callback texture-remove();
     callback cancel-task();
@@ -2509,6 +2511,10 @@ export component AppWindow inherits Window {
                 activated => { root.open-log-folder(); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Join on Matrix…");
+                activated => { root.join-matrix(); }
+            }
             MenuItem {
                 title: @tr("About OpenRAGE");
                 activated => { root.about-open(); }
