@@ -462,7 +462,10 @@ fn front_window_snapshot(ui: &AppWindow) -> Result<slint::SharedPixelBuffer<slin
         _ if let Some(l) = legend::window().filter(|l| l.window().is_visible()) => l.window().take_snapshot(),
         _ if let Some(s) = search_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(s) = settings_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
-        _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => f.window().take_snapshot(),
+        _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => {
+            debug_click(f.window(), "OPENRAGE_WINDOW_CLICK");
+            f.window().take_snapshot()
+        }
         _ if let Some(p) = player::newest() => p.window().take_snapshot(),
         _ if let Some(x) = xmlview::newest() => debug_xml_snapshot(&x),
         (Some(v), ..) => {

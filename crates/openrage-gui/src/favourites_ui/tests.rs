@@ -233,6 +233,28 @@ fn nested_folders_show_as_a_tree_in_the_window_the_folder_dialog_and_the_menu() 
 }
 
 #[test]
+fn folders_of_the_window_fold_away_what_is_in_them() {
+    let s = Scratch::new("favourites-fold");
+    let ui = window(&s);
+    for (path, folder) in [("a", "Cars / Sports"), ("b", ""), ("c", "Cars"), ("d", "Maps")] {
+        add_by_action(&ui, Place::at(path), &format!("favourite:{folder}"));
+    }
+    open_window(&ui);
+    let win = super::window().expect("the favourites window");
+    let folded = |win: &FavouritesWindow| win.get_nodes().iter().filter(|n| n.folded).count();
+    win.invoke_folder_toggled("Cars / Sports".into());
+    assert_eq!(lines(win.get_nodes()), ["+Cars", "  +Sports", "  c", "+Maps", "  d", "b"]);
+    assert_eq!(folded(&win), 1);
+    toggle_folder(&ui, "Cars");
+    assert_eq!(lines(win.get_nodes()), ["+Cars", "+Maps", "  d", "b"]);
+    toggle_folder(&ui, "Cars");
+    toggle_folder(&ui, "Cars / Sports");
+    assert_eq!(lines(win.get_nodes()).len(), 7);
+    assert_eq!(folded(&win), 0);
+    win.invoke_close_window();
+}
+
+#[test]
 fn folders_are_renamed_moved_and_removed_in_the_window() {
     let s = Scratch::new("favourites-folders-edit");
     let ui = window(&s);
@@ -258,4 +280,12 @@ fn folders_are_renamed_moved_and_removed_in_the_window() {
     win.invoke_folder_remove("Autos".into(), false);
     assert_eq!(names(&ui), ["b|Fast|b", "c||c", "d||d"]);
     win.invoke_close_window();
+}
+
+#[test]
+fn the_import_starts_in_the_openiv_folder_of_the_open_game() {
+    let folder = |game| openiv_folder(Some(game));
+    assert_eq!((folder("GTA V"), folder("GTA V Enhanced")), (Some("Five"), Some("Five")));
+    assert_eq!((folder("GTA IV"), folder("RDR2"), folder("Max Payne 3")), (Some("IV"), Some("RDR3"), Some("Payne")));
+    assert_eq!((folder("GTA VI"), openiv_folder(None)), (None, None));
 }

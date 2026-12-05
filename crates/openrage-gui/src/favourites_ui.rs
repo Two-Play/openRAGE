@@ -10,6 +10,9 @@ thread_local! {
     static WINDOW: std::cell::RefCell<Option<FavouritesWindow>> = const { std::cell::RefCell::new(None) };
     /// The place waiting in the folder dialog (Add to favourites → Choose folder…).
     static PENDING: std::cell::RefCell<Option<Place>> = const { std::cell::RefCell::new(None) };
+    /// The folders folded away in the favourites window.
+    static FOLDED: std::cell::RefCell<std::collections::HashSet<String>> =
+        std::cell::RefCell::new(std::collections::HashSet::new());
 }
 
 /// How many of the folders used last the context menu offers.
@@ -55,6 +58,8 @@ fn create_window(ui: &AppWindow) -> Option<FavouritesWindow> {
     win.on_folder_edited(move |path, name, parent| with_ui(&main, |ui| edit_folder(ui, &path, &name, &parent)));
     let main = ui.as_weak();
     win.on_folder_remove(move |path, keep| with_ui(&main, |ui| remove_folder(ui, &path, keep)));
+    let main = ui.as_weak();
+    win.on_folder_toggled(move |path| with_ui(&main, |ui| toggle_folder(ui, &path)));
     WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
     Some(win)
 }
@@ -164,6 +169,28 @@ fn tree(rows: &[FavouriteRow]) -> Vec<FavouriteNode> {
     out
 }
 
+/// The lines of `nodes` still shown with the folders of `folded` folded away: what is in them goes, they stay
+/// (marked folded).
+fn unfolded(nodes: Vec<FavouriteNode>, folded: &std::collections::HashSet<String>) -> Vec<FavouriteNode> {
+    let hidden = |group: &str| folded.iter().any(|f| favourites::in_folder(group, f));
+    nodes
+        .into_iter()
+        .filter(|n| if n.index < 0 { !hidden(&n.parent) } else { !hidden(&n.group) })
+        .map(|n| FavouriteNode { folded: n.index < 0 && folded.contains(n.group.as_str()), ..n })
+        .collect()
+}
+
+/// Folds a folder of the favourites window away, or shows what is in it again.
+pub(crate) fn toggle_folder(ui: &AppWindow, folder: &str) {
+    FOLDED.with(|f| {
+        let mut f = f.borrow_mut();
+        if !f.remove(folder) {
+            f.insert(folder.to_owned());
+        }
+    });
+    show(ui);
+}
+
 /// The folders to save to: the top (the favourites themselves), then every folder beneath it.
 fn folder_tree(rows: &[FavouriteRow]) -> Vec<FavouriteNode> {
     let mut out = vec![FavouriteNode { depth: 0, index: -1, ..Default::default() }];
@@ -217,7 +244,7 @@ pub(crate) fn show(ui: &AppWindow) {
     let (top, groups) = menu(&rows);
     ui.set_favourite_recent(ModelRc::new(VecModel::from(recent_folders(&rows, RECENT))));
     ui.set_favourite_folders(ModelRc::new(VecModel::from(folder_tree(&rows))));
-    let nodes = tree(&rows);
+    let nodes = FOLDED.with(|f| unfolded(tree(&rows), &f.borrow()));
     if let Some(win) = window() {
         let picked = nodes.iter().find(|n| n.index >= 0 && n.index == win.get_favourite_picked());
         win.set_picked_first(picked.is_none_or(|n| n.first));
@@ -312,14 +339,27 @@ pub(crate) fn add_row(ui: &AppWindow, row: usize, action: &str) {
     }
 }
 
+/// The folder OpenIV keeps a game's favourites in (below `pc`), by the game's short name.
+fn openiv_folder(game: Option<&str>) -> Option<&'static str> {
+    match game? {
+        "GTA V" | "GTA V Enhanced" => Some("Five"),
+        "GTA IV" => Some("IV"),
+        "RDR2" => Some("RDR3"),
+        "Max Payne 3" => Some("Payne"),
+        _ => None,
+    }
+}
+
 /// Favourites → Import from OpenIV: asks for its `Favorites.xml` and saves the places in it.
 pub(crate) fn import(ui: &AppWindow) {
     let mut dialog =
         rfd::FileDialog::new().set_title("Import OpenIV's Favorites.xml").add_filter("Favorites", &["xml"]);
-    // Where OpenIV keeps the favourites of GTA V.
-    let openiv =
-        std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("New Technology Studio/OpenIV/pc/Five"));
-    if let Some(dir) = openiv.filter(|d| d.is_dir()) {
+    // Where OpenIV keeps the favourites of the open game, or of all its games if it is none OpenIV knows.
+    let game = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name));
+    let pc = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("New Technology Studio/OpenIV/pc"));
+    let openiv = pc
+        .and_then(|pc| [openiv_folder(game).map(|f| pc.join(f)), Some(pc)].into_iter().flatten().find(|d| d.is_dir()));
+    if let Some(dir) = openiv {
         dialog = dialog.set_directory(dir);
     }
     if let Some(file) = dialog.pick_file() {

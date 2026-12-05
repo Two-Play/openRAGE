@@ -181,7 +181,8 @@ fn show_listing(
             refresh_tree(ui, tree_idx);
             ui.set_location_title(with_app(|a| a.listing.as_ref().map(location_title)).unwrap_or_default().into());
             refresh_files(ui, select.as_deref());
-            if select.is_none() {
+            // The folder's own info, unless the place it was left for is selected (and previewed) in it.
+            if select.is_none() || ui.get_file_selected() < 0 {
                 show_folder_info(ui);
             }
             ui.set_status(SharedString::new());
@@ -518,32 +519,14 @@ enum Place {
 pub(crate) fn show_folder_info(ui: &AppWindow) {
     // Read before `with_app` below: it would borrow the app state twice.
     let overlay = overlay_name();
-    // A video does not go on without its picture.
-    if ui.get_preview_loading() || with_app(|a| a.video.is_some()) {
-        stop_preview_media(ui);
-    }
+    // Whatever the preview showed or was still loading goes: a picture, a model, a sound, a video.
+    with_app(|a| a.preview_generation.fetch_add(1, Ordering::SeqCst));
+    preview::reset_preview(ui);
     let info = with_app(|a| folder_info(a.listing.as_ref()?, overlay));
     let (title, path, meta, icon) =
         info.unwrap_or_else(|| (String::new(), String::new(), Meta::new(), ("folder", slint::Color::default())));
     ui.set_location_title(title.clone().into());
     set_info(ui, &title, &path, &meta, icon);
-    ui.set_preview_text(SharedString::new());
-    ui.set_has_image(false);
-    ui.set_model_mode(false);
-    ui.set_model_textures(0);
-    ui.set_preview_loading(false);
-}
-
-fn stop_preview_media(ui: &AppWindow) {
-    with_app(|a| a.preview_generation.fetch_add(1, Ordering::SeqCst));
-    ui.set_preview_loading(false);
-    stop_sound(ui);
-    ui.set_audio_mode(false);
-    ui.set_video_mode(false);
-    with_app(|a| {
-        a.sound = None;
-        a.video = None;
-    });
 }
 
 fn folder_info(l: &Listing, overlay: &str) -> Option<FolderInfo> {
