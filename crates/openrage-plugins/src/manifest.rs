@@ -402,7 +402,10 @@ fn check_extensions(exts: &[String], wildcard: bool) -> Result<()> {
         bail!("extensions is empty");
     }
     for e in exts {
-        let ok = (wildcard && e == "*") || (!e.is_empty() && e.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+        // GTA VI names files `.#script`, `.#ft`, ...: a `#` may lead.
+        let name = e.strip_prefix('#').unwrap_or(e);
+        let ok = (wildcard && e == "*")
+            || (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
         if !ok {
             bail!("extension {e:?}: give it without the dot, e.g. \"xyz\"");
         }

@@ -69,8 +69,12 @@ fn copying_into_the_game_folder_can_be_undone_as_one_step() {
     });
     assert_eq!(newest_change(&s).as_deref(), Some("Copied 1 file and 1 folder (3 files) to the game folder"));
     ui.invoke_undo();
-    wait_until("undo", || game_file(&s, "readme.txt").as_deref() == Some("loose"));
-    assert!(game_file(&s, "pack/a.txt").is_none() && game_file(&s, "pack/b.txt").is_none());
+    // Undo works off the UI thread: wait for all of it, not for its first file.
+    wait_until("undo", || {
+        game_file(&s, "readme.txt").as_deref() == Some("loose")
+            && game_file(&s, "pack/a.txt").is_none()
+            && game_file(&s, "pack/b.txt").is_none()
+    });
     assert_eq!(newest_change(&s), None, "one undo took the whole drop out");
 }
 

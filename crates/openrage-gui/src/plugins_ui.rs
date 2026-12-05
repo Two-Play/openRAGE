@@ -72,6 +72,22 @@ pub(crate) fn plugin_preview(
     Some(plugins::preview(id, game, vpath, &data))
 }
 
+/// What a plugin makes of the file at `vpath` (its preview text), as a
+/// document with OpenRAGE's own view to switch to, when a plugin previews
+/// files of this type by name (not with `*`). `None` if none does, or it made no text.
+pub(crate) fn plugin_document(vpath: &str) -> Option<editor::Document> {
+    let name = vpath.rsplit('/').next().unwrap_or(vpath);
+    let Some((id, true)) = plugins::previews(name) else { return None };
+    let game = plugins::GameContext { dir: with_app(|a| a.game_dir.clone()), keys: with_app(|a| a.keys.clone()) };
+    let text = plugin_preview(&id, true, &game, vpath).map(|p| p.text).filter(|t| !t.is_empty())?;
+    Some(editor::Document::plugin_view(vpath.to_owned(), text, &id, docs::contents_text(vpath)))
+}
+
+/// Opens [`plugin_document`] in a window; `false` if there is none.
+pub(crate) fn open_plugin_view(ui: &AppWindow, vpath: &str) -> bool {
+    plugin_document(vpath).map(|doc| editor::open(ui, doc)).is_some()
+}
+
 /// The file's bytes, unless it is too large to hand to a plugin.
 fn preview_bytes(node: Node) -> Option<Vec<u8>> {
     match node {

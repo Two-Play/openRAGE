@@ -10,6 +10,7 @@ How to write one: **[Writing plugins](https://openrage.dev/plugins/)**.
 | `examples/gxt2-patch/` | example: applies an OpenIV `.oxt` text file to a `.gxt2`, writing into the `mods` folder |
 | `examples/obj-tools/` | example: exports game models as OBJ with PNG textures (`load-model`), shows `.obj` in 3D, replaces an Enhanced `.ydr` with an OBJ (`build-model`) |
 | `examples/hex-tools/` | example: a tool with a window of its own (Tools menu): a number converter with RAGE hashes; plus a hex dump export |
+| `gta6-decompiler/` | GTA VI scripts (`.#script`) as C-like code: preview, and an export of whole archives |
 | `tests/probe/` | test plugin for the host's sandbox and limits (not shipped) |
 
 The interface itself is [`crates/openrage-plugins/wit/plugin.wit`](../crates/openrage-plugins/wit/plugin.wit).
