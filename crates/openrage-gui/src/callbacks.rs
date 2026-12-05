@@ -255,6 +255,13 @@ fn open_document_row(ui: &AppWindow, i: i32) -> bool {
         open_script_view(ui, vpath);
         return true;
     }
+    // A file a plugin previews by its type: what the plugin makes of it, in a window.
+    let previewed = row_vpath_if(i, |item| {
+        matches!(item.kind, ItemKind::File | ItemKind::Resource) && item.mark != Some(Mark::Removed)
+    });
+    if previewed.is_some_and(|vpath| plugins_ui::open_plugin_view(ui, &vpath)) {
+        return true;
+    }
     // GTA VI files that are shown as a list of what they hold.
     let listed = row_vpath_if(i, |item| {
         matches!(item.kind, ItemKind::File | ItemKind::Resource)

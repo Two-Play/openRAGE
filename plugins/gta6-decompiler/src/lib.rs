@@ -90,9 +90,8 @@ mod plugin {
             let natives = Natives::builtin();
             let out = decompile(&script, openrage_plugin_sdk::file_name(&vpath), &natives, &mut Folder::new(&vpath));
             let st = &out.stats;
+            // Functions and instructions are already counted by OpenRAGE itself.
             Ok(Preview::text(out.code)
-                .with("Functions", st.functions)
-                .with("Instructions", st.instructions)
                 .with("Natives called", st.natives.len())
                 .with("Not understood", st.opaque)
                 .with("Calls not resolved", st.unresolved_calls))

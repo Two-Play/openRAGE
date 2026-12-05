@@ -72,6 +72,21 @@ pub(crate) fn plugin_preview(
     Some(plugins::preview(id, game, vpath, &data))
 }
 
+/// Opens what a plugin makes of the file at `vpath` (its preview text) in a
+/// window, when a plugin previews files of this type by name (not with `*`).
+/// `false` if none does, or it made no text.
+pub(crate) fn open_plugin_view(ui: &AppWindow, vpath: &str) -> bool {
+    let name = vpath.rsplit('/').next().unwrap_or(vpath);
+    let Some((id, true)) = plugins::previews(name) else { return false };
+    let game = plugins::GameContext { dir: with_app(|a| a.game_dir.clone()), keys: with_app(|a| a.keys.clone()) };
+    let text = plugin_preview(&id, true, &game, vpath).map(|p| p.text).unwrap_or_default();
+    if text.is_empty() {
+        return false;
+    }
+    editor::open(ui, editor::Document::plugin_view(vpath.to_owned(), text, &id));
+    true
+}
+
 /// The file's bytes, unless it is too large to hand to a plugin.
 fn preview_bytes(node: Node) -> Option<Vec<u8>> {
     match node {

@@ -149,6 +149,16 @@ impl Document {
         }
     }
 
+    /// A read-only view of what a plugin made of a file (its preview text).
+    pub fn plugin_view(vpath: String, text: String, plugin: &str) -> Self {
+        let name = format!("{} ({plugin})", vpath.rsplit('/').next().unwrap_or(&vpath));
+        Self {
+            name,
+            locked_reason: format!("Made by the plugin {plugin}, for reading; the file itself is not text."),
+            ..Self::listing(vpath, text)
+        }
+    }
+
     /// A read-only view of a Red Dead Redemption 2 text table (`.yldb`).
     pub fn rdr2_text_table(vpath: String, text: String) -> Self {
         let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
