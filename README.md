@@ -112,9 +112,9 @@ The website has its own repository, [openRAGE-org/website](https://github.com/op
 
 ## Community
 
-Questions, ideas, or want to show what you made? Join us on **Matrix**: **[#openRAGE:nope.chat](https://matrix.to/#/#openRAGE:nope.chat)**
+Questions, ideas, or want to show what you made? Join us on **Fluxer**: **[fluxer.gg/qL80rPF3](https://fluxer.gg/qL80rPF3)**
 
-New to Matrix? Open the link and pick a client, for example [Element](https://element.io/download); creating an account is free.
+New to Fluxer? Open the link and create a free account.
 
 Found a bug or have a feature request? [Open an issue](https://github.com/Two-Play/openrage/issues/new/choose). Want to contribute code? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

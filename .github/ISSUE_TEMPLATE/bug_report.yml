@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report a bug!
-        For quick questions or help with the setup, the [Matrix room](https://matrix.to/#/#openRAGE:nope.chat) is often faster.
+        For quick questions or help with the setup, the [Fluxer community](https://fluxer.gg/qL80rPF3) is often faster.
 
         **Please do not attach game files, executables or encryption keys.** OpenRAGE takes them from your own copy of the game.
   - type: dropdown
