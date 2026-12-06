@@ -68,6 +68,11 @@ pub trait Source: Send {
     }
     /// Which levels of detail to show from the next round on.
     fn set_levels(&mut self, _levels: Levels) {}
+    /// Whether the decal shader of RDR2's wet mud means wet ground here
+    /// (GTA VI draws coloured dirt with it).
+    fn wet_tracks(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Default)]
@@ -157,8 +162,9 @@ struct Kept {
     best: bool,
 }
 
-/// How a model looks in a scene: with water, lamps and wet ground told from the rest.
-pub fn scene_look(preview: &ModelPreview) -> Look {
+/// How a model looks in a scene: with water, lamps and wet ground told from
+/// the rest; `wet_tracks` where the game's decals of wet mud mean that (RDR2).
+pub fn scene_look(preview: &ModelPreview, wet_tracks: bool) -> Look {
     let mut look = preview.loaded.default_look();
     let name = preview.name.to_ascii_lowercase();
     // GTA VI: boxes marking where water plants grow, which the game does not draw.
@@ -176,7 +182,7 @@ pub fn scene_look(preview: &ModelPreview) -> Look {
             l.tint = [0.45, 0.45, 0.44, 1.0];
         } else if shader.contains("emissive") {
             l.tint[3] = crate::gpu::LAMP;
-        } else if rage_formats::shaders::is_wetness(slot.name_hash) {
+        } else if wet_tracks && rage_formats::shaders::is_wetness(slot.name_hash) {
             l.tint[3] = crate::gpu::WET;
         }
     }
@@ -202,8 +208,8 @@ pub fn ready(loaded: Vec<Loaded>) -> Vec<(u32, Arc<ModelPreview>)> {
     keys.into_iter().zip(previews).collect()
 }
 
-fn kept(preview: Arc<ModelPreview>, far: bool) -> Kept {
-    Kept { look: scene_look(&preview), preview, drawn: 0, far, best: false }
+fn kept(preview: Arc<ModelPreview>, far: bool, wet_tracks: bool) -> Kept {
+    Kept { look: scene_look(&preview, wet_tracks), preview, drawn: 0, far, best: false }
 }
 
 /// GTA VI's whole map: its levels of detail, and the close objects of the map files near the camera.
@@ -249,6 +255,10 @@ impl Source for Whole {
     fn set_levels(&mut self, levels: Levels) {
         self.levels = levels;
     }
+
+    fn wet_tracks(&self) -> bool {
+        false
+    }
 }
 
 /// The models the thread keeps, and those it could not read.
@@ -270,7 +280,8 @@ struct Next {
 
 impl Worker {
     fn new(far: HashMap<u32, Arc<ModelPreview>>) -> Self {
-        let models = far.into_iter().map(|(m, p)| (m, kept(p, true))).collect();
+        // Only GTA VI keeps models from the start, and has no wet tracks.
+        let models = far.into_iter().map(|(m, p)| (m, kept(p, true, false))).collect();
         Self { models, failed: HashSet::new(), turn: 0 }
     }
 
@@ -405,7 +416,7 @@ fn load_models(
     let loaded = source.load(wanted);
     for (m, preview) in source.load_better(better) {
         if let Some(kept) = models.get_mut(&m) {
-            (kept.look, kept.preview, kept.best) = (scene_look(&preview), preview, true);
+            (kept.look, kept.preview, kept.best) = (scene_look(&preview, source.wet_tracks()), preview, true);
         }
     }
     // Those that could not be read again are not tried for ever.
@@ -417,7 +428,7 @@ fn load_models(
     failed.extend(wanted.iter().copied());
     for (m, preview) in loaded {
         failed.remove(&m);
-        models.insert(m, Kept { drawn: turn, ..kept(preview, false) });
+        models.insert(m, Kept { drawn: turn, ..kept(preview, false, source.wet_tracks()) });
     }
 }
 

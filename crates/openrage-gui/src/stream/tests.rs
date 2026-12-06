@@ -64,13 +64,13 @@ pub(super) fn at(x: f32, y: f32, z: f32) -> Mat4 {
 }
 
 fn kept_model(drawn: u64, far: bool, best: bool) -> Kept {
-    Kept { drawn, best, ..kept(plain_preview(), far) }
+    Kept { drawn, best, ..kept(plain_preview(), far, true) }
 }
 
 #[test]
 fn water_shaders_get_the_water_colour_and_mark() {
     let model = preview("pond", &[(WATER_SHADER, true)]);
-    let look = scene_look(&model);
+    let look = scene_look(&model, true);
     assert_eq!(look.materials[0].tint, [0.16, 0.3, 0.36, crate::gpu::WATER]);
     assert!(look.materials[0].visible);
 }
@@ -78,34 +78,42 @@ fn water_shaders_get_the_water_colour_and_mark() {
 #[test]
 fn an_untextured_material_of_a_model_named_water_is_water() {
     let model = preview("Harbour_WATER_01", &[(PLAIN_SHADER, false)]);
-    let look = scene_look(&model);
+    let look = scene_look(&model, true);
     assert_eq!(look.materials[0].tint, [0.16, 0.3, 0.36, crate::gpu::WATER]);
 }
 
 #[test]
 fn where_water_plants_grow_is_no_water_and_not_drawn() {
-    let look = scene_look(&preview("n03_w04_01_waterveg_slod", &[(PLAIN_SHADER, false)]));
+    let look = scene_look(&preview("n03_w04_01_waterveg_slod", &[(PLAIN_SHADER, false)]), true);
     assert!(!look.materials[0].visible);
     assert_ne!(look.materials[0].tint[3], crate::gpu::WATER);
 }
 
 #[test]
+fn the_decal_of_wet_mud_is_wetness_only_where_the_game_means_that() {
+    let mut model = preview("track", &[(DECAL_SHADER, true)]);
+    Arc::get_mut(&mut model).unwrap().loaded.materials[0].name_hash = 0xec8e_6107;
+    assert_eq!(scene_look(&model, true).materials[0].tint[3], crate::gpu::WET, "RDR2");
+    assert_ne!(scene_look(&model, false).materials[0].tint[3], crate::gpu::WET, "GTA VI's coloured dirt");
+}
+
+#[test]
 fn an_untextured_material_is_a_plain_grey() {
-    let look = scene_look(&plain_preview());
+    let look = scene_look(&plain_preview(), true);
     assert_eq!(look.materials[0].tint, [0.45, 0.45, 0.44, 1.0]);
     assert!(look.materials[0].visible);
 }
 
 #[test]
 fn an_untextured_decal_is_hidden() {
-    let look = scene_look(&preview("sign", &[(DECAL_SHADER, false)]));
+    let look = scene_look(&preview("sign", &[(DECAL_SHADER, false)]), true);
     assert!(!look.materials[0].visible);
     assert_eq!(look.materials[0].tint, [0.45, 0.45, 0.44, 1.0]);
 }
 
 #[test]
 fn a_textured_emissive_material_is_marked_as_a_lamp() {
-    let look = scene_look(&preview("lamp", &[(LAMP_SHADER, true), (WALL_SHADER, true)]));
+    let look = scene_look(&preview("lamp", &[(LAMP_SHADER, true), (WALL_SHADER, true)]), true);
     assert_eq!(look.materials[0].tint, [1.0, 1.0, 1.0, crate::gpu::LAMP]);
     assert_eq!(look.materials[1].tint, [1.0; 4]);
 }
@@ -121,10 +129,10 @@ fn only_places_closer_than_seventy_metres_are_near() {
 
 #[test]
 fn a_kept_model_starts_unseen_and_without_its_best_textures() {
-    let far = kept(plain_preview(), true);
+    let far = kept(plain_preview(), true, true);
     assert!(far.far && !far.best && far.drawn == 0);
     assert_eq!(far.look.materials[0].tint, [0.45, 0.45, 0.44, 1.0]);
-    assert!(!kept(plain_preview(), false).far);
+    assert!(!kept(plain_preview(), false, true).far);
 }
 
 #[test]

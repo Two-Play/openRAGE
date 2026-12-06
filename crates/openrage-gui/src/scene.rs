@@ -1506,7 +1506,8 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         .models
         .into_iter()
         .map(|(p, transforms)| {
-            let look = scene_look(&p);
+            // GTA VI's dirt decals are no wet tracks.
+            let look = scene_look(&p, scene.lod.is_none());
             (p, look, transforms)
         })
         .collect();

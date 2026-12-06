@@ -354,15 +354,26 @@ pub fn alpha_is_not_opacity(hash: u32) -> bool {
 }
 
 /// Shaders of what lies on other things and is blended over them (road
-/// markings, dirt, tracks): those named so, and RDR2's, whose names are not
-/// known.
+/// markings, dirt, tracks): those named so, and RDR2's and GTA VI's, whose
+/// names are not known.
 pub fn is_decal(hash: u32) -> bool {
-    const RDR2: [u32; 3] = [0xe0b4_c573, 0xd41d_dcc3, 0xec8e_6107];
-    RDR2.contains(&hash) || crate::names::value(hash).contains("decal")
+    const UNNAMED: [u32; 7] = [
+        // RDR2's, and GTA VI's too.
+        0xe0b4_c573,
+        0xd41d_dcc3,
+        0xec8e_6107,
+        // GTA VI's dust, rust and dirt over the ground: colour pictures whose alpha is the shape.
+        0x7074_6df0,
+        0x42c6_4b5e,
+        0x0b3c_a885,
+        0x5ee4_53cc,
+    ];
+    UNNAMED.contains(&hash) || crate::names::value(hash).contains("decal")
 }
 
 /// RDR2's decal of wet mud in wheel tracks: its colour texture is white,
-/// only its alpha says where the ground is wet (and darker).
+/// only its alpha says where the ground is wet (and darker). GTA VI uses the
+/// same shader for coloured dirt, which is not wetness.
 pub fn is_wetness(hash: u32) -> bool {
     hash == 0xec8e_6107
 }
@@ -380,6 +391,7 @@ mod tests {
     #[test]
     fn decals_are_known_by_their_name_or_as_those_of_rdr2() {
         assert!(is_decal(0xec8e_6107) && !is_decal(joaat("default")));
+        assert!(is_decal(0x7074_6df0) && is_decal(0x5ee4_53cc), "GTA VI's ground dirt");
         assert!(is_unseen(0xe5d7_af85) && !is_unseen(joaat("default")));
         assert!(is_wetness(0xec8e_6107) && is_decal(0xec8e_6107) && !is_wetness(0xe0b4_c573));
     }
