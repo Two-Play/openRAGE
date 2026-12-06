@@ -38,6 +38,7 @@ mod mods_ui;
 mod names_ui;
 mod navigate;
 mod openformats_ui;
+mod os_events;
 mod player;
 mod plugins;
 mod plugins_ui;
@@ -221,7 +222,7 @@ fn run() -> anyhow::Result<()> {
 
     apply_settings(&ui);
     wire_callbacks(&ui);
-    drop_ui::watch_os_drops(&ui);
+    os_events::watch(&ui);
 
     let progress_timer = start_progress_timer(&ui);
     refresh_games(&ui);
