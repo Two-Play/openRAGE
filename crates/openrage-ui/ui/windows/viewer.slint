@@ -1,0 +1,889 @@
+// The ViewerWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, CheckBox, LineEdit, ComboBox, ListView, Palette, Slider, TabWidget } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
+import { AxisGizmo, FormatIcon, InfoValue, ModelControls } from "../widgets.slint";
+
+// A line of the viewer's help page: a heading, or keys and what they do.
+export struct HelpRow {
+    keys: string,
+    text: string,
+    heading: bool,
+}
+
+export struct MaterialRow {
+    label: string,
+    visible: bool,
+    color: color,
+    paint: bool,
+    textured: bool,
+}
+
+// Separate window showing a model (orbit) or an image; opened by double-click.
+export component ViewerWindow inherits Window {
+    title: root.heading + " — OpenRAGE";
+    icon: @image-url("../logo.svg");
+    preferred-width: 1100px;
+    preferred-height: 760px;
+    min-width: 480px;
+    min-height: 360px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <string> heading;
+    in property <string> path;
+    in property <string> icon-name;
+    in property <color> tint;
+    in property <image> image;
+    in property <bool> model-mode;
+    in property <[GizmoAxis]> gizmo;
+    in property <[InfoRow]> rows;
+    in property <string> mono-font: "monospace";
+    in-out property <bool> show-info: true;
+    // First-person camera (WASD + mouse) instead of orbiting.
+    in property <bool> fly-mode;
+    // The floor grid (XY plane) and the X, Y and Z axes around the model.
+    in-out property <bool> show-grid: true;
+    callback grid-toggled(bool);
+    // How fast the camera flies.
+    in property <string> fly-speed;
+    in property <[PartRow]> parts;
+    in property <[MaterialRow]> materials;
+    // RDR2 peds: the outfits to choose from (empty for other models).
+    in property <[string]> outfits;
+    in-out property <int> outfit-index;
+    in property <string> outfit-status;
+    // Animation: whether the model can be animated, dictionaries found by the
+    // search, the opened dictionary's clips and the player state.
+    in property <bool> has-skeleton;
+    in property <[ClipRow]> anim-results;
+    in property <string> anim-dictionary;
+    in property <[ClipRow]> anim-clips;
+    in property <int> anim-clip: -1;
+    in property <bool> anim-playing;
+    in property <float> anim-position;
+    in property <string> anim-time;
+    in property <string> anim-status;
+    in-out property <int> anim-speed-index: 2;
+    in-out property <bool> anim-loop: true;
+    in-out property <int> panel-tab;
+    // Render options: the shaded model, the edges of its faces, its vertices, the collision model and the skeleton.
+    in-out property <bool> geometry: true;
+    in-out property <bool> edges;
+    in-out property <bool> points;
+    in-out property <bool> bounds;
+    in-out property <bool> skeleton;
+    callback options-changed();
+    // The model's level of detail (0 the most detailed) and loading the next one.
+    in property <int> lod-level;
+    callback lod-next();
+    // The help page, and hiding the buttons on the picture while H is held.
+    in-out property <bool> help-visible;
+    in-out property <bool> hud-hidden;
+    in property <[HelpRow]> help-rows;
+    // Numbers about the shown model (one line each).
+    in property <string> stats;
+    // Textures the user added, and what happened to the last one.
+    in property <[string]> added-textures;
+    in property <string> texture-status;
+    callback add-texture();
+    callback remove-texture(string);
+    callback ctrl-changed(bool);
+    property <int> editing-material: -1;
+    out property <length> area-width: area.width;
+    out property <length> area-height: area.height;
+
+    callback orbit(length, length);
+    callback zoom(float);
+    callback resized();
+    callback reset-view();
+    callback look-along(int);
+    callback export-gltf();
+    callback save-png();
+    callback close-viewer();
+    callback copy-path();
+    callback toggle-fly();
+    callback key-down(string, bool);
+    callback key-up(string, bool);
+    callback focus-lost();
+    callback part-toggled(int, bool);
+    callback all-parts(bool);
+    callback outfit-selected(int);
+    callback material-visible(int, bool);
+    callback material-color(int, color);
+    callback material-hex(int, string);
+    callback material-reset(int);
+    callback anim-search(string);
+    callback anim-open(int);
+    callback anim-select(int);
+    callback anim-toggle();
+    callback anim-seek(float);
+    callback anim-speed(int);
+
+    changed area-width => { root.resized(); }
+    changed area-height => { root.resized(); }
+    changed theme-mode => { root.apply-theme(); }
+    init => {
+        root.apply-theme();
+        scope.focus();
+    }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    scope := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) {
+                if (root.help-visible) {
+                    root.help-visible = false;
+                } else {
+                    root.close-viewer();
+                }
+            } else if (e.text == Key.F1) {
+                root.help-visible = !root.help-visible;
+            } else if (e.text == Key.F2 || e.text == "i" || e.text == "I") {
+                root.show-info = !root.show-info;
+            } else if (e.text == "h" || e.text == "H") {
+                root.hud-hidden = true;
+            } else {
+                root.ctrl-changed(e.modifiers.control);
+                root.key-down(e.text, e.modifiers.shift);
+            }
+            return accept;
+        }
+        key-released(e) => {
+            if (e.text == "h" || e.text == "H") {
+                root.hud-hidden = false;
+            }
+            root.ctrl-changed(e.modifiers.control);
+            root.key-up(e.text, e.modifiers.shift);
+            return accept;
+        }
+        changed has-focus => {
+            if (!self.has-focus) {
+                root.focus-lost();
+            }
+        }
+        VerticalLayout {
+            Rectangle {
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    padding-left: Theme.space-l;
+                    spacing: Theme.space-s;
+                    FormatIcon {
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        name: root.icon-name;
+                        tint: root.tint;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: root.heading;
+                            font-size: Theme.font-title;
+                            font-weight: 600;
+                            overflow: elide;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: root.path;
+                            font-family: root.mono-font;
+                            font-size: Theme.font-small;
+                            overflow: elide;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if root.model-mode: Button {
+                        text: @tr("Grid");
+                        checkable: true;
+                        checked: root.show-grid;
+                        clicked => {
+                            root.show-grid = self.checked;
+                            root.grid-toggled(self.checked);
+                            scope.focus();
+                        }
+                    }
+                    if root.model-mode: Button {
+                        text: @tr("Reset view");
+                        clicked => { root.reset-view(); }
+                    }
+                    if root.model-mode: Button {
+                        text: @tr("Export glTF…");
+                        icon: @image-url("../icons/export.svg");
+                        colorize-icon: true;
+                        clicked => { root.export-gltf(); }
+                    }
+                    if !root.model-mode: Button {
+                        text: @tr("Save PNG…");
+                        icon: @image-url("../icons/image.svg");
+                        colorize-icon: true;
+                        clicked => { root.save-png(); }
+                    }
+                    Button {
+                        text: @tr("Details (F2)");
+                        checkable: true;
+                        checked: root.show-info;
+                        clicked => {
+                            self.checked = root.show-info;
+                            root.show-info = !root.show-info;
+                            scope.focus();
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                area := Rectangle {
+                    horizontal-stretch: 1;
+                    background: Theme.surface-raised;
+                    clip: true;
+                    Image {
+                        x: Theme.space-l;
+                        y: Theme.space-l;
+                        width: parent.width - 2 * Theme.space-l;
+                        height: parent.height - 2 * Theme.space-l;
+                        source: root.image;
+                        image-fit: contain;
+                        image-rendering: root.model-mode ? smooth : pixelated;
+                        accessible-role: AccessibleRole.image;
+                        accessible-label: root.heading;
+                    }
+                    if root.model-mode: ModelControls {
+                        orbit(dx, dy) => { root.orbit(dx, dy); }
+                        zoom(d) => { root.zoom(d); }
+                        double-clicked => { root.reset-view(); }
+                        pressed-down => { scope.focus(); }
+                    }
+                    if root.model-mode && !root.hud-hidden: VerticalLayout {
+                        x: parent.width - self.width - Theme.space-m;
+                        y: Theme.space-m;
+                        width: 128px;
+                        height: self.preferred-height;
+                        spacing: Theme.space-xs;
+                        for o[i] in [
+                            { label: @tr("Help (F1)"), on: root.help-visible },
+                            { label: @tr("Camera (C)"), on: root.fly-mode },
+                            { label: @tr("Edges (T)"), on: root.edges },
+                            { label: @tr("Points (P)"), on: root.points },
+                            { label: @tr("Geometry (G)"), on: root.geometry },
+                            { label: @tr("Bounds (B)"), on: root.bounds },
+                            { label: @tr("Skeleton (K)"), on: root.skeleton },
+                            { label: @tr("Detail (L)"), on: root.lod-level > 0 },
+                        ]: Button {
+                            text: o.label;
+                            checkable: true;
+                            checked: o.on;
+                            enabled: i != 6 || root.has-skeleton;
+                            clicked => {
+                                self.checked = o.on;
+                                if (i == 0) {
+                                    root.help-visible = !root.help-visible;
+                                } else if (i == 1) {
+                                    root.toggle-fly();
+                                } else if (i == 2) {
+                                    root.edges = !root.edges;
+                                    root.options-changed();
+                                } else if (i == 3) {
+                                    root.points = !root.points;
+                                    root.options-changed();
+                                } else if (i == 4) {
+                                    root.geometry = !root.geometry;
+                                    root.options-changed();
+                                } else if (i == 5) {
+                                    root.bounds = !root.bounds;
+                                    root.options-changed();
+                                } else if (i == 6) {
+                                    root.skeleton = !root.skeleton;
+                                    root.options-changed();
+                                } else {
+                                    root.lod-next();
+                                }
+                                scope.focus();
+                            }
+                        }
+                    }
+                    if root.model-mode && !root.hud-hidden: Text {
+                        x: Theme.space-m;
+                        y: Theme.space-m;
+                        text: root.stats;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
+                    if root.model-mode && !root.hud-hidden: VerticalLayout {
+                        x: parent.width - self.width - 96px - 2 * Theme.space-m;
+                        y: parent.height - self.height - Theme.space-m;
+                        width: 220px;
+                        height: self.preferred-height;
+                        spacing: Theme.space-xs;
+                        alignment: end;
+                        Text {
+                            text: @tr("Added textures");
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                            horizontal-alignment: right;
+                        }
+                        for t in root.added-textures: HorizontalLayout {
+                            spacing: Theme.space-xs;
+                            alignment: end;
+                            Text {
+                                text: t;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            Button {
+                                text: "−";
+                                accessible-label: @tr("Remove {}", t);
+                                clicked => {
+                                    root.remove-texture(t);
+                                    scope.focus();
+                                }
+                            }
+                        }
+                        if root.texture-status != "": Text {
+                            text: root.texture-status;
+                            font-size: Theme.font-small;
+                            color: Theme.text-faint;
+                            wrap: word-wrap;
+                            horizontal-alignment: right;
+                        }
+                        Button {
+                            text: @tr("+ Add texture");
+                            clicked => {
+                                root.add-texture();
+                                scope.focus();
+                            }
+                        }
+                    }
+                    if root.model-mode && !root.hud-hidden: AxisGizmo {
+                        x: parent.width - self.width - Theme.space-m;
+                        y: parent.height - self.height - Theme.space-m;
+                        width: 96px;
+                        height: 96px;
+                        border-radius: 48px;
+                        axes: root.gizmo;
+                        pick(i) => { root.look-along(i); }
+                    }
+                    Text {
+                        x: Theme.space-m;
+                        y: parent.height - self.height - Theme.space-s;
+                        text: !root.model-mode ? @tr("Esc closes")
+                            : root.fly-mode ? @tr("{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · C orbits · F1 help · Esc closes", root.fly-speed)
+                            : @tr("Drag to rotate · scroll to zoom · C flies · R or double-click resets · F1 help · Esc closes");
+                        font-size: Theme.font-small;
+                        color: Theme.text-faint;
+                    }
+                    if root.help-visible: Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        background: Theme.background;
+                        TouchArea { }
+                        VerticalLayout {
+                            padding: Theme.space-l;
+                            spacing: Theme.space-m;
+                            HorizontalLayout {
+                                spacing: Theme.space-m;
+                                alignment: start;
+                                Button {
+                                    width: 90px;
+                                    text: @tr("‹ Back");
+                                    clicked => {
+                                        root.help-visible = false;
+                                        scope.focus();
+                                    }
+                                }
+                                Text {
+                                    text: @tr("Viewer help");
+                                    font-size: Theme.font-title;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    color: Theme.text;
+                                }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for r in root.help-rows: HorizontalLayout {
+                                    height: r.heading ? 40px : 26px;
+                                    spacing: Theme.space-l;
+                                    Text {
+                                        width: 160px;
+                                        text: r.keys;
+                                        font-family: root.mono-font;
+                                        vertical-alignment: center;
+                                        color: Theme.accent;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: r.text;
+                                        vertical-alignment: r.heading ? bottom : center;
+                                        font-weight: r.heading ? 600 : 400;
+                                        color: r.heading ? Theme.text : Theme.text-muted;
+                                    }
+                                }
+                            }
+                            Text {
+                                text: @tr("F1 or Esc closes this page.");
+                                font-size: Theme.font-small;
+                                color: Theme.text-faint;
+                            }
+                        }
+                    }
+                    // Last, so it is on top; left clicks and drags pass through to the controls.
+                    ContextMenuArea {
+                        Menu {
+                            if root.model-mode: MenuItem {
+                                title: @tr("Reset view");
+                                icon: @image-url("../icons/menu/expand.svg");
+                                activated => { root.reset-view(); }
+                            }
+                            if root.model-mode: MenuItem {
+                                title: @tr("View from the front");
+                                activated => { root.look-along(0); }
+                            }
+                            if root.model-mode: MenuItem {
+                                title: @tr("View from the side");
+                                activated => { root.look-along(1); }
+                            }
+                            if root.model-mode: MenuItem {
+                                title: @tr("View from above");
+                                activated => { root.look-along(2); }
+                            }
+                            if root.model-mode: MenuItem {
+                                title: root.show-grid ? @tr("Hide grid and axes") : @tr("Show grid and axes");
+                                activated => {
+                                    root.show-grid = !root.show-grid;
+                                    root.grid-toggled(root.show-grid);
+                                    scope.focus();
+                                }
+                            }
+                            if root.model-mode: MenuItem {
+                                title: root.fly-mode ? @tr("Orbit camera") : @tr("Fly camera");
+                                activated => {
+                                    root.toggle-fly();
+                                    scope.focus();
+                                }
+                            }
+                            if root.model-mode: MenuSeparator { }
+                            if root.model-mode: MenuItem {
+                                title: @tr("Export glTF…");
+                                icon: @image-url("../icons/menu/export.svg");
+                                activated => { root.export-gltf(); }
+                            }
+                            if !root.model-mode: MenuItem {
+                                title: @tr("Save PNG…");
+                                icon: @image-url("../icons/menu/image.svg");
+                                activated => { root.save-png(); }
+                            }
+                            MenuItem {
+                                title: root.show-info ? @tr("Hide details") : @tr("Show details");
+                                activated => { root.show-info = !root.show-info; }
+                            }
+                            MenuSeparator { }
+                            MenuItem {
+                                title: @tr("Copy path");
+                                icon: @image-url("../icons/menu/copy.svg");
+                                activated => { root.copy-path(); }
+                            }
+                            MenuItem {
+                                title: @tr("Close");
+                                activated => { root.close-viewer(); }
+                            }
+                        }
+                    }
+                }
+                if root.show-info: Rectangle {
+                    width: 1px;
+                    background: Theme.border;
+                }
+                if root.show-info: Rectangle {
+                    width: 320px;
+                    background: Theme.surface;
+                    TabWidget {
+                        current-index <=> root.panel-tab;
+                        Tab {
+                            title: @tr("Details");
+                            VerticalLayout {
+                                padding: Theme.space-l;
+                                spacing: Theme.space-s;
+                                alignment: start;
+                                for r in root.rows: HorizontalLayout {
+                                    spacing: Theme.space-m;
+                                    if r.key != "": Text {
+                                        width: 100px;
+                                        text: r.key;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                    InfoValue {
+                                        horizontal-stretch: 1;
+                                        text: r.value;
+                                        color: r.key == "" ? Theme.text-muted : Theme.text;
+                                        font-size: r.key == "" ? Theme.font-small : Theme.font-body;
+                                    }
+                                }
+                            }
+                        }
+                        Tab {
+                            title: @tr("Parts");
+                            VerticalLayout {
+                                padding: Theme.space-m;
+                                spacing: Theme.space-s;
+                                if root.outfits.length > 0: HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: @tr("Outfit");
+                                        vertical-alignment: center;
+                                        color: Theme.text-muted;
+                                    }
+                                    ComboBox {
+                                        horizontal-stretch: 1;
+                                        model: root.outfits;
+                                        current-index <=> root.outfit-index;
+                                        selected => { root.outfit-selected(self.current-index); }
+                                    }
+                                }
+                                if root.outfit-status != "": Text {
+                                    text: root.outfit-status;
+                                    wrap: word-wrap;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-muted;
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    alignment: end;
+                                    Button {
+                                        text: @tr("Show all");
+                                        clicked => { root.all-parts(true); }
+                                    }
+                                    Button {
+                                        text: @tr("Hide all");
+                                        clicked => { root.all-parts(false); }
+                                    }
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for p[i] in root.parts: Rectangle {
+                                        height: 30px;
+                                        border-radius: Theme.radius-s;
+                                        background: row-ta.has-hover ? Theme.hover : transparent;
+                                        row-ta := TouchArea {
+                                            clicked => { root.part-toggled(i, !p.visible); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: Theme.space-s + p.level * 22px;
+                                            padding-right: Theme.space-s;
+                                            spacing: Theme.space-s;
+                                            CheckBox {
+                                                checked: p.visible;
+                                                toggled => { root.part-toggled(i, self.checked); }
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: p.name;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                font-weight: p.count > 0 ? 600 : 400;
+                                                color: Theme.text;
+                                            }
+                                            if p.count > 0: Text {
+                                                text: p.count;
+                                                vertical-alignment: center;
+                                                font-size: Theme.font-small;
+                                                color: Theme.text-faint;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Tab {
+                            title: @tr("Materials");
+                            VerticalLayout {
+                                padding: Theme.space-m;
+                                spacing: Theme.space-s;
+                                Text {
+                                    text: @tr("Click a colour to paint a material; untick to hide it.");
+                                    wrap: word-wrap;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-muted;
+                                }
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for m[i] in root.materials: Rectangle {
+                                        height: 34px;
+                                        HorizontalLayout {
+                                            padding-left: Theme.space-s;
+                                            padding-right: Theme.space-s;
+                                            spacing: Theme.space-s;
+                                            CheckBox {
+                                                checked: m.visible;
+                                                toggled => { root.material-visible(i, self.checked); }
+                                            }
+                                            VerticalLayout {
+                                                horizontal-stretch: 1;
+                                                alignment: center;
+                                                Text {
+                                                    text: m.label;
+                                                    overflow: elide;
+                                                    color: Theme.text;
+                                                }
+                                                if m.paint || m.textured: Text {
+                                                    text: m.paint ? @tr("paint") : @tr("textured");
+                                                    font-size: Theme.font-small;
+                                                    color: Theme.text-faint;
+                                                }
+                                            }
+                                            Rectangle {
+                                                y: (parent.height - self.height) / 2;
+                                                width: 36px;
+                                                height: 22px;
+                                                border-radius: Theme.radius-s;
+                                                border-width: 1px;
+                                                border-color: swatch-ta.has-hover ? Theme.text : Theme.border;
+                                                background: m.color;
+                                                accessible-role: button;
+                                                accessible-label: @tr("Colour of {}", m.label);
+                                                swatch-ta := TouchArea {
+                                                    clicked => {
+                                                        root.editing-material = i;
+                                                        color-popup.show();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Tab {
+                            title: @tr("Animation");
+                            VerticalLayout {
+                                padding: Theme.space-m;
+                                spacing: Theme.space-s;
+                                if !root.has-skeleton: Text {
+                                    text: @tr("This model has no skeleton to animate. Peds (.ydd with a .yft next to it) and other skinned models can be animated.");
+                                    wrap: word-wrap;
+                                    color: Theme.text-muted;
+                                }
+                                if root.has-skeleton: LineEdit {
+                                    placeholder-text: @tr("Find clip dictionaries, e.g. move_m@generic");
+                                    accepted(text) => { root.anim-search(text); }
+                                }
+                                if root.has-skeleton && root.anim-dictionary == "": ListView {
+                                    vertical-stretch: 1;
+                                    for r[i] in root.anim-results: Rectangle {
+                                        height: 40px;
+                                        border-radius: Theme.radius-s;
+                                        background: res-ta.has-hover ? Theme.hover : transparent;
+                                        res-ta := TouchArea {
+                                            clicked => { root.anim-open(i); }
+                                        }
+                                        VerticalLayout {
+                                            padding-left: Theme.space-s;
+                                            alignment: center;
+                                            Text {
+                                                text: r.name;
+                                                overflow: elide;
+                                                color: Theme.text;
+                                            }
+                                            Text {
+                                                text: r.info;
+                                                font-size: Theme.font-small;
+                                                overflow: elide;
+                                                color: Theme.text-faint;
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.anim-dictionary != "": HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.anim-dictionary;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        color: Theme.text;
+                                    }
+                                    Button {
+                                        text: @tr("Other…");
+                                        clicked => { root.anim-open(-1); }
+                                    }
+                                }
+                                if root.anim-dictionary != "": ListView {
+                                    vertical-stretch: 1;
+                                    for c[i] in root.anim-clips: Rectangle {
+                                        height: 28px;
+                                        border-radius: Theme.radius-s;
+                                        background: i == root.anim-clip ? Theme.accent-subtle : clip-ta.has-hover ? Theme.hover : transparent;
+                                        clip-ta := TouchArea {
+                                            clicked => { root.anim-select(i); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: Theme.space-s;
+                                            padding-right: Theme.space-s;
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: c.name;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                font-weight: i == root.anim-clip ? 600 : 400;
+                                                color: Theme.text;
+                                            }
+                                            Text {
+                                                text: c.info;
+                                                vertical-alignment: center;
+                                                font-size: Theme.font-small;
+                                                color: Theme.text-faint;
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.anim-clip >= 0: Rectangle {
+                                    border-radius: Theme.radius;
+                                    background: Theme.background;
+                                    border-width: 1px;
+                                    border-color: Theme.border;
+                                    VerticalLayout {
+                                        padding: Theme.space-s;
+                                        spacing: Theme.space-xs;
+                                        HorizontalLayout {
+                                            spacing: Theme.space-s;
+                                            Rectangle {
+                                                width: 34px;
+                                                height: 34px;
+                                                y: (parent.height - self.height) / 2;
+                                                border-radius: 17px;
+                                                background: anim-play-ta.has-hover ? Theme.accent.darker(0.1) : Theme.accent;
+                                                accessible-role: button;
+                                                accessible-label: root.anim-playing ? @tr("Pause") : @tr("Play");
+                                                accessible-action-default => { root.anim-toggle(); }
+                                                Image {
+                                                    width: 16px;
+                                                    height: 16px;
+                                                    x: (parent.width - self.width) / 2 + (root.anim-playing ? 0px : 1.5px);
+                                                    y: (parent.height - self.height) / 2;
+                                                    source: root.anim-playing ? @image-url("../icons/pause.svg") : @image-url("../icons/play.svg");
+                                                    colorize: Palette.accent-foreground;
+                                                }
+                                                anim-play-ta := TouchArea {
+                                                    clicked => { root.anim-toggle(); }
+                                                }
+                                            }
+                                            Slider {
+                                                horizontal-stretch: 1;
+                                                minimum: 0;
+                                                maximum: 1;
+                                                value: root.anim-position;
+                                                changed(v) => { root.anim-seek(v); }
+                                            }
+                                        }
+                                        HorizontalLayout {
+                                            spacing: Theme.space-s;
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: root.anim-time;
+                                                vertical-alignment: center;
+                                                font-size: Theme.font-small;
+                                                color: Theme.text-muted;
+                                            }
+                                            ComboBox {
+                                                width: 90px;
+                                                model: ["0.25×", "0.5×", "1×", "2×"];
+                                                current-index <=> root.anim-speed-index;
+                                                selected => { root.anim-speed(self.current-index); }
+                                            }
+                                            CheckBox {
+                                                text: @tr("Loop");
+                                                checked <=> root.anim-loop;
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.anim-status != "": Text {
+                                    text: root.anim-status;
+                                    wrap: word-wrap;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-muted;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    color-popup := PopupWindow {
+        x: root.width - 340px;
+        y: 110px;
+        width: 300px;
+        Rectangle {
+            background: Theme.background;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: #00000040;
+            VerticalLayout {
+                padding: Theme.space-m;
+                spacing: Theme.space-s;
+                Text {
+                    text: root.editing-material >= 0 && root.editing-material < root.materials.length ? root.materials[root.editing-material].label : "";
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                GridLayout {
+                    spacing: 6px;
+                    for c[i] in [#0d1116, #2b2d33, #8c9095, #e8e8e8, #b5121b, #f0362a, #f78616, #f2c40c, #6fb52c, #14632f, #1e4fa1, #4ba7e3, #5b2580, #e47fae, #5c4433, #b8914d]: Rectangle {
+                        col: Math.mod(i, 8);
+                        row: floor(i / 8);
+                        width: 28px;
+                        height: 28px;
+                        border-radius: Theme.radius-s;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: c;
+                        TouchArea {
+                            clicked => {
+                                root.material-color(root.editing-material, c);
+                                color-popup.close();
+                            }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    hex := LineEdit {
+                        placeholder-text: "#RRGGBB";
+                        accepted(text) => {
+                            root.material-hex(root.editing-material, text);
+                            color-popup.close();
+                        }
+                    }
+                    Button {
+                        text: @tr("Reset");
+                        clicked => {
+                            root.material-reset(root.editing-material);
+                            color-popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
