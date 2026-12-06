@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use rage_formats::drawable::Drawable;
-use rage_formats::drawable::param::{BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, SPECULAR_TEX, TERRAIN_ATLAS};
+use rage_formats::drawable::param::{
+    BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, LOOKUP_TEX, SPECULAR_TEX, TERRAIN_ATLAS,
+};
 use rage_formats::drawable6::texture_name;
 use rage_formats::texture::Texture;
 use rage_formats::ttpf::Pool;
@@ -165,8 +167,11 @@ pub fn shared_for(game_dir: &Path, drawables: &[(String, Drawable)], side: u32, 
     } else {
         &[DIFFUSE_TEX]
     };
-    let names = names(drawables, wanted);
     let atlases = names_of(drawables, TERRAIN_ATLAS);
+    let mut names = names(drawables, wanted);
+    // Terrain: the picture of how its layers mix, repeated like them.
+    let lookups = if atlases.is_empty() { Vec::new() } else { names_of(drawables, LOOKUP_TEX) };
+    names.extend(lookups.iter().copied());
     if names.is_empty() && atlases.is_empty() {
         return Vec::new();
     }

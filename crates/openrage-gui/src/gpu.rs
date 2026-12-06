@@ -241,9 +241,15 @@ fn ground_colour(i: VsOut, base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
 // repeated along the first UV set; the vertices say how much of the first
 // three shows, the rest is the fourth. The gradients of the UV set are those
 // of the whole picture.
-fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>) -> vec3<f32> {
+fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>) -> vec3<f32> {
     let m = vec3<f32>(i.shading.x, i.shading.w, i.shading.y);
     var w = vec4<f32>(m, max(1.0 - m.r - m.g - m.b, 0.0));
+    // GTA VI: the lookup holds the layers' weights per pixel in the same way
+    // (red, green, blue the first three, the rest the fourth), repeated like them.
+    if (look.a > 0.5 && look.r + look.g + look.b > 0.02) {
+        let l = vec4<f32>(look.rgb, max(1.0 - look.r - look.g - look.b, 0.0));
+        w = w * (l + vec4<f32>(0.05));
+    }
     w = w / max(w.x + w.y + w.z + w.w, 1e-3);
     // Inside each corner, away from its edges by as much as a pixel covers
     // there, so its neighbours do not bleed in from the smaller mip levels.
@@ -325,12 +331,13 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     }
     var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
     if (terrain) {
-        colour = terrain_colour(i, ux, uy);
+        colour = terrain_colour(i, ux, uy, shine);
     } else if (i.shading.z > 0.25) {
         colour = ground_colour(i, base.rgb, layer.rgb);
     }
     // What shines towards the viewer.
-    let glint = pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25;
+    // Terrain's fourth picture is no specular map (see `terrain_colour`).
+    let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25, 0.0, terrain);
     var lit = colour * light + vec3<f32>(glint);
     if (globals.right.w > 0.5) {
         lit = colour * light;
@@ -1207,6 +1214,10 @@ impl Assembly<'_> {
         }
         let usable = [has_uv, has_uv1 || (layered && has_uv) || ground != Ground::No, has_uv, has_uv];
         let mut pictures = self.materials.pictures(part.drawable, mesh.shader);
+        // GTA V's masks mix at the vertices (`mask_layers`); GTA VI's lookups per pixel, in the shader.
+        if ground == Ground::Layers && !mesh.layer_blend.is_empty() {
+            pictures[3] = None;
+        }
         pictures.iter_mut().zip(usable).for_each(|(p, usable)| *p = p.filter(|_| usable));
         // A shader without a picture among others of its material that have
         // one, whose colour says nothing about it.
