@@ -211,8 +211,9 @@ impl Materials {
     /// has what repeats over it in place of the overlay ([`Self::ground`]).
     pub fn pictures(&self, drawable: usize, shader: u16) -> [Option<&Arc<Image>>; 4] {
         let Slots { base, overlay, detail, normal, specular, terrain, mask } = self.slot(drawable, shader);
-        // Terrain has no specular map: its fourth picture is the mask of how its layers mix.
-        [base, overlay.or(detail), normal, specular.or(mask.filter(|_| terrain))].map(|i| i.map(|i| &self.images[i]))
+        // Terrain's fourth picture is the mask of how its layers mix, when it has one.
+        let fourth = if terrain { mask.or(specular) } else { specular };
+        [base, overlay.or(detail), normal, fourth].map(|i| i.map(|i| &self.images[i]))
     }
 
     /// Whether the second of a shader's pictures is repeated over the ground,

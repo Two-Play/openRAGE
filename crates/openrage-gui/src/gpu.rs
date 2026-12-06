@@ -241,12 +241,20 @@ fn ground_colour(i: VsOut, base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
 // repeated along the first UV set; the vertices say how much of the first
 // three shows, the rest is the fourth. The gradients of the UV set are those
 // of the whole picture.
-fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>) -> vec3<f32> {
+fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask: vec4<f32>) -> vec3<f32> {
     let m = vec3<f32>(i.shading.x, i.shading.w, i.shading.y);
     var w = vec4<f32>(m, max(1.0 - m.r - m.g - m.b, 0.0));
-    // GTA VI: the lookup holds the layers' weights per pixel in the same way
-    // (red, green, blue the first three, the rest the fourth), repeated like them.
-    if (look.a > 0.5 && look.r + look.g + look.b > 0.02) {
+    if (i.shading.z < 0.95) {
+        // GTA V with a mask: blue mixes the first layer with the second and the
+        // third with the fourth, green those pairs; the vertex's own values
+        // count by its share (`y`), the mask's by the rest.
+        let own = i.shading.y;
+        let b = mix(mask.b, i.shading.x, own);
+        let g = mix(mask.g, i.shading.w, own);
+        w = vec4<f32>((1.0 - b) * (1.0 - g), b * (1.0 - g), (1.0 - b) * g, b * g);
+    } else if (look.a > 0.5 && look.r + look.g + look.b > 0.02) {
+        // GTA VI: the lookup holds the layers' weights per pixel in the same way
+        // (red, green, blue the first three, the rest the fourth), repeated like them.
         let l = vec4<f32>(look.rgb, max(1.0 - look.r - look.g - look.b, 0.0));
         w = w * (l + vec4<f32>(0.05));
     }
@@ -281,6 +289,7 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let ux = dpdx(i.uv);
     let uy = dpdy(i.uv);
     let shine = textureSample(specular_map, samp, i.uv);
+    let mask = textureSample(specular_map, samp, i.uv1);
     let layer = textureSample(overlay, samp, i.uv1);
     let det = ux.x * uy.y - uy.x * ux.y;
     if (!terrain && abs(det) > 1e-12 && dot(bump, bump) > 0.0004) {
@@ -331,7 +340,7 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     }
     var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
     if (terrain) {
-        colour = terrain_colour(i, ux, uy, shine);
+        colour = terrain_colour(i, ux, uy, shine, mask);
     } else if (i.shading.z > 0.25) {
         colour = ground_colour(i, base.rgb, layer.rgb);
     }
@@ -1214,9 +1223,9 @@ impl Assembly<'_> {
         }
         let usable = [has_uv, has_uv1 || (layered && has_uv) || ground != Ground::No, has_uv, has_uv];
         let mut pictures = self.materials.pictures(part.drawable, mesh.shader);
-        // GTA V's masks mix at the vertices (`mask_layers`); GTA VI's lookups per pixel, in the shader.
-        if ground == Ground::Layers && !mesh.layer_blend.is_empty() {
-            pictures[3] = None;
+        // The mask of GTA V terrain is read per pixel only when the vertices say how to use it.
+        if ground == Ground::Layers && !masked(&vertices) {
+            pictures[3] = pictures[3].filter(|_| mesh.layer_blend.is_empty());
         }
         pictures.iter_mut().zip(usable).for_each(|(p, usable)| *p = p.filter(|_| usable));
         // A shader without a picture among others of its material that have
@@ -1250,22 +1259,37 @@ impl Assembly<'_> {
 }
 
 impl Assembly<'_> {
-    /// GTA V terrain whose shader has a mask: how much of each layer shows,
-    /// with the mask's colour at each vertex
+    /// GTA V terrain whose shader has a mask: the vertices carry their own
+    /// blue and green and how much of them counts against the mask, which the
+    /// shader reads per pixel along the second UV set, as the game does
     /// ([`rage_formats::drawable::masked_layer_weights`]).
     fn mask_layers(&self, drawable: usize, mesh: &rage_formats::drawable::Mesh, vertices: &mut [Vertex]) {
-        if mesh.layer_blend.len() != vertices.len() {
+        let has_mask = self.materials.terrain_mask(drawable, mesh.shader, [0.0; 2]).is_some();
+        if mesh.layer_blend.len() != vertices.len() || mesh.uvs1.len() != vertices.len() || !has_mask {
             return;
         }
-        let uvs = if mesh.uvs1.len() == vertices.len() { &mesh.uvs1 } else { &mesh.uvs };
-        for (i, v) in vertices.iter_mut().enumerate() {
-            let Some(mask) = uvs.get(i).and_then(|&uv| self.materials.terrain_mask(drawable, mesh.shader, uv)) else {
-                return;
-            };
-            v.shading = layer_shading(rage_formats::drawable::masked_layer_weights(mesh.layer_blend[i], mask));
+        for (v, blend) in vertices.iter_mut().zip(&mesh.layer_blend) {
+            v.shading = masked_shading(*blend);
         }
     }
 }
+
+/// The mark of terrain whose vertices carry blue, green and their own share
+/// against the mask (see [`masked_shading`]), in 255ths; other terrain has 255.
+const MASKED: u8 = 216;
+
+/// The shading of a vertex of GTA V terrain mixed with its mask in the shader.
+fn masked_shading([blue, green, own]: [f32; 3]) -> [u8; 4] {
+    let [blue, green, own] = [blue, green, own].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    [blue, MASKED, green, own]
+}
+
+/// Whether the vertices of terrain mix with the mask in the shader.
+fn masked(vertices: &[Vertex]) -> bool {
+    vertices.first().is_some_and(|v| v.shading[1] == MASKED)
+}
+
+impl Assembly<'_> {}
 
 /// Parts attached to a bone follow it; others use the mesh's weights.
 fn skin_weights(bone: Option<u16>, mesh: &rage_formats::drawable::Mesh, i: usize) -> [u8; 4] {
@@ -2225,6 +2249,15 @@ mod tests {
         if super::adapter_on(wgpu::Backends::PRIMARY).is_some() {
             assert_ne!(backend, wgpu::Backend::Gl);
         }
+    }
+
+    #[test]
+    fn gta5_terrain_with_a_mask_hands_the_shader_its_blue_green_and_own_share() {
+        let shading = super::masked_shading([1.0, 0.5, -1.0]);
+        assert_eq!(shading, [255, super::MASKED, 128, 0]);
+        let vertex = |shading| super::Vertex { shading, ..bytemuck::Zeroable::zeroed() };
+        assert!(super::masked(&[vertex(shading)]));
+        assert!(!super::masked(&[vertex([10, 255, 0, 0])]) && !super::masked(&[]));
     }
 
     #[test]
