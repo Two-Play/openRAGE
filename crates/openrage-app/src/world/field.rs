@@ -277,37 +277,62 @@ fn map_name(vpath: &str) -> String {
     file.strip_suffix(".ymap").unwrap_or(file).to_ascii_lowercase()
 }
 
-/// Whether a low-detail stand-in is drawn from `centre`: as in the game,
-/// nearer than its own distance and farther than that of what it stands in
-/// for; and outside `radius`, where the detailed objects are. These are
-/// shown only within `radius`, so beyond it a stand-in for them takes over
-/// at once, and reaches [`DETAIL_STRETCH`] times its distance. One that nothing coarser takes over from (much of GTA V's
-/// ground near towns) stays until [`ALONE_REACH`], where the game's
-/// distance settings would still show it, rather than leave a hole.
-///
-/// The coarser one, `parent`, hands over to it where the camera is nearer
-/// to the parent than the parent's hand-over distance; it is then drawn
-/// whatever its own distance, so that the two, measured from different
-/// places, do not leave the ground between them bare.
-pub(super) fn seen_from_afar(e: &MapEntity, parent: Option<&LodLink>, centre: [f32; 3], radius: f32) -> bool {
+/// Whether a low-detail stand-in is drawn from `centre`. As in the game, a
+/// stand-in and the finer ones it stands in for are never drawn together:
+/// whether it hands over to them is told by the distance to it alone
+/// ([`handed_over`]), for them as for itself. So it is drawn where its
+/// coarser one, `parent`, has handed over to it and it has not handed over
+/// to its finer ones. Without a coarser one (or one not read), it is drawn
+/// as far as its own distance reaches; one that nothing coarser takes over
+/// from (much of GTA V's ground near towns) reaches [`ALONE_REACH`] at
+/// least, where the game's distance settings would still show it, rather
+/// than leave a hole.
+pub(super) fn seen_from_afar(
+    e: &MapEntity,
+    own: &LodLink,
+    parent: Option<&LodLink>,
+    centre: [f32; 3],
+    radius: f32,
+) -> bool {
     let t = &e.placed.transform;
-    let distance = |p: [f32; 3]| (0..3).map(|k| (p[k] - centre[k]).powi(2)).sum::<f32>().sqrt();
-    let flat = (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2);
-    let far = distance([t[12], t[13], t[14]]);
     let reach = if e.has_parent { e.lod_dist } else { e.lod_dist.max(ALONE_REACH) };
-    let reach = if e.stands_in_for_detail { reach * DETAIL_STRETCH } else { reach };
-    let handed_over = parent.is_some_and(|p| distance(p.position) <= p.child_lod_dist);
-    flat > radius * radius && (far <= reach || handed_over) && (e.stands_in_for_detail || far > e.child_lod_dist)
+    let after_coarser = match parent {
+        Some(p) => handed_over(p, centre, radius),
+        None => distance([t[12], t[13], t[14]], centre) <= reach,
+    };
+    after_coarser && !handed_over(own, centre, radius)
+}
+
+/// Whether a detailed object is drawn from `centre`: where its stand-in has
+/// handed over to the detailed ones ([`handed_over`]); without one, within
+/// its reach of `radius`.
+pub(super) fn seen_near(e: &MapEntity, stand_in: Option<&LodLink>, centre: [f32; 3], radius: f32) -> bool {
+    let t = &e.placed.transform;
+    match stand_in {
+        Some(s) => handed_over(s, centre, radius),
+        None => (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2) <= reach(e, radius).powi(2),
+    }
+}
+
+/// Whether a stand-in has handed over to the finer ones it stands in for,
+/// seen from `centre`: within its hand-over distance of it. Detailed objects
+/// are read only around the camera, so one standing in for them hands over
+/// within `radius` at most (and at `radius` when the map gives no distance).
+pub(super) fn handed_over(link: &LodLink, centre: [f32; 3], radius: f32) -> bool {
+    let within = match link.level {
+        1 if link.child_lod_dist <= 0.0 => radius,
+        1 => link.child_lod_dist.min(radius),
+        _ => link.child_lod_dist,
+    };
+    distance(link.position, centre) <= within
+}
+
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
 }
 
 /// How far a stand-in without a coarser one is drawn at least (metres).
 const ALONE_REACH: f32 = 1500.0;
-
-/// How much farther than its own distance a stand-in for detailed objects
-/// is drawn: the game stretches these distances, and the coarser stand-ins
-/// above them (GTA V's around towns) leave the ground between the houses
-/// to them up to about this far.
-const DETAIL_STRETCH: f32 = 1.6;
 
 /// Whether a low-detail stand-in is shown: all but those that only help the
 /// game, whether their names are known or not (GTA V keeps most in drawable
@@ -351,12 +376,18 @@ impl NearField for Field {
         // What is farther than twice the reach is read again when the camera comes back.
         let kept: HashSet<String> = self.maps_near(centre, radius * 2.0).into_iter().map(str::to_owned).collect();
         self.read.retain(|p, _| kept.contains(p));
-        let within = |t: &Mat4, r: f32| (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2) <= r * r;
+        let by_name = self.by_name();
         wanted
             .iter()
-            .filter_map(|p| Some((self.shows_interiors(p), &self.read.get(p)?.0)))
-            .flat_map(|(inside, entities)| entities.iter().filter(move |e| inside || !e.in_interior))
-            .filter(|e| e.high_detail && within(&e.placed.transform, reach(e, radius)))
+            .filter_map(|p| Some((self.shows_interiors(p), self.read.get(p)?)))
+            .flat_map(|(inside, read)| {
+                let (entities, links) = (&read.0, &read.1);
+                let parent_file = links.parent.as_ref().and_then(|n| by_name.get(n).copied());
+                entities.iter().filter(move |e| e.high_detail && (inside || !e.in_interior)).filter(move |e| {
+                    let stand_in = links.entities.get(e.index).and_then(|l| links.parent_of(l, parent_file));
+                    seen_near(e, stand_in, centre, radius)
+                })
+            })
             .map(|e| (e.placed.archetype.clone(), e.placed.transform))
             .collect()
     }
@@ -365,20 +396,17 @@ impl NearField for Field {
         // A file seen from here contains the camera within its extents, which reach as far as
         // its objects are drawn: among those just read for the near objects.
         let seen: Vec<&str> = self.maps_near(centre, 0.0);
-        // The files read by their names, where the coarser stand-ins of a file are looked for.
-        let by_name: HashMap<String, &LodLinks> = self.read.iter().map(|(p, read)| (map_name(p), &read.1)).collect();
+        let by_name = self.by_name();
         seen.iter()
             .filter_map(|p| self.read.get(*p))
             .flat_map(|read| {
                 let (entities, links) = (&read.0, &read.1);
                 let parent_file = links.parent.as_ref().and_then(|n| by_name.get(n).copied());
-                entities.iter().map(move |e| {
-                    let parent = links.entities.get(e.index).and_then(|l| links.parent_of(l, parent_file));
-                    (e, parent)
+                entities.iter().filter(|e| !e.high_detail).filter(move |e| {
+                    let Some(own) = links.entities.get(e.index) else { return false };
+                    seen_from_afar(e, own, links.parent_of(own, parent_file), centre, radius)
                 })
             })
-            .filter(|(e, parent)| !e.high_detail && seen_from_afar(e, *parent, centre, radius))
-            .map(|(e, _)| e)
             .map(|e| (e.placed.archetype.clone(), e.placed.transform, e.child_lod_dist.max(radius)))
             .collect()
     }
@@ -404,6 +432,11 @@ impl NearField for Field {
 }
 
 impl Field {
+    /// The files read, by their names: where the coarser stand-ins of a file are looked for.
+    fn by_name(&self) -> HashMap<String, &LodLinks> {
+        self.read.iter().map(|(p, read)| (map_name(p), &read.1)).collect()
+    }
+
     /// The models of these names made lean, `at_once` at the same time.
     fn load_lean(&self, names: &[String], (side, at_once): (u32, usize)) -> Vec<(String, LoadedModel)> {
         let lean = |(name, mut model): (String, LoadedModel)| {
@@ -556,27 +589,65 @@ mod tests {
         }
     }
 
+    /// A link of the chain at `x` metres east of the camera.
+    fn link(level: u8, x: f32, child_lod_dist: f32) -> LodLink {
+        LodLink { level, position: [x, 0.0, 0.0], child_lod_dist, parent: None }
+    }
+
     #[test]
     fn a_stand_in_is_seen_between_where_it_hands_over_and_how_far_it_reaches() {
-        // A coarse one hands over to finer ones within 400 metres and reaches 1500.
-        let coarse = |x| seen_from_afar(&stand_in(x, 1500.0, 400.0, false, true), None, [0.0; 3], 250.0);
+        // A coarse one without a coarser one hands over within 400 metres and reaches 1500.
+        let coarse =
+            |x| seen_from_afar(&stand_in(x, 1500.0, 400.0, false, true), &link(2, x, 400.0), None, [0.0; 3], 250.0);
         assert!(!coarse(300.0) && coarse(401.0) && coarse(1500.0) && !coarse(1501.0));
-        // Within the radius the detailed objects are shown instead.
-        assert!(!seen_from_afar(&stand_in(200.0, 1500.0, 0.0, false, true), None, [0.0; 3], 250.0));
-        // One for detailed objects takes over right outside the radius, and reaches further than its own distance.
-        let detail = |x| seen_from_afar(&stand_in(x, 500.0, 150.0, true, true), None, [0.0; 3], 250.0);
-        assert!(detail(260.0) && detail(500.0 * DETAIL_STRETCH) && !detail(500.0 * DETAIL_STRETCH + 1.0));
-        // Without a coarser one it stays further still.
-        assert!(seen_from_afar(&stand_in(ALONE_REACH, 500.0, 150.0, false, false), None, [0.0; 3], 250.0));
+        // Without a coarser one at all it stays further still.
+        let alone = stand_in(ALONE_REACH, 500.0, 150.0, false, false);
+        assert!(seen_from_afar(&alone, &link(2, ALONE_REACH, 150.0), None, [0.0; 3], 250.0));
+    }
+
+    #[test]
+    fn a_stand_in_for_detailed_objects_hands_over_within_the_radius_at_most() {
+        let e = |x| stand_in(x, 500.0, 0.0, true, true);
+        // Its own distance (150) when shorter than the radius.
+        assert!(!seen_from_afar(&e(100.0), &link(1, 100.0, 150.0), None, [0.0; 3], 250.0));
+        assert!(seen_from_afar(&e(200.0), &link(1, 200.0, 150.0), None, [0.0; 3], 250.0));
+        // The radius when its own is longer, or missing: the detailed objects are read only within it.
+        assert!(seen_from_afar(&e(300.0), &link(1, 300.0, 1000.0), None, [0.0; 3], 250.0));
+        assert!(!seen_from_afar(&e(200.0), &link(1, 200.0, 0.0), None, [0.0; 3], 250.0));
+    }
+
+    #[test]
+    fn a_stand_in_and_what_it_stands_in_for_are_never_drawn_together() {
+        let centre = [0.0; 3];
+        // A LOD 240 m away, handing over at 200: its detailed objects, 230 m away and within the radius, wait.
+        let lod = link(1, 240.0, 200.0);
+        let detail = |x: f32| {
+            let mut e = stand_in(x, 300.0, 0.0, false, true);
+            e.high_detail = true;
+            e
+        };
+        let lod_entity = stand_in(240.0, 800.0, 200.0, true, true);
+        let drawn = |c: [f32; 3]| {
+            (
+                seen_from_afar(&lod_entity, &lod, Some(&link(2, 0.0, 5000.0)), c, 250.0),
+                seen_near(&detail(230.0), Some(&lod), c, 250.0),
+            )
+        };
+        assert_eq!(drawn(centre), (true, false));
+        // Nearer the LOD, all of it hands over at once.
+        assert_eq!(drawn([100.0, 0.0, 0.0]), (false, true));
+        // A detailed object without a stand-in is drawn within the radius of its own place.
+        assert!(seen_near(&detail(230.0), None, centre, 250.0) && !seen_near(&detail(260.0), None, centre, 250.0));
     }
 
     #[test]
     fn a_stand_in_beyond_its_distance_is_seen_while_its_parent_hands_over_to_it() {
         let e = stand_in(1700.0, 1500.0, 400.0, false, true);
+        let own = link(2, 1700.0, 400.0);
         let parent = |x: f32| LodLink { level: 3, position: [x, 0.0, 0.0], child_lod_dist: 1500.0, parent: None };
-        assert!(!seen_from_afar(&e, None, [0.0; 3], 250.0));
-        assert!(seen_from_afar(&e, Some(&parent(1400.0)), [0.0; 3], 250.0));
-        assert!(!seen_from_afar(&e, Some(&parent(1600.0)), [0.0; 3], 250.0));
+        assert!(!seen_from_afar(&e, &own, None, [0.0; 3], 250.0));
+        assert!(seen_from_afar(&e, &own, Some(&parent(1400.0)), [0.0; 3], 250.0));
+        assert!(!seen_from_afar(&e, &own, Some(&parent(1600.0)), [0.0; 3], 250.0));
     }
 
     #[test]
