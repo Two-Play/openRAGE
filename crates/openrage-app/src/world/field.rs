@@ -14,6 +14,18 @@ use rayon::prelude::*;
 use super::{Files, LodLink, LodLinks, MapEntity, Placed, World, load_placed, map_file, read_map, shown_in_scenes};
 use crate::models::LoadedModel;
 
+/// Which levels of detail a map shows: chosen by distance as in the game, or
+/// one of them only, to see what each holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Levels {
+    #[default]
+    Auto,
+    /// The detailed objects around the camera, with no stand-in among them.
+    Detail,
+    /// The low-detail stand-ins only, the finest of them up close too.
+    StandIns,
+}
+
 /// The objects of a map around a point, and their models.
 pub trait NearField: Send {
     /// Every detailed object placed within `radius` metres (horizontally) of
@@ -40,6 +52,8 @@ pub trait NearField: Send {
     fn revision(&self) -> u64 {
         0
     }
+    /// Which levels of detail to give from now on.
+    fn set_levels(&mut self, _levels: Levels) {}
 }
 
 /// A part of the map that is not there in the game until its story asks
@@ -177,6 +191,7 @@ pub struct Field {
     switches: Arc<Switches>,
     /// The updates whose map files place interiors (the game itself: empty), each a group to switch on.
     interiors: Vec<String>,
+    levels: Levels,
 }
 
 impl Field {
@@ -193,6 +208,7 @@ impl Field {
             extra_of: Vec::new(),
             switches: Arc::default(),
             interiors: Vec::new(),
+            levels: Levels::Auto,
         };
         field.interiors = field.world.with_interiors.iter().map(|vpath| pack(vpath)).collect();
         field.interiors.sort_unstable();
@@ -306,6 +322,20 @@ pub(super) fn seen_from_afar(
 /// Whether a detailed object is drawn from `centre`: where its stand-in has
 /// handed over to the detailed ones ([`handed_over`]); without one, within
 /// its reach of `radius`.
+/// The finest stand-in, where it has handed over to the detailed objects:
+/// shown in their place when only stand-ins are wanted.
+pub(super) fn finest_up_close(
+    e: &MapEntity,
+    own: &LodLink,
+    parent: Option<&LodLink>,
+    centre: [f32; 3],
+    radius: f32,
+) -> bool {
+    let t = &e.placed.transform;
+    let after_coarser = parent.is_none_or(|p| handed_over(p, centre, radius));
+    own.level == 1 && after_coarser && distance([t[12], t[13], t[14]], centre) <= e.lod_dist.max(radius)
+}
+
 pub(super) fn seen_near(e: &MapEntity, stand_in: Option<&LodLink>, centre: [f32; 3], radius: f32) -> bool {
     let t = &e.placed.transform;
     match stand_in {
@@ -376,7 +406,10 @@ impl NearField for Field {
         // What is farther than twice the reach is read again when the camera comes back.
         let kept: HashSet<String> = self.maps_near(centre, radius * 2.0).into_iter().map(str::to_owned).collect();
         self.read.retain(|p, _| kept.contains(p));
-        let by_name = self.by_name();
+        let (by_name, levels) = (self.by_name(), self.levels);
+        if levels == Levels::StandIns {
+            return Vec::new();
+        }
         wanted
             .iter()
             .filter_map(|p| Some((self.shows_interiors(p), self.read.get(p)?)))
@@ -385,7 +418,7 @@ impl NearField for Field {
                 let parent_file = links.parent.as_ref().and_then(|n| by_name.get(n).copied());
                 entities.iter().filter(move |e| e.high_detail && (inside || !e.in_interior)).filter(move |e| {
                     let stand_in = links.entities.get(e.index).and_then(|l| links.parent_of(l, parent_file));
-                    seen_near(e, stand_in, centre, radius)
+                    seen_near(e, stand_in.filter(|_| levels == Levels::Auto), centre, radius)
                 })
             })
             .map(|e| (e.placed.archetype.clone(), e.placed.transform))
@@ -396,7 +429,10 @@ impl NearField for Field {
         // A file seen from here contains the camera within its extents, which reach as far as
         // its objects are drawn: among those just read for the near objects.
         let seen: Vec<&str> = self.maps_near(centre, 0.0);
-        let by_name = self.by_name();
+        let (by_name, levels) = (self.by_name(), self.levels);
+        if levels == Levels::Detail {
+            return Vec::new();
+        }
         seen.iter()
             .filter_map(|p| self.read.get(*p))
             .flat_map(|read| {
@@ -404,7 +440,9 @@ impl NearField for Field {
                 let parent_file = links.parent.as_ref().and_then(|n| by_name.get(n).copied());
                 entities.iter().filter(|e| !e.high_detail).filter(move |e| {
                     let Some(own) = links.entities.get(e.index) else { return false };
-                    seen_from_afar(e, own, links.parent_of(own, parent_file), centre, radius)
+                    let parent = links.parent_of(own, parent_file);
+                    seen_from_afar(e, own, parent, centre, radius)
+                        || levels == Levels::StandIns && finest_up_close(e, own, parent, centre, radius)
                 })
             })
             .map(|e| (e.placed.archetype.clone(), e.placed.transform, e.child_lod_dist.max(radius)))
@@ -417,6 +455,10 @@ impl NearField for Field {
 
     fn most(&self) -> usize {
         if self.unnamed { LEAN_MOST } else { usize::MAX }
+    }
+
+    fn set_levels(&mut self, levels: Levels) {
+        self.levels = levels;
     }
 
     fn revision(&self) -> u64 {
@@ -638,6 +680,18 @@ mod tests {
         assert_eq!(drawn([100.0, 0.0, 0.0]), (false, true));
         // A detailed object without a stand-in is drawn within the radius of its own place.
         assert!(seen_near(&detail(230.0), None, centre, 250.0) && !seen_near(&detail(260.0), None, centre, 250.0));
+    }
+
+    #[test]
+    fn with_stand_ins_only_the_finest_stays_where_it_handed_over() {
+        let lod_entity = stand_in(100.0, 500.0, 150.0, true, true);
+        let parent = link(2, 0.0, 5000.0);
+        let up_close =
+            |x: f32| finest_up_close(&lod_entity, &link(1, 100.0, 150.0), Some(&parent), [x, 0.0, 0.0], 250.0);
+        assert!(up_close(0.0) && up_close(100.0), "where the detailed objects would be");
+        assert!(!up_close(-1000.0), "beyond its own reach");
+        let coarse = stand_in(100.0, 500.0, 150.0, true, true);
+        assert!(!finest_up_close(&coarse, &link(2, 100.0, 150.0), None, [0.0; 3], 250.0), "only the finest");
     }
 
     #[test]

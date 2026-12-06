@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use openrage_app::gta6_world::{Close, Loaded, Lod, Quality};
 use openrage_app::models::Look;
 use openrage_app::render;
+use openrage_app::world::Levels;
 use rage_formats::math::Mat4;
 use rayon::prelude::*;
 
@@ -65,11 +66,15 @@ pub trait Source: Send {
     fn load_better(&self, _models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
         Vec::new()
     }
+    /// Which levels of detail to show from the next round on.
+    fn set_levels(&mut self, _levels: Levels) {}
 }
 
 #[derive(Default)]
 struct Wish {
     from: Option<From>,
+    /// Other levels of detail to show, when they were changed.
+    levels: Option<Levels>,
     stop: bool,
 }
 
@@ -124,6 +129,12 @@ impl Stream {
         if let Some((eye, range)) = self.last.take() {
             self.look_from(eye, range);
         }
+    }
+
+    /// Shows other levels of detail from the next round on.
+    pub fn set_levels(&mut self, levels: Levels) {
+        self.wish.0.lock().unwrap_or_else(|e| e.into_inner()).levels = Some(levels);
+        self.look_again();
     }
 }
 
@@ -193,6 +204,7 @@ fn kept(preview: Arc<ModelPreview>, far: bool) -> Kept {
 /// GTA VI's whole map: its levels of detail, and the close objects of the map files near the camera.
 pub struct Whole {
     lod: Arc<Lod>,
+    levels: Levels,
     close: HashMap<u32, Close>,
     /// Wanted models that are only seen from afar: their textures can be small.
     afar: HashSet<u32>,
@@ -200,7 +212,7 @@ pub struct Whole {
 
 impl Whole {
     pub fn new(lod: Arc<Lod>) -> Self {
-        Self { lod, close: HashMap::new(), afar: HashSet::new() }
+        Self { lod, levels: Levels::Auto, close: HashMap::new(), afar: HashSet::new() }
     }
 }
 
@@ -209,7 +221,7 @@ impl Source for Whole {
         let near = self.lod.near(eye, *range);
         self.close.retain(|file, _| near.contains(file));
         let more = read_close_files(&self.lod, &mut self.close, &near);
-        let cut = self.lod.cut(eye, *range, loaded, failed, self.close.values());
+        let cut = self.lod.cut_as(self.levels, eye, *range, (loaded, failed), self.close.values());
         self.afar = cut.wanted[cut.near..].iter().copied().collect();
         Plan { draw: cut.draw, wanted: cut.wanted, more }
     }
@@ -227,6 +239,10 @@ impl Source for Whole {
 
     fn load_better(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
         ready(self.lod.load(models, Quality::Close, &|_, _| {}))
+    }
+
+    fn set_levels(&mut self, levels: Levels) {
+        self.levels = levels;
     }
 }
 
@@ -294,6 +310,9 @@ fn work(
     loop {
         if !wait_for_wish(wish, &mut from, more) {
             return;
+        }
+        if let Some(levels) = wish.0.lock().unwrap_or_else(|e| e.into_inner()).levels.take() {
+            source.set_levels(levels);
         }
         let Some(at) = from else { continue };
         let (drawn, next) = worker.plan(source, &at);

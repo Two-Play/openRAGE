@@ -15,6 +15,7 @@ use openrage_app::cutscene::{self, Actor, Cutscene};
 use openrage_app::gta6_world::{self, Lod};
 use openrage_app::models::Look;
 use openrage_app::render::{self, Camera, View};
+use openrage_app::world::Levels;
 use openrage_app::{gta4_cutscene, gta4_effects};
 use rage_crypto::GtaVKeys;
 use rage_formats::clip::ClipDictionary;
@@ -1614,10 +1615,11 @@ fn start_stream(
     far: HashMap<u32, Arc<ModelPreview>>,
 ) {
     let weak = win.as_weak();
-    let stream = Stream::start(source, far, move |drawn, more| {
+    let mut stream = Stream::start(source, far, move |drawn, more| {
         let weak = weak.clone();
         weak.upgrade_in_event_loop(move |win| show_stream(&win, drawn, more)).is_ok()
     });
+    stream.set_levels(levels_of(win.get_view_levels()));
     if let Some(st) = state.borrow_mut().as_mut() {
         st.stream = Some(stream);
     }
@@ -1770,8 +1772,23 @@ fn switch_more(win: &SceneWindow, state: &Shared, switch: impl FnOnce(&More) -> 
     render_frame(win, state);
 }
 
-/// Weather sliders.
+/// The levels of detail chosen in the view panel.
+fn levels_of(index: i32) -> Levels {
+    match index {
+        1 => Levels::Detail,
+        2 => Levels::StandIns,
+        _ => Levels::Auto,
+    }
+}
+
+/// Weather sliders, and the levels of detail shown.
 fn wire_view(win: &SceneWindow, state: &Shared) {
+    let s = Rc::clone(state);
+    win.on_view_levels_changed(move |index| {
+        if let Some(stream) = s.borrow_mut().as_mut().and_then(|st| st.stream.as_mut()) {
+            stream.set_levels(levels_of(index));
+        }
+    });
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_view_changed(move || {
         let Some(win) = w.upgrade() else { return };

@@ -6848,6 +6848,9 @@ export component SceneWindow inherits Window {
     in-out property <float> view-range: 1;
     in-out property <bool> view-water: true;
     in-out property <bool> view-sea;
+    // Levels of detail: 0 by distance as in the game, 1 close detail only, 2 stand-ins only.
+    in-out property <int> view-levels;
+    callback view-levels-changed(int);
     // What of the map is loaded only when switched on: the interiors, and parts that are not always there.
     in property <bool> view-has-more;
     in-out property <[ViewExtra]> view-extras;
@@ -7049,6 +7052,24 @@ export component SceneWindow inherits Window {
                         return EventResult.accept;
                     }
                 }
+                // The map view is not finished: said where it is seen.
+                if root.can-fly: Rectangle {
+                    x: Theme.space-m;
+                    y: Theme.space-s;
+                    width: min(beta.preferred-width + 2 * Theme.space-s, parent.width - 2 * Theme.space-m);
+                    height: beta.preferred-height + 2 * Theme.space-xs;
+                    border-radius: 6px;
+                    background: #c05000d0;
+                    beta := Text {
+                        x: Theme.space-s;
+                        y: Theme.space-xs;
+                        width: parent.width - 2 * Theme.space-s;
+                        text: @tr("Beta: the map view is not finished; parts can be missing, overlap or look wrong");
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: #ffffff;
+                    }
+                }
                 if root.can-fly && !root.loading && root.load-text == "": Rectangle {
                     x: Theme.space-m;
                     y: parent.height - self.height - Theme.space-s;
@@ -7176,6 +7197,16 @@ export component SceneWindow inherits Window {
                         value <=> root.view-range;
                         changed-by-user => { root.view-changed(); }
                     }
+                    Text {
+                        text: @tr("Levels of detail");
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
+                    ComboBox {
+                        model: [@tr("By distance"), @tr("Close detail only"), @tr("Low detail only")];
+                        current-index <=> root.view-levels;
+                        selected => { root.view-levels-changed(self.current-index); }
+                    }
                     Button {
                         text: @tr("Reset");
                         clicked => {
@@ -7185,6 +7216,8 @@ export component SceneWindow inherits Window {
                             root.view-fov = 60;
                             root.view-range = 1;
                             root.view-water = true;
+                            root.view-levels = 0;
+                            root.view-levels-changed(0);
                             root.view-changed();
                         }
                     }

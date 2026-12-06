@@ -24,7 +24,7 @@ use crate::detect::collect_rpfs;
 mod field;
 pub mod lakes;
 mod shared;
-pub use field::{CELL, Field, NearField, Switches, densest};
+pub use field::{CELL, Field, Levels, NearField, Switches, densest};
 
 const CACHE_VERSION: &str = "openrage-world 6";
 

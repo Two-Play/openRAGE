@@ -9,7 +9,7 @@ use rage_formats::wpl::Instance;
 
 use super::{TextureIndex, episode_placements, is_lod_model, load_placed, named_near, texture_index};
 use crate::models::LoadedModel;
-use crate::world::{CELL, NearField, densest};
+use crate::world::{CELL, Levels, NearField, densest};
 
 /// An episode's map (`""` the base game, `TLAD/`, `TBoGT/`).
 pub struct Field {
@@ -20,6 +20,7 @@ pub struct Field {
     index: Arc<TextureIndex>,
     /// The low-detail stand-ins, read on first use.
     stand_ins: Option<Vec<StandIn>>,
+    levels: Levels,
 }
 
 /// A low-detail stand-in for distant views: drawn between how far the
@@ -40,7 +41,7 @@ impl Field {
 
     fn with(game: &Path, episode: &str, all: Arc<Vec<Instance>>, index: Arc<TextureIndex>) -> Self {
         let near = game.join(episode.trim_end_matches('/'));
-        Self { game: game.to_owned(), near, all, index, stand_ins: None }
+        Self { game: game.to_owned(), near, all, index, stand_ins: None, levels: Levels::Auto }
     }
 
     /// The episode's low-detail stand-ins: those of the placement files
@@ -68,13 +69,21 @@ impl Field {
 
 impl NearField for Field {
     fn objects_near(&mut self, centre: [f32; 3], radius: f32) -> Vec<(String, Mat4)> {
+        if self.levels == Levels::StandIns {
+            return Vec::new();
+        }
         named_near(&self.index, &self.all, &[centre], radius, &[])
     }
 
     fn objects_far(&mut self, centre: [f32; 3], radius: f32) -> Vec<(String, Mat4, f32)> {
+        let levels = self.levels;
+        if levels == Levels::Detail {
+            return Vec::new();
+        }
+        let up_close = levels == Levels::StandIns;
         self.stand_ins()
             .iter()
-            .filter(|s| seen_from(s, centre, radius))
+            .filter(|s| seen_from(s, centre, if up_close { 0.0 } else { radius }, up_close))
             .map(|s| (s.name.clone(), s.transform, s.child_distance.max(radius)))
             .collect()
     }
@@ -85,15 +94,19 @@ impl NearField for Field {
             .map(|scene| scene.models.into_iter().map(|(name, model, _)| (name, model)).collect())
             .unwrap_or_default()
     }
+
+    fn set_levels(&mut self, levels: Levels) {
+        self.levels = levels;
+    }
 }
 
 /// Whether a stand-in is drawn from `centre`: as in the game, and outside
-/// `radius`, where the detailed objects are.
-fn seen_from(s: &StandIn, centre: [f32; 3], radius: f32) -> bool {
+/// `radius`, where the detailed objects are; `up_close` also where they would be.
+fn seen_from(s: &StandIn, centre: [f32; 3], radius: f32, up_close: bool) -> bool {
     let t = &s.transform;
     let flat = (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2);
     let far = (flat + (t[14] - centre[2]).powi(2)).sqrt();
-    flat > radius * radius && far <= s.distance && far > s.child_distance
+    flat > radius * radius && far <= s.distance && (up_close || far > s.child_distance)
 }
 
 /// The placement files (`.wpl`) below `dir`, not those inside map archives.
@@ -165,6 +178,24 @@ mod tests {
         assert_eq!(near.len(), 1, "only the horizontal distance counts");
         assert_eq!((near[0].0.as_str(), near[0].1[12]), ("Lamp", 10.0));
         assert!(f.objects_near([5000.0, 0.0, 0.0], 100.0).is_empty());
+    }
+
+    #[test]
+    fn only_one_of_the_levels_can_be_shown() {
+        let mut f = field(vec![instance(10.0, "lamp")]);
+        f.stand_ins = Some(vec![StandIn {
+            name: "lod_block".into(),
+            transform: rage_formats::math::from_trs([50.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0], [1.0; 3]),
+            child_distance: 100.0,
+            distance: 500.0,
+        }]);
+        let shown = |f: &mut Field| (f.objects_near([0.0; 3], 100.0).len(), f.objects_far([0.0; 3], 100.0).len());
+        assert_eq!(shown(&mut f), (1, 0), "the stand-in has handed over");
+        f.set_levels(Levels::StandIns);
+        assert_eq!(shown(&mut f), (0, 1), "the stand-in in their place");
+        f.set_levels(Levels::Detail);
+        assert_eq!(shown(&mut f), (1, 0));
+        assert!(f.objects_far([400.0, 0.0, 0.0], 100.0).is_empty(), "no stand-ins at all");
     }
 
     #[test]
