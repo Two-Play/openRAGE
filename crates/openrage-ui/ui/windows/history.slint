@@ -1,0 +1,263 @@
+// The HistoryWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, ListView, Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { CopyText, Dialog, UnlockDialog } from "../widgets.slint";
+
+export struct HistoryRow {
+    when: string,
+    description: string,
+    place: string,
+    group: string,
+}
+
+// The change journal in its own window.
+export component HistoryWindow inherits Window {
+    /// The folder changes go to: `mods`, or `update` for GTA IV.
+    in property <string> overlay-folder: "mods";
+    /// Changes go into the game's own files (GTA IV, when chosen).
+    in property <bool> write-in-game;
+    title: @tr("History — OpenRAGE");
+    icon: @image-url("../logo.svg");
+    preferred-width: 820px;
+    preferred-height: 560px;
+    min-width: 520px;
+    min-height: 300px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <[HistoryRow]> rows;
+    in-out property <int> selected: -1;
+    in property <bool> busy;
+    in property <bool> edit-mode;
+    in property <string> status;
+
+    callback undo();
+    callback uninstall(string);
+    callback show-in-main();
+    callback set-edit-mode(bool);
+    in-out property <bool> unlock-visible;
+    /// Game files changed in place whose originals are kept (GTA IV).
+    in property <int> originals;
+    callback restore-originals();
+    property <bool> confirm-restore;
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    property <string> group: root.selected >= 0 && root.selected < root.rows.length ? root.rows[root.selected].group : "";
+
+    VerticalLayout {
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: Theme.space-m;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: @tr("History");
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: root.write-in-game || root.originals > 0
+                            ? @tr("Every change OpenRAGE made to the {} folder and the game files, newest first. Everything can be undone.", root.overlay-folder)
+                            : @tr("Every change OpenRAGE made to the {} folder, newest first. Everything can be undone.", root.overlay-folder);
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                    }
+                }
+                Button {
+                    text: @tr("Show in main window");
+                    clicked => { root.show-in-main(); }
+                }
+            }
+        }
+        if !root.edit-mode: Rectangle {
+            background: Theme.accent-subtle;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: @tr("Read-only. Unlock editing in the main window to undo or uninstall.");
+                    color: Theme.text;
+                }
+                Button {
+                    text: @tr("Unlock editing…");
+                    icon: @image-url("../icons/unlock.svg");
+                    colorize-icon: true;
+                    clicked => { root.unlock-visible = true; }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            ListView {
+                for r[i] in root.rows: Rectangle {
+                    height: 44px;
+                    background: i == root.selected ? Theme.accent-subtle : ta.has-hover ? Theme.hover : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                    ta := TouchArea {
+                        clicked => { root.selected = i; }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-l;
+                        padding-right: Theme.space-l;
+                        spacing: Theme.space-m;
+                        Text {
+                            width: 110px;
+                            text: r.when;
+                            vertical-alignment: center;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: r.description;
+                                overflow: elide;
+                                font-weight: i == 0 ? 600 : 400;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: r.place;
+                                font-size: Theme.font-small;
+                                overflow: elide;
+                                color: Theme.text-faint;
+                            }
+                        }
+                        if r.group != "": Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: Theme.accent-subtle;
+                            HorizontalLayout {
+                                padding-left: Theme.space-s;
+                                padding-right: Theme.space-s;
+                                Text {
+                                    text: r.group;
+                                    vertical-alignment: center;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.rows.length == 0: Text {
+                text: @tr("No changes yet.");
+                color: Theme.text-faint;
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
+                }
+                if root.originals > 0: Button {
+                    text: @tr("Restore game files ({})", root.originals);
+                    icon: @image-url("../icons/undo.svg");
+                    colorize-icon: true;
+                    enabled: root.edit-mode && !root.busy;
+                    clicked => { root.confirm-restore = true; }
+                }
+                Button {
+                    text: root.group == "" ? @tr("Uninstall package") : @tr("Uninstall “{}”", root.group);
+                    icon: @image-url("../icons/remove.svg");
+                    colorize-icon: true;
+                    enabled: root.group != "" && root.edit-mode && !root.busy;
+                    clicked => { root.uninstall(root.group); }
+                }
+                Button {
+                    text: @tr("Undo newest");
+                    icon: @image-url("../icons/undo.svg");
+                    colorize-icon: true;
+                    primary: true;
+                    enabled: root.rows.length > 0 && root.edit-mode && !root.busy;
+                    clicked => { root.undo(); }
+                }
+            }
+        }
+    }
+
+    if root.confirm-restore: Dialog {
+        width: root.width;
+        height: root.height;
+        title: @tr("Restore the original game files?");
+        panel-width: 480px;
+        panel-height: 210px;
+        close => { root.confirm-restore = false; }
+        Text {
+            text: @tr("{} game files changed in place get their original content back. Their changes leave the history and cannot be redone.", root.originals);
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.confirm-restore = false; }
+            }
+            Button {
+                text: @tr("Restore");
+                primary: true;
+                clicked => {
+                    root.confirm-restore = false;
+                    root.restore-originals();
+                }
+            }
+        }
+    }
+
+    if root.unlock-visible: UnlockDialog {
+        folder: root.overlay-folder;
+        in-game: root.write-in-game;
+        width: root.width;
+        height: root.height;
+        confirm => {
+            root.unlock-visible = false;
+            root.set-edit-mode(true);
+        }
+        cancel => { root.unlock-visible = false; }
+    }
+}

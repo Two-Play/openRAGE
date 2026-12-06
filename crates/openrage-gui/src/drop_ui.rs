@@ -473,25 +473,28 @@ impl DropBatch {
 const BATCH_WAIT: Duration = Duration::from_millis(60);
 
 /// Files dragged from other applications reach the window as winit events (X11, Windows, macOS; Wayland is not
-/// supported by winit 0.30; `backend` opens the window on X11 instead when the setting asks for it). They are collected and
-/// handled like a drop on the list. Does nothing on other backends (the testing backend delivers drops to the `DropArea`).
-pub(crate) fn watch_os_drops(ui: &AppWindow) {
-    use slint::winit_030::winit::event::WindowEvent;
-    use slint::winit_030::{EventResult, WinitWindowAccessor};
-    let batch = Rc::new(RefCell::new(DropBatch::default()));
-    let weak = ui.as_weak();
-    ui.window().on_winit_window_event(move |_, event| {
-        if let WindowEvent::DroppedFile(path) = event
-            && batch.borrow_mut().push(path.clone())
-        {
-            let (batch, weak) = (Rc::clone(&batch), weak.clone());
+/// supported by winit 0.30; `backend` opens the window on X11 instead when the setting asks for it), one per file
+/// (see [`crate::os_events`]). They are collected and handled like a drop on the list.
+pub(crate) struct OsDrops {
+    batch: Rc<RefCell<DropBatch>>,
+    weak: Weak<AppWindow>,
+}
+
+impl OsDrops {
+    pub(crate) fn new(ui: &AppWindow) -> Self {
+        Self { batch: Rc::default(), weak: ui.as_weak() }
+    }
+
+    /// Takes in a dropped file; the first of a drop waits briefly for the others.
+    pub(crate) fn push(&self, path: PathBuf) {
+        if self.batch.borrow_mut().push(path) {
+            let (batch, weak) = (Rc::clone(&self.batch), self.weak.clone());
             slint::Timer::single_shot(BATCH_WAIT, move || {
                 let paths = batch.borrow_mut().take();
                 with_ui(&weak, |ui| files_dropped(ui, paths));
             });
         }
-        EventResult::Propagate
-    });
+    }
 }
 
 #[cfg(test)]

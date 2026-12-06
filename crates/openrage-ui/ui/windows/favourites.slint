@@ -1,0 +1,250 @@
+// The FavouritesWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FavouriteNode, FavouriteRow } from "../types.slint";
+import { Arrow } from "../widgets.slint";
+
+// The favourites of the open game, in a window of their own: open, rename, group, move and remove them.
+export component FavouritesWindow inherits Window {
+    title: @tr("Favourites — OpenRAGE");
+    icon: @image-url("../logo.svg");
+    preferred-width: 780px;
+    preferred-height: 520px;
+    min-width: 520px;
+    min-height: 280px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <[FavouriteRow]> favourites;
+    // The favourites as a tree of their folders.
+    in property <[FavouriteNode]> nodes;
+    // The favourite picked (-1: none), whether it is the first or the last of its folder, and what its fields say.
+    in-out property <int> favourite-picked: -1;
+    in-out property <bool> picked-first: true;
+    in-out property <bool> picked-last: true;
+    // The folder picked instead ("" none), how many favourites are in it, and whether its removal is asked about.
+    in-out property <string> folder-picked;
+    in-out property <int> folder-count;
+    in-out property <bool> confirm-remove;
+    property <bool> picked: root.favourite-picked >= 0 || root.folder-picked != "";
+    in-out property <string> favourite-name;
+    in-out property <string> favourite-group;
+    callback favourite-open(int);
+    callback favourite-remove(int);
+    // Moves a favourite one place up (-1) or down (1) among those of its folder.
+    callback favourite-move(int, int);
+    // A favourite's new name and group.
+    callback favourite-edited(int, string, string);
+    // A folder's new name and the folder it goes in.
+    callback folder-edited(string, string, string);
+    // Removes a folder: with its favourites, or (`true`) moving them to the folder above.
+    callback folder-remove(string, bool);
+    // Folds a folder away or shows what is in it again.
+    callback folder-toggled(string);
+    callback close-window();
+
+    function apply() {
+        if root.folder-picked != "" {
+            root.folder-edited(root.folder-picked, root.favourite-name, root.favourite-group);
+        } else {
+            root.favourite-edited(root.favourite-picked, root.favourite-name, root.favourite-group);
+        }
+    }
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    VerticalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-m;
+        Text {
+            text: @tr("The places saved for this game, in their folders. Double-click opens one; pick a favourite or a folder to rename it, move it to another folder or remove it.");
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                for n in root.nodes: Rectangle {
+                    height: Theme.row-height;
+                    border-radius: Theme.radius-s;
+                    property <bool> is-picked: n.index >= 0 ? n.index == root.favourite-picked : n.group == root.folder-picked;
+                    background: self.is-picked ? Theme.accent-subtle : fav-area.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: n.index < 0 ? @tr("Folder {}, {} favourites", n.group, n.count) : n.title + ", " + n.path;
+                    accessible-item-selected: self.is-picked;
+                    accessible-expandable: n.index < 0;
+                    accessible-expanded: n.index < 0 && !n.folded;
+                    accessible-action-expand => { root.folder-toggled(n.group); }
+                    fav-area := TouchArea {
+                        clicked => {
+                            root.confirm-remove = false;
+                            root.favourite-picked = n.index;
+                            root.folder-picked = n.index < 0 ? n.group : "";
+                            root.folder-count = n.count;
+                            root.picked-first = n.first;
+                            root.picked-last = n.last;
+                            root.favourite-name = n.title;
+                            root.favourite-group = n.index < 0 ? n.parent : n.group;
+                        }
+                        double-clicked => {
+                            if n.index >= 0 {
+                                root.close-window();
+                                root.favourite-open(n.index);
+                            } else {
+                                root.folder-toggled(n.group);
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-xs + n.depth * 18px;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        Rectangle {
+                            width: 16px;
+                            if n.index < 0: Arrow {
+                                direction: n.folded ? 0 : 1;
+                                colour: Theme.text-muted;
+                            }
+                            if n.index < 0: TouchArea {
+                                clicked => { root.folder-toggled(n.group); }
+                            }
+                        }
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: n.index < 0 ? @image-url("../icons/menu/folder.svg") : @image-url("../icons/menu/star.svg");
+                            colorize: Theme.text-muted;
+                        }
+                        Text {
+                            width: max(120px, 230px - n.depth * 18px);
+                            text: n.title;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-weight: n.index < 0 ? 600 : 400;
+                            color: Theme.text;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: n.index < 0 ? (n.count == 1 ? @tr("1 favourite") : @tr("{} favourites", n.count)) : n.path;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("Name");
+                vertical-alignment: center;
+                color: Theme.text-muted;
+            }
+            LineEdit {
+                horizontal-stretch: 2;
+                enabled: root.picked;
+                text <=> root.favourite-name;
+                accessible-label: root.folder-picked != "" ? @tr("Name of the folder") : @tr("Name of the favourite");
+                accepted => { root.apply(); }
+            }
+            Text {
+                text: root.folder-picked != "" ? @tr("Inside") : @tr("Folder");
+                vertical-alignment: center;
+                color: Theme.text-muted;
+            }
+            LineEdit {
+                horizontal-stretch: 1;
+                enabled: root.picked;
+                text <=> root.favourite-group;
+                placeholder-text: @tr("Favourites");
+                accessible-label: @tr("The folder it is in, “/” between nested folders");
+                accepted => { root.apply(); }
+            }
+            Button {
+                text: @tr("Apply");
+                enabled: root.picked;
+                clicked => { root.apply(); }
+            }
+        }
+        if root.confirm-remove: HorizontalLayout {
+            spacing: Theme.space-s;
+            Text {
+                horizontal-stretch: 1;
+                text: root.folder-count == 1 ? @tr("Remove the folder “{}” and the favourite in it?", root.folder-picked)
+                    : @tr("Remove the folder “{}” and the {} favourites in it?", root.folder-picked, root.folder-count);
+                vertical-alignment: center;
+                wrap: word-wrap;
+                color: Theme.text;
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.confirm-remove = false; }
+            }
+            Button {
+                text: @tr("Keep the favourites");
+                clicked => {
+                    root.folder-remove(root.folder-picked, true);
+                    root.confirm-remove = false;
+                    root.folder-picked = "";
+                }
+            }
+            Button {
+                text: @tr("Remove all");
+                primary: true;
+                clicked => {
+                    root.folder-remove(root.folder-picked, false);
+                    root.confirm-remove = false;
+                    root.folder-picked = "";
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Open");
+                primary: true;
+                enabled: root.favourite-picked >= 0;
+                clicked => {
+                    root.close-window();
+                    root.favourite-open(root.favourite-picked);
+                }
+            }
+            Button {
+                text: @tr("Move up");
+                enabled: root.favourite-picked >= 0 && !root.picked-first;
+                clicked => { root.favourite-move(root.favourite-picked, -1); }
+            }
+            Button {
+                text: @tr("Move down");
+                enabled: root.favourite-picked >= 0 && !root.picked-last;
+                clicked => { root.favourite-move(root.favourite-picked, 1); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: root.folder-picked != "" ? @tr("Remove folder…") : @tr("Remove");
+                enabled: root.picked && !root.confirm-remove;
+                clicked => {
+                    if root.folder-picked != "" {
+                        root.confirm-remove = true;
+                    } else {
+                        root.favourite-remove(root.favourite-picked);
+                        root.favourite-picked = -1;
+                    }
+                }
+            }
+        }
+    }
+}

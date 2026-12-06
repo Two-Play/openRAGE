@@ -12,6 +12,7 @@ path = "src/main.rs"
 [dependencies]
 openrage-app = { path = "../openrage-app" }
 openrage-plugins = { path = "../openrage-plugins" }
+openrage-ui = { path = "../openrage-ui" }
 rage-core.workspace = true
 rage-crypto.workspace = true
 rage-rpf.workspace = true
@@ -28,10 +29,9 @@ rodio = { version = "0.23", default-features = false, features = ["playback"] }
 pollster = "1"
 bytemuck = { version = "1", features = ["derive"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
-slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030"] }
+slint = { workspace = true, features = ["backend-winit", "renderer-femtovg", "renderer-software", "accessibility", "unstable-winit-030"] }
 
 [build-dependencies]
-slint-build = "1.18"
 winresource = "0.1"
 
 [dev-dependencies]
