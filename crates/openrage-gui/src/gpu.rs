@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use openrage_app::gta4_effects::{Image, Sprite};
@@ -18,7 +18,6 @@ use crate::grid::LineVertex;
 use rage_formats::drawable::param;
 use rage_formats::math;
 use rayon::prelude::*;
-use wgpu::util::DeviceExt;
 
 const SAMPLES: u32 = 4;
 /// The most bones the skinning matrices cover.
@@ -72,6 +71,7 @@ struct Globals {
 // What a placement's colour says it is (its alpha).
 const WATER: f32 = 2.0;
 const LAMP: f32 = 3.0;
+const WET: f32 = 4.0;
 // How often the pattern of the ground repeats in a metre, and how far it shows (metres).
 const GROUND_REPEATS: f32 = 0.3;
 const GROUND_SHOWS: f32 = 140.0;
@@ -186,8 +186,9 @@ struct VsOut {
     @location(4) tint: vec3<f32>,
     @location(5) @interpolate(flat) kind: f32,
     // How much sky it sees, and how much of what is put on the base shows.
-    // And whether the overlay is a pattern repeated over the ground.
-    @location(6) shading: vec3<f32>,
+    // And whether the overlay is a pattern repeated over the ground. Terrain
+    // in four layers has how much of its first three show in x, w and y.
+    @location(6) shading: vec4<f32>,
 };
 
 @vertex
@@ -209,10 +210,10 @@ fn vs_main(v: VsIn) -> VsOut {
     o.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     o.tint = v.tint.rgb;
     o.kind = v.tint.a;
-    o.shading = v.shading.rag;
+    o.shading = v.shading.ragb;
     o.uv = v.uv;
     o.uv1 = v.uv1;
-    if (v.shading.g > 0.5) {
+    if (v.shading.g > 0.25 && v.shading.g < 0.75) {
         o.uv1 = world.xy * GROUND_REPEATS;
     }
     return o;
@@ -236,8 +237,32 @@ fn ground_colour(i: VsOut, base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
     return base * i.tint * mix(vec3<f32>(1.0), pattern, near);
 }
 
+// Terrain in four layers: side by side in the corners of `overlay`, each
+// repeated along the first UV set; the vertices say how much of the first
+// three shows, the rest is the fourth. The gradients of the UV set are those
+// of the whole picture.
+fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>) -> vec3<f32> {
+    let m = vec3<f32>(i.shading.x, i.shading.w, i.shading.y);
+    var w = vec4<f32>(m, max(1.0 - m.r - m.g - m.b, 0.0));
+    w = w / max(w.x + w.y + w.z + w.w, 1e-3);
+    // Inside each corner, away from its edges by as much as a pixel covers
+    // there, so its neighbours do not bleed in from the smaller mip levels.
+    let size = vec2<f32>(textureDimensions(overlay, 0));
+    let gx = ux * 0.5;
+    let gy = uy * 0.5;
+    let covers = max(abs(gx), abs(gy));
+    let edge = min(max(vec2<f32>(2.0) / size, covers), vec2<f32>(0.2));
+    let at = clamp(fract(i.uv) * 0.5, edge, vec2<f32>(0.5) - edge);
+    let l0 = textureSampleGrad(overlay, samp, at, gx, gy).rgb;
+    let l1 = textureSampleGrad(overlay, samp, at + vec2<f32>(0.5, 0.0), gx, gy).rgb;
+    let l2 = textureSampleGrad(overlay, samp, at + vec2<f32>(0.0, 0.5), gx, gy).rgb;
+    let l3 = textureSampleGrad(overlay, samp, at + vec2<f32>(0.5, 0.5), gx, gy).rgb;
+    return (l0 * w.x + l1 * w.y + l2 * w.z + l3 * w.w) * i.tint;
+}
+
 // The colour, with the base texture's alpha.
 fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
+    let terrain = i.shading.z > 0.75;
     var n = i.normal;
     if (dot(n, n) < 1e-6) {
         n = vec3<f32>(0.0, 0.0, 1.0);
@@ -252,7 +277,7 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let shine = textureSample(specular_map, samp, i.uv);
     let layer = textureSample(overlay, samp, i.uv1);
     let det = ux.x * uy.y - uy.x * ux.y;
-    if (abs(det) > 1e-12 && dot(bump, bump) > 0.0004) {
+    if (!terrain && abs(det) > 1e-12 && dot(bump, bump) > 0.0004) {
         let t = (px * uy.y - py * ux.y) / det;
         let b = (py * ux.x - px * uy.x) / det;
         let tangent = t - n * dot(n, t);
@@ -270,7 +295,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
         let m = select(-n, n, dot(n, to_eye) >= 0.0);
         light = globals.sun_colour.rgb * max(dot(m, globals.sun.xyz), 0.0)
             + globals.ambient.rgb * (0.85 + 0.35 * m.z);
-        light = light * mix(0.35, 1.0, i.shading.x);
+        if (!terrain) {
+            light = light * mix(0.35, 1.0, i.shading.x);
+        }
         if (abs(i.kind - LAMP) < 0.5) {
             light = max(light, vec3<f32>(globals.sun_colour.w));
         }
@@ -297,7 +324,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
         }
     }
     var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
-    if (i.shading.z > 0.5) {
+    if (terrain) {
+        colour = terrain_colour(i, ux, uy);
+    } else if (i.shading.z > 0.25) {
         colour = ground_colour(i, base.rgb, layer.rgb);
     }
     // What shines towards the viewer.
@@ -333,6 +362,9 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSample(tex, samp, i.uv);
     let c = shade(i, base);
     let alpha = base.a * i.shading.y;
+    if (abs(i.kind - WET) < 0.5) {
+        return vec4<f32>(0.0, 0.0, 0.0, alpha * 0.45);
+    }
     return vec4<f32>(c.rgb * alpha, alpha);
 }
 
@@ -480,6 +512,8 @@ pub struct Outdoors {
 /// Marks a material's colour as water, or as a lamp that shines at night.
 pub const WATER: f32 = 2.0;
 pub const LAMP: f32 = 3.0;
+/// Wet ground (a decal): darkens what it lies on by its alpha.
+pub const WET: f32 = 4.0;
 
 /// The light at an hour.
 struct Daylight {
@@ -675,6 +709,7 @@ fn init() -> Option<Gpu> {
         ..Default::default()
     }))
     .ok()?;
+    device.on_uncaptured_error(Arc::new(told_error));
 
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("model"),
@@ -1060,6 +1095,33 @@ fn texture_bind_group(
     })
 }
 
+/// A failure of the graphics card that nothing caught, told in the log instead of
+/// ending the program (wgpu's default): a full card, or what could not be made
+/// for it used later, leaves out some of the picture, not all of it.
+fn told_error(error: wgpu::Error) {
+    static TOLD: AtomicU64 = AtomicU64::new(0);
+    // A full card fails every frame: the first few are enough.
+    if TOLD.fetch_add(1, Ordering::Relaxed) < 20 {
+        log::error!("Graphics card: {error}");
+    }
+}
+
+/// What `make` makes, unless the graphics card ran out of memory making it
+/// (or what it made could not be used after): then nothing, so the picture goes on without it instead of the program ending.
+fn fits<T>(gpu: &Gpu, make: impl FnOnce() -> T) -> Option<T> {
+    static TOLD: AtomicBool = AtomicBool::new(false);
+    // What could not be made is invalid: using it after fails validation, caught here too.
+    let full = gpu.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let invalid = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = make();
+    let invalid = pollster::block_on(invalid.pop());
+    let Some(error) = pollster::block_on(full.pop()).or(invalid) else { return Some(made) };
+    if !TOLD.swap(true, Ordering::Relaxed) {
+        log::warn!("The graphics card could not take a model (out of memory?); such models are left out: {error}");
+    }
+    None
+}
+
 /// A model on its way to the graphics card.
 struct Built {
     owner: Weak<crate::ModelPreview>,
@@ -1131,9 +1193,19 @@ impl Assembly<'_> {
             .shaders
             .get(usize::from(mesh.shader))
             .is_some_and(|s| s.sampler(param::LAYER_1_TEX).is_some() && s.sampler(param::DIFFUSE_TEX2).is_none());
-        let ground = self.materials.ground(part.drawable, mesh.shader);
-        let vertices = placed_vertices(part, mesh, layered, ground);
-        let usable = [has_uv, has_uv1 || (layered && has_uv) || ground, has_uv, has_uv];
+        let terrain = self.materials.terrain(part.drawable, mesh.shader);
+        let ground = match () {
+            _ if terrain => Ground::Layers,
+            _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
+            _ => Ground::No,
+        };
+        let decal =
+            d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash));
+        let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
+        if ground == Ground::Layers {
+            self.mask_layers(part.drawable, mesh, &mut vertices);
+        }
+        let usable = [has_uv, has_uv1 || (layered && has_uv) || ground != Ground::No, has_uv, has_uv];
         let mut pictures = self.materials.pictures(part.drawable, mesh.shader);
         pictures.iter_mut().zip(usable).for_each(|(p, usable)| *p = p.filter(|_| usable));
         // A shader without a picture among others of its material that have
@@ -1144,8 +1216,6 @@ impl Assembly<'_> {
                 .material_index(part.drawable, mesh.shader)
                 .and_then(|m| self.model.materials.get(m))
                 .is_some_and(|m| m.textured);
-        let decal =
-            d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash));
         if plain && decal {
             return;
         }
@@ -1165,6 +1235,24 @@ impl Assembly<'_> {
         });
         self.vertices.extend_from_slice(&vertices);
         self.indices.extend_from_slice(&mesh.indices);
+    }
+}
+
+impl Assembly<'_> {
+    /// GTA V terrain whose shader has a mask: how much of each layer shows,
+    /// with the mask's colour at each vertex
+    /// ([`rage_formats::drawable::masked_layer_weights`]).
+    fn mask_layers(&self, drawable: usize, mesh: &rage_formats::drawable::Mesh, vertices: &mut [Vertex]) {
+        if mesh.layer_blend.len() != vertices.len() {
+            return;
+        }
+        let uvs = if mesh.uvs1.len() == vertices.len() { &mesh.uvs1 } else { &mesh.uvs };
+        for (i, v) in vertices.iter_mut().enumerate() {
+            let Some(mask) = uvs.get(i).and_then(|&uv| self.materials.terrain_mask(drawable, mesh.shader, uv)) else {
+                return;
+            };
+            v.shading = layer_shading(rage_formats::drawable::masked_layer_weights(mesh.layer_blend[i], mask));
+        }
     }
 }
 
@@ -1191,7 +1279,8 @@ fn placed_vertices(
     part: &openrage_app::models::Part,
     mesh: &rage_formats::drawable::Mesh,
     layered: bool,
-    ground: bool,
+    ground: Ground,
+    decal: bool,
 ) -> Vec<Vertex> {
     let has_n = mesh.normals.len() == mesh.positions.len();
     let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1209,16 +1298,42 @@ fn placed_vertices(
                 (false, true) => mesh.uvs1[i],
                 _ => [0.0; 2],
             },
-            shading: ground_mark(mesh.shading.get(i).copied().unwrap_or([255; 4]), ground),
+            shading: vertex_shading(mesh, i, ground, decal),
         })
         .collect()
 }
 
-/// A vertex's shading with the mark of ground that something repeats over
-/// (see [`openrage_app::render::Materials::ground`]): its second value, which
-/// says nothing else.
-fn ground_mark(shading: [u8; 4], ground: bool) -> [u8; 4] {
-    [shading[0], if ground { 255 } else { 0 }, shading[2], shading[3]]
+/// What kind of ground a mesh is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ground {
+    No,
+    /// Something repeats over it (see [`openrage_app::render::Materials::ground`]).
+    Repeated,
+    /// Terrain in four layers (see [`openrage_app::render::Materials::terrain`]).
+    Layers,
+}
+
+/// The shading of vertex `i` with the mark of its kind of ground in its
+/// second value, which says nothing else. Terrain in four layers has how
+/// much of its first three layers show there instead (the first, third and
+/// fourth value; see [`rage_formats::drawable::Mesh::layer_weights`]). A decal
+/// without shading fades by its vertex colours' alpha.
+fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground, decal: bool) -> [u8; 4] {
+    if ground == Ground::Layers {
+        return layer_shading(mesh.layer_weights.get(i).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]));
+    }
+    let [sky, _, other, mut amount] = mesh.shading.get(i).copied().unwrap_or([255; 4]);
+    if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
+        amount = (mesh.colors[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    [sky, if ground == Ground::Repeated { 128 } else { 0 }, other, amount]
+}
+
+/// The shading of a vertex of terrain in four layers: how much of the
+/// first three shows (see [`vertex_shading`]).
+fn layer_shading(weights: [f32; 4]) -> [u8; 4] {
+    let [first, second, third, _] = weights.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    [first, 255, second, third]
 }
 
 /// Uploads the pictures of one material as a bind group and returns its index in `textures`.
@@ -1283,9 +1398,7 @@ fn upload(gpu: &Gpu, built: Vec<Built>) -> Vec<GpuModel> {
             vertices.push(bytemuck::Zeroable::zeroed());
             indices.push(0);
         }
-        let buffer = |contents: &[u8], usage| {
-            gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
-        };
+        let buffer = |contents: &[u8], usage| filled_buffer(gpu, None, contents, usage);
         let vertices = buffer(bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX);
         let indices = buffer(bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
@@ -1308,10 +1421,17 @@ pub fn prepare(previews: &[Arc<crate::ModelPreview>]) {
     if *ended {
         return;
     }
+    // Pictures drawn without the graphics card need the textures kept here.
+    if std::env::var_os("OPENRAGE_SOFTWARE_RENDERER").is_some() {
+        return;
+    }
     if let Some(gpu) = &*GPU {
-        let built = previews.par_iter().map(|p| build(gpu, p)).collect();
-        previews.iter().for_each(|p| p.materials.release());
-        let models = upload(gpu, built);
+        let built = previews.par_iter().filter_map(|p| fits(gpu, || build(gpu, p))).collect();
+        let models: Vec<GpuModel> = fits(gpu, || upload(gpu, built)).unwrap_or_default();
+        // The textures of what is on the card are not needed here any more; what did not
+        // fit keeps them, to be tried again when it is drawn.
+        let uploaded: HashSet<*const crate::ModelPreview> = models.iter().map(|m| m.owner.as_ptr()).collect();
+        previews.iter().filter(|p| uploaded.contains(&Arc::as_ptr(p))).for_each(|p| p.materials.release());
         // Sent from here: the next picture does not have to send the textures first.
         gpu.queue.submit(std::iter::empty());
         READY.lock().unwrap_or_else(|e| e.into_inner()).extend(models);
@@ -1555,11 +1675,7 @@ fn render_in(
     let t = st.targets.as_mut()?;
 
     let globals = scene_globals(camera, lights, outdoors, (w, h));
-    let globals_buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("globals"),
-        contents: bytemuck::bytes_of(&globals),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
+    let globals_buffer = filled_buffer(gpu, Some("globals"), bytemuck::bytes_of(&globals), wgpu::BufferUsages::UNIFORM);
     let globals_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &gpu.globals_layout,
@@ -1618,7 +1734,8 @@ fn sync_resources(gpu: &Gpu, st: &mut State, items: &[SceneItem], sprites: &[Spr
     let new: Vec<&Arc<crate::ModelPreview>> =
         items.iter().map(|item| item.preview).filter(|p| known.insert(Arc::as_ptr(p))).collect();
     if !new.is_empty() {
-        st.models.extend(upload(gpu, new.into_iter().map(|p| build(gpu, p)).collect()));
+        let built = new.into_iter().filter_map(|p| fits(gpu, || build(gpu, p))).collect();
+        st.models.extend(fits(gpu, || upload(gpu, built)).unwrap_or_default());
     }
 
     st.sprite_textures.retain(|(owner, _)| owner.strong_count() > 0);
@@ -1769,15 +1886,30 @@ fn shown_draws(items: &[SceneItem], models: &[GpuModel], cull: &Cull) -> Vec<(Ke
     })
 }
 
+/// A buffer holding `contents`, written after it is made rather than mapped
+/// while it is made (`create_buffer_init`): such a mapping ends the program
+/// when the graphics card is full, where this leaves an invalid buffer that
+/// [`fits`] or [`told_error`] report.
+fn filled_buffer(gpu: &Gpu, label: Option<&str>, contents: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    const ALIGN: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
+    let size = contents.len().next_multiple_of(ALIGN).max(ALIGN) as u64;
+    let usage = usage | wgpu::BufferUsages::COPY_DST;
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor { label, size, usage, mapped_at_creation: false });
+    let whole = contents.len() - contents.len() % ALIGN;
+    if whole > 0 {
+        gpu.queue.write_buffer(&buffer, 0, &contents[..whole]);
+    }
+    if whole < contents.len() {
+        let mut rest = [0u8; ALIGN];
+        rest[..contents.len() - whole].copy_from_slice(&contents[whole..]);
+        gpu.queue.write_buffer(&buffer, whole as u64, &rest);
+    }
+    buffer
+}
+
 /// A vertex buffer holding `data`; `None` if there is nothing.
 fn vertex_buffer<T: bytemuck::NoUninit>(gpu: &Gpu, label: &str, data: &[T]) -> Option<wgpu::Buffer> {
-    (!data.is_empty()).then(|| {
-        gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(label),
-            contents: bytemuck::cast_slice(data),
-            usage: wgpu::BufferUsages::VERTEX,
-        })
-    })
+    (!data.is_empty()).then(|| filled_buffer(gpu, Some(label), bytemuck::cast_slice(data), wgpu::BufferUsages::VERTEX))
 }
 
 /// A bone palette per skinned item; the others share the rest pose.
@@ -1786,11 +1918,7 @@ fn palette_group(gpu: &Gpu, skin: Option<&[math::Mat4]>) -> wgpu::BindGroup {
     for (slot, m) in palette.iter_mut().zip(skin.unwrap_or_default()) {
         *slot = *m;
     }
-    let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("skin"),
-        contents: bytemuck::cast_slice(&palette),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
+    let buffer = filled_buffer(gpu, Some("skin"), bytemuck::cast_slice(&palette), wgpu::BufferUsages::UNIFORM);
     gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &gpu.skin_layout,

@@ -220,3 +220,108 @@ fn texture_dictionaries_of_other_files_are_refused() {
         "unsupported drawable resource version 3"
     );
 }
+
+/// A shader binding the four layers of terrain, laid out as GTA V's are.
+fn terrain_shader() -> Shader {
+    let mut s = Shader::default();
+    for (k, p) in param::TERRAIN_LAYERS.into_iter().enumerate() {
+        s.add_sampler(p, format!("layer{k}"));
+    }
+    s.lay_terrain();
+    s
+}
+
+#[test]
+fn gta5_terrain_shows_its_four_layers_side_by_side() {
+    let s = terrain_shader();
+    let atlas = s.terrain().expect("terrain");
+    assert_eq!(terrain_atlas_layers(atlas), Some(["layer0", "layer1", "layer2", "layer3"]));
+    let mut three = Shader::default();
+    three.add_sampler(param::TERRAIN_LAYERS[0], "layer0".into());
+    three.lay_terrain();
+    assert_eq!(three.terrain(), None);
+}
+
+#[test]
+fn gta5_terrain_mixes_its_layers_by_blue_within_pairs_and_green_between_them() {
+    let mesh = |colour: [f32; 4]| Mesh { positions: vec![[0.0; 3]], layer_weights: vec![colour], ..Default::default() };
+    let mut d = Drawable { shaders: vec![terrain_shader()], ..Default::default() };
+    d.meshes = vec![
+        mesh([1.0, 0.0, 0.0, 1.0]),
+        mesh([1.0, 0.0, 1.0, 1.0]),
+        mesh([0.0, 1.0, 0.0, 0.0]),
+        mesh([0.0, 0.5, 0.5, 0.0]),
+    ];
+    let mut rdr2 = d.clone();
+    mix_terrain_layers(&mut d, Gen::Enhanced);
+    let weights: Vec<[f32; 4]> = d.meshes.iter().map(|m| m.layer_weights[0]).collect();
+    assert_eq!(weights, [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.25, 0.25, 0.25, 0.25]]);
+    // RDR2's second colour means something else; so does that of other meshes.
+    mix_terrain_layers(&mut rdr2, Gen::Rdr2);
+    assert!(rdr2.meshes.iter().all(|m| m.layer_weights.is_empty()));
+    let mut other = Drawable { shaders: vec![Shader::default()], meshes: vec![mesh([1.0; 4])], ..Default::default() };
+    mix_terrain_layers(&mut other, Gen::Legacy);
+    assert!(other.meshes[0].layer_weights.is_empty());
+}
+
+#[test]
+fn gta5_terrain_with_a_mask_keeps_what_the_vertices_say_and_the_mask_mixes_where_they_let_it() {
+    let mut shader = terrain_shader();
+    shader.add_sampler(param::LOOKUP_TEX, "mask".into());
+    assert_eq!(shader.terrain_mask(), Some("mask"));
+    assert_eq!(terrain_shader().terrain_mask(), None);
+    let coloured = Mesh {
+        positions: vec![[0.0; 3]],
+        colors: vec![[1.0, 1.0, 1.0, 0.25]],
+        layer_weights: vec![[0.0, 0.5, 1.0, 0.0]],
+        ..Default::default()
+    };
+    // `…_cm` shaders: no second colour, the mask alone.
+    let bare = Mesh { positions: vec![[0.0; 3]], ..Default::default() };
+    let mut d = Drawable { shaders: vec![shader], meshes: vec![coloured, bare], ..Default::default() };
+    mix_terrain_layers(&mut d, Gen::Enhanced);
+    assert_eq!(d.meshes[0].layer_blend, [[1.0, 0.5, 0.25]]);
+    assert_eq!(d.meshes[0].layer_weights, [layer_weights(1.0, 0.5)]);
+    assert_eq!(d.meshes[1].layer_blend, [[0.0, 0.0, 0.0]]);
+    assert_eq!(d.meshes[1].layer_weights, [[1.0, 0.0, 0.0, 0.0]]);
+    // A quarter the vertex's own blue and green, the rest the mask's.
+    let mask = [0.0, 1.0, 0.0, 1.0];
+    assert_eq!(masked_layer_weights([1.0, 0.5, 0.25], mask), layer_weights(0.25, 0.875));
+    assert_eq!(masked_layer_weights([0.0, 0.0, 0.0], mask), [0.0, 0.0, 1.0, 0.0]);
+}
+
+#[test]
+fn gta5_detail_maps_are_fine_bumps_not_colours_of_the_ground() {
+    let mut s = Shader::default();
+    s.add_sampler(0x8dc1_631c, "ENV_NOISE_CONCRETE".into());
+    s.add_sampler(param::DIFFUSE_TEX, "road".into());
+    s.lay_ground();
+    assert_eq!(s.ground_texture(), None);
+}
+
+#[test]
+fn gta5_distant_tree_cards_are_spread_from_their_middle_into_two_crossed_upright_cards() {
+    let corners = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+    let mut mesh = Mesh {
+        positions: vec![[10.0, 20.0, 5.0]; 4],
+        normals: vec![[0.0, -1.0, 0.0]; 4],
+        uvs: corners.to_vec(),
+        colors: vec![[1.0; 4]; 4],
+        indices: vec![0, 1, 2, 2, 3, 0],
+        ..Mesh::default()
+    };
+    assert!(cross_tree_cards(&mut mesh, [4.0, 6.0]));
+    assert_eq!(mesh.positions.len(), 8);
+    assert_eq!(mesh.uvs.len(), 8);
+    assert_eq!(mesh.colors.len(), 8);
+    assert_eq!(mesh.indices, [0, 1, 2, 2, 3, 0, 4, 5, 6, 6, 7, 4]);
+    // The bottom left corner (v = 1), along x, then along y; the top right one above.
+    assert_eq!(mesh.positions[0], [8.0, 20.0, 2.0]);
+    assert_eq!(mesh.positions[2], [12.0, 20.0, 8.0]);
+    assert_eq!(mesh.positions[4], [10.0, 18.0, 2.0]);
+    assert!(mesh.normals.iter().all(|n| *n == [0.0, 0.0, 1.0]));
+    // Cards drawn as they are stay.
+    let before = mesh.positions.clone();
+    assert!(!cross_tree_cards(&mut mesh, [4.0, 6.0]));
+    assert_eq!(mesh.positions, before);
+}

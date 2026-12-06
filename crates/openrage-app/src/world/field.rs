@@ -11,7 +11,7 @@ use rage_crypto::GtaVKeys;
 use rage_formats::math::{IDENTITY, Mat4};
 use rayon::prelude::*;
 
-use super::{Files, MapEntity, Placed, World, load_placed, map_entities, read_map, shown_in_scenes};
+use super::{Files, LodLink, LodLinks, MapEntity, Placed, World, load_placed, map_file, read_map, shown_in_scenes};
 use crate::models::LoadedModel;
 
 /// The objects of a map around a point, and their models.
@@ -22,6 +22,12 @@ pub trait NearField: Send {
     /// The models of these names with their textures; those that cannot be
     /// loaded are left out.
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)>;
+    /// The low-detail stand-ins seen beyond `radius` from `centre`, asked
+    /// for right after [`NearField::objects_near`] with the same place:
+    /// each with the distance it takes over from finer ones at.
+    fn objects_far(&mut self, _centre: [f32; 3], _radius: f32) -> Vec<(String, Mat4, f32)> {
+        Vec::new()
+    }
     /// Whether the model of this name is ground, which is loaded before what stands on it.
     fn is_ground(&self, _name: &str) -> bool {
         false
@@ -156,8 +162,9 @@ pub struct Field {
     files: Files,
     game: PathBuf,
     keys: Option<Arc<GtaVKeys>>,
-    /// Detailed objects shown in scenes, by map file.
-    read: HashMap<String, Arc<Vec<MapEntity>>>,
+    /// The objects shown in scenes, by map file: the detailed ones and the
+    /// low-detail stand-ins seen from afar.
+    read: HashMap<String, Arc<ReadMap>>,
     /// RDR2: objects whose name is not known are shown too (their files are
     /// found by the hash), and the models keep only small textures.
     unnamed: bool,
@@ -264,6 +271,51 @@ pub(super) fn reach(e: &MapEntity, radius: f32) -> f32 {
     if e.in_interior && e.placed.archetype.contains("shell") { radius * 2.5 } else { radius }
 }
 
+/// A map file's name as others name it as their parent: without folders and `.ymap`.
+fn map_name(vpath: &str) -> String {
+    let file = vpath.rsplit('/').next().unwrap_or(vpath);
+    file.strip_suffix(".ymap").unwrap_or(file).to_ascii_lowercase()
+}
+
+/// Whether a low-detail stand-in is drawn from `centre`: as in the game,
+/// nearer than its own distance and farther than that of what it stands in
+/// for; and outside `radius`, where the detailed objects are. These are
+/// shown only within `radius`, so beyond it a stand-in for them takes over
+/// at once, and reaches [`DETAIL_STRETCH`] times its distance. One that nothing coarser takes over from (much of GTA V's
+/// ground near towns) stays until [`ALONE_REACH`], where the game's
+/// distance settings would still show it, rather than leave a hole.
+///
+/// The coarser one, `parent`, hands over to it where the camera is nearer
+/// to the parent than the parent's hand-over distance; it is then drawn
+/// whatever its own distance, so that the two, measured from different
+/// places, do not leave the ground between them bare.
+pub(super) fn seen_from_afar(e: &MapEntity, parent: Option<&LodLink>, centre: [f32; 3], radius: f32) -> bool {
+    let t = &e.placed.transform;
+    let distance = |p: [f32; 3]| (0..3).map(|k| (p[k] - centre[k]).powi(2)).sum::<f32>().sqrt();
+    let flat = (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2);
+    let far = distance([t[12], t[13], t[14]]);
+    let reach = if e.has_parent { e.lod_dist } else { e.lod_dist.max(ALONE_REACH) };
+    let reach = if e.stands_in_for_detail { reach * DETAIL_STRETCH } else { reach };
+    let handed_over = parent.is_some_and(|p| distance(p.position) <= p.child_lod_dist);
+    flat > radius * radius && (far <= reach || handed_over) && (e.stands_in_for_detail || far > e.child_lod_dist)
+}
+
+/// How far a stand-in without a coarser one is drawn at least (metres).
+const ALONE_REACH: f32 = 1500.0;
+
+/// How much farther than its own distance a stand-in for detailed objects
+/// is drawn: the game stretches these distances, and the coarser stand-ins
+/// above them (GTA V's around towns) leave the ground between the houses
+/// to them up to about this far.
+const DETAIL_STRETCH: f32 = 1.6;
+
+/// Whether a low-detail stand-in is shown: all but those that only help the
+/// game, whether their names are known or not (GTA V keeps most in drawable
+/// dictionaries, found by the hash).
+fn shown_from_afar(archetype: &str) -> bool {
+    !archetype.contains("proxy")
+}
+
 /// Whether an object is shown: as in scenes, with `unnamed` those without a known name too.
 fn shown(archetype: &str, unnamed: bool) -> bool {
     if !unnamed {
@@ -275,19 +327,24 @@ fn shown(archetype: &str, unnamed: bool) -> bool {
     !helps && shown_in_scenes(archetype.trim_start_matches("hash_"))
 }
 
+/// A map file as read: the entities shown from it, and its chain of stand-ins.
+type ReadMap = (Vec<MapEntity>, LodLinks);
+
 impl NearField for Field {
     fn objects_near(&mut self, centre: [f32; 3], radius: f32) -> Vec<(String, Mat4)> {
         let wanted: Vec<String> = self.maps_near(centre, radius).into_iter().map(str::to_owned).collect();
         let unread: Vec<&String> = wanted.iter().filter(|p| !self.read.contains_key(*p)).collect();
         let (world, game, keys, unnamed) = (&self.world, &self.game, &self.keys, self.unnamed);
-        let fresh: Vec<(String, Arc<Vec<MapEntity>>)> = unread
+        let fresh: Vec<(String, Arc<ReadMap>)> = unread
             .par_iter()
             .map(|vpath| {
                 let xml = read_map(game, keys.clone(), vpath).unwrap_or_default();
-                let shown = map_entities(world, &xml)
-                    .into_iter()
-                    .filter(|e| e.high_detail && shown(&e.placed.archetype, unnamed));
-                ((*vpath).clone(), Arc::new(shown.collect()))
+                let (entities, links) = map_file(world, &xml);
+                let shown = entities.into_iter().filter(|e| match e.high_detail {
+                    true => shown(&e.placed.archetype, unnamed),
+                    false => !e.in_interior && shown_from_afar(&e.placed.archetype),
+                });
+                ((*vpath).clone(), Arc::new((shown.collect(), links)))
             })
             .collect();
         self.read.extend(fresh);
@@ -297,10 +354,32 @@ impl NearField for Field {
         let within = |t: &Mat4, r: f32| (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2) <= r * r;
         wanted
             .iter()
-            .filter_map(|p| Some((self.shows_interiors(p), self.read.get(p)?)))
+            .filter_map(|p| Some((self.shows_interiors(p), &self.read.get(p)?.0)))
             .flat_map(|(inside, entities)| entities.iter().filter(move |e| inside || !e.in_interior))
-            .filter(|e| within(&e.placed.transform, reach(e, radius)))
+            .filter(|e| e.high_detail && within(&e.placed.transform, reach(e, radius)))
             .map(|e| (e.placed.archetype.clone(), e.placed.transform))
+            .collect()
+    }
+
+    fn objects_far(&mut self, centre: [f32; 3], radius: f32) -> Vec<(String, Mat4, f32)> {
+        // A file seen from here contains the camera within its extents, which reach as far as
+        // its objects are drawn: among those just read for the near objects.
+        let seen: Vec<&str> = self.maps_near(centre, 0.0);
+        // The files read by their names, where the coarser stand-ins of a file are looked for.
+        let by_name: HashMap<String, &LodLinks> = self.read.iter().map(|(p, read)| (map_name(p), &read.1)).collect();
+        seen.iter()
+            .filter_map(|p| self.read.get(*p))
+            .flat_map(|read| {
+                let (entities, links) = (&read.0, &read.1);
+                let parent_file = links.parent.as_ref().and_then(|n| by_name.get(n).copied());
+                entities.iter().map(move |e| {
+                    let parent = links.entities.get(e.index).and_then(|l| links.parent_of(l, parent_file));
+                    (e, parent)
+                })
+            })
+            .filter(|(e, parent)| !e.high_detail && seen_from_afar(e, *parent, centre, radius))
+            .map(|(e, _)| e)
+            .map(|e| (e.placed.archetype.clone(), e.placed.transform, e.child_lod_dist.max(radius)))
             .collect()
     }
 
@@ -450,9 +529,70 @@ mod tests {
             placed: Placed { archetype: name.into(), transform: IDENTITY },
             high_detail: true,
             in_interior,
+            lod_dist: f32::MAX,
+            child_lod_dist: 0.0,
+            stands_in_for_detail: false,
+            has_parent: false,
+            index: 0,
         };
         assert_eq!(reach(&entity("v_shell_01", true), 100.0), 250.0);
         assert_eq!(reach(&entity("v_shell_01", false), 100.0), 100.0);
         assert_eq!(reach(&entity("chair", true), 100.0), 100.0);
+    }
+
+    /// A stand-in at `x` metres east of the camera on the ground.
+    fn stand_in(x: f32, lod_dist: f32, child_lod_dist: f32, for_detail: bool, has_parent: bool) -> MapEntity {
+        let mut transform = IDENTITY;
+        transform[12] = x;
+        MapEntity {
+            placed: Placed { archetype: "a_lod".into(), transform },
+            high_detail: false,
+            in_interior: false,
+            lod_dist,
+            child_lod_dist,
+            stands_in_for_detail: for_detail,
+            has_parent,
+            index: 0,
+        }
+    }
+
+    #[test]
+    fn a_stand_in_is_seen_between_where_it_hands_over_and_how_far_it_reaches() {
+        // A coarse one hands over to finer ones within 400 metres and reaches 1500.
+        let coarse = |x| seen_from_afar(&stand_in(x, 1500.0, 400.0, false, true), None, [0.0; 3], 250.0);
+        assert!(!coarse(300.0) && coarse(401.0) && coarse(1500.0) && !coarse(1501.0));
+        // Within the radius the detailed objects are shown instead.
+        assert!(!seen_from_afar(&stand_in(200.0, 1500.0, 0.0, false, true), None, [0.0; 3], 250.0));
+        // One for detailed objects takes over right outside the radius, and reaches further than its own distance.
+        let detail = |x| seen_from_afar(&stand_in(x, 500.0, 150.0, true, true), None, [0.0; 3], 250.0);
+        assert!(detail(260.0) && detail(500.0 * DETAIL_STRETCH) && !detail(500.0 * DETAIL_STRETCH + 1.0));
+        // Without a coarser one it stays further still.
+        assert!(seen_from_afar(&stand_in(ALONE_REACH, 500.0, 150.0, false, false), None, [0.0; 3], 250.0));
+    }
+
+    #[test]
+    fn a_stand_in_beyond_its_distance_is_seen_while_its_parent_hands_over_to_it() {
+        let e = stand_in(1700.0, 1500.0, 400.0, false, true);
+        let parent = |x: f32| LodLink { level: 3, position: [x, 0.0, 0.0], child_lod_dist: 1500.0, parent: None };
+        assert!(!seen_from_afar(&e, None, [0.0; 3], 250.0));
+        assert!(seen_from_afar(&e, Some(&parent(1400.0)), [0.0; 3], 250.0));
+        assert!(!seen_from_afar(&e, Some(&parent(1600.0)), [0.0; 3], 250.0));
+    }
+
+    #[test]
+    fn the_parent_of_a_stand_in_is_the_next_level_in_its_file_or_else_in_the_parent_file() {
+        let link = |level, parent| LodLink { level, position: [0.0; 3], child_lod_dist: 0.0, parent };
+        let own = LodLinks {
+            parent: Some("area_lod".into()),
+            entities: vec![link(2, Some(0)), link(1, Some(0)), link(1, Some(1))],
+        };
+        let above = LodLinks { parent: None, entities: vec![link(3, None), link(4, None)] };
+        // The LOD at 1 names 0: a SLOD1 in its own file.
+        assert_eq!(own.parent_of(&own.entities[1], Some(&above)), Some(&own.entities[0]));
+        // The SLOD1 at 0 names 0 too: its own file holds no SLOD2 there, the parent file does.
+        assert_eq!(own.parent_of(&own.entities[0], Some(&above)), Some(&above.entities[0]));
+        // A place holding no next level anywhere: none.
+        assert_eq!(own.parent_of(&own.entities[2], Some(&above)), None);
+        assert_eq!(map_name("x64.rpf/levels/cs4_LOD.ymap"), "cs4_lod");
     }
 }

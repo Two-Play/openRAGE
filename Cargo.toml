@@ -42,8 +42,11 @@ thiserror = "2"
 lto = "thin"
 
 # Crypto and inflate are hot loops; keep them fast even in debug builds.
+# Like release builds, let them wrap on overflow: the BC6 decoder shifts out
+# of range on some RDR2 textures, which would otherwise panic its thread.
 [profile.dev.package."*"]
 opt-level = 3
+overflow-checks = false
 
 # The plugin runtime (wasmtime and its Cranelift compiler) is large; compiled
 # for size it costs far less download, and plugins are small and run rarely.

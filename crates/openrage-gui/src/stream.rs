@@ -146,7 +146,7 @@ struct Kept {
     best: bool,
 }
 
-/// How a model looks in a scene: with water and lamps told from the rest.
+/// How a model looks in a scene: with water, lamps and wet ground told from the rest.
 pub fn scene_look(preview: &ModelPreview) -> Look {
     let mut look = preview.loaded.default_look();
     let is_water = preview.name.to_ascii_lowercase().contains("water");
@@ -160,6 +160,8 @@ pub fn scene_look(preview: &ModelPreview) -> Look {
             l.tint = [0.45, 0.45, 0.44, 1.0];
         } else if shader.contains("emissive") {
             l.tint[3] = crate::gpu::LAMP;
+        } else if rage_formats::shaders::is_wetness(slot.name_hash) {
+            l.tint[3] = crate::gpu::WET;
         }
     }
     look

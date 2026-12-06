@@ -13,6 +13,9 @@ use rage_formats::texture::Texture;
 
 use crate::models::{LoadedModel, Look};
 
+mod atlas;
+pub use atlas::terrain_atlas;
+
 /// Camera angles in radians and zoom (1 = whole model in view).
 #[derive(Debug, Clone, Copy)]
 pub struct View {
@@ -113,6 +116,24 @@ struct Slots {
     detail: Option<usize>,
     normal: Option<usize>,
     specular: Option<usize>,
+    /// Terrain in four layers: `detail` holds them side by side (see
+    /// [`Materials::terrain`]).
+    terrain: bool,
+    /// GTA V terrain: the mask that mixes its layers ([`Materials::terrain_mask`]).
+    mask: Option<usize>,
+}
+
+/// The four layers of terrain side by side as a picture (see
+/// [`Materials::terrain`]), from the textures of a model that has no
+/// ready-made one (GTA V); at most 512 pixels each.
+fn terrain_atlas_of(model: &LoadedModel, d: &rage_formats::drawable::Drawable, name: &str) -> Option<Image> {
+    let layers = rage_formats::drawable::terrain_atlas_layers(name)?;
+    let [a, b, c, e] = layers.map(|layer| model.texture(d, layer));
+    let layers = [a?, b?, c?, e?];
+    let half = layers.iter().map(|t| t.width.max(t.height)).max()?.clamp(4, 512).next_power_of_two();
+    let atlas = terrain_atlas(name, layers, half * 2)?;
+    let side = atlas.width as usize;
+    Some(Image::decoded(side, side, atlas.data))
 }
 
 impl Materials {
@@ -125,7 +146,10 @@ impl Materials {
             let name = name?;
             let key = format!("{}{}", name.to_ascii_lowercase(), if opaque { "#opaque" } else { "" });
             *by_name.entry(key).or_insert_with(|| {
-                let t = model.texture(d, name)?;
+                let Some(t) = model.texture(d, name) else {
+                    images.push(Arc::new(terrain_atlas_of(model, d, name)?));
+                    return Some(images.len() - 1);
+                };
                 if let Some(shared) = model.shared_texture(name).filter(|s| !opaque && std::ptr::eq(&***s, t)) {
                     images.push(Image::shared(shared));
                     return Some(images.len() - 1);
@@ -146,12 +170,20 @@ impl Materials {
                     .iter()
                     .map(|s| {
                         let opaque = rage_formats::shaders::alpha_is_not_opacity(s.name_hash);
+                        if let Some(atlas) = s.terrain() {
+                            let detail = decode(d, Some(atlas), false);
+                            let base = decode(d, s.base_texture(), true);
+                            let mask = decode(d, s.terrain_mask(), false);
+                            return Slots { base, detail, terrain: detail.is_some(), mask, ..Slots::default() };
+                        }
                         Slots {
                             base: decode(d, s.base_texture(), opaque),
                             overlay: decode(d, s.overlay_texture(), false),
                             detail: decode(d, s.ground_texture(), false),
                             normal: decode(d, s.sampler(param::BUMP_TEX), false),
                             specular: decode(d, s.sampler(param::SPECULAR_TEX), false),
+                            terrain: false,
+                            mask: None,
                         }
                     })
                     .collect()
@@ -178,7 +210,7 @@ impl Materials {
     /// its alpha on the second UV set, the normal and the specular map. Ground
     /// has what repeats over it in place of the overlay ([`Self::ground`]).
     pub fn pictures(&self, drawable: usize, shader: u16) -> [Option<&Arc<Image>>; 4] {
-        let Slots { base, overlay, detail, normal, specular } = self.slot(drawable, shader);
+        let Slots { base, overlay, detail, normal, specular, .. } = self.slot(drawable, shader);
         [base, overlay.or(detail), normal, specular].map(|i| i.map(|i| &self.images[i]))
     }
 
@@ -187,6 +219,35 @@ impl Materials {
     pub fn ground(&self, drawable: usize, shader: u16) -> bool {
         let slots = self.slot(drawable, shader);
         slots.overlay.is_none() && slots.detail.is_some()
+    }
+
+    /// Whether the shader is terrain in four layers: the second of its
+    /// pictures holds them side by side (in the corners, the first top left,
+    /// along the rows), repeated along the first UV set; the meshes say how
+    /// they mix ([`rage_formats::drawable::Mesh::layer_weights`]).
+    pub fn terrain(&self, drawable: usize, shader: u16) -> bool {
+        self.slot(drawable, shader).terrain
+    }
+
+    /// GTA V terrain with a mask ([`rage_formats::drawable::Shader::terrain_mask`]):
+    /// the mask's colour at `uv` (red, green, blue, alpha, from 0 to 1, mixed
+    /// between the nearest four pixels); `None` without one.
+    pub fn terrain_mask(&self, drawable: usize, shader: u16, uv: [f32; 2]) -> Option<[f32; 4]> {
+        let image = &*self.images[self.slot(drawable, shader).mask?];
+        let rgba = image.rgba()?;
+        let (w, h) = (image.w, image.h);
+        let (x, y) = (uv[0] * w as f32 - 0.5, uv[1] * h as f32 - 0.5);
+        let (fx, fy) = (x - x.floor(), y - y.floor());
+        let at = |dx: f32, dy: f32| {
+            let px = ((x.floor() + dx).rem_euclid(w as f32) as usize).min(w - 1);
+            let py = ((y.floor() + dy).rem_euclid(h as f32) as usize).min(h - 1);
+            let i = (py * w + px) * 4;
+            rgba.get(i..i + 4).map_or([0.0; 4], |p| [0, 1, 2, 3].map(|k| f32::from(p[k]) / 255.0))
+        };
+        let [a, b, c, d] = [at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0), at(1.0, 1.0)];
+        Some(std::array::from_fn(|k| {
+            (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy
+        }))
     }
 
     /// Lets go of what is on the graphics card now.

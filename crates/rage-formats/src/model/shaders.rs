@@ -361,6 +361,12 @@ pub fn is_decal(hash: u32) -> bool {
     RDR2.contains(&hash) || crate::names::value(hash).contains("decal")
 }
 
+/// RDR2's decal of wet mud in wheel tracks: its colour texture is white,
+/// only its alpha says where the ground is wet (and darker).
+pub fn is_wetness(hash: u32) -> bool {
+    hash == 0xec8e_6107
+}
+
 /// Shaders that draw nothing of their own: RDR2's meshes that only cast
 /// shadows.
 pub fn is_unseen(hash: u32) -> bool {
@@ -375,6 +381,7 @@ mod tests {
     fn decals_are_known_by_their_name_or_as_those_of_rdr2() {
         assert!(is_decal(0xec8e_6107) && !is_decal(joaat("default")));
         assert!(is_unseen(0xe5d7_af85) && !is_unseen(joaat("default")));
+        assert!(is_wetness(0xec8e_6107) && is_decal(0xec8e_6107) && !is_wetness(0xe0b4_c573));
     }
 
     #[test]

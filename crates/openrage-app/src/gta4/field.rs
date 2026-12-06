@@ -18,6 +18,18 @@ pub struct Field {
     near: PathBuf,
     all: Arc<Vec<Instance>>,
     index: Arc<TextureIndex>,
+    /// The low-detail stand-ins, read on first use.
+    stand_ins: Option<Vec<StandIn>>,
+}
+
+/// A low-detail stand-in for distant views: drawn between how far the
+/// objects it stands in for are drawn and how far it is drawn itself.
+#[derive(Debug, Clone, PartialEq)]
+struct StandIn {
+    name: String,
+    transform: Mat4,
+    child_distance: f32,
+    distance: f32,
 }
 
 impl Field {
@@ -27,7 +39,19 @@ impl Field {
     }
 
     fn with(game: &Path, episode: &str, all: Arc<Vec<Instance>>, index: Arc<TextureIndex>) -> Self {
-        Self { game: game.to_owned(), near: game.join(episode.trim_end_matches('/')), all, index }
+        let near = game.join(episode.trim_end_matches('/'));
+        Self { game: game.to_owned(), near, all, index, stand_ins: None }
+    }
+
+    /// The episode's low-detail stand-ins: those of the placement files
+    /// lying loose in its folder of maps (the game's when it has none).
+    fn stand_ins(&mut self) -> &[StandIn] {
+        let (game, near, index) = (&self.game, &self.near, &self.index);
+        self.stand_ins.get_or_insert_with(|| {
+            let files = loose_placements(&near.join("pc/data/maps"));
+            let files = if files.is_empty() { loose_placements(&game.join("pc/data/maps")) } else { files };
+            files.iter().flat_map(|data| file_stand_ins(index, data)).collect()
+        })
     }
 
     /// Where a flight starts: amid the most detailed objects.
@@ -47,12 +71,61 @@ impl NearField for Field {
         named_near(&self.index, &self.all, &[centre], radius, &[])
     }
 
+    fn objects_far(&mut self, centre: [f32; 3], radius: f32) -> Vec<(String, Mat4, f32)> {
+        self.stand_ins()
+            .iter()
+            .filter(|s| seen_from(s, centre, radius))
+            .map(|s| (s.name.clone(), s.transform, s.child_distance.max(radius)))
+            .collect()
+    }
+
     fn load(&self, names: &[String]) -> Vec<(String, LoadedModel)> {
         let named: Vec<(String, Mat4)> = names.iter().map(|n| (n.clone(), IDENTITY)).collect();
         load_placed(&self.game, &named, &self.near, &|_, _| {})
             .map(|scene| scene.models.into_iter().map(|(name, model, _)| (name, model)).collect())
             .unwrap_or_default()
     }
+}
+
+/// Whether a stand-in is drawn from `centre`: as in the game, and outside
+/// `radius`, where the detailed objects are.
+fn seen_from(s: &StandIn, centre: [f32; 3], radius: f32) -> bool {
+    let t = &s.transform;
+    let flat = (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2);
+    let far = (flat + (t[14] - centre[2]).powi(2)).sqrt();
+    flat > radius * radius && far <= s.distance && far > s.child_distance
+}
+
+/// The placement files (`.wpl`) below `dir`, not those inside map archives.
+fn loose_placements(dir: &Path) -> Vec<Vec<u8>> {
+    let mut paths = Vec::new();
+    super::collect_placement_files(dir, &mut paths);
+    paths.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("wpl")));
+    paths.sort();
+    paths.iter().filter_map(|p| std::fs::read(p).ok()).collect()
+}
+
+/// A placement file's stand-ins. Each object names the one standing in for
+/// it by its number in the file; a stand-in takes over beyond the farthest
+/// distance its objects there are drawn at.
+fn file_stand_ins(index: &TextureIndex, data: &[u8]) -> Vec<StandIn> {
+    let Ok(wpl) = rage_formats::wpl::parse(data) else { return Vec::new() };
+    let mut child_distance = vec![0.0f32; wpl.instances.len()];
+    for i in &wpl.instances {
+        if let Some(d) = usize::try_from(i.lod).ok().and_then(|l| child_distance.get_mut(l)) {
+            *d = d.max(index.draw_distance(i.model_hash).unwrap_or(0.0));
+        }
+    }
+    wpl.instances
+        .iter()
+        .zip(child_distance)
+        .filter_map(|(i, child_distance)| {
+            let name = index.model_name(i.model_hash).filter(|n| is_lod_model(n))?;
+            let distance = index.draw_distance(i.model_hash).filter(|d| *d > 0.0)?;
+            let transform = rage_formats::math::from_trs(i.position, i.rotation, [1.0; 3]);
+            Some(StandIn { name, transform, child_distance, distance })
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -9,10 +9,11 @@ use rage_formats::texture::{Format, Texture};
 
 use super::LoadedModel;
 
-/// The names of the textures a shader shows.
+/// The names of the textures a shader shows; terrain also its four layers.
 fn shown_by(s: &Shader) -> impl Iterator<Item = &str> {
     let relief = [s.sampler(param::BUMP_TEX), s.sampler(param::SPECULAR_TEX)];
-    [s.base_texture(), s.overlay_texture(), s.ground_texture()].into_iter().chain(relief).flatten()
+    let layers = s.terrain().and_then(rage_formats::drawable::terrain_atlas_layers).into_iter().flatten();
+    [s.base_texture(), s.overlay_texture(), s.ground_texture()].into_iter().chain(relief).flatten().chain(layers)
 }
 
 /// The names of the textures a drawable's shaders show.
