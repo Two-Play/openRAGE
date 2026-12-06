@@ -62,15 +62,16 @@ pub(crate) fn register_about(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
-    ui.on_about_open_source(move || {
-        with_ui(&w, |ui| {
-            if let Err(e) = licenses::open_url(licenses::REPOSITORY) {
-                ui.set_status(
-                    format!("Cannot open the browser: {e} — the source is at {}", licenses::REPOSITORY).into(),
-                );
-            }
-        })
-    });
+    ui.on_about_open_source(move || with_ui(&w, |ui| open_link(ui, licenses::REPOSITORY, "the source")));
+    let w = ui.as_weak();
+    ui.on_join_matrix(move || with_ui(&w, |ui| open_link(ui, licenses::MATRIX_ROOM, "the Matrix room")));
+}
+
+/// Opens `url` in the browser; when that fails, the status bar names `what` and its address.
+fn open_link(ui: &AppWindow, url: &str, what: &str) {
+    if let Err(e) = openrage_app::licenses::open_url(url) {
+        ui.set_status(format!("Cannot open the browser: {e} — {what} is at {url}").into());
+    }
 }
 
 /// Lists the crates whose name or licence contains `filter` and shows the first.

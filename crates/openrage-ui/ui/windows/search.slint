@@ -1,0 +1,331 @@
+// The SearchWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, LineEdit, ComboBox, ListView, Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FormatIcon } from "../widgets.slint";
+
+// A hit of the search window.
+export struct SearchHit {
+    name: string,
+    icon: string,
+    tint: color,
+    // Size, type and why it was found.
+    detail: string,
+    // The folder or archive it is in.
+    location: string,
+}
+
+// The search, in a window of its own: names, hashes and text in every archive of the game.
+export component SearchWindow inherits Window {
+    title: @tr("Search — OpenRAGE");
+    icon: @image-url("../logo.svg");
+    preferred-width: 720px;
+    preferred-height: 560px;
+    min-width: 440px;
+    min-height: 300px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in-out property <string> query;
+    in property <[SearchHit]> hits;
+    in property <bool> busy;
+    // What was looked for and how much was found; an error in `failed`.
+    in property <string> summary;
+    in property <bool> failed;
+    // The query of the hits on show ("" before the first search).
+    in property <string> shown;
+    in-out property <int> selected: -1;
+
+    // Advanced search: the filters, folded away until wanted. Lists are split at commas or spaces, a
+    // leading "-" leaves out what matches.
+    in-out property <bool> show-filters;
+    in-out property <string> filter-ext;
+    in-out property <string> filter-in;
+    // 0 any, 1 file, 2 resource, 3 archive, 4 folder.
+    in-out property <int> filter-kind;
+    // 0 names, hashes and text, 1 names, 2 hashes, 3 text.
+    in-out property <int> filter-match;
+    in-out property <string> filter-min-size;
+    in-out property <string> filter-max-size;
+    out property <int> filter-count: (root.filter-ext != "" ? 1 : 0) + (root.filter-in != "" ? 1 : 0)
+        + (root.filter-kind != 0 ? 1 : 0) + (root.filter-match != 0 ? 1 : 0)
+        + (root.filter-min-size != "" || root.filter-max-size != "" ? 1 : 0);
+
+    callback search(string);
+    callback open-hit(int);
+    callback show-in-main();
+    callback close-window();
+
+    public function focus-field() {
+        field.focus();
+        field.select-all();
+    }
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    function pick(row: int) {
+        if (row >= 0 && row < root.hits.length) {
+            root.selected = row;
+            list.content-y = min(0px, max(list.content-y, -row * 44px), min(list.content-y, list.visible-height - (row + 1) * 44px));
+        }
+    }
+
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-window();
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.pick(root.selected + 1);
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.pick(max(0, root.selected - 1));
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            Rectangle {
+                background: Theme.surface;
+                VerticalLayout {
+                    padding: Theme.space-m;
+                    spacing: Theme.space-s;
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        field := LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> root.query;
+                            placeholder-text: @tr("Search names, hashes, text…");
+                            accessible-label: @tr("Search");
+                            accepted(text) => { root.search(text); }
+                            init => { self.focus(); }
+                        }
+                        Button {
+                            text: root.busy ? @tr("Searching…") : @tr("Search");
+                            icon: @image-url("../icons/search.svg");
+                            colorize-icon: true;
+                            primary: true;
+                            enabled: !root.busy && (root.query != "" || root.filter-count > 0);
+                            clicked => { root.search(root.query); }
+                        }
+                        Button {
+                            text: root.filter-count > 0 ? @tr("Filters ({})", root.filter-count) : @tr("Filters");
+                            icon: root.show-filters ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
+                            colorize-icon: true;
+                            checkable: true;
+                            checked <=> root.show-filters;
+                            accessible-label: @tr("Advanced search filters");
+                        }
+                    }
+                    if root.show-filters: GridLayout {
+                        spacing: Theme.space-s;
+                        Row {
+                            Text {
+                                text: @tr("Extensions");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            LineEdit {
+                                text <=> root.filter-ext;
+                                placeholder-text: @tr("ydr, ytd, -xml");
+                                accessible-label: @tr("File extensions");
+                                accepted => { root.search(root.query); }
+                            }
+                            Text {
+                                text: @tr("In");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            LineEdit {
+                                text <=> root.filter-in;
+                                placeholder-text: @tr("x64e.rpf, levels/gta5, -mods");
+                                accessible-label: @tr("In archive or folder");
+                                accepted => { root.search(root.query); }
+                            }
+                        }
+                        Row {
+                            Text {
+                                text: @tr("Kind");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            ComboBox {
+                                model: [@tr("Any"), @tr("File"), @tr("Resource"), @tr("Archive"), @tr("Folder")];
+                                current-index <=> root.filter-kind;
+                            }
+                            Text {
+                                text: @tr("Match");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            ComboBox {
+                                model: [@tr("Names, hashes and text"), @tr("Names only"), @tr("Name hashes only"), @tr("Text only")];
+                                current-index <=> root.filter-match;
+                            }
+                        }
+                        Row {
+                            Text {
+                                text: @tr("Size");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.space-s;
+                                LineEdit {
+                                    text <=> root.filter-min-size;
+                                    placeholder-text: @tr("from, e.g. 10kb");
+                                    accessible-label: @tr("Smallest size");
+                                    accepted => { root.search(root.query); }
+                                }
+                                LineEdit {
+                                    text <=> root.filter-max-size;
+                                    placeholder-text: @tr("to, e.g. 2mb");
+                                    accessible-label: @tr("Largest size");
+                                    accepted => { root.search(root.query); }
+                                }
+                            }
+                            Rectangle {}
+                            HorizontalLayout {
+                                alignment: end;
+                                Button {
+                                    text: @tr("Clear filters");
+                                    enabled: root.filter-count > 0;
+                                    clicked => {
+                                        root.filter-ext = "";
+                                        root.filter-in = "";
+                                        root.filter-kind = 0;
+                                        root.filter-match = 0;
+                                        root.filter-min-size = "";
+                                        root.filter-max-size = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.summary != "" ? root.summary : @tr("Looks in every archive of the game: file names, hashes such as 0xB779A091, and text. Filters, or operators such as ext:ydr in:x64e.rpf kind:resource only:name size:>1mb, narrow it down.");
+                        font-size: Theme.font-small;
+                        wrap: word-wrap;
+                        color: root.failed ? Theme.danger : Theme.text-muted;
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                list := ListView {
+                    for h[i] in root.hits: Rectangle {
+                        height: 44px;
+                        background: i == root.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+                        area := TouchArea {
+                            clicked => { root.selected = i; }
+                            double-clicked => {
+                                root.selected = i;
+                                root.open-hit(i);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-m;
+                            padding-right: Theme.space-m;
+                            spacing: Theme.space-s;
+                            VerticalLayout {
+                                alignment: center;
+                                FormatIcon {
+                                    name: h.icon;
+                                    tint: i == root.selected ? Theme.selection-text : h.tint;
+                                }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: h.name;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                        color: i == root.selected ? Theme.selection-text : Theme.text;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: h.detail;
+                                        font-size: Theme.font-small;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        color: i == root.selected ? Theme.selection-text : Theme.text-muted;
+                                    }
+                                }
+                                Text {
+                                    text: h.location;
+                                    font-size: Theme.font-small;
+                                    overflow: elide;
+                                    color: i == root.selected ? Theme.selection-text : Theme.text-faint;
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.hits.length == 0 && !root.busy: VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.space-xs;
+                    padding: Theme.space-xl;
+                    Text {
+                        horizontal-alignment: center;
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                        text: root.shown == "" ? @tr("Search the whole game") : @tr("Nothing found for “{}”", root.shown);
+                    }
+                    Text {
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.text-faint;
+                        text: root.shown == "" ? @tr("Type a name, a part of one, a hash or some text and press Enter.") : @tr("Try another term, a hash such as 0xB779A091, or fewer filters.");
+                    }
+                }
+            }
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+            Rectangle {
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    padding-left: Theme.space-m;
+                    spacing: Theme.space-s;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                        text: root.shown == "" ? "" : root.selected >= 0 ? @tr("{} results · {}", root.hits.length, root.hits[root.selected].location) : @tr("{} results", root.hits.length);
+                    }
+                    Button {
+                        text: @tr("Show in folder");
+                        enabled: root.selected >= 0 && root.selected < root.hits.length;
+                        clicked => { root.open-hit(root.selected); }
+                    }
+                    Button {
+                        text: @tr("List in main window");
+                        enabled: root.shown != "" && root.hits.length > 0;
+                        clicked => { root.show-in-main(); }
+                    }
+                }
+            }
+        }
+    }
+}
