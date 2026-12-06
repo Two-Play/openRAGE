@@ -169,24 +169,42 @@ pub fn scene_look(preview: &ModelPreview, wet_tracks: bool) -> Look {
     let name = preview.name.to_ascii_lowercase();
     // GTA VI: boxes marking where water plants grow, which the game does not draw.
     let volume = name.contains("waterveg");
-    let is_water = name.contains("water") && !volume;
+    let kind = ModelKind { water: name.contains("water") && !volume, volume, wet_tracks };
     for (slot, l) in preview.loaded.materials.iter().zip(look.materials.iter_mut()) {
-        let shader = rage_formats::names::value(slot.name_hash);
-        if volume && !slot.textured {
-            l.visible = false;
-        } else if shader.starts_with("water") || (!slot.textured && is_water) {
-            l.tint = [0.16, 0.3, 0.36, crate::gpu::WATER];
-        } else if !slot.textured {
-            // A colour the game computes; what lies on others would hide them.
-            l.visible = !shader.contains("decal");
-            l.tint = [0.45, 0.45, 0.44, 1.0];
-        } else if shader.contains("emissive") {
-            l.tint[3] = crate::gpu::LAMP;
-        } else if wet_tracks && rage_formats::shaders::is_wetness(slot.name_hash) {
-            l.tint[3] = crate::gpu::WET;
-        }
+        material_look(slot, l, &kind);
     }
     look
+}
+
+/// What a model's name and its game say about how its materials look.
+struct ModelKind {
+    /// Named as water: untextured materials are water.
+    water: bool,
+    /// Marks where water plants grow: untextured materials are not drawn.
+    volume: bool,
+    wet_tracks: bool,
+}
+
+/// How one material of a model looks in a scene.
+fn material_look(
+    slot: &openrage_app::models::MaterialSlot,
+    l: &mut openrage_app::models::MaterialLook,
+    kind: &ModelKind,
+) {
+    let shader = rage_formats::names::value(slot.name_hash);
+    if kind.volume && !slot.textured {
+        l.visible = false;
+    } else if shader.starts_with("water") || (!slot.textured && kind.water) {
+        l.tint = [0.16, 0.3, 0.36, crate::gpu::WATER];
+    } else if !slot.textured {
+        // A colour the game computes; what lies on others would hide them.
+        l.visible = !shader.contains("decal");
+        l.tint = [0.45, 0.45, 0.44, 1.0];
+    } else if shader.contains("emissive") {
+        l.tint[3] = crate::gpu::LAMP;
+    } else if kind.wet_tracks && rage_formats::shaders::is_wetness(slot.name_hash) {
+        l.tint[3] = crate::gpu::WET;
+    }
 }
 
 /// Whether a placement is near the camera.
