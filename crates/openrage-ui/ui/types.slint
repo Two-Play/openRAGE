@@ -1,0 +1,80 @@
+// Data shared by more than one window: rows, entries and other structs the Rust side fills in.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+// A game that has been set up, for the game switcher.
+export struct GameRow {
+    name: string,
+    path: string,
+    is-default: bool,
+    is-current: bool,
+    // The icon of the game's own program (else OpenRAGE's logo).
+    icon: image,
+    has-icon: bool,
+}
+
+export struct InfoRow {
+    // Empty key: a note spanning the whole row.
+    key: string,
+    value: string,
+}
+
+export struct PartRow {
+    name: string,
+    visible: bool,
+    // 0: group or single part, 1: part inside a group.
+    level: int,
+    // Number of parts in a group (0 for a part row).
+    count: int,
+}
+
+// One axis of the orientation compass: screen direction (-1..1) and
+// whether it points away from the viewer.
+export struct GizmoAxis {
+    dx: float,
+    dy: float,
+    away: bool,
+}
+
+export struct ClipRow {
+    name: string,
+    // Length, e.g. "2.1 s".
+    info: string,
+}
+
+export struct PluginRow {
+    id: string,
+    title: string,
+    description: string,
+    status: string,
+    permissions: string,
+    enabled: bool,
+    // The folder could not be loaded (`permissions` holds the reason).
+    broken: bool,
+    // Installed into the user's plugin folder (can be uninstalled here).
+    removable: bool,
+}
+
+// A favourite (Favourites menu): a saved place of the open game. `index` counts the game's favourites.
+export struct FavouriteRow {
+    index: int,
+    name: string,
+    group: string,
+    path: string,
+}
+
+// A line of the favourites as a tree, `depth` folders deep: a folder (`index` -1; `group` is its path, "" for
+// the top; `parent` the folder it is in; `count` the favourites in it) or favourite `index` (`group` is its
+// folder, `path` its place). `first` and `last`: the favourite cannot move further in its folder.
+export struct FavouriteNode {
+    depth: int,
+    index: int,
+    title: string,
+    group: string,
+    parent: string,
+    path: string,
+    count: int,
+    first: bool,
+    last: bool,
+    // A folder whose contents are folded away (favourites window).
+    folded: bool,
+}

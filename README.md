@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="crates/openrage-gui/ui/logo.svg" alt="OpenRAGE logo" width="72">
+<img src="crates/openrage-ui/ui/logo.svg" alt="OpenRAGE logo" width="72">
 
 # OpenRAGE
 

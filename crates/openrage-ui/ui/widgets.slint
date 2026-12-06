@@ -1,0 +1,516 @@
+// Building blocks used by more than one window.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, CheckBox } from "std-widgets.slint";
+import { Theme, Icons } from "theme.slint";
+import { GizmoAxis } from "types.slint";
+
+// A value in an info table: selectable and copyable (Ctrl+C), and wrapped
+// anywhere so long names without spaces stay inside the table.
+export component InfoValue inherits TextInput {
+    read-only: true;
+    single-line: false;
+    wrap: char-wrap;
+    text-cursor-width: 0px;
+    selection-background-color: Theme.accent.with-alpha(0.35);
+    selection-foreground-color: self.color;
+}
+
+// Text that can be selected with the mouse and copied (Ctrl+C) without a text cursor: messages, logs, errors.
+// One line unless `single-line` is false; a line too long for it is cut off (its window shows the rest).
+export component CopyText inherits TextInput {
+    read-only: true;
+    text-cursor-width: 0px;
+    selection-background-color: Theme.accent.with-alpha(0.35);
+    selection-foreground-color: self.color;
+}
+
+// A small filled triangle, drawn as a shape. The arrows that fonts have (▸ ▾ ▴ ▶) are missing from the
+// interface font of some systems (Segoe UI on Windows), where a box showed in their place.
+export component Arrow inherits Rectangle {
+    // 0 points right, 1 down, 2 up.
+    in property <int> direction;
+    in property <brush> colour;
+    in property <length> size: 8px;
+    width: root.size;
+    height: root.size;
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        fill: root.colour;
+        stroke-width: 0px;
+        commands: root.direction == 0 ? "M 2.5 1 L 8 5 L 2.5 9 Z" : root.direction == 1 ? "M 1 2.5 L 9 2.5 L 5 8 Z" : "M 1 7.5 L 9 7.5 L 5 2 Z";
+    }
+}
+
+export component FormatIcon inherits Rectangle {
+    in property <string> name;
+    in property <color> tint;
+    // A file that holds other files (opens like a folder): marked with a badge.
+    in property <bool> container;
+    // The file's own picture (a program's icon), shown instead of the type's icon.
+    in property <bool> has-picture;
+    in property <image> picture;
+    width: Theme.icon-size;
+    height: Theme.icon-size;
+    if root.has-picture: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: contain;
+        image-rendering: smooth;
+    }
+    if !root.has-picture: Image {
+        width: 100%;
+        height: 100%;
+        source: Icons.get(root.name);
+        colorize: Icons.coloured(root.name) ? transparent : root.tint;
+        image-rendering: smooth;
+    }
+    if root.container: Rectangle {
+        x: parent.width - self.width + 3px;
+        y: parent.height - self.height + 3px;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        background: root.tint;
+        border-width: 1.5px;
+        border-color: Theme.background;
+        // Three stacked lines: "contains items".
+        for i in 3: Rectangle {
+            x: 2.5px;
+            y: 2.5px + i * 2px;
+            width: 5px;
+            height: 1px;
+            background: Theme.background;
+        }
+    }
+}
+
+// Busy indicator: a ring with an arc that circles at a steady pace (endless), or fills with `progress` (0..1).
+// Used instead of the standard one, whose arc grows and shrinks while it turns and jumps back at its shortest.
+export component Spinner inherits Rectangle {
+    in property <float> progress;
+    in property <bool> indeterminate;
+    preferred-width: 24px;
+    preferred-height: 24px;
+    accessible-role: progress-indicator;
+    accessible-value: root.indeterminate ? "" : round(root.progress * 100) + "%";
+    property <length> side: min(root.width, root.height);
+    // Where the arc starts and how much of the ring it covers, in turns.
+    property <float> start: root.indeterminate ? mod(animation-tick(), 900ms) / 900ms : 0;
+    property <float> span: root.indeterminate ? 0.28 : clamp(root.progress, 0, 0.9999);
+    Path {
+        x: (root.width - root.side) / 2;
+        y: (root.height - root.side) / 2;
+        width: root.side;
+        height: root.side;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.border;
+        stroke-width: max(2px, root.side / 9);
+        MoveTo { x: 50; y: 6; }
+        ArcTo { radius-x: 44; radius-y: 44; x: 50; y: 94; sweep: true; }
+        ArcTo { radius-x: 44; radius-y: 44; x: 50; y: 6; sweep: true; }
+    }
+    if root.span > 0: Path {
+        x: (root.width - root.side) / 2;
+        y: (root.height - root.side) / 2;
+        width: root.side;
+        height: root.side;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: Theme.accent;
+        stroke-width: max(2px, root.side / 9);
+        MoveTo {
+            x: 50 + 44 * sin(root.start * 360deg);
+            y: 50 - 44 * cos(root.start * 360deg);
+        }
+        ArcTo {
+            radius-x: 44;
+            radius-y: 44;
+            x: 50 + 44 * sin((root.start + root.span) * 360deg);
+            y: 50 - 44 * cos((root.start + root.span) * 360deg);
+            sweep: true;
+            large-arc: root.span > 0.5;
+        }
+    }
+}
+
+// Flat icon button for the toolbar.
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> active;
+    in property <color> tint: Theme.text;
+    // Nudges the icon right of centre, for glyphs whose visual centre is off (play triangle).
+    in property <length> icon-shift-x: 0px;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    border-radius: Theme.radius;
+    background: root.active ? Theme.accent-subtle : (ta.has-hover && root.enabled ? Theme.hover : transparent);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        x: (parent.width - self.width) / 2 + root.icon-shift-x;
+        y: (parent.height - self.height) / 2;
+        width: 18px;
+        height: 18px;
+        source: root.icon;
+        colorize: root.enabled ? root.tint : Theme.text-faint;
+        image-rendering: smooth;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    Tooltip {
+        text: @markdown("\{root.label}");
+    }
+}
+
+export component Splitter inherits Rectangle {
+    callback dragged(length);
+    width: 5px;
+    background: ta.has-hover || ta.pressed ? Theme.accent : transparent;
+    Rectangle {
+        x: (parent.width - 1px) / 2;
+        width: 1px;
+        background: Theme.border;
+    }
+    ta := TouchArea {
+        mouse-cursor: col-resize;
+        moved => {
+            if (self.pressed) {
+                root.dragged(self.mouse-x - self.pressed-x);
+            }
+        }
+    }
+}
+
+export component HeaderCell inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> descending;
+    in property <TextHorizontalAlignment> align: left;
+    // A divider on the left edge widens (drag left) or narrows the column.
+    in property <bool> resizable;
+    callback clicked();
+    callback resized(length);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    // Inside the cell: Slint only delivers pointer events within the parent.
+    if root.resizable: Rectangle {
+        x: 0;
+        width: 6px;
+        background: grip.has-hover || grip.pressed ? Theme.accent : transparent;
+        Rectangle {
+            x: 0;
+            y: 4px;
+            width: 1px;
+            height: parent.height - 8px;
+            background: Theme.border;
+        }
+        grip := TouchArea {
+            mouse-cursor: col-resize;
+            moved => {
+                if (self.pressed) {
+                    root.resized(self.pressed-x - self.mouse-x);
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        width: 100%;
+        alignment: root.align == TextHorizontalAlignment.right ? end : root.align == TextHorizontalAlignment.center ? center : start;
+        spacing: 4px;
+        Text {
+            text: root.label;
+            font-size: Theme.font-small;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            color: ta.has-hover || root.active ? Theme.text : Theme.text-muted;
+        }
+        // The column the list is sorted by: down for the largest or last first.
+        if root.active: Rectangle {
+            width: 8px;
+            Arrow {
+                direction: root.descending ? 1 : 2;
+                colour: Theme.text;
+            }
+        }
+    }
+}
+
+// Orientation compass: the game's X (red), Y (green) and Z (blue, up) axes
+// as seen by the camera. Clicking a letter looks along that axis.
+export component AxisGizmo inherits Rectangle {
+    in property <[GizmoAxis]> axes;
+    callback pick(int);
+    width: 76px;
+    height: 76px;
+    border-radius: 38px;
+    background: Theme.background.with-alpha(0.55);
+    property <[color]> colors: [#e5484d, #30a46c, #3e7bf6];
+    property <[string]> names: ["X", "Y", "Z"];
+    for a[i] in root.axes: Path {
+        width: root.width;
+        height: root.height;
+        viewbox-x: -1;
+        viewbox-y: -1;
+        viewbox-width: 2;
+        viewbox-height: 2;
+        stroke: root.colors[i].with-alpha(a.away ? 0.45 : 1.0);
+        stroke-width: a.away ? 1.5px : 2.5px;
+        commands: "M 0 0 L " + (a.dx * 0.62) + " " + (a.dy * 0.62);
+    }
+    for a[i] in root.axes: Rectangle {
+        x: root.width / 2 + a.dx * 0.62 * root.width / 2 - self.width / 2;
+        y: root.height / 2 + a.dy * 0.62 * root.height / 2 - self.height / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.colors[i].with-alpha(a.away ? 0.5 : 1.0);
+        Text {
+            text: root.names[i];
+            font-size: 10px;
+            font-weight: 700;
+            color: white;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.pick(i); }
+        }
+    }
+}
+
+// Drag to orbit, wheel to zoom.
+export component ModelControls inherits TouchArea {
+    callback orbit(length, length);
+    callback zoom(float);
+    callback pressed-down();
+    property <length> last-x;
+    property <length> last-y;
+    mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            self.last-x = self.mouse-x;
+            self.last-y = self.mouse-y;
+            root.pressed-down();
+        }
+    }
+    moved => {
+        if (self.pressed) {
+            root.orbit(self.mouse-x - self.last-x, self.mouse-y - self.last-y);
+            self.last-x = self.mouse-x;
+            self.last-y = self.mouse-y;
+        }
+    }
+    scroll-event(e) => {
+        root.zoom(e.delta-y / 1px);
+        return EventResult.accept;
+    }
+}
+
+export component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <length> panel-width: 520px;
+    in property <length> panel-height: 400px;
+    in property <bool> closable: true;
+    callback close();
+    background: Theme.scrim;
+    TouchArea { }
+    scope := FocusScope {
+        KeyBinding {
+            keys: @keys(Escape);
+            enabled: root.closable;
+            activated => { root.close(); }
+        }
+        Rectangle {
+            width: min(root.panel-width, root.width - 48px);
+            height: min(root.panel-height, root.height - 48px);
+            border-radius: 10px;
+            background: Theme.background;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #00000050;
+            accessible-role: groupbox;
+            accessible-label: root.title;
+            VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-m;
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: Theme.space-xs;
+                        Text {
+                            text: root.title;
+                            font-size: Theme.font-heading;
+                            font-weight: 700;
+                            overflow: elide;
+                            color: Theme.text;
+                        }
+                        if root.subtitle != "": Text {
+                            text: root.subtitle;
+                            overflow: elide;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if root.closable: IconButton {
+                        icon: @image-url("icons/close.svg");
+                        label: @tr("Close");
+                        clicked => { root.close(); }
+                    }
+                }
+                @children
+            }
+        }
+    }
+    init => { scope.focus(); }
+}
+
+// Asks before unlocking edit mode (used by the main window and editor windows).
+export component UnlockDialog {
+    /// The folder changes go to: `mods`, or `update` for GTA IV.
+    in property <string> folder: "mods";
+    /// GTA IV: whether changes may go into the game's own files instead.
+    in property <bool> can-choose;
+    /// Changes go into the game's own files (originals kept).
+    in property <bool> in-game;
+    callback choose(bool);
+    callback confirm();
+    callback cancel();
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: @tr("Unlock editing?");
+        panel-width: 540px;
+        panel-height: root.can-choose ? 395px : 360px;
+        close => { root.cancel(); }
+        Text {
+            wrap: word-wrap;
+            color: Theme.text;
+            text: @tr("Edit mode lets OpenRAGE change archives, textures and text files, and install packages.");
+        }
+        Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.warning.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Theme.warning.with-alpha(0.5);
+            HorizontalLayout {
+                padding: Theme.space-m;
+                spacing: Theme.space-m;
+                Image {
+                    y: Theme.space-xs;
+                    width: 22px;
+                    height: 22px;
+                    source: @image-url("icons/warning.svg");
+                    colorize: Theme.warning;
+                }
+                VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Text {
+                        text: @tr("Do not play online with modified files.");
+                        font-weight: 700;
+                        wrap: word-wrap;
+                        color: Theme.warning;
+                    }
+                    Text {
+                        text: @tr("Rockstar can ban accounts that join GTA Online with changed game files. Use mods only in story mode.");
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Text {
+                wrap: word-wrap;
+                color: Theme.text-muted;
+                text: root.in-game
+                    ? @tr("• Changes go into the game's own files. The original of each file is kept first and can be put back from History.")
+                    : @tr("• Game files are never changed: an archive is copied to the {} folder before its first change.", root.folder);
+            }
+            Text {
+                wrap: word-wrap;
+                color: Theme.text-muted;
+                text: @tr("• Every change is recorded in History and can be undone.");
+            }
+            if root.can-choose: CheckBox {
+                text: @tr("Write directly into the game files (instead of the {} folder)", root.folder);
+                checked: root.in-game;
+                toggled => { root.choose(self.checked); }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.cancel(); }
+            }
+            Button {
+                text: @tr("Unlock editing");
+                icon: @image-url("icons/unlock.svg");
+                colorize-icon: true;
+                primary: true;
+                clicked => { root.confirm(); }
+            }
+        }
+    }
+}
+
+// Shown while edit mode is on, with a way to lock again.
+export component EditModeStrip inherits Rectangle {
+    in property <string> folder: "mods";
+    in property <bool> in-game;
+    callback lock();
+    background: Theme.warning.with-alpha(0.16);
+    HorizontalLayout {
+        padding-top: Theme.space-xs;
+        padding-bottom: Theme.space-xs;
+        padding-left: Theme.space-l;
+        padding-right: Theme.space-m;
+        spacing: Theme.space-s;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: @image-url("icons/warning.svg");
+            colorize: Theme.warning;
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            color: Theme.text;
+            text: root.in-game
+                ? @tr("Edit mode is on — changes are written into the game files (originals kept). Lock it when you are done.")
+                : @tr("Edit mode is on — changes are written to the {} folder. Lock it when you are done.", root.folder);
+        }
+        Button {
+            text: @tr("Lock editing");
+            icon: @image-url("icons/lock.svg");
+            colorize-icon: true;
+            clicked => { root.lock(); }
+        }
+    }
+}

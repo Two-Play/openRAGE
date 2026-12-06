@@ -54,7 +54,7 @@ fn folders_the_games_use_for_one_kind_of_thing_get_their_own_icon() {
 
 #[test]
 fn every_icon_has_a_line_drawing_and_a_colourful_one() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui/icons");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../openrage-ui/ui/icons");
     let theme = std::fs::read_to_string(dir.join("../theme.slint")).expect("theme.slint");
     let mut names: Vec<&str> = SPECIAL_FOLDERS.iter().map(|&(_, icon)| icon).collect();
     names.extend(CORE_ICONS.iter().map(|&(_, icon, _)| icon));
