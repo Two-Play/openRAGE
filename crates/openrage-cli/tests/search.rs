@@ -128,8 +128,24 @@ fn search_json_describes_the_hits() {
             "limited": false,
             "query": "config",
             "query_hash": "0x4B5D12FD",
+            "text": "config",
+            "filters": "",
         })
     );
+}
+
+#[test]
+fn search_operators_filter_the_hits() {
+    let s = indexed();
+    let paths = |args: &[&str]| -> Vec<String> {
+        let out = s.run(&[&["--json", "search"], args].concat()).success();
+        let v: serde_json::Value = serde_json::from_str(&out.stdout).unwrap();
+        v["hits"].as_array().unwrap().iter().map(|h| h["path"].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(paths(&["config ext:xml in:common.rpf"]), ["common.rpf/data/config.xml"]);
+    assert!(paths(&["config -ext:xml"]).is_empty());
+    assert!(paths(&["config size:>1kb"]).is_empty());
+    assert_eq!(paths(&["ext:xml"]), ["common.rpf/data/config.xml"]);
 }
 
 #[test]
