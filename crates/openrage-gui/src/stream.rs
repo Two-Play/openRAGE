@@ -160,10 +160,15 @@ struct Kept {
 /// How a model looks in a scene: with water, lamps and wet ground told from the rest.
 pub fn scene_look(preview: &ModelPreview) -> Look {
     let mut look = preview.loaded.default_look();
-    let is_water = preview.name.to_ascii_lowercase().contains("water");
+    let name = preview.name.to_ascii_lowercase();
+    // GTA VI: boxes marking where water plants grow, which the game does not draw.
+    let volume = name.contains("waterveg");
+    let is_water = name.contains("water") && !volume;
     for (slot, l) in preview.loaded.materials.iter().zip(look.materials.iter_mut()) {
         let shader = rage_formats::names::value(slot.name_hash);
-        if shader.starts_with("water") || (!slot.textured && is_water) {
+        if volume && !slot.textured {
+            l.visible = false;
+        } else if shader.starts_with("water") || (!slot.textured && is_water) {
             l.tint = [0.16, 0.3, 0.36, crate::gpu::WATER];
         } else if !slot.textured {
             // A colour the game computes; what lies on others would hide them.

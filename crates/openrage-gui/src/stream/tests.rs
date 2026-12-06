@@ -83,6 +83,13 @@ fn an_untextured_material_of_a_model_named_water_is_water() {
 }
 
 #[test]
+fn where_water_plants_grow_is_no_water_and_not_drawn() {
+    let look = scene_look(&preview("n03_w04_01_waterveg_slod", &[(PLAIN_SHADER, false)]));
+    assert!(!look.materials[0].visible);
+    assert_ne!(look.materials[0].tint[3], crate::gpu::WATER);
+}
+
+#[test]
 fn an_untextured_material_is_a_plain_grey() {
     let look = scene_look(&plain_preview());
     assert_eq!(look.materials[0].tint, [0.45, 0.45, 0.44, 1.0]);
