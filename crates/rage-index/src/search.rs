@@ -385,8 +385,8 @@ mod tests {
 
     #[test]
     fn filters_narrow_the_hits_down() {
-        let dir = std::env::temp_dir().join(format!("openrage-index-filter-{}", std::process::id()));
-        let index = Index::open(&dir.join("index.sqlite")).unwrap();
+        // An index in memory: nothing on disk to clean up.
+        let index = Index::open(std::path::Path::new(":memory:")).unwrap();
         let entries = [
             ("x64e.rpf/levels/adder.ydr", 3, 2048),
             ("x64e.rpf/levels/adder.ytd", 3, 10),
@@ -424,7 +424,6 @@ mod tests {
         assert_eq!(hits("ext:ydr,ytd size:<=2kb"), ["x64e.rpf/levels/adder.ydr", "x64e.rpf/levels/adder.ytd"]);
         let results = index.search("adder ext:ydr", 20, None).unwrap();
         assert_eq!((results.text.as_str(), results.filter.describe().as_str()), ("adder", "ext:ydr"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

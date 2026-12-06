@@ -73,41 +73,44 @@ impl SearchFilter {
 
     /// Takes in an operator; false when `word` is none, so it belongs to the text.
     fn apply(&mut self, word: &str) -> bool {
-        let (negated, op) = match word.strip_prefix('-') {
-            Some(rest) => (true, rest),
-            None => (false, word),
-        };
+        let (negated, op) = word.strip_prefix('-').map_or((false, word), |rest| (true, rest));
         let Some((key, value)) = op.split_once(':') else { return false };
-        let key = key.to_ascii_lowercase();
-        let values = || value.split(',').map(str::trim).filter(|v| !v.is_empty());
-        match (key.as_str(), negated) {
-            ("ext", _) => {
-                let exts = values().map(|v| v.trim_start_matches('.').to_ascii_lowercase());
-                if negated { &mut self.not_exts } else { &mut self.exts }.extend(exts);
-            }
-            ("in", _) => {
-                let paths =
-                    values().map(|v| v.replace('\\', "/").trim_matches('/').to_owned()).filter(|v| !v.is_empty());
-                if negated { &mut self.not_within } else { &mut self.within }.extend(paths);
-            }
-            ("kind", _) => {
-                let kinds: Option<Vec<EntryTag>> = values().map(parse_kind).collect();
-                let Some(kinds) = kinds else { return false };
-                if negated { &mut self.not_kinds } else { &mut self.kinds }.extend(kinds);
-            }
-            ("only", false) => match parse_scope(value) {
-                Some(scope) => self.scope = scope,
-                None => return false,
-            },
-            ("size", false) => match parse_size_range(value) {
-                Some((min, max)) => {
-                    self.min_size = min.or(self.min_size);
-                    self.max_size = max.or(self.max_size);
-                }
-                None => return false,
-            },
-            _ => return false,
+        match (key.to_ascii_lowercase().as_str(), negated) {
+            ("ext", _) => self.add_exts(value, negated),
+            ("in", _) => self.add_within(value, negated),
+            ("kind", _) => self.add_kinds(value, negated),
+            ("only", false) => self.set_scope(value),
+            ("size", false) => self.set_size(value),
+            _ => false,
         }
+    }
+
+    fn add_exts(&mut self, value: &str, negated: bool) -> bool {
+        let exts = values(value).map(|v| v.trim_start_matches('.').to_ascii_lowercase());
+        if negated { &mut self.not_exts } else { &mut self.exts }.extend(exts);
+        true
+    }
+
+    fn add_within(&mut self, value: &str, negated: bool) -> bool {
+        let paths = values(value).map(|v| v.replace('\\', "/").trim_matches('/').to_owned()).filter(|v| !v.is_empty());
+        if negated { &mut self.not_within } else { &mut self.within }.extend(paths);
+        true
+    }
+
+    fn add_kinds(&mut self, value: &str, negated: bool) -> bool {
+        let Some(kinds) = values(value).map(parse_kind).collect::<Option<Vec<_>>>() else { return false };
+        if negated { &mut self.not_kinds } else { &mut self.kinds }.extend(kinds);
+        true
+    }
+
+    fn set_scope(&mut self, value: &str) -> bool {
+        parse_scope(value).map(|scope| self.scope = scope).is_some()
+    }
+
+    fn set_size(&mut self, value: &str) -> bool {
+        let Some((min, max)) = parse_size_range(value) else { return false };
+        self.min_size = min.or(self.min_size);
+        self.max_size = max.or(self.max_size);
         true
     }
 
@@ -229,27 +232,39 @@ pub fn parse_size(v: &str) -> Option<u64> {
     (number >= 0.0).then(|| (number * factor as f64).round() as u64)
 }
 
+/// The smallest and largest size, if any.
+type SizeRange = (Option<u64>, Option<u64>);
+
+/// A comparison before a size and the range it leaves.
+type Bound = (&'static str, fn(u64) -> SizeRange);
+
 /// `>1mb`, `>=1mb`, `<10kb`, `<=10kb`, `10kb..2mb` or `1mb` as the smallest and largest size.
-fn parse_size_range(v: &str) -> Option<(Option<u64>, Option<u64>)> {
+fn parse_size_range(v: &str) -> Option<SizeRange> {
     if let Some((a, b)) = v.split_once("..") {
-        let min = (!a.is_empty()).then(|| parse_size(a)).map_or(Some(None), |s| s.map(Some))?;
-        let max = (!b.is_empty()).then(|| parse_size(b)).map_or(Some(None), |s| s.map(Some))?;
-        return (min.is_some() || max.is_some()).then_some((min, max));
+        return parse_bounds(a, b);
     }
-    if let Some(s) = v.strip_prefix(">=") {
-        return Some((Some(parse_size(s)?), None));
+    let bounds: [Bound; 4] = [
+        (">=", |s| (Some(s), None)),
+        (">", |s| (Some(s.saturating_add(1)), None)),
+        ("<=", |s| (None, Some(s))),
+        ("<", |s| (None, Some(s.saturating_sub(1)))),
+    ];
+    match bounds.iter().find_map(|(prefix, bound)| Some((v.strip_prefix(prefix)?, bound))) {
+        Some((size, bound)) => parse_size(size).map(bound),
+        None => parse_size(v).map(|s| (Some(s), Some(s))),
     }
-    if let Some(s) = v.strip_prefix('>') {
-        return Some((Some(parse_size(s)?.saturating_add(1)), None));
-    }
-    if let Some(s) = v.strip_prefix("<=") {
-        return Some((None, Some(parse_size(s)?)));
-    }
-    if let Some(s) = v.strip_prefix('<') {
-        return Some((None, Some(parse_size(s)?.saturating_sub(1))));
-    }
-    let s = parse_size(v)?;
-    Some((Some(s), Some(s)))
+}
+
+/// `a..b`, either end left out for no limit, not both.
+fn parse_bounds(a: &str, b: &str) -> Option<SizeRange> {
+    let end = |s: &str| if s.is_empty() { Some(None) } else { parse_size(s).map(Some) };
+    let (min, max) = (end(a)?, end(b)?);
+    (min.is_some() || max.is_some()).then_some((min, max))
+}
+
+/// The values of a list operator, split at commas.
+fn values(value: &str) -> impl Iterator<Item = &str> {
+    value.split(',').map(str::trim).filter(|v| !v.is_empty())
 }
 
 /// A size in the largest unit it is a whole number of.
