@@ -177,6 +177,10 @@ struct Weather {
     since: Instant,
 }
 
+/// How far things are in detail at first: twice as far as the game, so
+/// fewer stand-ins show up close while flying.
+const DETAIL_RANGE: f32 = 2.0;
+
 impl Default for Weather {
     fn default() -> Self {
         Self {
@@ -184,7 +188,7 @@ impl Default for Weather {
             haze: 0.3,
             brightness: 1.0,
             fov: 60.0,
-            range: 1.0,
+            range: DETAIL_RANGE,
             moving: true,
             sea: false,
             since: Instant::now(),
