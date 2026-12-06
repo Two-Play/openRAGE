@@ -464,62 +464,82 @@ pub fn map_file(world: &World, xml: &str) -> (Vec<MapEntity>, LodLinks) {
     links.parent = text(doc.root_element(), "parent");
     let Some(entities) = child(doc.root_element(), "entities") else { return (out, links) };
     for (index, e) in entities.children().filter(|c| c.has_tag_name("Item")).enumerate() {
-        let lod = text(e, "lodLevel").unwrap_or_default();
-        let number = |name| child(e, name).and_then(|n| n.attribute("value")?.parse::<f32>().ok());
-        links.entities.push(LodLink {
-            level: lod_level(&lod),
-            position: child(e, "position").and_then(vec3).unwrap_or_default(),
-            child_lod_dist: number("childLodDist").unwrap_or(0.0),
-            parent: number("parentIndex").filter(|p| *p >= 0.0).map(|p| p as usize),
-        });
-        let high_detail = lod.ends_with("_hd") || lod.ends_with("orphanhd");
-        let stands_in_for_detail = lod.ends_with("_lod");
-        let value = |name| child(e, name).and_then(|n| n.attribute("value")?.parse::<f32>().ok());
-        // Without a distance of its own the game takes its model's; drawn at every distance here.
-        let lod_dist = value("lodDist").filter(|d| *d > 0.0).unwrap_or(f32::MAX);
-        let child_lod_dist = value("childLodDist").unwrap_or(0.0);
-        let has_parent = value("parentIndex").is_some_and(|p| p >= 0.0);
-        let (Some(arch), Some(p), Some(r)) =
-            (text(e, "archetypeName"), child(e, "position").and_then(vec3), child(e, "rotation").and_then(quat))
-        else {
-            continue;
-        };
-        let interior = world.archetypes.get(&arch).map(|a| a.interior.as_slice()).unwrap_or_default();
-        if e.attribute("type") == Some("CMloInstanceDef") || !interior.is_empty() {
-            // An interior: its objects, placed relative to the instance.
-            let place = math::from_trs(p, conjugate(r), [1.0; 3]);
-            for o in interior {
-                let local = math::from_trs(o.position, conjugate(o.rotation), [1.0; 3]);
-                out.push(MapEntity {
-                    placed: Placed { archetype: o.archetype.clone(), transform: math::mul(&place, &local) },
-                    high_detail,
-                    in_interior: true,
-                    lod_dist,
-                    child_lod_dist,
-                    stands_in_for_detail,
-                    has_parent,
-                    index,
-                });
-            }
-            continue;
-        }
-        let scale_xy = child(e, "scaleXY").and_then(|n| n.attribute("value")?.parse().ok()).unwrap_or(1.0);
-        let scale_z = child(e, "scaleZ").and_then(|n| n.attribute("value")?.parse().ok()).unwrap_or(1.0);
-        out.push(MapEntity {
-            placed: Placed {
-                archetype: arch,
-                transform: math::from_trs(p, conjugate(r), [scale_xy, scale_xy, scale_z]),
-            },
-            high_detail,
-            in_interior: false,
-            lod_dist,
-            child_lod_dist,
-            stands_in_for_detail,
-            has_parent,
-            index,
-        });
+        let (link, lod) = lod_of(e, index);
+        links.entities.push(link);
+        push_entity(world, e, &lod, &mut out);
     }
     (out, links)
+}
+
+/// What an entity's objects share of its place among the stand-ins.
+struct EntityLod {
+    high_detail: bool,
+    stands_in_for_detail: bool,
+    lod_dist: f32,
+    child_lod_dist: f32,
+    has_parent: bool,
+    index: usize,
+}
+
+impl EntityLod {
+    fn entity(&self, placed: Placed, in_interior: bool) -> MapEntity {
+        MapEntity {
+            placed,
+            high_detail: self.high_detail,
+            in_interior,
+            lod_dist: self.lod_dist,
+            child_lod_dist: self.child_lod_dist,
+            stands_in_for_detail: self.stands_in_for_detail,
+            has_parent: self.has_parent,
+            index: self.index,
+        }
+    }
+}
+
+/// An entity (the `Item` at `index` of a map file) as a link in the chain of stand-ins.
+fn lod_of(e: roxmltree::Node, index: usize) -> (LodLink, EntityLod) {
+    let lod = text(e, "lodLevel").unwrap_or_default();
+    let number = |name| child(e, name).and_then(|n| n.attribute("value")?.parse::<f32>().ok());
+    let child_lod_dist = number("childLodDist").unwrap_or(0.0);
+    let parent = number("parentIndex").filter(|p| *p >= 0.0).map(|p| p as usize);
+    let link = LodLink {
+        level: lod_level(&lod),
+        position: child(e, "position").and_then(vec3).unwrap_or_default(),
+        child_lod_dist,
+        parent,
+    };
+    let entity = EntityLod {
+        high_detail: lod.ends_with("_hd") || lod.ends_with("orphanhd"),
+        stands_in_for_detail: lod.ends_with("_lod"),
+        // Without a distance of its own the game takes its model's; drawn at every distance here.
+        lod_dist: number("lodDist").filter(|d| *d > 0.0).unwrap_or(f32::MAX),
+        child_lod_dist,
+        has_parent: parent.is_some(),
+        index,
+    };
+    (link, entity)
+}
+
+/// The objects of an entity: itself, or for an interior the objects inside it, placed relative to it.
+fn push_entity(world: &World, e: roxmltree::Node, lod: &EntityLod, out: &mut Vec<MapEntity>) {
+    let (Some(arch), Some(p), Some(r)) =
+        (text(e, "archetypeName"), child(e, "position").and_then(vec3), child(e, "rotation").and_then(quat))
+    else {
+        return;
+    };
+    let interior = world.archetypes.get(&arch).map(|a| a.interior.as_slice()).unwrap_or_default();
+    if e.attribute("type") == Some("CMloInstanceDef") || !interior.is_empty() {
+        let place = math::from_trs(p, conjugate(r), [1.0; 3]);
+        out.extend(interior.iter().map(|o| {
+            let local = math::from_trs(o.position, conjugate(o.rotation), [1.0; 3]);
+            lod.entity(Placed { archetype: o.archetype.clone(), transform: math::mul(&place, &local) }, true)
+        }));
+        return;
+    }
+    let scale = |name| child(e, name).and_then(|n| n.attribute("value")?.parse().ok()).unwrap_or(1.0);
+    let (scale_xy, scale_z) = (scale("scaleXY"), scale("scaleZ"));
+    let transform = math::from_trs(p, conjugate(r), [scale_xy, scale_xy, scale_z]);
+    out.push(lod.entity(Placed { archetype: arch, transform }, false));
 }
 
 /// A map file put together: its models with their placements.
