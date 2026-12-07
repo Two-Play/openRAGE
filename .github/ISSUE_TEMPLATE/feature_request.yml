@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea! Rough ideas can also be discussed first in the [Matrix room](https://matrix.to/#/#openRAGE:nope.chat).
+        Thanks for the idea! Rough ideas can also be discussed first in the [Fluxer community](https://fluxer.gg/qL80rPF3).
   - type: textarea
     id: problem
     attributes:

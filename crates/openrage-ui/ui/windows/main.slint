@@ -1072,8 +1072,8 @@ export component AppWindow inherits Window {
     // "gpl", "agpl" or "notice": shows that text in the licences tab.
     callback about-show(string);
     callback about-open-source();
-    // Opens the Matrix room in the browser.
-    callback join-matrix();
+    // Opens the Fluxer community in the browser.
+    callback join-community();
     callback texture-add();
     callback texture-remove();
     callback cancel-task();
@@ -1805,8 +1805,8 @@ export component AppWindow inherits Window {
             }
             MenuSeparator { }
             MenuItem {
-                title: @tr("Join on Matrix…");
-                activated => { root.join-matrix(); }
+                title: @tr("Join on Fluxer…");
+                activated => { root.join-community(); }
             }
             MenuItem {
                 title: @tr("About OpenRAGE");

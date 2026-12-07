@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Help and questions (Matrix)
-    url: https://matrix.to/#/#openRAGE:nope.chat
+  - name: Help and questions (Fluxer)
+    url: https://fluxer.gg/qL80rPF3
     about: Help with installing, setting up your game and using OpenRAGE.
   - name: Documentation
     url: https://openrage.dev/guide/
