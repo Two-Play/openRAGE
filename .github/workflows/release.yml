@@ -64,10 +64,11 @@ jobs:
         run: |
           rustup component add llvm-tools
           dev/check-windows-imports.sh target/release/openrage.exe target/release/openrage-gui.exe
-      # The example plugins ship in `plugins/` next to the programs (off until
-      # the user enables them). The same .wasm works on every system. They are
-      # built from openRAGE-org/openrage-plugins, at the revision whose SDK the
-      # host's test plugin uses (plugins/Cargo.toml): the same interface.
+      # The example plugins and the GTA VI decompiler ship in `plugins/` next to
+      # the programs (off until the user enables them). The same .wasm works on
+      # every system. They are built from openRAGE-org/openrage-plugins, at the
+      # revision whose SDK the host's test plugin uses (plugins/Cargo.toml):
+      # the same interface.
       - name: Which plugins to ship
         id: plugins
         shell: bash
@@ -77,14 +78,14 @@ jobs:
           repository: openRAGE-org/openrage-plugins
           ref: ${{ steps.plugins.outputs.rev }}
           path: openrage-plugins
-      - name: Build the example plugins
+      - name: Build the plugins
         shell: bash
         run: |
-          cargo build --release --locked --manifest-path openrage-plugins/Cargo.toml --target wasm32-wasip2 -p strings -p gxt2-patch -p obj-tools -p hex-tools
-          for p in strings:strings gxt2-patch:gxt2_patch obj-tools:obj_tools hex-tools:hex_tools; do
-            dir="${p%%:*}" wasm="${p##*:}"
+          cargo build --release --locked --manifest-path openrage-plugins/Cargo.toml --target wasm32-wasip2 -p strings -p gxt2-patch -p obj-tools -p hex-tools -p gta6-decompiler
+          for p in examples/strings:strings examples/gxt2-patch:gxt2_patch examples/obj-tools:obj_tools examples/hex-tools:hex_tools gta6-decompiler:gta6_decompiler; do
+            src="${p%%:*}" wasm="${p##*:}" dir="$(basename "${p%%:*}")"
             mkdir -p "shipped-plugins/$dir"
-            cp "openrage-plugins/examples/$dir/plugin.toml" "openrage-plugins/target/wasm32-wasip2/release/$wasm.wasm" "shipped-plugins/$dir/"
+            cp "openrage-plugins/$src/plugin.toml" "openrage-plugins/target/wasm32-wasip2/release/$wasm.wasm" "shipped-plugins/$dir/"
             cp openrage-plugins/LICENSE-MIT openrage-plugins/LICENSE-APACHE "shipped-plugins/$dir/"
           done
       - name: Package

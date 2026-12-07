@@ -97,7 +97,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "openrage-plugin-sdk"
 version = "0.1.0"
-source = "git+https://github.com/openRAGE-org/openrage-plugins?rev=fb4d1c9af884b57846faeb715bc35472f99cdc00#fb4d1c9af884b57846faeb715bc35472f99cdc00"
+source = "git+https://github.com/openRAGE-org/openrage-plugins?rev=fb5df5f3e806dc5fdba57e07fc9e396e11fb1c2f#fb5df5f3e806dc5fdba57e07fc9e396e11fb1c2f"
 dependencies = [
  "wit-bindgen",
 ]
