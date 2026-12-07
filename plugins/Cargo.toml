@@ -17,7 +17,7 @@ repository = "https://github.com/Two-Play/openRAGE"
 [workspace.dependencies]
 # The SDK's copy of plugin.wit must match crates/openrage-plugins/wit; a
 # change to the interface updates the SDK there first, then this revision.
-openrage-plugin-sdk = { git = "https://github.com/openRAGE-org/openrage-plugins", rev = "fb4d1c9af884b57846faeb715bc35472f99cdc00" }
+openrage-plugin-sdk = { git = "https://github.com/openRAGE-org/openrage-plugins", rev = "fb5df5f3e806dc5fdba57e07fc9e396e11fb1c2f" }
 
 [profile.release]
 opt-level = "s"
