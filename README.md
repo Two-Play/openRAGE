@@ -6,6 +6,9 @@
 
 **The open-source successor to OpenIV — mod GTA V and Red Dead Redemption 2, and explore GTA VI, on Linux, Windows and macOS.**
 
+[![Downloads](https://img.shields.io/github/downloads/Two-Play/openRAGE/total?label=downloads)](https://github.com/Two-Play/openRAGE/releases)
+[![Latest release](https://img.shields.io/github/v/release/Two-Play/openRAGE?include_prereleases&label=release)](https://github.com/Two-Play/openRAGE/releases/latest)
+
 ### 🌴 New: GTA VI works!
 
 **Browse and search its RPF9 archives, view the whole map in 3D, models, textures and animations, play sounds and videos.**<br>
@@ -43,7 +46,7 @@ OpenIV's last release was in January 2022. OpenRAGE picks up where it left off a
 
 - **GTA VI explorer (preview):** browse and extract RPF9 archives, with folders, names and nested archives; see the whole map in 3D; preview models with their materials, collisions, navigation meshes, textures, metadata and text tables, play sounds and videos, search names and text, list clip dictionaries and play them on vehicles, weapons, props and parts of people.
 - **Explorer and search:** archives, even nested ones, open like folders, as a list or as icons; names, hashes and full text of the whole game in milliseconds.
-- **Every major format:** textures, models, audio, videos (Bink 1 and 2, with a player), animations, metadata as XML, collisions, paths, nav meshes, cutscenes, scripts, game text.
+- **Every major format:** textures, models, audio, videos (Bink 1 and 2, with a player), animations, metadata as XML, collisions, paths, nav meshes, cutscenes, scripts, game text. Texture dictionaries and audio containers open in a window of their own, as in OpenIV.
 - **Coming from OpenIV?** Your `mods` folder and `.oiv` packages work as they are ([how to switch](https://openrage.dev/getting-started/#coming-from-openiv)).
 - **Mods, safely:** changes go to OpenIV's `mods` folder, never into your game files; every change and every `.oiv` package can be undone.
 - **Models in:** replace props and vehicle bodies of GTA V Enhanced with your own OBJ models; doors and bonnets keep moving (preview).
@@ -76,22 +79,12 @@ More screenshots and all features: **[openrage.dev](https://openrage.dev/)**
 
 ## Installation
 
-Download the [latest release](https://github.com/Two-Play/openrage/releases/latest) for Linux (AppImage, Flatpak or `.tar.gz`), Windows (`.zip`) or macOS (Apple silicon, `.tar.gz`, preview) and start `openrage-gui`. On first start it finds your game and sets up the keys. Step by step: **[Getting started](https://openrage.dev/getting-started/)**.
+Download the [latest release](https://github.com/Two-Play/openRAGE/releases/latest) for Linux (AppImage, Flatpak or `.tar.gz`), Windows (`.zip`) or macOS (Apple silicon, `.tar.gz`, preview) and start `openrage-gui`. On first start it finds your game and sets up the keys, and later it tells you about new versions (the AppImage and the archives update themselves). Step by step: **[Getting started](https://openrage.dev/getting-started/)**; for GTA VI see [GTA VI](https://openrage.dev/gta-vi/).
 
-**Texture and audio windows:** a double-click opens texture dictionaries and audio containers in a window of their own, as in OpenIV: the textures listed with size, format and mip maps, a search, the picked one large (fitted or at its own size, over a checkerboard for transparency) or all of them side by side, and export as DDS or PNG; the tracks of an audio container in a small player with play, pause, stop, previous and next, position, volume and export as WAV. Turn it off under Settings → Behaviour to list what they hold in the file list instead (the context menu offers the other way too).
-
-**Updates:** at start OpenRAGE asks GitHub for a new version (at most once a day; turn it off under Settings → Behaviour) and shows a notice when there is one. The AppImage and the `.tar.gz`/`.zip` folders update themselves with "Update now": the download is checked against the release's SHA-256 sums and replaces the installed files, then "Restart now" starts the new version. The Flatpak and builds from source are only told. On the command line: `openrage update` (or `openrage update --check` to only look; `--pre` includes pre-releases).
-
-For the GTA VI preview, choose the folder containing `game_scarlett_master.exe` or RPF9 archives. With the supported executable beside the archives, OpenRAGE reads their tables of contents with the keys in it (the keys are not stored), so archives open at once. Names are matched to the hashes in the tables; files without a match are listed under `entries/`. Without the executable, or with another build, the explorer indexes the archives in the background and caches the results, which can take several minutes for large archives; recovered entries are then grouped by file type and offset, with model names recovered from their data where possible. Editing RPF9 archives is not supported.
-
-The CLI also supports browsing, extraction and verification, for example `openrage --game <DIR> ls common.rpf` and `openrage --game <DIR> verify common.rpf` (or a folder or file inside it). Running `verify` without a path checks all RPF9 archives below the game folder. Verification decodes the entries with checksum, size and bounds checks and returns an error on a failed entry; in the recovery view, unread data is outside its coverage. Nested archives are checked when their path is given. `verify --animations <path>` reads the clip dictionaries below a path, nested archives included; other format-specific verification and `--rebuild` are not supported for GTA VI yet.
-
-**Linux, dropping files into the window:** in a Wayland session OpenRAGE opens its window on Wayland, where files dragged from a file manager do not arrive yet (the window library, winit 0.30, has no file drops on Wayland). To drop files, turn on Settings → Behaviour → "Open the window on X11 instead of Wayland" and restart, or start with `OPENRAGE_X11=1`: the window then runs through XWayland, which can look less sharp with fractional scaling. In an X11 session, on Windows and on macOS drops work as they are.
-
-To build from source (Rust, pinned in `rust-toolchain.toml`; on Linux also the fontconfig, xkbcommon, Wayland and ALSA development packages):
+To build from source (Rust, pinned in `rust-toolchain.toml`; on Linux also the fontconfig, xkbcommon, Wayland and ALSA development packages; more in [Development](https://openrage.dev/development/)):
 
 ```sh
-git clone https://github.com/Two-Play/openrage.git && cd openrage
+git clone https://github.com/Two-Play/openRAGE.git && cd openRAGE
 cargo build --release      # target/release/openrage-gui and target/release/openrage
 ```
 
@@ -112,9 +105,9 @@ The website has its own repository, [openRAGE-org/website](https://github.com/op
 
 ## Community
 
-Questions, ideas, or want to show what you made? Join us on **Matrix**: **[#openRAGE:nope.chat](https://matrix.to/#/#openRAGE:nope.chat)**
+Questions, ideas, or want to show what you made? Join us on **Fluxer**: **[fluxer.gg/qL80rPF3](https://fluxer.gg/qL80rPF3)**
 
-New to Matrix? Open the link and pick a client, for example [Element](https://element.io/download); creating an account is free.
+New to Fluxer? Open the link and create a free account.
 
 Found a bug or have a feature request? [Open an issue](https://github.com/Two-Play/openrage/issues/new/choose). Want to contribute code? See [CONTRIBUTING.md](CONTRIBUTING.md).
 

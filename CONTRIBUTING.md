@@ -4,10 +4,10 @@ Thanks for wanting to help! Bug reports, ideas, documentation, testing on your o
 
 ## Talk to us
 
-- **Matrix:** [#openRAGE:nope.chat](https://matrix.to/#/#openRAGE:nope.chat) for questions, help and development.
+- **Fluxer:** [fluxer.gg/qL80rPF3](https://fluxer.gg/qL80rPF3) for questions, help and development.
 - **GitHub Issues:** for bugs that can be reproduced and for feature requests. Please use the templates.
 
-For bigger changes (a new game, a new archive format, a large refactoring), open an issue or ask on Matrix first, so that we can agree on the approach before you put a lot of work in.
+For bigger changes (a new game, a new archive format, a large refactoring), open an issue or ask on Fluxer first, so that we can agree on the approach before you put a lot of work in.
 
 ## Pull requests
 

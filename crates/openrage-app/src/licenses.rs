@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Where the source code is.
 pub const REPOSITORY: &str = "https://github.com/Two-Play/openrage";
-/// The Matrix room for questions, help and development.
-pub const MATRIX_ROOM: &str = "https://matrix.to/#/#openRAGE:nope.chat";
+/// The Fluxer community for questions, help and development.
+pub const COMMUNITY_URL: &str = "https://fluxer.gg/qL80rPF3";
 /// OpenRAGE's own licence.
 pub const LICENSE: &str = "GPL-3.0-only";
 
