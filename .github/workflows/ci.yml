@@ -1,6 +1,7 @@
 name: CI
 
-# Changes that only touch documentation (docs/**, *.md) skip the Rust build. The
+# Changes that only touch documentation (docs/**, *.md) or GitHub's files
+# (.github/**: workflows, issue templates) skip the Rust build. The
 # jobs still start and skip their steps, so the checks the branch rules require
 # report success instead of waiting forever. The website lives in
 # openRAGE-org/website and has its own checks there.
@@ -25,7 +26,7 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  # Whether anything besides documentation changed: "code" is "true" or "false".
+  # Whether anything besides documentation and GitHub's files changed: "code" is "true" or "false".
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -40,7 +41,7 @@ jobs:
         run: |
           code=true
           if [ -n "$BASE" ] && ! [[ "$BASE" =~ ^0+$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-            if ! git diff --name-only "$(git merge-base "$BASE" "$GITHUB_SHA")" "$GITHUB_SHA" | grep -qvE '^docs/|\.md$'; then
+            if ! git diff --name-only "$(git merge-base "$BASE" "$GITHUB_SHA")" "$GITHUB_SHA" | grep -qvE '^docs/|^\.github/|\.md$'; then
               code=false
             fi
           fi
