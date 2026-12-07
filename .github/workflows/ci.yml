@@ -4,9 +4,13 @@ name: CI
 # jobs still start and skip their steps, so the checks the branch rules require
 # report success instead of waiting forever. The website lives in
 # openRAGE-org/website and has its own checks there.
+#
+# Pushes to `main` do not run: `main` only takes pull requests from `develop`,
+# whose commit the push to `develop` has already tested, and from `hotfix/…`,
+# which their pull request run tests.
 on:
   push:
-    branches: [main, develop]
+    branches: [develop]
   pull_request:
 
 # A newer push to the same branch or PR cancels the run still in progress.
@@ -75,7 +79,7 @@ jobs:
         if: env.CODE == 'true'
         with:
           components: clippy, rustfmt
-      # Caches compiled dependencies; runs on main fill the cache that PRs reuse.
+      # Caches compiled dependencies; runs on develop (the default branch) fill the cache that PRs reuse.
       - uses: Swatinem/rust-cache@v2
         if: env.CODE == 'true'
         with:
