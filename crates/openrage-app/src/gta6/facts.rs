@@ -316,7 +316,14 @@ fn script_facts(res: &rage_resource::Resource, full: bool) -> Result<Meta, Strin
         imports.map(|(n, i)| format!("script {}: {}", n + 1, rage_formats::names::value(i.name_hash))).collect();
     name_list(&mut meta, full, "Builds on scripts", &imports);
     let code = rage_formats::script6::code(res).map_err(|e| e.to_string())?;
-    script_code(&mut meta, code, if full { SCRIPT_LINES } else { 40 });
+    if full {
+        script_code(&mut meta, code, SCRIPT_LINES);
+    } else {
+        // The info panel does not scroll: only the counts, the code is a double-click away.
+        let listing = rage_formats::script6::bytecode::listing(code, 0);
+        meta.push(kv("Functions", grouped(listing.functions)));
+        meta.push(kv("Instructions", grouped(listing.instructions)));
+    }
     Ok(meta)
 }
 
@@ -388,7 +395,7 @@ mod tests {
 
     #[test]
     fn a_script_lists_its_code() {
-        let meta = script_facts(&script(), false).unwrap();
+        let meta = script_facts(&script(), true).unwrap();
         assert_eq!((value(&meta, "Format"), value(&meta, "Code")), ("Script (GTA VI)", "13B"));
         assert_eq!((value(&meta, "Functions"), value(&meta, "Instructions")), ("1", "2"));
         let notes: Vec<&str> = meta.iter().filter(|(n, _)| n.is_empty()).map(|(_, v)| v.as_str()).collect();
@@ -404,6 +411,10 @@ mod tests {
         let mut meta = Meta::new();
         script_code(&mut meta, &[0x50, 0x62, 0xFF, 0xFF, 0x01], 9);
         assert_eq!(meta[5], note("The listing ends early: opcode 52459 at 000002 is not understood."));
+        let res = script();
+        let preview = script_facts(&res, false).unwrap();
+        assert!(preview.iter().any(|(k, _)| k == "Instructions"));
+        assert!(!preview.iter().any(|(k, _)| k == "Code listing"), "the info panel gets no listing");
         assert!(
             script_facts(&rage_resource::Resource { version: 0, system: vec![0; 0x200], graphics: Vec::new() }, true)
                 .is_err()

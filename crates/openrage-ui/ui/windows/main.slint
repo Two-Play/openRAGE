@@ -2797,26 +2797,33 @@ export component AppWindow inherits Window {
                     background: Theme.surface;
                     border-width: 1px;
                     border-color: Theme.border;
-                    VerticalLayout {
-                        padding: Theme.space-m;
-                        padding-top: Theme.space-s;
-                        padding-bottom: Theme.space-s;
-                        spacing: Theme.space-xs;
-                        for r in root.info-rows: HorizontalLayout {
-                            spacing: Theme.space-m;
-                            if r.key != "": Text {
-                                width: 120px;
-                                text: r.key;
-                                font-size: Theme.font-small;
-                                color: Theme.text-muted;
-                                overflow: elide;
-                                vertical-alignment: top;
-                            }
-                            InfoValue {
-                                horizontal-stretch: 1;
-                                text: r.value;
-                                color: r.key == "" ? Theme.text-muted : r.key == "Error" ? Theme.danger : Theme.text;
-                                font-size: r.key == "" ? Theme.font-small : Theme.font-body;
+                    // As tall as its rows, up to a fixed height (not one from the window's:
+                    // that depends on this layout); longer lists scroll.
+                    preferred-height: info-list.preferred-height;
+                    max-height: 360px;
+                    vertical-stretch: 0;
+                    ScrollView {
+                        info-list := VerticalLayout {
+                            padding: Theme.space-m;
+                            padding-top: Theme.space-s;
+                            padding-bottom: Theme.space-s;
+                            spacing: Theme.space-xs;
+                            for r in root.info-rows: HorizontalLayout {
+                                spacing: Theme.space-m;
+                                if r.key != "": Text {
+                                    width: 120px;
+                                    text: r.key;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                    vertical-alignment: top;
+                                }
+                                InfoValue {
+                                    horizontal-stretch: 1;
+                                    text: r.value;
+                                    color: r.key == "" ? Theme.text-muted : r.key == "Error" ? Theme.danger : Theme.text;
+                                    font-size: r.key == "" ? Theme.font-small : Theme.font-body;
+                                }
                             }
                         }
                     }

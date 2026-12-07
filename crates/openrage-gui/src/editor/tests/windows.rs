@@ -1,4 +1,4 @@
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Model};
 
 use crate::editor::*;
 use crate::test_env::{Scratch, main_window};
@@ -197,4 +197,28 @@ fn the_status_line_of_converted_documents_names_their_origin() {
 fn the_status_line_of_a_text_table_names_its_kind() {
     let doc = Document::from_file("n.nametable".into(), b"a\0b\0").unwrap();
     assert_eq!(status_of(doc), "2 lines · name table, saved back in its own format");
+}
+
+#[test]
+fn a_plugin_view_switches_to_the_original_and_back() {
+    let ui = main_window();
+    let doc = Document::plugin_view("s/a.#script".into(), "void f() {}\n".into(), "dec", Some("Format: x\n".into()));
+    open(&ui, doc);
+    let win = newest().expect("an editor window");
+    assert_eq!(win.get_views().row_count(), 2);
+    assert_eq!((win.get_view(), win.get_text().as_str()), (0, "void f() {}\n"));
+    win.invoke_pick_view(1);
+    assert_eq!((win.get_view(), win.get_text().as_str()), (1, "Format: x\n"));
+    win.invoke_pick_view(0);
+    assert_eq!(win.get_text(), "void f() {}\n");
+    assert_eq!(win.get_status(), "1 lines · read-only");
+}
+
+#[test]
+fn a_plugin_view_without_an_original_offers_no_choice() {
+    let ui = main_window();
+    open(&ui, Document::plugin_view("s/b.#script".into(), "x\n".into(), "dec", None));
+    let win = newest().expect("an editor window");
+    assert_eq!(win.get_views().row_count(), 0);
+    assert_eq!(win.get_text(), "x\n");
 }
