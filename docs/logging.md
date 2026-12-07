@@ -18,7 +18,7 @@ before) and a new file is begun, so the logs never take more than about 2 MiB.
 ## What is in it
 
 ```
-2026-12-04 18:03:11.042Z INFO  openrage_gui::logging: OpenRAGE 0.7.0 started (linux x86_64)
+2026-12-04 18:03:11.042Z INFO  openrage_gui::logging: OpenRAGE 0.8.0 started (linux x86_64)
 2026-12-04 18:03:11.398Z INFO  openrage_gui: Game folder: /games/GTA V (GTA V), GTA V keys loaded
 2026-12-04 18:03:14.910Z ERROR openrage_gui::util: Cannot open /games/GTA V/update/update.rpf: ...
 ```
