@@ -121,6 +121,25 @@ fn u32_at(b: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
 }
 
+/// The slot among `unnamed` (slot, long and short hash of the name) whose
+/// name hashes like `path` without its extension, with that extension in `paths`.
+fn slot_by_hash(
+    mut unnamed: impl Iterator<Item = (usize, Option<u64>, Option<u32>)>,
+    paths: &[String],
+    path: &str,
+) -> Option<usize> {
+    let (stem, ext) = path.rsplit_once('.')?;
+    let (hash, short) = (rpf9_names::hash64(stem.as_bytes()), rpf9_names::hash32(stem.as_bytes()));
+    let ext = format!(".{ext}");
+    unnamed
+        .find(|(slot, long, h32)| {
+            *long == Some(hash)
+                && h32.is_none_or(|h| h == short)
+                && paths.get(*slot).is_some_and(|p| p.to_ascii_lowercase().ends_with(&ext))
+        })
+        .map(|(slot, ..)| slot)
+}
+
 /// Where the pieces of a selector-9 header lie: the descriptor directory
 /// ends at `blob`, the first CBC span at `prefix`, the second at `split`.
 struct HeaderLayout {
@@ -382,13 +401,24 @@ impl NativeArchive {
     /// The slot with this path (case-insensitive).
     pub fn find(&self, path: &str) -> Option<usize> {
         let path = path.to_ascii_lowercase();
-        self.by_path.get(&path).copied().or_else(|| {
-            // Its name was learned since: the stand-in has the slot and the hash.
-            let (slot, rest) = path.strip_prefix(UNNAMED)?.strip_prefix('/')?.split_once('_')?;
-            let hash = u64::from_str_radix(rest.get(..16)?, 16).ok()?;
-            let slot: usize = slot.parse().ok()?;
-            self.catalog.entries.get(slot).filter(|e| e.slot == slot && e.name_hash64 == Some(hash)).map(|e| e.slot)
-        })
+        self.by_path
+            .get(&path)
+            .copied()
+            .or_else(|| {
+                // Its name was learned since: the stand-in has the slot and the hash.
+                let (slot, rest) = path.strip_prefix(UNNAMED)?.strip_prefix('/')?.split_once('_')?;
+                let hash = u64::from_str_radix(rest.get(..16)?, 16).ok()?;
+                let slot: usize = slot.parse().ok()?;
+                self.catalog.entries.get(slot).filter(|e| e.slot == slot && e.name_hash64 == Some(hash)).map(|e| e.slot)
+            })
+            .or_else(|| self.find_by_hash(&path))
+    }
+
+    /// An entry listed by its slot whose name is now known elsewhere (a list
+    /// saved when it was found): by the hash of that name.
+    fn find_by_hash(&self, path: &str) -> Option<usize> {
+        let unnamed = self.unnamed().map(|e| (e.slot, e.name_hash64, e.name_hash32));
+        slot_by_hash(unnamed, &self.paths, path)
     }
 
     /// The path-like strings in an archive's own files.
@@ -663,6 +693,19 @@ mod tests {
         assert_eq!(listed_name(rpf9_names::hash64(b"clouds.xml"), Some(1), u8::MAX), None);
         assert_eq!(set_name_list(Vec::new()), 0);
         assert_eq!(name("clouds.xml", false), None);
+    }
+
+    #[test]
+    fn an_entry_listed_by_its_slot_is_found_by_the_hash_of_its_name() {
+        let stem = "am_e_light_slod_children";
+        let (long, short) = (rpf9_names::hash64(stem.as_bytes()), rpf9_names::hash32(stem.as_bytes()));
+        let paths = vec!["a.#dr".to_owned(), format!("entries/000001_{long:016x}.#dd")];
+        let unnamed = || [(1, Some(long), Some(short))].into_iter();
+        assert_eq!(slot_by_hash(unnamed(), &paths, "Am_E_Light_Slod_Children.#dd"), Some(1), "case ignored");
+        assert_eq!(slot_by_hash(unnamed(), &paths, "am_e_light_slod_children.#dr"), None, "another kind");
+        assert_eq!(slot_by_hash(unnamed(), &paths, "other.#dd"), None);
+        assert_eq!(slot_by_hash([(1, Some(long), Some(1))].into_iter(), &paths, "am_e_light_slod_children.#dd"), None);
+        assert_eq!(slot_by_hash(unnamed(), &paths, "no_extension"), None);
     }
 
     #[test]

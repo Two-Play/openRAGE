@@ -35,4 +35,4 @@ slint = { workspace = true, features = ["backend-winit", "renderer-femtovg", "re
 winresource = "0.1"
 
 [dev-dependencies]
-i-slint-backend-testing = "=1.18.1"
+i-slint-backend-testing = "=1.19.1"

@@ -92,6 +92,6 @@ fn the_scene_number_goes_up_with_every_scene() {
 #[test]
 fn a_new_map_view_starts_in_the_early_afternoon_without_a_sea() {
     let w = Weather::default();
-    assert_eq!((w.hour, w.haze, w.brightness, w.fov, w.range), (13.0, 0.3, 1.0, 60.0, 1.0));
+    assert_eq!((w.hour, w.haze, w.brightness, w.fov, w.range), (13.0, 0.3, 1.0, 60.0, 2.0));
     assert!(w.moving && !w.sea);
 }

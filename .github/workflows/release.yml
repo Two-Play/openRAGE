@@ -65,16 +65,27 @@ jobs:
           rustup component add llvm-tools
           dev/check-windows-imports.sh target/release/openrage.exe target/release/openrage-gui.exe
       # The example plugins ship in `plugins/` next to the programs (off until
-      # the user enables them). The same .wasm works on every system.
+      # the user enables them). The same .wasm works on every system. They are
+      # built from openRAGE-org/openrage-plugins, at the revision whose SDK the
+      # host's test plugin uses (plugins/Cargo.toml): the same interface.
+      - name: Which plugins to ship
+        id: plugins
+        shell: bash
+        run: echo "rev=$(sed -n 's/^openrage-plugin-sdk = .*rev = "\([0-9a-f]*\)".*/\1/p' plugins/Cargo.toml)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: openRAGE-org/openrage-plugins
+          ref: ${{ steps.plugins.outputs.rev }}
+          path: openrage-plugins
       - name: Build the example plugins
         shell: bash
         run: |
-          cargo build --release --locked --manifest-path plugins/Cargo.toml --target wasm32-wasip2 -p strings -p gxt2-patch -p obj-tools -p hex-tools
+          cargo build --release --locked --manifest-path openrage-plugins/Cargo.toml --target wasm32-wasip2 -p strings -p gxt2-patch -p obj-tools -p hex-tools
           for p in strings:strings gxt2-patch:gxt2_patch obj-tools:obj_tools hex-tools:hex_tools; do
             dir="${p%%:*}" wasm="${p##*:}"
             mkdir -p "shipped-plugins/$dir"
-            cp "plugins/examples/$dir/plugin.toml" "plugins/target/wasm32-wasip2/release/$wasm.wasm" "shipped-plugins/$dir/"
-            cp plugins/LICENSE-MIT plugins/LICENSE-APACHE "shipped-plugins/$dir/"
+            cp "openrage-plugins/examples/$dir/plugin.toml" "openrage-plugins/target/wasm32-wasip2/release/$wasm.wasm" "shipped-plugins/$dir/"
+            cp openrage-plugins/LICENSE-MIT openrage-plugins/LICENSE-APACHE "shipped-plugins/$dir/"
           done
       - name: Package
         shell: bash
@@ -118,13 +129,6 @@ jobs:
           chmod +x appimagetool
           # No FUSE on the runners: let the tool unpack itself.
           ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool --no-appstream "$app" "out/openrage-${ref}-x86_64.AppImage"
-      # The example plugins also as packages (.orp) to install from the release page.
-      - name: Plugin packages
-        if: runner.os == 'Linux'
-        run: |
-          for dir in shipped-plugins/*/; do
-            target/release/openrage plugin pack "$dir" --out "out/$(basename "$dir").orp"
-          done
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

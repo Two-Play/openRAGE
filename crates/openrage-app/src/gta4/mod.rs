@@ -266,6 +266,8 @@ pub struct TextureIndex {
     members: OnceLock<HashMap<u32, (PathBuf, String)>>,
     /// Interiors (`mlo` sections): name hash → the objects inside.
     mlos: HashMap<u32, Vec<MloEntity>>,
+    /// How far away objects are drawn (`objs`, `tobj`): name hash → metres.
+    draw_distances: HashMap<u32, f32>,
 }
 
 /// In an `mlo` section: the interior being read, and whether its rooms and
@@ -395,6 +397,11 @@ impl TextureIndex {
             && let Some(model) = line.split(',').next().map(str::trim).filter(|m| !m.is_empty())
         {
             self.model_names.entry(rage_core::hash::joaat(model)).or_insert_with(|| model.to_owned());
+            if matches!(section, "objs" | "tobj")
+                && let Some(far) = line.split(',').nth(2).and_then(|d| d.trim().parse::<f32>().ok())
+            {
+                self.draw_distances.entry(rage_core::hash::joaat(model)).or_insert(far);
+            }
         }
         let mut fields = line.split(',').map(|f| f.trim().to_ascii_lowercase());
         let (Some(a), Some(b)) = (fields.next(), fields.next()) else { return };
@@ -415,6 +422,11 @@ impl TextureIndex {
     /// The objects inside an interior (a model placed like any other).
     pub fn mlo_entities(&self, hash: u32) -> Option<&[MloEntity]> {
         self.mlos.get(&hash).map(Vec::as_slice)
+    }
+
+    /// How far away a model is drawn (metres), if an `.ide` file says.
+    pub fn draw_distance(&self, hash: u32) -> Option<f32> {
+        self.draw_distances.get(&hash).copied()
     }
 
     /// A model's name from its hash, if an `.ide` file defines it.
