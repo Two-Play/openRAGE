@@ -52,6 +52,16 @@ pub struct Mesh {
     /// empty if the mesh has none.
     pub uvs1: Vec<[f32; 2]>,
     pub colors: Vec<[f32; 4]>,
+    /// Terrain in four layers (GTA V and VI, see [`Shader::terrain`]): how
+    /// much of each layer shows at each vertex, together one; empty for
+    /// other meshes.
+    pub layer_weights: Vec<[f32; 4]>,
+    /// GTA V terrain whose shader has a mask ([`param::LOOKUP_TEX`],
+    /// [`Shader::terrain_mask`]): what the vertex says of how the layers
+    /// mix — the blue and green of the second vertex colour, and how much
+    /// of that counts against the mask (the alpha of the first). Mixed
+    /// with the mask by [`masked_layer_weights`]; empty for other meshes.
+    pub layer_blend: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
     /// Index into [`Drawable::shaders`].
     pub shader: u16,
@@ -129,13 +139,25 @@ pub mod param {
     pub const LAYER_1_TEX: u32 = 0x7d4f_12e2;
     /// GTA VI terrain: the colours of its first layer, which repeat over the
     /// ground; its base colour is a picture from above, or only wide shades
-    /// (tyre marks, worn paths). Not a name of the game: the texture is kept
-    /// under this one too (`detailtex`).
-    pub const GROUND_DETAIL_TEX: u32 = 0x8dc1_631c;
+    /// (tyre marks, worn paths). Not a name of the game (`grnd`): the texture
+    /// is kept under this one too. Not GTA V's `DetailSampler` (0x8dc1631c),
+    /// a pattern of fine bumps, not colours.
+    pub const GROUND_DETAIL_TEX: u32 = 0x6772_6e64;
     /// What the shaders of ground in several layers bind (RDR2 and GTA VI
     /// name them alike): how the layers mix, the colours of the first layer,
     /// and the colours that lie over the whole area.
     pub const GROUND: [u32; 3] = [0xc075_f9b6, 0x32b9_df09, 0x3fb7_964f];
+    /// `lookuptexture` of terrain in four layers. GTA V: a mask that mixes
+    /// them where the vertices let it ([`super::Mesh::layer_blend`]); GTA VI:
+    /// a pattern the game's shader mixes them with, how much of each shows is
+    /// in the vertices ([`super::Mesh::layer_weights`]).
+    pub const LOOKUP_TEX: u32 = 0xc075_f9b6;
+    /// `diffusetexture_layer0` … `_layer3`: the colours of terrain's four
+    /// layers, repeated along the first UV set.
+    pub const TERRAIN_LAYERS: [u32; 4] = [0xce7b_968e, 0xd883_aa9e, 0x32b9_df09, 0x3d10_f3b7];
+    /// Not a name of the game: the four layers of terrain side by side in one
+    /// picture (see [`super::Shader::terrain`]), named by [`super::terrain_atlas_name`].
+    pub const TERRAIN_ATLAS: u32 = 0x6f72_6174;
     /// `DiffuseSampler2` (Legacy).
     pub const DIFFUSE_SAMPLER2: u32 = 0x0ad3a268;
     /// `DirtTex`, `SpecularTex`, `BumpTex`, `DamageTexture`.
@@ -198,6 +220,15 @@ impl Shader {
         if !self.textures.contains(&name) {
             self.textures.push(name);
         }
+    }
+
+    /// Terrain in four layers (GTA V): the picture of its layers side by side
+    /// when it binds all four.
+    fn lay_terrain(&mut self) {
+        let [a, b, c, d] = param::TERRAIN_LAYERS.map(|p| self.sampler(p));
+        let Some(layers) = a.zip(b).zip(c).zip(d).map(|(((a, b), c), d)| [a, b, c, d]) else { return };
+        let atlas = terrain_atlas_name(layers);
+        self.samplers.push((param::TERRAIN_ATLAS, atlas));
     }
 
     /// Ground in several layers (RDR2): its base colour is what lies over the
@@ -267,10 +298,54 @@ impl Shader {
         overlay.or_else(|| self.sampler(param::LAYER_1_TEX))
     }
 
-    /// The colours repeated over ground (GTA VI terrain).
+    /// The colours repeated over ground (RDR2 terrain).
     pub fn ground_texture(&self) -> Option<&str> {
         self.sampler(param::GROUND_DETAIL_TEX)
     }
+
+    /// Terrain in four layers (GTA V and VI): the picture of the four side by
+    /// side; how much of each shows is in the vertices ([`Mesh::layer_weights`]).
+    pub fn terrain(&self) -> Option<&str> {
+        self.sampler(param::TERRAIN_ATLAS)
+    }
+
+    /// GTA V terrain in four layers with a mask: a picture whose blue and
+    /// green mix the layers like the second vertex colour, on the second UV
+    /// set (the first if there is none), where the vertices let it
+    /// ([`Mesh::layer_blend`]).
+    pub fn terrain_mask(&self) -> Option<&str> {
+        self.terrain().and(self.sampler(param::LOOKUP_TEX))
+    }
+}
+
+/// How much of each of terrain's four layers shows: blue mixes the first
+/// with the second and the third with the fourth, green those two pairs.
+pub fn layer_weights(blue: f32, green: f32) -> [f32; 4] {
+    let (b, g) = (blue.clamp(0.0, 1.0), green.clamp(0.0, 1.0));
+    [(1.0 - b) * (1.0 - g), b * (1.0 - g), (1.0 - b) * g, b * g]
+}
+
+/// The weights of terrain's layers at a vertex ([`Mesh::layer_blend`]) with
+/// its shader's mask, whose colour there is `mask` (red, green, blue, alpha):
+/// the mask where the vertex gives it its place, the vertex's own blue and
+/// green elsewhere.
+pub fn masked_layer_weights(blend: [f32; 3], mask: [f32; 4]) -> [f32; 4] {
+    let [blue, green, own] = blend;
+    let own = own.clamp(0.0, 1.0);
+    layer_weights(mask[2] * (1.0 - own) + blue * own, mask[1] * (1.0 - own) + green * own)
+}
+
+/// The name of the picture of four terrain layers side by side (`layers`:
+/// the names of their textures, in order).
+pub fn terrain_atlas_name(layers: [&str; 4]) -> String {
+    format!("atlas-{}", layers.join("-"))
+}
+
+/// The names of the four layer textures of a picture named by [`terrain_atlas_name`].
+pub fn terrain_atlas_layers(name: &str) -> Option<[&str; 4]> {
+    let mut parts = name.strip_prefix("atlas-")?.split('-');
+    let layers = [parts.next()?, parts.next()?, parts.next()?, parts.next()?];
+    parts.next().is_none().then_some(layers)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -433,6 +508,8 @@ pub(crate) struct VertexLayout {
     pub(crate) uv: Option<(usize, Encoding)>,
     pub(crate) uv1: Option<(usize, Encoding)>,
     pub(crate) color: Option<(usize, Encoding)>,
+    /// The second vertex colour: how terrain mixes its layers (see [`mix_terrain_layers`]).
+    pub(crate) color1: Option<(usize, Encoding)>,
     pub(crate) weights: Option<(usize, Encoding)>,
     pub(crate) indices: Option<(usize, Encoding)>,
 }
@@ -473,6 +550,7 @@ pub(crate) fn legacy_layout(res: &Resource, decl: u64, stride: usize) -> Result<
                 2 => layout.indices = slot,
                 3 => layout.normal = slot,
                 4 => layout.color = slot,
+                5 => layout.color1 = slot,
                 6 => layout.uv = slot,
                 7 => layout.uv1 = slot,
                 _ => {}
@@ -507,13 +585,14 @@ fn gen9_target(layout: &mut VertexLayout, target: u8) -> &mut Option<(usize, Enc
         3 => &mut layout.uv,
         4 => &mut layout.weights,
         5 => &mut layout.indices,
-        _ => &mut layout.uv1,
+        6 => &mut layout.uv1,
+        _ => &mut layout.color1,
     }
 }
 
 /// Declaration slots and the attribute (`gen9_target`) each holds: 0 position, 4 normal, 16 blend weights,
-/// 20 blend indices, 24 colour, 28 uv0, 29 uv1.
-const GEN9_SLOTS: [(usize, u8); 7] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6)];
+/// 20 blend indices, 24 colour, 25 second colour, 28 uv0, 29 uv1.
+const GEN9_SLOTS: [(usize, u8); 8] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6), (25, 7)];
 
 fn gen9_layout(res: &Resource, decl: u64, stride: usize) -> Result<VertexLayout, ResourceError> {
     let offsets = res.bytes(decl, 52 * 4)?;
@@ -609,6 +688,10 @@ pub(crate) fn push_attributes(
     }
     if let Some(c) = attr(layout.color) {
         mesh.colors.push(c);
+    }
+    // As it is, until the shaders say whether it is terrain (see [`mix_terrain_layers`]).
+    if let Some(c) = attr(layout.color1) {
+        mesh.layer_weights.push(c);
     }
     if let (Some(w), Some(b)) = (attr(layout.weights), attr(layout.indices)) {
         mesh.bone_weights.push(w);
@@ -865,7 +948,106 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
         }
     }
     shader.lay_ground();
+    if layout_gen != Gen::Rdr2 {
+        shader.lay_terrain();
+    }
     Ok(shader)
+}
+
+/// GTA V terrain mixes its four layers by the second vertex colour: blue
+/// between the first and second and between the third and fourth, green
+/// between those two pairs ([`layer_weights`]); where its shader has a mask,
+/// the vertices keep what the mask is mixed with ([`Mesh::layer_blend`]).
+/// Other meshes, and RDR2's, whose second colour means something else, are
+/// left without weights.
+fn mix_terrain_layers(d: &mut Drawable, layout_gen: Gen) {
+    for mesh in &mut d.meshes {
+        let shader = d.shaders.get(usize::from(mesh.shader));
+        let terrain = shader.is_some_and(|s| s.terrain().is_some());
+        let masked = shader.is_some_and(|s| s.terrain_mask().is_some());
+        let n = mesh.positions.len();
+        let own = mesh.layer_weights.len() == n;
+        if layout_gen == Gen::Rdr2 || !terrain || !(own || masked) {
+            mesh.layer_weights = Vec::new();
+            continue;
+        }
+        if masked {
+            // Without a second colour (`…_cm` shaders) the mask alone.
+            mesh.layer_blend = (0..n)
+                .map(|i| match (own, mesh.colors.get(i)) {
+                    (true, Some(c)) => [mesh.layer_weights[i][2], mesh.layer_weights[i][1], c[3]],
+                    (true, None) => [mesh.layer_weights[i][2], mesh.layer_weights[i][1], 1.0],
+                    (false, _) => [0.0, 0.0, 0.0],
+                })
+                .collect();
+        }
+        mesh.layer_weights = if own {
+            mesh.layer_weights.iter().map(|w| layer_weights(w[2], w[1])).collect()
+        } else {
+            vec![[1.0, 0.0, 0.0, 0.0]; n]
+        };
+    }
+}
+
+/// How wide and high GTA V's distant tree cards are (metres): the game
+/// sizes them in its shader, the files keep only where each tree stands.
+pub const TREE_CARD: [f32; 2] = [8.0, 11.0];
+
+/// GTA V's distant trees (`trees_lod2`) keep all four corners of a card at
+/// the tree's middle, and which corner each is in its texture coordinates;
+/// the game spreads them towards the camera. Here each card is spread into
+/// two upright crossed ones, seen from every side.
+fn spread_tree_cards(d: &mut Drawable) {
+    let trees = rage_core::hash::joaat("trees_lod2");
+    let mut spread = false;
+    for mesh in &mut d.meshes {
+        if d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| s.name_hash == trees) {
+            spread |= cross_tree_cards(mesh, TREE_CARD);
+        }
+    }
+    if spread {
+        // The box holds the middles of the trees; the cards reach beyond them.
+        let reach = [TREE_CARD[0] / 2.0, TREE_CARD[0] / 2.0, TREE_CARD[1] / 2.0];
+        for ((lo, hi), r) in d.bounds_min.iter_mut().zip(&mut d.bounds_max).zip(reach) {
+            *lo -= r;
+            *hi += r;
+        }
+    }
+}
+
+/// Spreads cards whose corners lie together into two crossed upright ones
+/// of `size`; whether the mesh was such cards.
+pub fn cross_tree_cards(mesh: &mut Mesh, [wide, high]: [f32; 2]) -> bool {
+    let n = mesh.positions.len();
+    let collapsed = n >= 4 && mesh.uvs.len() == n && mesh.positions[..4].iter().all(|p| *p == mesh.positions[0]);
+    if !collapsed {
+        return false;
+    }
+    fn twice<T: Clone>(v: &mut Vec<T>, n: usize) {
+        if v.len() == n {
+            v.extend_from_within(..);
+        }
+    }
+    let middles = mesh.positions.clone();
+    mesh.positions = (0..2 * n)
+        .map(|k| {
+            let (p, uv) = (middles[k % n], mesh.uvs[k % n]);
+            let (side, up) = ((uv[0] - 0.5) * wide, (0.5 - uv[1]) * high);
+            if k < n { [p[0] + side, p[1], p[2] + up] } else { [p[0], p[1] + side, p[2] + up] }
+        })
+        .collect();
+    mesh.normals = vec![[0.0, 0.0, 1.0]; 2 * n];
+    twice(&mut mesh.uvs, n);
+    twice(&mut mesh.uvs1, n);
+    twice(&mut mesh.colors, n);
+    twice(&mut mesh.layer_weights, n);
+    twice(&mut mesh.layer_blend, n);
+    twice(&mut mesh.bone_indices, n);
+    twice(&mut mesh.bone_weights, n);
+    twice(&mut mesh.shading, n);
+    let more: Vec<u32> = mesh.indices.iter().map(|i| i + n as u32).collect();
+    mesh.indices.extend(more);
+    true
 }
 
 fn read_shaders(res: &Resource, group: u64, layout_gen: Gen) -> Result<Vec<Shader>, ResourceError> {
@@ -935,6 +1117,8 @@ pub fn read_drawable_gen(res: &Resource, ptr: u64, layout_gen: Gen) -> Result<Dr
     if group != 0 {
         read_shader_group(res, group, layout_gen, &mut d)?;
     }
+    mix_terrain_layers(&mut d, layout_gen);
+    spread_tree_cards(&mut d);
     Ok(d)
 }
 

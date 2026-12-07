@@ -22,10 +22,11 @@ use rage_formats::math::{self, Mat4};
 use crate::detect::collect_rpfs;
 
 mod field;
+pub mod lakes;
 mod shared;
-pub use field::{CELL, Field, NearField, Switches, densest};
+pub use field::{CELL, Field, Levels, NearField, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 5";
+const CACHE_VERSION: &str = "openrage-world 6";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -39,6 +40,9 @@ pub struct InteriorObject {
 pub struct Archetype {
     /// Texture dictionary name (without `.ytd`), if any.
     pub textures: Option<String>,
+    /// The drawable dictionary (without `.ydd`) its model is kept in, if
+    /// it has no file of its own (most of GTA V's low-detail stand-ins).
+    pub drawables: Option<String>,
     /// For interiors (`CMloArchetypeDef`): the objects inside.
     pub interior: Vec<InteriorObject>,
 }
@@ -101,7 +105,11 @@ fn read_ytyp(xml: &str) -> Vec<(String, Archetype)> {
     let mut out = Vec::new();
     for item in list.children().filter(|c| c.has_tag_name("Item")) {
         let Some(name) = text(item, "name") else { continue };
-        let mut a = Archetype { textures: text(item, "textureDictionary"), interior: Vec::new() };
+        let mut a = Archetype {
+            textures: text(item, "textureDictionary"),
+            drawables: text(item, "drawableDictionary"),
+            interior: Vec::new(),
+        };
         if item.attribute("type") == Some("CMloArchetypeDef") {
             // The interior's own objects, and those of its entity sets (rooms
             // and furnishings that can be switched on; often the walls too).
@@ -253,7 +261,8 @@ fn save(world: &World, path: &Path, index_changed: Option<i64>) -> Result<()> {
         s.push_str(&format!("Y\t{p}\t{} {} {}\t{} {} {}\n", lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]));
     }
     for (name, a) in &world.archetypes {
-        s.push_str(&format!("A\t{name}\t{}\n", a.textures.as_deref().unwrap_or("")));
+        let (txd, ydd) = (a.textures.as_deref().unwrap_or(""), a.drawables.as_deref().unwrap_or(""));
+        s.push_str(&format!("A\t{name}\t{txd}\t{ydd}\n"));
         for o in &a.interior {
             let (p, r) = (o.position, o.rotation);
             s.push_str(&format!(
@@ -291,9 +300,10 @@ fn load_cache(path: &Path, index_changed: Option<i64>) -> Option<World> {
         let f: Vec<&str> = line.split('\t').collect();
         match f.as_slice() {
             ["Y", p, lo, hi] => w.maps.push(((*p).to_owned(), floats(lo)?, floats(hi)?)),
-            ["A", name, txd] => {
-                w.archetypes.entry((*name).to_owned()).or_default().textures =
-                    (!txd.is_empty()).then(|| (*txd).to_owned());
+            ["A", name, txd, ydd] => {
+                let a = w.archetypes.entry((*name).to_owned()).or_default();
+                a.textures = (!txd.is_empty()).then(|| (*txd).to_owned());
+                a.drawables = (!ydd.is_empty()).then(|| (*ydd).to_owned());
             }
             ["I", vpath] => w.with_interiors.push((*vpath).to_owned()),
             ["P", child, parent] => {
@@ -380,6 +390,59 @@ pub struct MapEntity {
     pub high_detail: bool,
     /// Placed inside an interior (relative to the interior instance).
     pub in_interior: bool,
+    /// How far from the camera the game draws it (metres), and how far
+    /// the objects it stands in for are drawn instead: a low-detail
+    /// stand-in is seen between the two.
+    pub lod_dist: f32,
+    pub child_lod_dist: f32,
+    /// A stand-in for detailed objects (`LODTYPES_DEPTH_LOD`), not for other stand-ins.
+    pub stands_in_for_detail: bool,
+    /// Has a coarser stand-in that takes over beyond its distance.
+    pub has_parent: bool,
+    /// Its place among the entities of its file (what others name as their parent).
+    pub index: usize,
+}
+
+/// How a map file's entities stand in for each other: by their place in it.
+#[derive(Debug, Clone, Default)]
+pub struct LodLinks {
+    /// The map file the coarser stand-ins may lie in (its name, without `.ymap`).
+    pub parent: Option<String>,
+    pub entities: Vec<LodLink>,
+}
+
+/// An entity as a link in the chain of stand-ins.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LodLink {
+    /// 0 detailed, 1 a stand-in for detailed objects, 2 to 5 coarser ones (`SLOD1` to `SLOD4`).
+    pub level: u8,
+    pub position: [f32; 3],
+    /// How far away it hands over to the finer ones that it stands in for.
+    pub child_lod_dist: f32,
+    /// The coarser one standing in for it: its place in this file or in the parent file.
+    pub parent: Option<usize>,
+}
+
+impl LodLinks {
+    /// The coarser stand-in of `link`: in this file when the place there holds one of the
+    /// next level (a file may hold several levels), else in the `parent` file.
+    pub fn parent_of<'a>(&'a self, link: &LodLink, parent: Option<&'a LodLinks>) -> Option<&'a LodLink> {
+        let at = link.parent?;
+        let next = |l: &&LodLink| l.level == link.level + 1;
+        self.entities.get(at).filter(next).or_else(|| parent?.entities.get(at).filter(next))
+    }
+}
+
+/// The level of a `lodLevel` (lower case).
+fn lod_level(lod: &str) -> u8 {
+    match lod.rsplit('_').next().unwrap_or_default() {
+        "lod" => 1,
+        "slod1" => 2,
+        "slod2" => 3,
+        "slod3" => 4,
+        "slod4" => 5,
+        _ => 0,
+    }
 }
 
 /// Reads a map file (`.ymap`) as XML.
@@ -390,43 +453,93 @@ pub fn read_map(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Op
 /// Every entity of a map file (as XML) in world coordinates; interiors are
 /// expanded into the objects inside them.
 pub fn map_entities(world: &World, xml: &str) -> Vec<MapEntity> {
+    map_file(world, xml).0
+}
+
+/// The entities of a map file, and how they stand in for each other.
+pub fn map_file(world: &World, xml: &str) -> (Vec<MapEntity>, LodLinks) {
     let mut out = Vec::new();
-    let Some(doc) = parse_doc(xml) else { return out };
-    let Some(entities) = child(doc.root_element(), "entities") else { return out };
-    for e in entities.children().filter(|c| c.has_tag_name("Item")) {
-        let lod = text(e, "lodLevel").unwrap_or_default();
-        let high_detail = lod.ends_with("_hd") || lod.ends_with("orphanhd");
-        let (Some(arch), Some(p), Some(r)) =
-            (text(e, "archetypeName"), child(e, "position").and_then(vec3), child(e, "rotation").and_then(quat))
-        else {
-            continue;
-        };
-        let interior = world.archetypes.get(&arch).map(|a| a.interior.as_slice()).unwrap_or_default();
-        if e.attribute("type") == Some("CMloInstanceDef") || !interior.is_empty() {
-            // An interior: its objects, placed relative to the instance.
-            let place = math::from_trs(p, conjugate(r), [1.0; 3]);
-            for o in interior {
-                let local = math::from_trs(o.position, conjugate(o.rotation), [1.0; 3]);
-                out.push(MapEntity {
-                    placed: Placed { archetype: o.archetype.clone(), transform: math::mul(&place, &local) },
-                    high_detail,
-                    in_interior: true,
-                });
-            }
-            continue;
-        }
-        let scale_xy = child(e, "scaleXY").and_then(|n| n.attribute("value")?.parse().ok()).unwrap_or(1.0);
-        let scale_z = child(e, "scaleZ").and_then(|n| n.attribute("value")?.parse().ok()).unwrap_or(1.0);
-        out.push(MapEntity {
-            placed: Placed {
-                archetype: arch,
-                transform: math::from_trs(p, conjugate(r), [scale_xy, scale_xy, scale_z]),
-            },
-            high_detail,
-            in_interior: false,
-        });
+    let mut links = LodLinks::default();
+    let Some(doc) = parse_doc(xml) else { return (out, links) };
+    links.parent = text(doc.root_element(), "parent");
+    let Some(entities) = child(doc.root_element(), "entities") else { return (out, links) };
+    for (index, e) in entities.children().filter(|c| c.has_tag_name("Item")).enumerate() {
+        let (link, lod) = lod_of(e, index);
+        links.entities.push(link);
+        push_entity(world, e, &lod, &mut out);
     }
-    out
+    (out, links)
+}
+
+/// What an entity's objects share of its place among the stand-ins.
+struct EntityLod {
+    high_detail: bool,
+    stands_in_for_detail: bool,
+    lod_dist: f32,
+    child_lod_dist: f32,
+    has_parent: bool,
+    index: usize,
+}
+
+impl EntityLod {
+    fn entity(&self, placed: Placed, in_interior: bool) -> MapEntity {
+        MapEntity {
+            placed,
+            high_detail: self.high_detail,
+            in_interior,
+            lod_dist: self.lod_dist,
+            child_lod_dist: self.child_lod_dist,
+            stands_in_for_detail: self.stands_in_for_detail,
+            has_parent: self.has_parent,
+            index: self.index,
+        }
+    }
+}
+
+/// An entity (the `Item` at `index` of a map file) as a link in the chain of stand-ins.
+fn lod_of(e: roxmltree::Node, index: usize) -> (LodLink, EntityLod) {
+    let lod = text(e, "lodLevel").unwrap_or_default();
+    let number = |name| child(e, name).and_then(|n| n.attribute("value")?.parse::<f32>().ok());
+    let child_lod_dist = number("childLodDist").unwrap_or(0.0);
+    let parent = number("parentIndex").filter(|p| *p >= 0.0).map(|p| p as usize);
+    let link = LodLink {
+        level: lod_level(&lod),
+        position: child(e, "position").and_then(vec3).unwrap_or_default(),
+        child_lod_dist,
+        parent,
+    };
+    let entity = EntityLod {
+        high_detail: lod.ends_with("_hd") || lod.ends_with("orphanhd"),
+        stands_in_for_detail: lod.ends_with("_lod"),
+        // Without a distance of its own the game takes its model's; drawn at every distance here.
+        lod_dist: number("lodDist").filter(|d| *d > 0.0).unwrap_or(f32::MAX),
+        child_lod_dist,
+        has_parent: parent.is_some(),
+        index,
+    };
+    (link, entity)
+}
+
+/// The objects of an entity: itself, or for an interior the objects inside it, placed relative to it.
+fn push_entity(world: &World, e: roxmltree::Node, lod: &EntityLod, out: &mut Vec<MapEntity>) {
+    let (Some(arch), Some(p), Some(r)) =
+        (text(e, "archetypeName"), child(e, "position").and_then(vec3), child(e, "rotation").and_then(quat))
+    else {
+        return;
+    };
+    let interior = world.archetypes.get(&arch).map(|a| a.interior.as_slice()).unwrap_or_default();
+    if e.attribute("type") == Some("CMloInstanceDef") || !interior.is_empty() {
+        let place = math::from_trs(p, conjugate(r), [1.0; 3]);
+        out.extend(interior.iter().map(|o| {
+            let local = math::from_trs(o.position, conjugate(o.rotation), [1.0; 3]);
+            lod.entity(Placed { archetype: o.archetype.clone(), transform: math::mul(&place, &local) }, true)
+        }));
+        return;
+    }
+    let scale = |name| child(e, name).and_then(|n| n.attribute("value")?.parse().ok()).unwrap_or(1.0);
+    let (scale_xy, scale_z) = (scale("scaleXY"), scale("scaleZ"));
+    let transform = math::from_trs(p, conjugate(r), [scale_xy, scale_xy, scale_z]);
+    out.push(lod.entity(Placed { archetype: arch, transform }, false));
 }
 
 /// A map file put together: its models with their placements.
@@ -549,7 +662,16 @@ fn load_placed(
     for p in placed {
         by_archetype.entry(p.archetype.as_str()).or_default().push(p.transform);
     }
-    let list: Vec<(&str, Vec<Mat4>)> = by_archetype.into_iter().collect();
+    // By the file each model is read from: its own, or the drawable dictionary it is kept in
+    // (read once for all of its members).
+    // By file: the models' names, their members in a dictionary, and where they stand.
+    type Wanted<'a> = Vec<(&'a str, Option<u32>, Vec<Mat4>)>;
+    let mut by_file: HashMap<&str, Wanted> = HashMap::new();
+    for (name, transforms) in by_archetype {
+        let Some((vpath, member)) = model_file(world, files, name) else { continue };
+        by_file.entry(vpath).or_default().push((name, member, transforms));
+    }
+    let list: Vec<(&str, Wanted)> = by_file.into_iter().collect();
     let (total, done) = (list.len(), std::sync::atomic::AtomicUsize::new(0));
     progress(0, total);
     let read = |txd: &str| {
@@ -557,16 +679,63 @@ fn load_placed(
         crate::models::dictionary_at(tpath, side, || shared::read(game_dir, keys.clone(), tpath))
     };
     list.into_par_iter()
-        .filter_map(|(name, transforms)| {
+        .flat_map_iter(|(vpath, wanted)| {
             let finished = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
             progress(finished, total);
-            let vpath = files.models.get(name)?;
-            let mut model = crate::progress::quietly(|| crate::models::load(game_dir, keys.clone(), vpath)).ok()?;
-            let own = world.archetypes.get(name).and_then(|a| a.textures.as_deref());
-            shared::add_textures(&mut model, own, &world.parents, &read);
-            Some((name.to_owned(), model, transforms))
+            let load = || crate::progress::quietly(|| crate::models::load(game_dir, keys.clone(), vpath)).ok();
+            let members = wanted.iter().any(|(_, member, _)| member.is_some());
+            // A dictionary is kept a while: its members are often asked for a few at a time.
+            let dictionary = if members { dictionary(vpath, load) } else { None };
+            let mut file = if members { None } else { load() };
+            let mut out = Vec::new();
+            for (name, member, transforms) in wanted {
+                let model = match member {
+                    Some(hash) => dictionary.as_ref().and_then(|f| f.member(hash)),
+                    None => file.take().or_else(|| dictionary.as_deref().cloned()),
+                };
+                let Some(mut model) = model else { continue };
+                let own = world.archetypes.get(name).and_then(|a| a.textures.as_deref());
+                shared::add_textures(&mut model, own, &world.parents, &read);
+                out.push((name.to_owned(), model, transforms));
+            }
+            out
         })
         .collect()
+}
+
+/// A drawable dictionary, read again only when it has not been asked for lately.
+fn dictionary(
+    vpath: &str,
+    load: impl FnOnce() -> Option<crate::models::LoadedModel>,
+) -> Option<Arc<crate::models::LoadedModel>> {
+    type Kept = std::sync::Mutex<std::collections::VecDeque<(String, Arc<crate::models::LoadedModel>)>>;
+    static KEPT: std::sync::OnceLock<Kept> = std::sync::OnceLock::new();
+    /// How many are kept: those of a few areas.
+    const MOST: usize = 24;
+    let kept = KEPT.get_or_init(Default::default);
+    if let Some((_, d)) = kept.lock().ok()?.iter().find(|(p, _)| p == vpath) {
+        return Some(d.clone());
+    }
+    let d = Arc::new(load()?);
+    let mut kept = kept.lock().ok()?;
+    kept.push_front((vpath.to_owned(), d.clone()));
+    kept.truncate(MOST);
+    Some(d)
+}
+
+/// The file an archetype's model is read from, and the hash of its name
+/// there when it is one drawable of a dictionary.
+fn model_file<'a>(world: &World, files: &'a Files, name: &str) -> Option<(&'a str, Option<u32>)> {
+    if let Some(vpath) = files.models.get(name) {
+        return Some((vpath, None));
+    }
+    let dictionary = world.archetypes.get(name)?.drawables.as_deref()?;
+    let vpath = files.models.get(dictionary)?;
+    let hash = match name.strip_prefix("hash_") {
+        Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+        None => rage_core::hash::joaat(name),
+    };
+    Some((vpath, Some(hash)))
 }
 
 /// The box around a scene's placed models (their shown parts).
@@ -611,6 +780,7 @@ mod tests {
         let mut world = World::default();
         let int = Archetype {
             textures: None,
+            drawables: None,
             interior: vec![InteriorObject {
                 archetype: "wall_01".into(),
                 position: [1.0, 0.0, 0.0],
