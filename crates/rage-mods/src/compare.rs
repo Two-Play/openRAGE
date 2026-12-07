@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use rage_crypto::GtaVKeys;
 use rage_rpf::vfs;
-use rage_rpf::{EntryId, EntryKind, RawEntry, Rpf7};
+use rage_rpf::{Entry, EntryId, EntryKind, RawEntry, Rpf7};
 
 use crate::overlay::{ModFile, ModFileKind, mods_dir, scan};
 
@@ -76,25 +76,14 @@ fn decoded(rpf: &Rpf7, id: EntryId) -> Option<Vec<u8>> {
 /// Whether two non-directory entries hold the same data.
 fn files_equal(m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, mode: CompareMode) -> bool {
     let (me, be) = (m.entry(mid), b.entry(bid));
-    match (&me.kind, &be.kind) {
-        (EntryKind::Binary { size: s1, .. }, EntryKind::Binary { size: s2, .. }) if s1 != s2 => return false,
-        (
-            EntryKind::Resource { system_flags: f1, graphics_flags: g1, .. },
-            EntryKind::Resource { system_flags: f2, graphics_flags: g2, .. },
-        ) if (f1, g1) != (f2, g2) => return false,
-        (EntryKind::Binary { .. }, EntryKind::Binary { .. })
-        | (EntryKind::Resource { .. }, EntryKind::Resource { .. }) => {}
-        _ => return false,
+    if !same_kind_and_size(me, be) {
+        return false;
     }
     let stored = me.size().max(be.size());
     if mode == CompareMode::Quick && stored > SMALL_ENTRY {
         // Large entry with identical metadata: assume unchanged in quick mode,
         // unless the stored sizes give it away.
-        return match (&me.kind, &be.kind) {
-            (EntryKind::Binary { stored_size: a, .. }, EntryKind::Binary { stored_size: b, .. }) => a == b,
-            (EntryKind::Resource { size: a, .. }, EntryKind::Resource { size: b, .. }) => a == b,
-            _ => false,
-        };
+        return same_stored_size(me, be);
     }
     if let (Ok(x), Ok(y)) = (m.read_raw_entry(mid), b.read_raw_entry(bid))
         && same_raw(&x, &y)
@@ -104,10 +93,30 @@ fn files_equal(m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, mode: CompareMode
     matches!((decoded(m, mid), decoded(b, bid)), (Some(x), Some(y)) if x == y)
 }
 
+/// Both binary files of the same size, or both resources with the same flags.
+fn same_kind_and_size(me: &Entry, be: &Entry) -> bool {
+    match (&me.kind, &be.kind) {
+        (EntryKind::Binary { size: s1, .. }, EntryKind::Binary { size: s2, .. }) => s1 == s2,
+        (
+            EntryKind::Resource { system_flags: f1, graphics_flags: g1, .. },
+            EntryKind::Resource { system_flags: f2, graphics_flags: g2, .. },
+        ) => (f1, g1) == (f2, g2),
+        _ => false,
+    }
+}
+
+fn same_stored_size(me: &Entry, be: &Entry) -> bool {
+    match (&me.kind, &be.kind) {
+        (EntryKind::Binary { stored_size: a, .. }, EntryKind::Binary { stored_size: b, .. }) => a == b,
+        (EntryKind::Resource { size: a, .. }, EntryKind::Resource { size: b, .. }) => a == b,
+        _ => false,
+    }
+}
+
 /// Whether two subtrees (directories or nested archives) are identical.
 fn subtree_equal(m: &Rpf7, mdir: EntryId, b: &Rpf7, bdir: EntryId, mode: CompareMode) -> bool {
     let mut changes = Vec::new();
-    diff_dirs(m, mdir, b, bdir, "", mode, &mut changes, true);
+    Diff { mode, out: &mut changes, stop_at_first: true }.dirs(m, mdir, b, bdir, "");
     changes.is_empty()
 }
 
@@ -163,31 +172,15 @@ pub fn compare_gta4_folders(
     b: &rage_rpf::Gta4Archive,
     bdir: rage_rpf::Gta4EntryId,
 ) -> FolderDiff {
-    use rage_rpf::Gta4EntryKind as K;
-    let place = |k: &K| match k {
-        K::Dir { .. } => None,
-        K::File { offset, stored, .. } | K::Resource { offset, stored, .. } => Some((*offset, *stored)),
-    };
     let base_children: HashMap<String, rage_rpf::Gta4EntryId> =
         b.children(bdir).map(|id| (b.entry(id).name.to_ascii_lowercase(), id)).collect();
     let mut diff = FolderDiff::default();
     for mid in m.children(mdir) {
-        let me = m.entry(mid);
-        let key = me.name.to_ascii_lowercase();
+        let key = m.entry(mid).name.to_ascii_lowercase();
         let mark = match base_children.get(&key) {
             None => Mark::Added,
-            Some(&bid) => {
-                let be = b.entry(bid);
-                let same = match (place(&me.kind), place(&be.kind)) {
-                    (None, None) => true,
-                    (Some(x), Some(y)) if x == y => true,
-                    (Some((_, xs)), Some((_, ys))) if xs == ys => {
-                        matches!((m.read(mid), b.read(bid)), (Ok(x), Ok(y)) if x == y)
-                    }
-                    _ => false,
-                };
-                if same { Mark::Unchanged } else { Mark::Changed }
-            }
+            Some(&bid) if gta4_same(m, mid, b, bid) => Mark::Unchanged,
+            Some(_) => Mark::Changed,
         };
         diff.marks.insert(key, mark);
     }
@@ -204,6 +197,33 @@ pub fn compare_gta4_folders(
     }
     diff.removed.sort_by_key(|x| x.name.to_lowercase());
     diff
+}
+
+/// Where a GTA IV entry's stored bytes lie; `None` for a folder.
+fn gta4_place(k: &rage_rpf::Gta4EntryKind) -> Option<(u64, u64)> {
+    use rage_rpf::Gta4EntryKind as K;
+    match k {
+        K::Dir { .. } => None,
+        K::File { offset, stored, .. } | K::Resource { offset, stored, .. } => Some((*offset, *stored)),
+    }
+}
+
+/// Two folders, two entries at the same place, or two entries of the same
+/// size with the same stored bytes.
+fn gta4_same(
+    m: &rage_rpf::Gta4Archive,
+    mid: rage_rpf::Gta4EntryId,
+    b: &rage_rpf::Gta4Archive,
+    bid: rage_rpf::Gta4EntryId,
+) -> bool {
+    match (gta4_place(&m.entry(mid).kind), gta4_place(&b.entry(bid).kind)) {
+        (None, None) => true,
+        (Some(x), Some(y)) if x == y => true,
+        (Some((_, xs)), Some((_, ys))) if xs == ys => {
+            matches!((m.read(mid), b.read(bid)), (Ok(x), Ok(y)) if x == y)
+        }
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -246,67 +266,113 @@ pub struct Change {
 }
 
 /// Recursive diff of two archive folders. Added/removed folders are reported
-/// once, not per entry. With `stop_at_first`, returns after the first change.
-#[allow(clippy::too_many_arguments)]
-fn diff_dirs(
-    m: &Rpf7,
-    mdir: EntryId,
-    b: &Rpf7,
-    bdir: EntryId,
-    prefix: &str,
+/// once, not per entry. With `stop_at_first`, stops after the first change.
+struct Diff<'o> {
     mode: CompareMode,
-    out: &mut Vec<Change>,
+    out: &'o mut Vec<Change>,
     stop_at_first: bool,
-) {
-    let join = |name: &str| if prefix.is_empty() { name.to_owned() } else { format!("{prefix}/{name}") };
-    let base_children: HashMap<String, EntryId> =
-        b.children(bdir).map(|id| (b.entry(id).name.to_ascii_lowercase(), id)).collect();
-    let mut matched = std::collections::HashSet::new();
-    for mid in m.children(mdir) {
-        if stop_at_first && !out.is_empty() {
-            return;
+}
+
+impl Diff<'_> {
+    fn done(&self) -> bool {
+        self.stop_at_first && !self.out.is_empty()
+    }
+
+    fn dirs(&mut self, m: &Rpf7, mdir: EntryId, b: &Rpf7, bdir: EntryId, prefix: &str) {
+        let base_children: HashMap<String, EntryId> =
+            b.children(bdir).map(|id| (b.entry(id).name.to_ascii_lowercase(), id)).collect();
+        let mut matched = std::collections::HashSet::new();
+        for mid in m.children(mdir) {
+            if self.done() {
+                return;
+            }
+            if let Some(key) = self.entry(m, mid, b, &base_children, prefix) {
+                matched.insert(key);
+            }
         }
+        self.removed(b, &base_children, &matched, prefix);
+    }
+
+    /// Compares one entry of the mod folder with the base entry of the same
+    /// name; returns that (lowercase) name if the base has one.
+    fn entry(
+        &mut self,
+        m: &Rpf7,
+        mid: EntryId,
+        b: &Rpf7,
+        base_children: &HashMap<String, EntryId>,
+        prefix: &str,
+    ) -> Option<String> {
         let me = m.entry(mid);
         let key = me.name.to_ascii_lowercase();
-        let path = join(&me.name);
+        let path = join(prefix, &me.name);
         let container = me.is_dir() || me.is_archive();
         let Some(&bid) = base_children.get(&key) else {
-            out.push(Change { vpath: path, kind: ChangeKind::Added, is_dir: container, size: me.size() });
-            continue;
+            self.out.push(Change { vpath: path, kind: ChangeKind::Added, is_dir: container, size: me.size() });
+            return None;
         };
-        matched.insert(key);
-        let be = b.entry(bid);
+        self.pair(m, mid, b, bid, path);
+        Some(key)
+    }
+
+    fn pair(&mut self, m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, path: String) {
+        let (me, be) = (m.entry(mid), b.entry(bid));
         match (me.is_dir(), be.is_dir(), me.is_archive(), be.is_archive()) {
-            (true, true, _, _) => diff_dirs(m, mid, b, bid, &path, mode, out, stop_at_first),
-            (false, false, true, true) => match (m.open_child(mid), b.open_child(bid)) {
-                (Ok(mc), Ok(bc)) => diff_dirs(&mc, Rpf7::ROOT, &bc, Rpf7::ROOT, &path, mode, out, stop_at_first),
-                _ if !files_equal(m, mid, b, bid, mode) => {
-                    out.push(Change { vpath: path, kind: ChangeKind::Modified, is_dir: false, size: me.size() })
-                }
-                _ => {}
-            },
-            (false, false, false, false) => {
-                if !files_equal(m, mid, b, bid, mode) {
-                    out.push(Change { vpath: path, kind: ChangeKind::Modified, is_dir: false, size: me.size() });
-                }
+            (true, true, _, _) => self.dirs(m, mid, b, bid, &path),
+            (false, false, true, true) => self.archives(m, mid, b, bid, path),
+            (false, false, false, false) => self.files(m, mid, b, bid, path),
+            _ => self.out.push(Change {
+                vpath: path,
+                kind: ChangeKind::Modified,
+                is_dir: me.is_dir() || me.is_archive(),
+                size: me.size(),
+            }),
+        }
+    }
+
+    /// Nested archives are compared entry by entry; if one cannot be opened,
+    /// as whole files.
+    fn archives(&mut self, m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, path: String) {
+        match (m.open_child(mid), b.open_child(bid)) {
+            (Ok(mc), Ok(bc)) => self.dirs(&mc, Rpf7::ROOT, &bc, Rpf7::ROOT, &path),
+            _ => self.files(m, mid, b, bid, path),
+        }
+    }
+
+    fn files(&mut self, m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, path: String) {
+        if !files_equal(m, mid, b, bid, self.mode) {
+            self.out.push(Change { vpath: path, kind: ChangeKind::Modified, is_dir: false, size: m.entry(mid).size() });
+        }
+    }
+
+    /// The base entries no mod entry `matched`.
+    fn removed(
+        &mut self,
+        b: &Rpf7,
+        base_children: &HashMap<String, EntryId>,
+        matched: &std::collections::HashSet<String>,
+        prefix: &str,
+    ) {
+        for (key, &bid) in base_children {
+            if self.done() {
+                return;
             }
-            _ => out.push(Change { vpath: path, kind: ChangeKind::Modified, is_dir: container, size: me.size() }),
+            if !matched.contains(key) {
+                let be = b.entry(bid);
+                self.out.push(Change {
+                    vpath: join(prefix, &be.name),
+                    kind: ChangeKind::Removed,
+                    is_dir: be.is_dir() || be.is_archive(),
+                    size: be.size(),
+                });
+            }
         }
     }
-    for (key, &bid) in &base_children {
-        if stop_at_first && !out.is_empty() {
-            return;
-        }
-        if !matched.contains(key) {
-            let be = b.entry(bid);
-            out.push(Change {
-                vpath: join(&be.name),
-                kind: ChangeKind::Removed,
-                is_dir: be.is_dir() || be.is_archive(),
-                size: be.size(),
-            });
-        }
-    }
+}
+
+/// `name` inside the folder `prefix` (empty for the root).
+fn join(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() { name.to_owned() } else { format!("{prefix}/{name}") }
 }
 
 fn files_identical(a: &Path, b: &Path) -> bool {
@@ -429,63 +495,96 @@ pub fn list_changes(
 ) -> Vec<Change> {
     let Some(mods) = mods_dir(game_dir) else { return Vec::new() };
     let files: Vec<ModFile> = scan(game_dir);
+    let ctx = ModsCompare { game_dir, mods: &mods, keys, mode };
     let mut out = Vec::new();
     for (i, f) in files.iter().enumerate() {
         progress(i, files.len(), &f.rel);
-        // RDR2: every file in lml/replace stands for one file inside a game
-        // archive (changed nested archives are not compared entry by entry).
-        if crate::overlay::is_rdr2(game_dir) {
-            let kind = if f.kind == ModFileKind::New { ChangeKind::NewFile } else { ChangeKind::ReplacedFile };
-            out.push(Change { vpath: f.rel.clone(), kind, is_dir: false, size: f.size });
-            continue;
-        }
-        if f.kind == ModFileKind::New {
-            out.push(Change { vpath: f.rel.clone(), kind: ChangeKind::NewFile, is_dir: false, size: f.size });
-            continue;
+        ctx.file_changes(f, &mut out);
+    }
+    out
+}
+
+/// What [`list_changes`] compares: the game, its mods folder and how.
+struct ModsCompare<'a> {
+    game_dir: &'a Path,
+    mods: &'a Path,
+    keys: Option<Arc<GtaVKeys>>,
+    mode: CompareMode,
+}
+
+impl ModsCompare<'_> {
+    /// The changes one mod file makes.
+    fn file_changes(&self, f: &ModFile, out: &mut Vec<Change>) {
+        if let Some(change) = self.whole_file_change(f) {
+            out.push(change);
+            return;
         }
         let (Some(mod_path), Some(base_path)) =
-            (vfs::find_case_insensitive(&mods, &f.rel), vfs::find_case_insensitive(game_dir, &f.rel))
+            (vfs::find_case_insensitive(self.mods, &f.rel), vfs::find_case_insensitive(self.game_dir, &f.rel))
         else {
-            continue;
+            return;
         };
         if files_identical(&mod_path, &base_path) {
-            out.push(Change { vpath: f.rel.clone(), kind: ChangeKind::IdenticalCopy, is_dir: false, size: f.size });
-            continue;
+            out.push(whole_file(f, ChangeKind::IdenticalCopy));
+            return;
         }
         // GTA IV archives: one level of entries, compared by name.
         if f.is_archive
             && rage_rpf::Gta4Archive::file_is_gta4(&base_path)
             && let Some(found) = gta4_archive_changes(&mod_path, &base_path, &f.rel)
         {
-            let empty = found.is_empty();
-            out.extend(found);
-            if empty {
-                out.push(Change { vpath: f.rel.clone(), kind: ChangeKind::IdenticalCopy, is_dir: false, size: f.size });
-            }
-            continue;
+            push_or_identical(f, found, out);
+            return;
         }
+        self.rpf7_changes(f, &mod_path, &base_path, out);
+    }
+
+    /// Mod files that are not compared with the game's: new files, and on
+    /// RDR2 every file (each in lml/replace stands for one file inside a
+    /// game archive; changed nested archives are not compared entry by entry).
+    fn whole_file_change(&self, f: &ModFile) -> Option<Change> {
+        if crate::overlay::is_rdr2(self.game_dir) {
+            let kind = if f.kind == ModFileKind::New { ChangeKind::NewFile } else { ChangeKind::ReplacedFile };
+            return Some(whole_file(f, kind));
+        }
+        (f.kind == ModFileKind::New).then(|| whole_file(f, ChangeKind::NewFile))
+    }
+
+    /// GTA V archives entry by entry, anything else as a replaced file.
+    fn rpf7_changes(&self, f: &ModFile, mod_path: &Path, base_path: &Path, out: &mut Vec<Change>) {
         let archives = if f.is_archive {
-            Rpf7::open(&mod_path, keys.clone()).ok().zip(Rpf7::open(&base_path, keys.clone()).ok())
+            Rpf7::open(mod_path, self.keys.clone()).ok().zip(Rpf7::open(base_path, self.keys.clone()).ok())
         } else {
             None
         };
         match archives {
             Some((m, b)) => {
-                let before = out.len();
-                diff_dirs(&m, Rpf7::ROOT, &b, Rpf7::ROOT, &f.rel, mode, &mut out, false);
-                if out.len() == before {
-                    out.push(Change {
-                        vpath: f.rel.clone(),
-                        kind: ChangeKind::IdenticalCopy,
-                        is_dir: false,
-                        size: f.size,
-                    });
-                }
+                let mut found = Vec::new();
+                Diff { mode: self.mode, out: &mut found, stop_at_first: false }.dirs(
+                    &m,
+                    Rpf7::ROOT,
+                    &b,
+                    Rpf7::ROOT,
+                    &f.rel,
+                );
+                push_or_identical(f, found, out);
             }
-            None => {
-                out.push(Change { vpath: f.rel.clone(), kind: ChangeKind::ReplacedFile, is_dir: false, size: f.size })
-            }
+            None => out.push(whole_file(f, ChangeKind::ReplacedFile)),
         }
     }
-    out
+}
+
+/// A change of a mod file as a whole.
+fn whole_file(f: &ModFile, kind: ChangeKind) -> Change {
+    Change { vpath: f.rel.clone(), kind, is_dir: false, size: f.size }
+}
+
+/// The entry changes of an archive, or the archive as an identical copy if
+/// there are none.
+fn push_or_identical(f: &ModFile, found: Vec<Change>, out: &mut Vec<Change>) {
+    let empty = found.is_empty();
+    out.extend(found);
+    if empty {
+        out.push(whole_file(f, ChangeKind::IdenticalCopy));
+    }
 }

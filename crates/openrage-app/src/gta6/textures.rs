@@ -9,7 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use rage_formats::drawable::Drawable;
-use rage_formats::drawable::param::{BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, SPECULAR_TEX};
+use rage_formats::drawable::param::{
+    BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, LOOKUP_TEX, SPECULAR_TEX, TERRAIN_ATLAS,
+};
 use rage_formats::drawable6::texture_name;
 use rage_formats::texture::Texture;
 use rage_formats::ttpf::Pool;
@@ -84,6 +86,33 @@ impl Catalog {
         Some(texture)
     }
 
+    /// The picture of four terrain layers side by side (see
+    /// [`rage_formats::drawable::terrain_atlas_name`]), each `side / 2` wide
+    /// and high, the same for all that use it at the time.
+    pub fn atlas(&self, name: &str, side: u32) -> Option<Arc<Texture>> {
+        type Known = HashMap<(String, u32), Weak<Texture>>;
+        static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
+        let lock = || KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+        let key = (name.to_owned(), side);
+        if let Some(known) = lock().get(&key).and_then(Weak::upgrade) {
+            return Some(known);
+        }
+        let layers = rage_formats::drawable::terrain_atlas_layers(name)?;
+        let half = (side / 2).max(4);
+        let mut textures = Vec::with_capacity(4);
+        for layer in layers {
+            textures.push(self.shared(u64::from_str_radix(layer, 16).ok()?, half)?);
+        }
+        let [a, b, c, d] = [0, 1, 2, 3].map(|k| &*textures[k]);
+        let atlas = Arc::new(crate::render::terrain_atlas(name, [a, b, c, d], side)?);
+        let mut known = lock();
+        if known.len().is_power_of_two() {
+            known.retain(|_, t| t.strong_count() > 0);
+        }
+        known.insert(key, Arc::downgrade(&atlas));
+        Some(atlas)
+    }
+
     /// The texture with this key, named by the key.
     pub fn texture(&self, key: u64) -> Option<rage_formats::texture::Texture> {
         let (pool, number) = *self.by_key.get(&key)?;
@@ -119,6 +148,15 @@ fn names<'a>(drawables: &'a [(String, Drawable)], wanted: &[u32]) -> Vec<&'a str
     names
 }
 
+/// The names bound to one parameter of the shaders of drawables.
+fn names_of(drawables: &[(String, Drawable)], wanted: u32) -> Vec<&str> {
+    let mut names: Vec<&str> =
+        drawables.iter().flat_map(|(_, d)| &d.shaders).filter_map(|s| s.sampler(wanted)).collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
 /// The textures of drawables, shared with other models: their colours, with
 /// `all` normal and specular maps too.
 pub fn shared_for(game_dir: &Path, drawables: &[(String, Drawable)], side: u32, all: bool) -> Vec<Arc<Texture>> {
@@ -129,8 +167,12 @@ pub fn shared_for(game_dir: &Path, drawables: &[(String, Drawable)], side: u32, 
     } else {
         &[DIFFUSE_TEX]
     };
-    let names = names(drawables, wanted);
-    if names.is_empty() {
+    let atlases = names_of(drawables, TERRAIN_ATLAS);
+    let mut names = names(drawables, wanted);
+    // Terrain: the picture of how its layers mix, repeated like them.
+    let lookups = if atlases.is_empty() { Vec::new() } else { names_of(drawables, LOOKUP_TEX) };
+    names.extend(lookups.iter().copied());
+    if names.is_empty() && atlases.is_empty() {
         return Vec::new();
     }
     let catalog = catalog(game_dir);
@@ -140,7 +182,10 @@ pub fn shared_for(game_dir: &Path, drawables: &[(String, Drawable)], side: u32, 
         t.width <= 8
             && t.to_rgba().is_some_and(|rgba| rgba.as_chunks::<4>().0.iter().all(|p| p[..3].iter().all(|c| *c > 225)))
     };
-    found.filter(|t| !stands_in(t)).collect()
+    let mut textures: Vec<Arc<Texture>> = found.filter(|t| !stands_in(t)).collect();
+    // The layers of terrain side by side: half as large as other textures, each layer a quarter of that.
+    textures.extend(atlases.iter().filter_map(|a| catalog.atlas(a, side / 2)));
+    textures
 }
 
 /// The textures the shaders of these drawables name, from the pools of the
@@ -159,12 +204,30 @@ pub fn for_drawables(game_dir: &Path, drawables: &[(String, Drawable)]) -> Optio
             textures.push(texture);
         }
     }
-    (!textures.is_empty()).then(|| TextureDictionary {
+    (!textures.is_empty()).then(|| dictionary(textures))
+}
+
+/// A dictionary of these textures.
+pub(crate) fn dictionary(textures: Vec<Texture>) -> TextureDictionary {
+    TextureDictionary {
         textures,
         errors: Vec::new(),
         layout: Layout::Enhanced,
         version: 0,
         root: Vec::new(),
         stored: Vec::new(),
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layers_named_by_keys_that_are_not_known_give_no_picture() {
+        let catalog = Catalog::default();
+        let name = rage_formats::drawable::terrain_atlas_name(["01", "02", "03", "04"]);
+        assert!(catalog.atlas(&name, 16).is_none());
+        assert!(catalog.atlas("no atlas", 16).is_none());
+    }
 }

@@ -20,6 +20,8 @@ use rage_rpf::vfs::Node;
 
 use crate::config::Config;
 
+mod writes;
+
 /// What the user granted each enabled plugin.
 pub fn grants(cfg: &Config) -> HashMap<String, Vec<Permission>> {
     cfg.plugins.iter().map(|(id, g)| (id.clone(), openrage_plugins::parse_grants(g))).collect()
@@ -774,43 +776,11 @@ pub fn apply_writes(
     description: &str,
     group: &str,
 ) -> Result<Vec<String>> {
-    use crate::install::{self, Op};
-    let mut per_archive: Vec<(String, Vec<(String, Op)>)> = Vec::new();
-    let mut loose: Vec<(String, &[u8])> = Vec::new();
-    for w in writes {
-        match install::split(game_dir, &w.vpath) {
-            Some(t) if t.inner.is_empty() => bail!("{} is an archive; plugins change files inside it", w.vpath),
-            Some(t) => match per_archive.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
-                Some((_, ops)) => ops.push((t.inner, Op::Set(w.data.clone()))),
-                None => per_archive.push((t.archive, vec![(t.inner, Op::Set(w.data.clone()))])),
-            },
-            None => {
-                let rel = w.vpath.strip_prefix("mods/").unwrap_or(&w.vpath);
-                if rel.split('/').any(|seg| seg.to_ascii_lowercase().ends_with(".rpf")) {
-                    bail!("{}: no such archive in the game", w.vpath);
-                }
-                if is_executable(rel) {
-                    let ext = openrage_plugins::manifest::extension(rel);
-                    bail!("{}: plugins may not write .{ext} files", w.vpath);
-                }
-                loose.push((rel.to_owned(), &w.data));
-            }
-        }
-    }
+    let (per_archive, loose) = writes::sort(game_dir, writes)?;
+    let run = writes::Run { game_dir, description, group };
     let mut done = Vec::new();
-    for (archive, ops) in &per_archive {
-        let applied = install::apply_grouped(game_dir, keys.clone(), archive, ops, description, Some(group))?;
-        let copied = if applied.created { " (copied there first)" } else { "" };
-        done.push(format!("{} file(s) in mods/{archive}{copied}", ops.len()));
-    }
-    if !loose.is_empty() {
-        let mods = install::mods_dir_or_create(game_dir)?;
-        let journal = crate::journal::Journal::new(&mods).grouped(Some(group));
-        for (rel, data) in loose {
-            journal.write_file(false, &rel, data, description)?;
-            done.push(format!("mods/{rel}"));
-        }
-    }
+    writes::to_archives(&run, keys, &per_archive, &mut done)?;
+    writes::loose_files(&run, loose, &mut done)?;
     Ok(done)
 }
 

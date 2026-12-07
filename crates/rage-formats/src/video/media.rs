@@ -66,33 +66,58 @@ fn pstr(d: &[u8], at: &mut usize) -> String {
 /// Reads a `.gfx` movie: `GFX` (or zlib-compressed `CFX`), version, length,
 /// frame rectangle, frame rate, frame count, then tags.
 pub fn gfx(data: &[u8]) -> Result<Gfx, MediaError> {
+    let (version, compressed) = signature(data)?;
+    let length = data.u32_at(4).ok_or_else(|| MediaError::Invalid("too short".into()))? as usize;
+    let body = movie_body(data, compressed, length)?;
+    let (mut out, mut at) = movie_header(&body, version, compressed);
+    while at + 2 <= body.len() {
+        let Some(next) = read_tag(&body, at, &mut out) else { break };
+        at = next;
+    }
+    Ok(out)
+}
+
+/// The version of a movie and whether it is compressed, from its first 8
+/// bytes.
+fn signature(data: &[u8]) -> Result<(u8, bool), MediaError> {
     let sig = data.get(..8).ok_or_else(|| MediaError::Invalid("too short".into()))?;
     let compressed = match &sig[..3] {
         b"GFX" | b"FWS" => false,
         b"CFX" | b"CWS" => true,
         _ => return Err(MediaError::Invalid("not a Scaleform movie".into())),
     };
-    let length = data.u32_at(4).ok_or_else(|| MediaError::Invalid("too short".into()))? as usize;
-    let body: Vec<u8> = if compressed {
-        let mut out = Vec::with_capacity(length.saturating_sub(8).min(256 << 20));
-        flate2::read::ZlibDecoder::new(&data[8..])
-            .take(256 << 20)
-            .read_to_end(&mut out)
-            .map_err(|e| MediaError::Invalid(format!("cannot decompress: {e}")))?;
-        out
-    } else {
-        data[8..].to_vec()
-    };
-    let mut bits = Bits { data: &body, pos: 0 };
+    Ok((sig[3], compressed))
+}
+
+/// What follows the first 8 bytes, unpacked if it is compressed.
+fn movie_body(data: &[u8], compressed: bool, length: usize) -> Result<Vec<u8>, MediaError> {
+    if !compressed {
+        return Ok(data[8..].to_vec());
+    }
+    let mut out = Vec::with_capacity(length.saturating_sub(8).min(256 << 20));
+    flate2::read::ZlibDecoder::new(&data[8..])
+        .take(256 << 20)
+        .read_to_end(&mut out)
+        .map_err(|e| MediaError::Invalid(format!("cannot decompress: {e}")))?;
+    Ok(out)
+}
+
+/// A little-endian `u16` of the body; 0 past its end.
+fn u16_le(body: &[u8], at: usize) -> u16 {
+    body.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0)
+}
+
+/// The frame rectangle, frame rate and frame count at the start of the
+/// body; and where the tags start.
+fn movie_header(body: &[u8], version: u8, compressed: bool) -> (Gfx, usize) {
+    let mut bits = Bits { data: body, pos: 0 };
     let n = bits.read(5);
     let (xmin, xmax, ymin, ymax) = (bits.signed(n), bits.signed(n), bits.signed(n), bits.signed(n));
-    let mut at = bits.pos.div_ceil(8);
-    let u16_at = |at: usize| body.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
-    let fps = u16_at(at) as f32 / 256.0;
-    let frames = u16_at(at + 2);
-    at += 4;
-    let mut out = Gfx {
-        version: sig[3],
+    let at = bits.pos.div_ceil(8);
+    let fps = u16_le(body, at) as f32 / 256.0;
+    let frames = u16_le(body, at + 2);
+    let out = Gfx {
+        version,
         compressed,
         width: (xmax - xmin) as f32 / 20.0,
         height: (ymax - ymin) as f32 / 20.0,
@@ -100,46 +125,53 @@ pub fn gfx(data: &[u8]) -> Result<Gfx, MediaError> {
         frames,
         ..Default::default()
     };
-    while at + 2 <= body.len() {
-        let head = u16_at(at);
-        let (code, mut len) = (head >> 6, (head & 0x3F) as usize);
-        at += 2;
-        if len == 0x3F {
-            len = body.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
-            at += 4;
-        }
-        let tag = body.get(at..(at + len).min(body.len())).unwrap_or_default();
-        out.tags += 1;
-        match code {
-            0 => break,
-            // ExportAssets: count, then (id, name).
-            56 => {
-                let count = tag.get(..2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
-                let mut p = 2;
-                for _ in 0..count {
-                    p += 2;
-                    let name = cstr(tag, &mut p);
-                    if !name.is_empty() {
-                        out.exports.push(name);
-                    }
-                }
-            }
-            // GFx DefineExternalImage (1001) and DefineExternalImage2 (1009):
-            // ids and sizes, then the export name and the file name.
-            1001 | 1009 => {
-                let mut p = if code == 1009 { 10 } else { 8 };
-                let export = pstr(tag, &mut p);
-                let file = pstr(tag, &mut p);
-                let name = if file.is_empty() { export } else { file };
-                if !name.is_empty() && !out.images.contains(&name) {
-                    out.images.push(name);
-                }
-            }
-            _ => {}
-        }
-        at += len;
+    (out, at + 4)
+}
+
+/// Reads the tag at `at` into `out`; where the next one starts, `None` after
+/// the end tag.
+fn read_tag(body: &[u8], mut at: usize, out: &mut Gfx) -> Option<usize> {
+    let head = u16_le(body, at);
+    let (code, mut len) = (head >> 6, (head & 0x3F) as usize);
+    at += 2;
+    if len == 0x3F {
+        len = body.get(at..at + 4).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize);
+        at += 4;
     }
-    Ok(out)
+    let tag = body.get(at..(at + len).min(body.len())).unwrap_or_default();
+    out.tags += 1;
+    match code {
+        0 => return None,
+        56 => add_exports(tag, out),
+        1001 | 1009 => add_image(tag, code, out),
+        _ => {}
+    }
+    Some(at + len)
+}
+
+/// ExportAssets: count, then (id, name).
+fn add_exports(tag: &[u8], out: &mut Gfx) {
+    let count = tag.get(..2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+    let mut p = 2;
+    for _ in 0..count {
+        p += 2;
+        let name = cstr(tag, &mut p);
+        if !name.is_empty() {
+            out.exports.push(name);
+        }
+    }
+}
+
+/// GFx DefineExternalImage (1001) and DefineExternalImage2 (1009): ids and
+/// sizes, then the export name and the file name.
+fn add_image(tag: &[u8], code: u16, out: &mut Gfx) {
+    let mut p = if code == 1009 { 10 } else { 8 };
+    let export = pstr(tag, &mut p);
+    let file = pstr(tag, &mut p);
+    let name = if file.is_empty() { export } else { file };
+    if !name.is_empty() && !out.images.contains(&name) {
+        out.images.push(name);
+    }
 }
 
 /// A Scaleform movie as a Flash file (`.swf`) for Flash tools: Scaleform's

@@ -95,7 +95,7 @@ fn textured_mesh() -> Mesh {
 #[test]
 fn vertices_are_placed_by_the_part() {
     let part = part(at([10.0, 20.0, 30.0]), None);
-    let v = placed_vertices(&part, &textured_mesh(), false);
+    let v = placed_vertices(&part, &textured_mesh(), false, Ground::No, false);
     assert_eq!(v.len(), 2);
     assert_eq!(v[0].pos, [11.0, 20.0, 30.0]);
     assert_eq!(v[1].pos, [10.0, 22.0, 30.0]);
@@ -107,27 +107,27 @@ fn vertices_are_placed_by_the_part() {
 fn a_turned_part_turns_the_normals_too() {
     let quarter = [0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2, std::f32::consts::FRAC_1_SQRT_2];
     let part = part(math::from_trs([0.0; 3], quarter, [1.0; 3]), None);
-    let v = placed_vertices(&part, &textured_mesh(), false);
+    let v = placed_vertices(&part, &textured_mesh(), false, Ground::No, false);
     assert_eq!(v[0].normal, [0, 127, 0, 0]);
 }
 
 #[test]
 fn the_second_uv_set_is_used_unless_the_layer_runs_like_the_first() {
     let part = part(math::IDENTITY, None);
-    assert_eq!(placed_vertices(&part, &textured_mesh(), false)[1].uv1, [0.7, 0.8]);
-    assert_eq!(placed_vertices(&part, &textured_mesh(), true)[1].uv1, [0.3, 0.4]);
+    assert_eq!(placed_vertices(&part, &textured_mesh(), false, Ground::No, false)[1].uv1, [0.7, 0.8]);
+    assert_eq!(placed_vertices(&part, &textured_mesh(), true, Ground::No, false)[1].uv1, [0.3, 0.4]);
 }
 
 #[test]
 fn missing_uv_sets_and_normals_are_zero() {
     let part = part(math::IDENTITY, None);
     let mesh = Mesh { positions: vec![[1.0; 3]], uvs1: vec![[0.5; 2]], ..Mesh::default() };
-    let v = placed_vertices(&part, &mesh, false);
+    let v = placed_vertices(&part, &mesh, false, Ground::No, false);
     assert_eq!((v[0].normal, v[0].uv, v[0].uv1), ([0; 4], [0.0; 2], [0.5; 2]));
-    let layered_without_uv = placed_vertices(&part, &mesh, true);
+    let layered_without_uv = placed_vertices(&part, &mesh, true, Ground::No, false);
     assert_eq!(layered_without_uv[0].uv1, [0.0; 2]);
     let bare = Mesh { positions: vec![[1.0; 3]], ..Mesh::default() };
-    assert_eq!(placed_vertices(&part, &bare, false)[0].uv1, [0.0; 2]);
+    assert_eq!(placed_vertices(&part, &bare, false, Ground::No, false)[0].uv1, [0.0; 2]);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn uv_sets_of_the_wrong_length_are_ignored() {
     let part = part(math::IDENTITY, None);
     let mesh =
         Mesh { positions: vec![[0.0; 3]; 2], uvs: vec![[1.0; 2]], normals: vec![[0.0, 1.0, 0.0]], ..Mesh::default() };
-    let v = placed_vertices(&part, &mesh, false);
+    let v = placed_vertices(&part, &mesh, false, Ground::No, false);
     assert!(v.iter().all(|v| v.uv == [0.0; 2] && v.normal == [0; 4]));
 }
 
@@ -143,13 +143,45 @@ fn uv_sets_of_the_wrong_length_are_ignored() {
 fn shading_defaults_to_full_where_the_mesh_has_none() {
     let part = part(math::IDENTITY, None);
     let mesh = Mesh { positions: vec![[0.0; 3]; 2], shading: vec![[1, 2, 3, 4]], ..Mesh::default() };
-    let v = placed_vertices(&part, &mesh, false);
-    assert_eq!((v[0].shading, v[1].shading), ([1, 2, 3, 4], [255; 4]));
+    let v = placed_vertices(&part, &mesh, false, Ground::No, false);
+    // The second value marks ground that something repeats over.
+    assert_eq!((v[0].shading, v[1].shading), ([1, 0, 3, 4], [255, 0, 255, 255]));
+    assert_eq!(placed_vertices(&part, &mesh, false, Ground::Repeated, false)[0].shading, [1, 128, 3, 4]);
+}
+
+#[test]
+fn terrain_in_four_layers_hands_how_much_of_its_first_three_shows_in_the_shading() {
+    let part = part(math::IDENTITY, None);
+    let mesh = Mesh {
+        positions: vec![[0.0; 3]; 2],
+        shading: vec![[9; 4]; 2],
+        layer_weights: vec![[0.2, 0.4, 0.0, 0.4]],
+        ..Mesh::default()
+    };
+    let v = placed_vertices(&part, &mesh, false, Ground::Layers, false);
+    // The first, third and fourth value, with the mark of such terrain in the second.
+    assert_eq!(v[0].shading, [51, 255, 102, 0]);
+    // A vertex without weights shows the first layer.
+    assert_eq!(v[1].shading, [255, 255, 0, 0]);
+}
+
+#[test]
+fn a_decal_without_shading_fades_by_the_alpha_of_its_vertex_colours() {
+    let part = part(math::IDENTITY, None);
+    let mesh = Mesh {
+        positions: vec![[0.0; 3]; 2],
+        colors: vec![[1.0, 0.5, 0.0, 0.0], [1.0, 0.5, 0.0, 0.6]],
+        ..Mesh::default()
+    };
+    let v = placed_vertices(&part, &mesh, false, Ground::No, true);
+    assert_eq!((v[0].shading[3], v[1].shading[3]), (0, 153));
+    // Not a decal: the colours say nothing about it.
+    assert_eq!(placed_vertices(&part, &mesh, false, Ground::No, false)[0].shading[3], 255);
 }
 
 #[test]
 fn a_part_on_a_bone_gives_its_vertices_that_bone() {
-    let v = placed_vertices(&part(math::IDENTITY, Some(7)), &skinned_mesh(), false);
+    let v = placed_vertices(&part(math::IDENTITY, Some(7)), &skinned_mesh(), false, Ground::No, false);
     assert!(v.iter().all(|v| v.joints == [7, 0, 0, 0] && v.weights == [255, 0, 0, 0]));
 }
 

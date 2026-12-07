@@ -15,6 +15,8 @@ use rage_formats::ydr_write::{Blend, MAX_VERTICES, NewMaterial, NewMesh, Place, 
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
+mod place;
+
 /// Triangles of one material.
 #[derive(Debug, Clone, Default)]
 pub struct ObjMesh {
@@ -804,42 +806,14 @@ pub fn targets(
     template: &Resource,
     dictionary: Option<(&[String], Option<usize>)>,
 ) -> Result<(Vec<Target>, Option<usize>)> {
-    use rage_formats::ydr_write as w;
-    let place_target = |place: Place, names: Vec<String>| -> Result<Target> {
-        let mut t = Target::new(place, names, w::usable_shaders_at(template, place)?)
-            .with_shader_info(w::shader_infos_at(template, place)?);
-        if w::is_skinned_at(template, place)? {
-            let original = w::read_at(template, place)?;
-            let bones: Option<Vec<String>> =
-                original.skeleton.as_ref().map(|s| s.bones.iter().map(|b| b.name.clone()).collect());
-            match bones {
-                Some(names) if Bones::is_vehicle(&names) => {
-                    t = t.with_bones(Bones::new(names).with_own_models(w::bones_with_own_models(template)))
-                }
-                _ => {
-                    if let Some(weights) = Weights::from_meshes(&original.meshes) {
-                        t = t.with_weights(weights);
-                    }
-                }
-            }
-        }
-        Ok(t)
-    };
     if let Some((names, drawable)) = dictionary {
         let targets = (0..names.len())
-            .map(|i| place_target(Place::Entry(i), vec![names[i].clone()]))
+            .map(|i| place::target(template, Place::Entry(i), vec![names[i].clone()]))
             .collect::<Result<Vec<_>>>()?;
         return Ok((targets, drawable));
     }
-    let mut targets = vec![place_target(Place::Main, Vec::new())?];
-    for (i, child) in w::child_models(template).into_iter().enumerate() {
-        // Children this writer cannot fill (no usable geometry) keep their models.
-        let Ok(t) = place_target(Place::Child(i), vec![child.bone.clone()]) else { continue };
-        if t.shaders.is_empty() {
-            continue;
-        }
-        targets.push(t.in_bone_space(&child.transform));
-    }
+    let mut targets = vec![place::target(template, Place::Main, Vec::new())?];
+    place::add_children(template, &mut targets);
     Ok((targets, Some(0)))
 }
 

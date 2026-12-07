@@ -6,9 +6,12 @@ use std::time::Instant;
 
 use openrage_app::render::{self, Camera};
 
-const MOVE_KEYS: [&str; 6] = ["w", "a", "s", "d", "q", "e"];
+/// W A S D, Q E and the number pad's 8 2 4 6 (up, down, left, right).
+const MOVE_KEYS: [&str; 10] = ["w", "a", "s", "d", "q", "e", "8", "2", "4", "6"];
 /// With Shift.
 const FAST: f32 = 4.0;
+/// With Ctrl.
+const SLOW: f32 = 0.25;
 /// How much a notch of the wheel changes the speed.
 const NOTCH: f32 = 1.25;
 /// Metres a second.
@@ -24,6 +27,7 @@ pub struct Fly {
     /// Movement keys held down (lower-case), and whether Shift is held.
     keys: HashSet<String>,
     fast: bool,
+    slow: bool,
     last_tick: Instant,
 }
 
@@ -38,6 +42,7 @@ impl Fly {
             speed: (size * 0.35).clamp(SLOWEST, FASTEST),
             keys: HashSet::new(),
             fast: false,
+            slow: false,
             last_tick: Instant::now(),
         }
     }
@@ -90,6 +95,11 @@ impl Fly {
         !self.keys.is_empty()
     }
 
+    /// Ctrl held: slower movement.
+    pub fn set_slow(&mut self, slow: bool) {
+        self.slow = slow;
+    }
+
     pub fn release(&mut self) {
         self.keys.clear();
     }
@@ -99,9 +109,18 @@ impl Fly {
         let dt = self.last_tick.elapsed().as_secs_f32().min(0.1);
         self.last_tick = Instant::now();
         let held = |k: &str| f32::from(u8::from(self.keys.contains(k)));
-        let (ahead, side, up) = (held("w") - held("s"), held("d") - held("a"), held("e") - held("q"));
+        let ahead = held("w") - held("s");
+        let side = held("d") - held("a") + held("6") - held("4");
+        let up = held("e") - held("q") + held("8") - held("2");
         let camera = self.camera(1.0);
-        let step = self.speed * if self.fast { FAST } else { 1.0 } * dt;
+        let pace = if self.slow {
+            SLOW
+        } else if self.fast {
+            FAST
+        } else {
+            1.0
+        };
+        let step = self.speed * pace * dt;
         for k in 0..3 {
             let up = if k == 2 { up } else { 0.0 };
             self.eye[k] += (camera.forward[k] * ahead + camera.right[k] * side + up) * step;
@@ -209,9 +228,9 @@ mod tests {
         for key in MOVE_KEYS {
             assert!(f.key_down(key, false), "{key}");
         }
-        assert_eq!(f.keys.len(), 6);
+        assert_eq!(f.keys.len(), MOVE_KEYS.len());
         assert!(!f.key_down("x", true));
-        assert_eq!(f.keys.len(), 6);
+        assert_eq!(f.keys.len(), MOVE_KEYS.len());
         assert!(f.fast);
     }
 

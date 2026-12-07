@@ -1,7 +1,7 @@
 //! UI test with Slint's testing backend (no display needed): dragging a
 //! divider in the file list header resizes the column.
 
-slint::include_modules!();
+use openrage_ui::AppWindow;
 
 use i_slint_backend_testing::ElementHandle;
 use slint::platform::{PointerEventButton, WindowEvent};

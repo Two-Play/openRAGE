@@ -55,8 +55,10 @@ pub(crate) fn prefer_file_drops(setting: bool) {
     let mut builder = slint::winit_030::winit::event_loop::EventLoop::with_user_event();
     builder.with_x11();
     if let Err(e) = slint::BackendSelector::new().with_winit_event_loop_builder(builder).select() {
-        eprintln!("X11 backend: {e}; using the default, files dropped from other applications will not arrive");
+        log::warn!("X11 backend: {e}; using the default, files dropped from other applications will not arrive");
+        return;
     }
+    log::info!("Window system: X11 in a Wayland session, as asked for");
 }
 
 /// Only Linux has a window system without file drops.

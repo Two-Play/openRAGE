@@ -51,8 +51,27 @@ fn vec3(res: &Resource, at: u64) -> Result<[f32; 3], ResourceError> {
     Ok([0, 4, 8].map(|o| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])))
 }
 
-fn f32_at(res: &Resource, at: u64) -> Result<f32, ResourceError> {
+pub(crate) fn f32_at(res: &Resource, at: u64) -> Result<f32, ResourceError> {
     Ok(f32::from_bits(res.u32(at)?))
+}
+
+/// The `list.1` vertices at `list.0`: 3 × i16, × `quantum` + `centre`.
+pub(crate) fn quantized_vertices(
+    res: &Resource,
+    (verts_at, vert_count): (u64, u64),
+    quantum: [f32; 3],
+    centre: [f32; 3],
+) -> Result<Vec<[f32; 3]>, ResourceError> {
+    let raw = if vert_count > 0 { res.bytes(verts_at, vert_count as usize * 6)? } else { &[][..] };
+    Ok(raw
+        .as_chunks::<6>()
+        .0
+        .iter()
+        .map(|c| {
+            let q = [0, 2, 4].map(|o| i16::from_le_bytes([c[o], c[o + 1]]) as f32);
+            [q[0] * quantum[0] + centre[0], q[1] * quantum[1] + centre[1], q[2] * quantum[2] + centre[2]]
+        })
+        .collect())
 }
 
 /// The state of walking a tree of bounds: the file and what is built from it.
@@ -63,7 +82,7 @@ struct Walk<'a> {
 }
 
 /// The transform of composite child `i` (identity without a transform list).
-fn child_transform(res: &Resource, transforms: u64, i: u64) -> Result<Mat4, ResourceError> {
+pub(crate) fn child_transform(res: &Resource, transforms: u64, i: u64) -> Result<Mat4, ResourceError> {
     let mut t = math::IDENTITY;
     if transforms != 0 {
         let raw = res.bytes(transforms + i * 64, 64)?;
@@ -189,17 +208,7 @@ impl GeometryHeader {
 
     /// The vertices: 3 × i16, × quantum + centre.
     fn vertices(&self, res: &Resource) -> Result<Vec<[f32; 3]>, ResourceError> {
-        let (quantum, centre) = (self.quantum, self.centre);
-        let raw = if self.vert_count > 0 { res.bytes(self.verts_at, self.vert_count as usize * 6)? } else { &[][..] };
-        Ok(raw
-            .as_chunks::<6>()
-            .0
-            .iter()
-            .map(|c| {
-                let q = [0, 2, 4].map(|o| i16::from_le_bytes([c[o], c[o + 1]]) as f32);
-                [q[0] * quantum[0] + centre[0], q[1] * quantum[1] + centre[1], q[2] * quantum[2] + centre[2]]
-            })
-            .collect())
+        quantized_vertices(res, (self.verts_at, self.vert_count), self.quantum, self.centre)
     }
 
     /// The material type of each entry of the material list.
@@ -308,6 +317,32 @@ pub fn parse_at(res: &Resource, at: u64) -> Result<(Drawable, Stats), ResourceEr
     Ok(finish(b, stats))
 }
 
+/// The collision embedded in a drawable (`.ydr`, at `0xC8`) or a fragment (`.yft`: in the archetypes of its
+/// physics LOD), as a drawable; `None` if there is none.
+pub fn parse_embedded(res: &Resource, ydr: bool) -> Option<(Drawable, Stats)> {
+    let at = if ydr { res.u64(Resource::ROOT + 0xC8).ok()? } else { fragment_bound(res)? };
+    parse_at(res, at).ok().filter(|(d, _)| !d.meshes.is_empty())
+}
+
+/// A fragment's bound: its physics LOD points to it, or to an archetype that does (the places differ between
+/// the game's versions, so this looks at all pointers of the LOD's middle part). A composite is preferred.
+fn fragment_bound(res: &Resource) -> Option<u64> {
+    let lod = crate::drawable::first_physics_lod(res).ok()??;
+    let candidates: Vec<u64> = (0x80u64..0x140)
+        .step_by(8)
+        .filter_map(|o| res.u64(lod + o).ok().filter(|p| (0x5000_0000..0x6000_0000).contains(p)))
+        .flat_map(|p| std::iter::once(p).chain((0x10u64..=0x40).step_by(8).filter_map(move |o| res.u64(p + o).ok())))
+        .filter(|p| (0x5000_0000..0x6000_0000).contains(p))
+        .collect();
+    let usable = |kinds: &[u8]| {
+        candidates.iter().copied().find(|&p| {
+            res.u8(p + 0x10).is_ok_and(|k| kinds.contains(&k))
+                && parse_at(res, p).is_ok_and(|(d, _)| !d.meshes.is_empty())
+        })
+    };
+    usable(&[kind::COMPOSITE]).or_else(|| usable(&[kind::BVH, kind::GEOMETRY]))
+}
+
 /// Turns built collision meshes into a drawable: one mesh per material type,
 /// shader name hash [`MATERIAL_BASE`] + material type.
 pub(crate) fn finish(b: Builder, mut stats: Stats) -> (Drawable, Stats) {
@@ -348,3 +383,19 @@ pub fn material_names(materials_dat: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod embedded_tests {
+    use super::*;
+
+    /// Both layouts: the game's own files, when a path is given (`OPENRAGE_YFT_LEGACY` / `_ENHANCED`).
+    #[test]
+    fn a_vehicle_fragment_gives_its_collision() {
+        for var in ["OPENRAGE_YFT_LEGACY", "OPENRAGE_YFT_ENHANCED"] {
+            let Ok(path) = std::env::var(var) else { continue };
+            let res = Resource::from_rsc7(&std::fs::read(path).unwrap()).unwrap();
+            let (d, stats) = parse_embedded(&res, false).unwrap_or_else(|| panic!("{var}: no collision"));
+            assert!(!d.meshes.is_empty() && stats.triangles > 100, "{var}");
+        }
+    }
+}

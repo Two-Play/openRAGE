@@ -74,14 +74,26 @@ pub(crate) fn game_dir() -> Option<std::path::PathBuf> {
 
 /// Shows an error in the status bar: in the error colour for as long as it is
 /// the status, with the whole text in a tooltip (long messages are cut off).
+/// The status bar forgets it with the next status, so it is logged too.
 pub(crate) fn show_error(ui: &AppWindow, msg: String) {
+    log::error!("{msg}");
     let msg = SharedString::from(msg);
     ui.set_status_error(msg.clone());
     ui.set_status(msg);
 }
 
-/// Saves the settings; a failure shows in the status bar.
+/// Logs that a background job failed and returns the text for the status bar.
+pub(crate) fn failed(msg: String) -> String {
+    log::error!("{msg}");
+    msg
+}
+
+/// Saves the settings; a failure shows in the status bar. Tests keep theirs in memory, so that running them
+/// never touches the settings of whoever runs them.
 pub(crate) fn save_settings(ui: &AppWindow) {
+    if cfg!(test) {
+        return;
+    }
     if let Err(e) = with_app(|a| a.cfg.save()) {
         show_error(ui, format!("Could not save the settings: {e}"));
     }

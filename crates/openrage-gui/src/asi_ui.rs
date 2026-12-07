@@ -34,6 +34,7 @@ pub(crate) fn refresh_asi(ui: &AppWindow) {
     let available = game.is_some();
     ui.set_asi_available(available);
     ui.set_asi_hint(game.as_deref().and_then(proton_hint).unwrap_or_default().into());
+    mod_loader_ui::refresh(ui);
     if let Some(win) = window() {
         if available {
             fill(&win);
@@ -194,6 +195,7 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
 }
 
 pub(crate) fn wire_asi(ui: &AppWindow) {
+    mod_loader_ui::wire(ui);
     let w = ui.as_weak();
     ui.on_open_asi_window(move || with_ui(&w, open_asi_window));
     let w = ui.as_weak();

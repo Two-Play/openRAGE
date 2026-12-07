@@ -3,5 +3,6 @@
 pub mod asi;
 pub mod install;
 pub mod journal;
+pub mod mod_loader;
 pub mod oiv;
 pub mod repack;

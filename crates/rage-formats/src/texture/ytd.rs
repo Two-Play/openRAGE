@@ -19,7 +19,9 @@
 //! texture has mips; arrays, cube maps and volumes with mips reserve a power
 //! of two of slices. Single-level one-byte textures pad their rows to
 //! multiples of 8 and their width irregularly (as do a few render targets);
-//! their row pitch follows from the stored size.
+//! their row pitch follows from the stored size. The small mip levels of a
+//! block-compressed texture (from the first whose grid is padded on) lie
+//! tightly one after another at the start of the space reserved for them.
 //! Reading repacks the data tightly, so the rest of OpenRAGE sees the same
 //! layout as for GTA V. (Based on texfury by Hancapo, MIT, and checked
 //! against the block counts of every texture in the game.)
@@ -123,21 +125,50 @@ pub fn parse_rdr2(res: &Resource) -> Result<TextureDictionary, ResourceError> {
 pub fn parse_rdr2_at(res: &Resource, root: u64) -> Result<TextureDictionary, ResourceError> {
     let list = res.u64(root + 0x30)?;
     let count = res.u16(root + 0x38)? as u64;
+    let mut dict = new_dictionary(res, (root, 64), Layout::Rdr2, count)?;
+    read_textures(&mut dict, res, count, |i| res.u64(list + i * 8), read_rdr2);
+    Ok(dict)
+}
+
+/// Reads one texture: its description with the pixel data, and the address of the data.
+type ReadTexture = fn(&Resource, u64) -> Result<(Texture, u64), ResourceError>;
+
+/// An empty dictionary for `count` textures, with its root of
+/// `root.1` bytes at `root.0`.
+fn new_dictionary(
+    res: &Resource,
+    (root, root_size): (u64, usize),
+    layout: Layout,
+    count: u64,
+) -> Result<TextureDictionary, ResourceError> {
     if count > 4096 {
         return Err(bad(format!("implausible texture count {count}")));
     }
-    let mut dict = TextureDictionary {
+    Ok(TextureDictionary {
         textures: Vec::with_capacity(count as usize),
         errors: Vec::new(),
-        layout: Layout::Rdr2,
+        layout,
         version: res.version,
-        root: res.bytes(root, 64)?.to_vec(),
+        root: res.bytes(root, root_size)?.to_vec(),
         stored: Vec::with_capacity(count as usize),
-    };
+    })
+}
+
+/// Reads `count` textures into `dict` with `read`, texture `i` at the
+/// address `pointer(i)` reads; one that cannot be read is listed among the
+/// dictionary's errors.
+fn read_textures(
+    dict: &mut TextureDictionary,
+    res: &Resource,
+    count: u64,
+    pointer: impl Fn(u64) -> Result<u64, ResourceError>,
+    read: ReadTexture,
+) {
+    let layout = dict.layout;
     for i in 0..count {
-        let result = res.u64(list + i * 8).and_then(|ptr| {
-            let (tex, data_ptr) = read_rdr2(res, ptr)?;
-            Ok((tex, Stored { template: res.bytes(ptr, Layout::Rdr2.texture_size())?.to_vec(), data_ptr }))
+        let result = pointer(i).and_then(|ptr| {
+            let (tex, data_ptr) = read(res, ptr)?;
+            Ok((tex, Stored { template: res.bytes(ptr, layout.texture_size())?.to_vec(), data_ptr }))
         });
         match result {
             Ok((t, s)) => {
@@ -147,7 +178,6 @@ pub fn parse_rdr2_at(res: &Resource, root: u64) -> Result<TextureDictionary, Res
             Err(e) => dict.errors.push(format!("texture #{i}: {e}")),
         }
     }
-    Ok(dict)
 }
 
 /// Reads a GTA IV texture dictionary (`.wtd`).
@@ -159,31 +189,8 @@ pub fn parse_gta4(res: &Resource) -> Result<TextureDictionary, ResourceError> {
 pub fn parse_gta4_at(res: &Resource, root: u64) -> Result<TextureDictionary, ResourceError> {
     let list = res.u32(root + 0x18)? as u64;
     let count = res.u16(root + 0x1C)? as u64;
-    if count > 4096 {
-        return Err(bad(format!("implausible texture count {count}")));
-    }
-    let mut dict = TextureDictionary {
-        textures: Vec::with_capacity(count as usize),
-        errors: Vec::new(),
-        layout: Layout::Gta4,
-        version: res.version,
-        root: res.bytes(root, 32)?.to_vec(),
-        stored: Vec::with_capacity(count as usize),
-    };
-    for i in 0..count {
-        let result = res.u32(list + i * 4).and_then(|ptr| {
-            let ptr = ptr as u64;
-            let (tex, data_ptr) = read_gta4(res, ptr)?;
-            Ok((tex, Stored { template: res.bytes(ptr, Layout::Gta4.texture_size())?.to_vec(), data_ptr }))
-        });
-        match result {
-            Ok((t, s)) => {
-                dict.textures.push(t);
-                dict.stored.push(s);
-            }
-            Err(e) => dict.errors.push(format!("texture #{i}: {e}")),
-        }
-    }
+    let mut dict = new_dictionary(res, (root, 32), Layout::Gta4, count)?;
+    read_textures(&mut dict, res, count, |i| res.u32(list + i * 4).map(u64::from), read_gta4);
     Ok(dict)
 }
 
@@ -267,22 +274,38 @@ struct Rdr2Store {
     stored_blocks: usize,
 }
 
-/// Dimension and slice count of an RDR2 texture.
-fn rdr2_shape(res: &Resource, p: u64) -> Result<(Dimension, u32), ResourceError> {
-    let depth = res.u16(p + 0x1C)? as u32;
-    let dimension = match res.u8(p + 0x1E)? {
+/// The dimension an RDR2 texture's code stands for.
+fn rdr2_dimension(code: u8) -> Dimension {
+    match code {
         2 => Dimension::Cube,
         3 => Dimension::Texture3D,
         _ => Dimension::Texture2D,
-    };
+    }
+}
+
+/// The dimension a GTA V Enhanced texture's code stands for.
+fn enhanced_dimension(code: u8) -> Dimension {
+    match code {
+        2 => Dimension::Texture3D,
+        3 => Dimension::Cube,
+        _ => Dimension::Texture2D,
+    }
+}
+
+/// Dimension and slice count of an Enhanced or RDR2 texture, its dimension
+/// code read with `dimension`.
+fn sga_shape(res: &Resource, p: u64, dimension: fn(u8) -> Dimension) -> Result<(Dimension, u32), ResourceError> {
+    let depth = res.u16(p + 0x1C)? as u32;
+    let dimension = dimension(res.u8(p + 0x1E)?);
     Ok((dimension, if dimension == Dimension::Cube { depth.max(6) } else { depth.max(1) }))
 }
 
-/// Reads an RDR2 texture's description (without pixel data) and where its data is stored.
-fn rdr2_header(res: &Resource, p: u64) -> Result<(Texture, Rdr2Store), ResourceError> {
+/// The description (without pixel data) of a texture in the layout GTA V
+/// Enhanced and RDR2 share; only their dimension codes differ.
+fn sga_header(res: &Resource, p: u64, dimension: fn(u8) -> Dimension) -> Result<Texture, ResourceError> {
     let name = res.string(res.u64(p + 0x28)?)?;
-    let (dimension, depth) = rdr2_shape(res, p)?;
-    let tex = Texture {
+    let (dimension, depth) = sga_shape(res, p, dimension)?;
+    Ok(Texture {
         width: res.u16(p + 0x18)? as u32,
         height: res.u16(p + 0x1A)? as u32,
         depth,
@@ -292,7 +315,12 @@ fn rdr2_header(res: &Resource, p: u64) -> Result<(Texture, Rdr2Store), ResourceE
         usage: (res.u32(p + 0x40)? & 0x1F) as u8,
         data: Vec::new(),
         name,
-    };
+    })
+}
+
+/// Reads an RDR2 texture's description (without pixel data) and where its data is stored.
+fn rdr2_header(res: &Resource, p: u64) -> Result<(Texture, Rdr2Store), ResourceError> {
+    let tex = sga_header(res, p, rdr2_dimension)?;
     Ok((tex, rdr2_store(res, p)?))
 }
 
@@ -334,15 +362,31 @@ fn rdr2_size_mismatch(tex: &Texture, store: &Rdr2Store, slices: usize) -> Resour
     ))
 }
 
-/// The tightly packed rows inside the padded data: slices one after another, each with its mip levels.
-fn rdr2_row_layout(grids: &[[usize; 4]], slices: usize, block: usize) -> Vec<Row> {
+/// The first of the small mip levels of a block-compressed texture with
+/// mips: from the first level whose grid of blocks is padded on, the levels
+/// are stored tightly one after another (the space of their padded grids is
+/// still reserved). `None` where that was not seen: no mips, no blocks, slices.
+fn rdr2_tail(tex: &Texture) -> Option<u32> {
+    if tex.levels < 2 || tex.depth > 1 || tex.format.block_bytes().is_none() {
+        return None;
+    }
+    let blocks = |side: u32, level: u32| (side.max(1).next_power_of_two() >> level).max(1).div_ceil(4);
+    (0..tex.levels).find(|l| blocks(tex.width, *l) < 8 || blocks(tex.height, *l) < 8)
+}
+
+/// The tightly packed rows inside the padded data: slices one after another,
+/// each with its mip levels; the levels from `tail` on lie tightly one after
+/// another where the first of them starts.
+fn rdr2_row_layout(grids: &[[usize; 4]], slices: usize, block: usize, tail: Option<u32>) -> Vec<Row> {
     let mut out = Vec::new();
     let mut at = 0;
     for _ in 0..slices {
-        for &[cols, rows, pcols, prows] in grids {
-            for r in 0..rows {
-                out.push((at + r * pcols * block, cols * block));
-            }
+        let mut tight = None;
+        for (level, &[cols, rows, pcols, prows]) in grids.iter().enumerate() {
+            let small = tail.is_some_and(|t| level >= t as usize);
+            let (start, pitch) = if small { (*tight.get_or_insert(at), cols) } else { (at, pcols) };
+            out.extend((0..rows).map(|r| (start + r * pitch * block, cols * block)));
+            tight = small.then_some(start + rows * cols * block);
             at += pcols * prows * block;
         }
     }
@@ -370,7 +414,7 @@ pub(crate) fn rdr2_rows(res: &Resource, p: u64) -> Result<(Texture, u64, Vec<Row
         return Err(rdr2_size_mismatch(&tex, &store, slices));
     }
     res.bytes(store.data_ptr, store.stored_blocks * store.stride)?;
-    let rows = rdr2_row_layout(&grids, slices, block);
+    let rows = rdr2_row_layout(&grids, slices, block, rdr2_tail(&tex));
     Ok((tex, store.data_ptr, rows))
 }
 
@@ -378,31 +422,10 @@ pub(crate) fn rdr2_rows(res: &Resource, p: u64) -> Result<(Texture, u64, Vec<Row
 pub fn parse_at(res: &Resource, root: u64, enhanced: bool) -> Result<TextureDictionary, ResourceError> {
     let list = res.u64(root + 0x30)?;
     let count = res.u16(root + 0x38)? as u64;
-    if count > 4096 {
-        return Err(bad(format!("implausible texture count {count}")));
-    }
-    let layout = if enhanced { Layout::Enhanced } else { Layout::Legacy };
-    let mut dict = TextureDictionary {
-        textures: Vec::with_capacity(count as usize),
-        errors: Vec::new(),
-        layout,
-        version: res.version,
-        root: res.bytes(root, 64)?.to_vec(),
-        stored: Vec::with_capacity(count as usize),
-    };
-    for i in 0..count {
-        let result = res.u64(list + i * 8).and_then(|ptr| {
-            let (tex, data_ptr) = if enhanced { read_enhanced(res, ptr)? } else { read_legacy(res, ptr)? };
-            Ok((tex, Stored { template: res.bytes(ptr, layout.texture_size())?.to_vec(), data_ptr }))
-        });
-        match result {
-            Ok((t, s)) => {
-                dict.textures.push(t);
-                dict.stored.push(s);
-            }
-            Err(e) => dict.errors.push(format!("texture #{i}: {e}")),
-        }
-    }
+    let (layout, read): (_, ReadTexture) =
+        if enhanced { (Layout::Enhanced, read_enhanced) } else { (Layout::Legacy, read_legacy) };
+    let mut dict = new_dictionary(res, (root, 64), layout, count)?;
+    read_textures(&mut dict, res, count, |i| res.u64(list + i * 8), read);
     Ok(dict)
 }
 
@@ -441,24 +464,7 @@ fn read_legacy(res: &Resource, p: u64) -> Result<(Texture, u64), ResourceError> 
 }
 
 fn read_enhanced(res: &Resource, p: u64) -> Result<(Texture, u64), ResourceError> {
-    let name = res.string(res.u64(p + 0x28)?)?;
-    let depth = res.u16(p + 0x1C)? as u32;
-    let dimension = match res.u8(p + 0x1E)? {
-        2 => Dimension::Texture3D,
-        3 => Dimension::Cube,
-        _ => Dimension::Texture2D,
-    };
-    let mut tex = Texture {
-        width: res.u16(p + 0x18)? as u32,
-        height: res.u16(p + 0x1A)? as u32,
-        depth: if dimension == Dimension::Cube { depth.max(6) } else { depth.max(1) },
-        levels: res.u8(p + 0x22)?.max(1) as u32,
-        format: Format(res.u8(p + 0x1F)? as u32),
-        dimension,
-        usage: (res.u32(p + 0x40)? & 0x1F) as u8,
-        data: Vec::new(),
-        name,
-    };
+    let mut tex = sga_header(res, p, enhanced_dimension)?;
     let data_ptr = res.u64(p + 0x38)?;
     read_data(res, &mut tex, data_ptr)?;
     Ok((tex, data_ptr))

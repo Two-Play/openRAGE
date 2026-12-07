@@ -1,21 +1,23 @@
-# Plugins are built for WebAssembly, separately from OpenRAGE itself:
+# The test plugin of the host (tests/probe), built for WebAssembly by the host
+# tests in crates/openrage-plugins. The SDK, the example plugins and the GTA VI
+# decompiler live in https://github.com/openRAGE-org/openrage-plugins; the
+# release archives build them from there.
 #
 #   cargo build --manifest-path plugins/Cargo.toml --target wasm32-wasip2 --release
-#
-# The SDK and the examples are MIT OR Apache-2.0, so plugin authors can copy
-# them into plugins under any licence.
 [workspace]
 resolver = "3"
-members = ["sdk", "examples/*", "tests/*"]
+members = ["tests/*"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/Two-Play/openrage"
+repository = "https://github.com/Two-Play/openRAGE"
 
 [workspace.dependencies]
-openrage-plugin-sdk = { path = "sdk" }
+# The SDK's copy of plugin.wit must match crates/openrage-plugins/wit; a
+# change to the interface updates the SDK there first, then this revision.
+openrage-plugin-sdk = { git = "https://github.com/openRAGE-org/openrage-plugins", rev = "fb5df5f3e806dc5fdba57e07fc9e396e11fb1c2f" }
 
 [profile.release]
 opt-level = "s"

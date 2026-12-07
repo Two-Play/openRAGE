@@ -145,7 +145,7 @@ fn a_map_without_entities_or_with_damaged_xml_has_none() {
 fn room() -> World {
     let mut world = World::default();
     let object = InteriorObject { archetype: "wall".into(), position: [1.0, 0.0, 0.0], rotation: [0.0, 0.0, 0.0, 1.0] };
-    world.archetypes.insert("int_room".into(), Archetype { textures: None, interior: vec![object] });
+    world.archetypes.insert("int_room".into(), Archetype { textures: None, drawables: None, interior: vec![object] });
     world
 }
 
@@ -213,8 +213,8 @@ fn cache_lines_hold_space_separated_numbers() {
 
 #[test]
 fn the_cache_header_names_the_format_and_the_index_state() {
-    assert_eq!(cache_header(Some(1234)), "openrage-world 3\t1234");
-    assert_eq!(cache_header(None), "openrage-world 3\t0");
+    assert_eq!(cache_header(Some(1234)), "openrage-world 6\t1234");
+    assert_eq!(cache_header(None), "openrage-world 6\t0");
 }
 
 fn model_with_triangle() -> LoadedModel {

@@ -188,31 +188,74 @@ pub fn resolve(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Res
         return resolve_rdr2(game_dir, &mods, vpath, keys);
     }
     let segments: Vec<&str> = vpath.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    if let Some((root, origin)) = top_level(game_dir, &mods, vpath, &segments)? {
+        return Ok((vfs::resolve(root, vpath, keys)?, origin));
+    }
+    resolve_game_folder(game_dir, &mods, vpath, segments.is_empty(), keys)
+}
+
+/// The whole path is a folder in the game directory; merged with mods if
+/// mods has it too (the root always is).
+fn resolve_game_folder(
+    game_dir: &Path,
+    mods: &Path,
+    vpath: &str,
+    is_root: bool,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<(Node, Origin), RpfError> {
+    let node = vfs::resolve(game_dir, vpath, keys)?;
+    let merged = vfs::find_case_insensitive(mods, vpath).is_some_and(|p| p.is_dir()) || is_root;
+    Ok((node, if merged { Origin::Merged } else { Origin::Base }))
+}
+
+/// What one level of a path is, seen from the game and the mods folder.
+enum Level {
+    /// A file in mods, or a folder only mods has: the rest comes from mods.
+    Mods,
+    /// A file of the game: the rest comes from the game.
+    Base,
+    /// A folder of the game: look at the next level.
+    Folder,
+    Missing,
+}
+
+/// Walks `segments` down to the first level that is not a game folder: the
+/// folder to resolve the whole path in and its origin. `None` if the whole
+/// path is a folder in the game directory.
+fn top_level<'p>(
+    game_dir: &'p Path,
+    mods: &'p Path,
+    vpath: &str,
+    segments: &[&str],
+) -> Result<Option<(&'p Path, Origin)>, RpfError> {
     let mut prefix = String::new();
-    for seg in &segments {
+    for seg in segments {
         prefix = if prefix.is_empty() { (*seg).to_owned() } else { format!("{prefix}/{seg}") };
-        let in_mods = vfs::find_case_insensitive(&mods, &prefix);
-        let in_base = vfs::find_case_insensitive(game_dir, &prefix);
-        if in_mods.as_ref().is_some_and(|p| p.is_file()) {
-            return Ok((vfs::resolve(&mods, vpath, keys)?, Origin::Mods));
-        }
-        if in_base.as_ref().is_some_and(|p| p.is_file()) {
-            return Ok((vfs::resolve(game_dir, vpath, keys)?, Origin::Base));
-        }
-        match (in_base, in_mods) {
-            (Some(_), _) => continue,
-            (None, Some(_)) => {
-                // A folder that only exists in mods (e.g. a new DLC pack folder).
-                let node = vfs::resolve(&mods, vpath, keys)?;
-                return Ok((node, Origin::Mods));
-            }
-            (None, None) => return Err(RpfError::NotFound(vpath.to_owned())),
+        match level(game_dir, mods, &prefix) {
+            Level::Mods => return Ok(Some((mods, Origin::Mods))),
+            Level::Base => return Ok(Some((game_dir, Origin::Base))),
+            Level::Folder => {}
+            Level::Missing => return Err(RpfError::NotFound(vpath.to_owned())),
         }
     }
-    // The whole path is a folder in the game directory.
-    let node = vfs::resolve(game_dir, vpath, keys)?;
-    let merged = vfs::find_case_insensitive(&mods, vpath).is_some_and(|p| p.is_dir()) || segments.is_empty();
-    Ok((node, if merged { Origin::Merged } else { Origin::Base }))
+    Ok(None)
+}
+
+fn level(game_dir: &Path, mods: &Path, prefix: &str) -> Level {
+    let in_mods = vfs::find_case_insensitive(mods, prefix);
+    let in_base = vfs::find_case_insensitive(game_dir, prefix);
+    if in_mods.as_ref().is_some_and(|p| p.is_file()) {
+        return Level::Mods;
+    }
+    if in_base.as_ref().is_some_and(|p| p.is_file()) {
+        return Level::Base;
+    }
+    match (in_base, in_mods) {
+        (Some(_), _) => Level::Folder,
+        // A folder that only exists in mods (e.g. a new DLC pack folder).
+        (None, Some(_)) => Level::Mods,
+        (None, None) => Level::Missing,
+    }
 }
 
 /// [`resolve`] for RDR2: inside a game archive, the first file on the path

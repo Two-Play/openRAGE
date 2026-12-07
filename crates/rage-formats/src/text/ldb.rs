@@ -30,6 +30,20 @@ fn bad(msg: String) -> ResourceError {
 
 /// Reads all strings of a text table, sorted by label hash.
 pub fn parse(res: &Resource) -> Result<Vec<Entry>, ResourceError> {
+    let (buckets, slots, used) = read_header(res)?;
+    let mut out = Vec::with_capacity(used);
+    for slot in 0..slots {
+        read_chain(res, res.u64(buckets + slot * 8)?, used, &mut out)?;
+    }
+    if out.len() != used {
+        return Err(bad(format!("{} entries found, the header names {used}", out.len())));
+    }
+    out.sort_by_key(|e| e.hash);
+    Ok(out)
+}
+
+/// The root: where the buckets are, how many slots and how many entries.
+fn read_header(res: &Resource) -> Result<(u64, u64, usize), ResourceError> {
     let root = Resource::ROOT;
     let buckets = res.u64(root + 0x10)?;
     let slots = res.u32(root + 0x18)? as u64;
@@ -39,28 +53,31 @@ pub fn parse(res: &Resource) -> Result<Vec<Entry>, ResourceError> {
     if slots * 8 > size || used as u64 * 24 > size {
         return Err(bad(format!("{slots} slots / {used} entries do not fit")));
     }
-    let mut out = Vec::with_capacity(used);
-    for slot in 0..slots {
-        let mut node = res.u64(buckets + slot * 8)?;
-        while node != 0 {
-            if out.len() == used {
-                return Err(bad(format!("more than the {used} entries the header names (or a loop)")));
-            }
-            let hash = res.u32(node)?;
-            let value = res.u64(node + 8)?;
-            let text = res.u64(value + 0x10)?;
-            let len = res.u32(value + 0x18)? as usize;
-            let bytes = if len == 0 { &[][..] } else { res.bytes(text, len)? };
-            let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
-            out.push(Entry { hash, text: String::from_utf8_lossy(bytes).into_owned() });
-            node = res.u64(node + 16)?;
+    Ok((buckets, slots, used))
+}
+
+/// Adds the entries of the chain of nodes that starts at `node` to `out`,
+/// which may hold no more than `used`.
+fn read_chain(res: &Resource, mut node: u64, used: usize, out: &mut Vec<Entry>) -> Result<(), ResourceError> {
+    while node != 0 {
+        if out.len() == used {
+            return Err(bad(format!("more than the {used} entries the header names (or a loop)")));
         }
+        out.push(read_entry(res, node)?);
+        node = res.u64(node + 16)?;
     }
-    if out.len() != used {
-        return Err(bad(format!("{} entries found, the header names {used}", out.len())));
-    }
-    out.sort_by_key(|e| e.hash);
-    Ok(out)
+    Ok(())
+}
+
+/// The label hash and string of the node at `node`.
+fn read_entry(res: &Resource, node: u64) -> Result<Entry, ResourceError> {
+    let hash = res.u32(node)?;
+    let value = res.u64(node + 8)?;
+    let text = res.u64(value + 0x10)?;
+    let len = res.u32(value + 0x18)? as usize;
+    let bytes = if len == 0 { &[][..] } else { res.bytes(text, len)? };
+    let bytes = bytes.strip_suffix(&[0]).unwrap_or(bytes);
+    Ok(Entry { hash, text: String::from_utf8_lossy(bytes).into_owned() })
 }
 
 #[cfg(test)]

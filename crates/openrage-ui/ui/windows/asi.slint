@@ -1,0 +1,165 @@
+// The AsiWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, CheckBox, ScrollView, Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { CopyText } from "../widgets.slint";
+
+// An ASI mod of GTA V in the settings.
+export struct AsiRow {
+    name: string,
+    size: string,
+    enabled: bool,
+}
+
+// GTA V's ASI mods: the loader, Script Hook V, the mods and the Proton setting.
+export component AsiWindow inherits Window {
+    title: @tr("ASI mods — OpenRAGE");
+    icon: @image-url("../logo.svg");
+    preferred-width: 720px;
+    preferred-height: 560px;
+    min-width: 460px;
+    min-height: 360px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <string> game;
+    in property <string> summary;
+    in property <string> problem;
+    in property <bool> can-fix-proton;
+    in property <bool> proton-set;
+    in property <[AsiRow]> mods;
+    in property <string> status;
+    callback toggled(string, bool);
+    callback install();
+    callback proton(bool);
+    callback refresh();
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: Theme.space-m;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: @tr("ASI mods");
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: root.game;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                    }
+                }
+                Button {
+                    text: @tr("Refresh");
+                    clicked => { root.refresh(); }
+                }
+                Button {
+                    text: @tr("Install ASI mod…");
+                    primary: true;
+                    clicked => { root.install(); }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding: Theme.space-l;
+                spacing: Theme.space-m;
+                alignment: start;
+                Text {
+                    text: @tr("ASI mods are DLLs that a loader in the game folder loads when GTA V starts. They are for story mode only: GTA Online bans modified games, and the anti-cheat BattlEye that GTA V Enhanced starts with may stop ASI loaders.");
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                }
+                Text {
+                    text: root.summary;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                }
+                if root.problem != "": Text {
+                    text: root.problem;
+                    wrap: word-wrap;
+                    color: Theme.danger;
+                    accessible-role: text;
+                    accessible-label: @tr("Problem: {}", root.problem);
+                }
+                if root.can-fix-proton || root.proton-set: HorizontalLayout {
+                    alignment: start;
+                    if root.can-fix-proton: Button {
+                        text: @tr("Let Proton load the ASI loader");
+                        primary: true;
+                        clicked => { root.proton(true); }
+                    }
+                    if root.proton-set: Button {
+                        text: @tr("Let Proton use its own DLL again");
+                        clicked => { root.proton(false); }
+                    }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border;
+                }
+                if root.mods.length == 0: Text {
+                    text: @tr("No ASI mods installed.");
+                    color: Theme.text-muted;
+                }
+                for m in root.mods: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: m.name + "  ·  " + m.size;
+                        vertical-alignment: center;
+                        color: m.enabled ? Theme.text : Theme.text-muted;
+                    }
+                    CheckBox {
+                        text: @tr("On");
+                        checked: m.enabled;
+                        accessible-label: @tr("Enable {}", m.name);
+                        toggled => { root.toggled(m.name, self.checked); }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 28px;
+            background: Theme.surface;
+            HorizontalLayout {
+                padding-left: Theme.space-l;
+                padding-right: Theme.space-l;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+    }
+}

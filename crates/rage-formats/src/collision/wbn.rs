@@ -26,7 +26,7 @@ use rage_resource::{Resource, ResourceError};
 use crate::drawable::Drawable;
 use crate::geometry::{Builder, add, dot, sub};
 use crate::math::{self, Mat4};
-use crate::ybn::{Stats, finish};
+use crate::ybn::{Stats, child_transform, f32_at, finish, quantized_vertices};
 
 /// Bound types of GTA IV.
 pub mod kind {
@@ -52,10 +52,6 @@ fn ptr(res: &Resource, at: u64) -> Result<u64, ResourceError> {
     res.u32(at).map(u64::from)
 }
 
-fn f32_at(res: &Resource, at: u64) -> Result<f32, ResourceError> {
-    Ok(f32::from_bits(res.u32(at)?))
-}
-
 fn vec3(res: &Resource, at: u64) -> Result<[f32; 3], ResourceError> {
     Ok([f32_at(res, at)?, f32_at(res, at + 4)?, f32_at(res, at + 8)?])
 }
@@ -65,19 +61,6 @@ struct Walk<'a> {
     res: &'a Resource,
     b: &'a mut Builder,
     stats: &'a mut Stats,
-}
-
-/// The transform of composite child `i` (identity without a transform list).
-fn child_transform(res: &Resource, matrices: u64, i: u64) -> Result<Mat4, ResourceError> {
-    let mut t = math::IDENTITY;
-    if matrices != 0 {
-        let raw = res.bytes(matrices + i * 64, 64)?;
-        for (k, c) in raw.as_chunks::<4>().0.iter().enumerate() {
-            t[k] = f32::from_le_bytes(*c);
-        }
-        (t[3], t[7], t[11], t[15]) = (0.0, 0.0, 0.0, 1.0);
-    }
-    Ok(t)
 }
 
 impl Walk<'_> {
@@ -222,17 +205,7 @@ impl PolyHeader {
 
     /// The vertices: 3 × i16, × quantum + offset.
     fn vertices(&self, res: &Resource) -> Result<Vec<[f32; 3]>, ResourceError> {
-        let (quantum, offset) = (self.quantum, self.offset);
-        let raw = if self.vert_count > 0 { res.bytes(self.verts_at, self.vert_count as usize * 6)? } else { &[][..] };
-        Ok(raw
-            .as_chunks::<6>()
-            .0
-            .iter()
-            .map(|c| {
-                let q = [0, 2, 4].map(|o| i16::from_le_bytes([c[o], c[o + 1]]) as f32);
-                [q[0] * quantum[0] + offset[0], q[1] * quantum[1] + offset[1], q[2] * quantum[2] + offset[2]]
-            })
-            .collect())
+        quantized_vertices(res, (self.verts_at, self.vert_count), self.quantum, self.offset)
     }
 }
 

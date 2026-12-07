@@ -110,7 +110,7 @@ fn the_legend_has_no_duplicate_lines_in_a_section() {
 #[test]
 fn the_legend_has_its_four_sections_in_order() {
     let sections: Vec<String> = lines("").into_iter().filter(|l| l.level == 1).map(|l| l.word).collect();
-    assert_eq!(sections, ["Marks", "Info column", "Icons and badges", "File types"]);
+    assert_eq!(sections, ["File types", "Folders", "Marks", "Info column"]);
 }
 
 #[test]
@@ -271,4 +271,41 @@ fn file_rows_carry_the_tooltips() {
     assert_eq!(row.info, "new · v13");
     let plain = navigate::file_row(&item("a.zzz", ItemKind::File));
     assert_eq!((plain.mark_tip.as_str(), plain.info_tip.as_str(), plain.kind_tip.as_str()), ("", "", ""));
+}
+
+#[test]
+fn every_file_type_stands_under_the_icon_it_is_shown_with() {
+    let types = pages("").types;
+    let mut heading: Option<&Line> = None;
+    let mut counted = 0;
+    for line in &types {
+        if line.level == 2 {
+            assert!(!line.icon.is_empty() && !line.meaning.is_empty(), "{}", line.word);
+            heading = Some(line);
+        } else {
+            let group = heading.expect("a type before the first heading");
+            // The last group takes the types whose icon has no group of its own.
+            assert!(line.icon == group.icon || group.icon == "file", "{} under {}", line.word, group.word);
+            assert!(!line.icon.is_empty(), "{} has no icon", line.word);
+            counted += 1;
+        }
+    }
+    let names: HashSet<(&str, &str)> = badges::KNOWN_NAMES.iter().map(|(_, name, meaning)| (*name, *meaning)).collect();
+    assert_eq!(counted, names.len());
+    let dict = types.iter().find(|l| l.word == "Texture dictionary").expect("texture dictionary");
+    assert_eq!((dict.icon, dict.tint), badges::icon("a.ytd", ItemKind::File));
+}
+
+#[test]
+fn the_pages_hold_folders_marks_and_info_words_apart() {
+    let pages = pages("");
+    assert!(pages.folders.iter().all(|l| l.level == 0 && !l.icon.is_empty()));
+    assert!(pages.folders.iter().any(|l| l.word == "Archive") && pages.folders.iter().any(|l| l.container));
+    assert!(!pages.types.iter().any(|l| l.icon.starts_with("folder") || l.icon == "archive"));
+    assert_eq!(pages.marks.len(), Mark::ALL.len());
+    assert!(pages.info.iter().any(|l| l.word == "oodle"));
+    // A filter narrows every page on its own.
+    let found = super::pages("oodle");
+    assert!(found.types.is_empty() && found.folders.is_empty() && found.marks.is_empty());
+    assert_eq!(found.info.iter().filter(|l| l.level == 0).count(), 1);
 }

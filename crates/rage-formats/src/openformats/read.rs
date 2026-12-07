@@ -3,8 +3,14 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::*;
-use crate::drawable::{Encoding, VERSION_YDR_LEGACY, VERSION_YFT_LEGACY, bad};
+use crate::drawable::{Encoding, VERSION_YDR_LEGACY, VERSION_YFT_LEGACY, bad, first_physics_lod, gen9_encoding};
 use crate::ytd;
+
+mod shaders;
+
+#[cfg(test)]
+pub(crate) use shaders::legacy_texture_param;
+use shaders::read_shaders;
 
 const SYS: u64 = 0x5000_0000;
 
@@ -34,19 +40,10 @@ pub fn read_yft(res: &Resource, name: &str) -> Result<OfFragment, ResourceError>
     let mut drawable = read_drawable_at(res, main, enhanced)?;
     drawable.name = name.to_owned();
     let mut out = OfFragment { drawable, children: Vec::new() };
-    if let Some(lod) = fragment_lod(res)? {
+    if let Some(lod) = first_physics_lod(res)? {
         read_fragment_children(res, lod, enhanced, &mut out)?;
     }
     Ok(out)
-}
-
-/// The first physics LOD of a fragment, if it has one.
-fn fragment_lod(res: &Resource) -> Result<Option<u64>, ResourceError> {
-    let group = res.u64(SYS + 0xF0)?;
-    if group == 0 {
-        return Ok(None);
-    }
-    Ok((0..3).map(|i| res.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| p != 0)))
 }
 
 /// Adds the parts of the physics LOD that have models, each drawable once.
@@ -188,47 +185,87 @@ fn read_skeleton(res: &Resource, ptr: u64) -> Result<OfSkeleton, ResourceError> 
     }
     let mut out = OfSkeleton { crc: res.u32(ptr + 0x58)?, bones: Vec::new() };
     for i in 0..count {
-        let b = bones + i * 0x50;
-        let name = res.u64(b + 0x38)?;
-        let tag = res.u16(b + 0x44)?;
-        out.bones.push(OfBone {
-            name: if name != 0 { res.string(name)? } else { String::new() },
-            tag,
-            mirror: tag,
-            parent: res.u16(b + 0x32)? as i16,
-            flags: res.u16(b + 0x40)?,
-            rotation: [f(res, b)?, f(res, b + 4)?, f(res, b + 8)?, f(res, b + 12)?],
-            translation: vec3(res, b + 0x10)?,
-            scale: vec3(res, b + 0x20)?,
-        });
+        out.bones.push(read_bone(res, bones + i * 0x50)?);
     }
     Ok(out)
 }
 
+/// The bone at `b`, 0x50 bytes.
+fn read_bone(res: &Resource, b: u64) -> Result<OfBone, ResourceError> {
+    let name = res.u64(b + 0x38)?;
+    let tag = res.u16(b + 0x44)?;
+    let name = string_at(res, name)?;
+    let parent = res.u16(b + 0x32)? as i16;
+    let flags = res.u16(b + 0x40)?;
+    let (rotation, translation, scale) = bone_transform(res, b)?;
+    Ok(OfBone { name, tag, mirror: tag, parent, flags, rotation, translation, scale })
+}
+
+/// A bone's rotation, translation and scale.
+type Transform = ([f32; 4], [f32; 3], [f32; 3]);
+
+/// The transform at the start of the bone at `b`.
+fn bone_transform(res: &Resource, b: u64) -> Result<Transform, ResourceError> {
+    let rotation = [f(res, b)?, f(res, b + 4)?, f(res, b + 8)?, f(res, b + 12)?];
+    Ok((rotation, vec3(res, b + 0x10)?, vec3(res, b + 0x20)?))
+}
+
+/// The string at `ptr`, empty when the pointer is null.
+fn string_at(res: &Resource, ptr: u64) -> Result<String, ResourceError> {
+    Ok(if ptr != 0 { res.string(ptr)? } else { String::new() })
+}
+
 fn read_model(res: &Resource, model: u64, enhanced: bool) -> Result<OfModel, ResourceError> {
-    let binding = res.u32(model + 0x28)?;
-    let skinned = binding >> 8 & 0xFF != 0;
-    let mut out = OfModel {
-        bone: if skinned { 0 } else { (binding >> 24) as u8 },
-        skinned,
-        bone_count: (binding & 0xFF) as u8,
-        ..Default::default()
-    };
+    let mut out = model_binding(res.u32(model + 0x28)?);
     let geoms = res.u64(model + 0x08)?;
     let count = res.u16(model + 0x10)? as u64;
     let mapping = res.u64(model + 0x20)?;
     let boxes = res.u64(model + 0x18)?;
+    out.bounds = read_model_bounds(res, boxes, count)?;
+    out.geometries = read_model_geometries(res, (geoms, mapping, count), enhanced)?;
+    Ok(out)
+}
+
+/// A model with its bone binding and nothing else yet.
+fn model_binding(binding: u32) -> OfModel {
+    let skinned = binding >> 8 & 0xFF != 0;
+    OfModel {
+        bone: if skinned { 0 } else { (binding >> 24) as u8 },
+        skinned,
+        bone_count: (binding & 0xFF) as u8,
+        ..Default::default()
+    }
+}
+
+/// A bounding box: its lowest and highest corner.
+type Aabb = ([f32; 3], [f32; 3]);
+
+/// The bounding boxes at `boxes` of a model with `count` geometries: one
+/// per geometry and, with more than one, one around all of them.
+fn read_model_bounds(res: &Resource, boxes: u64, count: u64) -> Result<Vec<Aabb>, ResourceError> {
+    let mut bounds = Vec::new();
     if boxes != 0 {
         for i in 0..if count > 1 { count + 1 } else { count } {
-            out.bounds.push((vec3(res, boxes + i * 32)?, vec3(res, boxes + i * 32 + 16)?));
+            bounds.push((vec3(res, boxes + i * 32)?, vec3(res, boxes + i * 32 + 16)?));
         }
     }
+    Ok(bounds)
+}
+
+/// The `count` geometries of the list at `geoms`, with their shaders from
+/// the list at `mapping` (none: shader 0).
+fn read_model_geometries(
+    res: &Resource,
+    (geoms, mapping, count): (u64, u64, u64),
+    enhanced: bool,
+) -> Result<Vec<OfGeometry>, ResourceError> {
+    let mut geometries = Vec::new();
     for i in 0..count {
         let shader = if mapping != 0 { res.u16(mapping + i * 2)? } else { 0 };
         let g = read_geometry(res, res.u64(geoms + i * 8)?, enhanced)?;
-        out.geometries.push(OfGeometry { shader, ..g });
+        geometries.push(OfGeometry { shader, ..g });
     }
-    Ok(out)
+    Ok(geometries)
 }
 
 /// Where each component of a vertex is and how it is stored.
@@ -282,20 +319,6 @@ fn enhanced_component(slot: usize) -> Option<usize> {
     }
 }
 
-fn enhanced_encoding(format: u8) -> Option<Encoding> {
-    match format {
-        2 => Some(Encoding::Float4),
-        6 => Some(Encoding::Float3),
-        10 => Some(Encoding::Half4),
-        16 => Some(Encoding::Float2),
-        24 => Some(Encoding::R10G10B10A2),
-        28 => Some(Encoding::Unorm8x4),
-        30 => Some(Encoding::Uint8x4),
-        34 => Some(Encoding::Half2),
-        _ => None,
-    }
-}
-
 /// Enhanced declarations: 52 slots with offsets and DXGI formats. Each slot
 /// that holds something becomes the matching Legacy component with its
 /// usual type.
@@ -310,7 +333,7 @@ fn enhanced_layout(res: &Resource, decl: u64) -> Result<Layout, ResourceError> {
             continue;
         }
         let Some(k) = enhanced_component(slot) else { continue };
-        let enc = enhanced_encoding(format).ok_or_else(|| bad(format!("vertex slot {slot} has format {format}")))?;
+        let enc = gen9_encoding(format).ok_or_else(|| bad(format!("vertex slot {slot} has format {format}")))?;
         let off = u32::from_le_bytes(offsets[slot * 4..slot * 4 + 4].try_into().expect("4 bytes")) as usize;
         flags |= 1 << k;
         slots.push((k, off, enc));
@@ -419,117 +442,4 @@ fn read_geometry(res: &Resource, g: u64, enhanced: bool) -> Result<OfGeometry, R
     let attributes = buffer.layout.slots.iter().map(|&slot| read_attribute(&buffer, bytes, slot, &table)).collect();
     let indices = read_indices(res, ib, enhanced, buffer.count)?;
     Ok(OfGeometry { shader: 0, decl: buffer.layout.decl, indices, attributes })
-}
-
-fn texture_name(res: &Resource, ptr: u64) -> Result<String, ResourceError> {
-    let name = res.u64(ptr + 0x28)?;
-    Ok(if name != 0 { res.string(name)? } else { String::new() })
-}
-
-/// Texture `k` of an Enhanced shader's parameter list, or `None` when it is not a set texture slot.
-fn read_enhanced_texture(
-    res: &Resource,
-    ptrs: u64,
-    infos: u64,
-    k: u64,
-) -> Result<Option<(String, OfValue)>, ResourceError> {
-    let (hash, slot) = (res.u32(infos + 8 + k * 8)?, res.u32(infos + 12 + k * 8)?);
-    if slot & 3 != 0 {
-        return Ok(None);
-    }
-    let p = res.u64(ptrs + u64::from(slot >> 2) * 8)?;
-    if p == 0 {
-        return Ok(None);
-    }
-    Ok(Some((legacy_texture_param(&param_name(hash).0), OfValue::Texture(texture_name(res, p)?))))
-}
-
-fn read_enhanced_shader(res: &Resource, s: u64) -> Result<OfShader, ResourceError> {
-    let mut shader = OfShader { name: shader_name(res.u32(s)?), ..Default::default() };
-    let ptrs = res.u64(s + 0x10)?;
-    let infos = res.u64(s + 0x20)?;
-    if infos != 0 && ptrs != 0 {
-        let total = res.u8(infos + 4)? as u64;
-        for k in 0..total.min(128) {
-            if let Some(param) = read_enhanced_texture(res, ptrs, infos, k)? {
-                shader.params.push(param);
-            }
-        }
-    }
-    Ok(shader)
-}
-
-/// Legacy parameter `p` of type `t` (see [`read_legacy_shader`]), or `None` for an unset texture.
-fn read_legacy_param(
-    res: &Resource,
-    params: u64,
-    hashes: u64,
-    p: u64,
-    t: u64,
-) -> Result<Option<(String, OfValue)>, ResourceError> {
-    let (name, width) = param_name(res.u32(hashes + p * 4)?);
-    let data = res.u64(params + p * 16 + 8)?;
-    let value = if t == 0 {
-        if data == 0 {
-            return Ok(None);
-        }
-        OfValue::Texture(texture_name(res, data)?)
-    } else {
-        let mut v = (0..t * 4).map(|k| f(res, data + k * 4)).collect::<Result<Vec<_>, _>>()?;
-        if t == 1
-            && let Some(w) = width
-        {
-            v.truncate(w.max(1));
-        }
-        OfValue::Floats(v)
-    };
-    Ok(Some((name, value)))
-}
-
-fn read_legacy_shader(res: &Resource, s: u64) -> Result<OfShader, ResourceError> {
-    let mut shader = OfShader::default();
-    // Parameters: 16 bytes each (data type: 0 texture, else the
-    // number of float4s; data pointer at 8), then their data, then
-    // one name hash per parameter.
-    let params = res.u64(s)?;
-    shader.name = shader_name(res.u32(s + 0x08)?);
-    let n = res.u8(s + 0x10)? as u64;
-    let types: Vec<u64> = (0..n).map(|p| res.u8(params + p * 16).map(u64::from)).collect::<Result<_, _>>()?;
-    let hashes = params + n * 16 + types.iter().sum::<u64>() * 16;
-    for (p, &t) in types.iter().enumerate() {
-        if let Some(param) = read_legacy_param(res, params, hashes, p as u64, t)? {
-            shader.params.push(param);
-        }
-    }
-    Ok(shader)
-}
-
-fn read_shaders(res: &Resource, group: u64, enhanced: bool) -> Result<Vec<OfShader>, ResourceError> {
-    let list = res.u64(group + 0x10)?;
-    let count = res.u16(group + 0x18)? as u64;
-    let mut out = Vec::new();
-    for i in 0..count.min(512) {
-        let s = res.u64(list + i * 8)?;
-        out.push(if enhanced { read_enhanced_shader(res, s)? } else { read_legacy_shader(res, s)? });
-    }
-    Ok(out)
-}
-
-/// GTA V Enhanced names its texture parameters `…Tex`, Legacy (and OpenIV's
-/// files) `…Sampler`: the Legacy name where it is known.
-pub(crate) fn legacy_texture_param(name: &str) -> String {
-    let legacy = match name {
-        "SpecularTex" => "SpecSampler".to_owned(),
-        "DamageTexture" => "DamageSampler".to_owned(),
-        n => {
-            if let Some(base) = n.strip_suffix("Tex2") {
-                format!("{base}Sampler2")
-            } else if let Some(base) = n.strip_suffix("Tex") {
-                format!("{base}Sampler")
-            } else {
-                return n.to_owned();
-            }
-        }
-    };
-    if PARAMS.iter().any(|(p, _)| *p == legacy) { legacy } else { name.to_owned() }
 }

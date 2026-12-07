@@ -20,6 +20,10 @@ pub const TAB_HIDDEN: char = '\u{a0}';
 const SCRIPT: &str = "script";
 /// `Document::converted` value of Red Dead Redemption 2 text tables.
 const RDR2_TEXT: &str = "RDR2 text table";
+/// What a GTA VI file holds, as a list.
+const LISTING: &str = "list of contents";
+/// What a plugin makes of a file, beside OpenRAGE's own view of it.
+const PLUGIN: &str = "plugin view";
 
 /// A file loaded for editing.
 pub struct Document {
@@ -41,6 +45,9 @@ pub struct Document {
     /// A GTA IV placement file (`.wpl`) shown as text: its original bytes.
     /// Saving converts the text back; unchanged lines keep their bytes.
     pub placement: Option<Vec<u8>>,
+    /// Other ways to show the same file, (label, text), the first shown first;
+    /// empty for one way only. The window offers a choice between them.
+    pub views: Vec<(String, String)>,
 }
 
 impl Document {
@@ -71,6 +78,7 @@ impl Document {
                     converted: None,
                     table: None,
                     placement: None,
+                    views: Vec::new(),
                 })
             }
             _ => {
@@ -88,6 +96,7 @@ impl Document {
                     converted: None,
                     table: None,
                     placement: None,
+                    views: Vec::new(),
                 })
             }
         }
@@ -110,6 +119,7 @@ impl Document {
             converted: Some(format.to_owned()),
             table: None,
             placement: None,
+            views: Vec::new(),
         }
     }
 
@@ -127,6 +137,40 @@ impl Document {
             converted: Some(SCRIPT.into()),
             table: None,
             placement: None,
+            views: Vec::new(),
+        }
+    }
+
+    /// A read-only list of what a GTA VI file holds (see `openrage_app::gta6::facts`).
+    pub fn listing(vpath: String, text: String) -> Self {
+        let name = format!("{} (contents)", vpath.rsplit('/').next().unwrap_or(&vpath));
+        Self {
+            vpath,
+            name,
+            text,
+            crlf: false,
+            bom: false,
+            tab_mark: false,
+            locked_reason: "A list of what the file holds, for reading; the file itself is not text.".into(),
+            converted: Some(LISTING.into()),
+            table: None,
+            placement: None,
+            views: Vec::new(),
+        }
+    }
+
+    /// A read-only view of what a plugin made of a file (its preview text),
+    /// with OpenRAGE's own view of the file (`original`) to switch to.
+    pub fn plugin_view(vpath: String, text: String, plugin: &str, original: Option<String>) -> Self {
+        let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
+        let mut views = vec![(format!("Plugin: {plugin}"), text.clone())];
+        views.extend(original.map(|o| ("Original (OpenRAGE)".to_owned(), o)));
+        Self {
+            name,
+            locked_reason: format!("Made by the plugin {plugin}, for reading; the file itself is not text."),
+            converted: Some(PLUGIN.into()),
+            views: if views.len() > 1 { views } else { Vec::new() },
+            ..Self::listing(vpath, text)
         }
     }
 
@@ -147,6 +191,7 @@ impl Document {
             converted: Some(RDR2_TEXT.into()),
             table: None,
             placement: None,
+            views: Vec::new(),
         }
     }
 
@@ -173,6 +218,7 @@ impl Document {
             converted: None,
             table: Some(kind),
             placement: None,
+            views: Vec::new(),
         })
     }
 
@@ -191,6 +237,7 @@ impl Document {
             converted: None,
             table: None,
             placement: Some(original),
+            views: Vec::new(),
         }
     }
 
@@ -248,6 +295,7 @@ pub fn open(ui: &AppWindow, doc: Document) {
     wire_save(&win, ui, &doc);
     wire_main_window_links(&win, ui);
     wire_toggle_tabs(&win, &doc);
+    wire_views(&win, &doc);
     wire_reload(&win, ui, &doc);
     wire_close(&win, id);
 
@@ -271,6 +319,14 @@ fn fill_window(win: &EditorWindow, ui: &AppWindow, doc: &Document) {
     win.set_locked_reason(doc.locked_reason.clone().into());
     win.set_status(status_line(doc).into());
     win.set_has_tabs(doc.tab_mark);
+    set_views(win, doc);
+}
+
+/// The ways to show the document, the first one chosen.
+fn set_views(win: &EditorWindow, doc: &Document) {
+    let labels: Vec<slint::SharedString> = doc.views.iter().map(|(label, _)| label.into()).collect();
+    win.set_views(slint::ModelRc::new(slint::VecModel::from(labels)));
+    win.set_view(0);
 }
 
 fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
@@ -282,6 +338,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
         let bytes = match doc.save_bytes(&text) {
             Ok(b) => b,
             Err(e) => {
+                log::error!("Cannot save: {e}");
                 win.set_status(format!("Cannot save: {e}").into());
                 return;
             }
@@ -300,7 +357,10 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
                         win.set_confirm_close(false);
                     }
                 }
-                Err(e) => win.set_status(format!("Saving failed: {e}").into()),
+                Err(e) => {
+                    log::error!("Saving failed: {e}");
+                    win.set_status(format!("Saving failed: {e}").into());
+                }
             }
         });
     });
@@ -340,8 +400,27 @@ fn wire_toggle_tabs(win: &EditorWindow, doc: &Rc<RefCell<Document>>) {
     });
 }
 
+/// Switches between the ways to show the document.
+fn wire_views(win: &EditorWindow, doc: &Rc<RefCell<Document>>) {
+    let (w, d) = (win.as_weak(), Rc::clone(doc));
+    win.on_pick_view(move |i| {
+        let Some(win) = w.upgrade() else { return };
+        let mut doc = d.borrow_mut();
+        let Some((_, text)) = usize::try_from(i).ok().and_then(|i| doc.views.get(i)).cloned() else { return };
+        win.set_text(text.clone().into());
+        doc.text = text;
+        win.set_view(i);
+        win.set_status(status_line(&doc).into());
+        reset_view_soon(&win);
+    });
+}
+
 /// Reads the file again the way it was first opened: `Ok(None)` when it is no longer text.
-fn read_document(ui: &AppWindow, vpath: String, converted: bool) -> anyhow::Result<Option<Document>> {
+fn read_document(ui: &AppWindow, vpath: String, converted: Option<String>) -> anyhow::Result<Option<Document>> {
+    if converted.as_deref() == Some(PLUGIN) {
+        return Ok(crate::plugins_ui::plugin_document(&vpath));
+    }
+    let converted = converted.is_some();
     if converted && openrage_app::texttable::is_rdr2_text_table(&vpath) {
         crate::read_rdr2_text_table(&vpath).map(|text| Some(Document::rdr2_text_table(vpath, text)))
     } else if converted
@@ -361,7 +440,7 @@ fn wire_reload(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) 
         let (Some(win), Some(ui)) = (w.upgrade(), main.upgrade()) else { return };
         let (vpath, converted) = {
             let doc = d.borrow();
-            (doc.vpath.clone(), doc.converted.is_some())
+            (doc.vpath.clone(), doc.converted.clone())
         };
         match read_document(&ui, vpath, converted) {
             Ok(Some(new)) => {
@@ -371,10 +450,14 @@ fn wire_reload(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) 
                 win.set_locked_reason(new.locked_reason.clone().into());
                 win.set_modified(false);
                 win.set_status(status_line(&new).into());
+                set_views(&win, &new);
                 *d.borrow_mut() = new;
             }
             Ok(None) => win.set_status("The file is no longer text.".into()),
-            Err(e) => win.set_status(format!("Cannot read the file: {e:#}").into()),
+            Err(e) => {
+                log::error!("Cannot read the file: {e:#}");
+                win.set_status(format!("Cannot read the file: {e:#}").into());
+            }
         }
     });
 }
@@ -425,6 +508,12 @@ fn status_line(doc: &Document) -> String {
     if let Some(format) = &doc.converted {
         if format == SCRIPT {
             return format!("{lines} lines · script disassembly");
+        }
+        if format == PLUGIN {
+            return format!("{lines} lines · read-only");
+        }
+        if format == LISTING {
+            return format!("{lines} lines · {LISTING}, read-only");
         }
         if format == RDR2_TEXT {
             return format!("{lines} lines · {RDR2_TEXT}, read-only");

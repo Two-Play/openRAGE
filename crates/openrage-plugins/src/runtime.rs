@@ -21,6 +21,9 @@ mod bindings {
 
 use bindings::openrage::plugin::{host as wit_host, types as wit};
 
+mod check;
+use check::{check_model, check_outputs, check_preview};
+
 pub use wit::{
     DirEntry, Game, Image as ImageView, Info, Input, Level, Material, Mesh, Model, OutputFile, Preview, Table,
     TreeNode, View,
@@ -291,6 +294,9 @@ impl Host {
         };
         let mut store = Store::new(&self.engine, ctx);
         store.limiter(|c| &mut c.limits);
+        // What a plugin hands back in one call (an export's files) may be as
+        // large as its memory; wasmtime's default stops at 128 MiB.
+        store.set_hostcall_fuel(self.limits.memory);
         let ticks = (self.limits.time.as_millis() / TICK.as_millis()).max(1) as u64;
         store.set_epoch_deadline(ticks);
         store.epoch_deadline_trap();
@@ -342,84 +348,6 @@ fn push_log(log: &mut Vec<LogLine>, level: Level, message: &str) {
         message.push('…');
     }
     log.push(LogLine { level, message });
-}
-
-/// Rejects previews the GUI could not show safely.
-fn check_preview(p: &Preview) -> Result<()> {
-    match &p.view {
-        Some(View::Image(img)) => {
-            if img.width == 0 || img.height == 0 || img.width > 16384 || img.height > 16384 {
-                bail!("the plugin returned an image of {}×{} pixels", img.width, img.height);
-            }
-            if img.rgba.len() as u64 != u64::from(img.width) * u64::from(img.height) * 4 {
-                bail!("the plugin returned an image whose size does not match its pixels");
-            }
-        }
-        Some(View::Tree(nodes)) => {
-            for (i, n) in nodes.iter().enumerate() {
-                if n.parent.is_some_and(|p| p as usize >= i) {
-                    bail!("the plugin returned a tree whose node {i} comes before its parent");
-                }
-            }
-        }
-        Some(View::Table(t)) => {
-            if t.rows.iter().any(|r| r.len() != t.columns.len()) {
-                bail!("the plugin returned a table with rows of the wrong length");
-            }
-        }
-        Some(View::Model(model)) => check_model(model)?,
-        Some(View::Text(_)) | None => {}
-    }
-    Ok(())
-}
-
-/// Most vertices a plugin's model may have.
-const MAX_VERTICES: usize = 20_000_000;
-
-/// Rejects models the viewer could not show safely.
-fn check_model(model: &Model) -> Result<()> {
-    let mut vertices = 0usize;
-    for (i, m) in model.meshes.iter().enumerate() {
-        let n = m.positions.len() / 3;
-        vertices += n;
-        let bad = m.positions.len() % 3 != 0
-            || (!m.normals.is_empty() && m.normals.len() != n * 3)
-            || (!m.uvs.is_empty() && m.uvs.len() != n * 2)
-            || m.indices.len() % 3 != 0
-            || m.indices.iter().any(|&k| k as usize >= n)
-            || m.material as usize >= model.materials.len();
-        if bad {
-            bail!("the plugin returned a model whose mesh {i} does not fit together");
-        }
-    }
-    if vertices > MAX_VERTICES {
-        bail!("the plugin returned a model with more than {MAX_VERTICES} vertices");
-    }
-    for m in &model.materials {
-        if let Some(img) = &m.image
-            && (img.width == 0
-                || img.height == 0
-                || img.width > 16384
-                || img.height > 16384
-                || img.rgba.len() as u64 != u64::from(img.width) * u64::from(img.height) * 4)
-        {
-            bail!("the plugin returned a texture whose size does not match its pixels");
-        }
-    }
-    Ok(())
-}
-
-/// Output names must stay inside the folder the user saves them to.
-fn check_outputs(outputs: &[OutputFile]) -> Result<()> {
-    for (i, o) in outputs.iter().enumerate() {
-        if manifest::safe_relative(&o.name).is_none() {
-            bail!("the plugin returned a file named {:?}, which is not allowed", o.name);
-        }
-        if outputs[..i].iter().any(|p| p.name.eq_ignore_ascii_case(&o.name)) {
-            bail!("the plugin returned {:?} twice", o.name);
-        }
-    }
-    Ok(())
 }
 
 /// The memory limit of a plugin, for all its memories together: wasmtime's

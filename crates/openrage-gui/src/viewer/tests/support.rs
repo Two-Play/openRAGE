@@ -40,6 +40,11 @@ pub(super) fn state(content: Content) -> SharedState {
         fly: None,
         timer: slint::Timer::default(),
         outfit_timer: slint::Timer::default(),
+        orbit: options::OrbitKeys::default(),
+        ctrl: false,
+        lod: 0,
+        fps: std::cell::Cell::new(0.0),
+        collision: None,
     }))
 }
 

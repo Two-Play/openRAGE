@@ -2,6 +2,8 @@
 
 use crate::*;
 
+mod file_list;
+
 pub(crate) fn start_browsing(ui: &AppWindow) {
     plugins::set_game(with_app(|a| a.game_dir.clone()).as_deref());
     let label = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name)).unwrap_or("Game");
@@ -29,7 +31,10 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     // GTA VI: its archives are read through once to find their files. That
     // starts now, not when an archive is opened first.
     match with_app(|a| a.game_dir.clone()).filter(|d| detect::is_gta6_dir(d)) {
-        Some(dir) => openrage_app::rpf9::index_in_background(&dir),
+        Some(dir) => {
+            openrage_app::rpf9::index_in_background(&dir);
+            crate::names_ui::offer_list(ui);
+        }
         None => openrage_app::rpf9::stop_background(),
     }
     refresh_asi(ui);
@@ -50,9 +55,10 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     }
 }
 
-/// Whether the game's whole map can be shown (Tools → Map of the game): GTA VI, GTA V and GTA IV; not RDR2.
+/// Whether the game's whole map can be shown (Tools → Map of the game): GTA VI, GTA V, RDR2 and GTA IV.
 pub(crate) fn has_world_map(dir: &Path) -> bool {
-    detect::is_gta6_dir(dir) || detect::is_gta5_dir(dir) || openrage_app::gta4::is_gta4_dir(dir)
+    let placed_by_map_files = detect::is_gta6_dir(dir) || detect::is_gta5_dir(dir) || detect::is_rdr2_dir(dir);
+    placed_by_map_files || openrage_app::gta4::is_gta4_dir(dir)
 }
 
 pub(crate) fn rebuild_tree(ui: &AppWindow) {
@@ -62,6 +68,7 @@ pub(crate) fn rebuild_tree(ui: &AppWindow) {
         }
     });
     refresh_tree(ui, None);
+    favourites_ui::show(ui);
 }
 
 /// Opens a folder (or archive) in the file list. Listing it can take a while
@@ -75,6 +82,7 @@ pub(crate) fn navigate(ui: &AppWindow, path: &str, record: bool) {
 /// [`navigate`], then `then` once the folder is shown (not when listing it
 /// failed or a newer navigation took its place).
 pub(crate) fn navigate_then(ui: &AppWindow, path: &str, record: bool, then: impl FnOnce(&AppWindow) + Send + 'static) {
+    log::debug!("Open {path:?}");
     if navigate_special(ui, path, record) {
         then(ui);
         return;
@@ -173,7 +181,8 @@ fn show_listing(
             refresh_tree(ui, tree_idx);
             ui.set_location_title(with_app(|a| a.listing.as_ref().map(location_title)).unwrap_or_default().into());
             refresh_files(ui, select.as_deref());
-            if select.is_none() {
+            // The folder's own info, unless the place it was left for is selected (and previewed) in it.
+            if select.is_none() || ui.get_file_selected() < 0 {
                 show_folder_info(ui);
             }
             ui.set_status(SharedString::new());
@@ -238,92 +247,22 @@ pub(crate) fn refresh_tree(ui: &AppWindow, selected: Option<usize>) {
 /// Rebuilds the file list; optionally selects the item named `select`.
 pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     let dup = duplicate_ui::dup_game();
-    let (rows, total, selected_row) = with_app(|a| {
-        let Some(listing) = &a.listing else { return (Vec::new(), 0, None) };
-        let needle = a.filter.to_lowercase();
-        let order = if matches!(listing.location, Location::Search { .. } | Location::History) {
-            (0..listing.items.len()).collect() // keep relevance order
-        } else {
-            browser::sort_order(&listing.items, a.sort_column, a.sort_descending, |i| {
-                badges::type_name(&i.name, i.kind)
-            })
-        };
-        a.visible = order
-            .into_iter()
-            .filter(|&i| needle.is_empty() || listing.items[i].name.to_lowercase().contains(&needle))
-            .collect();
-        if let Some(name) = select {
-            a.selected = listing.items.iter().position(|i| i.name.eq_ignore_ascii_case(name));
-        }
-        let rows: Vec<FileRow> = a
-            .visible
-            .iter()
-            .map(|&i| {
-                let item = &listing.items[i];
-                let (as_textures, as_xml) = marks::offers(listing, item);
-                let can_duplicate = duplicate_ui::offered(dup, listing, item);
-                let as_models = marks::offers_models(listing, item);
-                FileRow { can_duplicate, as_textures, as_xml, as_models, ..file_row(item) }
-            })
-            .collect();
-        let selected_row = a.selected.and_then(|s| a.visible.iter().position(|&v| v == s));
-        (rows, listing.items.len(), selected_row)
-    });
+    let (rows, total, selected_row) = with_app(|a| file_list::list(a, select, dup));
     ui.set_files(ModelRc::new(VecModel::from(rows)));
+    groups::show(ui);
     ui.set_total_count(total as i32);
     ui.set_sort_column(with_app(|a| a.sort_column));
     ui.set_sort_descending(with_app(|a| a.sort_descending));
     ui.set_file_selected(selected_row.map_or(-1, |r| r as i32));
     marks::show(ui, false);
-    ui.set_can_extract(with_app(|a| {
-        matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Archive(..) | Location::Textures { .. }))
-            || a.selected.is_some()
-    }));
-    let texture_mode = with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Textures { .. })));
-    ui.set_texture_mode(texture_mode);
-    ui.set_textures_locked(with_app(|a| {
-        matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Textures { read_only: true, .. }))
-    }));
-    ui.set_textures_game(
-        with_app(|a| {
-            let textures = matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Textures { .. }));
-            match a.game_dir.as_deref() {
-                Some(d) if textures && is_rdr2_dir(d) => "Red Dead Redemption 2",
-                Some(d) if textures && is_gta4_dir(d) => "GTA IV",
-                _ => "",
-            }
-        })
-        .into(),
-    );
-    ui.set_texture_selected(texture_mode && selected_row.is_some());
-    let history_mode = with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::History)));
-    ui.set_history_mode(history_mode);
-    ui.set_search_shown(shown_search_query().into());
-    if !history_mode {
-        ui.set_history_group(SharedString::new());
-    }
-    let archive_mode = with_app(|a| {
-        matches!(
-            a.listing.as_ref().map(|l| &l.location),
-            Some(Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..))
-        )
-    });
-    ui.set_audio_mode_folder(with_app(|a| {
-        matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::Audio { .. }))
-    }));
-    // RDR2: a game archive with replaced files in lml/replace is still the
-    // game's own; only a nested archive copied there is a copy.
-    ui.set_in_mods(with_app(|a| {
-        a.listing.as_ref().is_some_and(|l| match l.location {
-            Location::Rpf8(..) => l.origin == Origin::Mods,
-            _ => l.origin != Origin::Base,
-        })
-    }));
-    ui.set_archive_mode(archive_mode);
-    ui.set_entry_selected(archive_mode && selected_row.is_some());
+    groups::show_selection(ui);
+    file_list::show_texture_mode(ui, selected_row);
+    file_list::show_history_mode(ui);
+    file_list::show_archive_mode(ui, selected_row);
     if let (Some(row), Some(_)) = (selected_row, select) {
         select_row(ui, row);
     }
+    program_icons::show(ui);
 }
 
 /// The query of the search results on show ("" when the list is something else).
@@ -353,7 +292,12 @@ pub(crate) fn is_model_item(item: &Item) -> bool {
 /// Items with a large view: models, textures and images.
 pub(crate) fn is_viewable(item: &Item) -> bool {
     let lower = item.name.to_ascii_lowercase();
-    is_model_item(item) || item.kind == ItemKind::Texture || [".ytd", ".dds", ".png"].iter().any(|e| lower.ends_with(e))
+    // GTA VI's height map and mask tiles are shown as pictures.
+    const PICTURES: [&str; 4] = [".ytd", ".dds", ".#hdat", ".#msk"];
+    is_model_item(item)
+        || item.kind == ItemKind::Texture
+        || PICTURES.iter().any(|e| lower.ends_with(e))
+        || openrage_app::pictures::is_picture(&lower)
 }
 
 /// Files that open in the text editor (by extension; binary contents are
@@ -435,12 +379,9 @@ pub(crate) fn plugin_target(item: &Item) -> Option<bool> {
 
 pub(crate) fn file_row(item: &Item) -> FileRow {
     let (icon, tint) = badges::icon(&item.name, item.kind);
-    let info = match (item.mark, item.info.is_empty()) {
-        (Some(m), true) => m.label().to_owned(),
-        (Some(m), false) if item.vpath.is_none() => format!("{} · {}", m.label(), item.info),
-        _ => item.info.clone(),
-    };
+    let info = file_list::row_info(item);
     let type_name = badges::type_name(&item.name, item.kind);
+    let openformats = file_list::openformats_kind(item);
     FileRow {
         mark: mark_index(item.mark),
         mark_tip: legend::mark_tip(item.mark).into(),
@@ -450,15 +391,14 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         name: item.name.clone().into(),
         icon: icon.into(),
         tint,
+        has_picture: false,
+        picture: Default::default(),
         can_open: is_openable(item),
+        other_way: container_window::other_way(item),
         can_view: is_viewable(item),
         is_model: is_model_item(item),
-        is_openformats: item.kind == ItemKind::Resource
-            && item.mark != Some(Mark::Removed)
-            && openrage_app::openformats::Kind::of_game_file(&item.name).is_some(),
-        can_import_openformats: item.kind == ItemKind::Resource
-            && item.mark != Some(Mark::Removed)
-            && openrage_app::openformats::Kind::of_game_file(&item.name).is_some_and(|k| k.can_import()),
+        is_openformats: openformats.is_some(),
+        can_import_openformats: openformats.is_some_and(|k| k.can_import()),
         can_edit_text: is_text_file(item),
         is_meta: is_meta_file(item),
         is_gfx: item.name.to_ascii_lowercase().ends_with(".gfx"),
@@ -469,16 +409,8 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         as_xml: false,
         as_models: false,
         plugin_actions: plugin_actions(item),
-        kind: match &item.vpath {
-            Some(_) if item.detail.is_some() => item.detail.clone().unwrap_or_default().into(),
-            Some(vpath) => browser::short_location(&browser::parent(vpath).unwrap_or_default(), 40).into(),
-            None => type_name.into(),
-        },
-        size: if item.kind.is_container() && item.size == 0 {
-            SharedString::new()
-        } else {
-            human_size(item.size).into()
-        },
+        kind: file_list::row_kind(item, type_name),
+        size: file_list::row_size(item),
         info: info.into(),
     }
 }
@@ -488,6 +420,24 @@ pub(crate) fn set_location(ui: &AppWindow, vpath: &str) {
     ui.set_address(vpath.into());
     ui.set_address_editing(false);
     ui.set_crumbs(ModelRc::new(VecModel::from(crumbs(vpath))));
+}
+
+/// The arrow after a place of the address bar was clicked: lists the folders and archives in it, folders first.
+pub(crate) fn show_crumb_children(ui: &AppWindow, vpath: &str) {
+    let children = with_app(|a| {
+        let game = a.game_dir.clone()?;
+        Some(browser::containers(&game, vpath, a.keys.clone(), a.overlay))
+    });
+    let children: Vec<CrumbChild> = children
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, kind)| CrumbChild {
+            path: browser::join(vpath, &name).into(),
+            label: name.into(),
+            archive: kind != ItemKind::Dir,
+        })
+        .collect();
+    ui.set_crumb_children(ModelRc::new(VecModel::from(children)));
 }
 
 pub(crate) fn crumbs(vpath: &str) -> Vec<Crumb> {
@@ -570,32 +520,14 @@ enum Place {
 pub(crate) fn show_folder_info(ui: &AppWindow) {
     // Read before `with_app` below: it would borrow the app state twice.
     let overlay = overlay_name();
-    // A video does not go on without its picture.
-    if ui.get_preview_loading() || with_app(|a| a.video.is_some()) {
-        stop_preview_media(ui);
-    }
+    // Whatever the preview showed or was still loading goes: a picture, a model, a sound, a video.
+    with_app(|a| a.preview_generation.fetch_add(1, Ordering::SeqCst));
+    preview::reset_preview(ui);
     let info = with_app(|a| folder_info(a.listing.as_ref()?, overlay));
     let (title, path, meta, icon) =
         info.unwrap_or_else(|| (String::new(), String::new(), Meta::new(), ("folder", slint::Color::default())));
     ui.set_location_title(title.clone().into());
     set_info(ui, &title, &path, &meta, icon);
-    ui.set_preview_text(SharedString::new());
-    ui.set_has_image(false);
-    ui.set_model_mode(false);
-    ui.set_model_textures(0);
-    ui.set_preview_loading(false);
-}
-
-fn stop_preview_media(ui: &AppWindow) {
-    with_app(|a| a.preview_generation.fetch_add(1, Ordering::SeqCst));
-    ui.set_preview_loading(false);
-    stop_sound(ui);
-    ui.set_audio_mode(false);
-    ui.set_video_mode(false);
-    with_app(|a| {
-        a.sound = None;
-        a.video = None;
-    });
 }
 
 fn folder_info(l: &Listing, overlay: &str) -> Option<FolderInfo> {

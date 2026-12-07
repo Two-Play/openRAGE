@@ -65,6 +65,11 @@ use rage_core::bytes::LeRead;
 
 use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton};
 
+mod kind;
+
+use kind::is_drawable;
+pub use kind::root;
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ModelError {
@@ -96,14 +101,68 @@ const WEIGHTS: [usize; 2] = [16, 17];
 const BONES: [usize; 2] = [20, 21];
 const TEXCOORD: usize = 28;
 const COLOUR: usize = 24;
+/// Terrain: how much of its first three layers shows, the rest the fourth (see [`Mesh::layer_weights`]).
+const LAYER_MIX: usize = 25;
 /// Most bones a skeleton has.
 const MAX_BONES: usize = 4096;
 
-/// The parameters of shaders that hold the base colour, the best first:
-/// `diffusetex`, `diffusetexture`, and the first layer of the layered ones
-/// (`lyr0diffusetex`, `diffusetexture_layer0`). Other textures of a shader
-/// (normals, specular, masks) are not colours and must not stand in.
-const BASE_COLOUR: [u32; 4] = [0xC8E8_C282, 0x2D14_F172, 0x3463_94EA, 0xCE7B_968E];
+/// The parameters of shaders that hold the base colour, the best first: the
+/// tint of terrain (`tinttexture`; terrain with all four of its layers takes
+/// the first of them, see [`base_colour`]), `diffusetex`, `diffusetexture`,
+/// and the first layer of the layered ones (`lyr0diffusetex`,
+/// `diffusetexture_layer0`). Other textures of a shader (normals, specular,
+/// masks) are not colours and must not stand in.
+const BASE_COLOUR: [u32; 5] = [GROUND_COLOUR, 0xC8E8_C282, 0x2D14_F172, 0x3463_94EA, 0xCE7B_968E];
+const GROUND_COLOUR: u32 = crate::drawable::param::GROUND[2];
+/// The shader of terrain seen from some way off, and the parameter of its
+/// colours (`diffusetex2`): they lie along the first texture coordinates;
+/// its `diffusetex` is a pattern repeated over them.
+const TERRAIN_AFAR: (u32, u32) = (0x3187_3A26, 0x0DF4_7048);
+
+/// The texture a shader's base colour comes from, among those it binds.
+fn base_colour(shader: u32, bound: &[(u32, u64)]) -> Option<&(u32, u64)> {
+    let named = |wanted: &u32| bound.iter().find(|(name, _)| name == wanted);
+    // Terrain in four layers: its first layer (the tint over it is no colour of its own).
+    if terrain_atlas(bound).is_some() {
+        return named(&crate::drawable::param::TERRAIN_LAYERS[0]);
+    }
+    let afar = (shader == TERRAIN_AFAR.0).then_some(&TERRAIN_AFAR.1).and_then(named);
+    afar.or_else(|| BASE_COLOUR.iter().find_map(named))
+}
+
+/// Terrain in four layers: the picture of its layers side by side, when it
+/// binds how they mix and all four.
+fn terrain_atlas(bound: &[(u32, u64)]) -> Option<(u32, String)> {
+    use crate::drawable::param::{LOOKUP_TEX, TERRAIN_ATLAS, TERRAIN_LAYERS};
+    let key = |wanted: u32| bound.iter().find(|b| b.0 == wanted).map(|b| texture_name(b.1));
+    key(LOOKUP_TEX)?;
+    let [a, b, c, d] = TERRAIN_LAYERS.map(key);
+    let layers = [a?, b?, c?, d?];
+    Some((TERRAIN_ATLAS, crate::drawable::terrain_atlas_name(layers.each_ref().map(String::as_str))))
+}
+
+/// The parameter of terrain in four layers that says how often they repeat
+/// along the first UV set (its first value; the name is not known).
+const TERRAIN_REPEATS: u32 = 0x4344_d2cc;
+
+/// How much of each of its four layers terrain shows by a second vertex
+/// colour: red, green and blue the first three, the rest the fourth; together one.
+fn layer_weights(colour: &[u8; 4]) -> [f32; 4] {
+    let [r, g, b] = [colour[0], colour[1], colour[2]].map(|v| f32::from(v) / 255.0);
+    let w = [r, g, b, (1.0 - r - g - b).max(0.0)];
+    let total: f32 = w.iter().sum();
+    if total > 0.0 { w.map(|v| v / total) } else { [1.0, 0.0, 0.0, 0.0] }
+}
+
+/// Only terrain mixes layers by its vertex colours; other meshes' second
+/// colours mean something else and are left out.
+fn keep_layer_mix(shaders: &[Shader], meshes: &mut [Mesh]) {
+    for mesh in meshes {
+        if shaders.get(usize::from(mesh.shader)).is_none_or(|s| s.terrain().is_none()) {
+            mesh.layer_weights = Vec::new();
+        }
+    }
+}
 
 /// The name a texture of the pools goes by in a model: its key.
 pub fn texture_name(key: u64) -> String {
@@ -126,71 +185,6 @@ fn system_pointer(d: &[u8], at: usize) -> Option<usize> {
 fn vec3(d: &[u8], at: usize) -> Option<[f32; 3]> {
     let f = |o| d.u32_at(at + o).map(f32::from_bits).filter(|v: &f32| v.is_finite() && v.abs() < 1e7);
     Some([f(0)?, f(4)?, f(8)?])
-}
-
-/// Whether a drawable starts at `at`: bounds that make sense, and pointers
-/// where it has them. One inside another resource has no page counts.
-fn is_drawable(d: &[u8], at: usize, inside: bool) -> bool {
-    let check = || -> Option<bool> {
-        let (min, max) = (vec3(d, at + 48)?, vec3(d, at + 64)?);
-        let radius = f32::from_bits(d.u32_at(at + 44)?);
-        let pages = if inside { d.u64_at(at + 8)? == 0 } else { system_pointer(d, at + 8).is_some() };
-        let name = system_pointer(d, at + 168).is_some() || (inside && d.u64_at(at + 168)? == 0);
-        Some(
-            d.u64_at(at)? == 0
-                && pages
-                && name
-                && system_pointer(d, at + 16).is_some()
-                && system_pointer(d, at + 80).is_some()
-                && (0..3).all(|i| min[i] <= max[i])
-                && (0.0..1e6).contains(&radius),
-        )
-    };
-    check().unwrap_or(false)
-}
-
-/// Whether the pointers and counts of a fragment are there; `None` if the bytes end before the counts.
-fn has_fragment_fields(system: &[u8]) -> Option<bool> {
-    let optional = |at| system.u64_at(at) == Some(0) || system_pointer(system, at).is_some();
-    let counts = |at| system.u16_at(at).filter(|n| *n <= 4096);
-    Some(
-        system_pointer(system, 24).is_some()
-            && system_pointer(system, 168).is_some()
-            && [16, 32, 40].into_iter().all(optional)
-            && counts(48)? > 0
-            && counts(50).is_some()
-            && counts(52)? <= counts(54)?,
-    )
-}
-
-/// Whether the root is a drawable dictionary; `None` if the bytes end before its count.
-fn is_dictionary(system: &[u8]) -> Option<bool> {
-    let count = system.u16_at(56)?;
-    let first = || is_drawable(system, system_pointer(system, system_pointer(system, 48)?)?, true).then_some(());
-    Some(
-        count > 0
-            && [40, 42, 58].into_iter().all(|at| system.u16_at(at) == Some(count))
-            && system_pointer(system, 32).is_some()
-            && first().is_some(),
-    )
-}
-
-/// What the resource whose system part starts with these bytes is; `None`
-/// if it is no model, or if the bytes end before the drawable of a fragment
-/// or the first one of a dictionary.
-pub fn root(system: &[u8]) -> Option<Root> {
-    if system.u64_at(0)? != 0 || system_pointer(system, 8).is_none() {
-        return None;
-    }
-    if is_drawable(system, 0, false) {
-        return Some(Root::Drawable);
-    }
-    if has_fragment_fields(system)? {
-        // Other resources have pointers and small numbers there too: what
-        // tells a fragment is the drawable it points to.
-        return is_drawable(system, system_pointer(system, 24)?, true).then_some(Root::Fragment);
-    }
-    is_dictionary(system)?.then_some(Root::Dictionary)
 }
 
 /// The name of the model whose system part starts with these bytes: a
@@ -276,9 +270,28 @@ impl<'a> Reader<'a> {
         Ok((self.g(at + 24, len.ok_or_else(|| bad("a buffer of an impossible size"))?)?, stride))
     }
 
-    /// The list of the most detailed level's models and their number.
+    /// The list of the models of the wanted level of detail (the most detailed unless the reader was asked for
+    /// another, see `with_first_lod`; a level without models gives way to the next) and their number.
     fn models(&self, at: usize) -> Result<(usize, usize), ModelError> {
-        let lod = self.s(at + 80, 16)?;
+        let start = super::drawable::first_lod() as usize;
+        let mut first_error = None;
+        for lod in (start..4).chain(0..start) {
+            match self.level(at + 80 + lod * 8) {
+                Ok(found) => {
+                    super::drawable::note_lod(lod as u64);
+                    return Ok(found);
+                }
+                Err(e) => {
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        Err(first_error.unwrap_or_else(|| bad("an impossible number of models")))
+    }
+
+    /// The models listed by the level of detail whose pointer is at `at`, and their number.
+    fn level(&self, at: usize) -> Result<(usize, usize), ModelError> {
+        let lod = self.s(at, 16)?;
         let models = self.u16(lod + 8)?;
         if !(1..=MAX_MODELS).contains(&models) {
             return Err(bad("an impossible number of models"));
@@ -327,17 +340,20 @@ impl<'a> Reader<'a> {
         }
         let name = if self.sys.u64_at(at + 168) == Some(0) { fallback_name.to_owned() } else { self.name(at + 168)? };
         let bounds = |o| vec3(self.sys, at + o).ok_or_else(|| bad("bounds that are no numbers"));
-        // The most detailed level.
+        // The wanted level.
         let (list, models) = self.models(at)?;
         let skeleton = self.skeleton(at);
         let mut meshes = Vec::new();
         for m in 0..models {
             self.model(self.s(list + m * 8, 56)?, skeleton.as_ref(), &mut meshes)?;
         }
+        let shaders = self.shaders(at).unwrap_or_default();
+        self.repeat_terrain_layers(at, &shaders, &mut meshes);
+        keep_layer_mix(&shaders, &mut meshes);
         Ok(Drawable {
             name,
             meshes,
-            shaders: self.shaders(at).unwrap_or_default(),
+            shaders,
             textures: None,
             bounds_min: bounds(48)?,
             bounds_max: bounds(64)?,
@@ -350,28 +366,34 @@ impl<'a> Reader<'a> {
         let at = self.s(drawable + 24, 112).ok()?;
         let count = self.u16(at + 108).ok().filter(|n| (1..=MAX_BONES).contains(n))?;
         let list = self.s(at + 40, count * 80).ok()?;
-        let bones = (0..count)
-            .map(|i| {
-                let bone = list + i * 80;
-                let parent = self.sys.u16_at(bone + 70)? as i16;
-                let turn = vec3(self.sys, bone)?;
-                let w = f32::from_bits(self.sys.u32_at(bone + 12)?);
-                let length = turn.iter().map(|v| v * v).sum::<f32>() + w * w;
-                // Parents come first; a rotation is a unit quaternion.
-                if i32::from(parent) >= i as i32 || parent < -1 || !(0.99..1.01).contains(&length) {
-                    return None;
-                }
-                Some(Bone {
-                    name: self.name(bone + 48).ok()?,
-                    tag: self.sys.u16_at(bone + 74)?,
-                    parent,
-                    translation: vec3(self.sys, bone + 16)?,
-                    rotation: [turn[0], turn[1], turn[2], w],
-                    scale: vec3(self.sys, bone + 32)?,
-                })
-            })
-            .collect::<Option<Vec<Bone>>>()?;
+        let bones = (0..count).map(|i| self.bone(list + i * 80, i)).collect::<Option<Vec<Bone>>>()?;
         Some(Skeleton { bones })
+    }
+
+    /// Bone `i` of a skeleton, at `bone`; `None` if it does not make sense.
+    fn bone(&self, bone: usize, i: usize) -> Option<Bone> {
+        let (parent, rotation) = self.bone_parent_and_rotation(bone, i)?;
+        Some(Bone {
+            name: self.name(bone + 48).ok()?,
+            tag: self.sys.u16_at(bone + 74)?,
+            parent,
+            translation: vec3(self.sys, bone + 16)?,
+            rotation,
+            scale: vec3(self.sys, bone + 32)?,
+        })
+    }
+
+    /// The parent and rotation of bone `i`: parents come first, and a
+    /// rotation is a unit quaternion.
+    fn bone_parent_and_rotation(&self, bone: usize, i: usize) -> Option<(i16, [f32; 4])> {
+        let parent = self.sys.u16_at(bone + 70)? as i16;
+        let turn = vec3(self.sys, bone)?;
+        let w = f32::from_bits(self.sys.u32_at(bone + 12)?);
+        let length = turn.iter().map(|v| v * v).sum::<f32>() + w * w;
+        if i32::from(parent) >= i as i32 || parent < -1 || !(0.99..1.01).contains(&length) {
+            return None;
+        }
+        Some((parent, [turn[0], turn[1], turn[2], w]))
     }
 
     /// The key of the texture a shader binds to one of the parameters for
@@ -400,6 +422,52 @@ impl<'a> Reader<'a> {
         Some((0..parameters).filter_map(key).collect())
     }
 
+    /// A number a shader holds: the four values of the parameter `name`
+    /// (fewer filled for smaller ones), if it has it.
+    fn number(&self, shader: usize, name: u32) -> Option<[f32; 4]> {
+        let info = self.s(shader + 32, 8).ok()?;
+        let parameters = usize::from(self.sys[info + 4]);
+        let data = (0..parameters).find_map(|p| {
+            let at = info + 8 + p * 8;
+            (self.sys.u32_at(at)? == name).then(|| self.sys.u32_at(at + 4)).flatten()
+        })?;
+        // Numbers: the lowest two bits set, then which buffer, where in it and how large.
+        if data & 3 != 3 {
+            return None;
+        }
+        let (buffer, offset, size) = ((data >> 2 & 1) as usize, (data >> 8 & 0xfff) as usize, (data >> 20) as usize);
+        let buffers = self.s(shader + 8, 16).ok()?;
+        let values = self.s(buffers + buffer * 8, offset + size.clamp(4, 16)).ok()?;
+        let mut out = [0.0; 4];
+        for (k, value) in out.iter_mut().enumerate().take(size.clamp(4, 16) / 4) {
+            *value = f32::from_bits(self.sys.u32_at(values + offset + k * 4)?);
+        }
+        Some(out)
+    }
+
+    /// Terrain in four layers repeats them along the first UV set times a
+    /// number of its shader: the meshes get their first UV set multiplied by
+    /// it, so the layers repeat along it as it is.
+    fn repeat_terrain_layers(&self, drawable: usize, shaders: &[Shader], meshes: &mut [Mesh]) {
+        let Some(list) = self.s(drawable + 16, 64).ok().and_then(|group| self.s(group + 16, shaders.len() * 8).ok())
+        else {
+            return;
+        };
+        let repeats: Vec<Option<f32>> = (0..shaders.len())
+            .map(|i| {
+                shaders[i].terrain()?;
+                let shader = self.s(list + i * 8, 64).ok()?;
+                let [times, ..] = self.number(shader, TERRAIN_REPEATS)?;
+                (times.is_finite() && times > 0.0 && times < 4096.0).then_some(times)
+            })
+            .collect();
+        for mesh in meshes {
+            if let Some(Some(times)) = repeats.get(usize::from(mesh.shader)) {
+                mesh.uvs.iter_mut().for_each(|uv| *uv = [uv[0] * times, uv[1] * times]);
+            }
+        }
+    }
+
     /// The shaders of a drawable, by their name hashes, each with the
     /// texture of its base colour: named by its key in the texture pools
     /// (16 hexadecimal digits).
@@ -414,16 +482,19 @@ impl<'a> Reader<'a> {
             .map(|i| {
                 let shader = self.s(list + i * 8, 64)?;
                 let bound = self.bound_textures(shader).unwrap_or_default();
-                let base = BASE_COLOUR.iter().find_map(|wanted| bound.iter().find(|(name, _)| name == wanted));
+                let name_hash = self.u32(shader)?;
+                let base = base_colour(name_hash, &bound);
                 // The base colour first, under the name it has in other games.
                 let mut samplers: Vec<(u32, String)> = base
                     .map(|(_, key)| (crate::drawable::param::DIFFUSE_TEX, texture_name(*key)))
                     .into_iter()
                     .collect();
-                let others = bound.iter().filter(|b| Some(*b) != base);
+                // Only one can go by the base colour's name.
+                let others = bound.iter().filter(|b| Some(*b) != base && b.0 != crate::drawable::param::DIFFUSE_TEX);
                 samplers.extend(others.map(|(name, key)| (*name, texture_name(*key))));
+                samplers.extend(terrain_atlas(&bound));
                 let textures = base.map(|(_, key)| texture_name(*key)).into_iter().collect();
-                Ok(Shader { name_hash: self.u32(shader)?, textures, samplers })
+                Ok(Shader { name_hash, textures, samplers })
             })
             .collect()
     }
@@ -454,10 +525,22 @@ impl<'a> Reader<'a> {
         let (uvs, uvs1) = (vertex_data.coordinates(TEXCOORD), vertex_data.coordinates(TEXCOORD + 1));
         let (bone_indices, bone_weights) = vertex_data.skinning(bones);
         let shading = vertex_data.shading();
+        let layer_weights = vertex_data.layer_mix();
 
         let indices = self.indices(geometry, vertices)?;
         let normals = smooth_normals(&positions, &indices);
-        Ok(Mesh { positions, normals, uvs, uvs1, shading, indices, bone_indices, bone_weights, ..Default::default() })
+        Ok(Mesh {
+            positions,
+            normals,
+            uvs,
+            uvs1,
+            layer_weights,
+            shading,
+            indices,
+            bone_indices,
+            bone_weights,
+            ..Default::default()
+        })
     }
 }
 
@@ -596,6 +679,12 @@ impl<'a> VertexData<'a> {
 
     fn shading(&self) -> Vec<[u8; 4]> {
         self.bytes(COLOUR, 4, 28).map(|all| all.as_chunks::<4>().0.to_vec()).unwrap_or_default()
+    }
+
+    /// How much of each layer of terrain shows, by the second vertex colour.
+    fn layer_mix(&self) -> Vec<[f32; 4]> {
+        let all = self.bytes(LAYER_MIX, 4, 28).unwrap_or_default();
+        all.as_chunks::<4>().0.iter().map(layer_weights).collect()
     }
 }
 

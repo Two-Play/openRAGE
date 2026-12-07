@@ -12,6 +12,7 @@ pub mod detect;
 pub mod exe_icon;
 pub mod expr;
 pub mod extract;
+pub mod favourites;
 pub mod gta4;
 pub mod gta6;
 pub mod licenses;
@@ -20,10 +21,12 @@ pub mod metadata;
 pub mod models;
 pub mod mods;
 pub mod natives;
+pub mod net;
 pub mod obj;
 pub mod openformats;
 pub mod palette;
 pub mod paths;
+pub mod pictures;
 pub mod plugins;
 pub mod progress;
 pub mod rdr2;
@@ -32,6 +35,7 @@ pub mod setup;
 pub mod suggest;
 pub mod texttable;
 pub mod textures;
+pub mod update;
 pub mod vehicle_mods;
 pub mod world;
 pub mod xmltree;
@@ -41,7 +45,7 @@ pub mod xmltree;
 // the like working.
 pub use gta4::{cutscene as gta4_cutscene, effects as gta4_effects};
 pub use gta6::{models as gta6_models, rpf9, textures as gta6_textures, world as gta6_world};
-pub use mods::{asi, install, journal, oiv, repack};
+pub use mods::{asi, install, journal, mod_loader, oiv, repack};
 pub use rdr2::{install as rdr2_install, metaped, tint};
 
 use std::sync::Arc;
@@ -80,20 +84,48 @@ pub fn game_language_from_locale() -> Option<&'static str> {
         ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))?;
     let locale = locale.to_ascii_lowercase();
     let (lang, region) = locale.split(['.', '@']).next()?.split_once('_').unwrap_or((&locale, ""));
-    Some(match (lang, region) {
-        ("en", _) => "american",
-        ("de", _) => "german",
-        ("fr", _) => "french",
-        ("it", _) => "italian",
-        ("es", "mx") => "mexican",
-        ("es", _) => "spanish",
-        ("pt", _) => "portuguese",
-        ("pl", _) => "polish",
-        ("ru", _) => "russian",
-        ("ja", _) => "japanese",
-        ("ko", _) => "korean",
-        ("zh", "tw" | "hk") => "chinese",
-        ("zh", _) => "chinesesimp",
-        _ => return None,
-    })
+    game_language(lang, region)
+}
+
+/// GTA V text languages by locale language and region (no regions: any region).
+/// The first that fits counts, so regional variants come before their language.
+const GAME_LANGUAGES: &[(&str, &[&str], &str)] = &[
+    ("en", &[], "american"),
+    ("de", &[], "german"),
+    ("fr", &[], "french"),
+    ("it", &[], "italian"),
+    ("es", &["mx"], "mexican"),
+    ("es", &[], "spanish"),
+    ("pt", &[], "portuguese"),
+    ("pl", &[], "polish"),
+    ("ru", &[], "russian"),
+    ("ja", &[], "japanese"),
+    ("ko", &[], "korean"),
+    ("zh", &["tw", "hk"], "chinese"),
+    ("zh", &[], "chinesesimp"),
+];
+
+/// The GTA V text language of a locale's language (`de`) and region (`at`, lower case).
+fn game_language(lang: &str, region: &str) -> Option<&'static str> {
+    GAME_LANGUAGES
+        .iter()
+        .find(|(l, regions, _)| *l == lang && (regions.is_empty() || regions.contains(&region)))
+        .map(|(_, _, name)| *name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::game_language;
+
+    #[test]
+    fn locales_pick_the_game_language_regional_variants_first() {
+        assert_eq!(game_language("de", "at"), Some("german"));
+        assert_eq!(game_language("en", ""), Some("american"));
+        assert_eq!(game_language("es", "mx"), Some("mexican"));
+        assert_eq!(game_language("es", "es"), Some("spanish"));
+        assert_eq!(game_language("zh", "hk"), Some("chinese"));
+        assert_eq!(game_language("zh", "tw"), Some("chinese"));
+        assert_eq!(game_language("zh", "cn"), Some("chinesesimp"));
+        assert_eq!(game_language("nl", "nl"), None);
+    }
 }

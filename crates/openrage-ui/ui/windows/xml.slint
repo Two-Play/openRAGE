@@ -1,0 +1,766 @@
+// The XmlWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, LineEdit, ListView, Palette, TabWidget } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { InfoRow } from "../types.slint";
+import { Arrow, CopyText, HeaderCell, InfoValue, Splitter } from "../widgets.slint";
+
+export struct XmlNodeRow {
+    id: int,
+    label: string,
+    depth: int,
+    expandable: bool,
+    expanded: bool,
+    // Matches the filter (shown in bold while filtering).
+    hit: bool,
+}
+
+export struct XmlSpan {
+    text: string,
+    // 0 punctuation, 1 tag, 2 attribute, 3 value, 4 text
+    kind: int,
+}
+
+export struct CastRow {
+    kind: string,
+    name: string,
+    // Has a model and an animation to play.
+    playable: bool,
+}
+
+export struct XmlLine {
+    number: int,
+    spans: [XmlSpan],
+}
+
+// A field of a metadata structure, with what its value means.
+export struct XmlField {
+    key: string,
+    value: string,
+    // The name behind a hash, the unit, the bits of flags, … (may be empty).
+    note: string,
+    // What the value names ("model", "texture dictionary", …), or empty.
+    link: string,
+    // There is a file to open (else the name can only be searched for).
+    can-open: bool,
+}
+
+export struct XmlColumn {
+    title: string,
+}
+
+export struct XmlCell {
+    text: string,
+    note: string,
+    link: string,
+    can-open: bool,
+}
+
+// A row of the table of a list: the item's number in the list and its cells.
+export struct XmlTableRow {
+    number: int,
+    cells: [XmlCell],
+}
+
+// Metadata (.ymap, .ytyp, .ymt, …) in a readable form: a structure tree with
+// the selected node's fields, and the XML with syntax colors.
+export component XmlWindow inherits Window {
+    title: root.heading + " — OpenRAGE";
+    icon: @image-url("../logo.svg");
+    preferred-width: 1100px;
+    preferred-height: 720px;
+    min-width: 600px;
+    min-height: 360px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <string> mono-font: "monospace";
+    in property <string> heading;
+    in property <string> path;
+    in property <string> summary;
+    in-out property <int> tab;
+    in property <[XmlNodeRow]> nodes;
+    in-out property <int> selected-node: -1;
+    in property <string> node-title;
+    in property <[XmlField]> fields;
+    // A field's link: "open", "show-in-folder" or "search".
+    callback field-action(int, string);
+    // What the file describes: a title and key figures, under the header.
+    in property <string> overview-title;
+    in property <[InfoRow]> overview-facts;
+    // The selected node is a list of structures of one kind: it can be shown as a table.
+    in property <bool> table-available;
+    in-out property <bool> table-open;
+    in property <string> table-title;
+    in property <string> table-count;
+    in property <[XmlColumn]> table-columns;
+    in property <[XmlTableRow]> table-rows;
+    in-out property <int> table-sort-column: -1;
+    in-out property <bool> table-sort-descending;
+    in-out property <int> table-selected: -1;
+    in-out property <string> table-filter;
+    property <length> table-column-width: 160px;
+    property <length> table-number-width: 56px;
+    property <length> table-row-width: Theme.space-s + root.table-number-width + root.table-columns.length * root.table-column-width;
+    callback open-table();
+    callback table-sort(int);
+    callback table-filter-edited(string);
+    // Selects the item of a row in the tree.
+    callback table-select(int);
+    // A cell's link: (row, column, "open" / "show-in-folder" / "search").
+    callback table-cell-action(int, int, string);
+    in property <[XmlLine]> lines;
+    in property <string> status;
+    // Cutscenes (.cut): a tab with the cast.
+    in property <bool> is-cutscene;
+    in property <string> cutscene-summary;
+    in property <[CastRow]> cast;
+    callback play-actor(int);
+    callback play-scene();
+    // Map files (.ymap): show their objects in a 3D scene.
+    in property <bool> is-map;
+    callback show-map();
+    in-out property <string> filter;
+    property <length> tree-width: 380px;
+
+    callback toggle(int);
+    callback select(int);
+    callback filter-edited(string);
+    callback export-xml();
+    callback open-text();
+    // The file is XML text (editable as such), not converted from a binary format.
+    in property <bool> plain-text;
+    callback expand-all(bool);
+    // Context menus: copy text, act on a tree row or an XML line.
+    callback copy-text(string);
+    callback node-action(int, string);
+    callback line-action(int, string);
+    // An XML line marked by "Show in XML" (0-based), or -1.
+    in-out property <int> marked-line: -1;
+
+    // Switches to the XML tab and scrolls so that `line` (0-based) is near the top.
+    public function show-line(line: int) {
+        root.tab = 1;
+        root.marked-line = line;
+        xml-list.content-y = -max(0px, (line - 3) * 18px);
+    }
+
+    // Scrolls the tree so that `row` is near the top.
+    public function reveal-node(row: int) {
+        root.tab = 0;
+        tree-list.content-y = -max(0px, (row - 3) * Theme.row-height);
+    }
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    function span-color(kind: int) -> color {
+        if (kind == 1) { return Theme.syntax-tag; }
+        if (kind == 2) { return Theme.syntax-attribute; }
+        if (kind == 3) { return Theme.syntax-value; }
+        if (kind == 0) { return Theme.text-faint; }
+        return Theme.text;
+    }
+
+    VerticalLayout {
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: Theme.space-m;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 20px;
+                    height: 20px;
+                    source: @image-url("../icons/data.svg");
+                    colorize: Theme.success;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: root.heading;
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        overflow: elide;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: root.summary;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                    }
+                }
+                if root.is-map: Button {
+                    text: @tr("Show in 3D");
+                    icon: @image-url("../icons/map.svg");
+                    colorize-icon: true;
+                    primary: true;
+                    clicked => { root.show-map(); }
+                }
+                Button {
+                    text: root.plain-text ? @tr("Edit as text") : @tr("Open as text");
+                    icon: @image-url("../icons/text.svg");
+                    colorize-icon: true;
+                    clicked => { root.open-text(); }
+                }
+                Button {
+                    text: @tr("Export XML…");
+                    icon: @image-url("../icons/export.svg");
+                    colorize-icon: true;
+                    clicked => { root.export-xml(); }
+                }
+            }
+        }
+        // What the file describes, in a few figures.
+        if root.overview-facts.length > 0: Rectangle {
+            background: Theme.surface;
+            VerticalLayout {
+                padding-left: Theme.space-l;
+                padding-right: Theme.space-l;
+                padding-bottom: Theme.space-s;
+                spacing: 2px;
+                Text {
+                    text: root.overview-title;
+                    font-weight: 600;
+                    overflow: elide;
+                    color: Theme.text;
+                }
+                for f in root.overview-facts: HorizontalLayout {
+                    spacing: Theme.space-m;
+                    Text {
+                        width: 180px;
+                        text: f.key;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                    }
+                    InfoValue {
+                        horizontal-stretch: 1;
+                        text: f.value;
+                        font-size: Theme.font-small;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        TabWidget {
+            vertical-stretch: 1;
+            current-index <=> root.tab;
+            Tab {
+                title: @tr("Structure");
+                HorizontalLayout {
+                    // Tree
+                    VerticalLayout {
+                        width: root.tree-width;
+                        padding: Theme.space-s;
+                        spacing: Theme.space-s;
+                        HorizontalLayout {
+                            spacing: Theme.space-xs;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: @tr("Filter names and values");
+                                text <=> root.filter;
+                                edited(t) => { root.filter-edited(t); }
+                            }
+                            Button {
+                                text: @tr("Expand all");
+                                clicked => { root.expand-all(true); }
+                            }
+                            Button {
+                                text: @tr("Collapse");
+                                clicked => { root.expand-all(false); }
+                            }
+                        }
+                        tree-list := ListView {
+                            vertical-stretch: 1;
+                            for n[i] in root.nodes: Rectangle {
+                                height: Theme.row-height;
+                                border-radius: Theme.radius-s;
+                                background: i == root.selected-node ? Theme.selection : row-ta.has-hover ? Theme.hover : transparent;
+                                row-ta := TouchArea {
+                                    clicked => {
+                                        root.table-open = false;
+                                        root.select(i);
+                                    }
+                                    double-clicked => {
+                                        if (n.expandable) {
+                                            root.toggle(i);
+                                        }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-left: Theme.space-s + n.depth * 16px;
+                                    padding-right: Theme.space-s;
+                                    spacing: Theme.space-xs;
+                                    Rectangle {
+                                        width: 16px;
+                                        if n.expandable: Arrow {
+                                            direction: n.expanded ? 1 : 0;
+                                            colour: i == root.selected-node ? Theme.selection-text : Theme.text-muted;
+                                        }
+                                        TouchArea {
+                                            clicked => { root.toggle(i); }
+                                        }
+                                    }
+                                    Text {
+                                        text: n.label;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        font-weight: n.hit ? 600 : 400;
+                                        color: i == root.selected-node ? Theme.selection-text : Theme.text;
+                                    }
+                                }
+                                // Last, so it is on top: a TouchArea inside would take the right click too.
+                                ContextMenuArea {
+                                    Menu {
+                                        if n.expandable: MenuItem {
+                                            title: n.expanded ? @tr("Collapse") : @tr("Expand");
+                                            icon: @image-url("../icons/menu/chevrons.svg");
+                                            activated => { root.toggle(i); }
+                                        }
+                                        MenuItem {
+                                            title: @tr("Expand all");
+                                            icon: @image-url("../icons/menu/expand.svg");
+                                            activated => { root.expand-all(true); }
+                                        }
+                                        MenuItem {
+                                            title: @tr("Collapse all");
+                                            icon: @image-url("../icons/menu/chevrons.svg");
+                                            activated => { root.expand-all(false); }
+                                        }
+                                        MenuSeparator { }
+                                        MenuItem {
+                                            title: @tr("Copy name");
+                                            icon: @image-url("../icons/menu/copy.svg");
+                                            activated => { root.copy-text(n.label); }
+                                        }
+                                        MenuItem {
+                                            title: @tr("Copy values");
+                                            icon: @image-url("../icons/menu/copy.svg");
+                                            activated => { root.node-action(i, "copy-values"); }
+                                        }
+                                        MenuItem {
+                                            title: @tr("Copy as XML");
+                                            icon: @image-url("../icons/menu/copy.svg");
+                                            activated => { root.node-action(i, "copy-xml"); }
+                                        }
+                                        MenuItem {
+                                            title: @tr("Show in XML");
+                                            icon: @image-url("../icons/menu/text.svg");
+                                            activated => { root.node-action(i, "show-xml"); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Splitter {
+                        dragged(d) => { root.tree-width = max(200px, min(root.width - 300px, root.tree-width + d)); }
+                    }
+                    // Fields of the selected node
+                    if !root.table-open: VerticalLayout {
+                        horizontal-stretch: 1;
+                        padding: Theme.space-l;
+                        spacing: Theme.space-s;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.node-title;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            if root.table-available: Button {
+                                text: @tr("Show as table");
+                                icon: @image-url("../icons/view-list.svg");
+                                colorize-icon: true;
+                                clicked => { root.open-table(); }
+                            }
+                        }
+                        if root.fields.length == 0: Text {
+                            text: @tr("No values of its own — open it in the tree to see what it contains.");
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for f[i] in root.fields: Rectangle {
+                                height: max(Theme.row-height, value-column.preferred-height + 8px);
+                                background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                                HorizontalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    spacing: Theme.space-m;
+                                    Text {
+                                        width: 200px;
+                                        text: f.key;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                        color: Theme.text-muted;
+                                    }
+                                    value-column := VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        InfoValue {
+                                            text: f.value;
+                                            color: f.link != "" ? Theme.accent : Theme.text;
+                                        }
+                                        // What the value means, the hash behind a name, …
+                                        if f.note != "": Text {
+                                            text: f.note;
+                                            font-size: Theme.font-small;
+                                            wrap: word-wrap;
+                                            color: Theme.text-muted;
+                                        }
+                                    }
+                                    if f.link != "": Rectangle {
+                                        width: 100px;
+                                        Button {
+                                            y: (parent.height - self.height) / 2;
+                                            width: parent.width;
+                                            text: f.can-open ? @tr("Open") : @tr("Search");
+                                            icon: f.can-open ? @image-url("../icons/open.svg") : @image-url("../icons/search.svg");
+                                            colorize-icon: true;
+                                            clicked => { root.field-action(i, f.can-open ? "open" : "search"); }
+                                        }
+                                    }
+                                }
+                                ContextMenuArea {
+                                    Menu {
+                                        if f.can-open: MenuItem {
+                                            title: @tr("Open {}", f.link);
+                                            icon: @image-url("../icons/menu/open.svg");
+                                            activated => { root.field-action(i, "open"); }
+                                        }
+                                        if f.can-open: MenuItem {
+                                            title: @tr("Show in folder");
+                                            icon: @image-url("../icons/menu/folder.svg");
+                                            activated => { root.field-action(i, "show-in-folder"); }
+                                        }
+                                        if f.link != "": MenuItem {
+                                            title: @tr("Search for this name");
+                                            icon: @image-url("../icons/menu/search.svg");
+                                            activated => { root.field-action(i, "search"); }
+                                        }
+                                        if f.link != "": MenuSeparator { }
+                                        MenuItem {
+                                            title: @tr("Copy value");
+                                            icon: @image-url("../icons/menu/copy.svg");
+                                            activated => { root.copy-text(f.value); }
+                                        }
+                                        MenuItem {
+                                            title: @tr("Copy name");
+                                            icon: @image-url("../icons/menu/copy.svg");
+                                            activated => { root.copy-text(f.key); }
+                                        }
+                                        MenuItem {
+                                            title: @tr("Copy name and value");
+                                            icon: @image-url("../icons/menu/copy.svg");
+                                            activated => { root.copy-text(f.key + ": " + f.value); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    // The selected list as a table: a row per item, a column per field.
+                    if root.table-open: VerticalLayout {
+                        horizontal-stretch: 1;
+                        padding: Theme.space-l;
+                        spacing: Theme.space-s;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.table-title;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                            }
+                            Button {
+                                text: @tr("Show fields");
+                                icon: @image-url("../icons/text.svg");
+                                colorize-icon: true;
+                                clicked => { root.table-open = false; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: @tr("Filter the rows");
+                                text <=> root.table-filter;
+                                edited(t) => { root.table-filter-edited(t); }
+                            }
+                            Text {
+                                text: root.table-count;
+                                vertical-alignment: center;
+                                font-size: Theme.font-small;
+                                color: Theme.text-muted;
+                            }
+                        }
+                        // The header scrolls sideways with the rows.
+                        Rectangle {
+                            height: Theme.row-height;
+                            clip: true;
+                            HorizontalLayout {
+                                x: table-list.content-x;
+                                width: root.table-row-width;
+                                padding-left: Theme.space-s;
+                                Text {
+                                    width: root.table-number-width;
+                                    text: "#";
+                                    font-size: Theme.font-small;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    color: Theme.text-muted;
+                                }
+                                for c[ci] in root.table-columns: HeaderCell {
+                                    width: root.table-column-width;
+                                    label: c.title;
+                                    active: root.table-sort-column == ci;
+                                    descending: root.table-sort-descending;
+                                    clicked => { root.table-sort(ci); }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        table-list := ListView {
+                            vertical-stretch: 1;
+                            for r[i] in root.table-rows: Rectangle {
+                                min-width: root.table-row-width;
+                                height: Theme.row-height;
+                                background: i == root.table-selected ? Theme.selection : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                                TouchArea {
+                                    clicked => { root.table-select(i); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: Theme.space-s;
+                                    alignment: start;
+                                    Text {
+                                        width: root.table-number-width;
+                                        text: r.number;
+                                        font-size: Theme.font-small;
+                                        vertical-alignment: center;
+                                        color: i == root.table-selected ? Theme.selection-text : Theme.text-faint;
+                                    }
+                                    for c[ci] in r.cells: Rectangle {
+                                        width: root.table-column-width;
+                                        Text {
+                                            x: 0;
+                                            width: parent.width - Theme.space-s;
+                                            text: c.text;
+                                            overflow: elide;
+                                            vertical-alignment: center;
+                                            color: c.link != "" ? Theme.accent : i == root.table-selected ? Theme.selection-text : Theme.text;
+                                        }
+                                        TouchArea {
+                                            clicked => { root.table-select(i); }
+                                            double-clicked => {
+                                                if (c.can-open) {
+                                                    root.table-cell-action(i, ci, "open");
+                                                }
+                                            }
+                                        }
+                                        ContextMenuArea {
+                                            Menu {
+                                                if c.can-open: MenuItem {
+                                                    title: @tr("Open {}", c.link);
+                                                    icon: @image-url("../icons/menu/open.svg");
+                                                    activated => { root.table-cell-action(i, ci, "open"); }
+                                                }
+                                                if c.can-open: MenuItem {
+                                                    title: @tr("Show in folder");
+                                                    icon: @image-url("../icons/menu/folder.svg");
+                                                    activated => { root.table-cell-action(i, ci, "show-in-folder"); }
+                                                }
+                                                if c.link != "": MenuItem {
+                                                    title: @tr("Search for this name");
+                                                    icon: @image-url("../icons/menu/search.svg");
+                                                    activated => { root.table-cell-action(i, ci, "search"); }
+                                                }
+                                                if c.link != "": MenuSeparator { }
+                                                MenuItem {
+                                                    title: @tr("Show in the tree");
+                                                    icon: @image-url("../icons/menu/path.svg");
+                                                    activated => { root.table-select(i); }
+                                                }
+                                                MenuItem {
+                                                    title: @tr("Copy value");
+                                                    icon: @image-url("../icons/menu/copy.svg");
+                                                    activated => { root.copy-text(c.text); }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: @tr("XML");
+                xml-list := ListView {
+                    for l[i] in root.lines: Rectangle {
+                        height: 18px;
+                        background: i == root.marked-line ? Theme.accent-subtle : transparent;
+                        HorizontalLayout {
+                            spacing: Theme.space-m;
+                            Text {
+                                width: 56px;
+                                text: l.number;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                font-family: root.mono-font;
+                                font-size: 12px * Theme.text-scale;
+                                color: Theme.text-faint;
+                            }
+                            HorizontalLayout {
+                                horizontal-stretch: 1;
+                                alignment: start;
+                                for s in l.spans: Text {
+                                    text: s.text;
+                                    vertical-alignment: center;
+                                    font-family: root.mono-font;
+                                    font-size: 12px * Theme.text-scale;
+                                    color: root.span-color(s.kind);
+                                }
+                            }
+                        }
+                        ContextMenuArea {
+                            Menu {
+                                MenuItem {
+                                    title: @tr("Copy line");
+                                    icon: @image-url("../icons/menu/copy.svg");
+                                    activated => { root.line-action(i, "copy"); }
+                                }
+                                MenuItem {
+                                    title: @tr("Copy all XML");
+                                    icon: @image-url("../icons/menu/copy.svg");
+                                    activated => { root.line-action(i, "copy-all"); }
+                                }
+                                MenuSeparator { }
+                                MenuItem {
+                                    title: root.plain-text ? @tr("Edit as text") : @tr("Open as text");
+                                    icon: @image-url("../icons/menu/text.svg");
+                                    activated => { root.open-text(); }
+                                }
+                                MenuItem {
+                                    title: @tr("Export XML…");
+                                    icon: @image-url("../icons/menu/export.svg");
+                                    activated => { root.export-xml(); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: root.is-cutscene ? @tr("Cutscene") : @tr("Overview");
+                VerticalLayout {
+                    padding: Theme.space-l;
+                    spacing: Theme.space-s;
+                    HorizontalLayout {
+                        spacing: Theme.space-m;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.cutscene-summary;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            color: Theme.text-muted;
+                        }
+                        if root.is-cutscene: Button {
+                            text: @tr("Play whole cutscene");
+                            icon: @image-url("../icons/play.svg");
+                            colorize-icon: true;
+                            primary: true;
+                            clicked => { root.play-scene(); }
+                        }
+                    }
+                    ListView {
+                        vertical-stretch: 1;
+                        for a[i] in root.cast: Rectangle {
+                            height: 36px;
+                            background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                            HorizontalLayout {
+                                padding-left: Theme.space-s;
+                                padding-right: Theme.space-s;
+                                spacing: Theme.space-m;
+                                Text {
+                                    width: 90px;
+                                    text: a.kind;
+                                    vertical-alignment: center;
+                                    color: Theme.text-muted;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: a.name;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: Theme.text;
+                                }
+                                if a.playable: Rectangle {
+                                    width: 150px;
+                                    Button {
+                                        y: (parent.height - self.height) / 2;
+                                        width: parent.width;
+                                        text: @tr("Play animation");
+                                        icon: @image-url("../icons/play.svg");
+                                        colorize-icon: true;
+                                        clicked => { root.play-actor(i); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding-left: Theme.space-l;
+                padding-right: Theme.space-l;
+                height: 28px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+    }
+}

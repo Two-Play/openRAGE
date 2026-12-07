@@ -6,7 +6,7 @@ body:
     attributes:
       value: |
         Thanks for taking the time to report a bug!
-        For quick questions or help with the setup, the [Matrix room](https://matrix.to/#/#openRAGE:nope.chat) is often faster.
+        For quick questions or help with the setup, the [Fluxer community](https://fluxer.gg/qL80rPF3) is often faster.
 
         **Please do not attach game files, executables or encryption keys.** OpenRAGE takes them from your own copy of the game.
   - type: dropdown
@@ -32,7 +32,7 @@ body:
     attributes:
       label: OpenRAGE version
       description: Shown under Help → About OpenRAGE, or with `openrage --version`.
-      placeholder: "0.7.0"
+      placeholder: "0.8.0"
     validations:
       required: true
   - type: dropdown

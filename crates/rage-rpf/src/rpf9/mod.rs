@@ -46,7 +46,7 @@ use rayon::prelude::*;
 use crate::RpfError;
 use crate::rpf9::index::{NativeEntry, Storage};
 use crate::rpf9::native::NativeArchive;
-pub use crate::rpf9::native::add_names;
+pub use crate::rpf9::native::{add_names, set_name_list};
 
 const MAGIC: u32 = 0x5250_4639;
 /// Length of the header in front of the table of contents.
@@ -398,6 +398,14 @@ impl Rpf9 {
     pub fn unnamed_hash(&self, entry: &Entry) -> Option<u32> {
         let (native, e) = self.native_entry(entry)?;
         e.name_hash32.filter(|_| native.is_unnamed(e))
+    }
+
+    /// How many entries of the archive's own table have a name, and how many
+    /// there are; `None` for a recovery view, whose entries have none.
+    pub fn name_counts(&self) -> Option<(usize, usize)> {
+        let native = self.native()?;
+        let entries = &native.catalog.entries;
+        Some((entries.iter().filter(|e| !native.is_unnamed(e)).count(), entries.len()))
     }
 
     /// Where an entry's data lies in the file on disk: its byte offset and the

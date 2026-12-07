@@ -469,7 +469,7 @@ pub(crate) fn save_scene_glb(
             .and_then(|glb| std::fs::write(&path, glb).map_err(|e| e.to_string()));
         let message = match result {
             Ok(()) => format!("Exported {}", path.display()),
-            Err(e) => format!("Cannot export {stem}: {e}"),
+            Err(e) => failed(format!("Cannot export {stem}: {e}")),
         };
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(message.into()));
     });
@@ -492,7 +492,7 @@ pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>) {
             .and_then(|glb| std::fs::write(&path, glb).map_err(|e| e.to_string()));
         let msg = match result {
             Ok(()) => format!("Exported {}", path.display()),
-            Err(e) => format!("Export failed: {e}"),
+            Err(e) => failed(format!("Export failed: {e}")),
         };
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });
@@ -518,7 +518,7 @@ pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWin
             .and_then(|png| std::fs::write(&path, png).map_err(|e| e.to_string()));
         let msg = match result {
             Ok(()) => format!("Saved {}", path.display()),
-            Err(e) => format!("Saving failed: {e}"),
+            Err(e) => failed(format!("Saving failed: {e}")),
         };
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });
@@ -527,37 +527,41 @@ pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWin
 // ---------------------------------------------------------------------------
 // Animations
 
-/// Whether an item is a clip dictionary (`.ycd`; GTA IV `.wad`; GTA VI `.#cd`).
+/// Whether an item is a clip dictionary (`.ycd`; GTA IV `.wad`; GTA VI `.#cd`, and its animation
+/// dictionaries, `.#ad`).
 pub(crate) fn is_clip_dictionary(item: &Item) -> bool {
     let n = item.name.to_ascii_lowercase();
-    n.ends_with(".ycd") || n.ends_with(".#cd") || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
+    n.ends_with(".ycd") || is_gta6_clips(&n) || (n.ends_with(".wad") && item.kind == ItemKind::Resource)
 }
 
-/// Selecting a `.ycd` (or `.wad`): its clips and (found in the background) the models it fits.
+/// A GTA VI clip dictionary (`.#cd`) or animation dictionary (`.#ad`), by its lower-case name.
+pub(crate) fn is_gta6_clips(lower: &str) -> bool {
+    lower.ends_with(".#cd") || lower.ends_with(".#ad")
+}
+
+/// What kind of animation a clip dictionary holds, for its preview.
+fn clip_kind(gta6: bool, gta4: bool, profile: &suggest::Profile) -> String {
+    if gta6 {
+        "GTA VI animation".to_owned()
+    } else if gta4 {
+        "GTA IV animation".to_owned()
+    } else {
+        profile.describe()
+    }
+}
+
+/// Selecting a `.ycd` (or `.wad`, `.#cd`, `.#ad`): its clips and (found in the background) the models it fits.
 pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta) {
     match load_clip_dictionary(&vpath) {
-        Ok(dict) if vpath.to_ascii_lowercase().ends_with(".#cd") => {
-            // Bones are named by hash there, so no models are looked for.
-            info.push(kv("Clips", dict.clips.len()));
-            for c in dict.clips.iter().take(40) {
-                let animation = c.parts.first().and_then(|p| dict.animations.get(p.animation));
-                let size = animation
-                    .map_or_else(String::new, |a| format!(" · {} frames · {} tracks", a.frames, a.tracks.len()));
-                info.push(kv(&c.name, format!("{:.2} s{size}", c.duration())));
-            }
-            if dict.clips.len() > 40 {
-                info.push(note(format!("… and {} more", dict.clips.len() - 40)));
-            }
-            info.push(note("To play it on a model with a skeleton, open the model and search for this file there."));
-            set_meta(ui, &info);
-        }
         Ok(dict) => {
             let profile = suggest::Profile::new(&vpath, &dict);
             info.push(kv("Clips", dict.clips.len()));
             info.push(kv("Animations", dict.animations.len()));
-            // The kinds are told apart by GTA V's bone tags.
+            // The kinds are told apart by GTA V's bone tags. GTA VI names bones by hash:
+            // its fitting models are the skeletons that have the bones the animations move.
+            let gta6 = is_gta6_clips(&vpath.to_ascii_lowercase());
             let gta4 = with_app(|a| a.game_dir.as_deref().is_some_and(is_gta4_dir));
-            info.push(kv("Kind", if gta4 { "GTA IV animation".to_owned() } else { profile.describe() }));
+            info.push(kv("Kind", clip_kind(gta6, gta4, &profile)));
             let names: Vec<&str> = dict.clips.iter().take(12).map(|c| c.name.as_str()).collect();
             let more = if dict.clips.len() > 12 { ", …" } else { "" };
             info.push(kv("Clips", format!("{}{more}", names.join(", "))));
@@ -577,7 +581,11 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
             };
             let weak = ui.as_weak();
             std::thread::spawn(move || {
-                let models = suggest_models(&game_dir, keys, &profile);
+                let models = if gta6 {
+                    openrage_app::gta6_models::animation_models(&game_dir, &vpath, &dict)
+                } else {
+                    suggest_models(&game_dir, keys, &profile)
+                };
                 let _ = weak.upgrade_in_event_loop(move |ui| {
                     // Another file may have been selected meanwhile.
                     if !with_app(|a| a.suggest_ycd == vpath) {
@@ -600,10 +608,18 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
                     );
                     ui.set_suggestions(ModelRc::new(VecModel::from(rows)));
                     ui.set_suggest_pending(false);
-                    with_app(|a| {
+                    let first = models.first().cloned();
+                    let open = with_app(|a| {
                         a.suggestions = models;
                         a.suggest_pending = false;
+                        std::mem::take(&mut a.play_when_ready)
                     });
+                    // The file was double-clicked while the models were looked for.
+                    match first {
+                        Some(model) if open => open_model_with_animation(&ui, model, vpath),
+                        None if open => clip_dictionary_without_model(&ui),
+                        _ => {}
+                    }
                 });
             });
         }
@@ -611,6 +627,23 @@ pub(crate) fn show_clip_dictionary(ui: &AppWindow, vpath: String, mut info: Meta
             info.push(kv("Error", format!("{e:#}")));
             set_meta(ui, &info);
         }
+    }
+}
+
+/// Says in the status bar why double-clicking the selected clip dictionary
+/// opens nothing: it cannot be read, or no model fits it.
+pub(crate) fn clip_dictionary_without_model(ui: &AppWindow) {
+    let selected = with_app(|a| {
+        let l = a.listing.as_ref()?;
+        Some(browser::join(&l.vpath, &l.items[a.selected?].name))
+    });
+    let Some(vpath) = selected else { return };
+    let name = vpath.rsplit('/').next().unwrap_or(&vpath);
+    match load_clip_dictionary(&vpath) {
+        Ok(_) => {
+            show_error(ui, format!("No model to play {name} on was found (the search index may still be building)."))
+        }
+        Err(e) => show_error(ui, format!("Cannot open {name}: {e:#}")),
     }
 }
 

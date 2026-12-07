@@ -338,26 +338,36 @@ pub fn candidate_path(text: &str) -> Option<String> {
         return None;
     }
     let slashes = text.replace('\\', "/");
-    let path = if let Some((mount, path)) = slashes.split_once(":/") {
-        if mount.len() < 2 || !mount.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-            return None;
-        }
-        path
-    } else {
-        &slashes
-    };
-    if path.is_empty()
+    let path = without_mount(&slashes)?;
+    if is_unsafe_path(path) {
+        return None;
+    }
+    (path.contains('/') || has_supported_extension(path)).then(|| path.to_owned())
+}
+
+/// `relative/path` of a `mount:/relative/path`; `None` for a bad mount name.
+fn without_mount(slashes: &str) -> Option<&str> {
+    let Some((mount, path)) = slashes.split_once(":/") else { return Some(slashes) };
+    if mount.len() < 2 || !mount.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return None;
+    }
+    Some(path)
+}
+
+/// Absolute paths, traversal, empty parts, format placeholders and invalid
+/// Windows filename characters.
+fn is_unsafe_path(path: &str) -> bool {
+    path.is_empty()
         || path.starts_with('/')
         || path.bytes().any(|b| !b.is_ascii_graphic() && b != b' ' || b"<>\"|:*?%{}".contains(&b))
         || path.split('/').any(|part| part.is_empty() || part == "." || part == "..")
-    {
-        return None;
-    }
-    let supported_extension = path.rsplit_once('.').is_some_and(|(_, extension)| {
+}
+
+fn has_supported_extension(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, extension)| {
         let extension = extension.to_ascii_lowercase();
         extension_type(&extension).is_some() || matches!(extension.as_str(), "bk2" | "awc")
-    });
-    (path.contains('/') || supported_extension).then(|| path.to_owned())
+    })
 }
 
 #[cfg(test)]

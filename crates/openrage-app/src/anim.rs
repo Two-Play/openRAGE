@@ -6,7 +6,7 @@ use rage_formats::math::{self, Mat4};
 
 use crate::expr::Local;
 
-/// Reads a clip dictionary (`.ycd`, GTA V or RDR2; GTA IV `.wad`; GTA VI `.#cd`) or a cutscene's
+/// Reads a clip dictionary (`.ycd`, GTA V or RDR2; GTA IV `.wad`; GTA VI `.#cd` and `.#ad`) or a cutscene's
 /// animation (`.cut`, its sections joined), mods included.
 pub fn load_clips(
     game_dir: &std::path::Path,
@@ -15,22 +15,92 @@ pub fn load_clips(
 ) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
     use rage_rpf::vfs::Node;
     match rage_mods::resolve(game_dir, vpath, keys)?.0 {
-        Node::ArchiveFile(rpf, id) if vpath.to_ascii_lowercase().ends_with(".cut") => {
-            crate::cutscene::animation(&rpf, id)
-        }
-        Node::ArchiveFile(rpf, id) => Ok(rage_formats::clip::parse_ycd(&rpf.read_resource(id)?)?),
-        Node::Gta4File(archive, id) => Ok(rage_formats::wad::parse_wad(&archive.read_resource(id)?)?),
-        Node::Rpf8File(rpf, i) => {
-            let entry =
-                rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
-            Ok(rage_formats::clip::parse_ycd(&rpf.read_resource(entry)?)?)
-        }
-        Node::Rpf9File(rpf, i) => {
-            let (system, graphics) = crate::rpf9::resource(&rpf, i)?;
-            Ok(rage_formats::clip6::parse(&rage_resource::Resource { version: 0, system, graphics })?)
-        }
+        Node::ArchiveFile(rpf, id) => rpf7_clips(&rpf, id, vpath),
+        Node::Gta4File(archive, id) => gta4_clips(&archive, id),
+        Node::Rpf8File(rpf, i) => rpf8_clips(&rpf, i),
+        Node::Rpf9File(rpf, i) => rpf9_clips(&rpf, i, vpath),
         _ => anyhow::bail!("{vpath} is not a file inside an archive"),
     }
+}
+
+/// Whether a file is a GTA VI motion dictionary (`.#pm`).
+pub fn is_motion_dictionary(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".#pm")
+}
+
+/// The motions of a GTA VI motion dictionary (`.#pm`) in an archive.
+pub fn rpf9_motions(rpf: &rage_rpf::Rpf9, i: usize) -> anyhow::Result<rage_formats::motion6::MotionDictionary> {
+    let (system, graphics) = crate::rpf9::resource(rpf, i)?;
+    Ok(rage_formats::motion6::parse(&rage_resource::Resource { version: 0, system, graphics })?)
+}
+
+/// Reads a GTA VI motion dictionary (`.#pm`).
+pub fn load_motions(
+    game_dir: &std::path::Path,
+    vpath: &str,
+) -> anyhow::Result<rage_formats::motion6::MotionDictionary> {
+    match rage_mods::resolve(game_dir, vpath, None)?.0 {
+        rage_rpf::vfs::Node::Rpf9File(rpf, i) => rpf9_motions(&rpf, i),
+        _ => anyhow::bail!("{vpath} is not a file inside a GTA VI archive"),
+    }
+}
+
+/// A `.ycd` of GTA V, or a cutscene's animation (`.cut`).
+fn rpf7_clips(
+    rpf: &rage_rpf::Rpf7,
+    id: rage_rpf::EntryId,
+    vpath: &str,
+) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
+    if vpath.to_ascii_lowercase().ends_with(".cut") {
+        return crate::cutscene::animation(rpf, id);
+    }
+    Ok(rage_formats::clip::parse_ycd(&rpf.read_resource(id)?)?)
+}
+
+/// A `.wad` of GTA IV.
+fn gta4_clips(
+    archive: &rage_rpf::Gta4Archive,
+    id: rage_rpf::Gta4EntryId,
+) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
+    Ok(rage_formats::wad::parse_wad(&archive.read_resource(id)?)?)
+}
+
+/// A `.ycd` of RDR2.
+fn rpf8_clips(rpf: &rage_rpf::Rpf8, i: usize) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
+    let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
+    Ok(rage_formats::clip::parse_ycd(&rpf.read_resource(entry)?)?)
+}
+
+/// A `.#cd` of GTA VI, or an animation dictionary (`.#ad`) with each animation as a clip.
+fn rpf9_clips(rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
+    let (system, graphics) = crate::rpf9::resource(rpf, i)?;
+    let res = rage_resource::Resource { version: 0, system, graphics };
+    if vpath.to_ascii_lowercase().ends_with(".#ad") {
+        return Ok(rage_formats::clip6::parse_animations(&res)?);
+    }
+    rpf9_clip_dictionary(rpf, &res)
+}
+
+/// Parses a GTA VI clip dictionary of an archive. A cutscene's plays
+/// animations of animation dictionaries (`.#ad`) beside it, which the archive
+/// has by the hash of their name only.
+pub fn rpf9_clip_dictionary(
+    rpf: &rage_rpf::Rpf9,
+    res: &rage_resource::Resource,
+) -> anyhow::Result<rage_formats::clip::ClipDictionary> {
+    let wanted = rage_formats::clip6::outside_dictionaries(res)?;
+    let mut outside = Vec::new();
+    if !wanted.is_empty() {
+        let entries = rpf.entries()?;
+        // In the order the clip dictionary names them.
+        for hash in &wanted {
+            let found = entries.iter().position(|e| rpf.unnamed_hash(e) == Some(*hash));
+            if let Some((system, graphics)) = found.and_then(|i| crate::rpf9::resource(rpf, i).ok()) {
+                outside.push(rage_resource::Resource { version: 0, system, graphics });
+            }
+        }
+    }
+    Ok(rage_formats::clip6::parse_with(res, &outside)?)
 }
 
 /// GTA IV's twist and roll helpers (`Char_L_ForeTwist`, `L_ArmRoll`, …) are

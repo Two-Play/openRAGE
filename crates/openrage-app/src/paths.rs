@@ -15,10 +15,28 @@ pub fn cache_dir() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join("openrage"))
 }
 
+/// Where the explorer keeps its log: `<state dir>/openrage/logs` on Linux
+/// (`~/.local/state`), `<cache dir>/openrage/logs` where the system has no
+/// state folder (Windows, macOS).
+pub fn log_dir() -> Option<PathBuf> {
+    Some(dirs::state_dir().or_else(dirs::cache_dir)?.join("openrage").join("logs"))
+}
+
+/// The explorer's log file (`openrage.log` in [`log_dir`]).
+pub fn log_file() -> Option<PathBuf> {
+    Some(log_dir()?.join("openrage.log"))
+}
+
 /// Where a key blob downloaded from CodeWalker is kept
 /// (`<config dir>/openrage/magic.dat`).
 pub fn downloaded_magic() -> Option<PathBuf> {
     Some(config_dir()?.join("magic.dat"))
+}
+
+/// Where the GTA VI name list offered for download is kept
+/// (`<config dir>/openrage/rpf9-names.txt`).
+pub fn downloaded_gta6_names() -> Option<PathBuf> {
+    Some(config_dir()?.join("rpf9-names.txt"))
 }
 
 /// The GTA V key cache (`<config dir>/openrage/gtav.keys`).

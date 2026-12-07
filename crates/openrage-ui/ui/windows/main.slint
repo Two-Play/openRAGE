@@ -1,0 +1,4173 @@
+// The AppWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, TabWidget, TextEdit } from "std-widgets.slint";
+import { Theme, Icons } from "../theme.slint";
+import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
+import { Arrow, AxisGizmo, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, ModelControls, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+
+export struct TreeRow {
+    name: string,
+    path: string,
+    depth: int,
+    expandable: bool,
+    expanded: bool,
+    icon: string,
+    tint: color,
+    // An archive: offers "Duplicate to mods folder".
+    archive: bool,
+}
+
+// A third-party crate in the About dialog.
+export struct DepRow {
+    name: string,
+    version: string,
+    license: string,
+}
+
+export struct Crumb {
+    label: string,
+    path: string,
+}
+
+// A folder or an archive in a place of the address bar, offered by the arrow after it.
+export struct CrumbChild {
+    label: string,
+    path: string,
+    archive: bool,
+}
+
+// The arrow between two parts of the address bar: click lists the folders and archives in the place before it.
+component CrumbArrow inherits Rectangle {
+    // The place before the arrow.
+    in property <string> path;
+    in property <string> label;
+    in property <[CrumbChild]> children;
+    callback requested(string);
+    callback navigate(string);
+    width: 18px;
+    border-radius: Theme.radius-s;
+    background: arrow-area.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Folders in {}", root.label);
+    accessible-action-default => { root.open(); }
+    function open() {
+        root.requested(root.path);
+        arrow-menu.show({ x: 0, y: root.height });
+    }
+    Text {
+        text: "›";
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: arrow-area.has-hover ? Theme.text : Theme.text-faint;
+    }
+    arrow-menu := ContextMenuArea {
+        arrow-area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open(); }
+        }
+        Menu {
+            if root.children.length == 0: MenuItem {
+                title: @tr("No folders");
+                enabled: false;
+            }
+            for child in root.children: MenuItem {
+                title: child.label;
+                icon: child.archive ? @image-url("../icons/menu/archive.svg") : @image-url("../icons/menu/folder.svg");
+                activated => { root.navigate(child.path); }
+            }
+        }
+    }
+}
+
+// An installed plugin on the settings page.
+// A plugin tool in the Tools menu.
+export struct ToolMenuRow {
+    title: string,
+    plugin: string,
+}
+
+// The favourites of a folder beneath a top folder, a submenu of its submenu; `title` is its path from there.
+export struct FavouriteSubgroup {
+    title: string,
+    items: [FavouriteRow],
+}
+
+// The favourites of one top folder, a submenu of the Favourites menu, with the folders beneath it.
+export struct FavouriteGroup {
+    title: string,
+    items: [FavouriteRow],
+    subgroups: [FavouriteSubgroup],
+}
+
+// A line of the file list: the heading of group `header` (-1: none) or row `row`.
+export struct ListLine {
+    header: int,
+    row: int,
+}
+
+// A line of the icon view: the heading of group `header` (-1: none) or `count` tiles from row `start`.
+export struct TileLine {
+    header: int,
+    start: int,
+    count: int,
+    // How many headings stand above this line (the others are lines of tiles).
+    headers-before: int,
+}
+
+// A group of the file list (View → Group by).
+export struct FileGroup {
+    title: string,
+    count: int,
+    collapsed: bool,
+}
+
+export struct FileRow {
+    // Mod status: 0 none, 1 added/new, 2 changed, 3 contains mods, 4 removed.
+    mark: int,
+    dim: bool,
+    name: string,
+    icon: string,
+    tint: color,
+    kind: string,
+    size: string,
+    info: string,
+    // Tooltips: what the mark stripe, the Type cell and the Info cell say (empty: none).
+    mark-tip: string,
+    kind-tip: string,
+    info-tip: string,
+    // The file's own picture in place of the type's icon (a program's icon), if it has one.
+    has-picture: bool,
+    picture: image,
+    // Double-click navigates into it (folder, archive, texture dictionary, search hit).
+    can-open: bool,
+    // A texture dictionary or audio container: the context menu offers the other way to open it than a
+    // double-click's: 1 showing what it holds in the file list, 2 its own window.
+    other-way: int,
+    // Has a 3D or image view (model, texture).
+    can-view: bool,
+    is-model: bool,
+    // A GTA V model or texture dictionary: exportable as OpenIV openFormats text.
+    is-openformats: bool,
+    // … and openFormats files can be imported onto it (not drawable dictionaries).
+    can-import-openformats: bool,
+    // A text file (opens in the text editor).
+    can-edit-text: bool,
+    // Binary metadata (.ymap, .ytyp, .ymt, …) shown as XML.
+    is-meta: bool,
+    // Text table (.gxt2, .nametable) edited as text.
+    is-table: bool,
+    // Scaleform movie (.gfx): exportable as .swf.
+    is-gfx: bool,
+    // Context-menu entries added by plugins.
+    plugin-actions: [string],
+    // A game file not yet in the overlay folder: offers "Duplicate to mods folder".
+    can-duplicate: bool,
+    // Part of a selection of several rows (Ctrl+click, Shift+click, Ctrl+A).
+    marked: bool,
+    // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
+    as-textures: bool,
+    as-xml: bool,
+    as-models: bool,
+}
+
+// A vertical divider for toolbars: fills the row's height (layouts override
+// `y`), with a 20px line centered in it.
+component VSeparator inherits Rectangle {
+    width: 1px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 1px;
+        height: min(20px, parent.height);
+        background: Theme.border;
+    }
+}
+
+component TreeItem inherits Rectangle {
+    in property <TreeRow> item;
+    in property <bool> selected;
+    // Archives can be duplicated to the overlay folder (the game has one that takes whole files).
+    in property <bool> duplicable;
+    in property <bool> can-edit;
+    in property <string> overlay-folder: "mods";
+    // The favourite folders used last, offered in the context menu.
+    in property <[string]> favourite-recent;
+    callback toggle();
+    callback activate();
+    callback action(string);
+    height: Theme.row-height;
+    border-radius: Theme.radius-s;
+    background: selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: item.name;
+    area := TouchArea {
+        clicked => { root.activate(); }
+        double-clicked => { root.toggle(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-xs + item.depth * 14px;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-xs;
+        Rectangle {
+            width: 16px;
+            if item.expandable: Arrow {
+                direction: item.expanded ? 1 : 0;
+                colour: selected ? Theme.selection-text : Theme.text-muted;
+            }
+            TouchArea {
+                clicked => { root.toggle(); }
+            }
+        }
+        FormatIcon {
+            y: (parent.height - self.height) / 2;
+            name: item.icon;
+            // On the filled selection the type color would clash with the accent.
+            tint: selected ? Theme.selection-text : item.tint;
+        }
+        Text {
+            text: item.name;
+            vertical-alignment: center;
+            overflow: elide;
+            color: selected ? Theme.selection-text : Theme.text;
+        }
+    }
+    // Last, so it is on top: a TouchArea inside would take the right click too.
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Open");
+                icon: @image-url("../icons/menu/open.svg");
+                activated => { root.activate(); }
+            }
+            if item.expandable: MenuItem {
+                title: item.expanded ? @tr("Collapse") : @tr("Expand");
+                icon: @image-url("../icons/menu/chevrons.svg");
+                activated => { root.toggle(); }
+            }
+            MenuItem {
+                title: @tr("Extract…");
+                icon: @image-url("../icons/menu/extract.svg");
+                activated => { root.action("extract"); }
+            }
+            if item.archive && root.duplicable: MenuItem {
+                title: @tr("Duplicate to {} folder", root.overlay-folder);
+                icon: @image-url("../icons/menu/copy.svg");
+                enabled: root.can-edit;
+                activated => { root.action("duplicate"); }
+            }
+            MenuSeparator { }
+Menu {
+                title: @tr("Add to favourites");
+                icon: @image-url("../icons/menu/star.svg");
+                MenuItem {
+                    title: @tr("Favourites");
+                    icon: @image-url("../icons/menu/star.svg");
+                    activated => { root.action("favourite"); }
+                }
+                for folder in root.favourite-recent: MenuItem {
+                    title: folder;
+                    icon: @image-url("../icons/menu/folder.svg");
+                    activated => { root.action("favourite:" + folder); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Choose folder…");
+                    icon: @image-url("../icons/menu/new-folder.svg");
+                    activated => { root.action("favourite-pick"); }
+                }
+            }
+            MenuItem {
+                title: @tr("Copy path");
+                icon: @image-url("../icons/menu/copy.svg");
+                activated => { root.action("copy-path"); }
+            }
+        }
+    }
+}
+
+// The heading of a group of files: click folds the group away or shows it again.
+component GroupHeader inherits Rectangle {
+    in property <FileGroup> group;
+    callback toggle();
+    height: Theme.row-height;
+    accessible-role: button;
+    accessible-label: group.collapsed ? @tr("{} ({}), folded", group.title, group.count) : @tr("{} ({})", group.title, group.count);
+    accessible-action-default => { root.toggle(); }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggle(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        Text {
+            text: group.title + " (" + group.count + ")";
+            vertical-alignment: center;
+            font-weight: 600;
+            color: area.has-hover ? Theme.text : Theme.accent;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+        }
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            source: group.collapsed ? @image-url("../icons/chevron-right.svg") : @image-url("../icons/chevron-down.svg");
+            colorize: area.has-hover ? Theme.text : Theme.text-muted;
+        }
+    }
+}
+
+component FileItem inherits Rectangle {
+    in property <FileRow> item;
+    // Search results show a location column instead of the type column.
+    in property <bool> wide-kind;
+    // Column widths, set by dragging the header's dividers.
+    in property <length> kind-width: 110px;
+    in property <length> size-width: 72px;
+    in property <length> info-width: 96px;
+    in property <bool> selected;
+    in property <bool> focused;
+    in property <bool> odd;
+    // Context of the current folder, for the context menu.
+    in property <bool> archive-mode;
+    in property <bool> texture-mode;
+    in property <bool> history-mode;
+    in property <bool> can-edit;
+    in property <string> overlay-folder: "mods";
+    // The favourite folders used last, offered in the context menu.
+    in property <[string]> favourite-recent;
+    // Icon view: the size of the icon (0: a row of the list).
+    in property <length> tile-icon: 0px;
+    // The selection of several rows this row may be part of, and what "Extract as" offers for it.
+    in property <int> marked-count;
+    in property <bool> marked-textures;
+    in property <bool> marked-xml;
+    in property <bool> marked-models;
+    property <bool> multi: item.marked && root.marked-count > 1;
+    property <bool> offer-textures: root.multi ? root.marked-textures : item.as-textures;
+    property <bool> offer-xml: root.multi ? root.marked-xml : item.as-xml;
+    property <bool> offer-models: root.multi ? root.marked-models : item.as-models;
+    // How the click in progress started: 0 plain, 1 with Ctrl (adds the row), 2 with Shift (a range).
+    property <int> click-mode;
+    callback select();
+    // Adds the row to the selection (`true`: everything from the last clicked row up to it).
+    callback mark(bool);
+    callback open();
+    callback action(string);
+    height: Theme.row-height;
+    opacity: item.dim ? 0.55 : 1.0;
+    border-radius: root.tile-icon > 0px ? Theme.radius : 0px;
+    clip: root.tile-icon > 0px;
+    property <color> fg: selected && focused ? Theme.selection-text : Theme.text;
+    background: selected ? (focused ? Theme.selection : Theme.accent-subtle) : area.has-hover ? Theme.hover : odd ? Theme.stripe : transparent;
+    accessible-role: list-item;
+    accessible-label: item.name + ", " + item.kind;
+    accessible-item-selected: root.selected;
+
+    area := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                root.click-mode = e.modifiers.control ? 1 : e.modifiers.shift ? 2 : 0;
+            }
+        }
+        clicked => {
+            if (root.click-mode == 0) {
+                root.select();
+            } else {
+                root.mark(root.click-mode == 2);
+            }
+        }
+        double-clicked => { root.open(); }
+    }
+    // Mod status stripe (added/new green, changed orange, has mods blue, removed red).
+    Rectangle {
+        x: 0;
+        width: 3px;
+        background: Theme.mark-color(item.mark);
+    }
+    // A wider area for the stripe's tooltip.
+    if item.mark-tip != "": Rectangle {
+        x: 0;
+        width: 8px;
+        Tooltip {
+            text: @markdown("\{item.mark-tip}");
+        }
+    }
+    if root.tile-icon > 0px: VerticalLayout {
+        padding: Theme.space-xs;
+        spacing: Theme.space-xs;
+        alignment: start;
+        HorizontalLayout {
+            alignment: center;
+            FormatIcon {
+                width: root.tile-icon;
+                height: root.tile-icon;
+                name: item.icon;
+                tint: selected && focused ? Theme.selection-text : item.tint;
+                has-picture: item.has-picture;
+                picture: item.picture;
+                container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
+                Tooltip {
+                    text: @markdown("\{item.name + " · " + item.kind}");
+                }
+            }
+        }
+        // At most two lines, so long names never push the size into the next tile.
+        Rectangle {
+            height: min(name.preferred-height, Theme.font-body * 2.8);
+            clip: true;
+            name := Text {
+                y: 0;
+                width: 100%;
+                text: item.name;
+                horizontal-alignment: center;
+                vertical-alignment: top;
+                wrap: char-wrap;
+                overflow: elide;
+                color: root.fg;
+            }
+        }
+        Text {
+            height: Theme.font-small * 1.5;
+            text: item.size != "" ? item.size : item.kind;
+            horizontal-alignment: center;
+            font-size: Theme.font-small;
+            overflow: elide;
+            color: selected && focused ? Theme.selection-text : Theme.text-muted;
+        }
+    }
+    if root.tile-icon == 0px: HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        FormatIcon {
+            y: (parent.height - self.height) / 2;
+            name: item.icon;
+            tint: selected && focused ? Theme.selection-text : item.tint;
+            has-picture: item.has-picture;
+            picture: item.picture;
+            container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
+            Tooltip {
+                text: @markdown("\{item.can-open && !Icons.folder(item.icon) && item.icon != "archive" ? @tr("Contains files — double-click to open") : item.kind}");
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 80px;
+            preferred-width: 100px;
+            max-width: 100000px;
+            spacing: Theme.space-xs;
+            Text {
+                horizontal-stretch: 1;
+                text: item.name;
+                vertical-alignment: center;
+                overflow: elide;
+                color: root.fg;
+            }
+        }
+        Rectangle {
+            // Type column, or the location column for search results.
+            width: root.kind-width;
+            Text {
+                width: 100%;
+                text: item.kind;
+                vertical-alignment: center;
+                overflow: elide;
+                color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            }
+            if item.kind-tip != "": Tooltip {
+                text: @markdown("\{item.kind-tip}");
+            }
+        }
+        Text {
+            width: root.size-width;
+            text: item.size;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            color: root.fg;
+        }
+        Rectangle {
+            width: root.info-width;
+            Text {
+                width: 100%;
+                text: item.info;
+                vertical-alignment: center;
+                overflow: elide;
+                color: selected && focused ? Theme.selection-text : Theme.text-muted;
+            }
+            if item.info-tip != "": Tooltip {
+                text: @markdown("\{item.info-tip}");
+            }
+        }
+    }
+    // Last, so it is on top: a TouchArea inside would take the right click too.
+    ContextMenuArea {
+        Menu {
+            if item.can-open: MenuItem {
+                title: @tr("Open");
+                icon: @image-url("../icons/menu/open.svg");
+                activated => { root.action("open"); }
+            }
+            if item.other-way > 0: MenuItem {
+                title: item.other-way == 1 ? @tr("Show the contents in the file list") : @tr("Open in its own window");
+                icon: item.other-way == 1 ? @image-url("../icons/menu/folder.svg") : @image-url("../icons/menu/expand.svg");
+                activated => { root.action("open-other"); }
+            }
+            if item.can-view: MenuItem {
+                title: @tr("Open in viewer");
+                icon: @image-url("../icons/menu/expand.svg");
+                activated => { root.action("view"); }
+            }
+            if item.can-edit-text: MenuItem {
+                title: @tr("Open in text editor");
+                icon: @image-url("../icons/menu/text.svg");
+                activated => { root.action("edit"); }
+            }
+            if item.is-meta: MenuItem {
+                title: @tr("Show as XML");
+                icon: @image-url("../icons/menu/text.svg");
+                activated => { root.action("xml-view"); }
+            }
+            if item.is-gfx: MenuItem {
+                title: @tr("Export as SWF…");
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("swf"); }
+            }
+            if item.is-table: MenuItem {
+                title: @tr("Export as text…");
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("text-export"); }
+            }
+            if item.is-meta: MenuItem {
+                title: @tr("Export XML…");
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("xml"); }
+            }
+            if item.plugin-actions.length > 0: MenuSeparator {}
+            for title[i] in item.plugin-actions: MenuItem {
+                title: title;
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("plugin:" + i); }
+            }
+            if !root.history-mode && item.kind == "Bink video": MenuItem {
+                title: @tr("Open player");
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("play"); }
+            }
+            if !root.history-mode && item.kind != "Folder": MenuItem {
+                title: @tr("Open with system app (read-only copy)");
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("system"); }
+            }
+            if !root.history-mode: MenuItem {
+                title: root.multi ? @tr("Extract {} selected…", root.marked-count) : @tr("Extract…");
+                icon: @image-url("../icons/menu/extract.svg");
+                activated => { root.action("extract"); }
+            }
+            if !root.history-mode && (root.offer-textures || root.offer-xml || root.offer-models): Menu {
+                title: root.multi ? @tr("Extract {} selected as", root.marked-count) : @tr("Extract as");
+                if root.offer-textures: MenuItem {
+                    title: @tr("Textures as PNG…");
+                    icon: @image-url("../icons/menu/image.svg");
+                    activated => { root.action("extract-as:png"); }
+                }
+                if root.offer-textures: MenuItem {
+                    title: @tr("Textures as DDS…");
+                    icon: @image-url("../icons/menu/image.svg");
+                    activated => { root.action("extract-as:dds"); }
+                }
+                if root.offer-xml: MenuItem {
+                    title: @tr("Metadata as XML…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    activated => { root.action("extract-as:xml"); }
+                }
+                if root.offer-models: MenuItem {
+                    title: @tr("Models as glTF…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    activated => { root.action("extract-as:glb"); }
+                }
+                if root.offer-textures && root.offer-xml: MenuItem {
+                    title: @tr("Everything that can be converted…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    activated => { root.action("extract-as:all"); }
+                }
+            }
+            if item.is-model: MenuItem {
+                title: @tr("Export glTF…");
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("gltf"); }
+            }
+            if item.is-openformats: MenuItem {
+                title: @tr("Export openFormats…");
+                icon: @image-url("../icons/menu/export.svg");
+                activated => { root.action("openformats-export"); }
+            }
+            if root.texture-mode: MenuItem {
+                title: @tr("Save PNG…");
+                icon: @image-url("../icons/menu/image.svg");
+                activated => { root.action("png"); }
+            }
+            if root.archive-mode || root.texture-mode: MenuSeparator { }
+            if root.archive-mode || root.texture-mode: MenuItem {
+                title: @tr("Replace…");
+                icon: @image-url("../icons/menu/replace.svg");
+                enabled: root.can-edit;
+                activated => { root.action("replace"); }
+            }
+            if root.archive-mode && item.can-import-openformats: MenuItem {
+                title: @tr("Import openFormats…");
+                icon: @image-url("../icons/menu/replace.svg");
+                enabled: root.can-edit;
+                activated => { root.action("openformats-import"); }
+            }
+            if root.archive-mode: MenuItem {
+                title: @tr("Rename…");
+                icon: @image-url("../icons/menu/rename.svg");
+                enabled: root.can-edit;
+                activated => { root.action("rename"); }
+            }
+            if root.archive-mode || root.texture-mode: MenuItem {
+                title: root.texture-mode ? @tr("Remove") : @tr("Delete");
+                icon: @image-url("../icons/menu/trash.svg");
+                enabled: root.can-edit;
+                activated => { root.action("delete"); }
+            }
+            if root.history-mode: MenuItem {
+                title: @tr("Uninstall package");
+                icon: @image-url("../icons/menu/trash.svg");
+                enabled: root.can-edit;
+                activated => { root.action("uninstall"); }
+            }
+            if item.can-duplicate && !root.archive-mode: MenuSeparator { }
+            if item.can-duplicate: MenuItem {
+                title: @tr("Duplicate to {} folder", root.overlay-folder);
+                icon: @image-url("../icons/menu/copy.svg");
+                enabled: root.can-edit;
+                activated => { root.action("duplicate"); }
+            }
+            MenuSeparator { }
+            if root.wide-kind: MenuItem {
+                title: @tr("Show in folder");
+                icon: @image-url("../icons/menu/folder.svg");
+                activated => { root.action("show-in-folder"); }
+            }
+            if !root.history-mode: MenuItem {
+                title: @tr("Search for this name");
+                icon: @image-url("../icons/menu/search.svg");
+                activated => { root.action("search-name"); }
+            }
+            MenuSeparator { }
+if !root.history-mode: Menu {
+                title: @tr("Add to favourites");
+                icon: @image-url("../icons/menu/star.svg");
+                MenuItem {
+                    title: @tr("Favourites");
+                    icon: @image-url("../icons/menu/star.svg");
+                    activated => { root.action("favourite"); }
+                }
+                for folder in root.favourite-recent: MenuItem {
+                    title: folder;
+                    icon: @image-url("../icons/menu/folder.svg");
+                    activated => { root.action("favourite:" + folder); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Choose folder…");
+                    icon: @image-url("../icons/menu/new-folder.svg");
+                    activated => { root.action("favourite-pick"); }
+                }
+            }
+            MenuItem {
+                title: @tr("Copy name");
+                icon: @image-url("../icons/menu/copy.svg");
+                activated => { root.action("copy-name"); }
+            }
+            MenuItem {
+                title: @tr("Copy path");
+                icon: @image-url("../icons/menu/copy.svg");
+                activated => { root.action("copy-path"); }
+            }
+            if !root.history-mode: MenuItem {
+                title: @tr("Copy hash");
+                icon: @image-url("../icons/menu/copy.svg");
+                activated => { root.action("copy-hash"); }
+            }
+        }
+    }
+}
+
+// Tinted bar above the file list explaining the current context and its actions.
+component ContextBar inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    background: Theme.accent-subtle;
+    border-radius: Theme.radius;
+    HorizontalLayout {
+        padding: Theme.space-s;
+        padding-left: Theme.space-m;
+        spacing: Theme.space-s;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-weight: 600;
+                overflow: elide;
+                color: Theme.text;
+            }
+            if root.description != "": Text {
+                text: root.description;
+                font-size: Theme.font-small;
+                overflow: elide;
+                color: Theme.text-muted;
+            }
+        }
+        @children
+    }
+}
+
+// Modal dialog: dims the window, closes with Escape (when closable).
+// One place the drop dialog can copy to: what it is, its path, and a note (files replaced, or why not).
+component DropTarget inherits VerticalLayout {
+    in property <string> label;
+    in property <string> path;
+    in property <string> note;
+    in property <bool> ok;
+    spacing: Theme.space-xs;
+    Text {
+        text: root.label;
+        font-weight: 600;
+        color: root.ok ? Theme.text : Theme.text-muted;
+    }
+    Text {
+        text: root.path;
+        overflow: elide;
+        color: root.ok ? Theme.text : Theme.text-faint;
+    }
+    if root.note != "": Text {
+        text: root.note;
+        wrap: word-wrap;
+        color: root.ok ? Theme.warning : Theme.text-faint;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: root.window-title;
+    icon: @image-url("../logo.svg");
+    preferred-width: 1440px;
+    preferred-height: 900px;
+    min-width: 900px;
+    min-height: 520px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in property <string> window-title: "OpenRAGE";
+    // Resolved at startup; Slint does not map the generic "monospace" family everywhere.
+    in property <string> mono-font: "monospace";
+    // 0 = follow the system, 1 = light, 2 = dark.
+    in-out property <int> theme-mode;
+
+    // Navigation
+    in-out property <string> address;
+    in property <[Crumb]> crumbs;
+    // The folders and archives in the place whose arrow in the address bar was clicked last.
+    in property <[CrumbChild]> crumb-children;
+    callback crumb-children-requested(string);
+    in-out property <bool> address-editing;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <bool> can-up;
+    in property <string> location-title;
+
+    // Tree
+    in property <[TreeRow]> tree;
+    in property <int> tree-selected: -1;
+
+    // File list
+    in property <[FileRow]> files;
+    // The file list as lines (headings of groups and rows), for the list and for the icon view.
+    in property <[ListLine]> list-lines;
+    in property <[TileLine]> tile-lines;
+    in property <[FileGroup]> file-groups;
+    // View → Group by (saved as `group_by`): 0 none, 1 file type, 2 category.
+    in property <int> group-by;
+    callback group-by-chosen(int);
+    callback group-toggled(int);
+    // Folds every group away (true) or shows them all.
+    callback groups-fold(bool);
+    // The icon view is now this many tiles wide.
+    callback tile-layout(int);
+    // The line of the list / of the icon view that shows a row.
+    callback list-line-of(int) -> int;
+    callback tile-line-of(int) -> int;
+    // Favourites: all of the open game, those without a group, and the groups.
+    in property <[FavouriteRow]> favourites;
+    in property <[FavouriteRow]> favourites-top;
+    in property <[FavouriteGroup]> favourite-groups;
+    // Opens the window that manages the favourites.
+    callback favourites-requested();
+    callback favourite-add();
+    callback favourite-import();
+    callback favourite-open(int);
+    callback favourite-remove(int);
+    // Moves a favourite one place up (-1) or down (1).
+    callback favourite-move(int, int);
+    // A favourite's new name and group.
+    callback favourite-edited(int, string, string);
+    // The favourite folders used last (context menu) and all of them as a tree under the top (folder dialog).
+    in property <[string]> favourite-recent;
+    in property <[FavouriteNode]> favourite-folders;
+    // Add to favourites → Choose folder…: the place to save and the folder it goes to.
+    in-out property <bool> favourite-pick-visible;
+    in property <string> favourite-pick-place;
+    in-out property <string> favourite-pick-folder;
+    callback favourite-pick-accepted(string);
+    // What the status bar says about the selection ("Selected: 2, 1.4 MB"), empty for none.
+    in property <string> selection-summary;
+    in property <int> file-selected: -1;
+    in property <int> sort-column: 0;
+    in property <bool> sort-descending: false;
+    in property <int> total-count;
+    in-out property <string> filter;
+
+    // Search
+    in property <bool> search-mode;
+    in property <bool> show-language: true;
+    in property <bool> mods-available;
+    in-out property <bool> mods-overlay;
+    in property <string> search-summary;
+    in property <[string]> languages;
+    in-out property <int> language-index;
+    in property <string> index-status;
+    in property <bool> index-running;
+    // The last update was stopped before its end.
+    in property <bool> index-stopped;
+    // 0 to 1; negative if not known.
+    in property <float> index-progress: -1;
+    callback index-stop();
+    callback index-resume();
+
+    // Info + preview
+    in property <string> info-title;
+    in property <string> info-path;
+    in property <[InfoRow]> info-rows;
+    in property <string> info-icon: "folder";
+    in property <color> info-tint: #b8902a;
+    in property <string> preview-text;
+    in property <image> preview-image;
+    in property <bool> has-image;
+    // Model preview: drag to orbit, wheel to zoom.
+    in property <bool> model-mode;
+    in property <[GizmoAxis]> gizmo;
+    // Models suggested for the selected clip dictionary.
+    in property <[ClipRow]> suggestions;
+    in property <string> suggest-title;
+    // A background search for suggestions (e.g. models for an animation) is running.
+    in property <bool> suggest-pending;
+    // Icon of the rows: "model" for suggested models, "audio" for a container's sounds.
+    in property <string> suggest-icon: "model";
+    // An audio data file (.rel): its entries as a list to search, and the picked entry's content.
+    in property <bool> audio-data-mode;
+    in property <[ClipRow]> audio-data-rows;
+    in property <string> audio-data-title;
+    in property <int> audio-data-selected: -1;
+    in property <string> audio-data-detail;
+    in-out property <string> audio-data-query;
+    // Sound preview: waveform in the preview area, player controls above it.
+    in property <bool> audio-mode;
+    // The audio controls play a video (audio-mode is set too).
+    in property <bool> video-mode;
+    // The preview image is a texture or picture (not a waveform), so it can open in the viewer.
+    in property <bool> image-viewable;
+    in property <bool> audio-playing;
+    in property <float> audio-position;
+    in property <string> audio-time;
+    in property <bool> audio-mode-folder;
+    in property <bool> audio-has-prev;
+    in property <bool> audio-has-next;
+    in-out property <bool> audio-play-all;
+    out property <length> preview-area-width;
+    out property <length> preview-area-height;
+    in property <bool> texture-mode;
+    // Editing archives (written into the mods folder)
+    in property <bool> archive-mode;
+    // Edit mode (like OpenIV): changes are only possible after unlocking.
+    in-out property <bool> edit-mode;
+    /// The folder changes go to: `mods`, or `update` for GTA IV.
+    in property <string> overlay-folder: "mods";
+    /// Changes go into the game's own files (GTA IV, when chosen).
+    in property <bool> write-in-game;
+    /// GTA IV: the unlock dialog offers writing into the game's own files.
+    in property <bool> can-write-in-game;
+    callback write-target-changed(bool);
+    in-out property <bool> unlock-visible;
+    // The current archive or folder comes from the mods folder.
+    in property <bool> in-mods;
+    in property <bool> entry-selected;
+    in property <bool> can-undo;
+    in property <string> undo-label;
+    // OpenIV package dialog
+    in-out property <bool> oiv-visible;
+    in property <string> oiv-title;
+    in property <string> oiv-subtitle;
+    in property <string> oiv-description;
+    in property <string> oiv-changes;
+    in property <string> oiv-problems;
+    in property <bool> oiv-can-install;
+    in property <bool> oiv-running;
+    // Journal / history view
+    in property <bool> history-mode;
+    in property <string> history-group;
+    // Text prompt (rename, new folder)
+    in-out property <bool> prompt-visible;
+    in property <string> prompt-title;
+    in-out property <string> prompt-value;
+    in property <bool> texture-selected;
+    in property <bool> preview-loading;
+    // Progress of the preview's load: 0..1, or below 0 when unknown; and the current step.
+    in property <float> preview-progress: -1;
+    in property <string> preview-progress-text;
+    in-out property <bool> shortcuts-visible;
+    // Legend dialog (Help → Legend…): marks, Info words, icons and file types.
+    // About dialog: version, licence notice, credits (NOTICE.md sections:
+    // key = title, value = text) and the third-party crates.
+    in-out property <bool> about-visible;
+    in property <string> about-version;
+    in property <string> about-notice;
+    in property <[InfoRow]> about-credits;
+    in property <[DepRow]> about-deps;
+    in property <string> about-deps-summary;
+    in-out property <int> about-selected: -1;
+    in property <string> about-text;
+    in-out property <string> about-filter;
+    in-out property <int> about-tab;
+    // History opens in its own window (else in the file list).
+    in-out property <bool> history-in-window: true;
+    // Texture dictionaries and audio containers open in a window of their own (else as a list).
+    in-out property <bool> own-windows: true;
+    callback own-windows-changed(bool);
+
+    // Status / background task
+    in property <string> status;
+    // The last error shown; the status is highlighted while it still says that.
+    in property <string> status-error;
+    property <bool> status-is-error: root.status != "" && root.status == root.status-error;
+    in property <bool> busy;
+    // The running task stops when asked (extraction, plugin runs); others finish.
+    in property <bool> cancellable;
+    in property <bool> can-extract;
+
+    // Setup overlay
+    in-out property <bool> setup-visible;
+    in-out property <string> setup-game-dir;
+    in-out property <string> setup-magic-path;
+    in property <[string]> setup-detected;
+    in property <string> setup-log;
+    in property <bool> setup-running;
+    in property <bool> setup-can-cancel;
+    // Other games are set up: leaving the setup goes back to their list.
+    in property <bool> setup-has-games;
+
+    callback navigate(string);
+    callback go-back();
+    callback go-forward();
+    callback go-up();
+    callback tree-toggle(int);
+    callback tree-activate(int);
+    callback tree-action(int, string);
+    callback file-select(int);
+    // Ctrl+click (false) or Shift+click (true) on a row: selects several rows.
+    callback file-mark(int, bool);
+    callback mark-all();
+    // How many rows are selected together (0: only the one in `file-selected`), and whether
+    // "Extract as" has textures / metadata among them.
+    in property <int> marked-count;
+    in property <bool> marked-textures;
+    in property <bool> marked-xml;
+    in property <bool> marked-models;
+    // "Extract as": `png`, `dds`, `xml` or `all`.
+    callback extract-as(string);
+    callback file-open(int);
+    callback row-action(int, string);
+    callback sort-by(int);
+    callback filter-edited(string);
+    callback search(string);
+    callback overlay-toggled(bool);
+    callback show-changes();
+    callback language-picked(int);
+    callback extract-selected();
+    callback save-png();
+    callback model-orbit(length, length);
+    callback model-zoom(float);
+    callback model-axis(int);
+    callback suggestion-open(int);
+    callback audio-data-search(string);
+    callback audio-data-pick(int);
+    callback model-resized();
+    callback export-gltf();
+    // The game's whole map can be shown (GTA VI, GTA V, GTA IV).
+    in property <bool> has-world-map;
+    callback open-world-map();
+    callback open-player();
+    callback audio-toggle();
+    callback audio-stop();
+    callback audio-seek(float);
+    callback audio-step(int);
+    callback audio-skip(float);
+    callback audio-save-wav();
+    callback open-viewer();
+    /// GTA IV: textures inside the selected model (.wdr); 0 hides the button.
+    in property <int> model-textures;
+    callback open-model-textures();
+    callback archive-import();
+    callback archive-replace();
+    callback archive-rename();
+    callback archive-new-folder();
+    callback archive-delete();
+    callback files-dropped(data-transfer);
+    // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
+    in-out property <bool> drop-visible;
+    in property <string> drop-title;
+    in property <string> drop-names;
+    in property <string> drop-here-path;
+    in property <string> drop-here-note;
+    in property <bool> drop-here-ok;
+    in property <string> drop-mods-path;
+    in property <string> drop-mods-note;
+    in property <bool> drop-mods-ok;
+    callback drop-copy(bool);
+    // The folder tree offers "Duplicate to mods folder" on archives.
+    in property <bool> tree-duplicate;
+    callback undo();
+    callback install-oiv();
+    // Shows the game folder in the system's file manager.
+    callback open-game-folder();
+    callback oiv-confirm();
+    callback show-history();
+    callback uninstall-group();
+    callback prompt-accepted(string);
+    callback texture-replace();
+    // Import a natives.json for script disassembly.
+    callback load-natives();
+    callback legend-open();
+    // Help → Open log / Show log folder.
+    callback open-log();
+    callback open-log-folder();
+    // Settings: how much is logged (index into log-levels).
+    in property <[string]> log-levels;
+    in-out property <int> log-level-index;
+    callback log-level-changed(int);
+    callback about-open();
+    callback about-filter-edited(string);
+    callback about-select(int);
+    // "gpl", "agpl" or "notice": shows that text in the licences tab.
+    callback about-show(string);
+    callback about-open-source();
+    // Opens the Fluxer community in the browser.
+    callback join-community();
+    callback texture-add();
+    callback texture-remove();
+    callback cancel-task();
+    callback open-setup();
+    callback setup-browse-game();
+    callback setup-game-dir-edited();
+    callback setup-browse-magic();
+    callback setup-download-magic();
+    /// The question before downloading CodeWalker's key blob is shown.
+    in-out property <bool> setup-magic-ask;
+    /// The game needs a key blob and none was given: once downloaded, the setup goes on with it.
+    in-out property <bool> setup-magic-needed;
+    callback setup-pick-detected(string);
+    /// The detected install that matches the game directory ("" if none).
+    in-out property <string> setup-detected-value;
+    callback setup-run();
+    callback setup-leave();
+    callback theme-changed(int);
+    // Accent color (View → Accent color): mode 0 style, 1 orange, 2 custom color.
+    callback accent-chosen(int, color);
+    pure callback color-hex(color) -> string;
+    // Transparent when the text is not a color.
+    pure callback parse-hex(string) -> color;
+    in-out property <string> accent-hex;
+    // Games set up so far and the chooser shown at start or from File → Switch game….
+    in property <[GameRow]> games;
+    in-out property <bool> game-chooser-visible;
+    in-out property <bool> game-chooser-can-cancel;
+    in-out property <bool> game-remember;
+    // No default game: ask at every start.
+    in property <bool> ask-game: true;
+    callback game-chosen(int, bool);
+    callback ask-game-changed(bool);
+    // Plugins on the settings page.
+    in property <[PluginRow]> plugins;
+    // Tools of the enabled plugins (Tools menu).
+    in property <[ToolMenuRow]> plugin-tools;
+    callback open-tool(int);
+    // ASI mods (GTA V only): Mods → ASI mods… opens their window.
+    in property <bool> asi-available;
+    callback open-asi-window();
+    // A hint above the file list when an ASI loader is there but Proton does
+    // not load it (empty: hidden), with the fix and a way to dismiss it.
+    in property <string> asi-hint;
+    callback asi-hint-fix();
+    callback asi-hint-dismiss();
+    // A mods folder the game does not load: what is missing, and the offer to download it.
+    in property <string> mod-loader-hint;
+    in property <bool> mod-loader-busy;
+    callback mod-loader-install();
+    callback mod-loader-dismiss();
+    // A new version: the notice above the file list (empty text: hidden).
+    // update-state: 0 on offer, 1 downloading, 2 installed (restart to use it).
+    in property <string> update-text;
+    in property <bool> update-can-install;
+    in property <int> update-state;
+    callback update-install();
+    callback update-restart();
+    callback update-open-page();
+    callback update-dismiss();
+    // Settings → Behaviour: the check at start, pre-releases, checking now.
+    in-out property <bool> update-check: true;
+    in-out property <bool> update-prereleases;
+    in property <string> update-version;
+    in property <string> update-status;
+    callback update-check-changed(bool);
+    callback update-prereleases-changed(bool);
+    callback update-check-now();
+    in property <string> plugin-folder;
+    // Settings tab: 0 appearance, 1 game, 2 behaviour, 3 plugins.
+    in-out property <int> settings-tab;
+    // File list view (View menu, saved as `file_view`): 0 list, 1 icons, 2 large icons.
+    in-out property <int> view-mode;
+    callback view-mode-changed(int);
+    // Text size (View → Text size, saved as `text_size`).
+    callback text-scale-chosen(float);
+    // The file icons (View menu, saved as `icon_style`): colourful or line drawings.
+    callback icon-style-chosen(bool);
+    // The search has a window of its own; the filter field is folded into a button until used.
+    // The query of the search results on show ("" when the list is not a search).
+    in property <string> search-shown;
+    // Opens the search window, searching for the text right away unless it is empty.
+    callback search-requested(string);
+    in-out property <bool> filter-open;
+    property <int> filter-focus-tick;
+    // Icon view: tile and icon size, and how many tiles fit in a line.
+    property <length> tile-icon: round((root.view-mode == 2 ? 72px : 40px) * Theme.text-scale / 1px) * 1px;
+    property <length> tile-width: round((root.view-mode == 2 ? 136px : 100px) * Theme.text-scale / 1px) * 1px;
+    // A whole number of pixels: with a fraction (148.9px) the ListView's scroll position never settles at some
+    // offsets, and Slint reports "long callback/instantiation chain detected".
+    property <length> tile-height: round((root.tile-icon + Theme.font-body * 2.8 + Theme.font-small * 1.5 + 6 * Theme.space-xs) / 1px) * 1px;
+    out property <int> per-line: root.view-mode == 0 ? 1 : max(1, floor((list-box.width - 16px) / root.tile-width));
+    property <length> line-height: root.view-mode == 0 ? Theme.row-height : root.tile-height;
+    changed per-line => { root.tile-layout(root.per-line); }
+    callback plugin-toggled(string, bool);
+    callback open-plugin-folder();
+    callback reload-plugins();
+    callback pick-plugin-package();
+    callback uninstall-plugin(string);
+    // Plugin package (.orp) waiting for the user's go-ahead.
+    in-out property <bool> plugin-pkg-visible;
+    in property <string> plugin-pkg-title;
+    in property <string> plugin-pkg-subtitle;
+    in property <string> plugin-pkg-details;
+    callback plugin-pkg-confirm();
+    // The configured game for the settings page: short name and folder.
+    in property <string> settings-game;
+    in property <string> settings-game-dir;
+    callback edit-mode-changed(bool);
+    callback history-window-changed(bool);
+    // Whether a game archive is copied once before it is changed in place.
+    in-out property <bool> keep-originals: true;
+    callback keep-originals-changed(bool);
+    // GTA VI: the list of paths tried as names of archive entries.
+    in property <string> gta6-names-text;
+    in property <bool> gta6-names-set;
+    in property <string> gta6-names-notice;
+    in property <bool> gta6-names-busy;
+    callback gta6-names-choose();
+    callback gta6-names-remove();
+    callback gta6-names-download();
+    // Asked once, when a GTA VI game is first opened: download the name list?
+    in-out property <bool> gta6-names-ask;
+    callback gta6-names-answer(bool);
+    // Linux: open the window on X11 instead of Wayland, where files dropped from other applications arrive.
+    in property <bool> x11-offered;
+    in-out property <bool> x11-for-drops;
+    callback x11-for-drops-changed(bool);
+    callback quit();
+
+    preview-area-width: preview-area.width;
+    preview-area-height: preview-area.height;
+    changed preview-area-width => { root.model-resized(); }
+    changed preview-area-height => { root.model-resized(); }
+    changed theme-mode => { root.apply-theme(); }
+    changed edit-mode => { root.edit-mode-changed(root.edit-mode); }
+    init => { root.apply-theme(); }
+
+    property <length> tree-width: 260px;
+    // File list columns (the name column takes the rest); resizable in the header.
+    out property <length> col-kind-width: 110px;
+    property <length> col-location-width: 320px;
+    property <length> col-size-width: 72px;
+    property <length> col-info-width: 96px;
+    property <length> preview-width: 460px;
+    // The info and preview pane on the right can be hidden (View → Preview pane, F9).
+    in-out property <bool> preview-visible: true;
+    callback preview-visible-changed(bool);
+    public function toggle-preview() {
+        root.preview-visible = !root.preview-visible;
+        root.preview-visible-changed(root.preview-visible);
+    }
+    property <bool> has-selection: root.file-selected >= 0;
+    property <bool> can-view: (root.model-mode || (root.has-image && root.image-viewable)) && !root.audio-mode;
+    property <bool> can-edit: root.edit-mode && !root.busy && !root.textures-locked;
+    // The open texture list belongs to a particle dictionary and cannot be changed.
+    in property <bool> textures-locked;
+    // The open texture list is a Red Dead Redemption 2 dictionary (read-only).
+    /// Game whose read-only textures are shown ("" for particle textures).
+    in property <string> textures-game;
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    function toggle-edit-mode() {
+        if (root.edit-mode) {
+            root.edit-mode = false;
+        } else {
+            root.unlock-visible = true;
+        }
+    }
+
+    public function open-game-chooser(can-cancel: bool) {
+        root.game-chooser-can-cancel = can-cancel;
+        root.game-remember = false;
+        root.game-chooser-visible = true;
+    }
+
+    // Opens the settings window on a tab (0 appearance, 1 game, 2 behaviour, 3 plugins).
+    callback settings-requested(int);
+
+    public function open-settings() {
+        root.settings-requested(root.settings-tab);
+    }
+
+    public function open-settings-at(tab: int) {
+        root.settings-tab = tab;
+        root.settings-requested(tab);
+    }
+
+    public function set-theme(mode: int) {
+        root.theme-mode = mode;
+        root.theme-changed(mode);
+    }
+
+    public function select-row(i: int) {
+        root.file-select(i);
+        root.reveal-row(i);
+    }
+
+    // Scrolls the file list just enough to show row `i`.
+    function reveal-row(i: int) {
+        if (i < 0) {
+            return;
+        }
+        if (root.view-mode != 0) {
+            root.reveal-tile(i);
+            return;
+        }
+        // One row of context stays visible above and below the selection.
+        let n = root.list-line-of(i);
+        if (max(0, n - 1) * Theme.row-height < -list.content-y) {
+            list.content-y = -max(0, n - 1) * Theme.row-height;
+        } else if ((n + 2) * Theme.row-height > list.visible-height - list.content-y) {
+            list.content-y = min(0, list.visible-height - min(n + 2, root.list-lines.length) * Theme.row-height);
+        }
+    }
+
+    // The same for the icon view: scrolls to the line of tile `i`.
+    function reveal-tile(i: int) {
+        let line = root.tile-line-of(i);
+        if (line < 0 || line >= root.tile-lines.length) {
+            return;
+        }
+        // Headings are as high as a row of the list, the other lines as high as a tile.
+        let headers = root.tile-lines[line].headers-before;
+        let top = headers * Theme.row-height + (line - headers) * root.tile-height;
+        if (top < -grid.content-y) {
+            grid.content-y = -top;
+        } else if (top + root.tile-height > grid.visible-height - grid.content-y) {
+            grid.content-y = min(0, grid.visible-height - top - root.tile-height);
+        }
+    }
+
+    public function set-view(mode: int) {
+        root.view-mode = mode;
+        root.view-mode-changed(mode);
+        root.reveal-row(root.file-selected);
+    }
+
+    public function open-search() {
+        root.search-requested("");
+    }
+
+    public function open-filter() {
+        root.filter-open = true;
+        root.filter-focus-tick += 1;
+    }
+
+    // The × of the filter field and Escape in it: shows the whole list again and folds.
+    public function close-filter() {
+        root.filter = "";
+        root.filter-edited("");
+        root.filter-open = false;
+    }
+
+    // Selections made by the app (opening a path, Back, sorting, …) are kept in view too.
+    changed file-selected => {
+        root.reveal-row(root.file-selected);
+    }
+
+    function move-selection(delta: int) {
+        if (root.files.length > 0) {
+            root.select-row(root.file-selected < 0 ? 0 : max(0, min(root.files.length - 1, root.file-selected + delta)));
+        }
+    }
+
+    function delete-selected() {
+        if (!root.can-edit) {
+            return;
+        }
+        if (root.archive-mode && root.entry-selected) {
+            root.archive-delete();
+        } else if (root.texture-mode && root.texture-selected) {
+            root.texture-remove();
+        }
+    }
+
+    function replace-selected() {
+        if (!root.can-edit) {
+            return;
+        }
+        if (root.archive-mode && root.entry-selected) {
+            root.archive-replace();
+        } else if (root.texture-mode && root.texture-selected) {
+            root.texture-replace();
+        }
+    }
+
+    MenuBar {
+        Menu {
+            title: @tr("File");
+            MenuItem {
+                title: @tr("Install package (.oiv)…");
+                icon: @image-url("../icons/menu/package.svg");
+                shortcut: @keys(Control + O);
+                enabled: !root.busy;
+                activated => { root.install-oiv(); }
+            }
+            MenuItem {
+                title: @tr("Extract…");
+                icon: @image-url("../icons/menu/extract.svg");
+                shortcut: @keys(Control + E);
+                enabled: root.can-extract && !root.busy;
+                activated => { root.extract-selected(); }
+            }
+            Menu {
+                title: @tr("Extract as");
+                MenuItem {
+                    title: @tr("Textures as PNG…");
+                    icon: @image-url("../icons/menu/image.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("png"); }
+                }
+                MenuItem {
+                    title: @tr("Textures as DDS…");
+                    icon: @image-url("../icons/menu/image.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("dds"); }
+                }
+                MenuItem {
+                    title: @tr("Metadata as XML…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("xml"); }
+                }
+                MenuItem {
+                    title: @tr("Models as glTF…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("glb"); }
+                }
+                MenuItem {
+                    title: @tr("Everything that can be converted…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("all"); }
+                }
+            }
+            MenuItem {
+                title: @tr("Export glTF…");
+                icon: @image-url("../icons/menu/export.svg");
+                enabled: root.model-mode && !root.busy;
+                activated => { root.export-gltf(); }
+            }
+            MenuItem {
+                title: @tr("Save PNG…");
+                icon: @image-url("../icons/menu/image.svg");
+                enabled: root.texture-mode && !root.busy;
+                activated => { root.save-png(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open game folder in file manager");
+                activated => { root.open-game-folder(); }
+            }
+            MenuItem {
+                title: @tr("Switch game…");
+                enabled: root.games.length > 0;
+                activated => { root.open-game-chooser(true); }
+            }
+            MenuItem {
+                title: @tr("Settings…");
+                icon: @image-url("../icons/menu/settings.svg");
+                shortcut: @keys(Control + ",");
+                activated => { root.open-settings(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Quit");
+                shortcut: @keys(Control + Q);
+                activated => { root.quit(); }
+            }
+        }
+        Menu {
+            title: @tr("Edit");
+            MenuItem {
+                title: root.edit-mode ? @tr("Lock editing") : @tr("Unlock editing…");
+                icon: root.edit-mode ? @image-url("../icons/menu/lock.svg") : @image-url("../icons/menu/unlock.svg");
+                activated => { root.toggle-edit-mode(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: root.can-undo ? @tr("Undo: {}", root.undo-label) : @tr("Undo");
+                icon: @image-url("../icons/menu/undo.svg");
+                shortcut: @keys(Control + Z);
+                enabled: root.can-undo && root.can-edit;
+                activated => { root.undo(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
+                icon: @image-url("../icons/menu/import.svg");
+                enabled: (root.archive-mode || root.texture-mode) && root.can-edit;
+                activated => {
+                    if (root.texture-mode) {
+                        root.texture-add();
+                    } else {
+                        root.archive-import();
+                    }
+                }
+            }
+            MenuItem {
+                title: @tr("Replace…");
+                icon: @image-url("../icons/menu/replace.svg");
+                enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                activated => { root.replace-selected(); }
+            }
+            MenuItem {
+                title: @tr("Rename…");
+                icon: @image-url("../icons/menu/rename.svg");
+                shortcut: @keys(F2);
+                enabled: root.archive-mode && root.entry-selected && root.can-edit;
+                activated => { root.archive-rename(); }
+            }
+            MenuItem {
+                title: @tr("New folder…");
+                icon: @image-url("../icons/menu/new-folder.svg");
+                shortcut: @keys(Control + Shift + N);
+                enabled: root.archive-mode && root.can-edit;
+                activated => { root.archive-new-folder(); }
+            }
+            MenuItem {
+                title: root.texture-mode ? @tr("Remove texture") : @tr("Delete");
+                icon: @image-url("../icons/menu/trash.svg");
+                enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                activated => { root.delete-selected(); }
+            }
+        }
+        Menu {
+            title: @tr("View");
+            MenuItem {
+                title: @tr("Open in viewer");
+                icon: @image-url("../icons/menu/expand.svg");
+                shortcut: @keys(Control + Return);
+                enabled: root.can-view;
+                activated => { root.open-viewer(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Show mods overlay");
+                icon: root.mods-overlay ? @image-url("../icons/menu/check.svg") : @image-url("");
+                enabled: root.mods-available;
+                activated => {
+                    root.mods-overlay = !root.mods-overlay;
+                    root.overlay-toggled(root.mods-overlay);
+                }
+            }
+            MenuItem {
+                title: @tr("All mod changes");
+                enabled: root.mods-available;
+                activated => { root.show-changes(); }
+            }
+            MenuItem {
+                title: @tr("History in its own window");
+                icon: root.history-in-window ? @image-url("../icons/menu/check.svg") : @image-url("");
+                activated => {
+                    root.history-in-window = !root.history-in-window;
+                    root.history-window-changed(root.history-in-window);
+                }
+            }
+            MenuItem {
+                title: @tr("History");
+                icon: @image-url("../icons/menu/history.svg");
+                shortcut: @keys(Control + H);
+                activated => { root.show-history(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("List");
+                icon: root.view-mode == 0 ? @image-url("../icons/menu/check.svg") : @image-url("../icons/menu/view-list.svg");
+                shortcut: @keys(Control + "1");
+                activated => { root.set-view(0); }
+            }
+            MenuItem {
+                title: @tr("Icons");
+                icon: root.view-mode == 1 ? @image-url("../icons/menu/check.svg") : @image-url("../icons/menu/view-grid.svg");
+                shortcut: @keys(Control + "2");
+                activated => { root.set-view(1); }
+            }
+            MenuItem {
+                title: @tr("Large icons");
+                icon: root.view-mode == 2 ? @image-url("../icons/menu/check.svg") : @image-url("../icons/menu/view-large.svg");
+                shortcut: @keys(Control + "3");
+                activated => { root.set-view(2); }
+            }
+            MenuItem {
+                title: @tr("Preview pane");
+                icon: root.preview-visible ? @image-url("../icons/menu/check.svg") : @image-url("");
+                shortcut: @keys(F9);
+                activated => { root.toggle-preview(); }
+            }
+            Menu {
+                title: @tr("Group by");
+                MenuItem {
+                    title: @tr("File type");
+                    icon: root.group-by == 1 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.group-by-chosen(1); }
+                }
+                MenuItem {
+                    title: @tr("Category");
+                    icon: root.group-by == 2 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.group-by-chosen(2); }
+                }
+                MenuItem {
+                    title: @tr("Nothing");
+                    icon: root.group-by == 0 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.group-by-chosen(0); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Fold all groups");
+                    enabled: root.file-groups.length > 0;
+                    activated => { root.groups-fold(true); }
+                }
+                MenuItem {
+                    title: @tr("Show all groups");
+                    enabled: root.file-groups.length > 0;
+                    activated => { root.groups-fold(false); }
+                }
+            }
+            Menu {
+                title: @tr("File icons");
+                MenuItem {
+                    title: @tr("Colourful");
+                    icon: Theme.colour-icons ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.icon-style-chosen(true); }
+                }
+                MenuItem {
+                    title: @tr("Line drawings");
+                    icon: !Theme.colour-icons ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.icon-style-chosen(false); }
+                }
+            }
+            Menu {
+                title: @tr("Text size");
+                MenuItem {
+                    title: @tr("Small");
+                    icon: Theme.text-scale < 0.95 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.text-scale-chosen(0.9); }
+                }
+                MenuItem {
+                    title: @tr("Normal");
+                    icon: Theme.text-scale >= 0.95 && Theme.text-scale < 1.05 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.text-scale-chosen(1.0); }
+                }
+                MenuItem {
+                    title: @tr("Large");
+                    icon: Theme.text-scale >= 1.05 && Theme.text-scale < 1.2 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.text-scale-chosen(1.15); }
+                }
+                MenuItem {
+                    title: @tr("Larger");
+                    icon: Theme.text-scale >= 1.2 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.text-scale-chosen(1.3); }
+                }
+            }
+            MenuSeparator { }
+            Menu {
+                title: @tr("Theme");
+                MenuItem {
+                    title: @tr("System");
+                    icon: root.theme-mode == 0 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.set-theme(0); }
+                }
+                MenuItem {
+                    title: @tr("Light");
+                    icon: root.theme-mode == 1 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.set-theme(1); }
+                }
+                MenuItem {
+                    title: @tr("Dark");
+                    icon: root.theme-mode == 2 ? @image-url("../icons/menu/check.svg") : @image-url("");
+                    activated => { root.set-theme(2); }
+                }
+            }
+        }
+        Menu {
+            title: @tr("Go");
+            MenuItem {
+                title: @tr("Back");
+                icon: @image-url("../icons/menu/back.svg");
+                shortcut: @keys(Alt + LeftArrow);
+                enabled: root.can-back;
+                activated => { root.go-back(); }
+            }
+            MenuItem {
+                title: @tr("Forward");
+                icon: @image-url("../icons/menu/forward.svg");
+                shortcut: @keys(Alt + RightArrow);
+                enabled: root.can-forward;
+                activated => { root.go-forward(); }
+            }
+            MenuItem {
+                title: @tr("Up");
+                icon: @image-url("../icons/menu/up.svg");
+                shortcut: @keys(Alt + UpArrow);
+                enabled: root.can-up;
+                activated => { root.go-up(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Edit address");
+                icon: @image-url("../icons/menu/rename.svg");
+                shortcut: @keys(Control + L);
+                activated => { root.address-editing = true; }
+            }
+            MenuItem {
+                title: @tr("Search");
+                icon: @image-url("../icons/menu/search.svg");
+                shortcut: @keys(Control + F);
+                activated => { root.open-search(); }
+            }
+            MenuItem {
+                title: @tr("Filter list");
+                icon: @image-url("../icons/menu/search.svg");
+                shortcut: @keys(Control + Shift + F);
+                activated => { root.open-filter(); }
+            }
+        }
+        Menu {
+            title: @tr("Favourites");
+            MenuItem {
+                title: @tr("Add this place");
+                shortcut: @keys(Control + D);
+                enabled: !root.search-mode && !root.history-mode;
+                activated => { root.favourite-add(); }
+            }
+            MenuItem {
+                title: @tr("Import from OpenIV…");
+                activated => { root.favourite-import(); }
+            }
+            MenuItem {
+                title: @tr("Manage…");
+                enabled: root.favourites.length > 0;
+                activated => { root.favourites-requested(); }
+            }
+            MenuSeparator { }
+            if root.favourites.length == 0: MenuItem {
+                title: @tr("No favourites yet");
+                enabled: false;
+            }
+            for g in root.favourite-groups: Menu {
+                title: g.title;
+                icon: @image-url("../icons/menu/folder.svg");
+                for sg in g.subgroups: Menu {
+                    title: sg.title;
+                    icon: @image-url("../icons/menu/folder.svg");
+                    for f in sg.items: MenuItem {
+                        title: f.name;
+                        activated => { root.favourite-open(f.index); }
+                    }
+                }
+                for f in g.items: MenuItem {
+                    title: f.name;
+                    activated => { root.favourite-open(f.index); }
+                }
+            }
+            for f in root.favourites-top: MenuItem {
+                title: f.name;
+                activated => { root.favourite-open(f.index); }
+            }
+        }
+        Menu {
+            title: @tr("Mods");
+            MenuItem {
+                title: @tr("Install package (.oiv)…");
+                icon: @image-url("../icons/menu/package.svg");
+                enabled: !root.busy;
+                activated => { root.install-oiv(); }
+            }
+            MenuItem {
+                title: @tr("ASI mods…");
+                icon: @image-url("../icons/menu/settings.svg");
+                enabled: root.asi-available;
+                activated => { root.open-asi-window(); }
+            }
+        }
+        Menu {
+            title: @tr("Tools");
+            if root.has-world-map: MenuItem {
+                title: @tr("Map of the game (3D)…");
+                icon: @image-url("../icons/menu/map.svg");
+                activated => { root.open-world-map(); }
+            }
+            if root.plugin-tools.length == 0: MenuItem {
+                title: @tr("No plugin tools");
+                enabled: false;
+            }
+            for t[i] in root.plugin-tools: MenuItem {
+                title: t.title;
+                activated => { root.open-tool(i); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Plugins…");
+                icon: @image-url("../icons/menu/package.svg");
+                activated => { root.open-settings-at(3); }
+            }
+        }
+        Menu {
+            title: @tr("Help");
+            MenuItem {
+                title: @tr("Keyboard shortcuts");
+                shortcut: @keys(F1);
+                activated => { root.shortcuts-visible = true; }
+            }
+            MenuItem {
+                title: @tr("Legend…");
+                activated => { root.legend-open(); }
+            }
+            MenuItem {
+                title: @tr("Load native names…");
+                activated => { root.load-natives(); }
+            }
+            MenuItem {
+                title: @tr("Check for updates…");
+                activated => { root.update-check-now(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open log");
+                activated => { root.open-log(); }
+            }
+            MenuItem {
+                title: @tr("Show log folder");
+                activated => { root.open-log-folder(); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Join on Fluxer…");
+                activated => { root.join-community(); }
+            }
+            MenuItem {
+                title: @tr("About OpenRAGE");
+                activated => { root.about-open(); }
+            }
+        }
+    }
+
+    VerticalLayout {
+        // Toolbar: navigation · location · search · views · actions
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                spacing: Theme.space-s;
+                HorizontalLayout {
+                    spacing: 2px;
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("../icons/back.svg");
+                        label: @tr("Back (Alt+Left)");
+                        enabled: root.can-back;
+                        clicked => { root.go-back(); }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("../icons/forward.svg");
+                        label: @tr("Forward (Alt+Right)");
+                        enabled: root.can-forward;
+                        clicked => { root.go-forward(); }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("../icons/up.svg");
+                        label: @tr("Up (Alt+Up)");
+                        enabled: root.can-up;
+                        clicked => { root.go-up(); }
+                    }
+                }
+                // Breadcrumbs; click the free space (or Ctrl+L) to type a path.
+                Rectangle {
+                    horizontal-stretch: 1;
+                    min-height: 32px;
+                    if root.address-editing: FocusScope {
+                        KeyBinding {
+                            keys: @keys(Escape);
+                            activated => { root.address-editing = false; }
+                        }
+                        LineEdit {
+                            // Fill the whole address bar (a FocusScope does not lay out its child).
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> root.address;
+                            placeholder-text: @tr("Path, e.g. x64e.rpf/levels/gta5/vehicles.rpf");
+                            accessible-label: @tr("Address");
+                            accepted(text) => {
+                                root.address-editing = false;
+                                root.navigate(text);
+                            }
+                            changed has-focus => {
+                                if (!self.has-focus) {
+                                    root.address-editing = false;
+                                }
+                            }
+                            init => { self.focus(); }
+                        }
+                    }
+                    if !root.address-editing: Rectangle {
+                        border-radius: Theme.radius;
+                        border-width: 1px;
+                        border-color: edit-area.has-hover ? Theme.text-faint : Theme.border;
+                        background: Theme.background;
+                        accessible-role: AccessibleRole.list;
+                        accessible-label: @tr("Location");
+                        edit-area := TouchArea {
+                            mouse-cursor: text;
+                            clicked => { root.address-editing = true; }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-xs;
+                            padding-right: Theme.space-xs;
+                            alignment: start;
+                            for c[i] in root.crumbs: HorizontalLayout {
+                                if i > 0: CrumbArrow {
+                                    path: root.crumbs[i - 1].path;
+                                    label: root.crumbs[i - 1].label;
+                                    children: root.crumb-children;
+                                    requested(path) => { root.crumb-children-requested(path); }
+                                    navigate(path) => { root.navigate(path); }
+                                }
+                                Rectangle {
+                                    max-width: 240px;
+                                    border-radius: Theme.radius-s;
+                                    background: crumb-area.has-hover ? Theme.hover : transparent;
+                                    accessible-role: button;
+                                    accessible-label: c.label;
+                                    accessible-action-default => { root.navigate(c.path); }
+                                    crumb-area := TouchArea {
+                                        clicked => { root.navigate(c.path); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: 6px;
+                                        padding-right: 6px;
+                                        Text {
+                                            text: c.label;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            font-weight: i == root.crumbs.length - 1 ? 600 : 400;
+                                            color: i == root.crumbs.length - 1 ? Theme.text : Theme.text-muted;
+                                        }
+                                    }
+                                }
+                                if i == root.crumbs.length - 1 && !root.search-mode && !root.history-mode: CrumbArrow {
+                                    path: c.path;
+                                    label: c.label;
+                                    children: root.crumb-children;
+                                    requested(path) => { root.crumb-children-requested(path); }
+                                    navigate(path) => { root.navigate(path); }
+                                }
+                            }
+                        }
+                    }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/search.svg");
+                    tint: root.search-shown != "" ? Theme.accent : Theme.text;
+                    label: root.search-shown != "" ? @tr("Results for \"{}\" — click to search again (Ctrl+F)", root.search-shown) : @tr("Search names, hashes, text… (Ctrl+F)");
+                    clicked => { root.search-requested(root.search-shown); }
+                }
+                VSeparator { }
+                Button {
+                    text: root.edit-mode ? @tr("Editing") : @tr("Read-only");
+                    icon: root.edit-mode ? @image-url("../icons/unlock.svg") : @image-url("../icons/lock.svg");
+                    colorize-icon: true;
+                    checkable: true;
+                    checked: root.edit-mode;
+                    clicked => {
+                        self.checked = root.edit-mode;
+                        root.toggle-edit-mode();
+                    }
+                    Tooltip {
+                        text: @markdown("\{@tr("Edit mode: changes to archives are only possible when unlocked")}");
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+
+        // Action bar: what the Edit menu offers for the folder and the selection, as icons.
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding: 2px;
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                spacing: 2px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/new-folder.svg");
+                    label: @tr("New folder…");
+                    enabled: root.archive-mode && root.can-edit;
+                    clicked => { root.archive-new-folder(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/import.svg");
+                    label: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
+                    enabled: (root.archive-mode || root.texture-mode) && root.can-edit;
+                    clicked => { if (root.texture-mode) { root.texture-add(); } else { root.archive-import(); } }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/replace.svg");
+                    label: @tr("Replace…");
+                    enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                    clicked => { root.replace-selected(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/rename.svg");
+                    label: @tr("Rename… (F2)");
+                    enabled: root.archive-mode && root.entry-selected && root.can-edit;
+                    clicked => { root.archive-rename(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/trash.svg");
+                    label: root.texture-mode ? @tr("Remove texture") : @tr("Delete (Del)");
+                    enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                    clicked => { root.delete-selected(); }
+                }
+                VSeparator { }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/extract.svg");
+                    label: @tr("Extract…");
+                    enabled: root.can-extract && !root.busy;
+                    clicked => { root.extract-selected(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/open.svg");
+                    label: @tr("Open in viewer");
+                    enabled: root.can-view;
+                    clicked => { root.open-viewer(); }
+                }
+                VSeparator { }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/undo.svg");
+                    label: root.can-undo ? @tr("Undo: {}", root.undo-label) : @tr("Undo");
+                    enabled: root.can-undo && root.can-edit;
+                    clicked => { root.undo(); }
+                }
+                VSeparator { }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/chevron-right.svg");
+                    label: @tr("Fold all groups");
+                    enabled: root.file-groups.length > 0;
+                    clicked => { root.groups-fold(true); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/chevron-down.svg");
+                    label: @tr("Show all groups");
+                    enabled: root.file-groups.length > 0;
+                    clicked => { root.groups-fold(false); }
+                }
+                // The rest of the bar, on the right: the mods view, the history, packages and the settings.
+                Rectangle {
+                    horizontal-stretch: 1;
+                }
+                if root.mods-available: Button {
+                    text: @tr("Mods");
+                    checkable: true;
+                    checked <=> root.mods-overlay;
+                    clicked => { root.overlay-toggled(self.checked); }
+                    Tooltip {
+                        text: @markdown("\{@tr("Show the game as the {} folder changes it", root.overlay-folder)}");
+                    }
+                }
+                if root.mods-available: Button {
+                    text: @tr("Changes");
+                    clicked => { root.show-changes(); }
+                    Tooltip {
+                        text: @markdown("\{@tr("Every difference of all mods at once")}");
+                    }
+                }
+                Button {
+                    text: @tr("History");
+                    icon: @image-url("../icons/history.svg");
+                    colorize-icon: true;
+                    clicked => { root.show-history(); }
+                }
+                VSeparator { }
+                Button {
+                    text: @tr("Install .oiv…");
+                    icon: @image-url("../icons/package.svg");
+                    colorize-icon: true;
+                    enabled: !root.busy;
+                    clicked => { root.install-oiv(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Theme.dark ? @image-url("../icons/sun.svg") : @image-url("../icons/moon.svg");
+                    label: Theme.dark ? @tr("Switch to light mode") : @tr("Switch to dark mode");
+                    clicked => { root.set-theme(Theme.dark ? 1 : 2); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/settings.svg");
+                    label: @tr("Settings");
+                    clicked => { root.open-settings(); }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+
+        if root.edit-mode: EditModeStrip {
+            folder: root.overlay-folder;
+            in-game: root.write-in-game;
+            lock => { root.edit-mode = false; }
+        }
+
+        if root.mod-loader-hint != "": Rectangle {
+            background: Theme.accent-subtle;
+            accessible-role: groupbox;
+            accessible-label: @tr("Mods folder loader");
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("../icons/warning.svg");
+                    colorize: Theme.text;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                    text: root.mod-loader-hint;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: root.mod-loader-busy ? @tr("Downloading…") : @tr("Download and install");
+                        primary: true;
+                        enabled: !root.mod-loader-busy;
+                        clicked => { root.mod-loader-install(); }
+                    }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/close.svg");
+                    label: @tr("Dismiss the mods folder hint (for this game)");
+                    clicked => { root.mod-loader-dismiss(); }
+                }
+            }
+        }
+
+        if root.asi-hint != "": Rectangle {
+            background: Theme.accent-subtle;
+            accessible-role: groupbox;
+            accessible-label: @tr("ASI mods");
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                Image {
+                    y: (parent.height - self.height) / 2;
+                    width: 16px;
+                    height: 16px;
+                    source: @image-url("../icons/warning.svg");
+                    colorize: Theme.text;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                    text: root.asi-hint;
+                }
+                Button {
+                    text: @tr("Let Proton load it");
+                    primary: true;
+                    clicked => { root.asi-hint-fix(); }
+                }
+                Button {
+                    text: @tr("ASI mods…");
+                    clicked => { root.open-asi-window(); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/close.svg");
+                    label: @tr("Dismiss (for this game)");
+                    clicked => { root.asi-hint-dismiss(); }
+                }
+            }
+        }
+
+        if root.update-text != "": Rectangle {
+            background: Theme.accent-subtle;
+            accessible-role: groupbox;
+            accessible-label: @tr("Update");
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-l;
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                    text: root.update-text;
+                }
+                if root.update-state == 0 && root.update-can-install: Button {
+                    text: @tr("Update now");
+                    primary: true;
+                    clicked => { root.update-install(); }
+                }
+                if root.update-state == 0: Button {
+                    text: @tr("What's new…");
+                    clicked => { root.update-open-page(); }
+                }
+                if root.update-state == 2: Button {
+                    text: @tr("Restart now");
+                    primary: true;
+                    clicked => { root.update-restart(); }
+                }
+                if root.update-state != 1: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("../icons/close.svg");
+                    label: root.update-state == 0 ? @tr("Not now (skip this version)") : @tr("Close");
+                    clicked => { root.update-dismiss(); }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            // Folder tree
+            Rectangle {
+                width: root.tree-width;
+                background: Theme.surface;
+                VerticalLayout {
+                    padding: Theme.space-xs;
+                    ListView {
+                        for row[i] in root.tree: TreeItem {
+                            item: row;
+                            selected: i == root.tree-selected;
+                            duplicable: root.tree-duplicate;
+                            can-edit: root.can-edit;
+                            overlay-folder: root.overlay-folder;
+                            favourite-recent: root.favourite-recent;
+                            toggle => { root.tree-toggle(i); }
+                            activate => { root.tree-activate(i); }
+                            action(a) => { root.tree-action(i, a); }
+                        }
+                    }
+                }
+            }
+
+            Splitter {
+                dragged(d) => { root.tree-width = max(180px, min(root.width / 2, root.tree-width + d)); }
+            }
+
+            // File list
+            VerticalLayout {
+                horizontal-stretch: 1;
+                padding: Theme.space-s;
+                padding-top: Theme.space-m;
+                spacing: Theme.space-s;
+
+                // Location header: where am I, how many items, filter
+                HorizontalLayout {
+                    spacing: Theme.space-m;
+                    padding-left: Theme.space-xs;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: root.location-title;
+                            font-size: Theme.font-title;
+                            font-weight: 600;
+                            overflow: elide;
+                            color: Theme.text;
+                            accessible-role: text;
+                        }
+                        Text {
+                            text: root.filter == "" ? @tr("{} items", root.total-count) : @tr("{} of {} items", root.files.length, root.total-count);
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if !root.filter-open && root.filter == "": IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("../icons/filter.svg");
+                        label: @tr("Filter this list (Ctrl+Shift+F)");
+                        clicked => { root.open-filter(); }
+                    }
+                    if root.filter-open || root.filter != "": Rectangle {
+                        width: 220px;
+                        min-height: 32px;
+                        FocusScope {
+                            KeyBinding {
+                                keys: @keys(Escape);
+                                activated => { root.close-filter(); }
+                            }
+                            filter-edit := LineEdit {
+                                x: 0px;
+                                width: parent.width - 30px;
+                                height: parent.height;
+                                text <=> root.filter;
+                                placeholder-text: @tr("Filter this list");
+                                accessible-label: @tr("Filter this list");
+                                edited(text) => { root.filter-edited(text); }
+                                property <int> tick: root.filter-focus-tick;
+                                changed tick => { self.focus(); }
+                                init => {
+                                    if (root.filter-open) {
+                                        self.focus();
+                                    }
+                                }
+                                changed has-focus => {
+                                    if (!self.has-focus && self.text == "") {
+                                        root.filter-open = false;
+                                    }
+                                }
+                            }
+                            IconButton {
+                                x: parent.width - self.width;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/close.svg");
+                                label: @tr("Clear the filter");
+                                clicked => { root.close-filter(); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("../icons/view-list.svg");
+                            label: @tr("List (Ctrl+1)");
+                            active: root.view-mode == 0;
+                            clicked => { root.set-view(0); }
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("../icons/view-grid.svg");
+                            label: @tr("Icons (Ctrl+2)");
+                            active: root.view-mode == 1;
+                            clicked => { root.set-view(1); }
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("../icons/view-large.svg");
+                            label: @tr("Large icons (Ctrl+3)");
+                            active: root.view-mode == 2;
+                            clicked => { root.set-view(2); }
+                        }
+                        VSeparator { }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("../icons/panel-right.svg");
+                            label: root.preview-visible ? @tr("Hide the preview (F9)") : @tr("Show the preview (F9)");
+                            active: root.preview-visible;
+                            clicked => { root.toggle-preview(); }
+                        }
+                    }
+                }
+
+                if root.history-mode: ContextBar {
+                    if !root.edit-mode: Button {
+                        text: @tr("Unlock editing…");
+                        icon: @image-url("../icons/unlock.svg");
+                        colorize-icon: true;
+                        clicked => { root.unlock-visible = true; }
+                    }
+                    title: @tr("History");
+                    description: @tr("Changes made to the {} folder, newest first. Everything can be undone.", root.overlay-folder);
+                    Button {
+                        text: @tr("Undo newest");
+                        icon: @image-url("../icons/undo.svg");
+                        colorize-icon: true;
+                        enabled: root.can-undo && root.can-edit;
+                        clicked => { root.undo(); }
+                    }
+                    Button {
+                        text: root.history-group == "" ? @tr("Uninstall package") : @tr("Uninstall “{}”", root.history-group);
+                        icon: @image-url("../icons/remove.svg");
+                        colorize-icon: true;
+                        primary: root.history-group != "";
+                        enabled: root.history-group != "" && root.can-edit;
+                        clicked => { root.uninstall-group(); }
+                    }
+                }
+                if root.archive-mode: ContextBar {
+                    title: root.in-mods ? @tr("Archive in the {} folder", root.overlay-folder) : @tr("Original game archive");
+                    description: !root.edit-mode ? @tr("Read-only. Unlock editing to change it.")
+                        : root.in-mods ? @tr("Changes apply to this copy and can be undone.")
+                        : root.write-in-game ? @tr("Changes go into this game file; its original is kept and can be restored in History.")
+                        : @tr("Changes are copied to the {} folder; the game file stays untouched.", root.overlay-folder);
+                    background: root.edit-mode && !root.in-mods ? Theme.warning.with-alpha(0.14) : Theme.accent-subtle;
+                    if !root.edit-mode: Button {
+                        text: @tr("Unlock editing…");
+                        icon: @image-url("../icons/unlock.svg");
+                        colorize-icon: true;
+                        clicked => { root.unlock-visible = true; }
+                    }
+                    if root.edit-mode: Button {
+                        text: @tr("Import…");
+                        icon: @image-url("../icons/import.svg");
+                        colorize-icon: true;
+                        primary: true;
+                        enabled: root.can-edit;
+                        clicked => { root.archive-import(); }
+                    }
+                }
+                if root.texture-mode && root.textures-locked: ContextBar {
+                    title: root.textures-game != "" ? @tr("{} textures", root.textures-game) : @tr("Particle textures");
+                    description: root.textures-game != "" ? @tr("View and extract them as DDS or PNG (changing them is not supported yet).") : @tr("The textures inside a particle dictionary: view and extract them (changing them is not supported yet).");
+                    Button {
+                        text: @tr("Save PNG…");
+                        icon: @image-url("../icons/image.svg");
+                        colorize-icon: true;
+                        enabled: !root.busy;
+                        clicked => { root.save-png(); }
+                    }
+                }
+                if root.texture-mode && !root.textures-locked: ContextBar {
+                    title: @tr("Texture dictionary");
+                    description: !root.edit-mode ? @tr("Read-only. Unlock editing to change textures.")
+                        : root.in-mods ? @tr("Changes apply to the copy in the {} folder.", root.overlay-folder)
+                        : root.write-in-game ? @tr("Changes go into this game file; its original is kept and can be restored in History.")
+                        : @tr("Changes are copied to the {} folder; the game file stays untouched.", root.overlay-folder);
+                    background: root.edit-mode && !root.in-mods ? Theme.warning.with-alpha(0.14) : Theme.accent-subtle;
+                    Button {
+                        text: @tr("Save PNG…");
+                        icon: @image-url("../icons/image.svg");
+                        colorize-icon: true;
+                        enabled: !root.busy;
+                        clicked => { root.save-png(); }
+                    }
+                    if !root.edit-mode: Button {
+                        text: @tr("Unlock editing…");
+                        icon: @image-url("../icons/unlock.svg");
+                        colorize-icon: true;
+                        clicked => { root.unlock-visible = true; }
+                    }
+                    if root.edit-mode: Button {
+                        text: @tr("Add…");
+                        icon: @image-url("../icons/plus.svg");
+                        colorize-icon: true;
+                        primary: true;
+                        enabled: root.can-edit;
+                        clicked => { root.texture-add(); }
+                    }
+                }
+                if root.audio-mode-folder: ContextBar {
+                    title: @tr("Audio container");
+                    description: @tr("Double-click a sound to play it. Extract… saves WAV files.");
+                    Button {
+                        text: @tr("Save all as WAV…");
+                        icon: @image-url("../icons/extract.svg");
+                        colorize-icon: true;
+                        enabled: !root.busy;
+                        clicked => { root.extract-selected(); }
+                    }
+                }
+                if root.search-mode: ContextBar {
+                    title: @tr("Search results");
+                    description: root.search-summary;
+                    if root.show-language: ComboBox {
+                        width: 180px;
+                        model: root.languages;
+                        current-index <=> root.language-index;
+                        selected => { root.language-picked(self.current-index); }
+                    }
+                }
+
+                // Column headers + list
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Theme.radius;
+                    border-width: drop.has-drag ? 2px : 1px;
+                    border-color: drop.has-drag || list-scope.has-focus ? Theme.accent : Theme.border;
+                    clip: true;
+                    VerticalLayout {
+                        if root.view-mode == 0: Rectangle {
+                            height: 28px;
+                            background: Theme.surface;
+                            HorizontalLayout {
+                                padding-left: Theme.space-s + Theme.icon-size + Theme.space-s;
+                                padding-right: Theme.space-s;
+                                spacing: Theme.space-s;
+                                HeaderCell {
+                                    horizontal-stretch: 1;
+                                    min-width: 80px;
+                                    preferred-width: 100px;
+                                    label: @tr("Name");
+                                    active: root.sort-column == 0;
+                                    descending: root.sort-descending;
+                                    clicked => { root.sort-by(0); }
+                                }
+                                HeaderCell {
+                                    width: root.search-mode ? root.col-location-width : root.col-kind-width;
+                                    resizable: true;
+                                    resized(d) => {
+                                        if (root.search-mode) {
+                                            root.col-location-width = max(60px, min(900px, root.col-location-width + d));
+                                        } else {
+                                            root.col-kind-width = max(60px, min(400px, root.col-kind-width + d));
+                                        }
+                                    }
+                                    label: root.search-mode ? @tr("Location") : @tr("Type");
+                                    active: !root.search-mode && root.sort-column == 1;
+                                    descending: root.sort-descending;
+                                    clicked => { root.sort-by(1); }
+                                }
+                                HeaderCell {
+                                    width: root.col-size-width;
+                                    resizable: true;
+                                    resized(d) => { root.col-size-width = max(48px, min(200px, root.col-size-width + d)); }
+                                    align: right;
+                                    label: @tr("Size");
+                                    active: root.sort-column == 2;
+                                    descending: root.sort-descending;
+                                    clicked => { root.sort-by(2); }
+                                }
+                                HeaderCell {
+                                    width: root.col-info-width;
+                                    resizable: true;
+                                    resized(d) => { root.col-info-width = max(48px, min(400px, root.col-info-width + d)); }
+                                    label: @tr("Info");
+                                    active: root.sort-column == 3;
+                                    descending: root.sort-descending;
+                                    clicked => { root.sort-by(3); }
+                                }
+                            }
+                        }
+                        if root.view-mode == 0: Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                        list-scope := FocusScope {
+                            vertical-stretch: 1;
+                            accessible-role: AccessibleRole.list;
+                            accessible-label: @tr("Files");
+                            KeyBinding {
+                                keys: @keys(DownArrow);
+                                activated => { root.move-selection(root.per-line); }
+                            }
+                            KeyBinding {
+                                keys: @keys(UpArrow);
+                                activated => { root.move-selection(-root.per-line); }
+                            }
+                            KeyBinding {
+                                keys: @keys(RightArrow);
+                                enabled: root.view-mode != 0;
+                                activated => { root.move-selection(1); }
+                            }
+                            KeyBinding {
+                                keys: @keys(LeftArrow);
+                                enabled: root.view-mode != 0;
+                                activated => { root.move-selection(-1); }
+                            }
+                            KeyBinding {
+                                keys: @keys(PageDown);
+                                activated => { root.move-selection(root.per-line * max(1, floor(list-box.height / root.line-height) - 1)); }
+                            }
+                            KeyBinding {
+                                keys: @keys(PageUp);
+                                activated => { root.move-selection(-root.per-line * max(1, floor(list-box.height / root.line-height) - 1)); }
+                            }
+                            KeyBinding {
+                                keys: @keys(Home);
+                                activated => { root.move-selection(-root.files.length); }
+                            }
+                            KeyBinding {
+                                keys: @keys(End);
+                                activated => { root.move-selection(root.files.length); }
+                            }
+                            KeyBinding {
+                                keys: @keys(Return);
+                                activated => {
+                                    if (root.file-selected >= 0) {
+                                        root.file-open(root.file-selected);
+                                    }
+                                }
+                            }
+                            KeyBinding {
+                                keys: @keys(Backspace);
+                                enabled: root.can-up;
+                                activated => { root.go-up(); }
+                            }
+                            KeyBinding {
+                                keys: @keys(" ");
+                                enabled: root.audio-mode;
+                                activated => { root.audio-toggle(); }
+                            }
+                            KeyBinding {
+                                keys: @keys(Delete);
+                                activated => { root.delete-selected(); }
+                            }
+                            KeyBinding {
+                                keys: @keys(Control + A);
+                                activated => { root.mark-all(); }
+                            }
+                            list-box := Rectangle {
+                                // Any place: the drop dialog says what can be copied where.
+                                drop := DropArea {
+                                    can-drop(event) => { return DragAction.copy; }
+                                    dropped(event) => {
+                                        root.files-dropped(event.data);
+                                        return DragAction.copy;
+                                    }
+                                }
+                                list := ListView {
+                                    visible: root.view-mode == 0;
+                                    for line in root.list-lines: Rectangle {
+                                        height: Theme.row-height;
+                                        property <int> i: line.row;
+                                        property <FileRow> file: root.files[max(0, line.row)];
+                                        if line.header >= 0: GroupHeader {
+                                            width: 100%;
+                                            group: root.file-groups[line.header];
+                                            toggle => { root.group-toggled(line.header); }
+                                        }
+                                        if line.header < 0: FileItem {
+                                        width: 100%;
+                                        item: file;
+                                        wide-kind: root.search-mode;
+                                        kind-width: root.search-mode ? root.col-location-width : root.col-kind-width;
+                                        size-width: root.col-size-width;
+                                        info-width: root.col-info-width;
+                                        odd: Math.mod(i, 2) == 1;
+                                        selected: root.marked-count > 0 ? file.marked : i == root.file-selected;
+                                        marked-count: root.marked-count;
+                                        marked-textures: root.marked-textures;
+                                        marked-xml: root.marked-xml;
+                                        marked-models: root.marked-models;
+                                        focused: list-scope.has-focus;
+                                        archive-mode: root.archive-mode;
+                                        texture-mode: root.texture-mode;
+                                        history-mode: root.history-mode;
+                                        can-edit: root.can-edit;
+                                        overlay-folder: root.overlay-folder;
+                                        favourite-recent: root.favourite-recent;
+                                        select => {
+                                            list-scope.focus();
+                                            root.file-select(i);
+                                        }
+                                        mark(range) => {
+                                            list-scope.focus();
+                                            root.file-mark(i, range);
+                                        }
+                                        open => { root.file-open(i); }
+                                        action(a) => {
+                                            list-scope.focus();
+                                            root.row-action(i, a);
+                                        }
+                                        }
+                                    }
+                                }
+                                // Icon view: lines of tiles (a ListView, so only the visible lines exist).
+                                grid := ListView {
+                                    visible: root.view-mode != 0;
+                                    for line in root.tile-lines: Rectangle {
+                                        height: line.header >= 0 ? Theme.row-height : root.tile-height;
+                                        if line.header >= 0: GroupHeader {
+                                            width: 100%;
+                                            group: root.file-groups[line.header];
+                                            toggle => { root.group-toggled(line.header); }
+                                        }
+                                        if line.header < 0 && root.view-mode != 0: HorizontalLayout {
+                                        padding-left: Theme.space-xs;
+                                        alignment: start;
+                                        for c in line.count: Rectangle {
+                                            width: root.tile-width;
+                                            height: root.tile-height;
+                                            property <int> i: line.start + c;
+                                            if i < root.files.length: FileItem {
+                                                x: 2px;
+                                                y: 2px;
+                                                width: parent.width - 4px;
+                                                height: parent.height - 4px;
+                                                tile-icon: root.tile-icon;
+                                                item: root.files[i];
+                                                selected: root.marked-count > 0 ? root.files[i].marked : i == root.file-selected;
+                                                marked-count: root.marked-count;
+                                                marked-textures: root.marked-textures;
+                                                marked-xml: root.marked-xml;
+                                        marked-models: root.marked-models;
+                                                focused: list-scope.has-focus;
+                                                archive-mode: root.archive-mode;
+                                                texture-mode: root.texture-mode;
+                                                history-mode: root.history-mode;
+                                                can-edit: root.can-edit;
+                                                overlay-folder: root.overlay-folder;
+                                                favourite-recent: root.favourite-recent;
+                                                select => {
+                                                    list-scope.focus();
+                                                    root.file-select(i);
+                                                }
+                                                mark(range) => {
+                                                    list-scope.focus();
+                                                    root.file-mark(i, range);
+                                                }
+                                                open => { root.file-open(i); }
+                                                action(a) => {
+                                                    list-scope.focus();
+                                                    root.row-action(i, a);
+                                                }
+                                            }
+                                        }
+                                        }
+                                    }
+                                }
+                                // Empty states
+                                if root.files.length == 0 && root.file-groups.length == 0 && !root.busy: VerticalLayout {
+                                    alignment: center;
+                                    spacing: Theme.space-xs;
+                                    padding: Theme.space-xl;
+                                    Text {
+                                        horizontal-alignment: center;
+                                        font-size: Theme.font-title;
+                                        font-weight: 600;
+                                        color: Theme.text-muted;
+                                        text: root.filter != "" ? @tr("Nothing matches “{}”", root.filter)
+                                            : root.search-mode ? @tr("No results")
+                                            : root.history-mode ? @tr("No changes yet")
+                                            : @tr("This folder is empty");
+                                    }
+                                    Text {
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                        color: Theme.text-faint;
+                                        text: root.filter != "" ? @tr("The filter only looks at the items of this list.")
+                                            : root.search-mode ? @tr("Try another term, a hash such as 0xB779A091, or search all languages.")
+                                            : root.history-mode ? @tr("Changes you make to archives and installed packages appear here and can be undone.")
+                                            : root.archive-mode ? @tr("Import files or drop them here.") : @tr("Drop files here to copy them.");
+                                    }
+                                    // Nothing here matches the filter: the search looks everywhere.
+                                    if root.filter != "": HorizontalLayout {
+                                        alignment: center;
+                                        spacing: Theme.space-s;
+                                        padding-top: Theme.space-s;
+                                        Button {
+                                            text: @tr("Search “{}” in all archives", root.filter);
+                                            icon: @image-url("../icons/search.svg");
+                                            colorize-icon: true;
+                                            primary: true;
+                                            clicked => { root.search-requested(root.filter); }
+                                        }
+                                        Button {
+                                            text: @tr("Clear the filter");
+                                            icon: @image-url("../icons/close.svg");
+                                            colorize-icon: true;
+                                            clicked => { root.close-filter(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.preview-visible: Splitter {
+                dragged(d) => { root.preview-width = max(280px, min(root.width / 2, root.preview-width - d)); }
+            }
+
+            // Info + preview
+            VerticalLayout {
+                visible: root.preview-visible;
+                width: root.preview-visible ? root.preview-width : 0px;
+                padding: root.preview-visible ? Theme.space-l : 0px;
+                padding-top: Theme.space-m;
+                spacing: Theme.space-m;
+
+                // Header: what is selected
+                VerticalLayout {
+                    spacing: Theme.space-xs;
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        FormatIcon {
+                            y: (parent.height - self.height) / 2;
+                            width: 20px;
+                            height: 20px;
+                            name: root.info-icon;
+                            tint: root.info-tint;
+                        }
+                        Text {
+                            text: root.info-title;
+                            font-size: Theme.font-title;
+                            font-weight: 600;
+                            overflow: elide;
+                            color: Theme.text;
+                        }
+                    }
+                    if root.info-path != "": Text {
+                        text: root.info-path;
+                        font-family: root.mono-font;
+                        font-size: Theme.font-small;
+                        wrap: char-wrap;
+                        color: Theme.text-muted;
+                    }
+                }
+                if root.info-rows.length > 0: Rectangle {
+                    border-radius: Theme.radius;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    // As tall as its rows, up to a fixed height (not one from the window's:
+                    // that depends on this layout); longer lists scroll.
+                    preferred-height: info-list.preferred-height;
+                    max-height: 360px;
+                    vertical-stretch: 0;
+                    ScrollView {
+                        info-list := VerticalLayout {
+                            padding: Theme.space-m;
+                            padding-top: Theme.space-s;
+                            padding-bottom: Theme.space-s;
+                            spacing: Theme.space-xs;
+                            for r in root.info-rows: HorizontalLayout {
+                                spacing: Theme.space-m;
+                                if r.key != "": Text {
+                                    width: 120px;
+                                    text: r.key;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                    vertical-alignment: top;
+                                }
+                                InfoValue {
+                                    horizontal-stretch: 1;
+                                    text: r.value;
+                                    color: r.key == "" ? Theme.text-muted : r.key == "Error" ? Theme.danger : Theme.text;
+                                    font-size: r.key == "" ? Theme.font-small : Theme.font-body;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Actions for the selection
+                if root.video-mode: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Button {
+                        text: @tr("Open player");
+                        icon: @image-url("../icons/expand.svg");
+                        colorize-icon: true;
+                        clicked => { root.open-player(); }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+                if root.can-view: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Button {
+                        text: @tr("Open viewer");
+                        icon: @image-url("../icons/expand.svg");
+                        colorize-icon: true;
+                        clicked => { root.open-viewer(); }
+                    }
+                    if root.model-mode && root.model-textures > 0: Button {
+                        text: @tr("Textures ({})", root.model-textures);
+                        icon: @image-url("../icons/image.svg");
+                        colorize-icon: true;
+                        clicked => { root.open-model-textures(); }
+                    }
+                    if root.model-mode: Button {
+                        text: @tr("Export glTF…");
+                        icon: @image-url("../icons/export.svg");
+                        colorize-icon: true;
+                        enabled: !root.busy;
+                        clicked => { root.export-gltf(); }
+                    }
+                    if root.texture-mode: Button {
+                        text: @tr("Save PNG…");
+                        icon: @image-url("../icons/image.svg");
+                        colorize-icon: true;
+                        enabled: !root.busy;
+                        clicked => { root.save-png(); }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                }
+
+                if root.audio-mode: Rectangle {
+                    height: 50px;
+                    border-radius: Theme.radius;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    // Every control sits centred in a cell spanning the row's height.
+                    HorizontalLayout {
+                        padding-left: Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: 2px;
+                        if !root.video-mode: Rectangle {
+                            width: 32px;
+                            IconButton {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/prev.svg");
+                                label: @tr("Previous sound");
+                                enabled: root.audio-has-prev;
+                                clicked => { root.audio-step(-1); }
+                            }
+                        }
+                        Rectangle {
+                            width: 32px;
+                            IconButton {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/back5.svg");
+                                label: @tr("Back 5 seconds");
+                                clicked => { root.audio-skip(-5); }
+                            }
+                        }
+                        Rectangle {
+                            width: 44px;
+                            Rectangle {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 38px;
+                                height: 38px;
+                                border-radius: 19px;
+                                background: play-ta.has-hover ? Theme.accent.darker(0.1) : Theme.accent;
+                                accessible-role: button;
+                                accessible-label: root.audio-playing ? @tr("Pause") : @tr("Play");
+                                accessible-action-default => { root.audio-toggle(); }
+                                Image {
+                                    width: 16px;
+                                    height: 16px;
+                                    // The play triangle's visual centre is left of its box.
+                                    x: (parent.width - self.width) / 2 + (root.audio-playing ? 0px : 1.5px);
+                                    y: (parent.height - self.height) / 2;
+                                    source: root.audio-playing ? @image-url("../icons/pause.svg") : @image-url("../icons/play.svg");
+                                    colorize: Palette.accent-foreground;
+                                }
+                                play-ta := TouchArea {
+                                    clicked => { root.audio-toggle(); }
+                                }
+                                Tooltip {
+                                    text: @markdown("\{@tr("Play / pause (Space)")}");
+                                }
+                            }
+                        }
+                        Rectangle {
+                            width: 32px;
+                            IconButton {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/fwd5.svg");
+                                label: @tr("Forward 5 seconds");
+                                clicked => { root.audio-skip(5); }
+                            }
+                        }
+                        if !root.video-mode: Rectangle {
+                            width: 32px;
+                            IconButton {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/next.svg");
+                                label: @tr("Next sound");
+                                enabled: root.audio-has-next;
+                                clicked => { root.audio-step(1); }
+                            }
+                        }
+                        Rectangle {
+                            width: 32px;
+                            IconButton {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/stop.svg");
+                                label: @tr("Stop");
+                                clicked => { root.audio-stop(); }
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            text: root.audio-time;
+                            font-family: root.mono-font;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                        if !root.video-mode: Rectangle {
+                            width: 32px;
+                            IconButton {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/repeat.svg");
+                                label: root.audio-play-all ? @tr("Playing all sounds in a row (click to stop after this one)") : @tr("Play all sounds in a row");
+                                active: root.audio-play-all;
+                                clicked => { root.audio-play-all = !root.audio-play-all; }
+                            }
+                        }
+                        Rectangle {
+                            width: 32px;
+                            IconButton {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                icon: @image-url("../icons/extract.svg");
+                                label: @tr("Save WAV…");
+                                enabled: !root.busy;
+                                clicked => { root.audio-save-wav(); }
+                            }
+                        }
+                    }
+                }
+                preview-area := Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: Theme.radius;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.surface-raised;
+                    clip: true;
+                    if root.has-image: Image {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height - 16px - (root.video-mode ? 24px : 0px);
+                        source: root.preview-image;
+                        // A waveform spans the area, as its position line does.
+                        image-fit: root.audio-mode && !root.video-mode ? fill : contain;
+                        image-rendering: smooth;
+                        accessible-role: image;
+                        accessible-label: @tr("Preview of {}", root.info-title);
+                    }
+                    if root.video-mode: Rectangle {
+                        x: 8px;
+                        y: parent.height - 16px;
+                        width: parent.width - 16px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.border;
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * root.audio-position;
+                            border-radius: 2px;
+                            background: Theme.accent;
+                        }
+                    }
+                    if root.video-mode: TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.audio-toggle(); }
+                        double-clicked => { root.open-player(); }
+                    }
+                    if root.video-mode: TouchArea {
+                        y: parent.height - 28px;
+                        height: 28px;
+                        mouse-cursor: pointer;
+                        accessible-role: slider;
+                        accessible-label: @tr("Position in the video");
+                        accessible-value-minimum: 0;
+                        accessible-value-maximum: 1;
+                        accessible-value: root.audio-position;
+                        clicked => { root.audio-seek(max(0, min(1, (self.mouse-x - 8px) / (self.width - 16px)))); }
+                        moved => {
+                            if self.pressed {
+                                root.audio-seek(max(0, min(1, (self.mouse-x - 8px) / (self.width - 16px))));
+                            }
+                        }
+                    }
+                    if root.audio-mode && !root.video-mode: Rectangle {
+                        x: 8px + (parent.width - 16px) * root.audio-position;
+                        width: 2px;
+                        background: Theme.accent;
+                    }
+                    if root.audio-mode && !root.video-mode: TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.audio-seek(max(0, min(1, (self.mouse-x - 8px) / (self.width - 16px)))); }
+                    }
+                    if root.audio-mode && !root.video-mode: Text {
+                        x: Theme.space-s;
+                        y: parent.height - self.height - Theme.space-s;
+                        width: parent.width - 2 * Theme.space-s;
+                        overflow: elide;
+                        text: @tr("Click the waveform to jump · Space plays and pauses");
+                        font-size: Theme.font-small;
+                        color: Theme.text-faint;
+                    }
+                    if root.model-mode: ModelControls {
+                        orbit(dx, dy) => { root.model-orbit(dx, dy); }
+                        zoom(d) => { root.model-zoom(d); }
+                        double-clicked => { root.open-viewer(); }
+                    }
+                    if root.model-mode: AxisGizmo {
+                        x: parent.width - self.width - Theme.space-s;
+                        y: parent.height - self.height - Theme.space-s;
+                        axes: root.gizmo;
+                        pick(i) => { root.model-axis(i); }
+                    }
+                    if root.model-mode: Text {
+                        x: Theme.space-s;
+                        y: parent.height - self.height - Theme.space-s;
+                        // Beside the axes in the corner.
+                        width: max(0px, parent.width - 110px);
+                        overflow: elide;
+                        text: @tr("Drag to rotate · scroll to zoom");
+                        font-size: Theme.font-small;
+                        color: Theme.text-faint;
+                    }
+                    if !root.has-image && root.preview-text != "": ScrollView {
+                        content-width: max(self.visible-width, preview.preferred-width + 16px);
+                        content-height: max(self.visible-height, preview.preferred-height + 16px);
+                        preview := CopyText {
+                            x: 8px;
+                            y: 8px;
+                            single-line: false;
+                            text: root.preview-text;
+                            font-family: root.mono-font;
+                            font-size: 12px * Theme.text-scale;
+                            wrap: no-wrap;
+                            color: Theme.text;
+                        }
+                    }
+                    if root.suggest-pending && root.suggestions.length == 0: VerticalLayout {
+                        alignment: center;
+                        spacing: Theme.space-m;
+                        HorizontalLayout {
+                            alignment: center;
+                            Spinner {
+                                width: 32px;
+                                height: 32px;
+                                indeterminate: true;
+                            }
+                        }
+                        Text {
+                            horizontal-alignment: center;
+                            text: root.suggest-title;
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if root.suggestions.length > 0: VerticalLayout {
+                        padding: Theme.space-m;
+                        spacing: Theme.space-s;
+                        Text {
+                            text: root.suggest-title;
+                            font-weight: 600;
+                            wrap: word-wrap;
+                            color: Theme.text;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for m[i] in root.suggestions: Rectangle {
+                                height: 42px;
+                                border-radius: Theme.radius-s;
+                                background: sug-ta.has-hover ? Theme.hover : transparent;
+                                sug-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.suggestion-open(i); }
+                                }
+                                HorizontalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    spacing: Theme.space-s;
+                                    FormatIcon {
+                                        y: (parent.height - self.height) / 2;
+                                        name: root.suggest-icon;
+                                        tint: root.suggest-icon == "audio" ? #db4f8a : #3b82f6;
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        Text {
+                                            text: m.name;
+                                            overflow: elide;
+                                            color: Theme.text;
+                                        }
+                                        Text {
+                                            text: m.info;
+                                            font-size: Theme.font-small;
+                                            overflow: elide;
+                                            color: Theme.text-faint;
+                                        }
+                                    }
+                                    Rectangle {
+                                        width: 10px;
+                                        Arrow {
+                                            direction: 0;
+                                            colour: Theme.accent;
+                                            size: 10px;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.audio-data-mode: VerticalLayout {
+                        padding: Theme.space-m;
+                        spacing: Theme.space-s;
+                        LineEdit {
+                            text <=> root.audio-data-query;
+                            placeholder-text: @tr("Search the entries by name, type or hash");
+                            accessible-label: @tr("Search the entries by name, type or hash");
+                            edited(text) => { root.audio-data-search(text); }
+                        }
+                        Text {
+                            text: root.audio-data-title;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            min-height: 80px;
+                            for m[i] in root.audio-data-rows: Rectangle {
+                                height: 36px;
+                                border-radius: Theme.radius-s;
+                                background: i == root.audio-data-selected ? Theme.accent-subtle : data-ta.has-hover ? Theme.hover : transparent;
+                                data-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.audio-data-pick(i); }
+                                }
+                                VerticalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    alignment: center;
+                                    Text {
+                                        text: m.name;
+                                        overflow: elide;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: m.info;
+                                        font-size: Theme.font-small;
+                                        overflow: elide;
+                                        color: Theme.text-faint;
+                                    }
+                                }
+                            }
+                        }
+                        if root.audio-data-detail != "": Rectangle {
+                            vertical-stretch: 1;
+                            min-height: 80px;
+                            border-radius: Theme.radius-s;
+                            background: Theme.surface;
+                            ScrollView {
+                                content-width: max(self.visible-width, data-detail.preferred-width + 16px);
+                                content-height: max(self.visible-height, data-detail.preferred-height + 16px);
+                                data-detail := Text {
+                                    x: 8px;
+                                    y: 8px;
+                                    text: root.audio-data-detail;
+                                    font-family: root.mono-font;
+                                    font-size: 12px * Theme.text-scale;
+                                    wrap: no-wrap;
+                                    color: Theme.text;
+                                }
+                            }
+                        }
+                    }
+                    if !root.has-image && !root.audio-data-mode && root.preview-text == "" && !root.preview-loading && !root.suggest-pending && root.suggestions.length == 0: Text {
+                        width: parent.width - 2 * Theme.space-xl;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.text-faint;
+                        // After a search without results, say what was looked for.
+                        text: root.suggest-title != "" ? root.suggest-title : root.has-selection ? @tr("No preview for this file type") : @tr("Select a file to preview it");
+                    }
+                    if root.preview-loading: VerticalLayout {
+                        alignment: center;
+                        spacing: Theme.space-s;
+                        HorizontalLayout {
+                            alignment: center;
+                            Spinner {
+                                width: 40px;
+                                height: 40px;
+                                // Known count: a ring that fills; otherwise endless.
+                                indeterminate: root.preview-progress < 0;
+                                progress: max(root.preview-progress, 0);
+                            }
+                        }
+                        if root.preview-progress-text != "": Text {
+                            horizontal-alignment: center;
+                            text: root.preview-progress-text;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+
+        // Status bar
+        Rectangle {
+            background: Theme.surface;
+            HorizontalLayout {
+                padding-left: Theme.space-m;
+                padding-right: Theme.space-m;
+                spacing: Theme.space-m;
+                height: 30px;
+                Text {
+                    text: @tr("{} items shown", root.files.length);
+                    font-size: Theme.font-small;
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+                if root.selection-summary != "": VSeparator { }
+                if root.selection-summary != "": Text {
+                    text: root.selection-summary;
+                    font-size: Theme.font-small;
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+                VSeparator { }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        font-size: Theme.font-small;
+                        vertical-alignment: center;
+                        color: root.status-is-error ? Theme.danger : Theme.text-muted;
+                        accessible-label: root.status-is-error ? @tr("Error: {}", root.status) : root.status;
+                    }
+                    Tooltip {
+                        text: @markdown("\{root.status}");
+                    }
+                }
+                if root.index-running: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 120px;
+                        height: 5px;
+                        border-radius: 2.5px;
+                        background: Theme.border;
+                        accessible-role: progress-indicator;
+                        accessible-label: @tr("Progress of the search index");
+                        accessible-value-minimum: 0;
+                        accessible-value-maximum: 1;
+                        accessible-value: max(0, root.index-progress);
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * clamp(root.index-progress, 0, 1);
+                            border-radius: 2.5px;
+                            background: Theme.accent;
+                        }
+                    }
+                }
+                Text {
+                    text: root.index-status;
+                    font-size: Theme.font-small;
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+                if root.index-running: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                    height: 24px;
+                    icon: @image-url("../icons/stop.svg");
+                    label: @tr("Stop indexing (what is read by then stays)");
+                    clicked => { root.index-stop(); }
+                }
+                }
+                if root.index-stopped && !root.index-running: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                    height: 24px;
+                    icon: @image-url("../icons/play.svg");
+                    label: @tr("Go on indexing");
+                    clicked => { root.index-resume(); }
+                }
+                }
+                if root.busy: Spinner {
+                    width: 16px;
+                    indeterminate: true;
+                }
+                if root.busy && root.cancellable: Button {
+                    text: @tr("Cancel");
+                    clicked => { root.cancel-task(); }
+                }
+            }
+        }
+    }
+
+    // OpenIV package preview
+    if root.oiv-visible: Dialog {
+        title: root.oiv-title;
+        subtitle: root.oiv-subtitle;
+        panel-width: 760px;
+        panel-height: 640px;
+        closable: !root.oiv-running;
+        close => { root.oiv-visible = false; }
+        if root.oiv-description != "": Text {
+            text: root.oiv-description;
+            wrap: word-wrap;
+            max-height: 80px;
+            overflow: elide;
+            color: Theme.text;
+        }
+        Text {
+            text: @tr("Changes — written to the {} folder, can be uninstalled from History", root.overlay-folder);
+            font-weight: 600;
+            color: Theme.text;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius;
+            ScrollView {
+                content-width: max(self.visible-width, changes.preferred-width + 16px);
+                content-height: max(self.visible-height, changes.preferred-height + 16px);
+                changes := Text {
+                    x: 8px;
+                    y: 8px;
+                    text: root.oiv-changes;
+                    font-family: root.mono-font;
+                    font-size: 12px * Theme.text-scale;
+                    color: Theme.text;
+                }
+            }
+        }
+        if root.oiv-problems != "": Rectangle {
+            border-radius: Theme.radius;
+            background: (root.oiv-can-install ? Theme.warning : Theme.danger).with-alpha(0.12);
+            HorizontalLayout {
+                padding: Theme.space-s;
+                Text {
+                    text: root.oiv-problems;
+                    wrap: word-wrap;
+                    color: root.oiv-can-install ? Theme.warning : Theme.danger;
+                }
+            }
+        }
+        if !root.edit-mode: Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.accent-subtle;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-m;
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    text: @tr("Installing needs edit mode.");
+                    color: Theme.text;
+                }
+                Button {
+                    text: @tr("Unlock editing…");
+                    icon: @image-url("../icons/unlock.svg");
+                    colorize-icon: true;
+                    clicked => { root.unlock-visible = true; }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            if root.oiv-running: Spinner {
+                width: 24px;
+                indeterminate: true;
+            }
+            Button {
+                text: @tr("Cancel");
+                enabled: !root.oiv-running;
+                clicked => { root.oiv-visible = false; }
+            }
+            Button {
+                text: @tr("Install");
+                primary: true;
+                enabled: root.oiv-can-install && !root.oiv-running && root.edit-mode;
+                clicked => { root.oiv-confirm(); }
+            }
+        }
+    }
+
+    // Files dropped on the file list: copy them here or to the overlay folder.
+    if root.drop-visible: Dialog {
+        title: root.drop-title;
+        subtitle: root.drop-names;
+        panel-width: 600px;
+        panel-height: 420px;
+        close => { root.drop-visible = false; }
+        DropTarget {
+            label: @tr("Here");
+            path: root.drop-here-path;
+            note: root.drop-here-note;
+            ok: root.drop-here-ok;
+        }
+        DropTarget {
+            label: @tr("In the {} folder (the game loads it instead of its own file)", root.overlay-folder);
+            path: root.drop-mods-path;
+            note: root.drop-mods-note;
+            ok: root.drop-mods-ok;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        if !root.edit-mode: Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.accent-subtle;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                padding-left: Theme.space-m;
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    text: @tr("Copying needs edit mode.");
+                    color: Theme.text;
+                }
+                Button {
+                    text: @tr("Unlock editing…");
+                    icon: @image-url("../icons/unlock.svg");
+                    colorize-icon: true;
+                    clicked => { root.unlock-visible = true; }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.drop-visible = false; }
+            }
+            Button {
+                text: @tr("Copy here");
+                primary: !root.drop-mods-ok;
+                enabled: root.drop-here-ok && root.can-edit;
+                clicked => { root.drop-copy(false); }
+            }
+            Button {
+                text: @tr("Copy to the {} folder", root.overlay-folder);
+                primary: root.drop-mods-ok;
+                enabled: root.drop-mods-ok && root.can-edit;
+                clicked => { root.drop-copy(true); }
+            }
+        }
+    }
+
+    // Text prompt (rename, new folder)
+    if root.prompt-visible: Dialog {
+        title: root.prompt-title;
+        panel-width: 460px;
+        panel-height: 190px;
+        close => { root.prompt-visible = false; }
+        prompt-edit := LineEdit {
+            text <=> root.prompt-value;
+            accessible-label: root.prompt-title;
+            accepted(text) => { root.prompt-accepted(text); }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.prompt-visible = false; }
+            }
+            Button {
+                text: @tr("OK");
+                primary: true;
+                enabled: root.prompt-value != "";
+                clicked => { root.prompt-accepted(root.prompt-value); }
+            }
+        }
+        init => { prompt-edit.focus(); }
+    }
+
+    // Add to favourites → Choose folder…
+    if root.favourite-pick-visible: Dialog {
+        title: @tr("Add to favourites");
+        subtitle: root.favourite-pick-place;
+        panel-width: 420px;
+        panel-height: 420px;
+        close => { root.favourite-pick-visible = false; }
+        Text {
+            text: @tr("Pick a folder or type the name of a new one; “/” makes a folder inside another, e.g. Cars / Sports.");
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                for folder in root.favourite-folders: Rectangle {
+                    height: Theme.row-height;
+                    border-radius: Theme.radius-s;
+                    background: folder.group == root.favourite-pick-folder ? Theme.accent-subtle : folder-area.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: folder.group == "" ? @tr("Favourites") : folder.group;
+                    accessible-item-selected: folder.group == root.favourite-pick-folder;
+                    folder-area := TouchArea {
+                        clicked => { root.favourite-pick-folder = folder.group; }
+                        double-clicked => { root.favourite-pick-accepted(folder.group); }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s + folder.depth * 18px;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: folder.group == "" ? @image-url("../icons/menu/star.svg") : @image-url("../icons/menu/folder.svg");
+                            colorize: Theme.text-muted;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: folder.group == "" ? @tr("Favourites") : folder.title;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-weight: folder.group == "" ? 600 : 400;
+                            color: Theme.text;
+                        }
+                    }
+                }
+            }
+        }
+        folder-edit := LineEdit {
+            text <=> root.favourite-pick-folder;
+            placeholder-text: @tr("Favourites (no folder)");
+            accessible-label: @tr("Folder of the favourite");
+            accepted(text) => { root.favourite-pick-accepted(text); }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.favourite-pick-visible = false; }
+            }
+            Button {
+                text: @tr("Add");
+                primary: true;
+                clicked => { root.favourite-pick-accepted(root.favourite-pick-folder); }
+            }
+        }
+        init => { folder-edit.focus(); }
+    }
+
+    // Keyboard shortcuts
+    if root.shortcuts-visible: Dialog {
+        title: @tr("Keyboard shortcuts");
+        panel-width: 520px;
+        panel-height: 500px;
+        close => { root.shortcuts-visible = false; }
+        GridLayout {
+            spacing-horizontal: Theme.space-xl;
+            spacing-vertical: Theme.space-s;
+            Row {
+                Text { text: "↑ ↓ · PgUp PgDn · Home End"; color: Theme.text-muted; }
+                Text { text: @tr("Move the selection in the list"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Enter"; color: Theme.text-muted; }
+                Text { text: @tr("Open folder, archive or texture dictionary"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Ctrl+Enter"; color: Theme.text-muted; }
+                Text { text: @tr("Open the model or image in the viewer"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Backspace · Alt+Up"; color: Theme.text-muted; }
+                Text { text: @tr("Go up one level"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Alt+Left · Alt+Right"; color: Theme.text-muted; }
+                Text { text: @tr("Back · forward"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Ctrl+L · Ctrl+F · Ctrl+Shift+F"; color: Theme.text-muted; }
+                Text { text: @tr("Address · search · filter"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "F2 · Delete"; color: Theme.text-muted; }
+                Text { text: @tr("Rename · delete (inside archives)"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Ctrl+Z"; color: Theme.text-muted; }
+                Text { text: @tr("Undo the newest change"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Ctrl+E · Ctrl+O"; color: Theme.text-muted; }
+                Text { text: @tr("Extract · install .oiv package"); color: Theme.text; }
+            }
+            Row {
+                Text { text: @tr("Right-click"); color: Theme.text-muted; }
+                Text { text: @tr("Actions for a file"); color: Theme.text; }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+
+    if root.about-visible: Dialog {
+        title: @tr("About OpenRAGE");
+        subtitle: root.about-version;
+        panel-width: 980px;
+        panel-height: 680px;
+        close => { root.about-visible = false; }
+        TabWidget {
+            vertical-stretch: 1;
+            current-index <=> root.about-tab;
+            Tab {
+                title: @tr("OpenRAGE");
+                VerticalLayout {
+                    padding: Theme.space-l;
+                    spacing: Theme.space-l;
+                    HorizontalLayout {
+                        spacing: Theme.space-l;
+                        Image {
+                            source: @image-url("../logo.svg");
+                            width: 72px;
+                            height: 72px;
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: Theme.space-xs;
+                            Text {
+                                text: "OpenRAGE";
+                                font-size: Theme.font-heading;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: root.about-version + " · GPL-3.0-only";
+                                color: Theme.text-muted;
+                            }
+                            Text {
+                                text: @tr("Open-source explorer and mod tool for RAGE engine games");
+                                color: Theme.text-muted;
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.about-notice;
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        alignment: start;
+                        Button {
+                            text: @tr("Source code");
+                            clicked => { root.about-open-source(); }
+                        }
+                        Button {
+                            text: @tr("GPL-3.0 text");
+                            clicked => { root.about-show("gpl"); }
+                        }
+                        Button {
+                            text: @tr("AGPL-3.0 text (rage-tfit2)");
+                            clicked => { root.about-show("agpl"); }
+                        }
+                        Button {
+                            text: @tr("Third-party licenses");
+                            clicked => { root.about-tab = 2; }
+                        }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                    }
+                }
+            }
+            Tab {
+                title: @tr("Credits");
+                ScrollView {
+                    VerticalLayout {
+                        padding: Theme.space-l;
+                        spacing: Theme.space-l;
+                        for c in root.about-credits: VerticalLayout {
+                            spacing: Theme.space-xs;
+                            Text {
+                                text: c.key;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+                            Text {
+                                text: c.value;
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                            }
+                        }
+                    }
+                }
+            }
+            Tab {
+                title: @tr("Third-party licenses");
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    spacing: Theme.space-m;
+                    VerticalLayout {
+                        width: 360px;
+                        spacing: Theme.space-s;
+                        LineEdit {
+                            placeholder-text: @tr("Filter crates and licenses");
+                            text <=> root.about-filter;
+                            edited(t) => { root.about-filter-edited(t); }
+                        }
+                        Text {
+                            text: root.about-deps-summary;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                            wrap: word-wrap;
+                        }
+                        ListView {
+                            vertical-stretch: 1;
+                            for d[i] in root.about-deps: Rectangle {
+                                height: 40px;
+                                background: i == root.about-selected ? Theme.accent-subtle : dta.has-hover ? Theme.hover : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                                dta := TouchArea {
+                                    clicked => { root.about-select(i); }
+                                }
+                                VerticalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    alignment: center;
+                                    Text {
+                                        text: d.name + "  " + d.version;
+                                        overflow: elide;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: d.license;
+                                        overflow: elide;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    TextEdit {
+                        horizontal-stretch: 1;
+                        read-only: true;
+                        wrap: word-wrap;
+                        font-size: 12px * Theme.text-scale;
+                        text: root.about-text;
+                    }
+                }
+            }
+        }
+    }
+
+    // Edit mode warning
+    if root.unlock-visible: UnlockDialog {
+        folder: root.overlay-folder;
+        can-choose: root.can-write-in-game;
+        in-game: root.write-in-game;
+        choose(on) => { root.write-target-changed(on); }
+        width: root.width;
+        height: root.height;
+        confirm => {
+            root.edit-mode = true;
+            root.unlock-visible = false;
+        }
+        cancel => { root.unlock-visible = false; }
+    }
+
+    // Which game to open: at start (several games, no default) or File → Switch game….
+    if root.game-chooser-visible: Dialog {
+        title: @tr("Open a game");
+        panel-width: 560px;
+        panel-height: 150px + root.games.length * 64px + 60px;
+        closable: root.game-chooser-can-cancel;
+        close => { root.game-chooser-visible = false; }
+        for g[i] in root.games: Rectangle {
+            height: 56px;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: card-ta.has-hover ? Theme.accent : Theme.border;
+            background: g.is-current ? Theme.accent-subtle : card-ta.has-hover ? Theme.hover : transparent;
+            card-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.game-chooser-visible = false;
+                    root.game-chosen(i, root.game-remember);
+                }
+            }
+            HorizontalLayout {
+                padding: Theme.space-s;
+                spacing: Theme.space-m;
+                Image {
+                    source: g.has-icon ? g.icon : @image-url("../logo.svg");
+                    width: 36px;
+                    height: 36px;
+                    y: (parent.height - self.height) / 2;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text {
+                        text: g.name + (g.is-default ? "  · " + @tr("default") : "") + (g.is-current ? "  · " + @tr("open now") : "");
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: g.path;
+                        font-size: Theme.font-small;
+                        overflow: elide;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        CheckBox {
+            text: @tr("Always open this game (change it in Settings)");
+            checked <=> root.game-remember;
+        }
+        HorizontalLayout {
+            alignment: space-between;
+            Button {
+                text: @tr("Add a game…");
+                clicked => {
+                    root.game-chooser-visible = false;
+                    root.open-setup();
+                }
+            }
+            if root.game-chooser-can-cancel: Button {
+                text: @tr("Cancel");
+                clicked => { root.game-chooser-visible = false; }
+            }
+        }
+    }
+
+    // Settings: appearance, game, behaviour and plugins, one tab each.
+
+    // Installing a plugin package: what it is and may do, before anything is written.
+    if root.plugin-pkg-visible: Dialog {
+        title: root.plugin-pkg-title;
+        subtitle: root.plugin-pkg-subtitle;
+        panel-width: 640px;
+        panel-height: 460px;
+        close => { root.plugin-pkg-visible = false; }
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius;
+            ScrollView {
+                content-width: max(self.visible-width, details.preferred-width + 16px);
+                content-height: max(self.visible-height, details.preferred-height + 16px);
+                details := Text {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.visible-width - 16px;
+                    text: root.plugin-pkg-details;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                }
+            }
+        }
+        Text {
+            text: @tr("Plugins run in a sandbox. A new plugin stays off until you turn it on in Settings → Plugins.");
+            wrap: word-wrap;
+            font-size: Theme.font-small;
+            color: Theme.text-muted;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.plugin-pkg-visible = false; }
+            }
+            Button {
+                text: @tr("Install");
+                primary: true;
+                clicked => { root.plugin-pkg-confirm(); }
+            }
+        }
+    }
+
+    // First-run / key setup
+    if root.setup-visible: Dialog {
+        title: @tr("Set up OpenRAGE");
+        panel-width: 660px;
+        panel-height: 600px;
+        closable: root.setup-can-cancel && !root.setup-running;
+        close => { root.setup-visible = false; }
+        Image {
+            source: @image-url("../logo.svg");
+            width: 48px;
+            height: 48px;
+        }
+        Text {
+            text: @tr("Choose the folder of your game. OpenRAGE reads the archive keys from your own copy; no keys or game files are included. GTA VI RPF9 archives open read-only in recovery view, without original names or encrypted files.");
+            wrap: word-wrap;
+            color: Theme.text-muted;
+        }
+        if root.setup-detected.length > 0: HorizontalLayout {
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("Detected:");
+                vertical-alignment: center;
+                color: Theme.text;
+            }
+            ComboBox {
+                horizontal-stretch: 1;
+                model: root.setup-detected;
+                current-value <=> root.setup-detected-value;
+                selected(value) => { root.setup-pick-detected(value); }
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            Text {
+                text: @tr("Game directory");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                LineEdit {
+                    horizontal-stretch: 1;
+                    text <=> root.setup-game-dir;
+                    edited => { root.setup-game-dir-edited(); }
+                    accessible-label: @tr("Game directory");
+                    placeholder-text: @tr("Folder of GTA V, GTA IV, Red Dead Redemption 2 or GTA VI");
+                }
+                Button {
+                    text: @tr("Browse…");
+                    clicked => { root.setup-browse-game(); }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.space-xs;
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Text {
+                    text: @tr("Key blob");
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("only for GTA V Enhanced and some GTA V Legacy updates");
+                    overflow: elide;
+                    color: Theme.text-muted;
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                LineEdit {
+                    horizontal-stretch: 1;
+                    text <=> root.setup-magic-path;
+                    accessible-label: @tr("Key blob");
+                    placeholder-text: @tr("Path to magic.dat");
+                }
+                Button {
+                    text: @tr("Browse…");
+                    clicked => { root.setup-browse-magic(); }
+                }
+                Button {
+                    text: @tr("Download…");
+                    accessible-label: @tr("Download magic.dat from CodeWalker");
+                    enabled: !root.setup-running;
+                    clicked => { root.setup-magic-ask = true; }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 72px;
+            clip: true;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius;
+            CopyText {
+                x: 8px;
+                y: 8px;
+                width: parent.width - 16px;
+                height: parent.height - 16px;
+                single-line: false;
+                text: root.setup-log;
+                wrap: word-wrap;
+                font-family: root.mono-font;
+                font-size: 12px * Theme.text-scale;
+                color: Theme.text;
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            alignment: end;
+            if root.setup-running: Spinner {
+                width: 24px;
+                indeterminate: true;
+            }
+            if root.setup-can-cancel: Button {
+                text: @tr("Cancel");
+                enabled: !root.setup-running;
+                clicked => { root.setup-visible = false; }
+            }
+            if !root.setup-can-cancel: Button {
+                text: root.setup-has-games ? @tr("Back to the games") : @tr("Quit");
+                enabled: !root.setup-running;
+                clicked => { root.setup-leave(); }
+            }
+            Button {
+                text: @tr("Open");
+                primary: true;
+                enabled: !root.setup-running && root.setup-game-dir != "";
+                clicked => { root.setup-run(); }
+            }
+        }
+    }
+
+    // Asked once, when a GTA VI game is first opened.
+    if root.gta6-names-ask: Dialog {
+        title: @tr("Name more of GTA VI's files?");
+        subtitle: @tr("Download a list of file names (about 1.7 MB)");
+        panel-width: 540px;
+        panel-height: 440px;
+        close => {
+            root.gta6-names-ask = false;
+            root.gta6-names-answer(false);
+        }
+        Text {
+            vertical-stretch: 1;
+            wrap: word-wrap;
+            color: Theme.text;
+            text: @tr("GTA VI's archives keep only a hash of each file's name, not the name itself. OpenRAGE finds about a third of the names on its own; the other files are listed under \"entries\" with a number.\n\nA contributor collected a list of file paths that names many more of them, for example almost all textures and most animations. It comes from their GitHub repository (bosseurdinternet/openrage), not from OpenRAGE. A path from it is only used when it matches the hash in your game, and nothing in the game is changed.\n\nYou can download, choose or remove a list later in Settings → Behaviour.");
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("No, thanks");
+                clicked => {
+                    root.gta6-names-ask = false;
+                    root.gta6-names-answer(false);
+                }
+            }
+            Button {
+                text: @tr("Download");
+                primary: true;
+                clicked => {
+                    root.gta6-names-ask = false;
+                    root.gta6-names-answer(true);
+                }
+            }
+        }
+    }
+
+    // Asks before downloading CodeWalker's key blob; shown above the setup dialog.
+    if root.setup-visible && root.setup-magic-ask: Dialog {
+        title: @tr("Download the key blob?");
+        subtitle: @tr("magic.dat from the CodeWalker project on GitHub");
+        panel-width: 480px;
+        panel-height: 270px;
+        close => { root.setup-magic-ask = false; }
+        Text {
+            vertical-stretch: 1;
+            wrap: word-wrap;
+            color: Theme.text;
+            text: @tr("OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds Rockstar's archive keys in obfuscated form and opens GTA V Legacy and Enhanced. It is saved in OpenRAGE's settings folder and only used on this computer.");
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.setup-magic-ask = false; }
+            }
+            Button {
+                text: @tr("Download");
+                primary: true;
+                clicked => {
+                    root.setup-magic-ask = false;
+                    root.setup-download-magic();
+                }
+            }
+        }
+    }
+}

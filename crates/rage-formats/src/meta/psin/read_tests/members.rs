@@ -102,6 +102,7 @@ fn enums_flags_and_unknown_values() {
     put(&mut data, 80, &(-3i64).to_le_bytes());
     put(&mut data, 96, &(-2i32).to_le_bytes());
     put(&mut data, 112, &[1]);
+    put(&mut data, 120, &9u16.to_le_bytes());
     let members = vec![
         (0x4001, 0, 0x60, 0, 0xE001),
         (0x4002, 16, 0x63, 0, 0xE001),
@@ -111,6 +112,7 @@ fn enums_flags_and_unknown_values() {
         (0x4006, 80, 0x68, 0, 0xE001),
         (0x4007, 96, 0x62, 0, 0xE001),
         (0x4008, 112, 0x60, 0, 0xE777),
+        (0x4009, 120, 0x61, 0, 0xE001),
     ];
     let enums = vec![(0xE001, vec![(2, 0xBEEF), (9, 0xCAFE), (4_294_967_295, 0xF00D), (0, 0xB001), (-3, 0xD00D)])];
     let f = file(
@@ -136,6 +138,7 @@ fn enums_flags_and_unknown_values() {
             " <hash_00004006 value=\"hash_0000D00D\" />",
             " <hash_00004007 value=\"-2\" />",
             " <hash_00004008 value=\"1\" />",
+            " <hash_00004009 value=\"hash_0000CAFE\" />",
         ])
     );
 }

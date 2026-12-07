@@ -1,11 +1,8 @@
 //! A scratch folder and a hand-made RPF7 builder for the integration tests.
 #![allow(dead_code)]
 
-use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
@@ -13,44 +10,16 @@ use rage_crypto::{GtaVKeys, encrypt_aes};
 use rage_rpf::Rpf7;
 
 pub mod gta4;
+mod shared;
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
+pub use shared::*;
 
 pub const AES_MARKER: u32 = 0x0FFF_FFF9;
 pub const NG_MARKER: u32 = 0x0FEF_FFFF;
 
-pub struct Scratch(PathBuf);
-
 impl Scratch {
-    pub fn new() -> Self {
-        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("rage-rpf-{}-{n}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-
-    /// Writes `data` at `rel` (parts split at `/`), creating folders.
-    pub fn write(&self, rel: &str, data: &[u8]) -> PathBuf {
-        let mut path = self.0.clone();
-        rel.split('/').for_each(|p| path.push(p));
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, data).unwrap();
-        path
-    }
-
     pub fn open(&self, rel: &str, data: &[u8]) -> Result<Rpf7, rage_rpf::RpfError> {
         Rpf7::open(&self.write(rel, data), None)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

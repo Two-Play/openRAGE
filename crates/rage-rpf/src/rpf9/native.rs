@@ -35,6 +35,29 @@ pub fn add_names(names: impl IntoIterator<Item = String>) {
     OPENED.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
+/// Paths from a list the user gave (see [`set_name_list`]).
+static LISTED: RwLock<Option<rpf9_names::Dictionary>> = RwLock::new(None);
+
+/// Uses these paths (`mount:/path`, paths or plain names, one per text) as
+/// further candidates for the names of entries; an empty list stops using
+/// any. Like the names OpenRAGE finds itself, a path names an entry only
+/// when it has the entry's hashes. Archives opened from now on use them.
+/// Returns how many names (with and without extension, and each part after
+/// a slash) the list adds.
+pub fn set_name_list(texts: impl IntoIterator<Item = String>) -> usize {
+    let mut names = rpf9_names::Dictionary::default();
+    texts.into_iter().for_each(|text| names.add(&text));
+    let count = names.len();
+    *LISTED.write().unwrap_or_else(|e| e.into_inner()) = (!names.is_empty()).then_some(names);
+    OPENED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    count
+}
+
+/// The name of an entry with these hashes and type from the user's list.
+fn listed_name(hash64: u64, hash32: Option<u32>, type_id: u8) -> Option<String> {
+    LISTED.read().unwrap_or_else(|e| e.into_inner()).as_ref()?.find(hash64, hash32, type_id)
+}
+
 type OpenedKey = (PathBuf, u64, u64, Option<std::time::SystemTime>);
 static OPENED: Mutex<Vec<(OpenedKey, Arc<NativeArchive>)>> = Mutex::new(Vec::new());
 
@@ -96,6 +119,25 @@ fn u16_at(b: &[u8], at: usize) -> Option<usize> {
 }
 fn u32_at(b: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+}
+
+/// The slot among `unnamed` (slot, long and short hash of the name) whose
+/// name hashes like `path` without its extension, with that extension in `paths`.
+fn slot_by_hash(
+    mut unnamed: impl Iterator<Item = (usize, Option<u64>, Option<u32>)>,
+    paths: &[String],
+    path: &str,
+) -> Option<usize> {
+    let (stem, ext) = path.rsplit_once('.')?;
+    let (hash, short) = (rpf9_names::hash64(stem.as_bytes()), rpf9_names::hash32(stem.as_bytes()));
+    let ext = format!(".{ext}");
+    unnamed
+        .find(|(slot, long, h32)| {
+            *long == Some(hash)
+                && h32.is_none_or(|h| h == short)
+                && paths.get(*slot).is_some_and(|p| p.to_ascii_lowercase().ends_with(&ext))
+        })
+        .map(|(slot, ..)| slot)
 }
 
 /// Where the pieces of a selector-9 header lie: the descriptor directory
@@ -244,6 +286,7 @@ impl NativeArchive {
                     let hash = entry.name_hash64?;
                     self.materials.names.find(hash, entry.name_hash32, entry.type_id)
                 })
+                .or_else(|| listed_name(entry.name_hash64?, entry.name_hash32, entry.type_id))
                 .or_else(|| {
                     // Archives keep the place they were found at.
                     let hash = entry.name_hash64.filter(|_| entry.type_id != 0)?;
@@ -358,13 +401,24 @@ impl NativeArchive {
     /// The slot with this path (case-insensitive).
     pub fn find(&self, path: &str) -> Option<usize> {
         let path = path.to_ascii_lowercase();
-        self.by_path.get(&path).copied().or_else(|| {
-            // Its name was learned since: the stand-in has the slot and the hash.
-            let (slot, rest) = path.strip_prefix(UNNAMED)?.strip_prefix('/')?.split_once('_')?;
-            let hash = u64::from_str_radix(rest.get(..16)?, 16).ok()?;
-            let slot: usize = slot.parse().ok()?;
-            self.catalog.entries.get(slot).filter(|e| e.slot == slot && e.name_hash64 == Some(hash)).map(|e| e.slot)
-        })
+        self.by_path
+            .get(&path)
+            .copied()
+            .or_else(|| {
+                // Its name was learned since: the stand-in has the slot and the hash.
+                let (slot, rest) = path.strip_prefix(UNNAMED)?.strip_prefix('/')?.split_once('_')?;
+                let hash = u64::from_str_radix(rest.get(..16)?, 16).ok()?;
+                let slot: usize = slot.parse().ok()?;
+                self.catalog.entries.get(slot).filter(|e| e.slot == slot && e.name_hash64 == Some(hash)).map(|e| e.slot)
+            })
+            .or_else(|| self.find_by_hash(&path))
+    }
+
+    /// An entry listed by its slot whose name is now known elsewhere (a list
+    /// saved when it was found): by the hash of that name.
+    fn find_by_hash(&self, path: &str) -> Option<usize> {
+        let unnamed = self.unnamed().map(|e| (e.slot, e.name_hash64, e.name_hash32));
+        slot_by_hash(unnamed, &self.paths, path)
     }
 
     /// The path-like strings in an archive's own files.
@@ -622,6 +676,37 @@ fn inflate_exact(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_list_names_entries_with_its_hashes_until_it_is_emptied() {
+        let path = "Platform:/Data/Weather/Clouds.xml";
+        let added = set_name_list([path.to_owned(), String::new()]);
+        assert!(added >= 4, "{added}");
+        let name = |text: &str, with32: bool| {
+            let hash32 = with32.then(|| rpf9_names::hash32(text.as_bytes()));
+            listed_name(rpf9_names::hash64(text.as_bytes()), hash32, u8::MAX)
+        };
+        assert_eq!(name("data/weather/clouds.xml", true).as_deref(), Some("data/weather/Clouds.xml"));
+        assert_eq!(name("clouds.xml", false).as_deref(), Some("Clouds.xml"));
+        assert_eq!(name("weather", false), None);
+        // The short hash must match as well.
+        assert_eq!(listed_name(rpf9_names::hash64(b"clouds.xml"), Some(1), u8::MAX), None);
+        assert_eq!(set_name_list(Vec::new()), 0);
+        assert_eq!(name("clouds.xml", false), None);
+    }
+
+    #[test]
+    fn an_entry_listed_by_its_slot_is_found_by_the_hash_of_its_name() {
+        let stem = "am_e_light_slod_children";
+        let (long, short) = (rpf9_names::hash64(stem.as_bytes()), rpf9_names::hash32(stem.as_bytes()));
+        let paths = vec!["a.#dr".to_owned(), format!("entries/000001_{long:016x}.#dd")];
+        let unnamed = || [(1, Some(long), Some(short))].into_iter();
+        assert_eq!(slot_by_hash(unnamed(), &paths, "Am_E_Light_Slod_Children.#dd"), Some(1), "case ignored");
+        assert_eq!(slot_by_hash(unnamed(), &paths, "am_e_light_slod_children.#dr"), None, "another kind");
+        assert_eq!(slot_by_hash(unnamed(), &paths, "other.#dd"), None);
+        assert_eq!(slot_by_hash([(1, Some(long), Some(1))].into_iter(), &paths, "am_e_light_slod_children.#dd"), None);
+        assert_eq!(slot_by_hash(unnamed(), &paths, "no_extension"), None);
+    }
 
     #[test]
     fn encryption_patterns_name_the_encrypted_spans() {

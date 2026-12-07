@@ -172,3 +172,12 @@ fn a_group_is_shown_while_any_of_its_parts_is() {
     refresh_lists(&h.win, &preview, &part_entries(&preview.loaded));
     assert_eq!(h.win.get_parts().iter().map(|r| r.visible).collect::<Vec<_>>(), [true, false, true]);
 }
+
+#[test]
+fn fps_is_the_rate_of_one_picture_and_then_smoothed() {
+    let first = smooth_fps(0.0, Duration::from_millis(20));
+    assert!((first - 50.0).abs() < 0.01);
+    let next = smooth_fps(first, Duration::from_millis(10));
+    assert!(next > 50.0 && next < 100.0);
+    assert!(smooth_fps(0.0, Duration::ZERO).is_finite());
+}

@@ -41,6 +41,13 @@ use rage_core::bytes::LeRead;
 
 use crate::texture::{Dimension, Format, Texture};
 
+mod layout;
+
+use layout::Layout;
+#[cfg(test)]
+use layout::PATTERNS_4K;
+pub(crate) use layout::Tiling;
+
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum TtpfError {
@@ -139,6 +146,12 @@ impl Descriptor {
         self.dimension == 1 && self.depth == 1
     }
 
+    /// Whether the tiling mode of a cube map is one that is read: the full
+    /// cube map after at most three smaller copies.
+    fn cube_mode_is_known(&self) -> bool {
+        self.earlier_copies <= 3 && self.mode == 18 + 2 * self.earlier_copies
+    }
+
     /// "2D", "2D array", "cube map" or "volume".
     pub fn shape(&self) -> &'static str {
         match (self.dimension, self.depth) {
@@ -169,177 +182,84 @@ fn is_block_format(format: u32) -> bool {
     matches!(format, 70..=84 | 94..=99)
 }
 
-/// Where each address bit inside a tile comes from, lowest bit first: `n`
-/// is bit `n - 1` of x, `-n` bit `n - 1` of y, 0 a bit inside the element.
-/// By the element size (1, 2, 4, 8, 16 bytes). These are the GPU's public
-/// tile patterns (Mesa's addrlib: `GFX10_SW_4K_S_RBPLUS` and
-/// `GFX10_SW_64K_D_RBPLUS`).
-const PATTERNS_4K: [[i8; 12]; 5] = [
-    [1, 2, 3, 4, -1, -2, -3, -4, -5, 5, -6, 6],
-    [0, 1, 2, 3, -1, -2, -3, 4, -4, 5, -5, 6],
-    [0, 0, 1, 2, -1, -2, -3, 3, -4, 4, -5, 5],
-    [0, 0, 0, 1, -1, -2, 2, 3, -3, 4, -4, 5],
-    [0, 0, 0, 0, -1, -2, 1, 2, -3, 3, -4, 4],
-];
-const PATTERNS_64K: [[i8; 16]; 5] = [
-    [1, 2, 3, -2, -1, -3, 4, -4, -5, 5, -6, 6, -7, 7, -8, 8],
-    [0, 1, 2, 3, -1, -2, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8],
-    [0, 0, 1, 2, -1, -2, 3, -3, -4, 4, -5, 5, -6, 6, -7, 7],
-    [0, 0, 0, 1, -1, 2, 3, -2, -3, 4, -4, 5, -5, 6, -6, 7],
-    [0, 0, 0, 0, 1, -1, 2, -2, -3, 3, -4, 4, -5, 5, -6, 6],
-];
-/// Per element size: the step, in elements, of the grid on which the small
-/// levels sit inside their shared tile.
-const TAIL_GRID: [(usize, usize); 5] = [(16, 16), (16, 8), (8, 8), (8, 4), (4, 4)];
-
-/// One mip level in a texture's allocation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Level {
-    /// Size in elements (pixels, or blocks of a compressed format).
-    across: usize,
-    down: usize,
-    /// Elements per row of the stored region, which is whole tiles.
-    stored_across: usize,
-    pixels: (u32, u32),
-    /// Offset in the allocation and size of the stored region.
-    offset: usize,
-    region: usize,
-    /// Position inside the shared tile, for the small levels.
-    tile_x: usize,
-    tile_y: usize,
+/// Where a word of the chunk table points: the offset in the file and the
+/// virtual address.
+fn chunk_place(w: u64) -> (u64, u64) {
+    ((w & 0x3FF_FFFF) * 256, (w >> 30 & 0x3F_FFFF) * 4096)
 }
 
-/// How a 2D texture's allocation is laid out.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Layout {
-    size: usize,
-    tile: usize,
-    /// Elements per tile across and down.
-    tile_across: usize,
-    tile_down: usize,
-    element: usize,
-    /// The first level in the shared tile (the number of levels if none is).
-    tail: usize,
-    levels: Vec<Level>,
+/// The first 24 bytes of a pool: the number of words in the chunk table and
+/// the virtual size.
+fn read_head(file: &mut File) -> Result<(usize, u64), TtpfError> {
+    let mut head = [0u8; 24];
+    file.read_exact(&mut head).map_err(|_| invalid("too short"))?;
+    if !Pool::is_pool(&head) {
+        return Err(invalid("no RDS5 magic"));
+    }
+    let count = head.u32_at(4).unwrap_or(0) as usize;
+    let size_word = head.u64_at(8).unwrap_or(0);
+    let virtual_size = size_word & 0x00FF_FFFF_FFFF_FFFF;
+    if !(3..=1_000_002).contains(&count) || size_word >> 56 != 22 {
+        return Err(invalid("unknown index layout"));
+    }
+    Ok((count, virtual_size))
 }
 
-impl Layout {
-    fn new(width: u32, height: u32, mips: u32, element: usize, block: usize, tile: usize) -> Option<Layout> {
-        let log = element.trailing_zeros() as usize;
-        let (width, height, mips) = (width as usize, height as usize, mips as usize);
-        if !element.is_power_of_two()
-            || log > 4
-            || mips == 0
-            || mips > (usize::BITS - width.max(height).leading_zeros()) as usize
-        {
-            return None;
-        }
-        let (half_bits, max_tail) = if tile == 4096 { (6, 8) } else { (8, 12) };
-        let (tile_across, tile_down) = (1 << (half_bits - log / 2), 1 << (half_bits - log.div_ceil(2)));
-        let (grid_x, grid_y) = TAIL_GRID[log];
-        let (across, down) = (width.div_ceil(block), height.div_ceil(block));
-        let size_of = |i: usize| (across.div_ceil(1 << i).max(1), down.div_ceil(1 << i).max(1));
-        let pixels = |i: usize| ((width >> i).max(1) as u32, (height >> i).max(1) as u32);
-
-        // The levels that get tiles of their own, largest first.
-        let mut levels = Vec::with_capacity(mips);
-        let mut tail = mips;
-        for i in 0..mips {
-            let (w, h) = size_of(i);
-            if mips > 1 && w <= tile_across / 2 && h <= tile_down && mips - i <= max_tail {
-                tail = i;
-                break;
-            }
-            let (stored_across, stored_down) =
-                (w.checked_next_multiple_of(tile_across)?, h.checked_next_multiple_of(tile_down)?);
-            levels.push(Level {
-                across: w,
-                down: h,
-                stored_across,
-                pixels: pixels(i),
-                offset: 0,
-                region: stored_across.checked_mul(stored_down)?.checked_mul(element)?,
-                tile_x: 0,
-                tile_y: 0,
-            });
-        }
-        // They are stored smallest first, after the shared tile if there is one.
-        let mut offset = if tail < mips { tile } else { 0 };
-        for level in levels.iter_mut().rev() {
-            level.offset = offset;
-            offset = offset.checked_add(level.region)?;
-        }
-        // The small levels, each at a fixed place of the shared tile.
-        for i in tail..mips {
-            let entry = max_tail - 1 - (i - tail);
-            let place = if entry > 6 { 16usize << entry } else { entry << 8 };
-            let (mut x, mut y) = (0, 0);
-            for bit in 0..6 {
-                x |= (place >> (9 + 2 * bit) & 1) << bit;
-                y |= (place >> (8 + 2 * bit) & 1) << bit;
-            }
-            let (w, h) = size_of(i);
-            levels.push(Level {
-                across: w,
-                down: h,
-                stored_across: tile_across,
-                pixels: pixels(i),
-                offset: 0,
-                region: tile,
-                tile_x: x * grid_x,
-                tile_y: y * grid_y,
-            });
-        }
-        Some(Layout { size: offset, tile, tile_across, tile_down, element, tail, levels })
+/// The chunk table, whose last word must point at the end of the file and
+/// of the virtual space (`ends`); with the table's length in bytes.
+fn read_chunk_table(file: &mut File, count: usize, ends: (u64, u64)) -> Result<(Vec<Chunk>, usize), TtpfError> {
+    let mut table = vec![0u8; (count - 1) * 8];
+    file.read_exact(&mut table).map_err(|_| invalid("the chunk table is cut off"))?;
+    let words: Vec<u64> = table.as_chunks::<8>().0.iter().map(|w| u64::from_le_bytes(*w)).collect();
+    if words.last().map(|w| chunk_place(*w)) != Some(ends) {
+        return Err(invalid("the chunk table does not end where the file does"));
     }
-
-    /// Puts a level's elements, as stored in tiles, into rows.
-    fn untile(&self, level: &Level, stored: &[u8]) -> Option<Vec<u8>> {
-        let log = self.element.trailing_zeros() as usize;
-        let pattern: &[i8] = if self.tile == 4096 { &PATTERNS_4K[log] } else { &PATTERNS_64K[log] };
-        // The offset inside a tile is the sum of a part from x and one from y.
-        let part = |v: usize, from_x: bool| -> usize {
-            pattern.iter().enumerate().fold(0, |acc, (bit, &s)| match (s, from_x) {
-                (s, true) if s > 0 => acc | (v >> (s - 1) & 1) << bit,
-                (s, false) if s < 0 => acc | (v >> (-s - 1) & 1) << bit,
-                _ => acc,
-            })
-        };
-        let x_parts: Vec<usize> = (0..level.across).map(|x| part(x + level.tile_x, true)).collect();
-        let tiles_across = level.stored_across / self.tile_across;
-        let mut out = Vec::with_capacity(level.across * level.down * self.element);
-        for y in 0..level.down {
-            let row = (y / self.tile_down) * tiles_across;
-            let y_part = part(y + level.tile_y, false);
-            for (x, x_part) in x_parts.iter().enumerate() {
-                let at = ((row + x / self.tile_across) * self.tile) | x_part | y_part;
-                out.extend_from_slice(stored.get(at..at + self.element)?);
-            }
-        }
-        Some(out)
+    let mut chunks = Vec::with_capacity(words.len() - 1);
+    for pair in words.windows(2) {
+        chunks.push(chunk_between(pair[0], pair[1])?);
     }
+    Ok((chunks, table.len()))
 }
 
-/// How the data of a texture outside the pools is tiled.
-pub(crate) struct Tiling(Layout);
+/// The chunk of a word of the chunk table, which ends where the next word
+/// points.
+fn chunk_between(word: u64, next: u64) -> Result<Chunk, TtpfError> {
+    let ((offset, address), (end, address_end)) = (chunk_place(word), chunk_place(next));
+    let padding = word >> 52;
+    let packed = end.checked_sub(offset + padding).filter(|n| (1..=MAX_CHUNK as u64).contains(n));
+    let size = address_end.checked_sub(address).filter(|n| (1..=MAX_CHUNK as u64).contains(n));
+    let (Some(packed), Some(size)) = (packed, size) else {
+        return Err(invalid("a chunk with an impossible range"));
+    };
+    let codec = (word >> 26 & 15) as u8;
+    Ok(Chunk { address, size: size as usize, offset, packed: packed as usize, codec })
+}
 
-impl Tiling {
-    /// The layout that makes `slices` slices take `size` bytes.
-    pub(crate) fn by_size(width: u32, height: u32, mips: u32, format: u32, slices: u32, size: usize) -> Option<Tiling> {
-        let element = element_bytes(format)?;
-        let block = if is_block_format(format) { 4 } else { 1 };
-        [4096, 65536].into_iter().find_map(|tile| {
-            let layout = Layout::new(width, height, mips, element, block, tile)?;
-            (layout.size.checked_mul(slices as usize)? == size).then_some(Tiling(layout))
-        })
+/// The header of the texture list at `etpf`: the number of textures.
+fn read_texture_list_header(file: &mut File, etpf: u64) -> Result<usize, TtpfError> {
+    let mut header = [0u8; 16];
+    file.seek(SeekFrom::Start(etpf))?;
+    file.read_exact(&mut header).map_err(|_| invalid("no texture list"))?;
+    if &header[..4] != b"ETPF" || header.u32_at(4) != Some(ETPF_VERSION) {
+        return Err(invalid("unknown texture list version"));
     }
+    let textures = header.u32_at(8).unwrap_or(0) as usize;
+    if !(1..=MAX_TEXTURES).contains(&textures) || (header.u32_at(12).unwrap_or(0) as usize) < textures * 16 {
+        return Err(invalid("impossible texture count"));
+    }
+    Ok(textures)
+}
 
-    /// The largest level of a slice, in rows.
-    pub(crate) fn largest(&self, data: &[u8], slice: usize) -> Option<Vec<u8>> {
-        let level = self.0.levels.first()?;
-        let start = slice * self.0.size + level.offset;
-        self.0.untile(level, data.get(start..start + level.region)?)
-    }
+/// The records of the textures and, right after them, the key of each
+/// texture, by which models refer to it.
+fn read_texture_records(file: &mut File, textures: usize) -> Result<(Vec<Descriptor>, Vec<u64>), TtpfError> {
+    let mut records = vec![0u8; textures * 16];
+    file.read_exact(&mut records).map_err(|_| invalid("the texture list is cut off"))?;
+    let descriptors = records.as_chunks::<16>().0.iter().map(|r| Descriptor::parse(r)).collect();
+    let mut keys = vec![0u8; textures * 8];
+    file.read_exact(&mut keys).map_err(|_| invalid("the texture keys are cut off"))?;
+    let keys = keys.as_chunks::<8>().0.iter().map(|k| u64::from_le_bytes(*k)).collect();
+    Ok((descriptors, keys))
 }
 
 /// An opened texture pool.
@@ -363,56 +283,11 @@ impl Pool {
     pub fn open(path: &Path) -> Result<Pool, TtpfError> {
         let mut file = File::open(path)?;
         let length = file.metadata()?.len();
-        let mut head = [0u8; 24];
-        file.read_exact(&mut head).map_err(|_| invalid("too short"))?;
-        if !Self::is_pool(&head) {
-            return Err(invalid("no RDS5 magic"));
-        }
-        let count = head.u32_at(4).unwrap_or(0) as usize;
-        let size_word = head.u64_at(8).unwrap_or(0);
-        let virtual_size = size_word & 0x00FF_FFFF_FFFF_FFFF;
-        if !(3..=1_000_002).contains(&count) || size_word >> 56 != 22 {
-            return Err(invalid("unknown index layout"));
-        }
-        let mut table = vec![0u8; (count - 1) * 8];
-        file.read_exact(&mut table).map_err(|_| invalid("the chunk table is cut off"))?;
-        let words: Vec<u64> = table.as_chunks::<8>().0.iter().map(|w| u64::from_le_bytes(*w)).collect();
-        let place = |w: u64| ((w & 0x3FF_FFFF) * 256, (w >> 30 & 0x3F_FFFF) * 4096);
-        if words.last().map(|w| place(*w)) != Some((length, virtual_size)) {
-            return Err(invalid("the chunk table does not end where the file does"));
-        }
-        let mut chunks = Vec::with_capacity(words.len() - 1);
-        for pair in words.windows(2) {
-            let ((offset, address), (end, address_end)) = (place(pair[0]), place(pair[1]));
-            let padding = pair[0] >> 52;
-            let packed = end.checked_sub(offset + padding).filter(|n| (1..=MAX_CHUNK as u64).contains(n));
-            let size = address_end.checked_sub(address).filter(|n| (1..=MAX_CHUNK as u64).contains(n));
-            let (Some(packed), Some(size)) = (packed, size) else {
-                return Err(invalid("a chunk with an impossible range"));
-            };
-            let codec = (pair[0] >> 26 & 15) as u8;
-            chunks.push(Chunk { address, size: size as usize, offset, packed: packed as usize, codec });
-        }
-
-        let etpf = (24 + table.len() as u64).next_multiple_of(256);
-        let mut header = [0u8; 16];
-        file.seek(SeekFrom::Start(etpf))?;
-        file.read_exact(&mut header).map_err(|_| invalid("no texture list"))?;
-        if &header[..4] != b"ETPF" || header.u32_at(4) != Some(ETPF_VERSION) {
-            return Err(invalid("unknown texture list version"));
-        }
-        let textures = header.u32_at(8).unwrap_or(0) as usize;
-        if !(1..=MAX_TEXTURES).contains(&textures) || (header.u32_at(12).unwrap_or(0) as usize) < textures * 16 {
-            return Err(invalid("impossible texture count"));
-        }
-        let mut records = vec![0u8; textures * 16];
-        file.read_exact(&mut records).map_err(|_| invalid("the texture list is cut off"))?;
-        let descriptors = records.as_chunks::<16>().0.iter().map(|r| Descriptor::parse(r)).collect();
-        // Right after the records: the key of each texture, by which models
-        // refer to it.
-        let mut keys = vec![0u8; textures * 8];
-        file.read_exact(&mut keys).map_err(|_| invalid("the texture keys are cut off"))?;
-        let keys = keys.as_chunks::<8>().0.iter().map(|k| u64::from_le_bytes(*k)).collect();
+        let (count, virtual_size) = read_head(&mut file)?;
+        let (chunks, table_len) = read_chunk_table(&mut file, count, (length, virtual_size))?;
+        let etpf = (24 + table_len as u64).next_multiple_of(256);
+        let textures = read_texture_list_header(&mut file, etpf)?;
+        let (descriptors, keys) = read_texture_records(&mut file, textures)?;
         Ok(Pool { file: Mutex::new(file), virtual_size, chunks, descriptors, keys, decode_limit: DEFAULT_DECODE_LIMIT })
     }
 
@@ -517,51 +392,6 @@ impl Pool {
         Ok(out)
     }
 
-    /// Where the slices of each mip level are: per level the offset of the
-    /// first slice in the allocation and the distance to the next one.
-    /// `None` when the texture's kind or its allocation is not understood.
-    fn placement(&self, d: &Descriptor, span: u64) -> Option<(Layout, Vec<(u64, u64)>)> {
-        let element = element_bytes(d.format)?;
-        let block = if is_block_format(d.format) { 4 } else { 1 };
-        let tile = if d.mode >> 1 & 0xF == 0 { 65536 } else { 4096 };
-        match (d.dimension, d.depth) {
-            (1, 1) => {
-                let layout = Layout::new(d.width, d.height, d.mips, element, block, tile)?;
-                let places = layout.levels.iter().map(|l| (l.offset as u64, 0)).collect();
-                (span == layout.size as u64).then_some((layout, places))
-            }
-            // An array: level by level, each with all its slices. The small
-            // levels of slice `s` are in tile `s`.
-            (1, depth) if d.mode == 1 => {
-                let layout = Layout::new(d.width, d.height, d.mips, element, block, tile)?;
-                let depth = u64::from(depth);
-                let mut places = vec![(0, tile as u64); layout.levels.len()];
-                let mut offset = if layout.tail < layout.levels.len() { depth * tile as u64 } else { 0 };
-                for i in (0..layout.tail).rev() {
-                    let region = layout.levels[i].region as u64;
-                    places[i] = (offset, region);
-                    offset += depth * region;
-                }
-                (span == offset).then_some((layout, places))
-            }
-            // A cube map: face by face, each laid out like a 2D texture in
-            // 4 KiB tiles; smaller copies of the whole cube map may come first.
-            (2, 6) if d.earlier_copies <= 3 && d.mode == 18 + 2 * d.earlier_copies => {
-                let layout = Layout::new(d.width, d.height, d.mips, element, block, 4096)?;
-                let all = (layout.size as u64).checked_mul(6)?;
-                let start = if d.earlier_copies == 0 {
-                    (span == all).then_some(0)?
-                } else {
-                    let padded = if all >= 36 * 4096 { all.checked_next_multiple_of(65536)? } else { all };
-                    span.checked_sub(padded)?
-                };
-                let places = layout.levels.iter().map(|l| (start + l.offset as u64, layout.size as u64)).collect();
-                Some((layout, places))
-            }
-            _ => None,
-        }
-    }
-
     /// Reads a texture: its largest mip level that can be read, is at most
     /// `max_side` pixels wide and high (`None`: any size) and is within the
     /// decode limit ([`Pool::with_decode_limit`]). The result
@@ -616,8 +446,7 @@ impl Pool {
             return Err(unsupported(format!("unknown pixel format {}", d.format)));
         }
         let span = self.span(index, base).ok_or_else(|| unsupported("its layout is not understood"))?;
-        let (layout, places) = self
-            .placement(&d, span)
+        let (layout, places) = layout::placement(&d, span)
             .ok_or_else(|| unsupported(format!("a {} whose layout is not understood", d.shape())))?;
         Ok(Placed { d, base, layout, places })
     }

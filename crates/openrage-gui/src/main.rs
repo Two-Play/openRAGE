@@ -1,8 +1,7 @@
 //! OpenRAGE graphical explorer.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
-// Slint's generated code allows `unsafe` for itself; our own code may not use it.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 mod about;
 mod accent;
@@ -15,37 +14,50 @@ mod badges;
 mod batch_ui;
 mod browser;
 mod callbacks;
+mod container_window;
 mod debug;
 mod docs;
 mod drop_ui;
 mod duplicate_ui;
 mod editor;
 mod extract_ui;
+mod favourites_ui;
 mod file_manager;
 mod fly;
 mod gpu;
 mod grid;
+mod groups;
 mod history;
 mod legend;
+mod logging;
 mod marks;
+mod mod_loader_ui;
 mod model_ui;
 mod mods_ui;
+mod names_ui;
 mod navigate;
 mod openformats_ui;
+mod os_events;
 mod player;
 mod plugins;
 mod plugins_ui;
 mod preview;
+mod program_icons;
 mod scene;
 mod search;
+mod search_ui;
+mod settings_ui;
 mod setup_ui;
 mod sound_ui;
+mod sound_window;
 #[cfg(test)]
 mod startup_tests;
 mod stream;
 #[cfg(test)]
 mod test_env;
+mod texture_window;
 mod tools_ui;
+mod update_ui;
 mod util;
 mod video_ui;
 mod viewer;
@@ -95,7 +107,8 @@ use tools_ui::*;
 use util::*;
 use video_ui::start_video_preview;
 
-slint::include_modules!();
+// The windows, compiled in a crate of their own.
+pub(crate) use openrage_ui::*;
 
 /// UI-thread state. Lives in a thread-local so that closures posted back from
 /// worker threads (which must be `Send`) can reach it.
@@ -112,6 +125,10 @@ struct App {
     sort_column: i32,
     sort_descending: bool,
     filter: String,
+    /// What the file list is grouped by, the groups on show and the headings folded away.
+    group_by: groups::GroupBy,
+    groups: Vec<groups::Group>,
+    folded_groups: std::collections::HashSet<String>,
     tree: Tree,
     history: History,
     preview_generation: Arc<AtomicU64>,
@@ -173,6 +190,15 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
 }
 
 fn main() -> anyhow::Result<()> {
+    logging::init(Config::load().log_level.as_deref());
+    let result = run();
+    if let Err(e) = &result {
+        log::error!("OpenRAGE ends with an error: {e:#}");
+    }
+    result
+}
+
+fn run() -> anyhow::Result<()> {
     backend::prefer_file_drops(Config::load().x11_for_drops.unwrap_or(false));
     let ui = AppWindow::new()?;
     // Wayland shows a window's icon only through its app id and the desktop
@@ -181,20 +207,22 @@ fn main() -> anyhow::Result<()> {
     // Flatpak the desktop entry is named after the Flatpak's id.
     let app_id = std::env::var("FLATPAK_ID").unwrap_or_else(|_| "openrage".to_owned());
     if let Err(e) = slint::set_xdg_app_id(&app_id) {
-        eprintln!("app id: {e}");
+        log::warn!("app id: {e}");
     }
     let cfg = Config::load();
     plugins::reload(&cfg);
     show_indexing_progress(&ui);
+    openrage_app::gta6::names::use_configured_list(&cfg);
     let keys = load_keys().unwrap_or(None);
     let (ask, game_dir) = pick_game_dir(&cfg);
     let rdr2_ready = register_game_formats(game_dir.as_deref());
+    log_start(game_dir.as_deref(), keys.is_some());
 
     APP.with(|a| *a.borrow_mut() = Some(initial_app(cfg, game_dir, keys)));
 
     apply_settings(&ui);
     wire_callbacks(&ui);
-    drop_ui::watch_os_drops(&ui);
+    os_events::watch(&ui);
 
     let progress_timer = start_progress_timer(&ui);
     refresh_games(&ui);
@@ -202,6 +230,7 @@ fn main() -> anyhow::Result<()> {
     if !launch(&ui, ask, ready) {
         return Ok(());
     }
+    update_ui::check_at_start(&ui);
     #[cfg(debug_assertions)]
     debug_snapshot(&ui);
     // The start window (if any) closes once the explorer's event loop runs.
@@ -211,6 +240,19 @@ fn main() -> anyhow::Result<()> {
     result?;
     drop(progress_timer);
     Ok(())
+}
+
+/// Notes what a problem report needs to say about the start: the game and whether its keys are there.
+fn log_start(game_dir: Option<&Path>, gta5_keys: bool) {
+    match game_dir {
+        Some(dir) => log::info!(
+            "Game folder: {} ({}), GTA V keys {}",
+            dir.display(),
+            detect::game_name(dir).unwrap_or("unknown game"),
+            if gta5_keys { "loaded" } else { "not loaded" }
+        ),
+        None => log::info!("No game folder chosen yet"),
+    }
 }
 
 /// The game to open at start-up, and whether to ask first.
@@ -270,6 +312,9 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
         sort_column: 0,
         sort_descending: false,
         filter: String::new(),
+        group_by: groups::GroupBy::None,
+        groups: Vec::new(),
+        folded_groups: std::collections::HashSet::new(),
         tree: Tree::default(),
         history: History::default(),
         preview_generation: Arc::new(AtomicU64::new(0)),
@@ -310,9 +355,16 @@ fn apply_settings(ui: &AppWindow) {
     let (mode, color) = with_app(|a| accent::from_setting(a.cfg.accent.as_deref()));
     accent::set(mode, color);
     accent::set_text_scale(with_app(|a| a.cfg.text_size.unwrap_or(100)) as f32 / 100.0);
+    accent::set_colour_icons(with_app(|a| accent::colour_icons(a.cfg.icon_style.as_deref())));
     accent::apply(ui);
     ui.set_view_mode(with_app(|a| view_mode(a.cfg.file_view.as_deref())));
+    with_app(|a| a.group_by = groups::GroupBy::from_setting(a.cfg.group_by.as_deref()));
+    ui.set_group_by(with_app(|a| a.group_by.index()));
     ui.set_history_in_window(with_app(|a| a.cfg.history_window.unwrap_or(true)));
+    let own_windows = with_app(|a| a.cfg.own_windows.unwrap_or(true));
+    container_window::set_enabled(own_windows);
+    ui.set_own_windows(own_windows);
+    ui.set_preview_visible(with_app(|a| a.cfg.preview_pane.unwrap_or(true)));
     ui.set_keep_originals(with_app(|a| a.cfg.keep_originals.unwrap_or(true)));
     ui.set_x11_offered(backend::offers_x11());
     ui.set_x11_for_drops(with_app(|a| a.cfg.x11_for_drops.unwrap_or(false)));
@@ -363,7 +415,7 @@ fn launch(ui: &AppWindow, ask: bool, ready: bool) -> bool {
             Ok(Some(LaunchChoice::AddGame)) => show_setup(ui, false),
             Ok(None) => return false,
             Err(e) => {
-                eprintln!("start window: {e}");
+                log::error!("start window: {e}");
                 ui.invoke_open_game_chooser(false);
             }
         }

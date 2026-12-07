@@ -17,6 +17,8 @@ struct Line {
     radius: f32,
     unreadable: HashSet<u32>,
     loads: Arc<Mutex<Vec<Vec<u32>>>>,
+    /// The levels of detail it was told to show.
+    levels: Arc<Mutex<Vec<Levels>>>,
     /// Set when the thread that owns it has ended.
     ended: Arc<AtomicBool>,
 }
@@ -28,6 +30,7 @@ impl Line {
             radius: 100.0,
             unreadable: HashSet::new(),
             loads: Arc::default(),
+            levels: Arc::default(),
             ended: Arc::default(),
         }
     }
@@ -63,6 +66,10 @@ impl Source for Line {
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
         self.loads.lock().unwrap().push(models.to_vec());
         models.iter().filter(|m| !self.unreadable.contains(m)).map(|m| (*m, plain_preview())).collect()
+    }
+
+    fn set_levels(&mut self, levels: Levels) {
+        self.levels.lock().unwrap().push(levels);
     }
 }
 
@@ -168,6 +175,23 @@ fn a_stream_loads_around_the_camera_and_ends_when_dropped() {
 }
 
 #[test]
+fn other_levels_of_detail_reach_the_source_and_ask_again_from_the_same_place() {
+    let line = Line::new(&[(1, 10.0)]);
+    let levels = Arc::clone(&line.levels);
+    let (tx, pictures) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let mut stream =
+        Stream::start(line, HashMap::new(), move |drawn, more| tx.lock().unwrap().send((drawn.len(), more)).is_ok());
+    stream.set_levels(Levels::StandIns);
+    stream.look_from([0.0; 3], 1.0);
+    assert_eq!(next_picture(&pictures), (0, true));
+    assert_eq!(next_picture(&pictures), (1, false));
+    stream.set_levels(Levels::Detail);
+    assert_eq!(next_picture(&pictures), (1, false), "a new round without the camera moving");
+    assert_eq!(*levels.lock().unwrap(), [Levels::StandIns, Levels::Detail]);
+}
+
+#[test]
 fn a_stream_stops_loading_when_its_pictures_are_not_wanted_any_more() {
     let line = Line::new(&[(1, 10.0)]);
     let (loads, ended) = (Arc::clone(&line.loads), Arc::clone(&line.ended));
@@ -181,6 +205,7 @@ fn a_stream_stops_loading_when_its_pictures_are_not_wanted_any_more() {
 struct Named {
     objects: Vec<(&'static str, f32)>,
     asked: Arc<Mutex<usize>>,
+    most: usize,
 }
 
 impl NearField for Named {
@@ -193,11 +218,58 @@ impl NearField for Named {
     fn load(&self, _names: &[String]) -> Vec<(String, LoadedModel)> {
         Vec::new()
     }
+
+    fn is_ground(&self, name: &str) -> bool {
+        name.starts_with("ground")
+    }
+
+    fn most(&self) -> usize {
+        self.most
+    }
+
+    fn revision(&self) -> u64 {
+        // Changes once it was asked three times.
+        u64::from(*self.asked.lock().unwrap() >= 3)
+    }
+}
+
+#[test]
+fn around_the_camera_the_field_is_asked_again_when_its_revision_changes() {
+    let (mut a, asked) = around(&[("near", 5.0)]);
+    for _ in 0..2 {
+        a.plan(&from(0.0), &|_| false, &|_| false);
+    }
+    assert_eq!(*asked.lock().unwrap(), 1);
+    a.plan(&from(60.0), &|_| false, &|_| false);
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    // The same place, but something was switched since.
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    a.plan(&from(120.0), &|_| false, &|_| false);
+    assert_eq!(*asked.lock().unwrap(), 4);
+}
+
+#[test]
+fn around_the_camera_no_more_models_are_wanted_than_are_shown_at_most() {
+    let asked = Arc::new(Mutex::new(0));
+    let objects = vec![("far", 150.0), ("near", 5.0), ("middle", -60.0)];
+    let mut a = Around::new(Box::new(Named { objects, asked, most: 2 }), 200.0);
+    let near = a.plan(&from(0.0), &|_| false, &|_| false).wanted[0];
+    let plan = a.plan(&from(0.0), &|m| m == near, &|_| false);
+    let names: Vec<&str> = plan.wanted.iter().map(|m| a.names[*m as usize].as_str()).collect();
+    assert_eq!((plan.draw.len(), names), (1, vec!["middle"]));
+}
+
+#[test]
+fn around_the_camera_the_ground_is_wanted_before_what_stands_on_it() {
+    let (mut a, _) = around(&[("near", 5.0), ("ground far", 150.0), ("ground near", 40.0)]);
+    let plan = a.plan(&from(0.0), &|_| false, &|_| false);
+    let names: Vec<&str> = plan.wanted.iter().map(|m| a.names[*m as usize].as_str()).collect();
+    assert_eq!(names, ["ground near", "ground far", "near"]);
 }
 
 fn around(objects: &[(&'static str, f32)]) -> (Around, Arc<Mutex<usize>>) {
     let asked = Arc::new(Mutex::new(0));
-    let named = Named { objects: objects.to_vec(), asked: Arc::clone(&asked) };
+    let named = Named { objects: objects.to_vec(), asked: Arc::clone(&asked), most: usize::MAX };
     (Around::new(Box::new(named), 200.0), asked)
 }
 
@@ -235,4 +307,23 @@ fn the_map_is_asked_again_only_from_a_new_place() {
     assert!(plan.draw.is_empty(), "nothing stands there");
     let again = a.plan(&from(0.0), &|_| false, &|_| false);
     assert_eq!(again.wanted, [0], "a model keeps its number");
+}
+
+#[test]
+fn around_the_camera_what_left_the_picture_stays_until_its_replacement_is_loaded() {
+    let (mut a, _) = around(&[("lod", -260.0), ("detail", 150.0)]);
+    a.plan(&from(-140.0), &|_| false, &|_| false);
+    let lod = a.numbers["lod"];
+    let settled = a.plan(&from(-140.0), &|m| m == lod, &|_| false);
+    assert!(settled.wanted.is_empty() && settled.draw.contains_key(&lod));
+    // A step on: the detail comes in and the stand-in goes, but the detail is not loaded yet.
+    let waiting = a.plan(&from(-50.0), &|m| m == lod, &|_| false);
+    let detail = a.numbers["detail"];
+    assert_eq!((waiting.wanted, waiting.draw.contains_key(&lod)), (vec![detail], true));
+    let replaced = a.plan(&from(-50.0), &|_| true, &|_| false);
+    assert!(replaced.wanted.is_empty());
+    assert_eq!(replaced.draw.keys().collect::<Vec<_>>(), [&detail], "the stand-in goes once the detail is there");
+    // Far away, nothing of the old picture is held.
+    let away = a.plan(&from(900.0), &|m| m == detail, &|_| false);
+    assert!(away.draw.is_empty());
 }

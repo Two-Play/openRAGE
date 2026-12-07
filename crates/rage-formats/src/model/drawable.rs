@@ -31,6 +31,10 @@ use rage_resource::{Resource, ResourceError};
 use crate::math::{self, Mat4};
 use crate::ytd::{self, TextureDictionary};
 
+mod rdr2_fragment;
+
+pub use rdr2_fragment::{fragment_skeleton_rdr2, parse_fragment_rdr2};
+
 /// Resource versions of drawable resources.
 pub const VERSION_YDR_LEGACY: u32 = 165;
 pub const VERSION_YDR_ENHANCED: u32 = 159;
@@ -48,6 +52,16 @@ pub struct Mesh {
     /// empty if the mesh has none.
     pub uvs1: Vec<[f32; 2]>,
     pub colors: Vec<[f32; 4]>,
+    /// Terrain in four layers (GTA V and VI, see [`Shader::terrain`]): how
+    /// much of each layer shows at each vertex, together one; empty for
+    /// other meshes.
+    pub layer_weights: Vec<[f32; 4]>,
+    /// GTA V terrain whose shader has a mask ([`param::LOOKUP_TEX`],
+    /// [`Shader::terrain_mask`]): what the vertex says of how the layers
+    /// mix — the blue and green of the second vertex colour, and how much
+    /// of that counts against the mask (the alpha of the first). Mixed
+    /// with the mask by [`masked_layer_weights`]; empty for other meshes.
+    pub layer_blend: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
     /// Index into [`Drawable::shaders`].
     pub shader: u16,
@@ -123,6 +137,27 @@ pub mod param {
     pub const DIFFUSE_TEX2: u32 = 0x0df47048;
     /// GTA VI: the colour of the second layer of layered shaders.
     pub const LAYER_1_TEX: u32 = 0x7d4f_12e2;
+    /// GTA VI terrain: the colours of its first layer, which repeat over the
+    /// ground; its base colour is a picture from above, or only wide shades
+    /// (tyre marks, worn paths). Not a name of the game (`grnd`): the texture
+    /// is kept under this one too. Not GTA V's `DetailSampler` (0x8dc1631c),
+    /// a pattern of fine bumps, not colours.
+    pub const GROUND_DETAIL_TEX: u32 = 0x6772_6e64;
+    /// What the shaders of ground in several layers bind (RDR2 and GTA VI
+    /// name them alike): how the layers mix, the colours of the first layer,
+    /// and the colours that lie over the whole area.
+    pub const GROUND: [u32; 3] = [0xc075_f9b6, 0x32b9_df09, 0x3fb7_964f];
+    /// `lookuptexture` of terrain in four layers. GTA V: a mask that mixes
+    /// them where the vertices let it ([`super::Mesh::layer_blend`]); GTA VI:
+    /// a pattern the game's shader mixes them with, how much of each shows is
+    /// in the vertices ([`super::Mesh::layer_weights`]).
+    pub const LOOKUP_TEX: u32 = 0xc075_f9b6;
+    /// `diffusetexture_layer0` … `_layer3`: the colours of terrain's four
+    /// layers, repeated along the first UV set.
+    pub const TERRAIN_LAYERS: [u32; 4] = [0xce7b_968e, 0xd883_aa9e, 0x32b9_df09, 0x3d10_f3b7];
+    /// Not a name of the game: the four layers of terrain side by side in one
+    /// picture (see [`super::Shader::terrain`]), named by [`super::terrain_atlas_name`].
+    pub const TERRAIN_ATLAS: u32 = 0x6f72_6174;
     /// `DiffuseSampler2` (Legacy).
     pub const DIFFUSE_SAMPLER2: u32 = 0x0ad3a268;
     /// `DirtTex`, `SpecularTex`, `BumpTex`, `DamageTexture`.
@@ -179,9 +214,45 @@ pub struct Shader {
 }
 
 impl Shader {
+    /// Binds texture `name` to parameter `hash`; the texture is listed once.
+    pub(crate) fn add_sampler(&mut self, hash: u32, name: String) {
+        self.samplers.push((hash, name.clone()));
+        if !self.textures.contains(&name) {
+            self.textures.push(name);
+        }
+    }
+
+    /// Terrain in four layers (GTA V): the picture of its layers side by side
+    /// when it binds all four.
+    fn lay_terrain(&mut self) {
+        let [a, b, c, d] = param::TERRAIN_LAYERS.map(|p| self.sampler(p));
+        let Some(layers) = a.zip(b).zip(c).zip(d).map(|(((a, b), c), d)| [a, b, c, d]) else { return };
+        let atlas = terrain_atlas_name(layers);
+        self.samplers.push((param::TERRAIN_ATLAS, atlas));
+    }
+
+    /// Ground in several layers (RDR2): its base colour is what lies over the
+    /// whole area, not the first texture it binds, which says how the layers
+    /// mix; the colours of its first layer repeat over it.
+    fn lay_ground(&mut self) {
+        let [mix, layer, wide] = param::GROUND;
+        let Some(layer) = self.sampler(mix).and(self.sampler(layer)).map(str::to_owned) else { return };
+        let base = self.sampler(wide).map_or_else(|| layer.clone(), str::to_owned);
+        self.samplers.insert(0, (param::DIFFUSE_TEX, base));
+        self.samplers.push((param::GROUND_DETAIL_TEX, layer));
+    }
+
     /// The texture bound to a parameter.
     pub fn sampler(&self, hash: u32) -> Option<&str> {
         self.samplers.iter().find(|(h, _)| *h == hash).map(|(_, n)| n.as_str())
+    }
+
+    /// Whether nothing is drawn with this shader: it only casts shadows, or
+    /// is a helper of effects that shows the game's test pattern.
+    pub fn is_unseen(&self) -> bool {
+        const DEFAULT: u32 = 0xe4df_46d5;
+        let helper = self.name_hash == DEFAULT && self.textures.iter().any(|t| t == "givemechecker");
+        helper || crate::shaders::is_unseen(self.name_hash)
     }
 
     /// The base colour texture: the one bound to `DiffuseTex`/`DiffuseSampler`,
@@ -226,6 +297,55 @@ impl Shader {
         let overlay = self.sampler(param::DIFFUSE_TEX2).or_else(|| self.sampler(param::DIFFUSE_SAMPLER2));
         overlay.or_else(|| self.sampler(param::LAYER_1_TEX))
     }
+
+    /// The colours repeated over ground (RDR2 terrain).
+    pub fn ground_texture(&self) -> Option<&str> {
+        self.sampler(param::GROUND_DETAIL_TEX)
+    }
+
+    /// Terrain in four layers (GTA V and VI): the picture of the four side by
+    /// side; how much of each shows is in the vertices ([`Mesh::layer_weights`]).
+    pub fn terrain(&self) -> Option<&str> {
+        self.sampler(param::TERRAIN_ATLAS)
+    }
+
+    /// GTA V terrain in four layers with a mask: a picture whose blue and
+    /// green mix the layers like the second vertex colour, on the second UV
+    /// set (the first if there is none), where the vertices let it
+    /// ([`Mesh::layer_blend`]).
+    pub fn terrain_mask(&self) -> Option<&str> {
+        self.terrain().and(self.sampler(param::LOOKUP_TEX))
+    }
+}
+
+/// How much of each of terrain's four layers shows: blue mixes the first
+/// with the second and the third with the fourth, green those two pairs.
+pub fn layer_weights(blue: f32, green: f32) -> [f32; 4] {
+    let (b, g) = (blue.clamp(0.0, 1.0), green.clamp(0.0, 1.0));
+    [(1.0 - b) * (1.0 - g), b * (1.0 - g), (1.0 - b) * g, b * g]
+}
+
+/// The weights of terrain's layers at a vertex ([`Mesh::layer_blend`]) with
+/// its shader's mask, whose colour there is `mask` (red, green, blue, alpha):
+/// the mask where the vertex gives it its place, the vertex's own blue and
+/// green elsewhere.
+pub fn masked_layer_weights(blend: [f32; 3], mask: [f32; 4]) -> [f32; 4] {
+    let [blue, green, own] = blend;
+    let own = own.clamp(0.0, 1.0);
+    layer_weights(mask[2] * (1.0 - own) + blue * own, mask[1] * (1.0 - own) + green * own)
+}
+
+/// The name of the picture of four terrain layers side by side (`layers`:
+/// the names of their textures, in order).
+pub fn terrain_atlas_name(layers: [&str; 4]) -> String {
+    format!("atlas-{}", layers.join("-"))
+}
+
+/// The names of the four layer textures of a picture named by [`terrain_atlas_name`].
+pub fn terrain_atlas_layers(name: &str) -> Option<[&str; 4]> {
+    let mut parts = name.strip_prefix("atlas-")?.split('-');
+    let layers = [parts.next()?, parts.next()?, parts.next()?, parts.next()?];
+    parts.next().is_none().then_some(layers)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -388,6 +508,8 @@ pub(crate) struct VertexLayout {
     pub(crate) uv: Option<(usize, Encoding)>,
     pub(crate) uv1: Option<(usize, Encoding)>,
     pub(crate) color: Option<(usize, Encoding)>,
+    /// The second vertex colour: how terrain mixes its layers (see [`mix_terrain_layers`]).
+    pub(crate) color1: Option<(usize, Encoding)>,
     pub(crate) weights: Option<(usize, Encoding)>,
     pub(crate) indices: Option<(usize, Encoding)>,
 }
@@ -428,6 +550,7 @@ pub(crate) fn legacy_layout(res: &Resource, decl: u64, stride: usize) -> Result<
                 2 => layout.indices = slot,
                 3 => layout.normal = slot,
                 4 => layout.color = slot,
+                5 => layout.color1 = slot,
                 6 => layout.uv = slot,
                 7 => layout.uv1 = slot,
                 _ => {}
@@ -438,7 +561,8 @@ pub(crate) fn legacy_layout(res: &Resource, decl: u64, stride: usize) -> Result<
     Ok(layout)
 }
 
-fn gen9_encoding(t: u8) -> Option<Encoding> {
+/// The encoding of a DXGI vertex format of the gen9 (Enhanced, RDR2) declarations.
+pub(crate) fn gen9_encoding(t: u8) -> Option<Encoding> {
     match t {
         2 => Some(Encoding::Float4),
         6 => Some(Encoding::Float3),
@@ -461,13 +585,14 @@ fn gen9_target(layout: &mut VertexLayout, target: u8) -> &mut Option<(usize, Enc
         3 => &mut layout.uv,
         4 => &mut layout.weights,
         5 => &mut layout.indices,
-        _ => &mut layout.uv1,
+        6 => &mut layout.uv1,
+        _ => &mut layout.color1,
     }
 }
 
 /// Declaration slots and the attribute (`gen9_target`) each holds: 0 position, 4 normal, 16 blend weights,
-/// 20 blend indices, 24 colour, 28 uv0, 29 uv1.
-const GEN9_SLOTS: [(usize, u8); 7] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6)];
+/// 20 blend indices, 24 colour, 25 second colour, 28 uv0, 29 uv1.
+const GEN9_SLOTS: [(usize, u8); 8] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6), (25, 7)];
 
 fn gen9_layout(res: &Resource, decl: u64, stride: usize) -> Result<VertexLayout, ResourceError> {
     let offsets = res.bytes(decl, 52 * 4)?;
@@ -541,23 +666,36 @@ impl VertexReader<'_> {
     }
 
     fn push_attributes(&self, mesh: &mut Mesh, i: usize) {
-        let layout = self.layout;
-        if let Some(n) = self.attr(layout.normal, i) {
-            mesh.normals.push([n[0], n[1], n[2]]);
-        }
-        if let Some(t) = self.attr(layout.uv, i) {
-            mesh.uvs.push([t[0], t[1]]);
-        }
-        if let Some(t) = self.attr(layout.uv1, i) {
-            mesh.uvs1.push([t[0], t[1]]);
-        }
-        if let Some(c) = self.attr(layout.color, i) {
-            mesh.colors.push(c);
-        }
-        if let (Some(w), Some(b)) = (self.attr(layout.weights, i), self.attr(layout.indices, i)) {
-            mesh.bone_weights.push(w);
-            mesh.bone_indices.push(b.map(|v| v as u16));
-        }
+        push_attributes(mesh, self.layout, |slot| self.attr(slot, i));
+    }
+}
+
+/// Appends the attributes of a vertex but its position to `mesh`: those of
+/// `layout` that `attr` decodes.
+pub(crate) fn push_attributes(
+    mesh: &mut Mesh,
+    layout: &VertexLayout,
+    attr: impl Fn(Option<(usize, Encoding)>) -> Option<[f32; 4]>,
+) {
+    if let Some(n) = attr(layout.normal) {
+        mesh.normals.push([n[0], n[1], n[2]]);
+    }
+    if let Some(t) = attr(layout.uv) {
+        mesh.uvs.push([t[0], t[1]]);
+    }
+    if let Some(t) = attr(layout.uv1) {
+        mesh.uvs1.push([t[0], t[1]]);
+    }
+    if let Some(c) = attr(layout.color) {
+        mesh.colors.push(c);
+    }
+    // As it is, until the shaders say whether it is terrain (see [`mix_terrain_layers`]).
+    if let Some(c) = attr(layout.color1) {
+        mesh.layer_weights.push(c);
+    }
+    if let (Some(w), Some(b)) = (attr(layout.weights), attr(layout.indices)) {
+        mesh.bone_weights.push(w);
+        mesh.bone_indices.push(b.map(|v| v as u16));
     }
 }
 
@@ -806,13 +944,110 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
     let mut shader = Shader { name_hash, ..Default::default() };
     for (hash, ptr) in refs {
         if let Some(name) = texture_name(res, ptr) {
-            shader.samplers.push((hash, name.clone()));
-            if !shader.textures.contains(&name) {
-                shader.textures.push(name);
-            }
+            shader.add_sampler(hash, name);
         }
     }
+    shader.lay_ground();
+    if layout_gen != Gen::Rdr2 {
+        shader.lay_terrain();
+    }
     Ok(shader)
+}
+
+/// GTA V terrain mixes its four layers by the second vertex colour: blue
+/// between the first and second and between the third and fourth, green
+/// between those two pairs ([`layer_weights`]); where its shader has a mask,
+/// the vertices keep what the mask is mixed with ([`Mesh::layer_blend`]).
+/// Other meshes, and RDR2's, whose second colour means something else, are
+/// left without weights.
+fn mix_terrain_layers(d: &mut Drawable, layout_gen: Gen) {
+    for mesh in &mut d.meshes {
+        let shader = d.shaders.get(usize::from(mesh.shader));
+        let terrain = shader.is_some_and(|s| s.terrain().is_some());
+        let masked = shader.is_some_and(|s| s.terrain_mask().is_some());
+        let n = mesh.positions.len();
+        let own = mesh.layer_weights.len() == n;
+        if layout_gen == Gen::Rdr2 || !terrain || !(own || masked) {
+            mesh.layer_weights = Vec::new();
+            continue;
+        }
+        if masked {
+            // Without a second colour (`…_cm` shaders) the mask alone.
+            mesh.layer_blend = (0..n)
+                .map(|i| match (own, mesh.colors.get(i)) {
+                    (true, Some(c)) => [mesh.layer_weights[i][2], mesh.layer_weights[i][1], c[3]],
+                    (true, None) => [mesh.layer_weights[i][2], mesh.layer_weights[i][1], 1.0],
+                    (false, _) => [0.0, 0.0, 0.0],
+                })
+                .collect();
+        }
+        mesh.layer_weights = if own {
+            mesh.layer_weights.iter().map(|w| layer_weights(w[2], w[1])).collect()
+        } else {
+            vec![[1.0, 0.0, 0.0, 0.0]; n]
+        };
+    }
+}
+
+/// How wide and high GTA V's distant tree cards are (metres): the game
+/// sizes them in its shader, the files keep only where each tree stands.
+pub const TREE_CARD: [f32; 2] = [8.0, 11.0];
+
+/// GTA V's distant trees (`trees_lod2`) keep all four corners of a card at
+/// the tree's middle, and which corner each is in its texture coordinates;
+/// the game spreads them towards the camera. Here each card is spread into
+/// two upright crossed ones, seen from every side.
+fn spread_tree_cards(d: &mut Drawable) {
+    let trees = rage_core::hash::joaat("trees_lod2");
+    let mut spread = false;
+    for mesh in &mut d.meshes {
+        if d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| s.name_hash == trees) {
+            spread |= cross_tree_cards(mesh, TREE_CARD);
+        }
+    }
+    if spread {
+        // The box holds the middles of the trees; the cards reach beyond them.
+        let reach = [TREE_CARD[0] / 2.0, TREE_CARD[0] / 2.0, TREE_CARD[1] / 2.0];
+        for ((lo, hi), r) in d.bounds_min.iter_mut().zip(&mut d.bounds_max).zip(reach) {
+            *lo -= r;
+            *hi += r;
+        }
+    }
+}
+
+/// Spreads cards whose corners lie together into two crossed upright ones
+/// of `size`; whether the mesh was such cards.
+pub fn cross_tree_cards(mesh: &mut Mesh, [wide, high]: [f32; 2]) -> bool {
+    let n = mesh.positions.len();
+    let collapsed = n >= 4 && mesh.uvs.len() == n && mesh.positions[..4].iter().all(|p| *p == mesh.positions[0]);
+    if !collapsed {
+        return false;
+    }
+    fn twice<T: Clone>(v: &mut Vec<T>, n: usize) {
+        if v.len() == n {
+            v.extend_from_within(..);
+        }
+    }
+    let middles = mesh.positions.clone();
+    mesh.positions = (0..2 * n)
+        .map(|k| {
+            let (p, uv) = (middles[k % n], mesh.uvs[k % n]);
+            let (side, up) = ((uv[0] - 0.5) * wide, (0.5 - uv[1]) * high);
+            if k < n { [p[0] + side, p[1], p[2] + up] } else { [p[0], p[1] + side, p[2] + up] }
+        })
+        .collect();
+    mesh.normals = vec![[0.0, 0.0, 1.0]; 2 * n];
+    twice(&mut mesh.uvs, n);
+    twice(&mut mesh.uvs1, n);
+    twice(&mut mesh.colors, n);
+    twice(&mut mesh.layer_weights, n);
+    twice(&mut mesh.layer_blend, n);
+    twice(&mut mesh.bone_indices, n);
+    twice(&mut mesh.bone_weights, n);
+    twice(&mut mesh.shading, n);
+    let more: Vec<u32> = mesh.indices.iter().map(|i| i + n as u32).collect();
+    mesh.indices.extend(more);
+    true
 }
 
 fn read_shaders(res: &Resource, group: u64, layout_gen: Gen) -> Result<Vec<Shader>, ResourceError> {
@@ -872,46 +1107,109 @@ pub fn read_drawable(res: &Resource, ptr: u64, enhanced: bool) -> Result<Drawabl
 
 /// Reads the drawable structure at `ptr` in the layout of `gen`.
 pub fn read_drawable_gen(res: &Resource, ptr: u64, layout_gen: Gen) -> Result<Drawable, ResourceError> {
-    let mut d =
-        Drawable { bounds_min: vec3(res, ptr + 0x30)?, bounds_max: vec3(res, ptr + 0x40)?, ..Default::default() };
+    let mut d = read_drawable_bounds(res, ptr)?;
     let skel = res.u64(ptr + 0x18)?;
     if skel != 0 {
         d.skeleton = read_skeleton_gen(res, skel, layout_gen).ok();
     }
-    let world = d.skeleton.as_ref().map(Skeleton::world_transforms).unwrap_or_default();
-    for lod in 0..4 {
+    d.meshes = read_first_lod(res, ptr, layout_gen, d.skeleton.as_ref())?;
+    let group = res.u64(ptr + 0x10)?;
+    if group != 0 {
+        read_shader_group(res, group, layout_gen, &mut d)?;
+    }
+    mix_terrain_layers(&mut d, layout_gen);
+    spread_tree_cards(&mut d);
+    Ok(d)
+}
+
+/// A drawable with only its bounding box.
+fn read_drawable_bounds(res: &Resource, ptr: u64) -> Result<Drawable, ResourceError> {
+    Ok(Drawable { bounds_min: vec3(res, ptr + 0x30)?, bounds_max: vec3(res, ptr + 0x40)?, ..Default::default() })
+}
+
+thread_local! {
+    /// The detail level drawables are read from first (0: the most detailed).
+    static FIRST_LOD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The detail level a reader took meshes from (the first one noted since [`with_first_lod`] began).
+    static USED_LOD: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `read` with drawables taking the meshes of detail level `level` (0 most detailed, up to 3), or the
+/// next level that has any, instead of the most detailed. Only the calling thread is affected. Gives what `read`
+/// returned and the level the meshes really came from (the asked one if the readers named none).
+pub fn with_first_lod<T>(level: u64, read: impl FnOnce() -> T) -> (T, u64) {
+    let level = level.min(3);
+    let before = FIRST_LOD.replace(level);
+    let used_before = USED_LOD.replace(None);
+    let out = read();
+    FIRST_LOD.set(before);
+    let used = USED_LOD.replace(used_before).unwrap_or(level);
+    (out, used)
+}
+
+/// Notes that meshes were read from detail level `level`.
+pub(crate) fn note_lod(level: u64) {
+    if USED_LOD.get().is_none() {
+        USED_LOD.set(Some(level));
+    }
+}
+
+/// The detail level readers of the other games start with (see [`with_first_lod`]).
+pub(crate) fn first_lod() -> u64 {
+    FIRST_LOD.get()
+}
+
+/// The meshes of the first detail level of the drawable at `ptr` that has
+/// any, those on a bone moved to their place in model space.
+fn read_first_lod(
+    res: &Resource,
+    ptr: u64,
+    layout_gen: Gen,
+    skeleton: Option<&Skeleton>,
+) -> Result<Vec<Mesh>, ResourceError> {
+    let world = skeleton.map(Skeleton::world_transforms).unwrap_or_default();
+    let mut out = Vec::new();
+    let start = first_lod();
+    for lod in (start..4).chain(0..start) {
         let list = res.u64(ptr + 0x50 + lod * 8)?;
         if list != 0 {
             let mut meshes = Vec::new();
             read_models(res, list, layout_gen, &mut meshes)?;
-            for (mut mesh, bone) in meshes {
-                if let Some((b, m)) = bone.and_then(|b| Some((b, world.get(b)?))) {
-                    mesh.positions.iter_mut().for_each(|p| *p = math::transform_point(m, *p));
-                    mesh.normals.iter_mut().for_each(|n| *n = math::transform_dir(m, *n));
-                    // Fully bound to its bone, so animations move it.
-                    mesh.bone_indices = vec![[b as u16, 0, 0, 0]; mesh.positions.len()];
-                    mesh.bone_weights = vec![[1.0, 0.0, 0.0, 0.0]; mesh.positions.len()];
-                }
-                d.meshes.push(mesh);
-            }
-            if !d.meshes.is_empty() {
+            out.extend(meshes.into_iter().map(|(mesh, bone)| place_on_bone(mesh, bone, &world)));
+            if !out.is_empty() {
+                note_lod(lod);
                 break;
             }
         }
     }
-    let group = res.u64(ptr + 0x10)?;
-    if group != 0 {
-        d.shaders = read_shaders(res, group, layout_gen).unwrap_or_default();
-        let txd = res.u64(group + 0x08)?;
-        if txd != 0 {
-            d.textures = if layout_gen == Gen::Rdr2 {
-                ytd::parse_rdr2_at(res, txd).ok()
-            } else {
-                ytd::parse_at(res, txd, layout_gen.sga()).ok()
-            };
-        }
+    Ok(out)
+}
+
+/// A mesh rigidly attached to bone `bone`, moved by its world transform.
+fn place_on_bone(mut mesh: Mesh, bone: Option<usize>, world: &[Mat4]) -> Mesh {
+    if let Some((b, m)) = bone.and_then(|b| Some((b, world.get(b)?))) {
+        mesh.positions.iter_mut().for_each(|p| *p = math::transform_point(m, *p));
+        mesh.normals.iter_mut().for_each(|n| *n = math::transform_dir(m, *n));
+        // Fully bound to its bone, so animations move it.
+        mesh.bone_indices = vec![[b as u16, 0, 0, 0]; mesh.positions.len()];
+        mesh.bone_weights = vec![[1.0, 0.0, 0.0, 0.0]; mesh.positions.len()];
     }
-    Ok(d)
+    mesh
+}
+
+/// The shaders and the embedded texture dictionary of the shader group at
+/// `group`, both optional.
+fn read_shader_group(res: &Resource, group: u64, layout_gen: Gen, d: &mut Drawable) -> Result<(), ResourceError> {
+    d.shaders = read_shaders(res, group, layout_gen).unwrap_or_default();
+    let txd = res.u64(group + 0x08)?;
+    if txd != 0 {
+        d.textures = if layout_gen == Gen::Rdr2 {
+            ytd::parse_rdr2_at(res, txd).ok()
+        } else {
+            ytd::parse_at(res, txd, layout_gen.sga()).ok()
+        };
+    }
+    Ok(())
 }
 
 fn is_enhanced(version: u32) -> Result<bool, ResourceError> {
@@ -997,179 +1295,6 @@ pub fn parse_yft(res: &Resource) -> Result<Drawable, ResourceError> {
     Ok(parse_fragment(res)?.drawable)
 }
 
-/// A Red Dead Redemption 2 `.yft`: its main drawable (at `0x20` of the
-/// fragment; found among the root's pointers if not) and the children with
-/// meshes of their own (wheels, see [`read_fragment_children_rdr2`]).
-pub fn parse_fragment_rdr2(res: &Resource) -> Result<Fragment, ResourceError> {
-    let body = read_drawable_gen(res, fragment_drawable_rdr2(res)?, Gen::Rdr2)?;
-    // Cloth and children are optional extras, as in GTA V.
-    let (cloth_ptrs, cloths) = read_cloths_rdr2(res, &body).unwrap_or_default();
-    let children = read_fragment_children_rdr2(res, &body, &cloth_ptrs).unwrap_or_default();
-    Ok(Fragment { drawable: body, children, cloths })
-}
-
-/// The cloth of an RDR2 fragment (flags, straps, awnings), in its rest pose:
-/// a list at `0x48` of the fragment (16-byte entries, `u16` count at
-/// `0x50`), each cloth with its drawable at `0x18`. A cloth drawable without
-/// shaders of its own uses the body's. Returns the drawables' addresses too
-/// (a cloth's drawable can also be a child of the physics LOD).
-fn read_cloths_rdr2(res: &Resource, body: &Drawable) -> Result<(Vec<u64>, Vec<Drawable>), ResourceError> {
-    let ok = |p: u64| (0x5000_0000..0x6000_0000).contains(&p);
-    let list = res.u64(Resource::ROOT + 0x48)?;
-    if !ok(list) {
-        return Ok(Default::default());
-    }
-    let (mut ptrs, mut out) = (Vec::new(), Vec::new());
-    for i in 0..res.u16(Resource::ROOT + 0x50)?.min(64) as u64 {
-        let cloth = res.u64(list + i * 16)?;
-        let ptr = if ok(cloth) { res.u64(cloth + 0x18)? } else { 0 };
-        if !ok(ptr) || ptrs.contains(&ptr) {
-            continue;
-        }
-        let mut drawable = read_drawable_gen(res, ptr, Gen::Rdr2)?;
-        if drawable.shaders.is_empty() {
-            drawable.shaders = body.shaders.clone();
-        }
-        ptrs.push(ptr);
-        if !drawable.meshes.is_empty() {
-            out.push(drawable);
-        }
-    }
-    Ok((ptrs, out))
-}
-
-/// Only the skeleton of an RDR2 `.yft` (much faster than reading the meshes).
-pub fn fragment_skeleton_rdr2(res: &Resource) -> Result<Option<Skeleton>, ResourceError> {
-    let skeleton = res.u64(fragment_drawable_rdr2(res)? + 0x18)?;
-    Ok(if skeleton != 0 { Some(read_skeleton_gen(res, skeleton, Gen::Rdr2)?) } else { None })
-}
-
-/// The main drawable of an RDR2 fragment: at `0x20`, else the first of the
-/// root's pointers that looks like one.
-fn fragment_drawable_rdr2(res: &Resource) -> Result<u64, ResourceError> {
-    let root = Resource::ROOT;
-    let looks_like_drawable = |p: u64| -> bool {
-        let ok = |q: u64| (0x5000_0000..0x6000_0000).contains(&q);
-        ok(p)
-            && res.u64(p + 0x10).is_ok_and(ok)
-            && res.u64(p + 0x50).is_ok_and(|lod| {
-                ok(lod) && res.u64(lod).is_ok_and(ok) && res.u16(lod + 8).is_ok_and(|n| n > 0 && n < 64)
-            })
-    };
-    let candidates = std::iter::once(0x20).chain((0..0xC0).step_by(8));
-    let found = candidates.filter_map(|o| res.u64(root + o).ok()).find(|&p| looks_like_drawable(p));
-    // A fragment that is all cloth (a strap): the body has shaders and a
-    // skeleton but no meshes of its own.
-    let ok = |q: u64| (0x5000_0000..0x6000_0000).contains(&q);
-    let body_of_cloth = || {
-        let p = res.u64(root + 0x20).ok().filter(|&p| ok(p))?;
-        (res.u64(p + 0x10).is_ok_and(ok) && res.u64(root + 0x48).is_ok_and(ok)).then_some(p)
-    };
-    found.or_else(body_of_cloth).ok_or_else(|| bad("fragment without a drawable"))
-}
-
-/// The children of an RDR2 fragment that have meshes. The physics LOD group
-/// is at `0x90` of the fragment, its first LOD at `0x10`. Unlike GTA V's, a
-/// child is a drawable itself (list at `0x118` of the LOD, `u8` count at
-/// `0x146`) without a shader group: its meshes use the body's shaders. Its
-/// bone is named by its group (group of each child: `u16` list at `0x110`;
-/// groups at `0xC8`, with the parent group at `+0x06` and the name at
-/// `+0x4F`), and a group without a bone of that name sits on its parent's.
-fn read_fragment_children_rdr2(
-    res: &Resource,
-    body: &Drawable,
-    cloths: &[u64],
-) -> Result<Vec<FragmentChild>, ResourceError> {
-    let Some(lod) = Rdr2ChildLod::read(res, body.skeleton.as_ref())? else { return Ok(Vec::new()) };
-    let mut seen = cloths.to_vec();
-    let mut out = Vec::new();
-    for i in 0..lod.count {
-        let ptr = res.u64(lod.list + i * 8)?;
-        if !is_rdr2_pointer(ptr) || seen.contains(&ptr) {
-            continue;
-        }
-        seen.push(ptr);
-        if let Some(child) = lod.read_child(body, i, ptr)? {
-            out.push(child);
-        }
-    }
-    Ok(out)
-}
-
-/// Whether `p` points into the system part of an RDR2 resource.
-fn is_rdr2_pointer(p: u64) -> bool {
-    (0x5000_0000..0x6000_0000).contains(&p)
-}
-
-/// The first physics LOD of an RDR2 fragment: its drawables and the groups that name their bones.
-struct Rdr2ChildLod<'a> {
-    res: &'a Resource,
-    skeleton: Option<&'a Skeleton>,
-    groups: u64,
-    group_count: u64,
-    group_of: u64,
-    list: u64,
-    count: u64,
-}
-
-impl<'a> Rdr2ChildLod<'a> {
-    /// The first LOD of the physics LOD group; `None` if the fragment has none.
-    fn first_lod(res: &Resource) -> Result<Option<u64>, ResourceError> {
-        let group = res.u64(Resource::ROOT + 0x90)?;
-        if !is_rdr2_pointer(group) {
-            return Ok(None);
-        }
-        Ok((0..3).map(|i| res.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| is_rdr2_pointer(p))))
-    }
-
-    /// The groups and drawables lists of the LOD at `lod`.
-    fn at(res: &'a Resource, skeleton: Option<&'a Skeleton>, lod: u64) -> Result<Self, ResourceError> {
-        let (groups, group_of, list) = (res.u64(lod + 0xC8)?, res.u64(lod + 0x110)?, res.u64(lod + 0x118)?);
-        let (group_count, count) = (res.u8(lod + 0x140)? as u64, res.u8(lod + 0x146)? as u64);
-        Ok(Self { res, skeleton, groups, group_count, group_of, list, count })
-    }
-
-    /// `None` if the fragment has no such LOD or its lists do not point into the resource.
-    fn read(res: &'a Resource, skeleton: Option<&'a Skeleton>) -> Result<Option<Self>, ResourceError> {
-        let Some(lod) = Self::first_lod(res)? else { return Ok(None) };
-        let this = Self::at(res, skeleton, lod)?;
-        let lists = [this.groups, this.group_of, this.list];
-        Ok(lists.into_iter().all(is_rdr2_pointer).then_some(this))
-    }
-
-    /// The bone of group `g`: by its name, else its parent's (at most 64 steps up).
-    fn bone_of(&self, mut g: u64) -> Option<u16> {
-        let skeleton = self.skeleton?;
-        for _ in 0..64 {
-            if g >= self.group_count {
-                return None;
-            }
-            let at = self.res.u64(self.groups + g * 8).ok().filter(|&p| is_rdr2_pointer(p))?;
-            let name = self.res.string(at + 0x4F).ok()?;
-            if let Some(b) = skeleton.find_name(&name) {
-                return Some(skeleton.bones[b].tag);
-            }
-            g = self.res.u8(at + 0x06).ok().filter(|&p| p != 0xFF)? as u64;
-        }
-        None
-    }
-
-    /// Child `i`, whose drawable is at `ptr`; `None` if it has no meshes.
-    fn read_child(&self, body: &Drawable, i: u64, ptr: u64) -> Result<Option<FragmentChild>, ResourceError> {
-        let mut drawable = read_drawable_gen(self.res, ptr, Gen::Rdr2)?;
-        if drawable.meshes.is_empty() {
-            return Ok(None);
-        }
-        if drawable.shaders.is_empty() {
-            drawable.shaders = body.shaders.clone();
-        }
-        let g = self.res.u16(self.group_of + i * 2)? as u64;
-        let first_bone = || self.skeleton.and_then(|s| s.bones.first()).map(|b| b.tag);
-        let bone_tag = self.bone_of(g).or_else(first_bone).unwrap_or(0);
-        Ok(Some(FragmentChild { bone_tag, drawable }))
-    }
-}
-
 pub fn parse_fragment(res: &Resource) -> Result<Fragment, ResourceError> {
     let enhanced = is_enhanced(res.version)?;
     let root = Resource::ROOT;
@@ -1187,33 +1312,48 @@ pub fn parse_fragment(res: &Resource) -> Result<Fragment, ResourceError> {
 }
 
 fn read_fragment_children(res: &Resource, enhanced: bool) -> Result<Vec<FragmentChild>, ResourceError> {
-    let group = res.u64(Resource::ROOT + 0xF0)?;
-    if group == 0 {
-        return Ok(Vec::new());
-    }
-    let Some(lod) = (0..3).map(|i| res.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| p != 0)) else {
-        return Ok(Vec::new());
-    };
+    let Some(lod) = first_physics_lod(res)? else { return Ok(Vec::new()) };
     let list = res.u64(lod + 0xD0)?;
     let count = res.u8(lod + 0x11E)? as u64;
     let mut seen = Vec::new();
     let mut out = Vec::new();
     for i in 0..count {
         let child = res.u64(list + i * 8)?;
-        if child == 0 {
-            continue;
-        }
-        let ptr = res.u64(child + 0xA0)?;
-        if ptr == 0 || seen.contains(&ptr) {
-            continue;
-        }
-        seen.push(ptr);
-        let drawable = read_drawable(res, ptr, enhanced)?;
-        if !drawable.meshes.is_empty() {
-            out.push(FragmentChild { bone_tag: res.u16(child + 0x12)?, drawable });
-        }
+        out.extend(read_fragment_child(res, child, enhanced, &mut seen)?);
     }
     Ok(out)
+}
+
+/// The first physics LOD of a GTA V fragment, if it has one.
+pub(crate) fn first_physics_lod(res: &Resource) -> Result<Option<u64>, ResourceError> {
+    let group = res.u64(Resource::ROOT + 0xF0)?;
+    if group == 0 {
+        return Ok(None);
+    }
+    Ok((0..3).map(|i| res.u64(group + 0x10 + i * 8)).find_map(|p| p.ok().filter(|&p| p != 0)))
+}
+
+/// The fragment child at `child` with its drawable, unless it has none,
+/// one without meshes, or one an earlier child (in `seen`) has.
+fn read_fragment_child(
+    res: &Resource,
+    child: u64,
+    enhanced: bool,
+    seen: &mut Vec<u64>,
+) -> Result<Option<FragmentChild>, ResourceError> {
+    if child == 0 {
+        return Ok(None);
+    }
+    let ptr = res.u64(child + 0xA0)?;
+    if ptr == 0 || seen.contains(&ptr) {
+        return Ok(None);
+    }
+    seen.push(ptr);
+    let drawable = read_drawable(res, ptr, enhanced)?;
+    if drawable.meshes.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(FragmentChild { bone_tag: res.u16(child + 0x12)?, drawable }))
 }
 
 /// A `.ydd` file: all drawables with their name hashes.

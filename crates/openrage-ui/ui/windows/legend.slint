@@ -1,0 +1,195 @@
+// The LegendWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { LineEdit, ScrollView, Palette, TabWidget } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { FormatIcon } from "../widgets.slint";
+
+// One line of the legend: level 1 and 2 are headings (section, group), 0 an entry.
+export struct LegendRow {
+    level: int,
+    word: string,
+    detail: string,
+    meaning: string,
+    // Mark colour swatch (see `Theme.mark-color`), 0 for none.
+    mark: int,
+    // File icon (a name known to `Icons.get`), empty for none.
+    icon: string,
+    tint: color,
+    container: bool,
+}
+
+// A page of the legend: headings, and entries with their mark or icon, their word and what it means.
+component LegendList inherits Rectangle {
+    in property <[LegendRow]> rows;
+    in property <string> nothing: @tr("Nothing here matches the filter.");
+    ScrollView {
+        VerticalLayout {
+            alignment: start;
+            padding: Theme.space-m;
+            spacing: Theme.space-xs;
+            if root.rows.length == 0: Text {
+                text: root.nothing;
+                color: Theme.text-faint;
+            }
+            for row in root.rows: Rectangle {
+                VerticalLayout {
+                    if row.level == 1: Text {
+                        text: row.word;
+                        font-size: Theme.font-title;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    // A group: its icon, its name and a line, with what it stands for below.
+                    if row.level == 2: VerticalLayout {
+                        padding-top: Theme.space-s;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            if row.icon != "": VerticalLayout {
+                                alignment: center;
+                                FormatIcon {
+                                    name: row.icon;
+                                    tint: row.tint;
+                                }
+                            }
+                            Text {
+                                text: row.word;
+                                font-weight: 600;
+                                color: Theme.accent;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border;
+                                }
+                            }
+                        }
+                        if row.meaning != "": Text {
+                            text: row.meaning;
+                            font-size: Theme.font-small;
+                            wrap: word-wrap;
+                            color: Theme.text-muted;
+                        }
+                    }
+                    if row.level == 0: HorizontalLayout {
+                        spacing: Theme.space-m;
+                        Rectangle {
+                            width: 28px;
+                            if row.mark > 0: Rectangle {
+                                x: 4px;
+                                y: 4px;
+                                width: 6px;
+                                height: 20px;
+                                border-radius: 2px;
+                                background: Theme.mark-color(row.mark);
+                            }
+                            if row.icon != "": FormatIcon {
+                                x: 4px;
+                                y: 2px;
+                                name: row.icon;
+                                tint: row.tint;
+                                container: row.container;
+                            }
+                        }
+                        VerticalLayout {
+                            width: 210px;
+                            alignment: start;
+                            Text {
+                                text: row.word;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                                color: Theme.text;
+                            }
+                            if row.detail != "": Text {
+                                text: row.detail;
+                                font-size: Theme.font-small;
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: row.meaning;
+                            wrap: word-wrap;
+                            color: Theme.text;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The legend, in a window of its own: what the file types and their icons, the folders, the marks and the
+// words of the Info column mean, a page each.
+export component LegendWindow inherits Window {
+    title: @tr("Legend — OpenRAGE");
+    icon: @image-url("../logo.svg");
+    preferred-width: 820px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 320px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in-out property <int> tab;
+    in-out property <string> filter;
+    in property <[LegendRow]> types;
+    in property <[LegendRow]> folders;
+    in property <[LegendRow]> marks;
+    in property <[LegendRow]> info;
+    callback filter-edited(string);
+    callback close-window();
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.close-window();
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            padding: Theme.space-m;
+            spacing: Theme.space-s;
+            LineEdit {
+                placeholder-text: @tr("Filter the legend");
+                accessible-label: @tr("Filter the legend");
+                text <=> root.filter;
+                edited(t) => { root.filter-edited(t); }
+            }
+            TabWidget {
+                vertical-stretch: 1;
+                current-index <=> root.tab;
+                Tab {
+                    title: root.filter == "" ? @tr("File types") : @tr("File types ({})", root.types.length);
+                    LegendList { rows: root.types; }
+                }
+                Tab {
+                    title: root.filter == "" ? @tr("Folders") : @tr("Folders ({})", root.folders.length);
+                    LegendList { rows: root.folders; }
+                }
+                Tab {
+                    title: root.filter == "" ? @tr("Marks") : @tr("Marks ({})", root.marks.length);
+                    LegendList { rows: root.marks; }
+                }
+                Tab {
+                    title: root.filter == "" ? @tr("Info column") : @tr("Info column ({})", root.info.length);
+                    LegendList { rows: root.info; }
+                }
+            }
+        }
+    }
+}

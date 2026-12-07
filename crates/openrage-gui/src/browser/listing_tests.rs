@@ -333,6 +333,8 @@ fn toggling_a_node_expands_and_collapses_its_containers() {
             ("common.rpf/inner.rpf", 1, false),
         ]
     );
+    let arrows: Vec<bool> = tree.nodes[2..].iter().map(|n| n.expandable).collect();
+    assert_eq!(arrows, [false, false, true], "folders without folders or archives in them show no arrow");
     tree.toggle(3, &game, None, false);
     assert_eq!(tree.nodes.len(), 5, "a folder without sub-containers stays as it is");
     assert!(!tree.nodes[3].expandable && !tree.nodes[3].expanded);

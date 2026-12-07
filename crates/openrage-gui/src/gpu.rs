@@ -7,7 +7,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use openrage_app::gta4_effects::{Image, Sprite};
@@ -18,7 +18,6 @@ use crate::grid::LineVertex;
 use rage_formats::drawable::param;
 use rage_formats::math;
 use rayon::prelude::*;
-use wgpu::util::DeviceExt;
 
 const SAMPLES: u32 = 4;
 /// The most bones the skinning matrices cover.
@@ -72,6 +71,12 @@ struct Globals {
 // What a placement's colour says it is (its alpha).
 const WATER: f32 = 2.0;
 const LAMP: f32 = 3.0;
+const WET: f32 = 4.0;
+// How often the pattern of the ground repeats in a metre, and how far it shows (metres).
+const GROUND_REPEATS: f32 = 0.3;
+const GROUND_SHOWS: f32 = 140.0;
+// How much the wide shades (tyre marks, worn paths) darken ground in its own colours.
+const GROUND_SHADES: f32 = 0.35;
 
 fn sky_colour(dir: vec3<f32>) -> vec3<f32> {
     var c = mix(globals.horizon.rgb, globals.zenith.rgb, pow(clamp(dir.z, 0.0, 1.0), 0.55));
@@ -181,7 +186,9 @@ struct VsOut {
     @location(4) tint: vec3<f32>,
     @location(5) @interpolate(flat) kind: f32,
     // How much sky it sees, and how much of what is put on the base shows.
-    @location(6) shading: vec2<f32>,
+    // And whether the overlay is a pattern repeated over the ground. Terrain
+    // in four layers has how much of its first three show in x, w and y.
+    @location(6) shading: vec4<f32>,
 };
 
 @vertex
@@ -203,14 +210,73 @@ fn vs_main(v: VsIn) -> VsOut {
     o.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     o.tint = v.tint.rgb;
     o.kind = v.tint.a;
-    o.shading = v.shading.ra;
+    o.shading = v.shading.ragb;
     o.uv = v.uv;
     o.uv1 = v.uv1;
+    if (v.shading.g > 0.25 && v.shading.g < 0.75) {
+        o.uv1 = world.xy * GROUND_REPEATS;
+    }
     return o;
+}
+
+// Ground: the colours of its first layer repeat over it (`layer`), and `base`
+// lies over the whole area.
+fn ground_colour(i: VsOut, base: vec3<f32>, layer: vec3<f32>) -> vec3<f32> {
+    let wide = max(textureSampleLevel(tex, samp, vec2<f32>(0.5), 16.0).rgb, vec3<f32>(0.04));
+    let lightest = max(wide.r, max(wide.g, wide.b));
+    let darkest = min(wide.r, min(wide.g, wide.b));
+    if (darkest > 0.62 && lightest - darkest < 0.2 * lightest) {
+        // Light and grey all in all: only shades (tyre marks, worn paths) on the layer's colours.
+        let shade = clamp(base / wide, vec3<f32>(0.15), vec3<f32>(1.6));
+        return layer * i.tint * mix(vec3<f32>(1.0), shade, GROUND_SHADES);
+    }
+    // A picture from above: up close with the light and dark of the layer.
+    let mean = max(textureSampleLevel(overlay, samp, vec2<f32>(0.5), 16.0).rgb, vec3<f32>(0.04));
+    let near = exp(-length(globals.eye.xyz - i.world) / GROUND_SHOWS);
+    let pattern = clamp(layer / mean, vec3<f32>(0.35), vec3<f32>(2.4));
+    return base * i.tint * mix(vec3<f32>(1.0), pattern, near);
+}
+
+// Terrain in four layers: side by side in the corners of `overlay`, each
+// repeated along the first UV set; the vertices say how much of the first
+// three shows, the rest is the fourth. The gradients of the UV set are those
+// of the whole picture.
+fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask: vec4<f32>) -> vec3<f32> {
+    let m = vec3<f32>(i.shading.x, i.shading.w, i.shading.y);
+    var w = vec4<f32>(m, max(1.0 - m.r - m.g - m.b, 0.0));
+    if (i.shading.z < 0.95) {
+        // GTA V with a mask: blue mixes the first layer with the second and the
+        // third with the fourth, green those pairs; the vertex's own values
+        // count by its share (`y`), the mask's by the rest.
+        let own = i.shading.y;
+        let b = mix(mask.b, i.shading.x, own);
+        let g = mix(mask.g, i.shading.w, own);
+        w = vec4<f32>((1.0 - b) * (1.0 - g), b * (1.0 - g), (1.0 - b) * g, b * g);
+    } else if (look.a > 0.5 && look.r + look.g + look.b > 0.02) {
+        // GTA VI: the lookup holds the layers' weights per pixel in the same way
+        // (red, green, blue the first three, the rest the fourth), repeated like them.
+        let l = vec4<f32>(look.rgb, max(1.0 - look.r - look.g - look.b, 0.0));
+        w = w * (l + vec4<f32>(0.05));
+    }
+    w = w / max(w.x + w.y + w.z + w.w, 1e-3);
+    // Inside each corner, away from its edges by as much as a pixel covers
+    // there, so its neighbours do not bleed in from the smaller mip levels.
+    let size = vec2<f32>(textureDimensions(overlay, 0));
+    let gx = ux * 0.5;
+    let gy = uy * 0.5;
+    let covers = max(abs(gx), abs(gy));
+    let edge = min(max(vec2<f32>(2.0) / size, covers), vec2<f32>(0.2));
+    let at = clamp(fract(i.uv) * 0.5, edge, vec2<f32>(0.5) - edge);
+    let l0 = textureSampleGrad(overlay, samp, at, gx, gy).rgb;
+    let l1 = textureSampleGrad(overlay, samp, at + vec2<f32>(0.5, 0.0), gx, gy).rgb;
+    let l2 = textureSampleGrad(overlay, samp, at + vec2<f32>(0.0, 0.5), gx, gy).rgb;
+    let l3 = textureSampleGrad(overlay, samp, at + vec2<f32>(0.5, 0.5), gx, gy).rgb;
+    return (l0 * w.x + l1 * w.y + l2 * w.z + l3 * w.w) * i.tint;
 }
 
 // The colour, with the base texture's alpha.
 fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
+    let terrain = i.shading.z > 0.75;
     var n = i.normal;
     if (dot(n, n) < 1e-6) {
         n = vec3<f32>(0.0, 0.0, 1.0);
@@ -223,9 +289,10 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let ux = dpdx(i.uv);
     let uy = dpdy(i.uv);
     let shine = textureSample(specular_map, samp, i.uv);
+    let mask = textureSample(specular_map, samp, i.uv1);
     let layer = textureSample(overlay, samp, i.uv1);
     let det = ux.x * uy.y - uy.x * ux.y;
-    if (abs(det) > 1e-12 && dot(bump, bump) > 0.0004) {
+    if (!terrain && abs(det) > 1e-12 && dot(bump, bump) > 0.0004) {
         let t = (px * uy.y - py * ux.y) / det;
         let b = (py * ux.x - px * uy.x) / det;
         let tangent = t - n * dot(n, t);
@@ -243,7 +310,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
         let m = select(-n, n, dot(n, to_eye) >= 0.0);
         light = globals.sun_colour.rgb * max(dot(m, globals.sun.xyz), 0.0)
             + globals.ambient.rgb * (0.85 + 0.35 * m.z);
-        light = light * mix(0.35, 1.0, i.shading.x);
+        if (!terrain) {
+            light = light * mix(0.35, 1.0, i.shading.x);
+        }
         if (abs(i.kind - LAMP) < 0.5) {
             light = max(light, vec3<f32>(globals.sun_colour.w));
         }
@@ -269,9 +338,15 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
             light = light + l.color.rgb * amount;
         }
     }
-    let colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    if (terrain) {
+        colour = terrain_colour(i, ux, uy, shine, mask);
+    } else if (i.shading.z > 0.25) {
+        colour = ground_colour(i, base.rgb, layer.rgb);
+    }
     // What shines towards the viewer.
-    let glint = pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25;
+    // Terrain's fourth picture is no specular map (see `terrain_colour`).
+    let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25, 0.0, terrain);
     var lit = colour * light + vec3<f32>(glint);
     if (globals.right.w > 0.5) {
         lit = colour * light;
@@ -303,6 +378,9 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSample(tex, samp, i.uv);
     let c = shade(i, base);
     let alpha = base.a * i.shading.y;
+    if (abs(i.kind - WET) < 0.5) {
+        return vec4<f32>(0.0, 0.0, 0.0, alpha * 0.45);
+    }
     return vec4<f32>(c.rgb * alpha, alpha);
 }
 
@@ -450,6 +528,8 @@ pub struct Outdoors {
 /// Marks a material's colour as water, or as a lamp that shines at night.
 pub const WATER: f32 = 2.0;
 pub const LAMP: f32 = 3.0;
+/// Wet ground (a decal): darkens what it lies on by its alpha.
+pub const WET: f32 = 4.0;
 
 /// The light at an hour.
 struct Daylight {
@@ -510,6 +590,8 @@ struct Gpu {
     sprite_add: wgpu::RenderPipeline,
     /// Lines blended over the scene, hidden behind models.
     lines: wgpu::RenderPipeline,
+    /// Lines and points drawn over the model itself (the viewer's edges and vertices).
+    overlay: wgpu::RenderPipeline,
     sky: wgpu::RenderPipeline,
     decal: wgpu::RenderPipeline,
     sea: wgpu::RenderPipeline,
@@ -587,6 +669,9 @@ static GPU: LazyLock<Option<Gpu>> = LazyLock::new(init);
 /// Models uploaded by other threads.
 static READY: Mutex<Vec<GpuModel>> = Mutex::new(Vec::new());
 
+/// The program is ending: nothing is uploaded any more.
+static ENDED: std::sync::RwLock<bool> = std::sync::RwLock::new(false);
+
 /// The textures of pictures that several models share.
 type Views = HashMap<usize, (Weak<Picture>, wgpu::TextureView)>;
 static VIEWS: LazyLock<Mutex<Views>> = LazyLock::new(Default::default);
@@ -620,7 +705,12 @@ fn adapter() -> Option<wgpu::Adapter> {
 }
 
 fn init() -> Option<Gpu> {
-    let adapter = adapter()?;
+    let Some(adapter) = adapter() else {
+        log::warn!("No graphics adapter: models are drawn without the GPU");
+        return None;
+    };
+    let info = adapter.get_info();
+    log::info!("Graphics adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
     let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
     // People of GTA VI have about 600 bones.
     let wanted = adapter.limits().max_uniform_buffer_binding_size.min((MAX_BONES as u32 * BONE).into());
@@ -635,6 +725,7 @@ fn init() -> Option<Gpu> {
         ..Default::default()
     }))
     .ok()?;
+    device.on_uncaptured_error(Arc::new(told_error));
 
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("model"),
@@ -642,86 +733,32 @@ fn init() -> Option<Gpu> {
     });
     let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("globals"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
+        entries: &[descriptors::uniform_entry(wgpu::ShaderStages::VERTEX_FRAGMENT)],
     });
     let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("texture"),
         entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
+            descriptors::texture_entry(0),
             wgpu::BindGroupLayoutEntry {
                 binding: 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 4,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
+            descriptors::texture_entry(2),
+            descriptors::texture_entry(3),
+            descriptors::texture_entry(4),
         ],
     });
     let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("skin"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
+        entries: &[descriptors::uniform_entry(wgpu::ShaderStages::VERTEX)],
     });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("model"),
-        bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout), Some(&skin_layout)],
-        immediate_size: 0,
-    });
+    let layout = descriptors::pipeline_layout(
+        &device,
+        "model",
+        &[Some(&globals_layout), Some(&texture_layout), Some(&skin_layout)],
+    );
     let model_pipeline = |decal: bool| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("model"),
@@ -761,22 +798,14 @@ fn init() -> Option<Gpu> {
             module: &module,
             entry_point: Some(if decal { "fs_decal" } else { "fs_main" }),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: COLOR_FORMAT,
-                blend: decal.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[descriptors::color_target(decal.then_some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
         }),
         multiview_mask: None,
         cache: None,
     })
     };
     let (pipeline, decal) = (model_pipeline(false), model_pipeline(true));
-    let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("sky"),
-        bind_group_layouts: &[Some(&globals_layout)],
-        immediate_size: 0,
-    });
+    let sky_layout = descriptors::pipeline_layout(&device, "sky", &[Some(&globals_layout)]);
     let outdoor_pipeline = |vertex, fragment, topology, blend| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(vertex),
@@ -788,23 +817,13 @@ fn init() -> Option<Gpu> {
                 buffers: &[],
             },
             primitive: wgpu::PrimitiveState { topology, ..Default::default() },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(descriptors::depth_test_only(wgpu::CompareFunction::GreaterEqual)),
             multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some(fragment),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend,
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[descriptors::color_target(blend)],
             }),
             multiview_mask: None,
             cache: None,
@@ -813,11 +832,8 @@ fn init() -> Option<Gpu> {
     let sky = outdoor_pipeline("vs_sky", "fs_sky", wgpu::PrimitiveTopology::TriangleList, None);
     let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
     let sea = outdoor_pipeline("vs_sea", "fs_sea", wgpu::PrimitiveTopology::TriangleStrip, Some(over));
-    let sprite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("sprite"),
-        bind_group_layouts: &[Some(&globals_layout), Some(&texture_layout)],
-        immediate_size: 0,
-    });
+    let sprite_layout =
+        descriptors::pipeline_layout(&device, "sprite", &[Some(&globals_layout), Some(&texture_layout)]);
     let sprite_pipeline = |blend: wgpu::BlendState| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("sprite"),
@@ -834,30 +850,22 @@ fn init() -> Option<Gpu> {
             },
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             // Hidden behind models, but not hiding each other.
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Greater),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
+            depth_stencil: Some(descriptors::depth_test_only(wgpu::CompareFunction::Greater)),
             multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: Some("fs_sprite"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
-                    blend: Some(blend),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[descriptors::color_target(Some(blend))],
             }),
             multiview_mask: None,
             cache: None,
         })
     };
     let sprite_blend = sprite_pipeline(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
-    let lines = line_pipeline(&device, &module, &globals_layout);
+    let lines = line_pipeline(&device, &module, &globals_layout, wgpu::CompareFunction::Greater, Default::default());
+    let overlay =
+        line_pipeline(&device, &module, &globals_layout, wgpu::CompareFunction::GreaterEqual, Default::default());
     let sprite_add = sprite_pipeline(wgpu::BlendState {
         color: wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
@@ -887,6 +895,7 @@ fn init() -> Option<Gpu> {
         sprite_blend,
         sprite_add,
         lines,
+        overlay,
         sky,
         decal,
         sea,
@@ -906,18 +915,15 @@ fn init() -> Option<Gpu> {
     })
 }
 
-/// Half of a picture in each direction.
 /// The pipeline of the viewer's grid and axes: line lists that models hide and that hide nothing.
 fn line_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     globals_layout: &wgpu::BindGroupLayout,
+    compare: wgpu::CompareFunction,
+    bias: wgpu::DepthBiasState,
 ) -> wgpu::RenderPipeline {
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("lines"),
-        bind_group_layouts: &[Some(globals_layout)],
-        immediate_size: 0,
-    });
+    let layout = descriptors::pipeline_layout(device, "lines", &[Some(globals_layout)]);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("lines"),
         layout: Some(&layout),
@@ -932,29 +938,20 @@ fn line_pipeline(
             })],
         },
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::LineList, ..Default::default() },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: DEPTH_FORMAT,
-            depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::Greater),
-            stencil: Default::default(),
-            bias: Default::default(),
-        }),
+        depth_stencil: Some(wgpu::DepthStencilState { bias, ..descriptors::depth_test_only(compare) }),
         multisample: wgpu::MultisampleState { count: SAMPLES, ..Default::default() },
         fragment: Some(wgpu::FragmentState {
             module,
             entry_point: Some("fs_line"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: COLOR_FORMAT,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[descriptors::color_target(Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING))],
         }),
         multiview_mask: None,
         cache: None,
     })
 }
 
+/// Half of a picture in each direction.
 fn halved(w: u32, h: u32, rgba: &[u8]) -> (u32, u32, Vec<u8>) {
     let (hw, hh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = Vec::with_capacity((hw * hh * 4) as usize);
@@ -1114,6 +1111,33 @@ fn texture_bind_group(
     })
 }
 
+/// A failure of the graphics card that nothing caught, told in the log instead of
+/// ending the program (wgpu's default): a full card, or what could not be made
+/// for it used later, leaves out some of the picture, not all of it.
+fn told_error(error: wgpu::Error) {
+    static TOLD: AtomicU64 = AtomicU64::new(0);
+    // A full card fails every frame: the first few are enough.
+    if TOLD.fetch_add(1, Ordering::Relaxed) < 20 {
+        log::error!("Graphics card: {error}");
+    }
+}
+
+/// What `make` makes, unless the graphics card ran out of memory making it
+/// (or what it made could not be used after): then nothing, so the picture goes on without it instead of the program ending.
+fn fits<T>(gpu: &Gpu, make: impl FnOnce() -> T) -> Option<T> {
+    static TOLD: AtomicBool = AtomicBool::new(false);
+    // What could not be made is invalid: using it after fails validation, caught here too.
+    let full = gpu.device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let invalid = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let made = make();
+    let invalid = pollster::block_on(invalid.pop());
+    let Some(error) = pollster::block_on(full.pop()).or(invalid) else { return Some(made) };
+    if !TOLD.swap(true, Ordering::Relaxed) {
+        log::warn!("The graphics card could not take a model (out of memory?); such models are left out: {error}");
+    }
+    None
+}
+
 /// A model on its way to the graphics card.
 struct Built {
     owner: Weak<crate::ModelPreview>,
@@ -1174,7 +1198,8 @@ impl Assembly<'_> {
         d: &rage_formats::drawable::Drawable,
         mesh: &rage_formats::drawable::Mesh,
     ) {
-        if mesh.positions.is_empty() || mesh.indices.is_empty() {
+        let shader = d.shaders.get(usize::from(mesh.shader));
+        if mesh.positions.is_empty() || mesh.indices.is_empty() || shader.is_some_and(|s| s.is_unseen()) {
             return;
         }
         let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1184,9 +1209,24 @@ impl Assembly<'_> {
             .shaders
             .get(usize::from(mesh.shader))
             .is_some_and(|s| s.sampler(param::LAYER_1_TEX).is_some() && s.sampler(param::DIFFUSE_TEX2).is_none());
-        let vertices = placed_vertices(part, mesh, layered);
-        let usable = [has_uv, has_uv1 || (layered && has_uv), has_uv, has_uv];
+        let terrain = self.materials.terrain(part.drawable, mesh.shader);
+        let ground = match () {
+            _ if terrain => Ground::Layers,
+            _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
+            _ => Ground::No,
+        };
+        let decal =
+            d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash));
+        let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
+        if ground == Ground::Layers {
+            self.mask_layers(part.drawable, mesh, &mut vertices);
+        }
+        let usable = [has_uv, has_uv1 || (layered && has_uv) || ground != Ground::No, has_uv, has_uv];
         let mut pictures = self.materials.pictures(part.drawable, mesh.shader);
+        // The mask of GTA V terrain is read per pixel only when the vertices say how to use it.
+        if ground == Ground::Layers && !masked(&vertices) {
+            pictures[3] = pictures[3].filter(|_| mesh.layer_blend.is_empty());
+        }
         pictures.iter_mut().zip(usable).for_each(|(p, usable)| *p = p.filter(|_| usable));
         // A shader without a picture among others of its material that have
         // one, whose colour says nothing about it.
@@ -1196,10 +1236,6 @@ impl Assembly<'_> {
                 .material_index(part.drawable, mesh.shader)
                 .and_then(|m| self.model.materials.get(m))
                 .is_some_and(|m| m.textured);
-        let decal = d
-            .shaders
-            .get(usize::from(mesh.shader))
-            .is_some_and(|s| rage_formats::names::value(s.name_hash).contains("decal"));
         if plain && decal {
             return;
         }
@@ -1221,6 +1257,39 @@ impl Assembly<'_> {
         self.indices.extend_from_slice(&mesh.indices);
     }
 }
+
+impl Assembly<'_> {
+    /// GTA V terrain whose shader has a mask: the vertices carry their own
+    /// blue and green and how much of them counts against the mask, which the
+    /// shader reads per pixel along the second UV set, as the game does
+    /// ([`rage_formats::drawable::masked_layer_weights`]).
+    fn mask_layers(&self, drawable: usize, mesh: &rage_formats::drawable::Mesh, vertices: &mut [Vertex]) {
+        let has_mask = self.materials.terrain_mask(drawable, mesh.shader, [0.0; 2]).is_some();
+        if mesh.layer_blend.len() != vertices.len() || mesh.uvs1.len() != vertices.len() || !has_mask {
+            return;
+        }
+        for (v, blend) in vertices.iter_mut().zip(&mesh.layer_blend) {
+            v.shading = masked_shading(*blend);
+        }
+    }
+}
+
+/// The mark of terrain whose vertices carry blue, green and their own share
+/// against the mask (see [`masked_shading`]), in 255ths; other terrain has 255.
+const MASKED: u8 = 216;
+
+/// The shading of a vertex of GTA V terrain mixed with its mask in the shader.
+fn masked_shading([blue, green, own]: [f32; 3]) -> [u8; 4] {
+    let [blue, green, own] = [blue, green, own].map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    [blue, MASKED, green, own]
+}
+
+/// Whether the vertices of terrain mix with the mask in the shader.
+fn masked(vertices: &[Vertex]) -> bool {
+    vertices.first().is_some_and(|v| v.shading[1] == MASKED)
+}
+
+impl Assembly<'_> {}
 
 /// Parts attached to a bone follow it; others use the mesh's weights.
 fn skin_weights(bone: Option<u16>, mesh: &rage_formats::drawable::Mesh, i: usize) -> [u8; 4] {
@@ -1245,6 +1314,8 @@ fn placed_vertices(
     part: &openrage_app::models::Part,
     mesh: &rage_formats::drawable::Mesh,
     layered: bool,
+    ground: Ground,
+    decal: bool,
 ) -> Vec<Vertex> {
     let has_n = mesh.normals.len() == mesh.positions.len();
     let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1262,9 +1333,42 @@ fn placed_vertices(
                 (false, true) => mesh.uvs1[i],
                 _ => [0.0; 2],
             },
-            shading: mesh.shading.get(i).copied().unwrap_or([255; 4]),
+            shading: vertex_shading(mesh, i, ground, decal),
         })
         .collect()
+}
+
+/// What kind of ground a mesh is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ground {
+    No,
+    /// Something repeats over it (see [`openrage_app::render::Materials::ground`]).
+    Repeated,
+    /// Terrain in four layers (see [`openrage_app::render::Materials::terrain`]).
+    Layers,
+}
+
+/// The shading of vertex `i` with the mark of its kind of ground in its
+/// second value, which says nothing else. Terrain in four layers has how
+/// much of its first three layers show there instead (the first, third and
+/// fourth value; see [`rage_formats::drawable::Mesh::layer_weights`]). A decal
+/// without shading fades by its vertex colours' alpha.
+fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground, decal: bool) -> [u8; 4] {
+    if ground == Ground::Layers {
+        return layer_shading(mesh.layer_weights.get(i).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]));
+    }
+    let [sky, _, other, mut amount] = mesh.shading.get(i).copied().unwrap_or([255; 4]);
+    if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
+        amount = (mesh.colors[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    [sky, if ground == Ground::Repeated { 128 } else { 0 }, other, amount]
+}
+
+/// The shading of a vertex of terrain in four layers: how much of the
+/// first three shows (see [`vertex_shading`]).
+fn layer_shading(weights: [f32; 4]) -> [u8; 4] {
+    let [first, second, third, _] = weights.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    [first, 255, second, third]
 }
 
 /// Uploads the pictures of one material as a bind group and returns its index in `textures`.
@@ -1329,9 +1433,7 @@ fn upload(gpu: &Gpu, built: Vec<Built>) -> Vec<GpuModel> {
             vertices.push(bytemuck::Zeroable::zeroed());
             indices.push(0);
         }
-        let buffer = |contents: &[u8], usage| {
-            gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage })
-        };
+        let buffer = |contents: &[u8], usage| filled_buffer(gpu, None, contents, usage);
         let vertices = buffer(bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX);
         let indices = buffer(bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX);
         let number = NUMBER.fetch_add(1, Ordering::Relaxed);
@@ -1349,10 +1451,24 @@ fn upload(gpu: &Gpu, built: Vec<Built>) -> Vec<GpuModel> {
 
 /// Uploads models ahead of their first picture; from any thread.
 pub fn prepare(previews: &[Arc<crate::ModelPreview>]) {
+    // Held while the graphics card is used: the program does not end in the middle of it.
+    let ended = ENDED.read().unwrap_or_else(|e| e.into_inner());
+    if *ended {
+        return;
+    }
+    // Pictures drawn without the graphics card need the textures kept here.
+    if std::env::var_os("OPENRAGE_SOFTWARE_RENDERER").is_some() {
+        return;
+    }
     if let Some(gpu) = &*GPU {
-        let built = previews.par_iter().map(|p| build(gpu, p)).collect();
-        previews.iter().for_each(|p| p.materials.release());
-        let models = upload(gpu, built);
+        let built = previews.par_iter().filter_map(|p| fits(gpu, || build(gpu, p))).collect();
+        let models: Vec<GpuModel> = fits(gpu, || upload(gpu, built)).unwrap_or_default();
+        // The textures of what is on the card are not needed here any more; what did not
+        // fit keeps them, to be tried again when it is drawn.
+        let uploaded: HashSet<*const crate::ModelPreview> = models.iter().map(|m| m.owner.as_ptr()).collect();
+        previews.iter().filter(|p| uploaded.contains(&Arc::as_ptr(p))).for_each(|p| p.materials.release());
+        // Sent from here: the next picture does not have to send the textures first.
+        gpu.queue.submit(std::iter::empty());
         READY.lock().unwrap_or_else(|e| e.into_inner()).extend(models);
     }
 }
@@ -1471,6 +1587,37 @@ pub fn render(
     render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &around, camera, w, h)
 }
 
+/// What [`render_with`] draws besides the model.
+pub struct Extras<'a> {
+    /// Grid lines.
+    pub lines: &'a [LineVertex],
+    /// Lines drawn over the model's surface (edges, points, skeleton).
+    pub overlay: &'a [LineVertex],
+    /// A collision model drawn with the model.
+    pub collision: Option<(&'a Arc<crate::ModelPreview>, &'a Look)>,
+    /// The picture's width and height.
+    pub size: (u32, u32),
+}
+
+/// Like [`render`], with the viewer's edges, points and bounds switches (`extras`).
+pub fn render_with(
+    preview: &Arc<crate::ModelPreview>,
+    look: &Look,
+    camera: &Camera,
+    skin: Option<&[math::Mat4]>,
+    extras: &Extras,
+) -> Option<slint::Image> {
+    let around = Around { lines: extras.lines, overlay: extras.overlay, ..Around::default() };
+    let mut items = vec![SceneItem { preview, look, model: math::IDENTITY, skin }];
+    items.extend(extras.collision.map(|(preview, look)| SceneItem {
+        preview,
+        look,
+        model: math::IDENTITY,
+        skin: None,
+    }));
+    render_scene(&items, &around, camera, extras.size.0, extras.size.1)
+}
+
 /// One model of a scene: what is shown, where it stands and its pose.
 pub struct SceneItem<'a> {
     pub preview: &'a Arc<crate::ModelPreview>,
@@ -1532,6 +1679,8 @@ pub struct Around<'a> {
     pub sprites: &'a [Sprite],
     /// Lines in world space, two vertices each (the viewer's grid and axes).
     pub lines: &'a [LineVertex],
+    /// Lines over the models' surfaces (edges, points), two vertices each.
+    pub overlay: &'a [LineVertex],
     pub outdoors: Option<Outdoors>,
     /// The number of a view that is drawn again and again: it may get the
     /// picture before, which is much quicker.
@@ -1554,18 +1703,14 @@ fn render_in(
     camera: &Camera,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let &Around { lights, sprites, lines, outdoors, live } = around;
+    let &Around { lights, sprites, lines, overlay, outdoors, live } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
     sync_resources(gpu, st, items, sprites, (w, h));
     let t = st.targets.as_mut()?;
 
     let globals = scene_globals(camera, lights, outdoors, (w, h));
-    let globals_buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("globals"),
-        contents: bytemuck::bytes_of(&globals),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
+    let globals_buffer = filled_buffer(gpu, Some("globals"), bytemuck::bytes_of(&globals), wgpu::BufferUsages::UNIFORM);
     let globals_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &gpu.globals_layout,
@@ -1584,6 +1729,7 @@ fn render_in(
     let (sprite_vertices, sprite_runs) = sprite_vertices(sprites, camera);
     let sprite_buffer = vertex_buffer(gpu, "sprites", &sprite_vertices);
     let line_buffer = vertex_buffer(gpu, "lines", lines);
+    let overlay_buffer = vertex_buffer(gpu, "overlay", overlay);
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     let frame = Frame {
         gpu,
@@ -1598,6 +1744,7 @@ fn render_in(
         sprite_runs: &sprite_runs,
         sprite_textures: &st.sprite_textures,
         lines: line_buffer.as_ref().map(|b| (b, lines.len() as u32)),
+        overlay: overlay_buffer.as_ref().map(|b| (b, overlay.len() as u32)),
     };
     record_pass(&mut encoder, t, &frame);
     let here = t.pending.as_ref().map_or(0, |(_, other, _)| 1 - other);
@@ -1622,7 +1769,8 @@ fn sync_resources(gpu: &Gpu, st: &mut State, items: &[SceneItem], sprites: &[Spr
     let new: Vec<&Arc<crate::ModelPreview>> =
         items.iter().map(|item| item.preview).filter(|p| known.insert(Arc::as_ptr(p))).collect();
     if !new.is_empty() {
-        st.models.extend(upload(gpu, new.into_iter().map(|p| build(gpu, p)).collect()));
+        let built = new.into_iter().filter_map(|p| fits(gpu, || build(gpu, p))).collect();
+        st.models.extend(fits(gpu, || upload(gpu, built)).unwrap_or_default());
     }
 
     st.sprite_textures.retain(|(owner, _)| owner.strong_count() > 0);
@@ -1723,40 +1871,80 @@ fn is_in_view(item: &SceneItem, d: &Draw, cull: &Cull) -> bool {
         && !(cull.outdoors.is_some() && cull.too_small(&item.model, d.sphere))
 }
 
+/// The threads that put a picture together. Not the ones that load models:
+/// while a map loads around the camera those are busy for a long time, and
+/// every picture would wait for them.
+static DRAWING: LazyLock<Option<rayon::ThreadPool>> = LazyLock::new(|| {
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4));
+    rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("draw-{i}")).build().ok()
+});
+
+/// Fewer items than this are looked through on the thread that draws: that
+/// takes a millisecond or two, less than waking other threads on a busy machine.
+const FEW_ITEMS: usize = 20_000;
+
+/// The shown draws of one item (number `index` of the scene) with their colours.
+fn draws_of<'a>(
+    index: usize,
+    item: &'a SceneItem<'a>,
+    model: Option<(usize, &'a GpuModel)>,
+    cull: &'a Cull<'a>,
+) -> impl Iterator<Item = (Key, Instance)> + 'a {
+    let skin = if item.skin.is_some() { index } else { NO_SKIN };
+    let draws = model.into_iter().flat_map(|(number, model)| model.draws.iter().enumerate().map(move |d| (number, d)));
+    draws.filter_map(move |(number, (k, d))| {
+        if !item.look.parts.get(d.part).copied().unwrap_or(false) || !is_in_view(item, d, cull) {
+            return None;
+        }
+        let tint = item.preview.loaded.tint(item.look, d.drawable, d.shader)?;
+        Some(((d.decal, skin, number, k), Instance { model: item.model, tint }))
+    })
+}
+
 /// Shown draws of every item with their colours (hidden parts and
 /// materials left out, and unskinned ones outside the view), sorted by key.
 fn shown_draws(items: &[SceneItem], models: &[GpuModel], cull: &Cull) -> Vec<(Key, Instance)> {
     let model_of: HashMap<usize, usize> =
         models.iter().enumerate().map(|(i, m)| (m.owner.as_ptr() as usize, i)).collect();
-    let mut shown: Vec<(Key, Instance)> = items
-        .par_iter()
-        .enumerate()
-        .flat_map_iter(|(index, item)| {
-            let number = model_of.get(&(Arc::as_ptr(item.preview) as usize)).copied();
-            let draws = number.map_or(&[][..], |n| &models[n].draws[..]);
-            let skin = if item.skin.is_some() { index } else { NO_SKIN };
-            draws.iter().enumerate().filter_map(move |(k, d)| {
-                if !item.look.parts.get(d.part).copied().unwrap_or(false) || !is_in_view(item, d, cull) {
-                    return None;
-                }
-                let tint = item.preview.loaded.tint(item.look, d.drawable, d.shader)?;
-                Some(((d.decal, skin, number?, k), Instance { model: item.model, tint }))
-            })
-        })
-        .collect();
-    shown.par_sort_unstable_by_key(|(key, _)| *key);
-    shown
+    let model = |item: &SceneItem| model_of.get(&(Arc::as_ptr(item.preview) as usize)).map(|n| (*n, &models[*n]));
+    let Some(pool) = DRAWING.as_ref().filter(|_| items.len() >= FEW_ITEMS) else {
+        let all = items.iter().enumerate().flat_map(|(i, item)| draws_of(i, item, model(item), cull));
+        let mut shown: Vec<(Key, Instance)> = all.collect();
+        shown.sort_unstable_by_key(|(key, _)| *key);
+        return shown;
+    };
+    pool.install(|| {
+        let all = items.par_iter().enumerate().flat_map_iter(|(i, item)| draws_of(i, item, model(item), cull));
+        let mut shown: Vec<(Key, Instance)> = all.collect();
+        shown.par_sort_unstable_by_key(|(key, _)| *key);
+        shown
+    })
+}
+
+/// A buffer holding `contents`, written after it is made rather than mapped
+/// while it is made (`create_buffer_init`): such a mapping ends the program
+/// when the graphics card is full, where this leaves an invalid buffer that
+/// [`fits`] or [`told_error`] report.
+fn filled_buffer(gpu: &Gpu, label: Option<&str>, contents: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
+    const ALIGN: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
+    let size = contents.len().next_multiple_of(ALIGN).max(ALIGN) as u64;
+    let usage = usage | wgpu::BufferUsages::COPY_DST;
+    let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor { label, size, usage, mapped_at_creation: false });
+    let whole = contents.len() - contents.len() % ALIGN;
+    if whole > 0 {
+        gpu.queue.write_buffer(&buffer, 0, &contents[..whole]);
+    }
+    if whole < contents.len() {
+        let mut rest = [0u8; ALIGN];
+        rest[..contents.len() - whole].copy_from_slice(&contents[whole..]);
+        gpu.queue.write_buffer(&buffer, whole as u64, &rest);
+    }
+    buffer
 }
 
 /// A vertex buffer holding `data`; `None` if there is nothing.
 fn vertex_buffer<T: bytemuck::NoUninit>(gpu: &Gpu, label: &str, data: &[T]) -> Option<wgpu::Buffer> {
-    (!data.is_empty()).then(|| {
-        gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some(label),
-            contents: bytemuck::cast_slice(data),
-            usage: wgpu::BufferUsages::VERTEX,
-        })
-    })
+    (!data.is_empty()).then(|| filled_buffer(gpu, Some(label), bytemuck::cast_slice(data), wgpu::BufferUsages::VERTEX))
 }
 
 /// A bone palette per skinned item; the others share the rest pose.
@@ -1765,11 +1953,7 @@ fn palette_group(gpu: &Gpu, skin: Option<&[math::Mat4]>) -> wgpu::BindGroup {
     for (slot, m) in palette.iter_mut().zip(skin.unwrap_or_default()) {
         *slot = *m;
     }
-    let buffer = gpu.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("skin"),
-        contents: bytemuck::cast_slice(&palette),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
+    let buffer = filled_buffer(gpu, Some("skin"), bytemuck::cast_slice(&palette), wgpu::BufferUsages::UNIFORM);
     gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &gpu.skin_layout,
@@ -1792,6 +1976,8 @@ struct Frame<'a> {
     sprite_textures: &'a [(Weak<Image>, wgpu::BindGroup)],
     /// The line buffer and its number of vertices.
     lines: Option<(&'a wgpu::Buffer, u32)>,
+    /// The lines over the models' surfaces.
+    overlay: Option<(&'a wgpu::Buffer, u32)>,
 }
 
 fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
@@ -1829,6 +2015,11 @@ fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
     }
     if let Some((buffer, count)) = frame.lines {
         pass.set_pipeline(&frame.gpu.lines);
+        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.draw(0..count, 0..1);
+    }
+    if let Some((buffer, count)) = frame.overlay {
+        pass.set_pipeline(&frame.gpu.overlay);
         pass.set_vertex_buffer(0, buffer.slice(..));
         pass.draw(0..count, 0..1);
     }
@@ -1963,6 +2154,8 @@ fn read_pixels(t: &Targets, taken: usize, (w, h): (u32, u32)) -> Option<slint::S
 /// Releases all GPU resources. Must run before the program exits: wgpu's own
 /// thread-local state is gone once thread-locals are destroyed.
 pub fn shutdown() {
+    // Waits for an upload from another thread: the driver must not be used while the program ends.
+    *ENDED.write().unwrap_or_else(|e| e.into_inner()) = true;
     let _ = STATE.try_with(|state| state.take());
 }
 
@@ -2059,6 +2252,15 @@ mod tests {
     }
 
     #[test]
+    fn gta5_terrain_with_a_mask_hands_the_shader_its_blue_green_and_own_share() {
+        let shading = super::masked_shading([1.0, 0.5, -1.0]);
+        assert_eq!(shading, [255, super::MASKED, 128, 0]);
+        let vertex = |shading| super::Vertex { shading, ..bytemuck::Zeroable::zeroed() };
+        assert!(super::masked(&[vertex(shading)]));
+        assert!(!super::masked(&[vertex([10, 255, 0, 0])]) && !super::masked(&[]));
+    }
+
+    #[test]
     fn shader_is_valid_wgsl() {
         let module = naga::front::wgsl::parse_str(&super::shader_source(super::MAX_BONES)).expect("WGSL parses");
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
@@ -2066,6 +2268,8 @@ mod tests {
             .expect("WGSL validates");
     }
 }
+
+mod descriptors;
 
 #[cfg(test)]
 mod cpu;

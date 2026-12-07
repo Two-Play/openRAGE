@@ -112,7 +112,7 @@ fn run(ui: &AppWindow, paths: Vec<String>, conversions: Conversions) {
         });
         let msg = match result {
             Ok(summary) => summary.message(),
-            Err(e) => format!("Extraction failed: {e:#}"),
+            Err(e) => failed(format!("Extraction failed: {e:#}")),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, false, msg));
     });

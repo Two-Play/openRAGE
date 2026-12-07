@@ -3,7 +3,7 @@
 
 use rayon::prelude::*;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -15,6 +15,7 @@ use openrage_app::cutscene::{self, Actor, Cutscene};
 use openrage_app::gta6_world::{self, Lod};
 use openrage_app::models::Look;
 use openrage_app::render::{self, Camera, View};
+use openrage_app::world::Levels;
 use openrage_app::{gta4_cutscene, gta4_effects};
 use rage_crypto::GtaVKeys;
 use rage_formats::clip::ClipDictionary;
@@ -69,6 +70,8 @@ struct State {
     surroundings_pending: bool,
     /// Per surroundings model: shown (the object list of a map scene).
     object_shown: Vec<bool>,
+    /// What a flight shows wherever the camera is (GTA V's lakes), besides what is streamed around it.
+    lasting: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)>,
     /// The cutscene's lights, ready for the renderer; `show_lights` switches them.
     lights: Vec<crate::gpu::SceneLight>,
     /// Animated lights (GTA IV): their clips, and the brightest intensity
@@ -98,6 +101,8 @@ struct State {
     water_timer: slint::Timer,
     /// Loads the details of GTA VI's whole map around the camera.
     stream: Option<Stream>,
+    /// What of the map is loaded only when switched on.
+    more: Option<More>,
 }
 
 impl State {
@@ -106,7 +111,10 @@ impl State {
         let (lo, hi) = self.bounds;
         match &self.fly {
             Some(f) => {
-                let mut camera = f.camera((0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f32>().sqrt() / 2.0);
+                // A streamed map shows its distant stand-ins far beyond the bounds it started with.
+                let size = (0..3).map(|k| (hi[k] - lo[k]).powi(2)).sum::<f32>().sqrt() / 2.0;
+                let reach = if self.stream.is_some() { size.max(MAP_SIGHT) } else { size };
+                let mut camera = f.camera(reach);
                 // It can be close to things however large the scene is.
                 camera.distance = camera.distance.min(50.0);
                 if let Some(w) = &self.outdoors {
@@ -169,6 +177,10 @@ struct Weather {
     since: Instant,
 }
 
+/// How far things are in detail at first: twice as far as the game, so
+/// fewer stand-ins show up close while flying.
+const DETAIL_RANGE: f32 = 2.0;
+
 impl Default for Weather {
     fn default() -> Self {
         Self {
@@ -176,7 +188,7 @@ impl Default for Weather {
             haze: 0.3,
             brightness: 1.0,
             fov: 60.0,
-            range: 1.0,
+            range: DETAIL_RANGE,
             moving: true,
             sea: false,
             since: Instant::now(),
@@ -451,6 +463,7 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
             Err(e) => {
                 progress.set("", 0, 0);
                 win.set_loading(false);
+                log::error!("Cannot load the cutscene: {e:#}");
                 win.set_status(format!("Cannot load the cutscene: {e:#}").into());
             }
         });
@@ -747,6 +760,7 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
         show_surroundings: true,
         surroundings_pending: true,
         object_shown: Vec::new(),
+        lasting: Vec::new(),
         lights: scene_lights(&cut.lights),
         show_lights: has_lights,
         light_clips,
@@ -764,6 +778,7 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
         outdoors: None,
         water_timer: slint::Timer::default(),
         stream: None,
+        more: None,
     });
     if let Some(st) = state.borrow_mut().as_mut() {
         st.sync_sound();
@@ -1243,7 +1258,7 @@ fn gpu_frame(
         sea: w.sea,
     });
     let live = moving.then_some(st.number);
-    let around = crate::gpu::Around { lights, sprites: &sprites, lines: &[], outdoors, live };
+    let around = crate::gpu::Around { lights, sprites: &sprites, outdoors, live, ..Default::default() };
     crate::gpu::render_scene(items, &around, camera, width, height)
 }
 
@@ -1315,7 +1330,10 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
             win.set_loading(false);
             match result {
                 Ok(loaded) => start_map(&win, &state, loaded),
-                Err(e) => win.set_status(format!("Cannot show the map: {e:#}").into()),
+                Err(e) => {
+                    log::error!("Cannot show the map: {e:#}");
+                    win.set_status(format!("Cannot show the map: {e:#}").into());
+                }
             }
         });
     });
@@ -1356,7 +1374,7 @@ fn load_map_file(
         })
         .collect();
     let missing = scene.missing.iter().map(|(_, n)| n).sum();
-    Ok(MapLoaded { models, objects: scene.objects, missing, lod: None, around: None })
+    Ok(MapLoaded { models, objects: scene.objects, missing, lod: None, around: None, more: None })
 }
 
 /// The whole map of the game, in the background.
@@ -1370,29 +1388,58 @@ fn load_whole(
         progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
         return load_whole_map(game_dir, &|what: &str, done, total| progress.set(what, done, total));
     }
-    let (field, start): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>) =
+    let mut models = Vec::new();
+    let (field, start, more): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>, Option<More>) =
         if openrage_app::gta4::is_gta4_dir(game_dir) {
             progress.set("Reading the episode's placement files (once a session) …", 0, 0);
             let field = openrage_app::gta4::Field::new(game_dir, episode);
             let start = field.start();
-            (Box::new(field), start)
+            (Box::new(field), start, None)
         } else if openrage_app::detect::is_gta5_dir(game_dir) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let world = openrage_app::world::load(game_dir, keys.clone())?;
             let files = openrage_app::world::files(game_dir)?;
+            // Lakes and rivers above the sea, which the game draws without models.
+            let lakes = openrage_app::world::lakes::read(game_dir, keys.clone());
+            models.extend(openrage_app::world::lakes::model(&lakes).map(|loaded| {
+                let materials = render::Materials::new(&loaded);
+                let look = std::sync::RwLock::new(loaded.default_look());
+                let name = openrage_app::world::lakes::NAME.to_owned();
+                (Arc::new(ModelPreview { loaded, look, materials, name }), vec![rage_formats::math::IDENTITY])
+            }));
             let field = openrage_app::world::Field::new(world, files, game_dir, keys);
             let start = field.start();
-            (Box::new(field), start)
+            let more = more_of(&field);
+            (Box::new(field), start, more)
+        } else if openrage_app::detect::is_rdr2_dir(game_dir) {
+            progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
+            let field = rdr2_field(game_dir)?;
+            let start = field.start();
+            let more = more_of(&field);
+            (Box::new(field), start, more)
         } else {
             anyhow::bail!("this game has no map to show");
         };
     let start = start.ok_or_else(|| anyhow::anyhow!("the game's map files place nothing"))?;
     let around = Around::new(field, AROUND);
-    Ok(MapLoaded { models: Vec::new(), objects: 0, missing: 0, lod: None, around: Some((around, start)) })
+    Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more })
 }
 
-/// How far around the camera a flight through GTA V's or GTA IV's map shows things (metres).
+/// RDR2's map around the camera: as GTA V's, with the objects whose name is not known.
+fn rdr2_field(game_dir: &Path) -> anyhow::Result<openrage_app::world::Field> {
+    let world = openrage_app::world::load(game_dir, None)?;
+    let files = openrage_app::world::files(game_dir)?;
+    Ok(openrage_app::world::Field::new(world, files, game_dir, None).with_unnamed())
+}
+
+/// How far around the camera a flight through GTA V's, RDR2's or GTA IV's map shows things (metres).
 const AROUND: f32 = 250.0;
+
+/// How far the camera sees over a streamed map (a quarter of what is drawn at
+/// most: the picture reaches four times as far): GTA V's coarsest stand-ins
+/// are drawn from 15 km away, RDR2's from 16 km and farther, and large
+/// pieces of ground reach farther than where they stand.
+const MAP_SIGHT: f32 = 6000.0;
 
 /// A map file's models with their placements, loaded in the background.
 struct MapLoaded {
@@ -1406,31 +1453,65 @@ struct MapLoaded {
     /// A map without levels of detail (GTA V, GTA IV), loaded around the
     /// camera, and where the flight starts.
     around: Option<(Around, [f32; 3])>,
+    /// What of that map is loaded only when switched on.
+    more: Option<More>,
+}
+
+/// What of a map is loaded only when switched on, a row of the menu each.
+struct More {
+    switches: Arc<openrage_app::world::Switches>,
+    /// Each with its name; the first of the interiors is headed so.
+    rows: Vec<(String, Part)>,
+    /// Where a flight over the map starts: back there when a part away from it is switched off.
+    home: Option<[f32; 3]>,
+}
+
+/// A part of a map that is switched on or off.
+#[derive(Clone, Copy)]
+enum Part {
+    /// A part that is not always there, by its number, and where a flight to it starts.
+    Extra(usize, [f32; 3]),
+    /// A group of interiors, by its number.
+    Interiors(usize),
+}
+
+/// The rows for what of this map is loaded only when switched on.
+fn more_of(field: &openrage_app::world::Field) -> Option<More> {
+    let extras = field.extras().into_iter().map(|(n, name, at)| (name.to_owned(), Part::Extra(n, at)));
+    let label = |pack: String| if pack.is_empty() { "Base game".to_owned() } else { pack };
+    let interiors = field.interiors().into_iter().map(|(n, pack)| (label(pack), Part::Interiors(n)));
+    Some(More { switches: field.switches(), rows: extras.chain(interiors).collect(), home: field.start() })
 }
 
 /// GTA VI's whole map from afar.
 fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<MapLoaded> {
     let lod = Arc::new(Lod::open(game, show)?);
-    let loaded =
-        lod.load(&lod.far(), gta6_world::Quality::Far, &|done, total| show("Loading the map's models", done, total));
-    let mut places = lod.cut(&[0.0, 0.0, 1e6], 1.0, &|_| true, &|_| false, std::iter::empty()).draw;
-    let objects = places.values().map(Vec::len).sum();
+    let far = lod.far();
+    let loaded = lod.load(&far, gta6_world::Quality::Far, &|done, total| show("Loading the map's models", done, total));
     let (keys, models): (Vec<u32>, Vec<Arc<ModelPreview>>) = crate::stream::ready(loaded).into_iter().unzip();
     anyhow::ensure!(!models.is_empty(), "the map files of this game have no distant view");
+    // What else is seen from afar is loaded while the map is shown.
+    let known: HashSet<u32> = keys.iter().copied().collect();
+    let mut places = lod.cut(&[0.0, 0.0, 1e6], 1.0, &|m| known.contains(&m), &|_| false, std::iter::empty()).draw;
+    let objects = places.values().map(Vec::len).sum();
     let models: Vec<(Arc<ModelPreview>, Vec<Mat4>)> =
         models.into_iter().zip(&keys).map(|(p, key)| (p, places.remove(key).unwrap_or_default())).collect();
-    let missing = places.values().map(Vec::len).sum();
-    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None })
+    let missing = far.len() - keys.len();
+    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None, more: None })
 }
 
 fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     let whole_map = scene.lod.is_some() || scene.around.is_some();
-    win.set_view_sea(whole_map);
+    // RDR2's land lies well above where the sea is drawn, and its waters are objects of the map.
+    let inland = crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir));
+    win.set_view_sea(whole_map && !inland);
+    show_more(win, scene.more.as_ref());
     let mut surroundings: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)> = scene
         .models
         .into_iter()
         .map(|(p, transforms)| {
-            let look = scene_look(&p);
+            // GTA VI's dirt decals are no wet tracks.
+            let look = scene_look(&p, scene.lod.is_none());
             (p, look, transforms)
         })
         .collect();
@@ -1467,6 +1548,8 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     }
     win.set_status(status.into());
     let object_shown = vec![true; surroundings.len()];
+    // GTA VI's are its farthest level, which its stream keeps itself.
+    let lasting = if scene.around.is_some() { surroundings.clone() } else { Vec::new() };
     *state.borrow_mut() = Some(State {
         dict: Arc::new(ClipDictionary::default()),
         actors: Vec::new(),
@@ -1482,6 +1565,7 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         show_surroundings: true,
         surroundings_pending: false,
         object_shown,
+        lasting,
         lights: Vec::new(),
         show_lights: false,
         light_clips: Vec::new(),
@@ -1496,9 +1580,10 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         fly: None,
         fly_timer: slint::Timer::default(),
         number: scene_number(),
-        outdoors: Some(Weather { sea: whole_map, ..Weather::default() }),
+        outdoors: Some(Weather { sea: whole_map && !inland, ..Weather::default() }),
         water_timer: slint::Timer::default(),
         stream: None,
+        more: scene.more,
     });
     start_streams(win, state, scene.lod.map(|(lod, _)| lod).zip(far), scene.around);
     move_water(win, state);
@@ -1535,10 +1620,11 @@ fn start_stream(
     far: HashMap<u32, Arc<ModelPreview>>,
 ) {
     let weak = win.as_weak();
-    let stream = Stream::start(source, far, move |drawn, more| {
+    let mut stream = Stream::start(source, far, move |drawn, more| {
         let weak = weak.clone();
         weak.upgrade_in_event_loop(move |win| show_stream(&win, drawn, more)).is_ok()
     });
+    stream.set_levels(levels_of(win.get_view_levels()));
     if let Some(st) = state.borrow_mut().as_mut() {
         st.stream = Some(stream);
     }
@@ -1574,8 +1660,9 @@ fn show_stream(win: &SceneWindow, drawn: Drawn, more: bool) {
         let objects: usize = drawn.iter().map(|(.., places)| places.len()).sum();
         let loading = if more { " · loading details …" } else { "" };
         win.set_status(format!("{objects} objects · {} models{loading}", drawn.len()).into());
-        st.object_shown = vec![true; drawn.len()];
         st.surroundings = drawn;
+        st.surroundings.extend(st.lasting.iter().cloned());
+        st.object_shown = vec![true; st.surroundings.len()];
     }
     render_frame(win, &state);
 }
@@ -1629,6 +1716,7 @@ fn wire_map(win: &SceneWindow, state: &Shared, main: slint::Weak<AppWindow>, nam
 
 fn wire(win: &SceneWindow, state: &Shared) {
     wire_view(win, state);
+    wire_more(win, state);
     wire_fly(win, state);
     wire_fly_release(win, state);
     wire_playback(win, state);
@@ -1637,8 +1725,75 @@ fn wire(win: &SceneWindow, state: &Shared) {
     wire_toggles(win, state);
 }
 
-/// Weather sliders.
+/// Offers what of the map is loaded only when switched on (nothing of it is at first).
+fn show_more(win: &SceneWindow, more: Option<&More>) {
+    let rows = more.map(|m| m.rows.as_slice()).unwrap_or_default();
+    let first = rows.iter().position(|(_, part)| matches!(part, Part::Interiors(_)));
+    let head = |row: usize| if first == Some(row) { "Interiors" } else { "" };
+    let row = |(n, (name, _)): (usize, &(String, Part))| crate::ViewExtra {
+        name: name.into(),
+        on: false,
+        head: head(n).into(),
+    };
+    let rows: Vec<crate::ViewExtra> = rows.iter().enumerate().map(row).collect();
+    win.set_view_has_more(more.is_some());
+    win.set_view_extras(slint::ModelRc::new(slint::VecModel::from(rows)));
+}
+
+/// The switches for what of the map is loaded only when switched on.
+fn wire_more(win: &SceneWindow, state: &Shared) {
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_view_extra_toggled(move |row, on| {
+        let Some(win) = w.upgrade() else { return };
+        // The row knows it too: it is drawn anew when the menu is opened again.
+        use slint::Model;
+        let rows = win.get_view_extras();
+        if let Some(shown) = usize::try_from(row).ok().and_then(|r| Some((r, rows.row_data(r)?))) {
+            rows.set_row_data(shown.0, crate::ViewExtra { on, ..shown.1 });
+        }
+        switch_more(&win, &s, |more| match more.rows.get(usize::try_from(row).ok()?)?.1 {
+            Part::Interiors(group) => {
+                more.switches.show_interiors(group, on);
+                None
+            }
+            // A part away from the map: there when it is switched on, back when it is switched off.
+            Part::Extra(number, at) => {
+                more.switches.show_extra(number, on);
+                if on { Some(at) } else { more.home }
+            }
+        });
+    });
+}
+
+/// Switches something of the map on or off with `switch`, flies to where it says, and loads what is there now.
+fn switch_more(win: &SceneWindow, state: &Shared, switch: impl FnOnce(&More) -> Option<[f32; 3]>) {
+    let to = state.borrow().as_ref().and_then(|st| st.more.as_ref()).and_then(switch);
+    if let Some(to) = to {
+        fly_from(win, state, to);
+    }
+    if let Some(stream) = state.borrow_mut().as_mut().and_then(|st| st.stream.as_mut()) {
+        stream.look_again();
+    }
+    render_frame(win, state);
+}
+
+/// The levels of detail chosen in the view panel.
+fn levels_of(index: i32) -> Levels {
+    match index {
+        1 => Levels::Detail,
+        2 => Levels::StandIns,
+        _ => Levels::Auto,
+    }
+}
+
+/// Weather sliders, and the levels of detail shown.
 fn wire_view(win: &SceneWindow, state: &Shared) {
+    let s = Rc::clone(state);
+    win.on_view_levels_changed(move |index| {
+        if let Some(stream) = s.borrow_mut().as_mut().and_then(|st| st.stream.as_mut()) {
+            stream.set_levels(levels_of(index));
+        }
+    });
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_view_changed(move || {
         let Some(win) = w.upgrade() else { return };
@@ -1889,6 +2044,12 @@ pub fn fly_to(place: [f32; 5]) {
             w.hour = hour;
             win.set_view_hour(hour);
         }
+        // `OPENRAGE_HAZE=<percent>`: how soon things fade into the distance.
+        if let (Some(w), Some(haze)) =
+            (&mut st.outdoors, std::env::var("OPENRAGE_HAZE").ok().and_then(|h| h.parse().ok()))
+        {
+            w.haze = haze;
+        }
     }
     render_frame(&win, &state);
 }
@@ -1909,7 +2070,7 @@ pub fn bench(pictures: u32) {
         }
         draw(&win, &state, true);
     }
-    eprintln!("bench: {:.2} ms a picture", started.elapsed().as_secs_f32() * 1000.0 / pictures as f32);
+    log::info!("bench: {:.2} ms a picture", started.elapsed().as_secs_f32() * 1000.0 / pictures as f32);
 }
 
 /// Whether the newest scene has loaded (for debug snapshots).

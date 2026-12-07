@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::world::Levels;
 use anyhow::{Context, Result};
 use rage_core::bytes::LeRead;
 use rage_core::hash::joaat;
@@ -678,8 +679,11 @@ pub fn place(game: &Path, vpath: &str, around: f32, progress: &Progress) -> Resu
 
 /// How near the camera a map file has to be for its close objects (metres).
 const NEAR: f32 = 200.0;
-/// How near objects have to be that stand for others but have none above them.
-const ALONE: [f32; 4] = [0.0, 800.0, 4000.0, f32::MAX];
+/// How near objects have to be that stand for others but have none above them. Those of the two
+/// farthest levels are seen from everywhere: nothing else stands where they are.
+const ALONE: [f32; 4] = [0.0, 800.0, f32::MAX, f32::MAX];
+/// Models wanted from farther away than this are seen from afar only (metres).
+const AFAR: f32 = 1500.0;
 
 /// The whole map in the detail that fits where the camera is.
 pub struct Lod {
@@ -705,6 +709,8 @@ pub struct Close {
 pub struct Cut {
     pub draw: HashMap<u32, Vec<Mat4>>,
     pub wanted: Vec<u32>,
+    /// How many of the wanted ones are near; the rest only shows from afar.
+    pub near: usize,
 }
 
 fn distance(a: &[f32; 3], b: &[f32; 3]) -> f32 {
@@ -793,6 +799,20 @@ impl Lod {
         unreadable: &dyn Fn(u32) -> bool,
         close: impl Iterator<Item = &'a Close>,
     ) -> Cut {
+        self.cut_as(Levels::Auto, eye, range, (loaded, unreadable), close)
+    }
+
+    /// [`Lod::cut`] with only some of the levels: [`Levels::Detail`] draws
+    /// the close objects there are without falling back to what stands in
+    /// for them, [`Levels::StandIns`] never the close objects.
+    pub fn cut_as<'a>(
+        &self,
+        levels: Levels,
+        eye: &[f32; 3],
+        range: f32,
+        (loaded, unreadable): (&dyn Fn(u32) -> bool, &dyn Fn(u32) -> bool),
+        close: impl Iterator<Item = &'a Close>,
+    ) -> Cut {
         let mut of_node: HashMap<u32, Vec<&Object>> = HashMap::new();
         let mut cut = Choice {
             lod: self,
@@ -800,6 +820,7 @@ impl Lod {
             range,
             loaded,
             unreadable,
+            levels,
             close: HashMap::new(),
             draw: Vec::new(),
             wanted: HashMap::new(),
@@ -807,7 +828,12 @@ impl Lod {
         for (node, object) in close.flat_map(|c| &c.objects) {
             match node {
                 Some(node) => of_node.entry(*node).or_default().push(object),
-                None if distance(eye, &object.position) < NEAR * range && cut.take(object) => cut.draw.push(object),
+                None if levels != Levels::StandIns
+                    && distance(eye, &object.position) < NEAR * range
+                    && cut.take(object) =>
+                {
+                    cut.draw.push(object)
+                }
                 None => {}
             }
         }
@@ -824,7 +850,8 @@ impl Lod {
         for object in cut.draw {
             draw.entry(object.model).or_default().push(object.transform());
         }
-        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect() }
+        let near = wanted.partition_point(|(_, far)| *far < AFAR * range);
+        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect(), near }
     }
 }
 
@@ -835,6 +862,7 @@ struct Choice<'a> {
     range: f32,
     loaded: &'a dyn Fn(u32) -> bool,
     unreadable: &'a dyn Fn(u32) -> bool,
+    levels: Levels,
     close: HashMap<u32, Vec<&'a Object>>,
     draw: Vec<&'a Object>,
     /// Models to load, with how near they are.
@@ -873,7 +901,9 @@ impl<'a> Choice<'a> {
                 any = true;
                 all &= self.visit(*child);
             }
-            for object in self.close.remove(&node).unwrap_or_default() {
+            let objects = self.close.remove(&node).unwrap_or_default();
+            let with_close = self.levels != Levels::StandIns;
+            for object in objects.into_iter().filter(|_| with_close) {
                 any = true;
                 if self.take(object) {
                     self.draw.push(object);
@@ -881,7 +911,7 @@ impl<'a> Choice<'a> {
                     all &= !self.expects(object.model);
                 }
             }
-            if any && all {
+            if any && (all || self.levels == Levels::Detail) {
                 return true;
             }
             self.draw.truncate(before);

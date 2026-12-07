@@ -16,15 +16,19 @@
 //! RPF3 (audio) stores name hashes instead of names; its entries are named by
 //! eight hex digits (`061b65da`), and new ones must be too.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use rage_core::io::read_exact_at;
 use rage_crypto::Gta4Key;
 
+use super::commit::{corrupt, keeping_backup, open_for_edit, padded_len, read_backup, write_padded};
 use crate::word;
 use crate::{Backup, CommitStats, RpfError};
+
+mod read;
+use read::read_package;
 
 const TOC_OFFSET: u64 = 0x800;
 const BLOCK: u64 = 2048;
@@ -89,83 +93,10 @@ struct Package {
     toc_key: Option<Gta4Key>,
 }
 
-fn corrupt(path: &Path, reason: impl Into<String>) -> RpfError {
-    RpfError::CorruptToc { archive: path.display().to_string(), reason: reason.into() }
-}
-
 /// Whether two entry names mean the same entry: RPF3 compares name hashes
 /// (a name and its hash match), RPF2 names ignoring ASCII case.
 fn same_name(rpf3: bool, a: &str, b: &str) -> bool {
     if rpf3 { crate::gta4::audio_hash(a) == crate::gta4::audio_hash(b) } else { a.eq_ignore_ascii_case(b) }
-}
-
-fn read_package(file: &File, path: &Path, key: Option<&Gta4Key>) -> Result<Package, RpfError> {
-    let mut head = [0u8; 24];
-    read_exact_at(file, &mut head, 0)?;
-    let rpf3 = match &head[..4] {
-        b"RPF2" => false,
-        b"RPF3" => true,
-        _ => return Err(corrupt(path, "not an RPF2 or RPF3 package")),
-    };
-    let toc_len = word(&head, 4) as usize;
-    let count = word(&head, 8) as usize;
-    if count == 0 || toc_len > MAX_TOC || toc_len < count * 16 || !toc_len.is_multiple_of(16) {
-        return Err(corrupt(path, format!("{count} entries in a {toc_len}-byte table")));
-    }
-    let need = || key.cloned().ok_or_else(|| RpfError::KeysRequired(path.display().to_string()));
-    let toc_key = if word(&head, 16) != 0 { Some(need()?) } else { None };
-    let data_key = if !rpf3 && word(&head, 20) != 0 { Some(need()?) } else { None };
-    let mut toc = vec![0u8; toc_len];
-    read_exact_at(file, &mut toc, TOC_OFFSET)?;
-    if let Some(k) = &toc_key {
-        k.decrypt(&mut toc);
-    }
-    let names = &toc[count * 16..];
-    let name_of = |i: usize| -> String {
-        let w0 = word(&toc, i * 16);
-        if rpf3 {
-            return format!("{w0:08x}");
-        }
-        let rest = names.get(w0 as usize..).unwrap_or_default();
-        let end = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
-        String::from_utf8_lossy(&rest[..end]).into_owned()
-    };
-    fn build(
-        i: usize,
-        depth: usize,
-        toc: &[u8],
-        count: usize,
-        name_of: &dyn Fn(usize) -> String,
-        path: &Path,
-    ) -> Result<Node, RpfError> {
-        if depth > 64 {
-            return Err(corrupt(path, "folders nested too deeply"));
-        }
-        let e = &toc[i * 16..i * 16 + 16];
-        let (w1, w2, w3) = (word(e, 4), word(e, 8), word(e, 12));
-        let kind = if w2 & 0x8000_0000 != 0 {
-            let first = (w2 & 0x7FFF_FFFF) as usize;
-            let n = (w3 & 0x3FFF_FFFF) as usize;
-            if first <= i || first + n > count {
-                return Err(corrupt(path, format!("folder {i} lists entries {first}..{}", first + n)));
-            }
-            let children =
-                (first..first + n).map(|c| build(c, depth + 1, toc, count, name_of, path)).collect::<Result<_, _>>()?;
-            Kind::Dir { children, w1, flags: w3 & 0xC000_0000 }
-        } else if w3 & 0xC000_0000 == 0xC000_0000 {
-            let offset = (w2 & 0x7FFF_FF00) as u64;
-            Kind::File { w1, w3, kind_byte: Some(w2 as u8), data: Data::Archive { offset, stored: w1 as u64 } }
-        } else {
-            let stored = (w3 & 0xBFFF_FFFF) as u64;
-            Kind::File { w1, w3, kind_byte: None, data: Data::Archive { offset: w2 as u64, stored } }
-        };
-        Ok(Node { name: if i == 0 { name_of(0) } else { name_of(i) }, kind })
-    }
-    let root = build(0, 0, &toc, count, &name_of, path)?;
-    if !matches!(root.kind, Kind::Dir { .. }) {
-        return Err(corrupt(path, "the first entry is not a folder"));
-    }
-    Ok(Package { rpf3, head, toc_len, toc, root, data_key, toc_key })
 }
 
 /// Sort key of a child: RPF2 by lowercase name, RPF3 by name hash.
@@ -413,11 +344,6 @@ fn plan_placement(pkg: &Package, file: &File, stats: &mut CommitStats) -> Result
     Ok((toc_len, placed))
 }
 
-/// The bytes a file takes up in the package: whole blocks, at least one.
-fn padded_len(len: usize) -> u64 {
-    (len as u64).div_ceil(BLOCK).max(1) * BLOCK
-}
-
 /// The offset of every file (appended ones from `end` on) and the new end.
 fn assign_offsets(placed: &Placed, mut end: u64) -> Result<(Vec<u64>, u64), RpfError> {
     let mut offsets = Vec::with_capacity(placed.len());
@@ -447,11 +373,7 @@ fn write_placed(
 ) -> Result<(), RpfError> {
     for ((_, bytes), offset) in placed.iter_mut().zip(offsets) {
         let Some(bytes) = bytes.take() else { continue };
-        file.seek(SeekFrom::Start(*offset))?;
-        file.write_all(&bytes)?;
-        let padded = padded_len(bytes.len());
-        file.write_all(&vec![0u8; (padded - bytes.len() as u64) as usize])?;
-        stats.appended += padded;
+        stats.appended += write_padded(file, *offset, &bytes)?;
     }
     Ok(())
 }
@@ -491,8 +413,7 @@ pub fn commit_rpf_with(
 
 /// The file opened for writing, its length and its table.
 fn open_package(path: &Path, key: Option<&Gta4Key>) -> Result<(File, u64, Package), RpfError> {
-    let file = OpenOptions::new().read(true).write(true).open(path)?;
-    let old_len = file.metadata()?.len();
+    let (file, old_len) = open_for_edit(path)?;
     let pkg = read_package(&file, path, key)?;
     Ok((file, old_len, pkg))
 }
@@ -519,9 +440,7 @@ fn take_backup(
     before: &mut dyn FnMut(&Backup) -> Result<(), RpfError>,
 ) -> Result<(), RpfError> {
     let (old_len, new_len, region_len) = lens;
-    let mut region = vec![0u8; region_len as usize];
-    read_exact_at(file, &mut region, 0)?;
-    before(&Backup { old_len, new_len, region })
+    before(&read_backup(file, old_len, new_len, region_len)?)
 }
 
 /// Encrypts the table if the package does, writes it with the header (`sizes` are the table
@@ -547,12 +466,7 @@ fn write_head_and_toc(
 
 /// Like [`commit_rpf_with`], returning the backup.
 pub fn commit_rpf(path: &Path, key: Option<&Gta4Key>, edits: &[RpfEdit]) -> Result<(Backup, CommitStats), RpfError> {
-    let mut taken = None;
-    let stats = commit_rpf_with(path, key, edits, &mut |b| {
-        taken = Some(b.clone());
-        Ok(())
-    })?;
-    Ok((taken.expect("backup taken"), stats))
+    keeping_backup(|before| commit_rpf_with(path, key, edits, before))
 }
 
 #[cfg(test)]

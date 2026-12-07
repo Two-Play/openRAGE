@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use openrage_app::gta6_world::{Close, Loaded, Lod, Quality};
 use openrage_app::models::Look;
 use openrage_app::render;
+use openrage_app::world::Levels;
 use rage_formats::math::Mat4;
 use rayon::prelude::*;
 
@@ -65,11 +66,20 @@ pub trait Source: Send {
     fn load_better(&self, _models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
         Vec::new()
     }
+    /// Which levels of detail to show from the next round on.
+    fn set_levels(&mut self, _levels: Levels) {}
+    /// Whether the decal shader of RDR2's wet mud means wet ground here
+    /// (GTA VI draws coloured dirt with it).
+    fn wet_tracks(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Default)]
 struct Wish {
     from: Option<From>,
+    /// Other levels of detail to show, when they were changed.
+    levels: Option<Levels>,
     stop: bool,
 }
 
@@ -92,7 +102,13 @@ impl Stream {
         let wish = Arc::new((Mutex::new(Wish::default()), Condvar::new()));
         let theirs = Arc::clone(&wish);
         let step = source.step();
-        std::thread::spawn(move || work(&mut source, far, &theirs, &show));
+        std::thread::spawn(move || {
+            let work = move || work(&mut source, far, &theirs, &show);
+            match LOADING.as_ref() {
+                Some(pool) => pool.install(work),
+                None => work(),
+            }
+        });
         Self { wish, last: None, step }
     }
 
@@ -109,6 +125,21 @@ impl Stream {
             lock.lock().unwrap_or_else(|e| e.into_inner()).from = Some((eye, range));
             changed.notify_one();
         }
+    }
+}
+
+impl Stream {
+    /// What is around the camera has changed though the camera has not moved: it is asked for again.
+    pub fn look_again(&mut self) {
+        if let Some((eye, range)) = self.last.take() {
+            self.look_from(eye, range);
+        }
+    }
+
+    /// Shows other levels of detail from the next round on.
+    pub fn set_levels(&mut self, levels: Levels) {
+        self.wish.0.lock().unwrap_or_else(|e| e.into_inner()).levels = Some(levels);
+        self.look_again();
     }
 }
 
@@ -131,23 +162,49 @@ struct Kept {
     best: bool,
 }
 
-/// How a model looks in a scene: with water and lamps told from the rest.
-pub fn scene_look(preview: &ModelPreview) -> Look {
+/// How a model looks in a scene: with water, lamps and wet ground told from
+/// the rest; `wet_tracks` where the game's decals of wet mud mean that (RDR2).
+pub fn scene_look(preview: &ModelPreview, wet_tracks: bool) -> Look {
     let mut look = preview.loaded.default_look();
-    let is_water = preview.name.to_ascii_lowercase().contains("water");
+    let name = preview.name.to_ascii_lowercase();
+    // GTA VI: boxes marking where water plants grow, which the game does not draw.
+    let volume = name.contains("waterveg");
+    let kind = ModelKind { water: name.contains("water") && !volume, volume, wet_tracks };
     for (slot, l) in preview.loaded.materials.iter().zip(look.materials.iter_mut()) {
-        let shader = rage_formats::names::value(slot.name_hash);
-        if shader.starts_with("water") || (!slot.textured && is_water) {
-            l.tint = [0.16, 0.3, 0.36, crate::gpu::WATER];
-        } else if !slot.textured {
-            // A colour the game computes; what lies on others would hide them.
-            l.visible = !shader.contains("decal");
-            l.tint = [0.45, 0.45, 0.44, 1.0];
-        } else if shader.contains("emissive") {
-            l.tint[3] = crate::gpu::LAMP;
-        }
+        material_look(slot, l, &kind);
     }
     look
+}
+
+/// What a model's name and its game say about how its materials look.
+struct ModelKind {
+    /// Named as water: untextured materials are water.
+    water: bool,
+    /// Marks where water plants grow: untextured materials are not drawn.
+    volume: bool,
+    wet_tracks: bool,
+}
+
+/// How one material of a model looks in a scene.
+fn material_look(
+    slot: &openrage_app::models::MaterialSlot,
+    l: &mut openrage_app::models::MaterialLook,
+    kind: &ModelKind,
+) {
+    let shader = rage_formats::names::value(slot.name_hash);
+    if kind.volume && !slot.textured {
+        l.visible = false;
+    } else if shader.starts_with("water") || (!slot.textured && kind.water) {
+        l.tint = [0.16, 0.3, 0.36, crate::gpu::WATER];
+    } else if !slot.textured {
+        // A colour the game computes; what lies on others would hide them.
+        l.visible = !shader.contains("decal");
+        l.tint = [0.45, 0.45, 0.44, 1.0];
+    } else if shader.contains("emissive") {
+        l.tint[3] = crate::gpu::LAMP;
+    } else if kind.wet_tracks && rage_formats::shaders::is_wetness(slot.name_hash) {
+        l.tint[3] = crate::gpu::WET;
+    }
 }
 
 /// Whether a placement is near the camera.
@@ -169,19 +226,22 @@ pub fn ready(loaded: Vec<Loaded>) -> Vec<(u32, Arc<ModelPreview>)> {
     keys.into_iter().zip(previews).collect()
 }
 
-fn kept(preview: Arc<ModelPreview>, far: bool) -> Kept {
-    Kept { look: scene_look(&preview), preview, drawn: 0, far, best: false }
+fn kept(preview: Arc<ModelPreview>, far: bool, wet_tracks: bool) -> Kept {
+    Kept { look: scene_look(&preview, wet_tracks), preview, drawn: 0, far, best: false }
 }
 
 /// GTA VI's whole map: its levels of detail, and the close objects of the map files near the camera.
 pub struct Whole {
     lod: Arc<Lod>,
+    levels: Levels,
     close: HashMap<u32, Close>,
+    /// Wanted models that are only seen from afar: their textures can be small.
+    afar: HashSet<u32>,
 }
 
 impl Whole {
     pub fn new(lod: Arc<Lod>) -> Self {
-        Self { lod, close: HashMap::new() }
+        Self { lod, levels: Levels::Auto, close: HashMap::new(), afar: HashSet::new() }
     }
 }
 
@@ -190,12 +250,16 @@ impl Source for Whole {
         let near = self.lod.near(eye, *range);
         self.close.retain(|file, _| near.contains(file));
         let more = read_close_files(&self.lod, &mut self.close, &near);
-        let cut = self.lod.cut(eye, *range, loaded, failed, self.close.values());
+        let cut = self.lod.cut_as(self.levels, eye, *range, (loaded, failed), self.close.values());
+        self.afar = cut.wanted[cut.near..].iter().copied().collect();
         Plan { draw: cut.draw, wanted: cut.wanted, more }
     }
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
-        ready(self.lod.load(models, Quality::Near, &|_, _| {}))
+        let (afar, near): (Vec<u32>, Vec<u32>) = models.iter().partition(|m| self.afar.contains(m));
+        let mut loaded = self.lod.load(&near, Quality::Near, &|_, _| {});
+        loaded.extend(self.lod.load(&afar, Quality::Far, &|_, _| {}));
+        ready(loaded)
     }
 
     fn sharpens(&self) -> bool {
@@ -204,6 +268,14 @@ impl Source for Whole {
 
     fn load_better(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
         ready(self.lod.load(models, Quality::Close, &|_, _| {}))
+    }
+
+    fn set_levels(&mut self, levels: Levels) {
+        self.levels = levels;
+    }
+
+    fn wet_tracks(&self) -> bool {
+        false
     }
 }
 
@@ -226,7 +298,8 @@ struct Next {
 
 impl Worker {
     fn new(far: HashMap<u32, Arc<ModelPreview>>) -> Self {
-        let models = far.into_iter().map(|(m, p)| (m, kept(p, true))).collect();
+        // Only GTA VI keeps models from the start, and has no wet tracks.
+        let models = far.into_iter().map(|(m, p)| (m, kept(p, true, false))).collect();
         Self { models, failed: HashSet::new(), turn: 0 }
     }
 
@@ -252,6 +325,13 @@ impl Worker {
     }
 }
 
+/// The threads streams load with: all but two, which are left to draw the
+/// pictures while they load.
+static LOADING: std::sync::LazyLock<Option<rayon::ThreadPool>> = std::sync::LazyLock::new(|| {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).max(1));
+    rayon::ThreadPoolBuilder::new().num_threads(threads).thread_name(|i| format!("stream-{i}")).build().ok()
+});
+
 fn work(
     source: &mut dyn Source,
     far: HashMap<u32, Arc<ModelPreview>>,
@@ -264,6 +344,9 @@ fn work(
     loop {
         if !wait_for_wish(wish, &mut from, more) {
             return;
+        }
+        if let Some(levels) = wish.0.lock().unwrap_or_else(|e| e.into_inner()).levels.take() {
+            source.set_levels(levels);
         }
         let Some(at) = from else { continue };
         let (drawn, next) = worker.plan(source, &at);
@@ -351,7 +434,7 @@ fn load_models(
     let loaded = source.load(wanted);
     for (m, preview) in source.load_better(better) {
         if let Some(kept) = models.get_mut(&m) {
-            (kept.look, kept.preview, kept.best) = (scene_look(&preview), preview, true);
+            (kept.look, kept.preview, kept.best) = (scene_look(&preview, source.wet_tracks()), preview, true);
         }
     }
     // Those that could not be read again are not tried for ever.
@@ -363,7 +446,7 @@ fn load_models(
     failed.extend(wanted.iter().copied());
     for (m, preview) in loaded {
         failed.remove(&m);
-        models.insert(m, Kept { drawn: turn, ..kept(preview, false) });
+        models.insert(m, Kept { drawn: turn, ..kept(preview, false, source.wet_tracks()) });
     }
 }
 

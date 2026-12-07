@@ -29,7 +29,7 @@ fn an_archive_folder_shows_the_archive_it_is_in() {
     let s = game_folder();
     let l = listed(&s, "common.rpf/data");
     let (title, path, meta, icon) = info(&l);
-    assert_eq!((title.as_str(), path.as_str(), icon.0), ("data", "common.rpf/data", "folder"));
+    assert_eq!((title.as_str(), path.as_str(), icon.0), ("data", "common.rpf/data", "folder-data"));
     let rows = rows_of(&meta);
     assert_eq!(rows[0], ("Type", "Inside an archive"));
     assert_eq!(rows[1].0, "Archive");
@@ -192,6 +192,22 @@ fn the_folder_info_of_the_window_fills_the_panel_and_resets_the_preview() {
     assert_eq!(ui.get_preview_text(), "");
     assert!(!ui.get_has_image() && !ui.get_model_mode() && !ui.get_preview_loading());
     assert_eq!(ui.get_model_textures(), 0);
+}
+
+#[test]
+fn the_folder_info_stops_what_the_preview_played_and_drops_a_preview_still_on_its_way() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    with_app(|a| a.listing = Some(listed(&s, "common.rpf/data")));
+    ui.set_audio_mode(true);
+    ui.set_video_mode(true);
+    ui.set_suggest_title("old".into());
+    let before = with_app(|a| a.preview_generation.load(Ordering::SeqCst));
+    show_folder_info(&ui);
+    assert!(!ui.get_audio_mode() && !ui.get_video_mode());
+    assert_eq!(ui.get_suggest_title(), "");
+    assert!(with_app(|a| a.preview_generation.load(Ordering::SeqCst)) > before);
 }
 
 #[test]

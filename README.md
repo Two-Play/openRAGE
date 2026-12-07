@@ -1,10 +1,13 @@
 <div align="center">
 
-<img src="crates/openrage-gui/ui/logo.svg" alt="OpenRAGE logo" width="72">
+<img src="crates/openrage-ui/ui/logo.svg" alt="OpenRAGE logo" width="72">
 
 # OpenRAGE
 
 **The open-source successor to OpenIV — mod GTA V and Red Dead Redemption 2, and explore GTA VI, on Linux, Windows and macOS.**
+
+[![Downloads](https://img.shields.io/github/downloads/Two-Play/openRAGE/total?label=downloads)](https://github.com/Two-Play/openRAGE/releases)
+[![Latest release](https://img.shields.io/github/v/release/Two-Play/openRAGE?include_prereleases&label=release)](https://github.com/Two-Play/openRAGE/releases/latest)
 
 ### 🌴 New: GTA VI works!
 
@@ -18,7 +21,8 @@ edit game text and install `.oiv` packages — compatible with OpenIV's `mods` f
 
 [![Website](https://img.shields.io/badge/website-openrage.dev-c2410c.svg)](https://openrage.dev/)
 [![CI](https://github.com/Two-Play/openrage/actions/workflows/ci.yml/badge.svg)](https://github.com/Two-Play/openrage/actions/workflows/ci.yml)
-[![Codacy Badge](https://app.codacy.com/project/badge/Grade/b51832dcb1464119ab0f48db6835ecbf)](https://app.codacy.com/gh/Two-Play/openrage/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
+[![Code quality](https://app.codacy.com/project/badge/Grade/b51832dcb1464119ab0f48db6835ecbf)](https://app.codacy.com/gh/Two-Play/openRAGE/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
+[![Coverage](https://app.codacy.com/project/badge/Coverage/b51832dcb1464119ab0f48db6835ecbf)](https://app.codacy.com/gh/Two-Play/openRAGE/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_coverage)
 [![Dev environment](https://github.com/Two-Play/openrage/actions/workflows/dev-env.yml/badge.svg)](https://github.com/Two-Play/openrage/actions/workflows/dev-env.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![Rust 1.99](https://img.shields.io/badge/rust-1.99-orange.svg?logo=rust)](rust-toolchain.toml)
@@ -42,7 +46,7 @@ OpenIV's last release was in January 2022. OpenRAGE picks up where it left off a
 
 - **GTA VI explorer (preview):** browse and extract RPF9 archives, with folders, names and nested archives; see the whole map in 3D; preview models with their materials, collisions, navigation meshes, textures, metadata and text tables, play sounds and videos, search names and text, list clip dictionaries and play them on vehicles, weapons, props and parts of people.
 - **Explorer and search:** archives, even nested ones, open like folders, as a list or as icons; names, hashes and full text of the whole game in milliseconds.
-- **Every major format:** textures, models, audio, videos (Bink 1 and 2, with a player), animations, metadata as XML, collisions, paths, nav meshes, cutscenes, scripts, game text.
+- **Every major format:** textures, models, audio, videos (Bink 1 and 2, with a player), animations, metadata as XML, collisions, paths, nav meshes, cutscenes, scripts, game text. Texture dictionaries and audio containers open in a window of their own, as in OpenIV.
 - **Coming from OpenIV?** Your `mods` folder and `.oiv` packages work as they are ([how to switch](https://openrage.dev/getting-started/#coming-from-openiv)).
 - **Mods, safely:** changes go to OpenIV's `mods` folder, never into your game files; every change and every `.oiv` package can be undone.
 - **Models in:** replace props and vehicle bodies of GTA V Enhanced with your own OBJ models; doors and bonnets keep moving (preview).
@@ -67,26 +71,20 @@ More screenshots and all features: **[openrage.dev](https://openrage.dev/)**
 | Game | Archives | Formats |
 |---|---|---|
 | **GTA V** (Legacy & Enhanced) | ✅ read and edit (mods folder, with undo) | ✅ textures (also inside models) · models · audio · animations · audio data (`.rel`) · metadata · text · collisions · paths · maps in 3D · cutscenes · scripts · ASI mods (manager, Proton fix on Linux) · ◐ model import from OBJ with compressed textures and detail levels (Enhanced `.ydr` and vehicle bodies `.yft`, preview; explorer via the OBJ tools plugin) |
-| **GTA VI** (Scarlett build, preview) | ◐ read-only RPF9: the table of contents is read with the game's own executable (one build); without it, a recovery view. Names of models and clips are known, of some other types not | ◐ models with skeletons · clip dictionaries (`.#cd`) · texture pools (`.ttpf`) and dictionaries (`.#td`; no volumes) · collisions (`.#bn`) · navigation meshes (`.#nv`) · maps in 3D · metadata, maps and text tables as XML (`.#mt`, `.#map`, `.#typ`, `.#ldbmt` and others) · audio · videos |
+| **GTA VI** (Scarlett build, preview) | ◐ read-only RPF9: the table of contents is read with the game's own executable (one build); without it, a recovery view. Names of models and clips are known, of some other types not | ◐ models with skeletons (their ray-tracing structures, `.#bdr`, `.#bft` and `.#bdd`, open the model they belong to) · clip dictionaries (`.#cd`) and animation dictionaries (`.#ad`) · texture pools (`.ttpf`) and dictionaries (`.#td`; no volumes) · collisions (`.#bn`) · navigation meshes (`.#nv`) · maps in 3D · metadata, maps and text tables as XML (`.#mt`, `.#map`, `.#typ`, `.#ldbmt`, `.#ascd` and others) · height map and mask tiles as pictures (`.#hdat`, `.#msk`) · lists of what motion, rig, filter and particle dictionaries and scripts hold (`.#pm`, `.#mmd`, `.#rd`, `.#fd`, `.#pt`, `.#script` and others) · scripts with their code listing, and as C-like code with the GTA VI script decompiler plugin · audio · videos |
 | **Red Dead Redemption 2** | ✅ read, with keys from your own game · ◐ edit (Lenny's Mod Loader `lml/replace` folder, with undo; nested archives rewritten; not yet tried in the game) | ◐ textures (replace same-shape) · models with moving parts and cloth · texts · metadata · audio · animations on fitting models · ped outfits (read-only) |
 | **GTA IV** (Complete Edition) | ✅ read (IMG3, RPF2, RPF3), key from your own `GTAIV.exe` | ◐ textures · models · collisions · animations · text · scripts · maps in 3D · cutscenes (played with their cast, camera, subtitles and particle effects) · particle effect lists (`.wpfl`) · editing `.img`, `.rpf`, placement files, loose files and textures (`.wtd`, inside `.wdr`) (update folder, or the game files with originals kept) |
 
-**Plugins** (API 0.3, preview): sandboxed WebAssembly plugins add file types, previews (text, tree, table, image, 3D model), tool windows of their own (Tools menu), export and batch actions with access to the game's models and textures, and changes to game files through the `mods` folder (with undo), for every game. ✅ explorer (file list, preview, context menu, Settings → Plugins) and command line (`openrage plugin`), four example plugins included (OBJ export and import, a number and hash converter among them) · plugin packages (`.orp`) with install/uninstall in the explorer and the CLI · models into game formats (`build-model`) · ✅ openFormats: OpenIV's text formats (`.odr`, `.oft`, `.odd`, `.otd` with `.mesh`, `.skel`, DDS) exported and imported back (preview). [Writing plugins](https://openrage.dev/plugins/)
+**Plugins** (API 0.3, preview): sandboxed WebAssembly plugins add file types, previews (text, tree, table, image, 3D model), tool windows of their own (Tools menu), export and batch actions with access to the game's models and textures, and changes to game files through the `mods` folder (with undo), for every game. ✅ explorer (file list, preview, context menu, Settings → Plugins) and command line (`openrage plugin`), four example plugins and a GTA VI script decompiler included (OBJ export and import, a number and hash converter among them; sources and SDK in [openrage-plugins](https://github.com/openRAGE-org/openrage-plugins)) · the decompiler (preview, a window that switches between the C-like code and OpenRAGE's own listing, export of whole archives) · plugin packages (`.orp`) with install/uninstall in the explorer and the CLI · models into game formats (`build-model`) · ✅ openFormats: OpenIV's text formats (`.odr`, `.oft`, `.odd`, `.otd` with `.mesh`, `.skel`, DDS) exported and imported back (preview). [Writing plugins](https://openrage.dev/plugins/)
 
 ## Installation
 
-Download the [latest release](https://github.com/Two-Play/openrage/releases/latest) for Linux (AppImage, Flatpak or `.tar.gz`), Windows (`.zip`) or macOS (Apple silicon, `.tar.gz`, preview) and start `openrage-gui`. On first start it finds your game and sets up the keys. Step by step: **[Getting started](https://openrage.dev/getting-started/)**.
+Download the [latest release](https://github.com/Two-Play/openRAGE/releases/latest) for Linux (AppImage, Flatpak or `.tar.gz`), Windows (`.zip`) or macOS (Apple silicon, `.tar.gz`, preview) and start `openrage-gui`. On first start it finds your game and sets up the keys, and later it tells you about new versions (the AppImage and the archives update themselves). Step by step: **[Getting started](https://openrage.dev/getting-started/)**; for GTA VI see [GTA VI](https://openrage.dev/gta-vi/).
 
-For the GTA VI preview, choose the folder containing `game_scarlett_master.exe` or RPF9 archives. With the supported executable beside the archives, OpenRAGE reads their tables of contents with the keys in it (the keys are not stored), so archives open at once. Names are matched to the hashes in the tables; files without a match are listed under `entries/`. Without the executable, or with another build, the explorer indexes the archives in the background and caches the results, which can take several minutes for large archives; recovered entries are then grouped by file type and offset, with model names recovered from their data where possible. Editing RPF9 archives is not supported.
-
-The CLI also supports browsing, extraction and verification, for example `openrage --game <DIR> ls common.rpf` and `openrage --game <DIR> verify common.rpf` (or a folder or file inside it). Running `verify` without a path checks all RPF9 archives below the game folder. Verification decodes the entries with checksum, size and bounds checks and returns an error on a failed entry; in the recovery view, unread data is outside its coverage. Nested archives are checked when their path is given. `verify --animations <path>` reads the clip dictionaries below a path, nested archives included; other format-specific verification and `--rebuild` are not supported for GTA VI yet.
-
-**Linux, dropping files into the window:** in a Wayland session OpenRAGE opens its window on Wayland, where files dragged from a file manager do not arrive yet (the window library, winit 0.30, has no file drops on Wayland). To drop files, turn on Settings → Behaviour → "Open the window on X11 instead of Wayland" and restart, or start with `OPENRAGE_X11=1`: the window then runs through XWayland, which can look less sharp with fractional scaling. In an X11 session, on Windows and on macOS drops work as they are.
-
-To build from source (Rust, pinned in `rust-toolchain.toml`; on Linux also the fontconfig, xkbcommon, Wayland and ALSA development packages):
+To build from source (Rust, pinned in `rust-toolchain.toml`; on Linux also the fontconfig, xkbcommon, Wayland and ALSA development packages; more in [Development](https://openrage.dev/development/)):
 
 ```sh
-git clone https://github.com/Two-Play/openrage.git && cd openrage
+git clone https://github.com/Two-Play/openRAGE.git && cd openRAGE
 cargo build --release      # target/release/openrage-gui and target/release/openrage
 ```
 
@@ -101,18 +99,20 @@ cargo build --release      # target/release/openrage-gui and target/release/open
 - [Writing plugins](https://openrage.dev/plugins/): sandboxed WebAssembly plugins, SDK and API
 - [Development](https://openrage.dev/development/): building from source, build environment, releases, project layout
 
+When reporting a problem with the explorer, attach its log (**Help → Open log**); [docs/logging.md](docs/logging.md) says where it is kept and what it contains.
+
 The website has its own repository, [openRAGE-org/website](https://github.com/openRAGE-org/website), and is built from Markdown.
 
 ## Community
 
-Questions, ideas, or want to show what you made? Join us on **Matrix**: **[#openRAGE:nope.chat](https://matrix.to/#/#openRAGE:nope.chat)**
+Questions, ideas, or want to show what you made? Join us on **Fluxer**: **[fluxer.gg/qL80rPF3](https://fluxer.gg/qL80rPF3)**
 
-New to Matrix? Open the link and pick a client, for example [Element](https://element.io/download); creating an account is free.
+New to Fluxer? Open the link and create a free account.
 
 Found a bug or have a feature request? [Open an issue](https://github.com/Two-Play/openrage/issues/new/choose). Want to contribute code? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-GPL-3.0-only, except `crates/rage-tfit2` (the RDR2 archive cipher, ported from an AGPL-3.0 project), which is AGPL-3.0-only, and the plugin interface and SDK (`crates/openrage-plugins/wit`, `plugins/`), which are MIT OR Apache-2.0 so that plugins may use any licence. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions, and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for the licenses of all third-party crates in the programs (generated from `Cargo.lock`, checked in CI). The same is in the app under **Help → About OpenRAGE**, via `openrage licenses` and on the [licenses page](https://openrage.dev/licenses/).
+GPL-3.0-only, except `crates/rage-tfit2` (the RDR2 archive cipher, ported from an AGPL-3.0 project), which is AGPL-3.0-only, and the plugin interface and test plugin (`crates/openrage-plugins/wit`, `plugins/`), which are MIT OR Apache-2.0 so that plugins may use any licence (as are the SDK and the example plugins in [openRAGE-org/openrage-plugins](https://github.com/openRAGE-org/openrage-plugins)). See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party attributions, and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for the licenses of all third-party crates in the programs (generated from `Cargo.lock`, checked in CI). The same is in the app under **Help → About OpenRAGE**, via `openrage licenses` and on the [licenses page](https://openrage.dev/licenses/).
 
 Grand Theft Auto, Red Dead Redemption, RAGE and Rockstar Games are trademarks of Take-Two Interactive Software, Inc.

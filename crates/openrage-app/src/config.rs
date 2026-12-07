@@ -1,8 +1,9 @@
 //! Persisted user settings shared by CLI and GUI
 //! (`<config dir>/openrage/settings.conf`, `key=value` lines).
 
+use std::fmt::Display;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
@@ -22,12 +23,28 @@ pub struct Config {
     pub accent: Option<String>,
     /// Show the change history in its own window (default) instead of the file list.
     pub history_window: Option<bool>,
+    /// Texture dictionaries and audio containers open in a window of their own (unset: yes)
+    /// instead of only in the preview and the file list.
+    pub own_windows: Option<bool>,
+    /// The audio player's options: play the first track when a container opens (unset: yes),
+    /// go on with the next track (unset: no), and show the tracks' name hashes (unset: no).
+    pub track_autoplay: Option<bool>,
+    pub track_next: Option<bool>,
+    pub track_hash: Option<bool>,
+    /// The info and preview pane beside the file list is shown (unset: yes).
+    pub preview_pane: Option<bool>,
     /// Whether the 3D viewer shows the floor grid and the axes (default: yes).
     pub viewer_grid: Option<bool>,
     /// GUI text size in percent (100 = normal).
     pub text_size: Option<u32>,
     /// GUI file list view: `list`, `icons` or `large-icons`.
     pub file_view: Option<String>,
+    /// GUI file icons: `colour` (default) or `line`.
+    pub icon_style: Option<String>,
+    /// GUI file list groups: `type` (default), `category` or `none`.
+    pub group_by: Option<String>,
+    /// The places the user saved (see `crate::favourites`).
+    pub favourites: Vec<crate::favourites::Favourite>,
     /// Enabled plugins with the permissions the user granted them:
     /// `(id, "perm+perm")` (see `crate::plugins`).
     pub plugins: Vec<(String, String)>,
@@ -42,6 +59,21 @@ pub struct Config {
     pub x11_for_drops: Option<bool>,
     /// Games whose hint "ASI mods will not load under Proton" was dismissed.
     pub asi_hint_off: Vec<PathBuf>,
+    /// Games whose hint about a mods folder that is not loaded was dismissed.
+    pub mod_loader_hint_off: Vec<PathBuf>,
+    /// A list of paths for naming GTA VI's archive entries (see `crate::gta6::names`).
+    pub gta6_names: Option<PathBuf>,
+    /// Whether the user was asked to download a GTA VI name list (asked once).
+    pub gta6_names_asked: Option<bool>,
+    /// Ask GitHub for a new version at start, at most once a day (default: yes).
+    pub update_check: Option<bool>,
+    /// Offer pre-releases (betas, release candidates) as updates too (default: no).
+    pub update_prereleases: Option<bool>,
+    /// The release whose notice the user closed: not shown again at start (`v0.8.0`).
+    pub update_skip: Option<String>,
+    /// How much the explorer writes to its log: `off`, `error`, `warn`, `info` (the default),
+    /// `debug` or `trace`.
+    pub log_level: Option<String>,
 }
 
 fn dir() -> Option<PathBuf> {
@@ -63,27 +95,9 @@ impl Config {
         let mut cfg = Self::default();
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
-            let v = v.trim();
-            match k.trim() {
-                "game_dir" => cfg.game_dir = Some(PathBuf::from(v)),
-                "game" => cfg.games.push(PathBuf::from(v)),
-                "default_game" => cfg.default_game = Some(PathBuf::from(v)),
-                "magic_path" => cfg.magic_path = Some(PathBuf::from(v)),
-                "theme" => cfg.theme = Some(v.to_owned()),
-                "accent" => cfg.accent = Some(v.to_owned()),
-                "history_window" => cfg.history_window = Some(v == "true"),
-                "viewer_grid" => cfg.viewer_grid = Some(v == "true"),
-                "text_size" => cfg.text_size = v.parse().ok(),
-                "file_view" => cfg.file_view = Some(v.to_owned()),
-                "write_in_game" => cfg.write_in_game.push(PathBuf::from(v)),
-                "keep_originals" => cfg.keep_originals = Some(v == "true"),
-                "x11_for_drops" => cfg.x11_for_drops = Some(v == "true"),
-                "asi_hint_off" => cfg.asi_hint_off.push(PathBuf::from(v)),
-                "plugin" => {
-                    let (id, grants) = v.split_once(':').unwrap_or((v, ""));
-                    cfg.plugins.push((id.trim().to_owned(), grants.trim().to_owned()));
-                }
-                _ => {}
+            // Unknown keys are skipped; a key that holds a list (`game`, `plugin`, …) adds to it.
+            if let Some((_, set)) = KEYS.iter().find(|(key, _)| *key == k.trim()) {
+                set(&mut cfg, v.trim());
             }
         }
         // Older settings knew a game only as `game_dir`: keep it in the list,
@@ -97,54 +111,103 @@ impl Config {
     pub fn save(&self) -> Result<()> {
         let dir = dir().context("no per-user config directory available")?;
         fs::create_dir_all(&dir)?;
+        let text = self.to_text();
+        let path = dir.join("settings.conf");
+        fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
+    }
+
+    /// The text of `settings.conf`: one `key=value` line per setting, in a fixed order.
+    fn to_text(&self) -> String {
         let mut text = String::new();
-        if let Some(p) = &self.game_dir {
-            text.push_str(&format!("game_dir={}\n", p.display()));
-        }
-        for g in &self.games {
-            text.push_str(&format!("game={}\n", g.display()));
-        }
-        if let Some(p) = &self.default_game {
-            text.push_str(&format!("default_game={}\n", p.display()));
-        }
-        if let Some(p) = &self.magic_path {
-            text.push_str(&format!("magic_path={}\n", p.display()));
-        }
-        if let Some(t) = &self.theme {
-            text.push_str(&format!("theme={t}\n"));
-        }
-        if let Some(a) = &self.accent {
-            text.push_str(&format!("accent={a}\n"));
-        }
-        if let Some(h) = self.history_window {
-            text.push_str(&format!("history_window={h}\n"));
-        }
-        if let Some(g) = self.viewer_grid {
-            text.push_str(&format!("viewer_grid={g}\n"));
-        }
-        if let Some(t) = self.text_size {
-            text.push_str(&format!("text_size={t}\n"));
-        }
-        if let Some(v) = &self.file_view {
-            text.push_str(&format!("file_view={v}\n"));
-        }
-        if let Some(k) = self.keep_originals {
-            text.push_str(&format!("keep_originals={k}\n"));
-        }
-        if let Some(x) = self.x11_for_drops {
-            text.push_str(&format!("x11_for_drops={x}\n"));
-        }
-        for g in &self.write_in_game {
-            text.push_str(&format!("write_in_game={}\n", g.display()));
-        }
-        for g in &self.asi_hint_off {
-            text.push_str(&format!("asi_hint_off={}\n", g.display()));
+        opt_line(&mut text, "game_dir", self.game_dir.as_deref().map(Path::display));
+        path_lines(&mut text, "game", &self.games);
+        opt_line(&mut text, "default_game", self.default_game.as_deref().map(Path::display));
+        opt_line(&mut text, "magic_path", self.magic_path.as_deref().map(Path::display));
+        opt_line(&mut text, "theme", self.theme.as_deref());
+        opt_line(&mut text, "accent", self.accent.as_deref());
+        opt_line(&mut text, "history_window", self.history_window);
+        opt_line(&mut text, "own_windows", self.own_windows);
+        opt_line(&mut text, "track_autoplay", self.track_autoplay);
+        opt_line(&mut text, "track_next", self.track_next);
+        opt_line(&mut text, "track_hash", self.track_hash);
+        opt_line(&mut text, "preview_pane", self.preview_pane);
+        opt_line(&mut text, "viewer_grid", self.viewer_grid);
+        opt_line(&mut text, "text_size", self.text_size);
+        opt_line(&mut text, "file_view", self.file_view.as_deref());
+        opt_line(&mut text, "icon_style", self.icon_style.as_deref());
+        opt_line(&mut text, "group_by", self.group_by.as_deref());
+        opt_line(&mut text, "keep_originals", self.keep_originals);
+        opt_line(&mut text, "x11_for_drops", self.x11_for_drops);
+        opt_line(&mut text, "gta6_names", self.gta6_names.as_deref().map(Path::display));
+        opt_line(&mut text, "gta6_names_asked", self.gta6_names_asked);
+        path_lines(&mut text, "write_in_game", &self.write_in_game);
+        path_lines(&mut text, "asi_hint_off", &self.asi_hint_off);
+        path_lines(&mut text, "mod_loader_hint_off", &self.mod_loader_hint_off);
+        opt_line(&mut text, "update_check", self.update_check);
+        opt_line(&mut text, "update_prereleases", self.update_prereleases);
+        opt_line(&mut text, "update_skip", self.update_skip.as_deref());
+        opt_line(&mut text, "log_level", self.log_level.as_deref());
+        for favourite in &self.favourites {
+            text.push_str(&format!("favourite={}\n", favourite.to_value()));
         }
         for (id, grants) in &self.plugins {
             text.push_str(&format!("plugin={id}:{grants}\n"));
         }
-        let path = dir.join("settings.conf");
-        fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
+        text
+    }
+}
+
+/// How the value of a key in `settings.conf` (trimmed) is taken into the settings.
+type Setter = fn(&mut Config, &str);
+
+/// The keys of `settings.conf`. Flags are on only when the value is `true`.
+const KEYS: &[(&str, Setter)] = &[
+    ("game_dir", |c, v| c.game_dir = Some(PathBuf::from(v))),
+    ("game", |c, v| c.games.push(PathBuf::from(v))),
+    ("default_game", |c, v| c.default_game = Some(PathBuf::from(v))),
+    ("magic_path", |c, v| c.magic_path = Some(PathBuf::from(v))),
+    ("theme", |c, v| c.theme = Some(v.to_owned())),
+    ("accent", |c, v| c.accent = Some(v.to_owned())),
+    ("history_window", |c, v| c.history_window = Some(v == "true")),
+    ("own_windows", |c, v| c.own_windows = Some(v == "true")),
+    ("track_autoplay", |c, v| c.track_autoplay = Some(v == "true")),
+    ("track_next", |c, v| c.track_next = Some(v == "true")),
+    ("track_hash", |c, v| c.track_hash = Some(v == "true")),
+    ("preview_pane", |c, v| c.preview_pane = Some(v == "true")),
+    ("viewer_grid", |c, v| c.viewer_grid = Some(v == "true")),
+    ("text_size", |c, v| c.text_size = v.parse().ok()),
+    ("file_view", |c, v| c.file_view = Some(v.to_owned())),
+    ("icon_style", |c, v| c.icon_style = Some(v.to_owned())),
+    ("group_by", |c, v| c.group_by = Some(v.to_owned())),
+    ("write_in_game", |c, v| c.write_in_game.push(PathBuf::from(v))),
+    ("keep_originals", |c, v| c.keep_originals = Some(v == "true")),
+    ("x11_for_drops", |c, v| c.x11_for_drops = Some(v == "true")),
+    ("asi_hint_off", |c, v| c.asi_hint_off.push(PathBuf::from(v))),
+    ("mod_loader_hint_off", |c, v| c.mod_loader_hint_off.push(PathBuf::from(v))),
+    ("gta6_names", |c, v| c.gta6_names = Some(PathBuf::from(v))),
+    ("gta6_names_asked", |c, v| c.gta6_names_asked = Some(v == "true")),
+    ("update_check", |c, v| c.update_check = Some(v == "true")),
+    ("update_prereleases", |c, v| c.update_prereleases = Some(v == "true")),
+    ("update_skip", |c, v| c.update_skip = Some(v.to_owned())),
+    ("log_level", |c, v| c.log_level = Some(v.to_owned())),
+    ("favourite", |c, v| c.favourites.extend(crate::favourites::Favourite::parse(v))),
+    ("plugin", |c, v| {
+        let (id, grants) = v.split_once(':').unwrap_or((v, ""));
+        c.plugins.push((id.trim().to_owned(), grants.trim().to_owned()));
+    }),
+];
+
+/// Appends `key=value` when the setting is set.
+fn opt_line(text: &mut String, key: &str, value: Option<impl Display>) {
+    if let Some(v) = value {
+        text.push_str(&format!("{key}={v}\n"));
+    }
+}
+
+/// Appends one `key=path` line per path.
+fn path_lines(text: &mut String, key: &str, paths: &[PathBuf]) {
+    for p in paths {
+        text.push_str(&format!("{key}={}\n", p.display()));
     }
 }
 
@@ -187,7 +250,8 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
-             history_window=true\ntext_size=125\nfile_view=icons\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\n\
+             history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
+             update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
         assert_eq!(cfg.game_dir.as_deref(), Some(std::path::Path::new("/g/one")));
@@ -199,11 +263,22 @@ mod tests {
             (cfg.history_window, cfg.text_size, cfg.file_view.as_deref()),
             (Some(true), Some(125), Some("icons"))
         );
+        assert_eq!(cfg.preview_pane, Some(false));
+        assert_eq!(cfg.own_windows, Some(false));
+        assert_eq!((cfg.track_autoplay, cfg.track_next, cfg.track_hash), (Some(false), Some(true), Some(true)));
+        assert_eq!(cfg.icon_style.as_deref(), Some("line"));
+        assert_eq!(cfg.group_by.as_deref(), Some("category"));
         assert_eq!(cfg.write_in_game, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.keep_originals, Some(false));
         assert_eq!(cfg.viewer_grid, Some(false));
         assert_eq!(cfg.x11_for_drops, Some(true));
         assert_eq!(cfg.asi_hint_off, [PathBuf::from("/g/two")]);
+        assert_eq!(cfg.mod_loader_hint_off, [PathBuf::from("/g/one")]);
+        assert_eq!(cfg.gta6_names.as_deref(), Some(std::path::Path::new("/n/list.txt")));
+        assert_eq!(cfg.gta6_names_asked, Some(true));
+        assert_eq!((cfg.update_check, cfg.update_prereleases), (Some(false), Some(true)));
+        assert_eq!(cfg.update_skip.as_deref(), Some("v0.8.0"));
+        assert_eq!(cfg.log_level.as_deref(), Some("debug"));
         assert_eq!(
             cfg.plugins,
             [("strings".to_owned(), "read-game+write-mods".to_owned()), ("bare".to_owned(), String::new())]
@@ -217,6 +292,21 @@ mod tests {
         assert_eq!(cfg.text_size, None);
         assert_eq!(cfg.history_window, Some(false), "only `true` is true");
         assert_eq!(cfg.plugins, [("a".to_owned(), "b".to_owned())]);
+    }
+
+    #[test]
+    fn settings_are_written_in_a_fixed_order_and_read_back() {
+        let text = "game_dir=/g/one\ngame=/g/two\ngame=/g/one\ndefault_game=/g/two\nmagic_path=/k/magic.dat\n\
+                    theme=dark\naccent=#ff8800\nhistory_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\n\
+                    track_hash=true\npreview_pane=false\nviewer_grid=false\ntext_size=125\n\
+                    file_view=icons\nicon_style=line\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
+                    write_in_game=/g/two\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nupdate_check=false\n\
+                    update_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\nfavourite=/g/one\tCars\tVehicles\tx64e.rpf/levels\nfavourite=/g/one\t\tGTA V\n\
+                    plugin=strings:read-game+write-mods\nplugin=bare:\n";
+        assert_eq!(Config::parse(text).to_text(), text);
+        let favourites = Config::parse(text).favourites;
+        assert_eq!((favourites.len(), favourites[0].name.as_str(), favourites[1].path.as_str()), (2, "Vehicles", ""));
+        assert_eq!(Config::default().to_text(), "");
     }
 
     #[test]

@@ -24,11 +24,15 @@ pub mod pso;
 pub mod rbf;
 pub mod xml;
 
+mod access;
+mod node;
+
 use rage_core::bytes::{LeRead, f16_to_f32};
 use std::collections::HashMap;
 
 use rage_resource::{Resource, ResourceError};
 
+use node::Tag;
 use xml::Writer;
 
 /// Resource version of meta files.
@@ -39,6 +43,8 @@ pub const VERSION: u32 = 2;
 pub const VERSION_RDR2: u32 = 3;
 
 const ARRAYINFO: u32 = 0x100;
+/// The size of a map's key.
+const MAP_KEY_SIZE: usize = 4;
 /// Zero-ended strings are cut off here.
 const MAX_STRING: usize = 1 << 20;
 
@@ -64,8 +70,10 @@ mod ty {
     pub const VEC3_PADDED: u8 = 0x31;
     /// RDR2: 4×4 float matrix.
     pub const MATRIX: u8 = 0x36;
-    /// RDR2: a 32-byte value of unknown layout (shown as bytes).
-    pub const OPAQUE32: u8 = 0x53;
+    /// An array of fixed length inside the structure: as many items as the
+    /// entry's key says, of the type of the array info before it, then the
+    /// count in use (u32). Without such an array info (RDR2): 32 bytes shown as bytes.
+    pub const FIXED_ARRAY: u8 = 0x53;
     /// RDR2: a map; the entry's key holds the key and value type indices.
     pub const MAP: u8 = 0x71;
     /// GTA VI: 2D vector, 3D vector without padding, 3×4 matrix.
@@ -76,13 +84,16 @@ mod ty {
     pub const HASH2: u8 = 0x4D;
     pub const HASH64: u8 = 0x4F;
     pub const SHORT_ENUM: u8 = 0x61;
+    /// GTA VI: an array with a 32-bit count: count, capacity (u32 each), pointer.
+    pub const ARRAY32: u8 = 0x5C;
     /// GTA VI: 16-byte values of unknown layout (shown as bytes).
-    pub const OPAQUE16: u8 = 0x5C;
     pub const OPAQUE16B: u8 = 0x67;
     /// GTA VI: pointer to a zero-ended string.
     pub const STRING_POINTER: u8 = 0x42;
     /// GTA VI: a hash table; its key is like a map's, the halves swapped.
     pub const HASH_TABLE: u8 = 0x75;
+    /// GTA VI: a map of slots; laid out like a hash table's header, a slot whose key is zero is free.
+    pub const SLOT_MAP: u8 = 0x73;
     pub const STRUCTURE: u8 = 0x05;
     pub const STRUCTURE_POINTER: u8 = 0x07;
     pub const SBYTE: u8 = 0x10;
@@ -118,6 +129,7 @@ struct Entry {
 #[derive(Debug, Clone)]
 struct StructInfo {
     size: usize,
+    align: usize,
     entries: Vec<Entry>,
 }
 
@@ -138,6 +150,8 @@ pub struct Meta {
     blocks: Vec<Block>,
     /// Bit where the offset of a packed pointer starts (12, or 20 in RDR2).
     offset_shift: u32,
+    /// GTA VI: a sorted map names its key in the low half of the entry's key.
+    gta6: bool,
 }
 
 /// The name of a block that holds the items of a map.
@@ -194,7 +208,9 @@ fn read_struct(res: &Resource, at: u64) -> Result<(u32, StructInfo), MetaError> 
             key: res.u32(p + 12)?,
         });
     }
-    Ok((res.u32(at)?, StructInfo { size, entries }))
+    // GTA VI: the alignment as a power of two (zero in the older games, whose maps do not need it).
+    let align = 1 << res.u8(at + 9)?.min(4);
+    Ok((res.u32(at)?, StructInfo { size, align, entries }))
 }
 
 fn read_structs(res: &Resource, infos: u64, count: usize) -> Result<HashMap<u32, StructInfo>, MetaError> {
@@ -268,7 +284,7 @@ pub fn parse(res: &Resource) -> Result<Meta, MetaError> {
     let name = meta_name(res, shift)?;
     let (structs, enums, blocks) = read_lists(res, shift, counts)?;
     let offset_shift = if rdr2 { 20 } else { 12 };
-    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift })
+    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift, gta6: is_gta6(&res.system) })
 }
 
 /// Parses a meta file and writes it as XML (see [`Meta::to_xml`]).
@@ -330,12 +346,27 @@ struct Site<'a> {
     depth: usize,
 }
 
-/// The entry being read, the array info before it and the structure it belongs to.
+/// The entry being read, the array infos right before it (the last one
+/// describes its items; the one before that the items of those, when they
+/// are arrays too) and the structure it belongs to.
 #[derive(Clone, Copy)]
 struct EntryCtx<'a> {
     entry: &'a Entry,
-    array_info: &'a Entry,
+    array_infos: &'a [Entry],
     owner: &'a StructInfo,
+}
+
+/// The info of the items of an array, and the infos for arrays inside it.
+fn split_infos(infos: &[Entry]) -> (Entry, &[Entry]) {
+    match infos.split_last() {
+        Some((last, rest)) => (*last, rest),
+        None => (Entry::default(), &[]),
+    }
+}
+
+/// Whether entries of this type are arrays (16 bytes: where and how many).
+fn is_array(kind: u8) -> bool {
+    matches!(kind, ty::ARRAY | ty::ARRAY32)
 }
 
 /// Where an array is: its packed pointer, its item count, and the output level and depth.
@@ -357,7 +388,7 @@ struct ArrayItems {
     text: ItemText,
 }
 
-/// Four little-endian floats in 16 bytes.
+/// Little-endian floats (up to four), separated by commas.
 fn float4_text(b: &[u8]) -> String {
     b.as_chunks::<4>().0.iter().map(|c| xml::float(f32::from_le_bytes(*c))).collect::<Vec<_>>().join(", ")
 }
@@ -367,6 +398,7 @@ fn integer_items(kind: u8) -> Option<ArrayItems> {
         ty::UINT => (4, |b| u32::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::USHORT => (2, |b| u16::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::UBYTE => (1, |b| b[0].to_string()),
+        ty::BOOLEAN => (1, |b| (b[0] != 0).to_string()),
         ty::ULONG | ty::ULONG2 => (8, |b| u64::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::SINT => (4, |b| i32::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
         ty::SSHORT => (2, |b| i16::from_le_bytes(b.try_into().unwrap_or_default()).to_string()),
@@ -379,6 +411,9 @@ fn other_items(kind: u8) -> Option<ArrayItems> {
     let (size, columns, text): (usize, Option<usize>, ItemText) = match kind {
         ty::FLOAT => (4, Some(10), |b| xml::float(f32::from_le_bytes(b.try_into().unwrap_or_default()))),
         ty::FLOAT_XYZ | ty::FLOAT_XYZW => (16, None, float4_text),
+        ty::VEC3_PADDED => (16, None, |b| float4_text(&b[..12])),
+        ty::VEC3 => (12, None, float4_text),
+        ty::VEC2 => (8, None, float4_text),
         ty::HASH64 => (8, None, |b| hash64_text(u64::from_le_bytes(b.try_into().unwrap_or_default()))),
         ty::HASH | ty::HASH2 => (4, None, |b| names::value(u32::from_le_bytes(b.try_into().unwrap_or_default()))),
         _ => return None,
@@ -396,6 +431,8 @@ struct MapPairs<'a> {
     id: usize,
     block: &'a Block,
     stride: usize,
+    /// Where the value starts in a pair.
+    value_at: usize,
     key_kind: u8,
     value_entry: Entry,
     value_info: Entry,
@@ -417,9 +454,55 @@ fn matrix_entry(w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<()
     Ok(())
 }
 
+/// Arrays kept in the structure itself: bytes, characters, or a fixed array.
+fn inline_array(w: &mut Writer, site: &Site, entry: &Entry, infos: &[Entry], ename: &str) -> Result<(), String> {
+    let len = entry.key as usize;
+    match entry.kind {
+        ty::ARRAY_OF_BYTES => {
+            let text = byte_array_text(site.data, site.at, len, split_infos(infos).0.kind)?;
+            w.text(site.level, ename, &text.join(" "));
+        }
+        ty::ARRAY_OF_CHARS => chars_entry(w, site, len, ename),
+        _ => fixed_array(w, site, len, infos.last(), ename)?,
+    }
+    Ok(())
+}
+
+/// The pointer and item count of an array: `ARRAY` is pointer, count (u16),
+/// capacity (u16); GTA VI's `ARRAY32` is count, capacity (u32 each), pointer.
+fn array_header(data: &[u8], at: usize, kind: u8) -> Result<(u64, usize), String> {
+    if kind == ty::ARRAY32 {
+        Ok((u64_at(data, at + 8)?, u32_at(data, at)? as usize))
+    } else {
+        Ok((u64_at(data, at)?, u16_at(data, at + 8)? as usize))
+    }
+}
+
+/// Writes the items of a number array.
+fn write_items(w: &mut Writer, level: usize, ename: &str, items: &ArrayItems, bytes: &[u8]) {
+    let v: Vec<String> = bytes.chunks_exact(items.size).map(items.text).collect();
+    match items.columns {
+        Some(columns) => w.raw_array(level, ename, &v, columns),
+        None => w.item_array(level, ename, &v),
+    }
+}
+
+/// An array of fixed length: `len` items, then the count in use;
+/// only the items in use are written. Without an array info of plain numbers,
+/// 32 bytes are written as bytes.
+fn fixed_array(w: &mut Writer, site: &Site, len: usize, info: Option<&Entry>, ename: &str) -> Result<(), String> {
+    let items = info.and_then(|i| array_items(i.kind)).filter(|_| len > 0);
+    let Some(items) = items else { return opaque_entry(w, site, ty::FIXED_ARRAY, ename) };
+    let Site { level, data, at, .. } = *site;
+    let used = (u32_at(data, at + len * items.size)? as usize).min(len);
+    let bytes = data.get(at..at + used * items.size).ok_or("array beyond its block")?;
+    write_items(w, level, ename, &items, bytes);
+    Ok(())
+}
+
 fn opaque_entry(w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<(), String> {
     let Site { level, data, at, .. } = *site;
-    let size = if kind == ty::OPAQUE32 { 32 } else { 16 };
+    let size = if kind == ty::FIXED_ARRAY { 32 } else { 16 };
     let b: Vec<String> =
         (0..size).map(|i| byte_at(data, at + i).map(|v| format!("{v:02X}"))).collect::<Result<_, _>>()?;
     w.raw_array(level, ename, &b, 16);
@@ -516,16 +599,31 @@ struct MapHeader {
 
 fn map_header(data: &[u8], at: usize, table: bool) -> Result<MapHeader, String> {
     let ptr = u64_at(data, at + 8)?;
-    // A hash table has its groups of 16 places and its count in front.
+    // A hash table has its groups of 16 places and its count in front; a slot map its slots and its count.
     let groups = if table { u32_at(data, at)? as usize } else { 0 };
     let count = if table { u32_at(data, at + 4)? as usize } else { u16_at(data, at + 16)? as usize };
     Ok(MapHeader { ptr, groups, count })
 }
 
-/// The key and value entry indices of a map entry's key; a hash table has them the other way round.
+/// The key and value entry indices of a map entry's key; a hash table and
+/// every map of GTA VI have them the other way round.
 fn map_entry_indices(key: u32, table: bool) -> (usize, usize) {
     let (ki, vi) = ((key >> 16) as usize, (key & 0xFFFF) as usize);
     if table { (vi, ki) } else { (ki, vi) }
+}
+
+/// Where a slot map's pairs are: the slots whose key is not zero.
+fn slot_map_pairs(
+    block: &Block,
+    off: usize,
+    slots: usize,
+    stride: usize,
+    value_at: usize,
+) -> Result<Vec<usize>, String> {
+    let end = slots.checked_mul(stride).and_then(|len| off.checked_add(len));
+    let bytes = end.and_then(|end| block.data.get(off..end)).ok_or("slot map beyond its block")?;
+    let used = |i: &usize| bytes[i * stride..i * stride + value_at.min(stride)].iter().any(|b| *b != 0);
+    Ok((0..slots).filter(used).map(|i| off + i * stride).collect())
 }
 
 /// Where a hash table's pairs are: its used places. Each group is 16 control
@@ -539,14 +637,6 @@ fn hash_table_pairs(block: &Block, off: usize, groups: usize, stride: usize) -> 
         (0..16).filter(move |i| bytes[g * group + i] < 0x80).map(move |i| at + 16 + i * stride)
     };
     Ok((0..groups).flat_map(used).collect())
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Tag {
-    None,
-    Structure,
-    Item,
-    ItemAndType,
 }
 
 impl Meta {
@@ -629,76 +719,16 @@ impl Meta {
         w.finish()
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn node(
-        &self,
-        w: &mut Writer,
-        level: usize,
-        block_id: usize,
-        offset: usize,
-        tag: Tag,
-        struct_name: u32,
-        depth: usize,
-    ) {
-        if w.full() {
-            return;
-        }
-        let Some(block) = self.block(block_id) else {
-            return w.error(level, format!("block {block_id} not found"));
-        };
-        if depth > 64 {
-            return w.error(level, "structures nested too deeply".into());
-        }
-        let struct_name = if struct_name == 0 { block.name } else { struct_name };
-        let name = names::field(struct_name);
-        let Some(info) = self.structs.get(&struct_name) else {
-            return w.error(level, format!("structure info {name} not found"));
-        };
-        let tag_name = match tag {
-            Tag::None => None,
-            Tag::Structure if !self.name.is_empty() && depth == 0 => {
-                Some(format!("{name} name=\"{}\"", xml::escape(&self.name)))
-            }
-            Tag::Structure => Some(name.clone()),
-            Tag::Item => Some("Item".to_owned()),
-            Tag::ItemAndType => Some(format!("Item type=\"{name}\"")),
-        };
-        if let Some(t) = &tag_name {
-            w.open(level, t);
-        }
-        let inner = level + 1;
-        let mut array_info = Entry::default();
-        for entry in &info.entries {
-            if entry.name == ARRAYINFO {
-                array_info = *entry;
-                continue;
-            }
-            let ename = names::field(entry.name);
-            let site = Site { level: inner, block_id, data: &block.data, at: offset + entry.offset, depth };
-            let ctx = EntryCtx { entry, array_info: &array_info, owner: info };
-            if let Err(e) = self.entry(w, &site, &ctx, &ename) {
-                w.error(inner, format!("{ename}: {e}"));
-            }
-        }
-        if let Some(t) = tag_name {
-            w.close(level, if tag == Tag::Structure { t.split(' ').next().unwrap_or(&t) } else { "Item" });
-        }
-    }
-
     fn entry(&self, w: &mut Writer, site: &Site, ctx: &EntryCtx, ename: &str) -> Result<(), String> {
-        let Site { level, data, at, .. } = *site;
-        let EntryCtx { entry, array_info, owner } = *ctx;
+        let EntryCtx { entry, array_infos, owner } = *ctx;
         match entry.kind {
-            ty::ARRAY => self.array_node(w, site, array_info, ename),
-            ty::MAP | ty::HASH_TABLE => self.map_node(w, site, entry, owner, ename),
-            ty::ARRAY_OF_BYTES => {
-                let text = byte_array_text(data, at, entry.key as usize, array_info.kind)?;
-                w.text(level, ename, &text.join(" "));
-                Ok(())
+            ty::ARRAY | ty::ARRAY32 => self.array_node(w, site, entry.kind, array_infos, ename),
+            ty::MAP | ty::HASH_TABLE | ty::SLOT_MAP => self.map_node(w, site, entry, owner, ename),
+            ty::ARRAY_OF_BYTES if array_infos.last().is_some_and(|i| i.kind == ty::STRUCTURE) => {
+                self.inline_structures(w, site, entry, array_infos[array_infos.len() - 1].key, ename)
             }
-            ty::ARRAY_OF_CHARS => {
-                chars_entry(w, site, entry.key as usize, ename);
-                Ok(())
+            ty::ARRAY_OF_BYTES | ty::ARRAY_OF_CHARS | ty::FIXED_ARRAY => {
+                inline_array(w, site, entry, array_infos, ename)
             }
             ty::CHAR_POINTER => self.char_pointer(w, site, ename),
             ty::STRING_POINTER => self.string_pointer(w, site, ename),
@@ -708,8 +738,17 @@ impl Meta {
         }
     }
 
+    /// A string: pointer, length (u16), capacity (u16). GTA VI keeps strings
+    /// of up to 15 bytes in the 16 bytes themselves: the last byte is then
+    /// `0x80` plus the length (elsewhere it is padding, 0).
     fn char_pointer(&self, w: &mut Writer, site: &Site, ename: &str) -> Result<(), String> {
         let Site { level, data, at, .. } = *site;
+        let last = data.get(at + 15).copied().unwrap_or_default();
+        if last & 0x80 != 0 && usize::from(last & 0x7F) < 16 {
+            let bytes = &data[at..at + usize::from(last & 0x7F)];
+            w.text(level, ename, &String::from_utf8_lossy(bytes));
+            return Ok(());
+        }
         let ptr = u64_at(data, at)?;
         let len = u16_at(data, at + 8)? as usize;
         let text = if ptr == 0 || len == 0 { String::new() } else { self.string(ptr, len)? };
@@ -731,6 +770,26 @@ impl Meta {
             None => Vec::new(),
         };
         w.raw_array(site.level, ename, &bytes, 32);
+        Ok(())
+    }
+
+    /// GTA VI: structures kept in the structure itself, as many as the
+    /// entry's key says.
+    fn inline_structures(
+        &self,
+        w: &mut Writer,
+        site: &Site,
+        entry: &Entry,
+        item: u32,
+        ename: &str,
+    ) -> Result<(), String> {
+        let Site { level, block_id, at, depth, .. } = *site;
+        let size = self.structs.get(&item).ok_or("array item structure not found")?.size;
+        w.open(level, &format!("{ename} itemType=\"{}\"", names::field(item)));
+        for n in 0..(entry.key & 0xFFFF) as usize {
+            self.node(w, level + 1, block_id, at + n * size, Tag::Item, item, depth + 1);
+        }
+        w.close(level, ename);
         Ok(())
     }
 
@@ -793,7 +852,7 @@ impl Meta {
             ty::HASH | ty::HASH2 => w.string(level, ename, &names::value(u32_at(data, at)?)),
             ty::HASH64 => w.text(level, ename, &hash64_text(u64_at(data, at)?)),
             ty::MATRIX | ty::MATRIX34 => matrix_entry(w, site, kind, ename)?,
-            ty::OPAQUE32 | ty::OPAQUE16 | ty::OPAQUE16B => opaque_entry(w, site, kind, ename)?,
+            ty::OPAQUE16B => opaque_entry(w, site, kind, ename)?,
             other => return Err(format!("unexpected data type {other:#04x}")),
         }
         Ok(())
@@ -819,7 +878,7 @@ impl Meta {
         ename: &str,
     ) -> Result<(), String> {
         let Site { level, data, at, depth, .. } = *site;
-        let table = entry.kind == ty::HASH_TABLE;
+        let table = matches!(entry.kind, ty::HASH_TABLE | ty::SLOT_MAP);
         let header = map_header(data, at, table)?;
         if header.count == 0 {
             w.empty(level, ename);
@@ -846,16 +905,20 @@ impl Meta {
         depth: usize,
     ) -> Result<(MapPairs<'a>, Vec<usize>), String> {
         let MapHeader { ptr, groups, count } = header;
-        let table = entry.kind == ty::HASH_TABLE;
-        let (ki, vi) = map_entry_indices(entry.key, table);
+        let table = matches!(entry.kind, ty::HASH_TABLE | ty::SLOT_MAP);
+        let (ki, vi) = map_entry_indices(entry.key, table || self.gta6);
         let key_entry = *owner.entries.get(ki).ok_or("map key type not found")?;
         let value_entry = *owner.entries.get(vi).ok_or("map value type not found")?;
         // An array value's item type is the type entry before it.
         let value_info = vi.checked_sub(1).and_then(|i| owner.entries.get(i)).copied().unwrap_or_default();
-        let stride = (8 + self.map_value_size(&value_entry)).next_multiple_of(8);
+        let value_size = self.map_value_size(&value_entry);
         let (id, off) = self.unpack(ptr);
         let block = self.block(id).ok_or_else(|| format!("map block {id} not found"))?;
-        let pairs: Vec<usize> = if table {
+        // GTA VI starts the value where its type's alignment allows.
+        let (stride, value_at) = self.pair_layout(entry.kind, block, &value_entry, value_size);
+        let pairs: Vec<usize> = if entry.kind == ty::SLOT_MAP {
+            slot_map_pairs(block, off, groups, stride, value_at)?
+        } else if table {
             hash_table_pairs(block, off, groups, stride)?
         } else {
             (0..count).map(|i| off + i * stride).collect()
@@ -864,13 +927,45 @@ impl Meta {
             return Err(format!("{} places used, the table names {count}", pairs.len()));
         }
         let key_kind = key_entry.kind;
-        Ok((MapPairs { level, id, block, stride, key_kind, value_entry, value_info, owner, depth }, pairs))
+        Ok((MapPairs { level, id, block, stride, value_at, key_kind, value_entry, value_info, owner, depth }, pairs))
+    }
+
+    /// The size of a map's pair and where its value starts.
+    ///
+    /// GTA VI describes the block of a hash table or slot map with a structure
+    /// of its own: a group of a hash table (16 control bytes and 16 pairs),
+    /// or one slot. With it the value starts where its alignment allows.
+    /// Without it, and in a sorted map, the value follows 8 bytes of key.
+    fn pair_layout(&self, kind: u8, block: &Block, value: &Entry, value_size: usize) -> (usize, usize) {
+        let described = self.structs.get(&block.name).map(|s| s.size);
+        let stride = match (kind, described) {
+            (ty::SLOT_MAP, Some(slot)) => Some(slot),
+            (ty::HASH_TABLE, Some(group)) if group > 16 && group.is_multiple_of(16) => Some((group - 16) / 16),
+            _ => None,
+        };
+        let value_at = MAP_KEY_SIZE.next_multiple_of(self.value_align(value));
+        match stride {
+            Some(stride) if stride >= value_at + value_size => (stride, value_at),
+            _ if kind == ty::SLOT_MAP => ((value_at + value_size).next_multiple_of(value_at), value_at),
+            _ => ((8 + value_size).next_multiple_of(8), 8),
+        }
+    }
+
+    /// The alignment of a GTA VI map value.
+    fn value_align(&self, entry: &Entry) -> usize {
+        match entry.kind {
+            ty::STRUCTURE => self.structs.get(&entry.key).map_or(8, |s| s.align),
+            ty::FLOAT_XYZ | ty::FLOAT_XYZW | ty::VEC3_PADDED | ty::MATRIX | ty::MATRIX34 => 16,
+            ty::VEC3 => 4,
+            _ => self.map_value_size(entry).min(8),
+        }
     }
 
     /// The size of a map value, which sets the stride of the pairs.
     fn map_value_size(&self, value_entry: &Entry) -> usize {
         match value_entry.kind {
-            ty::ARRAY => 16,
+            ty::ARRAY | ty::ARRAY32 | ty::HASH_TABLE | ty::SLOT_MAP => 16,
+            ty::MAP => 24,
             ty::STRUCTURE => self.structs.get(&value_entry.key).map_or(8, |s| s.size),
             ty::INT_FLAGS1 if self.offset_shift == 20 => 1,
             ty::HASH | ty::HASH2 | ty::UINT | ty::SINT | ty::FLOAT | ty::INT_ENUM | ty::INT_FLAGS1 | ty::INT_FLAGS2 => {
@@ -894,11 +989,12 @@ impl Meta {
             _ => u32_at(&m.block.data, pair)?.to_string(),
         };
         w.open(m.level, &format!("Item key=\"{}\"", xml::escape(&key)));
-        let site = Site { level: m.level + 1, block_id: m.id, data: &m.block.data, at: pair + 8, depth: m.depth };
+        let site =
+            Site { level: m.level + 1, block_id: m.id, data: &m.block.data, at: pair + m.value_at, depth: m.depth };
         if let Err(e) = self.entry(
             w,
             &site,
-            &EntryCtx { entry: &m.value_entry, array_info: &m.value_info, owner: m.owner },
+            &EntryCtx { entry: &m.value_entry, array_infos: std::slice::from_ref(&m.value_info), owner: m.owner },
             "Value",
         ) {
             w.error(m.level + 1, format!("map value: {e}"));
@@ -907,14 +1003,45 @@ impl Meta {
         Ok(true)
     }
 
-    fn array_node(&self, w: &mut Writer, site: &Site, item: &Entry, ename: &str) -> Result<(), String> {
+    /// An array (`ARRAY` or `ARRAY32`) and its items.
+    fn array_node(&self, w: &mut Writer, site: &Site, kind: u8, infos: &[Entry], ename: &str) -> Result<(), String> {
         let Site { level, data, at, depth, .. } = *site;
-        let loc = ArrayRef { ptr: u64_at(data, at)?, count: u16_at(data, at + 8)? as usize, level, depth };
+        let (ptr, count) = array_header(data, at, kind)?;
+        let loc = ArrayRef { ptr, count, level, depth };
+        let (item, inner) = split_infos(infos);
         match item.kind {
-            ty::STRUCTURE => self.structure_array(w, &loc, item, ename),
+            ty::STRUCTURE => self.structure_array(w, &loc, &item, ename),
             ty::STRUCTURE_POINTER => self.structure_pointer_array(w, &loc, ename),
+            kind if is_array(kind) => self.array_array(w, &loc, kind, inner, ename),
+            ty::INT_ENUM | ty::INT_FLAGS1 | ty::INT_FLAGS2 => self.enum_array(w, &loc, &item, ename),
             kind => self.number_array(w, &loc, kind, ename),
         }
+    }
+
+    /// An array of arrays; each item is written as an `Item` array.
+    fn array_array(
+        &self,
+        w: &mut Writer,
+        loc: &ArrayRef,
+        kind: u8,
+        inner: &[Entry],
+        ename: &str,
+    ) -> Result<(), String> {
+        let ArrayRef { ptr, count, level, depth } = *loc;
+        if count == 0 {
+            w.empty(level, ename);
+            return Ok(());
+        }
+        let items = self.array(ptr, count, 16)?;
+        w.open(level, ename);
+        for i in 0..count {
+            let site = Site { level: level + 1, block_id: 0, data: &items, at: i * 16, depth: depth + 1 };
+            if let Err(e) = self.array_node(w, &site, kind, inner, "Item") {
+                w.error(level + 1, format!("Item: {e}"));
+            }
+        }
+        w.close(level, ename);
+        Ok(())
     }
 
     fn structure_array(&self, w: &mut Writer, loc: &ArrayRef, item: &Entry, ename: &str) -> Result<(), String> {
@@ -960,15 +1087,20 @@ impl Meta {
         Ok(())
     }
 
+    /// An array of enum values (32 bits each), written as their names.
+    fn enum_array(&self, w: &mut Writer, loc: &ArrayRef, item: &Entry, ename: &str) -> Result<(), String> {
+        let bytes = self.array(loc.ptr, loc.count, 4)?;
+        let v: Vec<String> =
+            bytes.as_chunks::<4>().0.iter().map(|b| self.enum_string(item, i32::from_le_bytes(*b))).collect();
+        w.item_array(loc.level, ename, &v);
+        Ok(())
+    }
+
     /// An array of plain numbers, hashes or vectors.
     fn number_array(&self, w: &mut Writer, loc: &ArrayRef, kind: u8, ename: &str) -> Result<(), String> {
         let Some(items) = array_items(kind) else { return Err(format!("unexpected array item type {kind:#04x}")) };
         let bytes = self.array(loc.ptr, loc.count, items.size)?;
-        let v: Vec<String> = bytes.chunks_exact(items.size).map(items.text).collect();
-        match items.columns {
-            Some(columns) => w.raw_array(loc.level, ename, &v, columns),
-            None => w.item_array(loc.level, ename, &v),
-        }
+        write_items(w, loc.level, ename, &items, &bytes);
         Ok(())
     }
 }
@@ -999,6 +1131,7 @@ mod tests {
             enums: HashMap::new(),
             blocks,
             offset_shift: 20,
+            gta6: true,
         };
         assert_eq!(meta.label_texts(), [(7, "Motel".to_owned())]);
     }

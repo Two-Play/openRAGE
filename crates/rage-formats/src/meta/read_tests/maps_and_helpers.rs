@@ -215,7 +215,7 @@ fn array_items_know_their_sizes_and_texts() {
         let items = array_items(kind).unwrap_or_else(|| panic!("no items for {kind:#x}"));
         assert_eq!((items.size, items.columns), (size, columns), "type {kind:#x}");
     }
-    assert!(array_items(ty::BOOLEAN).is_none());
+    assert_eq!((array_items(ty::BOOLEAN).unwrap().text)(&[2]), "true");
     assert!(array_items(ty::STRUCTURE).is_none());
     assert_eq!((array_items(ty::SINT).unwrap().text)(&(-3i32).to_le_bytes()), "-3");
     assert_eq!((array_items(ty::UBYTE).unwrap().text)(&[200]), "200");
@@ -270,4 +270,62 @@ fn the_enum_string_of_a_flag_ignores_bits_outside_the_value() {
     let plain = Entry { key: 7, kind: ty::INT_ENUM, ..Entry::default() };
     assert_eq!(m.enum_string(&plain, 31), "FlC");
     assert_eq!(m.enum_string(&plain, 5), "5");
+}
+
+/// A structure with a matrix-like alignment of 16 bytes, as a map's value.
+fn wide_value_meta(kind: u8, pair_block: &str, pairs: Vec<u8>, header: &[u8]) -> Meta {
+    let mut d = vec![0; 0x20];
+    put(&mut d, 0, header);
+    let entries = vec![
+        entry("tkey", 0x18, ty::HASH, 0),
+        entry("tvalue", 0x1A, ty::STRUCTURE, nm("TWide")),
+        entry("tmap", 0, kind, 1 << 16),
+    ];
+    let value = StructInfo { size: 16, align: 16, entries: vec![entry("twn", 0, ty::UINT, 0)] };
+    let mut m = meta(vec![("TS", info(entries)), ("TWide", value)], vec![("TS", d), (pair_block, pairs)]);
+    m.offset_shift = 20;
+    m
+}
+
+fn wide_header(places: u32, count: u32) -> Vec<u8> {
+    let mut header = Vec::new();
+    header.extend_from_slice(&places.to_le_bytes());
+    header.extend_from_slice(&count.to_le_bytes());
+    header.extend_from_slice(&(2u64).to_le_bytes());
+    header
+}
+
+#[test]
+fn a_slot_map_lists_the_slots_with_a_key_and_aligns_their_values() {
+    // Four slots of 32 bytes (the key, then the value at 16); the second and the last are used.
+    let mut pairs = vec![0u8; 4 * 32];
+    put(&mut pairs, 32, &nm("first").to_le_bytes());
+    put(&mut pairs, 32 + 16, &11u32.to_le_bytes());
+    put(&mut pairs, 96, &nm("second").to_le_bytes());
+    put(&mut pairs, 96 + 16, &22u32.to_le_bytes());
+    let mut m = wide_value_meta(ty::SLOT_MAP, "Slot", pairs, &wide_header(4, 2));
+    m.structs.insert(nm("Slot"), StructInfo { size: 32, align: 16, entries: Vec::new() });
+    let (xml, errors) = m.to_xml();
+    assert_eq!(errors, [] as [&str; 0]);
+    assert!(xml.contains("<Item key=\"first\">\n   <Value>\n    <twn value=\"11\" />"), "{xml}");
+    assert!(xml.contains("<Item key=\"second\">\n   <Value>\n    <twn value=\"22\" />"), "{xml}");
+    // The count must be the number of used slots.
+    let pairs = m.blocks[1].data.clone();
+    let m = wide_value_meta(ty::SLOT_MAP, "Slot", pairs, &wide_header(4, 3));
+    assert_eq!(m.to_xml().1, ["tmap: 2 places used, the table names 3"]);
+}
+
+#[test]
+fn a_hash_table_takes_the_size_of_its_pairs_from_the_structure_of_its_groups() {
+    // One group: 16 control bytes and 16 pairs of 32 bytes; place 2 is used.
+    let mut pairs = vec![0x80u8; 16];
+    pairs[2] = 0x11;
+    pairs.resize(16 + 16 * 32, 0);
+    put(&mut pairs, 16 + 2 * 32, &nm("only").to_le_bytes());
+    put(&mut pairs, 16 + 2 * 32 + 16, &33u32.to_le_bytes());
+    let mut m = wide_value_meta(ty::HASH_TABLE, "Group", pairs, &wide_header(1, 1));
+    m.structs.insert(nm("Group"), StructInfo { size: 16 + 16 * 32, align: 16, entries: Vec::new() });
+    let (xml, errors) = m.to_xml();
+    assert_eq!(errors, [] as [&str; 0]);
+    assert!(xml.contains("<Item key=\"only\">\n   <Value>\n    <twn value=\"33\" />"), "{xml}");
 }

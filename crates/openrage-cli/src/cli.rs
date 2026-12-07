@@ -170,6 +170,19 @@ pub(crate) enum Command {
     },
     /// Import native names for script disassembly from a NativeDB-style natives.json.
     Natives { file: PathBuf },
+    /// Look for a new OpenRAGE version on GitHub and install it.
+    ///
+    /// Release downloads (the AppImage, or the folder of a .tar.gz or .zip)
+    /// are updated in place after the download was checked against the
+    /// release's SHA-256 sums; the Flatpak and own builds are only told.
+    Update {
+        /// Only tell whether there is a new version, install nothing.
+        #[arg(long)]
+        check: bool,
+        /// Offer pre-releases too (default: the `update_prereleases` setting).
+        #[arg(long)]
+        pre: bool,
+    },
     /// Show OpenRAGE's licence, its credits and the licences of all third-party crates it contains.
     Licenses {
         /// Show the full licence text of this crate (or of `openrage` for the GPL, `notice` for NOTICE.md).
@@ -204,6 +217,27 @@ pub(crate) enum Command {
         /// Add names from a text file (one path or name per line) instead of searching.
         #[arg(long)]
         import: Option<PathBuf>,
+    },
+    /// GTA VI: use a list of paths (one per line) to name archive entries, and count how many
+    /// entries have a name. OpenRAGE ships no such list; a path only names an entry whose
+    /// stored hashes it has. The environment variable OPENRAGE_GTA6_NAMES takes the place of the
+    /// remembered list (empty: none).
+    Gta6Names {
+        /// Remember this list and use it from now on.
+        #[arg(long, conflicts_with_all = ["no_list", "download"])]
+        list: Option<PathBuf>,
+        /// Download the list a contributor offers (checked by its SHA-256), remember and use it.
+        #[arg(long, conflicts_with = "no_list")]
+        download: bool,
+        /// Forget the remembered list.
+        #[arg(long)]
+        no_list: bool,
+        /// Count the named entries of the game's archives, without and with the list.
+        #[arg(long)]
+        count: bool,
+        /// With --count: only archives whose path starts with this, e.g. `data.rpf`.
+        #[arg(long, requires = "count")]
+        only: Option<String>,
     },
     /// Show a Red Dead Redemption 2 ped (people and animals): its outfits and the files of their parts.
     Rdr2Ped {
@@ -375,7 +409,7 @@ pub(crate) enum Command {
         #[arg(long)]
         outfit: Option<usize>,
     },
-    /// List the clips of a clip dictionary (.ycd; GTA IV .wad; GTA VI .#cd).
+    /// List the clips of a clip dictionary (.ycd; GTA IV .wad; GTA VI .#cd and .#ad), or the motions of a GTA VI motion dictionary (.#pm).
     Clips {
         /// Virtual path of the .ycd file.
         path: String,
@@ -454,6 +488,15 @@ pub(crate) enum Command {
     /// Build or update the search index (only changed archives are re-read).
     Index,
     /// Search the index: names, hashes (`0xB779A091`, decimal) and file contents.
+    ///
+    /// Operators narrow the hits down, and may stand alone:
+    ///   ext:ydr,ytd        the name ends in one of these extensions
+    ///   in:x64e.rpf        the path has a part starting with this (in:levels/gta5)
+    ///   kind:resource      file, resource, archive or folder
+    ///   only:name          only name, hash or text hits
+    ///   size:>1mb          >, >=, <, <=, a range 10kb..2mb, or an exact size
+    /// ext:, in: and kind: can be negated: -ext:xml, -in:mods.
+    #[command(verbatim_doc_comment)]
     Search {
         query: String,
         /// Maximum number of hits.
