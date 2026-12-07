@@ -6,7 +6,7 @@
 # them into plugins under any licence.
 [workspace]
 resolver = "3"
-members = ["sdk", "examples/*", "tests/*", "gta6-decompiler"]
+members = ["sdk", "examples/*", "tests/*"]
 
 [workspace.package]
 version = "0.1.0"
