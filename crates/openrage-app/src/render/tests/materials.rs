@@ -213,3 +213,27 @@ fn terrain_in_four_layers_hands_its_layers_to_the_graphics_card() {
     let model = super::support::model(vec![quad()], vec![shader(1, &samplers)], vec![texture("a", 1, 1, &[WHITE])]);
     assert!(!Materials::new(&model).terrain(0, 0));
 }
+
+#[test]
+fn rdr2_terrain_is_tinted_and_mixed_by_its_mask_alone() {
+    use rage_formats::drawable::param::{DIFFUSE_TEX, LOOKUP_TEX, TERRAIN_ATLAS, TERRAIN_TINT};
+    let atlas = rage_formats::drawable::terrain_atlas_name(["a", "b", "c", "d"]);
+    let gta5 = [(DIFFUSE_TEX, "t"), (TERRAIN_ATLAS, atlas.as_str()), (LOOKUP_TEX, "mask")];
+    let rdr2 = [gta5[0], gta5[1], gta5[2], (TERRAIN_TINT, "t")];
+    // Red all over: the second layer.
+    let textures = || ["t", atlas.as_str(), "mask"].map(|n| texture(n, 1, 1, &[RED])).into();
+    let tinted = Materials::new(&model(vec![quad()], vec![shader(1, &rdr2)], textures()));
+    assert!(tinted.terrain(0, 0) && tinted.tinted(0, 0));
+    // Its mask goes to the graphics card as the fourth picture, as GTA V's does.
+    let [base, layers, normal, mask] = tinted.pictures(0, 0);
+    assert!(base.is_some() && layers.is_some() && normal.is_none());
+    assert_eq!(mask.and_then(|m| m.rgba()), Some(&RED[..]));
+    // GTA V's has the same pictures, but is not tinted: its vertices mix it with the mask.
+    let plain = Materials::new(&model(vec![quad()], vec![shader(1, &gta5)], textures()));
+    assert!(plain.terrain(0, 0) && !plain.tinted(0, 0));
+    assert!(plain.pictures(0, 0)[2].is_none() && plain.pictures(0, 0)[3].is_some());
+    // Without its mask it is not mixed so: drawn as GTA V's.
+    let two = vec![texture("t", 1, 1, &[RED]), texture(&atlas, 1, 1, &[RED])];
+    let bare = Materials::new(&model(vec![quad()], vec![shader(1, &[rdr2[0], rdr2[1], rdr2[3]])], two));
+    assert!(bare.terrain(0, 0) && !bare.tinted(0, 0));
+}

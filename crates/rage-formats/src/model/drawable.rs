@@ -158,6 +158,9 @@ pub mod param {
     /// Not a name of the game: the four layers of terrain side by side in one
     /// picture (see [`super::Shader::terrain`]), named by [`super::terrain_atlas_name`].
     pub const TERRAIN_ATLAS: u32 = 0x6f72_6174;
+    /// RDR2 `tintTexture`: the colours of a whole sector of terrain from
+    /// above, which tint its four layers (`terrain_uber_4lyr…` shaders).
+    pub const TERRAIN_TINT: u32 = 0x3fb7_964f;
     /// `DiffuseSampler2` (Legacy).
     pub const DIFFUSE_SAMPLER2: u32 = 0x0ad3a268;
     /// `DirtTex`, `SpecularTex`, `BumpTex`, `DamageTexture`.
@@ -309,6 +312,14 @@ impl Shader {
         self.sampler(param::TERRAIN_ATLAS)
     }
 
+    /// RDR2 terrain in four layers (`terrain_uber_4lyr…`): the picture of a
+    /// whole sector from above that tints its layers, which repeat along the
+    /// second UV set; its mask ([`Self::terrain_mask`]) lies on the first and
+    /// mixes them by itself ([`lookup_layer_weights`]).
+    pub fn terrain_tint(&self) -> Option<&str> {
+        self.terrain().and(self.sampler(param::TERRAIN_TINT))
+    }
+
     /// GTA V terrain in four layers with a mask: a picture whose blue and
     /// green mix the layers like the second vertex colour, on the second UV
     /// set (the first if there is none), where the vertices let it
@@ -316,6 +327,15 @@ impl Shader {
     pub fn terrain_mask(&self) -> Option<&str> {
         self.terrain().and(self.sampler(param::LOOKUP_TEX))
     }
+}
+
+/// How much of each of RDR2 terrain's four layers shows where its mask
+/// ([`Shader::terrain_tint`]) has this colour (red, green, blue, from 0 to
+/// 1): red lays the second layer over the first, green the third over
+/// those, blue the fourth over all; black is the first layer alone.
+pub fn lookup_layer_weights([red, green, blue, ..]: [f32; 4]) -> [f32; 4] {
+    let [r, g, b] = [red, green, blue].map(|v| v.clamp(0.0, 1.0));
+    [(1.0 - r) * (1.0 - g) * (1.0 - b), r * (1.0 - g) * (1.0 - b), g * (1.0 - b), b]
 }
 
 /// How much of each of terrain's four layers shows: blue mixes the first
@@ -948,9 +968,7 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
         }
     }
     shader.lay_ground();
-    if layout_gen != Gen::Rdr2 {
-        shader.lay_terrain();
-    }
+    shader.lay_terrain();
     Ok(shader)
 }
 
@@ -958,16 +976,22 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
 /// between the first and second and between the third and fourth, green
 /// between those two pairs ([`layer_weights`]); where its shader has a mask,
 /// the vertices keep what the mask is mixed with ([`Mesh::layer_blend`]).
-/// Other meshes, and RDR2's, whose second colour means something else, are
-/// left without weights.
+/// RDR2's terrain is mixed by its mask alone, pixel by pixel
+/// ([`Shader::terrain_tint`]): its vertices say nothing. Other meshes, and
+/// RDR2's others, whose second colour means something else, are left
+/// without weights.
 fn mix_terrain_layers(d: &mut Drawable, layout_gen: Gen) {
     for mesh in &mut d.meshes {
         let shader = d.shaders.get(usize::from(mesh.shader));
         let terrain = shader.is_some_and(|s| s.terrain().is_some());
         let masked = shader.is_some_and(|s| s.terrain_mask().is_some());
         let n = mesh.positions.len();
+        if layout_gen == Gen::Rdr2 {
+            mesh.layer_weights = Vec::new();
+            continue;
+        }
         let own = mesh.layer_weights.len() == n;
-        if layout_gen == Gen::Rdr2 || !terrain || !(own || masked) {
+        if !terrain || !(own || masked) {
             mesh.layer_weights = Vec::new();
             continue;
         }
