@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use openrage_app::gta4_effects::{Image, Sprite};
+use openrage_app::gta6::water::WaterMap;
 use openrage_app::models::Look;
 use openrage_app::render::{Camera, Image as Picture};
 
@@ -118,6 +119,17 @@ struct SeaOut {
     @location(0) world: vec3<f32>,
 };
 
+// Where there is water: how far the water is above the sea (red, up to
+// WATER_SPAN metres) over an area of the world. Bindings of their own, so
+// they do not meet the textures of models in group 1.
+@group(1) @binding(5) var water_mask: texture_2d<f32>;
+@group(1) @binding(6) var water_sampler: sampler;
+// x, y: the west and north edges, z, w: 1 / the size from west to east and from north to south.
+@group(1) @binding(7) var<uniform> water_area: vec4<f32>;
+const WATER_SPAN: f32 = 8.0;
+// Higher than this above the sea, it is land (metres).
+const SHORE: f32 = 1.0;
+
 // The sea: a square around the camera, up to the horizon.
 @vertex
 fn vs_sea(@builtin(vertex_index) i: u32) -> SeaOut {
@@ -130,6 +142,10 @@ fn vs_sea(@builtin(vertex_index) i: u32) -> SeaOut {
 
 @fragment
 fn fs_sea(i: SeaOut) -> @location(0) vec4<f32> {
+    let at = vec2<f32>((i.world.x - water_area.x) * water_area.z, (water_area.y - i.world.y) * water_area.w);
+    if (textureSample(water_mask, water_sampler, at).r * WATER_SPAN > SHORE) {
+        discard;
+    }
     let ray = i.world - globals.eye.xyz;
     let far = length(ray);
     let dir = ray / max(far, 0.001);
@@ -525,6 +541,9 @@ pub struct Outdoors {
     pub sea: bool,
 }
 
+/// The heights the sea's mask of water spans (metres); as in the shader.
+const WATER_SPAN: f32 = 8.0;
+
 /// Marks a material's colour as water, or as a lamp that shines at night.
 pub const WATER: f32 = 2.0;
 pub const LAMP: f32 = 3.0;
@@ -595,6 +614,9 @@ struct Gpu {
     sky: wgpu::RenderPipeline,
     decal: wgpu::RenderPipeline,
     sea: wgpu::RenderPipeline,
+    water_layout: wgpu::BindGroupLayout,
+    /// Water everywhere: for maps of which it is not known where it is.
+    everywhere: wgpu::BindGroup,
     /// Block-compressed textures can be used as they are.
     blocks: bool,
     globals_layout: wgpu::BindGroupLayout,
@@ -661,6 +683,8 @@ struct State {
     rest_pose: Option<wgpu::BindGroup>,
     /// Particle textures, uploaded once each.
     sprite_textures: Vec<(Weak<Image>, wgpu::BindGroup)>,
+    /// Where the map has water.
+    water: Option<(Weak<WaterMap>, wgpu::BindGroup)>,
 }
 
 /// The graphics device; `None` if there is no usable one.
@@ -806,10 +830,10 @@ fn init() -> Option<Gpu> {
     };
     let (pipeline, decal) = (model_pipeline(false), model_pipeline(true));
     let sky_layout = descriptors::pipeline_layout(&device, "sky", &[Some(&globals_layout)]);
-    let outdoor_pipeline = |vertex, fragment, topology, blend| {
+    let outdoor_pipeline_in = |layout: &wgpu::PipelineLayout, vertex, fragment, topology, blend| {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(vertex),
-            layout: Some(&sky_layout),
+            layout: Some(layout),
             vertex: wgpu::VertexState {
                 module: &module,
                 entry_point: Some(vertex),
@@ -829,9 +853,23 @@ fn init() -> Option<Gpu> {
             cache: None,
         })
     };
-    let sky = outdoor_pipeline("vs_sky", "fs_sky", wgpu::PrimitiveTopology::TriangleList, None);
+    let sky = outdoor_pipeline_in(&sky_layout, "vs_sky", "fs_sky", wgpu::PrimitiveTopology::TriangleList, None);
     let over = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-    let sea = outdoor_pipeline("vs_sea", "fs_sea", wgpu::PrimitiveTopology::TriangleStrip, Some(over));
+    let water_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("water"),
+        entries: &[
+            descriptors::texture_entry(5),
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry { binding: 7, ..descriptors::uniform_entry(wgpu::ShaderStages::FRAGMENT) },
+        ],
+    });
+    let sea_layout = descriptors::pipeline_layout(&device, "sea", &[Some(&globals_layout), Some(&water_layout)]);
+    let sea = outdoor_pipeline_in(&sea_layout, "vs_sea", "fs_sea", wgpu::PrimitiveTopology::TriangleStrip, Some(over));
     let sprite_layout =
         descriptors::pipeline_layout(&device, "sprite", &[Some(&globals_layout), Some(&texture_layout)]);
     let sprite_pipeline = |blend: wgpu::BlendState| {
@@ -891,7 +929,10 @@ fn init() -> Option<Gpu> {
     let grey = upload_texture(&device, &queue, 1, 1, &[118, 118, 116, 255]);
     let clear = upload_texture(&device, &queue, 1, 1, &[0, 0, 0, 0]);
     let flat = upload_texture(&device, &queue, 1, 1, &[128, 128, 255, 255]);
+    let everywhere = water_group(&device, &queue, &water_layout, &clear, [0.0; 4]);
     Some(Gpu {
+        water_layout,
+        everywhere,
         sprite_blend,
         sprite_add,
         lines,
@@ -1083,6 +1124,56 @@ fn upload_blocks(gpu: &Gpu, t: &rage_formats::texture::Texture) -> Option<wgpu::
 /// The shader, for devices that can skin with this many bones.
 fn shader_source(bones: usize) -> String {
     SHADER.replace("{BONES}", &bones.to_string()).replace("{LAST_BONE}", &format!("{}u", bones - 1))
+}
+
+/// Where the sea is drawn: a mask over `area` (west, north, 1 / width, 1 / height).
+fn water_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layout: &wgpu::BindGroupLayout,
+    mask: &wgpu::TextureView,
+    area: [f32; 4],
+) -> wgpu::BindGroup {
+    // Written after it is made, as `filled_buffer` does: no mapping that could end the program.
+    let area_bytes = bytemuck::bytes_of(&area);
+    let usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
+    let size = area_bytes.len() as u64;
+    let area = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("water area"),
+        size,
+        usage,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&area, 0, area_bytes);
+    // Beyond its edges there is the open sea.
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        ..Default::default()
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("water"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(mask) },
+            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&sampler) },
+            wgpu::BindGroupEntry { binding: 7, resource: area.as_entire_binding() },
+        ],
+    })
+}
+
+/// How high the water is above the sea, as the sea's shader reads it: in
+/// red, 0 to 255 for 0 to `WATER_SPAN` metres.
+fn water_mask(map: &WaterMap) -> Vec<u8> {
+    map.heights.iter().flat_map(|h| [((h / WATER_SPAN).clamp(0.0, 1.0) * 255.0).round() as u8, 0, 0, 255]).collect()
+}
+
+/// The mask of where a map has water, on the GPU.
+fn upload_water(gpu: &Gpu, map: &WaterMap) -> wgpu::BindGroup {
+    let mask = upload_texture(&gpu.device, &gpu.queue, map.columns, map.rows, &water_mask(map));
+    let area = [map.west, map.north, 1.0 / map.size[0], 1.0 / map.size[1]];
+    water_group(&gpu.device, &gpu.queue, &gpu.water_layout, &mask, area)
 }
 
 /// A texture that is only a colour.
@@ -1682,6 +1773,8 @@ pub struct Around<'a> {
     /// Lines over the models' surfaces (edges, points), two vertices each.
     pub overlay: &'a [LineVertex],
     pub outdoors: Option<Outdoors>,
+    /// Where the sea is: everywhere when not known.
+    pub water: Option<&'a Arc<WaterMap>>,
     /// The number of a view that is drawn again and again: it may get the
     /// picture before, which is much quicker.
     pub live: Option<u64>,
@@ -1703,7 +1796,7 @@ fn render_in(
     camera: &Camera,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let &Around { lights, sprites, lines, overlay, outdoors, live } = around;
+    let &Around { lights, sprites, lines, overlay, outdoors, water, live } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
     sync_resources(gpu, st, items, sprites, (w, h));
@@ -1723,6 +1816,15 @@ fn render_in(
     let instance_buffer = vertex_buffer(gpu, "instances", &instances);
 
     let rest_pose = &*st.rest_pose.get_or_insert_with(|| palette_group(gpu, None));
+    if let Some(map) = water
+        && st.water.as_ref().is_none_or(|(kept, _)| kept.as_ptr() != Arc::as_ptr(map))
+    {
+        st.water = Some((Arc::downgrade(map), upload_water(gpu, map)));
+    }
+    let water_group = match (water, &st.water) {
+        (Some(_), Some((_, group))) => group,
+        _ => &gpu.everywhere,
+    };
     let skin_groups: Vec<Option<wgpu::BindGroup>> =
         items.iter().map(|item| item.skin.map(|s| palette_group(gpu, Some(s)))).collect();
 
@@ -1735,6 +1837,7 @@ fn render_in(
         gpu,
         outdoors,
         globals_group: &globals_group,
+        water_group,
         instance_buffer: instance_buffer.as_ref(),
         shown: &shown,
         models: &st.models,
@@ -1966,6 +2069,7 @@ struct Frame<'a> {
     gpu: &'a Gpu,
     outdoors: Option<Outdoors>,
     globals_group: &'a wgpu::BindGroup,
+    water_group: &'a wgpu::BindGroup,
     instance_buffer: Option<&'a wgpu::Buffer>,
     shown: &'a [(Key, Instance)],
     models: &'a [GpuModel],
@@ -2010,6 +2114,7 @@ fn record_pass(encoder: &mut wgpu::CommandEncoder, t: &Targets, frame: &Frame) {
         pass.draw(0..3, 0..1);
         if frame.outdoors.is_some_and(|o| o.sea) {
             pass.set_pipeline(&frame.gpu.sea);
+            pass.set_bind_group(1, frame.water_group, &[]);
             pass.draw(0..4, 0..1);
         }
     }
@@ -2191,6 +2296,20 @@ mod tests {
         // At night there is a moon, and lamps.
         assert!(height(0.0) > 0.5);
         assert!(super::light_at(0.0).lamps > 1.0 && super::light_at(12.0).lamps == 0.0);
+    }
+
+    #[test]
+    fn the_mask_of_water_holds_its_height_above_the_sea() {
+        let map = openrage_app::gta6::water::WaterMap {
+            west: 0.0,
+            north: 0.0,
+            size: [1.0, 1.0],
+            columns: 4,
+            rows: 1,
+            heights: vec![-0.5, 0.0, 4.0, 600.0],
+        };
+        let red: Vec<u8> = super::water_mask(&map).chunks(4).map(|t| t[0]).collect();
+        assert_eq!(red, [0, 0, 128, 255]);
     }
 
     #[test]
