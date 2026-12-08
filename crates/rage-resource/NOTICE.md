@@ -3,7 +3,7 @@
 ## CodeWalker
 
 The page layout of RSC7 resources in `src/builder.rs` is derived from CodeWalker
-(https://github.com/dexyfex/CodeWalker), which is distributed under the MIT license:
+(<https://github.com/dexyfex/CodeWalker>), which is distributed under the MIT license:
 
 ```
 Copyright (c) 2015 Neodymium

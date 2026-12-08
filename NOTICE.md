@@ -107,7 +107,7 @@ from its `tools/bcpack_tables.py`.
 
 The entropy layer of the BCPack decoder (`crates/rage-formats/src/texture/bcpack`)
 is a port of the rANS decoder in silicon-rans
-(https://github.com/microsoft/silicon-rans), and its frequency models are
+(<https://github.com/microsoft/silicon-rans>), and its frequency models are
 those of silicon-rans. silicon-rans is distributed under the MIT license:
 
 ```
