@@ -1,0 +1,1719 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: OpenRAGE\n"
+"PO-Revision-Date: 2026-12-08 00:00+0000\n"
+"Last-Translator: OpenRAGE contributors\n"
+"Language-Team: Spanish\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: es\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Folders in {}"
+msgstr "Carpetas en {}"
+
+msgid "No folders"
+msgstr "No hay carpetas"
+
+msgid "Open"
+msgstr "Abrir"
+
+msgid "Collapse"
+msgstr "Contraer"
+
+msgid "Expand"
+msgstr "Expandir"
+
+msgid "Extract…"
+msgstr "Extraer…"
+
+msgid "Duplicate to {} folder"
+msgstr "Duplicar en la carpeta {}"
+
+msgid "Add to favourites"
+msgstr "Añadir a favoritos"
+
+msgid "Favourites"
+msgstr "Favoritos"
+
+msgid "Choose folder…"
+msgstr "Elegir carpeta…"
+
+msgid "Copy path"
+msgstr "Copiar ruta"
+
+msgid "{} ({}), folded"
+msgstr "{} ({}), contraído"
+
+msgid "{} ({})"
+msgstr "{} ({})"
+
+msgid "Contains files — double-click to open"
+msgstr "Contiene archivos — haz doble clic para abrir"
+
+msgid "Show the contents in the file list"
+msgstr "Mostrar el contenido en la lista de archivos"
+
+msgid "Open in its own window"
+msgstr "Abrir en una ventana propia"
+
+msgid "Open in viewer"
+msgstr "Abrir en el visor"
+
+msgid "Open in text editor"
+msgstr "Abrir en el editor de texto"
+
+msgid "Show as XML"
+msgstr "Mostrar como XML"
+
+msgid "Export as SWF…"
+msgstr "Exportar como SWF…"
+
+msgid "Export as text…"
+msgstr "Exportar como texto…"
+
+msgid "Export XML…"
+msgstr "Exportar XML…"
+
+msgid "Open player"
+msgstr "Abrir reproductor"
+
+msgid "Open with system app (read-only copy)"
+msgstr "Abrir con la aplicación del sistema (copia de solo lectura)"
+
+msgid "Extract {} selected…"
+msgstr "Extraer {} elementos seleccionados…"
+
+msgid "Extract {} selected as"
+msgstr "Extraer {} elementos seleccionados como"
+
+msgid "Extract as"
+msgstr "Extraer como"
+
+msgid "Textures as PNG…"
+msgstr "Texturas como PNG…"
+
+msgid "Textures as DDS…"
+msgstr "Texturas como DDS…"
+
+msgid "Metadata as XML…"
+msgstr "Metadatos como XML…"
+
+msgid "Models as glTF…"
+msgstr "Modelos como glTF…"
+
+msgid "Everything that can be converted…"
+msgstr "Todo lo que se pueda convertir…"
+
+msgid "Export glTF…"
+msgstr "Exportar glTF…"
+
+msgid "Export openFormats…"
+msgstr "Exportar openFormats…"
+
+msgid "Save PNG…"
+msgstr "Guardar PNG…"
+
+msgid "Replace…"
+msgstr "Reemplazar…"
+
+msgid "Import openFormats…"
+msgstr "Importar openFormats…"
+
+msgid "Rename…"
+msgstr "Cambiar nombre…"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Delete"
+msgstr "Eliminar"
+
+msgid "Uninstall package"
+msgstr "Desinstalar paquete"
+
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+msgid "Search for this name"
+msgstr "Buscar este nombre"
+
+msgid "Copy name"
+msgstr "Copiar nombre"
+
+msgid "Copy hash"
+msgstr "Copiar hash"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Unlock editing?"
+msgstr "¿Desbloquear la edición?"
+
+msgid "Edit mode lets OpenRAGE change archives, textures and text files, and install packages."
+msgstr "El modo de edición permite que OpenRAGE modifique archivos, texturas y archivos de texto, e instale paquetes."
+
+msgid "Do not play online with modified files."
+msgstr "No juegues en línea con archivos modificados."
+
+msgid "Rockstar can ban accounts that join GTA Online with changed game files. Use mods only in story mode."
+msgstr "Rockstar puede suspender las cuentas que entren a GTA Online con archivos del juego modificados. Usa mods solo en el modo Historia."
+
+msgid "• Changes go into the game's own files. The original of each file is kept first and can be put back from History."
+msgstr "• Los cambios se escriben directamente en los archivos del juego. Antes se guarda una copia de cada archivo, que se puede restaurar desde el Historial."
+
+msgid "• Game files are never changed: an archive is copied to the {} folder before its first change."
+msgstr "• Los archivos del juego nunca se modifican: antes del primer cambio, se copia un archivo al directorio {}."
+
+msgid "• Every change is recorded in History and can be undone."
+msgstr "• Cada cambio queda registrado en el Historial y se puede deshacer."
+
+msgid "Write directly into the game files (instead of the {} folder)"
+msgstr "Escribir directamente en los archivos del juego (en lugar de en el directorio {})"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Unlock editing"
+msgstr "Desbloquear edición"
+
+msgid "Edit mode is on — changes are written into the game files (originals kept). Lock it when you are done."
+msgstr "El modo de edición está activado: los cambios se escriben en los archivos del juego (se conservan los originales). Bloquéalo cuando termines."
+
+msgid "Edit mode is on — changes are written to the {} folder. Lock it when you are done."
+msgstr "El modo de edición está activado: los cambios se escriben en el directorio {}. Bloquéalo cuando termines."
+
+msgid "Lock editing"
+msgstr "Bloquear edición"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "Install package (.oiv)…"
+msgstr "Instalar paquete (.oiv)…"
+
+msgid "Open game folder in file manager"
+msgstr "Abrir la carpeta del juego en el explorador de archivos"
+
+msgid "Switch game…"
+msgstr "Cambiar de juego…"
+
+msgid "Settings…"
+msgstr "Ajustes…"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Edit"
+msgstr "Editar"
+
+msgid "Unlock editing…"
+msgstr "Desbloquear edición…"
+
+msgid "Undo: {}"
+msgstr "Deshacer: {}"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Add texture…"
+msgstr "Añadir textura…"
+
+msgid "Import files…"
+msgstr "Importar archivos…"
+
+msgid "New folder…"
+msgstr "Nueva carpeta…"
+
+msgid "Remove texture"
+msgstr "Quitar textura"
+
+msgid "View"
+msgstr "Ver"
+
+msgid "Show mods overlay"
+msgstr "Mostrar capa de mods"
+
+msgid "All mod changes"
+msgstr "Todos los cambios de mods"
+
+msgid "History in its own window"
+msgstr "Historial en una ventana propia"
+
+msgid "History"
+msgstr "Historial"
+
+msgid "List"
+msgstr "Lista"
+
+msgid "Icons"
+msgstr "Iconos"
+
+msgid "Large icons"
+msgstr "Iconos grandes"
+
+msgid "Preview pane"
+msgstr "Panel de vista previa"
+
+msgid "Group by"
+msgstr "Agrupar por"
+
+msgid "File type"
+msgstr "Tipo de archivo"
+
+msgid "Category"
+msgstr "Categoría"
+
+msgid "Nothing"
+msgstr "Ninguno"
+
+msgid "Fold all groups"
+msgstr "Contraer todos los grupos"
+
+msgid "Show all groups"
+msgstr "Mostrar todos los grupos"
+
+msgid "File icons"
+msgstr "Iconos de archivo"
+
+msgid "Colourful"
+msgstr "Coloridos"
+
+msgid "Line drawings"
+msgstr "Dibujos lineales"
+
+msgid "Text size"
+msgstr "Tamaño del texto"
+
+msgid "Small"
+msgstr "Pequeño"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Large"
+msgstr "Grande"
+
+msgid "Larger"
+msgstr "Más grande"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Go"
+msgstr "Ir"
+
+msgid "Back"
+msgstr "Atrás"
+
+msgid "Forward"
+msgstr "Adelante"
+
+msgid "Up"
+msgstr "Subir"
+
+msgid "Edit address"
+msgstr "Editar dirección"
+
+msgid "Search"
+msgstr "Buscar"
+
+msgid "Filter list"
+msgstr "Filtrar lista"
+
+msgid "Add this place"
+msgstr "Añadir esta ubicación"
+
+msgid "Import from OpenIV…"
+msgstr "Importar desde OpenIV…"
+
+msgid "Manage…"
+msgstr "Administrar…"
+
+msgid "No favourites yet"
+msgstr "Aún no hay favoritos"
+
+msgid "Mods"
+msgstr "Mods"
+
+msgid "ASI mods…"
+msgstr "Mods ASI…"
+
+msgid "Tools"
+msgstr "Herramientas"
+
+msgid "Map of the game (3D)…"
+msgstr "Mapa del juego (3D)…"
+
+msgid "No plugin tools"
+msgstr "No hay herramientas de complementos"
+
+msgid "Plugins…"
+msgstr "Complementos…"
+
+msgid "Help"
+msgstr "Ayuda"
+
+msgid "Keyboard shortcuts"
+msgstr "Atajos de teclado"
+
+msgid "Legend…"
+msgstr "Leyenda…"
+
+msgid "Load native names…"
+msgstr "Cargar nombres nativos…"
+
+msgid "Check for updates…"
+msgstr "Buscar actualizaciones…"
+
+msgid "Open log"
+msgstr "Abrir registro"
+
+msgid "Show log folder"
+msgstr "Mostrar carpeta del registro"
+
+msgid "Join on Fluxer…"
+msgstr "Unirse en Fluxer…"
+
+msgid "About OpenRAGE"
+msgstr "Acerca de OpenRAGE"
+
+msgid "Back (Alt+Left)"
+msgstr "Atrás (Alt+Left)"
+
+msgid "Forward (Alt+Right)"
+msgstr "Adelante (Alt+Right)"
+
+msgid "Up (Alt+Up)"
+msgstr "Subir (Alt+Up)"
+
+msgid "Path, e.g. x64e.rpf/levels/gta5/vehicles.rpf"
+msgstr "Ruta, p. ej., x64e.rpf/levels/gta5/vehicles.rpf"
+
+msgid "Address"
+msgstr "Dirección"
+
+msgid "Location"
+msgstr "Ubicación"
+
+msgid "Results for \"{}\" — click to search again (Ctrl+F)"
+msgstr "Resultados de «{}» — haz clic para volver a buscar (Ctrl+F)"
+
+msgid "Search names, hashes, text… (Ctrl+F)"
+msgstr "Buscar nombres, hashes y texto… (Ctrl+F)"
+
+msgid "Editing"
+msgstr "Edición"
+
+msgid "Read-only"
+msgstr "Solo lectura"
+
+msgid "Edit mode: changes to archives are only possible when unlocked"
+msgstr "Modo de edición: solo se pueden modificar los archivos cuando está desbloqueado"
+
+msgid "Rename… (F2)"
+msgstr "Cambiar nombre… (F2)"
+
+msgid "Delete (Del)"
+msgstr "Eliminar (Supr)"
+
+msgid "Show the game as the {} folder changes it"
+msgstr "Mostrar el juego tal como lo modifica la carpeta {}"
+
+msgid "Changes"
+msgstr "Cambios"
+
+msgid "Every difference of all mods at once"
+msgstr "Todas las diferencias de todos los mods a la vez"
+
+msgid "Install .oiv…"
+msgstr "Instalar .oiv…"
+
+msgid "Switch to light mode"
+msgstr "Cambiar al tema claro"
+
+msgid "Switch to dark mode"
+msgstr "Cambiar al tema oscuro"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Mods folder loader"
+msgstr "Cargador de la carpeta de mods"
+
+msgid "Downloading…"
+msgstr "Descargando…"
+
+msgid "Download and install"
+msgstr "Descargar e instalar"
+
+msgid "Dismiss the mods folder hint (for this game)"
+msgstr "Ocultar el aviso sobre la carpeta de mods (para este juego)"
+
+msgid "ASI mods"
+msgstr "Mods ASI"
+
+msgid "Let Proton load it"
+msgstr "Permitir que Proton lo cargue"
+
+msgid "Dismiss (for this game)"
+msgstr "Ocultar (para este juego)"
+
+msgid "Update"
+msgstr "Actualizar"
+
+msgid "Update now"
+msgstr "Actualizar ahora"
+
+msgid "What's new…"
+msgstr "Novedades…"
+
+msgid "Restart now"
+msgstr "Reiniciar ahora"
+
+msgid "Not now (skip this version)"
+msgstr "Ahora no (omitir esta versión)"
+
+msgid "{} items"
+msgstr "{} elementos"
+
+msgid "{} of {} items"
+msgstr "{} de {} elementos"
+
+msgid "Filter this list (Ctrl+Shift+F)"
+msgstr "Filtrar esta lista (Ctrl+Mayús+F)"
+
+msgid "Filter this list"
+msgstr "Filtrar esta lista"
+
+msgid "Clear the filter"
+msgstr "Borrar filtro"
+
+msgid "List (Ctrl+1)"
+msgstr "Lista (Ctrl+1)"
+
+msgid "Icons (Ctrl+2)"
+msgstr "Iconos (Ctrl+2)"
+
+msgid "Large icons (Ctrl+3)"
+msgstr "Iconos grandes (Ctrl+3)"
+
+msgid "Hide the preview (F9)"
+msgstr "Ocultar vista previa (F9)"
+
+msgid "Show the preview (F9)"
+msgstr "Mostrar vista previa (F9)"
+
+msgid "Changes made to the {} folder, newest first. Everything can be undone."
+msgstr "Cambios realizados en la carpeta {} — primero los más recientes. Se puede deshacer todo."
+
+msgid "Undo newest"
+msgstr "Deshacer el último cambio"
+
+msgid "Uninstall “{}”"
+msgstr "Desinstalar «{}»"
+
+msgid "Archive in the {} folder"
+msgstr "Archivo en la carpeta {}"
+
+msgid "Original game archive"
+msgstr "Archivo original del juego"
+
+msgid "Read-only. Unlock editing to change it."
+msgstr "Solo lectura. Desbloquea la edición para modificarlo."
+
+msgid "Changes apply to this copy and can be undone."
+msgstr "Los cambios se aplican a esta copia y se pueden deshacer."
+
+msgid "Changes go into this game file; its original is kept and can be restored in History."
+msgstr "Los cambios se escriben en este archivo del juego; el original se conserva y se puede restaurar desde el Historial."
+
+msgid "Changes are copied to the {} folder; the game file stays untouched."
+msgstr "Los cambios se copian en la carpeta {}; el archivo del juego permanece intacto."
+
+msgid "Import…"
+msgstr "Importar…"
+
+msgid "{} textures"
+msgstr "{} texturas"
+
+msgid "Particle textures"
+msgstr "Texturas de partículas"
+
+msgid "View and extract them as DDS or PNG (changing them is not supported yet)."
+msgstr "Ver y extraer como DDS o PNG (por ahora no se pueden modificar)."
+
+msgid "The textures inside a particle dictionary: view and extract them (changing them is not supported yet)."
+msgstr "Texturas del diccionario de partículas: ver y extraer (por ahora no se pueden modificar)."
+
+msgid "Texture dictionary"
+msgstr "Diccionario de texturas"
+
+msgid "Read-only. Unlock editing to change textures."
+msgstr "Solo lectura. Desbloquea la edición para modificar las texturas."
+
+msgid "Changes apply to the copy in the {} folder."
+msgstr "Los cambios se aplican a la copia de la carpeta {}."
+
+msgid "Add…"
+msgstr "Añadir…"
+
+msgid "Audio container"
+msgstr "Contenedor de audio"
+
+msgid "Double-click a sound to play it. Extract… saves WAV files."
+msgstr "Haz doble clic en un sonido para reproducirlo. «Extraer…» guarda archivos WAV."
+
+msgid "Save all as WAV…"
+msgstr "Guardar todo como WAV…"
+
+msgid "Search results"
+msgstr "Resultados de búsqueda"
+
+msgid "Name"
+msgstr "Nombre"
+
+msgid "Type"
+msgstr "Tipo"
+
+msgid "Size"
+msgstr "Tamaño"
+
+msgid "Info"
+msgstr "Info"
+
+msgid "Files"
+msgstr "Archivos"
+
+msgid "Nothing matches “{}”"
+msgstr "No hay coincidencias con «{}»"
+
+msgid "No results"
+msgstr "No hay resultados"
+
+msgid "No changes yet"
+msgstr "Aún no hay cambios"
+
+msgid "This folder is empty"
+msgstr "Esta carpeta está vacía"
+
+msgid "The filter only looks at the items of this list."
+msgstr "El filtro solo busca entre los elementos de esta lista."
+
+msgid "Try another term, a hash such as 0xB779A091, or search all languages."
+msgstr "Prueba con otro término, un hash como 0xB779A091 o busca en todos los idiomas."
+
+msgid "Changes you make to archives and installed packages appear here and can be undone."
+msgstr "Los cambios que hagas en archivos y paquetes instalados aparecerán aquí y se podrán deshacer."
+
+msgid "Import files or drop them here."
+msgstr "Importa archivos o suéltalos aquí."
+
+msgid "Drop files here to copy them."
+msgstr "Suelta archivos aquí para copiarlos."
+
+msgid "Search “{}” in all archives"
+msgstr "Buscar «{}» en todos los archivos"
+
+msgid "Open viewer"
+msgstr "Abrir visor"
+
+msgid "Textures ({})"
+msgstr "Texturas ({})"
+
+msgid "Previous sound"
+msgstr "Sonido anterior"
+
+msgid "Back 5 seconds"
+msgstr "Retroceder 5 segundos"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Play"
+msgstr "Reproducir"
+
+msgid "Play / pause (Space)"
+msgstr "Reproducir / pausar (Espacio)"
+
+msgid "Forward 5 seconds"
+msgstr "Avanzar 5 segundos"
+
+msgid "Next sound"
+msgstr "Siguiente sonido"
+
+msgid "Stop"
+msgstr "Detener"
+
+msgid "Playing all sounds in a row (click to stop after this one)"
+msgstr "Reproduciendo todos los sonidos seguidos (haz clic para detenerlo después de este sonido)"
+
+msgid "Play all sounds in a row"
+msgstr "Reproducir todos los sonidos seguidos"
+
+msgid "Save WAV…"
+msgstr "Guardar WAV…"
+
+msgid "Preview of {}"
+msgstr "Vista previa de {}"
+
+msgid "Position in the video"
+msgstr "Posición en el video"
+
+msgid "Click the waveform to jump · Space plays and pauses"
+msgstr "Haz clic en la forma de onda para saltar · Espacio para reproducir y pausar"
+
+msgid "Drag to rotate · scroll to zoom"
+msgstr "Arrastra para girar · desplázate para acercar o alejar"
+
+msgid "Search the entries by name, type or hash"
+msgstr "Buscar entradas por nombre, tipo o hash"
+
+msgid "No preview for this file type"
+msgstr "No hay vista previa para este tipo de archivo"
+
+msgid "Select a file to preview it"
+msgstr "Selecciona un archivo para ver su vista previa"
+
+msgid "{} items shown"
+msgstr "{} elementos mostrados"
+
+msgid "Error: {}"
+msgstr "Error: {}"
+
+msgid "Progress of the search index"
+msgstr "Progreso del índice de búsqueda"
+
+msgid "Stop indexing (what is read by then stays)"
+msgstr "Detener la indexación (lo que se haya leído hasta entonces se conserva)"
+
+msgid "Go on indexing"
+msgstr "Continuar la indexación"
+
+msgid "Changes — written to the {} folder, can be uninstalled from History"
+msgstr "Cambios — escritos en la carpeta {}; se pueden desinstalar desde el Historial"
+
+msgid "Installing needs edit mode."
+msgstr "Para instalar, activa el modo de edición."
+
+msgid "Install"
+msgstr "Instalar"
+
+msgid "Here"
+msgstr "Aquí"
+
+msgid "In the {} folder (the game loads it instead of its own file)"
+msgstr "En la carpeta {} (el juego carga este archivo en lugar del suyo)"
+
+msgid "Copying needs edit mode."
+msgstr "Para copiar, activa el modo de edición."
+
+msgid "Copy here"
+msgstr "Copiar aquí"
+
+msgid "Copy to the {} folder"
+msgstr "Copiar en la carpeta {}"
+
+msgid "OK"
+msgstr "Aceptar"
+
+msgid "Pick a folder or type the name of a new one; “/” makes a folder inside another, e.g. Cars / Sports."
+msgstr "Elige una carpeta o escribe el nombre de una nueva; «/» crea una carpeta dentro de otra, p. ej., Coches / Deportivos."
+
+msgid "Favourites (no folder)"
+msgstr "Favoritos (sin carpeta)"
+
+msgid "Folder of the favourite"
+msgstr "Carpeta del favorito"
+
+msgid "Add"
+msgstr "Añadir"
+
+msgid "Move the selection in the list"
+msgstr "Mover la selección en la lista"
+
+msgid "Open folder, archive or texture dictionary"
+msgstr "Abrir carpeta, archivo o diccionario de texturas"
+
+msgid "Open the model or image in the viewer"
+msgstr "Abrir el modelo o la imagen en el visor"
+
+msgid "Go up one level"
+msgstr "Subir un nivel"
+
+msgid "Back · forward"
+msgstr "Atrás · adelante"
+
+msgid "Address · search · filter"
+msgstr "Dirección · búsqueda · filtro"
+
+msgid "Rename · delete (inside archives)"
+msgstr "Cambiar nombre · eliminar (dentro de archivos)"
+
+msgid "Undo the newest change"
+msgstr "Deshacer el último cambio"
+
+msgid "Extract · install .oiv package"
+msgstr "Extraer · instalar paquete .oiv"
+
+msgid "Right-click"
+msgstr "Clic derecho"
+
+msgid "Actions for a file"
+msgstr "Acciones para un archivo"
+
+msgid "OpenRAGE"
+msgstr "OpenRAGE"
+
+msgid "Open-source explorer and mod tool for RAGE engine games"
+msgstr "Explorador y herramienta de mods de código abierto para juegos con el motor RAGE"
+
+msgid "Source code"
+msgstr "Código fuente"
+
+msgid "GPL-3.0 text"
+msgstr "Texto de la licencia GPL-3.0"
+
+msgid "AGPL-3.0 text (rage-tfit2)"
+msgstr "Texto de la licencia AGPL-3.0 (rage-tfit2)"
+
+msgid "Third-party licenses"
+msgstr "Licencias de terceros"
+
+msgid "Credits"
+msgstr "Créditos"
+
+msgid "Filter crates and licenses"
+msgstr "Filtrar crates y licencias"
+
+msgid "Open a game"
+msgstr "Abrir un juego"
+
+msgid "default"
+msgstr "predeterminado"
+
+msgid "open now"
+msgstr "abrir ahora"
+
+msgid "Always open this game (change it in Settings)"
+msgstr "Abrir siempre este juego (cámbialo en Ajustes)"
+
+msgid "Add a game…"
+msgstr "Añadir un juego…"
+
+msgid "Plugins run in a sandbox. A new plugin stays off until you turn it on in Settings → Plugins."
+msgstr "Los complementos se ejecutan en un entorno aislado. Los nuevos complementos permanecen desactivados hasta que los actives en Ajustes → Complementos."
+
+msgid "Set up OpenRAGE"
+msgstr "Configurar OpenRAGE"
+
+msgid "Choose the folder of your game. OpenRAGE reads the archive keys from your own copy; no keys or game files are included. GTA VI RPF9 archives open read-only in recovery view, without original names or encrypted files."
+msgstr "Elige la carpeta del juego. OpenRAGE lee las claves de los archivos desde tu propia copia; no incluye claves ni archivos del juego. Los archivos RPF9 de GTA VI se abren en modo de recuperación y solo lectura, sin nombres originales ni archivos cifrados."
+
+msgid "Detected:"
+msgstr "Detectado:"
+
+msgid "Game directory"
+msgstr "Directorio del juego"
+
+msgid "Folder of GTA V, GTA IV, Red Dead Redemption 2 or GTA VI"
+msgstr "Carpeta de GTA V, GTA IV, Red Dead Redemption 2 o GTA VI"
+
+msgid "Browse…"
+msgstr "Examinar…"
+
+msgid "Key blob"
+msgstr "Bloque de claves"
+
+msgid "only for GTA V Enhanced and some GTA V Legacy updates"
+msgstr "Solo para GTA V Enhanced y algunas actualizaciones de GTA V Legacy"
+
+msgid "Path to magic.dat"
+msgstr "Ruta a magic.dat"
+
+msgid "Download…"
+msgstr "Descargar…"
+
+msgid "Download magic.dat from CodeWalker"
+msgstr "Descargar magic.dat desde CodeWalker"
+
+msgid "Back to the games"
+msgstr "Volver a los juegos"
+
+msgid "Name more of GTA VI's files?"
+msgstr "¿Mostrar más nombres de archivos de GTA VI?"
+
+msgid "Download a list of file names (about 1.7 MB)"
+msgstr "Descargar una lista de nombres de archivo (aprox. 1,7 MB)"
+
+msgid "GTA VI's archives keep only a hash of each file's name, not the name itself. OpenRAGE finds about a third of the names on its own; the other files are listed under \"entries\" with a number.\n\nA contributor collected a list of file paths that names many more of them, for example almost all textures and most animations. It comes from their GitHub repository (bosseurdinternet/openrage), not from OpenRAGE. A path from it is only used when it matches the hash in your game, and nothing in the game is changed.\n\nYou can download, choose or remove a list later in Settings → Behaviour."
+msgstr "Los archivos de GTA VI solo guardan el hash del nombre de cada archivo, no el nombre en sí. OpenRAGE encuentra por su cuenta aproximadamente un tercio de los nombres; los demás aparecen en «entries» con un número.\n\nUna persona colaboradora recopiló una lista de rutas de archivo que permite identificar muchos más, por ejemplo, casi todas las texturas y la mayoría de las animaciones. Procede de su repositorio de GitHub (bosseurdinternet/openrage), no de OpenRAGE. Solo se usa una ruta si coincide con el hash de tu juego; no se modifica nada en el juego.\n\nMás adelante puedes descargar, elegir o quitar una lista en Ajustes → Comportamiento."
+
+msgid "No, thanks"
+msgstr "No, gracias"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Download the key blob?"
+msgstr "¿Descargar el bloque de claves?"
+
+msgid "magic.dat from the CodeWalker project on GitHub"
+msgstr "magic.dat del proyecto CodeWalker en GitHub"
+
+msgid "OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds Rockstar's archive keys in obfuscated form and opens GTA V Legacy and Enhanced. It is saved in OpenRAGE's settings folder and only used on this computer."
+msgstr "OpenRAGE no incluye claves. magic.dat es el bloque de claves de CodeWalker: contiene las claves de los archivos de Rockstar en forma ofuscada y permite abrir GTA V Legacy y Enhanced. Se guarda en la carpeta de ajustes de OpenRAGE y solo se usa en este equipo."
+
+msgid "Grid"
+msgstr "Cuadrícula"
+
+msgid "Reset view"
+msgstr "Restablecer vista"
+
+msgid "Details (F2)"
+msgstr "Detalles (F2)"
+
+msgid "Help (F1)"
+msgstr "Ayuda (F1)"
+
+msgid "Camera (C)"
+msgstr "Cámara (C)"
+
+msgid "Edges (T)"
+msgstr "Aristas (T)"
+
+msgid "Points (P)"
+msgstr "Puntos (P)"
+
+msgid "Geometry (G)"
+msgstr "Geometría (G)"
+
+msgid "Bounds (B)"
+msgstr "Límites (B)"
+
+msgid "Skeleton (K)"
+msgstr "Esqueleto (K)"
+
+msgid "Detail (L)"
+msgstr "Detalle (L)"
+
+msgid "Added textures"
+msgstr "Texturas añadidas"
+
+msgid "Remove {}"
+msgstr "Quitar {}"
+
+msgid "+ Add texture"
+msgstr "+ Añadir textura"
+
+msgid "Esc closes"
+msgstr "Esc cierra"
+
+msgid "{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · C orbits · F1 help · Esc closes"
+msgstr "{} · la rueda cambia la velocidad · W A S D para moverte · Q E para bajar/subir · Mayús para ir más rápido · arrastra para mirar · C para orbitar · F1 para ayuda · Esc para cerrar"
+
+msgid "Drag to rotate · scroll to zoom · C flies · R or double-click resets · F1 help · Esc closes"
+msgstr "Arrastra para girar · desplázate para acercar o alejar · C para volar · R o doble clic para restablecer · F1 para ayuda · Esc para cerrar"
+
+msgid "‹ Back"
+msgstr "‹ Atrás"
+
+msgid "Viewer help"
+msgstr "Ayuda del visor"
+
+msgid "F1 or Esc closes this page."
+msgstr "F1 o Esc cierra esta página."
+
+msgid "View from the front"
+msgstr "Vista frontal"
+
+msgid "View from the side"
+msgstr "Vista lateral"
+
+msgid "View from above"
+msgstr "Vista superior"
+
+msgid "Hide grid and axes"
+msgstr "Ocultar cuadrícula y ejes"
+
+msgid "Show grid and axes"
+msgstr "Mostrar cuadrícula y ejes"
+
+msgid "Orbit camera"
+msgstr "Cámara orbital"
+
+msgid "Fly camera"
+msgstr "Cámara volante"
+
+msgid "Hide details"
+msgstr "Ocultar detalles"
+
+msgid "Show details"
+msgstr "Mostrar detalles"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Parts"
+msgstr "Partes"
+
+msgid "Outfit"
+msgstr "Vestimenta"
+
+msgid "Show all"
+msgstr "Mostrar todo"
+
+msgid "Hide all"
+msgstr "Ocultar todo"
+
+msgid "Materials"
+msgstr "Materiales"
+
+msgid "Click a colour to paint a material; untick to hide it."
+msgstr "Haz clic en un color para pintar un material; desmarca la casilla para ocultarlo."
+
+msgid "paint"
+msgstr "pintura"
+
+msgid "textured"
+msgstr "con textura"
+
+msgid "Colour of {}"
+msgstr "Color de {}"
+
+msgid "Animation"
+msgstr "Animación"
+
+msgid "This model has no skeleton to animate. Peds (.ydd with a .yft next to it) and other skinned models can be animated."
+msgstr "Este modelo no tiene esqueleto para animarlo. Los peds (.ydd con un .yft junto a él) y otros modelos articulados pueden animarse."
+
+msgid "Find clip dictionaries, e.g. move_m@generic"
+msgstr "Buscar diccionarios de clips, p. ej., move_m@generic"
+
+msgid "Other…"
+msgstr "Otro…"
+
+msgid "Loop"
+msgstr "Bucle"
+
+msgid "Reset"
+msgstr "Restablecer"
+
+msgid "Hide tabs"
+msgstr "Ocultar pestañas"
+
+msgid "Show tabs"
+msgstr "Mostrar pestañas"
+
+msgid "No wrap"
+msgstr "Sin ajuste de línea"
+
+msgid "Wrap lines"
+msgstr "Ajustar líneas"
+
+msgid "Reload"
+msgstr "Volver a cargar"
+
+msgid "Save (Ctrl+S)"
+msgstr "Guardar (Ctrl+S)"
+
+msgid "Read-only. Unlock editing to change this file; saving writes it into the {} folder and can be undone."
+msgstr "Solo lectura. Desbloquea la edición para modificar este archivo; al guardarlo se escribirá en la carpeta {} y el cambio se podrá deshacer."
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Select all"
+msgstr "Seleccionar todo"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Unsaved changes"
+msgstr "Cambios sin guardar"
+
+msgid "Save the changes to {} before closing?"
+msgstr "¿Guardar los cambios en {} antes de cerrar?"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Show in 3D"
+msgstr "Mostrar en 3D"
+
+msgid "Edit as text"
+msgstr "Editar como texto"
+
+msgid "Open as text"
+msgstr "Abrir como texto"
+
+msgid "Structure"
+msgstr "Estructura"
+
+msgid "Filter names and values"
+msgstr "Filtrar nombres y valores"
+
+msgid "Expand all"
+msgstr "Expandir todo"
+
+msgid "Collapse all"
+msgstr "Contraer todo"
+
+msgid "Copy values"
+msgstr "Copiar valores"
+
+msgid "Copy as XML"
+msgstr "Copiar como XML"
+
+msgid "Show in XML"
+msgstr "Mostrar en XML"
+
+msgid "Show as table"
+msgstr "Mostrar como tabla"
+
+msgid "No values of its own — open it in the tree to see what it contains."
+msgstr "No tiene valores propios — ábrelo en el árbol para ver su contenido."
+
+msgid "Open {}"
+msgstr "Abrir {}"
+
+msgid "Copy value"
+msgstr "Copiar valor"
+
+msgid "Copy name and value"
+msgstr "Copiar nombre y valor"
+
+msgid "Show fields"
+msgstr "Mostrar campos"
+
+msgid "Filter the rows"
+msgstr "Filtrar filas"
+
+msgid "Show in the tree"
+msgstr "Mostrar en el árbol"
+
+msgid "XML"
+msgstr "XML"
+
+msgid "Copy line"
+msgstr "Copiar línea"
+
+msgid "Copy all XML"
+msgstr "Copiar todo el XML"
+
+msgid "Cutscene"
+msgstr "Escena cinemática"
+
+msgid "Overview"
+msgstr "Vista general"
+
+msgid "Play whole cutscene"
+msgstr "Reproducir la escena cinemática completa"
+
+msgid "Play animation"
+msgstr "Reproducir animación"
+
+msgid "Sound off"
+msgstr "Sonido desactivado"
+
+msgid "Sound on"
+msgstr "Sonido activado"
+
+msgid "Lights off"
+msgstr "Luces apagadas"
+
+msgid "Lights on"
+msgstr "Luces encendidas"
+
+msgid "Hide surroundings"
+msgstr "Ocultar entorno"
+
+msgid "Show surroundings"
+msgstr "Mostrar entorno"
+
+msgid "Free camera"
+msgstr "Cámara libre"
+
+msgid "Cutscene camera"
+msgstr "Cámara de escena cinemática"
+
+msgid "Fly (F)"
+msgstr "Volar (F)"
+
+msgid "Loading the cast …"
+msgstr "Cargando el elenco …"
+
+msgid "{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · F orbits"
+msgstr "{} · la rueda cambia la velocidad · W A S D para moverte · Q E para bajar/subir · Mayús para ir más rápido · arrastra para mirar · F para orbitar"
+
+msgid "Drag to turn · scroll to zoom · F flies"
+msgstr "Arrastra para girar · desplázate para acercar o alejar · F para volar"
+
+msgid "Time of day"
+msgstr "Hora del día"
+
+msgid "Dawn"
+msgstr "Amanecer"
+
+msgid "Noon"
+msgstr "Mediodía"
+
+msgid "Dusk"
+msgstr "Anochecer"
+
+msgid "Night"
+msgstr "Noche"
+
+msgid "Hour"
+msgstr "Hora"
+
+msgid "Brightness"
+msgstr "Brillo"
+
+msgid "Haze (when flying)"
+msgstr "Neblina (al volar)"
+
+msgid "Sea"
+msgstr "Mar"
+
+msgid "Moving water"
+msgstr "Agua en movimiento"
+
+msgid "Load as well"
+msgstr "Cargar también"
+
+msgid "Camera"
+msgstr "Cámara"
+
+msgid "Field of view (when flying)"
+msgstr "Campo de visión (al volar)"
+
+msgid "Detail distance"
+msgstr "Distancia de detalle"
+
+msgid "Objects"
+msgstr "Objetos"
+
+msgid "Pause (Space)"
+msgstr "Pausar (Espacio)"
+
+msgid "Play (Space)"
+msgstr "Reproducir (Espacio)"
+
+msgid "Back 5 seconds (←)"
+msgstr "Retroceder 5 segundos (←)"
+
+msgid "Forward 5 seconds (→)"
+msgstr "Avanzar 5 segundos (→)"
+
+msgid "Volume"
+msgstr "Volumen"
+
+msgid "Repeat (L)"
+msgstr "Repetir (L)"
+
+msgid "Full screen (F)"
+msgstr "Pantalla completa (F)"
+
+msgid "History — OpenRAGE"
+msgstr "Historial — OpenRAGE"
+
+msgid "Every change OpenRAGE made to the {} folder and the game files, newest first. Everything can be undone."
+msgstr "Todos los cambios que OpenRAGE hizo en la carpeta {} y en los archivos del juego, del más reciente al más antiguo. Se puede deshacer todo."
+
+msgid "Every change OpenRAGE made to the {} folder, newest first. Everything can be undone."
+msgstr "Todos los cambios que OpenRAGE hizo en la carpeta {}, del más reciente al más antiguo. Se puede deshacer todo."
+
+msgid "Show in main window"
+msgstr "Mostrar en la ventana principal"
+
+msgid "Read-only. Unlock editing in the main window to undo or uninstall."
+msgstr "Solo lectura. Desbloquea la edición en la ventana principal para deshacer o desinstalar."
+
+msgid "No changes yet."
+msgstr "Aún no hay cambios."
+
+msgid "Restore game files ({})"
+msgstr "Restaurar archivos del juego ({})"
+
+msgid "Restore the original game files?"
+msgstr "¿Restaurar los archivos originales del juego?"
+
+msgid "{} game files changed in place get their original content back. Their changes leave the history and cannot be redone."
+msgstr "Se restaurará el contenido original de {} archivos del juego modificados directamente. Sus cambios desaparecerán del historial y no se podrán volver a aplicar."
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "ASI mods — OpenRAGE"
+msgstr "Mods ASI — OpenRAGE"
+
+msgid "Refresh"
+msgstr "Actualizar"
+
+msgid "Install ASI mod…"
+msgstr "Instalar mod ASI…"
+
+msgid "ASI mods are DLLs that a loader in the game folder loads when GTA V starts. They are for story mode only: GTA Online bans modified games, and the anti-cheat BattlEye that GTA V Enhanced starts with may stop ASI loaders."
+msgstr "Los mods ASI son archivos DLL que un cargador de la carpeta del juego carga al iniciar GTA V. Solo se deben usar en el modo Historia: GTA Online prohíbe los juegos modificados y BattlEye, el sistema antitrampas que se inicia con GTA V Enhanced, puede bloquear los cargadores ASI."
+
+msgid "Problem: {}"
+msgstr "Problema: {}"
+
+msgid "Let Proton load the ASI loader"
+msgstr "Permitir que Proton cargue el cargador ASI"
+
+msgid "Let Proton use its own DLL again"
+msgstr "Permitir que Proton vuelva a usar su propia DLL"
+
+msgid "No ASI mods installed."
+msgstr "No hay mods ASI instalados."
+
+msgid "On"
+msgstr "Activado"
+
+msgid "Enable {}"
+msgstr "Activar {}"
+
+msgid "OpenRAGE — Open a game"
+msgstr "OpenRAGE — Abrir un juego"
+
+msgid "Which game should OpenRAGE open?"
+msgstr "¿Qué juego debe abrir OpenRAGE?"
+
+msgid "Opening {}…"
+msgstr "Abriendo {}…"
+
+msgid "last opened"
+msgstr "último abierto"
+
+msgid "Opening the setup…"
+msgstr "Abriendo la configuración…"
+
+msgid "Plugin: {}"
+msgstr "Complemento: {}"
+
+msgid "Result"
+msgstr "Resultado"
+
+msgid "Copy result"
+msgstr "Copiar resultado"
+
+msgid "Settings — OpenRAGE"
+msgstr "Ajustes — OpenRAGE"
+
+msgid "Appearance"
+msgstr "Apariencia"
+
+msgid "Colours"
+msgstr "Colores"
+
+msgid "Accent color"
+msgstr "Color de acento"
+
+msgid "OpenRAGE orange"
+msgstr "Naranja de OpenRAGE"
+
+msgid "System default"
+msgstr "Predeterminado del sistema"
+
+msgid "Own color as #rrggbb"
+msgstr "Color personalizado como #rrggbb"
+
+msgid "Own color, e.g. #c2410c"
+msgstr "Color personalizado, p. ej., #c2410c"
+
+msgid "Use"
+msgstr "Usar"
+
+msgid "Text"
+msgstr "Texto"
+
+msgid "File list"
+msgstr "Lista de archivos"
+
+msgid "Game"
+msgstr "Juego"
+
+msgid "Open game"
+msgstr "Abrir juego"
+
+msgid "Add or change a game…"
+msgstr "Añadir o cambiar un juego…"
+
+msgid "At start"
+msgstr "Al iniciar"
+
+msgid "Ask which game to open at start"
+msgstr "Preguntar qué juego abrir al iniciar"
+
+msgid "Behaviour"
+msgstr "Comportamiento"
+
+msgid "Windows"
+msgstr "Ventanas"
+
+msgid "Show the change history in its own window"
+msgstr "Mostrar el historial de cambios en una ventana propia"
+
+msgid "Open texture dictionaries and audio containers in a window of their own (otherwise what they hold is listed in the file list)"
+msgstr "Abrir los diccionarios de texturas y los contenedores de audio en una ventana propia (de lo contrario, su contenido aparece en la lista de archivos)"
+
+msgid "Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)"
+msgstr "Abrir la ventana en X11 en lugar de Wayland para poder arrastrar archivos desde otras aplicaciones (requiere reiniciar)"
+
+msgid "Keep a copy of a game archive before changing it in place (can need as much space as the archive)"
+msgstr "Conservar una copia del archivo del juego antes de modificarlo directamente (puede ocupar tanto espacio como el archivo)"
+
+msgid "Show the game as it sees itself with mods (mods overlay)"
+msgstr "Mostrar el juego tal como se ve con los mods (capa de mods)"
+
+msgid "Updates"
+msgstr "Actualizaciones"
+
+msgid "Look for a new version at start (asks GitHub at most once a day)"
+msgstr "Buscar una nueva versión al iniciar (consulta GitHub como máximo una vez al día)"
+
+msgid "Offer pre-releases (betas and release candidates) too"
+msgstr "Ofrecer también versiones preliminares (betas y versiones candidatas)"
+
+msgid "Check for updates now"
+msgstr "Buscar actualizaciones ahora"
+
+msgid "Log"
+msgstr "Registro"
+
+msgid "Log:"
+msgstr "Registro:"
+
+msgid "GTA VI names"
+msgstr "Nombres de GTA VI"
+
+msgid "GTA VI name list: a text file with one path per line that OpenRAGE tries as names of archive entries. A path only names an entry whose stored hash it has. OpenRAGE ships no such list."
+msgstr "Lista de nombres de GTA VI: archivo de texto con una ruta por línea que OpenRAGE prueba como nombre de las entradas del archivo. Una ruta solo identifica una entrada si coincide con el hash guardado. OpenRAGE no incluye ninguna lista de este tipo."
+
+msgid "Choose name list…"
+msgstr "Elegir lista de nombres…"
+
+msgid "Download list…"
+msgstr "Descargar lista…"
+
+msgid "Plugins"
+msgstr "Complementos"
+
+msgid "Plugins add previews and actions for more file types. They run in a sandbox: they see only the files you open with them, plus the game's files if you allow it, and cannot change anything or go online. New plugins stay off until you turn them on."
+msgstr "Los complementos añaden vistas previas y acciones para más tipos de archivo. Se ejecutan en un entorno aislado: solo ven los archivos que abres con ellos y, si lo permites, los archivos del juego; no pueden modificar nada ni conectarse a Internet. Los nuevos complementos permanecen desactivados hasta que los actives."
+
+msgid "Install plugin…"
+msgstr "Instalar complemento…"
+
+msgid "Open plugin folder"
+msgstr "Abrir carpeta de complementos"
+
+msgid "Reload plugins"
+msgstr "Volver a cargar complementos"
+
+msgid "Installed plugins"
+msgstr "Complementos instalados"
+
+msgid "No plugins installed. Put a plugin's folder into the plugin folder, then reload."
+msgstr "No hay complementos instalados. Coloca la carpeta de un complemento en la carpeta central de complementos y vuelve a cargarlos."
+
+msgid "Uninstall"
+msgstr "Desinstalar"
+
+msgid "Uninstall {}"
+msgstr "Desinstalar {}"
+
+msgid "Favourites — OpenRAGE"
+msgstr "Favoritos — OpenRAGE"
+
+msgid "The places saved for this game, in their folders. Double-click opens one; pick a favourite or a folder to rename it, move it to another folder or remove it."
+msgstr "Ubicaciones guardadas para este juego, organizadas en carpetas. Haz doble clic para abrir una; elige un favorito o una carpeta para cambiarle el nombre, moverlo a otra carpeta o quitarlo."
+
+msgid "Folder {}, {} favourites"
+msgstr "Carpeta {}, {} favoritos"
+
+msgid "1 favourite"
+msgstr "1 favorito"
+
+msgid "{} favourites"
+msgstr "{} favoritos"
+
+msgid "Name of the folder"
+msgstr "Nombre de la carpeta"
+
+msgid "Name of the favourite"
+msgstr "Nombre del favorito"
+
+msgid "Inside"
+msgstr "Dentro de"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "The folder it is in, “/” between nested folders"
+msgstr "La carpeta que lo contiene; «/» separa las carpetas anidadas"
+
+msgid "Apply"
+msgstr "Aplicar"
+
+msgid "Remove the folder “{}” and the favourite in it?"
+msgstr "¿Quitar la carpeta «{}» y el favorito que contiene?"
+
+msgid "Remove the folder “{}” and the {} favourites in it?"
+msgstr "¿Quitar la carpeta «{}» y los {} favoritos que contiene?"
+
+msgid "Keep the favourites"
+msgstr "Conservar los favoritos"
+
+msgid "Remove all"
+msgstr "Quitar todo"
+
+msgid "Move up"
+msgstr "Subir"
+
+msgid "Move down"
+msgstr "Bajar"
+
+msgid "Remove folder…"
+msgstr "Quitar carpeta…"
+
+msgid "Search — OpenRAGE"
+msgstr "Buscar — OpenRAGE"
+
+msgid "Search names, hashes, text…"
+msgstr "Buscar nombres, hashes y texto…"
+
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgid "Filters ({})"
+msgstr "Filtros ({})"
+
+msgid "Filters"
+msgstr "Filtros"
+
+msgid "Advanced search filters"
+msgstr "Filtros de búsqueda avanzada"
+
+msgid "Extensions"
+msgstr "Extensiones"
+
+msgid "ydr, ytd, -xml"
+msgstr "ydr, ytd, -xml"
+
+msgid "File extensions"
+msgstr "Extensiones de archivo"
+
+msgid "In"
+msgstr "En"
+
+msgid "x64e.rpf, levels/gta5, -mods"
+msgstr "x64e.rpf, levels/gta5, -mods"
+
+msgid "In archive or folder"
+msgstr "En archivo o carpeta"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Any"
+msgstr "Cualquiera"
+
+msgid "Resource"
+msgstr "Recurso"
+
+msgid "Archive"
+msgstr "Archivo"
+
+msgid "Match"
+msgstr "Coincidir"
+
+msgid "Names, hashes and text"
+msgstr "Nombres, hashes y texto"
+
+msgid "Names only"
+msgstr "Solo nombres"
+
+msgid "Name hashes only"
+msgstr "Solo hashes de nombres"
+
+msgid "Text only"
+msgstr "Solo texto"
+
+msgid "from, e.g. 10kb"
+msgstr "desde, p. ej., 10kb"
+
+msgid "Smallest size"
+msgstr "Tamaño mínimo"
+
+msgid "to, e.g. 2mb"
+msgstr "hasta, p. ej., 2mb"
+
+msgid "Largest size"
+msgstr "Tamaño máximo"
+
+msgid "Clear filters"
+msgstr "Borrar filtros"
+
+msgid "Looks in every archive of the game: file names, hashes such as 0xB779A091, and text. Filters, or operators such as ext:ydr in:x64e.rpf kind:resource only:name size:>1mb, narrow it down."
+msgstr "Busca en todos los archivos del juego: nombres de archivo, hashes como 0xB779A091 y texto. Puedes limitar la búsqueda con filtros u operadores como ext:ydr in:x64e.rpf kind:resource only:name size:>1mb."
+
+msgid "Search the whole game"
+msgstr "Buscar en todo el juego"
+
+msgid "Nothing found for “{}”"
+msgstr "No se encontró nada para «{}»"
+
+msgid "Type a name, a part of one, a hash or some text and press Enter."
+msgstr "Escribe un nombre, parte de uno, un hash o un texto y pulsa Intro."
+
+msgid "Try another term, a hash such as 0xB779A091, or fewer filters."
+msgstr "Prueba con otro término, un hash como 0xB779A091 o menos filtros."
+
+msgid "{} results · {}"
+msgstr "{} resultados · {}"
+
+msgid "{} results"
+msgstr "{} resultados"
+
+msgid "List in main window"
+msgstr "Lista en la ventana principal"
+
+msgid "Nothing here matches the filter."
+msgstr "No hay coincidencias con el filtro."
+
+msgid "Legend — OpenRAGE"
+msgstr "Leyenda — OpenRAGE"
+
+msgid "Filter the legend"
+msgstr "Filtrar leyenda"
+
+msgid "File types"
+msgstr "Tipos de archivo"
+
+msgid "File types ({})"
+msgstr "Tipos de archivo ({})"
+
+msgid "Folders"
+msgstr "Carpetas"
+
+msgid "Folders ({})"
+msgstr "Carpetas ({})"
+
+msgid "Marks"
+msgstr "Marcas"
+
+msgid "Marks ({})"
+msgstr "Marcas ({})"
+
+msgid "Info column"
+msgstr "Columna de información"
+
+msgid "Info column ({})"
+msgstr "Columna de información ({})"
+
+msgid " — Textures — OpenRAGE"
+msgstr " — Texturas — OpenRAGE"
+
+msgid "Reading {}…"
+msgstr "Leyendo {}…"
+
+msgid "1 texture"
+msgstr "1 textura"
+
+msgid "Original size"
+msgstr "Tamaño original"
+
+msgid "Alpha background"
+msgstr "Fondo alfa"
+
+msgid "View:"
+msgstr "Vista:"
+
+msgid "One texture, large"
+msgstr "Una textura, ampliada"
+
+msgid "All textures side by side"
+msgstr "Todas las texturas en paralelo"
+
+msgid "Search textures"
+msgstr "Buscar texturas"
+
+msgid "No texture matches the search."
+msgstr "No hay texturas que coincidan con la búsqueda."
+
+msgid "No textures."
+msgstr "No hay texturas."
+
+msgid "Export all textures"
+msgstr "Exportar todas las texturas"
+
+msgid "Export selected"
+msgstr "Exportar selección"
+
+msgid "as DDS"
+msgstr "como DDS"
+
+msgid "as PNG"
+msgstr "como PNG"
+
+msgid "Show in the file list"
+msgstr "Mostrar en la lista de archivos"
+
+msgid " — Audio player — OpenRAGE"
+msgstr " — Reproductor de audio — OpenRAGE"
+
+msgid "Export"
+msgstr "Exportar"
+
+msgid "Export all as WAV…"
+msgstr "Exportar todo como WAV…"
+
+msgid "Export the selected track as WAV…"
+msgstr "Exportar la pista seleccionada como WAV…"
+
+msgid "Options"
+msgstr "Opciones"
+
+msgid "Start playing when the file is opened"
+msgstr "Empezar a reproducir al abrir el archivo"
+
+msgid "Play the next track automatically"
+msgstr "Reproducir automáticamente la pista siguiente"
+
+msgid "Show the track name hash"
+msgstr "Mostrar el hash del nombre de la pista"
+
+msgid "Position in the track"
+msgstr "Posición en la pista"
+
+msgid "Previous track (←)"
+msgstr "Pista anterior (←)"
+
+msgid "Next track (→)"
+msgstr "Pista siguiente (→)"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "System language"
+msgstr "Idioma del sistema"
+

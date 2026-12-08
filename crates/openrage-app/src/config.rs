@@ -19,7 +19,7 @@ pub struct Config {
     pub magic_path: Option<PathBuf>,
     /// GUI color scheme: `system`, `light` or `dark`.
     pub theme: Option<String>,
-    /// GUI language: `en`, `de`, or unset for the system language.
+    /// GUI language: `en`, `de`, `es`, or unset for the system language.
     pub ui_language: Option<String>,
     /// GUI accent color: `system`, `orange` or `#rrggbb`.
     pub accent: Option<String>,

@@ -8419,7 +8419,7 @@ export component SettingsWindow inherits Window {
                                 color: Theme.text-muted;
                             }
                             ComboBox {
-                                model: [@tr("System language"), "English", "Deutsch"];
+                                model: [@tr("System language"), "English", "Deutsch", "Español"];
                                 current-index: root.ui-language-index;
                                 selected => { root.ui-language-changed(self.current-index); }
                             }
