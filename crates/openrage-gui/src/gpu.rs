@@ -274,6 +274,12 @@ fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask:
         let l = vec4<f32>(look.rgb, max(1.0 - look.r - look.g - look.b, 0.0));
         w = w * (l + vec4<f32>(0.05));
     }
+    return terrain_layers(i, ux, uy, w);
+}
+
+// The four layers of terrain (see `terrain_colour`) mixed by `weights`.
+fn terrain_layers(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, weights: vec4<f32>) -> vec3<f32> {
+    var w = weights;
     w = w / max(w.x + w.y + w.z + w.w, 1e-3);
     // Inside each corner, away from its edges by as much as a pixel covers
     // there, so its neighbours do not bleed in from the smaller mip levels.
@@ -290,9 +296,37 @@ fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask:
     return (l0 * w.x + l1 * w.y + l2 * w.z + l3 * w.w) * i.tint;
 }
 
+// RDR2 terrain: its layers (see `terrain_colour`), mixed pixel by pixel by
+// its mask (the fourth picture, as for GTA V's: red lays the second layer over the
+// first, green the third over those, blue the fourth over all), tinted by
+// the picture of the whole sector from above (`tex`). Both lie on the second
+// UV set, whose gradients are `vx` and `vy`. The tint's colours with the
+// light and dark of the layers, as bright as the four are on the whole.
+fn tinted_terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, vx: vec2<f32>, vy: vec2<f32>) -> vec3<f32> {
+    let mask = clamp(textureSampleGrad(specular_map, samp, i.uv1, vx, vy).rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    let weights = vec4<f32>(
+        (1.0 - mask.r) * (1.0 - mask.g) * (1.0 - mask.b),
+        mask.r * (1.0 - mask.g) * (1.0 - mask.b),
+        mask.g * (1.0 - mask.b),
+        mask.b,
+    );
+    let layers = terrain_layers(i, ux, uy, weights);
+    let tint = textureSampleGrad(tex, samp, i.uv1, vx, vy).rgb;
+    let half = max(f32(textureNumLevels(overlay)) - 2.0, 0.0);
+    var mean = vec3<f32>(0.0);
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        let corner = vec2<f32>(f32(k & 1u), f32(k >> 1u)) * 0.5 + vec2<f32>(0.25);
+        mean = mean + textureSampleLevel(overlay, samp, corner, half).rgb * 0.25;
+    }
+    let pattern = clamp(layers / max(mean * i.tint, vec3<f32>(0.04)), vec3<f32>(0.3), vec3<f32>(2.5));
+    return tint * i.tint * pattern;
+}
+
 // The colour, with the base texture's alpha.
 fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let terrain = i.shading.z > 0.75;
+    // RDR2's, whose layers the base tints (see `vertex_shading`).
+    let tinted = terrain && i.shading.z < 0.8;
     var n = i.normal;
     if (dot(n, n) < 1e-6) {
         n = vec3<f32>(0.0, 0.0, 1.0);
@@ -304,6 +338,8 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let py = dpdy(i.world);
     let ux = dpdx(i.uv);
     let uy = dpdy(i.uv);
+    let vx = dpdx(i.uv1);
+    let vy = dpdy(i.uv1);
     let shine = textureSample(specular_map, samp, i.uv);
     let mask = textureSample(specular_map, samp, i.uv1);
     let layer = textureSample(overlay, samp, i.uv1);
@@ -355,7 +391,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
         }
     }
     var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
-    if (terrain) {
+    if (tinted) {
+        colour = tinted_terrain_colour(i, ux, uy, vx, vy);
+    } else if (terrain) {
         colour = terrain_colour(i, ux, uy, shine, mask);
     } else if (i.shading.z > 0.25) {
         colour = ground_colour(i, base.rgb, layer.rgb);
@@ -1302,6 +1340,7 @@ impl Assembly<'_> {
             .is_some_and(|s| s.sampler(param::LAYER_1_TEX).is_some() && s.sampler(param::DIFFUSE_TEX2).is_none());
         let terrain = self.materials.terrain(part.drawable, mesh.shader);
         let ground = match () {
+            _ if terrain && self.materials.tinted(part.drawable, mesh.shader) && has_uv1 => Ground::TintedLayers,
             _ if terrain => Ground::Layers,
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
             _ => Ground::No,
@@ -1356,7 +1395,8 @@ impl Assembly<'_> {
     /// ([`rage_formats::drawable::masked_layer_weights`]).
     fn mask_layers(&self, drawable: usize, mesh: &rage_formats::drawable::Mesh, vertices: &mut [Vertex]) {
         let has_mask = self.materials.terrain_mask(drawable, mesh.shader, [0.0; 2]).is_some();
-        if mesh.layer_blend.len() != vertices.len() || mesh.uvs1.len() != vertices.len() || !has_mask {
+        let tinted = self.materials.tinted(drawable, mesh.shader);
+        if mesh.layer_blend.len() != vertices.len() || mesh.uvs1.len() != vertices.len() || !has_mask || tinted {
             return;
         }
         for (v, blend) in vertices.iter_mut().zip(&mesh.layer_blend) {
@@ -1416,10 +1456,17 @@ fn placed_vertices(
         .map(|i| Vertex {
             pos: math::transform_point(&part.transform, mesh.positions[i]),
             normal: if has_n { small_normal(math::transform_dir(&part.transform, mesh.normals[i])) } else { [0; 4] },
-            uv: if has_uv { mesh.uvs[i] } else { [0.0; 2] },
+            // RDR2 terrain: its layers repeat along the second UV set, the
+            // picture that tints them lies on the first.
+            uv: match ground {
+                Ground::TintedLayers => mesh.uvs1[i],
+                _ if has_uv => mesh.uvs[i],
+                _ => [0.0; 2],
+            },
             weights: skin_weights(bone, mesh, i),
             joints: skin_joints(bone, mesh, i),
             uv1: match (layered, has_uv1) {
+                _ if ground == Ground::TintedLayers => mesh.uvs.get(i).copied().unwrap_or([0.0; 2]),
                 (true, _) if has_uv => mesh.uvs[i],
                 (false, true) => mesh.uvs1[i],
                 _ => [0.0; 2],
@@ -1437,16 +1484,27 @@ enum Ground {
     Repeated,
     /// Terrain in four layers (see [`openrage_app::render::Materials::terrain`]).
     Layers,
+    /// RDR2's, tinted (see [`openrage_app::render::Materials::tinted`]); it
+    /// has both UV sets.
+    TintedLayers,
+}
+
+impl Ground {
+    fn layers(self) -> bool {
+        matches!(self, Ground::Layers | Ground::TintedLayers)
+    }
 }
 
 /// The shading of vertex `i` with the mark of its kind of ground in its
 /// second value, which says nothing else. Terrain in four layers has how
 /// much of its first three layers show there instead (the first, third and
-/// fourth value; see [`rage_formats::drawable::Mesh::layer_weights`]). A decal
+/// fourth value; see [`rage_formats::drawable::Mesh::layer_weights`]), and
+/// RDR2's a lesser mark ([`TINTED_TERRAIN`]). A decal
 /// without shading fades by its vertex colours' alpha.
 fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground, decal: bool) -> [u8; 4] {
-    if ground == Ground::Layers {
-        return layer_shading(mesh.layer_weights.get(i).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]));
+    if ground.layers() {
+        let weights = mesh.layer_weights.get(i).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]);
+        return layer_shading(weights, ground == Ground::TintedLayers);
     }
     let [sky, _, other, mut amount] = mesh.shading.get(i).copied().unwrap_or([255; 4]);
     if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
@@ -1455,11 +1513,16 @@ fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground,
     [sky, if ground == Ground::Repeated { 128 } else { 0 }, other, amount]
 }
 
+/// The mark of RDR2 terrain in the second value of the shading: above
+/// that of other ground (0.75 of the whole), below that of GTA V's terrain
+/// mixed with its mask ([`MASKED`], from 0.8 on).
+const TINTED_TERRAIN: u8 = 197;
+
 /// The shading of a vertex of terrain in four layers: how much of the
 /// first three shows (see [`vertex_shading`]).
-fn layer_shading(weights: [f32; 4]) -> [u8; 4] {
+fn layer_shading(weights: [f32; 4], tinted: bool) -> [u8; 4] {
     let [first, second, third, _] = weights.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-    [first, 255, second, third]
+    [first, if tinted { TINTED_TERRAIN } else { 255 }, second, third]
 }
 
 /// Uploads the pictures of one material as a bind group and returns its index in `textures`.
@@ -2296,6 +2359,14 @@ mod tests {
         // At night there is a moon, and lamps.
         assert!(height(0.0) > 0.5);
         assert!(super::light_at(0.0).lamps > 1.0 && super::light_at(12.0).lamps == 0.0);
+    }
+
+    #[test]
+    fn the_kinds_of_terrain_are_told_apart_by_their_mark() {
+        // As the shader reads them: terrain above 0.75, RDR2's below 0.8, GTA V's with a mask below 0.95.
+        let mark = |v: u8| f32::from(v) / 255.0;
+        assert!((0.75..0.8).contains(&mark(super::TINTED_TERRAIN)));
+        assert!((0.8..0.95).contains(&mark(super::MASKED)));
     }
 
     #[test]

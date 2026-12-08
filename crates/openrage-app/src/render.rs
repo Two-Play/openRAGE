@@ -121,6 +121,8 @@ struct Slots {
     terrain: bool,
     /// GTA V terrain: the mask that mixes its layers ([`Materials::terrain_mask`]).
     mask: Option<usize>,
+    /// RDR2 terrain: `base` tints the layers ([`Materials::tinted`]).
+    tinted: bool,
 }
 
 /// The four layers of terrain side by side as a picture (see
@@ -174,7 +176,8 @@ impl Materials {
                             let detail = decode(d, Some(atlas), false);
                             let base = decode(d, s.base_texture(), true);
                             let mask = decode(d, s.terrain_mask(), false);
-                            return Slots { base, detail, terrain: detail.is_some(), mask, ..Slots::default() };
+                            let tinted = s.terrain_tint().is_some() && base.is_some() && mask.is_some();
+                            return Slots { base, detail, terrain: detail.is_some(), mask, tinted, ..Slots::default() };
                         }
                         Slots {
                             base: decode(d, s.base_texture(), opaque),
@@ -184,6 +187,7 @@ impl Materials {
                             specular: decode(d, s.sampler(param::SPECULAR_TEX), false),
                             terrain: false,
                             mask: None,
+                            tinted: false,
                         }
                     })
                     .collect()
@@ -208,9 +212,10 @@ impl Materials {
 
     /// The base texture of a drawable's shader, the overlay drawn over it with
     /// its alpha on the second UV set, the normal and the specular map. Ground
-    /// has what repeats over it in place of the overlay ([`Self::ground`]).
+    /// has what repeats over it in place of the overlay ([`Self::ground`]);
+    /// terrain with a mask has it in place of the specular map.
     pub fn pictures(&self, drawable: usize, shader: u16) -> [Option<&Arc<Image>>; 4] {
-        let Slots { base, overlay, detail, normal, specular, terrain, mask } = self.slot(drawable, shader);
+        let Slots { base, overlay, detail, normal, specular, terrain, mask, .. } = self.slot(drawable, shader);
         // Terrain's fourth picture is the mask of how its layers mix, when it has one.
         let fourth = if terrain { mask.or(specular) } else { specular };
         [base, overlay.or(detail), normal, fourth].map(|i| i.map(|i| &self.images[i]))
@@ -231,7 +236,17 @@ impl Materials {
         self.slot(drawable, shader).terrain
     }
 
-    /// GTA V terrain with a mask ([`rage_formats::drawable::Shader::terrain_mask`]):
+    /// Whether the shader is RDR2 terrain in four layers
+    /// ([`rage_formats::drawable::Shader::terrain_tint`]) with its mask: its
+    /// layers repeat along the second UV set; its first picture tints them,
+    /// and its mask (the fourth) mixes them pixel by pixel
+    /// ([`rage_formats::drawable::lookup_layer_weights`]), both on the first.
+    pub fn tinted(&self, drawable: usize, shader: u16) -> bool {
+        let slots = self.slot(drawable, shader);
+        slots.terrain && slots.tinted
+    }
+
+    /// Terrain with a mask ([`rage_formats::drawable::Shader::terrain_mask`]):
     /// the mask's colour at `uv` (red, green, blue, alpha, from 0 to 1, mixed
     /// between the nearest four pixels); `None` without one.
     pub fn terrain_mask(&self, drawable: usize, shader: u16, uv: [f32; 2]) -> Option<[f32; 4]> {

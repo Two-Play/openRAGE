@@ -166,6 +166,24 @@ fn terrain_in_four_layers_hands_how_much_of_its_first_three_shows_in_the_shading
 }
 
 #[test]
+fn rdr2_terrain_repeats_its_layers_along_the_second_uv_set_and_is_marked_apart() {
+    let part = part(math::IDENTITY, None);
+    let mesh = Mesh {
+        positions: vec![[0.0; 3]],
+        uvs: vec![[0.25, 0.5]],
+        uvs1: vec![[-173.5, 12.0]],
+        layer_weights: vec![[0.0, 1.0, 0.0, 0.0]],
+        ..Mesh::default()
+    };
+    let v = placed_vertices(&part, &mesh, false, Ground::TintedLayers, false);
+    assert_eq!((v[0].uv, v[0].uv1), ([-173.5, 12.0], [0.25, 0.5]));
+    assert_eq!(v[0].shading, [0, TINTED_TERRAIN, 255, 0]);
+    // GTA V's keeps its UV sets and the full mark.
+    let v = placed_vertices(&part, &mesh, false, Ground::Layers, false);
+    assert_eq!((v[0].uv, v[0].uv1, v[0].shading[1]), ([0.25, 0.5], [-173.5, 12.0], 255));
+}
+
+#[test]
 fn a_decal_without_shading_fades_by_the_alpha_of_its_vertex_colours() {
     let part = part(math::IDENTITY, None);
     let mesh = Mesh {

@@ -290,6 +290,51 @@ fn gta5_terrain_with_a_mask_keeps_what_the_vertices_say_and_the_mask_mixes_where
     assert_eq!(masked_layer_weights([0.0, 0.0, 0.0], mask), [0.0, 0.0, 1.0, 0.0]);
 }
 
+/// RDR2's terrain (`terrain_uber_4lyr…`) as it is read: its mask, four
+/// layers, and the picture of its sector that tints them.
+fn rdr2_terrain_shader() -> Shader {
+    let mut s = Shader::default();
+    s.add_sampler(param::LOOKUP_TEX, "l_09_c".into());
+    for (k, p) in param::TERRAIN_LAYERS.into_iter().enumerate() {
+        s.add_sampler(p, format!("layer{k}_abte"));
+    }
+    s.add_sampler(param::TERRAIN_TINT, "l_09_t".into());
+    s.lay_ground();
+    s.lay_terrain();
+    s
+}
+
+#[test]
+fn rdr2_terrain_tints_its_four_layers_with_the_picture_of_its_sector() {
+    let s = rdr2_terrain_shader();
+    let layers = s.terrain().and_then(terrain_atlas_layers);
+    assert_eq!(layers, Some(["layer0_abte", "layer1_abte", "layer2_abte", "layer3_abte"]));
+    assert_eq!((s.base_texture(), s.terrain_tint()), (Some("l_09_t"), Some("l_09_t")));
+    assert_eq!(s.terrain_mask(), Some("l_09_c"));
+    // GTA V's terrain has no such picture.
+    assert_eq!(terrain_shader().terrain_tint(), None);
+}
+
+#[test]
+fn rdr2_terrain_is_mixed_by_its_mask_not_by_its_vertices() {
+    let mesh = Mesh { positions: vec![[0.0; 3]; 2], layer_weights: vec![[0.3; 4]; 2], ..Default::default() };
+    let mut d = Drawable { shaders: vec![rdr2_terrain_shader()], meshes: vec![mesh], ..Default::default() };
+    mix_terrain_layers(&mut d, Gen::Rdr2);
+    assert!(d.meshes[0].layer_weights.is_empty() && d.meshes[0].layer_blend.is_empty());
+}
+
+#[test]
+fn rdr2_masks_lay_red_green_and_blue_layers_over_the_first_in_turn() {
+    assert_eq!(lookup_layer_weights([0.0, 0.0, 0.0, 1.0]), [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(lookup_layer_weights([1.0, 0.0, 0.0, 1.0]), [0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(lookup_layer_weights([1.0, 1.0, 0.0, 1.0]), [0.0, 0.0, 1.0, 0.0]);
+    assert_eq!(lookup_layer_weights([0.5, 0.5, 1.0, 0.0]), [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(lookup_layer_weights([0.5, 0.5, 0.5, 1.0]), [0.125, 0.125, 0.25, 0.5]);
+    // Beyond the range, as at its ends; the weights always add up to one.
+    let w = lookup_layer_weights([2.0, -1.0, 0.25, 1.0]);
+    assert_eq!(w, [0.0, 0.75, 0.0, 0.25]);
+}
+
 #[test]
 fn gta5_detail_maps_are_fine_bumps_not_colours_of_the_ground() {
     let mut s = Shader::default();
