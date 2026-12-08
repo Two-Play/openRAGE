@@ -649,6 +649,10 @@ msgstr ""
 msgid "F1 or Esc closes this page."
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3648
+msgid "Favourite not found"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/favourites.slint:170 crates/openrage-ui/ui/windows/main.slint:263 crates/openrage-ui/ui/windows/main.slint:672 crates/openrage-ui/ui/windows/main.slint:1702 crates/openrage-ui/ui/windows/main.slint:3588 crates/openrage-ui/ui/windows/main.slint:3607
 msgid "Favourites"
 msgstr ""
@@ -993,12 +997,20 @@ msgstr ""
 msgid "Join on Fluxer…"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3665
+msgid "Keep"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/settings.slint:413
 msgid "Keep a copy of a game archive before changing it in place (can need as much space as the archive)"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/favourites.slint:195
 msgid "Keep the favourites"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3669
+msgid "Keep the folder only"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:4033 crates/openrage-ui/ui/windows/main.slint:4049
@@ -1295,6 +1307,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1623 crates/openrage-ui/ui/windows/settings.slint:241
 msgid "Normal"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/favourites.slint:143
+msgid "Not found: {}"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2221
@@ -1641,6 +1657,10 @@ msgstr ""
 msgid "Remove all"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3673
+msgid "Remove favourite"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/favourites.slint:237
 msgid "Remove folder…"
 msgstr ""
@@ -1657,8 +1677,16 @@ msgstr ""
 msgid "Remove the folder “{}” and the {} favourites in it?"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/favourites.slint:242
+msgid "Remove the missing one"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/viewer.slint:347
 msgid "Remove {}"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/favourites.slint:242
+msgid "Remove {} missing"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3674
@@ -2009,12 +2037,20 @@ msgstr ""
 msgid "Textures as PNG…"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3655
+msgid "The file of this favourite is not in its folder any more: {}. It may have been renamed, moved or deleted."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:2727
 msgid "The filter only looks at the items of this list."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/favourites.slint:171
 msgid "The folder it is in, “/” between nested folders"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3656
+msgid "The place of this favourite is not there any more: {}. It may have been renamed, moved or deleted, or a mod that added it was removed."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/favourites.slint:68
@@ -2293,6 +2329,10 @@ msgstr ""
 msgid "{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · F orbits"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/favourites.slint:86
+msgid "{}, not found: {}"
+msgstr ""
+
 #: crates/openrage-ui/ui/widgets.slint:446
 msgid "• Changes go into the game's own files. The original of each file is kept first and can be put back from History."
 msgstr ""
@@ -2308,3 +2348,4 @@ msgstr ""
 #: crates/openrage-ui/ui/windows/viewer.slint:402
 msgid "‹ Back"
 msgstr ""
+

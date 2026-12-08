@@ -831,6 +831,13 @@ export component AppWindow inherits Window {
     in property <string> favourite-pick-place;
     in-out property <string> favourite-pick-folder;
     callback favourite-pick-accepted(string);
+    // A favourite opened whose place (or, `favourite-missing-file`, only its file) is not there any more: what
+    // to do with it, 0 keep it, 1 remove it, 2 keep its folder only.
+    in-out property <bool> favourite-missing-visible;
+    in property <string> favourite-missing-name;
+    in property <string> favourite-missing-place;
+    in property <bool> favourite-missing-file;
+    callback favourite-missing-answered(int);
     // What the status bar says about the selection ("Selected: 2, 1.4 MB"), empty for none.
     in property <string> selection-summary;
     in property <int> file-selected: -1;
@@ -3634,6 +3641,40 @@ export component AppWindow inherits Window {
             }
         }
         init => { folder-edit.focus(); }
+    }
+
+    // A favourite whose place is not there any more.
+    if root.favourite-missing-visible: Dialog {
+        title: @tr("Favourite not found");
+        subtitle: root.favourite-missing-name;
+        panel-width: 520px;
+        panel-height: 220px;
+        close => { root.favourite-missing-answered(0); }
+        Text {
+            text: root.favourite-missing-file
+                ? @tr("The file of this favourite is not in its folder any more: {}. It may have been renamed, moved or deleted.", root.favourite-missing-place)
+                : @tr("The place of this favourite is not there any more: {}. It may have been renamed, moved or deleted, or a mod that added it was removed.", root.favourite-missing-place);
+            color: Theme.text;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Keep");
+                clicked => { root.favourite-missing-answered(0); }
+            }
+            if root.favourite-missing-file: Button {
+                text: @tr("Keep the folder only");
+                clicked => { root.favourite-missing-answered(2); }
+            }
+            Button {
+                text: @tr("Remove favourite");
+                primary: true;
+                clicked => { root.favourite-missing-answered(1); }
+            }
+        }
     }
 
     // Keyboard shortcuts

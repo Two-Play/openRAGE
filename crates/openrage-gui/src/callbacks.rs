@@ -385,6 +385,8 @@ fn wire_list(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_favourite_pick_accepted(move |folder| with_ui(&w, |ui| favourites_ui::pick_accepted(ui, &folder)));
     let w = ui.as_weak();
+    ui.on_favourite_missing_answered(move |answer| with_ui(&w, |ui| favourites_ui::missing_answered(ui, answer)));
+    let w = ui.as_weak();
     ui.on_group_toggled(move |group| with_ui(&w, |ui| groups::toggle(ui, group)));
     let w = ui.as_weak();
     ui.on_groups_fold(move |fold| with_ui(&w, |ui| groups::fold_all(ui, fold)));

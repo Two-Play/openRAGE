@@ -82,6 +82,40 @@ pub(crate) fn navigate(ui: &AppWindow, path: &str, record: bool) {
 /// [`navigate`], then `then` once the folder is shown (not when listing it
 /// failed or a newer navigation took its place).
 pub(crate) fn navigate_then(ui: &AppWindow, path: &str, record: bool, then: impl FnOnce(&AppWindow) + Send + 'static) {
+    navigate_with(ui, path, record, then, None);
+}
+
+/// What to do instead of showing the error when a place is not there (any more).
+type NotFound = Box<dyn FnOnce(&AppWindow, RpfError) + Send>;
+
+/// [`navigate_then`], but a place that is not there is left to `not_found` instead of shown as an error: the file
+/// list stays as it is (a favourite that was moved or deleted).
+pub(crate) fn navigate_or(
+    ui: &AppWindow,
+    path: &str,
+    record: bool,
+    then: impl FnOnce(&AppWindow) + Send + 'static,
+    not_found: impl FnOnce(&AppWindow, RpfError) + Send + 'static,
+) {
+    navigate_with(ui, path, record, then, Some(Box::new(not_found)));
+}
+
+/// Whether listing failed because the place is not there: not in its archive, or not on the disk.
+pub(crate) fn is_not_found(e: &RpfError) -> bool {
+    match e {
+        RpfError::NotFound(_) => true,
+        RpfError::Io(e) => e.kind() == std::io::ErrorKind::NotFound,
+        _ => false,
+    }
+}
+
+fn navigate_with(
+    ui: &AppWindow,
+    path: &str,
+    record: bool,
+    then: impl FnOnce(&AppWindow) + Send + 'static,
+    not_found: Option<NotFound>,
+) {
     log::debug!("Open {path:?}");
     if navigate_special(ui, path, record) {
         then(ui);
@@ -116,6 +150,15 @@ pub(crate) fn navigate_then(ui: &AppWindow, path: &str, record: bool, then: impl
             if counter.load(Ordering::Relaxed) != generation {
                 return;
             }
+            let result = match (result, not_found) {
+                (Err(e), Some(not_found)) if is_not_found(&e) => {
+                    ui.set_status(SharedString::new());
+                    not_found(&ui, e);
+                    update_nav_buttons(&ui);
+                    return;
+                }
+                (result, _) => result,
+            };
             if show_listing(&ui, result, &dir, keys, overlay, record) {
                 then(&ui);
             }
