@@ -223,6 +223,12 @@ msgstr "Archivo"
 msgid "Install package (.oiv)…"
 msgstr "Instalar paquete (.oiv)…"
 
+msgid "New archive…"
+msgstr "Nuevo archivo RPF…"
+
+msgid "Pack folder into archive…"
+msgstr "Empaquetar carpeta en un archivo…"
+
 msgid "Open game folder in file manager"
 msgstr "Abrir la carpeta del juego en el explorador de archivos"
 

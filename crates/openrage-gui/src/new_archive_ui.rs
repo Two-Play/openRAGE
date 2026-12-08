@@ -1,0 +1,174 @@
+//! File → New archive… and Pack folder into archive…: an empty RPF archive, or
+//! one packed from a folder. In the GTA V folder it goes into the mods folder
+//! (and can be undone); anywhere else it is written as a standalone file.
+
+use openrage_app::new_archive::{self, Created};
+
+use crate::*;
+
+/// Asks where to save an empty archive, then creates it.
+pub(crate) fn archive_new(ui: &AppWindow) {
+    let game = game_dir();
+    let start = start_dir_now();
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let Some(dest) = save_dialog("New archive", start.as_deref(), "new.rpf") else { return };
+        let name = file_name(&dest);
+        let result = new_archive::create(game.as_deref(), &dest, None, true, &format!("Created archive {name}"));
+        let _ = weak.upgrade_in_event_loop(move |ui| show_created(&ui, result, None));
+    });
+}
+
+/// Asks for a folder and where to save the archive, then packs it (in the background).
+pub(crate) fn archive_pack_folder(ui: &AppWindow) {
+    if with_app(|a| a.busy) {
+        return;
+    }
+    let game = game_dir();
+    let start = start_dir_now();
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let mut pick = rfd::FileDialog::new().set_title("Folder to pack into an archive");
+        if let Some(dir) = &start {
+            pick = pick.set_directory(dir);
+        }
+        let Some(source) = pick.pick_folder() else { return };
+        let dir = source.parent().map(Path::to_path_buf).or(start);
+        let Some(dest) = save_dialog("Save the archive as", dir.as_deref(), &packed_name(&source)) else { return };
+        let name = file_name(&dest);
+        let started = Instant::now();
+        let busy = format!("Packing {} into {name}…", source.display());
+        let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, true, busy));
+        let description = format!("Packed {} into {name}", file_name(&source));
+        let result = new_archive::create(game.as_deref(), &dest, Some(&source), true, &description);
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            set_busy(&ui, false, String::new());
+            show_created(&ui, result, Some(started));
+        });
+    });
+}
+
+/// The save dialog for an archive; `None` when cancelled.
+fn save_dialog(title: &str, dir: Option<&Path>, name: &str) -> Option<PathBuf> {
+    let mut dialog = rfd::FileDialog::new().set_title(title).add_filter("RPF archive", &["rpf"]).set_file_name(name);
+    if let Some(dir) = dir {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.save_file().map(with_rpf_extension)
+}
+
+/// `path` with `.rpf` added when the name has no extension (some dialogs do not add the filter's), unless
+/// that file exists: the dialog only asked about replacing the name as typed.
+pub(crate) fn with_rpf_extension(path: PathBuf) -> PathBuf {
+    if path.extension().is_some() {
+        return path;
+    }
+    let with = path.with_extension("rpf");
+    if with.exists() { path } else { with }
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+}
+
+/// The default name of an archive packed from `folder`: its name with `.rpf`,
+/// unless it already ends in `.rpf`.
+pub(crate) fn packed_name(folder: &Path) -> String {
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if name.is_empty() {
+        "new.rpf".to_owned()
+    } else if name.to_ascii_lowercase().ends_with(".rpf") {
+        name
+    } else {
+        format!("{name}.rpf")
+    }
+}
+
+/// [`start_dir`] for what is listed now.
+fn start_dir_now() -> Option<PathBuf> {
+    let (game, vpath) = with_app(|a| (a.game_dir.clone(), a.listing.as_ref().map(|l| l.vpath.clone())));
+    Some(start_dir(&game?, vpath.as_deref().unwrap_or("")))
+}
+
+/// Where the dialogs start: the real folder of the listed `vpath` (its
+/// counterpart in the mods folder if there is one), or, inside an archive, the
+/// folder holding that archive; the game (or mods) folder for anything else.
+pub(crate) fn start_dir(game_dir: &Path, vpath: &str) -> PathBuf {
+    let mods = rage_mods::mods_dir(game_dir);
+    let overlay = rage_mods::overlay::folder_name(game_dir);
+    let mut segs: Vec<&str> = vpath.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    let in_mods = segs.first().is_some_and(|s| s.eq_ignore_ascii_case(overlay)) && mods.is_some();
+    if in_mods {
+        segs.remove(0);
+    }
+    let dir_in = |root: &Path, rel: &str| vfs::find_case_insensitive(root, rel).filter(|p| p.is_dir());
+    for n in (1..=segs.len()).rev() {
+        let rel = segs[..n].join("/");
+        if let Some(dir) = mods.as_deref().and_then(|m| dir_in(m, &rel)).or_else(|| dir_in(game_dir, &rel)) {
+            return dir;
+        }
+    }
+    match mods {
+        Some(mods) if in_mods => mods,
+        _ => game_dir.to_path_buf(),
+    }
+}
+
+/// The status after creating an archive; one in the mods folder is shown in the list.
+fn show_created(ui: &AppWindow, result: anyhow::Result<Created>, started: Option<Instant>) {
+    let created = match result {
+        Ok(c) => c,
+        Err(e) => {
+            let what = if started.is_some() { "Packing the folder" } else { "Creating the archive" };
+            show_error(ui, format!("{what} failed: {e:#}"));
+            return;
+        }
+    };
+    if let Some(rel) = created.mods_path() {
+        show_in_list(ui, rel);
+    }
+    ui.set_status(created_message(&created, started).into());
+}
+
+/// The status line for a created archive.
+pub(crate) fn created_message(created: &Created, started: Option<Instant>) -> String {
+    let what = match started {
+        Some(_) => format!(
+            "Packed {} file(s) and {} folder(s) into {} ({})",
+            created.files,
+            created.folders,
+            created.path.display(),
+            human_size(created.bytes)
+        ),
+        None => format!("Created {}", created.path.display()),
+    };
+    let mut msg = match created.mods_path() {
+        Some(_) => what,
+        None => format!("{what} — outside the game folder, so it is not shown here"),
+    };
+    if let Some(started) = started {
+        msg.push_str(&format!(" — {:.2}s", started.elapsed().as_secs_f32()));
+    }
+    msg
+}
+
+/// Shows the folder of a new archive in the mods folder (`rel`), with the archive selected.
+fn show_in_list(ui: &AppWindow, rel: &str) {
+    if with_app(|a| a.game_dir.is_none()) {
+        return;
+    }
+    with_app(|a| a.overlay = true);
+    ui.set_mods_available(true);
+    ui.set_mods_overlay(true);
+    rebuild_tree(ui);
+    let folder = browser::parent(rel).unwrap_or_default();
+    navigate_now(ui, &folder, true);
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    if with_app(|a| a.listing.as_ref().is_some_and(|l| l.vpath.eq_ignore_ascii_case(&folder))) {
+        refresh_files(ui, Some(name));
+    }
+    refresh_undo(ui);
+}
+
+#[cfg(test)]
+mod tests;

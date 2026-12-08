@@ -718,6 +718,10 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
         })
     });
     let w = ui.as_weak();
+    ui.on_archive_new(move || with_ui(&w, new_archive_ui::archive_new));
+    let w = ui.as_weak();
+    ui.on_archive_pack_folder(move || with_ui(&w, new_archive_ui::archive_pack_folder));
+    let w = ui.as_weak();
     ui.on_prompt_accepted(move |text| with_ui(&w, |ui| prompt_accepted(ui, text.trim())));
     let w = ui.as_weak();
     ui.on_undo(move || with_ui(&w, start_undo));

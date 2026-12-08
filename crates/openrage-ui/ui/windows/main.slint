@@ -1039,6 +1039,9 @@ export component AppWindow inherits Window {
     callback archive-replace();
     callback archive-rename();
     callback archive-new-folder();
+    // File → New archive… and Pack folder into archive….
+    callback archive-new();
+    callback archive-pack-folder();
     callback archive-delete();
     callback files-dropped(data-transfer);
     // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
@@ -1383,6 +1386,18 @@ export component AppWindow inherits Window {
                 shortcut: @keys(Control + O);
                 enabled: !root.busy;
                 activated => { root.install-oiv(); }
+            }
+            MenuItem {
+                title: @tr("New archive…");
+                icon: @image-url("../icons/menu/archive.svg");
+                enabled: !root.busy;
+                activated => { root.archive-new(); }
+            }
+            MenuItem {
+                title: @tr("Pack folder into archive…");
+                icon: @image-url("../icons/menu/folder.svg");
+                enabled: !root.busy;
+                activated => { root.archive-pack-folder(); }
             }
             MenuItem {
                 title: @tr("Extract…");

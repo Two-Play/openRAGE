@@ -530,6 +530,11 @@ pub(crate) enum Command {
     Mv { from: String, to: String },
     /// Create a folder inside an archive (in the mods folder).
     Mkdir { path: String },
+    /// New archives (RPF7, GTA V): empty, or packed from a folder. In the GTA V game
+    /// folder they go into the mods folder (undo with `openrage undo`); elsewhere
+    /// they are written where asked.
+    #[command(subcommand)]
+    Archive(ArchiveCommand),
     /// OpenIV packages (.oiv): show, install into the mods folder, uninstall.
     #[command(subcommand)]
     Oiv(OivCommand),
@@ -692,6 +697,30 @@ pub(crate) enum AsiCommand {
     Proton {
         #[arg(value_parser = ["on", "off"])]
         state: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ArchiveCommand {
+    /// Create an empty archive.
+    New {
+        /// The new archive (a local path ending in .rpf).
+        file: PathBuf,
+        /// Replace an existing file outside the game folder.
+        #[arg(short, long)]
+        force: bool,
+    },
+    /// Pack a folder into a new archive: subfolders become folders, subfolders
+    /// named `*.rpf` nested archives, files starting with `RSC7` resources.
+    Pack {
+        /// The folder to pack.
+        dir: PathBuf,
+        /// The new archive (default: the folder's name with .rpf, next to it).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        /// Replace an existing file outside the game folder.
+        #[arg(short, long)]
+        force: bool,
     },
 }
 
