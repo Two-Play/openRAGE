@@ -19,4 +19,5 @@ let count = res.u16(0x5000_0028)?;
 
 ## Licence
 
-GPL-3.0-only. See `LICENSE`.
+GPL-3.0-only. See `LICENSE`. The page layout of built resources comes from
+CodeWalker (MIT); see `NOTICE.md`.
