@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use openrage_app::anim::Binding;
 use openrage_app::cutscene::{self, Actor, Cutscene};
+use openrage_app::gta6::water::WaterMap;
 use openrage_app::gta6_world::{self, Lod};
 use openrage_app::models::Look;
 use openrage_app::render::{self, Camera, View};
@@ -103,6 +104,8 @@ struct State {
     stream: Option<Stream>,
     /// What of the map is loaded only when switched on.
     more: Option<More>,
+    /// Where the map has water; with none known, the sea is everywhere.
+    water: Option<Arc<WaterMap>>,
 }
 
 impl State {
@@ -779,6 +782,7 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
         water_timer: slint::Timer::default(),
         stream: None,
         more: None,
+        water: None,
     });
     if let Some(st) = state.borrow_mut().as_mut() {
         st.sync_sound();
@@ -1258,7 +1262,8 @@ fn gpu_frame(
         sea: w.sea,
     });
     let live = moving.then_some(st.number);
-    let around = crate::gpu::Around { lights, sprites: &sprites, outdoors, live, ..Default::default() };
+    let water = st.water.as_ref();
+    let around = crate::gpu::Around { lights, sprites: &sprites, outdoors, water, live, ..Default::default() };
     crate::gpu::render_scene(items, &around, camera, width, height)
 }
 
@@ -1374,7 +1379,7 @@ fn load_map_file(
         })
         .collect();
     let missing = scene.missing.iter().map(|(_, n)| n).sum();
-    Ok(MapLoaded { models, objects: scene.objects, missing, lod: None, around: None, more: None })
+    Ok(MapLoaded { models, objects: scene.objects, missing, lod: None, around: None, more: None, water: None })
 }
 
 /// The whole map of the game, in the background.
@@ -1422,7 +1427,7 @@ fn load_whole(
         };
     let start = start.ok_or_else(|| anyhow::anyhow!("the game's map files place nothing"))?;
     let around = Around::new(field, AROUND);
-    Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more })
+    Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more, water: None })
 }
 
 /// RDR2's map around the camera: as GTA V's, with the objects whose name is not known.
@@ -1455,6 +1460,8 @@ struct MapLoaded {
     around: Option<(Around, [f32; 3])>,
     /// What of that map is loaded only when switched on.
     more: Option<More>,
+    /// Where the map has water.
+    water: Option<Arc<WaterMap>>,
 }
 
 /// What of a map is loaded only when switched on, a row of the menu each.
@@ -1497,7 +1504,12 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
     let models: Vec<(Arc<ModelPreview>, Vec<Mat4>)> =
         models.into_iter().zip(&keys).map(|(p, key)| (p, places.remove(key).unwrap_or_default())).collect();
     let missing = far.len() - keys.len();
-    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None, more: None })
+    // Without it the sea is drawn everywhere, as for the other games.
+    let water = openrage_app::gta6::water::load(game)
+        .inspect_err(|e| log::warn!("Where GTA VI has water is not known: {e:#}"))
+        .ok()
+        .map(Arc::new);
+    Ok(MapLoaded { models, objects, missing, lod: Some((lod, keys)), around: None, more: None, water })
 }
 
 fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
@@ -1584,6 +1596,7 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         water_timer: slint::Timer::default(),
         stream: None,
         more: scene.more,
+        water: scene.water,
     });
     start_streams(win, state, scene.lod.map(|(lod, _)| lod).zip(far), scene.around);
     move_water(win, state);
