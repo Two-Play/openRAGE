@@ -195,3 +195,21 @@ fn texture_coordinates_wrap_around() {
     assert_eq!(image.sample(&rgba, -0.25, 0.0), WHITE);
     assert_eq!(image.sample(&rgba, 0.75, -3.1), WHITE);
 }
+
+#[test]
+fn terrain_in_four_layers_hands_its_layers_to_the_graphics_card() {
+    use rage_formats::drawable::param::{DIFFUSE_TEX, TERRAIN_ATLAS};
+    let atlas = rage_formats::drawable::terrain_atlas_name(["a", "b", "c", "d"]);
+    let samplers = [(DIFFUSE_TEX, "a"), (TERRAIN_ATLAS, atlas.as_str())];
+    let textures = ["a", atlas.as_str()].map(|n| texture(n, 1, 1, &[[9, 9, 9, 0]]));
+    let model = model(vec![quad()], vec![shader(1, &samplers)], textures.into());
+    let materials = Materials::new(&model);
+    assert!(materials.terrain(0, 0) && materials.ground(0, 0));
+    let [base, layers, normal, specular] = materials.pictures(0, 0);
+    assert!(base.is_some() && layers.is_some() && normal.is_none() && specular.is_none());
+    // Its first layer, as the colour where the layers are not mixed: opaque.
+    assert_eq!(base.unwrap().rgba().unwrap(), [9, 9, 9, 255]);
+    // Without the picture of its layers it is drawn as other ground.
+    let model = super::support::model(vec![quad()], vec![shader(1, &samplers)], vec![texture("a", 1, 1, &[WHITE])]);
+    assert!(!Materials::new(&model).terrain(0, 0));
+}

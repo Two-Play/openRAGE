@@ -158,6 +158,6 @@ fn the_files_of_one_drop_from_another_application_are_collected() {
 fn watching_for_drops_from_other_applications_does_nothing_without_winit() {
     install_app(None);
     let ui = headless();
-    watch_os_drops(&ui);
+    crate::os_events::watch(&ui);
     assert!(!ui.get_drop_visible());
 }

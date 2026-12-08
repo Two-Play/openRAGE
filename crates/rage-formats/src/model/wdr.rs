@@ -127,6 +127,8 @@ fn read_indices(res: &Resource, ib: u64, vertex_count: usize) -> Result<Vec<u32>
 /// The vertex declaration at `vb + 0x10`, for vertices of `stride` bytes.
 fn read_layout(res: &Resource, vb: u64, stride: usize) -> Result<VertexLayout, ResourceError> {
     let mut layout = legacy_layout(res, ptr(res, vb + 0x10)?, stride)?;
+    // No terrain in four layers: the second colour mixes nothing.
+    layout.color1 = None;
     // Blend indices are stored as plain bytes.
     if let Some((o, Encoding::Unorm8x4)) = layout.indices {
         layout.indices = Some((o, Encoding::Uint8x4));

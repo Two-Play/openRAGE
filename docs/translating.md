@@ -9,11 +9,11 @@ is the source; the application bundles gettext `.po` catalogs into the executabl
 1. Check for an existing translation issue or pull request so you can coordinate with other
    speakers. For a new language, open a translation issue with its language code and native
    name. Prefer a shared language (`es`) unless regional differences justify separate catalogs.
-2. Open `crates/openrage-gui/i18n/<language>/LC_MESSAGES/openrage-gui.po` in a gettext editor
+2. Open `crates/openrage-ui/i18n/<language>/LC_MESSAGES/openrage-ui.po` in a gettext editor
    such as [Poedit](https://poedit.com/). Change the translated text (`msgstr`), keeping the
    English source (`msgid`) unchanged. For a new language, use Poedit's **Create new
    translation** command with
-   [`openrage-gui.pot`](../crates/openrage-gui/i18n/openrage-gui.pot), select the language, and
+   [`openrage-ui.pot`](../crates/openrage-ui/i18n/openrage-ui.pot), select the language, and
    save the result under the same directory pattern. No Rust changes are required from the
    translator; a maintainer adds the language to the selector.
 3. Translate as much as you can. Leave unknown entries empty. Mark uncertain suggestions as
@@ -75,11 +75,11 @@ and plugin-provided text retain their source language.
 ## Maintainers: updating the template
 
 Keep the checked-in POT synchronized when changing `@tr(...)` strings. Install the
-`slint-tr-extractor` version matching the project's Slint dependency (currently 1.18.1):
+`slint-tr-extractor` version matching the project's Slint dependency (currently 1.19.1):
 
 ```sh
-cargo install slint-tr-extractor --version 1.18.1 --locked
-slint-tr-extractor --no-default-translation-context crates/openrage-gui/ui/app.slint -o crates/openrage-gui/i18n/openrage-gui.pot
+cargo install slint-tr-extractor --version 1.19.1 --locked
+slint-tr-extractor --no-default-translation-context crates/openrage-ui/ui/*.slint crates/openrage-ui/ui/windows/*.slint -o crates/openrage-ui/i18n/openrage-ui.pot
 ```
 
 Slint's implicit component context is disabled, so repeated English labels share a
@@ -87,7 +87,7 @@ translation. Keep extractor changes limited to the intended source updates. Upda
 existing catalog from the new POT with GNU gettext, for example:
 
 ```sh
-msgmerge --update --previous --backup=none crates/openrage-gui/i18n/de/LC_MESSAGES/openrage-gui.po crates/openrage-gui/i18n/openrage-gui.pot
+msgmerge --update --previous --backup=none crates/openrage-ui/i18n/de/LC_MESSAGES/openrage-ui.po crates/openrage-ui/i18n/openrage-ui.pot
 python3 dev/check-translations.py
 ```
 
@@ -95,8 +95,8 @@ Run `msgmerge` for every language; review fuzzy entries before treating them as 
 CI fails if the POT's source strings differ from the current Slint source. Before publishing
 an added language, review its useful coverage and its wording; append its language code to
 `LANGUAGES` in `crates/openrage-gui/src/i18n.rs`, append its native name to the settings
-selector in `ui/app.slint` in the same order, and extend the locale/switching tests. Preserve
-existing selector indices. The catalogs currently include German (`de`) and neutral Spanish
+selector in `crates/openrage-ui/ui/windows/settings.slint` in the same order, and extend
+the locale/switching tests. Preserve existing selector indices. The catalogs currently include German (`de`) and neutral Spanish
 (`es`); English (`en`) uses the source strings.
 
 ## If the translation community grows
@@ -106,8 +106,8 @@ A future Weblate component can use:
 
 - Source branch: `develop`.
 - File format: bilingual GNU gettext PO.
-- File mask: `crates/openrage-gui/i18n/*/LC_MESSAGES/openrage-gui.po`.
-- Template for new translations: `crates/openrage-gui/i18n/openrage-gui.pot`.
+- File mask: `crates/openrage-ui/i18n/*/LC_MESSAGES/openrage-ui.po`.
+- Template for new translations: `crates/openrage-ui/i18n/openrage-ui.pot`.
 - English as the source language; PO catalogs remain the source of truth in Git.
 - Translation submissions as pull requests, with CI and human review before merging.
 

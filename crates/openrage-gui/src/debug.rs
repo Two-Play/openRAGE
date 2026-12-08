@@ -560,8 +560,12 @@ pub(crate) fn debug_launcher(win: &LauncherWindow) {
             // As a click does: the window shows that it is opening the game.
             // A number, or part of the game's name ("Enhanced"): the list's order is not always the same.
             let games = win.get_games();
-            let by_name = (0..slint::Model::row_count(&games))
-                .find(|&k| slint::Model::row_data(&games, k).is_some_and(|g| g.name.contains(i.as_str())));
+            // The name itself first: "GTA V" is part of "GTA VI" and of "GTA V Enhanced".
+            let named = |same: &dyn Fn(&str) -> bool| {
+                (0..slint::Model::row_count(&games))
+                    .find(|&k| slint::Model::row_data(&games, k).is_some_and(|g| same(g.name.as_str())))
+            };
+            let by_name = named(&|n| n == i.as_str()).or_else(|| named(&|n| n.contains(i.as_str())));
             let i: i32 = i.parse().unwrap_or_else(|_| by_name.unwrap_or(0) as i32);
             let name = slint::Model::row_data(&win.get_games(), i.max(0) as usize).map(|g| g.name).unwrap_or_default();
             win.set_loading(format!("Opening {name}…").into());

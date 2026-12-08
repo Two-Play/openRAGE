@@ -294,6 +294,9 @@ impl Host {
         };
         let mut store = Store::new(&self.engine, ctx);
         store.limiter(|c| &mut c.limits);
+        // What a plugin hands back in one call (an export's files) may be as
+        // large as its memory; wasmtime's default stops at 128 MiB.
+        store.set_hostcall_fuel(self.limits.memory);
         let ticks = (self.limits.time.as_millis() / TICK.as_millis()).max(1) as u64;
         store.set_epoch_deadline(ticks);
         store.epoch_deadline_trap();

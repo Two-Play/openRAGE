@@ -1,0 +1,344 @@
+// The TextureWindow and what only it uses.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, CheckBox, LineEdit, ComboBox, ListView, Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { CopyText, IconButton, Spinner } from "../widgets.slint";
+
+// A texture of a dictionary in the texture window.
+export struct TextureRow {
+    // The texture's place in the dictionary.
+    index: int,
+    name: string,
+    // "64 × 64, DXT1, 7 mip maps".
+    info: string,
+    // A small picture for the grid view.
+    thumb: image,
+    has-thumb: bool,
+}
+
+// A texture dictionary in a window of its own: its textures listed on the left, the picked one large on the right.
+export component TextureWindow inherits Window {
+    title: root.heading + @tr(" — Textures — OpenRAGE");
+    icon: @image-url("../logo.svg");
+    preferred-width: 1040px;
+    preferred-height: 640px;
+    min-width: 560px;
+    min-height: 320px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <string> heading;
+    // The textures the search lets through, and how many the dictionary has.
+    in property <[TextureRow]> rows;
+    in property <int> total;
+    in-out property <string> query;
+    // The picked row (-1: none).
+    in-out property <int> picked: -1;
+    in property <string> name;
+    in property <string> details;
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <int> picture-width;
+    in property <int> picture-height;
+    // Why the picked texture shows no picture.
+    in property <string> picture-note;
+    in property <image> checker;
+    in-out property <bool> original-size;
+    in-out property <bool> alpha-background;
+    in-out property <bool> grid;
+    // 0 DDS, 1 PNG.
+    in-out property <int> export-format;
+    in property <bool> loading;
+    in property <string> error;
+    in property <string> status;
+    callback query-edited(string);
+    callback pick(int);
+    callback export-all();
+    callback export-selected();
+    callback show-in-list();
+    callback close-window();
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    function step(delta: int) {
+        if root.rows.length > 0 {
+            root.pick(max(0, min(root.rows.length - 1, root.picked + delta)));
+        }
+    }
+
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.UpArrow || e.text == Key.LeftArrow {
+                root.step(-1);
+            } else if e.text == Key.DownArrow || e.text == Key.RightArrow {
+                root.step(1);
+            } else if e.text == Key.Escape {
+                root.close-window();
+            } else {
+                return reject;
+            }
+            return accept;
+        }
+        VerticalLayout {
+            Rectangle {
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    padding-left: Theme.space-m;
+                    spacing: Theme.space-m;
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.loading ? @tr("Reading {}…", root.heading) : root.total == 1 ? @tr("1 texture") : @tr("{} textures", root.total);
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
+                    CheckBox {
+                        text: @tr("Original size");
+                        checked <=> root.original-size;
+                    }
+                    CheckBox {
+                        text: @tr("Alpha background");
+                        checked <=> root.alpha-background;
+                    }
+                    Text {
+                        vertical-alignment: center;
+                        text: @tr("View:");
+                        color: Theme.text-muted;
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("../icons/view-list.svg");
+                        label: @tr("One texture, large");
+                        active: !root.grid;
+                        clicked => { root.grid = false; }
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("../icons/view-grid.svg");
+                        label: @tr("All textures side by side");
+                        active: root.grid;
+                        clicked => { root.grid = true; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                padding: Theme.space-s;
+                spacing: Theme.space-s;
+                VerticalLayout {
+                    width: 270px;
+                    spacing: Theme.space-s;
+                    LineEdit {
+                        text <=> root.query;
+                        placeholder-text: @tr("Search textures");
+                        accessible-label: @tr("Search textures");
+                        edited(text) => { root.query-edited(text); }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        border-radius: Theme.radius-s;
+                        clip: true;
+                        ListView {
+                            for r[i] in root.rows: Rectangle {
+                                height: Theme.row-height * 1.7;
+                                background: i == root.picked ? Theme.accent-subtle : row-area.has-hover ? Theme.hover : transparent;
+                                accessible-role: list-item;
+                                accessible-label: r.name + ", " + r.info;
+                                accessible-item-selected: i == root.picked;
+                                row-area := TouchArea {
+                                    clicked => { root.pick(i); }
+                                    double-clicked => {
+                                        root.pick(i);
+                                        root.grid = false;
+                                    }
+                                }
+                                VerticalLayout {
+                                    padding-left: Theme.space-s;
+                                    padding-right: Theme.space-s;
+                                    alignment: center;
+                                    Text {
+                                        text: r.name;
+                                        overflow: elide;
+                                        color: i == root.picked ? Theme.accent : Theme.text;
+                                    }
+                                    Text {
+                                        text: r.info;
+                                        overflow: elide;
+                                        font-size: Theme.font-small;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                            }
+                        }
+                        if root.rows.length == 0 && !root.loading: Text {
+                            x: Theme.space-s;
+                            width: parent.width - 2 * Theme.space-s;
+                            text: root.error != "" ? "" : root.query != "" ? @tr("No texture matches the search.") : @tr("No textures.");
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: Theme.space-xs;
+                    if !root.grid: CopyText {
+                        text: root.name;
+                        font-size: Theme.font-heading;
+                        color: Theme.text;
+                    }
+                    if !root.grid: CopyText {
+                        text: root.details;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                    }
+                    stage := Rectangle {
+                        vertical-stretch: 1;
+                        border-radius: Theme.radius-s;
+                        clip: true;
+                        background: @linear-gradient(180deg, Theme.dark ? #4a5563 : #8a97a8 0%, Theme.dark ? #1c2027 : #3b424c 100%);
+                        if root.alpha-background: Image {
+                            width: 100%;
+                            height: 100%;
+                            source: root.checker;
+                            horizontal-tiling: repeat;
+                            vertical-tiling: repeat;
+                            image-rendering: pixelated;
+                        }
+                        // The picked texture, fitted into the stage or at its own size.
+                        if !root.grid && root.has-picture: Flickable {
+                            property <length> natural-w: root.picture-width * 1px;
+                            property <length> natural-h: root.picture-height * 1px;
+                            property <float> fit: min(self.width / max(1px, self.natural-w), self.height / max(1px, self.natural-h));
+                            property <length> shown-w: root.original-size ? self.natural-w : self.natural-w * self.fit;
+                            property <length> shown-h: root.original-size ? self.natural-h : self.natural-h * self.fit;
+                            content-width: max(self.width, self.shown-w);
+                            content-height: max(self.height, self.shown-h);
+                            Image {
+                                x: (parent.content-width - self.width) / 2;
+                                y: (parent.content-height - self.height) / 2;
+                                width: parent.shown-w;
+                                height: parent.shown-h;
+                                source: root.picture;
+                                image-fit: fill;
+                                image-rendering: parent.shown-w > parent.natural-w ? pixelated : smooth;
+                                accessible-role: image;
+                                accessible-label: root.name;
+                            }
+                        }
+                        // Every texture the search lets through, side by side.
+                        if root.grid: Flickable {
+                            property <length> cell: 132px;
+                            property <int> columns: max(1, floor((self.width - 8px) / self.cell));
+                            content-height: ceil(root.rows.length / self.columns) * self.cell + 8px;
+                            for r[i] in root.rows: Rectangle {
+                                x: 4px + mod(i, parent.columns) * parent.cell;
+                                y: 4px + floor(i / parent.columns) * parent.cell;
+                                width: parent.cell - 4px;
+                                height: parent.cell - 4px;
+                                border-radius: Theme.radius-s;
+                                border-width: i == root.picked ? 2px : 0px;
+                                border-color: Theme.accent;
+                                background: tile-area.has-hover ? #ffffff20 : transparent;
+                                accessible-role: list-item;
+                                accessible-label: r.name + ", " + r.info;
+                                accessible-item-selected: i == root.picked;
+                                if r.has-thumb: Image {
+                                    x: (parent.width - self.width) / 2;
+                                    y: 6px;
+                                    width: parent.width - 16px;
+                                    height: parent.height - 30px;
+                                    source: r.thumb;
+                                    image-fit: contain;
+                                }
+                                Text {
+                                    x: 4px;
+                                    y: parent.height - 22px;
+                                    width: parent.width - 8px;
+                                    height: 18px;
+                                    text: r.name;
+                                    overflow: elide;
+                                    horizontal-alignment: center;
+                                    font-size: Theme.font-small;
+                                    color: white;
+                                }
+                                tile-area := TouchArea {
+                                    clicked => { root.pick(i); }
+                                    double-clicked => {
+                                        root.pick(i);
+                                        root.grid = false;
+                                    }
+                                }
+                            }
+                        }
+                        if root.loading: Spinner {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 40px;
+                            height: 40px;
+                            indeterminate: true;
+                        }
+                        if !root.loading && (root.error != "" || (!root.grid && !root.has-picture && root.picture-note != "")): Text {
+                            x: Theme.space-l;
+                            width: parent.width - 2 * Theme.space-l;
+                            text: root.error != "" ? root.error : root.picture-note;
+                            color: white;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            accessible-role: text;
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    padding-left: Theme.space-m;
+                    spacing: Theme.space-s;
+                    Button {
+                        text: @tr("Export all textures");
+                        enabled: root.total > 0;
+                        clicked => { root.export-all(); }
+                    }
+                    Button {
+                        text: @tr("Export selected");
+                        enabled: root.picked >= 0;
+                        clicked => { root.export-selected(); }
+                    }
+                    ComboBox {
+                        width: 110px;
+                        model: [@tr("as DDS"), @tr("as PNG")];
+                        current-index <=> root.export-format;
+                    }
+                    CopyText {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.status;
+                        color: Theme.text-muted;
+                    }
+                    Button {
+                        text: @tr("Show in the file list");
+                        enabled: root.error == "";
+                        clicked => { root.show-in-list(); }
+                    }
+                    Button {
+                        text: @tr("Close");
+                        clicked => { root.close-window(); }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -30,19 +30,19 @@ class TranslationChecks(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.original = checker.ROOT, checker.GUI
+        self.original = checker.ROOT, checker.UI
         self.addCleanup(self.restore_paths)
         checker.ROOT = Path(self.temp.name)
-        checker.GUI = checker.ROOT / "crates/openrage-gui"
-        (checker.GUI / "ui").mkdir(parents=True)
-        (checker.GUI / "ui/app.slint").write_text('@tr("Hello, {}")\n@tr("Close")\n')
-        self.template = checker.GUI / "i18n/openrage-gui.pot"
-        self.catalog = checker.GUI / "i18n/es/LC_MESSAGES/openrage-gui.po"
+        checker.UI = checker.ROOT / "crates/openrage-ui"
+        (checker.UI / "ui").mkdir(parents=True)
+        (checker.UI / "ui/app.slint").write_text('@tr("Hello, {}")\n@tr("Close")\n')
+        self.template = checker.UI / "i18n/openrage-ui.pot"
+        self.catalog = checker.UI / "i18n/es/LC_MESSAGES/openrage-ui.po"
         self.catalog.parent.mkdir(parents=True)
         self.template.write_text(HEADER + 'msgid "Hello, {}"\nmsgstr ""\n\nmsgid "Close"\nmsgstr ""\n')
 
     def restore_paths(self):
-        checker.ROOT, checker.GUI = self.original
+        checker.ROOT, checker.UI = self.original
 
     def check(self, body, require_complete=False):
         self.catalog.write_text(HEADER + body)
@@ -70,7 +70,7 @@ class TranslationChecks(unittest.TestCase):
         self.assertEqual(self.check(body, require_complete=True), 0)
 
     def test_source_changes_require_a_new_template(self):
-        (checker.GUI / "ui/app.slint").write_text('@tr("A new action")\n')
+        (checker.UI / "ui/app.slint").write_text('@tr("A new action")\n')
         with self.assertRaisesRegex(ValueError, "out of date"):
             self.check('msgid "Close"\nmsgstr "Cerrar"\n')
 

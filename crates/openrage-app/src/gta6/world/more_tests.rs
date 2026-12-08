@@ -322,3 +322,24 @@ fn a_node_with_none_above_it_shows_from_everywhere_unless_of_the_nearest_level()
     assert_eq!((cut.wanted, cut.near), (vec![10], 0), "wanted, but only seen from afar");
     assert_eq!(cut_of(&lod, 4000.0, &[], &[], &none).near, 1);
 }
+
+#[test]
+fn only_detail_or_only_stand_ins_can_be_shown() {
+    // A stand-in (model 10) for two close objects (5 loaded, 6 not yet), and one with none above it (7).
+    let lod = lod(vec![node((1, 0), None, 1, 10)], &[5, 6, 7, 10]);
+    let close =
+        Close { objects: vec![(Some(0), object(5, 10.0)), (Some(0), object(6, 20.0)), (None, object(7, 30.0))] };
+    let cut = |levels| {
+        let loaded = |m| [5, 7, 10].contains(&m);
+        let mut drawn: Vec<u32> = lod
+            .cut_as(levels, &[0.0; 3], 1.0, (&loaded, &|_| false), std::iter::once(&close))
+            .draw
+            .into_keys()
+            .collect();
+        drawn.sort_unstable();
+        drawn
+    };
+    assert_eq!(cut(Levels::Auto), [7, 10], "the stand-in until all it stands for is loaded");
+    assert_eq!(cut(Levels::Detail), [5, 7], "what is loaded, without the stand-in");
+    assert_eq!(cut(Levels::StandIns), [10]);
+}

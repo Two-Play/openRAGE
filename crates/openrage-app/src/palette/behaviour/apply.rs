@@ -142,3 +142,24 @@ fn a_tint_palette_colours_by_column_and_the_grey_lies_over_it() {
     assert_eq!(baked[0].name, "shade+thing_pal#1");
     assert_eq!(baked[0].data, [1, 255, 1, 255]);
 }
+
+#[test]
+fn rdr2_mud_decals_are_coloured_from_their_tint_palette_and_still_fade() {
+    let mut decal = shader(&[(param::DIFFUSE_TEX, "ruts"), (param::TINT_PALETTE_TEX, "mud_pal")]);
+    decal.name_hash = 0xe0b4_c573;
+    assert!(matches!(kind(&decal, false), Some(Kind::Tint { palette }) if palette == "mud_pal"));
+    let mut mesh = mesh_with_slots(&[1]);
+    mesh.colors.iter_mut().for_each(|c| c[3] = 0.25);
+    // Mid grey gives (about) the palette's colour at the slot's column.
+    let textures = vec![
+        texture("ruts", 1, 1, vec![128, 128, 128, 200]),
+        texture("mud_pal", 2, 1, vec![0, 0, 0, 255, 90, 60, 30, 255]),
+    ];
+    let mut drawables = vec![("road".to_owned(), drawable(vec![mesh], vec![decal], textures))];
+    let mut external = Vec::new();
+    apply(&Variations::new(), "road", &mut drawables, &mut external);
+    let d = &drawables[0].1;
+    assert_eq!(d.shaders[0].sampler(param::DIFFUSE_TEX), Some("ruts+mud_pal#1"));
+    assert_eq!(external[0].1.textures[0].data, [91, 61, 31, 200]);
+    assert!(d.meshes[0].colors.iter().all(|c| *c == [1.0, 1.0, 1.0, 0.25]), "no colour, the same fade");
+}

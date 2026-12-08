@@ -1,8 +1,7 @@
 //! OpenRAGE graphical explorer.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
-// Slint's generated code allows `unsafe` for itself; our own code may not use it.
-#![deny(unsafe_code)]
+#![forbid(unsafe_code)]
 
 mod about;
 mod accent;
@@ -39,6 +38,7 @@ mod mods_ui;
 mod names_ui;
 mod navigate;
 mod openformats_ui;
+mod os_events;
 mod player;
 mod plugins;
 mod plugins_ui;
@@ -108,7 +108,8 @@ use tools_ui::*;
 use util::*;
 use video_ui::start_video_preview;
 
-slint::include_modules!();
+// The windows, compiled in a crate of their own.
+pub(crate) use openrage_ui::*;
 
 /// UI-thread state. Lives in a thread-local so that closures posted back from
 /// worker threads (which must be `Send`) can reach it.
@@ -222,7 +223,7 @@ fn run() -> anyhow::Result<()> {
 
     apply_settings(&ui);
     wire_callbacks(&ui);
-    drop_ui::watch_os_drops(&ui);
+    os_events::watch(&ui);
 
     let progress_timer = start_progress_timer(&ui);
     refresh_games(&ui);

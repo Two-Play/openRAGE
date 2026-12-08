@@ -7,12 +7,23 @@ from collections import Counter
 import os
 from pathlib import Path
 import re
-import subprocess
+import shutil
+# Only a resolved gettext executable is run, with an argument list and no shell.
+import subprocess  # nosec B404
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-GUI = ROOT / "crates/openrage-gui"
+UI = ROOT / "crates/openrage-ui"
 STRING = r'"(?:\\.|[^"\\])*"'
+
+
+def store_entry(result, entry, path):
+    key = entry.get("msgid")
+    if not key:
+        return
+    if key in result:
+        raise ValueError(f"{path}: duplicate {key!r}")
+    result[key] = entry
 
 
 def entries(path):
@@ -27,11 +38,7 @@ def entries(path):
                 entry["fuzzy"] = True
             continue
         if not line:
-            if entry.get("msgid"):
-                key = entry["msgid"]
-                if key in result:
-                    raise ValueError(f"{path}: duplicate {key!r}")
-                result[key] = entry
+            store_entry(result, entry, path)
             entry, field = {}, None
             continue
         if line.startswith(("msgid ", "msgstr ")):
@@ -44,34 +51,51 @@ def entries(path):
     return result
 
 
-def check(require_complete=False):
+def source_strings():
     sources = set()
-    for path in (GUI / "ui").rglob("*.slint"):
+    for path in (UI / "ui").rglob("*.slint"):
         sources.update(ast.literal_eval(m) for m in re.findall(r'@tr\s*\(\s*(' + STRING + ')', path.read_text()))
-    template = entries(GUI / "i18n/openrage-gui.pot")
+    return sources
+
+
+def catalog_errors(catalog, sources, require_complete):
+    errors, missing = [], []
+    for key in sorted(sources):
+        entry = catalog.get(key, {})
+        translated = entry.get("msgstr")
+        if not translated or entry.get("fuzzy"):
+            missing.append(key)
+        elif Counter(re.findall(r'\{[^{}]*\}', key)) != Counter(re.findall(r'\{[^{}]*\}', translated)):
+            errors.append(f"placeholders differ: {key!r} -> {translated!r}")
+    if require_complete:
+        errors.extend(f"missing or needs review: {key!r}" for key in missing)
+    return errors, missing
+
+
+def check_catalog(path, sources, require_complete, msgfmt):
+    # Catalog paths are data arguments to a fixed tool, never shell commands.
+    subprocess.run([msgfmt, "--check", "--check-format", "-o", os.devnull, str(path)], check=True)  # nosec B603
+    errors, missing = catalog_errors(entries(path), sources, require_complete)
+    for error in errors:
+        print(f"{path.relative_to(ROOT)}: {error}", file=sys.stderr)
+    print(f"{path.parent.parent.name}: {len(sources) - len(missing)}/{len(sources)} interface strings translated")
+    return bool(errors)
+
+
+def check(require_complete=False):
+    msgfmt = shutil.which("msgfmt")
+    if not msgfmt:
+        raise ValueError("GNU gettext's msgfmt is required; install gettext and retry")
+    sources = source_strings()
+    template = entries(UI / "i18n/openrage-ui.pot")
     if sources != template.keys():
-        raise ValueError("Translation template is out of date; regenerate i18n/openrage-gui.pot (see docs/translating.md)")
-    failed = False
-    catalogs = sorted((GUI / "i18n").glob("*/LC_MESSAGES/openrage-gui.po"))
+        raise ValueError("Translation template is out of date; regenerate i18n/openrage-ui.pot (see docs/translating.md)")
+    catalogs = sorted((UI / "i18n").glob("*/LC_MESSAGES/openrage-ui.po"))
     if not catalogs:
         raise ValueError("No translation catalogs found")
+    failed = False
     for path in catalogs:
-        subprocess.run(["msgfmt", "--check", "--check-format", "-o", os.devnull, str(path)], check=True)
-        catalog = entries(path)
-        errors, missing = [], []
-        for key in sorted(sources):
-            entry = catalog.get(key, {})
-            translated = entry.get("msgstr")
-            if not translated or entry.get("fuzzy"):
-                missing.append(key)
-            elif Counter(re.findall(r'\{[^{}]*\}', key)) != Counter(re.findall(r'\{[^{}]*\}', translated)):
-                errors.append(f"placeholders differ: {key!r} -> {translated!r}")
-        if require_complete:
-            errors.extend(f"missing or needs review: {key!r}" for key in missing)
-        for error in errors:
-            print(f"{path.relative_to(ROOT)}: {error}", file=sys.stderr)
-        print(f"{path.parent.parent.name}: {len(sources) - len(missing)}/{len(sources)} interface strings translated")
-        failed |= bool(errors)
+        failed |= check_catalog(path, sources, require_complete, msgfmt)
     return int(failed)
 
 

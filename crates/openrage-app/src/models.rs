@@ -137,6 +137,26 @@ impl LoadedModel {
         model
     }
 
+    /// One drawable of a drawable dictionary (`.ydd`), by the hash of its
+    /// name, as a model of its own with the dictionary's textures.
+    pub fn member(&self, hash: u32) -> Option<LoadedModel> {
+        let suffix = format!("#{hash:08x}");
+        let (name, drawable) = self.drawables.iter().find(|(n, _)| n.ends_with(&suffix))?;
+        let mut model = LoadedModel {
+            drawables: vec![(name.clone(), drawable.clone())],
+            parts: vec![whole_part(name)],
+            external: self.external.clone(),
+            materials: Vec::new(),
+            shared: self.shared.clone(),
+            shader_material: Vec::new(),
+            skeleton: None,
+            expressions: Vec::new(),
+            ped: None,
+        };
+        model.collect_materials();
+        Some(model)
+    }
+
     /// Finds a texture by name: embedded in the drawable first, then next to the model.
     pub fn texture<'a>(&'a self, drawable: &'a Drawable, name: &str) -> Option<&'a Texture> {
         let find = |d: &'a TextureDictionary| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name));

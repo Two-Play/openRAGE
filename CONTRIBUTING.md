@@ -36,7 +36,7 @@ OpenRAGE has three licences, depending on the part of the project:
 |---|---|
 | Everything not listed below | GPL-3.0-only |
 | `crates/rage-tfit2` | AGPL-3.0-only |
-| Plugin interface and SDK (`crates/openrage-plugins/wit`, `plugins/`) | MIT OR Apache-2.0 |
+| Plugin interface and test plugin (`crates/openrage-plugins/wit`, `plugins/`); the SDK and example plugins are in [openRAGE-org/openrage-plugins](https://github.com/openRAGE-org/openrage-plugins) | MIT OR Apache-2.0 |
 
 **Your contribution is licensed under the licence of the files you change** ("inbound = outbound"). You keep your copyright; there is no contributor licence agreement (CLA).
 

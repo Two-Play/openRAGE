@@ -160,8 +160,19 @@ enum Kind {
     Tint { palette: String },
 }
 
+/// The parameter of a palette shader's shade: `lyr0DiffuseTex`, or the
+/// colour texture of a decal (RDR2's mud and wheel tracks, grey, coloured
+/// from `TintPaletteTex` like props).
+fn shade_param(shader: &Shader) -> u32 {
+    if rage_formats::shaders::is_decal(shader.name_hash) && shader.sampler(param::LYR0_DIFFUSE_TEX).is_none() {
+        param::DIFFUSE_TEX
+    } else {
+        param::LYR0_DIFFUSE_TEX
+    }
+}
+
 fn kind(shader: &Shader, vehicle: bool) -> Option<Kind> {
-    shader.sampler(param::LYR0_DIFFUSE_TEX)?;
+    shader.sampler(shade_param(shader))?;
     if vehicle && let Some(p) = shader.sampler(param::VEH_TINT_PALETTE_TEX) {
         return Some(Kind::Vehicle { palette: p.to_owned() });
     }
@@ -254,8 +265,13 @@ pub fn apply(
             };
             if let Some(i) = index {
                 mesh.shader = i;
-                // The vertex colour held the slot, not a colour.
-                mesh.colors.clear();
+                // The vertex colour held the slot, not a colour; a decal
+                // fades by its alpha.
+                if d.shaders.get(usize::from(i)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash)) {
+                    mesh.colors.iter_mut().for_each(|c| *c = [1.0, 1.0, 1.0, c[3]]);
+                } else {
+                    mesh.colors.clear();
+                }
             }
         }
         d.meshes = meshes.into_iter().map(|(m, _)| m).collect();
@@ -300,7 +316,8 @@ fn bake_shader(
     baked: &mut Vec<Texture>,
 ) -> Option<u16> {
     let kind = kinds.get(shader as usize)?.as_ref()?;
-    let shade_name = d.shaders.get(shader as usize)?.sampler(param::LYR0_DIFFUSE_TEX)?.to_owned();
+    let source = d.shaders.get(shader as usize)?;
+    let shade_name = source.sampler(shade_param(source))?.to_owned();
     let (palette_name, new_name) = baked_name(kind, &shade_name, slot, vehicle_slots)?;
     let bake = Bake { kind, slot, vehicle_slots, shade_name: &shade_name, palette_name: &palette_name };
     ensure_baked(baked, d.textures.as_ref(), external, &bake, &new_name)?;
@@ -330,12 +347,13 @@ fn baked_name(
 /// one, else a new copy of shader `shader` with it.
 fn shader_using(d: &mut Drawable, shader: u16, new_name: String) -> Option<u16> {
     // Slots with the same colours share one copy.
-    if let Some(i) = d.shaders.iter().position(|s| s.sampler(param::LYR0_DIFFUSE_TEX) == Some(new_name.as_str())) {
+    if let Some(i) = d.shaders.iter().position(|s| s.sampler(shade_param(s)) == Some(new_name.as_str())) {
         return u16::try_from(i).ok();
     }
     let mut copy = d.shaders.get(shader as usize)?.clone();
+    let shade = shade_param(&copy);
     for (h, t) in copy.samplers.iter_mut() {
-        if *h == param::LYR0_DIFFUSE_TEX {
+        if *h == shade {
             *t = new_name.clone();
         }
     }

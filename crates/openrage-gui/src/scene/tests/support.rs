@@ -89,6 +89,7 @@ pub(super) fn state(dict: ClipDictionary, actors: Vec<SceneActor>) -> State {
         view: View::default(),
         bounds: ([-1.0; 3], [1.0; 3]),
         surroundings: Vec::new(),
+        lasting: Vec::new(),
         show_surroundings: true,
         surroundings_pending: false,
         object_shown: Vec::new(),

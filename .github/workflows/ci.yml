@@ -96,8 +96,9 @@ jobs:
         if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo clippy --manifest-path plugins/Cargo.toml --target wasm32-wasip2 --all-targets -- -D warnings
         if: env.CODE == 'true' && runner.os == 'Linux'
-      # The plugin SDK and examples (native unit tests); the host tests in
-      # `cargo test` build them for wasm32-wasip2 and run them.
+      # The test plugin (plugins/tests/probe); the host tests in `cargo test`
+      # build it for wasm32-wasip2 and run it. The SDK and the example plugins
+      # are checked in openRAGE-org/openrage-plugins.
       - run: cargo test --manifest-path plugins/Cargo.toml
         if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo test

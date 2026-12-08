@@ -114,9 +114,11 @@ fn file_types_need_known_categories_and_plain_extensions() {
     assert!(error(&ft("extensions = []\nname = \"Thing\"")).contains("extensions is empty"));
     assert!(error(&ft("extensions = [\"*\"]\nname = \"Thing\"")).contains("give it without the dot"));
     assert!(error(&ft("extensions = [\".xyz\"]\nname = \"Thing\"")).contains("give it without the dot"));
+    assert!(error(&ft("extensions = [\"#\"]\nname = \"Thing\"")).contains("give it without the dot"));
+    assert!(error(&ft("extensions = [\"a#b\"]\nname = \"Thing\"")).contains("give it without the dot"));
     assert!(error(&ft("extensions = [\"\"]\nname = \"Thing\"")).contains("give it without the dot"));
     assert!(error(&ft("extensions = [\"a b\"]\nname = \"Thing\"")).contains("give it without the dot"));
-    let m = parse(&ft("extensions = [\"x_1\", \"Y2\"]\nname = \"Thing\"")).unwrap();
+    let m = parse(&ft("extensions = [\"x_1\", \"Y2\", \"#script\"]\nname = \"Thing\"")).unwrap();
     assert_eq!(m.file_types[0].category, "file");
     for category in CATEGORIES {
         assert!(parse(&ft(&format!("extensions = [\"x\"]\nname = \"T\"\ncategory = \"{category}\""))).is_ok());
