@@ -4,8 +4,8 @@ name: Release
 # and Flatpak), Windows (.zip) and macOS (Apple silicon, .tar.gz; preview) and
 # publishes a GitHub release with them and their SHA-256 checksums.
 # "Run workflow" (manual) builds the same archives without publishing, to
-# try a release first. Tests are not repeated here: CI runs them on every
-# change to main, which is where release tags are cut from.
+# try a release first. Tests are not repeated here: release tags are cut from
+# main, which only takes develop commits and hotfixes that CI has tested.
 on:
   push:
     tags: ["v*"]
