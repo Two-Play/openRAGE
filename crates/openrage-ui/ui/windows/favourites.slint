@@ -44,6 +44,9 @@ export component FavouritesWindow inherits Window {
     callback folder-remove(string, bool);
     // Folds a folder away or shows what is in it again.
     callback folder-toggled(string);
+    // How many favourites were found missing; removes them.
+    in property <int> missing-count;
+    callback remove-missing();
     callback close-window();
 
     function apply() {
@@ -79,7 +82,8 @@ export component FavouritesWindow inherits Window {
                     property <bool> is-picked: n.index >= 0 ? n.index == root.favourite-picked : n.group == root.folder-picked;
                     background: self.is-picked ? Theme.accent-subtle : fav-area.has-hover ? Theme.hover : transparent;
                     accessible-role: list-item;
-                    accessible-label: n.index < 0 ? @tr("Folder {}, {} favourites", n.group, n.count) : n.title + ", " + n.path;
+                    accessible-label: n.index < 0 ? @tr("Folder {}, {} favourites", n.group, n.count)
+                        : n.missing ? @tr("{}, not found: {}", n.title, n.path) : n.title + ", " + n.path;
                     accessible-item-selected: self.is-picked;
                     accessible-expandable: n.index < 0;
                     accessible-expanded: n.index < 0 && !n.folded;
@@ -122,8 +126,8 @@ export component FavouritesWindow inherits Window {
                             y: (parent.height - self.height) / 2;
                             width: 16px;
                             height: 16px;
-                            source: n.index < 0 ? @image-url("../icons/menu/folder.svg") : @image-url("../icons/menu/star.svg");
-                            colorize: Theme.text-muted;
+                            source: n.index < 0 ? @image-url("../icons/menu/folder.svg") : n.missing ? @image-url("../icons/menu/warning.svg") : @image-url("../icons/menu/star.svg");
+                            colorize: n.missing ? Theme.warning : Theme.text-muted;
                         }
                         Text {
                             width: max(120px, 230px - n.depth * 18px);
@@ -135,10 +139,11 @@ export component FavouritesWindow inherits Window {
                         }
                         Text {
                             horizontal-stretch: 1;
-                            text: n.index < 0 ? (n.count == 1 ? @tr("1 favourite") : @tr("{} favourites", n.count)) : n.path;
+                            text: n.index < 0 ? (n.count == 1 ? @tr("1 favourite") : @tr("{} favourites", n.count))
+                                : n.missing ? @tr("Not found: {}", n.path) : n.path;
                             vertical-alignment: center;
                             overflow: elide;
-                            color: Theme.text-muted;
+                            color: n.missing ? Theme.warning : Theme.text-muted;
                         }
                     }
                 }
@@ -232,6 +237,13 @@ export component FavouritesWindow inherits Window {
             }
             Rectangle {
                 horizontal-stretch: 1;
+            }
+            if root.missing-count > 0: Button {
+                text: root.missing-count == 1 ? @tr("Remove the missing one") : @tr("Remove {} missing", root.missing-count);
+                clicked => {
+                    root.remove-missing();
+                    root.favourite-picked = -1;
+                }
             }
             Button {
                 text: root.folder-picked != "" ? @tr("Remove folder…") : @tr("Remove");

@@ -10,11 +10,23 @@ msgstr ""
 "Language: de\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Favourite not found"
+msgstr "Favorit nicht gefunden"
+
 msgid "Folders in {}"
 msgstr "Ordner in {}"
 
+msgid "Keep"
+msgstr "Behalten"
+
+msgid "Keep the folder only"
+msgstr "Nur den Ordner behalten"
+
 msgid "No folders"
 msgstr "Keine Ordner"
+
+msgid "Not found: {}"
+msgstr "Nicht gefunden: {}"
 
 msgid "Open"
 msgstr "Öffnen"
@@ -42,6 +54,21 @@ msgstr "Ordner auswählen…"
 
 msgid "Copy path"
 msgstr "Pfad kopieren"
+
+msgid "Remove favourite"
+msgstr "Favorit entfernen"
+
+msgid "Remove the missing one"
+msgstr "Den fehlenden entfernen"
+
+msgid "Remove {} missing"
+msgstr "{} fehlende entfernen"
+
+msgid "The file of this favourite is not in its folder any more: {}. It may have been renamed, moved or deleted."
+msgstr "Die Datei dieses Favoriten ist nicht mehr in ihrem Ordner: {}. Sie wurde vielleicht umbenannt, verschoben oder gelöscht."
+
+msgid "The place of this favourite is not there any more: {}. It may have been renamed, moved or deleted, or a mod that added it was removed."
+msgstr "Der Ort dieses Favoriten existiert nicht mehr: {}. Er wurde vielleicht umbenannt, verschoben oder gelöscht, oder ein Mod, der ihn hinzugefügt hat, wurde entfernt."
 
 msgid "{} ({}), folded"
 msgstr "{} ({}), eingeklappt"
@@ -159,6 +186,9 @@ msgstr "Spiele nicht online mit veränderten Dateien."
 
 msgid "Rockstar can ban accounts that join GTA Online with changed game files. Use mods only in story mode."
 msgstr "Rockstar kann Konten sperren, die GTA Online mit geänderten Spieldateien betreten. Verwende Mods nur im Story-Modus."
+
+msgid "{}, not found: {}"
+msgstr "{}, nicht gefunden: {}"
 
 msgid "• Changes go into the game's own files. The original of each file is kept first and can be put back from History."
 msgstr "• Änderungen werden direkt in die Spieldateien geschrieben. Eine Sicherung jeder Datei wird vorher angelegt und lässt sich im Verlauf wiederherstellen."
@@ -1731,3 +1761,4 @@ msgstr "Detailstufen"
 
 msgid "Low detail only"
 msgstr "Nur niedrige Detailstufe"
+
