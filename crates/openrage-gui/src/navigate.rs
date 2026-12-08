@@ -128,19 +128,7 @@ fn navigate_with(
     };
     let generation = counter.fetch_add(1, Ordering::Relaxed) + 1;
     let done = Arc::new(AtomicBool::new(false));
-    {
-        let (counter, done, weak) = (Arc::clone(&counter), Arc::clone(&done), ui.as_weak());
-        let label = browser::normalize(path);
-        let label = if label.is_empty() { "the game folder".to_owned() } else { label };
-        slint::Timer::single_shot(Duration::from_millis(150), move || {
-            if !done.load(Ordering::Relaxed)
-                && counter.load(Ordering::Relaxed) == generation
-                && let Some(ui) = weak.upgrade()
-            {
-                ui.set_status(format!("Opening {label}…").into());
-            }
-        });
-    }
+    say_opening_later(ui, path, Arc::clone(&counter), generation, Arc::clone(&done));
     let weak = ui.as_weak();
     let path = path.to_owned();
     std::thread::spawn(move || {
@@ -150,20 +138,44 @@ fn navigate_with(
             if counter.load(Ordering::Relaxed) != generation {
                 return;
             }
-            let result = match (result, not_found) {
-                (Err(e), Some(not_found)) if is_not_found(&e) => {
-                    ui.set_status(SharedString::new());
-                    not_found(&ui, e);
-                    update_nav_buttons(&ui);
-                    return;
-                }
-                (result, _) => result,
-            };
+            let Some(result) = hand_not_found(&ui, result, not_found) else { return };
             if show_listing(&ui, result, &dir, keys, overlay, record) {
                 then(&ui);
             }
         });
     });
+}
+
+/// Says "Opening …" if listing `path` is still not done after a moment and no newer navigation took its place.
+fn say_opening_later(ui: &AppWindow, path: &str, counter: Arc<AtomicU64>, generation: u64, done: Arc<AtomicBool>) {
+    let weak = ui.as_weak();
+    let label = browser::normalize(path);
+    let label = if label.is_empty() { "the game folder".to_owned() } else { label };
+    slint::Timer::single_shot(Duration::from_millis(150), move || {
+        if !done.load(Ordering::Relaxed)
+            && counter.load(Ordering::Relaxed) == generation
+            && let Some(ui) = weak.upgrade()
+        {
+            ui.set_status(format!("Opening {label}…").into());
+        }
+    });
+}
+
+/// Leaves a place that is not there to `not_found`, if there is one (`None` then); any other result is shown.
+fn hand_not_found(
+    ui: &AppWindow,
+    result: Result<(Listing, Option<String>), RpfError>,
+    not_found: Option<NotFound>,
+) -> Option<Result<(Listing, Option<String>), RpfError>> {
+    match (result, not_found) {
+        (Err(e), Some(not_found)) if is_not_found(&e) => {
+            ui.set_status(SharedString::new());
+            not_found(ui, e);
+            update_nav_buttons(ui);
+            None
+        }
+        (result, _) => Some(result),
+    }
 }
 
 /// [`navigate`] on the UI thread, for code that reads the new listing right
