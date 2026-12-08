@@ -10,11 +10,23 @@ msgstr ""
 "Language: es\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "Favourite not found"
+msgstr "Favorito no encontrado"
+
 msgid "Folders in {}"
 msgstr "Carpetas en {}"
 
+msgid "Keep"
+msgstr "Conservar"
+
+msgid "Keep the folder only"
+msgstr "Conservar solo la carpeta"
+
 msgid "No folders"
 msgstr "No hay carpetas"
+
+msgid "Not found: {}"
+msgstr "No encontrado: {}"
 
 msgid "Open"
 msgstr "Abrir"
@@ -42,6 +54,21 @@ msgstr "Elegir carpeta…"
 
 msgid "Copy path"
 msgstr "Copiar ruta"
+
+msgid "Remove favourite"
+msgstr "Quitar favorito"
+
+msgid "Remove the missing one"
+msgstr "Quitar el que falta"
+
+msgid "Remove {} missing"
+msgstr "Quitar {} que faltan"
+
+msgid "The file of this favourite is not in its folder any more: {}. It may have been renamed, moved or deleted."
+msgstr "El archivo de este favorito ya no está en su carpeta: {}. Puede que se haya renombrado, movido o eliminado."
+
+msgid "The place of this favourite is not there any more: {}. It may have been renamed, moved or deleted, or a mod that added it was removed."
+msgstr "La ubicación de este favorito ya no existe: {}. Puede que se haya renombrado, movido o eliminado, o que se haya quitado el mod que la añadía."
 
 msgid "{} ({}), folded"
 msgstr "{} ({}), contraído"
@@ -159,6 +186,9 @@ msgstr "No juegues en línea con archivos modificados."
 
 msgid "Rockstar can ban accounts that join GTA Online with changed game files. Use mods only in story mode."
 msgstr "Rockstar puede suspender las cuentas que entren a GTA Online con archivos del juego modificados. Usa mods solo en el modo Historia."
+
+msgid "{}, not found: {}"
+msgstr "{}, no encontrado: {}"
 
 msgid "• Changes go into the game's own files. The original of each file is kept first and can be put back from History."
 msgstr "• Los cambios se escriben directamente en los archivos del juego. Antes se guarda una copia de cada archivo, que se puede restaurar desde el Historial."
@@ -1731,3 +1761,4 @@ msgstr "Niveles de detalle"
 
 msgid "Low detail only"
 msgstr "Solo detalles de baja calidad"
+

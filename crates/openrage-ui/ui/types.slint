@@ -60,6 +60,8 @@ export struct FavouriteRow {
     name: string,
     group: string,
     path: string,
+    // Its place or its file is not there any more.
+    missing: bool,
 }
 
 // A line of the favourites as a tree, `depth` folders deep: a folder (`index` -1; `group` is its path, "" for
@@ -77,4 +79,6 @@ export struct FavouriteNode {
     last: bool,
     // A folder whose contents are folded away (favourites window).
     folded: bool,
+    // A favourite whose place or file is not there any more.
+    missing: bool,
 }

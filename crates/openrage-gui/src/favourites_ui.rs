@@ -13,6 +13,156 @@ thread_local! {
     /// The folders folded away in the favourites window.
     static FOLDED: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
+    /// The favourites found missing (see `key`), and what of them is missing.
+    static MISSING: std::cell::RefCell<std::collections::HashMap<String, Presence>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+    /// The missing favourite the dialog asks about.
+    static ASKING: std::cell::RefCell<Option<Favourite>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the place of a favourite is still there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Presence {
+    Here,
+    /// The folder, archive or file it points to is gone (moved, renamed or deleted).
+    Gone,
+    /// Its place is there, the file to select in it is not.
+    FileGone,
+}
+
+/// A favourite's place, to remember what of it is missing.
+fn key(f: &Favourite) -> String {
+    format!("{}\t{}\t{}", f.game.display(), f.path.to_lowercase(), f.file.to_lowercase())
+}
+
+fn missing(f: &Favourite) -> bool {
+    MISSING.with(|m| m.borrow().contains_key(&key(f)))
+}
+
+fn mark(f: &Favourite, presence: Presence) {
+    MISSING.with(|m| {
+        let mut m = m.borrow_mut();
+        if presence == Presence::Here {
+            m.remove(&key(f));
+        } else {
+            m.insert(key(f), presence);
+        }
+    });
+}
+
+/// Whether the place of `f` is still in the game: lists it the way opening it would.
+pub(crate) fn presence(dir: &Path, keys: Option<Arc<GtaVKeys>>, overlay: bool, f: &Favourite) -> Presence {
+    match browser::list(dir, &f.path, keys, overlay) {
+        Err(e) if is_not_found(&e) => Presence::Gone,
+        // Cannot tell (no keys, a damaged archive): opening it says why.
+        Err(_) => Presence::Here,
+        Ok((listing, select)) => {
+            let has = |name: &str| listing.items.iter().any(|i| i.name.eq_ignore_ascii_case(name));
+            if select.as_deref().is_some_and(|name| !has(name)) {
+                Presence::Gone
+            } else if !f.file.is_empty() && !has(&f.file) {
+                Presence::FileGone
+            } else {
+                Presence::Here
+            }
+        }
+    }
+}
+
+/// Looks in the background which of the open game's favourites are missing, and marks them.
+pub(crate) fn check(ui: &AppWindow) {
+    let Some((dir, keys, overlay, favourites)) = with_app(|a| {
+        let favourites: Vec<Favourite> = own(a).iter().map(|&i| a.cfg.favourites[i].clone()).collect();
+        a.game_dir.clone().map(|d| (d, a.keys.clone(), a.overlay, favourites))
+    }) else {
+        return;
+    };
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let found: Vec<(Favourite, Presence)> = favourites
+            .into_iter()
+            .map(|f| {
+                let p = presence(&dir, keys.clone(), overlay, &f);
+                (f, p)
+            })
+            .collect();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            for (f, p) in &found {
+                mark(f, *p);
+            }
+            show(&ui);
+        });
+    });
+}
+
+/// Asks what to do with a favourite whose place (`Gone`) or file (`FileGone`) is missing.
+pub(crate) fn ask_missing(ui: &AppWindow, f: &Favourite, presence: Presence) {
+    mark(f, presence);
+    ui.set_favourite_missing_name(f.name.as_str().into());
+    ui.set_favourite_missing_place(shown(&f.path, &f.file).into());
+    ui.set_favourite_missing_file(presence == Presence::FileGone);
+    ui.set_favourite_missing_visible(true);
+    ASKING.with(|a| *a.borrow_mut() = Some(f.clone()));
+    show(ui);
+}
+
+/// What to do with a missing favourite.
+pub(crate) const KEEP: i32 = 0;
+pub(crate) const REMOVE: i32 = 1;
+/// Only its file is missing: keep its folder as the favourite.
+pub(crate) const KEEP_FOLDER: i32 = 2;
+
+/// The dialog about a missing favourite was answered (`KEEP`, `REMOVE` or `KEEP_FOLDER`).
+pub(crate) fn missing_answered(ui: &AppWindow, answer: i32) {
+    ui.set_favourite_missing_visible(false);
+    let Some(f) = ASKING.with(|a| a.borrow_mut().take()) else { return };
+    let position = |a: &App| a.cfg.favourites.iter().position(|x| *x == f);
+    match answer {
+        REMOVE => {
+            change(ui, |a| position(a).map(|i| a.cfg.favourites.remove(i)).is_some());
+            mark(&f, Presence::Here);
+            ui.set_status(format!("Removed {} from the favourites", f.name).into());
+        }
+        KEEP_FOLDER => {
+            let label = game_label();
+            change(ui, |a| {
+                let Some(i) = position(a) else { return false };
+                let folder =
+                    |x: &Favourite| x.game == f.game && x.file.is_empty() && x.path.eq_ignore_ascii_case(&f.path);
+                if a.cfg.favourites.iter().any(folder) {
+                    // The folder is a favourite already.
+                    a.cfg.favourites.remove(i);
+                    return true;
+                }
+                let favourite = &mut a.cfg.favourites[i];
+                if favourite.name == favourite.file {
+                    favourite.name = favourites::default_name(&favourite.path, &label);
+                }
+                favourite.file.clear();
+                true
+            });
+            mark(&f, Presence::Here);
+        }
+        KEEP => {}
+        _ => log::debug!("Unknown answer {answer} about a missing favourite"),
+    }
+}
+
+/// Removes the open game's favourites that were found missing.
+pub(crate) fn remove_missing(ui: &AppWindow) {
+    let removed = with_app(|a| {
+        let Some(game) = a.game_dir.clone() else { return 0 };
+        let before = a.cfg.favourites.len();
+        a.cfg.favourites.retain(|f| f.game != game || !missing(f));
+        before - a.cfg.favourites.len()
+    });
+    if removed > 0 {
+        save_settings(ui);
+        show(ui);
+        let what =
+            if removed == 1 { "1 missing favourite".to_owned() } else { format!("{removed} missing favourites") };
+        ui.set_status(format!("Removed {what}").into());
+    }
 }
 
 /// How many of the folders used last the context menu offers.
@@ -31,6 +181,7 @@ pub(crate) fn open_window(ui: &AppWindow) {
     win.set_favourite_picked(-1);
     show(ui);
     let _ = win.show();
+    check(ui);
 }
 
 fn create_window(ui: &AppWindow) -> Option<FavouritesWindow> {
@@ -60,6 +211,8 @@ fn create_window(ui: &AppWindow) -> Option<FavouritesWindow> {
     win.on_folder_remove(move |path, keep| with_ui(&main, |ui| remove_folder(ui, &path, keep)));
     let main = ui.as_weak();
     win.on_folder_toggled(move |path| with_ui(&main, |ui| toggle_folder(ui, &path)));
+    let main = ui.as_weak();
+    win.on_remove_missing(move || with_ui(&main, remove_missing));
     WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
     Some(win)
 }
@@ -88,6 +241,7 @@ fn row(index: usize, f: &Favourite) -> FavouriteRow {
         name: f.name.as_str().into(),
         group: f.group.as_str().into(),
         path: shown(&f.path, &f.file).into(),
+        missing: missing(f),
     }
 }
 
@@ -155,6 +309,7 @@ fn tree_under(
             title: row.name.clone(),
             group: row.group.clone(),
             path: row.path.clone(),
+            missing: row.missing,
             first: n == 0,
             last: n + 1 == items.len(),
             ..Default::default()
@@ -250,6 +405,7 @@ pub(crate) fn show(ui: &AppWindow) {
         win.set_picked_first(picked.is_none_or(|n| n.first));
         win.set_picked_last(picked.is_none_or(|n| n.last));
         win.set_nodes(ModelRc::new(VecModel::from(nodes)));
+        win.set_missing_count(rows.iter().filter(|r| r.missing).count() as i32);
         win.set_favourites(ModelRc::new(VecModel::from(rows.clone())));
     }
     ui.set_favourites(ModelRc::new(VecModel::from(rows)));
@@ -393,14 +549,24 @@ fn position(a: &App, index: i32) -> Option<usize> {
     own(a).get(usize::try_from(index).ok()?).copied()
 }
 
-/// Opens the game's favourite number `index` and selects its file, if it names one.
+/// Opens the game's favourite number `index` and selects its file, if it names one. If its place or its file
+/// is not there any more, asks what to do with the favourite.
 pub(crate) fn open(ui: &AppWindow, index: i32) {
     let Some(favourite) = with_app(|a| position(a, index).map(|i| a.cfg.favourites[i].clone())) else { return };
-    if favourite.file.is_empty() {
-        navigate(ui, &favourite.path, true);
-    } else {
-        navigate_then(ui, &favourite.path, true, move |ui| refresh_files(ui, Some(&favourite.file)));
-    }
+    let (path, gone) = (favourite.path.clone(), favourite.clone());
+    let shown = move |ui: &AppWindow| {
+        if !favourite.file.is_empty() {
+            refresh_files(ui, Some(&favourite.file));
+            if ui.get_file_selected() < 0 {
+                return ask_missing(ui, &favourite, Presence::FileGone);
+            }
+        }
+        if missing(&favourite) {
+            mark(&favourite, Presence::Here);
+            show(ui);
+        }
+    };
+    navigate_or(ui, &path, true, shown, move |ui, _| ask_missing(ui, &gone, Presence::Gone));
 }
 
 /// Applies a change to the favourites; if it changed anything, saves and shows them.
