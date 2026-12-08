@@ -28,6 +28,7 @@ mod gpu;
 mod grid;
 mod groups;
 mod history;
+mod i18n;
 mod legend;
 mod logging;
 mod marks;
@@ -350,6 +351,7 @@ fn initial_app(cfg: Config, game_dir: Option<PathBuf>, keys: Option<Arc<GtaVKeys
 
 /// Applies the saved settings to the main window.
 fn apply_settings(ui: &AppWindow) {
+    i18n::apply(ui, with_app(|a| a.cfg.ui_language.clone()).as_deref());
     ui.set_mono_font(mono_font().into());
     ui.set_theme_mode(with_app(|a| theme_mode(a.cfg.theme.as_deref())));
     let (mode, color) = with_app(|a| accent::from_setting(a.cfg.accent.as_deref()));

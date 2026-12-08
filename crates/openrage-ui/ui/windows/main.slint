@@ -1145,6 +1145,9 @@ export component AppWindow inherits Window {
     in property <string> plugin-folder;
     // Settings tab: 0 appearance, 1 game, 2 behaviour, 3 plugins.
     in-out property <int> settings-tab;
+    // Interface language; separate from the game's text-search language.
+    in property <int> ui-language-index;
+    callback ui-language-changed(int);
     // File list view (View menu, saved as `file_view`): 0 list, 1 icons, 2 large icons.
     in-out property <int> view-mode;
     callback view-mode-changed(int);

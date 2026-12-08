@@ -61,3 +61,12 @@ A check on every pull request makes sure each commit carries a sign-off with its
 - Code from other projects is welcome if its licence is compatible with the part you add it to. Keep its copyright notice, name the source in the commit message and add it to [NOTICE.md](NOTICE.md).
 - Do not copy code whose licence is unknown or incompatible, and no code decompiled or copied from a game or from closed-source tools. Findings from reverse engineering (how a format is laid out) are fine; describe them in your own code.
 - New dependencies must pass the licence check (`cargo deny check licenses`, also run in CI).
+
+## Interface translations
+
+Help translate the interface or improve existing wording: see the
+[translation guide](docs/translating.md). It covers PO editors, new languages, partial
+contributions, checks and review. Translators can submit catalog-only pull requests to
+`develop`; no Rust build is required. English, German and Spanish are available in
+**Settings → Appearance → Language**. The language choice is saved as `ui_language=en`,
+`de` or `es`; an absent setting follows the system language, falling back to English.

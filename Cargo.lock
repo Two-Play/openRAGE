@@ -4091,6 +4091,7 @@ dependencies = [
  "rfd",
  "rodio",
  "slint",
+ "sys-locale",
  "wgpu",
  "winresource",
 ]

@@ -77,6 +77,9 @@ export component SettingsWindow inherits Window {
     in property <string> settings-game;
     in property <string> settings-game-dir;
     in-out property <int> settings-tab;
+    // Interface language; separate from the game's text-search language.
+    in property <int> ui-language-index;
+    callback ui-language-changed(int);
     callback text-scale-chosen(float);
     callback uninstall-plugin(string);
     in-out property <bool> update-check;
@@ -120,6 +123,19 @@ export component SettingsWindow inherits Window {
                         spacing: Theme.space-m;
                         padding: Theme.space-m;
                         padding-left: 0;
+                        HorizontalLayout {
+                            spacing: Theme.space-s;
+                            Text {
+                                text: @tr("Language");
+                                vertical-alignment: center;
+                                color: Theme.text-muted;
+                            }
+                            ComboBox {
+                                model: [@tr("System language"), "English", "Deutsch", "Español"];
+                                current-index: root.ui-language-index;
+                                selected => { root.ui-language-changed(self.current-index); }
+                            }
+                        }
                         SectionTitle { title: @tr("Colours"); }
                         HorizontalLayout {
                             spacing: Theme.space-s;
