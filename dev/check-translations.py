@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Check the bundled PO catalogs against the Slint interface (Python 3 + gettext)."""
+"""Validate bundled PO catalogs and report coverage (Python 3 + gettext)."""
 
+import argparse
 import ast
 from collections import Counter
-from pathlib import Path
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -15,7 +16,7 @@ STRING = r'"(?:\\.|[^"\\])*"'
 
 
 def entries(path):
-    """Read singular, context-free PO entries, including multiline strings."""
+    """Read our singular, context-free PO/POT entries, including multiline strings."""
     result = {}
     entry = {}
     field = None
@@ -23,14 +24,14 @@ def entries(path):
         line = line.strip()
         if line.startswith("#"):
             if line.startswith("#,") and re.search(r"\bfuzzy\b", line):
-                raise ValueError(f"{path}: fuzzy translation")
+                entry["fuzzy"] = True
             continue
         if not line:
             if entry.get("msgid"):
                 key = entry["msgid"]
                 if key in result:
                     raise ValueError(f"{path}: duplicate {key!r}")
-                result[key] = entry.get("msgstr", "")
+                result[key] = entry
             entry, field = {}, None
             continue
         if line.startswith(("msgid ", "msgstr ")):
@@ -43,32 +44,42 @@ def entries(path):
     return result
 
 
-def check():
+def check(require_complete=False):
     sources = set()
     for path in (GUI / "ui").rglob("*.slint"):
-        sources.update(ast.literal_eval(m) for m in re.findall(r'@tr\(\s*(' + STRING + ')', path.read_text()))
+        sources.update(ast.literal_eval(m) for m in re.findall(r'@tr\s*\(\s*(' + STRING + ')', path.read_text()))
+    template = entries(GUI / "i18n/openrage-gui.pot")
+    if sources != template.keys():
+        raise ValueError("Translation template is out of date; regenerate i18n/openrage-gui.pot (see docs/translating.md)")
     failed = False
-    for path in sorted((GUI / "i18n").glob("*/LC_MESSAGES/openrage-gui.po")):
+    catalogs = sorted((GUI / "i18n").glob("*/LC_MESSAGES/openrage-gui.po"))
+    if not catalogs:
+        raise ValueError("No translation catalogs found")
+    for path in catalogs:
         subprocess.run(["msgfmt", "--check", "--check-format", "-o", os.devnull, str(path)], check=True)
         catalog = entries(path)
-        errors = []
+        errors, missing = [], []
         for key in sorted(sources):
-            translated = catalog.get(key)
-            if not translated:
-                errors.append(f"missing: {key!r}")
+            entry = catalog.get(key, {})
+            translated = entry.get("msgstr")
+            if not translated or entry.get("fuzzy"):
+                missing.append(key)
             elif Counter(re.findall(r'\{[^{}]*\}', key)) != Counter(re.findall(r'\{[^{}]*\}', translated)):
                 errors.append(f"placeholders differ: {key!r} -> {translated!r}")
+        if require_complete:
+            errors.extend(f"missing or needs review: {key!r}" for key in missing)
         for error in errors:
             print(f"{path.relative_to(ROOT)}: {error}", file=sys.stderr)
-        print(f"{path.parent.parent.name}: {len(sources) - len(errors)}/{len(sources)} interface strings translated")
+        print(f"{path.parent.parent.name}: {len(sources) - len(missing)}/{len(sources)} interface strings translated")
         failed |= bool(errors)
-    if not list((GUI / "i18n").glob("*/LC_MESSAGES/openrage-gui.po")):
-        raise ValueError("No translation catalogs found")
     return int(failed)
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-complete", action="store_true", help="also fail on missing or fuzzy translations")
+    args = parser.parse_args()
     try:
-        sys.exit(check())
+        sys.exit(check(args.require_complete))
     except (ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

@@ -1,0 +1,34 @@
+name: Translation
+description: Help translate OpenRAGE or improve an existing translation.
+title: "[Translation]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping translate OpenRAGE! See [the translation guide](https://github.com/Two-Play/openrage/blob/develop/docs/translating.md).
+        For catalog contributions, open a signed-off pull request to `develop`. Small wording corrections can be reported here.
+  - type: input
+    id: language
+    attributes:
+      label: Language and region
+      description: Include the language code and native name; mention a region if relevant.
+      placeholder: "es — Español (neutral Spanish)"
+    validations:
+      required: true
+  - type: dropdown
+    id: contribution
+    attributes:
+      label: What would you like to do?
+      options:
+        - Start or coordinate a language translation
+        - Correct an existing translation
+        - Report a translation layout problem
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: For a correction, include the English source, current translation, suggested wording and window name. For a new language, describe the work you would like to take on.
+    validations:
+      required: true

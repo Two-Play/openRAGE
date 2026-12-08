@@ -1,0 +1,2290 @@
+# OpenRAGE interface translation template.
+# Translations are licensed under GPL-3.0-only, like the GUI.
+msgid ""
+msgstr ""
+"Project-Id-Version: OpenRAGE\n"
+"Report-Msgid-Bugs-To: https://github.com/Two-Play/openrage/issues\n"
+"POT-Creation-Date: 2026-12-08 18:48+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: crates/openrage-gui/ui/app.slint:9986
+msgid " — Audio player — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9651
+msgid " — Textures — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5220
+msgid "+ Add texture"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9023
+msgid "1 favourite"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9728
+msgid "1 texture"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4455
+msgid "AGPL-3.0 text (rage-tfit2)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2863 crates/openrage-gui/ui/app.slint:7897
+msgid "ASI mods"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7931
+msgid "ASI mods are DLLs that a loader in the game folder loads when GTA V starts. They are for story mode only: GTA Online bans modified games, and the anti-cheat BattlEye that GTA V Enhanced starts with may stop ASI loaders."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7857
+msgid "ASI mods — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2464 crates/openrage-gui/ui/app.slint:2888
+msgid "ASI mods…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2526 crates/openrage-gui/ui/app.slint:4399
+msgid "About OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8456
+msgid "Accent color"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4390
+msgid "Actions for a file"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4335
+msgid "Add"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4619 crates/openrage-gui/ui/app.slint:8116
+msgid "Add a game…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8649
+msgid "Add or change a game…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2183 crates/openrage-gui/ui/app.slint:2697
+msgid "Add texture…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2415
+msgid "Add this place"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:650 crates/openrage-gui/ui/app.slint:1059 crates/openrage-gui/ui/app.slint:4273
+msgid "Add to favourites"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5189
+msgid "Added textures"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2580
+msgid "Address"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4374
+msgid "Address · search · filter"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3151
+msgid "Add…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9255
+msgid "Advanced search filters"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2241
+msgid "All mod changes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9755
+msgid "All textures side by side"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9737
+msgid "Alpha background"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4613 crates/openrage-gui/ui/app.slint:8110
+msgid "Always open this game (change it in Settings)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5531
+msgid "Animation"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9291
+msgid "Any"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8407
+msgid "Appearance"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9060
+msgid "Apply"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9291
+msgid "Archive"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3098
+msgid "Archive in the {} folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8658
+msgid "Ask which game to open at start"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8656
+msgid "At start"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3160
+msgid "Audio container"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2372
+msgid "Back"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2546
+msgid "Back (Alt+Left)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3613
+msgid "Back 5 seconds"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7519
+msgid "Back 5 seconds (←)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4800
+msgid "Back to the games"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4370
+msgid "Back · forward"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8667
+msgid "Behaviour"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5138
+msgid "Bounds (B)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7118
+msgid "Brightness"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4727 crates/openrage-gui/ui/app.slint:4757
+msgid "Browse…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7162
+msgid "Camera"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5134
+msgid "Camera (C)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1423 crates/openrage-gui/ui/app.slint:4078 crates/openrage-gui/ui/app.slint:4164 crates/openrage-gui/ui/app.slint:4225 crates/openrage-gui/ui/app.slint:4258 crates/openrage-gui/ui/app.slint:4331 crates/openrage-gui/ui/app.slint:4626 crates/openrage-gui/ui/app.slint:4668 crates/openrage-gui/ui/app.slint:4795 crates/openrage-gui/ui/app.slint:4867 crates/openrage-gui/ui/app.slint:6030 crates/openrage-gui/ui/app.slint:7828 crates/openrage-gui/ui/app.slint:9076
+msgid "Cancel"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2292 crates/openrage-gui/ui/app.slint:8574
+msgid "Category"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2774
+msgid "Changes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3133
+msgid "Changes apply to the copy in the {} folder."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3100
+msgid "Changes apply to this copy and can be undone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3102 crates/openrage-gui/ui/app.slint:3135
+msgid "Changes are copied to the {} folder; the game file stays untouched."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3101 crates/openrage-gui/ui/app.slint:3134
+msgid "Changes go into this game file; its original is kept and can be restored in History."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3080
+msgid "Changes made to the {} folder, newest first. Everything can be undone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3440
+msgid "Changes you make to archives and installed packages appear here and can be undone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4101
+msgid "Changes — written to the {} folder, can be uninstalled from History"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8738
+msgid "Check for updates now"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2508
+msgid "Check for updates…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:664 crates/openrage-gui/ui/app.slint:1073
+msgid "Choose folder…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8780
+msgid "Choose name list…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4692
+msgid "Choose the folder of your game. OpenRAGE reads the archive keys from your own copy; no keys or game files are included. GTA VI RPF9 archives open read-only in recovery view, without original names or encrypted files."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9329
+msgid "Clear filters"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3034 crates/openrage-gui/ui/app.slint:3456
+msgid "Clear the filter"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5477
+msgid "Click a colour to paint a material; untick to hide it."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3778
+msgid "Click the waveform to jump · Space plays and pauses"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1331 crates/openrage-gui/ui/app.slint:2932 crates/openrage-gui/ui/app.slint:5359 crates/openrage-gui/ui/app.slint:9966
+msgid "Close"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:633 crates/openrage-gui/ui/app.slint:6275 crates/openrage-gui/ui/app.slint:6322
+msgid "Collapse"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6332
+msgid "Collapse all"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5517
+msgid "Colour of {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2316 crates/openrage-gui/ui/app.slint:8593
+msgid "Colourful"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8427
+msgid "Colours"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:849
+msgid "Contains files — double-click to open"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5924
+msgid "Copy"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6652
+msgid "Copy all XML"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6348
+msgid "Copy as XML"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1089
+msgid "Copy hash"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4229
+msgid "Copy here"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6647
+msgid "Copy line"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1079 crates/openrage-gui/ui/app.slint:6338 crates/openrage-gui/ui/app.slint:6460
+msgid "Copy name"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6465
+msgid "Copy name and value"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:670 crates/openrage-gui/ui/app.slint:1084 crates/openrage-gui/ui/app.slint:5354 crates/openrage-gui/ui/app.slint:5966
+msgid "Copy path"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8287
+msgid "Copy result"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4235
+msgid "Copy to the {} folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6455 crates/openrage-gui/ui/app.slint:6602
+msgid "Copy value"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6343
+msgid "Copy values"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4210
+msgid "Copying needs edit mode."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4469
+msgid "Credits"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5919
+msgid "Cut"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6673
+msgid "Cutscene"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6931
+msgid "Cutscene camera"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2363 crates/openrage-gui/ui/app.slint:8447
+msgid "Dark"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7090
+msgid "Dawn"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1028 crates/openrage-gui/ui/app.slint:2215
+msgid "Delete"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2718
+msgid "Delete (Del)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5140
+msgid "Detail (L)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7175
+msgid "Detail distance"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5375
+msgid "Details"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5088
+msgid "Details (F2)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4699
+msgid "Detected:"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6026
+msgid "Discard"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2894
+msgid "Dismiss (for this game)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2854
+msgid "Dismiss the mods folder hint (for this game)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1383
+msgid "Do not play online with modified files."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3161
+msgid "Double-click a sound to play it. Extract… saves WAV files."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4840 crates/openrage-gui/ui/app.slint:4871
+msgid "Download"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4816
+msgid "Download a list of file names (about 1.7 MB)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2845
+msgid "Download and install"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8785
+msgid "Download list…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4762
+msgid "Download magic.dat from CodeWalker"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4852
+msgid "Download the key blob?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2845
+msgid "Downloading…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4761
+msgid "Download…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3799
+msgid "Drag to rotate · scroll to zoom"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5241
+msgid "Drag to rotate · scroll to zoom · C flies · R or double-click resets · F1 help · Esc closes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7067
+msgid "Drag to turn · scroll to zoom · F flies"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3441
+msgid "Drop files here to copy them."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:643 crates/openrage-gui/ui/app.slint:1041
+msgid "Duplicate to {} folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7101
+msgid "Dusk"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5135
+msgid "Edges (T)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2167
+msgid "Edit"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2394
+msgid "Edit address"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6202 crates/openrage-gui/ui/app.slint:6658
+msgid "Edit as text"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1462
+msgid "Edit mode is on — changes are written into the game files (originals kept). Lock it when you are done."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1463
+msgid "Edit mode is on — changes are written to the {} folder. Lock it when you are done."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1363
+msgid "Edit mode lets OpenRAGE change archives, textures and text files, and install packages."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2668
+msgid "Edit mode: changes to archives are only possible when unlocked"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2658
+msgid "Editing"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7978 crates/openrage-gui/ui/app.slint:8869
+msgid "Enable {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4023
+msgid "Error: {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5239
+msgid "Esc closes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7664
+msgid "Every change OpenRAGE made to the {} folder and the game files, newest first. Everything can be undone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7665
+msgid "Every change OpenRAGE made to the {} folder, newest first. Everything can be undone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2777
+msgid "Every difference of all mods at once"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:988 crates/openrage-gui/ui/app.slint:2125
+msgid "Everything that can be converted…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:633 crates/openrage-gui/ui/app.slint:6322
+msgid "Expand"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6271 crates/openrage-gui/ui/app.slint:6327
+msgid "Expand all"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10055
+msgid "Export"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:940 crates/openrage-gui/ui/app.slint:6208 crates/openrage-gui/ui/app.slint:6663
+msgid "Export XML…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10057
+msgid "Export all as WAV…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9940
+msgid "Export all textures"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:930
+msgid "Export as SWF…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:935
+msgid "Export as text…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:994 crates/openrage-gui/ui/app.slint:2132 crates/openrage-gui/ui/app.slint:3567 crates/openrage-gui/ui/app.slint:5076 crates/openrage-gui/ui/app.slint:5339 crates/openrage-gui/ui/app.slint:6951
+msgid "Export glTF…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:999
+msgid "Export openFormats…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9945
+msgid "Export selected"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10063
+msgid "Export the selected track as WAV…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9262
+msgid "Extensions"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:966 crates/openrage-gui/ui/app.slint:2099
+msgid "Extract as"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:966
+msgid "Extract {} selected as"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:961
+msgid "Extract {} selected…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4386
+msgid "Extract · install .oiv package"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:638 crates/openrage-gui/ui/app.slint:961 crates/openrage-gui/ui/app.slint:2092 crates/openrage-gui/ui/app.slint:2726
+msgid "Extract…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5296
+msgid "F1 or Esc closes this page."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:653 crates/openrage-gui/ui/app.slint:1062 crates/openrage-gui/ui/app.slint:2413 crates/openrage-gui/ui/app.slint:4292 crates/openrage-gui/ui/app.slint:4311 crates/openrage-gui/ui/app.slint:9055
+msgid "Favourites"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4323
+msgid "Favourites (no folder)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8896
+msgid "Favourites — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7167
+msgid "Field of view (when flying)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2083 crates/openrage-gui/ui/app.slint:9291
+msgid "File"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9269
+msgid "File extensions"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2314 crates/openrage-gui/ui/app.slint:8588
+msgid "File icons"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8535
+msgid "File list"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2287 crates/openrage-gui/ui/app.slint:8569
+msgid "File type"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9617
+msgid "File types"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9617
+msgid "File types ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3248 crates/openrage-gui/ui/app.slint:8540
+msgid "Files"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4499
+msgid "Filter crates and licenses"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2406
+msgid "Filter list"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6266
+msgid "Filter names and values"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9608 crates/openrage-gui/ui/app.slint:9609
+msgid "Filter the legend"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6501
+msgid "Filter the rows"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3014 crates/openrage-gui/ui/app.slint:3015
+msgid "Filter this list"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2998
+msgid "Filter this list (Ctrl+Shift+F)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9250
+msgid "Filters"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9250
+msgid "Filters ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5541
+msgid "Find clip dictionaries, e.g. move_m@generic"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6935
+msgid "Fly (F)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5331
+msgid "Fly camera"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2303 crates/openrage-gui/ui/app.slint:2749
+msgid "Fold all groups"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9047 crates/openrage-gui/ui/app.slint:9291
+msgid "Folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4724
+msgid "Folder of GTA V, GTA IV, Red Dead Redemption 2 or GTA VI"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4324
+msgid "Folder of the favourite"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8967
+msgid "Folder {}, {} favourites"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9621
+msgid "Folders"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9621
+msgid "Folders ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:213
+msgid "Folders in {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2379
+msgid "Forward"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2553
+msgid "Forward (Alt+Right)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3652
+msgid "Forward 5 seconds"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7539
+msgid "Forward 5 seconds (→)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6931
+msgid "Free camera"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7594
+msgid "Full screen (F)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4451
+msgid "GPL-3.0 text"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8772
+msgid "GTA VI name list: a text file with one path per line that OpenRAGE tries as names of archive entries. A path only names an entry whose stored hash it has. OpenRAGE ships no such list."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8770
+msgid "GTA VI names"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4827
+msgid "GTA VI's archives keep only a hash of each file's name, not the name itself. OpenRAGE finds about a third of the names on its own; the other files are listed under \"entries\" with a number.\n\nA contributor collected a list of file paths that names many more of them, for example almost all textures and most animations. It comes from their GitHub repository (bosseurdinternet/openrage), not from OpenRAGE. A path from it is only used when it matches the hash in your game, and nothing in the game is changed.\n\nYou can download, choose or remove a list later in Settings → Behaviour."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8607
+msgid "Game"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4713 crates/openrage-gui/ui/app.slint:4723
+msgid "Game directory"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5137
+msgid "Geometry (G)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2370
+msgid "Go"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4069
+msgid "Go on indexing"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4366
+msgid "Go up one level"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5062
+msgid "Grid"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2285 crates/openrage-gui/ui/app.slint:8564
+msgid "Group by"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7126
+msgid "Haze (when flying)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2493
+msgid "Help"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5133
+msgid "Help (F1)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4185
+msgid "Here"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5431 crates/openrage-gui/ui/app.slint:7217
+msgid "Hide all"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5349
+msgid "Hide details"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5323
+msgid "Hide grid and axes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6927
+msgid "Hide surroundings"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5842 crates/openrage-gui/ui/app.slint:5961
+msgid "Hide tabs"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3065
+msgid "Hide the preview (F9)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2254 crates/openrage-gui/ui/app.slint:2781 crates/openrage-gui/ui/app.slint:3079 crates/openrage-gui/ui/app.slint:7657
+msgid "History"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2246
+msgid "History in its own window"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7611
+msgid "History — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7110
+msgid "Hour"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2267 crates/openrage-gui/ui/app.slint:8550
+msgid "Icons"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3050
+msgid "Icons (Ctrl+2)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3441
+msgid "Import files or drop them here."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2183 crates/openrage-gui/ui/app.slint:2697
+msgid "Import files…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2421
+msgid "Import from OpenIV…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1016
+msgid "Import openFormats…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3111
+msgid "Import…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9273
+msgid "In"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9280
+msgid "In archive or folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4191
+msgid "In the {} folder (the game loads it instead of its own file)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3234
+msgid "Info"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9629
+msgid "Info column"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9629
+msgid "Info column ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9047
+msgid "Inside"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4169 crates/openrage-gui/ui/app.slint:4672
+msgid "Install"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2788
+msgid "Install .oiv…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7914
+msgid "Install ASI mod…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2085 crates/openrage-gui/ui/app.slint:2458
+msgid "Install package (.oiv)…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8824
+msgid "Install plugin…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8837
+msgid "Installed plugins"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4145
+msgid "Installing needs edit mode."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2522
+msgid "Join on Fluxer…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8701
+msgid "Keep a copy of a game archive before changing it in place (can need as much space as the archive)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9080
+msgid "Keep the favourites"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4737 crates/openrage-gui/ui/app.slint:4753
+msgid "Key blob"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2495 crates/openrage-gui/ui/app.slint:4345
+msgid "Keyboard shortcuts"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9286
+msgid "Kind"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8417
+msgid "Language"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2339 crates/openrage-gui/ui/app.slint:8529
+msgid "Large"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2273 crates/openrage-gui/ui/app.slint:8555
+msgid "Large icons"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3057
+msgid "Large icons (Ctrl+3)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2344 crates/openrage-gui/ui/app.slint:8529
+msgid "Larger"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9321
+msgid "Largest size"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9570
+msgid "Legend — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2500
+msgid "Legend…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2883
+msgid "Let Proton load it"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7950
+msgid "Let Proton load the ASI loader"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7955
+msgid "Let Proton use its own DLL again"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2358 crates/openrage-gui/ui/app.slint:8442
+msgid "Light"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6923
+msgid "Lights off"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6923
+msgid "Lights on"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2321 crates/openrage-gui/ui/app.slint:8598
+msgid "Line drawings"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2261 crates/openrage-gui/ui/app.slint:8545
+msgid "List"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3043
+msgid "List (Ctrl+1)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9452
+msgid "List in main window"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7144
+msgid "Load as well"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2504
+msgid "Load native names…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6984
+msgid "Loading the cast …"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2599 crates/openrage-gui/ui/app.slint:3215
+msgid "Location"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1466 crates/openrage-gui/ui/app.slint:2169
+msgid "Lock editing"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8748
+msgid "Log"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8755
+msgid "Log:"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8719
+msgid "Look for a new version at start (asks GitHub at most once a day)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9344
+msgid "Looks in every archive of the game: file names, hashes such as 0xB779A091, and text. Filters, or operators such as ext:ydr in:x64e.rpf kind:resource only:name size:>1mb, narrow it down."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5669
+msgid "Loop"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2425
+msgid "Manage…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2473
+msgid "Map of the game (3D)…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9625
+msgid "Marks"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9625
+msgid "Marks ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9295
+msgid "Match"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5472
+msgid "Materials"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:978 crates/openrage-gui/ui/app.slint:2113
+msgid "Metadata as XML…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:983 crates/openrage-gui/ui/app.slint:2119
+msgid "Models as glTF…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2456 crates/openrage-gui/ui/app.slint:2765 crates/openrage-gui/ui/app.slint:8699
+msgid "Mods"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2823
+msgid "Mods folder loader"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9114
+msgid "Move down"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4354
+msgid "Move the selection in the list"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9109
+msgid "Move up"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7139
+msgid "Moving water"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3200 crates/openrage-gui/ui/app.slint:9035
+msgid "Name"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9300
+msgid "Name hashes only"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4815
+msgid "Name more of GTA VI's files?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9043
+msgid "Name of the favourite"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9043
+msgid "Name of the folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9300
+msgid "Names only"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9300
+msgid "Names, hashes and text"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2208 crates/openrage-gui/ui/app.slint:2690
+msgid "New folder…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3662
+msgid "Next sound"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10316
+msgid "Next track (→)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7105
+msgid "Night"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7964
+msgid "No ASI mods installed."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3431
+msgid "No changes yet"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7757
+msgid "No changes yet."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2431
+msgid "No favourites yet"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:232
+msgid "No folders"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2478
+msgid "No plugin tools"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8839
+msgid "No plugins installed. Put a plugin's folder into the plugin folder, then reload."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3960
+msgid "No preview for this file type"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3430
+msgid "No results"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9815
+msgid "No texture matches the search."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9815
+msgid "No textures."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6389
+msgid "No values of its own — open it in the tree to see what it contains."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5846 crates/openrage-gui/ui/app.slint:5957
+msgid "No wrap"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4833
+msgid "No, thanks"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7094
+msgid "Noon"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2334 crates/openrage-gui/ui/app.slint:8529
+msgid "Normal"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2932
+msgid "Not now (skip this version)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2297 crates/openrage-gui/ui/app.slint:8579
+msgid "Nothing"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9418
+msgid "Nothing found for “{}”"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9465
+msgid "Nothing here matches the filter."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3429
+msgid "Nothing matches “{}”"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4262
+msgid "OK"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7207
+msgid "Objects"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8727
+msgid "Offer pre-releases (betas and release candidates) too"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7976 crates/openrage-gui/ui/app.slint:8867
+msgid "On"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9748
+msgid "One texture, large"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:628 crates/openrage-gui/ui/app.slint:905 crates/openrage-gui/ui/app.slint:4805 crates/openrage-gui/ui/app.slint:6429 crates/openrage-gui/ui/app.slint:9100
+msgid "Open"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4565 crates/openrage-gui/ui/app.slint:8046
+msgid "Open a game"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6202 crates/openrage-gui/ui/app.slint:6658
+msgid "Open as text"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4358
+msgid "Open folder, archive or texture dictionary"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8614
+msgid "Open game"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2145
+msgid "Open game folder in file manager"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:910
+msgid "Open in its own window"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:920
+msgid "Open in text editor"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:915 crates/openrage-gui/ui/app.slint:2224 crates/openrage-gui/ui/app.slint:2733
+msgid "Open in viewer"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2513 crates/openrage-gui/ui/app.slint:8766
+msgid "Open log"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:951 crates/openrage-gui/ui/app.slint:3543
+msgid "Open player"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8829
+msgid "Open plugin folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8684
+msgid "Open texture dictionaries and audio containers in a window of their own (otherwise what they hold is listed in the file list)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4362
+msgid "Open the model or image in the viewer"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8692
+msgid "Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3555
+msgid "Open viewer"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:956
+msgid "Open with system app (read-only copy)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6439 crates/openrage-gui/ui/app.slint:6581
+msgid "Open {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4433
+msgid "Open-source explorer and mod tool for RAGE engine games"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4408
+msgid "OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8461
+msgid "OpenRAGE orange"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4861
+msgid "OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds Rockstar's archive keys in obfuscated form and opens GTA V Legacy and Enhanced. It is saved in OpenRAGE's settings folder and only used on this computer."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8010
+msgid "OpenRAGE — Open a game"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8118
+msgid "Opening the setup…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8068 crates/openrage-gui/ui/app.slint:8076
+msgid "Opening {}…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10070
+msgid "Options"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5331
+msgid "Orbit camera"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3098
+msgid "Original game archive"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9733
+msgid "Original size"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5581
+msgid "Other…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5406
+msgid "Outfit"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6673
+msgid "Overview"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8506
+msgid "Own color as #rrggbb"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8507
+msgid "Own color, e.g. #c2410c"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3120
+msgid "Particle textures"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5399
+msgid "Parts"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5929
+msgid "Paste"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4754
+msgid "Path to magic.dat"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2579
+msgid "Path, e.g. x64e.rpf/levels/gta5/vehicles.rpf"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3627 crates/openrage-gui/ui/app.slint:5631
+msgid "Pause"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7270 crates/openrage-gui/ui/app.slint:7529 crates/openrage-gui/ui/app.slint:10304
+msgid "Pause (Space)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4279
+msgid "Pick a folder or type the name of a new one; “/” makes a folder inside another, e.g. Cars / Sports."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3627 crates/openrage-gui/ui/app.slint:5631
+msgid "Play"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7270 crates/openrage-gui/ui/app.slint:7529 crates/openrage-gui/ui/app.slint:10304
+msgid "Play (Space)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3642
+msgid "Play / pause (Space)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3692
+msgid "Play all sounds in a row"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6721
+msgid "Play animation"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10080
+msgid "Play the next track automatically"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6687
+msgid "Play whole cutscene"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3692
+msgid "Playing all sounds in a row (click to stop after this one)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8190
+msgid "Plugin: {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8808
+msgid "Plugins"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8816
+msgid "Plugins add previews and actions for more file types. They run in a sandbox: they see only the files you open with them, plus the game's files if you allow it, and cannot change anything or go online. New plugins stay off until you turn them on."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4659
+msgid "Plugins run in a sandbox. A new plugin stays off until you turn it on in Settings → Plugins."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2487
+msgid "Plugins…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5136
+msgid "Points (P)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10243
+msgid "Position in the track"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3753 crates/openrage-gui/ui/app.slint:7494
+msgid "Position in the video"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3727
+msgid "Preview of {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2279
+msgid "Preview pane"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3602
+msgid "Previous sound"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10286
+msgid "Previous track (←)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7945 crates/openrage-gui/ui/app.slint:8240
+msgid "Problem: {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4037
+msgid "Progress of the search index"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2161 crates/openrage-gui/ui/app.slint:4800
+msgid "Quit"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2658
+msgid "Read-only"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7686
+msgid "Read-only. Unlock editing in the main window to undo or uninstall."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3099
+msgid "Read-only. Unlock editing to change it."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3132
+msgid "Read-only. Unlock editing to change textures."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5889
+msgid "Read-only. Unlock editing to change this file; saving writes it into the {} folder and can be undone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9728
+msgid "Reading {}…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7910
+msgid "Refresh"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5850 crates/openrage-gui/ui/app.slint:5945
+msgid "Reload"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8833
+msgid "Reload plugins"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1028 crates/openrage-gui/ui/app.slint:8790 crates/openrage-gui/ui/app.slint:9122
+msgid "Remove"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9088
+msgid "Remove all"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9122
+msgid "Remove folder…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2215 crates/openrage-gui/ui/app.slint:2718
+msgid "Remove texture"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9069
+msgid "Remove the folder “{}” and the favourite in it?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9070
+msgid "Remove the folder “{}” and the {} favourites in it?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5205
+msgid "Remove {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4378
+msgid "Rename · delete (inside archives)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1022 crates/openrage-gui/ui/app.slint:2201
+msgid "Rename…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2711
+msgid "Rename… (F2)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7583
+msgid "Repeat (L)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1010 crates/openrage-gui/ui/app.slint:2195 crates/openrage-gui/ui/app.slint:2704
+msgid "Replace…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5737 crates/openrage-gui/ui/app.slint:7183
+msgid "Reset"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5072 crates/openrage-gui/ui/app.slint:5306
+msgid "Reset view"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9291
+msgid "Resource"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2925
+msgid "Restart now"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7832
+msgid "Restore"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7784
+msgid "Restore game files ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7812
+msgid "Restore the original game files?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8276
+msgid "Result"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2653
+msgid "Results for \"{}\" — click to search again (Ctrl+F)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4389
+msgid "Right-click"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1389
+msgid "Rockstar can ban accounts that join GTA Online with changed game files. Use mods only in story mode."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5939 crates/openrage-gui/ui/app.slint:6034
+msgid "Save"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5855
+msgid "Save (Ctrl+S)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1004 crates/openrage-gui/ui/app.slint:2138 crates/openrage-gui/ui/app.slint:3123 crates/openrage-gui/ui/app.slint:3138 crates/openrage-gui/ui/app.slint:3574 crates/openrage-gui/ui/app.slint:5082 crates/openrage-gui/ui/app.slint:5344
+msgid "Save PNG…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3703
+msgid "Save WAV…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3163
+msgid "Save all as WAV…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6018
+msgid "Save the changes to {} before closing?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7134
+msgid "Sea"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2400 crates/openrage-gui/ui/app.slint:6429 crates/openrage-gui/ui/app.slint:9237 crates/openrage-gui/ui/app.slint:9242
+msgid "Search"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1053 crates/openrage-gui/ui/app.slint:6449 crates/openrage-gui/ui/app.slint:6591
+msgid "Search for this name"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9236
+msgid "Search names, hashes, text…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2653
+msgid "Search names, hashes, text… (Ctrl+F)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3171
+msgid "Search results"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9770 crates/openrage-gui/ui/app.slint:9771
+msgid "Search textures"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3895 crates/openrage-gui/ui/app.slint:3896
+msgid "Search the entries by name, type or hash"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9418
+msgid "Search the whole game"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9150
+msgid "Search — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3449
+msgid "Search “{}” in all archives"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9242
+msgid "Searching…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3960
+msgid "Select a file to preview it"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5934
+msgid "Select all"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4681
+msgid "Set up OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2803
+msgid "Settings"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8320
+msgid "Settings — OpenRAGE"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2154
+msgid "Settings…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5427 crates/openrage-gui/ui/app.slint:7213
+msgid "Show all"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2308 crates/openrage-gui/ui/app.slint:2756
+msgid "Show all groups"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:925
+msgid "Show as XML"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6382
+msgid "Show as table"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5349
+msgid "Show details"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6491
+msgid "Show fields"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5323
+msgid "Show grid and axes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6195
+msgid "Show in 3D"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6353
+msgid "Show in XML"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1048 crates/openrage-gui/ui/app.slint:6444 crates/openrage-gui/ui/app.slint:6586 crates/openrage-gui/ui/app.slint:9447
+msgid "Show in folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7672
+msgid "Show in main window"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9961
+msgid "Show in the file list"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6597
+msgid "Show in the tree"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2517
+msgid "Show log folder"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2232
+msgid "Show mods overlay"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6927
+msgid "Show surroundings"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5842 crates/openrage-gui/ui/app.slint:5961
+msgid "Show tabs"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8676
+msgid "Show the change history in its own window"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:910
+msgid "Show the contents in the file list"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8709
+msgid "Show the game as it sees itself with mods (mods overlay)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2770
+msgid "Show the game as the {} folder changes it"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3065
+msgid "Show the preview (F9)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10088
+msgid "Show the track name hash"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3225 crates/openrage-gui/ui/app.slint:9306
+msgid "Size"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5139
+msgid "Skeleton (K)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2329 crates/openrage-gui/ui/app.slint:8529
+msgid "Small"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9315
+msgid "Smallest size"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6919
+msgid "Sound off"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6919
+msgid "Sound on"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4447
+msgid "Source code"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:10072
+msgid "Start playing when the file is opened"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3673 crates/openrage-gui/ui/app.slint:7549 crates/openrage-gui/ui/app.slint:10275
+msgid "Stop"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4060
+msgid "Stop indexing (what is read by then stays)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6255
+msgid "Structure"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2149 crates/openrage-gui/ui/app.slint:8641
+msgid "Switch game…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2797
+msgid "Switch to dark mode"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2797
+msgid "Switch to light mode"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2353 crates/openrage-gui/ui/app.slint:8437
+msgid "System"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8466
+msgid "System default"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8422
+msgid "System language"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8520
+msgid "Text"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9300
+msgid "Text only"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2327 crates/openrage-gui/ui/app.slint:8525
+msgid "Text size"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3131
+msgid "Texture dictionary"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3561
+msgid "Textures ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:973 crates/openrage-gui/ui/app.slint:2107
+msgid "Textures as DDS…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:968 crates/openrage-gui/ui/app.slint:2101
+msgid "Textures as PNG…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3438
+msgid "The filter only looks at the items of this list."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9056
+msgid "The folder it is in, “/” between nested folders"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8953
+msgid "The places saved for this game, in their folders. Double-click opens one; pick a favourite or a folder to rename it, move it to another folder or remove it."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3121
+msgid "The textures inside a particle dictionary: view and extract them (changing them is not supported yet)."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2351 crates/openrage-gui/ui/app.slint:8432
+msgid "Theme"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4459 crates/openrage-gui/ui/app.slint:4491
+msgid "Third-party licenses"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3432
+msgid "This folder is empty"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5536
+msgid "This model has no skeleton to animate. Peds (.ydd with a .yft next to it) and other skinned models can be animated."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7083
+msgid "Time of day"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2471
+msgid "Tools"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9424
+msgid "Try another term, a hash such as 0xB779A091, or fewer filters."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3439
+msgid "Try another term, a hash such as 0xB779A091, or search all languages."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3215
+msgid "Type"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9424
+msgid "Type a name, a part of one, a hash or some text and press Enter."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2175 crates/openrage-gui/ui/app.slint:2741
+msgid "Undo"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3082 crates/openrage-gui/ui/app.slint:7798
+msgid "Undo newest"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4382
+msgid "Undo the newest change"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2175 crates/openrage-gui/ui/app.slint:2741
+msgid "Undo: {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8875
+msgid "Uninstall"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1034 crates/openrage-gui/ui/app.slint:3089 crates/openrage-gui/ui/app.slint:7791
+msgid "Uninstall package"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8876
+msgid "Uninstall {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3089 crates/openrage-gui/ui/app.slint:7791
+msgid "Uninstall “{}”"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1427
+msgid "Unlock editing"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1356
+msgid "Unlock editing?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2169 crates/openrage-gui/ui/app.slint:3074 crates/openrage-gui/ui/app.slint:3105 crates/openrage-gui/ui/app.slint:3145 crates/openrage-gui/ui/app.slint:4149 crates/openrage-gui/ui/app.slint:4214 crates/openrage-gui/ui/app.slint:5892 crates/openrage-gui/ui/app.slint:5951 crates/openrage-gui/ui/app.slint:7690
+msgid "Unlock editing…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6013
+msgid "Unsaved changes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2386
+msgid "Up"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2560
+msgid "Up (Alt+Up)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2903
+msgid "Update"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2916
+msgid "Update now"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8717
+msgid "Updates"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8515
+msgid "Use"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2222 crates/openrage-gui/ui/app.slint:6945
+msgid "View"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3121
+msgid "View and extract them as DDS or PNG (changing them is not supported yet)."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5319
+msgid "View from above"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5311
+msgid "View from the front"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5315
+msgid "View from the side"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9742
+msgid "View:"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5267
+msgid "Viewer help"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7574 crates/openrage-gui/ui/app.slint:10336
+msgid "Volume"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2921
+msgid "What's new…"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8052
+msgid "Which game should OpenRAGE open?"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8674
+msgid "Windows"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5846 crates/openrage-gui/ui/app.slint:5957
+msgid "Wrap lines"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1411
+msgid "Write directly into the game files (instead of the {} folder)"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:6616
+msgid "XML"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9951
+msgid "as DDS"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9951
+msgid "as PNG"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4596
+msgid "default"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9314
+msgid "from, e.g. 10kb"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:8093
+msgid "last opened"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4853
+msgid "magic.dat from the CodeWalker project on GitHub"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4743
+msgid "only for GTA V Enhanced and some GTA V Legacy updates"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4596
+msgid "open now"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5503
+msgid "paint"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5503
+msgid "textured"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9320
+msgid "to, e.g. 2mb"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9279
+msgid "x64e.rpf, levels/gta5, -mods"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9268
+msgid "ydr, ytd, -xml"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:684
+msgid "{} ({})"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:684
+msgid "{} ({}), folded"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9023
+msgid "{} favourites"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7817
+msgid "{} game files changed in place get their original content back. Their changes leave the history and cannot be redone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2990
+msgid "{} items"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:4000
+msgid "{} items shown"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:2990
+msgid "{} of {} items"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9444
+msgid "{} results"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:9444
+msgid "{} results · {}"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:3120 crates/openrage-gui/ui/app.slint:9728
+msgid "{} textures"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5240
+msgid "{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · C orbits · F1 help · Esc closes"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:7066
+msgid "{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · F orbits"
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1402
+msgid "• Changes go into the game's own files. The original of each file is kept first and can be put back from History."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1408
+msgid "• Every change is recorded in History and can be undone."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:1403
+msgid "• Game files are never changed: an archive is copied to the {} folder before its first change."
+msgstr ""
+
+#: crates/openrage-gui/ui/app.slint:5260
+msgid "‹ Back"
+msgstr ""
