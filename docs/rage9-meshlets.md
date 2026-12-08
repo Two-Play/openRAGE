@@ -55,9 +55,23 @@ Each geometry in the system page (`0x5xxxxxxx`) references a companion 16-byte d
 
 When replacing geometry in an existing `#dr`, updating these three counts along with the buffer descriptor dword lengths (`+0x08` on both `0x1601` and `0x1380` descriptors) and the drawable/model/geometry AABBs (`+0x20` bounding sphere, `+0x30`/`+0x40` root AABB, and model/geometry AABB array) is sufficient for clean GPU mesh-shader rendering and frustum culling.
 
-## 3. In-Place RPF9 Zlib Slot Patching
+## 3. System-Page Vertex-Stream Offset Table (`VB_desc + 0x40`)
+
+Each `0x1601` vertex buffer descriptor in the system page contains a `u64` system pointer at `+0x40` to a 36-entry `u32` byte-offset table mirroring the Structure-of-Arrays (SoA) stream layout inside the `0x1601` graphics blob:
+
+- Slot `0` (positions) starts at `0x80` (immediately following the 128-byte `0x1601` header); all unused table entries also hold `0x80`.
+- Active non-position streams (`normal` slot 2, `tangent` slot 11, `color0` slot 1, `color1` slot 12, `uv0` slot 3, `uv1` slot 4, `uv2` slot 14, etc.) store their exact byte offsets within the `0x1601` blob.
+- **Important when changing vertex count:** The GPU vertex-fetch shader reads these system-page offsets rather than the `0x1601` header alone. If a tool changes `vertex_count` and only updates the 128-byte `0x1601` header in the graphics page without updating the corresponding entries in the `+0x40` system-page table, positions will render correctly while normals, tangents, vertex colors, and UVs will be fetched from the old vertex-count offsets (typically zero padding, yielding flat unlit geometry).
+
+## 4. Coordinate Conventions & In-Place `phBound` Composite Patching
+
+- **Pre-rotated root bounds:** For entities with a non-identity rotation in `ymap` `CEntityDef` (which stores the inverse/conjugate quaternion), the drawable root bounding sphere/AABB (`sys + 0x20..0x40`) is stored in pre-rotated space (`world - entity_pos`), whereas model/geometry AABBs and `0x1380` meshlet centers remain in unrotated VB space.
+- **Zero-relocation `phBound` composite (`type 6` -> `type 5`) patching:** Single-stream outdoor collision tiles (`phBoundComposite` wrapping a `phBoundGeometry`/`phBoundBVH` child) store quantized `s16×3` vertices, `16 B` polygons, `u8` per-polygon material indices, and `16 B` preorder BVH nodes in contiguous arrays. Replacing those arrays within their existing element capacities and updating root/child/BVH bounding headers requires zero pointer relocations and loads cleanly alongside patched `#dr` visuals.
+
+## 5. In-Place RPF9 Zlib Slot Patching
 
 Retail Scarlett builds do not validate an external whole-archive hash over unencrypted zlib-compressed RPF9 members:
 
 - Replacing any zlib stream in-place with a newly compressed stream whose compressed length is `<=` the original compressed slot length (zero-padded to the original slot boundary, preserving exact uncompressed chunk size and stream start offsets) loads and renders cleanly with an unmodified RPF9 header and encrypted TOC.
 - Retail archives appear to be compressed with an optimal-parsing DEFLATE encoder; re-compressing modified system/graphics chunks with `libdeflate` level 12 consistently fits within original compressed slots where stock `zlib -9` can exceed them by ~2–4 %.
+
