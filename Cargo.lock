@@ -4091,6 +4091,7 @@ dependencies = [
  "rodio",
  "slint",
  "slint-build",
+ "sys-locale",
  "wgpu",
  "winresource",
 ]

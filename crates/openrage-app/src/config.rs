@@ -19,6 +19,8 @@ pub struct Config {
     pub magic_path: Option<PathBuf>,
     /// GUI color scheme: `system`, `light` or `dark`.
     pub theme: Option<String>,
+    /// GUI language: `en`, `de`, or unset for the system language.
+    pub ui_language: Option<String>,
     /// GUI accent color: `system`, `orange` or `#rrggbb`.
     pub accent: Option<String>,
     /// Show the change history in its own window (default) instead of the file list.
@@ -124,6 +126,7 @@ impl Config {
         opt_line(&mut text, "default_game", self.default_game.as_deref().map(Path::display));
         opt_line(&mut text, "magic_path", self.magic_path.as_deref().map(Path::display));
         opt_line(&mut text, "theme", self.theme.as_deref());
+        opt_line(&mut text, "ui_language", self.ui_language.as_deref());
         opt_line(&mut text, "accent", self.accent.as_deref());
         opt_line(&mut text, "history_window", self.history_window);
         opt_line(&mut text, "own_windows", self.own_windows);
@@ -167,6 +170,7 @@ const KEYS: &[(&str, Setter)] = &[
     ("default_game", |c, v| c.default_game = Some(PathBuf::from(v))),
     ("magic_path", |c, v| c.magic_path = Some(PathBuf::from(v))),
     ("theme", |c, v| c.theme = Some(v.to_owned())),
+    ("ui_language", |c, v| c.ui_language = Some(v.to_owned())),
     ("accent", |c, v| c.accent = Some(v.to_owned())),
     ("history_window", |c, v| c.history_window = Some(v == "true")),
     ("own_windows", |c, v| c.own_windows = Some(v == "true")),
@@ -249,7 +253,7 @@ mod tests {
     #[test]
     fn every_setting_is_read() {
         let cfg = Config::parse(
-            "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\naccent=#ff8800\n\
+            "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\nui_language=de\naccent=#ff8800\n\
              history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
              update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
@@ -263,6 +267,7 @@ mod tests {
             (cfg.history_window, cfg.text_size, cfg.file_view.as_deref()),
             (Some(true), Some(125), Some("icons"))
         );
+        assert_eq!(cfg.ui_language.as_deref(), Some("de"));
         assert_eq!(cfg.preview_pane, Some(false));
         assert_eq!(cfg.own_windows, Some(false));
         assert_eq!((cfg.track_autoplay, cfg.track_next, cfg.track_hash), (Some(false), Some(true), Some(true)));
@@ -297,7 +302,7 @@ mod tests {
     #[test]
     fn settings_are_written_in_a_fixed_order_and_read_back() {
         let text = "game_dir=/g/one\ngame=/g/two\ngame=/g/one\ndefault_game=/g/two\nmagic_path=/k/magic.dat\n\
-                    theme=dark\naccent=#ff8800\nhistory_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\n\
+                    theme=dark\nui_language=de\naccent=#ff8800\nhistory_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\n\
                     track_hash=true\npreview_pane=false\nviewer_grid=false\ntext_size=125\n\
                     file_view=icons\nicon_style=line\ngroup_by=category\nkeep_originals=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\nwrite_in_game=/g/one\n\
                     write_in_game=/g/two\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nupdate_check=false\n\

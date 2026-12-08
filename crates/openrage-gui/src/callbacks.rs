@@ -595,6 +595,15 @@ fn wire_settings(ui: &AppWindow) {
         with_app(|a| a.cfg.file_view = Some(view_name(mode).to_owned()));
         with_ui(&w, save_settings);
     });
+    let w = ui.as_weak();
+    ui.on_ui_language_changed(move |index| {
+        let setting = i18n::setting(index);
+        if let Some(ui) = w.upgrade() {
+            i18n::apply(&ui, setting);
+            with_app(|a| a.cfg.ui_language = setting.map(str::to_owned));
+            save_settings(&ui);
+        }
+    });
     ui.on_color_hex(accent::hex_string);
     ui.on_parse_hex(|s| accent::parse_hex(&s).unwrap_or(slint::Color::from_argb_u8(0, 0, 0, 0)));
     let w = ui.as_weak();

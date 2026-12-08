@@ -55,7 +55,9 @@ pub(crate) fn headless() -> AppWindow {
     if !BACKEND_SET.replace(true) {
         i_slint_backend_testing::init_no_event_loop();
     }
-    AppWindow::new().expect("the main window builds")
+    let ui = AppWindow::new().expect("the main window builds");
+    slint::select_bundled_translation("en").expect("English source language");
+    ui
 }
 
 /// Installs the thread's app state: default settings, the given game folder, no keys.

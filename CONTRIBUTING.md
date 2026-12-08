@@ -61,3 +61,30 @@ A check on every pull request makes sure each commit carries a sign-off with its
 - Code from other projects is welcome if its licence is compatible with the part you add it to. Keep its copyright notice, name the source in the commit message and add it to [NOTICE.md](NOTICE.md).
 - Do not copy code whose licence is unknown or incompatible, and no code decompiled or copied from a game or from closed-source tools. Findings from reverse engineering (how a format is laid out) are fine; describe them in your own code.
 - New dependencies must pass the licence check (`cargo deny check licenses`, also run in CI).
+
+## Interface translations
+
+The GUI bundles gettext PO catalogs into the executable using Slint; users do not need
+gettext or separate language files. Choose **Settings → Appearance → Language** to follow
+the system language or select English/German explicitly. The choice is saved as
+`ui_language=en` or `ui_language=de`; an absent setting follows the system, with English
+as the fallback. The game-text language in Search is a separate setting.
+
+Catalogs live in `crates/openrage-gui/i18n/<language>/LC_MESSAGES/openrage-gui.po`.
+The English source strings use `@tr(...)` in `.slint` files. We disable Slint's implicit
+component context so repeated labels share a translation. Keep placeholders such as
+`{}` unchanged. New languages also need an entry in the settings selector and in
+`src/i18n.rs`.
+
+To update a catalog, install the matching `slint-tr-extractor` version, then run:
+
+```sh
+slint-tr-extractor --no-default-translation-context crates/openrage-gui/ui/app.slint -o /tmp/openrage-gui.pot
+msgmerge --update --backup=none crates/openrage-gui/i18n/de/LC_MESSAGES/openrage-gui.po /tmp/openrage-gui.pot
+python3 dev/check-translations.py
+```
+
+The check needs Python 3 and gettext's `msgfmt`; it checks coverage and placeholders.
+`cargo test -p openrage-gui i18n::tests` checks locale selection and changing the
+language in open windows. Rust-generated diagnostics, file metadata and plugin-provided
+text currently retain their source language; the catalog covers Slint interface text.

@@ -26,7 +26,9 @@ pub(crate) fn fresh_app() {
 pub(crate) fn main_window() -> AppWindow {
     headless();
     fresh_app();
-    AppWindow::new().expect("the main window builds")
+    let ui = AppWindow::new().expect("the main window builds");
+    slint::select_bundled_translation("en").expect("English source language");
+    ui
 }
 
 /// A folder of its own below the workspace's target directory, removed again when dropped.

@@ -46,6 +46,7 @@ fn create(ui: &AppWindow) -> Option<SettingsWindow> {
 
 /// Shows the main window's settings in the settings window.
 fn sync(ui: &AppWindow, win: &SettingsWindow) {
+    win.set_ui_language_index(ui.get_ui_language_index());
     win.set_theme_mode(ui.get_theme_mode());
     accent::apply(win);
     win.set_ask_game(ui.get_ask_game());
@@ -116,6 +117,7 @@ fn wire(ui: &AppWindow, win: &SettingsWindow) {
     win.on_open_game_chooser(move |can_cancel| leave(&main, &own, |ui| ui.invoke_open_game_chooser(can_cancel)));
     let (main, own) = (ui.as_weak(), win.as_weak());
     win.on_open_setup(move || leave(&main, &own, |ui| ui.invoke_open_setup()));
+    hand_on!(ui, win, on_ui_language_changed => invoke_ui_language_changed(index));
     hand_on!(ui, win, on_set_theme => invoke_set_theme(mode));
     hand_on!(ui, win, on_set_view => invoke_set_view(mode));
     hand_on!(ui, win, on_accent_chosen => invoke_accent_chosen(mode, color));

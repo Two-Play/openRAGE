@@ -70,7 +70,7 @@ jobs:
         if: env.CODE == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libudev-dev libasound2-dev
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libudev-dev libasound2-dev gettext
       - uses: dtolnay/rust-toolchain@stable
         if: env.CODE == 'true'
         with:
@@ -82,6 +82,9 @@ jobs:
           workspaces: |
             . -> target
             plugins -> target
+      - name: Check interface translations
+        if: env.CODE == 'true' && runner.os == 'Linux'
+        run: python3 dev/check-translations.py
       - run: cargo fmt --check
         if: env.CODE == 'true' && runner.os == 'Linux'
       - run: cargo fmt --all --check --manifest-path plugins/Cargo.toml
