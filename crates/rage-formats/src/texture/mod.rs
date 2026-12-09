@@ -5,6 +5,7 @@
 
 pub mod bcpack;
 pub mod dds;
+pub mod alias;
 pub mod td6;
 pub mod ttpf;
 pub mod wtd_write;

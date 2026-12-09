@@ -14,6 +14,8 @@ use rage_formats::drawable::param::{
 };
 use rage_formats::drawable6::texture_name;
 use rage_formats::texture::Texture;
+use rage_formats::texture::alias::{self, AliasTable, AliasTables};
+use rage_rpf::Rpf9;
 use rage_formats::ttpf::Pool;
 use rage_formats::ytd::{Layout, TextureDictionary};
 
@@ -27,6 +29,8 @@ const MAX_TEXTURES: usize = 64;
 pub struct Catalog {
     pools: Vec<(PathBuf, Pool)>,
     by_key: HashMap<u64, (usize, usize)>,
+    /// Keys that stand for others; looked up before the pools.
+    aliases: AliasTables,
 }
 
 impl Catalog {
@@ -34,7 +38,7 @@ impl Catalog {
     fn build(game_dir: &Path) -> Catalog {
         let mut files = Vec::new();
         crate::detect::collect_archives(game_dir, &["ttpf"], &mut files);
-        let mut catalog = Catalog::default();
+        let mut catalog = Catalog { aliases: read_aliases(game_dir), ..Catalog::default() };
         for file in files {
             let Ok(pool) = Pool::open(&file) else { continue };
             for (number, key) in pool.keys().iter().enumerate().filter(|(_, key)| **key != 0) {
@@ -57,6 +61,22 @@ impl Catalog {
         self.by_key.len()
     }
 
+    /// The alias tables loaded with the catalog.
+    pub fn aliases(&self) -> &AliasTables {
+        &self.aliases
+    }
+
+    /// Adds an alias table (the engine's tables are in archives, see [`read_aliases`]).
+    pub fn add_alias_table(&mut self, table: AliasTable) {
+        self.aliases.push(table);
+    }
+
+    /// Where the texture a shader names is: alias tables first, then the pools.
+    fn locate(&self, key: u64) -> Option<(u64, (usize, usize))> {
+        let key = self.aliases.resolve(key);
+        Some((key, *self.by_key.get(&key)?))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.by_key.is_empty()
     }
@@ -70,7 +90,7 @@ impl Catalog {
         if let Some(known) = lock().get(&(key, side)).and_then(Weak::upgrade) {
             return Some(known);
         }
-        let (pool, number) = *self.by_key.get(&key)?;
+        let (_, (pool, number)) = self.locate(key)?;
         let mut texture = self.pools[pool].1.texture_with_mips(number, Some(side)).ok()?;
         texture.name = texture_name(key);
         let mut known = lock();
@@ -115,10 +135,46 @@ impl Catalog {
 
     /// The texture with this key, named by the key.
     pub fn texture(&self, key: u64) -> Option<rage_formats::texture::Texture> {
-        let (pool, number) = *self.by_key.get(&key)?;
+        let (_, (pool, number)) = self.locate(key)?;
         let mut texture = self.pools[pool].1.texture(number, Some(MAX_SIDE)).ok()?;
         texture.name = texture_name(key);
         Some(texture)
+    }
+}
+
+/// Archives nest at most this deep.
+const MAX_DEPTH: usize = 8;
+
+/// Every alias table of the game: the entries with the tables' name hash, in
+/// all archives, in the order of the files.
+pub fn read_aliases(game_dir: &Path) -> AliasTables {
+    let mut files = Vec::new();
+    crate::detect::collect_archives(game_dir, &["rpf"], &mut files);
+    let mut tables = AliasTables::default();
+    for file in files.iter().filter(|f| Rpf9::file_is_rpf9(f)) {
+        if let Ok(rpf) = Rpf9::open(file) {
+            tables_in(&rpf, &mut tables, 0);
+        }
+    }
+    tables
+}
+
+fn tables_in(rpf: &Rpf9, tables: &mut AliasTables, depth: usize) {
+    let Ok(entries) = rpf.entries() else { return };
+    let hash = format!("{:016x}", alias::NAME_HASH);
+    for entry in entries.iter() {
+        if rpf.is_archive(entry) {
+            if depth < MAX_DEPTH
+                && let Ok(child) = rpf.open_child(entry)
+            {
+                tables_in(&child, tables, depth + 1);
+            }
+        } else if rpf.entry_name(entry).to_ascii_lowercase().contains(&hash)
+            && let Ok(data) = rpf.read(entry)
+            && let Some(table) = AliasTable::parse(&data)
+        {
+            tables.push(table);
+        }
     }
 }
 
@@ -222,6 +278,30 @@ pub(crate) fn dictionary(textures: Vec<Texture>) -> TextureDictionary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn table(pairs: &[(u64, u64)]) -> AliasTable {
+        let mut data = b"EDUP".to_vec();
+        data.extend((pairs.len() as u32).to_le_bytes());
+        for (k, t) in pairs {
+            data.extend(k.to_le_bytes());
+            data.extend(t.to_le_bytes());
+        }
+        AliasTable::parse(&data).unwrap()
+    }
+
+    #[test]
+    fn an_alias_is_looked_up_before_the_pools() {
+        let mut catalog = Catalog::default();
+        catalog.by_key.insert(20, (0, 3));
+        catalog.by_key.insert(10, (1, 4));
+        catalog.add_alias_table(table(&[(10, 20), (30, 40)]));
+        // 10 is also a pool key, but the alias wins.
+        assert_eq!(catalog.locate(10), Some((20, (0, 3))));
+        assert_eq!(catalog.locate(20), Some((20, (0, 3))));
+        // An alias whose target is in no pool gives nothing.
+        assert_eq!(catalog.locate(30), None);
+        assert_eq!(catalog.locate(99), None);
+    }
 
     #[test]
     fn layers_named_by_keys_that_are_not_known_give_no_picture() {
