@@ -20,6 +20,8 @@ pub(crate) fn cmd_oiv(game_dir: &Path, cmd: OivCommand, keys: Option<Arc<GtaVKey
         OivCommand::Info { file } => oiv_info(game_dir, &file, keys),
         OivCommand::Install { file, yes } => oiv_install(game_dir, &file, yes, keys),
         OivCommand::List => oiv_list(game_dir),
+        OivCommand::Export { out, only, list, package } => oiv_export(game_dir, &out, &only, list, &package, keys),
+        OivCommand::Pack { dir, out, package } => cmd_oiv_pack(Some(game_dir), &dir, out.as_deref(), &package),
         OivCommand::Uninstall { name, yes } => {
             confirm(&format!("Undo everything \"{name}\" installed?"), yes)?;
             let undone = openrage_app::oiv::install::uninstall(game_dir, &name)?;
@@ -76,5 +78,87 @@ fn oiv_list(game_dir: &Path) -> Result<()> {
     for (name, n) in groups {
         outln!("{name}  ({n} recorded changes)");
     }
+    Ok(())
+}
+
+/// The package's details from the command line; `name` when none is given.
+pub(crate) fn package_info(args: &PackageArgs, name: &str) -> Result<openrage_app::oiv::PackageInfo> {
+    let large_description = match &args.description_file {
+        Some(f) => fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?,
+        None => String::new(),
+    };
+    let icon = match &args.icon {
+        Some(f) => Some(fs::read(f).with_context(|| format!("reading {}", f.display()))?),
+        None => None,
+    };
+    let info = openrage_app::oiv::PackageInfo {
+        name: args.name.clone().unwrap_or_else(|| name.to_owned()),
+        version: args.version.clone(),
+        author: args.author.clone().unwrap_or_default(),
+        web: args.web.clone().unwrap_or_default(),
+        description: args.description.clone().unwrap_or_default(),
+        large_description,
+        licence: String::new(),
+        icon,
+    };
+    openrage_app::oiv::build::check_info(&info)
+        .map_err(|e| anyhow::anyhow!("{e} (see `--help` for the package options)"))?;
+    Ok(info)
+}
+
+fn oiv_export(
+    game_dir: &Path,
+    out: &Path,
+    only: &[String],
+    list: bool,
+    args: &PackageArgs,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    use openrage_app::oiv::export;
+    let started = Instant::now();
+    let mut changes =
+        export::mod_changes(game_dir, keys.clone(), &mut |i, n, p| eprintln!("  [{}/{n}] comparing {p}", i + 1))?;
+    let starts = |v: &str, p: &str| v.to_ascii_lowercase().starts_with(&p.replace('\\', "/").to_ascii_lowercase());
+    if !only.is_empty() {
+        changes.retain(|c| only.iter().any(|p| starts(&c.vpath, p)));
+    }
+    if changes.is_empty() {
+        bail!("there are no changes in the mods folder{}", if only.is_empty() { "" } else { " under the paths given" });
+    }
+    for c in &changes {
+        let slash = if c.is_dir { "/" } else { "" };
+        outln!("{:<15} {:>8}  {}{slash}", c.kind.label(), human(c.size), c.vpath);
+    }
+    if list {
+        return Ok(());
+    }
+    let name = out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut builder = openrage_app::oiv::PackageBuilder::new(package_info(args, &name)?);
+    for w in export::add_changes(&mut builder, game_dir, keys, &changes)? {
+        eprintln!("warning: {w}");
+    }
+    let bytes = builder.write(out)?;
+    outln!(
+        "Written to {} ({} changes, {}, {:.1}s).",
+        out.display(),
+        changes.len(),
+        human(bytes),
+        started.elapsed().as_secs_f32()
+    );
+    Ok(())
+}
+
+pub(crate) fn cmd_oiv_pack(game_dir: Option<&Path>, dir: &Path, out: Option<&Path>, args: &PackageArgs) -> Result<()> {
+    let started = Instant::now();
+    let dir_abs = std::path::absolute(dir)?;
+    let name = dir_abs.file_name().map(|n| n.to_string_lossy().into_owned()).context("the folder has no name")?;
+    let out = match out {
+        Some(o) => o.to_owned(),
+        None => dir_abs.with_file_name(format!("{name}.oiv")),
+    };
+    let mut builder = openrage_app::oiv::PackageBuilder::new(package_info(args, &name)?);
+    let files = openrage_app::oiv::export::add_folder(&mut builder, dir, game_dir)?;
+    let bytes = builder.write(&out)?;
+    outln!("Written to {} ({files} files, {}, {:.1}s).", out.display(), human(bytes), started.elapsed().as_secs_f32());
     Ok(())
 }

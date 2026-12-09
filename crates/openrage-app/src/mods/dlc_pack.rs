@@ -29,6 +29,8 @@ use crate::batch::Game;
 use crate::journal::Journal;
 use crate::mods::install::{self, Op};
 use crate::mods::new_archive::{self, Placement};
+use crate::mods::oiv::build::{PackageBuilder, PackageInfo};
+use crate::mods::oiv::package::Append;
 
 /// Where the game keeps DLC packs, relative to the game folder.
 pub const DLCPACKS: &str = "update/x64/dlcpacks";
@@ -380,19 +382,8 @@ pub fn add_to_list(list: &str, name: &str) -> Result<Option<String>> {
 /// The archive for `dlc.rpf`: the manifests and the planned files.
 pub fn build(spec: &Spec, plan: &Plan) -> Result<ArchiveWriter> {
     let mut w = ArchiveWriter::new();
-    w.add_file("setup2.xml", setup2_xml(spec).into_bytes())?;
-    w.add_file("content.xml", content_xml(spec, &plan.data_files).into_bytes())?;
-    let stream = plan.data_files.iter().find(|d| d.is_archive()).map(|d| d.path.clone());
-    let mut inner = ArchiveWriter::new();
-    for (path, dest) in &plan.files {
-        let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        match stream.as_deref().and_then(|s| dest.strip_prefix(s)).and_then(|p| p.strip_prefix('/')) {
-            Some(name) => inner.add_raw(name, entry_for(name, data)?),
-            None => w.add_raw(dest, entry_for(dest, data)?),
-        }
-    }
-    if let Some(stream) = stream {
-        w.add_file(&stream, inner.build()?)?;
+    for (path, data) in contents(spec, plan)? {
+        w.add_raw(&path, entry_for(&path, data)?);
     }
     if spec.kind == Kind::Empty {
         // The folders the game's packs use, so the pack can be filled in place.
@@ -402,6 +393,28 @@ pub fn build(spec: &Spec, plan: &Plan) -> Result<ArchiveWriter> {
     Ok(w)
 }
 
+/// The files of `dlc.rpf` by their path in it: the manifests, the planned
+/// files and the stream archive built from its files.
+fn contents(spec: &Spec, plan: &Plan) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut out = vec![
+        ("setup2.xml".to_owned(), setup2_xml(spec).into_bytes()),
+        ("content.xml".to_owned(), content_xml(spec, &plan.data_files).into_bytes()),
+    ];
+    let stream = plan.data_files.iter().find(|d| d.is_archive()).map(|d| d.path.clone());
+    let mut inner = ArchiveWriter::new();
+    for (path, dest) in &plan.files {
+        let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        match stream.as_deref().and_then(|s| dest.strip_prefix(s)).and_then(|p| p.strip_prefix('/')) {
+            Some(name) => inner.add_raw(name, entry_for(name, data)?),
+            None => out.push((dest.clone(), data)),
+        }
+    }
+    if let Some(stream) = stream {
+        out.push((stream, inner.build()?));
+    }
+    Ok(out)
+}
+
 /// Where a pack goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Destination {
@@ -409,6 +422,10 @@ pub enum Destination {
     Game,
     /// Into `<folder>/<name>/dlc.rpf`, e.g. to share it.
     Folder(PathBuf),
+    /// Into an OpenIV package (`.oiv`) at `path`, to share it: installing it
+    /// puts the pack into the game and, with [`Spec::add_to_list`], adds it to
+    /// `dlclist.xml`.
+    Package { path: PathBuf, info: PackageInfo },
 }
 
 /// What was created.
@@ -444,6 +461,17 @@ pub fn create(
     let plan = plan(spec)?;
     let writer = build(spec, &plan)?;
     match dest {
+        Destination::Package { path, info } => {
+            let builder = package(spec, &plan, info.clone())?;
+            let bytes = builder.write(path)?;
+            Ok(CreatedPack {
+                path: path.clone(),
+                listed: spec.add_to_list,
+                files: plan.file_count(),
+                bytes,
+                warnings: plan.warnings,
+            })
+        }
         Destination::Folder(folder) => {
             let path = new_archive::absolute(&folder.join(&spec.name).join("dlc.rpf"))?;
             if let Some(game) = game_dir
@@ -496,6 +524,28 @@ pub fn create(
             Ok(CreatedPack { path, listed, files: plan.file_count(), bytes, warnings: plan.warnings })
         }
     }
+}
+
+/// An OpenIV package that installs the pack (as an archive it creates, so
+/// it goes into the mods folder) and, with [`Spec::add_to_list`], adds it to
+/// `dlclist.xml`.
+pub fn package(spec: &Spec, plan: &Plan, info: PackageInfo) -> Result<PackageBuilder> {
+    let mut builder = PackageBuilder::new(info);
+    let pack = format!("{DLCPACKS}/{}/dlc.rpf", spec.name);
+    builder.create_archive(&pack)?;
+    for (path, data) in contents(spec, plan)? {
+        builder.add(&format!("{pack}/{path}"), data)?;
+    }
+    if spec.add_to_list {
+        let item = format!("<Item>{}</Item>", list_item(&spec.name));
+        builder.xml_add(
+            &format!("{DLCLIST_ARCHIVE}/{DLCLIST_PATH}"),
+            "/SMandatoryPacksData/Paths",
+            Append::Last,
+            &item,
+        )?;
+    }
+    Ok(builder)
 }
 
 /// The current `dlclist.xml`: the mods folder's copy if there is one, else the game's.

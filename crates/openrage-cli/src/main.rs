@@ -18,7 +18,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use openrage_app::config::Config;
 use openrage_app::detect::{collect_archives, collect_rpfs};
 use openrage_app::extract::{extract_entry, human_size as human};
@@ -162,9 +162,16 @@ fn run() -> Result<()> {
         return cmd_archive(game_dir.as_deref(), cmd);
     }
     // A pack written into a folder needs no game.
-    if let Command::Dlc(cmd @ DlcCommand::New { out: Some(_), .. }) = &cli.command {
+    if let Command::Dlc(cmd @ DlcCommand::New { out, oiv, .. }) = &cli.command
+        && (out.is_some() || oiv.is_some())
+    {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
         return cmd_dlc(game_dir.as_deref(), None, cmd);
+    }
+    // Packing a folder needs no game; with one, archives it has are not created.
+    if let Command::Oiv(OivCommand::Pack { dir, out, package }) = &cli.command {
+        let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
+        return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), package);
     }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);

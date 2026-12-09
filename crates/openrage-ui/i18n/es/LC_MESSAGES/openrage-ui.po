@@ -1893,3 +1893,156 @@ msgstr "{} archivo(s) de {}"
 
 msgid "{}/{}/dlc.rpf — click to choose another folder."
 msgstr "{}/{}/dlc.rpf: haz clic para elegir otra carpeta."
+
+msgid "A folder laid out like the game…"
+msgstr "Una carpeta organizada como el juego…"
+
+msgid "All"
+msgstr "Todo"
+
+msgid "An OpenIV package (.oiv) carries changed and new game files together with installation instructions, so others can install them with OpenIV or OpenRAGE."
+msgstr "Un paquete de OpenIV (.oiv) contiene archivos del juego modificados y nuevos junto con las instrucciones de instalación, para que otros puedan instalarlos con OpenIV u OpenRAGE."
+
+msgid "An OpenIV package that installs the pack with OpenIV or OpenRAGE; name, author and description come next."
+msgstr "Un paquete de OpenIV que instala el pack con OpenIV u OpenRAGE; el nombre, el autor y la descripción vienen a continuación."
+
+msgid "As a package (.oiv) to share"
+msgstr "Como paquete (.oiv) para compartir"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "Choose another place or go back and rename the pack."
+msgstr "Elige otro destino o vuelve atrás y cambia el nombre del pack."
+
+msgid "Choose icon…"
+msgstr "Elegir icono…"
+
+msgid "Compares the {} folder with the game and lets you choose which changes go into the package."
+msgstr "Compara la carpeta {} con el juego y te deja elegir qué cambios van en el paquete."
+
+msgid "Comparing the {} folder with the game…"
+msgstr "Comparando la carpeta {} con el juego…"
+
+msgid "Comparing {}/{}: {}"
+msgstr "Comparando {}/{}: {}"
+
+msgid "Create OIV package"
+msgstr "Crear paquete OIV"
+
+msgid "Create OIV package…"
+msgstr "Crear paquete OIV…"
+
+msgid "Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf stand for archives."
+msgstr "Cada archivo va al mismo lugar del juego: update/update.rpf/common/data/x.meta va a common/data de update.rpf. Las carpetas llamadas *.rpf representan archivos RPF."
+
+msgid "Installing the package adds dlcpacks:/{}/ so the game loads the pack"
+msgstr "Al instalar el paquete se añade dlcpacks:/{}/ para que el juego cargue el pack"
+
+msgid "It can still be saved into a folder or as a package."
+msgstr "Aun así se puede guardar en una carpeta o como paquete."
+
+msgid "Left as it is: the package does not list the pack"
+msgstr "Sin cambios: el paquete no añade el pack a la lista"
+
+msgid "Long description"
+msgstr "Descripción larga"
+
+msgid "My changes in the {} folder"
+msgstr "Mis cambios en la carpeta {}"
+
+msgid "No icon (optional, a PNG image)"
+msgstr "Sin icono (opcional, una imagen PNG)"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "One line shown in lists"
+msgstr "Una línea que se muestra en las listas"
+
+msgid "OpenRAGE makes this package:"
+msgstr "OpenRAGE crea este paquete:"
+
+msgid "Optional, e.g. https://…"
+msgstr "Opcional, p. ej. https://…"
+
+msgid "Package"
+msgstr "Paquete"
+
+msgid "Package name"
+msgstr "Nombre del paquete"
+
+msgid "Putting the package together…"
+msgstr "Preparando el paquete…"
+
+msgid "Save package…"
+msgstr "Guardar paquete…"
+
+msgid "Save package… asks where to save the .oiv file."
+msgstr "«Guardar paquete…» pregunta dónde guardar el archivo .oiv."
+
+msgid "Short description"
+msgstr "Descripción corta"
+
+msgid "Shown before the package is installed: what it changes, how to use it, credits …"
+msgstr "Se muestra antes de instalar el paquete: qué cambia, cómo usarlo, créditos …"
+
+msgid "Source"
+msgstr "Origen"
+
+msgid "The OpenIV package {} {} by {}; you choose where to save it. Installing it puts the pack into update/x64/dlcpacks/{}/dlc.rpf."
+msgstr "El paquete de OpenIV {} {} de {}; tú eliges dónde guardarlo. Al instalarlo, el pack va a update/x64/dlcpacks/{}/dlc.rpf."
+
+msgid "The icon has to be a PNG image."
+msgstr "El icono tiene que ser una imagen PNG."
+
+msgid "The package needs a name."
+msgstr "El paquete necesita un nombre."
+
+msgid "The package needs an author."
+msgstr "El paquete necesita un autor."
+
+msgid "The version is major.minor, e.g. 1.0 or 1.2 Beta."
+msgstr "La versión tiene la forma mayor.menor, p. ej. 1.0 o 1.2 Beta."
+
+msgid "The {} folder has no changes that a package could carry."
+msgstr "La carpeta {} no tiene cambios que un paquete pueda contener."
+
+msgid "Version"
+msgstr "Versión"
+
+msgid "Web page"
+msgstr "Página web"
+
+msgid "What goes into the package?"
+msgstr "¿Qué va en el paquete?"
+
+msgid "added"
+msgstr "añadido"
+
+msgid "e.g. My car pack"
+msgstr "p. ej. Mi pack de coches"
+
+msgid "identical copy"
+msgstr "copia idéntica"
+
+msgid "modified"
+msgstr "modificado"
+
+msgid "new file"
+msgstr "archivo nuevo"
+
+msgid "removed"
+msgstr "eliminado"
+
+msgid "replaced"
+msgstr "reemplazado"
+
+msgid "{} change(s) from the {} folder"
+msgstr "{} cambio(s) de la carpeta {}"
+
+msgid "{} of {} changes chosen"
+msgstr "{} de {} cambios elegidos"
+
+msgid "{} — click to choose another folder."
+msgstr "{} — haz clic para elegir otra carpeta."

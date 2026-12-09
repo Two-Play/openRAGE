@@ -39,6 +39,7 @@ mod mods_ui;
 mod names_ui;
 mod navigate;
 mod new_archive_ui;
+mod oiv_create_ui;
 mod openformats_ui;
 mod os_events;
 mod player;

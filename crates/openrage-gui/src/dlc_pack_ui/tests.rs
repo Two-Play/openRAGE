@@ -15,14 +15,22 @@ fn ready_plan() -> PlanState {
 
 #[test]
 fn an_empty_pack_skips_the_content_step() {
-    assert_eq!(Step::shown(Kind::Empty), [Step::Name, Step::Kind, Step::Options, Step::Summary]);
-    assert_eq!(Step::shown(Kind::Vehicles).len(), 5);
-    assert_eq!(Step::Kind.next(Kind::Empty), Some(Step::Options));
-    assert_eq!(Step::Kind.next(Kind::Stream), Some(Step::Content));
-    assert_eq!(Step::Options.back(Kind::Empty), Some(Step::Kind));
-    assert_eq!(Step::Options.back(Kind::Vehicles), Some(Step::Content));
-    assert_eq!(Step::Name.back(Kind::Empty), None);
-    assert_eq!(Step::Summary.next(Kind::Empty), None);
+    assert_eq!(Step::shown(Kind::Empty, false), [Step::Name, Step::Kind, Step::Options, Step::Summary]);
+    assert_eq!(Step::shown(Kind::Vehicles, false).len(), 5);
+    assert_eq!(Step::Kind.next(Kind::Empty, false), Some(Step::Options));
+    assert_eq!(Step::Kind.next(Kind::Stream, false), Some(Step::Content));
+    assert_eq!(Step::Options.back(Kind::Empty, false), Some(Step::Kind));
+    assert_eq!(Step::Options.back(Kind::Vehicles, false), Some(Step::Content));
+    assert_eq!(Step::Name.back(Kind::Empty, false), None);
+    assert_eq!(Step::Summary.next(Kind::Empty, false), None);
+}
+
+#[test]
+fn a_package_gets_a_details_step() {
+    assert_eq!(Step::shown(Kind::Empty, true), [Step::Name, Step::Kind, Step::Options, Step::Package, Step::Summary]);
+    assert_eq!(Step::Options.next(Kind::Empty, true), Some(Step::Package));
+    assert_eq!(Step::Summary.back(Kind::Empty, true), Some(Step::Package));
+    assert_eq!(Step::Options.next(Kind::Empty, false), Some(Step::Summary));
 }
 
 #[test]
@@ -123,11 +131,11 @@ fn without_gta_v_the_pack_can_only_go_into_a_folder() {
     s.write("RDR2.exe", b"");
     for game in [None, Some(s.path().to_path_buf())] {
         let mut w = Wizard::new(game);
-        assert!(w.game.is_none() && !w.to_game);
+        assert!(w.game.is_none() && !w.to_game());
         w.set_name("cars");
         w.step = Step::Options;
         w.choose_game();
-        assert!(!w.to_game);
+        assert!(!w.to_game());
         assert!(!w.can_next(), "no folder chosen");
         w.choose_folder(PathBuf::from("/out"));
         assert!(w.can_next());
@@ -140,7 +148,8 @@ fn the_view_follows_the_steps() {
     let mut w = named(&game_path(&s), "cars");
     let v = view(&w);
     assert_eq!((v.step, v.step_number, v.step_count), (0, 1, 4));
-    assert!(v.can_next && !v.can_back && v.can_to_game && v.to_game);
+    assert!(v.can_next && !v.can_back && v.can_to_game);
+    assert_eq!(v.place, Place::Game as i32);
     w.next();
     w.set_kind(Kind::Stream);
     w.next();
@@ -180,15 +189,21 @@ fn the_status_says_what_was_created() {
         bytes: 2048,
         warnings: Vec::new(),
     };
-    let msg = created_message("cars", &created, true, true);
+    let msg = created_message("cars", &created, &Destination::Game, true);
     assert!(msg.starts_with("Created DLC pack cars: /g/mods/update/x64/dlcpacks/cars/dlc.rpf (3 file(s)"), "{msg}");
     assert!(msg.ends_with("; added to dlclist.xml"), "{msg}");
     let unlisted = CreatedPack { listed: false, warnings: vec!["x is left out".into()], ..created };
-    assert!(created_message("cars", &unlisted, true, true).contains("already lists it"));
-    let msg = created_message("cars", &unlisted, true, false);
+    assert!(created_message("cars", &unlisted, &Destination::Game, true).contains("already lists it"));
+    let msg = created_message("cars", &unlisted, &Destination::Game, false);
     assert!(msg.contains("not added to dlclist.xml"), "{msg}");
     assert!(msg.ends_with("1 warning(s): x is left out"), "{msg}");
-    assert!(created_message("cars", &unlisted, false, false).contains("outside the game folder"));
+    let folder = Destination::Folder(PathBuf::from("/out"));
+    assert!(created_message("cars", &unlisted, &folder, false).contains("outside the game folder"));
+    let package = Destination::Package { path: PathBuf::from("/out/cars.oiv"), info: Default::default() };
+    let listed = CreatedPack { listed: true, path: PathBuf::from("/out/cars.oiv"), ..unlisted };
+    let msg = created_message("cars", &listed, &package, true);
+    assert!(msg.starts_with("Created OpenIV package /out/cars.oiv with DLC pack cars"), "{msg}");
+    assert!(msg.contains("installing it adds the pack to dlclist.xml"), "{msg}");
 }
 
 #[test]
@@ -261,4 +276,92 @@ fn a_failure_stays_in_the_wizard() {
     let v = ui.get_dlc_pack_view();
     assert!(!v.running);
     assert_eq!(v.error, "Creating the pack failed: disk full");
+}
+
+#[test]
+fn a_taken_name_only_blocks_the_game() {
+    let s = game_folder();
+    let game = game_path(&s);
+    s.write("game/update/x64/dlcpacks/mpbeach/dlc.rpf", b"");
+    let mut w = named(&game, "mpbeach");
+    assert_eq!(w.name_problem, Some(NameProblem::Taken));
+    assert!(w.next(), "the name step only warns");
+    assert!(w.next());
+    assert_eq!(w.step, Step::Options);
+    assert_eq!(w.place, Place::Game);
+    assert!(!w.can_next(), "the game has a pack of that name");
+    w.choose_folder(PathBuf::from("/out"));
+    assert!(w.can_next());
+    w.choose_package();
+    assert!(w.can_next());
+    w.choose_game();
+    w.step = Step::Summary;
+    assert!(!w.can_next());
+}
+
+#[test]
+fn a_package_takes_its_details_and_lists_the_pack_when_installed() {
+    let s = game_folder();
+    let mut w = named(&game_path(&s), "cars");
+    w.next();
+    w.next();
+    w.choose_package();
+    assert_eq!(w.destination(), None, "the path is asked for when creating");
+    assert!(w.next());
+    assert_eq!(w.step, Step::Package);
+    assert_eq!(w.details.info.name, "cars", "named after the pack");
+    w.details.info.author.clear();
+    assert!(!w.can_next(), "no author yet");
+    w.edit_details("author", "Me");
+    w.edit_details("version", "1.2 Beta");
+    assert!(w.can_next());
+    w.edit_details("name", "My cars");
+    w.set_name("cars");
+    assert_eq!(w.details.info.name, "My cars", "an edited package name stays");
+    assert!(w.next());
+    assert_eq!(w.step, Step::Summary);
+    assert_eq!(w.list_state(), ListState::PackageAdds);
+    assert!(w.spec().add_to_list);
+    w.add_to_list = false;
+    assert_eq!(w.list_state(), ListState::PackageOff);
+    assert!(!w.spec().add_to_list);
+    let dest = w.package_destination(PathBuf::from("/out/cars.oiv"));
+    let Destination::Package { path, info } = &dest else { panic!("a package") };
+    assert_eq!(
+        (path.as_path(), info.name.as_str(), info.version.as_str()),
+        (Path::new("/out/cars.oiv"), "My cars", "1.2 Beta")
+    );
+    let v = view(&w);
+    assert_eq!((v.place, v.step, v.step_count), (Place::Package as i32, Step::Summary as i32, 5));
+    assert_eq!(v.details.author, "Me");
+}
+
+#[test]
+fn a_pack_saved_as_a_package_installs_into_the_game() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open(&ui);
+    name_edited(&ui, "my_pack");
+    action(&ui, "next", 0);
+    action(&ui, "next", 0);
+    action(&ui, "package", 0);
+    action(&ui, "next", 0);
+    assert_eq!(ui.get_dlc_pack_view().step, Step::Package as i32);
+    details_edited(&ui, "author", "Tester");
+    action(&ui, "next", 0);
+    let v = ui.get_dlc_pack_view();
+    assert_eq!(v.step, Step::Summary as i32);
+    assert!(v.can_next);
+    let oiv = s.path().join("my_pack.oiv");
+    let (spec, dest) = with_wizard(|w| (w.spec(), w.package_destination(oiv.clone()))).expect("open");
+    let result = dlc_pack::create(Some(&game), None, &spec, &dest);
+    finish(&ui, &spec, &dest, result);
+    assert!(!ui.get_dlc_pack_visible());
+    let status = ui.get_status().to_string();
+    assert!(status.starts_with("Created OpenIV package") && status.contains("adds the pack"), "{status}");
+    let package = openrage_app::oiv::Package::open(&oiv).expect("a package");
+    assert_eq!((package.metadata.name.as_str(), package.metadata.author.as_str()), ("my_pack", "Tester"));
+    assert!(!game.join("mods/update/x64/dlcpacks/my_pack").exists(), "nothing goes into the game");
 }

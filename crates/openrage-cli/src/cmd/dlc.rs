@@ -5,15 +5,16 @@ use openrage_app::dlc_pack::{self, Destination, Kind, Spec};
 use crate::*;
 
 pub(crate) fn cmd_dlc(game_dir: Option<&Path>, keys: Option<Arc<GtaVKeys>>, cmd: &DlcCommand) -> Result<()> {
-    let DlcCommand::New { name, kind, from, out, no_list, order, dry_run } = cmd;
+    let DlcCommand::New { name, kind, from, out, oiv, package, no_list, order, dry_run } = cmd;
     let kind = Kind::from_id(kind).with_context(|| {
         let ids: Vec<&str> = Kind::ALL.iter().map(|k| k.id()).collect();
         format!("unknown kind {kind}; one of: {}", ids.join(", "))
     })?;
     let spec = Spec { name: name.clone(), kind, source: from.clone(), order: *order, add_to_list: !no_list };
-    let dest = match out {
-        Some(dir) => Destination::Folder(dir.clone()),
-        None => Destination::Game,
+    let dest = match (out, oiv) {
+        (Some(dir), _) => Destination::Folder(dir.clone()),
+        (None, Some(file)) => Destination::Package { path: file.clone(), info: package_info(package, name)? },
+        (None, None) => Destination::Game,
     };
     if *dry_run {
         return dry_run_report(game_dir, keys, &spec, &dest);
@@ -38,6 +39,12 @@ pub(crate) fn cmd_dlc(game_dir: Option<&Path>, keys: Option<Arc<GtaVKeys>>, cmd:
             "Not added to dlclist.xml: the game loads the pack once the list has {}. Undo with `openrage undo`.",
             dlc_pack::list_item(name)
         ),
+        Destination::Package { .. } if created.listed => {
+            outln!("Installing the package puts the pack into the game and adds it to dlclist.xml.")
+        }
+        Destination::Package { .. } => {
+            outln!("Installing the package puts the pack into the game (not into dlclist.xml).")
+        }
         Destination::Folder(_) => outln!(
             "To load it, put the {name} folder into update/x64/dlcpacks and add {} to dlclist.xml.",
             dlc_pack::list_item(name)
@@ -51,6 +58,7 @@ fn dry_run_report(game_dir: Option<&Path>, keys: Option<Arc<GtaVKeys>>, spec: &S
     let target = match dest {
         Destination::Game => format!("mods/{}/{}/dlc.rpf", dlc_pack::DLCPACKS, spec.name),
         Destination::Folder(dir) => dir.join(&spec.name).join("dlc.rpf").display().to_string(),
+        Destination::Package { path, .. } => format!("{} (update/x64/dlcpacks/{}/dlc.rpf)", path.display(), spec.name),
     };
     outln!("{target}:");
     outln!("  setup2.xml");

@@ -383,6 +383,93 @@ export component Dialog inherits Rectangle {
     init => { scope.focus(); }
 }
 
+// One of several choices, shown as a card (kind of pack, destination).
+export component ChoiceCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked();
+    border-radius: Theme.radius;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.hover : Theme.surface;
+    accessible-role: radio-button;
+    accessible-checked: root.selected;
+    accessible-enabled: root.enabled;
+    accessible-label: root.title;
+    accessible-description: root.description;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    VerticalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-xs;
+        Text {
+            text: root.title;
+            font-weight: 600;
+            wrap: word-wrap;
+            color: root.enabled ? Theme.text : Theme.text-faint;
+        }
+        Text {
+            text: root.description;
+            wrap: word-wrap;
+            font-size: Theme.font-small;
+            color: root.enabled ? Theme.text-muted : Theme.text-faint;
+        }
+    }
+    if focus.has-focus: Rectangle {
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+}
+
+// One step in the row at the top: done, the current one, or still to come.
+export component StepMark inherits HorizontalLayout {
+    in property <string> label;
+    // 0 still to come, 1 current, 2 done.
+    in property <int> state;
+    in property <bool> last;
+    spacing: Theme.space-s;
+    Rectangle {
+        border-radius: Theme.radius-s;
+        background: root.state == 1 ? Theme.accent-subtle : transparent;
+        HorizontalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-s;
+            padding-top: Theme.space-xs / 2;
+            padding-bottom: Theme.space-xs / 2;
+            Text {
+                text: root.label;
+                font-weight: root.state == 1 ? 700 : 400;
+                color: root.state == 1 ? Theme.accent : root.state == 2 ? Theme.text : Theme.text-faint;
+            }
+        }
+    }
+    if !root.last: Text {
+        text: "›";
+        vertical-alignment: center;
+        color: Theme.text-faint;
+    }
+}
+
 // Asks before unlocking edit mode (used by the main window and editor windows).
 export component UnlockDialog {
     /// The folder changes go to: `mods`, or `update` for GTA IV.

@@ -5,11 +5,12 @@
 
 import { Button, CheckBox, LineEdit, ListView, SpinBox } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Dialog, Spinner } from "../widgets.slint";
+import { ChoiceCard, Dialog, Spinner, StepMark } from "../widgets.slint";
+import { PackageDetails, PackageDetailsForm } from "package_details.slint";
 
 // What the wizard shows; filled by the Rust side after every change.
 export struct DlcPackView {
-    // 0 name, 1 kind, 2 content, 3 options, 4 summary.
+    // 0 name, 1 kind, 2 content, 3 options, 4 package details, 5 summary.
     step: int,
     // The step's place among the steps shown (1-based), and how many there are.
     step-number: int,
@@ -28,109 +29,27 @@ export struct DlcPackView {
     plan-error: string,
     // A GTA V game is open: the pack can go into its mods folder.
     can-to-game: bool,
-    to-game: bool,
+    // Where the pack goes: 0 into the game, 1 into a folder, 2 into an OpenIV package.
+    place: int,
     // The folder chosen for "Into a folder…" ("" before one is chosen).
     folder: string,
     add-to-list: bool,
     // The dlc.rpf that will be written.
     target: string,
-    // dlclist.xml: 0 the pack is added, 1 left as it is (turned off), 2 not touched (outside the game).
+    // dlclist.xml: 0 the pack is added, 1 left as it is (turned off), 2 not touched (outside the game),
+    // 3 the package adds the pack when it is installed, 4 the package leaves it as it is.
     list-state: int,
+    // What the package says about itself (place 2).
+    details: PackageDetails,
     can-back: bool,
     can-next: bool,
     running: bool,
     error: string,
 }
 
-// One of several choices, shown as a card (kind of pack, destination).
-component ChoiceCard inherits Rectangle {
-    in property <string> title;
-    in property <string> description;
-    in property <bool> selected;
-    in property <bool> enabled: true;
-    callback clicked();
-    border-radius: Theme.radius;
-    border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Theme.accent : Theme.border;
-    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.hover : Theme.surface;
-    accessible-role: radio-button;
-    accessible-checked: root.selected;
-    accessible-enabled: root.enabled;
-    accessible-label: root.title;
-    accessible-description: root.description;
-    accessible-action-default => { root.clicked(); }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
-        clicked => {
-            focus.focus();
-            root.clicked();
-        }
-    }
-    focus := FocusScope {
-        enabled: root.enabled;
-        key-pressed(event) => {
-            if (event.text == " " || event.text == "\n") {
-                root.clicked();
-                return accept;
-            }
-            reject
-        }
-    }
-    VerticalLayout {
-        padding: Theme.space-m;
-        spacing: Theme.space-xs;
-        Text {
-            text: root.title;
-            font-weight: 600;
-            wrap: word-wrap;
-            color: root.enabled ? Theme.text : Theme.text-faint;
-        }
-        Text {
-            text: root.description;
-            wrap: word-wrap;
-            font-size: Theme.font-small;
-            color: root.enabled ? Theme.text-muted : Theme.text-faint;
-        }
-    }
-    if focus.has-focus: Rectangle {
-        border-radius: Theme.radius;
-        border-width: 1px;
-        border-color: Theme.accent;
-    }
-}
-
-// One step in the row at the top: done, the current one, or still to come.
-component StepMark inherits HorizontalLayout {
-    in property <string> label;
-    // 0 still to come, 1 current, 2 done.
-    in property <int> state;
-    in property <bool> last;
-    spacing: Theme.space-s;
-    Rectangle {
-        border-radius: Theme.radius-s;
-        background: root.state == 1 ? Theme.accent-subtle : transparent;
-        HorizontalLayout {
-            padding-left: Theme.space-s;
-            padding-right: Theme.space-s;
-            padding-top: Theme.space-xs / 2;
-            padding-bottom: Theme.space-xs / 2;
-            Text {
-                text: root.label;
-                font-weight: root.state == 1 ? 700 : 400;
-                color: root.state == 1 ? Theme.accent : root.state == 2 ? Theme.text : Theme.text-faint;
-            }
-        }
-    }
-    if !root.last: Text {
-        text: "›";
-        vertical-alignment: center;
-        color: Theme.text-faint;
-    }
-}
-
-// The wizard; `action` reports what was clicked: `kind` (0–2), `source`, `game`, `folder`, `list` (0/1),
-// `order` (the new value), `back`, `next`, `create` and `cancel`.
+// The wizard; `action` reports what was clicked: `kind` (0–2), `source`, `game`, `folder`, `package`, `list` (0/1),
+// `order` (the new value), `icon`, `icon-remove`, `back`, `next`, `create` and `cancel`; `details-edited` a
+// field of the package details.
 export component DlcPackDialog {
     in property <DlcPackView> view;
     // The text of the name field and the load order, edited in place.
@@ -141,6 +60,7 @@ export component DlcPackDialog {
     in property <string> mono-font: "monospace";
     callback name-edited(string);
     callback action(string, int);
+    callback details-edited(string, string);
 
     function state(step: int) -> int {
         root.view.step == step ? 1 : root.view.step > step ? 2 : 0
@@ -152,7 +72,7 @@ export component DlcPackDialog {
         title: @tr("New DLC pack");
         subtitle: @tr("Step {} of {}", root.view.step-number, root.view.step-count);
         panel-width: 680px;
-        panel-height: 600px;
+        panel-height: 640px;
         closable: !root.view.running;
         close => { root.action("cancel", 0); }
 
@@ -175,9 +95,13 @@ export component DlcPackDialog {
                 label: @tr("Options");
                 state: root.state(3);
             }
+            if root.view.place == 2: StepMark {
+                label: @tr("Package");
+                state: root.state(4);
+            }
             StepMark {
                 label: @tr("Summary");
-                state: root.state(4);
+                state: root.state(5);
                 last: true;
             }
         }
@@ -222,9 +146,9 @@ export component DlcPackDialog {
                     color: Theme.danger;
                 }
                 if root.view.name-problem == 3: Text {
-                    text: @tr("The game already has a pack named {}.", root.name);
+                    text: @tr("The game already has a pack named {}.", root.name) + " " + @tr("It can still be saved into a folder or as a package.");
                     wrap: word-wrap;
-                    color: Theme.danger;
+                    color: Theme.warning;
                 }
             }
             Rectangle {
@@ -375,7 +299,7 @@ export component DlcPackDialog {
                     ? @tr("update/x64/dlcpacks/{}/dlc.rpf in the {} folder; the game's own files stay as they are, and Undo removes the pack again.", root.name, root.overlay-folder)
                     : @tr("Only when GTA V is open in OpenRAGE.");
                 enabled: root.view.can-to-game;
-                selected: root.view.to-game;
+                selected: root.view.place == 0;
                 clicked => { root.action("game", 0); }
             }
             ChoiceCard {
@@ -383,12 +307,23 @@ export component DlcPackDialog {
                 description: root.view.folder != ""
                     ? @tr("{}/{}/dlc.rpf — click to choose another folder.", root.view.folder, root.name)
                     : @tr("A standalone {}/dlc.rpf, e.g. to share it or to install it by hand.", root.name);
-                selected: !root.view.to-game && root.view.folder != "";
+                selected: root.view.place == 1 && root.view.folder != "";
                 clicked => { root.action("folder", 0); }
+            }
+            ChoiceCard {
+                title: @tr("As a package (.oiv) to share");
+                description: @tr("An OpenIV package that installs the pack with OpenIV or OpenRAGE; name, author and description come next.");
+                selected: root.view.place == 2;
+                clicked => { root.action("package", 0); }
+            }
+            if root.view.place == 0 && root.view.name-problem == 3: Text {
+                text: @tr("The game already has a pack named {}.", root.name) + " " + @tr("Choose another place or go back and rename the pack.");
+                wrap: word-wrap;
+                color: Theme.danger;
             }
             CheckBox {
                 text: @tr("Add to dlclist.xml so the game loads it");
-                enabled: root.view.to-game;
+                enabled: root.view.place != 1;
                 checked: root.view.add-to-list;
                 toggled => { root.action("list", self.checked ? 1 : 0); }
             }
@@ -420,8 +355,17 @@ export component DlcPackDialog {
             }
         }
 
-        // 5. Summary
-        if root.view.step == 4: VerticalLayout {
+        // 5. Package details (only for a package)
+        if root.view.step == 4: PackageDetailsForm {
+            vertical-stretch: 1;
+            details: root.view.details;
+            edited(field, text) => { root.details-edited(field, text); }
+            choose-icon => { root.action("icon", 0); }
+            remove-icon => { root.action("icon-remove", 0); }
+        }
+
+        // 6. Summary
+        if root.view.step == 5: VerticalLayout {
             vertical-stretch: 1;
             spacing: Theme.space-m;
             Text {
@@ -470,7 +414,9 @@ export component DlcPackDialog {
                         color: Theme.text-muted;
                     }
                     Text {
-                        text: root.view.target;
+                        text: root.view.place == 2
+                            ? @tr("The OpenIV package {} {} by {}; you choose where to save it. Installing it puts the pack into update/x64/dlcpacks/{}/dlc.rpf.", root.view.details.name, root.view.details.version, root.view.details.author, root.name)
+                            : root.view.target;
                         wrap: word-wrap;
                         color: Theme.text;
                     }
@@ -485,7 +431,11 @@ export component DlcPackDialog {
                             ? @tr("Adds dlcpacks:/{}/ (in the {} folder) so the game loads the pack", root.name, root.overlay-folder)
                             : root.view.list-state == 1
                                 ? @tr("Left as it is: the game loads the pack only once it is listed")
-                                : @tr("Not changed: the pack is saved outside the game");
+                                : root.view.list-state == 3
+                                    ? @tr("Installing the package adds dlcpacks:/{}/ so the game loads the pack", root.name)
+                                    : root.view.list-state == 4
+                                        ? @tr("Left as it is: the package does not list the pack")
+                                        : @tr("Not changed: the pack is saved outside the game");
                         wrap: word-wrap;
                         color: Theme.text;
                     }
@@ -501,7 +451,7 @@ export component DlcPackDialog {
                     }
                 }
             }
-            if root.view.to-game: Text {
+            if root.view.place == 0: Text {
                 text: @tr("Undo (or History) removes the pack and its entry in dlclist.xml again in one step.");
                 wrap: word-wrap;
                 font-size: Theme.font-small;
@@ -537,14 +487,14 @@ export component DlcPackDialog {
                 enabled: root.view.can-back && !root.view.running;
                 clicked => { root.action("back", 0); }
             }
-            if root.view.step != 4: Button {
+            if root.view.step != 5: Button {
                 text: @tr("Next");
                 primary: true;
                 enabled: root.view.can-next;
                 clicked => { root.action("next", 0); }
             }
-            if root.view.step == 4: Button {
-                text: @tr("Create");
+            if root.view.step == 5: Button {
+                text: root.view.place == 2 ? @tr("Save package…") : @tr("Create");
                 primary: true;
                 enabled: root.view.can-next && !root.view.running;
                 clicked => { root.action("create", 0); }

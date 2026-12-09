@@ -728,6 +728,16 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_dlc_pack_action(move |what, value| with_ui(&w, |ui| dlc_pack_ui::action(ui, &what, value)));
     let w = ui.as_weak();
+    ui.on_dlc_pack_details_edited(move |field, text| with_ui(&w, |ui| dlc_pack_ui::details_edited(ui, &field, &text)));
+    let w = ui.as_weak();
+    ui.on_oiv_create_new(move || with_ui(&w, oiv_create_ui::open));
+    let w = ui.as_weak();
+    ui.on_oiv_create_action(move |what, value| with_ui(&w, |ui| oiv_create_ui::action(ui, &what, value)));
+    let w = ui.as_weak();
+    ui.on_oiv_create_details_edited(move |field, text| {
+        with_ui(&w, |ui| oiv_create_ui::details_edited(ui, &field, &text))
+    });
+    let w = ui.as_weak();
     ui.on_prompt_accepted(move |text| with_ui(&w, |ui| prompt_accepted(ui, text.trim())));
     let w = ui.as_weak();
     ui.on_undo(move || with_ui(&w, start_undo));
