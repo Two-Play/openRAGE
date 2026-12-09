@@ -2,6 +2,7 @@
 //! game defines, read from its own metadata files, and the preview pictures
 //! made from their models ahead of time.
 
+pub mod dress;
 pub mod paint;
 pub mod thumbs;
 pub mod vehicles;

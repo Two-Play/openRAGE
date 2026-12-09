@@ -26,8 +26,14 @@ pub struct Vehicle {
     pub kind: String,
     /// Its `handlingId`.
     pub handling_id: String,
-    /// Virtual path of its model (`.yft`), if found.
+    /// Virtual path of its model (`.yft`), if found: the last one read.
     pub model_path: Option<String>,
+    /// Models of the same name read before it, the latest first (a patch
+    /// may put an empty placeholder over the real model).
+    pub older_models: Vec<String>,
+    /// Virtual paths of the texture dictionaries it takes textures from: its
+    /// `txdName` and their parents (`txdRelationships`), nearest first.
+    pub dictionaries: Vec<String>,
     /// Virtual path of the `vehicles.meta` that defines it.
     pub meta_path: String,
     /// The simple fields of its `vehicles.meta` entry, in file order.
@@ -136,7 +142,13 @@ pub fn vehicle(fields: Fields, meta_path: &str, found: &Found) -> Vehicle {
         title: title(&fields, &found.texts),
         class: enum_label(value(&fields, "vehicleClass").unwrap_or_default(), "VC_"),
         kind: enum_label(value(&fields, "type").unwrap_or_default(), "VEHICLE_TYPE_"),
-        model_path: found.models.get(&name.to_ascii_lowercase()).cloned(),
+        model_path: found.models.get(&name.to_ascii_lowercase()).and_then(|m| m.last()).cloned(),
+        older_models: found
+            .models
+            .get(&name.to_ascii_lowercase())
+            .map(|m| m.iter().rev().skip(1).cloned().collect())
+            .unwrap_or_default(),
+        dictionaries: dictionaries(value(&fields, "txdName").unwrap_or(&name), found),
         handling: found.handling.get(&handling_id.to_ascii_uppercase()).cloned().unwrap_or_default(),
         paint: found
             .variations
@@ -149,6 +161,25 @@ pub fn vehicle(fields: Fields, meta_path: &str, found: &Found) -> Vehicle {
     }
 }
 
+/// The dictionaries of `txd` and its parents, nearest first; `vehshare`,
+/// which every vehicle model loads anyway, is left out.
+fn dictionaries(txd: &str, found: &Found) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut name = txd.to_ascii_lowercase();
+    for _ in 0..8 {
+        if name != "vehshare"
+            && let Some(path) = found.dictionaries.get(&name)
+        {
+            out.push(path.clone());
+        }
+        match found.txd_parents.get(&name) {
+            Some(parent) => name = parent.clone(),
+            None => break,
+        }
+    }
+    out
+}
+
 /// What the archives hold for the vehicle list.
 #[derive(Default)]
 pub struct Found {
@@ -156,8 +187,12 @@ pub struct Found {
     pub metas: Vec<(String, Vec<Fields>)>,
     /// Handling entries by name.
     pub handling: HashMap<String, Fields>,
-    /// Model name (lower case) → virtual path of its `.yft`.
-    pub models: HashMap<String, String>,
+    /// Model name (lower case) → virtual paths of its `.yft`, in reading order.
+    pub models: HashMap<String, Vec<String>>,
+    /// Texture dictionaries of vehicles: name (lower case) → virtual path.
+    pub dictionaries: HashMap<String, String>,
+    /// Texture dictionary → the one it inherits from (`txdRelationships`).
+    pub txd_parents: HashMap<String, String>,
     /// Text label hash → text.
     pub texts: HashMap<u32, String>,
     /// The paint colours (`carcols.ymt`).
@@ -170,7 +205,11 @@ impl Found {
     fn merge(&mut self, other: Found) {
         self.metas.extend(other.metas);
         self.handling.extend(other.handling);
-        self.models.extend(other.models);
+        for (name, paths) in other.models {
+            self.models.entry(name).or_default().extend(paths);
+        }
+        self.dictionaries.extend(other.dictionaries);
+        self.txd_parents.extend(other.txd_parents);
         self.texts.extend(other.texts);
         self.variations.extend(other.variations);
         if !other.palette.is_empty() {
@@ -203,6 +242,30 @@ pub fn model_name(path: &str) -> Option<String> {
     (!stem.ends_with("_hi") && !archive.ends_with("_mods.rpf")).then(|| stem.to_owned())
 }
 
+/// The name of a vehicle texture dictionary (`…/vehicles.rpf/reever.ytd`
+/// → `reever`): `.ytd` files in a vehicles archive or folder.
+pub fn vehicle_dictionary(path: &str) -> Option<String> {
+    let lower = path.to_ascii_lowercase();
+    let (dir, file) = lower.rsplit_once('/')?;
+    let stem = file.strip_suffix(".ytd")?;
+    let vehicles = dir.rsplit('/').next().is_some_and(|d| d.starts_with("vehicles") || d.ends_with(".rpf"))
+        && dir.contains("vehicles");
+    (vehicles && !stem.ends_with("+hi") && !dir.ends_with("_mods.rpf")).then(|| stem.to_owned())
+}
+
+/// `txdRelationships` of a `vehicles.meta`: child → parent (lower case).
+pub fn parse_txd_parents(xml: &str) -> HashMap<String, String> {
+    let Ok(doc) = roxmltree::Document::parse(xml) else { return HashMap::new() };
+    let text = |n: roxmltree::Node, tag: &str| {
+        n.children().find(|c| c.has_tag_name(tag)).and_then(|c| c.text()).map(|t| t.trim().to_ascii_lowercase())
+    };
+    doc.descendants()
+        .filter(|n| n.has_tag_name("txdRelationships"))
+        .flat_map(|l| l.children().filter(|c| c.has_tag_name("Item")))
+        .filter_map(|i| Some((text(i, "child")?, text(i, "parent")?)))
+        .collect()
+}
+
 /// Whether a `.gxt2` belongs to the English (American) text.
 fn english_text(path: &str) -> bool {
     path.to_ascii_lowercase().contains("/american")
@@ -230,7 +293,10 @@ fn meta_file(name: &str) -> Option<MetaFile> {
 
 fn read_meta(found: &mut Found, file: MetaFile, path: &str, xml: &str) {
     match file {
-        MetaFile::Vehicles => found.metas.push((path.to_owned(), parse_vehicles_meta(xml))),
+        MetaFile::Vehicles => {
+            found.metas.push((path.to_owned(), parse_vehicles_meta(xml)));
+            found.txd_parents.extend(parse_txd_parents(xml));
+        }
         MetaFile::Handling => found.handling.extend(parse_handling_meta(xml)),
         MetaFile::Colours => {
             let palette = paint::parse_palette(xml);
@@ -246,7 +312,9 @@ fn read_meta(found: &mut Found, file: MetaFile, path: &str, xml: &str) {
 fn scan_entry(a: &Rpf7, id: EntryId, path: &str, found: &mut Found) {
     let name = a.entry(id).name.to_ascii_lowercase();
     if let Some(model) = model_name(path) {
-        found.models.insert(model, path.to_owned());
+        found.models.entry(model).or_default().push(path.to_owned());
+    } else if let Some(stem) = vehicle_dictionary(path) {
+        found.dictionaries.insert(stem, path.to_owned());
     } else if let Some(file) = meta_file(&name) {
         if let Ok(xml) = a.read(id).map_err(anyhow::Error::from).and_then(|d| crate::metadata::from_bytes(&d)) {
             read_meta(found, file, path, &xml.text);

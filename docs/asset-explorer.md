@@ -82,7 +82,12 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
 - Felgen nehmen die Felgenfarbe der Kombination (Index 3), Innenraum und Armaturen die
   Indizes 4 und 5. Fehlende Texturen holt der Loader aus `vehshare_worn`, `vehshare_army`
   und `vehshare_truck` (Tarnmuster, abgenutzter Lack).
-- Offen: Liveries, Schatten auf dem Boden.
+- Texturen erbt ein Fahrzeug über seinen `txdName` und die `txdRelationships` aus
+  vehicles.meta (z. B. Reever → `vehicles_biker_shared`). Ist die Livery-Ebene leer
+  (`blank`) oder fehlt ihr Bild, kommt die erste Livery aus den Mod-Teilen (`…_livery1`).
+- Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
+  kein Bild; die Kachel zeigt das Symbol.
+- Offen: Schatten auf dem Boden; Modelle, deren Teile verstreut erscheinen (Volatol).
   auf dem Boden.
 
 ## 4. Reihenfolge

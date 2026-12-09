@@ -438,8 +438,7 @@ fn make_all(
 }
 
 fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, v: &Vehicle) -> anyhow::Result<Arc<ModelPreview>> {
-    let path = v.model_path.as_deref().context("no model")?;
-    Ok(Arc::new(model_preview(openrage_app::models::load(game_dir, keys, path)?)))
+    Ok(Arc::new(model_preview(openrage_app::assets::dress::load(game_dir, keys, v)?)))
 }
 
 fn write(root: &Path, name: &str, data: &[u8]) -> anyhow::Result<()> {
@@ -497,7 +496,7 @@ pub(crate) fn thumbs_command(args: &[String]) -> anyhow::Result<()> {
     let started = std::time::Instant::now();
     let total = todo.len();
     make_all(&dir, keys, &todo, &root, &AtomicBool::new(false), |n| eprint!("\r{n} / {total}"));
-    eprintln!("\n{total} pictures in {} ({:.0} s)", root.display(), started.elapsed().as_secs_f32());
+    eprintln!("\n{total} vehicles drawn into {} ({:.0} s)", root.display(), started.elapsed().as_secs_f32());
     Ok(())
 }
 

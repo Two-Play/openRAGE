@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::paint::{Kinds, Paint, colour_for, parse_palette, parse_variations, pick};
 use super::thumbs::{fit, opaque_bounds, relative_path};
 use super::vehicles::{Found, model_name, parse_handling_meta, parse_vehicles_meta, stats, title};
-use super::{Category, enum_label};
+use super::{Category, enum_label, vehicles};
 
 const VEHICLES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <CVehicleModelInfo__InitDataList>
@@ -48,7 +48,7 @@ fn found() -> Found {
     texts.insert(rage_core::hash::joaat("testcar"), "Rover".to_owned());
     texts.insert(rage_core::hash::joaat("testmake"), "Acme".to_owned());
     let mut models = HashMap::new();
-    models.insert("testcar".to_owned(), "x64e.rpf/levels/gta5/vehicles.rpf/testcar.yft".to_owned());
+    models.insert("testcar".to_owned(), vec!["x64e.rpf/levels/gta5/vehicles.rpf/testcar.yft".to_owned()]);
     Found {
         metas: vec![("common.rpf/data/levels/gta5/vehicles.meta".into(), parse_vehicles_meta(VEHICLES))],
         handling: parse_handling_meta(HANDLING),
@@ -229,4 +229,35 @@ fn shaders_take_the_colours_of_the_combination() {
     assert_eq!(colour_for("vehicle_interior2", &paint), Some([3, 3, 3]));
     assert_eq!(colour_for("vehicle_dash_emissive", &paint), None);
     assert_eq!(colour_for("vehicle_tire", &paint), None);
+}
+
+#[test]
+fn vehicle_dictionaries_are_found_in_vehicle_archives() {
+    let base = "x64e.rpf/levels/gta5/vehicles.rpf/vehshare_worn.ytd";
+    assert_eq!(vehicles::vehicle_dictionary(base).as_deref(), Some("vehshare_worn"));
+    let dlc = "update/x64/dlcpacks/mpsecurity/dlc1.rpf/x64/levels/gta5/vehicles/mpsecurity.rpf/Reever.ytd";
+    assert_eq!(vehicles::vehicle_dictionary(dlc).as_deref(), Some("reever"));
+    assert_eq!(vehicles::vehicle_dictionary("x64e.rpf/levels/gta5/vehicles.rpf/reever+hi.ytd"), None);
+    assert_eq!(vehicles::vehicle_dictionary("x64c.rpf/levels/gta5/props/prop.ytd"), None);
+}
+
+#[test]
+fn vehicles_take_the_dictionaries_of_their_txd_and_its_parents() {
+    let xml = r#"<CVehicleModelInfo__InitDataList><txdRelationships>
+        <Item><parent>vehicles_biker_shared</parent><child>Reever</child></Item>
+        <Item><parent>vehshare</parent><child>vehicles_biker_shared</child></Item>
+    </txdRelationships></CVehicleModelInfo__InitDataList>"#;
+    let parents = vehicles::parse_txd_parents(xml);
+    assert_eq!(parents.get("reever").map(String::as_str), Some("vehicles_biker_shared"));
+    let mut f = found();
+    f.txd_parents = parents;
+    f.txd_parents.insert("testcar".into(), "reever".into());
+    for name in ["testcar", "reever", "vehicles_biker_shared", "vehshare"] {
+        f.dictionaries.insert(name.into(), format!("v.rpf/{name}.ytd"));
+    }
+    f.models.get_mut("testcar").unwrap().insert(0, "old.rpf/testcar.yft".into());
+    let v = &f.vehicles()[0];
+    assert_eq!(v.dictionaries, ["v.rpf/testcar.ytd", "v.rpf/reever.ytd", "v.rpf/vehicles_biker_shared.ytd"]);
+    assert_eq!(v.model_path.as_deref(), Some("x64e.rpf/levels/gta5/vehicles.rpf/testcar.yft"));
+    assert_eq!(v.older_models, ["old.rpf/testcar.yft"]);
 }
