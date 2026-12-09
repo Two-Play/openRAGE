@@ -232,6 +232,9 @@ export component HeaderCell inherits Rectangle {
     }
     HorizontalLayout {
         width: 100%;
+        // Keep the title clear of the resize grip on the left edge, so the
+        // grip reads as the boundary between two columns.
+        padding-left: root.resizable ? Theme.column-inset : 0;
         alignment: root.align == TextHorizontalAlignment.right ? end : root.align == TextHorizontalAlignment.center ? center : start;
         spacing: 4px;
         Text {

@@ -953,6 +953,10 @@ msgstr ""
 msgid "Hour"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/settings.slint:494
+msgid "How folders and files are shown in the main window."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:1556 crates/openrage-ui/ui/windows/settings.slint:262
 msgid "Icons"
 msgstr ""
@@ -1113,6 +1117,10 @@ msgstr ""
 msgid "Installing needs edit mode."
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/settings.slint:336
+msgid "Interface language"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:1811
 msgid "Join on Fluxer…"
 msgstr ""
@@ -1195,6 +1203,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1647 crates/openrage-ui/ui/windows/settings.slint:154
 msgid "Light"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/settings.slint:351
+msgid "Light or dark, and the colour of buttons and highlights."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/scene.slint:183
@@ -1599,6 +1611,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/xml.slint:681
 msgid "Overview"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/settings.slint:432
+msgid "Own color"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/settings.slint:218
@@ -2189,12 +2205,20 @@ msgstr ""
 msgid "The game already has a pack named {}."
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/settings.slint:334
+msgid "The language of menus, dialogs and messages."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:3656
 msgid "The place of this favourite is not there any more: {}. It may have been renamed, moved or deleted, or a mod that added it was removed."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/favourites.slint:68
 msgid "The places saved for this game, in their folders. Double-click opens one; pick a favourite or a folder to rename it, move it to another folder or remove it."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/settings.slint:467
+msgid "The size of all text in OpenRAGE."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2410

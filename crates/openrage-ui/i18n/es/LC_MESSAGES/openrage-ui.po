@@ -2041,3 +2041,20 @@ msgstr "{} cambio(s) de la carpeta {}"
 msgid "{} of {} changes chosen"
 msgstr "{} de {} cambios elegidos"
 
+msgid "Interface language"
+msgstr "Idioma de la interfaz"
+
+msgid "Own color"
+msgstr "Color propio"
+
+msgid "The language of menus, dialogs and messages."
+msgstr "El idioma de los menús, diálogos y mensajes."
+
+msgid "Light or dark, and the colour of buttons and highlights."
+msgstr "Claro u oscuro, y el color de los botones y resaltados."
+
+msgid "The size of all text in OpenRAGE."
+msgstr "El tamaño de todo el texto en OpenRAGE."
+
+msgid "How folders and files are shown in the main window."
+msgstr "Cómo se muestran las carpetas y los archivos en la ventana principal."

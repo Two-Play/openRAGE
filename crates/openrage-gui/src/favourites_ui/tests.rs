@@ -385,3 +385,24 @@ fn the_import_starts_in_the_openiv_folder_of_the_open_game() {
     assert_eq!((folder("GTA IV"), folder("RDR2"), folder("Max Payne 3")), (Some("IV"), Some("RDR3"), Some("Payne")));
     assert_eq!((folder("GTA VI"), openiv_folder(None)), (None, None));
 }
+
+#[test]
+fn the_import_dialog_starts_in_the_deepest_openiv_folder_there_is() {
+    let local = PathBuf::from("local");
+    let roaming = PathBuf::from("roaming");
+    let studio = |base: &Path| base.join("New Technology Studio");
+    let five = studio(&local).join("OpenIV").join("pc").join("Five");
+    let start = |there: &[PathBuf], game| {
+        openiv_start_dir(&[local.clone(), roaming.clone()], game, |d| there.iter().any(|t| t == d))
+    };
+    // The open game's folder first, built part by part (no mixed separators).
+    assert_eq!(start(&[five.clone(), studio(&local).join("OpenIV")], Some("GTA V")), Some(five.clone()));
+    assert!(five.components().all(|c| !c.as_os_str().to_string_lossy().contains('/')));
+    // A game OpenIV does not know: its settings folder.
+    let openiv = studio(&local).join("OpenIV");
+    assert_eq!(start(&[five, openiv.clone()], Some("GTA VI")), Some(openiv));
+    // Only the program's folder in %APPDATA%.
+    let apps = studio(&roaming).join("Apps").join("OpenIV");
+    assert_eq!(start(std::slice::from_ref(&apps), None), Some(apps));
+    assert_eq!(start(&[], Some("GTA V")), None);
+}
