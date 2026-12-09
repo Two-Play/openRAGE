@@ -61,6 +61,11 @@ impl Catalog {
         self.by_key.len()
     }
 
+    /// Whether the texture a shader naming this key gets is in a pool.
+    pub fn contains(&self, key: u64) -> bool {
+        self.locate(key).is_some()
+    }
+
     /// The alias tables loaded with the catalog.
     pub fn aliases(&self) -> &AliasTables {
         &self.aliases
@@ -140,6 +145,44 @@ impl Catalog {
         texture.name = texture_name(key);
         Some(texture)
     }
+}
+
+/// The textures of a terrain model, by name. The engine does not read them
+/// from the model: they are the textures of the model's cell, by their names
+/// (`docs/scarlett-engine-notes.md`, "Map tiles"). `file` is the model's name,
+/// `<cell>_<part>_hd`, `_lod` or `_slod_children`; the colour is the part's
+/// (`<cell>_lod_<part>_ab`) else the cell's far one, the normal map the part's
+/// else the cell's (`<cell>_nm`). `None` if it is not a terrain model.
+pub fn terrain_textures(catalog: &Catalog, file: &str) -> Option<(u64, Option<u64>)> {
+    use rage_rpf::rpf9::names::{hash64, terrain::model_cell};
+    let (cell, part) = model_cell(file)?;
+    let first = |names: &[String]| names.iter().map(|n| hash64(n.as_bytes())).find(|k| catalog.contains(*k));
+    let colour = first(&[format!("{cell}_lod_{part:03}_ab"), format!("{cell}_slod_ab")])?;
+    let normal = first(&[format!("{cell}_lod_{part:03}_nm"), format!("{cell}_nm"), format!("{cell}_slod_nm")]);
+    Some((colour, normal))
+}
+
+/// Gives the shaders of a terrain model that bind no colour the colour and
+/// normal map of their cell; see [`terrain_textures`]. Returns whether it did.
+pub fn bind_terrain(game_dir: &Path, file: &str, drawables: &mut [(String, Drawable)]) -> bool {
+    if rage_rpf::rpf9::names::terrain::model_cell(file).is_none() {
+        return false;
+    }
+    let Some((colour, normal)) = terrain_textures(&catalog(game_dir), file) else { return false };
+    let mut bound = false;
+    for shader in drawables.iter_mut().flat_map(|(_, d)| &mut d.shaders).filter(|s| s.sampler(DIFFUSE_TEX).is_none()) {
+        for (parameter, key) in [(DIFFUSE_TEX, Some(colour)), (BUMP_TEX, normal)] {
+            if let Some(key) = key.filter(|_| shader.sampler(parameter).is_none()) {
+                let name = texture_name(key);
+                shader.samplers.push((parameter, name.clone()));
+                if !shader.textures.contains(&name) {
+                    shader.textures.push(name);
+                }
+            }
+        }
+        bound = true;
+    }
+    bound
 }
 
 /// Archives nest at most this deep.
@@ -301,6 +344,23 @@ mod tests {
         // An alias whose target is in no pool gives nothing.
         assert_eq!(catalog.locate(30), None);
         assert_eq!(catalog.locate(99), None);
+    }
+
+    #[test]
+    fn a_terrain_model_gets_the_colour_and_normal_map_of_its_cell() {
+        use rage_rpf::rpf9::names::hash64;
+        let mut catalog = Catalog::default();
+        for (i, name) in ["n01_e01_nm", "n01_e01_slod_ab", "n01_e01_lod_003_ab"].iter().enumerate() {
+            catalog.by_key.insert(hash64(name.as_bytes()), (0, i));
+        }
+        let (colour, normal) = terrain_textures(&catalog, "n01_e01_003_hd.#dr").unwrap();
+        assert_eq!(colour, hash64(b"n01_e01_lod_003_ab"));
+        assert_eq!(normal, Some(hash64(b"n01_e01_nm")));
+        // A part without a colour of its own gets the cell's far one.
+        assert_eq!(terrain_textures(&catalog, "n01_e01_004_lod").unwrap().0, hash64(b"n01_e01_slod_ab"));
+        // Not a terrain model, or a cell without textures.
+        assert!(terrain_textures(&catalog, "prop_barrel").is_none());
+        assert!(terrain_textures(&catalog, "s05_w05_001_hd").is_none());
     }
 
     #[test]
