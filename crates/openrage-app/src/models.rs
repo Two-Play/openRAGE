@@ -85,6 +85,8 @@ pub struct MaterialSlot {
     pub label: String,
     /// Takes its colour from the paint (vehicle_paint*).
     pub paint: bool,
+    /// Paint on a vehicle's wheels (drawables `wheel_*`): the rim colour.
+    pub wheel: bool,
     /// At least one of its shaders has a colour texture.
     pub textured: bool,
 }
@@ -292,20 +294,24 @@ impl LoadedModel {
     fn collect_materials(&mut self) {
         let mut materials: Vec<MaterialSlot> = Vec::new();
         let mut shader_material = Vec::new();
-        for (_, d) in &self.drawables {
+        for (name, d) in &self.drawables {
             let mut per_shader = Vec::new();
             for shader in &d.shaders {
                 let textured = shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
-                let index = match materials.iter().position(|m| m.name_hash == shader.name_hash) {
+                // Paint on the wheels takes the rim colour: a material of its own.
+                let wheel = rage_formats::shaders::is_paint(shader.name_hash) && name.starts_with("wheel");
+                let index = match materials.iter().position(|m| m.name_hash == shader.name_hash && m.wheel == wheel) {
                     Some(i) => {
                         materials[i].textured |= textured;
                         i
                     }
                     None => {
+                        let label = rage_formats::shaders::label(shader.name_hash);
                         materials.push(MaterialSlot {
                             name_hash: shader.name_hash,
-                            label: rage_formats::shaders::label(shader.name_hash),
+                            label: if wheel { format!("{label} (wheels)") } else { label },
                             paint: rage_formats::shaders::is_paint(shader.name_hash),
+                            wheel,
                             textured,
                         });
                         materials.len() - 1
@@ -1136,6 +1142,51 @@ fn add_shared_textures(
             external.push((name, dict));
         }
     }
+    add_parent_textures(game_dir, keys, drawables, external);
+}
+
+/// Dictionaries of the base game that vehicles inherit from besides
+/// `vehshare` (as vehicles.meta's `txdRelationships` say): worn paint,
+/// military camouflage, truck interiors.
+const VEHICLE_PARENTS: [&str; 3] = ["vehshare_worn.ytd", "vehshare_army.ytd", "vehshare_truck.ytd"];
+
+/// Loads the [`VEHICLE_PARENTS`] that hold a texture the vehicle's shaders
+/// name and no dictionary loaded so far has.
+fn add_parent_textures(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    drawables: &[(String, Drawable)],
+    external: &mut Vec<(String, TextureDictionary)>,
+) {
+    let mut missing = missing_textures(drawables, external);
+    for name in VEHICLE_PARENTS {
+        if missing.is_empty() {
+            return;
+        }
+        let Some(dict) = base_vehicle_textures(game_dir, keys.clone(), name) else { continue };
+        let before = missing.len();
+        missing.retain(|t| !dict.textures.iter().any(|x| x.name.eq_ignore_ascii_case(t)));
+        if missing.len() < before {
+            external.push((name.to_owned(), dict));
+        }
+    }
+}
+
+/// The textures the drawables' shaders name that neither they nor `external` hold.
+fn missing_textures(drawables: &[(String, Drawable)], external: &[(String, TextureDictionary)]) -> Vec<String> {
+    let held = |d: &Drawable, name: &str| {
+        let has = |dict: &TextureDictionary| dict.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name));
+        d.textures.as_ref().is_some_and(has) || external.iter().any(|(_, dict)| has(dict))
+    };
+    let mut missing: Vec<String> = Vec::new();
+    for (_, d) in drawables {
+        for name in d.shaders.iter().flat_map(|s| &s.textures) {
+            if !held(d, name) && !missing.iter().any(|m| m.eq_ignore_ascii_case(name)) {
+                missing.push(name.clone());
+            }
+        }
+    }
+    missing
 }
 
 /// Makes the meshes of every drawable use the model's skeleton: blend indices

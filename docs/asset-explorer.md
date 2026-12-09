@@ -79,7 +79,10 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
 - Nach einem Spiel-Update: Der Asset Explorer zählt Fahrzeuge ohne Bild und bietet
   „{n} fehlende Bilder erzeugen“ an. Das rendert nur diese, im Hintergrund und abbrechbar,
   nach `~/.cache/openrage/thumbs/`. Der Cache hat Vorrang vor den eingebetteten Bildern.
-- Offen: Felgen- und Innenraumfarben (Indizes 3–5 der Kombination), Liveries, Schatten
+- Felgen nehmen die Felgenfarbe der Kombination (Index 3), Innenraum und Armaturen die
+  Indizes 4 und 5. Fehlende Texturen holt der Loader aus `vehshare_worn`, `vehshare_army`
+  und `vehshare_truck` (Tarnmuster, abgenutzter Lack).
+- Offen: Liveries, Schatten auf dem Boden.
   auf dem Boden.
 
 ## 4. Reihenfolge

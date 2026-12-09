@@ -6,11 +6,12 @@ use std::collections::HashMap;
 
 use crate::models::{LoadedModel, Look};
 
-/// The colours of a combination (RGB): paint, interior trim and dashboard.
+/// The colours of a combination (RGB): paint, rims, interior trim and dashboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Paint {
     pub primary: [u8; 3],
     pub secondary: [u8; 3],
+    pub wheels: Option<[u8; 3]>,
     pub interior: Option<[u8; 3]>,
     pub dashboard: Option<[u8; 3]>,
 }
@@ -80,6 +81,7 @@ pub fn pick(combos: &[Vec<usize>], palette: &[[u8; 3]], seed: u32) -> Option<Pai
             Some(Paint {
                 primary: colour(c.first())?,
                 secondary: colour(c.get(1)).or(colour(c.first()))?,
+                wheels: colour(c.get(3)),
                 interior: colour(c.get(4)),
                 dashboard: colour(c.get(5)),
             })
@@ -125,7 +127,8 @@ pub fn colour_for(shader: &str, paint: &Paint) -> Option<[u8; 3]> {
 pub fn apply(model: &LoadedModel, look: &mut Look, paint: Option<Paint>, kinds: Option<Kinds>) {
     for (slot, m) in model.materials.iter().zip(look.materials.iter_mut()) {
         let name = rage_formats::shaders::name(slot.name_hash).unwrap_or("");
-        if let Some(c) = paint.as_ref().and_then(|p| colour_for(name, p)) {
+        let colour = paint.as_ref().and_then(|p| if slot.wheel { p.wheels } else { colour_for(name, p) });
+        if let Some(c) = colour {
             m.tint = unit(c, m.tint[3]);
         }
         let kind = kinds.and_then(|k| {

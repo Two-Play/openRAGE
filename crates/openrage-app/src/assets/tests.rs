@@ -221,7 +221,8 @@ fn the_vehicle_gets_its_paint() {
 
 #[test]
 fn shaders_take_the_colours_of_the_combination() {
-    let paint = Paint { primary: [1, 1, 1], secondary: [2, 2, 2], interior: Some([3, 3, 3]), dashboard: None };
+    let paint =
+        Paint { primary: [1, 1, 1], secondary: [2, 2, 2], wheels: None, interior: Some([3, 3, 3]), dashboard: None };
     assert_eq!(colour_for("vehicle_paint1_enveff", &paint), Some([1, 1, 1]));
     assert_eq!(colour_for("vehicle_paint3", &paint), Some([1, 1, 1]));
     assert_eq!(colour_for("vehicle_paint2", &paint), Some([2, 2, 2]));

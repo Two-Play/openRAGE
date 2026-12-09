@@ -187,8 +187,12 @@ pub mod param {
     /// (`carcols.ymt`), columns from dark to light.
     pub const VEH_TINT_PALETTE_TEX: u32 = 0x7b21acbf;
 
-    /// Parameters that hold the base colour.
-    pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
+    /// GTA V `vehicle_paint6`'s camouflage pattern (name unknown; `tank_camo`
+    /// on the Rhino): the colour of the body, over a worn mask in `DiffuseSampler`.
+    pub const CAMOUFLAGE: u32 = 0x0294_945c;
+
+    /// Parameters that hold the base colour, the first bound one wins.
+    pub const BASE: [u32; 5] = [CAMOUFLAGE, DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
     /// Parameters that never hold the base colour.
     pub const NOT_BASE: [u32; 11] = [
         TINT_PALETTE_TEX,
@@ -280,7 +284,8 @@ impl Shader {
         };
         if let Some(name) = param::BASE.iter().find_map(|&h| self.sampler(h)) {
             let vehicle = crate::shaders::name(self.name_hash).is_some_and(|n| n.starts_with("vehicle_"));
-            let placeholder = vehicle && is_detail(name);
+            // `pcj_detail`, `tank_detail`: colour pictures of the parts, not detail maps.
+            let placeholder = vehicle && is_detail(name) && !name.to_ascii_lowercase().ends_with("_detail");
             return (!placeholder).then_some(name);
         }
         // Bound only to parameters that are known not to be the base colour
