@@ -197,7 +197,7 @@ fn an_empty_pack_without_the_list_and_one_in_a_folder() {
     assert!(pack.find_child(0, "x64").is_some() && pack.find_child(0, "content.xml").is_some());
 
     let out = create(None, None, &Spec::new("shared", Kind::Empty), &Destination::Folder(s.join("out"))).unwrap();
-    assert_eq!(out.path, s.path().canonicalize().unwrap().join("out/shared/dlc.rpf"));
+    assert!(out.path.ends_with("out/shared/dlc.rpf") && out.path.is_file());
     assert!(!out.listed);
     let err = create(Some(&game), None, &Spec::new("x", Kind::Empty), &Destination::Folder(game.join("update")));
     assert!(err.unwrap_err().to_string().contains("choose the game as the destination"));

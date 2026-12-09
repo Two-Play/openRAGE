@@ -17,7 +17,7 @@ fn names(rpf: &Rpf7) -> Vec<String> {
 fn outside_a_game_the_archive_is_a_standalone_file() {
     let s = Scratch::new("new-standalone");
     let dest = s.join("out/new.rpf");
-    assert_eq!(placement(None, &dest).unwrap(), Placement::File(dest.canonicalize().unwrap_or(dest.clone())));
+    assert_eq!(placement(None, &dest).unwrap(), Placement::File(dest.clone()));
     let created = create(None, &dest, None, false, "x").unwrap();
     assert_eq!((created.files, created.folders, created.mods_path()), (0, 0, None));
     assert_eq!(created.bytes, std::fs::metadata(&dest).unwrap().len());
@@ -46,7 +46,8 @@ fn in_the_game_folder_it_goes_into_the_mods_folder_and_can_be_undone() {
     assert_eq!(placement(Some(&game), &in_mods).unwrap(), Placement::Mods("update/x64/dlcpacks/mypack/dlc.rpf".into()));
 
     let created = create(Some(&game), &asked, None, false, "New archive dlc.rpf").unwrap();
-    assert_eq!(created.path, game.canonicalize().unwrap().join("mods/update/x64/dlcpacks/mypack/dlc.rpf"));
+    assert!(created.path.ends_with("mods/update/x64/dlcpacks/mypack/dlc.rpf") && created.path.is_file());
+    assert!(!created.path.to_string_lossy().starts_with(r"\\?\"), "a plain path: {}", created.path.display());
     assert!(!asked.exists(), "the game's own folder is not touched");
     assert!(create(Some(&game), &in_mods, None, true, "x").unwrap_err().to_string().contains("already exists"));
 
