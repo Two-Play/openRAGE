@@ -33,6 +33,7 @@ mod legend;
 mod logging;
 mod marks;
 mod mod_loader_ui;
+mod model_textures;
 mod model_ui;
 mod mods_ui;
 mod names_ui;

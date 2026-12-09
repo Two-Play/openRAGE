@@ -32,6 +32,8 @@ struct State {
     thumbs: Vec<Option<slint::Image>>,
     /// Counts the picks: a picture decoded late does not replace that of a newer pick.
     generation: u64,
+    /// The texture to pick once the dictionary is read (by name), else the first.
+    select: Option<String>,
 }
 
 /// "64 × 64, BC1_UNORM, 7 mip maps".
@@ -88,16 +90,25 @@ fn checker() -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
-fn image((w, h, rgba): &Rgba) -> slint::Image {
+pub(crate) fn image((w, h, rgba): &Rgba) -> slint::Image {
     slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(rgba, *w, *h))
 }
 
 /// Opens the texture dictionary at `vpath` in a window (or brings its window to the front).
 pub(crate) fn open(ui: &AppWindow, vpath: &str) {
-    let open =
-        OPEN.with(|o| o.borrow().iter().find(|(.., s)| s.borrow().vpath == vpath).map(|(_, w, _)| w.clone_strong()));
-    if let Some(win) = open {
+    open_at(ui, vpath, None);
+}
+
+/// [`open`], with the texture named `select` picked (when the dictionary has it).
+pub(crate) fn open_at(ui: &AppWindow, vpath: &str, select: Option<&str>) {
+    let open = OPEN.with(|o| {
+        o.borrow().iter().find(|(.., s)| s.borrow().vpath == vpath).map(|(_, w, s)| (w.clone_strong(), Rc::clone(s)))
+    });
+    if let Some((win, state)) = open {
         let _ = win.show();
+        if let Some(row) = select.and_then(|name| row_named(&state.borrow(), name)) {
+            pick(&win, &state, row);
+        }
         return;
     }
     let Ok(win) = TextureWindow::new() else { return };
@@ -114,7 +125,8 @@ pub(crate) fn open(ui: &AppWindow, vpath: &str) {
         n.set(n.get() + 1);
         n.get()
     });
-    let state = Rc::new(RefCell::new(State { id, vpath: vpath.to_owned(), ..State::default() }));
+    let select = select.map(str::to_owned);
+    let state = Rc::new(RefCell::new(State { id, vpath: vpath.to_owned(), select, ..State::default() }));
     wire(ui, &win, &state);
     OPEN.with(|o| o.borrow_mut().push((id, win.clone_strong(), Rc::clone(&state))));
     if let Err(e) = win.show() {
@@ -162,10 +174,18 @@ fn loaded(win: &TextureWindow, id: u64, dict: Result<Arc<TextureDictionary>, Str
                 s.dict = Some(dict);
             }
             show_rows(win, &state);
-            pick(win, &state, 0);
+            let row = state.borrow().select.as_deref().and_then(|name| row_named(&state.borrow(), name));
+            pick(win, &state, row.unwrap_or(0));
         }
         Err(e) => win.set_error(e.into()),
     }
+}
+
+/// The list's row of the texture named `name` (any case), if the search lets it through.
+fn row_named(s: &State, name: &str) -> Option<i32> {
+    let dict = s.dict.as_ref()?;
+    let row = s.shown.iter().position(|&i| dict.textures.get(i).is_some_and(|t| t.name.eq_ignore_ascii_case(name)))?;
+    i32::try_from(row).ok()
 }
 
 /// Shows the textures the search lets through.

@@ -55,12 +55,13 @@ pub(crate) fn start_model_preview(ui: &AppWindow, vpath: String, info: Meta, gen
 /// Shows a loaded model in the preview pane, with its counts in the info panel.
 pub(crate) fn show_model_preview(ui: &AppWindow, m: ModelPreview, mut meta: Meta) {
     let l = &m.loaded;
-    // A model with textures of its own (GTA IV .wdr, GTA V .ydr/.yft/.ydd): offer to open them.
-    let selected_wdr = with_app(|a| {
+    let selected = with_app(|a| {
         let l = a.listing.as_ref()?;
-        let item = &l.items[a.selected?];
-        openrage_app::textures::is_model(&item.name).then(|| browser::join(&l.vpath, &item.name))
+        let item = l.items.get(a.selected?)?;
+        Some(browser::join(&l.vpath, &item.name))
     });
+    // A model with textures of its own (GTA IV .wdr, GTA V .ydr/.yft/.ydd): offer to open them.
+    let selected_wdr = selected.clone().filter(|v| openrage_app::textures::is_model(v));
     // Textures of all its drawables (a .ydd has a list per drawable), each name once.
     let mut names: Vec<String> = l
         .drawables
@@ -89,10 +90,12 @@ pub(crate) fn show_model_preview(ui: &AppWindow, m: ModelPreview, mut meta: Meta
     meta.push(kv("Triangles", grouped(l.triangle_count(&vis))));
     meta.push(kv("Textured", format!("{textured} of {shaders} shaders")));
     set_meta(ui, &meta);
+    let m = Arc::new(m);
     with_app(|a| {
-        a.model = Some(Arc::new(m));
+        a.model = Some(Arc::clone(&m));
         a.model_view = openrage_app::render::View::default();
     });
+    model_textures::show(ui, &m, selected);
     ui.set_model_mode(true);
     render_model(ui);
     if with_app(|a| std::mem::take(&mut a.pending_viewer)) {

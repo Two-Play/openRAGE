@@ -89,6 +89,10 @@ msgstr ""
 msgid "Add to favourites"
 msgstr ""
 
+#: crates/openrage-ui/ui/model_textures.slint:26
+msgid "Added from {}"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/viewer.slint:331
 msgid "Added textures"
 msgstr ""
@@ -545,6 +549,10 @@ msgstr ""
 msgid "Editing"
 msgstr ""
 
+#: crates/openrage-ui/ui/model_textures.slint:24
+msgid "Embedded in the model"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/asi.slint:138 crates/openrage-ui/ui/windows/settings.slint:581
 msgid "Enable {}"
 msgstr ""
@@ -983,6 +991,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1374 crates/openrage-ui/ui/windows/main.slint:1747
 msgid "Install package (.oiv)…"
+msgstr ""
+
+#: crates/openrage-ui/ui/model_textures.slint:28
+msgid "Missing"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1391
@@ -1873,6 +1885,10 @@ msgstr ""
 msgid "Settings…"
 msgstr ""
 
+#: crates/openrage-ui/ui/model_textures.slint:27
+msgid "Shared with the scene"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/scene.slint:503 crates/openrage-ui/ui/windows/viewer.slint:569
 msgid "Show all"
 msgstr ""
@@ -1907,6 +1923,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/xml.slint:361
 msgid "Show in XML"
+msgstr ""
+
+#: crates/openrage-ui/ui/model_textures.slint:92
+msgid "Show in file browser"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:658 crates/openrage-ui/ui/windows/search.slint:318 crates/openrage-ui/ui/windows/xml.slint:452 crates/openrage-ui/ui/windows/xml.slint:594
@@ -2063,6 +2083,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:578 crates/openrage-ui/ui/windows/main.slint:1390
 msgid "Textures as PNG…"
+msgstr ""
+
+#: crates/openrage-ui/ui/model_textures.slint:121
+msgid "Textures used ({})"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3655
@@ -2339,6 +2363,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3296
 msgid "{} items shown"
+msgstr ""
+
+#: crates/openrage-ui/ui/model_textures.slint:127
+msgid "{} missing"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2279

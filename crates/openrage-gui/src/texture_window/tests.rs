@@ -111,3 +111,20 @@ fn exports_write_dds_files_into_a_folder_of_the_dictionarys_name() {
     assert!(msg.starts_with("Exported 1 texture(s)"), "{msg}");
     assert!(out.path().join("beta.png").is_file());
 }
+
+#[test]
+fn a_texture_named_on_opening_is_picked_in_any_case() {
+    let dict = dict();
+    let ui = headless();
+    open_at(&ui, "common.rpf/textures/test.ytd", Some("BETA"));
+    let (id, win, state) =
+        OPEN.with(|o| o.borrow().last().map(|(i, w, s)| (*i, w.clone_strong(), Rc::clone(s)))).expect("a window");
+    loaded(&win, id, Ok(dict));
+    assert_eq!((win.get_picked(), win.get_name().as_str()), (1, "beta"));
+    // Opening it again picks another texture in the same window; an unknown name keeps the pick.
+    open_at(&ui, "common.rpf/textures/test.ytd", Some("alpha"));
+    assert_eq!(win.get_name(), "alpha");
+    open_at(&ui, "common.rpf/textures/test.ytd", Some("gamma"));
+    assert_eq!(win.get_name(), "alpha");
+    assert_eq!(row_named(&state.borrow(), "Beta"), Some(1));
+}

@@ -1788,3 +1788,24 @@ msgstr "El tamaño de todo el texto en OpenRAGE."
 
 msgid "How folders and files are shown in the main window."
 msgstr "Cómo se muestran las carpetas y los archivos en la ventana principal."
+
+msgid "Embedded in the model"
+msgstr "Incrustada en el modelo"
+
+msgid "Added from {}"
+msgstr "Añadida desde {}"
+
+msgid "Shared with the scene"
+msgstr "Compartida con la escena"
+
+msgid "Missing"
+msgstr "Falta"
+
+msgid "Show in file browser"
+msgstr "Mostrar en el navegador de archivos"
+
+msgid "Textures used ({})"
+msgstr "Texturas usadas ({})"
+
+msgid "{} missing"
+msgstr "Faltan {}"
