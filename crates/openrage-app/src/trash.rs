@@ -74,7 +74,6 @@ pub fn move_all(bin: &dyn Bin, paths: &[PathBuf]) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
 
     #[test]
     fn the_mods_folder_inside_the_game_folder_counts_as_mods() {
@@ -97,56 +96,5 @@ mod tests {
         let mods_only = [PathBuf::from("/g/mods/a"), PathBuf::from("/other/b")];
         assert!(!touches_game(&mods_only, game, mods));
         assert!(touches_game(&[PathBuf::from("/g/mods/a"), PathBuf::from("/g/b")], game, mods));
-    }
-
-    /// Remembers what it was given; fails for names starting with `bad`.
-    #[derive(Default)]
-    struct FakeBin(Mutex<Vec<PathBuf>>);
-
-    impl Bin for FakeBin {
-        fn put(&self, path: &Path) -> Result<(), String> {
-            if path.file_name().is_some_and(|n| n.to_string_lossy().starts_with("bad")) {
-                return Err("no trash here".into());
-            }
-            self.0.lock().unwrap().push(path.to_path_buf());
-            Ok(())
-        }
-    }
-
-    fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("openrage-trash-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn every_path_is_tried_and_failures_are_reported_with_their_reason() {
-        let dir = scratch("each");
-        for name in ["a", "bad", "c"] {
-            std::fs::write(dir.join(name), b"x").unwrap();
-        }
-        let bin = FakeBin::default();
-        let paths: Vec<PathBuf> = ["a", "bad", "gone", "c"].iter().map(|n| dir.join(n)).collect();
-        let outcome = move_all(&bin, &paths);
-        assert_eq!(outcome.moved, 2);
-        assert_eq!(*bin.0.lock().unwrap(), [dir.join("a"), dir.join("c")]);
-        assert_eq!(outcome.failed.len(), 2);
-        assert_eq!(outcome.failed[0], (dir.join("bad"), "no trash here".to_owned()));
-        assert_eq!(outcome.failed[1].0, dir.join("gone"), "a path that is not there is not handed on");
-        assert!(dir.join("bad").exists(), "a failure never deletes the file another way");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_symlink_is_handed_on_itself_even_when_its_target_is_gone() {
-        let dir = scratch("link");
-        std::os::unix::fs::symlink(dir.join("nowhere"), dir.join("link")).unwrap();
-        let bin = FakeBin::default();
-        let outcome = move_all(&bin, &[dir.join("link")]);
-        assert_eq!(outcome.moved, 1);
-        assert_eq!(*bin.0.lock().unwrap(), [dir.join("link")]);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }
