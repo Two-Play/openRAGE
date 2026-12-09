@@ -941,9 +941,8 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         return;
     }
     match action {
-        "open" | "play" | "view" | "edit" | "system" | "extract" | "gltf" | "openformats-import" | "png" => {
-            row_view_action(ui, row, action)
-        }
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "gltf" | "openformats-import"
+        | "png" => row_view_action(ui, row, action),
         "swf" | "text-export" | "xml-view" | "xml" | "openformats-export" => row_export_action(ui, row, action),
         "replace" | "rename" | "delete" | "uninstall" => row_archive_action(ui, action),
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
