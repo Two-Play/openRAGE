@@ -13,6 +13,9 @@ export global Theme {
     out property <length> space-m: 12px;
     out property <length> space-l: 16px;
     out property <length> space-xl: 24px;
+    // Gap between a resizable column's left edge (its 6px resize grip) and
+    // its text, shared by the header and the rows so they line up.
+    out property <length> column-inset: 6px + space-s;
 
     out property <length> radius: 6px;
     out property <length> radius-s: 4px;

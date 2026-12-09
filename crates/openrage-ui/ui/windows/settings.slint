@@ -27,6 +27,211 @@ component SectionTitle inherits HorizontalLayout {
     }
 }
 
+// A group of settings on the Appearance tab: a card with an icon, a title,
+// one line on what the group is about, and its rows below.
+component SettingsGroup inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> description;
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-label: root.title;
+    VerticalLayout {
+        padding: Theme.space-l;
+        spacing: Theme.space-l;
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                y: 0;
+                border-radius: Theme.radius;
+                background: Theme.accent-subtle;
+                Image {
+                    width: 18px;
+                    height: 18px;
+                    source: root.icon;
+                    colorize: Theme.accent;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px;
+                Text {
+                    text: root.title;
+                    font-size: Theme.font-title;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.description;
+                    font-size: Theme.font-small;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        @children
+    }
+}
+
+// One setting in a group: its name in a fixed column, the choices beside it.
+component SettingRow inherits HorizontalLayout {
+    in property <string> label;
+    spacing: Theme.space-m;
+    Text {
+        width: 140px;
+        text: root.label;
+        vertical-alignment: center;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+    }
+    @children
+}
+
+// A choice shown as a card: a picture of what it looks like over its name.
+// The chosen card is outlined in the accent colour.
+component ChoiceCard inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <length> preview-height: 56px;
+    callback clicked();
+    width: 128px;
+    border-radius: Theme.radius;
+    border-width: root.selected || focus.has-focus ? 2px : 1px;
+    border-color: root.selected || focus.has-focus ? Theme.accent : touch.has-hover ? Theme.text-faint : Theme.border;
+    background: root.selected ? Theme.accent-subtle : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+    VerticalLayout {
+        padding: Theme.space-s;
+        spacing: Theme.space-s;
+        Rectangle {
+            height: root.preview-height;
+            @children
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.space-xs;
+            if root.selected: Image {
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                source: @image-url("../icons/menu/check.svg");
+                colorize: Theme.accent;
+            }
+            Text {
+                text: root.label;
+                font-weight: root.selected ? 600 : 400;
+                color: root.selected ? Theme.text : Theme.text-muted;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+// A miniature window in the light or the dark theme, for the theme cards.
+component ThemePreview inherits Rectangle {
+    in property <bool> dark;
+    property <color> ink: root.dark ? #ffffff48 : #00000038;
+    border-radius: Theme.radius-s;
+    border-width: 1px;
+    border-color: root.dark ? #ffffff20 : #00000020;
+    background: root.dark ? #1f1f1f : #f7f7f7;
+    clip: true;
+    // Title bar
+    Rectangle {
+        y: 0;
+        height: 10px;
+        background: root.dark ? #2d2d2d : #e4e4e4;
+    }
+    // Side panel
+    Rectangle {
+        x: 0;
+        y: 10px;
+        width: parent.width * 0.3;
+        height: parent.height - 10px;
+        background: root.dark ? #272727 : #ececec;
+    }
+    for line[i] in [0.5, 0.38, 0.44]: Rectangle {
+        x: parent.width * 0.38;
+        y: 17px + i * 9px;
+        width: parent.width * line;
+        height: 4px;
+        border-radius: 2px;
+        background: root.ink;
+    }
+    // A button in the accent colour
+    Rectangle {
+        x: parent.width - self.width - 8px;
+        y: parent.height - self.height - 6px;
+        width: parent.width * 0.26;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.accent;
+    }
+}
+
+// A round colour to pick as the accent, ringed when it is the one in use.
+component Swatch inherits Rectangle {
+    in property <color> colour;
+    in property <bool> selected;
+    in property <string> label;
+    callback clicked();
+    width: 34px;
+    height: 34px;
+    border-radius: self.width / 2;
+    border-width: 2px;
+    border-color: root.selected ? Theme.text : touch.has-hover ? Theme.text-faint : transparent;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        width: 26px;
+        height: 26px;
+        border-radius: self.width / 2;
+        background: root.colour;
+        if root.selected: Image {
+            width: 14px;
+            height: 14px;
+            source: @image-url("../icons/menu/check.svg");
+            colorize: (root.colour.red * 299 + root.colour.green * 587 + root.colour.blue * 114) / 1000 > 150 ? #1a1206 : #ffffff;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    if root.label != "": Tooltip {
+        text: @markdown("\{root.label}");
+    }
+}
+
 // The settings, in a window of their own. It shows the main window's settings and hands every change to it.
 export component SettingsWindow inherits Window {
     title: @tr("Settings — OpenRAGE");
@@ -120,196 +325,256 @@ export component SettingsWindow inherits Window {
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
-                        spacing: Theme.space-m;
+                        spacing: Theme.space-l;
                         padding: Theme.space-m;
                         padding-left: 0;
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                text: @tr("Language");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            ComboBox {
-                                model: [@tr("System language"), "English", "Deutsch", "Español"];
-                                current-index: root.ui-language-index;
-                                selected => { root.ui-language-changed(self.current-index); }
-                            }
-                        }
-                        SectionTitle { title: @tr("Colours"); }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Theme");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("System");
-                                primary: root.theme-mode == 0;
-                                clicked => { root.set-theme(0); }
-                            }
-                            Button {
-                                text: @tr("Light");
-                                primary: root.theme-mode == 1;
-                                clicked => { root.set-theme(1); }
-                            }
-                            Button {
-                                text: @tr("Dark");
-                                primary: root.theme-mode == 2;
-                                clicked => { root.set-theme(2); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Accent color");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("OpenRAGE orange");
-                                primary: Theme.accent-mode == 1;
-                                clicked => { root.accent-chosen(1, Theme.accent-custom); }
-                            }
-                            Button {
-                                text: @tr("System default");
-                                primary: Theme.accent-mode == 0;
-                                clicked => { root.accent-chosen(0, Theme.accent-custom); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            padding-left: 120px + Theme.space-s;
-                            for c in [#c2410c, #2563eb, #0891b2, #16a34a, #9333ea, #db2777, #ca8a04]: Rectangle {
-                                width: 28px;
-                                height: 28px;
-                                border-radius: 14px;
-                                background: c;
-                                border-width: Theme.accent-mode == 2 && Theme.accent-custom == c ? 3px : 0px;
-                                border-color: Theme.text;
-                                accessible-role: button;
-                                accessible-label: root.color-hex(c);
-                                TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.accent-hex = root.color-hex(c);
-                                        root.accent-chosen(2, c);
+                        SettingsGroup {
+                            icon: @image-url("../icons/lang.svg");
+                            title: @tr("Language");
+                            description: @tr("The language of menus, dialogs and messages.");
+                            SettingRow {
+                                label: @tr("Interface language");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    ComboBox {
+                                        min-width: 220px;
+                                        model: [@tr("System language"), "English", "Deutsch", "Español"];
+                                        current-index: root.ui-language-index;
+                                        selected => { root.ui-language-changed(self.current-index); }
                                     }
                                 }
                             }
                         }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            padding-left: 120px + Theme.space-s;
-                            Rectangle {
-                                width: 28px;
-                                height: 28px;
-                                border-radius: Theme.radius;
-                                border-width: 1px;
-                                border-color: Theme.border;
-                                background: chosen;
-                            }
-                            LineEdit {
-                                horizontal-stretch: 1;
-                                text <=> root.accent-hex;
-                                accessible-label: @tr("Own color as #rrggbb");
-                                placeholder-text: @tr("Own color, e.g. #c2410c");
-                                accepted => {
-                                    if (chosen.alpha > 0) {
-                                        root.accent-chosen(2, chosen);
+                        SettingsGroup {
+                            icon: @image-url("../icons/sun.svg");
+                            title: @tr("Colours");
+                            description: @tr("Light or dark, and the colour of buttons and highlights.");
+                            SettingRow {
+                                label: @tr("Theme");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.space-m;
+                                    ChoiceCard {
+                                        label: @tr("System");
+                                        selected: root.theme-mode == 0;
+                                        clicked => { root.set-theme(0); }
+                                        // Half light, half dark: follows the system.
+                                        system-light := ThemePreview {
+                                            dark: false;
+                                        }
+                                        Rectangle {
+                                            x: parent.width / 2;
+                                            width: parent.width / 2;
+                                            clip: true;
+                                            ThemePreview {
+                                                x: -parent.x;
+                                                width: system-light.width;
+                                                dark: true;
+                                            }
+                                        }
+                                    }
+                                    ChoiceCard {
+                                        label: @tr("Light");
+                                        selected: root.theme-mode == 1;
+                                        clicked => { root.set-theme(1); }
+                                        ThemePreview {
+                                            dark: false;
+                                        }
+                                    }
+                                    ChoiceCard {
+                                        label: @tr("Dark");
+                                        selected: root.theme-mode == 2;
+                                        clicked => { root.set-theme(2); }
+                                        ThemePreview {
+                                            dark: true;
+                                        }
                                     }
                                 }
                             }
-                            Button {
-                                text: @tr("Use");
-                                enabled: chosen.alpha > 0;
-                                clicked => { root.accent-chosen(2, chosen); }
+                            SettingRow {
+                                label: @tr("Accent color");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.space-xs;
+                                    Swatch {
+                                        colour: Theme.dark ? #fb923c : #c2410c;
+                                        label: @tr("OpenRAGE orange");
+                                        selected: Theme.accent-mode == 1;
+                                        clicked => { root.accent-chosen(1, Theme.accent-custom); }
+                                    }
+                                    Swatch {
+                                        colour: Palette.accent-background;
+                                        label: @tr("System default");
+                                        selected: Theme.accent-mode == 0;
+                                        clicked => { root.accent-chosen(0, Theme.accent-custom); }
+                                    }
+                                    // Between the named accents and the free choices.
+                                    Rectangle {
+                                        width: Theme.space-m;
+                                        Rectangle {
+                                            width: 1px;
+                                            height: 20px;
+                                            background: Theme.border;
+                                        }
+                                    }
+                                    for c in [#c2410c, #2563eb, #0891b2, #16a34a, #9333ea, #db2777, #ca8a04]: Swatch {
+                                        colour: c;
+                                        label: root.color-hex(c);
+                                        selected: Theme.accent-mode == 2 && Theme.accent-custom == c;
+                                        clicked => {
+                                            root.accent-hex = root.color-hex(c);
+                                            root.accent-chosen(2, c);
+                                        }
+                                    }
+                                }
+                            }
+                            SettingRow {
+                                label: @tr("Own color");
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    max-width: 420px;
+                                    Rectangle {
+                                        width: 28px;
+                                        height: 28px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: Theme.radius;
+                                        border-width: 1px;
+                                        border-color: Theme.border;
+                                        background: chosen;
+                                    }
+                                    LineEdit {
+                                        horizontal-stretch: 1;
+                                        text <=> root.accent-hex;
+                                        accessible-label: @tr("Own color as #rrggbb");
+                                        placeholder-text: @tr("Own color, e.g. #c2410c");
+                                        accepted => {
+                                            if (chosen.alpha > 0) {
+                                                root.accent-chosen(2, chosen);
+                                            }
+                                        }
+                                    }
+                                    Button {
+                                        text: @tr("Use");
+                                        enabled: chosen.alpha > 0;
+                                        clicked => { root.accent-chosen(2, chosen); }
+                                    }
+                                }
                             }
                         }
-                        SectionTitle { title: @tr("Text"); }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Text size");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            for s[i] in [{ label: @tr("Small"), scale: 0.9 }, { label: @tr("Normal"), scale: 1.0 }, { label: @tr("Large"), scale: 1.15 }, { label: @tr("Larger"), scale: 1.3 }]: Button {
-                                text: s.label;
-                                primary: Math.abs(Theme.text-scale - s.scale) < 0.01;
-                                clicked => { root.text-scale-chosen(s.scale); }
-                            }
-                        }
-                        SectionTitle { title: @tr("File list"); }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Files");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("List");
-                                primary: root.view-mode == 0;
-                                clicked => { root.set-view(0); }
-                            }
-                            Button {
-                                text: @tr("Icons");
-                                primary: root.view-mode == 1;
-                                clicked => { root.set-view(1); }
-                            }
-                            Button {
-                                text: @tr("Large icons");
-                                primary: root.view-mode == 2;
-                                clicked => { root.set-view(2); }
+                        SettingsGroup {
+                            icon: @image-url("../icons/text.svg");
+                            title: @tr("Text");
+                            description: @tr("The size of all text in OpenRAGE.");
+                            SettingRow {
+                                label: @tr("Text size");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.space-m;
+                                    for s[i] in [{ label: @tr("Small"), scale: 0.9 }, { label: @tr("Normal"), scale: 1.0 }, { label: @tr("Large"), scale: 1.15 }, { label: @tr("Larger"), scale: 1.3 }]: ChoiceCard {
+                                        width: 96px;
+                                        preview-height: 40px;
+                                        label: s.label;
+                                        selected: Math.abs(Theme.text-scale - s.scale) < 0.01;
+                                        clicked => { root.text-scale-chosen(s.scale); }
+                                        Text {
+                                            text: "Aa";
+                                            font-size: 20px * s.scale;
+                                            font-weight: 600;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            color: Theme.text;
+                                        }
+                                    }
+                                }
                             }
                         }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("Group by");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
+                        SettingsGroup {
+                            icon: @image-url("../icons/view-list.svg");
+                            title: @tr("File list");
+                            description: @tr("How folders and files are shown in the main window.");
+                            SettingRow {
+                                label: @tr("Files");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.space-m;
+                                    for v[i] in [{ label: @tr("List"), icon: @image-url("../icons/view-list.svg") }, { label: @tr("Icons"), icon: @image-url("../icons/view-grid.svg") }, { label: @tr("Large icons"), icon: @image-url("../icons/view-large.svg") }]: ChoiceCard {
+                                        width: 112px;
+                                        preview-height: 36px;
+                                        label: v.label;
+                                        selected: root.view-mode == i;
+                                        clicked => { root.set-view(i); }
+                                        Image {
+                                            width: 28px;
+                                            height: 28px;
+                                            source: v.icon;
+                                            colorize: root.view-mode == i ? Theme.accent : Theme.text-muted;
+                                        }
+                                    }
+                                }
                             }
-                            Button {
-                                text: @tr("File type");
-                                primary: root.group-by == 1;
-                                clicked => { root.group-by-chosen(1); }
+                            SettingRow {
+                                label: @tr("File icons");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.space-m;
+                                    ChoiceCard {
+                                        width: 112px;
+                                        preview-height: 36px;
+                                        label: @tr("Colourful");
+                                        selected: Theme.colour-icons;
+                                        clicked => { root.icon-style-chosen(true); }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: Theme.space-s;
+                                            for name in [@image-url("../icons/color/folder.svg"), @image-url("../icons/color/audio.svg"), @image-url("../icons/color/archive.svg")]: Image {
+                                                width: 24px;
+                                                height: 24px;
+                                                y: (parent.height - self.height) / 2;
+                                                source: name;
+                                            }
+                                        }
+                                    }
+                                    ChoiceCard {
+                                        width: 112px;
+                                        preview-height: 36px;
+                                        label: @tr("Line drawings");
+                                        selected: !Theme.colour-icons;
+                                        clicked => { root.icon-style-chosen(false); }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: Theme.space-s;
+                                            for name in [@image-url("../icons/folder.svg"), @image-url("../icons/audio.svg"), @image-url("../icons/archive.svg")]: Image {
+                                                width: 24px;
+                                                height: 24px;
+                                                y: (parent.height - self.height) / 2;
+                                                source: name;
+                                                colorize: Theme.text-muted;
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            Button {
-                                text: @tr("Category");
-                                primary: root.group-by == 2;
-                                clicked => { root.group-by-chosen(2); }
-                            }
-                            Button {
-                                text: @tr("Nothing");
-                                primary: root.group-by == 0;
-                                clicked => { root.group-by-chosen(0); }
-                            }
-                        }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Text {
-                                width: 120px;
-                                text: @tr("File icons");
-                                vertical-alignment: center;
-                                color: Theme.text-muted;
-                            }
-                            Button {
-                                text: @tr("Colourful");
-                                primary: Theme.colour-icons;
-                                clicked => { root.icon-style-chosen(true); }
-                            }
-                            Button {
-                                text: @tr("Line drawings");
-                                primary: !Theme.colour-icons;
-                                clicked => { root.icon-style-chosen(false); }
+                            SettingRow {
+                                label: @tr("Group by");
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.space-s;
+                                    Button {
+                                        text: @tr("File type");
+                                        primary: root.group-by == 1;
+                                        clicked => { root.group-by-chosen(1); }
+                                    }
+                                    Button {
+                                        text: @tr("Category");
+                                        primary: root.group-by == 2;
+                                        clicked => { root.group-by-chosen(2); }
+                                    }
+                                    Button {
+                                        text: @tr("Nothing");
+                                        primary: root.group-by == 0;
+                                        clicked => { root.group-by-chosen(0); }
+                                    }
+                                }
                             }
                         }
                     }
