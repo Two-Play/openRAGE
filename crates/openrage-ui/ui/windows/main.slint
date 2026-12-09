@@ -3429,12 +3429,17 @@ export component AppWindow inherits Window {
         panel-height: 640px;
         closable: !root.oiv-running;
         close => { root.oiv-visible = false; }
-        if root.oiv-description != "": Text {
-            text: root.oiv-description;
-            wrap: word-wrap;
-            max-height: 80px;
-            overflow: elide;
-            color: Theme.text;
+        // The package's own text can be long: as tall as it needs up to a cap, then it scrolls.
+        if root.oiv-description != "": oiv-description-view := ScrollView {
+            height: min(oiv-description-text.preferred-height, 140px);
+            content-width: self.visible-width;
+            content-height: oiv-description-text.preferred-height;
+            oiv-description-text := Text {
+                width: parent.visible-width - 12px;
+                text: root.oiv-description;
+                wrap: word-wrap;
+                color: Theme.text;
+            }
         }
         Text {
             text: @tr("Changes — written to the {} folder, can be uninstalled from History", root.overlay-folder);
@@ -3458,12 +3463,20 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        // One line per blocker or note, so a package with many of them scrolls here as well.
         if root.oiv-problems != "": Rectangle {
             border-radius: Theme.radius;
             background: (root.oiv-can-install ? Theme.warning : Theme.danger).with-alpha(0.12);
-            HorizontalLayout {
-                padding: Theme.space-s;
-                Text {
+            height: min(oiv-problems-text.preferred-height + 2 * Theme.space-s, 140px);
+            oiv-problems-view := ScrollView {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.visible-width;
+                content-height: oiv-problems-text.preferred-height + 2 * Theme.space-s;
+                oiv-problems-text := Text {
+                    x: Theme.space-s;
+                    y: Theme.space-s;
+                    width: parent.visible-width - 2 * Theme.space-s - 12px;
                     text: root.oiv-problems;
                     wrap: word-wrap;
                     color: root.oiv-can-install ? Theme.warning : Theme.danger;
