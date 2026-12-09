@@ -1801,8 +1801,8 @@ msgstr "Leeres Grundgerüst"
 msgid "Files that go into the pack: {}"
 msgstr "Dateien, die ins Pack kommen: {}"
 
-msgid "Into a folder…"
-msgstr "In einen Ordner…"
+msgid "Into a folder"
+msgstr "In einen Ordner"
 
 msgid "Into the game ({} folder)"
 msgstr "Ins Spiel (Ordner {})"
@@ -1891,11 +1891,8 @@ msgstr "vehicles.meta, carcols.meta, handling.meta und Ähnliches, mit den Model
 msgid "{} file(s) from {}"
 msgstr "{} Datei(en) aus {}"
 
-msgid "{}/{}/dlc.rpf — click to choose another folder."
-msgstr "{}/{}/dlc.rpf – klicken, um einen anderen Ordner zu wählen."
-
-msgid "A folder laid out like the game…"
-msgstr "Ein Ordner im Aufbau des Spiels…"
+msgid "A folder laid out like the game"
+msgstr "Ein Ordner im Aufbau des Spiels"
 
 msgid "All"
 msgstr "Alle"
@@ -2044,5 +2041,3 @@ msgstr "{} Änderung(en) aus dem Ordner {}"
 msgid "{} of {} changes chosen"
 msgstr "{} von {} Änderungen gewählt"
 
-msgid "{} — click to choose another folder."
-msgstr "{} — klicken, um einen anderen Ordner zu wählen."

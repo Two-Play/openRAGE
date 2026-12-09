@@ -9,6 +9,11 @@ fn named(game: &Path, name: &str) -> Wizard {
     w
 }
 
+/// What the wizard's window shows.
+fn shown() -> DlcPackView {
+    window().expect("the wizard's window").get_view()
+}
+
 fn ready_plan() -> PlanState {
     PlanState::Ready(Plan { files: vec![(PathBuf::from("/src/a.ydr"), "x64/a.rpf/a.ydr".into())], ..Plan::default() })
 }
@@ -126,6 +131,75 @@ fn the_destination_defaults_to_the_open_gta_v_game() {
 }
 
 #[test]
+fn clicking_the_folder_card_chooses_it_before_a_folder_is_picked() {
+    let s = game_folder();
+    let mut w = named(&game_path(&s), "cars");
+    w.step = Step::Options;
+    assert_eq!(view(&w).place, Place::Game as i32);
+    w.choose_folder_place();
+    let v = view(&w);
+    assert_eq!((v.place, v.folder.as_str()), (Place::Folder as i32, ""), "chosen without a folder");
+    assert!(!v.can_next, "Next waits for the folder");
+    assert_eq!(w.list_state(), ListState::Outside);
+    w.choose_package();
+    assert_eq!(view(&w).place, Place::Package as i32);
+    w.choose_folder_place();
+    w.choose_folder(PathBuf::from("/out"));
+    let v = view(&w);
+    assert_eq!((v.place, v.folder.as_str()), (Place::Folder as i32, "/out"));
+    assert!(v.can_next);
+    w.choose_game();
+    assert_eq!(view(&w).place, Place::Game as i32, "the first card can be chosen again");
+    assert!(w.folder.is_some(), "the folder is kept for later");
+}
+
+#[test]
+fn the_place_cards_choose_at_once() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open(&ui);
+    name_edited("cars");
+    action(&ui, "next", 0);
+    action(&ui, "next", 0);
+    assert_eq!(shown().step, Step::Options as i32);
+    action(&ui, "place", 1);
+    assert_eq!(shown().place, Place::Folder as i32);
+    assert!(!shown().can_next);
+    action(&ui, "place", 2);
+    assert_eq!(shown().place, Place::Package as i32);
+    assert!(shown().can_next);
+    action(&ui, "place", 0);
+    assert_eq!(shown().place, Place::Game as i32);
+}
+
+#[test]
+fn the_wizard_opens_in_a_window_of_its_own() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    assert!(!is_open());
+    open(&ui);
+    let win = window().expect("the wizard's window");
+    assert!(is_open() && win.window().is_visible());
+    win.set_name("my_pack".into());
+    name_edited("my_pack");
+    win.set_order(12);
+    // Closing the window cancels; opening it again starts afresh.
+    win.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(!is_open());
+    assert!(with_wizard(|_| ()).is_none());
+    open(&ui);
+    assert!(is_open());
+    assert_eq!((win.get_name().as_str(), win.get_order()), ("", DEFAULT_ORDER as i32));
+    assert_eq!(shown().step, Step::Name as i32);
+    with_wizard(|w| w.running = true);
+    win.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(is_open(), "the window stays open while the pack is created");
+}
+
+#[test]
 fn without_gta_v_the_pack_can_only_go_into_a_folder() {
     let s = Scratch::new("dlc-rdr2");
     s.write("RDR2.exe", b"");
@@ -213,28 +287,28 @@ fn the_wizard_opens_and_walks_through_an_empty_pack() {
     install_app(Some(&game));
     let ui = headless();
     open(&ui);
-    assert!(ui.get_dlc_pack_visible());
-    assert_eq!(ui.get_dlc_pack_order(), DEFAULT_ORDER as i32);
-    assert!(!ui.get_dlc_pack_view().can_next);
-    name_edited(&ui, "my_pack");
-    assert!(ui.get_dlc_pack_view().can_next);
+    assert!(is_open());
+    assert_eq!(window().expect("the window").get_order(), DEFAULT_ORDER as i32);
+    assert!(!shown().can_next);
+    name_edited("my_pack");
+    assert!(shown().can_next);
     action(&ui, "next", 0);
     action(&ui, "kind", 0);
     action(&ui, "next", 0);
-    assert_eq!(ui.get_dlc_pack_view().step, Step::Options as i32);
+    assert_eq!(shown().step, Step::Options as i32);
     action(&ui, "list", 0);
     action(&ui, "order", 45);
     action(&ui, "next", 0);
-    let v = ui.get_dlc_pack_view();
+    let v = shown();
     assert_eq!(v.step, Step::Summary as i32);
     assert_eq!(v.list_state, ListState::Off as i32);
     assert!(v.target.ends_with("dlc.rpf"));
     let spec = with_wizard(|w| w.spec()).expect("open");
     assert_eq!((spec.order, spec.add_to_list), (45, false));
     action(&ui, "back", 0);
-    assert_eq!(ui.get_dlc_pack_view().step, Step::Options as i32);
+    assert_eq!(shown().step, Step::Options as i32);
     action(&ui, "cancel", 0);
-    assert!(!ui.get_dlc_pack_visible());
+    assert!(!is_open());
     assert!(with_wizard(|_| ()).is_none());
 }
 
@@ -251,7 +325,7 @@ fn a_created_pack_in_the_game_is_shown_and_can_be_undone() {
     let result = dlc_pack::create(Some(&game), None, &spec, &Destination::Game);
     finish(&ui, &spec, &Destination::Game, result);
     assert!(game.join("mods/update/x64/dlcpacks/my_pack/dlc.rpf").is_file());
-    assert!(!ui.get_dlc_pack_visible());
+    assert!(!is_open());
     assert_eq!(
         with_app(|a| a.listing.as_ref().map(|l| l.vpath.to_ascii_lowercase())).as_deref(),
         Some("update/x64/dlcpacks/my_pack")
@@ -272,8 +346,8 @@ fn a_failure_stays_in_the_wizard() {
     with_wizard(|w| w.running = true);
     let spec = Spec::new("my_pack", Kind::Empty);
     finish(&ui, &spec, &Destination::Game, Err(anyhow::anyhow!("disk full")));
-    assert!(ui.get_dlc_pack_visible());
-    let v = ui.get_dlc_pack_view();
+    assert!(is_open());
+    let v = shown();
     assert!(!v.running);
     assert_eq!(v.error, "Creating the pack failed: disk full");
 }
@@ -343,22 +417,22 @@ fn a_pack_saved_as_a_package_installs_into_the_game() {
     install_app(Some(&game));
     let ui = headless();
     open(&ui);
-    name_edited(&ui, "my_pack");
+    name_edited("my_pack");
     action(&ui, "next", 0);
     action(&ui, "next", 0);
-    action(&ui, "package", 0);
+    action(&ui, "place", 2);
     action(&ui, "next", 0);
-    assert_eq!(ui.get_dlc_pack_view().step, Step::Package as i32);
-    details_edited(&ui, "author", "Tester");
+    assert_eq!(shown().step, Step::Package as i32);
+    details_edited("author", "Tester");
     action(&ui, "next", 0);
-    let v = ui.get_dlc_pack_view();
+    let v = shown();
     assert_eq!(v.step, Step::Summary as i32);
     assert!(v.can_next);
     let oiv = s.path().join("my_pack.oiv");
     let (spec, dest) = with_wizard(|w| (w.spec(), w.package_destination(oiv.clone()))).expect("open");
     let result = dlc_pack::create(Some(&game), None, &spec, &dest);
     finish(&ui, &spec, &dest, result);
-    assert!(!ui.get_dlc_pack_visible());
+    assert!(!is_open());
     let status = ui.get_status().to_string();
     assert!(status.starts_with("Created OpenIV package") && status.contains("adds the pack"), "{status}");
     let package = openrage_app::oiv::Package::open(&oiv).expect("a package");

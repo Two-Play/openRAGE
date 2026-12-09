@@ -383,16 +383,20 @@ export component Dialog inherits Rectangle {
     init => { scope.focus(); }
 }
 
-// One of several choices, shown as a card (kind of pack, destination).
+// One of several choices, shown as a card with a radio mark (kind of pack, destination).
+// Clicking the card chooses it; elements put inside (e.g. a "Choose folder…" button)
+// appear below the description.
 export component ChoiceCard inherits Rectangle {
     in property <string> title;
     in property <string> description;
     in property <bool> selected;
     in property <bool> enabled: true;
     callback clicked();
+    // Focus that came from the keyboard: only then is the focus ring drawn.
+    property <bool> keyboard-focus;
     border-radius: Theme.radius;
     border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Theme.accent : Theme.border;
+    border-color: root.selected ? Theme.accent : Theme.border-neutral;
     background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.hover : Theme.surface;
     accessible-role: radio-button;
     accessible-checked: root.selected;
@@ -410,6 +414,8 @@ export component ChoiceCard inherits Rectangle {
     }
     focus := FocusScope {
         enabled: root.enabled;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost => { root.keyboard-focus = false; }
         key-pressed(event) => {
             if (event.text == " " || event.text == "\n") {
                 root.clicked();
@@ -418,27 +424,94 @@ export component ChoiceCard inherits Rectangle {
             reject
         }
     }
-    VerticalLayout {
+    HorizontalLayout {
         padding: Theme.space-m;
-        spacing: Theme.space-xs;
-        Text {
-            text: root.title;
-            font-weight: 600;
-            wrap: word-wrap;
-            color: root.enabled ? Theme.text : Theme.text-faint;
+        spacing: Theme.space-m;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: root.selected ? 2px : 1.5px;
+                border-color: !root.enabled ? Theme.text-faint : root.selected ? Theme.accent : Theme.text-muted;
+                background: Theme.background;
+                if root.selected: Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                }
+            }
         }
-        Text {
-            text: root.description;
-            wrap: word-wrap;
-            font-size: Theme.font-small;
-            color: root.enabled ? Theme.text-muted : Theme.text-faint;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.space-xs;
+            Text {
+                text: root.title;
+                font-weight: 600;
+                wrap: word-wrap;
+                color: root.enabled ? Theme.text : Theme.text-faint;
+            }
+            Text {
+                text: root.description;
+                wrap: word-wrap;
+                font-size: Theme.font-small;
+                color: root.enabled ? Theme.text-muted : Theme.text-faint;
+            }
+            @children
         }
     }
-    if focus.has-focus: Rectangle {
-        border-radius: Theme.radius;
-        border-width: 1px;
-        border-color: Theme.accent;
+    if root.keyboard-focus && focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius + 3px;
+        border-width: 2px;
+        border-color: Theme.accent.with-alpha(0.6);
     }
+}
+
+// The content of a wizard in a window of its own: a title, a subtitle and the steps
+// below; Escape asks to close (when `closable`).
+export component WizardPage inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> closable: true;
+    callback close();
+    background: Theme.background;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    scope := FocusScope {
+        KeyBinding {
+            keys: @keys(Escape);
+            enabled: root.closable;
+            activated => { root.close(); }
+        }
+        VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-m;
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                Text {
+                    text: root.title;
+                    font-size: Theme.font-heading;
+                    font-weight: 700;
+                    overflow: elide;
+                    color: Theme.text;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    overflow: elide;
+                    color: Theme.text-muted;
+                }
+            }
+            @children
+        }
+    }
+    init => { scope.focus(); }
 }
 
 // One step in the row at the top: done, the current one, or still to come.

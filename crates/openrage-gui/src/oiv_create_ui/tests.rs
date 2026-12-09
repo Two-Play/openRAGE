@@ -17,6 +17,11 @@ fn sample_changes() -> Vec<Change> {
     ]
 }
 
+/// What the wizard's window shows.
+fn shown() -> OivCreateView {
+    window().expect("the wizard's window").get_view()
+}
+
 /// A wizard for the GTA V test game whose changes are `changes`, on the changes step.
 fn with_changes(game: &Path, changes: Vec<Change>) -> Wizard {
     let mut w = Wizard::new(Some(game.to_path_buf()));
@@ -99,6 +104,67 @@ fn the_mods_folder_is_the_default_source_with_gta_v() {
     assert!(w.next());
     assert_eq!(w.step, Step::Details, "a folder skips choosing changes");
     assert_eq!(Step::Details.back(Source::Folder), Some(Step::Source));
+}
+
+#[test]
+fn clicking_the_folder_card_chooses_it_before_a_folder_is_picked() {
+    let s = game_folder();
+    let mut w = Wizard::new(Some(game_path(&s)));
+    assert_eq!(view(&w).source, Source::Mods as i32);
+    w.choose_folder_source();
+    let v = view(&w);
+    assert_eq!((v.source, v.folder.as_str()), (Source::Folder as i32, ""), "chosen without a folder");
+    assert!(!v.can_next, "Next waits for the folder");
+    assert_eq!(Step::shown(w.source).len(), 3, "no changes step for a folder");
+    w.choose_mods();
+    assert_eq!(view(&w).source, Source::Mods as i32, "the first card can be chosen again");
+    w.choose_folder_source();
+    w.choose_folder(PathBuf::from("/mods/My pack"));
+    let v = view(&w);
+    assert_eq!((v.source, v.folder.as_str()), (Source::Folder as i32, "/mods/My pack"));
+    assert!(v.can_next);
+}
+
+#[test]
+fn the_wizard_opens_in_a_window_of_its_own() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    assert!(!is_open());
+    open(&ui);
+    assert!(is_open());
+    let win = window().expect("the wizard's window");
+    assert!(win.window().is_visible());
+    assert_eq!(win.get_overlay_folder(), ui.get_overlay_folder());
+    action(&ui, "source", 1);
+    assert_eq!(shown().source, Source::Folder as i32);
+    assert!(!shown().can_next);
+    action(&ui, "source", 0);
+    assert_eq!(shown().source, Source::Mods as i32);
+    // Opening it again only brings it to the front: the choice stays.
+    action(&ui, "source", 1);
+    open(&ui);
+    assert_eq!(shown().source, Source::Folder as i32);
+    // Closing the window cancels.
+    win.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(!is_open());
+    assert!(with_wizard(|_| ()).is_none());
+    open(&ui);
+    assert_eq!(shown().source, Source::Mods as i32, "a fresh wizard");
+}
+
+#[test]
+fn the_window_stays_open_while_saving() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    open(&ui);
+    with_wizard(|w| w.running = true);
+    let win = window().expect("the wizard's window");
+    win.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    assert!(is_open());
+    action(&ui, "cancel", 0);
+    assert!(is_open(), "cancel waits for the save");
 }
 
 #[test]
@@ -286,8 +352,8 @@ fn the_wizard_saves_a_package_and_closes() {
     install_app(Some(&game));
     let ui = headless();
     open(&ui);
-    assert!(ui.get_oiv_create_visible());
-    let v = ui.get_oiv_create_view();
+    assert!(is_open());
+    let v = shown();
     assert!(v.can_mods && v.source == 0 && v.can_next);
     // The search runs in the background; here its result is handed in directly.
     let changes = mod_changes(&game, None, &mut |_, _, _| {}).expect("changes");
@@ -296,24 +362,24 @@ fn the_wizard_saves_a_package_and_closes() {
         let (id, _) = w.start_load().expect("started");
         w.load_done(id, Ok(changes));
     });
-    refresh(&ui);
-    let v = ui.get_oiv_create_view();
+    refresh();
+    let v = shown();
     assert_eq!((v.step, v.change_count, v.selected_count), (Step::Changes as i32, 2, 2));
     action(&ui, "all", 0);
-    assert!(!ui.get_oiv_create_view().can_next);
+    assert!(!shown().can_next);
     action(&ui, "all", 1);
     action(&ui, "next", 0);
-    assert_eq!(ui.get_oiv_create_view().step, Step::Details as i32);
-    details_edited(&ui, "name", "Hello");
-    details_edited(&ui, "author", "Tester");
-    assert!(ui.get_oiv_create_view().can_next);
+    assert_eq!(shown().step, Step::Details as i32);
+    details_edited("name", "Hello");
+    details_edited("author", "Tester");
+    assert!(shown().can_next);
     // Next starts putting the package together in the background; done here directly.
     with_wizard(|w| assert!(w.next()));
     let (id, info, job) = with_wizard(Wizard::start_prepare).flatten().expect("ready");
     let prepared = prepare(info, &job, None).map_err(|e| e.to_string());
     with_wizard(|w| w.prepare_done(id, prepared));
-    refresh(&ui);
-    let v = ui.get_oiv_create_view();
+    refresh();
+    let v = shown();
     assert!(v.step == Step::Summary as i32 && v.can_next && v.prepared_count == 2);
     let out = s.path().join("hello.oiv");
     let builder = with_wizard(|w| match &w.prepared {
@@ -322,7 +388,7 @@ fn the_wizard_saves_a_package_and_closes() {
     })
     .expect("open");
     finish_save(&ui, &out, builder.write(&out));
-    assert!(!ui.get_oiv_create_visible());
+    assert!(!is_open());
     let status = ui.get_status().to_string();
     assert!(status.starts_with("Saved OpenIV package Hello 1.0:") && status.contains("2 change(s)"), "{status}");
     assert_eq!(Details::new("next").info.author, "Tester", "the author is remembered");
@@ -336,10 +402,10 @@ fn a_failed_save_stays_in_the_wizard() {
     open(&ui);
     with_wizard(|w| w.running = true);
     finish_save(&ui, Path::new("/nowhere/x.oiv"), Err(anyhow::anyhow!("disk full")));
-    assert!(ui.get_oiv_create_visible());
-    let v = ui.get_oiv_create_view();
+    assert!(is_open());
+    let v = shown();
     assert!(!v.running);
     assert_eq!(v.error, "Saving the package failed: disk full");
     action(&ui, "cancel", 0);
-    assert!(!ui.get_oiv_create_visible());
+    assert!(!is_open());
 }

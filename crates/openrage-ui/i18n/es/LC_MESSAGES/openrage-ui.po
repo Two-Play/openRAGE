@@ -1801,8 +1801,8 @@ msgstr "Esqueleto vacío"
 msgid "Files that go into the pack: {}"
 msgstr "Archivos que van al paquete: {}"
 
-msgid "Into a folder…"
-msgstr "En una carpeta…"
+msgid "Into a folder"
+msgstr "En una carpeta"
 
 msgid "Into the game ({} folder)"
 msgstr "En el juego (carpeta {})"
@@ -1891,11 +1891,8 @@ msgstr "vehicles.meta, carcols.meta, handling.meta y similares, con los modelos 
 msgid "{} file(s) from {}"
 msgstr "{} archivo(s) de {}"
 
-msgid "{}/{}/dlc.rpf — click to choose another folder."
-msgstr "{}/{}/dlc.rpf: haz clic para elegir otra carpeta."
-
-msgid "A folder laid out like the game…"
-msgstr "Una carpeta organizada como el juego…"
+msgid "A folder laid out like the game"
+msgstr "Una carpeta organizada como el juego"
 
 msgid "All"
 msgstr "Todo"
@@ -2044,5 +2041,3 @@ msgstr "{} cambio(s) de la carpeta {}"
 msgid "{} of {} changes chosen"
 msgstr "{} de {} cambios elegidos"
 
-msgid "{} — click to choose another folder."
-msgstr "{} — haz clic para elegir otra carpeta."

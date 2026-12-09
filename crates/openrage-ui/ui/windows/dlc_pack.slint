@@ -1,11 +1,11 @@
-// File → New DLC pack…: a wizard in the main window that creates a DLC pack for GTA V,
+// File → New DLC pack…: a wizard in a window of its own that creates a DLC pack for GTA V,
 // one step at a time. The steps and what they allow are decided on the Rust side
 // (dlc_pack_ui.rs), which fills `DlcPackView`; this file only shows it.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ListView, SpinBox } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, Palette, SpinBox } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ChoiceCard, Dialog, Spinner, StepMark } from "../widgets.slint";
+import { ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
 import { PackageDetails, PackageDetailsForm } from "package_details.slint";
 
 // What the wizard shows; filled by the Rust side after every change.
@@ -31,7 +31,7 @@ export struct DlcPackView {
     can-to-game: bool,
     // Where the pack goes: 0 into the game, 1 into a folder, 2 into an OpenIV package.
     place: int,
-    // The folder chosen for "Into a folder…" ("" before one is chosen).
+    // The folder chosen for "Into a folder" ("" before one is chosen).
     folder: string,
     add-to-list: bool,
     // The dlc.rpf that will be written.
@@ -47,10 +47,21 @@ export struct DlcPackView {
     error: string,
 }
 
-// The wizard; `action` reports what was clicked: `kind` (0–2), `source`, `game`, `folder`, `package`, `list` (0/1),
-// `order` (the new value), `icon`, `icon-remove`, `back`, `next`, `create` and `cancel`; `details-edited` a
-// field of the package details.
-export component DlcPackDialog {
+// The wizard's window; `action` reports what was clicked: `kind` (0–2), `source`, `place` (0 game, 1 folder,
+// 2 package), `folder` (choose the folder), `list` (0/1), `order` (the new value), `icon`, `icon-remove`,
+// `back`, `next`, `create` and `cancel`; `details-edited` a field of the package details. Closing the window
+// is `cancel` too (handled on the Rust side).
+export component DlcPackWindow inherits Window {
+    title: @tr("New DLC pack") + " — OpenRAGE";
+    icon: @image-url("../logo.svg");
+    preferred-width: 680px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
     in property <DlcPackView> view;
     // The text of the name field and the load order, edited in place.
     in-out property <string> name;
@@ -62,17 +73,20 @@ export component DlcPackDialog {
     callback action(string, int);
     callback details-edited(string, string);
 
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
     function state(step: int) -> int {
         root.view.step == step ? 1 : root.view.step > step ? 2 : 0
     }
 
-    Dialog {
-        width: root.width;
-        height: root.height;
+    WizardPage {
         title: @tr("New DLC pack");
         subtitle: @tr("Step {} of {}", root.view.step-number, root.view.step-count);
-        panel-width: 680px;
-        panel-height: 640px;
         closable: !root.view.running;
         close => { root.action("cancel", 0); }
 
@@ -300,21 +314,35 @@ export component DlcPackDialog {
                     : @tr("Only when GTA V is open in OpenRAGE.");
                 enabled: root.view.can-to-game;
                 selected: root.view.place == 0;
-                clicked => { root.action("game", 0); }
+                clicked => { root.action("place", 0); }
             }
             ChoiceCard {
-                title: @tr("Into a folder…");
-                description: root.view.folder != ""
-                    ? @tr("{}/{}/dlc.rpf — click to choose another folder.", root.view.folder, root.name)
-                    : @tr("A standalone {}/dlc.rpf, e.g. to share it or to install it by hand.", root.name);
-                selected: root.view.place == 1 && root.view.folder != "";
-                clicked => { root.action("folder", 0); }
+                title: @tr("Into a folder");
+                description: @tr("A standalone {}/dlc.rpf, e.g. to share it or to install it by hand.", root.name);
+                selected: root.view.place == 1;
+                clicked => { root.action("place", 1); }
+                HorizontalLayout {
+                    padding-top: Theme.space-xs;
+                    spacing: Theme.space-s;
+                    Button {
+                        text: @tr("Choose folder…");
+                        clicked => { root.action("folder", 0); }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.view.folder != "" ? root.view.folder : @tr("No folder chosen yet");
+                        overflow: elide;
+                        font-size: Theme.font-small;
+                        color: root.view.folder != "" ? Theme.text : Theme.text-faint;
+                    }
+                }
             }
             ChoiceCard {
                 title: @tr("As a package (.oiv) to share");
                 description: @tr("An OpenIV package that installs the pack with OpenIV or OpenRAGE; name, author and description come next.");
                 selected: root.view.place == 2;
-                clicked => { root.action("package", 0); }
+                clicked => { root.action("place", 2); }
             }
             if root.view.place == 0 && root.view.name-problem == 3: Text {
                 text: @tr("The game already has a pack named {}.", root.name) + " " + @tr("Choose another place or go back and rename the pack.");

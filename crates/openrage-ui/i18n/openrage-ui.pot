@@ -1026,7 +1026,7 @@ msgid "Install package (.oiv)…"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/dlc_pack.slint:382
-msgid "Into a folder…"
+msgid "Into a folder"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/dlc_pack.slint:373
@@ -2505,10 +2505,6 @@ msgstr ""
 msgid "{}, not found: {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/dlc_pack.slint:384
-msgid "{}/{}/dlc.rpf — click to choose another folder."
-msgstr ""
-
 #: crates/openrage-ui/ui/widgets.slint:446
 msgid "• Changes go into the game's own files. The original of each file is kept first and can be put back from History."
 msgstr ""
@@ -2526,7 +2522,7 @@ msgid "‹ Back"
 msgstr ""
 
 
-msgid "A folder laid out like the game…"
+msgid "A folder laid out like the game"
 msgstr ""
 
 msgid "All"
@@ -2676,5 +2672,3 @@ msgstr ""
 msgid "{} of {} changes chosen"
 msgstr ""
 
-msgid "{} — click to choose another folder."
-msgstr ""

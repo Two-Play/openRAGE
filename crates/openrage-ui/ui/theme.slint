@@ -38,6 +38,8 @@ export global Theme {
     out property <color> hover: dark ? #ffffff10 : #0000000b;
     out property <color> stripe: dark ? #ffffff06 : #00000006;
     out property <color> border: Palette.border;
+    // A border that is never the accent (some widget styles draw Palette.border in it).
+    out property <color> border-neutral: Palette.foreground.with-alpha(dark ? 0.2 : 0.18);
     out property <color> scrim: dark ? #000000a0 : #00000066;
 
     // Text

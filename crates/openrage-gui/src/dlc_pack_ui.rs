@@ -1,6 +1,6 @@
 //! File → New DLC pack…: a wizard that creates a GTA V DLC pack step by step
 //! (name, kind, content, options, package details, summary). The steps and what each allows
-//! live in [`Wizard`] (plain Rust, tested without a window); the dialog in
+//! live in [`Wizard`] (plain Rust, tested without a window); the window in
 //! `dlc_pack.slint` only shows its [`view`]. Planning the content and creating
 //! the pack run in the background.
 
@@ -211,6 +211,11 @@ impl Wizard {
         }
     }
 
+    /// The pack goes into a folder; Next waits for the folder ([`Wizard::choose_folder`]).
+    pub(crate) fn choose_folder_place(&mut self) {
+        self.place = Place::Folder;
+    }
+
     /// The pack goes into `folder`.
     pub(crate) fn choose_folder(&mut self, folder: PathBuf) {
         self.folder = Some(folder);
@@ -403,6 +408,8 @@ pub(crate) fn created_message(name: &str, created: &CreatedPack, dest: &Destinat
 thread_local! {
     /// The open wizard.
     static WIZARD: RefCell<Option<Wizard>> = const { RefCell::new(None) };
+    /// The wizard's window, kept for the next time once it was opened.
+    static WINDOW: RefCell<Option<DlcPackWindow>> = const { RefCell::new(None) };
 }
 
 /// Runs `f` on the open wizard; `None` when there is none.
@@ -410,37 +417,97 @@ fn with_wizard<R>(f: impl FnOnce(&mut Wizard) -> R) -> Option<R> {
     WIZARD.with(|w| w.borrow_mut().as_mut().map(f))
 }
 
-/// Shows the wizard's state in the dialog.
-fn refresh(ui: &AppWindow) {
-    if let Some(v) = with_wizard(|w| view(w)) {
-        ui.set_dlc_pack_view(v);
+/// The wizard's window, if it was opened.
+pub(crate) fn window() -> Option<DlcPackWindow> {
+    WINDOW.with(|w| w.borrow().as_ref().map(ComponentHandle::clone_strong))
+}
+
+/// Whether the wizard is open (and its window shown).
+pub(crate) fn is_open() -> bool {
+    with_wizard(|_| ()).is_some() && window().is_some_and(|w| w.window().is_visible())
+}
+
+/// Shows the wizard's state in its window.
+fn refresh() {
+    if let (Some(v), Some(win)) = (with_wizard(|w| view(w)), window()) {
+        win.set_view(v);
     }
 }
 
-/// File → New DLC pack…: opens the wizard at its first step.
+/// File → New DLC pack…: opens the wizard at its first step in its window,
+/// or brings an open wizard to the front.
 pub(crate) fn open(ui: &AppWindow) {
+    if is_open() {
+        if let Some(win) = window() {
+            let _ = win.show();
+        }
+        return;
+    }
     if with_app(|a| a.busy) {
         return;
     }
+    let win = match window() {
+        Some(w) => w,
+        None => {
+            let Ok(win) = DlcPackWindow::new() else { return };
+            wire(&win, ui);
+            WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
+            win
+        }
+    };
     WIZARD.with(|w| *w.borrow_mut() = Some(Wizard::new(game_dir())));
-    ui.set_dlc_pack_name(SharedString::new());
-    ui.set_dlc_pack_order(DEFAULT_ORDER as i32);
-    refresh(ui);
-    ui.set_dlc_pack_visible(true);
+    win.set_name(SharedString::new());
+    win.set_order(DEFAULT_ORDER as i32);
+    win.set_theme_mode(ui.get_theme_mode());
+    win.set_overlay_folder(ui.get_overlay_folder());
+    win.set_mono_font(ui.get_mono_font());
+    crate::accent::apply(&win);
+    refresh();
+    let _ = win.show();
 }
 
-fn close(ui: &AppWindow) {
+fn wire(win: &DlcPackWindow, ui: &AppWindow) {
+    let main = ui.as_weak();
+    win.on_action(move |what, value| with_ui(&main, |ui| action(ui, &what, value)));
+    win.on_name_edited(move |text| name_edited(&text));
+    win.on_details_edited(move |field, text| details_edited(&field, &text));
+    // Closing the window cancels, unless the pack is being created.
+    win.window().on_close_requested(|| {
+        if with_wizard(|w| w.running) == Some(true) {
+            return slint::CloseRequestResponse::KeepWindowShown;
+        }
+        WIZARD.with(|w| *w.borrow_mut() = None);
+        slint::CloseRequestResponse::HideWindow
+    });
+}
+
+fn close() {
     WIZARD.with(|w| *w.borrow_mut() = None);
-    ui.set_dlc_pack_visible(false);
+    if let Some(win) = window() {
+        let _ = win.hide();
+    }
+}
+
+/// The window follows the main window's theme and accent.
+pub(crate) fn set_theme(mode: i32) {
+    if let Some(win) = window() {
+        win.set_theme_mode(mode);
+    }
+}
+
+pub(crate) fn set_accent() {
+    if let Some(win) = window() {
+        crate::accent::apply(&win);
+    }
 }
 
 /// The name field changed.
-pub(crate) fn name_edited(ui: &AppWindow, text: &str) {
+pub(crate) fn name_edited(text: &str) {
     with_wizard(|w| w.set_name(text));
-    refresh(ui);
+    refresh();
 }
 
-/// A button or choice of the wizard (see `DlcPackDialog` in `dlc_pack.slint`).
+/// A button or choice of the wizard (see `DlcPackWindow` in `dlc_pack.slint`); `ui` is the main window.
 pub(crate) fn action(ui: &AppWindow, what: &str, value: i32) {
     match what {
         "kind" => {
@@ -449,16 +516,17 @@ pub(crate) fn action(ui: &AppWindow, what: &str, value: i32) {
             }
         }
         "source" => pick_source(ui),
-        "game" => {
-            with_wizard(Wizard::choose_game);
+        "place" => {
+            with_wizard(|w| match value {
+                0 => w.choose_game(),
+                1 => w.choose_folder_place(),
+                _ => w.choose_package(),
+            });
         }
         "folder" => pick_destination(ui),
-        "package" => {
-            with_wizard(Wizard::choose_package);
-        }
-        "icon" => oiv_create_ui::pick_icon(ui, |ui, name, data| {
+        "icon" => oiv_create_ui::pick_icon(ui, |_, name, data| {
             with_wizard(|w| w.details.set_icon(name, data));
-            refresh(ui);
+            refresh();
         }),
         "icon-remove" => {
             with_wizard(|w| w.details.remove_icon());
@@ -480,13 +548,13 @@ pub(crate) fn action(ui: &AppWindow, what: &str, value: i32) {
         "create" => create(ui),
         "cancel" => {
             if with_wizard(|w| w.running) != Some(true) {
-                close(ui);
+                close();
             }
             return;
         }
         _ => log::warn!("unknown DLC pack wizard action {what}"),
     }
-    refresh(ui);
+    refresh();
 }
 
 /// Plans the content folder in the background (it may hold many files).
@@ -495,17 +563,17 @@ fn start_plan(ui: &AppWindow) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = dlc_pack::plan(&spec).map_err(|e| format!("{e:#}"));
-        let _ = weak.upgrade_in_event_loop(move |ui| {
+        let _ = weak.upgrade_in_event_loop(move |_| {
             with_wizard(|w| w.plan_done(id, result));
-            refresh(&ui);
+            refresh();
         });
     });
 }
 
 /// A field of the package details changed.
-pub(crate) fn details_edited(ui: &AppWindow, field: &str, value: &str) {
+pub(crate) fn details_edited(field: &str, value: &str) {
     with_wizard(|w| w.edit_details(field, value));
-    refresh(ui);
+    refresh();
 }
 
 /// A folder dialog in the background; `apply` gets the chosen folder on the UI thread.
@@ -527,15 +595,15 @@ fn pick_source(ui: &AppWindow) {
     pick_folder(ui, "Folder with the pack's files", start, |ui, dir| {
         with_wizard(|w| w.set_source(dir));
         start_plan(ui);
-        refresh(ui);
+        refresh();
     });
 }
 
 fn pick_destination(ui: &AppWindow) {
     let start = with_wizard(|w| w.folder.clone()).flatten();
-    pick_folder(ui, "Folder to save the DLC pack in", start, |ui, dir| {
+    pick_folder(ui, "Folder to save the DLC pack in", start, |_, dir| {
         with_wizard(|w| w.choose_folder(dir));
-        refresh(ui);
+        refresh();
     });
 }
 
@@ -570,7 +638,7 @@ fn start_create(ui: &AppWindow, dest: Destination) {
         Some(w.spec())
     });
     let Some(spec) = ready.flatten() else { return };
-    refresh(ui);
+    refresh();
     let (game, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
     set_busy(ui, true, format!("Creating DLC pack {}…", spec.name));
     let weak = ui.as_weak();
@@ -588,7 +656,7 @@ fn start_create(ui: &AppWindow, dest: Destination) {
 pub(crate) fn finish(ui: &AppWindow, spec: &Spec, dest: &Destination, result: anyhow::Result<CreatedPack>) {
     match result {
         Ok(created) => {
-            close(ui);
+            close();
             match dest {
                 Destination::Game => new_archive_ui::show_in_list(ui, &format!("{DLCPACKS}/{}/dlc.rpf", spec.name)),
                 Destination::Package { info, .. } => oiv_create_ui::remember_author(&info.author),
@@ -602,7 +670,7 @@ pub(crate) fn finish(ui: &AppWindow, spec: &Spec, dest: &Destination, result: an
                 w.running = false;
                 w.error = format!("Creating the pack failed: {e:#}");
             });
-            refresh(ui);
+            refresh();
         }
     }
 }

@@ -1,12 +1,12 @@
-// File → Create OIV package…: a wizard in the main window that makes an OpenIV package
+// File → Create OIV package…: a wizard in a window of its own that makes an OpenIV package
 // (.oiv) from the changes of the mods folder or from a folder laid out like the game.
 // The steps and what they allow are decided on the Rust side (oiv_create_ui.rs), which
 // fills `OivCreateView`; this file only shows it.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { Button, CheckBox, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ChoiceCard, Dialog, Spinner, StepMark } from "../widgets.slint";
+import { ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
 import { PackageDetails, PackageDetailsForm } from "package_details.slint";
 
 // A row of the list of changes: a top-level file with its changes, or one change.
@@ -61,15 +61,33 @@ export struct OivCreateView {
     error: string,
 }
 
-// The wizard; `action` reports what was clicked: `source` (0 mods folder, 1 folder), `folder`, `item` and
-// `group` (the row's index), `all` (1 all, 0 none), `icon`, `icon-remove`, `back`, `next`, `save` and `cancel`.
-export component OivCreateDialog {
+// The wizard's window; `action` reports what was clicked: `source` (0 mods folder, 1 folder), `folder`
+// (choose the folder), `item` and `group` (the row's index), `all` (1 all, 0 none), `icon`, `icon-remove`,
+// `back`, `next`, `save` and `cancel`. Closing the window is `cancel` too (handled on the Rust side).
+export component OivCreateWindow inherits Window {
+    title: @tr("Create OIV package") + " — OpenRAGE";
+    icon: @image-url("../logo.svg");
+    preferred-width: 720px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
     in property <OivCreateView> view;
     // The folder the game loads changed files from (`mods`).
     in property <string> overlay-folder: "mods";
     in property <string> mono-font: "monospace";
     callback action(string, int);
     callback details-edited(string, string);
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
 
     function state(step: int) -> int {
         root.view.step == step ? 1 : root.view.step > step ? 2 : 0
@@ -80,13 +98,9 @@ export component OivCreateDialog {
             : kind == 3 ? @tr("added") : kind == 4 ? @tr("removed") : @tr("modified")
     }
 
-    Dialog {
-        width: root.width;
-        height: root.height;
+    WizardPage {
         title: @tr("Create OIV package");
         subtitle: @tr("Step {} of {}", root.view.step-number, root.view.step-count);
-        panel-width: 720px;
-        panel-height: 640px;
         closable: !root.view.running;
         close => { root.action("cancel", 0); }
 
@@ -136,12 +150,26 @@ export component OivCreateDialog {
                 clicked => { root.action("source", 0); }
             }
             ChoiceCard {
-                title: @tr("A folder laid out like the game…");
-                description: root.view.folder != ""
-                    ? @tr("{} — click to choose another folder.", root.view.folder)
-                    : @tr("Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf stand for archives.");
-                selected: root.view.source == 1 && root.view.folder != "";
-                clicked => { root.action("folder", 0); }
+                title: @tr("A folder laid out like the game");
+                description: @tr("Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf stand for archives.");
+                selected: root.view.source == 1;
+                clicked => { root.action("source", 1); }
+                HorizontalLayout {
+                    padding-top: Theme.space-xs;
+                    spacing: Theme.space-s;
+                    Button {
+                        text: @tr("Choose folder…");
+                        clicked => { root.action("folder", 0); }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.view.folder != "" ? root.view.folder : @tr("No folder chosen yet");
+                        overflow: elide;
+                        font-size: Theme.font-small;
+                        color: root.view.folder != "" ? Theme.text : Theme.text-faint;
+                    }
+                }
             }
             Rectangle {
                 vertical-stretch: 1;

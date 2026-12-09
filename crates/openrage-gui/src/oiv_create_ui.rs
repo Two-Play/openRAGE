@@ -3,7 +3,7 @@
 //! (source, changes, details, summary). As in the DLC pack wizard
 //! (`dlc_pack_ui.rs`), the steps and what each allows live in [`Wizard`]
 //! (plain Rust, tested without a window) and `oiv_create.slint` only shows its
-//! [`view`]. Looking for the changes, putting the package together and saving
+//! [`view`]; the wizard has a window of its own. Looking for the changes, putting the package together and saving
 //! it run in the background.
 //!
 //! [`Details`] (what a package says about itself) is shared with the DLC pack
@@ -399,6 +399,16 @@ impl Wizard {
         }
     }
 
+    /// A folder laid out like the game goes into the package; Next waits for the folder
+    /// ([`Wizard::choose_folder`]).
+    pub(crate) fn choose_folder_source(&mut self) {
+        if self.source != Source::Folder {
+            self.source = Source::Folder;
+            self.changed();
+        }
+    }
+
+    /// `folder` is the folder laid out like the game, and the source.
     pub(crate) fn choose_folder(&mut self, folder: PathBuf) {
         if self.details.info.name.is_empty()
             && let Some(name) = folder.file_name()
@@ -600,43 +610,108 @@ pub(crate) fn saved_message(info: &PackageInfo, path: &Path, bytes: u64, count: 
 thread_local! {
     /// The open wizard.
     static WIZARD: RefCell<Option<Wizard>> = const { RefCell::new(None) };
+    /// The wizard's window, kept for the next time once it was opened.
+    static WINDOW: RefCell<Option<OivCreateWindow>> = const { RefCell::new(None) };
 }
 
 fn with_wizard<R>(f: impl FnOnce(&mut Wizard) -> R) -> Option<R> {
     WIZARD.with(|w| w.borrow_mut().as_mut().map(f))
 }
 
-fn refresh(ui: &AppWindow) {
-    if let Some(v) = with_wizard(|w| view(w)) {
-        ui.set_oiv_create_view(v);
+/// The wizard's window, if it was opened.
+pub(crate) fn window() -> Option<OivCreateWindow> {
+    WINDOW.with(|w| w.borrow().as_ref().map(ComponentHandle::clone_strong))
+}
+
+/// Whether the wizard is open (and its window shown).
+pub(crate) fn is_open() -> bool {
+    with_wizard(|_| ()).is_some() && window().is_some_and(|w| w.window().is_visible())
+}
+
+/// Shows the wizard's state in its window.
+fn refresh() {
+    if let (Some(v), Some(win)) = (with_wizard(|w| view(w)), window()) {
+        win.set_view(v);
     }
 }
 
-/// File → Create OIV package…: opens the wizard at its first step.
+/// File → Create OIV package…: opens the wizard at its first step in its window,
+/// or brings an open wizard to the front.
 pub(crate) fn open(ui: &AppWindow) {
+    if is_open() {
+        if let Some(win) = window() {
+            let _ = win.show();
+        }
+        return;
+    }
     if with_app(|a| a.busy) {
         return;
     }
+    let win = match window() {
+        Some(w) => w,
+        None => {
+            let Ok(win) = OivCreateWindow::new() else { return };
+            wire(&win, ui);
+            WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
+            win
+        }
+    };
     WIZARD.with(|w| *w.borrow_mut() = Some(Wizard::new(game_dir())));
-    refresh(ui);
-    ui.set_oiv_create_visible(true);
+    win.set_theme_mode(ui.get_theme_mode());
+    win.set_overlay_folder(ui.get_overlay_folder());
+    win.set_mono_font(ui.get_mono_font());
+    crate::accent::apply(&win);
+    refresh();
+    let _ = win.show();
 }
 
-fn close(ui: &AppWindow) {
+fn wire(win: &OivCreateWindow, ui: &AppWindow) {
+    let main = ui.as_weak();
+    win.on_action(move |what, value| with_ui(&main, |ui| action(ui, &what, value)));
+    win.on_details_edited(move |field, text| details_edited(&field, &text));
+    // Closing the window cancels, unless the package is being saved.
+    win.window().on_close_requested(|| {
+        if with_wizard(|w| w.running) == Some(true) {
+            return slint::CloseRequestResponse::KeepWindowShown;
+        }
+        WIZARD.with(|w| *w.borrow_mut() = None);
+        slint::CloseRequestResponse::HideWindow
+    });
+}
+
+fn close() {
     WIZARD.with(|w| *w.borrow_mut() = None);
-    ui.set_oiv_create_visible(false);
+    if let Some(win) = window() {
+        let _ = win.hide();
+    }
+}
+
+/// The window follows the main window's theme and accent.
+pub(crate) fn set_theme(mode: i32) {
+    if let Some(win) = window() {
+        win.set_theme_mode(mode);
+    }
+}
+
+pub(crate) fn set_accent() {
+    if let Some(win) = window() {
+        crate::accent::apply(&win);
+    }
 }
 
 /// A field of the package details changed.
-pub(crate) fn details_edited(ui: &AppWindow, field: &str, value: &str) {
+pub(crate) fn details_edited(field: &str, value: &str) {
     with_wizard(|w| w.edit_details(field, value));
-    refresh(ui);
+    refresh();
 }
 
-/// A button or choice of the wizard (see `OivCreateDialog` in `oiv_create.slint`).
+/// A button or choice of the wizard (see `OivCreateWindow` in `oiv_create.slint`); `ui` is the main window.
 pub(crate) fn action(ui: &AppWindow, what: &str, value: i32) {
     let index = usize::try_from(value).unwrap_or(usize::MAX);
     match what {
+        "source" if value == 1 => {
+            with_wizard(Wizard::choose_folder_source);
+        }
         "source" => {
             with_wizard(Wizard::choose_mods);
         }
@@ -650,9 +725,9 @@ pub(crate) fn action(ui: &AppWindow, what: &str, value: i32) {
         "all" => {
             with_wizard(|w| w.selection_mut().map(|s| s.set_all(value != 0)));
         }
-        "icon" => pick_icon(ui, |ui, name, data| {
+        "icon" => pick_icon(ui, |_, name, data| {
             with_wizard(|w| w.set_icon(name, data));
-            refresh(ui);
+            refresh();
         }),
         "icon-remove" => {
             with_wizard(Wizard::remove_icon);
@@ -669,13 +744,13 @@ pub(crate) fn action(ui: &AppWindow, what: &str, value: i32) {
         "save" => pick_save_path(ui),
         "cancel" => {
             if with_wizard(|w| w.running) != Some(true) {
-                close(ui);
+                close();
             }
             return;
         }
         _ => log::warn!("unknown OIV package wizard action {what}"),
     }
-    refresh(ui);
+    refresh();
 }
 
 /// Looks for the changes of the mods folder in the background.
@@ -690,16 +765,16 @@ fn start_load(ui: &AppWindow) {
             if last.elapsed() > Duration::from_millis(150) {
                 last = Instant::now();
                 let current = p.to_owned();
-                let _ = progress.upgrade_in_event_loop(move |ui| {
+                let _ = progress.upgrade_in_event_loop(move |_| {
                     with_wizard(|w| w.load_progress(id, i + 1, n, current));
-                    refresh(&ui);
+                    refresh();
                 });
             }
         })
         .map_err(|e| format!("{e:#}"));
-        let _ = weak.upgrade_in_event_loop(move |ui| {
+        let _ = weak.upgrade_in_event_loop(move |_| {
             with_wizard(|w| w.load_done(id, result));
-            refresh(&ui);
+            refresh();
         });
     });
 }
@@ -711,18 +786,18 @@ fn start_prepare(ui: &AppWindow) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = prepare(info, &job, keys).map_err(|e| format!("{e:#}"));
-        let _ = weak.upgrade_in_event_loop(move |ui| {
+        let _ = weak.upgrade_in_event_loop(move |_| {
             with_wizard(|w| w.prepare_done(id, result));
-            refresh(&ui);
+            refresh();
         });
     });
 }
 
 fn pick_source_folder(ui: &AppWindow) {
     let start = with_wizard(|w| w.folder.clone()).flatten();
-    dlc_pack_ui::pick_folder(ui, "Folder laid out like the game", start, |ui, dir| {
+    dlc_pack_ui::pick_folder(ui, "Folder laid out like the game", start, |_, dir| {
         with_wizard(|w| w.choose_folder(dir));
-        refresh(ui);
+        refresh();
     });
 }
 
@@ -781,7 +856,7 @@ pub(crate) fn save(ui: &AppWindow, path: PathBuf) {
         Some(builder)
     });
     let Some(builder) = ready.flatten() else { return };
-    refresh(ui);
+    refresh();
     set_busy(ui, true, format!("Saving OpenIV package {}…", path.display()));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -805,7 +880,7 @@ pub(crate) fn finish_save(ui: &AppWindow, path: &Path, result: anyhow::Result<u6
                 remember_author(&w.details.info.author);
                 saved_message(&w.details.package_info(), path, bytes, count, w.source)
             });
-            close(ui);
+            close();
             ui.set_status(msg.unwrap_or_default().into());
         }
         Err(e) => {
@@ -814,7 +889,7 @@ pub(crate) fn finish_save(ui: &AppWindow, path: &Path, result: anyhow::Result<u6
                 w.running = false;
                 w.error = format!("Saving the package failed: {e:#}");
             });
-            refresh(ui);
+            refresh();
         }
     }
 }

@@ -562,6 +562,8 @@ fn wire_settings(ui: &AppWindow) {
         favourites_ui::set_accent();
         search_ui::set_accent();
         legend::set_accent();
+        dlc_pack_ui::set_accent();
+        oiv_create_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
@@ -580,6 +582,8 @@ fn wire_settings(ui: &AppWindow) {
         favourites_ui::set_accent();
         search_ui::set_accent();
         legend::set_accent();
+        dlc_pack_ui::set_accent();
+        oiv_create_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
@@ -598,6 +602,8 @@ fn wire_settings(ui: &AppWindow) {
         favourites_ui::set_accent();
         search_ui::set_accent();
         legend::set_accent();
+        dlc_pack_ui::set_accent();
+        oiv_create_ui::set_accent();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
@@ -628,6 +634,8 @@ fn wire_settings(ui: &AppWindow) {
         favourites_ui::set_theme(mode);
         search_ui::set_theme(mode);
         legend::set_theme(mode);
+        dlc_pack_ui::set_theme(mode);
+        oiv_create_ui::set_theme(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {
@@ -724,19 +732,7 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_dlc_pack_new(move || with_ui(&w, dlc_pack_ui::open));
     let w = ui.as_weak();
-    ui.on_dlc_pack_name_edited(move |text| with_ui(&w, |ui| dlc_pack_ui::name_edited(ui, &text)));
-    let w = ui.as_weak();
-    ui.on_dlc_pack_action(move |what, value| with_ui(&w, |ui| dlc_pack_ui::action(ui, &what, value)));
-    let w = ui.as_weak();
-    ui.on_dlc_pack_details_edited(move |field, text| with_ui(&w, |ui| dlc_pack_ui::details_edited(ui, &field, &text)));
-    let w = ui.as_weak();
     ui.on_oiv_create_new(move || with_ui(&w, oiv_create_ui::open));
-    let w = ui.as_weak();
-    ui.on_oiv_create_action(move |what, value| with_ui(&w, |ui| oiv_create_ui::action(ui, &what, value)));
-    let w = ui.as_weak();
-    ui.on_oiv_create_details_edited(move |field, text| {
-        with_ui(&w, |ui| oiv_create_ui::details_edited(ui, &field, &text))
-    });
     let w = ui.as_weak();
     ui.on_prompt_accepted(move |text| with_ui(&w, |ui| prompt_accepted(ui, text.trim())));
     let w = ui.as_weak();
