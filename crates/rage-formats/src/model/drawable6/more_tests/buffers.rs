@@ -30,7 +30,7 @@ fn triangle(a: u32, b: u32, c: u32) -> u32 {
 /// The square's resource with `bytes` as the index buffer.
 fn with_index(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let (mut s, mut g) = resource();
-    g.resize(0x400, 0);
+    g.resize(0x400.max(INDEX_DATA + bytes.len()), 0);
     g[INDEX_DATA..].fill(0);
     put(&mut g, INDEX_DATA, bytes);
     put(&mut s, IB + 8, &(bytes.len().div_ceil(4) as u32).to_le_bytes());
@@ -88,11 +88,18 @@ fn several_clusters_each_index_their_own_references() {
 fn impossible_counts_are_refused() {
     let base = one_cluster(3, &[triangle(0, 1, 2)]);
     let refs = refs16(&[0, 1, 2]);
-    for (at, value) in [(0, 0x8000_0000), (0, 0x8000_0000 | 2049), (1, 0), (1, 65536), (2, 0), (2, 65536)] {
+    for (at, value) in [(0, 0x8000_0000), (1, 0), (2, 0)] {
         let mut w = base.clone();
         w[at] = value;
         let err = indices_of(&bytes_of(&w, &refs)).unwrap_err();
         assert_eq!(err, bad("impossible counts in an index buffer"), "word {at} = {value:#x}");
+    }
+    // Counts past 16 bits are possible, but the buffer has to hold them.
+    for (at, value) in [(0, 0x8000_0000 | 2049), (1, 65536), (2, 0x0100_0000)] {
+        let mut w = base.clone();
+        w[at] = value;
+        let err = indices_of(&bytes_of(&w, &refs)).unwrap_err();
+        assert_eq!(err, bad("an index buffer that is cut off"), "word {at} = {value:#x}");
     }
 }
 
@@ -160,4 +167,28 @@ fn a_descriptor_without_a_buffer_is_an_error() {
     let (mut s, g) = resource();
     put(&mut s, DESCRIPTOR, &[0; 8]);
     assert_eq!(parse(&s, &g).unwrap_err(), bad("a pointer that leads nowhere"));
+}
+
+#[test]
+fn starts_past_sixteen_bits_count_on_from_the_cluster_before() {
+    // 513 clusters of 128 references: the last starts at 65,536, which its 16 bits keep as 0.
+    let mut clusters: Vec<Cluster> = (0..513)
+        .map(|i| Cluster {
+            refs: 128,
+            triangles: 1,
+            first_ref: (i * 128) & 0xFFFF,
+            first_triangle: if i == 0 { 0 } else { i + 1 },
+        })
+        .collect();
+    clusters[0].triangles = 2;
+    let mut triangles = vec![triangle(0, 1, 2); 514];
+    triangles[513] = triangle(0, 1, 2) | 512 << 21;
+    let mut w = words(0x8000_0201, 514, 513 * 128, &clusters, &triangles);
+    // Bit 14 of the first cluster is a flag, not a part of its triangle count.
+    w[3] |= 1 << 14;
+    let mut refs = vec![0u16; 513 * 128];
+    refs[65536..65539].copy_from_slice(&[3, 2, 1]);
+    let indices = indices_of(&bytes_of(&w, &refs16(&refs))).unwrap();
+    assert_eq!(indices.len(), 514 * 3);
+    assert_eq!(indices[513 * 3..], [3, 2, 1]);
 }

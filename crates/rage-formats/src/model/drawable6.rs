@@ -39,7 +39,7 @@
 //! - What shades a vertex (part 24): how much of the sky it sees (red) and how
 //!   much of what is put on the base shows (alpha).
 //!
-//! The index buffer is cut into *clusters* of up to 128 vertices and 256
+//! The index buffer is cut into *clusters* of up to 128 vertices and 128
 //! triangles: a list of the vertices each cluster uses, and triangles as
 //! three 7-bit numbers into its cluster's list.
 //!
@@ -712,12 +712,19 @@ impl<'a> ClusterBuffer<'a> {
         let flags = index_word(index, 0)?;
         let cluster_count = (flags & if flags & 0x4000_0000 != 0 { 0xFFFF } else { 0x7FFF_FFFF }) as usize;
         let (triangles, refs) = (index_word(index, 4)? as usize, index_word(index, 8)? as usize);
-        if !(1..=2048).contains(&cluster_count) || !(1..=65535).contains(&triangles) || !(1..=65535).contains(&refs) {
+        let wide = flags & REFS_16_BIT == 0;
+        if cluster_count == 0 || triangles == 0 || refs == 0 {
             return Err(bad("impossible counts in an index buffer"));
         }
-        let wide = flags & REFS_16_BIT == 0;
-        let triangles_at = 12 + cluster_count * 16;
-        let refs_at = triangles_at + triangles * 4;
+        // The counts are 32 bits; the clusters and triangles have to fit in the buffer.
+        let triangles_at = cluster_count.checked_mul(16).and_then(|n| n.checked_add(12));
+        let refs_at = triangles_at.and_then(|at| at.checked_add(triangles.checked_mul(4)?));
+        let (Some(triangles_at), Some(refs_at)) = (triangles_at, refs_at) else {
+            return Err(bad("impossible counts in an index buffer"));
+        };
+        if refs_at > index.len() || refs > index.len() {
+            return Err(bad("an index buffer that is cut off"));
+        }
         Ok(Self { index, vertices, cluster_count, triangles, refs, wide, triangles_at, refs_at })
     }
 
@@ -747,31 +754,44 @@ impl<'a> ClusterBuffer<'a> {
         Ok(())
     }
 
-    fn read_cluster(&self, cluster: usize, out: &mut Vec<u32>) -> Result<(), ModelError> {
+    /// Reads cluster `cluster`; `next` is where the clusters before it end (references, triangles) and
+    /// becomes where this one ends.
+    fn read_cluster(&self, cluster: usize, next: &mut (usize, usize), out: &mut Vec<u32>) -> Result<(), ModelError> {
         let (counts, starts) = (self.word(12 + cluster * 16)?, self.word(16 + cluster * 16)?);
-        let (own_refs, own_triangles) = ((counts & 127) as usize + 1, (counts >> 7 & 255) as usize + 1);
-        let (first_ref, first_triangle) = ((starts & 0xFFFF) as usize, (starts >> 16) as usize);
+        // Bits 14 and 15 are flags, not part of the triangle count.
+        let (own_refs, own_triangles) = ((counts & 127) as usize + 1, (counts >> 7 & 127) as usize + 1);
+        let first_ref = unwrap_16(starts & 0xFFFF, next.0);
+        let first_triangle = unwrap_16(starts >> 16, next.1);
         if first_ref + own_refs > self.refs || first_triangle + own_triangles > self.triangles {
             return Err(bad("a cluster outside its buffer"));
         }
         for t in first_triangle..first_triangle + own_triangles {
             self.read_triangle(self.word(self.triangles_at + t * 4)?, first_ref, own_refs, out)?;
         }
+        *next = (first_ref + own_refs, first_triangle + own_triangles);
         Ok(())
     }
 }
 
+/// A start a cluster keeps in 16 bits: the first place from `after` on whose lower 16 bits are `low`.
+/// The clusters follow each other, so a buffer with more than 65,535 references or triangles counts on.
+fn unwrap_16(low: u32, after: usize) -> usize {
+    let start = (after & !0xFFFF) | low as usize;
+    if start < after { start + 0x1_0000 } else { start }
+}
+
 /// The triangles of an index buffer: a word of flags and the cluster count,
 /// the triangle count, the count of vertex references; 16 bytes per cluster
-/// (vertices and triangles minus one in 7 and 8 bits, then where its
-/// references and triangles start); a word per triangle (three 7-bit numbers
-/// into the cluster's references, the cluster from bit 21); the references
-/// (16 bits each if the top flag is set, else 32).
+/// (vertices and triangles minus one in 7 bits each, two flag bits, a radius,
+/// then the lower 16 bits of where its references and triangles start); a word
+/// per triangle (three 7-bit numbers into the cluster's references, the cluster
+/// from bit 21); the references (16 bits each if the top flag is set, else 32).
 fn clusters(index: &[u8], vertices: usize) -> Result<Vec<u32>, ModelError> {
     let buffer = ClusterBuffer::parse(index, vertices)?;
     let mut out = Vec::with_capacity(buffer.triangles * 3);
+    let mut next = (0, 0);
     for cluster in 0..buffer.cluster_count {
-        buffer.read_cluster(cluster, &mut out)?;
+        buffer.read_cluster(cluster, &mut next, &mut out)?;
     }
     if out.len() != buffer.triangles * 3 {
         return Err(bad("clusters that do not add up to the triangle count"));
