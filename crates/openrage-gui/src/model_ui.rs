@@ -55,13 +55,12 @@ pub(crate) fn start_model_preview(ui: &AppWindow, vpath: String, info: Meta, gen
 /// Shows a loaded model in the preview pane, with its counts in the info panel.
 pub(crate) fn show_model_preview(ui: &AppWindow, m: ModelPreview, mut meta: Meta) {
     let l = &m.loaded;
-    let selected = with_app(|a| {
-        let l = a.listing.as_ref()?;
-        let item = l.items.get(a.selected?)?;
-        Some(browser::join(&l.vpath, &item.name))
-    });
     // A model with textures of its own (GTA IV .wdr, GTA V .ydr/.yft/.ydd): offer to open them.
-    let selected_wdr = selected.clone().filter(|v| openrage_app::textures::is_model(v));
+    let selected_wdr = with_app(|a| {
+        let l = a.listing.as_ref()?;
+        let item = &l.items[a.selected?];
+        openrage_app::textures::is_model(&item.name).then(|| browser::join(&l.vpath, &item.name))
+    });
     // Textures of all its drawables (a .ydd has a list per drawable), each name once.
     let mut names: Vec<String> = l
         .drawables
@@ -90,12 +89,10 @@ pub(crate) fn show_model_preview(ui: &AppWindow, m: ModelPreview, mut meta: Meta
     meta.push(kv("Triangles", grouped(l.triangle_count(&vis))));
     meta.push(kv("Textured", format!("{textured} of {shaders} shaders")));
     set_meta(ui, &meta);
-    let m = Arc::new(m);
     with_app(|a| {
-        a.model = Some(Arc::clone(&m));
+        a.model = Some(Arc::new(m));
         a.model_view = openrage_app::render::View::default();
     });
-    model_textures::show(ui, &m, selected);
     ui.set_model_mode(true);
     render_model(ui);
     if with_app(|a| std::mem::take(&mut a.pending_viewer)) {
@@ -653,7 +650,12 @@ pub(crate) fn clip_dictionary_without_model(ui: &AppWindow) {
 /// Files whose name contains `query` and ends with `extension`, from the search index.
 pub(crate) fn find_files(query: &str, extension: &str, limit: usize) -> Vec<String> {
     let Some(game_dir) = with_app(|a| a.game_dir.clone()) else { return Vec::new() };
-    let Some(path) = openrage_app::index_path(&game_dir).filter(|p| p.exists()) else { return Vec::new() };
+    find_files_in(&game_dir, query, extension, limit)
+}
+
+/// [`find_files`] in the index of `game_dir` (needs no app state: for worker threads).
+pub(crate) fn find_files_in(game_dir: &Path, query: &str, extension: &str, limit: usize) -> Vec<String> {
+    let Some(path) = openrage_app::index_path(game_dir).filter(|p| p.exists()) else { return Vec::new() };
     let Ok(index) = rage_index::Index::open(&path) else { return Vec::new() };
     let Ok(results) = index.search(query, limit * 4, None) else { return Vec::new() };
     let mut out: Vec<String> = results

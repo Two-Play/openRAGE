@@ -511,10 +511,6 @@ fn wire_model(ui: &AppWindow) {
             }
         })
     });
-    let w = ui.as_weak();
-    ui.on_open_model_texture(move |row| with_ui(&w, |ui| model_textures::open(ui, row)));
-    let w = ui.as_weak();
-    ui.on_reveal_model_texture(move |row| with_ui(&w, |ui| model_textures::reveal(ui, row)));
 }
 
 /// The plugin list and plugin packages.

@@ -248,7 +248,6 @@ pub(crate) fn reset_preview(ui: &AppWindow) {
     ui.set_has_image(false);
     ui.set_model_mode(false);
     ui.set_model_textures(0);
-    model_textures::clear(ui);
     with_app(|a| a.model = None);
     stop_sound(ui);
     ui.set_audio_mode(false);

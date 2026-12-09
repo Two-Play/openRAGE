@@ -2073,6 +2073,10 @@ msgstr ""
 msgid "Texture dictionary"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/viewer.slint:679
+msgid "Textures"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:2857
 msgid "Textures ({})"
 msgstr ""
@@ -2085,7 +2089,7 @@ msgstr ""
 msgid "Textures as PNG…"
 msgstr ""
 
-#: crates/openrage-ui/ui/model_textures.slint:121
+#: crates/openrage-ui/ui/model_textures.slint:110
 msgid "Textures used ({})"
 msgstr ""
 
@@ -2135,6 +2139,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:678
 msgid "This model has no skeleton to animate. Peds (.ydd with a .yft next to it) and other skinned models can be animated."
+msgstr ""
+
+#: crates/openrage-ui/ui/model_textures.slint:125
+msgid "This model uses no textures."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/scene.slint:361
@@ -2365,7 +2373,7 @@ msgstr ""
 msgid "{} items shown"
 msgstr ""
 
-#: crates/openrage-ui/ui/model_textures.slint:127
+#: crates/openrage-ui/ui/model_textures.slint:116
 msgid "{} missing"
 msgstr ""
 

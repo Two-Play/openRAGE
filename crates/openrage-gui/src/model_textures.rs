@@ -1,6 +1,6 @@
-//! The textures the model in the preview uses, beside its info: a small picture, the name and where each was
-//! found (the search the renderer does, [`openrage_app::models::LoadedModel::find_texture`]). A click opens a
-//! texture in the texture window; "Show in file browser" goes to its dictionary and selects it there.
+//! The textures a model uses, as the viewer's Textures tab lists them: a small picture, the name and where each
+//! was found (the search the renderer does, [`openrage_app::models::LoadedModel::find_texture`]). A texture can be
+//! opened in the texture window, or its dictionary shown in the file browser with it selected.
 
 use openrage_app::models::{TextureOrigin, UsedTexture};
 
@@ -16,19 +16,6 @@ const ADDED: i32 = 2;
 const SHARED: i32 = 3;
 const MISSING: i32 = 4;
 
-#[derive(Default)]
-struct Shown {
-    /// The model's virtual path, when it was picked in the file browser.
-    model: Option<String>,
-    used: Vec<UsedTexture>,
-    /// Counts the models shown: pictures decoded late do not go to a newer model's list.
-    generation: u64,
-}
-
-thread_local! {
-    static SHOWN: RefCell<Shown> = RefCell::new(Shown::default());
-}
-
 /// Where the dictionary holding a texture is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Place {
@@ -38,6 +25,15 @@ pub(crate) enum Place {
     File { name: String, beside: String },
     /// Nowhere in the game (added in the viewer, shared with a scene, missing, or a name that is no file).
     Nowhere,
+}
+
+/// What to do with a texture of the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    /// Open it in the texture window.
+    Open,
+    /// Show its dictionary in the file browser, with it selected.
+    Reveal,
 }
 
 /// The kind and the source name of a row.
@@ -62,7 +58,7 @@ pub(crate) fn file_of(dictionary: &str) -> Option<&str> {
 
 /// Where to find the dictionary of a texture of the model at `model`.
 pub(crate) fn place(model: Option<&str>, origin: Option<&TextureOrigin>) -> Place {
-    let Some(model) = model else { return Place::Nowhere };
+    let Some(model) = model.filter(|m| !m.is_empty()) else { return Place::Nowhere };
     match origin {
         Some(TextureOrigin::Embedded) if openrage_app::textures::is_model(model) => {
             Place::Path(browser::join(model, browser::MODEL_TEXTURES))
@@ -84,13 +80,15 @@ pub(crate) fn pick_location(name: &str, beside: &str, hits: &[String]) -> String
     near.or(matching.first()).map_or_else(|| browser::join(beside, name), |v| (*v).clone())
 }
 
-/// The virtual path of the dictionary at `place` (looks through the search index: not on the UI thread).
-fn locate(place: Place) -> Option<String> {
+/// The virtual path of the dictionary at `place`, looking through the search index of `game_dir` (slow: for a
+/// worker thread, which has no app state).
+pub(crate) fn locate(game_dir: Option<&Path>, place: Place) -> Option<String> {
     match place {
         Place::Path(path) => Some(path),
         Place::File { name, beside } => {
             let ext = name.rsplit_once('.').map(|(_, e)| format!(".{}", e.to_ascii_lowercase())).unwrap_or_default();
-            Some(pick_location(&name, &beside, &model_ui::find_files(&name, &ext, 20)))
+            let hits = game_dir.map(|g| model_ui::find_files_in(g, &name, &ext, 20)).unwrap_or_default();
+            Some(pick_location(&name, &beside, &hits))
         }
         Place::Nowhere => None,
     }
@@ -115,39 +113,14 @@ pub(crate) fn rows(model: Option<&str>, used: &[UsedTexture], thumbs: &[Option<s
         .collect()
 }
 
-fn set_rows(ui: &AppWindow, s: &Shown, thumbs: &[Option<slint::Image>]) {
-    ui.set_model_texture_rows(ModelRc::new(VecModel::from(rows(s.model.as_deref(), &s.used, thumbs))));
-    ui.set_model_textures_missing(s.used.iter().filter(|u| u.missing()).count() as i32);
+/// Whether two lists show the same textures from the same places (pictures aside).
+pub(crate) fn same_rows(a: &[ModelTextureRow], b: &[ModelTextureRow]) -> bool {
+    let key = |r: &ModelTextureRow| (r.name.clone(), r.kind, r.source.clone(), r.located);
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
 }
 
-/// Lists the textures of the shown model (`model` is its virtual path, if it has one), then decodes their
-/// pictures in the background.
-pub(crate) fn show(ui: &AppWindow, preview: &Arc<ModelPreview>, model: Option<String>) {
-    let generation = SHOWN.with(|s| {
-        let mut s = s.borrow_mut();
-        *s = Shown { model, used: preview.loaded.used_textures(), generation: s.generation + 1 };
-        set_rows(ui, &s, &[]);
-        s.generation
-    });
-    let preview = Arc::clone(preview);
-    let weak = ui.as_weak();
-    std::thread::spawn(move || {
-        let thumbs = thumbnails(&preview);
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            let thumbs: Vec<Option<slint::Image>> =
-                thumbs.iter().map(|t| t.as_ref().map(texture_window::image)).collect();
-            SHOWN.with(|s| {
-                let s = s.borrow();
-                if s.generation == generation {
-                    set_rows(&ui, &s, &thumbs);
-                }
-            });
-        });
-    });
-}
-
-/// Small pictures of the textures the model uses, in the order of its `used_textures`.
-fn thumbnails(preview: &ModelPreview) -> Vec<Option<Rgba>> {
+/// Small pictures of the textures the model uses, in the order of its `used_textures` (slow: decodes them).
+pub(crate) fn thumbnails(preview: &ModelPreview) -> Vec<Option<Rgba>> {
     let l = &preview.loaded;
     l.used_textures()
         .iter()
@@ -158,47 +131,31 @@ fn thumbnails(preview: &ModelPreview) -> Vec<Option<Rgba>> {
         .collect()
 }
 
-/// Empties the list (nothing or no model is shown).
-pub(crate) fn clear(ui: &AppWindow) {
-    SHOWN.with(|s| {
-        let mut s = s.borrow_mut();
-        *s = Shown { generation: s.generation + 1, ..Shown::default() };
-        set_rows(ui, &s, &[]);
-    });
-}
-
-/// The texture of row `row` and where its dictionary is.
-fn picked(row: i32) -> Option<(String, Place)> {
-    SHOWN.with(|s| {
-        let s = s.borrow();
-        let u = s.used.get(usize::try_from(row).ok()?)?;
-        Some((u.name.clone(), place(s.model.as_deref(), u.origin.as_ref())))
-    })
-}
-
-/// Finds the dictionary of row `row` in the background, then does `then` with it and the texture's name.
-fn with_dictionary(ui: &AppWindow, row: i32, then: impl FnOnce(&AppWindow, String, String) + Send + 'static) {
-    let Some((name, place)) = picked(row) else { return };
+/// Opens `used` (a texture of the model at `model`) in the texture window, or shows it in the file browser of
+/// `ui`. Finding its dictionary may search the index: that happens in the background, with the game folder read
+/// here (worker threads have no app state).
+pub(crate) fn go(ui: &AppWindow, model: Option<&str>, used: &UsedTexture, action: Action) {
+    let name = used.name.clone();
+    let place = place(model, used.origin.as_ref());
+    let game_dir = with_app(|a| a.game_dir.clone());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let found = locate(place);
+        let found = locate(game_dir.as_deref(), place);
         let _ = weak.upgrade_in_event_loop(move |ui| match found {
-            Some(dictionary) => then(&ui, dictionary, name),
+            Some(dictionary) => act(&ui, &dictionary, name, action),
             None => show_error(&ui, format!("{name} is in no file of the game.")),
         });
     });
 }
 
-/// Opens the texture of row `row` in the texture window.
-pub(crate) fn open(ui: &AppWindow, row: i32) {
-    with_dictionary(ui, row, |ui, dictionary, name| texture_window::open_at(ui, &dictionary, Some(&name)));
-}
-
-/// Shows the dictionary of row `row` in the file browser, with the texture selected.
-pub(crate) fn reveal(ui: &AppWindow, row: i32) {
-    with_dictionary(ui, row, |ui, dictionary, name| {
-        navigate_then(ui, &dictionary, true, move |ui| refresh_files(ui, Some(&name)));
-    });
+fn act(ui: &AppWindow, dictionary: &str, name: String, action: Action) {
+    match action {
+        Action::Open => texture_window::open_at(ui, dictionary, Some(&name)),
+        Action::Reveal => {
+            let _ = ui.show();
+            navigate_then(ui, dictionary, true, move |ui| refresh_files(ui, Some(&name)));
+        }
+    }
 }
 
 #[cfg(test)]

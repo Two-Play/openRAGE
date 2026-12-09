@@ -4,7 +4,6 @@
 import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, TabWidget, TextEdit } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
-import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
 import { Arrow, AxisGizmo, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, ModelControls, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
@@ -1064,11 +1063,6 @@ export component AppWindow inherits Window {
     /// GTA IV: textures inside the selected model (.wdr); 0 hides the button.
     in property <int> model-textures;
     callback open-model-textures();
-    // The textures the shown model uses (see model_textures.slint).
-    in property <[ModelTextureRow]> model-texture-rows;
-    in property <int> model-textures-missing;
-    callback open-model-texture(int);
-    callback reveal-model-texture(int);
     callback archive-import();
     callback archive-replace();
     callback archive-rename();
@@ -2940,13 +2934,6 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                }
-
-                if root.model-mode && root.model-texture-rows.length > 0: ModelTextureList {
-                    rows: root.model-texture-rows;
-                    missing: root.model-textures-missing;
-                    open(i) => { root.open-model-texture(i); }
-                    reveal(i) => { root.reveal-model-texture(i); }
                 }
 
                 // Actions for the selection

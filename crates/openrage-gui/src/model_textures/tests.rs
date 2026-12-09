@@ -1,11 +1,9 @@
+use super::*;
+use crate::util::test_support::*;
 use openrage_app::models::LoadedModel;
 use rage_formats::drawable::{Drawable, Shader, param};
 use rage_formats::texture::{Dimension, Format, Texture};
 use rage_formats::ytd::{Layout, TextureDictionary};
-use slint::Model;
-
-use super::*;
-use crate::util::test_support::*;
 
 const MODEL: &str = "x64e.rpf/levels/gta5/vehicles.rpf/adder.yft";
 const BESIDE: &str = "x64e.rpf/levels/gta5/vehicles.rpf";
@@ -118,21 +116,13 @@ fn rows_mark_missing_textures_and_what_can_be_found() {
 }
 
 #[test]
-fn showing_a_model_lists_its_textures_and_clearing_empties_the_list() {
-    let ui = headless();
-    install_app(None);
-    show(&ui, &car(), Some(MODEL.into()));
-    let rows = ui.get_model_texture_rows();
-    assert_eq!(rows.row_count(), 3);
-    assert_eq!(ui.get_model_textures_missing(), 1);
-    assert_eq!(rows.row_data(1).map(|r| r.name.to_string()).as_deref(), Some("Adder_Body"));
-    assert_eq!(picked(2), Some(("badges".into(), Place::Path(format!("{MODEL}/textures")))));
-    assert_eq!(picked(0), Some(("lost".into(), Place::Nowhere)));
-    assert_eq!(picked(3), None);
-    assert_eq!(picked(-1), None);
-    clear(&ui);
-    assert_eq!((ui.get_model_texture_rows().row_count(), ui.get_model_textures_missing()), (0, 0));
-    assert_eq!(picked(0), None);
+fn lists_are_the_same_when_their_textures_and_places_are() {
+    let used = car().loaded.used_textures();
+    let plain = rows(Some(MODEL), &used, &[]);
+    let thumb = Some(texture_window::image(&(1, 1, vec![0, 0, 0, 255])));
+    assert!(same_rows(&plain, &rows(Some(MODEL), &used, &[None, thumb])));
+    assert!(!same_rows(&plain, &rows(None, &used, &[])));
+    assert!(!same_rows(&plain, &plain[1..]));
 }
 
 #[test]
@@ -144,20 +134,31 @@ fn thumbnails_follow_the_list() {
 }
 
 #[test]
-fn finding_a_place_needs_no_index_for_paths_and_nothing_for_nowhere() {
-    assert_eq!(locate(Place::Path("a.ytd".into())), Some("a.ytd".into()));
-    assert_eq!(locate(Place::Nowhere), None);
-    install_app(None);
-    let beside = Place::File { name: "adder.ytd".into(), beside: BESIDE.into() };
-    assert_eq!(locate(beside), Some(format!("{BESIDE}/adder.ytd")));
+fn finding_a_dictionary_works_on_a_thread_without_app_state() {
+    // The worker thread has no app state: reading it there panicked.
+    let scratch = Scratch::new("model-textures-locate");
+    let game = scratch.path().to_path_buf();
+    let found = std::thread::spawn(move || {
+        let beside = Place::File { name: "adder.ytd".into(), beside: BESIDE.into() };
+        (
+            locate(Some(&game), beside.clone()),
+            locate(None, beside),
+            locate(None, Place::Path("a.ytd".into())),
+            locate(None, Place::Nowhere),
+        )
+    })
+    .join()
+    .expect("no panic");
+    let beside = Some(format!("{BESIDE}/adder.ytd"));
+    assert_eq!(found, (beside.clone(), beside, Some("a.ytd".into()), None));
 }
 
 #[test]
-fn rows_out_of_range_do_nothing() {
+fn opening_a_texture_that_is_nowhere_starts_no_search_on_the_ui_thread() {
     let ui = headless();
     install_app(None);
-    clear(&ui);
-    open(&ui, 0);
-    reveal(&ui, 5);
-    assert_eq!(ui.get_model_texture_rows().row_count(), 0);
+    let used = car().loaded.used_textures();
+    // Missing: the worker finds nothing and reports it on the (here absent) event loop.
+    go(&ui, Some(MODEL), &used[0], Action::Open);
+    go(&ui, None, &used[1], Action::Reveal);
 }

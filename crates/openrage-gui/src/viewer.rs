@@ -152,6 +152,8 @@ const FLY_FRAME: Duration = Duration::from_millis(16);
 const ANIM_SPEEDS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
 /// Appended to the status line of RDR2 clips.
 const RDR2_MOTION_NOTE: &str = " · RDR2: some motion is approximated";
+/// The side panel's Animation tab (after Details, Parts, Materials and Textures).
+const ANIMATION_TAB: i32 = 4;
 
 /// Opens a viewer; with `animation` (path of a `.ycd`) its first clip plays.
 pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Option<String>) {
@@ -198,6 +200,10 @@ pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Op
     wire_fly(&win, &state);
     wire_parts(ui, &win, &state);
     wire_materials(ui, &win, &state);
+    texture_list::wire(ui, &win, &state);
+    if let Content::Model(m) = &state.borrow().content {
+        texture_list::show(&win, m);
+    }
     let (w, s) = (win.as_weak(), Rc::clone(&state));
     win.on_resized(move || render(&w, &s));
     wire_reset_view(&win, &state);
@@ -656,7 +662,7 @@ fn start_initial_animation(win: &ViewerWindow, state: &SharedState, animation: O
         state.borrow_mut().results = vec![ycd];
         win.invoke_anim_open(0);
         win.invoke_anim_select(best_clip_index(win, state) as i32);
-        win.set_panel_tab(3);
+        win.set_panel_tab(ANIMATION_TAB);
     } else if has_skeleton {
         // Suggest the generic movement clips for peds.
         let female = win.get_heading().contains("_f_");
@@ -700,6 +706,7 @@ fn change_outfit(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, outf
                 let preview = Arc::new(crate::model_preview(loaded));
                 let entries = part_entries(&preview.loaded);
                 refresh_lists(&win, &preview, &entries);
+                texture_list::show(&win, &preview);
                 let clip = {
                     let mut st = s.borrow_mut();
                     st.entries = entries;
@@ -1064,6 +1071,7 @@ pub fn set_accent() {
 
 mod lod;
 mod options;
+mod texture_list;
 mod textures;
 
 #[cfg(test)]

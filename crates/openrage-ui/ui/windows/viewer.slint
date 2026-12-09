@@ -5,6 +5,7 @@ import { Button, CheckBox, LineEdit, ComboBox, ListView, Palette, Slider, TabWid
 import { Theme } from "../theme.slint";
 import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
 import { AxisGizmo, FormatIcon, InfoValue, ModelControls } from "../widgets.slint";
+import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
 
 // A line of the viewer's help page: a heading, or keys and what they do.
 export struct HelpRow {
@@ -52,6 +53,11 @@ export component ViewerWindow inherits Window {
     in property <string> fly-speed;
     in property <[PartRow]> parts;
     in property <[MaterialRow]> materials;
+    // The textures the model uses (see model_textures.slint).
+    in property <[ModelTextureRow]> texture-rows;
+    in property <int> textures-missing;
+    callback open-texture(int);
+    callback reveal-texture(int);
     // RDR2 peds: the outfits to choose from (empty for other models).
     in property <[string]> outfits;
     in-out property <int> outfit-index;
@@ -667,6 +673,15 @@ export component ViewerWindow inherits Window {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        Tab {
+                            title: @tr("Textures");
+                            ModelTextureList {
+                                rows: root.texture-rows;
+                                missing: root.textures-missing;
+                                open(i) => { root.open-texture(i); }
+                                reveal(i) => { root.reveal-texture(i); }
                             }
                         }
                         Tab {

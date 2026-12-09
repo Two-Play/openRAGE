@@ -1,8 +1,8 @@
-// The textures a model in the preview uses: a small picture, the name and
+// The textures a model in the viewer uses: a small picture, the name and
 // the file each comes from; missing ones are marked.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { ScrollView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { IconButton } from "widgets.slint";
 
@@ -95,48 +95,44 @@ component TextureLine inherits Rectangle {
     }
 }
 
-// The list under the model's info: a click opens a texture in the texture
-// window, the folder button shows it in the file browser.
-export component ModelTextureList inherits Rectangle {
+// The viewer's Textures tab: a click opens a texture in the texture window,
+// the folder button shows it in the file browser.
+export component ModelTextureList inherits VerticalLayout {
     in property <[ModelTextureRow]> rows;
     in property <int> missing;
     callback open(int);
     callback reveal(int);
-    border-radius: Theme.radius;
-    background: Theme.surface;
-    border-width: 1px;
-    border-color: Theme.border;
-    preferred-height: list.preferred-height;
-    max-height: 280px;
-    vertical-stretch: 0;
-    ScrollView {
-        list := VerticalLayout {
-            padding: Theme.space-s;
-            spacing: 2px;
-            HorizontalLayout {
-                padding-left: Theme.space-xs;
-                padding-bottom: Theme.space-xs;
-                spacing: Theme.space-s;
-                Text {
-                    text: @tr("Textures used ({})", root.rows.length);
-                    font-size: Theme.font-small;
-                    font-weight: 600;
-                    color: Theme.text-muted;
-                }
-                if root.missing > 0: Text {
-                    text: @tr("{} missing", root.missing);
-                    font-size: Theme.font-small;
-                    color: Theme.danger;
-                }
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-            }
-            for r[i] in root.rows: TextureLine {
-                entry: r;
-                open => { root.open(i); }
-                reveal => { root.reveal(i); }
-            }
+    padding: Theme.space-m;
+    spacing: Theme.space-s;
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        Text {
+            text: @tr("Textures used ({})", root.rows.length);
+            font-size: Theme.font-small;
+            font-weight: 600;
+            color: Theme.text-muted;
+        }
+        if root.missing > 0: Text {
+            text: @tr("{} missing", root.missing);
+            font-size: Theme.font-small;
+            color: Theme.danger;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+    if root.rows.length == 0: Text {
+        text: @tr("This model uses no textures.");
+        wrap: word-wrap;
+        font-size: Theme.font-small;
+        color: Theme.text-muted;
+    }
+    ListView {
+        vertical-stretch: 1;
+        for r[i] in root.rows: TextureLine {
+            entry: r;
+            open => { root.open(i); }
+            reveal => { root.reveal(i); }
         }
     }
 }

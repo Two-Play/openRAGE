@@ -1809,3 +1809,9 @@ msgstr "Verwendete Texturen ({})"
 
 msgid "{} missing"
 msgstr "{} fehlen"
+
+msgid "This model uses no textures."
+msgstr "Dieses Modell verwendet keine Texturen."
+
+msgid "Textures"
+msgstr "Texturen"
