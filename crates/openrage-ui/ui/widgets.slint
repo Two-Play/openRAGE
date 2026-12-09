@@ -276,7 +276,10 @@ export component AxisGizmo inherits Rectangle {
         viewbox-height: 2;
         stroke: root.colors[i].with-alpha(a.away ? 0.45 : 1.0);
         stroke-width: a.away ? 1.5px : 2.5px;
-        commands: "M 0 0 L " + (a.dx * 0.62) + " " + (a.dy * 0.62);
+        // Elements, not a `commands` string: numbers turned into text get the
+        // locale's decimal comma (e.g. German), which the path parser rejects.
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: a.dx * 0.62; y: a.dy * 0.62; }
     }
     for a[i] in root.axes: Rectangle {
         x: root.width / 2 + a.dx * 0.62 * root.width / 2 - self.width / 2;
