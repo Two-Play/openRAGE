@@ -512,11 +512,11 @@ component FileItem inherits Rectangle {
             }
         }
     }
-    // The mod status of a tile: a badge in its top-right corner, ringed in
-    // the background colour so it stands out from the icon below it.
+    // The mod status of a tile: a badge on the icon's top-right corner, ringed
+    // in the background colour so it stands out from the icon below it.
     if root.tile-icon > 0px && item.mark != 0: Rectangle {
-        x: parent.width - self.width - Theme.space-xs;
-        y: Theme.space-xs;
+        x: min(parent.width - self.width, (parent.width + root.tile-icon) / 2 - self.width / 2);
+        y: Theme.space-xs - self.height / 4;
         width: 12px;
         height: 12px;
         border-radius: self.width / 2;
