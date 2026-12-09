@@ -207,3 +207,21 @@ fn the_textures_tab_lists_what_the_model_uses() {
     h.win.invoke_reveal_texture(-1);
     assert_eq!(h.win.get_texture_rows().row_count(), 1);
 }
+
+#[test]
+fn tabs_with_nothing_to_show_are_left_out() {
+    let preview = model(&[("a", "")], vec![shader("tabs_textured", true)], None);
+    let h = harness(Content::Model(preview.clone()));
+    h.win.set_rows(ModelRc::new(VecModel::from(vec![crate::InfoRow::default()])));
+    // No textures listed yet and no skeleton: the Textures and Animation tabs fall back to Details.
+    h.win.set_panel_tab(3);
+    assert_eq!(h.win.get_shown_tab(), 0);
+    h.win.set_panel_tab(ANIMATION_TAB);
+    assert_eq!(h.win.get_shown_tab(), 0);
+    texture_list::show(&h.win, &preview);
+    h.win.set_panel_tab(3);
+    assert_eq!(h.win.get_shown_tab(), 3);
+    h.win.set_has_skeleton(true);
+    h.win.set_panel_tab(ANIMATION_TAB);
+    assert_eq!(h.win.get_shown_tab(), ANIMATION_TAB);
+}

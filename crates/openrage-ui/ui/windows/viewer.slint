@@ -1,11 +1,12 @@
 // The ViewerWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ListView, Palette, Slider, TabWidget } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ComboBox, ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
 import { AxisGizmo, FormatIcon, InfoValue, ModelControls } from "../widgets.slint";
 import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
+import { PanelTab, PanelTabs } from "../panel_tabs.slint";
 
 // A line of the viewer's help page: a heading, or keys and what they do.
 export struct HelpRow {
@@ -76,6 +77,17 @@ export component ViewerWindow inherits Window {
     in-out property <int> anim-speed-index: 2;
     in-out property <bool> anim-loop: true;
     in-out property <int> panel-tab;
+    // The side panel's tabs; those with nothing to show are left out (Details, Parts, Materials,
+    // Textures, Animation: `panel-tab` counts them all).
+    property <[PanelTab]> panel-tabs: [
+        { title: @tr("Details"), shown: root.rows.length > 0 },
+        { title: @tr("Parts"), shown: root.parts.length > 0 },
+        { title: @tr("Materials"), shown: root.materials.length > 0 },
+        { title: @tr("Textures"), shown: root.texture-rows.length > 0 },
+        { title: @tr("Animation"), shown: root.has-skeleton }
+    ];
+    // The tab shown: Details while the chosen one has nothing to show.
+    out property <int> shown-tab: root.panel-tabs[root.panel-tab].shown ? root.panel-tab : 0;
     // Render options: the shaded model, the edges of its faces, its vertices, the collision model and the skeleton.
     in-out property <bool> geometry: true;
     in-out property <bool> edges;
@@ -517,324 +529,313 @@ export component ViewerWindow inherits Window {
                 if root.show-info: Rectangle {
                     width: 320px;
                     background: Theme.surface;
-                    TabWidget {
-                        current-index <=> root.panel-tab;
-                        Tab {
-                            title: @tr("Details");
-                            VerticalLayout {
-                                padding: Theme.space-l;
-                                spacing: Theme.space-s;
-                                alignment: start;
-                                for r in root.rows: HorizontalLayout {
-                                    spacing: Theme.space-m;
-                                    if r.key != "": Text {
-                                        width: 100px;
-                                        text: r.key;
-                                        font-size: Theme.font-small;
-                                        color: Theme.text-muted;
-                                        overflow: elide;
-                                    }
-                                    InfoValue {
-                                        horizontal-stretch: 1;
-                                        text: r.value;
-                                        color: r.key == "" ? Theme.text-muted : Theme.text;
-                                        font-size: r.key == "" ? Theme.font-small : Theme.font-body;
-                                    }
-                                }
-                            }
+                    VerticalLayout {
+                        PanelTabs {
+                            tabs: root.panel-tabs;
+                            current: root.shown-tab;
+                            selected(i) => { root.panel-tab = i; }
                         }
-                        Tab {
-                            title: @tr("Parts");
-                            VerticalLayout {
-                                padding: Theme.space-m;
-                                spacing: Theme.space-s;
-                                if root.outfits.length > 0: HorizontalLayout {
-                                    spacing: Theme.space-s;
-                                    Text {
-                                        text: @tr("Outfit");
-                                        vertical-alignment: center;
-                                        color: Theme.text-muted;
-                                    }
-                                    ComboBox {
-                                        horizontal-stretch: 1;
-                                        model: root.outfits;
-                                        current-index <=> root.outfit-index;
-                                        selected => { root.outfit-selected(self.current-index); }
-                                    }
-                                }
-                                if root.outfit-status != "": Text {
-                                    text: root.outfit-status;
-                                    wrap: word-wrap;
+                        if root.shown-tab == 0: VerticalLayout {
+                            padding: Theme.space-l;
+                            spacing: Theme.space-s;
+                            alignment: start;
+                            for r in root.rows: HorizontalLayout {
+                                spacing: Theme.space-m;
+                                if r.key != "": Text {
+                                    width: 100px;
+                                    text: r.key;
                                     font-size: Theme.font-small;
                                     color: Theme.text-muted;
+                                    overflow: elide;
                                 }
-                                HorizontalLayout {
-                                    spacing: Theme.space-s;
-                                    alignment: end;
-                                    Button {
-                                        text: @tr("Show all");
-                                        clicked => { root.all-parts(true); }
-                                    }
-                                    Button {
-                                        text: @tr("Hide all");
-                                        clicked => { root.all-parts(false); }
-                                    }
-                                }
-                                ListView {
-                                    vertical-stretch: 1;
-                                    for p[i] in root.parts: Rectangle {
-                                        height: 30px;
-                                        border-radius: Theme.radius-s;
-                                        background: row-ta.has-hover ? Theme.hover : transparent;
-                                        row-ta := TouchArea {
-                                            clicked => { root.part-toggled(i, !p.visible); }
-                                        }
-                                        HorizontalLayout {
-                                            padding-left: Theme.space-s + p.level * 22px;
-                                            padding-right: Theme.space-s;
-                                            spacing: Theme.space-s;
-                                            CheckBox {
-                                                checked: p.visible;
-                                                toggled => { root.part-toggled(i, self.checked); }
-                                            }
-                                            Text {
-                                                horizontal-stretch: 1;
-                                                text: p.name;
-                                                vertical-alignment: center;
-                                                overflow: elide;
-                                                font-weight: p.count > 0 ? 600 : 400;
-                                                color: Theme.text;
-                                            }
-                                            if p.count > 0: Text {
-                                                text: p.count;
-                                                vertical-alignment: center;
-                                                font-size: Theme.font-small;
-                                                color: Theme.text-faint;
-                                            }
-                                        }
-                                    }
+                                InfoValue {
+                                    horizontal-stretch: 1;
+                                    text: r.value;
+                                    color: r.key == "" ? Theme.text-muted : Theme.text;
+                                    font-size: r.key == "" ? Theme.font-small : Theme.font-body;
                                 }
                             }
                         }
-                        Tab {
-                            title: @tr("Materials");
-                            VerticalLayout {
-                                padding: Theme.space-m;
+                        if root.shown-tab == 1: VerticalLayout {
+                            padding: Theme.space-m;
+                            spacing: Theme.space-s;
+                            if root.outfits.length > 0: HorizontalLayout {
                                 spacing: Theme.space-s;
                                 Text {
-                                    text: @tr("Click a colour to paint a material; untick to hide it.");
-                                    wrap: word-wrap;
-                                    font-size: Theme.font-small;
+                                    text: @tr("Outfit");
+                                    vertical-alignment: center;
                                     color: Theme.text-muted;
                                 }
-                                ListView {
-                                    vertical-stretch: 1;
-                                    for m[i] in root.materials: Rectangle {
-                                        height: 34px;
-                                        HorizontalLayout {
-                                            padding-left: Theme.space-s;
-                                            padding-right: Theme.space-s;
-                                            spacing: Theme.space-s;
-                                            CheckBox {
-                                                checked: m.visible;
-                                                toggled => { root.material-visible(i, self.checked); }
-                                            }
-                                            VerticalLayout {
-                                                horizontal-stretch: 1;
-                                                alignment: center;
-                                                Text {
-                                                    text: m.label;
-                                                    overflow: elide;
-                                                    color: Theme.text;
-                                                }
-                                                if m.paint || m.textured: Text {
-                                                    text: m.paint ? @tr("paint") : @tr("textured");
-                                                    font-size: Theme.font-small;
-                                                    color: Theme.text-faint;
-                                                }
-                                            }
-                                            Rectangle {
-                                                y: (parent.height - self.height) / 2;
-                                                width: 36px;
-                                                height: 22px;
-                                                border-radius: Theme.radius-s;
-                                                border-width: 1px;
-                                                border-color: swatch-ta.has-hover ? Theme.text : Theme.border;
-                                                background: m.color;
-                                                accessible-role: button;
-                                                accessible-label: @tr("Colour of {}", m.label);
-                                                swatch-ta := TouchArea {
-                                                    clicked => {
-                                                        root.editing-material = i;
-                                                        color-popup.show();
-                                                    }
-                                                }
-                                            }
+                                ComboBox {
+                                    horizontal-stretch: 1;
+                                    model: root.outfits;
+                                    current-index <=> root.outfit-index;
+                                    selected => { root.outfit-selected(self.current-index); }
+                                }
+                            }
+                            if root.outfit-status != "": Text {
+                                text: root.outfit-status;
+                                wrap: word-wrap;
+                                font-size: Theme.font-small;
+                                color: Theme.text-muted;
+                            }
+                            HorizontalLayout {
+                                spacing: Theme.space-s;
+                                alignment: end;
+                                Button {
+                                    text: @tr("Show all");
+                                    clicked => { root.all-parts(true); }
+                                }
+                                Button {
+                                    text: @tr("Hide all");
+                                    clicked => { root.all-parts(false); }
+                                }
+                            }
+                            ListView {
+                                vertical-stretch: 1;
+                                for p[i] in root.parts: Rectangle {
+                                    height: 30px;
+                                    border-radius: Theme.radius-s;
+                                    background: row-ta.has-hover ? Theme.hover : transparent;
+                                    row-ta := TouchArea {
+                                        clicked => { root.part-toggled(i, !p.visible); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: Theme.space-s + p.level * 22px;
+                                        padding-right: Theme.space-s;
+                                        spacing: Theme.space-s;
+                                        CheckBox {
+                                            checked: p.visible;
+                                            toggled => { root.part-toggled(i, self.checked); }
+                                        }
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: p.name;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            font-weight: p.count > 0 ? 600 : 400;
+                                            color: Theme.text;
+                                        }
+                                        if p.count > 0: Text {
+                                            text: p.count;
+                                            vertical-alignment: center;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-faint;
                                         }
                                     }
                                 }
                             }
                         }
-                        Tab {
-                            title: @tr("Textures");
-                            ModelTextureList {
-                                rows: root.texture-rows;
-                                missing: root.textures-missing;
-                                open(i) => { root.open-texture(i); }
-                                reveal(i) => { root.reveal-texture(i); }
+                        if root.shown-tab == 2: VerticalLayout {
+                            padding: Theme.space-m;
+                            spacing: Theme.space-s;
+                            Text {
+                                text: @tr("Click a colour to paint a material; untick to hide it.");
+                                wrap: word-wrap;
+                                font-size: Theme.font-small;
+                                color: Theme.text-muted;
                             }
-                        }
-                        Tab {
-                            title: @tr("Animation");
-                            VerticalLayout {
-                                padding: Theme.space-m;
-                                spacing: Theme.space-s;
-                                if !root.has-skeleton: Text {
-                                    text: @tr("This model has no skeleton to animate. Peds (.ydd with a .yft next to it) and other skinned models can be animated.");
-                                    wrap: word-wrap;
-                                    color: Theme.text-muted;
-                                }
-                                if root.has-skeleton: LineEdit {
-                                    placeholder-text: @tr("Find clip dictionaries, e.g. move_m@generic");
-                                    accepted(text) => { root.anim-search(text); }
-                                }
-                                if root.has-skeleton && root.anim-dictionary == "": ListView {
-                                    vertical-stretch: 1;
-                                    for r[i] in root.anim-results: Rectangle {
-                                        height: 40px;
-                                        border-radius: Theme.radius-s;
-                                        background: res-ta.has-hover ? Theme.hover : transparent;
-                                        res-ta := TouchArea {
-                                            clicked => { root.anim-open(i); }
+                            ListView {
+                                vertical-stretch: 1;
+                                for m[i] in root.materials: Rectangle {
+                                    height: 34px;
+                                    HorizontalLayout {
+                                        padding-left: Theme.space-s;
+                                        padding-right: Theme.space-s;
+                                        spacing: Theme.space-s;
+                                        CheckBox {
+                                            checked: m.visible;
+                                            toggled => { root.material-visible(i, self.checked); }
                                         }
                                         VerticalLayout {
-                                            padding-left: Theme.space-s;
+                                            horizontal-stretch: 1;
                                             alignment: center;
                                             Text {
-                                                text: r.name;
+                                                text: m.label;
                                                 overflow: elide;
                                                 color: Theme.text;
                                             }
-                                            Text {
-                                                text: r.info;
-                                                font-size: Theme.font-small;
-                                                overflow: elide;
-                                                color: Theme.text-faint;
-                                            }
-                                        }
-                                    }
-                                }
-                                if root.anim-dictionary != "": HorizontalLayout {
-                                    spacing: Theme.space-s;
-                                    Text {
-                                        horizontal-stretch: 1;
-                                        text: root.anim-dictionary;
-                                        font-weight: 600;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                        color: Theme.text;
-                                    }
-                                    Button {
-                                        text: @tr("Other…");
-                                        clicked => { root.anim-open(-1); }
-                                    }
-                                }
-                                if root.anim-dictionary != "": ListView {
-                                    vertical-stretch: 1;
-                                    for c[i] in root.anim-clips: Rectangle {
-                                        height: 28px;
-                                        border-radius: Theme.radius-s;
-                                        background: i == root.anim-clip ? Theme.accent-subtle : clip-ta.has-hover ? Theme.hover : transparent;
-                                        clip-ta := TouchArea {
-                                            clicked => { root.anim-select(i); }
-                                        }
-                                        HorizontalLayout {
-                                            padding-left: Theme.space-s;
-                                            padding-right: Theme.space-s;
-                                            Text {
-                                                horizontal-stretch: 1;
-                                                text: c.name;
-                                                vertical-alignment: center;
-                                                overflow: elide;
-                                                font-weight: i == root.anim-clip ? 600 : 400;
-                                                color: Theme.text;
-                                            }
-                                            Text {
-                                                text: c.info;
-                                                vertical-alignment: center;
+                                            if m.paint || m.textured: Text {
+                                                text: m.paint ? @tr("paint") : @tr("textured");
                                                 font-size: Theme.font-small;
                                                 color: Theme.text-faint;
                                             }
                                         }
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 36px;
+                                            height: 22px;
+                                            border-radius: Theme.radius-s;
+                                            border-width: 1px;
+                                            border-color: swatch-ta.has-hover ? Theme.text : Theme.border;
+                                            background: m.color;
+                                            accessible-role: button;
+                                            accessible-label: @tr("Colour of {}", m.label);
+                                            swatch-ta := TouchArea {
+                                                clicked => {
+                                                    root.editing-material = i;
+                                                    color-popup.show();
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                                if root.anim-clip >= 0: Rectangle {
-                                    border-radius: Theme.radius;
-                                    background: Theme.background;
-                                    border-width: 1px;
-                                    border-color: Theme.border;
+                            }
+                        }
+                        if root.shown-tab == 3: ModelTextureList {
+                            rows: root.texture-rows;
+                            missing: root.textures-missing;
+                            open(i) => { root.open-texture(i); }
+                            reveal(i) => { root.reveal-texture(i); }
+                        }
+                        if root.shown-tab == 4: VerticalLayout {
+                            padding: Theme.space-m;
+                            spacing: Theme.space-s;
+                            if !root.has-skeleton: Text {
+                                text: @tr("This model has no skeleton to animate. Peds (.ydd with a .yft next to it) and other skinned models can be animated.");
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                            }
+                            if root.has-skeleton: LineEdit {
+                                placeholder-text: @tr("Find clip dictionaries, e.g. move_m@generic");
+                                accepted(text) => { root.anim-search(text); }
+                            }
+                            if root.has-skeleton && root.anim-dictionary == "": ListView {
+                                vertical-stretch: 1;
+                                for r[i] in root.anim-results: Rectangle {
+                                    height: 40px;
+                                    border-radius: Theme.radius-s;
+                                    background: res-ta.has-hover ? Theme.hover : transparent;
+                                    res-ta := TouchArea {
+                                        clicked => { root.anim-open(i); }
+                                    }
                                     VerticalLayout {
-                                        padding: Theme.space-s;
-                                        spacing: Theme.space-xs;
-                                        HorizontalLayout {
-                                            spacing: Theme.space-s;
-                                            Rectangle {
-                                                width: 34px;
-                                                height: 34px;
-                                                y: (parent.height - self.height) / 2;
-                                                border-radius: 17px;
-                                                background: anim-play-ta.has-hover ? Theme.accent.darker(0.1) : Theme.accent;
-                                                accessible-role: button;
-                                                accessible-label: root.anim-playing ? @tr("Pause") : @tr("Play");
-                                                accessible-action-default => { root.anim-toggle(); }
-                                                Image {
-                                                    width: 16px;
-                                                    height: 16px;
-                                                    x: (parent.width - self.width) / 2 + (root.anim-playing ? 0px : 1.5px);
-                                                    y: (parent.height - self.height) / 2;
-                                                    source: root.anim-playing ? @image-url("../icons/pause.svg") : @image-url("../icons/play.svg");
-                                                    colorize: Palette.accent-foreground;
-                                                }
-                                                anim-play-ta := TouchArea {
-                                                    clicked => { root.anim-toggle(); }
-                                                }
-                                            }
-                                            Slider {
-                                                horizontal-stretch: 1;
-                                                minimum: 0;
-                                                maximum: 1;
-                                                value: root.anim-position;
-                                                changed(v) => { root.anim-seek(v); }
-                                            }
+                                        padding-left: Theme.space-s;
+                                        alignment: center;
+                                        Text {
+                                            text: r.name;
+                                            overflow: elide;
+                                            color: Theme.text;
                                         }
-                                        HorizontalLayout {
-                                            spacing: Theme.space-s;
-                                            Text {
-                                                horizontal-stretch: 1;
-                                                text: root.anim-time;
-                                                vertical-alignment: center;
-                                                font-size: Theme.font-small;
-                                                color: Theme.text-muted;
-                                            }
-                                            ComboBox {
-                                                width: 90px;
-                                                model: ["0.25×", "0.5×", "1×", "2×"];
-                                                current-index <=> root.anim-speed-index;
-                                                selected => { root.anim-speed(self.current-index); }
-                                            }
-                                            CheckBox {
-                                                text: @tr("Loop");
-                                                checked <=> root.anim-loop;
-                                            }
+                                        Text {
+                                            text: r.info;
+                                            font-size: Theme.font-small;
+                                            overflow: elide;
+                                            color: Theme.text-faint;
                                         }
                                     }
                                 }
-                                if root.anim-status != "": Text {
-                                    text: root.anim-status;
-                                    wrap: word-wrap;
-                                    font-size: Theme.font-small;
-                                    color: Theme.text-muted;
+                            }
+                            if root.anim-dictionary != "": HorizontalLayout {
+                                spacing: Theme.space-s;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.anim-dictionary;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    color: Theme.text;
                                 }
+                                Button {
+                                    text: @tr("Other…");
+                                    clicked => { root.anim-open(-1); }
+                                }
+                            }
+                            if root.anim-dictionary != "": ListView {
+                                vertical-stretch: 1;
+                                for c[i] in root.anim-clips: Rectangle {
+                                    height: 28px;
+                                    border-radius: Theme.radius-s;
+                                    background: i == root.anim-clip ? Theme.accent-subtle : clip-ta.has-hover ? Theme.hover : transparent;
+                                    clip-ta := TouchArea {
+                                        clicked => { root.anim-select(i); }
+                                    }
+                                    HorizontalLayout {
+                                        padding-left: Theme.space-s;
+                                        padding-right: Theme.space-s;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: c.name;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            font-weight: i == root.anim-clip ? 600 : 400;
+                                            color: Theme.text;
+                                        }
+                                        Text {
+                                            text: c.info;
+                                            vertical-alignment: center;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-faint;
+                                        }
+                                    }
+                                }
+                            }
+                            if root.anim-clip >= 0: Rectangle {
+                                border-radius: Theme.radius;
+                                background: Theme.background;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                VerticalLayout {
+                                    padding: Theme.space-s;
+                                    spacing: Theme.space-xs;
+                                    HorizontalLayout {
+                                        spacing: Theme.space-s;
+                                        Rectangle {
+                                            width: 34px;
+                                            height: 34px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 17px;
+                                            background: anim-play-ta.has-hover ? Theme.accent.darker(0.1) : Theme.accent;
+                                            accessible-role: button;
+                                            accessible-label: root.anim-playing ? @tr("Pause") : @tr("Play");
+                                            accessible-action-default => { root.anim-toggle(); }
+                                            Image {
+                                                width: 16px;
+                                                height: 16px;
+                                                x: (parent.width - self.width) / 2 + (root.anim-playing ? 0px : 1.5px);
+                                                y: (parent.height - self.height) / 2;
+                                                source: root.anim-playing ? @image-url("../icons/pause.svg") : @image-url("../icons/play.svg");
+                                                colorize: Palette.accent-foreground;
+                                            }
+                                            anim-play-ta := TouchArea {
+                                                clicked => { root.anim-toggle(); }
+                                            }
+                                        }
+                                        Slider {
+                                            horizontal-stretch: 1;
+                                            minimum: 0;
+                                            maximum: 1;
+                                            value: root.anim-position;
+                                            changed(v) => { root.anim-seek(v); }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: Theme.space-s;
+                                        Text {
+                                            horizontal-stretch: 1;
+                                            text: root.anim-time;
+                                            vertical-alignment: center;
+                                            font-size: Theme.font-small;
+                                            color: Theme.text-muted;
+                                        }
+                                        ComboBox {
+                                            width: 90px;
+                                            model: ["0.25×", "0.5×", "1×", "2×"];
+                                            current-index <=> root.anim-speed-index;
+                                            selected => { root.anim-speed(self.current-index); }
+                                        }
+                                        CheckBox {
+                                            text: @tr("Loop");
+                                            checked <=> root.anim-loop;
+                                        }
+                                    }
+                                }
+                            }
+                            if root.anim-status != "": Text {
+                                text: root.anim-status;
+                                wrap: word-wrap;
+                                font-size: Theme.font-small;
+                                color: Theme.text-muted;
                             }
                         }
                     }

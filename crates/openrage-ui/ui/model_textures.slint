@@ -121,12 +121,6 @@ export component ModelTextureList inherits VerticalLayout {
             horizontal-stretch: 1;
         }
     }
-    if root.rows.length == 0: Text {
-        text: @tr("This model uses no textures.");
-        wrap: word-wrap;
-        font-size: Theme.font-small;
-        color: Theme.text-muted;
-    }
     ListView {
         vertical-stretch: 1;
         for r[i] in root.rows: TextureLine {

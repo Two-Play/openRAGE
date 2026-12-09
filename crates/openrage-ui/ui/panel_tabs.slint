@@ -1,0 +1,69 @@
+// A row of tabs that leaves out the tabs with nothing to show (the standard
+// TabWidget cannot hide a tab). The pages are the caller's: it shows the one
+// at `current`.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Theme } from "theme.slint";
+
+export struct PanelTab {
+    title: string,
+    // Has something to show: hidden otherwise.
+    shown: bool,
+}
+
+component TabButton inherits Rectangle {
+    in property <string> title;
+    in property <bool> active;
+    callback clicked();
+    accessible-role: tab;
+    accessible-label: root.title;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    background: ta.has-hover && !root.active ? Theme.hover : transparent;
+    border-radius: Theme.radius-s;
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        Text {
+            text: root.title;
+            vertical-alignment: center;
+            color: root.active ? Theme.text : Theme.text-muted;
+            font-weight: root.active ? 600 : 400;
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: root.active ? Theme.accent : transparent;
+    }
+}
+
+export component PanelTabs inherits Rectangle {
+    in property <[PanelTab]> tabs;
+    // The tab shown (an index into `tabs`, shown or not); `selected` is set on a click.
+    in property <int> current;
+    callback selected(int);
+    height: 34px;
+    accessible-role: tab-list;
+    HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: 2px;
+        alignment: start;
+        for t[i] in root.tabs: HorizontalLayout {
+            if t.shown: TabButton {
+                title: t.title;
+                active: i == root.current;
+                clicked => { root.selected(i); }
+            }
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 1px;
+        background: Theme.border;
+    }
+}
