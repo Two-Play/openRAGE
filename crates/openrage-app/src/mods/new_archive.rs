@@ -63,11 +63,7 @@ impl Created {
 
 /// Where an archive asked for at `dest` goes (see the module docs).
 pub fn placement(game_dir: Option<&Path>, dest: &Path) -> Result<Placement> {
-    let name =
-        dest.file_name().and_then(|n| n.to_str()).with_context(|| format!("{}: no file name", dest.display()))?;
-    if !name.to_ascii_lowercase().ends_with(".rpf") {
-        bail!("{name}: an archive's name has to end in .rpf");
-    }
+    check_archive_name(dest)?;
     let dest = absolute(dest)?;
     let Some(game_dir) = game_dir else { return Ok(Placement::File(dest)) };
     let game = absolute(game_dir)?;
@@ -80,21 +76,32 @@ pub fn placement(game_dir: Option<&Path>, dest: &Path) -> Result<Placement> {
             game_name(kind)
         );
     }
-    let mut parts: Vec<String> = Vec::new();
-    for c in rel.components() {
-        match c {
-            Component::Normal(p) => parts.push(p.to_str().context("the path is not valid UTF-8")?.to_owned()),
-            _ => bail!("{}: not a valid path in the game folder", dest.display()),
-        }
+    let rel = mods_relative(rel, rage_mods::overlay::folder_name(game_dir))
+        .with_context(|| format!("{}: not a valid path in the game folder", dest.display()))?;
+    Ok(Placement::Mods(rel))
+}
+
+fn check_archive_name(dest: &Path) -> Result<()> {
+    let name =
+        dest.file_name().and_then(|n| n.to_str()).with_context(|| format!("{}: no file name", dest.display()))?;
+    if !name.to_ascii_lowercase().ends_with(".rpf") {
+        bail!("{name}: an archive's name has to end in .rpf");
     }
-    let overlay = rage_mods::overlay::folder_name(game_dir);
-    if parts.first().is_some_and(|p| p.eq_ignore_ascii_case(overlay)) {
-        parts.remove(0);
-    }
-    if parts.is_empty() {
-        bail!("{}: not a valid path in the game folder", dest.display());
-    }
-    Ok(Placement::Mods(parts.join("/")))
+    Ok(())
+}
+
+/// `rel` (below the game folder) as a path in the mods folder named `overlay`:
+/// the same path, without the mods folder in front. `None` if it is not one.
+fn mods_relative(rel: &Path, overlay: &str) -> Option<String> {
+    let parts: Vec<&str> = rel
+        .components()
+        .map(|c| if let Component::Normal(p) = c { p.to_str() } else { None })
+        .collect::<Option<_>>()?;
+    let parts = match parts.split_first() {
+        Some((first, rest)) if first.eq_ignore_ascii_case(overlay) => rest,
+        _ => &parts[..],
+    };
+    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// Creates an archive at `dest`: empty, or with the contents of `source`.
@@ -113,41 +120,61 @@ pub fn create(
         Some(dir) => pack(dir)?,
         None => (ArchiveWriter::new(), 0, 0),
     };
-    let (path, mods) = match &placement {
-        Placement::Mods(rel) => {
-            let game_dir = game_dir.expect("a mods placement has a game");
-            let mods = mods_dir_or_create(game_dir)?;
-            let safe = vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid path"))?;
-            let path = mods.join(safe);
-            if path.exists() {
-                bail!("{} already exists", path.display());
-            }
-            (path, Some(mods))
-        }
-        Placement::File(path) => {
-            if path.is_dir() {
-                bail!("{} is a folder", path.display());
-            }
-            if path.exists() && !overwrite {
-                bail!("{} already exists", path.display());
-            }
-            (path.clone(), None)
-        }
-    };
+    let path = target_path(game_dir, &placement, overwrite)?;
     if let Some(src) = source {
-        let src = absolute(src)?;
-        if path.starts_with(&src) {
-            bail!("{} would be written into the folder that is packed", path.display());
+        check_outside(&path, src)?;
+    }
+    let journal = game_dir.and_then(rage_mods::mods_dir).map(|m| Journal::new(&m));
+    let bytes = write_placed(&path, &placement, &writer, journal.as_ref(), description)?;
+    Ok(Created { path, placement, files, folders, bytes })
+}
+
+fn check_outside(path: &Path, packed: &Path) -> Result<()> {
+    if path.starts_with(absolute(packed)?) {
+        bail!("{} would be written into the folder that is packed", path.display());
+    }
+    Ok(())
+}
+
+/// The file an archive placed at `placement` is written to, after checking it may be.
+pub(crate) fn target_path(game_dir: Option<&Path>, placement: &Placement, overwrite: bool) -> Result<PathBuf> {
+    let path = match placement {
+        Placement::Mods(rel) => {
+            let mods = mods_dir_or_create(game_dir.context("a mods placement needs a game")?)?;
+            mods.join(vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid path"))?)
+        }
+        Placement::File(path) => path.clone(),
+    };
+    if path.is_dir() {
+        bail!("{} is a folder", path.display());
+    }
+    // A file in the mods folder is in the journal; replacing it would lose its undo.
+    let may_replace = overwrite && matches!(placement, Placement::File(_));
+    if path.exists() && !may_replace {
+        bail!("{} already exists", path.display());
+    }
+    Ok(path)
+}
+
+/// Writes the archive to `path` and, in the mods folder, records it in `journal`
+/// (which must be the mods folder's). Returns its length.
+pub(crate) fn write_placed(
+    path: &Path,
+    placement: &Placement,
+    writer: &ArchiveWriter,
+    journal: Option<&Journal>,
+    description: &str,
+) -> Result<u64> {
+    let bytes = write_atomically(path, writer)?;
+    if let Placement::Mods(rel) = placement {
+        let recorded =
+            journal.context("no journal for the mods folder").and_then(|j| j.record_created(rel, description));
+        if let Err(e) = recorded {
+            let _ = fs::remove_file(path);
+            return Err(e);
         }
     }
-    let bytes = write_atomically(&path, &writer)?;
-    if let (Placement::Mods(rel), Some(mods)) = (&placement, &mods)
-        && let Err(e) = Journal::new(mods).record_created(rel, description)
-    {
-        let _ = fs::remove_file(&path);
-        return Err(e);
-    }
-    Ok(Created { path, placement, files, folders, bytes })
+    Ok(bytes)
 }
 
 /// The archive's entries for the contents of `dir`; also the number of files and folders.
@@ -166,36 +193,36 @@ fn add_folder(w: &mut ArchiveWriter, dir: &Path, prefix: &str, counts: &mut (usi
         fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?.collect::<Result<_, _>>()?;
     items.sort_by_key(|e| e.file_name());
     for item in items {
-        let os_name = item.file_name();
-        let name =
-            os_name.to_str().with_context(|| format!("{}: the name is not valid UTF-8", item.path().display()))?;
+        let path = item.path();
+        let name = item.file_name();
+        let name = name.to_str().with_context(|| format!("{}: the name is not valid UTF-8", path.display()))?;
         if SKIPPED.contains(&name.to_ascii_lowercase().as_str()) {
             continue;
         }
         let inner = if prefix.is_empty() { name.to_owned() } else { format!("{prefix}/{name}") };
-        let kind = item.file_type()?;
-        let path = item.path();
-        // A link could point back up and recurse forever; its target is what counts.
-        let is_dir = if kind.is_symlink() { path.is_dir() } else { kind.is_dir() };
-        if is_dir && name.to_ascii_lowercase().ends_with(".rpf") {
-            let mut nested = ArchiveWriter::new();
-            let mut inner_counts = (0, 0);
-            add_folder(&mut nested, &path, "", &mut inner_counts)?;
-            w.add_file(&inner, nested.build()?)?;
-            counts.0 += inner_counts.0 + 1;
-            counts.1 += inner_counts.1;
-        } else if is_dir {
-            if kind.is_symlink() {
-                bail!("{}: links to folders are not packed", path.display());
-            }
-            w.add_dir(&inner);
-            counts.1 += 1;
-            add_folder(w, &path, &inner, counts)?;
-        } else {
-            let data = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            w.add_raw(&inner, entry_for(&inner, data)?);
-            counts.0 += 1;
-        }
+        add_item(w, &path, item.file_type()?.is_symlink(), &inner, counts)?;
+    }
+    Ok(())
+}
+
+/// Adds the file or folder at `path` as `inner`: a folder named `*.rpf` as a nested archive.
+fn add_item(w: &mut ArchiveWriter, path: &Path, link: bool, inner: &str, counts: &mut (usize, usize)) -> Result<()> {
+    if !path.is_dir() {
+        let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        w.add_raw(inner, entry_for(inner, data)?);
+        counts.0 += 1;
+    } else if inner.to_ascii_lowercase().ends_with(".rpf") {
+        let (nested, files, folders) = pack(path)?;
+        w.add_file(inner, nested.build()?)?;
+        counts.0 += files + 1;
+        counts.1 += folders;
+    } else if link {
+        // A link could point back up and recurse forever.
+        bail!("{}: links to folders are not packed", path.display());
+    } else {
+        w.add_dir(inner);
+        counts.1 += 1;
+        add_folder(w, path, inner, counts)?;
     }
     Ok(())
 }
@@ -208,28 +235,30 @@ fn write_atomically(path: &Path, writer: &ArchiveWriter) -> Result<u64> {
     let mut tmp_name = path.file_name().context("no file name")?.to_owned();
     tmp_name.push(".part");
     let tmp = dir.join(tmp_name);
-    let written = (|| -> Result<u64> {
-        let mut out = BufWriter::new(fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?);
-        let n = writer.write_to(&mut out)?;
-        out.flush()?;
-        out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-        fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))?;
-        Ok(n)
-    })();
+    let written = write_then_move(&tmp, path, writer);
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
     written
 }
 
+fn write_then_move(tmp: &Path, path: &Path, writer: &ArchiveWriter) -> Result<u64> {
+    let mut out = BufWriter::new(fs::File::create(tmp).with_context(|| format!("creating {}", tmp.display()))?);
+    let n = writer.write_to(&mut out)?;
+    out.flush()?;
+    out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+    fs::rename(tmp, path).with_context(|| format!("writing {}", path.display()))?;
+    Ok(n)
+}
+
 /// `path` made absolute, with the existing part of it resolved (links, `..`).
-fn absolute(path: &Path) -> Result<PathBuf> {
+pub(crate) fn absolute(path: &Path) -> Result<PathBuf> {
     let path = std::path::absolute(path)?;
     let mut existing = path.as_path();
     let mut rest = Vec::new();
     loop {
         if let Ok(real) = existing.canonicalize() {
-            let mut out = real;
+            let mut out = without_verbatim_prefix(real);
             out.extend(rest.iter().rev());
             return Ok(out);
         }
@@ -241,6 +270,18 @@ fn absolute(path: &Path) -> Result<PathBuf> {
             _ => return Ok(path),
         }
     }
+}
+
+/// On Windows, `canonicalize` gives `\\?\C:\…`; the plain `C:\…` is what people
+/// know and what other paths of the game look like, so prefixes compare.
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(plain) = path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
+        && plain.as_bytes().get(1) == Some(&b':')
+    {
+        return PathBuf::from(plain);
+    }
+    path
 }
 
 fn game_name(game: Game) -> &'static str {
