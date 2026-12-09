@@ -1070,6 +1070,10 @@ export component AppWindow inherits Window {
     // File → New archive… and Pack folder into archive….
     callback archive-new();
     callback archive-pack-folder();
+    // File → New DLC pack…: opens the wizard's window (see dlc_pack.slint).
+    callback dlc-pack-new();
+    // File → Create OIV package…: opens the wizard's window (see oiv_create.slint).
+    callback oiv-create-new();
     callback archive-delete();
     callback files-dropped(data-transfer);
     // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
@@ -1416,10 +1420,22 @@ export component AppWindow inherits Window {
                 activated => { root.install-oiv(); }
             }
             MenuItem {
+                title: @tr("Create OIV package…");
+                icon: @image-url("../icons/menu/package.svg");
+                enabled: !root.busy;
+                activated => { root.oiv-create-new(); }
+            }
+            MenuItem {
                 title: @tr("New archive…");
                 icon: @image-url("../icons/menu/archive.svg");
                 enabled: !root.busy;
                 activated => { root.archive-new(); }
+            }
+            MenuItem {
+                title: @tr("New DLC pack…");
+                icon: @image-url("../icons/menu/package.svg");
+                enabled: !root.busy;
+                activated => { root.dlc-pack-new(); }
             }
             MenuItem {
                 title: @tr("Pack folder into archive…");
@@ -1798,6 +1814,12 @@ export component AppWindow inherits Window {
                 icon: @image-url("../icons/menu/package.svg");
                 enabled: !root.busy;
                 activated => { root.install-oiv(); }
+            }
+            MenuItem {
+                title: @tr("Create OIV package…");
+                icon: @image-url("../icons/menu/package.svg");
+                enabled: !root.busy;
+                activated => { root.oiv-create-new(); }
             }
             MenuItem {
                 title: @tr("ASI mods…");

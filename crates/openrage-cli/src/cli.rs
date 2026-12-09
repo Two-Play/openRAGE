@@ -535,6 +535,10 @@ pub(crate) enum Command {
     /// they are written where asked.
     #[command(subcommand)]
     Archive(ArchiveCommand),
+    /// GTA V DLC packs of your own: `dlc.rpf` with setup2.xml and content.xml,
+    /// added to dlclist.xml so the game loads it.
+    #[command(subcommand)]
+    Dlc(DlcCommand),
     /// OpenIV packages (.oiv): show, install into the mods folder, uninstall.
     #[command(subcommand)]
     Oiv(OivCommand),
@@ -725,6 +729,43 @@ pub(crate) enum ArchiveCommand {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum DlcCommand {
+    /// Create a pack. In the game it goes into the mods folder as
+    /// update/x64/dlcpacks/<NAME>/dlc.rpf and is added to dlclist.xml; one
+    /// `openrage undo` takes both back.
+    New {
+        /// The pack's name: lowercase letters, digits and _, starting with a letter.
+        name: String,
+        /// What the pack holds: `empty` (only the manifests), `vehicles`
+        /// (vehicles.meta, carcols.meta, … and .yft/.ytd) or `stream` (models,
+        /// textures, collisions and maps).
+        #[arg(long, default_value = "empty")]
+        kind: String,
+        /// The folder with the pack's files (needed for `vehicles` and `stream`).
+        #[arg(long, value_name = "DIR")]
+        from: Option<PathBuf>,
+        /// Write the pack into <DIR>/<NAME>/dlc.rpf instead of the game.
+        #[arg(long, value_name = "DIR", conflicts_with = "oiv")]
+        out: Option<PathBuf>,
+        /// Write an OpenIV package that installs the pack (and its line in
+        /// dlclist.xml) instead of changing the game.
+        #[arg(long, value_name = "FILE")]
+        oiv: Option<PathBuf>,
+        #[command(flatten)]
+        package: PackageArgs,
+        /// Do not add the pack to dlclist.xml.
+        #[arg(long)]
+        no_list: bool,
+        /// Load order (later packs win where two change the same file).
+        #[arg(long, default_value_t = openrage_app::dlc_pack::DEFAULT_ORDER)]
+        order: u32,
+        /// Only show where the files would go; nothing is written.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum OivCommand {
     /// Show a package and what installing it would change (nothing is written).
     Info { file: PathBuf },
@@ -744,4 +785,54 @@ pub(crate) enum OivCommand {
         #[arg(short, long)]
         yes: bool,
     },
+    /// Make a package of the changes in the mods folder (as `openrage mods
+    /// --changes` lists them); new entries of dlclist.xml become XML additions.
+    Export {
+        /// The package to write.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Only changes whose path starts with this (repeatable), e.g. `update/update.rpf`.
+        #[arg(long, value_name = "PATH")]
+        only: Vec<String>,
+        /// Only list the changes that would go in; nothing is written.
+        #[arg(long)]
+        list: bool,
+        #[command(flatten)]
+        package: PackageArgs,
+    },
+    /// Make a package of a folder laid out like the game: `update/update.rpf/
+    /// common/data/x.meta` goes into that archive; folders named `*.rpf` are archives.
+    Pack {
+        dir: PathBuf,
+        /// The package to write (default: the folder's name with .oiv, next to it).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+        #[command(flatten)]
+        package: PackageArgs,
+    },
+}
+
+/// What a new package says about itself.
+#[derive(Args, Clone)]
+pub(crate) struct PackageArgs {
+    /// The package's name, shown when installing it.
+    #[arg(long = "name", id = "package_name", value_name = "NAME")]
+    pub(crate) name: Option<String>,
+    /// major.minor, optionally with a tag: 1.0, 1.2 Beta.
+    #[arg(long, default_value = "1.0")]
+    pub(crate) version: String,
+    #[arg(long)]
+    pub(crate) author: Option<String>,
+    /// A web page of the mod or its author.
+    #[arg(long)]
+    pub(crate) web: Option<String>,
+    /// One line about the package.
+    #[arg(long)]
+    pub(crate) description: Option<String>,
+    /// The long description, read from a text file.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) description_file: Option<PathBuf>,
+    /// A PNG shown with the package.
+    #[arg(long, value_name = "PNG")]
+    pub(crate) icon: Option<PathBuf>,
 }

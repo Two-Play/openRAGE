@@ -153,7 +153,7 @@ pub(crate) fn created_message(created: &Created, started: Option<Instant>) -> St
 }
 
 /// Shows the folder of a new archive in the mods folder (`rel`), with the archive selected.
-fn show_in_list(ui: &AppWindow, rel: &str) {
+pub(crate) fn show_in_list(ui: &AppWindow, rel: &str) {
     if with_app(|a| a.game_dir.is_none()) {
         return;
     }
