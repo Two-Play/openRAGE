@@ -535,6 +535,10 @@ pub(crate) enum Command {
     /// they are written where asked.
     #[command(subcommand)]
     Archive(ArchiveCommand),
+    /// GTA V DLC packs of your own: `dlc.rpf` with setup2.xml and content.xml,
+    /// added to dlclist.xml so the game loads it.
+    #[command(subcommand)]
+    Dlc(DlcCommand),
     /// OpenIV packages (.oiv): show, install into the mods folder, uninstall.
     #[command(subcommand)]
     Oiv(OivCommand),
@@ -721,6 +725,37 @@ pub(crate) enum ArchiveCommand {
         /// Replace an existing file outside the game folder.
         #[arg(short, long)]
         force: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum DlcCommand {
+    /// Create a pack. In the game it goes into the mods folder as
+    /// update/x64/dlcpacks/<NAME>/dlc.rpf and is added to dlclist.xml; one
+    /// `openrage undo` takes both back.
+    New {
+        /// The pack's name: lowercase letters, digits and _, starting with a letter.
+        name: String,
+        /// What the pack holds: `empty` (only the manifests), `vehicles`
+        /// (vehicles.meta, carcols.meta, … and .yft/.ytd) or `stream` (models,
+        /// textures, collisions and maps).
+        #[arg(long, default_value = "empty")]
+        kind: String,
+        /// The folder with the pack's files (needed for `vehicles` and `stream`).
+        #[arg(long, value_name = "DIR")]
+        from: Option<PathBuf>,
+        /// Write the pack into <DIR>/<NAME>/dlc.rpf instead of the game.
+        #[arg(long, value_name = "DIR")]
+        out: Option<PathBuf>,
+        /// Do not add the pack to dlclist.xml.
+        #[arg(long)]
+        no_list: bool,
+        /// Load order (later packs win where two change the same file).
+        #[arg(long, default_value_t = openrage_app::dlc_pack::DEFAULT_ORDER)]
+        order: u32,
+        /// Only show where the files would go; nothing is written.
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 

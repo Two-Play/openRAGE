@@ -161,6 +161,11 @@ fn run() -> Result<()> {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
         return cmd_archive(game_dir.as_deref(), cmd);
     }
+    // A pack written into a folder needs no game.
+    if let Command::Dlc(cmd @ DlcCommand::New { out: Some(_), .. }) = &cli.command {
+        let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
+        return cmd_dlc(game_dir.as_deref(), None, cmd);
+    }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
     }
@@ -385,6 +390,7 @@ fn run() -> Result<()> {
         Command::Mv { from, to } => cmd_mv(&game_dir, &from, &to, keys),
         Command::Mkdir { path } => cmd_edit(&game_dir, &path, Op::CreateDir, &format!("Created folder {path}"), keys),
         Command::History => cmd_history(&game_dir),
+        Command::Dlc(cmd) => cmd_dlc(Some(&game_dir), keys, &cmd),
         Command::Oiv(cmd) => cmd_oiv(&game_dir, cmd, keys),
         Command::Asi { cmd } => cmd_asi(&game_dir, cmd),
         Command::Plugin(cmd) => {

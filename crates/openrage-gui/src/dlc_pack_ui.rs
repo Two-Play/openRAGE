@@ -1,0 +1,493 @@
+//! File → New DLC pack…: a wizard that creates a GTA V DLC pack step by step
+//! (name, kind, content, options, summary). The steps and what each allows
+//! live in [`Wizard`] (plain Rust, tested without a window); the dialog in
+//! `dlc_pack.slint` only shows its [`view`]. Planning the content and creating
+//! the pack run in the background.
+
+use std::cell::RefCell;
+
+use openrage_app::batch::Game;
+use openrage_app::dlc_pack::{self, CreatedPack, DEFAULT_ORDER, DLCPACKS, Destination, Kind, Plan, Spec};
+
+use crate::*;
+
+/// A step of the wizard, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Step {
+    Name,
+    Kind,
+    /// The folder with the pack's files; skipped for an empty pack.
+    Content,
+    Options,
+    Summary,
+}
+
+impl Step {
+    const ALL: [Step; 5] = [Step::Name, Step::Kind, Step::Content, Step::Options, Step::Summary];
+
+    /// The steps a pack of `kind` goes through.
+    pub(crate) fn shown(kind: Kind) -> Vec<Step> {
+        Self::ALL.into_iter().filter(|s| *s != Step::Content || kind.needs_source()).collect()
+    }
+
+    /// The step after this one for a pack of `kind`; `None` on the last.
+    pub(crate) fn next(self, kind: Kind) -> Option<Step> {
+        Self::ALL.into_iter().skip_while(|s| *s != self).skip(1).find(|s| Self::shown(kind).contains(s))
+    }
+
+    /// The step before this one for a pack of `kind`; `None` on the first.
+    pub(crate) fn back(self, kind: Kind) -> Option<Step> {
+        Self::ALL.into_iter().rev().skip_while(|s| *s != self).skip(1).find(|s| Self::shown(kind).contains(s))
+    }
+}
+
+/// What keeps a name from being used (`dlc_pack.slint` shows a text for each).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NameProblem {
+    Empty = 1,
+    Invalid = 2,
+    /// The game (or its mods folder) already has a pack of that name.
+    Taken = 3,
+}
+
+/// What is wrong with `name`, if anything; `game` is the GTA V folder the pack may go into.
+pub(crate) fn name_problem(name: &str, game: Option<&Path>) -> Option<NameProblem> {
+    if name.is_empty() {
+        Some(NameProblem::Empty)
+    } else if dlc_pack::check_name(name).is_err() {
+        Some(NameProblem::Invalid)
+    } else if game.is_some_and(|g| dlc_pack::exists_in_game(g, name)) {
+        Some(NameProblem::Taken)
+    } else {
+        None
+    }
+}
+
+/// Where the files of the content folder go.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum PlanState {
+    /// Not planned (yet, or again after the name or kind changed).
+    #[default]
+    None,
+    Planning,
+    Ready(Plan),
+    Failed(String),
+}
+
+/// What happens to `dlclist.xml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ListState {
+    Added = 0,
+    /// The pack goes into the game but the user turned listing off.
+    Off = 1,
+    /// The pack is saved outside the game.
+    Outside = 2,
+}
+
+/// The wizard's state.
+#[derive(Debug, Clone)]
+pub(crate) struct Wizard {
+    pub(crate) step: Step,
+    pub(crate) name: String,
+    pub(crate) name_problem: Option<NameProblem>,
+    pub(crate) kind: Kind,
+    pub(crate) source: Option<PathBuf>,
+    pub(crate) plan: PlanState,
+    /// Counts the plans started; the result of an older one is dropped.
+    pub(crate) plan_id: u64,
+    /// The open game when it is GTA V: the pack can go into it.
+    pub(crate) game: Option<PathBuf>,
+    pub(crate) to_game: bool,
+    pub(crate) folder: Option<PathBuf>,
+    pub(crate) add_to_list: bool,
+    pub(crate) order: u32,
+    /// The pack is being created.
+    pub(crate) running: bool,
+    /// Why creating the pack failed.
+    pub(crate) error: String,
+}
+
+impl Wizard {
+    /// A new wizard; `game` is the open game folder, used only when it is GTA V.
+    pub(crate) fn new(game: Option<PathBuf>) -> Self {
+        let game = game.filter(|g| Game::of(g) == Game::Gta5);
+        Wizard {
+            step: Step::Name,
+            name: String::new(),
+            name_problem: Some(NameProblem::Empty),
+            kind: Kind::Empty,
+            source: None,
+            plan: PlanState::None,
+            plan_id: 0,
+            to_game: game.is_some(),
+            game,
+            folder: None,
+            add_to_list: true,
+            order: DEFAULT_ORDER,
+            running: false,
+            error: String::new(),
+        }
+    }
+
+    pub(crate) fn set_name(&mut self, name: &str) {
+        self.name_problem = name_problem(name, self.game.as_deref());
+        if name != self.name {
+            // The stream archive inside the pack is named after it.
+            self.plan = PlanState::None;
+            self.name = name.to_owned();
+        }
+    }
+
+    pub(crate) fn set_kind(&mut self, kind: Kind) {
+        if kind != self.kind {
+            self.kind = kind;
+            self.plan = PlanState::None;
+        }
+    }
+
+    /// Uses `dir` as the content folder; the plan for it is started with [`Wizard::start_plan`].
+    pub(crate) fn set_source(&mut self, dir: PathBuf) {
+        self.source = Some(dir);
+        self.plan = PlanState::None;
+    }
+
+    /// Marks a plan as running and returns its number and what to plan, when
+    /// there is a content folder and no plan for it yet.
+    pub(crate) fn start_plan(&mut self) -> Option<(u64, Spec)> {
+        if !self.kind.needs_source() || self.source.is_none() || self.plan != PlanState::None {
+            return None;
+        }
+        self.plan_id += 1;
+        self.plan = PlanState::Planning;
+        Some((self.plan_id, self.spec()))
+    }
+
+    /// The result of plan `id`; dropped when a newer one was started since.
+    pub(crate) fn plan_done(&mut self, id: u64, result: Result<Plan, String>) {
+        if id != self.plan_id || self.plan != PlanState::Planning {
+            return;
+        }
+        self.plan = match result {
+            Ok(plan) => PlanState::Ready(plan),
+            Err(e) => PlanState::Failed(e),
+        };
+    }
+
+    /// The pack goes into the game (when a GTA V game is open).
+    pub(crate) fn choose_game(&mut self) {
+        if self.game.is_some() {
+            self.to_game = true;
+        }
+    }
+
+    /// The pack goes into `folder`.
+    pub(crate) fn choose_folder(&mut self, folder: PathBuf) {
+        self.folder = Some(folder);
+        self.to_game = false;
+    }
+
+    pub(crate) fn destination(&self) -> Option<Destination> {
+        if self.to_game {
+            self.game.as_ref().map(|_| Destination::Game)
+        } else {
+            self.folder.clone().map(Destination::Folder)
+        }
+    }
+
+    /// What to create.
+    pub(crate) fn spec(&self) -> Spec {
+        Spec {
+            name: self.name.clone(),
+            kind: self.kind,
+            source: if self.kind.needs_source() { self.source.clone() } else { None },
+            order: self.order,
+            add_to_list: self.to_game && self.add_to_list,
+        }
+    }
+
+    /// Whether the current step is complete: Next (or Create on the summary) can be pressed.
+    pub(crate) fn can_next(&self) -> bool {
+        if self.running {
+            return false;
+        }
+        let content_ready = !self.kind.needs_source() || matches!(self.plan, PlanState::Ready(_));
+        match self.step {
+            Step::Name => self.name_problem.is_none(),
+            Step::Kind => true,
+            Step::Content => content_ready,
+            Step::Options => self.destination().is_some(),
+            Step::Summary => self.name_problem.is_none() && content_ready && self.destination().is_some(),
+        }
+    }
+
+    /// Goes to the next step if the current one is complete.
+    pub(crate) fn next(&mut self) -> bool {
+        match self.step.next(self.kind).filter(|_| self.can_next()) {
+            Some(step) => {
+                self.step = step;
+                self.error.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub(crate) fn back(&mut self) -> bool {
+        match self.step.back(self.kind).filter(|_| !self.running) {
+            Some(step) => {
+                self.step = step;
+                self.error.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The `dlc.rpf` that will be written, if the destination is known.
+    pub(crate) fn target(&self) -> Option<PathBuf> {
+        let pack = Path::new(&self.name).join("dlc.rpf");
+        match self.destination()? {
+            Destination::Game => {
+                let game = self.game.as_deref()?;
+                Some(game.join(rage_mods::overlay::folder_name(game)).join(DLCPACKS).join(pack))
+            }
+            Destination::Folder(folder) => Some(folder.join(pack)),
+        }
+    }
+
+    pub(crate) fn list_state(&self) -> ListState {
+        match (self.to_game && self.game.is_some(), self.add_to_list) {
+            (false, _) => ListState::Outside,
+            (true, true) => ListState::Added,
+            (true, false) => ListState::Off,
+        }
+    }
+}
+
+/// What the dialog shows for `w`.
+pub(crate) fn view(w: &Wizard) -> DlcPackView {
+    let shown = Step::shown(w.kind);
+    let number = shown.iter().position(|s| *s == w.step).map_or(1, |i| i + 1);
+    let (plan_count, plan_files, plan_warnings, plan_error) = match &w.plan {
+        PlanState::Ready(plan) => {
+            let files: Vec<SharedString> = plan.files.iter().map(|(_, dest)| dest.as_str().into()).collect();
+            (plan.file_count(), files, plan.warnings.join("\n"), String::new())
+        }
+        PlanState::Failed(e) => (0, Vec::new(), String::new(), e.clone()),
+        PlanState::None | PlanState::Planning => (0, Vec::new(), String::new(), String::new()),
+    };
+    let display = |p: &Option<PathBuf>| p.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+    DlcPackView {
+        step: w.step as i32,
+        step_number: number as i32,
+        step_count: shown.len() as i32,
+        name_problem: w.name_problem.map_or(0, |p| p as i32),
+        kind: Kind::ALL.iter().position(|k| *k == w.kind).unwrap_or(0) as i32,
+        source: display(&w.source).into(),
+        planning: w.plan == PlanState::Planning,
+        plan_count: plan_count as i32,
+        plan_files: ModelRc::new(VecModel::from(plan_files)),
+        plan_warnings: plan_warnings.into(),
+        plan_error: plan_error.into(),
+        can_to_game: w.game.is_some(),
+        to_game: w.to_game && w.game.is_some(),
+        folder: display(&w.folder).into(),
+        add_to_list: w.add_to_list,
+        target: display(&w.target()).into(),
+        list_state: w.list_state() as i32,
+        can_back: w.step.back(w.kind).is_some(),
+        can_next: w.can_next(),
+        running: w.running,
+        error: w.error.as_str().into(),
+    }
+}
+
+/// The status line after a pack was created; `asked_list`: listing it in `dlclist.xml` was asked for.
+pub(crate) fn created_message(name: &str, created: &CreatedPack, to_game: bool, asked_list: bool) -> String {
+    let mut msg = format!(
+        "Created DLC pack {name}: {} ({} file(s), {})",
+        created.path.display(),
+        created.files,
+        human_size(created.bytes)
+    );
+    msg.push_str(match (to_game, created.listed, asked_list) {
+        (false, ..) => " — outside the game folder, so it is not shown here",
+        (true, true, _) => "; added to dlclist.xml",
+        (true, false, true) => "; dlclist.xml already lists it",
+        (true, false, false) => "; not added to dlclist.xml, so the game does not load it yet",
+    });
+    if !created.warnings.is_empty() {
+        msg.push_str(&format!(" — {} warning(s): {}", created.warnings.len(), created.warnings.join("; ")));
+    }
+    msg
+}
+
+thread_local! {
+    /// The open wizard.
+    static WIZARD: RefCell<Option<Wizard>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` on the open wizard; `None` when there is none.
+fn with_wizard<R>(f: impl FnOnce(&mut Wizard) -> R) -> Option<R> {
+    WIZARD.with(|w| w.borrow_mut().as_mut().map(f))
+}
+
+/// Shows the wizard's state in the dialog.
+fn refresh(ui: &AppWindow) {
+    if let Some(v) = with_wizard(|w| view(w)) {
+        ui.set_dlc_pack_view(v);
+    }
+}
+
+/// File → New DLC pack…: opens the wizard at its first step.
+pub(crate) fn open(ui: &AppWindow) {
+    if with_app(|a| a.busy) {
+        return;
+    }
+    WIZARD.with(|w| *w.borrow_mut() = Some(Wizard::new(game_dir())));
+    ui.set_dlc_pack_name(SharedString::new());
+    ui.set_dlc_pack_order(DEFAULT_ORDER as i32);
+    refresh(ui);
+    ui.set_dlc_pack_visible(true);
+}
+
+fn close(ui: &AppWindow) {
+    WIZARD.with(|w| *w.borrow_mut() = None);
+    ui.set_dlc_pack_visible(false);
+}
+
+/// The name field changed.
+pub(crate) fn name_edited(ui: &AppWindow, text: &str) {
+    with_wizard(|w| w.set_name(text));
+    refresh(ui);
+}
+
+/// A button or choice of the wizard (see `DlcPackDialog` in `dlc_pack.slint`).
+pub(crate) fn action(ui: &AppWindow, what: &str, value: i32) {
+    match what {
+        "kind" => {
+            if let Some(kind) = usize::try_from(value).ok().and_then(|i| Kind::ALL.get(i)) {
+                with_wizard(|w| w.set_kind(*kind));
+            }
+        }
+        "source" => pick_source(ui),
+        "game" => {
+            with_wizard(Wizard::choose_game);
+        }
+        "folder" => pick_destination(ui),
+        "list" => {
+            with_wizard(|w| w.add_to_list = value != 0);
+        }
+        "order" => {
+            with_wizard(|w| w.order = value.max(1) as u32);
+        }
+        "back" => {
+            with_wizard(Wizard::back);
+        }
+        "next" => {
+            if with_wizard(Wizard::next) == Some(true) {
+                start_plan(ui);
+            }
+        }
+        "create" => create(ui),
+        "cancel" => {
+            if with_wizard(|w| w.running) != Some(true) {
+                close(ui);
+            }
+            return;
+        }
+        _ => log::warn!("unknown DLC pack wizard action {what}"),
+    }
+    refresh(ui);
+}
+
+/// Plans the content folder in the background (it may hold many files).
+fn start_plan(ui: &AppWindow) {
+    let Some((id, spec)) = with_wizard(Wizard::start_plan).flatten() else { return };
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = dlc_pack::plan(&spec).map_err(|e| format!("{e:#}"));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            with_wizard(|w| w.plan_done(id, result));
+            refresh(&ui);
+        });
+    });
+}
+
+/// A folder dialog in the background; `apply` gets the chosen folder on the UI thread.
+fn pick_folder(ui: &AppWindow, title: &'static str, start: Option<PathBuf>, apply: fn(&AppWindow, PathBuf)) {
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(dir) = &start {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(dir) = dialog.pick_folder() {
+            let _ = weak.upgrade_in_event_loop(move |ui| apply(&ui, dir));
+        }
+    });
+}
+
+fn pick_source(ui: &AppWindow) {
+    let start = with_wizard(|w| w.source.clone()).flatten().or_else(game_dir);
+    pick_folder(ui, "Folder with the pack's files", start, |ui, dir| {
+        with_wizard(|w| w.set_source(dir));
+        start_plan(ui);
+        refresh(ui);
+    });
+}
+
+fn pick_destination(ui: &AppWindow) {
+    let start = with_wizard(|w| w.folder.clone()).flatten();
+    pick_folder(ui, "Folder to save the DLC pack in", start, |ui, dir| {
+        with_wizard(|w| w.choose_folder(dir));
+        refresh(ui);
+    });
+}
+
+/// Creates the pack in the background.
+fn create(ui: &AppWindow) {
+    let ready = with_wizard(|w| {
+        let dest = w.destination().filter(|_| w.step == Step::Summary && w.can_next())?;
+        w.running = true;
+        w.error.clear();
+        Some((w.spec(), dest))
+    });
+    let Some((spec, dest)) = ready.flatten() else { return };
+    let (game, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
+    set_busy(ui, true, format!("Creating DLC pack {}…", spec.name));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = dlc_pack::create(game.as_deref(), keys, &spec, &dest);
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            set_busy(&ui, false, String::new());
+            finish(&ui, &spec, &dest, result);
+        });
+    });
+}
+
+/// After creating: closes the wizard and shows a pack in the game in the list,
+/// or shows the error in the wizard.
+pub(crate) fn finish(ui: &AppWindow, spec: &Spec, dest: &Destination, result: anyhow::Result<CreatedPack>) {
+    match result {
+        Ok(created) => {
+            close(ui);
+            let to_game = *dest == Destination::Game;
+            if to_game {
+                new_archive_ui::show_in_list(ui, &format!("{DLCPACKS}/{}/dlc.rpf", spec.name));
+            }
+            ui.set_status(created_message(&spec.name, &created, to_game, spec.add_to_list).into());
+        }
+        Err(e) => {
+            log::error!("Creating DLC pack {} failed: {e:#}", spec.name);
+            with_wizard(|w| {
+                w.running = false;
+                w.error = format!("Creating the pack failed: {e:#}");
+            });
+            refresh(ui);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

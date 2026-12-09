@@ -1,0 +1,554 @@
+// File → New DLC pack…: a wizard in the main window that creates a DLC pack for GTA V,
+// one step at a time. The steps and what they allow are decided on the Rust side
+// (dlc_pack_ui.rs), which fills `DlcPackView`; this file only shows it.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Button, CheckBox, LineEdit, ListView, SpinBox } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Dialog, Spinner } from "../widgets.slint";
+
+// What the wizard shows; filled by the Rust side after every change.
+export struct DlcPackView {
+    // 0 name, 1 kind, 2 content, 3 options, 4 summary.
+    step: int,
+    // The step's place among the steps shown (1-based), and how many there are.
+    step-number: int,
+    step-count: int,
+    // What is wrong with the name: 0 nothing, 1 empty, 2 not a valid pack name, 3 the game has it.
+    name-problem: int,
+    // 0 empty skeleton, 1 add-on vehicles, 2 models, textures and maps.
+    kind: int,
+    // The folder whose files go into the pack ("" before one is chosen).
+    source: string,
+    planning: bool,
+    plan-count: int,
+    // Where each file goes inside dlc.rpf.
+    plan-files: [string],
+    plan-warnings: string,
+    plan-error: string,
+    // A GTA V game is open: the pack can go into its mods folder.
+    can-to-game: bool,
+    to-game: bool,
+    // The folder chosen for "Into a folder…" ("" before one is chosen).
+    folder: string,
+    add-to-list: bool,
+    // The dlc.rpf that will be written.
+    target: string,
+    // dlclist.xml: 0 the pack is added, 1 left as it is (turned off), 2 not touched (outside the game).
+    list-state: int,
+    can-back: bool,
+    can-next: bool,
+    running: bool,
+    error: string,
+}
+
+// One of several choices, shown as a card (kind of pack, destination).
+component ChoiceCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked();
+    border-radius: Theme.radius;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.hover : Theme.surface;
+    accessible-role: radio-button;
+    accessible-checked: root.selected;
+    accessible-enabled: root.enabled;
+    accessible-label: root.title;
+    accessible-description: root.description;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    VerticalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-xs;
+        Text {
+            text: root.title;
+            font-weight: 600;
+            wrap: word-wrap;
+            color: root.enabled ? Theme.text : Theme.text-faint;
+        }
+        Text {
+            text: root.description;
+            wrap: word-wrap;
+            font-size: Theme.font-small;
+            color: root.enabled ? Theme.text-muted : Theme.text-faint;
+        }
+    }
+    if focus.has-focus: Rectangle {
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+}
+
+// One step in the row at the top: done, the current one, or still to come.
+component StepMark inherits HorizontalLayout {
+    in property <string> label;
+    // 0 still to come, 1 current, 2 done.
+    in property <int> state;
+    in property <bool> last;
+    spacing: Theme.space-s;
+    Rectangle {
+        border-radius: Theme.radius-s;
+        background: root.state == 1 ? Theme.accent-subtle : transparent;
+        HorizontalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-s;
+            padding-top: Theme.space-xs / 2;
+            padding-bottom: Theme.space-xs / 2;
+            Text {
+                text: root.label;
+                font-weight: root.state == 1 ? 700 : 400;
+                color: root.state == 1 ? Theme.accent : root.state == 2 ? Theme.text : Theme.text-faint;
+            }
+        }
+    }
+    if !root.last: Text {
+        text: "›";
+        vertical-alignment: center;
+        color: Theme.text-faint;
+    }
+}
+
+// The wizard; `action` reports what was clicked: `kind` (0–2), `source`, `game`, `folder`, `list` (0/1),
+// `order` (the new value), `back`, `next`, `create` and `cancel`.
+export component DlcPackDialog {
+    in property <DlcPackView> view;
+    // The text of the name field and the load order, edited in place.
+    in-out property <string> name;
+    in-out property <int> order: 30;
+    // The folder the game loads changed files from (`mods`).
+    in property <string> overlay-folder: "mods";
+    in property <string> mono-font: "monospace";
+    callback name-edited(string);
+    callback action(string, int);
+
+    function state(step: int) -> int {
+        root.view.step == step ? 1 : root.view.step > step ? 2 : 0
+    }
+
+    Dialog {
+        width: root.width;
+        height: root.height;
+        title: @tr("New DLC pack");
+        subtitle: @tr("Step {} of {}", root.view.step-number, root.view.step-count);
+        panel-width: 680px;
+        panel-height: 600px;
+        closable: !root.view.running;
+        close => { root.action("cancel", 0); }
+
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            alignment: start;
+            StepMark {
+                label: @tr("Name");
+                state: root.state(0);
+            }
+            StepMark {
+                label: @tr("Kind");
+                state: root.state(1);
+            }
+            if root.view.kind != 0: StepMark {
+                label: @tr("Content");
+                state: root.state(2);
+            }
+            StepMark {
+                label: @tr("Options");
+                state: root.state(3);
+            }
+            StepMark {
+                label: @tr("Summary");
+                state: root.state(4);
+                last: true;
+            }
+        }
+
+        // 1. Name
+        if root.view.step == 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-m;
+            Text {
+                text: @tr("A DLC pack is an archive (dlc.rpf) that the game loads in addition to its own files, the way Rockstar ships its updates. Add-ons in a pack of their own replace nothing and are easy to remove again.");
+                wrap: word-wrap;
+                color: Theme.text-muted;
+            }
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                Text {
+                    text: @tr("Pack name");
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                name-edit := LineEdit {
+                    text <=> root.name;
+                    accessible-label: @tr("Pack name");
+                    placeholder-text: @tr("e.g. my_cars");
+                    edited(text) => { root.name-edited(text); }
+                    accepted => {
+                        if (root.view.can-next) {
+                            root.action("next", 0);
+                        }
+                    }
+                    init => { self.focus(); }
+                }
+                Text {
+                    text: @tr("Lowercase letters, digits and _, starting with a letter; at most 32 characters.");
+                    wrap: word-wrap;
+                    font-size: Theme.font-small;
+                    color: Theme.text-muted;
+                }
+                if root.view.name-problem == 2: Text {
+                    text: @tr("This is not a valid pack name.");
+                    wrap: word-wrap;
+                    color: Theme.danger;
+                }
+                if root.view.name-problem == 3: Text {
+                    text: @tr("The game already has a pack named {}.", root.name);
+                    wrap: word-wrap;
+                    color: Theme.danger;
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        // 2. Kind
+        if root.view.step == 1: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("What goes into the pack?");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            ChoiceCard {
+                title: @tr("Empty skeleton");
+                description: @tr("Only the manifests (setup2.xml, content.xml) and the usual folders; fill the pack afterwards.");
+                selected: root.view.kind == 0;
+                clicked => { root.action("kind", 0); }
+            }
+            ChoiceCard {
+                title: @tr("Add-on vehicles");
+                description: @tr("vehicles.meta, carcols.meta, handling.meta and the like, with the models and textures (.yft, .ytd).");
+                selected: root.view.kind == 1;
+                clicked => { root.action("kind", 1); }
+            }
+            ChoiceCard {
+                title: @tr("Models, textures and maps");
+                description: @tr("Models, textures, collisions and maps (.ydr, .ytd, .ybn, .ymap, .ytyp …), loaded from one archive in the pack.");
+                selected: root.view.kind == 2;
+                clicked => { root.action("kind", 2); }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        // 3. Content
+        if root.view.step == 2: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("Choose the folder with the pack's files. OpenRAGE puts each file where the game's own packs keep it; subfolders are included.");
+                wrap: word-wrap;
+                color: Theme.text-muted;
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                Button {
+                    text: @tr("Choose folder…");
+                    enabled: !root.view.planning;
+                    clicked => { root.action("source", 0); }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: root.view.source != "" ? root.view.source : @tr("No folder chosen yet");
+                    overflow: elide;
+                    color: root.view.source != "" ? Theme.text : Theme.text-faint;
+                }
+            }
+            if root.view.planning: HorizontalLayout {
+                spacing: Theme.space-s;
+                alignment: start;
+                Spinner {
+                    width: 20px;
+                    height: 20px;
+                    indeterminate: true;
+                }
+                Text {
+                    text: @tr("Looking at the files…");
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+            }
+            if !root.view.planning && root.view.plan-error != "": Text {
+                text: root.view.plan-error;
+                wrap: word-wrap;
+                color: Theme.danger;
+            }
+            if !root.view.planning && root.view.plan-count > 0: Text {
+                text: @tr("Files that go into the pack: {}", root.view.plan-count);
+                font-weight: 600;
+                color: Theme.text;
+            }
+            if !root.view.planning && root.view.plan-count > 0: Rectangle {
+                vertical-stretch: 1;
+                min-height: 80px;
+                background: Theme.surface-raised;
+                border-radius: Theme.radius;
+                ListView {
+                    for f in root.view.plan-files: Text {
+                        x: Theme.space-s;
+                        height: 18px * Theme.text-scale;
+                        text: f;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        font-family: root.mono-font;
+                        font-size: Theme.font-small;
+                        color: Theme.text;
+                    }
+                }
+            }
+            if !root.view.planning && root.view.plan-warnings != "": Rectangle {
+                max-height: 120px;
+                border-radius: Theme.radius;
+                background: Theme.warning.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Theme.warning.with-alpha(0.5);
+                clip: true;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    spacing: Theme.space-s;
+                    Image {
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("../icons/warning.svg");
+                        colorize: Theme.warning;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.view.plan-warnings;
+                        wrap: word-wrap;
+                        font-size: Theme.font-small;
+                        color: Theme.text;
+                    }
+                }
+            }
+            if root.view.planning || root.view.plan-count == 0: Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        // 4. Options
+        if root.view.step == 3: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("Where should the pack go?");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            ChoiceCard {
+                title: @tr("Into the game ({} folder)", root.overlay-folder);
+                description: root.view.can-to-game
+                    ? @tr("update/x64/dlcpacks/{}/dlc.rpf in the {} folder; the game's own files stay as they are, and Undo removes the pack again.", root.name, root.overlay-folder)
+                    : @tr("Only when GTA V is open in OpenRAGE.");
+                enabled: root.view.can-to-game;
+                selected: root.view.to-game;
+                clicked => { root.action("game", 0); }
+            }
+            ChoiceCard {
+                title: @tr("Into a folder…");
+                description: root.view.folder != ""
+                    ? @tr("{}/{}/dlc.rpf — click to choose another folder.", root.view.folder, root.name)
+                    : @tr("A standalone {}/dlc.rpf, e.g. to share it or to install it by hand.", root.name);
+                selected: !root.view.to-game && root.view.folder != "";
+                clicked => { root.action("folder", 0); }
+            }
+            CheckBox {
+                text: @tr("Add to dlclist.xml so the game loads it");
+                enabled: root.view.to-game;
+                checked: root.view.add-to-list;
+                toggled => { root.action("list", self.checked ? 1 : 0); }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                alignment: start;
+                Text {
+                    text: @tr("Load order");
+                    vertical-alignment: center;
+                    color: Theme.text;
+                }
+                SpinBox {
+                    width: 110px;
+                    minimum: 1;
+                    maximum: 9999;
+                    value <=> root.order;
+                    accessible-label: @tr("Load order");
+                    edited(v) => { root.action("order", v); }
+                }
+            }
+            Text {
+                text: @tr("Packs load in this order; where two packs change the same file, the one loaded later wins. The game's own packs use 1 to about 60.");
+                wrap: word-wrap;
+                font-size: Theme.font-small;
+                color: Theme.text-muted;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        // 5. Summary
+        if root.view.step == 4: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-m;
+            Text {
+                text: @tr("OpenRAGE creates this pack:");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            GridLayout {
+                spacing-horizontal: Theme.space-l;
+                spacing-vertical: Theme.space-s;
+                Row {
+                    Text {
+                        text: @tr("Name");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.name;
+                        overflow: elide;
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: @tr("Kind");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.kind == 0 ? @tr("Empty skeleton") : root.view.kind == 1 ? @tr("Add-on vehicles") : @tr("Models, textures and maps");
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: @tr("Files");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.kind == 0 ? @tr("Only the manifests (setup2.xml, content.xml)") : @tr("{} file(s) from {}", root.view.plan-count, root.view.source);
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: @tr("Creates");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.target;
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: "dlclist.xml";
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.list-state == 0
+                            ? @tr("Adds dlcpacks:/{}/ (in the {} folder) so the game loads the pack", root.name, root.overlay-folder)
+                            : root.view.list-state == 1
+                                ? @tr("Left as it is: the game loads the pack only once it is listed")
+                                : @tr("Not changed: the pack is saved outside the game");
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: @tr("Load order");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.order;
+                        color: Theme.text;
+                    }
+                }
+            }
+            if root.view.to-game: Text {
+                text: @tr("Undo (or History) removes the pack and its entry in dlclist.xml again in one step.");
+                wrap: word-wrap;
+                font-size: Theme.font-small;
+                color: Theme.text-muted;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        if root.view.error != "": Text {
+            text: root.view.error;
+            wrap: word-wrap;
+            color: Theme.danger;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                enabled: !root.view.running;
+                clicked => { root.action("cancel", 0); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if root.view.running: Spinner {
+                width: 24px;
+                indeterminate: true;
+            }
+            Button {
+                text: @tr("Back");
+                enabled: root.view.can-back && !root.view.running;
+                clicked => { root.action("back", 0); }
+            }
+            if root.view.step != 4: Button {
+                text: @tr("Next");
+                primary: true;
+                enabled: root.view.can-next;
+                clicked => { root.action("next", 0); }
+            }
+            if root.view.step == 4: Button {
+                text: @tr("Create");
+                primary: true;
+                enabled: root.view.can-next && !root.view.running;
+                clicked => { root.action("create", 0); }
+            }
+        }
+    }
+}

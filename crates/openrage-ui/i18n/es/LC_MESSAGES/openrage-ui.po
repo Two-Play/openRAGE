@@ -1768,3 +1768,128 @@ msgstr "Niveles de detalle"
 msgid "Low detail only"
 msgstr "Solo detalles de baja calidad"
 
+msgid "A DLC pack is an archive (dlc.rpf) that the game loads in addition to its own files, the way Rockstar ships its updates. Add-ons in a pack of their own replace nothing and are easy to remove again."
+msgstr "Un paquete DLC es un archivo (dlc.rpf) que el juego carga además de sus propios archivos, igual que Rockstar distribuye sus actualizaciones. Los complementos en un paquete propio no reemplazan nada y se quitan fácilmente."
+
+msgid "A standalone {}/dlc.rpf, e.g. to share it or to install it by hand."
+msgstr "Un {}/dlc.rpf independiente, p. ej. para compartirlo o instalarlo a mano."
+
+msgid "Add to dlclist.xml so the game loads it"
+msgstr "Añadir a dlclist.xml para que el juego lo cargue"
+
+msgid "Add-on vehicles"
+msgstr "Vehículos add-on"
+
+msgid "Adds dlcpacks:/{}/ (in the {} folder) so the game loads the pack"
+msgstr "Añade dlcpacks:/{}/ (en la carpeta {}) para que el juego cargue el paquete"
+
+msgid "Choose the folder with the pack's files. OpenRAGE puts each file where the game's own packs keep it; subfolders are included."
+msgstr "Elige la carpeta con los archivos del paquete. OpenRAGE coloca cada archivo donde lo guardan los paquetes del propio juego; se incluyen las subcarpetas."
+
+msgid "Content"
+msgstr "Contenido"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Creates"
+msgstr "Crea"
+
+msgid "Empty skeleton"
+msgstr "Esqueleto vacío"
+
+msgid "Files that go into the pack: {}"
+msgstr "Archivos que van al paquete: {}"
+
+msgid "Into a folder…"
+msgstr "En una carpeta…"
+
+msgid "Into the game ({} folder)"
+msgstr "En el juego (carpeta {})"
+
+msgid "Left as it is: the game loads the pack only once it is listed"
+msgstr "Se deja igual: el juego solo carga el paquete cuando figura en la lista"
+
+msgid "Load order"
+msgstr "Orden de carga"
+
+msgid "Looking at the files…"
+msgstr "Revisando los archivos…"
+
+msgid "Lowercase letters, digits and _, starting with a letter; at most 32 characters."
+msgstr "Letras minúsculas, dígitos y _, empezando por una letra; como máximo 32 caracteres."
+
+msgid "Models, textures and maps"
+msgstr "Modelos, texturas y mapas"
+
+msgid "Models, textures, collisions and maps (.ydr, .ytd, .ybn, .ymap, .ytyp …), loaded from one archive in the pack."
+msgstr "Modelos, texturas, colisiones y mapas (.ydr, .ytd, .ybn, .ymap, .ytyp …), cargados desde un archivo dentro del paquete."
+
+msgid "New DLC pack"
+msgstr "Nuevo paquete DLC"
+
+msgid "New DLC pack…"
+msgstr "Nuevo paquete DLC…"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "No folder chosen yet"
+msgstr "Aún no se ha elegido una carpeta"
+
+msgid "Not changed: the pack is saved outside the game"
+msgstr "Sin cambios: el paquete se guarda fuera del juego"
+
+msgid "Only the manifests (setup2.xml, content.xml)"
+msgstr "Solo los manifiestos (setup2.xml, content.xml)"
+
+msgid "Only the manifests (setup2.xml, content.xml) and the usual folders; fill the pack afterwards."
+msgstr "Solo los manifiestos (setup2.xml, content.xml) y las carpetas habituales; el paquete se llena después."
+
+msgid "Only when GTA V is open in OpenRAGE."
+msgstr "Solo cuando GTA V está abierto en OpenRAGE."
+
+msgid "OpenRAGE creates this pack:"
+msgstr "OpenRAGE crea este paquete:"
+
+msgid "Pack name"
+msgstr "Nombre del paquete"
+
+msgid "Packs load in this order; where two packs change the same file, the one loaded later wins. The game's own packs use 1 to about 60."
+msgstr "Los paquetes se cargan en este orden; si dos paquetes cambian el mismo archivo, prevalece el que se carga después. Los paquetes del propio juego usan de 1 a unos 60."
+
+msgid "Step {} of {}"
+msgstr "Paso {} de {}"
+
+msgid "Summary"
+msgstr "Resumen"
+
+msgid "The game already has a pack named {}."
+msgstr "El juego ya tiene un paquete llamado {}."
+
+msgid "This is not a valid pack name."
+msgstr "Este no es un nombre de paquete válido."
+
+msgid "Undo (or History) removes the pack and its entry in dlclist.xml again in one step."
+msgstr "Deshacer (o el historial) quita de nuevo el paquete y su entrada en dlclist.xml en un solo paso."
+
+msgid "What goes into the pack?"
+msgstr "¿Qué va en el paquete?"
+
+msgid "Where should the pack go?"
+msgstr "¿Dónde se guarda el paquete?"
+
+msgid "e.g. my_cars"
+msgstr "p. ej. my_cars"
+
+msgid "update/x64/dlcpacks/{}/dlc.rpf in the {} folder; the game's own files stay as they are, and Undo removes the pack again."
+msgstr "update/x64/dlcpacks/{}/dlc.rpf en la carpeta {}; los archivos del juego no cambian y Deshacer quita el paquete de nuevo."
+
+msgid "vehicles.meta, carcols.meta, handling.meta and the like, with the models and textures (.yft, .ytd)."
+msgstr "vehicles.meta, carcols.meta, handling.meta y similares, con los modelos y texturas (.yft, .ytd)."
+
+msgid "{} file(s) from {}"
+msgstr "{} archivo(s) de {}"
+
+msgid "{}/{}/dlc.rpf — click to choose another folder."
+msgstr "{}/{}/dlc.rpf: haz clic para elegir otra carpeta."

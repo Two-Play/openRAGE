@@ -722,6 +722,12 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_archive_pack_folder(move || with_ui(&w, new_archive_ui::archive_pack_folder));
     let w = ui.as_weak();
+    ui.on_dlc_pack_new(move || with_ui(&w, dlc_pack_ui::open));
+    let w = ui.as_weak();
+    ui.on_dlc_pack_name_edited(move |text| with_ui(&w, |ui| dlc_pack_ui::name_edited(ui, &text)));
+    let w = ui.as_weak();
+    ui.on_dlc_pack_action(move |what, value| with_ui(&w, |ui| dlc_pack_ui::action(ui, &what, value)));
+    let w = ui.as_weak();
     ui.on_prompt_accepted(move |text| with_ui(&w, |ui| prompt_accepted(ui, text.trim())));
     let w = ui.as_weak();
     ui.on_undo(move || with_ui(&w, start_undo));

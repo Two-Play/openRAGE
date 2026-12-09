@@ -16,6 +16,7 @@ mod browser;
 mod callbacks;
 mod container_window;
 mod debug;
+mod dlc_pack_ui;
 mod docs;
 mod drop_ui;
 mod duplicate_ui;

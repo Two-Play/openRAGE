@@ -33,6 +33,14 @@ msgstr ""
 msgid "1 texture"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:190
+msgid "A DLC pack is an archive (dlc.rpf) that the game loads in addition to its own files, the way Rockstar ships its updates. Add-ons in a pack of their own replace nothing and are easy to remove again."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:385
+msgid "A standalone {}/dlc.rpf, e.g. to share it or to install it by hand."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:3751
 msgid "AGPL-3.0 text (rage-tfit2)"
 msgstr ""
@@ -85,8 +93,16 @@ msgstr ""
 msgid "Add this place"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:390
+msgid "Add to dlclist.xml so the game loads it"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:260 crates/openrage-ui/ui/windows/main.slint:669 crates/openrage-ui/ui/windows/main.slint:3569
 msgid "Add to favourites"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:251 crates/openrage-ui/ui/windows/dlc_pack.slint:452
+msgid "Add-on vehicles"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:331
@@ -99,6 +115,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3670
 msgid "Address · search · filter"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:485
+msgid "Adds dlcpacks:/{}/ (in the {} folder) so the game loads the pack"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2440
@@ -277,6 +297,10 @@ msgstr ""
 msgid "Choose the folder of your game. OpenRAGE reads the archive keys from your own copy; no keys or game files are included. GTA VI RPF9 archives open read-only in recovery view, without original names or encrypted files."
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:272
+msgid "Choose the folder with the pack's files. OpenRAGE puts each file where the game's own packs keep it; subfolders are included."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/search.slint:200
 msgid "Clear filters"
 msgstr ""
@@ -323,6 +347,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:459
 msgid "Contains files — double-click to open"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:171
+msgid "Content"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/editor.slint:193
@@ -379,6 +407,14 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3506
 msgid "Copying needs edit mode."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:547
+msgid "Create"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:469
+msgid "Creates"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3765
@@ -545,6 +581,10 @@ msgstr ""
 msgid "Editing"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:245 crates/openrage-ui/ui/windows/dlc_pack.slint:452
+msgid "Empty skeleton"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/asi.slint:138 crates/openrage-ui/ui/windows/settings.slint:581
 msgid "Enable {}"
 msgstr ""
@@ -699,6 +739,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2537 crates/openrage-ui/ui/windows/settings.slint:252
 msgid "Files"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:311
+msgid "Files that go into the pack: {}"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3795
@@ -981,8 +1025,76 @@ msgstr ""
 msgid "Install package (.oiv)…"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:382
+msgid "Into a folder…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:373
+msgid "Into the game ({} folder)"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:487
+msgid "Left as it is: the game loads the pack only once it is listed"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:399 crates/openrage-ui/ui/windows/dlc_pack.slint:408 crates/openrage-ui/ui/windows/dlc_pack.slint:495
+msgid "Load order"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:300
+msgid "Looking at the files…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:214
+msgid "Lowercase letters, digits and _, starting with a letter; at most 32 characters."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:257 crates/openrage-ui/ui/windows/dlc_pack.slint:452
+msgid "Models, textures and maps"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:258
+msgid "Models, textures, collisions and maps (.ydr, .ytd, .ybn, .ymap, .ytyp …), loaded from one archive in the pack."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:152
+msgid "New DLC pack"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:1406
+msgid "New DLC pack…"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:1391
 msgid "New archive…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:541
+msgid "Next"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:286
+msgid "No folder chosen yet"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:488
+msgid "Not changed: the pack is saved outside the game"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:462
+msgid "Only the manifests (setup2.xml, content.xml)"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:246
+msgid "Only the manifests (setup2.xml, content.xml) and the usual folders; fill the pack afterwards."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:376
+msgid "Only when GTA V is open in OpenRAGE."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:428
+msgid "OpenRAGE creates this pack:"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1397
@@ -1497,6 +1609,14 @@ msgstr ""
 msgid "Own color, e.g. #c2410c"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:197 crates/openrage-ui/ui/windows/dlc_pack.slint:203
+msgid "Pack name"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:413
+msgid "Packs load in this order; where two packs change the same file, the one loaded later wins. The game's own packs use 1 to about 60."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:2409
 msgid "Particle textures"
 msgstr ""
@@ -1981,6 +2101,10 @@ msgstr ""
 msgid "Start playing when the file is opened"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:153
+msgid "Step {} of {}"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:2969 crates/openrage-ui/ui/windows/player.slint:218 crates/openrage-ui/ui/windows/sound.slint:308
 msgid "Stop"
 msgstr ""
@@ -1991,6 +2115,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/xml.slint:263
 msgid "Structure"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:179
+msgid "Summary"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1438 crates/openrage-ui/ui/windows/settings.slint:353
@@ -2057,6 +2185,10 @@ msgstr ""
 msgid "The folder it is in, “/” between nested folders"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:225
+msgid "The game already has a pack named {}."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:3656
 msgid "The place of this favourite is not there any more: {}. It may have been renamed, moved or deleted, or a mod that added it was removed."
 msgstr ""
@@ -2079,6 +2211,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2721
 msgid "This folder is empty"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:220
+msgid "This is not a valid pack name."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:678
@@ -2111,6 +2247,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1464 crates/openrage-ui/ui/windows/main.slint:2030
 msgid "Undo"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:505
+msgid "Undo (or History) removes the pack and its entry in dlclist.xml again in one step."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/history.slint:208 crates/openrage-ui/ui/windows/main.slint:2371
@@ -2213,8 +2353,16 @@ msgstr ""
 msgid "Volume"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:240
+msgid "What goes into the pack?"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:2210
 msgid "What's new…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:368
+msgid "Where should the pack go?"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/launcher.slint:54
@@ -2249,6 +2397,10 @@ msgstr ""
 msgid "default"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:204
+msgid "e.g. my_cars"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/search.slint:185
 msgid "from, e.g. 10kb"
 msgstr ""
@@ -2281,6 +2433,14 @@ msgstr ""
 msgid "to, e.g. 2mb"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:375
+msgid "update/x64/dlcpacks/{}/dlc.rpf in the {} folder; the game's own files stay as they are, and Undo removes the pack again."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:252
+msgid "vehicles.meta, carcols.meta, handling.meta and the like, with the models and textures (.yft, .ytd)."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/search.slint:150
 msgid "x64e.rpf, levels/gta5, -mods"
 msgstr ""
@@ -2299,6 +2459,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/favourites.slint:138
 msgid "{} favourites"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:462
+msgid "{} file(s) from {}"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/history.slint:227
@@ -2339,6 +2503,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/favourites.slint:86
 msgid "{}, not found: {}"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/dlc_pack.slint:384
+msgid "{}/{}/dlc.rpf — click to choose another folder."
 msgstr ""
 
 #: crates/openrage-ui/ui/widgets.slint:446

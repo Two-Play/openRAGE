@@ -5,6 +5,7 @@ import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, Ta
 import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
 import { Arrow, AxisGizmo, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, ModelControls, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+import { DlcPackDialog, DlcPackView } from "dlc_pack.slint";
 
 export struct TreeRow {
     name: string,
@@ -1042,6 +1043,14 @@ export component AppWindow inherits Window {
     // File → New archive… and Pack folder into archive….
     callback archive-new();
     callback archive-pack-folder();
+    // File → New DLC pack…: the wizard (see dlc_pack.slint), its name field and load order.
+    callback dlc-pack-new();
+    in-out property <bool> dlc-pack-visible;
+    in property <DlcPackView> dlc-pack-view;
+    in-out property <string> dlc-pack-name;
+    in-out property <int> dlc-pack-order: 30;
+    callback dlc-pack-name-edited(string);
+    callback dlc-pack-action(string, int);
     callback archive-delete();
     callback files-dropped(data-transfer);
     // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
@@ -1392,6 +1401,12 @@ export component AppWindow inherits Window {
                 icon: @image-url("../icons/menu/archive.svg");
                 enabled: !root.busy;
                 activated => { root.archive-new(); }
+            }
+            MenuItem {
+                title: @tr("New DLC pack…");
+                icon: @image-url("../icons/menu/package.svg");
+                enabled: !root.busy;
+                activated => { root.dlc-pack-new(); }
             }
             MenuItem {
                 title: @tr("Pack folder into archive…");
@@ -3895,6 +3910,19 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    // File → New DLC pack…
+    if root.dlc-pack-visible: DlcPackDialog {
+        width: root.width;
+        height: root.height;
+        view: root.dlc-pack-view;
+        name <=> root.dlc-pack-name;
+        order <=> root.dlc-pack-order;
+        overlay-folder: root.overlay-folder;
+        mono-font: root.mono-font;
+        name-edited(text) => { root.dlc-pack-name-edited(text); }
+        action(what, value) => { root.dlc-pack-action(what, value); }
     }
 
     // Edit mode warning

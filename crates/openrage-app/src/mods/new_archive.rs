@@ -113,16 +113,30 @@ pub fn create(
         Some(dir) => pack(dir)?,
         None => (ArchiveWriter::new(), 0, 0),
     };
-    let (path, mods) = match &placement {
+    let path = target_path(game_dir, &placement, overwrite)?;
+    if let Some(src) = source {
+        let src = absolute(src)?;
+        if path.starts_with(&src) {
+            bail!("{} would be written into the folder that is packed", path.display());
+        }
+    }
+    let journal = game_dir.and_then(rage_mods::mods_dir).map(|m| Journal::new(&m));
+    let bytes = write_placed(&path, &placement, &writer, journal.as_ref(), description)?;
+    Ok(Created { path, placement, files, folders, bytes })
+}
+
+/// The file an archive placed at `placement` is written to, after checking it may be.
+pub(crate) fn target_path(game_dir: Option<&Path>, placement: &Placement, overwrite: bool) -> Result<PathBuf> {
+    match placement {
         Placement::Mods(rel) => {
-            let game_dir = game_dir.expect("a mods placement has a game");
+            let game_dir = game_dir.context("a mods placement needs a game")?;
             let mods = mods_dir_or_create(game_dir)?;
             let safe = vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid path"))?;
             let path = mods.join(safe);
             if path.exists() {
                 bail!("{} already exists", path.display());
             }
-            (path, Some(mods))
+            Ok(path)
         }
         Placement::File(path) => {
             if path.is_dir() {
@@ -131,23 +145,30 @@ pub fn create(
             if path.exists() && !overwrite {
                 bail!("{} already exists", path.display());
             }
-            (path.clone(), None)
-        }
-    };
-    if let Some(src) = source {
-        let src = absolute(src)?;
-        if path.starts_with(&src) {
-            bail!("{} would be written into the folder that is packed", path.display());
+            Ok(path.clone())
         }
     }
-    let bytes = write_atomically(&path, &writer)?;
-    if let (Placement::Mods(rel), Some(mods)) = (&placement, &mods)
-        && let Err(e) = Journal::new(mods).record_created(rel, description)
-    {
-        let _ = fs::remove_file(&path);
-        return Err(e);
+}
+
+/// Writes the archive to `path` and, in the mods folder, records it in `journal`
+/// (which must be the mods folder's). Returns its length.
+pub(crate) fn write_placed(
+    path: &Path,
+    placement: &Placement,
+    writer: &ArchiveWriter,
+    journal: Option<&Journal>,
+    description: &str,
+) -> Result<u64> {
+    let bytes = write_atomically(path, writer)?;
+    if let Placement::Mods(rel) = placement {
+        let recorded =
+            journal.context("no journal for the mods folder").and_then(|j| j.record_created(rel, description));
+        if let Err(e) = recorded {
+            let _ = fs::remove_file(path);
+            return Err(e);
+        }
     }
-    Ok(Created { path, placement, files, folders, bytes })
+    Ok(bytes)
 }
 
 /// The archive's entries for the contents of `dir`; also the number of files and folders.
@@ -223,7 +244,7 @@ fn write_atomically(path: &Path, writer: &ArchiveWriter) -> Result<u64> {
 }
 
 /// `path` made absolute, with the existing part of it resolved (links, `..`).
-fn absolute(path: &Path) -> Result<PathBuf> {
+pub(crate) fn absolute(path: &Path) -> Result<PathBuf> {
     let path = std::path::absolute(path)?;
     let mut existing = path.as_path();
     let mut rest = Vec::new();
