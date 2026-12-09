@@ -116,15 +116,9 @@ fn oiv_export(
 ) -> Result<()> {
     use openrage_app::oiv::export;
     let started = Instant::now();
-    let mut changes =
+    let changes =
         export::mod_changes(game_dir, keys.clone(), &mut |i, n, p| eprintln!("  [{}/{n}] comparing {p}", i + 1))?;
-    let starts = |v: &str, p: &str| v.to_ascii_lowercase().starts_with(&p.replace('\\', "/").to_ascii_lowercase());
-    if !only.is_empty() {
-        changes.retain(|c| only.iter().any(|p| starts(&c.vpath, p)));
-    }
-    if changes.is_empty() {
-        bail!("there are no changes in the mods folder{}", if only.is_empty() { "" } else { " under the paths given" });
-    }
+    let changes = select_changes(changes, only)?;
     for c in &changes {
         let slash = if c.is_dir { "/" } else { "" };
         outln!("{:<15} {:>8}  {}{slash}", c.kind.label(), human(c.size), c.vpath);
@@ -146,6 +140,18 @@ fn oiv_export(
         started.elapsed().as_secs_f32()
     );
     Ok(())
+}
+
+/// The changes under one of the paths `only` (all without any); fails if none are left.
+fn select_changes(mut changes: Vec<rage_mods::Change>, only: &[String]) -> Result<Vec<rage_mods::Change>> {
+    let starts = |v: &str, p: &str| v.to_ascii_lowercase().starts_with(&p.replace('\\', "/").to_ascii_lowercase());
+    if !only.is_empty() {
+        changes.retain(|c| only.iter().any(|p| starts(&c.vpath, p)));
+    }
+    if changes.is_empty() {
+        bail!("there are no changes in the mods folder{}", if only.is_empty() { "" } else { " under the paths given" });
+    }
+    Ok(changes)
 }
 
 pub(crate) fn cmd_oiv_pack(game_dir: Option<&Path>, dir: &Path, out: Option<&Path>, args: &PackageArgs) -> Result<()> {

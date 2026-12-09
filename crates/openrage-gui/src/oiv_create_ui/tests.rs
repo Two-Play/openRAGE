@@ -1,6 +1,7 @@
 use super::*;
 use crate::util::test_support::*;
-use rage_mods::ChangeKind;
+use openrage_app::oiv::PackageBuilder;
+use rage_mods::{Change, ChangeKind};
 use slint::Model as _;
 
 fn change(vpath: &str, kind: ChangeKind, size: u64) -> Change {

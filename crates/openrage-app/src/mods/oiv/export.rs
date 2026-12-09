@@ -47,22 +47,41 @@ pub fn add_changes(
     let mods = rage_mods::mods_dir(game_dir).context("the game has no mods folder")?;
     let mut warnings = Vec::new();
     for change in changes {
-        match change.kind {
-            ChangeKind::IdenticalCopy => {}
-            ChangeKind::Removed => builder.delete(&change.vpath)?,
-            ChangeKind::Modified if change.vpath.eq_ignore_ascii_case(DLCLIST) => {
-                add_list_change(builder, game_dir, &mods, keys.clone(), &mut warnings)?
-            }
-            ChangeKind::NewFile if is_archive(&change.vpath) => {
-                // A new archive is created by the package, so it goes into the mods folder.
-                builder.create_archive(&change.vpath)?;
-                add_from(builder, &mods, &change.vpath, keys.clone())?
-            }
-            ChangeKind::NewFile | ChangeKind::ReplacedFile => add_whole_file(builder, &mods, &change.vpath)?,
-            ChangeKind::Added | ChangeKind::Modified => add_from(builder, &mods, &change.vpath, keys.clone())?,
-        }
+        add_change(builder, game_dir, &mods, keys.clone(), change, &mut warnings)?;
     }
     Ok(warnings)
+}
+
+/// Puts one change into the package.
+fn add_change(
+    builder: &mut PackageBuilder,
+    game_dir: &Path,
+    mods: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    change: &Change,
+    warnings: &mut Vec<String>,
+) -> Result<()> {
+    let vpath = change.vpath.as_str();
+    match change.kind {
+        ChangeKind::IdenticalCopy => Ok(()),
+        ChangeKind::Removed => builder.delete(vpath),
+        ChangeKind::Modified if vpath.eq_ignore_ascii_case(DLCLIST) => {
+            add_list_change(builder, game_dir, mods, keys, warnings)
+        }
+        ChangeKind::NewFile => add_new_file(builder, mods, vpath, keys),
+        ChangeKind::ReplacedFile => add_whole_file(builder, mods, vpath),
+        ChangeKind::Added | ChangeKind::Modified => add_from(builder, mods, vpath, keys),
+    }
+}
+
+/// A new file of the mods folder; a new archive is created by the package,
+/// so it goes into the mods folder.
+fn add_new_file(builder: &mut PackageBuilder, mods: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    if !is_archive(vpath) {
+        return add_whole_file(builder, mods, vpath);
+    }
+    builder.create_archive(vpath)?;
+    add_from(builder, mods, vpath, keys)
 }
 
 fn is_archive(vpath: &str) -> bool {
@@ -163,24 +182,31 @@ fn walk(builder: &mut PackageBuilder, dir: &Path, prefix: &str, game_dir: Option
     items.sort_by_key(|e| e.file_name());
     let mut count = 0;
     for item in items {
-        let path = item.path();
-        let name = item.file_name();
-        let name = name.to_str().with_context(|| format!("{}: the name is not valid UTF-8", path.display()))?;
-        if SKIPPED.contains(&name.to_ascii_lowercase().as_str()) {
-            continue;
-        }
-        let rel = if prefix.is_empty() { name.to_owned() } else { format!("{prefix}/{name}") };
-        if !path.is_dir() {
-            builder.add_file(&rel, &path)?;
-            count += 1;
-            continue;
-        }
-        if name.to_ascii_lowercase().ends_with(".rpf") && !archive_in_game(game_dir, &rel) {
-            builder.create_archive(&rel)?;
-        }
-        count += walk(builder, &path, &rel, game_dir)?;
+        count += walk_item(builder, &item.path(), prefix, game_dir)?;
     }
     Ok(count)
+}
+
+/// Puts one item of a folder into the package; returns the number of files.
+fn walk_item(builder: &mut PackageBuilder, path: &Path, prefix: &str, game_dir: Option<&Path>) -> Result<usize> {
+    let name = path.file_name().and_then(|n| n.to_str());
+    let name = name.with_context(|| format!("{}: the name is not valid UTF-8", path.display()))?;
+    if SKIPPED.contains(&name.to_ascii_lowercase().as_str()) {
+        return Ok(0);
+    }
+    let rel = join(prefix, name);
+    if !path.is_dir() {
+        builder.add_file(&rel, path)?;
+        return Ok(1);
+    }
+    if is_archive(name) && !archive_in_game(game_dir, &rel) {
+        builder.create_archive(&rel)?;
+    }
+    walk(builder, path, &rel, game_dir)
+}
+
+fn join(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() { name.to_owned() } else { format!("{prefix}/{name}") }
 }
 
 /// Whether the game has the archive at `rel`; `false` without a game.

@@ -1,5 +1,6 @@
 use super::*;
 use crate::util::test_support::*;
+use openrage_app::dlc_pack::Plan;
 use slint::Model as _;
 
 /// A wizard for the GTA V test game, named `name`.

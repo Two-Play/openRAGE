@@ -264,15 +264,12 @@ impl PackageBuilder {
         let assembly = self.assembly()?;
         let mut zip = zip::ZipWriter::new(out);
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        zip.start_file("assembly.xml", opts)?;
-        zip.write_all(assembly.as_bytes())?;
+        zip_file(&mut zip, "assembly.xml".to_owned(), assembly.as_bytes(), opts)?;
         if let Some(icon) = &self.info.icon {
-            zip.start_file("icon.png", opts)?;
-            zip.write_all(icon)?;
+            zip_file(&mut zip, "icon.png".to_owned(), icon, opts)?;
         }
         for (name, data) in &self.files {
-            zip.start_file(format!("content/{name}"), opts)?;
-            zip.write_all(data)?;
+            zip_file(&mut zip, format!("content/{name}"), data, opts)?;
         }
         zip.finish()?;
         Ok(())
@@ -296,6 +293,18 @@ impl PackageBuilder {
         }
         written
     }
+}
+
+/// One file of the ZIP.
+fn zip_file<W: Write + Seek>(
+    zip: &mut zip::ZipWriter<W>,
+    name: String,
+    data: &[u8],
+    opts: zip::write::SimpleFileOptions,
+) -> Result<()> {
+    zip.start_file(name, opts)?;
+    zip.write_all(data)?;
+    Ok(())
 }
 
 fn write_items(out: &mut String, items: &[Item], depth: usize) {

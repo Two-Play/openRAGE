@@ -32,6 +32,10 @@ use crate::mods::new_archive::{self, Placement};
 use crate::mods::oiv::build::{PackageBuilder, PackageInfo};
 use crate::mods::oiv::package::Append;
 
+mod plan;
+
+pub use self::plan::{Plan, plan};
+
 /// Where the game keeps DLC packs, relative to the game folder.
 pub const DLCPACKS: &str = "update/x64/dlcpacks";
 /// The archive holding the list of packs the game loads.
@@ -43,10 +47,6 @@ pub const DLCLIST_PATH: &str = "common/data/dlclist.xml";
 pub const DEFAULT_ORDER: u32 = 30;
 /// Longest pack name.
 const MAX_NAME: usize = 32;
-
-/// Stream files: they go into the pack's stream archive.
-const STREAM_EXTENSIONS: [&str; 16] =
-    ["ydr", "ydd", "yft", "ytd", "ybn", "ymap", "ytyp", "ycd", "ynv", "ynd", "ypt", "yed", "ywr", "yvr", "ymf", "ymt"];
 
 /// What a pack is for; decides where files go and what the manifest lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -148,125 +148,6 @@ impl DataFile {
         let path = self.path.strip_prefix("x64/").map_or_else(|| self.path.clone(), |p| format!("%PLATFORM%/{p}"));
         format!("{device}:/{path}")
     }
-}
-
-/// Where each file of the source goes, before anything is written.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Plan {
-    /// Source file → path inside `dlc.rpf` (a path inside the stream archive
-    /// starts with that archive's path).
-    pub files: Vec<(PathBuf, String)>,
-    /// What `content.xml` lists, in order.
-    pub data_files: Vec<DataFile>,
-    /// Files that are not put into the pack, and other hints.
-    pub warnings: Vec<String>,
-}
-
-impl Plan {
-    /// The number of files that go into the pack.
-    pub fn file_count(&self) -> usize {
-        self.files.len()
-    }
-}
-
-/// Vehicle metadata: file name, path in the pack, file type.
-const VEHICLE_META: [(&str, &str, &str); 6] = [
-    ("vehicles.meta", "common/data/levels/gta5/vehicles.meta", "VEHICLE_METADATA_FILE"),
-    ("carcols.meta", "common/data/carcols.meta", "CARCOLS_FILE"),
-    ("carvariations.meta", "common/data/carvariations.meta", "VEHICLE_VARIATION_FILE"),
-    ("handling.meta", "common/data/handling.meta", "HANDLING_FILE"),
-    ("vehiclelayouts.meta", "common/data/ai/vehiclelayouts.meta", "VEHICLE_LAYOUTS_FILE"),
-    ("dlctext.meta", "common/data/dlctext.meta", "TEXTFILE_METAFILE"),
-];
-
-/// The archive inside the pack that holds the stream files.
-fn stream_archive(spec: &Spec) -> String {
-    match spec.kind {
-        Kind::Vehicles => format!("x64/levels/gta5/vehicles/{}.rpf", spec.name),
-        _ => format!("x64/levels/gta5/{0}/{0}.rpf", spec.name),
-    }
-}
-
-/// Sorts the files of the source folder (see [`Kind`]).
-pub fn plan(spec: &Spec) -> Result<Plan> {
-    check_name(&spec.name)?;
-    let mut plan = Plan::default();
-    let Some(source) = &spec.source else {
-        if spec.kind.needs_source() {
-            bail!("a {} pack needs a folder with its files", spec.kind.id());
-        }
-        return Ok(plan);
-    };
-    if spec.kind == Kind::Empty {
-        bail!("an empty pack takes no folder");
-    }
-    let mut found = Vec::new();
-    collect_files(source, source, &mut found)?;
-    found.sort();
-    let stream = stream_archive(spec);
-    let mut stream_used = false;
-    let mut seen_names = std::collections::HashMap::<String, PathBuf>::new();
-    let mut has_ytyp = false;
-    let mut has_manifest = false;
-    for (path, rel) in found {
-        let name = rel.rsplit('/').next().unwrap_or(&rel).to_owned();
-        let lower = name.to_ascii_lowercase();
-        let ext = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
-        let meta = (spec.kind == Kind::Vehicles).then(|| VEHICLE_META.iter().find(|(n, ..)| *n == lower)).flatten();
-        let inner = if let Some((_, inner, file_type)) = meta {
-            plan.data_files.push(DataFile { path: (*inner).to_owned(), file_type });
-            (*inner).to_owned()
-        } else if STREAM_EXTENSIONS.contains(&ext) {
-            stream_used = true;
-            has_ytyp |= ext == "ytyp";
-            has_manifest |= lower == "_manifest.ymf";
-            format!("{stream}/{name}")
-        } else {
-            plan.warnings.push(format!(
-                "{rel} is left out: OpenRAGE does not know where it belongs in a {} pack",
-                spec.kind.id()
-            ));
-            continue;
-        };
-        if let Some(first) = seen_names.insert(inner.to_ascii_lowercase(), path.clone()) {
-            bail!("{} and {} would both become {inner}", first.display(), path.display());
-        }
-        plan.files.push((path, inner));
-    }
-    if stream_used {
-        plan.data_files.push(DataFile { path: stream, file_type: "RPF_FILE" });
-    }
-    if has_ytyp && !has_manifest {
-        plan.warnings
-            .push("there are .ytyp files but no _manifest.ymf; map objects may not load without one".to_owned());
-    }
-    if spec.kind == Kind::Vehicles {
-        for (name, ..) in VEHICLE_META.iter().take(2) {
-            if !plan.data_files.iter().any(|d| d.path.ends_with(name)) {
-                plan.warnings.push(format!("there is no {name}; add-on vehicles need one"));
-            }
-        }
-    }
-    if plan.files.is_empty() {
-        bail!("{} has no files that go into a {} pack", source.display(), spec.kind.id());
-    }
-    Ok(plan)
-}
-
-/// All files below `dir` with their path relative to `root` (with `/`).
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, String)>) -> Result<()> {
-    for item in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
-        let item = item?;
-        let path = item.path();
-        if item.file_type()?.is_dir() {
-            collect_files(root, &path, out)?;
-        } else if path.is_file() {
-            let rel = path.strip_prefix(root).expect("below the root");
-            let rel = rel.to_str().with_context(|| format!("{}: the name is not valid UTF-8", path.display()))?;
-            out.push((path.clone(), rel.replace('\\', "/")));
-        }
-    }
-    Ok(())
 }
 
 /// `setup2.xml` of the pack.
@@ -461,69 +342,107 @@ pub fn create(
     let plan = plan(spec)?;
     let writer = build(spec, &plan)?;
     match dest {
-        Destination::Package { path, info } => {
-            let builder = package(spec, &plan, info.clone())?;
-            let bytes = builder.write(path)?;
-            Ok(CreatedPack {
-                path: path.clone(),
-                listed: spec.add_to_list,
-                files: plan.file_count(),
-                bytes,
-                warnings: plan.warnings,
-            })
-        }
-        Destination::Folder(folder) => {
-            let path = new_archive::absolute(&folder.join(&spec.name).join("dlc.rpf"))?;
-            if let Some(game) = game_dir
-                && path.starts_with(new_archive::absolute(game)?)
-            {
-                bail!("{} is in the game folder; choose the game as the destination instead", path.display());
-            }
-            let placement = Placement::File(path.clone());
-            let path = new_archive::target_path(None, &placement, false)?;
-            let bytes = new_archive::write_placed(&path, &placement, &writer, None, "")?;
-            Ok(CreatedPack { path, listed: false, files: plan.file_count(), bytes, warnings: plan.warnings })
-        }
-        Destination::Game => {
-            let game_dir = game_dir.context("no game folder to put the pack into")?;
-            if Game::of(game_dir) != Game::Gta5 {
-                bail!("DLC packs can only be created for GTA V so far");
-            }
-            if exists_in_game(game_dir, &spec.name) {
-                bail!("the game already has a pack named {}", spec.name);
-            }
-            // Read the list first: a pack that cannot be listed is not written.
-            let list = if spec.add_to_list { Some(read_list(game_dir, keys.clone())?) } else { None };
-            let placement = Placement::Mods(format!("{DLCPACKS}/{}/dlc.rpf", spec.name));
-            let path = new_archive::target_path(Some(game_dir), &placement, false)?;
-            let mods = rage_mods::mods_dir(game_dir).context("no mods folder")?;
-            let step = Journal::new(&mods).step_name(&format!("New DLC pack {}", spec.name));
-            let journal = Journal::new(&mods).one_step(&step);
-            let description = format!("Created DLC pack {}", spec.name);
-            let bytes = new_archive::write_placed(&path, &placement, &writer, Some(&journal), &description)?;
-            let mut listed = false;
-            if let Some(list) = list
-                && let Some(new_list) = add_to_list(&list, &spec.name)?
-            {
-                let ops = [(DLCLIST_PATH.to_owned(), Op::Set(new_list.into_bytes()))];
-                let applied = install::apply_in(
-                    game_dir,
-                    keys,
-                    DLCLIST_ARCHIVE,
-                    &ops,
-                    &format!("Added {} to dlclist.xml", spec.name),
-                    &journal,
-                );
-                if let Err(e) = applied {
-                    // Leave nothing half done: the pack without its entry is taken back.
-                    let _ = journal.undo_last();
-                    return Err(e.context("adding the pack to dlclist.xml"));
-                }
-                listed = true;
-            }
-            Ok(CreatedPack { path, listed, files: plan.file_count(), bytes, warnings: plan.warnings })
-        }
+        Destination::Package { path, info } => create_package(spec, plan, path, info),
+        Destination::Folder(folder) => create_in_folder(game_dir, spec, plan, &writer, folder),
+        Destination::Game => create_in_game(game_dir, keys, spec, plan, &writer),
     }
+}
+
+/// [`Destination::Package`].
+fn create_package(spec: &Spec, plan: Plan, path: &Path, info: &PackageInfo) -> Result<CreatedPack> {
+    let builder = package(spec, &plan, info.clone())?;
+    let bytes = builder.write(path)?;
+    Ok(CreatedPack {
+        path: path.to_owned(),
+        listed: spec.add_to_list,
+        files: plan.file_count(),
+        bytes,
+        warnings: plan.warnings,
+    })
+}
+
+/// [`Destination::Folder`].
+fn create_in_folder(
+    game_dir: Option<&Path>,
+    spec: &Spec,
+    plan: Plan,
+    writer: &ArchiveWriter,
+    folder: &Path,
+) -> Result<CreatedPack> {
+    let path = new_archive::absolute(&folder.join(&spec.name).join("dlc.rpf"))?;
+    if let Some(game) = game_dir
+        && path.starts_with(new_archive::absolute(game)?)
+    {
+        bail!("{} is in the game folder; choose the game as the destination instead", path.display());
+    }
+    let placement = Placement::File(path.clone());
+    let path = new_archive::target_path(None, &placement, false)?;
+    let bytes = new_archive::write_placed(&path, &placement, writer, None, "")?;
+    Ok(CreatedPack { path, listed: false, files: plan.file_count(), bytes, warnings: plan.warnings })
+}
+
+/// [`Destination::Game`].
+fn create_in_game(
+    game_dir: Option<&Path>,
+    keys: Option<Arc<GtaVKeys>>,
+    spec: &Spec,
+    plan: Plan,
+    writer: &ArchiveWriter,
+) -> Result<CreatedPack> {
+    let game_dir = game_dir.context("no game folder to put the pack into")?;
+    check_game(game_dir, &spec.name)?;
+    // Read the list first: a pack that cannot be listed is not written.
+    let list = spec.add_to_list.then(|| read_list(game_dir, keys.clone())).transpose()?;
+    let (path, bytes, journal) = write_to_game(game_dir, spec, writer)?;
+    let listed = list_in_game(game_dir, keys, &spec.name, list.as_deref(), &journal)?;
+    Ok(CreatedPack { path, listed, files: plan.file_count(), bytes, warnings: plan.warnings })
+}
+
+/// Whether a pack named `name` can go into the game.
+fn check_game(game_dir: &Path, name: &str) -> Result<()> {
+    if Game::of(game_dir) != Game::Gta5 {
+        bail!("DLC packs can only be created for GTA V so far");
+    }
+    if exists_in_game(game_dir, name) {
+        bail!("the game already has a pack named {name}");
+    }
+    Ok(())
+}
+
+/// Writes `dlc.rpf` into the mods folder as a new step of the journal;
+/// returns its path, its size and the journal of that step.
+fn write_to_game(game_dir: &Path, spec: &Spec, writer: &ArchiveWriter) -> Result<(PathBuf, u64, Journal)> {
+    let placement = Placement::Mods(format!("{DLCPACKS}/{}/dlc.rpf", spec.name));
+    let path = new_archive::target_path(Some(game_dir), &placement, false)?;
+    let mods = rage_mods::mods_dir(game_dir).context("no mods folder")?;
+    let step = Journal::new(&mods).step_name(&format!("New DLC pack {}", spec.name));
+    let journal = Journal::new(&mods).one_step(&step);
+    let description = format!("Created DLC pack {}", spec.name);
+    let bytes = new_archive::write_placed(&path, &placement, writer, Some(&journal), &description)?;
+    Ok((path, bytes, journal))
+}
+
+/// Adds the pack `name` to the mods folder's `dlclist.xml` (`list`, if it is
+/// to be listed) in the step of `journal`; on failure that step is undone.
+/// Returns whether the list was changed.
+fn list_in_game(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    name: &str,
+    list: Option<&str>,
+    journal: &Journal,
+) -> Result<bool> {
+    let Some(list) = list else { return Ok(false) };
+    let Some(new_list) = add_to_list(list, name)? else { return Ok(false) };
+    let ops = [(DLCLIST_PATH.to_owned(), Op::Set(new_list.into_bytes()))];
+    let applied =
+        install::apply_in(game_dir, keys, DLCLIST_ARCHIVE, &ops, &format!("Added {name} to dlclist.xml"), journal);
+    if let Err(e) = applied {
+        // Leave nothing half done: the pack without its entry is taken back.
+        let _ = journal.undo_last();
+        return Err(e.context("adding the pack to dlclist.xml"));
+    }
+    Ok(true)
 }
 
 /// An OpenIV package that installs the pack (as an archive it creates, so
