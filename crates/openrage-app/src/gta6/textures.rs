@@ -186,7 +186,7 @@ pub fn bind_terrain(game_dir: &Path, file: &str, drawables: &mut [(String, Drawa
 }
 
 /// Archives nest at most this deep.
-const MAX_DEPTH: usize = 8;
+const MAX_DEPTH: usize = 5;
 
 /// Every alias table of the game: the entries with the tables' name hash, in
 /// all archives, in the order of the files.
@@ -194,7 +194,13 @@ pub fn read_aliases(game_dir: &Path) -> AliasTables {
     let mut files = Vec::new();
     crate::detect::collect_archives(game_dir, &["rpf"], &mut files);
     let mut tables = AliasTables::default();
-    for file in files.iter().filter(|f| Rpf9::file_is_rpf9(f)) {
+    // The tables are in the texture archive and in the packs; reading every nested archive takes minutes.
+    let holds_tables = |f: &&PathBuf| {
+        let name = f.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let in_pack = f.parent().and_then(Path::file_name).is_some_and(|d| d.eq_ignore_ascii_case("pack"));
+        in_pack || name == "textures.rpf" || name == "packs.rpf"
+    };
+    for file in files.iter().filter(holds_tables).filter(|f| Rpf9::file_is_rpf9(f)) {
         if let Ok(rpf) = Rpf9::open(file) {
             tables_in(&rpf, &mut tables, 0);
         }
@@ -371,3 +377,4 @@ mod tests {
         assert!(catalog.atlas("no atlas", 16).is_none());
     }
 }
+
