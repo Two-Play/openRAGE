@@ -506,16 +506,36 @@ fn openiv_folder(game: Option<&str>) -> Option<&'static str> {
     }
 }
 
+/// Where the OpenIV import's file dialog starts: the first of these that
+/// exists. OpenIV keeps its settings in `%LOCALAPPDATA%\New Technology
+/// Studio\OpenIV` (each game's favourites in a folder below `pc`) and the
+/// program in `…\Apps\OpenIV`; `%APPDATA%` is tried the same way.
+///
+/// Every part is joined on its own: a path like `…\Local` + `"New Technology
+/// Studio/OpenIV"` has mixed separators, which the Windows file dialog does not
+/// parse, and then silently opens wherever it was last.
+fn openiv_start_dir(bases: &[PathBuf], game: Option<&str>, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    bases
+        .iter()
+        .flat_map(|base| {
+            let openiv = base.join("New Technology Studio").join("OpenIV");
+            let pc = openiv.join("pc");
+            let apps = base.join("New Technology Studio").join("Apps").join("OpenIV");
+            [openiv_folder(game).map(|f| pc.join(f)), Some(pc), Some(openiv), Some(apps)]
+        })
+        .flatten()
+        .find(|d| exists(d))
+}
+
 /// Favourites → Import from OpenIV: asks for its `Favorites.xml` and saves the places in it.
 pub(crate) fn import(ui: &AppWindow) {
     let mut dialog =
         rfd::FileDialog::new().set_title("Import OpenIV's Favorites.xml").add_filter("Favorites", &["xml"]);
     // Where OpenIV keeps the favourites of the open game, or of all its games if it is none OpenIV knows.
     let game = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name));
-    let pc = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("New Technology Studio/OpenIV/pc"));
-    let openiv = pc
-        .and_then(|pc| [openiv_folder(game).map(|f| pc.join(f)), Some(pc)].into_iter().flatten().find(|d| d.is_dir()));
-    if let Some(dir) = openiv {
+    let bases: Vec<PathBuf> =
+        ["LOCALAPPDATA", "APPDATA"].iter().filter_map(std::env::var_os).map(PathBuf::from).collect();
+    if let Some(dir) = openiv_start_dir(&bases, game, Path::is_dir) {
         dialog = dialog.set_directory(dir);
     }
     if let Some(file) = dialog.pick_file() {

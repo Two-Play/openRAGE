@@ -388,13 +388,15 @@ component FileItem inherits Rectangle {
         double-clicked => { root.open(); }
     }
     // Mod status stripe (added/new green, changed orange, has mods blue, removed red).
-    Rectangle {
+    // Rows only: on a tile it would sit between two tiles and read as a
+    // divider, so tiles show a badge in their corner instead (see below).
+    if root.tile-icon == 0px: Rectangle {
         x: 0;
         width: 3px;
         background: Theme.mark-color(item.mark);
     }
     // A wider area for the stripe's tooltip.
-    if item.mark-tip != "": Rectangle {
+    if root.tile-icon == 0px && item.mark-tip != "": Rectangle {
         x: 0;
         width: 8px;
         Tooltip {
@@ -416,7 +418,7 @@ component FileItem inherits Rectangle {
                 picture: item.picture;
                 container: item.can-open && !Icons.folder(item.icon) && item.icon != "archive";
                 Tooltip {
-                    text: @markdown("\{item.name + " · " + item.kind}");
+                    text: @markdown("\{item.name + " · " + item.kind + (item.mark-tip != "" ? "\n\n" + item.mark-tip : "")}");
                 }
             }
         }
@@ -477,7 +479,8 @@ component FileItem inherits Rectangle {
             // Type column, or the location column for search results.
             width: root.kind-width;
             Text {
-                width: 100%;
+                x: Theme.column-inset;
+                width: parent.width - Theme.column-inset;
                 text: item.kind;
                 vertical-alignment: center;
                 overflow: elide;
@@ -497,7 +500,8 @@ component FileItem inherits Rectangle {
         Rectangle {
             width: root.info-width;
             Text {
-                width: 100%;
+                x: Theme.column-inset;
+                width: parent.width - Theme.column-inset;
                 text: item.info;
                 vertical-alignment: center;
                 overflow: elide;
@@ -506,6 +510,23 @@ component FileItem inherits Rectangle {
             if item.info-tip != "": Tooltip {
                 text: @markdown("\{item.info-tip}");
             }
+        }
+    }
+    // The mod status of a tile: a badge in its top-right corner, ringed in
+    // the background colour so it stands out from the icon below it.
+    if root.tile-icon > 0px && item.mark != 0: Rectangle {
+        x: parent.width - self.width - Theme.space-xs;
+        y: Theme.space-xs;
+        width: 12px;
+        height: 12px;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: Theme.background;
+        background: Theme.mark-color(item.mark);
+        accessible-role: AccessibleRole.text;
+        accessible-label: item.mark-tip;
+        if item.mark-tip != "": Tooltip {
+            text: @markdown("\{item.mark-tip}");
         }
     }
     // Last, so it is on top: a TouchArea inside would take the right click too.
