@@ -128,3 +128,20 @@ fn a_texture_named_on_opening_is_picked_in_any_case() {
     assert_eq!(win.get_name(), "alpha");
     assert_eq!(row_named(&state.borrow(), "Beta"), Some(1));
 }
+
+#[test]
+fn show_in_the_file_list_opens_the_dictionary_with_the_picked_texture_selected() {
+    let (ui, win, state) = window();
+    win.invoke_pick(1);
+    let path = list_path(&state.borrow(), win.get_picked());
+    assert_eq!(path, "common.rpf/textures/test.ytd/beta");
+    assert_eq!(list_path(&state.borrow(), -1), "common.rpf/textures/test.ytd");
+    // The file browser opens the dictionary and selects the texture (in a game folder that stays).
+    let game = game_folder();
+    install_app(Some(&game_path(&game)));
+    navigate_now(&ui, &path, true);
+    assert_eq!(ui.get_address().as_str(), "common.rpf/textures/test.ytd");
+    let selected = with_app(|a| a.selected.and_then(|i| a.listing.as_ref().map(|l| l.items[i].name.clone())));
+    assert_eq!(selected.as_deref(), Some("beta"));
+    assert!(ui.get_file_selected() >= 0);
+}

@@ -152,8 +152,8 @@ fn act(ui: &AppWindow, dictionary: &str, name: String, action: Action) {
     match action {
         Action::Open => texture_window::open_at(ui, dictionary, Some(&name)),
         Action::Reveal => {
-            let _ = ui.show();
-            navigate_then(ui, dictionary, true, move |ui| refresh_files(ui, Some(&name)));
+            bring_to_front(ui);
+            navigate(ui, &browser::join(dictionary, &name), true);
         }
     }
 }

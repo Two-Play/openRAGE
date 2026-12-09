@@ -162,3 +162,18 @@ fn opening_a_texture_that_is_nowhere_starts_no_search_on_the_ui_thread() {
     go(&ui, Some(MODEL), &used[0], Action::Open);
     go(&ui, None, &used[1], Action::Reveal);
 }
+
+#[test]
+fn showing_a_texture_in_the_file_browser_selects_it_in_its_dictionary() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    act(&ui, "common.rpf/textures/test.ytd", "BETA".into(), Action::Reveal);
+    // `navigate` lists in the background: list the same place here.
+    let path = with_app(|a| a.navigate_generation.load(Ordering::Relaxed));
+    assert!(path > 0, "a navigation started");
+    navigate_now(&ui, &browser::join("common.rpf/textures/test.ytd", "BETA"), true);
+    assert_eq!(ui.get_address().as_str(), "common.rpf/textures/test.ytd");
+    let selected = with_app(|a| a.selected.and_then(|i| a.listing.as_ref().map(|l| l.items[i].name.clone())));
+    assert_eq!(selected.as_deref(), Some("beta"));
+}

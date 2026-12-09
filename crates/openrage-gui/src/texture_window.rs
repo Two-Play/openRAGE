@@ -181,6 +181,13 @@ fn loaded(win: &TextureWindow, id: u64, dict: Result<Arc<TextureDictionary>, Str
     }
 }
 
+/// Where "Show in the file list" goes: the dictionary, with the picked texture selected (`…/x.ytd/name`).
+fn list_path(s: &State, row: i32) -> String {
+    let index = usize::try_from(row).ok().and_then(|r| s.shown.get(r).copied());
+    let picked = s.dict.as_ref().zip(index).and_then(|(d, i)| d.textures.get(i));
+    picked.map_or_else(|| s.vpath.clone(), |t| browser::join(&s.vpath, &t.name))
+}
+
 /// The list's row of the texture named `name` (any case), if the search lets it through.
 fn row_named(s: &State, name: &str) -> Option<i32> {
     let dict = s.dict.as_ref()?;
@@ -327,13 +334,13 @@ fn wire(ui: &AppWindow, win: &TextureWindow, state: &Shared) {
     });
     win.on_export_all(with(|win, state| export(win, state, true)));
     win.on_export_selected(with(|win, state| export(win, state, false)));
-    let (main, shared) = (ui.as_weak(), Rc::downgrade(state));
+    let (main, weak, shared) = (ui.as_weak(), win.as_weak(), Rc::downgrade(state));
     win.on_show_in_list(move || {
-        let Some(state) = shared.upgrade() else { return };
-        let vpath = state.borrow().vpath.clone();
+        let (Some(state), Some(win)) = (shared.upgrade(), weak.upgrade()) else { return };
+        let vpath = list_path(&state.borrow(), win.get_picked());
         with_ui(&main, |ui| {
+            bring_to_front(ui);
             navigate(ui, &vpath, true);
-            let _ = ui.show();
         });
     });
     let id = state.borrow().id;
