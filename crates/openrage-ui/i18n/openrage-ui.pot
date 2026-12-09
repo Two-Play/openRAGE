@@ -985,6 +985,14 @@ msgstr ""
 msgid "Install package (.oiv)…"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:1391
+msgid "New archive…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:1397
+msgid "Pack folder into archive…"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/settings.slint:536
 msgid "Install plugin…"
 msgstr ""

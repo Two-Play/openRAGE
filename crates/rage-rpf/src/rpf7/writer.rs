@@ -150,6 +150,8 @@ impl Item {
 pub struct ArchiveWriter {
     /// Keyed by lowercase path so lookups and ordering are case-insensitive.
     entries: BTreeMap<String, (String, Item)>,
+    /// Directories that exist on their own (also empty ones): lowercase → path.
+    dirs: BTreeMap<String, String>,
 }
 
 impl ArchiveWriter {
@@ -160,6 +162,14 @@ impl ArchiveWriter {
     fn insert(&mut self, path: &str, item: Item) {
         let clean = normalize(path);
         self.entries.insert(clean.to_ascii_lowercase(), (clean, item));
+    }
+
+    /// Adds a directory, which is kept even when nothing is put into it.
+    pub fn add_dir(&mut self, path: &str) {
+        let clean = normalize(path);
+        if !clean.is_empty() {
+            self.dirs.insert(clean.to_ascii_lowercase(), clean);
+        }
     }
 
     /// Adds or replaces an entry from raw stored bytes.
@@ -192,6 +202,7 @@ impl ArchiveWriter {
         let prefix = format!("{key}/");
         let before = self.entries.len();
         self.entries.retain(|k, _| *k != key && !k.starts_with(&prefix));
+        self.dirs.retain(|k, _| *k != key && !k.starts_with(&prefix));
         before - self.entries.len()
     }
 
@@ -215,7 +226,8 @@ impl ArchiveWriter {
     pub fn write_to<W: Write>(&self, out: &mut W) -> Result<u64, RpfError> {
         let items: Vec<&(String, Item)> = self.entries.values().collect();
         let metas: Vec<Meta> = items.iter().map(|(p, it)| it.meta(p)).collect::<Result<_, _>>()?;
-        let (header, order) = layout(&items, &metas)?;
+        let dirs: Vec<&str> = self.dirs.values().map(String::as_str).collect();
+        let (header, order) = layout(&items, &metas, &dirs)?;
         let mut sink = Counting { out, written: 0 };
         sink.put(&header)?;
         for fi in order {
@@ -227,17 +239,17 @@ impl ArchiveWriter {
 
 /// The header (table of contents, padded to a block) with the real
 /// offsets, and the order in which the entries' data follows it.
-fn layout(items: &[&(String, Item)], metas: &[Meta]) -> Result<(Vec<u8>, Vec<usize>), RpfError> {
+fn layout(items: &[&(String, Item)], metas: &[Meta], dirs: &[&str]) -> Result<(Vec<u8>, Vec<usize>), RpfError> {
     let mut files: Vec<TocFile<'_>> =
         items.iter().zip(metas).map(|((p, _), m)| TocFile { path: p, meta: *m, block: 0 }).collect();
     // First pass: table size and data order; second pass: real offsets.
-    let (probe, order) = toc::build(&files, &[])?;
+    let (probe, order) = toc::build(&files, dirs)?;
     let mut cursor = (probe.len() as u64).div_ceil(BLOCK) * BLOCK;
     for &fi in &order {
         files[fi].block = (cursor / BLOCK) as u32;
         cursor += (files[fi].meta.len() as u64).div_ceil(BLOCK) * BLOCK;
     }
-    let (mut header, _) = toc::build(&files, &[])?;
+    let (mut header, _) = toc::build(&files, dirs)?;
     header.resize((header.len() as u64).div_ceil(BLOCK) as usize * BLOCK as usize, 0);
     Ok((header, order))
 }

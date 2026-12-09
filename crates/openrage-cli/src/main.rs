@@ -156,6 +156,11 @@ fn run() -> Result<()> {
     {
         return cmd_plugin(&mut cfg, None, cmd);
     }
+    // New archives need no game; inside its folder they go into the mods folder.
+    if let Command::Archive(cmd) = &cli.command {
+        let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
+        return cmd_archive(game_dir.as_deref(), cmd);
+    }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
     }
@@ -212,6 +217,7 @@ fn run() -> Result<()> {
         | Command::Rdr2Names { .. }
         | Command::Gta6Names { .. }
         | Command::Update { .. }
+        | Command::Archive(_)
         | Command::Licenses { .. } => {
             unreachable!()
         }

@@ -381,3 +381,18 @@ fn a_large_resource_added_by_the_editor_keeps_its_size() {
     let id = rpf.find_child(Rpf7::ROOT, "big.ydr").unwrap();
     assert_eq!(rpf.entry(id).size(), 0x0100_0010);
 }
+
+#[test]
+fn empty_directories_are_kept_and_removed_with_their_parent() {
+    let s = Scratch::new();
+    let mut w = ArchiveWriter::new();
+    w.add_dir("stream\\empty/");
+    w.add_dir("other");
+    w.add_file("stream/a.txt", b"a".to_vec()).unwrap();
+    assert_eq!(w.remove("other"), 0, "only files are counted");
+    let rpf = reopen(&s, &w.build().unwrap());
+    let stream = rpf.find_child(0, "stream").expect("stream");
+    let empty = rpf.find_child(stream, "empty").expect("the empty folder is stored");
+    assert!(matches!(rpf.entry(empty).kind, EntryKind::Directory { .. }));
+    assert!(rpf.find_child(0, "other").is_none());
+}
