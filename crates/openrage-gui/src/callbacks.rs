@@ -131,6 +131,8 @@ fn wire_file_marks(ui: &AppWindow) {
 fn wire_file_open(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_file_open(move |i| with_ui(&w, |ui| open_row(ui, i)));
+    let w = ui.as_weak();
+    ui.on_folder_action(move |action| with_ui(&w, |ui| folder_action(ui, &action)));
 }
 
 fn wire_row_action(ui: &AppWindow) {

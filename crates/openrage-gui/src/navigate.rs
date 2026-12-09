@@ -314,10 +314,58 @@ pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     file_list::show_texture_mode(ui, selected_row);
     file_list::show_history_mode(ui);
     file_list::show_archive_mode(ui, selected_row);
+    file_list::show_folder_menu(ui);
     if let (Some(row), Some(_)) = (selected_row, select) {
         select_row(ui, row);
     }
     program_icons::show(ui);
+}
+
+/// An entry of the context menu on the empty part of the file list: "deselect" (the right click itself),
+/// "refresh" or "reveal".
+pub(crate) fn folder_action(ui: &AppWindow, action: &str) {
+    match action {
+        "deselect" => clear_selection(ui),
+        "refresh" => {
+            if let Some(vpath) = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())) {
+                navigate(ui, &vpath, false);
+            }
+        }
+        "reveal" => reveal_folder(ui),
+        _ => log::warn!("Unknown folder action {action:?}"),
+    }
+}
+
+/// Nothing selected any more: no row, no marks, and the folder's own info in the panel.
+fn clear_selection(ui: &AppWindow) {
+    marks::drop_marks(ui);
+    let had = with_app(|a| {
+        a.pending_viewer = false;
+        a.selected.take().is_some()
+    });
+    if !had && ui.get_file_selected() < 0 {
+        return;
+    }
+    ui.set_file_selected(-1);
+    ui.set_image_viewable(false);
+    ui.set_history_group(SharedString::new());
+    groups::show_selection(ui);
+    file_list::show_texture_mode(ui, None);
+    file_list::show_archive_mode(ui, None);
+    show_folder_info(ui);
+}
+
+/// Shows the folder on show in the system's file manager, if it is one on disk.
+fn reveal_folder(ui: &AppWindow) {
+    let dir = with_app(|a| match a.listing.as_ref().map(|l| &l.location) {
+        Some(Location::Disk(dir)) => Some(dir.clone()),
+        _ => None,
+    });
+    if let Some(dir) = dir
+        && let Err(e) = file_manager::open(&dir)
+    {
+        show_error(ui, e);
+    }
 }
 
 /// The query of the search results on show ("" when the list is something else).

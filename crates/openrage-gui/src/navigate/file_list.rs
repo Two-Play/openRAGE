@@ -110,6 +110,27 @@ pub(super) fn show_archive_mode(ui: &AppWindow, selected_row: Option<usize>) {
     ui.set_entry_selected(archive_mode && selected_row.is_some());
 }
 
+/// What the context menu of the list's empty part offers beyond the edit actions, which follow the modes above.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct FolderMenu {
+    /// Listing the place again.
+    pub(super) refresh: bool,
+    /// Showing the folder in the system's file manager: only a real folder on disk (not a texture pool file).
+    pub(super) reveal: bool,
+}
+
+pub(super) fn folder_menu(listing: Option<&Listing>) -> FolderMenu {
+    let Some(l) = listing else { return FolderMenu::default() };
+    let reveal = matches!(l.location, Location::Disk(_)) && !browser::is_texture_pool(&l.vpath);
+    FolderMenu { refresh: true, reveal }
+}
+
+pub(super) fn show_folder_menu(ui: &AppWindow) {
+    let menu = with_app(|a| folder_menu(a.listing.as_ref()));
+    ui.set_folder_can_refresh(menu.refresh);
+    ui.set_folder_on_disk(menu.reveal);
+}
+
 /// The info column: the mark, the item's own info, or both.
 pub(super) fn row_info(item: &Item) -> String {
     match (item.mark, item.info.is_empty()) {

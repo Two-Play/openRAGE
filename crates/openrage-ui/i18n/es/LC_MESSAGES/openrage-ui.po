@@ -163,6 +163,9 @@ msgstr "Desinstalar paquete"
 msgid "Show in folder"
 msgstr "Mostrar en la carpeta"
 
+msgid "Show in file manager"
+msgstr "Mostrar en el explorador de archivos"
+
 msgid "Search for this name"
 msgstr "Buscar este nombre"
 
