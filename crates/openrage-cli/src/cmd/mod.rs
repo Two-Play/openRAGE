@@ -3,6 +3,7 @@
 mod archive;
 mod asi;
 mod audiodata;
+mod dlc;
 mod edit;
 mod gta6;
 mod new_archive;
@@ -20,6 +21,7 @@ mod view;
 pub(crate) use archive::*;
 pub(crate) use asi::*;
 pub(crate) use audiodata::*;
+pub(crate) use dlc::*;
 pub(crate) use edit::*;
 pub(crate) use gta6::*;
 pub(crate) use new_archive::*;

@@ -1771,6 +1771,279 @@ msgstr "Detailstufen"
 msgid "Low detail only"
 msgstr "Nur niedrige Detailstufe"
 
+msgid "A DLC pack is an archive (dlc.rpf) that the game loads in addition to its own files, the way Rockstar ships its updates. Add-ons in a pack of their own replace nothing and are easy to remove again."
+msgstr "Ein DLC-Pack ist ein Archiv (dlc.rpf), das das Spiel zusätzlich zu seinen eigenen Dateien lädt – so liefert Rockstar seine Updates aus. Add-ons in einem eigenen Pack ersetzen nichts und lassen sich leicht wieder entfernen."
+
+msgid "A standalone {}/dlc.rpf, e.g. to share it or to install it by hand."
+msgstr "Ein eigenständiges {}/dlc.rpf, z. B. zum Weitergeben oder um es von Hand zu installieren."
+
+msgid "Add to dlclist.xml so the game loads it"
+msgstr "In dlclist.xml eintragen, damit das Spiel es lädt"
+
+msgid "Add-on vehicles"
+msgstr "Add-on-Fahrzeuge"
+
+msgid "Adds dlcpacks:/{}/ (in the {} folder) so the game loads the pack"
+msgstr "Trägt dlcpacks:/{}/ ein (im Ordner {}), damit das Spiel das Pack lädt"
+
+msgid "Choose the folder with the pack's files. OpenRAGE puts each file where the game's own packs keep it; subfolders are included."
+msgstr "Wähle den Ordner mit den Dateien des Packs. OpenRAGE legt jede Datei dort ab, wo die Packs des Spiels sie haben; Unterordner werden mitgenommen."
+
+msgid "Content"
+msgstr "Inhalt"
+
+msgid "Create"
+msgstr "Erstellen"
+
+msgid "Creates"
+msgstr "Erstellt"
+
+msgid "Empty skeleton"
+msgstr "Leeres Grundgerüst"
+
+msgid "Files that go into the pack: {}"
+msgstr "Dateien, die ins Pack kommen: {}"
+
+msgid "Into a folder"
+msgstr "In einen Ordner"
+
+msgid "Into the game ({} folder)"
+msgstr "Ins Spiel (Ordner {})"
+
+msgid "Left as it is: the game loads the pack only once it is listed"
+msgstr "Bleibt unverändert: Das Spiel lädt das Pack erst, wenn es eingetragen ist"
+
+msgid "Load order"
+msgstr "Ladereihenfolge"
+
+msgid "Looking at the files…"
+msgstr "Dateien werden angesehen…"
+
+msgid "Lowercase letters, digits and _, starting with a letter; at most 32 characters."
+msgstr "Kleinbuchstaben, Ziffern und _, beginnend mit einem Buchstaben; höchstens 32 Zeichen."
+
+msgid "Models, textures and maps"
+msgstr "Modelle, Texturen und Karten"
+
+msgid "Models, textures, collisions and maps (.ydr, .ytd, .ybn, .ymap, .ytyp …), loaded from one archive in the pack."
+msgstr "Modelle, Texturen, Kollisionen und Karten (.ydr, .ytd, .ybn, .ymap, .ytyp …), geladen aus einem Archiv im Pack."
+
+msgid "New DLC pack"
+msgstr "Neues DLC-Pack"
+
+msgid "New DLC pack…"
+msgstr "Neues DLC-Pack…"
+
+msgid "Next"
+msgstr "Weiter"
+
+msgid "No folder chosen yet"
+msgstr "Noch kein Ordner gewählt"
+
+msgid "Not changed: the pack is saved outside the game"
+msgstr "Nicht geändert: Das Pack wird außerhalb des Spiels gespeichert"
+
+msgid "Only the manifests (setup2.xml, content.xml)"
+msgstr "Nur die Manifeste (setup2.xml, content.xml)"
+
+msgid "Only the manifests (setup2.xml, content.xml) and the usual folders; fill the pack afterwards."
+msgstr "Nur die Manifeste (setup2.xml, content.xml) und die üblichen Ordner; das Pack wird danach befüllt."
+
+msgid "Only when GTA V is open in OpenRAGE."
+msgstr "Nur wenn GTA V in OpenRAGE geöffnet ist."
+
+msgid "OpenRAGE creates this pack:"
+msgstr "OpenRAGE erstellt dieses Pack:"
+
+msgid "Pack name"
+msgstr "Name des Packs"
+
+msgid "Packs load in this order; where two packs change the same file, the one loaded later wins. The game's own packs use 1 to about 60."
+msgstr "Packs werden in dieser Reihenfolge geladen; ändern zwei Packs dieselbe Datei, gilt das später geladene. Die Packs des Spiels nutzen 1 bis etwa 60."
+
+msgid "Step {} of {}"
+msgstr "Schritt {} von {}"
+
+msgid "Summary"
+msgstr "Zusammenfassung"
+
+msgid "The game already has a pack named {}."
+msgstr "Das Spiel hat bereits ein Pack namens {}."
+
+msgid "This is not a valid pack name."
+msgstr "Das ist kein gültiger Pack-Name."
+
+msgid "Undo (or History) removes the pack and its entry in dlclist.xml again in one step."
+msgstr "Rückgängig (oder der Verlauf) entfernt das Pack und seinen Eintrag in dlclist.xml in einem Schritt wieder."
+
+msgid "What goes into the pack?"
+msgstr "Was kommt in das Pack?"
+
+msgid "Where should the pack go?"
+msgstr "Wohin soll das Pack?"
+
+msgid "e.g. my_cars"
+msgstr "z. B. my_cars"
+
+msgid "update/x64/dlcpacks/{}/dlc.rpf in the {} folder; the game's own files stay as they are, and Undo removes the pack again."
+msgstr "update/x64/dlcpacks/{}/dlc.rpf im Ordner {}; die Dateien des Spiels bleiben unverändert, und Rückgängig entfernt das Pack wieder."
+
+msgid "vehicles.meta, carcols.meta, handling.meta and the like, with the models and textures (.yft, .ytd)."
+msgstr "vehicles.meta, carcols.meta, handling.meta und Ähnliches, mit den Modellen und Texturen (.yft, .ytd)."
+
+msgid "{} file(s) from {}"
+msgstr "{} Datei(en) aus {}"
+
+msgid "A folder laid out like the game"
+msgstr "Ein Ordner im Aufbau des Spiels"
+
+msgid "All"
+msgstr "Alle"
+
+msgid "An OpenIV package (.oiv) carries changed and new game files together with installation instructions, so others can install them with OpenIV or OpenRAGE."
+msgstr "Ein OpenIV-Paket (.oiv) enthält geänderte und neue Spieldateien samt Installationsanweisungen, sodass andere sie mit OpenIV oder OpenRAGE installieren können."
+
+msgid "An OpenIV package that installs the pack with OpenIV or OpenRAGE; name, author and description come next."
+msgstr "Ein OpenIV-Paket, das das Pack mit OpenIV oder OpenRAGE installiert; Name, Autor und Beschreibung folgen im nächsten Schritt."
+
+msgid "As a package (.oiv) to share"
+msgstr "Als Paket (.oiv) zum Weitergeben"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "Choose another place or go back and rename the pack."
+msgstr "Wähle einen anderen Ort oder gehe zurück und benenne das Pack um."
+
+msgid "Choose icon…"
+msgstr "Symbol wählen…"
+
+msgid "Compares the {} folder with the game and lets you choose which changes go into the package."
+msgstr "Vergleicht den Ordner {} mit dem Spiel; du wählst, welche Änderungen ins Paket kommen."
+
+msgid "Comparing the {} folder with the game…"
+msgstr "Vergleiche den Ordner {} mit dem Spiel…"
+
+msgid "Comparing {}/{}: {}"
+msgstr "Vergleiche {}/{}: {}"
+
+msgid "Create OIV package"
+msgstr "OIV-Paket erstellen"
+
+msgid "Create OIV package…"
+msgstr "OIV-Paket erstellen…"
+
+msgid "Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf stand for archives."
+msgstr "Jede Datei kommt an dieselbe Stelle im Spiel: update/update.rpf/common/data/x.meta landet in common/data von update.rpf. Ordner namens *.rpf stehen für Archive."
+
+msgid "Installing the package adds dlcpacks:/{}/ so the game loads the pack"
+msgstr "Beim Installieren fügt das Paket dlcpacks:/{}/ hinzu, damit das Spiel das Pack lädt"
+
+msgid "It can still be saved into a folder or as a package."
+msgstr "Es kann trotzdem in einen Ordner oder als Paket gespeichert werden."
+
+msgid "Left as it is: the package does not list the pack"
+msgstr "Bleibt unverändert: das Paket trägt das Pack nicht ein"
+
+msgid "Long description"
+msgstr "Ausführliche Beschreibung"
+
+msgid "My changes in the {} folder"
+msgstr "Meine Änderungen im Ordner {}"
+
+msgid "No icon (optional, a PNG image)"
+msgstr "Kein Symbol (optional, ein PNG-Bild)"
+
+msgid "None"
+msgstr "Keine"
+
+msgid "One line shown in lists"
+msgstr "Eine Zeile, die in Listen erscheint"
+
+msgid "OpenRAGE makes this package:"
+msgstr "OpenRAGE erstellt dieses Paket:"
+
+msgid "Optional, e.g. https://…"
+msgstr "Optional, z. B. https://…"
+
+msgid "Package"
+msgstr "Paket"
+
+msgid "Package name"
+msgstr "Paketname"
+
+msgid "Putting the package together…"
+msgstr "Stelle das Paket zusammen…"
+
+msgid "Save package…"
+msgstr "Paket speichern…"
+
+msgid "Save package… asks where to save the .oiv file."
+msgstr "„Paket speichern…“ fragt, wo die .oiv-Datei gespeichert wird."
+
+msgid "Short description"
+msgstr "Kurzbeschreibung"
+
+msgid "Shown before the package is installed: what it changes, how to use it, credits …"
+msgstr "Wird vor der Installation angezeigt: was es ändert, wie man es benutzt, Danksagungen …"
+
+msgid "Source"
+msgstr "Quelle"
+
+msgid "The OpenIV package {} {} by {}; you choose where to save it. Installing it puts the pack into update/x64/dlcpacks/{}/dlc.rpf."
+msgstr "Das OpenIV-Paket {} {} von {}; du wählst, wo es gespeichert wird. Beim Installieren kommt das Pack nach update/x64/dlcpacks/{}/dlc.rpf."
+
+msgid "The icon has to be a PNG image."
+msgstr "Das Symbol muss ein PNG-Bild sein."
+
+msgid "The package needs a name."
+msgstr "Das Paket braucht einen Namen."
+
+msgid "The package needs an author."
+msgstr "Das Paket braucht einen Autor."
+
+msgid "The version is major.minor, e.g. 1.0 or 1.2 Beta."
+msgstr "Die Version hat die Form Haupt.Neben, z. B. 1.0 oder 1.2 Beta."
+
+msgid "The {} folder has no changes that a package could carry."
+msgstr "Der Ordner {} enthält keine Änderungen, die ein Paket aufnehmen könnte."
+
+msgid "Version"
+msgstr "Version"
+
+msgid "Web page"
+msgstr "Webseite"
+
+msgid "What goes into the package?"
+msgstr "Was kommt ins Paket?"
+
+msgid "added"
+msgstr "hinzugefügt"
+
+msgid "e.g. My car pack"
+msgstr "z. B. Mein Autopaket"
+
+msgid "identical copy"
+msgstr "identische Kopie"
+
+msgid "modified"
+msgstr "geändert"
+
+msgid "new file"
+msgstr "neue Datei"
+
+msgid "removed"
+msgstr "entfernt"
+
+msgid "replaced"
+msgstr "ersetzt"
+
+msgid "{} change(s) from the {} folder"
+msgstr "{} Änderung(en) aus dem Ordner {}"
+
+msgid "{} of {} changes chosen"
+msgstr "{} von {} Änderungen gewählt"
+
 msgid "Interface language"
 msgstr "Oberflächensprache"
 
