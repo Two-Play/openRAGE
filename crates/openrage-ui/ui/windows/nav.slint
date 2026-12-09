@@ -1,0 +1,180 @@
+// The navigation bar on the left of the main window: switches between the
+// areas (file explorer, ModHub, asset categories) like tabs, and opens the
+// windows of the other places. It folds to a column of icons.
+
+import { Theme } from "../theme.slint";
+
+// What the bar switches to; `AppWindow.section` holds one of these.
+export global Sections {
+    out property <int> files: 0;
+    out property <int> modhub: 1;
+    out property <int> vehicles: 10;
+    out property <int> weapons: 11;
+    out property <int> peds: 12;
+    out property <int> props: 13;
+}
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <bool> collapsed;
+    // Shown greyed with this note, e.g. "not yet available".
+    in property <string> note;
+    callback clicked();
+    height: 30px;
+    border-radius: Theme.radius;
+    background: root.active ? Theme.accent-subtle : (ta.has-hover && root.enabled ? Theme.hover : transparent);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.clicked(); }
+    HorizontalLayout {
+        padding-left: root.collapsed ? (root.width - 18px) / 2 : Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-s;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            source: root.icon;
+            colorize: !root.enabled ? Theme.text-faint : root.active ? Theme.accent : Theme.text-muted;
+            image-rendering: smooth;
+        }
+        if !root.collapsed: Text {
+            text: root.label;
+            vertical-alignment: center;
+            overflow: elide;
+            font-weight: root.active ? 600 : 400;
+            color: !root.enabled ? Theme.text-faint : root.active ? Theme.text : Theme.text-muted;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    Tooltip {
+        text: @markdown("\{root.note != "" ? root.label + " – " + root.note : root.label}");
+    }
+}
+
+component NavHeading inherits Text {
+    in property <bool> collapsed;
+    height: root.collapsed ? 1px : self.preferred-height + Theme.space-s;
+    vertical-alignment: bottom;
+    font-size: Theme.font-small;
+    color: Theme.text-faint;
+    visible: !root.collapsed;
+}
+
+export component SideNav inherits Rectangle {
+    in-out property <int> section;
+    in-out property <bool> collapsed;
+    in property <bool> has-world-map;
+    // Whether the game has an asset catalogue (GTA V so far).
+    in property <bool> assets-available;
+    callback chosen(int);
+    callback collapse-toggled(bool);
+    callback open-world-map();
+    callback show-history();
+    callback show-favourites();
+    callback show-plugins();
+    width: root.collapsed ? 46px : 184px;
+    background: Theme.surface;
+    accessible-role: list;
+    accessible-label: @tr("Areas");
+
+    function pick(s: int) {
+        root.section = s;
+        root.chosen(s);
+    }
+
+    VerticalLayout {
+        padding: Theme.space-xs;
+        spacing: 2px;
+        NavItem {
+            icon: @image-url("../icons/sidebar.svg");
+            label: root.collapsed ? @tr("Expand") : @tr("Collapse");
+            collapsed: root.collapsed;
+            clicked => {
+                root.collapsed = !root.collapsed;
+                root.collapse-toggled(root.collapsed);
+            }
+        }
+        NavHeading { text: @tr("Game"); collapsed: root.collapsed; }
+        NavItem {
+            icon: @image-url("../icons/folder.svg");
+            label: @tr("File Explorer");
+            collapsed: root.collapsed;
+            active: root.section == Sections.files;
+            clicked => { root.pick(Sections.files); }
+        }
+        NavItem {
+            icon: @image-url("../icons/hub.svg");
+            label: @tr("ModHub");
+            collapsed: root.collapsed;
+            active: root.section == Sections.modhub;
+            clicked => { root.pick(Sections.modhub); }
+        }
+        NavHeading { text: @tr("Assets"); collapsed: root.collapsed; }
+        NavItem {
+            icon: @image-url("../icons/car.svg");
+            label: @tr("Vehicles");
+            collapsed: root.collapsed;
+            enabled: root.assets-available;
+            note: root.assets-available ? "" : @tr("GTA V only so far");
+            active: root.section == Sections.vehicles;
+            clicked => { root.pick(Sections.vehicles); }
+        }
+        NavItem {
+            icon: @image-url("../icons/weapon.svg");
+            label: @tr("Weapons");
+            collapsed: root.collapsed;
+            enabled: false;
+            note: @tr("not yet available");
+        }
+        NavItem {
+            icon: @image-url("../icons/ped.svg");
+            label: @tr("Peds");
+            collapsed: root.collapsed;
+            enabled: false;
+            note: @tr("not yet available");
+        }
+        NavItem {
+            icon: @image-url("../icons/prop.svg");
+            label: @tr("Props");
+            collapsed: root.collapsed;
+            enabled: false;
+            note: @tr("not yet available");
+        }
+        NavHeading { text: @tr("More"); collapsed: root.collapsed; }
+        NavItem {
+            icon: @image-url("../icons/map.svg");
+            label: @tr("World map");
+            collapsed: root.collapsed;
+            enabled: root.has-world-map;
+            clicked => { root.open-world-map(); }
+        }
+        NavItem {
+            icon: @image-url("../icons/history.svg");
+            label: @tr("History");
+            collapsed: root.collapsed;
+            clicked => { root.show-history(); }
+        }
+        NavItem {
+            icon: @image-url("../icons/star.svg");
+            label: @tr("Favourites");
+            collapsed: root.collapsed;
+            clicked => { root.show-favourites(); }
+        }
+        NavItem {
+            icon: @image-url("../icons/wrench.svg");
+            label: @tr("Plugins");
+            collapsed: root.collapsed;
+            clicked => { root.show-plugins(); }
+        }
+        Rectangle { vertical-stretch: 1; }
+    }
+}

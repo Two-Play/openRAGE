@@ -371,6 +371,12 @@ pub fn is_decal(hash: u32) -> bool {
     UNNAMED.contains(&hash) || crate::names::value(hash).contains("decal")
 }
 
+/// Vehicle glass (windows, lights' covers inside): drawn see-through, over
+/// what lies behind it, like decals.
+pub fn is_vehicle_glass(hash: u32) -> bool {
+    name(hash).is_some_and(|n| n.starts_with("vehicle_vehglass"))
+}
+
 /// RDR2's decal of wet mud in wheel tracks: its colour texture is white,
 /// only its alpha says where the ground is wet (and darker). GTA VI uses the
 /// same shader for coloured dirt, which is not wetness.
@@ -393,6 +399,8 @@ mod tests {
         assert!(is_decal(0xec8e_6107) && !is_decal(joaat("default")));
         assert!(is_decal(0x7074_6df0) && is_decal(0x5ee4_53cc), "GTA VI's ground dirt");
         assert!(is_unseen(0xe5d7_af85) && !is_unseen(joaat("default")));
+        assert!(is_vehicle_glass(joaat("vehicle_vehglass")) && is_vehicle_glass(joaat("vehicle_vehglass_inner")));
+        assert!(!is_vehicle_glass(joaat("vehicle_paint1")));
         assert!(is_wetness(0xec8e_6107) && is_decal(0xec8e_6107) && !is_wetness(0xe0b4_c573));
     }
 

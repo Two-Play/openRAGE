@@ -17,6 +17,11 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
     if let Ok(model) = std::env::var("OPENRAGE_OPEN_MODEL") {
         open_model(ui, model, None);
     }
+    // `OPENRAGE_SECTION=<n>` shows that area of the navigation bar (10 = vehicles);
+    // `OPENRAGE_ASSET=<n>` opens the details of that card once it is there.
+    if let Some(section) = std::env::var("OPENRAGE_SECTION").ok().and_then(|s| s.parse().ok()) {
+        ui.invoke_section_chosen(section);
+    }
     let weak = ui.as_weak();
     // `OPENRAGE_SNAPSHOT_DELAY=<seconds>`: for folders that open slowly.
     let delay = std::env::var("OPENRAGE_SNAPSHOT_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(5);
@@ -24,6 +29,9 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
         let Some(ui) = weak.upgrade() else { return };
         debug_viewer(&ui);
         debug_set_state(&ui);
+        if let Some(card) = std::env::var("OPENRAGE_ASSET").ok().and_then(|s| s.parse().ok()) {
+            ui.invoke_asset_card_chosen(card);
+        }
         debug_open_dialogs(&ui);
         debug_select_file(&ui);
         // `OPENRAGE_CLICK=x,y[,right]` clicks there, e.g. to capture a context menu.

@@ -59,6 +59,8 @@ pub struct Config {
     /// Linux: open the window on X11 in a Wayland session, where files dropped from other
     /// applications arrive (default: no, the window is opened on Wayland).
     pub x11_for_drops: Option<bool>,
+    /// Whether the navigation bar on the left is folded to its icons (default: no).
+    pub nav_collapsed: Option<bool>,
     /// Games whose hint "ASI mods will not load under Proton" was dismissed.
     pub asi_hint_off: Vec<PathBuf>,
     /// Games whose hint about a mods folder that is not loaded was dismissed.
@@ -141,6 +143,7 @@ impl Config {
         opt_line(&mut text, "group_by", self.group_by.as_deref());
         opt_line(&mut text, "keep_originals", self.keep_originals);
         opt_line(&mut text, "x11_for_drops", self.x11_for_drops);
+        opt_line(&mut text, "nav_collapsed", self.nav_collapsed);
         opt_line(&mut text, "gta6_names", self.gta6_names.as_deref().map(Path::display));
         opt_line(&mut text, "gta6_names_asked", self.gta6_names_asked);
         path_lines(&mut text, "write_in_game", &self.write_in_game);
@@ -186,6 +189,7 @@ const KEYS: &[(&str, Setter)] = &[
     ("write_in_game", |c, v| c.write_in_game.push(PathBuf::from(v))),
     ("keep_originals", |c, v| c.keep_originals = Some(v == "true")),
     ("x11_for_drops", |c, v| c.x11_for_drops = Some(v == "true")),
+    ("nav_collapsed", |c, v| c.nav_collapsed = Some(v == "true")),
     ("asi_hint_off", |c, v| c.asi_hint_off.push(PathBuf::from(v))),
     ("mod_loader_hint_off", |c, v| c.mod_loader_hint_off.push(PathBuf::from(v))),
     ("gta6_names", |c, v| c.gta6_names = Some(PathBuf::from(v))),

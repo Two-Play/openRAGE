@@ -47,6 +47,7 @@ struct Globals {
     eye: vec4<f32>,
     // The directions to the right and upper edge of the picture, w: there is a sky.
     right: vec4<f32>,
+    // w: studio light (preview pictures, see `studio`).
     up: vec4<f32>,
     // Towards the light, w: seconds, for what moves.
     sun: vec4<f32>,
@@ -73,6 +74,8 @@ struct Globals {
 const WATER: f32 = 2.0;
 const LAMP: f32 = 3.0;
 const WET: f32 = 4.0;
+const PAINT: f32 = 5.0;
+const GLASS: f32 = 6.0;
 // How often the pattern of the ground repeats in a metre, and how far it shows (metres).
 const GROUND_REPEATS: f32 = 0.3;
 const GROUND_SHOWS: f32 = 140.0;
@@ -322,6 +325,68 @@ fn tinted_terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, vx: vec2<f32>, 
     return tint * i.tint * pattern;
 }
 
+// What a studio reflects in direction `d`: a dark floor, a grey wall at
+// the horizon, a bright ceiling and a soft box where the key light is.
+fn studio_surround(d: vec3<f32>, key: vec3<f32>) -> vec3<f32> {
+    let floor = vec3<f32>(0.05, 0.05, 0.06);
+    let wall = vec3<f32>(0.34, 0.35, 0.38);
+    let ceiling = vec3<f32>(0.86, 0.88, 0.92);
+    var c = mix(floor, wall, smoothstep(-0.25, 0.0, d.z));
+    c = mix(c, ceiling, smoothstep(0.1, 0.7, d.z));
+    // A soft box beside the key light and a long one overhead.
+    let boxes = smoothstep(0.82, 0.95, dot(d, key)) * 2.2 + smoothstep(0.9, 0.97, d.z) * 1.2;
+    return c + vec3<f32>(boxes);
+}
+
+// Studio light for preview pictures: key, fill and rim lights that turn
+// with the camera, soft light from above, and paint and glass that mirror
+// the studio more the flatter they are seen (Fresnel). Filmic tone curve.
+fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+    let v = normalize(globals.eye.xyz - i.world);
+    let n = select(-normal, normal, dot(normal, v) >= 0.0);
+    let f = normalize(globals.forward.xyz);
+    let r = normalize(globals.right.xyz);
+    let u = normalize(globals.up.xyz);
+    let key = normalize(-f * 0.55 - r * 0.6 + u * 0.75 + vec3<f32>(0.0, 0.0, 0.3));
+    let fill = normalize(-f * 0.7 + r * 0.7 + u * 0.1);
+    let rim = normalize(f * 0.8 + r * 0.3 + u * 0.5);
+    let sky = mix(vec3<f32>(0.16, 0.16, 0.18), vec3<f32>(0.62, 0.64, 0.68), clamp(n.z * 0.5 + 0.5, 0.0, 1.0));
+    let diffuse = vec3<f32>(1.0, 0.97, 0.92) * 1.1 * max(dot(n, key), 0.0)
+        + vec3<f32>(0.55, 0.6, 0.7) * 0.35 * max(dot(n, fill), 0.0)
+        + vec3<f32>(0.9) * 0.3 * max(dot(n, rim), 0.0)
+        + sky * 0.5;
+    let paint = abs(i.kind - PAINT) < 0.5;
+    let glass = abs(i.kind - GLASS) < 0.5;
+    var strength = max(max(shine.r, shine.g), shine.b);
+    var gloss = 40.0;
+    var base = 0.02 * strength;
+    var albedo = colour;
+    if (paint) {
+        strength = 1.0;
+        gloss = 120.0;
+        base = 0.06;
+    }
+    if (glass) {
+        strength = 1.0;
+        gloss = 200.0;
+        base = 0.1;
+        albedo = vec3<f32>(0.06, 0.07, 0.08) + colour * 0.05;
+    }
+    let spec = pow(max(dot(n, normalize(key + v)), 0.0), gloss) * strength * 1.4;
+    let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    var mirror = fresnel * strength * 0.4;
+    if (paint) {
+        mirror = min(fresnel * 0.85 + 0.1, 1.0);
+    }
+    if (glass) {
+        mirror = min(fresnel * 0.8 + 0.06, 1.0);
+    }
+    let surround = studio_surround(reflect(-v, n), key);
+    let lit = albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec);
+    // ACES-like curve: bright highlights without clipping the colour away.
+    return clamp(lit * (2.51 * lit + 0.03) / (lit * (2.43 * lit + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 // The colour, with the base texture's alpha.
 fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let terrain = i.shading.z > 0.75;
@@ -398,6 +463,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     } else if (i.shading.z > 0.25) {
         colour = ground_colour(i, base.rgb, layer.rgb);
     }
+    if (globals.up.w > 0.5 && globals.right.w < 0.5) {
+        return vec4<f32>(studio(i, n, colour, shine), base.a);
+    }
     // What shines towards the viewer.
     // Terrain's fourth picture is no specular map (see `terrain_colour`).
     let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25, 0.0, terrain);
@@ -430,6 +498,14 @@ fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
 @fragment
 fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSample(tex, samp, i.uv);
+    if (globals.up.w > 0.5 && abs(i.kind - GLASS) < 0.5) {
+        // Studio glass: see-through where seen straight on, mirroring towards the edges.
+        let v = normalize(globals.eye.xyz - i.world);
+        let edge = pow(1.0 - abs(dot(normalize(i.normal), v)), 3.0);
+        let alpha = clamp(0.16 + base.a * 0.25 + edge * 0.6, 0.0, 0.9);
+        let c = shade(i, vec4<f32>(base.rgb, 1.0));
+        return vec4<f32>(c.rgb * alpha, alpha);
+    }
     let c = shade(i, base);
     let alpha = base.a * i.shading.y;
     if (abs(i.kind - WET) < 0.5) {
@@ -587,6 +663,9 @@ pub const WATER: f32 = 2.0;
 pub const LAMP: f32 = 3.0;
 /// Wet ground (a decal): darkens what it lies on by its alpha.
 pub const WET: f32 = 4.0;
+/// Car paint and glass: mirror the studio in preview pictures ([`Around::studio`]).
+pub const PAINT: f32 = 5.0;
+pub const GLASS: f32 = 6.0;
 
 /// The light at an hour.
 struct Daylight {
@@ -1345,8 +1424,10 @@ impl Assembly<'_> {
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
             _ => Ground::No,
         };
-        let decal =
-            d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash));
+        // Vehicle glass is blended over what lies behind it, as decals are.
+        let decal = d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| {
+            rage_formats::shaders::is_decal(s.name_hash) || rage_formats::shaders::is_vehicle_glass(s.name_hash)
+        });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {
             self.mask_layers(part.drawable, mesh, &mut vertices);
@@ -1841,6 +1922,8 @@ pub struct Around<'a> {
     /// The number of a view that is drawn again and again: it may get the
     /// picture before, which is much quicker.
     pub live: Option<u64>,
+    /// Studio light (preview pictures of assets) instead of the headlight.
+    pub studio: bool,
 }
 
 /// Renders several models (each with its own placement and pose) and
@@ -1859,13 +1942,14 @@ fn render_in(
     camera: &Camera,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let &Around { lights, sprites, lines, overlay, outdoors, water, live } = around;
+    let &Around { lights, sprites, lines, overlay, outdoors, water, live, studio } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
     sync_resources(gpu, st, items, sprites, (w, h));
     let t = st.targets.as_mut()?;
 
-    let globals = scene_globals(camera, lights, outdoors, (w, h));
+    let mut globals = scene_globals(camera, lights, outdoors, (w, h));
+    globals.up[3] = if studio { 1.0 } else { 0.0 };
     let globals_buffer = filled_buffer(gpu, Some("globals"), bytemuck::bytes_of(&globals), wgpu::BufferUsages::UNIFORM);
     let globals_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,

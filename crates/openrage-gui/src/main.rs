@@ -7,6 +7,7 @@ mod about;
 mod accent;
 mod archive_ops;
 mod asi_ui;
+mod assets_ui;
 mod audio;
 mod audiodata_ui;
 mod backend;
@@ -203,6 +204,10 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn run() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--thumbs") {
+        return assets_ui::thumbs_command(&args[1..]);
+    }
     backend::prefer_file_drops(Config::load().x11_for_drops.unwrap_or(false));
     let ui = AppWindow::new()?;
     // Wayland shows a window's icon only through its app id and the desktop

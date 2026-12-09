@@ -2061,3 +2061,134 @@ msgstr "Die Größe aller Texte in OpenRAGE."
 
 msgid "How folders and files are shown in the main window."
 msgstr "Wie Ordner und Dateien im Hauptfenster angezeigt werden."
+
+msgid "Areas"
+msgstr "Bereiche"
+
+msgid "Assets"
+msgstr "Assets"
+
+msgid "Create a package"
+msgstr "Paket erstellen"
+
+msgid "DLC packs"
+msgstr "DLC-Pakete"
+
+msgid "Defined in"
+msgstr "Definiert in"
+
+msgid "File Explorer"
+msgstr "Datei-Explorer"
+
+msgid "GTA V only so far"
+msgstr "bisher nur GTA V"
+
+msgid "Gears"
+msgstr "Gänge"
+
+msgid "Handling"
+msgstr "Handling"
+
+msgid "Handling (handling.meta)"
+msgstr "Handling (handling.meta)"
+
+
+msgid "Install a mod package (.oiv) as OpenIV does, with a preview of every change."
+msgstr "Ein Mod-Paket (.oiv) wie OpenIV installieren, mit einer Vorschau jeder Änderung."
+
+msgid "Install, create and manage mods. Everything goes into the mods folder; the game files stay as they are."
+msgstr "Mods installieren, erstellen und verwalten. Alles landet im mods-Ordner, die Spieldateien bleiben unverändert."
+
+msgid "Joaat hash"
+msgstr "Joaat-Hash"
+
+msgid "Make {} missing pictures"
+msgstr "{} fehlende Bilder erzeugen"
+
+msgid "Mass"
+msgstr "Masse"
+
+msgid "Max. flat speed"
+msgstr "Max. Geschwindigkeit (eben)"
+
+msgid "Mod store"
+msgstr "Mod-Store"
+
+msgid "ModHub"
+msgstr "ModHub"
+
+msgid "Model file"
+msgstr "Modelldatei"
+
+msgid "More"
+msgstr "Mehr"
+
+msgid "No vehicle matches."
+msgstr "Kein Fahrzeug passt."
+
+msgid "OIV packages"
+msgstr "OIV-Pakete"
+
+msgid "Pack your own changes as an .oiv package for others."
+msgstr "Eigene Änderungen als .oiv-Paket für andere packen."
+
+msgid "Peds"
+msgstr "Peds"
+
+msgid "Pictures: {} of {}"
+msgstr "Bilder: {} von {}"
+
+msgid "Planned: a catalogue of signed mods to search, install, update and remove, from an official and your own repositories."
+msgstr "Geplant: ein Katalog signierter Mods zum Suchen, Installieren, Aktualisieren und Entfernen, aus einem offiziellen und eigenen Repositorys."
+
+msgid "Props"
+msgstr "Props"
+
+msgid "Reading the vehicles of the game…"
+msgstr "Fahrzeuge des Spiels werden gelesen…"
+
+msgid "Script mods loaded by an ASI loader: turn them on and off."
+msgstr "Skript-Mods, die ein ASI-Loader lädt: ein- und ausschalten."
+
+msgid "Search by name or hash"
+msgstr "Nach Name oder Hash suchen"
+
+msgid "Show in File Explorer"
+msgstr "Im Datei-Explorer zeigen"
+
+msgid "Show the files of the mods folder in place of the game's"
+msgstr "Dateien des mods-Ordners statt der des Spiels zeigen"
+
+
+msgid "Signed"
+msgstr "Vorzeichenbehaftet"
+
+msgid "So far the asset explorer knows the vehicles of GTA V."
+msgstr "Der Asset Explorer kennt bisher die Fahrzeuge von GTA V."
+
+msgid "Start a DLC pack of your own and add it to the game's list."
+msgstr "Ein eigenes DLC-Paket anlegen und in die Liste des Spiels eintragen."
+
+msgid "Unsigned"
+msgstr "Vorzeichenlos"
+
+msgid "Vehicle definition (vehicles.meta)"
+msgstr "Fahrzeugdefinition (vehicles.meta)"
+
+msgid "Vehicles"
+msgstr "Fahrzeuge"
+
+msgid "Weapons"
+msgstr "Waffen"
+
+msgid "World map"
+msgstr "Weltkarte"
+
+msgid "not yet available"
+msgstr "noch nicht verfügbar"
+
+msgid "{} entries"
+msgstr "{} Einträge"
+
+msgid "{} of {}"
+msgstr "{} von {}"

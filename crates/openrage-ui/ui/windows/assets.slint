@@ -1,0 +1,467 @@
+// The asset explorer: the vehicles (later weapons, peds, props) a game
+// defines, as a grid of cards with preview pictures, filters by class and a
+// detail column with the asset's metadata.
+
+import { LineEdit, ListView, ScrollView, Button } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { CopyText, IconButton, Spinner } from "../widgets.slint";
+
+export struct AssetCard {
+    name: string,
+    title: string,
+    class: string,
+    // Short line on the right of the class (type, part count …).
+    info: string,
+    picture: image,
+    has-picture: bool,
+}
+
+export struct AssetChip {
+    label: string,
+    count: int,
+}
+
+export struct AssetStat {
+    label: string,
+    value: string,
+    unit: string,
+}
+
+export struct AssetField {
+    key: string,
+    value: string,
+}
+
+// A titled table of fields that folds (vehicles.meta, handling …).
+component FieldTable inherits VerticalLayout {
+    in property <string> title;
+    in property <[AssetField]> fields;
+    in property <string> mono-font;
+    in-out property <bool> open: true;
+    spacing: 2px;
+    if root.fields.length > 0: Rectangle {
+        height: 26px;
+        accessible-role: button;
+        accessible-label: root.title;
+        accessible-expanded: root.open;
+        accessible-action-default => { root.open = !root.open; }
+        HorizontalLayout {
+            spacing: Theme.space-xs;
+            Text {
+                text: (root.open ? "▾ " : "▸ ") + root.title;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.fields.length;
+                color: Theme.text-faint;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+            }
+        }
+        TouchArea {
+            clicked => { root.open = !root.open; }
+        }
+    }
+    if root.open: VerticalLayout {
+        for f[i] in root.fields: Rectangle {
+            background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+            HorizontalLayout {
+                padding-left: Theme.space-xs;
+                padding-right: Theme.space-xs;
+                spacing: Theme.space-s;
+                CopyText {
+                    width: 45%;
+                    text: f.key;
+                    color: Theme.text-muted;
+                    font-family: root.mono-font;
+                    font-size: Theme.font-small;
+                    wrap: char-wrap;
+                }
+                CopyText {
+                    text: f.value;
+                    font-family: root.mono-font;
+                    font-size: Theme.font-small;
+                    wrap: char-wrap;
+                }
+            }
+        }
+    }
+}
+
+component Card inherits Rectangle {
+    in property <AssetCard> card;
+    in property <bool> selected;
+    in property <image> placeholder;
+    callback clicked();
+    border-radius: Theme.radius;
+    background: ta.has-hover ? Theme.hover : Theme.surface;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border-neutral.with-alpha(0.4);
+    accessible-role: list-item;
+    accessible-label: root.card.name + ", " + root.card.title;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.clicked(); }
+    VerticalLayout {
+        padding: Theme.space-s;
+        spacing: 2px;
+        Rectangle {
+            vertical-stretch: 1;
+            if root.card.has-picture: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.card.picture;
+                image-fit: contain;
+            }
+            if !root.card.has-picture: Image {
+                width: 40%;
+                height: 40%;
+                source: root.placeholder;
+                colorize: Theme.text-faint;
+                image-fit: contain;
+            }
+        }
+        Text {
+            text: root.card.name;
+            font-weight: 700;
+            overflow: elide;
+            color: root.selected ? Theme.accent : Theme.text;
+        }
+        Text {
+            text: root.card.title;
+            overflow: elide;
+            color: Theme.text-muted;
+            font-size: Theme.font-small;
+        }
+        HorizontalLayout {
+            Text {
+                text: root.card.class;
+                overflow: elide;
+                color: Theme.text-faint;
+                font-size: Theme.font-small;
+            }
+            Text {
+                text: root.card.info;
+                horizontal-alignment: right;
+                color: Theme.text-faint;
+                font-size: Theme.font-small;
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <AssetChip> chip;
+    in property <bool> active;
+    callback clicked();
+    height: 24px;
+    width: row.preferred-width;
+    border-radius: 12px;
+    background: root.active ? Theme.accent : ta.has-hover ? Theme.hover : transparent;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border-neutral;
+    accessible-role: button;
+    accessible-label: root.chip.label;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        padding-left: Theme.space-s;
+        padding-right: Theme.space-s;
+        spacing: Theme.space-xs;
+        Text {
+            text: root.chip.label;
+            vertical-alignment: center;
+            font-size: Theme.font-small;
+            color: root.active ? Theme.selection-text : Theme.text;
+        }
+        Text {
+            text: root.chip.count;
+            vertical-alignment: center;
+            font-size: Theme.font-small;
+            color: root.active ? Theme.selection-text : Theme.text-faint;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AssetExplorer inherits Rectangle {
+    in property <string> title;
+    in property <image> placeholder;
+    in property <string> mono-font: "monospace";
+    in property <[AssetCard]> cards;
+    in property <int> total;
+    in property <[AssetChip]> chips;
+    in property <int> chip-selected;
+    in-out property <string> search;
+    // Shown instead of the grid while reading, or when there is nothing.
+    in property <string> status;
+    in property <bool> busy;
+    in property <int> selected: -1;
+    // Detail column
+    in property <string> detail-name;
+    in property <string> detail-title;
+    in property <[string]> detail-tags;
+    in property <image> detail-picture;
+    in property <bool> detail-has-picture;
+    in property <[AssetStat]> detail-stats;
+    in property <[AssetField]> detail-ids;
+    in property <[AssetField]> detail-meta;
+    in property <[AssetField]> detail-handling;
+    // Preview pictures missing for the shown assets, and making them.
+    in property <int> missing-pictures;
+    in property <bool> pictures-running;
+    in property <int> pictures-done;
+    in property <int> pictures-total;
+    callback chip-chosen(int);
+    callback search-edited(string);
+    callback card-chosen(int);
+    callback detail-closed();
+    callback show-in-files();
+    callback copy-text(string);
+    callback make-pictures();
+    callback stop-pictures();
+
+    // Labels for the keys of `detail-stats` and `detail-ids`.
+    pure function label(key: string) -> string {
+        if key == "speed" { return @tr("Max. flat speed"); }
+        if key == "mass" { return @tr("Mass"); }
+        if key == "gears" { return @tr("Gears"); }
+        if key == "hash" { return @tr("Joaat hash"); }
+        if key == "unsigned" { return @tr("Unsigned"); }
+        if key == "signed" { return @tr("Signed"); }
+        if key == "handling" { return @tr("Handling"); }
+        if key == "model" { return @tr("Model file"); }
+        if key == "meta" { return @tr("Defined in"); }
+        key
+    }
+
+    property <length> gap: Theme.space-s;
+    property <length> card-min: 168px;
+    property <int> columns: max(1, floor((grid.visible-width - root.gap) / (root.card-min + root.gap)));
+    property <length> card-width: (grid.visible-width - root.gap * (root.columns + 1)) / root.columns;
+    property <length> card-height: root.card-width * 0.75 + 62px;
+    property <int> rows: ceil(root.cards.length / root.columns);
+
+    background: Theme.background;
+    HorizontalLayout {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            padding: Theme.space-m;
+            spacing: Theme.space-s;
+            HorizontalLayout {
+                spacing: Theme.space-m;
+                Text {
+                    text: root.title;
+                    font-size: Theme.font-heading;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                LineEdit {
+                    horizontal-stretch: 1;
+                    max-width: 420px;
+                    placeholder-text: @tr("Search by name or hash");
+                    text <=> root.search;
+                    edited(t) => { root.search-edited(t); }
+                }
+                Rectangle { horizontal-stretch: 0.01; }
+                if root.missing-pictures > 0 && !root.pictures-running: Button {
+                    text: @tr("Make {} missing pictures", root.missing-pictures);
+                    clicked => { root.make-pictures(); }
+                }
+                if root.pictures-running: HorizontalLayout {
+                    spacing: Theme.space-xs;
+                    alignment: center;
+                    Spinner { width: 16px; height: 16px; indeterminate: true; }
+                    Text {
+                        text: @tr("Pictures: {} of {}", root.pictures-done, root.pictures-total);
+                        vertical-alignment: center;
+                        color: Theme.text-muted;
+                    }
+                    IconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("../icons/stop.svg");
+                        label: @tr("Stop");
+                        clicked => { root.stop-pictures(); }
+                    }
+                }
+                Text {
+                    text: root.cards.length == root.total ? @tr("{} entries", root.total) : @tr("{} of {}", root.cards.length, root.total);
+                    vertical-alignment: center;
+                    color: Theme.text-muted;
+                }
+            }
+            // Filter chips: one per class, wrapping is not needed for a scrollable row.
+            Flickable {
+                height: 26px;
+                content-width: chips-row.preferred-width;
+                chips-row := HorizontalLayout {
+                    spacing: Theme.space-xs;
+                    for c[i] in root.chips: Chip {
+                        chip: { label: c.label == "" ? @tr("All") : c.label, count: c.count };
+                        active: i == root.chip-selected;
+                        clicked => { root.chip-chosen(i); }
+                    }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                grid := ListView {
+                    visible: root.status == "";
+                    for row in root.rows: Rectangle {
+                        height: root.card-height + root.gap;
+                        for c in root.columns: Card {
+                            property <int> index: row * root.columns + c;
+                            x: root.gap / 2 + c * (root.card-width + root.gap);
+                            y: root.gap / 2;
+                            width: root.card-width;
+                            height: root.card-height;
+                            visible: self.index < root.cards.length;
+                            card: root.cards[self.index];
+                            selected: self.index == root.selected;
+                            placeholder: root.placeholder;
+                            clicked => { root.card-chosen(self.index); }
+                        }
+                    }
+                }
+                if root.status != "": VerticalLayout {
+                    alignment: center;
+                    spacing: Theme.space-m;
+                    if root.busy: HorizontalLayout {
+                        alignment: center;
+                        Spinner { width: 32px; height: 32px; indeterminate: true; }
+                    }
+                    Text {
+                        text: root.status;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+        if root.selected >= 0: Rectangle {
+            width: 360px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border-neutral.with-alpha(0.4);
+            ScrollView {
+                VerticalLayout {
+                    padding: Theme.space-m;
+                    spacing: Theme.space-s;
+                    HorizontalLayout {
+                        Rectangle { horizontal-stretch: 1; }
+                        IconButton {
+                            icon: @image-url("../icons/close.svg");
+                            label: @tr("Close");
+                            clicked => { root.detail-closed(); }
+                        }
+                    }
+                    Rectangle {
+                        height: 240px;
+                        if root.detail-has-picture: Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.detail-picture;
+                            image-fit: contain;
+                        }
+                        if !root.detail-has-picture: Image {
+                            width: 30%;
+                            height: 30%;
+                            source: root.placeholder;
+                            colorize: Theme.text-faint;
+                            image-fit: contain;
+                        }
+                    }
+                    CopyText {
+                        text: root.detail-name;
+                        font-size: Theme.font-title;
+                        font-weight: 700;
+                        font-family: root.mono-font;
+                    }
+                    CopyText {
+                        text: root.detail-title;
+                        font-weight: 600;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-xs;
+                        alignment: start;
+                        for t in root.detail-tags: Rectangle {
+                            height: 20px;
+                            width: tag.preferred-width + 2 * Theme.space-s;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border-neutral;
+                            tag := Text {
+                                text: t;
+                                font-size: Theme.font-small;
+                                color: Theme.text-muted;
+                            }
+                        }
+                    }
+                    if root.detail-stats.length > 0: HorizontalLayout {
+                        spacing: Theme.space-xs;
+                        for s in root.detail-stats: Rectangle {
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border-neutral.with-alpha(0.5);
+                            VerticalLayout {
+                                padding: Theme.space-s;
+                                Text {
+                                    text: root.label(s.label);
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-faint;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: s.value + (s.unit == "" ? "" : " " + s.unit);
+                                    font-weight: 700;
+                                    font-family: root.mono-font;
+                                }
+                            }
+                        }
+                    }
+                    for f in root.detail-ids: HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Text {
+                            width: 40%;
+                            text: root.label(f.key);
+                            color: Theme.text-muted;
+                        }
+                        CopyText {
+                            text: f.value;
+                            font-family: root.mono-font;
+                            wrap: char-wrap;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.space-xs;
+                        alignment: start;
+                        Button {
+                            text: @tr("Copy name");
+                            clicked => { root.copy-text(root.detail-name); }
+                        }
+                        Button {
+                            text: @tr("Show in File Explorer");
+                            clicked => { root.show-in-files(); }
+                        }
+                    }
+                    FieldTable {
+                        title: @tr("Vehicle definition (vehicles.meta)");
+                        fields: root.detail-meta;
+                        mono-font: root.mono-font;
+                    }
+                    FieldTable {
+                        title: @tr("Handling (handling.meta)");
+                        fields: root.detail-handling;
+                        mono-font: root.mono-font;
+                    }
+                }
+            }
+        }
+    }
+}
