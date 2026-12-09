@@ -962,6 +962,13 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         }
         "swf" | "text-export" | "xml-view" | "xml" | "openformats-export" => row_export_action(ui, row, action),
         "replace" | "rename" | "delete" | "trash" | "uninstall" => row_archive_action(ui, action),
+        _ => row_other_action(ui, row, action),
+    }
+}
+
+/// The rest of the row actions: names, favourites, duplicating and "Extract as".
+fn row_other_action(ui: &AppWindow, row: usize, action: &str) {
+    match action {
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
         "copy-name" | "copy-path" => row_copy_action(ui, row, action),
         a if a == "favourite" || a.starts_with("favourite:") || a == "favourite-pick" => {
