@@ -1026,6 +1026,13 @@ export component AppWindow inherits Window {
     callback extract-as(string);
     callback file-open(int);
     callback row-action(int, string);
+    // The context menu on the empty part of the file list: "deselect" (the right click itself),
+    // "refresh" or "reveal".
+    callback folder-action(string);
+    // What that menu offers besides the edit actions: listing the place again, and the
+    // file manager for a folder on disk.
+    in property <bool> folder-can-refresh;
+    in property <bool> folder-on-disk;
     callback sort-by(int);
     callback filter-edited(string);
     callback search(string);
@@ -2645,6 +2652,60 @@ export component AppWindow inherits Window {
                                     dropped(event) => {
                                         root.files-dropped(event.data);
                                         return DragAction.copy;
+                                    }
+                                }
+                                // The empty part of the list (below and between the rows and tiles, or all of it
+                                // in an empty folder): a right click drops the selection and offers what can be
+                                // done in the folder itself. Under the lists, so the rows keep their own menu.
+                                folder-menu := ContextMenuArea {
+                                    // Shown by the TouchArea, once the selection is gone.
+                                    enabled: false;
+                                    TouchArea {
+                                        pointer-event(e) => {
+                                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                                list-scope.focus();
+                                                root.folder-action("deselect");
+                                                folder-menu.show({ x: self.mouse-x, y: self.mouse-y });
+                                            }
+                                        }
+                                    }
+                                    Menu {
+                                        if root.archive-mode: MenuItem {
+                                            title: @tr("New folder…");
+                                            icon: @image-url("../icons/menu/new-folder.svg");
+                                            enabled: root.can-edit;
+                                            activated => { root.archive-new-folder(); }
+                                        }
+                                        if root.archive-mode || root.texture-mode: MenuItem {
+                                            title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
+                                            icon: @image-url("../icons/menu/import.svg");
+                                            enabled: root.can-edit;
+                                            activated => {
+                                                if (root.texture-mode) {
+                                                    root.texture-add();
+                                                } else {
+                                                    root.archive-import();
+                                                }
+                                            }
+                                        }
+                                        if root.archive-mode || root.texture-mode: MenuSeparator { }
+                                        MenuItem {
+                                            title: @tr("Select all");
+                                            icon: @image-url("../icons/menu/check.svg");
+                                            enabled: root.files.length > 0;
+                                            activated => { root.mark-all(); }
+                                        }
+                                        if root.folder-can-refresh: MenuItem {
+                                            title: @tr("Refresh");
+                                            icon: @image-url("../icons/menu/repeat.svg");
+                                            activated => { root.folder-action("refresh"); }
+                                        }
+                                        if root.folder-on-disk: MenuSeparator { }
+                                        if root.folder-on-disk: MenuItem {
+                                            title: @tr("Show in file manager");
+                                            icon: @image-url("../icons/menu/folder.svg");
+                                            activated => { root.folder-action("reveal"); }
+                                        }
                                     }
                                 }
                                 list := ListView {

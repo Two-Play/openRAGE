@@ -1913,6 +1913,10 @@ msgstr ""
 msgid "Show in folder"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:2690
+msgid "Show in file manager"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/history.slint:82
 msgid "Show in main window"
 msgstr ""
