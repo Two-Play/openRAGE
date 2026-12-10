@@ -799,12 +799,39 @@ struct Models<'a> {
     game: &'a Path,
     files: &'a HashMap<u32, String>,
     map: &'a Map,
+    /// The archives opened before, to be used again.
+    opened: Option<&'a Opened>,
 }
+
+/// Archives models were read from, by their paths. Opening one takes far
+/// longer than reading a model from it (a fifth of a second against a few
+/// milliseconds), and a map is read a few models at a time.
+type Opened = Mutex<HashMap<String, Arc<Rpf9>>>;
+
+/// No more opened archives than this are kept.
+const OPENED_MOST: usize = 2048;
 
 impl Models<'_> {
     fn source(&self, model: u32) -> Option<Source> {
         let file = self.files.get(&model).map(|file| Source::File(file.clone()));
         file.or_else(|| self.map.children.get(&model).map(|(file, k)| Source::Child(file.clone(), *k)))
+    }
+
+    /// The archive at this path, opened now or before.
+    fn open(&self, archive: &str) -> Option<Arc<Rpf9>> {
+        let kept = |opened: &Opened| opened.lock().unwrap_or_else(|e| e.into_inner()).get(archive).cloned();
+        if let Some(rpf) = self.opened.and_then(kept) {
+            return Some(rpf);
+        }
+        let Ok((Node9::Rpf9Dir(rpf, _), _)) = rage_mods::resolve(self.game, archive, None) else { return None };
+        if let Some(opened) = self.opened {
+            let mut opened = opened.lock().unwrap_or_else(|e| e.into_inner());
+            if opened.len() >= OPENED_MOST {
+                opened.clear();
+            }
+            opened.insert(archive.to_owned(), Arc::clone(&rpf));
+        }
+        Some(rpf)
     }
 
     /// Loads models; those that cannot be read are left out.
@@ -824,10 +851,7 @@ impl Models<'_> {
         archives
             .into_par_iter()
             .flat_map(|(archive, files)| {
-                let opened = match rage_mods::resolve(self.game, &archive, None) {
-                    Ok((Node9::Rpf9Dir(rpf, _), _)) => rpf.entries().ok().map(|entries| (rpf, entries)),
-                    _ => None,
-                };
+                let opened = self.open(&archive).and_then(|rpf| rpf.entries().ok().map(|entries| (rpf, entries)));
                 files.into_par_iter().filter_map(move |(file, model, source)| {
                     let loaded = opened.as_ref().and_then(|(rpf, entries)| {
                         let i = rpf.find(entries, &file)?;
@@ -850,7 +874,7 @@ fn scene(
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<MapScene> {
     let files = model_files(game)?;
-    let models = Models { game, files: &files, map };
+    let models = Models { game, files: &files, map, opened: None };
     let mut places: HashMap<u32, Vec<Mat4>> = HashMap::new();
     for o in objects {
         o.places(places.entry(o.model).or_default());
@@ -948,6 +972,8 @@ pub struct Lod {
     game: PathBuf,
     map: Arc<Map>,
     files: HashMap<u32, String>,
+    /// The archives its models were read from so far.
+    opened: Opened,
     /// Nodes by their key.
     by_key: HashMap<(u32, u32), u32>,
     /// What each node stands for, among the nodes.
@@ -1009,7 +1035,7 @@ impl Lod {
                 None => roots.push(i as u32),
             }
         }
-        Self { game: game.to_owned(), map, files, by_key, children, roots }
+        Self { game: game.to_owned(), map, files, opened: Opened::default(), by_key, children, roots }
     }
 
     /// From how far a node is seen that has none above it: as far as it
@@ -1033,7 +1059,7 @@ impl Lod {
 
     /// Loads models.
     pub fn load(&self, models: &[u32], quality: Quality, progress: &(dyn Fn(usize, usize) + Sync)) -> Vec<Loaded> {
-        let of = Models { game: &self.game, files: &self.files, map: &self.map };
+        let of = Models { game: &self.game, files: &self.files, map: &self.map, opened: Some(&self.opened) };
         of.load(models, quality, progress)
     }
 

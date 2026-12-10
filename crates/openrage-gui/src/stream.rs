@@ -272,9 +272,11 @@ impl Source for Whole {
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
         let (afar, near): (Vec<u32>, Vec<u32>) = models.iter().partition(|m| self.afar.contains(m));
-        let mut loaded = self.lod.load(&near, Quality::Near, &|_, _| {});
-        loaded.extend(self.lod.load(&afar, Quality::Far, &|_, _| {}));
-        ready(loaded)
+        // Made ready apart: what is seen from afar stays for long, and what
+        // is made ready together shares its buffers on the graphics card.
+        let mut loaded = ready(self.lod.load(&near, Quality::Near, &|_, _| {}));
+        loaded.extend(ready(self.lod.load(&afar, Quality::Far, &|_, _| {})));
+        loaded
     }
 
     fn sharpens(&self) -> bool {

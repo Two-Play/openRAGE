@@ -1125,6 +1125,9 @@ fn upload_texture(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32, rg
     texture.create_view(&Default::default())
 }
 
+/// After as many new textures, those of pictures that are gone are let go.
+const VIEWS_BETWEEN: u64 = 256;
+
 /// The texture of a picture on a model, made once for all that have it.
 fn picture_view(gpu: &Gpu, picture: &Arc<Picture>) -> Option<wgpu::TextureView> {
     let key = Arc::as_ptr(picture) as usize;
@@ -1143,7 +1146,9 @@ fn picture_view(gpu: &Gpu, picture: &Arc<Picture>) -> Option<wgpu::TextureView> 
         None => upload_texture(&gpu.device, &gpu.queue, w as u32, h as u32, picture.rgba()?),
     };
     let mut views = VIEWS.lock().unwrap_or_else(|e| e.into_inner());
-    if views.len().is_power_of_two() {
+    // Those of pictures that are gone hold their textures on the card: not for long.
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    if MADE.fetch_add(1, Ordering::Relaxed).is_multiple_of(VIEWS_BETWEEN) {
         views.retain(|_, (of, _)| of.strong_count() > 0);
     }
     views.insert(key, (Arc::downgrade(picture), view.clone()));
@@ -1611,8 +1616,11 @@ fn bounding_sphere(vertices: &[Vertex]) -> ([f32; 3], f32) {
     (centre, radius)
 }
 
-/// Bytes of vertices or indices that share a buffer.
-const BATCH: usize = 64 << 20;
+/// Bytes of vertices or indices that share a buffer. A buffer stays on the
+/// card as long as one model in it does: with large ones, a map flown over
+/// filled the card (9 GB after six kilometres where 5 GB were in use), each
+/// held by a model or two still seen from afar.
+const BATCH: usize = 8 << 20;
 
 /// Puts models into buffers they share: changing buffers takes longer than
 /// drawing a small model.

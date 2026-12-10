@@ -179,7 +179,8 @@ impl Materials {
                             let base = decode(d, s.base_texture(), true);
                             let mask = decode(d, s.terrain_mask(), false);
                             let tinted = s.terrain_tint().is_some() && base.is_some() && mask.is_some();
-                            let far = decode(d, s.terrain_far(), true).filter(|_| !tinted);
+                            // As the game has it, so all pieces of a cell share the one picture.
+                            let far = decode(d, s.terrain_far(), false).filter(|_| !tinted);
                             let terrain = detail.is_some();
                             return Slots { base, detail, terrain, mask, tinted, far, ..Slots::default() };
                         }
