@@ -1768,6 +1768,9 @@ msgstr "Solo detalles cercanos"
 msgid "Levels of detail"
 msgstr "Niveles de detalle"
 
+msgid "Colour by level of detail"
+msgstr "Colorear por nivel de detalle"
+
 msgid "Low detail only"
 msgstr "Solo detalles de baja calidad"
 

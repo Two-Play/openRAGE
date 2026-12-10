@@ -1614,6 +1614,8 @@ fn start_streams(
     whole: Option<(Arc<Lod>, FarModels)>,
     around: Option<(Around, [f32; 3])>,
 ) {
+    // Only GTA VI's map says which level of detail a model is placed as.
+    win.set_view_has_level_colours(whole.is_some());
     if let Some((lod, far)) = whole {
         start_stream(win, state, Whole::new(lod), far);
     }
@@ -1638,6 +1640,7 @@ fn start_stream(
         weak.upgrade_in_event_loop(move |win| show_stream(&win, drawn, more)).is_ok()
     });
     stream.set_levels(levels_of(win.get_view_levels()));
+    stream.set_level_colours(win.get_view_has_level_colours() && win.get_view_level_colours());
     if let Some(st) = state.borrow_mut().as_mut() {
         st.stream = Some(stream);
     }
@@ -1805,6 +1808,12 @@ fn wire_view(win: &SceneWindow, state: &Shared) {
     win.on_view_levels_changed(move |index| {
         if let Some(stream) = s.borrow_mut().as_mut().and_then(|st| st.stream.as_mut()) {
             stream.set_levels(levels_of(index));
+        }
+    });
+    let s = Rc::clone(state);
+    win.on_view_level_colours_changed(move |on| {
+        if let Some(stream) = s.borrow_mut().as_mut().and_then(|st| st.stream.as_mut()) {
+            stream.set_level_colours(on);
         }
     });
     let (w, s) = (win.as_weak(), Rc::clone(state));

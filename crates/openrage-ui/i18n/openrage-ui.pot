@@ -1201,6 +1201,10 @@ msgstr ""
 msgid "Levels of detail"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/scene.slint:475
+msgid "Colour by level of detail"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:1647 crates/openrage-ui/ui/windows/settings.slint:154
 msgid "Light"
 msgstr ""

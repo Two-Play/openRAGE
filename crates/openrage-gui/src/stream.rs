@@ -82,6 +82,8 @@ struct Wish {
     from: Option<From>,
     /// Other levels of detail to show, when they were changed.
     levels: Option<Levels>,
+    /// Whether to tint models by their level of detail, when that was changed.
+    level_colours: Option<bool>,
     stop: bool,
 }
 
@@ -141,6 +143,15 @@ impl Stream {
     /// Shows other levels of detail from the next round on.
     pub fn set_levels(&mut self, levels: Levels) {
         self.wish.0.lock().unwrap_or_else(|e| e.into_inner()).levels = Some(levels);
+        self.look_again();
+    }
+}
+
+impl Stream {
+    /// Tints the models by the level of detail they are placed as, or not,
+    /// from the next round on: for finding mistakes in the levels.
+    pub fn set_level_colours(&mut self, on: bool) {
+        self.wish.0.lock().unwrap_or_else(|e| e.into_inner()).level_colours = Some(on);
         self.look_again();
     }
 }
@@ -289,6 +300,8 @@ struct Worker {
     /// Models that cannot be read are not tried again.
     failed: HashSet<u32>,
     turn: u64,
+    /// Models are tinted by their level of detail.
+    level_colours: bool,
 }
 
 /// What a round loads after the picture is shown.
@@ -304,7 +317,7 @@ impl Worker {
     fn new(far: HashMap<u32, Arc<ModelPreview>>) -> Self {
         // Only GTA VI keeps models from the start, and has no wet tracks.
         let models = far.into_iter().map(|(m, p)| (m, kept(p, true, false))).collect();
-        Self { models, failed: HashSet::new(), turn: 0 }
+        Self { models, failed: HashSet::new(), turn: 0, level_colours: false }
     }
 
     /// A round from the camera: what to draw now, and what to load next.
@@ -313,7 +326,7 @@ impl Worker {
         let (models, failed) = (&self.models, &self.failed);
         let plan = source.plan(from, &|m| models.contains_key(&m), &|m| failed.contains(&m));
         let (mut drawn, mut better) = drawn_models(&mut self.models, plan.draw, &from.0, self.turn);
-        if *LEVEL_COLOURS {
+        if self.level_colours {
             colour_levels(&mut drawn, &plan.levels, |preview| {
                 self.models.iter().find(|(_, k)| Arc::ptr_eq(&k.preview, preview)).map(|(m, _)| *m)
             });
@@ -357,6 +370,9 @@ fn work(
         if let Some(levels) = wish.0.lock().unwrap_or_else(|e| e.into_inner()).levels.take() {
             source.set_levels(levels);
         }
+        if let Some(on) = wish.0.lock().unwrap_or_else(|e| e.into_inner()).level_colours.take() {
+            worker.level_colours = on;
+        }
         let Some(at) = from else { continue };
         let (drawn, next) = worker.plan(source, &at);
         more = next.more;
@@ -398,11 +414,6 @@ fn read_close_files(lod: &Lod, close: &mut HashMap<u32, Close>, near: &HashSet<u
     files_left
 }
 
-/// For finding mistakes in the levels of detail: `OPENRAGE_LOD_COLOURS=1`
-/// tints every model of GTA VI's map by the level it is placed as.
-static LEVEL_COLOURS: std::sync::LazyLock<bool> =
-    std::sync::LazyLock::new(|| std::env::var_os("OPENRAGE_LOD_COLOURS").is_some_and(|v| !v.is_empty() && v != "0"));
-
 /// The tint of a level of detail: close objects keep their colours, then
 /// green (1), yellow (2), orange (3), red (4), and violet above.
 fn level_colour(level: u8) -> Option<[f32; 3]> {
@@ -416,7 +427,7 @@ fn level_colour(level: u8) -> Option<[f32; 3]> {
     }
 }
 
-/// Tints what is drawn by its level of detail (see [`LEVEL_COLOURS`]).
+/// Tints what is drawn by its level of detail, for finding mistakes in the levels.
 fn colour_levels(drawn: &mut Drawn, levels: &HashMap<u32, u8>, model_of: impl Fn(&Arc<ModelPreview>) -> Option<u32>) {
     for (preview, look, _) in drawn.iter_mut() {
         let level = model_of(preview).and_then(|m| levels.get(&m)).copied().unwrap_or(0);
