@@ -971,6 +971,8 @@ pub struct Cut {
     pub wanted: Vec<u32>,
     /// How many of the wanted ones are near; the rest only shows from afar.
     pub near: usize,
+    /// The level of detail each drawn model is placed as (0: a close object).
+    pub levels: HashMap<u32, u8>,
 }
 
 /// From how far something is seen that nothing stands for: what it says, or
@@ -1129,7 +1131,7 @@ impl Lod {
                         && distance(eye, &object.position) < alone(object.far, NEAR) * range
                         && cut.take(object) =>
                     {
-                        cut.draw.push((object, None))
+                        cut.draw.push((object, None, 0))
                     }
                     None => {}
                 }
@@ -1145,7 +1147,9 @@ impl Lod {
         let mut wanted: Vec<(u32, f32)> = cut.wanted.into_iter().collect();
         wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut draw: HashMap<u32, Vec<Mat4>> = HashMap::new();
-        for (object, rows) in cut.draw {
+        let mut levels = HashMap::new();
+        for (object, rows, level) in cut.draw {
+            levels.insert(object.model, level);
             let places = draw.entry(object.model).or_default();
             match rows {
                 Some(rows) => places.extend(rows.iter().map(rows_matrix)),
@@ -1153,7 +1157,7 @@ impl Lod {
             }
         }
         let near = wanted.partition_point(|(_, far)| *far < AFAR * range);
-        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect(), near }
+        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect(), near, levels }
     }
 }
 
@@ -1168,7 +1172,8 @@ struct Choice<'a> {
     close: HashMap<u32, Vec<&'a Object>>,
     /// The places of the lists of instances read so far, by their node.
     lists: HashMap<u32, &'a [Rows]>,
-    draw: Vec<(&'a Object, Option<&'a [Rows]>)>,
+    /// What is drawn: an object, the places of a list read for it, and its level.
+    draw: Vec<(&'a Object, Option<&'a [Rows]>, u8)>,
     /// Models to load, with how near they are.
     wanted: HashMap<u32, f32>,
 }
@@ -1210,7 +1215,7 @@ impl<'a> Choice<'a> {
             for object in objects.into_iter().filter(|_| with_close) {
                 any = true;
                 if self.take(object) {
-                    self.draw.push((object, None));
+                    self.draw.push((object, None, 0));
                 } else {
                     all &= !self.expects(object.model);
                 }
@@ -1229,7 +1234,7 @@ impl<'a> Choice<'a> {
             return n.object.far > 0.0 && distance(self.eye, &n.object.position) >= read_from;
         }
         if self.take(&n.object) {
-            self.draw.push((&n.object, rows));
+            self.draw.push((&n.object, rows, n.level));
             return true;
         }
         !self.expects(n.object.model)

@@ -219,3 +219,14 @@ fn a_model_with_none_above_it_is_seen_as_far_as_it_says() {
     // The far levels from everywhere, and a level that does not say, too.
     assert!(seen(&node(3, 900.0), 50000.0) && seen(&node(2, 0.0), 50000.0));
 }
+
+#[test]
+fn what_is_drawn_says_its_level() {
+    let lod = listed_lod();
+    let child = Object { model: 1, far: 40.0, ..Object::default() };
+    let read = Close { objects: vec![(Some(0), child)], lists: vec![(0, vec![[0.0; 12]; 3])] };
+    let levels = |eye: f32| lod.cut(&[eye, 0.0, 0.0], 1.0, &|_| true, &|_| false, std::iter::once(&read)).levels;
+    // From afar the list of level 1, near the close object in its place.
+    assert_eq!(levels(100.0), HashMap::from([(2, 1)]));
+    assert_eq!(levels(10.0), HashMap::from([(1, 0)]));
+}
