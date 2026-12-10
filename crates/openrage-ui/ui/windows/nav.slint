@@ -157,22 +157,28 @@ export component SideNav inherits Rectangle {
             icon: @image-url("../icons/weapon.svg");
             label: @tr("Weapons");
             collapsed: root.collapsed;
-            enabled: false;
-            note: @tr("not yet available");
+            enabled: root.assets-available;
+            note: root.assets-available ? "" : @tr("GTA V only so far");
+            active: root.section == Sections.weapons;
+            clicked => { root.pick(Sections.weapons); }
         }
         NavItem {
             icon: @image-url("../icons/ped.svg");
             label: @tr("Peds");
             collapsed: root.collapsed;
-            enabled: false;
-            note: @tr("not yet available");
+            enabled: root.assets-available;
+            note: root.assets-available ? "" : @tr("GTA V only so far");
+            active: root.section == Sections.peds;
+            clicked => { root.pick(Sections.peds); }
         }
         NavItem {
             icon: @image-url("../icons/prop.svg");
             label: @tr("Props");
             collapsed: root.collapsed;
-            enabled: false;
-            note: @tr("not yet available");
+            enabled: root.assets-available;
+            note: root.assets-available ? "" : @tr("GTA V only so far");
+            active: root.section == Sections.props;
+            clicked => { root.pick(Sections.props); }
         }
         NavHeading { text: @tr("More"); collapsed: root.collapsed; }
         NavItem {

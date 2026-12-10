@@ -291,6 +291,17 @@ impl LoadedModel {
         self.collect_materials();
     }
 
+    /// Adds texture dictionaries found elsewhere (named like their file)
+    /// that the model does not have yet, and looks its materials up again.
+    pub fn add_dictionaries(&mut self, dicts: impl IntoIterator<Item = (String, TextureDictionary)>) {
+        for (name, dict) in dicts {
+            if !self.external.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+                self.external.push((name, dict));
+            }
+        }
+        self.collect_materials();
+    }
+
     /// Groups materials of all drawables by shader name.
     fn collect_materials(&mut self) {
         let mut materials: Vec<MaterialSlot> = Vec::new();

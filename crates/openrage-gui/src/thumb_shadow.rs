@@ -19,25 +19,30 @@ const SIDE: f32 = 0.35;
 /// The blur's radius, in pixels of the rendered picture.
 const BLUR: usize = 9;
 
-/// The model of `preview` lit like a studio shot, with its shadow on the ground
-/// below it (`lo`/`hi`: its bounds; the ground is at `lo`'s height): straight
-/// RGBA of `w` × `h`, or `None` without a usable graphics card.
-pub(crate) fn render(
-    preview: &Arc<crate::ModelPreview>,
-    look: &Look,
-    camera: &Camera,
-    (lo, hi): ([f32; 3], [f32; 3]),
-    (w, h): (u32, u32),
-) -> Option<Vec<u8>> {
+/// What a preview picture shows: a model in its look, posed by `skin`
+/// (weapons' parts hang on bones), with its bounds (the ground is at the
+/// lower one's height).
+pub(crate) struct Scene<'a> {
+    pub preview: &'a Arc<crate::ModelPreview>,
+    pub look: &'a Look,
+    pub skin: Option<&'a [Mat4]>,
+    pub bounds: ([f32; 3], [f32; 3]),
+}
+
+/// The model lit like a studio shot, with its shadow on the ground below it
+/// when `shadow` is set: straight RGBA of `w` × `h`, or `None` without a
+/// usable graphics card.
+pub(crate) fn render(scene: &Scene, camera: &Camera, shadow: bool, (w, h): (u32, u32)) -> Option<Vec<u8>> {
     let around = Around { studio: true, ..Default::default() };
-    let item = SceneItem { preview, look, model: math::IDENTITY, skin: None };
-    let model = render_scene(&[item], &around, camera, w, h)?.to_rgba8_premultiplied()?;
-    let flat = SceneItem { preview, look, model: flatten(camera, lo, hi), skin: None };
-    let shadow = render_scene(&[flat], &around, camera, w, h)?.to_rgba8_premultiplied()?;
-    let mask: Vec<f32> = shadow.as_bytes().as_chunks::<4>().0.iter().map(|p| f32::from(p[3]) / 255.0).collect();
-    let mask = blur(&mask, w as usize, h as usize, BLUR);
-    let mut rgba = model.as_bytes().to_vec();
-    under(&mut rgba, &mask);
+    let item = |model| SceneItem { preview: scene.preview, look: scene.look, model, skin: scene.skin };
+    let image = render_scene(&[item(math::IDENTITY)], &around, camera, w, h)?.to_rgba8_premultiplied()?;
+    let mut rgba = image.as_bytes().to_vec();
+    if shadow {
+        let (lo, hi) = scene.bounds;
+        let flat = render_scene(&[item(flatten(camera, lo, hi))], &around, camera, w, h)?.to_rgba8_premultiplied()?;
+        let mask: Vec<f32> = flat.as_bytes().as_chunks::<4>().0.iter().map(|p| f32::from(p[3]) / 255.0).collect();
+        under(&mut rgba, &blur(&mask, w as usize, h as usize, BLUR));
+    }
     openrage_app::assets::thumbs::from_premultiplied(&mut rgba);
     Some(rgba)
 }
