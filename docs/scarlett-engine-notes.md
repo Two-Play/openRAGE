@@ -189,6 +189,12 @@ The first shader names `_ab` (as `DiffuseTex`), `_ma`, `_nm` and `_mb`; the
 second `_ma`, `_nm`, `_mb` and four textures that have no such name. Of five
 models of a block the normal map has no such name.
 
+The near models (`_hd`) bind `tinttexture` (`0x3fb7964f`) too: `<cell>_tint`,
+the colour of the cell's grass from above, or a pattern of dirt; `<cell>_grass_mask`
+says where grass grows. It is not their base colour. Mixing it in where the
+mask says grass brings the near colours only a little closer to the far ones
+(mean error 0.185 → 0.172), so OpenRAGE leaves it out.
+
 The near models (`_hd`) mix four layers by their vertices. Over four cells,
 the mean of that mix is within about 15 % of the mean of `<cell>_slod_ab` at
 the same place, whatever the cell's `_tint` is (its mean differs by a factor

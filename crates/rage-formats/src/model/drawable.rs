@@ -319,8 +319,13 @@ impl Shader {
     /// whole sector from above that tints its layers, which repeat along the
     /// second UV set; its mask ([`Self::terrain_mask`]) lies on the first and
     /// mixes them by itself ([`lookup_layer_weights`]).
+    ///
+    /// GTA VI's terrain binds the same parameter, but not as its colour: its
+    /// base colour is its first layer, and what it binds there is the colour
+    /// of the grass of its cell or a pattern of dirt. That is not this.
     pub fn terrain_tint(&self) -> Option<&str> {
-        self.terrain().and(self.sampler(param::TERRAIN_TINT))
+        let tint = self.terrain().and(self.sampler(param::TERRAIN_TINT))?;
+        (self.base_texture() == Some(tint)).then_some(tint)
     }
 
     /// GTA V terrain in four layers with a mask: a picture whose blue and
