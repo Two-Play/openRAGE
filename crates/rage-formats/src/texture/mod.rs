@@ -3,9 +3,9 @@
 //! Formats are expressed as DXGI format codes. GTA V Enhanced stores them
 //! directly; the Direct3D 9 codes of GTA V Legacy are mapped on load.
 
+pub mod alias;
 pub mod bcpack;
 pub mod dds;
-pub mod alias;
 pub mod td6;
 pub mod ttpf;
 pub mod wtd_write;

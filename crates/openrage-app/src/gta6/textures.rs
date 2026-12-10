@@ -15,9 +15,9 @@ use rage_formats::drawable::param::{
 use rage_formats::drawable6::texture_name;
 use rage_formats::texture::Texture;
 use rage_formats::texture::alias::{self, AliasTable, AliasTables};
-use rage_rpf::Rpf9;
 use rage_formats::ttpf::Pool;
 use rage_formats::ytd::{Layout, TextureDictionary};
+use rage_rpf::Rpf9;
 
 /// Textures on a model are read at most this many pixels wide and high.
 const MAX_SIDE: u32 = 1024;
@@ -377,4 +377,3 @@ mod tests {
         assert!(catalog.atlas("no atlas", 16).is_none());
     }
 }
-

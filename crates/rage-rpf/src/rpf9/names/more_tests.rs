@@ -194,7 +194,8 @@ fn candidate_paths_need_a_slash_or_a_known_extension_and_a_clean_form() {
 
 #[test]
 fn terrain_cells_are_named_like_the_engine_names_them() {
-    let all = |f: &dyn Fn(&mut dyn FnMut(&str))| {
+    type Source<'a> = &'a dyn Fn(&mut dyn FnMut(&str));
+    let all = |f: Source| {
         let mut v = Vec::new();
         f(&mut |n| v.push(n.to_owned()));
         v
@@ -231,7 +232,9 @@ fn a_terrain_model_names_its_cell() {
     assert_eq!(cell("n01_e01_001_hd"), Some(("n01_e01".to_owned(), 1)));
     assert_eq!(cell("levels/x/S09_W04_064_LOD.#dr"), Some(("s09_w04".to_owned(), 64)));
     assert_eq!(cell("n10_e03_017_slod_children.#dd"), Some(("n10_e03".to_owned(), 17)));
-    for bad in ["n01_e01_065_hd", "n01_e01_1_hd", "x01_e01_001_hd", "n01_e01_001", "n1_e01_001_hd", "n01_e01_slod_children"] {
+    for bad in
+        ["n01_e01_065_hd", "n01_e01_1_hd", "x01_e01_001_hd", "n01_e01_001", "n1_e01_001_hd", "n01_e01_slod_children"]
+    {
         assert_eq!(cell(bad), None, "{bad}");
     }
 }

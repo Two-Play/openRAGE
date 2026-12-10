@@ -31,10 +31,15 @@ impl AliasTable {
         let count = u32::from_le_bytes(data.get(4..HEADER)?.try_into().ok()?) as usize;
         let body = data.get(HEADER..HEADER.checked_add(count.checked_mul(PAIR)?)?)?;
         let mut pairs: Vec<(u64, u64)> = body
-            .chunks_exact(PAIR)
+            .as_chunks::<PAIR>()
+            .0
+            .iter()
             .map(|p| {
                 let (key, target) = p.split_at(8);
-                (u64::from_le_bytes(key.try_into().unwrap_or_default()), u64::from_le_bytes(target.try_into().unwrap_or_default()))
+                (
+                    u64::from_le_bytes(key.try_into().unwrap_or_default()),
+                    u64::from_le_bytes(target.try_into().unwrap_or_default()),
+                )
             })
             .collect();
         if !pairs.is_sorted_by_key(|p| p.0) {
