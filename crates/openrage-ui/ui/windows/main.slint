@@ -1,13 +1,13 @@
 // The AppWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, TextEdit } from "std-widgets.slint";
+import { ComboBox, ScrollView, ListView, Palette, TextEdit } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
-import { AccentButton, Arrow, AxisGizmo, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
     name: string,
@@ -1135,6 +1135,8 @@ export component AppWindow inherits Window {
     callback asset-search-edited(string);
     callback asset-card-chosen(int);
     callback asset-show-in-files();
+    in property <bool> asset-detail-has-model;
+    callback asset-open-3d();
     callback asset-copy(string);
     callback asset-make-pictures();
     callback asset-stop-pictures();
@@ -3601,6 +3603,8 @@ export component AppWindow inherits Window {
                 card-chosen(i) => { root.asset-card-chosen(i); }
                 detail-closed => { root.asset-card-chosen(-1); }
                 show-in-files => { root.asset-show-in-files(); }
+                detail-has-model: root.asset-detail-has-model;
+                open-3d => { root.asset-open-3d(); }
                 copy-text(t) => { root.asset-copy(t); }
                 make-pictures => { root.asset-make-pictures(); }
                 stop-pictures => { root.asset-stop-pictures(); }

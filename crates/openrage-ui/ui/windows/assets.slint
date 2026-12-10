@@ -2,9 +2,9 @@
 // defines, as a grid of cards with preview pictures, filters by class and a
 // detail column with the asset's metadata.
 
-import { ListView, ScrollView, Button } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, Arrow, CopyText, IconButton, Spinner } from "../widgets.slint";
+import { AccentButton, Arrow, Button, Chip, CopyLabel, CopyText, IconButton, LineEdit, Pill, Spinner } from "../widgets.slint";
 
 export struct AssetCard {
     name: string,
@@ -30,26 +30,6 @@ export struct AssetStat {
 export struct AssetField {
     key: string,
     value: string,
-}
-
-// A small filled label (class, type, tags).
-component Pill inherits Rectangle {
-    in property <string> text;
-    height: 20px;
-    // Shrinks with an ellipsis when the line is short of room.
-    preferred-width: pill-text.preferred-width + 2 * Theme.space-s;
-    max-width: self.preferred-width;
-    min-width: min(self.preferred-width, 96px);
-    border-radius: self.height / 2;
-    background: Theme.pill;
-    pill-text := Text {
-        x: Theme.space-s;
-        width: parent.width - 2 * Theme.space-s;
-        text: root.text;
-        font-size: Theme.font-small;
-        color: Theme.text-muted;
-        overflow: elide;
-    }
 }
 
 // A titled table of fields that folds (vehicles.meta, handling …).
@@ -223,91 +203,6 @@ component Card inherits Rectangle {
     }
 }
 
-component Chip inherits Rectangle {
-    in property <AssetChip> chip;
-    in property <bool> active;
-    callback clicked();
-    height: 30px;
-    width: row.preferred-width;
-    border-radius: self.height / 2;
-    background: root.active ? Theme.accent : ta.has-hover ? Theme.pill-hover : Theme.pill;
-    animate background { duration: 120ms; }
-    accessible-role: button;
-    accessible-label: root.chip.label;
-    accessible-checked: root.active;
-    accessible-action-default => { root.clicked(); }
-    row := HorizontalLayout {
-        padding-left: Theme.space-m;
-        padding-right: Theme.space-m;
-        spacing: Theme.space-s;
-        Text {
-            text: root.chip.label;
-            vertical-alignment: center;
-            font-weight: root.active ? 600 : 400;
-            color: root.active ? Theme.selection-text : Theme.text;
-        }
-        Text {
-            text: root.chip.count;
-            vertical-alignment: center;
-            font-size: Theme.font-small;
-            color: root.active ? Theme.selection-text.with-alpha(0.75) : Theme.text-faint;
-        }
-    }
-    ta := TouchArea {
-        clicked => { root.clicked(); }
-    }
-}
-
-// The search field of the page: a pill with a magnifier.
-component SearchPill inherits Rectangle {
-    in-out property <string> text;
-    in property <string> placeholder;
-    callback edited(string);
-    height: 36px;
-    border-radius: self.height / 2;
-    background: Theme.pill;
-    border-width: 1px;
-    border-color: input.has-focus ? Theme.accent : transparent;
-    TouchArea {
-        mouse-cursor: MouseCursor.text;
-        clicked => { input.focus(); }
-    }
-    HorizontalLayout {
-        padding-left: Theme.space-m + 2px;
-        padding-right: Theme.space-m + 2px;
-        spacing: Theme.space-s;
-        Image {
-            y: (parent.height - self.height) / 2;
-            width: 16px;
-            height: 16px;
-            source: @image-url("../icons/search.svg");
-            colorize: Theme.text-faint;
-            image-rendering: smooth;
-        }
-        Rectangle {
-            horizontal-stretch: 1;
-            if input.text == "": Text {
-                width: parent.width;
-                text: root.placeholder;
-                color: Theme.text-faint;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            input := TextInput {
-                y: (parent.height - self.height) / 2;
-                width: parent.width;
-                text <=> root.text;
-                single-line: true;
-                color: Theme.text;
-                selection-background-color: Theme.accent.with-alpha(0.35);
-                selection-foreground-color: Theme.text;
-                accessible-label: root.placeholder;
-                edited => { root.edited(self.text); }
-            }
-        }
-    }
-}
-
 // The DLC filter: a pill that opens a list of the DLC packs with their counts.
 component DlcPicker inherits Rectangle {
     // Empty label: the base game.
@@ -446,7 +341,10 @@ export component AssetExplorer inherits Rectangle {
     callback search-edited(string);
     callback card-chosen(int);
     callback detail-closed();
+    // The selected asset has a model the 3D viewer can open.
+    in property <bool> detail-has-model;
     callback show-in-files();
+    callback open-3d();
     callback copy-text(string);
     callback make-pictures();
     callback stop-pictures();
@@ -538,9 +436,14 @@ export component AssetExplorer inherits Rectangle {
                 }
                 VerticalLayout {
                     alignment: center;
-                    SearchPill {
-                        width: min(340px, max(180px, root.width * 0.28));
-                        placeholder: @tr("Search by name or hash");
+                    // Gives way first when the detail column takes room.
+                    LineEdit {
+                        min-width: 160px;
+                        preferred-width: 340px;
+                        max-width: 340px;
+                        icon: @image-url("../icons/search.svg");
+                        placeholder-text: @tr("Search by name or hash");
+                        accessible-label: @tr("Search by name or hash");
                         text <=> root.search;
                         edited(t) => { root.search-edited(t); }
                     }
@@ -555,7 +458,8 @@ export component AssetExplorer inherits Rectangle {
                     padding-right: root.margin;
                     spacing: Theme.space-s;
                     for c[i] in root.chips: Chip {
-                        chip: { label: c.label == "" ? @tr("All") : c.label, count: c.count };
+                        label: c.label == "" ? @tr("All") : c.label;
+                        count: c.count;
                         active: i == root.chip-selected;
                         clicked => { root.chip-chosen(i); }
                     }
@@ -629,14 +533,16 @@ export component AssetExplorer inherits Rectangle {
                     }
                     VerticalLayout {
                         spacing: Theme.space-xs;
-                        CopyText {
+                        CopyLabel {
                             text: root.detail-name;
                             font-size: Theme.font-heading;
                             font-weight: 700;
+                            copy(t) => { root.copy-text(t); }
                         }
-                        CopyText {
+                        if root.detail-title != "": CopyLabel {
                             text: root.detail-title;
-                            color: Theme.text-muted;
+                            text-color: Theme.text-muted;
+                            copy(t) => { root.copy-text(t); }
                         }
                         HorizontalLayout {
                             padding-top: Theme.space-xs;
@@ -647,7 +553,11 @@ export component AssetExplorer inherits Rectangle {
                     }
                     if root.detail-stats.length > 0: HorizontalLayout {
                         spacing: Theme.space-s;
+                        // The tiles share the width and shorten their labels rather than widen the column.
                         for s in root.detail-stats: Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: 64px;
+                            clip: true;
                             border-radius: Theme.radius-m;
                             background: Theme.card;
                             border-width: 1px;
@@ -696,25 +606,29 @@ export component AssetExplorer inherits Rectangle {
                                     font-size: Theme.font-small;
                                     overflow: elide;
                                 }
-                                CopyText {
+                                CopyLabel {
+                                    horizontal-stretch: 1;
                                     text: f.value;
                                     font-family: root.mono-font;
                                     font-size: Theme.font-small;
-                                    wrap: char-wrap;
+                                    copy(t) => { root.copy-text(t); }
                                 }
                             }
                         }
                     }
-                    HorizontalLayout {
+                    // One above the other: side by side they need more room than the column has.
+                    VerticalLayout {
                         spacing: Theme.space-s;
-                        alignment: start;
                         AccentButton {
-                            text: @tr("Show in File Explorer");
-                            clicked => { root.show-in-files(); }
+                            text: @tr("Open in 3D view");
+                            icon: @image-url("../icons/model.svg");
+                            enabled: root.detail-has-model;
+                            clicked => { root.open-3d(); }
                         }
                         Button {
-                            text: @tr("Copy name");
-                            clicked => { root.copy-text(root.detail-name); }
+                            text: @tr("Show in File Explorer");
+                            icon: @image-url("../icons/open.svg");
+                            clicked => { root.show-in-files(); }
                         }
                     }
                     FieldTable {

@@ -1,9 +1,9 @@
 // The EditorWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, ComboBox, Palette, TextEdit } from "std-widgets.slint";
+import { ComboBox, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog, WindowFooter } from "../widgets.slint";
+import { AccentButton, Button, CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog, WindowFooter } from "../widgets.slint";
 
 // Text editor window: read-only until edit mode is unlocked in the main window;
 // saving writes into the mods folder like every other change.

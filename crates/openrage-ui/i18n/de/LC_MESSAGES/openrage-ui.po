@@ -88,6 +88,9 @@ msgstr "In eigenem Fenster öffnen"
 msgid "Open in viewer"
 msgstr "Im Betrachter öffnen"
 
+msgid "Open in 3D view"
+msgstr "In 3D-Ansicht öffnen"
+
 msgid "Open in text editor"
 msgstr "Im Texteditor öffnen"
 
@@ -756,6 +759,9 @@ msgstr "Im Ordner {} (das Spiel lädt diese Datei statt der eigenen)"
 
 msgid "Copying needs edit mode."
 msgstr "Zum Kopieren muss der Bearbeitungsmodus aktiv sein."
+
+msgid "Copy “{}”"
+msgstr "„{}“ kopieren"
 
 msgid "Copy here"
 msgstr "Hierher kopieren"

@@ -1,10 +1,10 @@
 // The FavouritesWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { FavouriteNode, FavouriteRow } from "../types.slint";
-import { AccentButton, Arrow, Card, WindowHeader } from "../widgets.slint";
+import { AccentButton, Arrow, Button, Card, LineEdit, WindowHeader } from "../widgets.slint";
 
 // The favourites of the open game, in a window of their own: open, rename, group, move and remove them.
 export component FavouritesWindow inherits Window {

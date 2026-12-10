@@ -1,35 +1,13 @@
 // The SettingsWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ScrollView, Palette } from "std-widgets.slint";
-import { AccentButton, PillTabs } from "../widgets.slint";
+import { ComboBox, ScrollView, Palette } from "std-widgets.slint";
+import { AccentButton, Button, CheckBox, LineEdit, PillTabs } from "../widgets.slint";
 import { Theme } from "../theme.slint";
 import { GameRow, PluginRow } from "../types.slint";
 
-// The heading of a group of settings or of legend rows: its title and a line to the edge.
-component SectionTitle inherits HorizontalLayout {
-    in property <string> title;
-    padding-top: Theme.space-s;
-    spacing: Theme.space-s;
-    Text {
-        text: root.title;
-        font-size: Theme.font-small;
-        font-weight: 600;
-        color: Theme.accent;
-        vertical-alignment: center;
-    }
-    VerticalLayout {
-        horizontal-stretch: 1;
-        alignment: center;
-        Rectangle {
-            height: 1px;
-            background: Theme.border;
-        }
-    }
-}
-
-// A group of settings on the Appearance tab: a card with an icon, a title,
-// one line on what the group is about, and its rows below.
+// A group of settings: a card with an icon, a title, optionally one line on
+// what the group is about, and its rows below.
 component SettingsGroup inherits Rectangle {
     in property <image> icon;
     in property <string> title;
@@ -45,7 +23,7 @@ component SettingsGroup inherits Rectangle {
         spacing: Theme.space-l;
         HorizontalLayout {
             spacing: Theme.space-m;
-            Rectangle {
+            if root.icon.width > 0: Rectangle {
                 width: 36px;
                 height: 36px;
                 y: 0;
@@ -68,7 +46,7 @@ component SettingsGroup inherits Rectangle {
                     font-weight: 600;
                     color: Theme.text;
                 }
-                Text {
+                if root.description != "": Text {
                     text: root.description;
                     font-size: Theme.font-small;
                     color: Theme.text-muted;
@@ -590,57 +568,63 @@ export component SettingsWindow inherits Window {
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
-                        spacing: Theme.space-m;
+                        spacing: Theme.space-l;
                         padding: Theme.space-m;
                         padding-left: 0;
-                        SectionTitle { title: @tr("Open game"); }
-                        HorizontalLayout {
-                            spacing: Theme.space-s;
-                            Image {
-                                source: @image-url("../logo.svg");
-                                width: 32px;
-                                height: 32px;
-                            }
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                Text {
-                                    text: root.settings-game;
-                                    font-weight: 600;
-                                    color: Theme.text;
+                        SettingsGroup {
+                            icon: @image-url("../icons/open.svg");
+                            title: @tr("Open game");
+                            HorizontalLayout {
+                                spacing: Theme.space-s;
+                                Image {
+                                    source: @image-url("../logo.svg");
+                                    width: 32px;
+                                    height: 32px;
                                 }
-                                Text {
-                                    text: root.settings-game-dir;
-                                    font-size: Theme.font-small;
-                                    wrap: char-wrap;
-                                    color: Theme.text-muted;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    Text {
+                                        text: root.settings-game;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                    }
+                                    Text {
+                                        text: root.settings-game-dir;
+                                        font-size: Theme.font-small;
+                                        wrap: char-wrap;
+                                        color: Theme.text-muted;
+                                    }
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Theme.space-s;
+                                Button {
+                                    text: @tr("Switch game…");
+                                    enabled: root.games.length > 1;
+                                    clicked => {
+                                        root.close-window();
+                                        root.open-game-chooser(true);
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Add or change a game…");
+                                    clicked => {
+                                        root.close-window();
+                                        root.open-setup();
+                                    }
                                 }
                             }
                         }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Button {
-                                text: @tr("Switch game…");
+                        SettingsGroup {
+                            icon: @image-url("../icons/play.svg");
+                            title: @tr("At start");
+                            CheckBox {
+                                text: @tr("Ask which game to open at start");
                                 enabled: root.games.length > 1;
-                                clicked => {
-                                    root.close-window();
-                                    root.open-game-chooser(true);
-                                }
+                                checked: root.ask-game;
+                                toggled => { root.ask-game-changed(self.checked); }
                             }
-                            Button {
-                                text: @tr("Add or change a game…");
-                                clicked => {
-                                    root.close-window();
-                                    root.open-setup();
-                                }
-                            }
-                        }
-                        SectionTitle { title: @tr("At start"); }
-                        CheckBox {
-                            text: @tr("Ask which game to open at start");
-                            enabled: root.games.length > 1;
-                            checked: root.ask-game;
-                            toggled => { root.ask-game-changed(self.checked); }
                         }
                     }
                 }
@@ -650,138 +634,153 @@ export component SettingsWindow inherits Window {
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
-                        spacing: Theme.space-m;
+                        spacing: Theme.space-l;
                         padding: Theme.space-m;
                         padding-left: 0;
-                        SectionTitle { title: @tr("Windows"); }
-                        CheckBox {
-                            text: @tr("Show the change history in its own window");
-                            checked: root.history-in-window;
-                            toggled => {
-                                root.history-in-window = self.checked;
-                                root.history-window-changed(self.checked);
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Open texture dictionaries and audio containers in a window of their own (otherwise what they hold is listed in the file list)");
-                            checked: root.own-windows;
-                            toggled => {
-                                root.own-windows = self.checked;
-                                root.own-windows-changed(self.checked);
-                            }
-                        }
-                        if root.x11-offered: CheckBox {
-                            text: @tr("Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)");
-                            checked: root.x11-for-drops;
-                            toggled => {
-                                root.x11-for-drops = self.checked;
-                                root.x11-for-drops-changed(self.checked);
-                            }
-                        }
-                        SectionTitle { title: @tr("Mods"); }
-                        CheckBox {
-                            text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
-                            checked: root.keep-originals;
-                            toggled => {
-                                root.keep-originals = self.checked;
-                                root.keep-originals-changed(self.checked);
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Show the game as it sees itself with mods (mods overlay)");
-                            enabled: root.mods-available;
-                            checked: root.mods-overlay;
-                            toggled => {
-                                root.mods-overlay = self.checked;
-                                root.overlay-toggled(self.checked);
-                            }
-                        }
-                        SectionTitle { title: @tr("Updates"); }
-                        CheckBox {
-                            text: @tr("Look for a new version at start (asks GitHub at most once a day)");
-                            checked: root.update-check;
-                            toggled => {
-                                root.update-check = self.checked;
-                                root.update-check-changed(self.checked);
-                            }
-                        }
-                        CheckBox {
-                            text: @tr("Offer pre-releases (betas and release candidates) too");
-                            checked: root.update-prereleases;
-                            toggled => {
-                                root.update-prereleases = self.checked;
-                                root.update-prereleases-changed(self.checked);
-                            }
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Button {
-                                text: @tr("Check for updates now");
-                                clicked => { root.update-check-now(); }
-                            }
-                            Text {
-                                vertical-alignment: center;
-                                wrap: word-wrap;
-                                color: Theme.text-muted;
-                                text: root.update-status != "" ? root.update-status : root.update-version;
-                            }
-                        }
-                        SectionTitle { title: @tr("Log"); }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Text {
-                                vertical-alignment: center;
-                                color: Theme.text;
-                                text: @tr("Log:");
-                            }
-                            ComboBox {
-                                model: root.log-levels;
-                                current-index: root.log-level-index;
-                                selected => {
-                                    root.log-level-index = self.current-index;
-                                    root.log-level-changed(self.current-index);
+                        SettingsGroup {
+                            icon: @image-url("../icons/panel-right.svg");
+                            title: @tr("Windows");
+                            CheckBox {
+                                text: @tr("Show the change history in its own window");
+                                checked: root.history-in-window;
+                                toggled => {
+                                    root.history-in-window = self.checked;
+                                    root.history-window-changed(self.checked);
                                 }
                             }
-                            Button {
-                                text: @tr("Open log");
-                                clicked => { root.open-log(); }
+                            CheckBox {
+                                text: @tr("Open texture dictionaries and audio containers in a window of their own (otherwise what they hold is listed in the file list)");
+                                checked: root.own-windows;
+                                toggled => {
+                                    root.own-windows = self.checked;
+                                    root.own-windows-changed(self.checked);
+                                }
+                            }
+                            if root.x11-offered: CheckBox {
+                                text: @tr("Open the window on X11 instead of Wayland, so files can be dropped from other applications (after a restart)");
+                                checked: root.x11-for-drops;
+                                toggled => {
+                                    root.x11-for-drops = self.checked;
+                                    root.x11-for-drops-changed(self.checked);
+                                }
                             }
                         }
-                        SectionTitle { title: @tr("GTA VI names"); }
-                        Text {
-                            text: @tr("GTA VI name list: a text file with one path per line that OpenRAGE tries as names of archive entries. A path only names an entry whose stored hash it has. OpenRAGE ships no such list.");
-                            wrap: word-wrap;
-                            color: Theme.text-muted;
-                        }
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: Theme.space-s;
-                            Button {
-                                text: @tr("Choose name list…");
-                                enabled: !root.gta6-names-busy;
-                                clicked => { root.gta6-names-choose(); }
+                        SettingsGroup {
+                            icon: @image-url("../icons/folder-mods.svg");
+                            title: @tr("Mods");
+                            CheckBox {
+                                text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
+                                checked: root.keep-originals;
+                                toggled => {
+                                    root.keep-originals = self.checked;
+                                    root.keep-originals-changed(self.checked);
+                                }
                             }
-                            Button {
-                                text: @tr("Download list…");
-                                enabled: !root.gta6-names-busy;
-                                clicked => { root.gta6-names-download(); }
-                            }
-                            Button {
-                                text: @tr("Remove");
-                                enabled: root.gta6-names-set;
-                                clicked => { root.gta6-names-remove(); }
+                            CheckBox {
+                                text: @tr("Show the game as it sees itself with mods (mods overlay)");
+                                enabled: root.mods-available;
+                                checked: root.mods-overlay;
+                                toggled => {
+                                    root.mods-overlay = self.checked;
+                                    root.overlay-toggled(self.checked);
+                                }
                             }
                         }
-                        Text {
-                            text: root.gta6-names-notice;
-                            wrap: word-wrap;
-                            color: Theme.text-muted;
+                        SettingsGroup {
+                            icon: @image-url("../icons/import.svg");
+                            title: @tr("Updates");
+                            CheckBox {
+                                text: @tr("Look for a new version at start (asks GitHub at most once a day)");
+                                checked: root.update-check;
+                                toggled => {
+                                    root.update-check = self.checked;
+                                    root.update-check-changed(self.checked);
+                                }
+                            }
+                            CheckBox {
+                                text: @tr("Offer pre-releases (betas and release candidates) too");
+                                checked: root.update-prereleases;
+                                toggled => {
+                                    root.update-prereleases = self.checked;
+                                    root.update-prereleases-changed(self.checked);
+                                }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Theme.space-s;
+                                Button {
+                                    text: @tr("Check for updates now");
+                                    clicked => { root.update-check-now(); }
+                                }
+                                Text {
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    color: Theme.text-muted;
+                                    text: root.update-status != "" ? root.update-status : root.update-version;
+                                }
+                            }
                         }
-                        Text {
-                            text: root.gta6-names-text;
-                            wrap: word-wrap;
+                        SettingsGroup {
+                            icon: @image-url("../icons/text.svg");
+                            title: @tr("Log");
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Theme.space-s;
+                                Text {
+                                    vertical-alignment: center;
+                                    color: Theme.text;
+                                    text: @tr("Log:");
+                                }
+                                ComboBox {
+                                    model: root.log-levels;
+                                    current-index: root.log-level-index;
+                                    selected => {
+                                        root.log-level-index = self.current-index;
+                                        root.log-level-changed(self.current-index);
+                                    }
+                                }
+                                Button {
+                                    text: @tr("Open log");
+                                    clicked => { root.open-log(); }
+                                }
+                            }
+                        }
+                        SettingsGroup {
+                            icon: @image-url("../icons/script.svg");
+                            title: @tr("GTA VI names");
+                            Text {
+                                text: @tr("GTA VI name list: a text file with one path per line that OpenRAGE tries as names of archive entries. A path only names an entry whose stored hash it has. OpenRAGE ships no such list.");
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: Theme.space-s;
+                                Button {
+                                    text: @tr("Choose name list…");
+                                    enabled: !root.gta6-names-busy;
+                                    clicked => { root.gta6-names-choose(); }
+                                }
+                                Button {
+                                    text: @tr("Download list…");
+                                    enabled: !root.gta6-names-busy;
+                                    clicked => { root.gta6-names-download(); }
+                                }
+                                Button {
+                                    text: @tr("Remove");
+                                    enabled: root.gta6-names-set;
+                                    clicked => { root.gta6-names-remove(); }
+                                }
+                            }
+                            Text {
+                                text: root.gta6-names-notice;
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                            }
+                            Text {
+                                text: root.gta6-names-text;
+                                wrap: word-wrap;
+                            }
                         }
                     }
                 }
@@ -791,7 +790,7 @@ export component SettingsWindow inherits Window {
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
-                        spacing: Theme.space-m;
+                        spacing: Theme.space-l;
                         padding: Theme.space-m;
                         padding-left: 0;
                         Text {
@@ -815,55 +814,58 @@ export component SettingsWindow inherits Window {
                                 clicked => { root.reload-plugins(); }
                             }
                         }
-                        SectionTitle { title: @tr("Installed plugins"); }
-                        if root.plugins.length == 0: Text {
-                            text: @tr("No plugins installed. Put a plugin's folder into the plugin folder, then reload.");
-                            wrap: word-wrap;
-                            color: Theme.text-muted;
-                        }
-                        for p in root.plugins: HorizontalLayout {
-                            spacing: Theme.space-s;
-                            VerticalLayout {
-                                horizontal-stretch: 1;
-                                spacing: 2px;
-                                Text {
-                                    text: p.title + "  ·  " + p.status;
-                                    font-weight: 600;
-                                    color: p.broken ? Theme.danger : Theme.text;
+                        SettingsGroup {
+                            icon: @image-url("../icons/package.svg");
+                            title: @tr("Installed plugins");
+                            if root.plugins.length == 0: Text {
+                                text: @tr("No plugins installed. Put a plugin's folder into the plugin folder, then reload.");
+                                wrap: word-wrap;
+                                color: Theme.text-muted;
+                            }
+                            for p in root.plugins: HorizontalLayout {
+                                spacing: Theme.space-s;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text {
+                                        text: p.title + "  ·  " + p.status;
+                                        font-weight: 600;
+                                        color: p.broken ? Theme.danger : Theme.text;
+                                    }
+                                    if p.description != "": Text {
+                                        text: p.description;
+                                        font-size: Theme.font-small;
+                                        wrap: word-wrap;
+                                        color: Theme.text-muted;
+                                    }
+                                    Text {
+                                        text: p.permissions;
+                                        font-size: Theme.font-small;
+                                        wrap: word-wrap;
+                                        color: p.broken ? Theme.danger : Theme.text-muted;
+                                    }
                                 }
-                                if p.description != "": Text {
-                                    text: p.description;
-                                    font-size: Theme.font-small;
-                                    wrap: word-wrap;
-                                    color: Theme.text-muted;
+                                if !p.broken: CheckBox {
+                                    text: @tr("On");
+                                    checked: p.enabled;
+                                    accessible-label: @tr("Enable {}", p.title);
+                                    toggled => { root.plugin-toggled(p.id, self.checked); }
                                 }
-                                Text {
-                                    text: p.permissions;
-                                    font-size: Theme.font-small;
-                                    wrap: word-wrap;
-                                    color: p.broken ? Theme.danger : Theme.text-muted;
+                                if p.removable: VerticalLayout {
+                                    alignment: center;
+                                    Button {
+                                        text: @tr("Uninstall");
+                                        accessible-label: @tr("Uninstall {}", p.title);
+                                        clicked => { root.uninstall-plugin(p.id); }
+                                    }
                                 }
                             }
-                            if !p.broken: CheckBox {
-                                text: @tr("On");
-                                checked: p.enabled;
-                                accessible-label: @tr("Enable {}", p.title);
-                                toggled => { root.plugin-toggled(p.id, self.checked); }
+                            Text {
+                                text: root.plugin-folder;
+                                font-size: Theme.font-small;
+                                wrap: char-wrap;
+                                color: Theme.text-muted;
                             }
-                            if p.removable: VerticalLayout {
-                                alignment: center;
-                                Button {
-                                    text: @tr("Uninstall");
-                                    accessible-label: @tr("Uninstall {}", p.title);
-                                    clicked => { root.uninstall-plugin(p.id); }
-                                }
-                            }
-                        }
-                        Text {
-                            text: root.plugin-folder;
-                            font-size: Theme.font-small;
-                            wrap: char-wrap;
-                            color: Theme.text-muted;
                         }
                     }
                 }

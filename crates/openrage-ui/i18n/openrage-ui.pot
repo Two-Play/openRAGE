@@ -473,6 +473,10 @@ msgstr ""
 msgid "Copying needs edit mode."
 msgstr ""
 
+#: crates/openrage-ui/ui/components/labels.slint:81
+msgid "Copy “{}”"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/dlc_pack.slint:525
 msgid "Create"
 msgstr ""
@@ -1709,6 +1713,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:549
 msgid "Open in viewer"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint:623
+msgid "Open in 3D view"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1913

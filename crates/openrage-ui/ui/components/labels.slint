@@ -1,0 +1,118 @@
+// Labels: Pill (a small read-only tag), Chip (a filter that can be switched on), CopyLabel (click to copy).
+// Part of the component library (see README.md). All user-visible strings go through @tr().
+
+import { Theme } from "../theme.slint";
+
+// A small filled label (class, type, tags). Shrinks with an ellipsis when the line is short of room.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    height: 20px;
+    preferred-width: pill-text.preferred-width + 2 * Theme.space-s;
+    max-width: self.preferred-width;
+    min-width: min(self.preferred-width, 96px);
+    border-radius: self.height / 2;
+    background: Theme.pill;
+    pill-text := Text {
+        x: Theme.space-s;
+        width: parent.width - 2 * Theme.space-s;
+        text: root.text;
+        font-size: Theme.font-small;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+}
+
+// A round filter button with a label and an optional count; filled with the accent while active.
+export component Chip inherits Rectangle {
+    in property <string> label;
+    // Shown after the label; left out while negative.
+    in property <int> count: -1;
+    in property <bool> active;
+    callback clicked();
+    height: 30px;
+    width: row.preferred-width;
+    border-radius: self.height / 2;
+    background: root.active ? Theme.accent : ta.has-hover ? Theme.pill-hover : Theme.pill;
+    animate background { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    row := HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        spacing: Theme.space-s;
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            font-weight: root.active ? 600 : 400;
+            color: root.active ? Theme.selection-text : Theme.text;
+        }
+        if root.count >= 0: Text {
+            text: root.count;
+            vertical-alignment: center;
+            font-size: Theme.font-small;
+            color: root.active ? Theme.selection-text.with-alpha(0.75) : Theme.text-faint;
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A value to copy: the text with a copy glyph beside it. A click on either calls `copy`
+// (the window puts the text on the clipboard); the glyph turns to the accent colour for a moment.
+export component CopyLabel inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: Theme.font-body;
+    in property <int> font-weight: 400;
+    in property <string> font-family;
+    in property <color> text-color: Theme.text;
+    callback copy(string);
+    property <bool> copied;
+    function run() {
+        root.copy(root.text);
+        root.copied = true;
+    }
+    border-radius: Theme.radius-s;
+    background: ta.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Copy “{}”", root.text);
+    accessible-action-default => { root.run(); }
+    Timer {
+        interval: 1.2s;
+        running: root.copied;
+        triggered => { root.copied = false; }
+    }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.run(); }
+    }
+    // Placed by hand (not in a layout), so a long value wraps within the given width
+    // and the glyph stays right after the text.
+    property <length> room: max(0px, root.width - 14px - Theme.space-s - 4px);
+    preferred-width: label.preferred-width + 14px + Theme.space-s + 4px;
+    min-height: label.height;
+    label := Text {
+        x: 2px;
+        y: (root.height - self.height) / 2;
+        width: min(self.preferred-width, root.room);
+        height: self.preferred-height;
+        text: root.text;
+        font-size: root.font-size;
+        font-weight: root.font-weight;
+        font-family: root.font-family;
+        color: root.text-color;
+        wrap: char-wrap;
+    }
+    Image {
+        x: label.x + label.width + Theme.space-s;
+        y: label.y + (min(label.height, root.font-size * 1.4) - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        source: @image-url("../icons/copy.svg");
+        colorize: root.copied ? Theme.accent : ta.has-hover ? Theme.text-muted : Theme.text-faint;
+        image-rendering: smooth;
+    }
+}

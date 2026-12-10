@@ -3,9 +3,9 @@
 // (dlc_pack_ui.rs), which fills `DlcPackView`; this file only shows it.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ListView, Palette, SpinBox } from "std-widgets.slint";
+import { ListView, Palette, SpinBox } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
+import { AccentButton, Button, CheckBox, ChoiceCard, LineEdit, Spinner, StepMark, WizardPage } from "../widgets.slint";
 import { PackageDetails, PackageDetailsForm } from "package_details.slint";
 
 // What the wizard shows; filled by the Rust side after every change.

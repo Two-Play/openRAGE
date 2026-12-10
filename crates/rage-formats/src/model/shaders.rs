@@ -347,10 +347,12 @@ pub fn is_paint(hash: u32) -> bool {
 }
 
 /// Shaders whose base texture keeps other data than opacity in its alpha
-/// channel (GTA IV's skin shaders), so the texture is drawn opaque.
+/// channel (GTA IV's skin shaders), so the texture is drawn opaque. Vehicle
+/// paint is opaque too: its textures' alpha is a wear or dirt mask, and a
+/// see-through one would cut holes into the body.
 pub fn alpha_is_not_opacity(hash: u32) -> bool {
     static OPAQUE: OnceLock<[u32; 2]> = OnceLock::new();
-    OPAQUE.get_or_init(|| [joaat("gta_ped_skin"), joaat("gta_ped_skin_blendshape")]).contains(&hash)
+    is_paint(hash) || OPAQUE.get_or_init(|| [joaat("gta_ped_skin"), joaat("gta_ped_skin_blendshape")]).contains(&hash)
 }
 
 /// Shaders of what lies on other things and is blended over them (road
@@ -471,5 +473,8 @@ mod tests {
         assert!(alpha_is_not_opacity(joaat("gta_ped_skin")));
         assert!(alpha_is_not_opacity(joaat("gta_ped_skin_blendshape")));
         assert!(!alpha_is_not_opacity(joaat("gta_ped")));
+        // Paint is opaque, whatever its texture's alpha holds.
+        assert!(alpha_is_not_opacity(joaat("vehicle_paint6_enveff")));
+        assert!(!alpha_is_not_opacity(joaat("vehicle_decal")));
     }
 }

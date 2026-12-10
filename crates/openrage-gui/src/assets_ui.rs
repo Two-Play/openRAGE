@@ -91,6 +91,8 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_asset_show_in_files(move || with_ui(&w, show_in_files));
     let w = ui.as_weak();
+    ui.on_asset_open_3d(move || with_ui(&w, open_3d));
+    let w = ui.as_weak();
     ui.on_asset_copy(move |t| with_ui(&w, |ui| copy(ui, &t)));
     let w = ui.as_weak();
     ui.on_asset_make_pictures(move || with_ui(&w, make_pictures));
@@ -389,6 +391,7 @@ fn card_chosen(ui: &AppWindow, row: i32) {
 
 fn show_detail(ui: &AppWindow, v: &Vehicle) {
     ui.set_asset_detail_name(v.name.as_str().into());
+    ui.set_asset_detail_has_model(v.model_path.is_some());
     ui.set_asset_detail_title(v.title.as_str().into());
     let tags: Vec<slint::SharedString> = tags(v).into_iter().map(Into::into).collect();
     ui.set_asset_detail_tags(ModelRc::new(VecModel::from(tags)));
@@ -418,6 +421,13 @@ fn show_in_files(ui: &AppWindow) {
     let path = v.model_path.unwrap_or(v.meta_path);
     ui.set_section(SECTION_FILES);
     show_in_folder(ui, &path);
+}
+
+/// Opens the selected asset's model in a 3D viewer window.
+fn open_3d(ui: &AppWindow) {
+    if let Some(path) = selected_vehicle().and_then(|v| v.model_path) {
+        crate::model_ui::open_model(ui, path, None);
+    }
 }
 
 fn copy(ui: &AppWindow, text: &str) {
@@ -506,14 +516,8 @@ fn render_picture(preview: Arc<ModelPreview>, v: &Vehicle) -> anyhow::Result<Vec
     paint::apply(&preview.loaded, &mut look, v.paint, Some(KINDS));
     let (lo, hi) = openrage_app::render::bounds(&preview.loaded, &look.parts).context("nothing to show")?;
     let camera = openrage_app::render::orbit_camera(lo, hi, thumbs::view());
-    let around = crate::gpu::Around { studio: true, ..Default::default() };
-    let item =
-        crate::gpu::SceneItem { preview: &preview, look: &look, model: rage_formats::math::IDENTITY, skin: None };
-    let (w, h) = thumbs::RENDER;
-    let image = crate::gpu::render_scene(&[item], &around, &camera, w, h).context("no usable graphics card")?;
-    let buffer = image.to_rgba8_premultiplied().context("no picture")?;
-    let mut rgba = buffer.as_bytes().to_vec();
-    thumbs::from_premultiplied(&mut rgba);
+    let rgba = crate::thumb_shadow::render(&preview, &look, &camera, (lo, hi), thumbs::RENDER)
+        .context("no usable graphics card")?;
     let small = thumbs::fit(&rgba, thumbs::RENDER, thumbs::SIZE, thumbs::MARGIN);
     thumbs::encode_webp(&small, thumbs::SIZE.0, thumbs::SIZE.1)
 }

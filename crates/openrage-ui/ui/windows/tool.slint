@@ -1,9 +1,9 @@
 // The ToolWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ScrollView, Palette, TextEdit } from "std-widgets.slint";
+import { ComboBox, ScrollView, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText, Spinner } from "../widgets.slint";
+import { Button, CheckBox, CopyText, LineEdit, Spinner } from "../widgets.slint";
 
 // An input of a plugin tool's window. kind: 0 text, 1 choice, 2 check box.
 export struct ToolFieldRow {
