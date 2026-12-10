@@ -23,31 +23,54 @@ impl Types {
 /// item: a kind with rooms has objects of its own further in.
 pub(super) fn read_types(xml: &str) -> Types {
     let mut types = Types::default();
-    let (mut inside, mut far, mut name) = (false, 0.0, None);
+    let (mut inside, mut item) = (false, Item::default());
     for line in xml.lines() {
         match line {
             " <archetypes>" => inside = true,
             " </archetypes>" => inside = false,
-            "  <Item>" | "  </Item>" => (far, name) = (0.0, None),
-            _ if line.starts_with("  <Item ") => (far, name) = (0.0, None),
+            _ if starts_or_ends_item(line) => item = Item::default(),
             _ => {}
         }
-        let Some(field) = line.strip_prefix("   <").filter(|_| inside) else { continue };
-        if field.starts_with("lodDist ") {
-            far = value(line.trim()).unwrap_or(0.0);
-        } else if let Some(text) = between(field, "name>", "<") {
-            name = Some(name_hash(text));
-        } else if let (Some(text), Some(name)) = (between(field, "assetName>", "<"), name) {
-            if far > 0.0 {
-                types.far.insert(name, far);
-            }
-            let asset = name_hash(text);
-            if asset != name && !text.is_empty() {
-                types.assets.insert(name, asset);
-            }
+        if let Some(field) = line.strip_prefix("   <").filter(|_| inside) {
+            item.read(field, line, &mut types);
         }
     }
     types
+}
+
+/// Whether an item of the list starts or ends on this line.
+fn starts_or_ends_item(line: &str) -> bool {
+    matches!(line, "  <Item>" | "  </Item>") || line.starts_with("  <Item ")
+}
+
+/// What is known of the kind being read.
+#[derive(Default)]
+struct Item {
+    far: f32,
+    name: Option<u32>,
+}
+
+impl Item {
+    /// Takes one of the kind's own fields; the name of its model ends it.
+    fn read(&mut self, field: &str, line: &str, types: &mut Types) {
+        if field.starts_with("lodDist ") {
+            self.far = value(line.trim()).unwrap_or(0.0);
+        } else if let Some(text) = between(field, "name>", "<") {
+            self.name = Some(name_hash(text));
+        } else if let (Some(text), Some(name)) = (between(field, "assetName>", "<"), self.name) {
+            self.keep(name, text, types);
+        }
+    }
+
+    fn keep(&self, name: u32, asset: &str, types: &mut Types) {
+        if self.far > 0.0 {
+            types.far.insert(name, self.far);
+        }
+        let hash = name_hash(asset);
+        if hash != name && !asset.is_empty() {
+            types.assets.insert(name, hash);
+        }
+    }
 }
 
 #[cfg(test)]
