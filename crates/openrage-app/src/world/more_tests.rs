@@ -249,3 +249,60 @@ fn scene_bounds_ignore_hidden_models_and_empty_scenes() {
     let look = model.default_look();
     assert!(scene_bounds(&[(&model, &look, &[])]).is_none());
 }
+
+#[test]
+fn lists_of_instances_place_their_model_once_for_each() {
+    let xml = r#"<CMapData>
+ <entities>
+  <Item type="CEntityDef">
+   <archetypeName>house</archetypeName>
+   <position x="1" y="2" z="3" />
+   <rotation x="0" y="0" z="0" w="1" />
+   <lodLevel>LODTYPES_DEPTH_ORPHANHD</lodLevel>
+  </Item>
+ </entities>
+ <instancedData>
+  <PropInstanceList itemType="rage__fwPropInstanceListDef">
+   <Item>
+    <archetypeName>p_tree</archetypeName>
+    <lodDist value="600" />
+    <InstanceList itemType="rage__fwPropInstanceListDef__InstanceData">
+     <Item>
+      <InstMat>
+       0, 2, 0, 10
+       -2, 0, 0, 20
+       0, 0, 2, 30
+      </InstMat>
+     </Item>
+     <Item>
+      <InstMat>
+       1, 0, 0, 11
+       0, 1, 0, 21
+      </InstMat>
+     </Item>
+     <Item>
+      <InstMat>
+       1, 0, 0, 12
+       0, 1, 0, 22
+       0, 0, 1, 32
+      </InstMat>
+     </Item>
+    </InstanceList>
+   </Item>
+  </PropInstanceList>
+ </instancedData>
+</CMapData>"#;
+    let (entities, links) = map_file(&World::default(), xml);
+    // Only the entity is one that others can name as their parent.
+    assert_eq!(links.entities.len(), 1);
+    let trees: Vec<&MapEntity> = entities.iter().filter(|e| e.placed.archetype == "p_tree").collect();
+    // The one with a row missing is left out.
+    assert_eq!(trees.len(), 2);
+    assert!(trees.iter().all(|t| t.high_detail && !t.has_parent && t.lod_dist == 600.0));
+    assert!(trees.iter().all(|t| links.entities.get(t.index).is_none()));
+    // A row is an axis of the model, twice as large here, then a coordinate.
+    let m = trees[0].placed.transform;
+    assert_eq!((m[..4].to_vec(), m[4..8].to_vec()), (vec![0.0, 2.0, 0.0, 0.0], vec![-2.0, 0.0, 0.0, 0.0]));
+    assert_eq!(m[12..], [10.0, 20.0, 30.0, 1.0]);
+    assert_eq!(trees[1].placed.transform[12..15], [12.0, 22.0, 32.0]);
+}
