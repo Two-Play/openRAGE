@@ -185,40 +185,33 @@ pub fn bind_terrain(game_dir: &Path, file: &str, drawables: &mut [(String, Drawa
     bound
 }
 
-/// Archives nest at most this deep.
-const MAX_DEPTH: usize = 5;
-
-/// Every alias table of the game: the entries with the tables' name hash, in
-/// all archives, in the order of the files.
+/// Every alias table of the game: the entries with the tables' name hash in
+/// `textures.rpf` and in the archive of each pack (`pack/<name>/<name>.rpf`),
+/// in the order of the files. They are entries of those archives themselves.
 pub fn read_aliases(game_dir: &Path) -> AliasTables {
     let mut files = Vec::new();
     crate::detect::collect_archives(game_dir, &["rpf"], &mut files);
-    let mut tables = AliasTables::default();
-    // The tables are in the texture archive and in the packs; reading every nested archive takes minutes.
     let holds_tables = |f: &&PathBuf| {
-        let name = f.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_ascii_lowercase();
-        let in_pack = f.parent().and_then(Path::file_name).is_some_and(|d| d.eq_ignore_ascii_case("pack"));
-        in_pack || name == "textures.rpf" || name == "packs.rpf"
+        let relative = f.strip_prefix(game_dir).unwrap_or(f);
+        let name = relative.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let in_pack =
+            relative.parent().is_some_and(|d| d.components().any(|c| c.as_os_str().eq_ignore_ascii_case("pack")));
+        in_pack || name.eq_ignore_ascii_case("textures.rpf")
     };
+    let mut tables = AliasTables::default();
     for file in files.iter().filter(holds_tables).filter(|f| Rpf9::file_is_rpf9(f)) {
         if let Ok(rpf) = Rpf9::open(file) {
-            tables_in(&rpf, &mut tables, 0);
+            tables_in(&rpf, &mut tables);
         }
     }
     tables
 }
 
-fn tables_in(rpf: &Rpf9, tables: &mut AliasTables, depth: usize) {
+fn tables_in(rpf: &Rpf9, tables: &mut AliasTables) {
     let Ok(entries) = rpf.entries() else { return };
     let hash = format!("{:016x}", alias::NAME_HASH);
-    for entry in entries.iter() {
-        if rpf.is_archive(entry) {
-            if depth < MAX_DEPTH
-                && let Ok(child) = rpf.open_child(entry)
-            {
-                tables_in(&child, tables, depth + 1);
-            }
-        } else if rpf.entry_name(entry).to_ascii_lowercase().contains(&hash)
+    for entry in entries.iter().filter(|e| !rpf.is_archive(e)) {
+        if rpf.entry_name(entry).to_ascii_lowercase().contains(&hash)
             && let Ok(data) = rpf.read(entry)
             && let Some(table) = AliasTable::parse(&data)
         {
