@@ -175,13 +175,24 @@ are 14 hashes of sampler names at `0x1463dd6d0`; three were found: 3
 A texture that is not found leaves its slot empty; the lookup returns null
 and nothing else is tried.
 
-Checked on the far terrain models (`<cell>_<part>_lod` and `<cell>_<nnn>_slod`
-under `map/terrain`): they have one of two shaders.
+Checked on all far terrain models under `map/terrain`: they have one of two
+shaders, and their textures are named after the model.
 
-| Shader | Models | Textures it names |
-| --- | ---: | --- |
-| `0xd76ad078` | 64 + 16 | `_ab` (as `DiffuseTex`), `_ma`, `_nm`, `_mb` |
-| `0x31873a26` | 192 + 48 | `_ma`, `_nm`, `_mb`, and four that have no such name |
+| Model | Its textures | `0xd76ad078` | `0x31873a26` |
+| --- | --- | ---: | ---: |
+| `<cell>_<part>_lod` (level 1) | `<cell>_lod_<nnn>_…` | 29,759 | 14,844 |
+| `<cell>_<nnn>_slod` (level 2) | `<cell>_slod_…` | 8,016 | 3,136 |
+| `<cell>_slod2` (level 3) | `<cell>_slod2_…` | 527 | 166 |
+| `<cell>_<cell>_slod3`, `_slod4` (a block of cells) | the model's name and `_…` | 222 | 13 |
+
+The first shader names `_ab` (as `DiffuseTex`), `_ma`, `_nm` and `_mb`; the
+second `_ma`, `_nm`, `_mb` and four textures that have no such name. Of five
+models of a block the normal map has no such name.
+
+The near models (`_hd`) mix four layers by their vertices. Over four cells,
+the mean of that mix is within about 15 % of the mean of `<cell>_slod_ab` at
+the same place, whatever the cell's `_tint` is (its mean differs by a factor
+of 2.5 between those cells): the tint is no plain factor on the layers.
 
 The second one does not name `_ab`. What it has as `DiffuseTex` is a picture
 of what stands on the ground (tree tops, roofs), filled between them, without

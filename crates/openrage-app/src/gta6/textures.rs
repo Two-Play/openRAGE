@@ -352,6 +352,12 @@ mod tests {
         let mut d = Drawable { shaders: vec![shader(&other, &key("s14_e04_slod_nm"))], ..Drawable::default() };
         assert_eq!(bind_far_colours("s14_e04_003_slod", &mut d, &|_| false), 0);
         assert_eq!(bind_far_colours("prop_barrel", &mut d, &|_| true), 0);
+        // A whole cell from farther away, and a block of cells.
+        for (model, stem) in [("n01_w06_slod2", "n01_w06_slod2"), ("n13_w05_n14_w06_slod3", "n13_w05_n14_w06_slod3")] {
+            let mut d = Drawable { shaders: vec![shader(&other, &key(&format!("{stem}_nm")))], ..Drawable::default() };
+            assert_eq!(bind_far_colours(model, &mut d, &|_| true), 1);
+            assert_eq!(d.shaders[0].sampler(DIFFUSE_TEX), Some(key(&format!("{stem}_ab")).as_str()));
+        }
     }
 
     use super::*;

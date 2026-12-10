@@ -68,15 +68,20 @@ pub fn texture_names(index: u32, try_name: &mut dyn FnMut(&str)) {
 }
 
 /// What the textures of far terrain are named after: `<cell>_slod` for the
-/// cell's own, `<cell>_lod_<part>` for those of a part. To each a layer is
-/// added (`_ab` the colour, `_nm` the normal map, `_ma`, `_mb`). `model` is
-/// the name of a terrain model, which starts with its cell; nothing if it
-/// does not.
+/// cell's own, `<cell>_lod_<part>` for those of a part, `<cell>_slod2` for
+/// the cell from farther away, and `<cell>_<cell>_slod3` and `_slod4` for a
+/// block of cells. To each a layer is added (`_ab` the colour, `_nm` the
+/// normal map, `_ma`, `_mb`). `model` is the name of a terrain model, which
+/// starts with its cell or block; nothing if it does not.
 pub fn far_texture_stems(model: &str) -> Vec<String> {
     let name = model.rsplit('/').next().unwrap_or(model).to_ascii_lowercase();
     let Some(cell) = name.get(..7).filter(|c| is_cell(c)) else { return Vec::new() };
-    let parts = (1..=PARTS).map(|part| format!("{cell}_lod_{part:03}"));
-    std::iter::once(format!("{cell}_slod")).chain(parts).collect()
+    let mut stems = vec![format!("{cell}_slod"), format!("{cell}_slod2")];
+    if let Some(block) = name.get(..15).filter(|b| b.as_bytes()[7] == b'_' && is_cell(&b[8..])) {
+        stems.extend([format!("{block}_slod3"), format!("{block}_slod4")]);
+    }
+    stems.extend((1..=PARTS).map(|part| format!("{cell}_lod_{part:03}")));
+    stems
 }
 
 /// Whether this is the name of a cell, like `s07_w14`.

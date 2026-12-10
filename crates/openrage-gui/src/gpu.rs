@@ -154,8 +154,10 @@ fn fs_sea(i: SeaOut) -> @location(0) vec4<f32> {
     let dir = ray / max(far, 0.001);
     let haze = sky_colour(normalize(vec3<f32>(dir.xy, 0.0)));
     let lit = mix(haze, water_colour(i.world), exp(-far * globals.eye.w)) * globals.ambient.w;
-    // Looking down, the ground shows through a little.
-    let alpha = mix(0.97, 0.82, clamp(-dir.z, 0.0, 1.0));
+    // Looking down, the ground shows through a little: near the camera only.
+    // From afar the squares of sea bed would show as lighter patches.
+    let near = mix(0.97, 0.82, clamp(-dir.z, 0.0, 1.0));
+    let alpha = mix(near, 1.0, smoothstep(150.0, 1200.0, far));
     return vec4<f32>(lit * alpha, alpha);
 }
 
