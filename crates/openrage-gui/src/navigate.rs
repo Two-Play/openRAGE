@@ -27,6 +27,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     });
     ui.set_window_title(title.into());
     ui.set_has_world_map(with_app(|a| a.game_dir.as_deref().is_some_and(has_world_map)));
+    crate::assets_ui::game_opened(ui);
     start_index_update(ui);
     // GTA VI: its archives are read through once to find their files. That
     // starts now, not when an archive is opened first.
@@ -511,6 +512,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         as_textures: false,
         as_xml: false,
         as_models: false,
+        on_disk: false,
         plugin_actions: plugin_actions(item),
         kind: file_list::row_kind(item, type_name),
         size: file_list::row_size(item),

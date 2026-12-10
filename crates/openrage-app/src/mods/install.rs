@@ -146,6 +146,19 @@ pub fn apply_to(
     apply_on(game_dir, keys, archive, ops, description, &Journal::new(&mods), dest)
 }
 
+/// Like [`apply`], recording in `journal` (the mods folder's, e.g. one step of several changes).
+pub fn apply_in(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    archive: &str,
+    ops: &[(String, Op)],
+    description: &str,
+    journal: &Journal,
+) -> Result<Applied> {
+    mods_dir_or_create(game_dir)?;
+    apply_on(game_dir, keys, archive, ops, description, journal, Dest::chosen(game_dir))
+}
+
 /// Like [`apply`], recording the journal entries under `group` (e.g. a package).
 pub fn apply_grouped(
     game_dir: &Path,

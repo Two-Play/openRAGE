@@ -1,9 +1,9 @@
 // The AsiWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, ScrollView, Palette } from "std-widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText } from "../widgets.slint";
+import { AccentButton, Button, Card, CheckBox, CopyText, Notice, WindowFooter, WindowHeader } from "../widgets.slint";
 
 // An ASI mod of GTA V in the settings.
 export struct AsiRow {
@@ -44,71 +44,50 @@ export component AsiWindow inherits Window {
     }
 
     VerticalLayout {
-        Rectangle {
-            background: Theme.surface;
-            HorizontalLayout {
-                padding: Theme.space-m;
-                padding-left: Theme.space-l;
-                spacing: Theme.space-s;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    Text {
-                        text: @tr("ASI mods");
-                        font-size: Theme.font-title;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    Text {
-                        text: root.game;
-                        font-size: Theme.font-small;
-                        overflow: elide;
-                        color: Theme.text-muted;
-                    }
-                }
-                Button {
-                    text: @tr("Refresh");
-                    clicked => { root.refresh(); }
-                }
-                Button {
-                    text: @tr("Install ASI mod…");
-                    primary: true;
-                    clicked => { root.install(); }
-                }
+        WindowHeader {
+            title: @tr("ASI mods");
+            subtitle: root.game;
+            icon: @image-url("../icons/settings.svg");
+            Button {
+                text: @tr("Refresh");
+                clicked => { root.refresh(); }
             }
-        }
-        Rectangle {
-            height: 1px;
-            background: Theme.border;
+            AccentButton {
+                text: @tr("Install ASI mod…");
+                clicked => { root.install(); }
+            }
         }
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
-                padding: Theme.space-l;
-                spacing: Theme.space-m;
+                padding: Theme.space-xl;
+                padding-top: Theme.space-s;
+                spacing: Theme.space-l;
                 alignment: start;
                 Text {
                     text: @tr("ASI mods are DLLs that a loader in the game folder loads when GTA V starts. They are for story mode only: GTA Online bans modified games, and the anti-cheat BattlEye that GTA V Enhanced starts with may stop ASI loaders.");
                     wrap: word-wrap;
                     color: Theme.text-muted;
                 }
-                Text {
-                    text: root.summary;
-                    wrap: word-wrap;
-                    color: Theme.text;
+                Card {
+                    VerticalLayout {
+                        padding: Theme.space-l;
+                        Text {
+                            text: root.summary;
+                            wrap: word-wrap;
+                            color: Theme.text;
+                        }
+                    }
                 }
-                if root.problem != "": Text {
+                if root.problem != "": Notice {
                     text: root.problem;
-                    wrap: word-wrap;
-                    color: Theme.danger;
-                    accessible-role: text;
+                    tone: Theme.danger;
                     accessible-label: @tr("Problem: {}", root.problem);
                 }
                 if root.can-fix-proton || root.proton-set: HorizontalLayout {
                     alignment: start;
-                    if root.can-fix-proton: Button {
+                    if root.can-fix-proton: AccentButton {
                         text: @tr("Let Proton load the ASI loader");
-                        primary: true;
                         clicked => { root.proton(true); }
                     }
                     if root.proton-set: Button {
@@ -116,48 +95,53 @@ export component AsiWindow inherits Window {
                         clicked => { root.proton(false); }
                     }
                 }
-                Rectangle {
-                    height: 1px;
-                    background: Theme.border;
-                }
                 if root.mods.length == 0: Text {
                     text: @tr("No ASI mods installed.");
+                    horizontal-alignment: center;
                     color: Theme.text-muted;
                 }
-                for m in root.mods: HorizontalLayout {
-                    spacing: Theme.space-s;
-                    Text {
-                        horizontal-stretch: 1;
-                        text: m.name + "  ·  " + m.size;
-                        vertical-alignment: center;
-                        color: m.enabled ? Theme.text : Theme.text-muted;
-                    }
-                    CheckBox {
-                        text: @tr("On");
-                        checked: m.enabled;
-                        accessible-label: @tr("Enable {}", m.name);
-                        toggled => { root.toggled(m.name, self.checked); }
+                if root.mods.length > 0: Card {
+                    VerticalLayout {
+                        padding: Theme.space-xs;
+                        for m[i] in root.mods: Rectangle {
+                            border-radius: Theme.radius;
+                            background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                            HorizontalLayout {
+                                padding-left: Theme.space-m;
+                                padding-right: Theme.space-m;
+                                padding-top: Theme.space-xs;
+                                padding-bottom: Theme.space-xs;
+                                spacing: Theme.space-s;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: m.name + "  ·  " + m.size;
+                                    vertical-alignment: center;
+                                    color: m.enabled ? Theme.text : Theme.text-muted;
+                                }
+                                CheckBox {
+                                    text: @tr("On");
+                                    checked: m.enabled;
+                                    accessible-label: @tr("Enable {}", m.name);
+                                    toggled => { root.toggled(m.name, self.checked); }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
-        Rectangle {
-            height: 28px;
-            background: Theme.surface;
-            HorizontalLayout {
-                padding-left: Theme.space-l;
-                padding-right: Theme.space-l;
-                Rectangle {
-                    horizontal-stretch: 1;
-                    clip: true;
-                    CopyText {
-                        width: parent.width;
-                        height: parent.height;
-                        text: root.status;
-                        vertical-alignment: center;
-                        font-size: Theme.font-small;
-                        color: Theme.text-muted;
-                    }
+        WindowFooter {
+            compact: true;
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                CopyText {
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.status;
+                    vertical-alignment: center;
+                    font-size: Theme.font-small;
+                    color: Theme.text-muted;
                 }
             }
         }

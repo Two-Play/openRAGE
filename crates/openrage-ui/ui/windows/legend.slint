@@ -1,9 +1,9 @@
 // The LegendWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { LineEdit, ScrollView, Palette, TabWidget } from "std-widgets.slint";
+import { ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { FormatIcon } from "../widgets.slint";
+import { FormatIcon, LineEdit, PillTabs } from "../widgets.slint";
 
 // One line of the legend: level 1 and 2 are headings (section, group), 0 an entry.
 export struct LegendRow {
@@ -170,23 +170,27 @@ export component LegendWindow inherits Window {
                 text <=> root.filter;
                 edited(t) => { root.filter-edited(t); }
             }
-            TabWidget {
+            VerticalLayout {
                 vertical-stretch: 1;
-                current-index <=> root.tab;
-                Tab {
-                    title: root.filter == "" ? @tr("File types") : @tr("File types ({})", root.types.length);
+                spacing: Theme.space-m;
+                PillTabs {
+                    tabs: [root.filter == "" ? @tr("File types") : @tr("File types ({})", root.types.length), root.filter == "" ? @tr("Folders") : @tr("Folders ({})", root.folders.length), root.filter == "" ? @tr("Marks") : @tr("Marks ({})", root.marks.length), root.filter == "" ? @tr("Info column") : @tr("Info column ({})", root.info.length)];
+                    current <=> root.tab;
+                }
+                if root.tab == 0: VerticalLayout {
+                    vertical-stretch: 1;
                     LegendList { rows: root.types; }
                 }
-                Tab {
-                    title: root.filter == "" ? @tr("Folders") : @tr("Folders ({})", root.folders.length);
+                if root.tab == 1: VerticalLayout {
+                    vertical-stretch: 1;
                     LegendList { rows: root.folders; }
                 }
-                Tab {
-                    title: root.filter == "" ? @tr("Marks") : @tr("Marks ({})", root.marks.length);
+                if root.tab == 2: VerticalLayout {
+                    vertical-stretch: 1;
                     LegendList { rows: root.marks; }
                 }
-                Tab {
-                    title: root.filter == "" ? @tr("Info column") : @tr("Info column ({})", root.info.length);
+                if root.tab == 3: VerticalLayout {
+                    vertical-stretch: 1;
                     LegendList { rows: root.info; }
                 }
             }

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anim;
+pub mod assets;
 pub mod audio;
 pub mod audiodata;
 pub mod batch;
@@ -35,6 +36,7 @@ pub mod setup;
 pub mod suggest;
 pub mod texttable;
 pub mod textures;
+pub mod trash;
 pub mod update;
 pub mod vehicle_mods;
 pub mod world;
@@ -45,7 +47,7 @@ pub mod xmltree;
 // the like working.
 pub use gta4::{cutscene as gta4_cutscene, effects as gta4_effects};
 pub use gta6::{models as gta6_models, rpf9, textures as gta6_textures, world as gta6_world};
-pub use mods::{asi, install, journal, mod_loader, new_archive, oiv, repack};
+pub use mods::{asi, dlc_pack, install, journal, mod_loader, new_archive, oiv, repack};
 pub use rdr2::{install as rdr2_install, metaped, tint};
 
 use std::sync::Arc;

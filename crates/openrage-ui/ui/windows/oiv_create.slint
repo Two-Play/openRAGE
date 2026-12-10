@@ -1,0 +1,421 @@
+// File → Create OIV package…: a wizard in a window of its own that makes an OpenIV package
+// (.oiv) from the changes of the mods folder or from a folder laid out like the game.
+// The steps and what they allow are decided on the Rust side (oiv_create_ui.rs), which
+// fills `OivCreateView`; this file only shows it.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { ListView, Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AccentButton, Button, CheckBox, ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
+import { PackageDetails, PackageDetailsForm } from "package_details.slint";
+
+// A row of the list of changes: a top-level file with its changes, or one change.
+export struct OivChangeRow {
+    // A top-level file (e.g. update/update.rpf) grouping the changes below it.
+    group: bool,
+    // Shown indented under its group.
+    indented: bool,
+    // The group or change this row toggles.
+    index: int,
+    label: string,
+    // The kind of change: 0 new file, 1 replaced, 2 identical copy, 3 added, 4 removed, 5 modified;
+    // -1 for a group.
+    kind: int,
+    // The size, or for a group how many of its changes are chosen ("2 of 5").
+    size: string,
+    checked: bool,
+}
+
+// What the wizard shows; filled by the Rust side after every change.
+export struct OivCreateView {
+    // 0 source, 1 changes, 2 details, 3 summary.
+    step: int,
+    step-number: int,
+    step-count: int,
+    // A GTA V game is open: its mods folder can be the source.
+    can-mods: bool,
+    // 0 the changes of the mods folder, 1 a folder.
+    source: int,
+    // The chosen folder ("" before one is chosen).
+    folder: string,
+    // The changes of the mods folder are being looked for.
+    loading: bool,
+    load-done: int,
+    load-total: int,
+    load-current: string,
+    load-error: string,
+    changes-ready: bool,
+    change-count: int,
+    selected-count: int,
+    rows: [OivChangeRow],
+    details: PackageDetails,
+    // The package is being put together for the summary.
+    preparing: bool,
+    // Changes (mods folder) or files (folder) that go into the package.
+    prepared-count: int,
+    prepare-warnings: string,
+    prepare-error: string,
+    can-back: bool,
+    can-next: bool,
+    running: bool,
+    error: string,
+}
+
+// The wizard's window; `action` reports what was clicked: `source` (0 mods folder, 1 folder), `folder`
+// (choose the folder), `item` and `group` (the row's index), `all` (1 all, 0 none), `icon`, `icon-remove`,
+// `back`, `next`, `save` and `cancel`. Closing the window is `cancel` too (handled on the Rust side).
+export component OivCreateWindow inherits Window {
+    title: @tr("Create OIV package") + " — OpenRAGE";
+    icon: @image-url("../logo.svg");
+    preferred-width: 720px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <OivCreateView> view;
+    // The folder the game loads changed files from (`mods`).
+    in property <string> overlay-folder: "mods";
+    in property <string> mono-font: "monospace";
+    callback action(string, int);
+    callback details-edited(string, string);
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    function state(step: int) -> int {
+        root.view.step == step ? 1 : root.view.step > step ? 2 : 0
+    }
+
+    function kind-label(kind: int) -> string {
+        kind == 0 ? @tr("new file") : kind == 1 ? @tr("replaced") : kind == 2 ? @tr("identical copy")
+            : kind == 3 ? @tr("added") : kind == 4 ? @tr("removed") : @tr("modified")
+    }
+
+    WizardPage {
+        title: @tr("Create OIV package");
+        subtitle: @tr("Step {} of {}", root.view.step-number, root.view.step-count);
+        closable: !root.view.running;
+        close => { root.action("cancel", 0); }
+
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            alignment: start;
+            StepMark {
+                label: @tr("Source");
+                state: root.state(0);
+            }
+            if root.view.source == 0: StepMark {
+                label: @tr("Changes");
+                state: root.state(1);
+            }
+            StepMark {
+                label: @tr("Details");
+                state: root.state(2);
+            }
+            StepMark {
+                label: @tr("Summary");
+                state: root.state(3);
+                last: true;
+            }
+        }
+
+        // 1. Source
+        if root.view.step == 0: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("An OpenIV package (.oiv) carries changed and new game files together with installation instructions, so others can install them with OpenIV or OpenRAGE.");
+                wrap: word-wrap;
+                color: Theme.text-muted;
+            }
+            Text {
+                text: @tr("What goes into the package?");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            ChoiceCard {
+                title: @tr("My changes in the {} folder", root.overlay-folder);
+                description: root.view.can-mods
+                    ? @tr("Compares the {} folder with the game and lets you choose which changes go into the package.", root.overlay-folder)
+                    : @tr("Only when GTA V is open in OpenRAGE.");
+                enabled: root.view.can-mods;
+                selected: root.view.source == 0;
+                clicked => { root.action("source", 0); }
+            }
+            ChoiceCard {
+                title: @tr("A folder laid out like the game");
+                description: @tr("Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf stand for archives.");
+                selected: root.view.source == 1;
+                clicked => { root.action("source", 1); }
+                HorizontalLayout {
+                    padding-top: Theme.space-xs;
+                    spacing: Theme.space-s;
+                    Button {
+                        text: @tr("Choose folder…");
+                        clicked => { root.action("folder", 0); }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        text: root.view.folder != "" ? root.view.folder : @tr("No folder chosen yet");
+                        overflow: elide;
+                        font-size: Theme.font-small;
+                        color: root.view.folder != "" ? Theme.text : Theme.text-faint;
+                    }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        // 2. Changes
+        if root.view.step == 1: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-s;
+            if root.view.loading: HorizontalLayout {
+                spacing: Theme.space-s;
+                Spinner {
+                    width: 20px;
+                    height: 20px;
+                    indeterminate: true;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.view.load-total > 0
+                        ? @tr("Comparing {}/{}: {}", root.view.load-done, root.view.load-total, root.view.load-current)
+                        : @tr("Comparing the {} folder with the game…", root.overlay-folder);
+                    vertical-alignment: center;
+                    overflow: elide;
+                    color: Theme.text-muted;
+                }
+            }
+            if root.view.load-error != "": Text {
+                text: root.view.load-error;
+                wrap: word-wrap;
+                color: Theme.danger;
+            }
+            if root.view.changes-ready && root.view.change-count == 0: Text {
+                text: @tr("The {} folder has no changes that a package could carry.", root.overlay-folder);
+                wrap: word-wrap;
+                color: Theme.text-muted;
+            }
+            if root.view.changes-ready && root.view.change-count > 0: HorizontalLayout {
+                spacing: Theme.space-s;
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("{} of {} changes chosen", root.view.selected-count, root.view.change-count);
+                    vertical-alignment: center;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Button {
+                    text: @tr("All");
+                    clicked => { root.action("all", 1); }
+                }
+                Button {
+                    text: @tr("None");
+                    clicked => { root.action("all", 0); }
+                }
+            }
+            if root.view.changes-ready && root.view.change-count > 0: Rectangle {
+                vertical-stretch: 1;
+                min-height: 120px;
+                background: Theme.card;
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.card-outline;
+                clip: true;
+                ListView {
+                    for row in root.view.rows: HorizontalLayout {
+                        padding-left: row.indented ? Theme.space-xl : Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        height: 26px * Theme.text-scale;
+                        CheckBox {
+                            checked: row.checked;
+                            accessible-label: row.label;
+                            toggled => { root.action(row.group ? "group" : "item", row.index); }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: row.label;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            font-family: root.mono-font;
+                            font-size: Theme.font-small;
+                            font-weight: row.group ? 600 : 400;
+                            color: Theme.text;
+                        }
+                        if row.kind >= 0: Text {
+                            text: root.kind-label(row.kind);
+                            vertical-alignment: center;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                        Text {
+                            min-width: 64px;
+                            text: row.size;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+            }
+            if !root.view.changes-ready || root.view.change-count == 0: Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        // 3. Details
+        if root.view.step == 2: PackageDetailsForm {
+            vertical-stretch: 1;
+            details: root.view.details;
+            edited(field, text) => { root.details-edited(field, text); }
+            choose-icon => { root.action("icon", 0); }
+            remove-icon => { root.action("icon-remove", 0); }
+        }
+
+        // 4. Summary
+        if root.view.step == 3: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-m;
+            Text {
+                text: @tr("OpenRAGE makes this package:");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            GridLayout {
+                spacing-horizontal: Theme.space-l;
+                spacing-vertical: Theme.space-s;
+                Row {
+                    Text {
+                        text: @tr("Name");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.details.name + " " + root.view.details.version;
+                        overflow: elide;
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: @tr("Author");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.details.author;
+                        overflow: elide;
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: @tr("Content");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.preparing
+                            ? @tr("Putting the package together…")
+                            : root.view.source == 0
+                                ? @tr("{} change(s) from the {} folder", root.view.prepared-count, root.overlay-folder)
+                                : @tr("{} file(s) from {}", root.view.prepared-count, root.view.folder);
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+            }
+            if root.view.preparing: Spinner {
+                width: 24px;
+                height: 24px;
+                indeterminate: true;
+            }
+            if root.view.prepare-error != "": Text {
+                text: root.view.prepare-error;
+                wrap: word-wrap;
+                color: Theme.danger;
+            }
+            if root.view.prepare-warnings != "": Rectangle {
+                max-height: 160px;
+                border-radius: Theme.radius-m;
+                background: Theme.warning.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Theme.warning.with-alpha(0.5);
+                clip: true;
+                HorizontalLayout {
+                    padding: Theme.space-s;
+                    spacing: Theme.space-s;
+                    Image {
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("../icons/warning.svg");
+                        colorize: Theme.warning;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.view.prepare-warnings;
+                        wrap: word-wrap;
+                        font-size: Theme.font-small;
+                        color: Theme.text;
+                    }
+                }
+            }
+            Text {
+                text: @tr("Save package… asks where to save the .oiv file.");
+                wrap: word-wrap;
+                font-size: Theme.font-small;
+                color: Theme.text-muted;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+            }
+        }
+
+        if root.view.error != "": Text {
+            text: root.view.error;
+            wrap: word-wrap;
+            color: Theme.danger;
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                enabled: !root.view.running;
+                clicked => { root.action("cancel", 0); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if root.view.running: Spinner {
+                width: 24px;
+                indeterminate: true;
+            }
+            Button {
+                text: @tr("Back");
+                enabled: root.view.can-back && !root.view.running;
+                clicked => { root.action("back", 0); }
+            }
+            if root.view.step != 3: AccentButton {
+                text: @tr("Next");
+                enabled: root.view.can-next;
+                clicked => { root.action("next", 0); }
+            }
+            if root.view.step == 3: AccentButton {
+                text: @tr("Save package…");
+                enabled: root.view.can-next && !root.view.running;
+                clicked => { root.action("save", 0); }
+            }
+        }
+    }
+}

@@ -1,0 +1,110 @@
+use super::*;
+
+fn asset(name: &str, title: &str, class: &str) -> Asset {
+    Asset { name: name.into(), title: title.into(), class: class.into(), ..Asset::default() }
+}
+
+#[test]
+fn classes_are_counted_most_common_first() {
+    let list = [asset("a", "", "suv"), asset("b", "", "boat"), asset("c", "", "suv")];
+    assert_eq!(class_counts(&list), vec![("suv".to_owned(), 2), ("boat".to_owned(), 1)]);
+}
+
+#[test]
+fn search_finds_names_titles_and_hashes() {
+    let v = asset("adder", "Truffade Adder", "super");
+    let hash = rage_core::hash::joaat("adder");
+    assert!(matches(&v, ""));
+    assert!(matches(&v, "ADD"));
+    assert!(matches(&v, "truffade"));
+    assert!(matches(&v, &format!("0x{hash:08x}")));
+    assert!(matches(&v, &hash.to_string()));
+    assert!(matches(&v, &(hash as i32).to_string()));
+    assert!(!matches(&v, "zentorno"));
+}
+
+#[test]
+fn weapon_hashes_ignore_case() {
+    let w = asset("WEAPON_PISTOL", "Pistol", "pistol");
+    assert!(matches(&w, &format!("0x{:08X}", rage_core::hash::joaat("weapon_pistol"))));
+}
+
+#[test]
+fn the_detail_rows_name_hash_then_the_assets_own() {
+    let mut v = asset("adder", "", "super");
+    v.ids = vec![("handling".into(), "ADDER".into()), ("meta".into(), "update/update.rpf/vehicles.meta".into())];
+    let rows = id_rows(&v);
+    let hash = rage_core::hash::joaat("adder");
+    assert_eq!(rows[0], ("hash".to_owned(), format!("0x{hash:08X}")));
+    assert_eq!(rows[3], ("handling".to_owned(), "ADDER".to_owned()));
+    assert_eq!(rows.len(), 5);
+}
+
+#[test]
+fn the_card_model_shows_the_filtered_assets() {
+    let list = Arc::new(vec![asset("a", "Alpha", "suv"), asset("b", "Beta", "boat")]);
+    let model = CardModel::new(list, Rc::new(vec![1]));
+    assert_eq!(model.row_count(), 1);
+    let card = model.row_data(0).unwrap();
+    assert_eq!(card.name, "b");
+    assert_eq!(card.title, "Beta");
+    assert!(model.row_data(1).is_none());
+}
+
+#[test]
+fn tags_are_not_repeated() {
+    let mut v = asset("alkonost", "", "plane");
+    v.info = "plane".into();
+    assert_eq!(tags(&v), ["plane"]);
+    v.info = "heli".into();
+    assert_eq!(tags(&v), ["plane", "heli"]);
+}
+
+#[test]
+fn sections_map_to_categories() {
+    assert_eq!(category_of(SECTION_FILES), None);
+    assert_eq!(category_of(1), None);
+    assert_eq!(category_of(10), Some(Category::Vehicles));
+    assert_eq!(category_of(11), Some(Category::Weapons));
+    assert_eq!(category_of(12), Some(Category::Peds));
+    assert_eq!(category_of(13), Some(Category::Props));
+    assert_eq!(category_of(14), None);
+}
+
+#[test]
+fn missing_pictures_count_the_shown_assets_with_a_model() {
+    let mut with = asset("no_such_prop_xyz", "", "roadside");
+    with.category = Category::Props;
+    with.model_path = Some("x.rpf/no_such_prop_xyz.ydr".into());
+    let mut without = with.clone();
+    without.model_path = None;
+    let list = vec![with, without];
+    assert_eq!(missing(&list, &[0, 1]).len(), 1);
+    assert_eq!(missing(&list, &[1]).len(), 0);
+    assert!(missing(&list, &[]).is_empty());
+}
+
+#[test]
+fn thumbs_arguments_name_folder_categories_and_models() {
+    let args: Vec<String> =
+        ["--category", "weapons", "/tmp/out", "--only", "WEAPON_PISTOL", "--missing"].map(String::from).to_vec();
+    let a = thumbs_args(&args).unwrap();
+    assert_eq!(a.root, PathBuf::from("/tmp/out"));
+    assert_eq!(a.categories, [Category::Weapons]);
+    assert_eq!(a.only, ["WEAPON_PISTOL"]);
+    assert!(a.missing);
+    let a = thumbs_args(&["/tmp/out".to_owned()]).unwrap();
+    assert_eq!(a.categories, SHIPPED);
+    assert!(thumbs_args(&["--category".to_owned(), "boats".to_owned()]).is_err());
+}
+
+#[test]
+fn dlcs_are_counted_base_game_first() {
+    let mut list = [asset("a", "", "suv"), asset("b", "", "suv"), asset("c", "", "suv"), asset("d", "", "roadside")];
+    list[0].meta_path = "update/x64/dlcpacks/mpbiker/dlc.rpf/vehicles.meta".into();
+    list[1].meta_path = "common.rpf/data/levels/gta5/vehicles.meta".into();
+    list[2].meta_path = "update/x64/dlcpacks/mpBeach/dlc.rpf/vehicles.meta".into();
+    // A prop without an archetype: the pack of its model.
+    list[3].model_path = Some("update/x64/dlcpacks/mpbiker/dlc.rpf/x64/levels/gta5/props/p.rpf/p.ydr".into());
+    assert_eq!(dlc_counts(&list), vec![(None, 1), (Some("mpBeach".to_owned()), 1), (Some("mpbiker".to_owned()), 2)]);
+}

@@ -27,8 +27,19 @@ pub struct ModPart {
 /// What `carcols` says about a mod part: (bone, kind).
 type Placement = (Option<String>, Option<String>);
 
-/// What one archive holds: (vehicle, mod part path) and placements.
-type Found = (Vec<(String, String)>, Vec<(u32, Placement)>);
+/// What one archive holds.
+#[derive(Default)]
+struct Found {
+    /// (vehicle, mod part path).
+    parts: Vec<(String, String)>,
+    placements: Vec<(u32, Placement)>,
+    /// (dictionary name, path) of vehicle texture dictionaries.
+    dictionaries: Vec<(String, String)>,
+    /// (model, its `txdName`) from `vehicles.meta`.
+    txds: Vec<(String, String)>,
+    /// (dictionary, parent) from `vehicles.meta`'s `txdRelationships`.
+    parents: Vec<(String, String)>,
+}
 
 #[derive(Default)]
 struct Index {
@@ -36,6 +47,12 @@ struct Index {
     parts: HashMap<String, Vec<String>>,
     /// Mod part name hash → where it goes (PSO files keep names as hashes).
     placements: HashMap<u32, Placement>,
+    /// Vehicle texture dictionary name → virtual path (the last one read).
+    dictionaries: HashMap<String, String>,
+    /// Vehicle model → the texture dictionary it names.
+    txds: HashMap<String, String>,
+    /// Texture dictionary → the one it inherits from.
+    parents: HashMap<String, String>,
 }
 
 fn indexes() -> &'static Mutex<HashMap<PathBuf, Arc<Index>>> {
@@ -43,22 +60,46 @@ fn indexes() -> &'static Mutex<HashMap<PathBuf, Arc<Index>>> {
     INDEXES.get_or_init(Default::default)
 }
 
+fn index(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Arc<Index> {
+    if let Some(i) = indexes().lock().ok().and_then(|m| m.get(game_dir).cloned()) {
+        return i;
+    }
+    let built = Arc::new(build(game_dir, keys));
+    if let Ok(mut m) = indexes().lock() {
+        m.insert(game_dir.to_path_buf(), built.clone());
+    }
+    built
+}
+
+/// The virtual paths of the texture dictionaries `vehicle` (its model name)
+/// inherits textures from, nearest first: the one its `txdName` names (when
+/// not its own name) and their parents (`txdRelationships` in
+/// `vehicles.meta`), without `vehshare`, which every vehicle loads. The
+/// first call reads every archive of the game once.
+pub fn inherited_dictionaries(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vehicle: &str) -> Vec<String> {
+    let index = index(game_dir, keys);
+    let own = vehicle.to_ascii_lowercase();
+    let mut name = index.txds.get(&own).cloned().unwrap_or_else(|| own.clone());
+    let mut out = Vec::new();
+    for _ in 0..8 {
+        if name != own
+            && name != "vehshare"
+            && let Some(path) = index.dictionaries.get(&name)
+        {
+            out.push(path.clone());
+        }
+        match index.parents.get(&name) {
+            Some(parent) => name = parent.clone(),
+            None => break,
+        }
+    }
+    out
+}
+
 /// The mod parts of `vehicle` (its model name, `sultan`), sorted by name.
 /// The first call reads every archive of the game once.
 pub fn mod_parts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vehicle: &str) -> Vec<ModPart> {
-    let index = {
-        let cached = indexes().lock().ok().and_then(|m| m.get(game_dir).cloned());
-        match cached {
-            Some(i) => i,
-            None => {
-                let built = Arc::new(build(game_dir, keys));
-                if let Ok(mut m) = indexes().lock() {
-                    m.insert(game_dir.to_path_buf(), built.clone());
-                }
-                built
-            }
-        }
-    };
+    let index = index(game_dir, keys);
     let mut out: Vec<ModPart> = Vec::new();
     for vpath in index.parts.get(&vehicle.to_ascii_lowercase()).into_iter().flatten() {
         let file = vpath.rsplit('/').next().unwrap_or(vpath);
@@ -88,43 +129,66 @@ fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Index {
         .par_iter()
         .map(|p| {
             let rel = p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
-            let (mut parts, mut placements) = (Vec::new(), Vec::new());
-            let Ok(rpf) = Rpf7::open(p, keys.clone()) else { return (parts, placements) };
+            let mut found = Found::default();
+            let Ok(rpf) = Rpf7::open(p, keys.clone()) else { return found };
             vfs::walk(
                 &rpf,
                 Rpf7::ROOT,
                 &rel,
                 true,
-                &mut |a, id, path| {
-                    let name = a.entry(id).name.to_ascii_lowercase();
-                    if name.ends_with(".yft") {
-                        let lower = path.to_ascii_lowercase();
-                        let archive = lower.rsplit('/').nth(1).unwrap_or("");
-                        if let Some(vehicle) = archive.strip_suffix("_mods.rpf") {
-                            parts.push((vehicle.to_owned(), path.to_owned()));
-                        }
-                    } else if name.starts_with("carcols")
-                        && (name.ends_with(".meta") || name.ends_with(".ymt"))
-                        && let Ok(xml) =
-                            a.read(id).map_err(anyhow::Error::from).and_then(|d| crate::metadata::from_bytes(&d))
-                    {
-                        placements.extend(read_placements(&xml.text));
-                    }
-                },
+                &mut |a, id, path| read_entry(a, id, path, &mut found),
                 &mut |_| {},
             );
-            (parts, placements)
+            found
         })
         .collect();
     let mut index = Index::default();
-    for (parts, placements) in found {
-        for (vehicle, vpath) in parts {
+    for f in found {
+        for (vehicle, vpath) in f.parts {
             index.parts.entry(vehicle).or_default().push(vpath);
         }
-        index.placements.extend(placements);
+        index.placements.extend(f.placements);
+        index.dictionaries.extend(f.dictionaries);
+        index.txds.extend(f.txds);
+        index.parents.extend(f.parents);
     }
     crate::progress::clear();
     index
+}
+
+/// Notes what one archive entry adds to the index.
+fn read_entry(a: &Rpf7, id: rage_rpf::EntryId, path: &str, found: &mut Found) {
+    let name = a.entry(id).name.to_ascii_lowercase();
+    let xml = || a.read(id).map_err(anyhow::Error::from).and_then(|d| crate::metadata::from_bytes(&d)).ok();
+    if name.ends_with(".yft") {
+        let lower = path.to_ascii_lowercase();
+        let archive = lower.rsplit('/').nth(1).unwrap_or("");
+        if let Some(vehicle) = archive.strip_suffix("_mods.rpf") {
+            found.parts.push((vehicle.to_owned(), path.to_owned()));
+        }
+    } else if let Some(stem) = crate::assets::vehicles::vehicle_dictionary(path) {
+        found.dictionaries.push((stem, path.to_owned()));
+    } else if name.starts_with("carcols") && (name.ends_with(".meta") || name.ends_with(".ymt")) {
+        if let Some(xml) = xml() {
+            found.placements.extend(read_placements(&xml.text));
+        }
+    } else if name == "vehicles.meta"
+        && let Some(xml) = xml()
+    {
+        found.txds.extend(read_txds(&xml.text));
+        found.parents.extend(crate::assets::vehicles::parse_txd_parents(&xml.text));
+    }
+}
+
+/// The `txdName` of each vehicle a `vehicles.meta` defines (lower case).
+fn read_txds(xml: &str) -> Vec<(String, String)> {
+    crate::assets::vehicles::parse_vehicles_meta(xml)
+        .iter()
+        .filter_map(|f| {
+            let get = |k: &str| f.iter().find(|(n, _)| n == k).map(|(_, v)| v.to_ascii_lowercase());
+            Some((get("modelName")?, get("txdName")?))
+        })
+        .collect()
 }
 
 /// The mod parts a `carcols` file places (its `visibleMods`): model name

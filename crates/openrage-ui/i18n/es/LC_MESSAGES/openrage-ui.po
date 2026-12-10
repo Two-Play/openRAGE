@@ -88,6 +88,9 @@ msgstr "Abrir en una ventana propia"
 msgid "Open in viewer"
 msgstr "Abrir en el visor"
 
+msgid "Open in 3D view"
+msgstr "Abrir en vista 3D"
+
 msgid "Open in text editor"
 msgstr "Abrir en el editor de texto"
 
@@ -757,6 +760,9 @@ msgstr "En la carpeta {} (el juego carga este archivo en lugar del suyo)"
 msgid "Copying needs edit mode."
 msgstr "Para copiar, activa el modo de edición."
 
+msgid "Copy “{}”"
+msgstr "Copiar «{}»"
+
 msgid "Copy here"
 msgstr "Copiar aquí"
 
@@ -795,9 +801,6 @@ msgstr "Atrás · adelante"
 
 msgid "Address · search · filter"
 msgstr "Dirección · búsqueda · filtro"
-
-msgid "Rename · delete (inside archives)"
-msgstr "Cambiar nombre · eliminar (dentro de archivos)"
 
 msgid "Undo the newest change"
 msgstr "Deshacer el último cambio"
@@ -913,9 +916,6 @@ msgstr "magic.dat del proyecto CodeWalker en GitHub"
 msgid "OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds Rockstar's archive keys in obfuscated form and opens GTA V Legacy and Enhanced. It is saved in OpenRAGE's settings folder and only used on this computer."
 msgstr "OpenRAGE no incluye claves. magic.dat es el bloque de claves de CodeWalker: contiene las claves de los archivos de Rockstar en forma ofuscada y permite abrir GTA V Legacy y Enhanced. Se guarda en la carpeta de ajustes de OpenRAGE y solo se usa en este equipo."
 
-msgid "Grid"
-msgstr "Cuadrícula"
-
 msgid "Reset view"
 msgstr "Restablecer vista"
 
@@ -924,27 +924,6 @@ msgstr "Detalles (F2)"
 
 msgid "Help (F1)"
 msgstr "Ayuda (F1)"
-
-msgid "Camera (C)"
-msgstr "Cámara (C)"
-
-msgid "Edges (T)"
-msgstr "Aristas (T)"
-
-msgid "Points (P)"
-msgstr "Puntos (P)"
-
-msgid "Geometry (G)"
-msgstr "Geometría (G)"
-
-msgid "Bounds (B)"
-msgstr "Límites (B)"
-
-msgid "Skeleton (K)"
-msgstr "Esqueleto (K)"
-
-msgid "Detail (L)"
-msgstr "Detalle (L)"
 
 msgid "Added textures"
 msgstr "Texturas añadidas"
@@ -1771,6 +1750,279 @@ msgstr "Niveles de detalle"
 msgid "Low detail only"
 msgstr "Solo detalles de baja calidad"
 
+msgid "A DLC pack is an archive (dlc.rpf) that the game loads in addition to its own files, the way Rockstar ships its updates. Add-ons in a pack of their own replace nothing and are easy to remove again."
+msgstr "Un paquete DLC es un archivo (dlc.rpf) que el juego carga además de sus propios archivos, igual que Rockstar distribuye sus actualizaciones. Los complementos en un paquete propio no reemplazan nada y se quitan fácilmente."
+
+msgid "A standalone {}/dlc.rpf, e.g. to share it or to install it by hand."
+msgstr "Un {}/dlc.rpf independiente, p. ej. para compartirlo o instalarlo a mano."
+
+msgid "Add to dlclist.xml so the game loads it"
+msgstr "Añadir a dlclist.xml para que el juego lo cargue"
+
+msgid "Add-on vehicles"
+msgstr "Vehículos add-on"
+
+msgid "Adds dlcpacks:/{}/ (in the {} folder) so the game loads the pack"
+msgstr "Añade dlcpacks:/{}/ (en la carpeta {}) para que el juego cargue el paquete"
+
+msgid "Choose the folder with the pack's files. OpenRAGE puts each file where the game's own packs keep it; subfolders are included."
+msgstr "Elige la carpeta con los archivos del paquete. OpenRAGE coloca cada archivo donde lo guardan los paquetes del propio juego; se incluyen las subcarpetas."
+
+msgid "Content"
+msgstr "Contenido"
+
+msgid "Create"
+msgstr "Crear"
+
+msgid "Creates"
+msgstr "Crea"
+
+msgid "Empty skeleton"
+msgstr "Esqueleto vacío"
+
+msgid "Files that go into the pack: {}"
+msgstr "Archivos que van al paquete: {}"
+
+msgid "Into a folder"
+msgstr "En una carpeta"
+
+msgid "Into the game ({} folder)"
+msgstr "En el juego (carpeta {})"
+
+msgid "Left as it is: the game loads the pack only once it is listed"
+msgstr "Se deja igual: el juego solo carga el paquete cuando figura en la lista"
+
+msgid "Load order"
+msgstr "Orden de carga"
+
+msgid "Looking at the files…"
+msgstr "Revisando los archivos…"
+
+msgid "Lowercase letters, digits and _, starting with a letter; at most 32 characters."
+msgstr "Letras minúsculas, dígitos y _, empezando por una letra; como máximo 32 caracteres."
+
+msgid "Models, textures and maps"
+msgstr "Modelos, texturas y mapas"
+
+msgid "Models, textures, collisions and maps (.ydr, .ytd, .ybn, .ymap, .ytyp …), loaded from one archive in the pack."
+msgstr "Modelos, texturas, colisiones y mapas (.ydr, .ytd, .ybn, .ymap, .ytyp …), cargados desde un archivo dentro del paquete."
+
+msgid "New DLC pack"
+msgstr "Nuevo paquete DLC"
+
+msgid "New DLC pack…"
+msgstr "Nuevo paquete DLC…"
+
+msgid "Next"
+msgstr "Siguiente"
+
+msgid "No folder chosen yet"
+msgstr "Aún no se ha elegido una carpeta"
+
+msgid "Not changed: the pack is saved outside the game"
+msgstr "Sin cambios: el paquete se guarda fuera del juego"
+
+msgid "Only the manifests (setup2.xml, content.xml)"
+msgstr "Solo los manifiestos (setup2.xml, content.xml)"
+
+msgid "Only the manifests (setup2.xml, content.xml) and the usual folders; fill the pack afterwards."
+msgstr "Solo los manifiestos (setup2.xml, content.xml) y las carpetas habituales; el paquete se llena después."
+
+msgid "Only when GTA V is open in OpenRAGE."
+msgstr "Solo cuando GTA V está abierto en OpenRAGE."
+
+msgid "OpenRAGE creates this pack:"
+msgstr "OpenRAGE crea este paquete:"
+
+msgid "Pack name"
+msgstr "Nombre del paquete"
+
+msgid "Packs load in this order; where two packs change the same file, the one loaded later wins. The game's own packs use 1 to about 60."
+msgstr "Los paquetes se cargan en este orden; si dos paquetes cambian el mismo archivo, prevalece el que se carga después. Los paquetes del propio juego usan de 1 a unos 60."
+
+msgid "Step {} of {}"
+msgstr "Paso {} de {}"
+
+msgid "Summary"
+msgstr "Resumen"
+
+msgid "The game already has a pack named {}."
+msgstr "El juego ya tiene un paquete llamado {}."
+
+msgid "This is not a valid pack name."
+msgstr "Este no es un nombre de paquete válido."
+
+msgid "Undo (or History) removes the pack and its entry in dlclist.xml again in one step."
+msgstr "Deshacer (o el historial) quita de nuevo el paquete y su entrada en dlclist.xml en un solo paso."
+
+msgid "What goes into the pack?"
+msgstr "¿Qué va en el paquete?"
+
+msgid "Where should the pack go?"
+msgstr "¿Dónde se guarda el paquete?"
+
+msgid "e.g. my_cars"
+msgstr "p. ej. my_cars"
+
+msgid "update/x64/dlcpacks/{}/dlc.rpf in the {} folder; the game's own files stay as they are, and Undo removes the pack again."
+msgstr "update/x64/dlcpacks/{}/dlc.rpf en la carpeta {}; los archivos del juego no cambian y Deshacer quita el paquete de nuevo."
+
+msgid "vehicles.meta, carcols.meta, handling.meta and the like, with the models and textures (.yft, .ytd)."
+msgstr "vehicles.meta, carcols.meta, handling.meta y similares, con los modelos y texturas (.yft, .ytd)."
+
+msgid "{} file(s) from {}"
+msgstr "{} archivo(s) de {}"
+
+msgid "A folder laid out like the game"
+msgstr "Una carpeta organizada como el juego"
+
+msgid "All"
+msgstr "Todo"
+
+msgid "An OpenIV package (.oiv) carries changed and new game files together with installation instructions, so others can install them with OpenIV or OpenRAGE."
+msgstr "Un paquete de OpenIV (.oiv) contiene archivos del juego modificados y nuevos junto con las instrucciones de instalación, para que otros puedan instalarlos con OpenIV u OpenRAGE."
+
+msgid "An OpenIV package that installs the pack with OpenIV or OpenRAGE; name, author and description come next."
+msgstr "Un paquete de OpenIV que instala el pack con OpenIV u OpenRAGE; el nombre, el autor y la descripción vienen a continuación."
+
+msgid "As a package (.oiv) to share"
+msgstr "Como paquete (.oiv) para compartir"
+
+msgid "Author"
+msgstr "Autor"
+
+msgid "Choose another place or go back and rename the pack."
+msgstr "Elige otro destino o vuelve atrás y cambia el nombre del pack."
+
+msgid "Choose icon…"
+msgstr "Elegir icono…"
+
+msgid "Compares the {} folder with the game and lets you choose which changes go into the package."
+msgstr "Compara la carpeta {} con el juego y te deja elegir qué cambios van en el paquete."
+
+msgid "Comparing the {} folder with the game…"
+msgstr "Comparando la carpeta {} con el juego…"
+
+msgid "Comparing {}/{}: {}"
+msgstr "Comparando {}/{}: {}"
+
+msgid "Create OIV package"
+msgstr "Crear paquete OIV"
+
+msgid "Create OIV package…"
+msgstr "Crear paquete OIV…"
+
+msgid "Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf stand for archives."
+msgstr "Cada archivo va al mismo lugar del juego: update/update.rpf/common/data/x.meta va a common/data de update.rpf. Las carpetas llamadas *.rpf representan archivos RPF."
+
+msgid "Installing the package adds dlcpacks:/{}/ so the game loads the pack"
+msgstr "Al instalar el paquete se añade dlcpacks:/{}/ para que el juego cargue el pack"
+
+msgid "It can still be saved into a folder or as a package."
+msgstr "Aun así se puede guardar en una carpeta o como paquete."
+
+msgid "Left as it is: the package does not list the pack"
+msgstr "Sin cambios: el paquete no añade el pack a la lista"
+
+msgid "Long description"
+msgstr "Descripción larga"
+
+msgid "My changes in the {} folder"
+msgstr "Mis cambios en la carpeta {}"
+
+msgid "No icon (optional, a PNG image)"
+msgstr "Sin icono (opcional, una imagen PNG)"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "One line shown in lists"
+msgstr "Una línea que se muestra en las listas"
+
+msgid "OpenRAGE makes this package:"
+msgstr "OpenRAGE crea este paquete:"
+
+msgid "Optional, e.g. https://…"
+msgstr "Opcional, p. ej. https://…"
+
+msgid "Package"
+msgstr "Paquete"
+
+msgid "Package name"
+msgstr "Nombre del paquete"
+
+msgid "Putting the package together…"
+msgstr "Preparando el paquete…"
+
+msgid "Save package…"
+msgstr "Guardar paquete…"
+
+msgid "Save package… asks where to save the .oiv file."
+msgstr "«Guardar paquete…» pregunta dónde guardar el archivo .oiv."
+
+msgid "Short description"
+msgstr "Descripción corta"
+
+msgid "Shown before the package is installed: what it changes, how to use it, credits …"
+msgstr "Se muestra antes de instalar el paquete: qué cambia, cómo usarlo, créditos …"
+
+msgid "Source"
+msgstr "Origen"
+
+msgid "The OpenIV package {} {} by {}; you choose where to save it. Installing it puts the pack into update/x64/dlcpacks/{}/dlc.rpf."
+msgstr "El paquete de OpenIV {} {} de {}; tú eliges dónde guardarlo. Al instalarlo, el pack va a update/x64/dlcpacks/{}/dlc.rpf."
+
+msgid "The icon has to be a PNG image."
+msgstr "El icono tiene que ser una imagen PNG."
+
+msgid "The package needs a name."
+msgstr "El paquete necesita un nombre."
+
+msgid "The package needs an author."
+msgstr "El paquete necesita un autor."
+
+msgid "The version is major.minor, e.g. 1.0 or 1.2 Beta."
+msgstr "La versión tiene la forma mayor.menor, p. ej. 1.0 o 1.2 Beta."
+
+msgid "The {} folder has no changes that a package could carry."
+msgstr "La carpeta {} no tiene cambios que un paquete pueda contener."
+
+msgid "Version"
+msgstr "Versión"
+
+msgid "Web page"
+msgstr "Página web"
+
+msgid "What goes into the package?"
+msgstr "¿Qué va en el paquete?"
+
+msgid "added"
+msgstr "añadido"
+
+msgid "e.g. My car pack"
+msgstr "p. ej. Mi pack de coches"
+
+msgid "identical copy"
+msgstr "copia idéntica"
+
+msgid "modified"
+msgstr "modificado"
+
+msgid "new file"
+msgstr "archivo nuevo"
+
+msgid "removed"
+msgstr "eliminado"
+
+msgid "replaced"
+msgstr "reemplazado"
+
+msgid "{} change(s) from the {} folder"
+msgstr "{} cambio(s) de la carpeta {}"
+
+msgid "{} of {} changes chosen"
+msgstr "{} de {} cambios elegidos"
+
 msgid "Interface language"
 msgstr "Idioma de la interfaz"
 
@@ -1788,3 +2040,335 @@ msgstr "El tamaño de todo el texto en OpenRAGE."
 
 msgid "How folders and files are shown in the main window."
 msgstr "Cómo se muestran las carpetas y los archivos en la ventana principal."
+
+msgid "Archetype (.ytyp)"
+msgstr "Arquetipo (.ytyp)"
+
+msgid "Areas"
+msgstr "Áreas"
+
+msgid "Assets"
+msgstr "Recursos"
+
+msgid "Clip size"
+msgstr "Tamaño del cargador"
+
+msgid "Components"
+msgstr "Componentes"
+
+msgid "Create a package"
+msgstr "Crear un paquete"
+
+msgid "DLC packs"
+msgstr "Paquetes DLC"
+
+msgid "Damage"
+msgstr "Daño"
+
+msgid "Defined in"
+msgstr "Definido en"
+
+msgid "File Explorer"
+msgstr "Explorador de archivos"
+
+msgid "GTA V only so far"
+msgstr "por ahora solo GTA V"
+
+msgid "Gears"
+msgstr "Marchas"
+
+msgid "Handling"
+msgstr "Handling"
+
+msgid "Handling (handling.meta)"
+msgstr "Handling (handling.meta)"
+
+
+msgid "Install a mod package (.oiv) as OpenIV does, with a preview of every change."
+msgstr "Instala un paquete de mod (.oiv) como OpenIV, con una vista previa de cada cambio."
+
+msgid "Install, create and manage mods. Everything goes into the mods folder; the game files stay as they are."
+msgstr "Instala, crea y gestiona mods. Todo va a la carpeta mods; los archivos del juego no cambian."
+
+msgid "Joaat hash"
+msgstr "Hash Joaat"
+
+msgid "Make {} missing pictures"
+msgstr "Crear {} imágenes que faltan"
+
+msgid "Mass"
+msgstr "Masa"
+
+msgid "Max. flat speed"
+msgstr "Velocidad máx. en llano"
+
+msgid "Mod store"
+msgstr "Tienda de mods"
+
+msgid "Coming soon"
+msgstr "Próximamente"
+
+msgid "All DLCs"
+msgstr "Todos los DLC"
+
+msgid "Base game"
+msgstr "Juego base"
+
+msgid "DLC pack"
+msgstr "Paquete DLC"
+
+msgid "ModHub"
+msgstr "ModHub"
+
+msgid "Model file"
+msgstr "Archivo del modelo"
+
+msgid "More"
+msgstr "Más"
+
+msgid "No ped matches."
+msgstr "Ningún ped coincide."
+
+msgid "No prop matches."
+msgstr "Ningún prop coincide."
+
+msgid "No vehicle matches."
+msgstr "Ningún vehículo coincide."
+
+msgid "No weapon matches."
+msgstr "Ningún arma coincide."
+
+msgid "OIV packages"
+msgstr "Paquetes OIV"
+
+msgid "Pack your own changes as an .oiv package for others."
+msgstr "Empaqueta tus propios cambios como paquete .oiv para otros."
+
+msgid "Ped definition (peds.meta)"
+msgstr "Definición del ped (peds.meta)"
+
+msgid "Peds"
+msgstr "Peds"
+
+msgid "Pictures: {} of {}"
+msgstr "Imágenes: {} de {}"
+
+msgid "Planned: a catalogue of signed mods to search, install, update and remove, from an official and your own repositories."
+msgstr "Previsto: un catálogo de mods firmados para buscar, instalar, actualizar y quitar, desde un repositorio oficial y los tuyos."
+
+msgid "Props"
+msgstr "Props"
+
+msgid "Range"
+msgstr "Alcance"
+
+msgid "Reading the peds of the game…"
+msgstr "Leyendo los peds del juego…"
+
+msgid "Reading the props of the game…"
+msgstr "Leyendo los props del juego…"
+
+msgid "Reading the vehicles of the game…"
+msgstr "Leyendo los vehículos del juego…"
+
+msgid "Reading the weapons of the game…"
+msgstr "Leyendo las armas del juego…"
+
+msgid "Script mods loaded by an ASI loader: turn them on and off."
+msgstr "Mods de script cargados por un cargador ASI: actívalos y desactívalos."
+
+msgid "Search by name or hash"
+msgstr "Buscar por nombre o hash"
+
+msgid "Show in File Explorer"
+msgstr "Mostrar en el explorador de archivos"
+
+msgid "Show the files of the mods folder in place of the game's"
+msgstr "Mostrar los archivos de la carpeta mods en lugar de los del juego"
+
+
+msgid "Signed"
+msgstr "Con signo"
+
+msgid "So far the asset explorer knows the assets of GTA V."
+msgstr "Por ahora el explorador de recursos conoce los recursos de GTA V."
+
+msgid "Start a DLC pack of your own and add it to the game's list."
+msgstr "Crea un paquete DLC propio y añádelo a la lista del juego."
+
+msgid "Unsigned"
+msgstr "Sin signo"
+
+msgid "Vehicle definition (vehicles.meta)"
+msgstr "Definición del vehículo (vehicles.meta)"
+
+msgid "Vehicles"
+msgstr "Vehículos"
+
+msgid "Weapon definition (weapons.meta)"
+msgstr "Definición del arma (weapons.meta)"
+
+msgid "Weapons"
+msgstr "Armas"
+
+msgid "World map"
+msgstr "Mapa del mundo"
+
+msgid "{} entries"
+msgstr "{} entradas"
+
+msgid "{} of {}"
+msgstr "{} de {}"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:488
+msgid "Show"
+msgstr "Mostrar"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:496
+msgid "Geometry"
+msgstr "Geometría"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:497
+msgid "Edges"
+msgstr "Aristas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:498
+msgid "Points"
+msgstr "Puntos"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:499
+msgid "Bounds"
+msgstr "Límites"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:500
+msgid "Skeleton"
+msgstr "Esqueleto"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:502
+msgid "Less detail"
+msgstr "Menos detalle"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Standard"
+msgstr "Estándar"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Studio"
+msgstr "Estudio"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Unlit"
+msgstr "Sin luz"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Clay"
+msgstr "Arcilla"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Normals"
+msgstr "Normales"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "UV"
+msgstr "UV"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:566
+msgid "Sky"
+msgstr "Cielo"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:567
+msgid "Transparent"
+msgstr "Transparente"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:133
+msgid "Background: {}"
+msgstr "Fondo: {}"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:454
+msgid "Export…"
+msgstr "Exportar…"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1248
+msgid "3D model"
+msgstr "Modelo 3D"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1249
+msgid "glTF binary (.glb), for Blender and other 3D programs."
+msgstr "glTF binario (.glb), para Blender y otros programas 3D."
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1255
+msgid "Picture of the view"
+msgstr "Imagen de la vista"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1256
+msgid "PNG as shown now, transparent around the model."
+msgstr "PNG tal como se ve ahora, transparente alrededor del modelo."
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1264
+msgid "What goes into the file"
+msgstr "Qué incluye el archivo"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1269
+msgid "Hidden parts too"
+msgstr "También las partes ocultas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1273
+msgid "Skeleton, with the meshes bound to it"
+msgstr "Esqueleto, con las mallas vinculadas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1277
+msgid "Textures"
+msgstr "Texturas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1281
+msgid "Material colours (paint)"
+msgstr "Colores de material (pintura)"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1285
+msgid "Collision model, as a second file beside it"
+msgstr "Modelo de colisión, como segundo archivo al lado"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1297
+msgid "As shown"
+msgstr "Como se ve"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1301
+msgid "Grid and axes"
+msgstr "Cuadrícula y ejes"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1305
+msgid "The shading, the shown parts and the edges and points are as in the view."
+msgstr "El sombreado, las partes visibles y las aristas y puntos son los de la vista."
+
+msgid "Rename · delete (files on disk: to the trash)"
+msgstr "Renombrar · eliminar (archivos en disco: a la papelera)"
+
+msgid "Delete {} items"
+msgstr "Eliminar {} elementos"
+
+msgid "Move {} items to the trash"
+msgstr "Mover {} elementos a la papelera"
+
+msgid "Move to trash"
+msgstr "Mover a la papelera"
+
+msgid "Move to trash (Del)"
+msgstr "Mover a la papelera (Supr)"
+
+msgid "Move to the trash?"
+msgstr "¿Mover a la papelera?"
+
+msgid "Move {} items to the trash?"
+msgstr "¿Mover {} elementos a la papelera?"
+
+msgid "Original game files"
+msgstr "Archivos originales del juego"
+
+msgid "The game may stop working without them. You can restore them from the trash."
+msgstr "Es posible que el juego deje de funcionar sin ellos. Puedes restaurarlos desde la papelera."
+
+msgid "… and {} more"
+msgstr "… y {} más"
+
+msgid "You can restore them from the trash."
+msgstr "Puedes restaurarlos desde la papelera."

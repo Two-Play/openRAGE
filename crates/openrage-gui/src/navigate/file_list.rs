@@ -22,7 +22,8 @@ fn rows(listing: &Listing, visible: &[usize], dup: duplicate_ui::DupGame) -> Vec
             let (as_textures, as_xml) = marks::offers(listing, item);
             let can_duplicate = duplicate_ui::offered(dup, listing, item);
             let as_models = marks::offers_models(listing, item);
-            FileRow { can_duplicate, as_textures, as_xml, as_models, ..file_row(item) }
+            let on_disk = trash_ui::on_disk(listing);
+            FileRow { can_duplicate, as_textures, as_xml, as_models, on_disk, ..file_row(item) }
         })
         .collect()
 }
@@ -121,8 +122,7 @@ pub(super) struct FolderMenu {
 
 pub(super) fn folder_menu(listing: Option<&Listing>) -> FolderMenu {
     let Some(l) = listing else { return FolderMenu::default() };
-    let reveal = matches!(l.location, Location::Disk(_)) && !browser::is_texture_pool(&l.vpath);
-    FolderMenu { refresh: true, reveal }
+    FolderMenu { refresh: true, reveal: trash_ui::on_disk(l) }
 }
 
 pub(super) fn show_folder_menu(ui: &AppWindow) {
