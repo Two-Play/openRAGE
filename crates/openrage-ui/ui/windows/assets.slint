@@ -1,4 +1,4 @@
-// The asset explorer: the vehicles (later weapons, peds, props) a game
+// The asset explorer: the vehicles, weapons, peds and props a game
 // defines, as a grid of cards with preview pictures, filters by class and a
 // detail column with the asset's metadata.
 
@@ -436,6 +436,9 @@ export component AssetExplorer inherits Rectangle {
     in property <[AssetField]> detail-ids;
     in property <[AssetField]> detail-meta;
     in property <[AssetField]> detail-handling;
+    // Titles of the two field tables (`detail-meta`, `detail-handling`).
+    in property <string> meta-title: @tr("Vehicle definition (vehicles.meta)");
+    in property <string> extra-title: @tr("Handling (handling.meta)");
     // Preview pictures missing for the shown assets, and making them.
     in property <int> missing-pictures;
     in property <bool> pictures-running;
@@ -456,6 +459,11 @@ export component AssetExplorer inherits Rectangle {
         if key == "speed" { return @tr("Max. flat speed"); }
         if key == "mass" { return @tr("Mass"); }
         if key == "gears" { return @tr("Gears"); }
+        if key == "damage" { return @tr("Damage"); }
+        if key == "clip" { return @tr("Clip size"); }
+        if key == "range" { return @tr("Range"); }
+        if key == "size" { return @tr("Size"); }
+        if key == "lod" { return @tr("Detail distance"); }
         if key == "hash" { return @tr("Joaat hash"); }
         if key == "unsigned" { return @tr("Unsigned"); }
         if key == "signed" { return @tr("Signed"); }
@@ -718,12 +726,12 @@ export component AssetExplorer inherits Rectangle {
                         }
                     }
                     FieldTable {
-                        title: @tr("Vehicle definition (vehicles.meta)");
+                        title: root.meta-title;
                         fields: root.detail-meta;
                         mono-font: root.mono-font;
                     }
                     FieldTable {
-                        title: @tr("Handling (handling.meta)");
+                        title: root.extra-title;
                         fields: root.detail-handling;
                         mono-font: root.mono-font;
                     }

@@ -181,6 +181,10 @@ msgstr ""
 msgid "Apply"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3587
+msgid "Archetype (.ytyp)"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/search.slint:162
 msgid "Archive"
 msgstr ""
@@ -365,6 +369,10 @@ msgstr ""
 msgid "Click the waveform to jump · Space plays and pauses"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/assets.slint:357
+msgid "Clip size"
+msgstr ""
+
 #: crates/openrage-ui/ui/widgets.slint:381
 msgid "Close"
 msgstr ""
@@ -407,6 +415,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_create.slint:193
 msgid "Comparing {}/{}: {}"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3588
+msgid "Components"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:464
@@ -515,6 +527,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/modhub.slint:107
 msgid "DLC packs"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint:356
+msgid "Damage"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1757
@@ -1554,6 +1570,10 @@ msgstr ""
 msgid "No icon (optional, a PNG image)"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3599
+msgid "No ped matches."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:1878
 msgid "No plugin tools"
 msgstr ""
@@ -1565,6 +1585,10 @@ msgstr ""
 #. After a search without results, say what was looked for.
 #: crates/openrage-ui/ui/windows/main.slint:3439
 msgid "No preview for this file type"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3600
+msgid "No prop matches."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2902
@@ -1585,6 +1609,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3588
 msgid "No vehicle matches."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3598
+msgid "No weapon matches."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/editor.slint:115
@@ -1879,6 +1907,10 @@ msgstr ""
 msgid "Pause (Space)"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3586
+msgid "Ped definition (peds.meta)"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/nav.slint:140
 msgid "Peds"
 msgstr ""
@@ -1995,6 +2027,10 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/assets.slint:358
+msgid "Range"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:2076
 msgid "Read-only"
 msgstr ""
@@ -2015,8 +2051,20 @@ msgstr ""
 msgid "Read-only. Unlock editing to change this file; saving writes it into the {} folder and can be undone."
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3596
+msgid "Reading the peds of the game…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3597
+msgid "Reading the props of the game…"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:3587
 msgid "Reading the vehicles of the game…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3595
+msgid "Reading the weapons of the game…"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/texture.slint:99
@@ -2384,8 +2432,8 @@ msgstr ""
 msgid "Smallest size"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3589
-msgid "So far the asset explorer knows the vehicles of GTA V."
+#: crates/openrage-ui/ui/windows/main.slint:3601
+msgid "So far the asset explorer knows the assets of GTA V."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/scene.slint:179
@@ -2712,6 +2760,10 @@ msgstr ""
 msgid "Volume"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3585
+msgid "Weapon definition (weapons.meta)"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/nav.slint:133
 msgid "Weapons"
 msgstr ""
@@ -2806,10 +2858,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_create.slint:97
 msgid "new file"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/nav.slint:136
-msgid "not yet available"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:4322

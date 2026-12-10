@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::paint::{Kinds, Paint, colour_for, parse_palette, parse_variations, pick};
 use super::thumbs::{fit, opaque_bounds, relative_path};
 use super::vehicles::{Found, model_name, parse_handling_meta, parse_vehicles_meta, stats, title};
-use super::{Category, dlc_pack, enum_label, vehicles};
+use super::{Category, dlc_pack, enum_label, peds, props, vehicles, weapons};
 
 const VEHICLES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <CVehicleModelInfo__InitDataList>
@@ -267,4 +267,212 @@ fn the_dlc_pack_is_the_folder_after_dlcpacks() {
     assert_eq!(dlc_pack("common.rpf/data/levels/gta5/vehicles.meta"), None);
     assert_eq!(dlc_pack("update/update.rpf/common/data/levels/gta5/vehicles.meta"), None);
     assert_eq!(dlc_pack("x64/dlcpacks/"), None);
+}
+
+const WEAPONS: &str = r#"<CWeaponInfoBlob>
+  <Infos>
+    <Item>
+      <Infos>
+        <Item type="CWeaponInfo">
+          <Name>WEAPON_TESTPISTOL</Name>
+          <Model>W_PI_TestPistol</Model>
+          <DamageType>BULLET</DamageType>
+          <Group>GROUP_PISTOL</Group>
+          <AmmoInfo ref="AMMO_PISTOL" />
+          <ClipSize value="12" />
+          <Damage value="26.000000" />
+          <WeaponRange value="120.000000" />
+          <HumanNameHash>WT_TESTPIST</HumanNameHash>
+          <AttachPoints>
+            <Item>
+              <AttachBone>WAPClip</AttachBone>
+              <Components>
+                <Item><Name>COMPONENT_TESTPISTOL_CLIP_01</Name></Item>
+                <Item><Name>COMPONENT_TESTPISTOL_CLIP_02</Name></Item>
+              </Components>
+            </Item>
+          </AttachPoints>
+        </Item>
+        <Item type="CWeaponInfo">
+          <Name>WEAPON_UNARMED</Name>
+          <Model />
+        </Item>
+        <Item type="CAmmoInfo"><Name>AMMO_PISTOL</Name></Item>
+      </Infos>
+    </Item>
+  </Infos>
+</CWeaponInfoBlob>"#;
+
+#[test]
+fn weapons_meta_gives_weapon_infos_with_components() {
+    let infos = weapons::parse_weapons_meta(WEAPONS);
+    assert_eq!(infos.len(), 2);
+    assert_eq!(infos[0].fields[0], ("Name".to_owned(), "WEAPON_TESTPISTOL".to_owned()));
+    assert!(infos[0].fields.contains(&("AmmoInfo".to_owned(), "AMMO_PISTOL".to_owned())));
+    assert_eq!(infos[0].components.len(), 2);
+    assert_eq!(infos[0].components[1], ("COMPONENT_TESTPISTOL_CLIP_02".to_owned(), "WAPClip".to_owned()));
+}
+
+#[test]
+fn a_weapon_needs_a_model_and_gets_its_name_and_numbers() {
+    let infos = weapons::parse_weapons_meta(WEAPONS);
+    let mut found = weapons::Found::default();
+    found.texts.insert(rage_core::hash::joaat("wt_testpist"), "Test Pistol".to_owned());
+    let path = "update/x64/dlcpacks/x/dlc.rpf/x64/models/cdimages/weapons.rpf/w_pi_testpistol.ydr";
+    found.models.insert("w_pi_testpistol".to_owned(), vec![path.to_owned()]);
+    let w = weapons::weapon(&infos[0], "common.rpf/data/ai/weapons.meta", &found).unwrap();
+    assert_eq!((w.title.as_str(), w.class.as_str(), w.info.as_str()), ("Test Pistol", "pistol", "bullet"));
+    assert_eq!(w.model_path.as_deref(), Some(path));
+    assert_eq!(w.stats.iter().map(|s| s.0).collect::<Vec<_>>(), ["damage", "clip", "range"]);
+    assert_eq!(w.extra.len(), 2);
+    assert!(weapons::weapon(&infos[1], "", &found).is_none());
+}
+
+#[test]
+fn vehicle_weapons_have_their_own_class_and_come_last() {
+    let xml = WEAPONS.replace("WEAPON_UNARMED", "VEHICLE_WEAPON_BOMB").replace("<Model />", "<Model>w_bomb</Model>");
+    let mut found = weapons::Found::default();
+    found.metas.push(("weapons.meta".to_owned(), weapons::parse_weapons_meta(&xml)));
+    let list = found.weapons();
+    assert_eq!(list.iter().map(|w| w.class.as_str()).collect::<Vec<_>>(), ["pistol", weapons::VEHICLE]);
+}
+
+#[test]
+fn weapon_files_and_models_are_recognised() {
+    assert!(weapons::is_weapons_meta("weapons.meta"));
+    assert!(weapons::is_weapons_meta("weaponheavypistol.meta"));
+    assert!(weapons::is_weapons_meta("vehicleweapons_tampa3.meta"));
+    assert!(!weapons::is_weapons_meta("weaponcomponents.meta"));
+    assert!(!weapons::is_weapons_meta("weaponanimations.meta"));
+    assert!(!weapons::is_weapons_meta("shop_weapon.meta"));
+    let base = "x64e.rpf/models/cdimages/weapons.rpf/";
+    assert_eq!(weapons::model_name(&format!("{base}W_PI_Pistol.ydr")).as_deref(), Some("w_pi_pistol"));
+    assert_eq!(weapons::model_name(&format!("{base}w_pi_pistol_hi.ydr")), None);
+    assert_eq!(weapons::model_name("x64e.rpf/levels/gta5/props/w_pi_pistol.ydr"), None);
+}
+
+const PEDS: &str = r#"<CPedModelInfo__InitDataList>
+  <InitDatas>
+    <Item>
+      <Name>A_M_Y_Tester_01</Name>
+      <Pedtype>hash_A49E591C</Pedtype>
+      <HDDist value="3.000000" />
+    </Item>
+    <Item><PropsName>none</PropsName></Item>
+  </InitDatas>
+</CPedModelInfo__InitDataList>"#;
+
+#[test]
+fn peds_get_their_type_class_title_and_model() {
+    let entries = peds::parse_peds_meta(PEDS);
+    assert_eq!(entries.len(), 1);
+    let mut found = peds::Found::default();
+    let ydd = "x64v.rpf/models/cdimages/componentpeds_a_m_y.rpf/a_m_y_tester_01.ydd";
+    found.dictionaries.insert("a_m_y_tester_01".to_owned(), vec![ydd.to_owned()]);
+    found.fragments.insert("a_m_y_tester_01".to_owned(), vec!["x.yft".to_owned()]);
+    let p = peds::ped(entries[0].clone(), "x64a.rpf/data/peds.ymt", &found);
+    assert_eq!((p.title.as_str(), p.class.as_str(), p.info.as_str()), ("Tester 01", "ambient", "cop"));
+    assert_eq!(p.model_path.as_deref(), Some(ydd));
+}
+
+#[test]
+fn ped_names_read_well() {
+    assert_eq!(peds::title("IG_AcidLabCook"), "Acid Lab Cook");
+    assert_eq!(peds::title("CSB_BallasOG"), "Ballas OG");
+    assert_eq!(peds::title("player_zero"), "Player Zero");
+    assert_eq!(peds::title("a_c_boar"), "Boar");
+    assert_eq!(peds::class("A_C_Boar"), "animal");
+    assert_eq!(peds::class("csb_tonyprince"), "cutscene");
+    assert_eq!(peds::class("Strange"), "other");
+    assert_eq!(peds::ped_type("CIVFEMALE"), "civfemale");
+    assert_eq!(peds::ped_type("hash_0CDC5452"), "player 0");
+    assert_eq!(peds::ped_type("hash_12345678"), "hash 12345678");
+}
+
+const YTYP: &str = r#"<CMapTypes>
+  <archetypes>
+    <Item type="CBaseArchetypeDef">
+      <lodDist value="100" />
+      <bbMin x="-1.0" y="-0.5" z="0.0" />
+      <bbMax x="1.0" y="0.5" z="2.25" />
+      <name>hash_8A1EB560</name>
+      <assetType>ASSET_TYPE_DRAWABLE</assetType>
+    </Item>
+    <Item type="CBaseArchetypeDef">
+      <name>prop_test_sign</name>
+    </Item>
+    <Item type="CMloArchetypeDef">
+      <name>v_test_interior</name>
+    </Item>
+  </archetypes>
+</CMapTypes>"#;
+
+#[test]
+fn archetypes_are_found_by_name_hash() {
+    let list = props::parse_ytyp(YTYP);
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].0, 0x8A1E_B560);
+    assert_eq!(list[1].0, rage_core::hash::joaat("prop_test_sign"));
+    assert_eq!(
+        props::stats(&list[0].1),
+        vec![("size", "2.0 × 1.0 × 2.2".to_owned(), "m"), ("lod", "100".to_owned(), "m")]
+    );
+}
+
+#[test]
+fn props_come_from_the_prop_archives() {
+    let base = "x64f.rpf/levels/gta5/props/roadside/v_signs.rpf/";
+    assert_eq!(props::model_file(&format!("{base}prop_sign_01.ydr")), Some(("prop_sign_01".to_owned(), false)));
+    assert_eq!(props::model_file(&format!("{base}prop_sign_01.yft")), Some(("prop_sign_01".to_owned(), true)));
+    assert_eq!(props::model_file(&format!("{base}prop_sign_01_hi.ydr")), None);
+    assert_eq!(props::model_file(&format!("{base}prop_sign_01_lod.ydr")), None);
+    assert_eq!(props::model_file("x64e.rpf/levels/gta5/vehicles.rpf/adder.yft"), None);
+    assert_eq!(props::class(&format!("{base}prop_sign_01.ydr")), "roadside");
+    assert_eq!(props::class("x64c.rpf/levels/gta5/props/lev_des/v_set.rpf/a.ydr"), "lev des");
+    let dlc = "update/x64/dlcpacks/mpheist4/dlc2.rpf/x64/levels/gta5/props/prop_h4.rpf/h4_prop.ydr";
+    assert_eq!(props::class(dlc), "mpheist4");
+    let patch = "update/x64/dlcpacks/patchday14ng/dlc.rpf/x64/levels/gta5/props/p.rpf/p.ydr";
+    assert_eq!(props::class(patch), "patches");
+    assert_eq!(props::set(dlc), "prop_h4");
+}
+
+#[test]
+fn a_prop_brings_together_its_model_and_archetype() {
+    let mut found = props::Found::default();
+    found.archetypes.extend(props::parse_ytyp(YTYP).into_iter().map(|(h, f)| (h, ("x.ytyp".to_owned(), f))));
+    let paths = vec!["x64f.rpf/levels/gta5/props/roadside/v_signs.rpf/prop_test_sign.ydr".to_owned()];
+    let p = props::prop("prop_test_sign", &paths, false, &found);
+    assert_eq!((p.class.as_str(), p.title.as_str(), p.info.as_str()), ("roadside", "v_signs", "drawable"));
+    assert_eq!(p.meta_path, "x.ytyp");
+    assert_eq!(p.ids.last().unwrap(), &("meta".to_owned(), "x.ytyp".to_owned()));
+    let lone = props::prop("prop_lonely", &paths, true, &found);
+    assert!(lone.meta_path.is_empty());
+    assert_eq!(lone.ids.len(), 1);
+}
+
+#[test]
+fn a_vehicle_becomes_an_asset_with_its_handling() {
+    let v = found().vehicles().remove(0);
+    let a = vehicles::asset(v.clone());
+    assert_eq!(a.category, Category::Vehicles);
+    assert_eq!((a.name.as_str(), a.info.as_str()), ("testcar", "car"));
+    assert_eq!(a.extra, v.handling);
+    assert_eq!(a.ids[0], ("handling".to_owned(), "TESTCAR".to_owned()));
+    assert_eq!(a.hash(), rage_core::hash::joaat("testcar"));
+}
+
+#[test]
+fn the_palette_colours_the_picture_by_its_alpha() {
+    // Two palette columns: red for alpha below 128, blue above.
+    let palette = [255, 0, 0, 255, 0, 0, 255, 255];
+    let base = [255, 255, 255, 10, 128, 128, 128, 200];
+    assert_eq!(super::tint::bake(&base, &palette, 2), vec![255, 0, 0, 255, 0, 0, 128, 255]);
+}
+
+#[test]
+fn each_category_has_its_camera() {
+    use super::thumbs::view;
+    assert_eq!(view(Category::Vehicles).yaw, view(Category::Props).yaw);
+    assert!(view(Category::Peds).yaw < 0.0);
+    assert!(view(Category::Weapons).yaw > 1.5);
 }

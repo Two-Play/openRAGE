@@ -3567,8 +3567,16 @@ export component AppWindow inherits Window {
             if root.section >= Sections.vehicles: AssetExplorer {
                 width: parent.width;
                 height: parent.height;
-                title: @tr("Vehicles");
-                placeholder: @image-url("../icons/car.svg");
+                title: root.section == Sections.weapons ? @tr("Weapons")
+                    : root.section == Sections.peds ? @tr("Peds")
+                    : root.section == Sections.props ? @tr("Props") : @tr("Vehicles");
+                placeholder: root.section == Sections.weapons ? @image-url("../icons/weapon.svg")
+                    : root.section == Sections.peds ? @image-url("../icons/ped.svg")
+                    : root.section == Sections.props ? @image-url("../icons/prop.svg") : @image-url("../icons/car.svg");
+                meta-title: root.section == Sections.weapons ? @tr("Weapon definition (weapons.meta)")
+                    : root.section == Sections.peds ? @tr("Ped definition (peds.meta)")
+                    : root.section == Sections.props ? @tr("Archetype (.ytyp)") : @tr("Vehicle definition (vehicles.meta)");
+                extra-title: root.section == Sections.weapons ? @tr("Components") : @tr("Handling (handling.meta)");
                 mono-font: root.mono-font;
                 cards: root.asset-cards;
                 total: root.asset-total;
@@ -3577,9 +3585,13 @@ export component AppWindow inherits Window {
                 dlcs: root.asset-dlcs;
                 dlc-selected: root.asset-dlc;
                 search <=> root.asset-search;
-                status: root.asset-state == 1 ? @tr("Reading the vehicles of the game…")
-                    : root.asset-state == 2 ? @tr("No vehicle matches.")
-                    : root.asset-state == 3 ? @tr("So far the asset explorer knows the vehicles of GTA V.") : "";
+                status: root.asset-state == 1 ? (root.section == Sections.weapons ? @tr("Reading the weapons of the game…")
+                        : root.section == Sections.peds ? @tr("Reading the peds of the game…")
+                        : root.section == Sections.props ? @tr("Reading the props of the game…") : @tr("Reading the vehicles of the game…"))
+                    : root.asset-state == 2 ? (root.section == Sections.weapons ? @tr("No weapon matches.")
+                        : root.section == Sections.peds ? @tr("No ped matches.")
+                        : root.section == Sections.props ? @tr("No prop matches.") : @tr("No vehicle matches."))
+                    : root.asset-state == 3 ? @tr("So far the asset explorer knows the assets of GTA V.") : "";
                 busy: root.asset-state == 1;
                 selected: root.asset-selected;
                 detail-name: root.asset-detail-name;

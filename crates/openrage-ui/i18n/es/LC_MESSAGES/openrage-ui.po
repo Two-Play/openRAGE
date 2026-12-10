@@ -2062,17 +2062,29 @@ msgstr "El tamaño de todo el texto en OpenRAGE."
 msgid "How folders and files are shown in the main window."
 msgstr "Cómo se muestran las carpetas y los archivos en la ventana principal."
 
+msgid "Archetype (.ytyp)"
+msgstr "Arquetipo (.ytyp)"
+
 msgid "Areas"
 msgstr "Áreas"
 
 msgid "Assets"
 msgstr "Recursos"
 
+msgid "Clip size"
+msgstr "Tamaño del cargador"
+
+msgid "Components"
+msgstr "Componentes"
+
 msgid "Create a package"
 msgstr "Crear un paquete"
 
 msgid "DLC packs"
 msgstr "Paquetes DLC"
+
+msgid "Damage"
+msgstr "Daño"
 
 msgid "Defined in"
 msgstr "Definido en"
@@ -2135,14 +2147,26 @@ msgstr "Archivo del modelo"
 msgid "More"
 msgstr "Más"
 
+msgid "No ped matches."
+msgstr "Ningún ped coincide."
+
+msgid "No prop matches."
+msgstr "Ningún prop coincide."
+
 msgid "No vehicle matches."
 msgstr "Ningún vehículo coincide."
+
+msgid "No weapon matches."
+msgstr "Ningún arma coincide."
 
 msgid "OIV packages"
 msgstr "Paquetes OIV"
 
 msgid "Pack your own changes as an .oiv package for others."
 msgstr "Empaqueta tus propios cambios como paquete .oiv para otros."
+
+msgid "Ped definition (peds.meta)"
+msgstr "Definición del ped (peds.meta)"
 
 msgid "Peds"
 msgstr "Peds"
@@ -2156,8 +2180,20 @@ msgstr "Previsto: un catálogo de mods firmados para buscar, instalar, actualiza
 msgid "Props"
 msgstr "Props"
 
+msgid "Range"
+msgstr "Alcance"
+
+msgid "Reading the peds of the game…"
+msgstr "Leyendo los peds del juego…"
+
+msgid "Reading the props of the game…"
+msgstr "Leyendo los props del juego…"
+
 msgid "Reading the vehicles of the game…"
 msgstr "Leyendo los vehículos del juego…"
+
+msgid "Reading the weapons of the game…"
+msgstr "Leyendo las armas del juego…"
 
 msgid "Script mods loaded by an ASI loader: turn them on and off."
 msgstr "Mods de script cargados por un cargador ASI: actívalos y desactívalos."
@@ -2175,8 +2211,8 @@ msgstr "Mostrar los archivos de la carpeta mods en lugar de los del juego"
 msgid "Signed"
 msgstr "Con signo"
 
-msgid "So far the asset explorer knows the vehicles of GTA V."
-msgstr "Por ahora el explorador de recursos conoce los vehículos de GTA V."
+msgid "So far the asset explorer knows the assets of GTA V."
+msgstr "Por ahora el explorador de recursos conoce los recursos de GTA V."
 
 msgid "Start a DLC pack of your own and add it to the game's list."
 msgstr "Crea un paquete DLC propio y añádelo a la lista del juego."
@@ -2190,14 +2226,14 @@ msgstr "Definición del vehículo (vehicles.meta)"
 msgid "Vehicles"
 msgstr "Vehículos"
 
+msgid "Weapon definition (weapons.meta)"
+msgstr "Definición del arma (weapons.meta)"
+
 msgid "Weapons"
 msgstr "Armas"
 
 msgid "World map"
 msgstr "Mapa del mundo"
-
-msgid "not yet available"
-msgstr "aún no disponible"
 
 msgid "{} entries"
 msgstr "{} entradas"

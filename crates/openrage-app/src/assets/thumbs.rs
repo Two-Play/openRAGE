@@ -29,10 +29,15 @@ pub fn cache_root() -> Option<PathBuf> {
     Some(crate::paths::cache_dir()?.join("thumbs"))
 }
 
-/// The camera of every preview picture: front left, a little from above
-/// (vehicles face +Y).
-pub fn view() -> View {
-    View { yaw: 2.3, pitch: 0.3, zoom: 1.0 }
+/// The camera of a category's preview pictures: vehicles and props from the
+/// front left, a little from above (they face +Y); peds (facing -Y) nearly
+/// from the front; weapons (along +X) from their left side.
+pub fn view(category: Category) -> View {
+    match category {
+        Category::Vehicles | Category::Props => View { yaw: 2.3, pitch: 0.3, zoom: 1.0 },
+        Category::Peds => View { yaw: -1.25, pitch: 0.1, zoom: 1.0 },
+        Category::Weapons => View { yaw: 1.57, pitch: 0.12, zoom: 1.0 },
+    }
 }
 
 /// Turns premultiplied RGBA (as the GPU renders) into straight RGBA.
