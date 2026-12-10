@@ -919,9 +919,6 @@ msgstr "magic.dat del proyecto CodeWalker en GitHub"
 msgid "OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds Rockstar's archive keys in obfuscated form and opens GTA V Legacy and Enhanced. It is saved in OpenRAGE's settings folder and only used on this computer."
 msgstr "OpenRAGE no incluye claves. magic.dat es el bloque de claves de CodeWalker: contiene las claves de los archivos de Rockstar en forma ofuscada y permite abrir GTA V Legacy y Enhanced. Se guarda en la carpeta de ajustes de OpenRAGE y solo se usa en este equipo."
 
-msgid "Grid"
-msgstr "Cuadrícula"
-
 msgid "Reset view"
 msgstr "Restablecer vista"
 
@@ -930,27 +927,6 @@ msgstr "Detalles (F2)"
 
 msgid "Help (F1)"
 msgstr "Ayuda (F1)"
-
-msgid "Camera (C)"
-msgstr "Cámara (C)"
-
-msgid "Edges (T)"
-msgstr "Aristas (T)"
-
-msgid "Points (P)"
-msgstr "Puntos (P)"
-
-msgid "Geometry (G)"
-msgstr "Geometría (G)"
-
-msgid "Bounds (B)"
-msgstr "Límites (B)"
-
-msgid "Skeleton (K)"
-msgstr "Esqueleto (K)"
-
-msgid "Detail (L)"
-msgstr "Detalle (L)"
 
 msgid "Added textures"
 msgstr "Texturas añadidas"

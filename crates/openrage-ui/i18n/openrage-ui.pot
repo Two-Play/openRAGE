@@ -257,10 +257,6 @@ msgstr ""
 msgid "Beta: the map view is not finished; parts can be missing, overlap or look wrong"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:280
-msgid "Bounds (B)"
-msgstr ""
-
 #: crates/openrage-ui/ui/windows/scene.slint:396
 msgid "Brightness"
 msgstr ""
@@ -275,10 +271,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/scene.slint:440
 msgid "Camera"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/viewer.slint:276
-msgid "Camera (C)"
 msgstr ""
 
 #: crates/openrage-ui/ui/widgets.slint:633
@@ -557,10 +549,6 @@ msgstr ""
 msgid "Delete (Del)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:282
-msgid "Detail (L)"
-msgstr ""
-
 #: crates/openrage-ui/ui/windows/scene.slint:453
 msgid "Detail distance"
 msgstr ""
@@ -651,10 +639,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/scene.slint:379
 msgid "Dusk"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/viewer.slint:277
-msgid "Edges (T)"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1561
@@ -1002,10 +986,6 @@ msgstr ""
 msgid "Gears"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:279
-msgid "Geometry (G)"
-msgstr ""
-
 #: crates/openrage-ui/ui/windows/main.slint:1764
 msgid "Go"
 msgstr ""
@@ -1016,10 +996,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3945
 msgid "Go up one level"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/viewer.slint:204
-msgid "Grid"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1679
@@ -1987,10 +1963,6 @@ msgstr ""
 msgid "Plugins…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:278
-msgid "Points (P)"
-msgstr ""
-
 #: crates/openrage-ui/ui/windows/sound.slint:276
 msgid "Position in the track"
 msgstr ""
@@ -2426,10 +2398,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2643
 msgid "Size"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/viewer.slint:281
-msgid "Skeleton (K)"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1723
