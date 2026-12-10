@@ -627,7 +627,6 @@ fn load_model(game: &Path, rpf: &Rpf9, i: usize, source: &Source, quality: Quali
         Source::File(_) => vpath.rsplit('/').next().unwrap_or(vpath).to_owned(),
         Source::Child(..) => drawables[0].0.clone(),
     };
-    crate::gta6_textures::bind_terrain(game, &name, &mut drawables);
     let textures = crate::gta6_textures::shared_for(game, &drawables, quality.side(), quality == Quality::Close);
     let mut model = LoadedModel::from_drawables(drawables);
     model.set_shared(textures);

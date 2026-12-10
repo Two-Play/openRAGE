@@ -902,7 +902,6 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     }
     let mut drawables = crate::gta6_models::load(rpf, i)?;
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
-    crate::gta6_textures::bind_terrain(game_dir, name, &mut drawables);
     let plain = crate::gta6_models::wear_skin(game_dir, name, &mut drawables);
     let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
     // A dictionary's drawables have skeletons of their own.
