@@ -85,7 +85,7 @@ pub fn far_texture_stems(model: &str) -> Vec<String> {
 }
 
 /// Whether this is the name of a cell, like `s07_w14`.
-fn is_cell(name: &str) -> bool {
+pub fn is_cell(name: &str) -> bool {
     let b = name.as_bytes();
     let digits = |at: usize| b[at].is_ascii_digit() && b[at + 1].is_ascii_digit();
     b.len() == 7 && b"ns".contains(&b[0]) && digits(1) && b[3] == b'_' && b"ew".contains(&b[4]) && digits(5)

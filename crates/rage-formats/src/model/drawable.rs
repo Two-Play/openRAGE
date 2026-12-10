@@ -161,6 +161,9 @@ pub mod param {
     /// Not a name of the game: the four layers of terrain side by side in one
     /// picture (see [`super::Shader::terrain`]), named by [`super::terrain_atlas_name`].
     pub const TERRAIN_ATLAS: u32 = 0x6f72_6174;
+    /// Not a name of the game: the colours of the whole cell a piece of GTA
+    /// VI's near terrain lies in, as it looks from afar (see [`super::Shader::terrain_far`]).
+    pub const TERRAIN_FAR: u32 = 0x6661_7274;
     /// RDR2 `tintTexture`: the colours of a whole sector of terrain from
     /// above, which tint its four layers (`terrain_uber_4lyr…` shaders).
     pub const TERRAIN_TINT: u32 = 0x3fb7_964f;
@@ -313,6 +316,14 @@ impl Shader {
     /// side; how much of each shows is in the vertices ([`Mesh::layer_weights`]).
     pub fn terrain(&self) -> Option<&str> {
         self.sampler(param::TERRAIN_ATLAS)
+    }
+
+    /// GTA VI's near terrain: the picture of its whole cell (512 m, north at
+    /// the top) as it looks from afar. The game colours its layers further
+    /// (by the vertices and by pictures, each layer as its shader says); this
+    /// picture holds the outcome, so the layers are brought to its colours.
+    pub fn terrain_far(&self) -> Option<&str> {
+        self.terrain().and(self.sampler(param::TERRAIN_FAR))
     }
 
     /// RDR2 terrain in four layers (`terrain_uber_4lyr…`): the picture of a

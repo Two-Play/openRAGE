@@ -273,7 +273,46 @@ fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask:
         let l = vec4<f32>(look.rgb, max(1.0 - look.r - look.g - look.b, 0.0));
         w = w * (l + vec4<f32>(0.05));
     }
-    return terrain_layers(i, ux, uy, w);
+    let colour = terrain_layers(i, ux, uy, w);
+    if (i.shading.z < 0.98) {
+        return colour * far_tint(i, w);
+    }
+    return colour;
+}
+
+// How wide and high a cell of GTA VI's terrain is, in metres.
+const CELL: f32 = 512.0;
+// As many pixels of the cell's picture at least go into one of the screen.
+const FAR_BLOCK: f32 = 4.0;
+
+// GTA VI's near terrain: what brings its layers, mixed by `weights`, to the
+// colours of its cell from afar (`normal_map`, the whole cell with north at
+// the top). The game colours each layer further, by the vertices and by
+// pictures; the far picture holds the outcome. It is as much as that picture
+// differs from the layers' colours on the whole, so the layers keep their
+// own light and dark.
+fn far_tint(i: VsOut, weights: vec4<f32>) -> vec3<f32> {
+    let w = weights / max(weights.x + weights.y + weights.z + weights.w, 1e-3);
+    let half = max(f32(textureNumLevels(overlay)) - 2.0, 0.0);
+    var mean = vec3<f32>(0.0);
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        let corner = vec2<f32>(f32(k & 1u), f32(k >> 1u)) * 0.5 + vec2<f32>(0.25);
+        mean = mean + textureSampleLevel(overlay, samp, corner, half).rgb * w[k];
+    }
+    let at = i.world.xy / CELL;
+    let size = vec2<f32>(textureDimensions(normal_map, 0));
+    // Not its finest pixels: those come in blocks of four by four, each of
+    // two colours, which show as squares from up close.
+    let inside = vec2<f32>(FAR_BLOCK) / size;
+    let cell = clamp(vec2<f32>(fract(at.x), 1.0 - fract(at.y)), inside, vec2<f32>(1.0) - inside);
+    var gx = dpdx(at) * vec2<f32>(1.0, -1.0);
+    var gy = dpdy(at) * vec2<f32>(1.0, -1.0);
+    let covers = max(length(gx * size), length(gy * size));
+    let wider = max(FAR_BLOCK / max(covers, 1e-5), 1.0);
+    gx = gx * wider;
+    gy = gy * wider;
+    let far = textureSampleGrad(normal_map, samp, cell, gx, gy).rgb;
+    return clamp(far / max(mean, vec3<f32>(0.03)), vec3<f32>(0.2), vec3<f32>(3.0));
 }
 
 // The four layers of terrain (see `terrain_colour`) mixed by `weights`.
@@ -1339,6 +1378,7 @@ impl Assembly<'_> {
         let terrain = self.materials.terrain(part.drawable, mesh.shader);
         let ground = match () {
             _ if terrain && self.materials.tinted(part.drawable, mesh.shader) && has_uv1 => Ground::TintedLayers,
+            _ if terrain && self.materials.far(part.drawable, mesh.shader) => Ground::FarLayers,
             _ if terrain => Ground::Layers,
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
             _ => Ground::No,
@@ -1485,11 +1525,23 @@ enum Ground {
     /// RDR2's, tinted (see [`openrage_app::render::Materials::tinted`]); it
     /// has both UV sets.
     TintedLayers,
+    /// GTA VI's with the picture of its cell from afar (see
+    /// [`openrage_app::render::Materials::far`]).
+    FarLayers,
 }
 
 impl Ground {
     fn layers(self) -> bool {
-        matches!(self, Ground::Layers | Ground::TintedLayers)
+        matches!(self, Ground::Layers | Ground::TintedLayers | Ground::FarLayers)
+    }
+
+    /// The mark of terrain in four layers in the second value of its shading.
+    fn mark(self) -> u8 {
+        match self {
+            Ground::TintedLayers => TINTED_TERRAIN,
+            Ground::FarLayers => FAR_TERRAIN,
+            _ => 255,
+        }
     }
 }
 
@@ -1502,7 +1554,7 @@ impl Ground {
 fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground, decal: bool) -> [u8; 4] {
     if ground.layers() {
         let weights = mesh.layer_weights.get(i).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]);
-        return layer_shading(weights, ground == Ground::TintedLayers);
+        return layer_shading(weights, ground.mark());
     }
     let [sky, _, other, mut amount] = mesh.shading.get(i).copied().unwrap_or([255; 4]);
     if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
@@ -1516,11 +1568,15 @@ fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground,
 /// mixed with its mask ([`MASKED`], from 0.8 on).
 const TINTED_TERRAIN: u8 = 197;
 
+/// The mark of GTA VI's terrain with the picture of its cell from afar: from
+/// 0.95 of the whole on like other terrain of its kind, below 0.98.
+const FAR_TERRAIN: u8 = 246;
+
 /// The shading of a vertex of terrain in four layers: how much of the
 /// first three shows (see [`vertex_shading`]).
-fn layer_shading(weights: [f32; 4], tinted: bool) -> [u8; 4] {
+fn layer_shading(weights: [f32; 4], mark: u8) -> [u8; 4] {
     let [first, second, third, _] = weights.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-    [first, if tinted { TINTED_TERRAIN } else { 255 }, second, third]
+    [first, mark, second, third]
 }
 
 /// Uploads the pictures of one material as a bind group and returns its index in `textures`.
@@ -2365,6 +2421,7 @@ mod tests {
         let mark = |v: u8| f32::from(v) / 255.0;
         assert!((0.75..0.8).contains(&mark(super::TINTED_TERRAIN)));
         assert!((0.8..0.95).contains(&mark(super::MASKED)));
+        assert!((0.95..0.98).contains(&mark(super::FAR_TERRAIN)));
     }
 
     #[test]

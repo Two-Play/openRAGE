@@ -195,6 +195,24 @@ says where grass grows. It is not their base colour. Mixing it in where the
 mask says grass brings the near colours only a little closer to the far ones
 (mean error 0.185 → 0.172), so OpenRAGE leaves it out.
 
+The near shaders colour each layer further. Names found for their numbers
+(four values each, one per layer): `tintintensity` (`0xdb26e4de`),
+`tintblendamount` (`0x1caef69a`), `verttintintensity` (`0x81bc5bca`),
+`tintbump` (`0xb2eb6d95`); `tintbumptexture` is `0x1a016c7e` and
+`grassmasktexture` `0x07bc8533`. The first three bytes of a vertex's shading
+are a colour for it: on the heaps of the quarry (cell `s03_w09`) the far
+picture is the layers times that colour (in linear light), orange streaks and
+all, while the layers themselves are plain grey. How the numbers weigh the
+vertex colour against `tinttexture` is not worked out: over all cells no
+single rule fits (with `verttintintensity` 1 the vertex colour shows in some
+shaders and not in others).
+
+OpenRAGE therefore does not compute the tint. It brings the layers to the
+colours of the far picture of the cell (`<cell>_slod_ab`): the mixed layers
+times what that picture differs from the layers' mean colours, read no finer
+than its blocks of 4 × 4 pixels (2 m). Near and far then agree by
+construction, and the layers keep their detail.
+
 The near models (`_hd`) mix four layers by their vertices. Over four cells,
 the mean of that mix is within about 15 % of the mean of `<cell>_slod_ab` at
 the same place, whatever the cell's `_tint` is (its mean differs by a factor

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use rage_formats::drawable::Drawable;
 use rage_formats::drawable::param::{
     BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, FAR_TERRAIN_NORMAL, LAYER_1_TEX, LOOKUP_TEX, SPECULAR_TEX, TERRAIN_ATLAS,
+    TERRAIN_FAR,
 };
 use rage_formats::drawable6::texture_name;
 use rage_formats::texture::Texture;
@@ -227,6 +228,8 @@ pub fn shared_for(game_dir: &Path, drawables: &[(String, Drawable)], side: u32, 
     // Terrain: the picture of how its layers mix, repeated like them.
     let lookups = if atlases.is_empty() { Vec::new() } else { names_of(drawables, LOOKUP_TEX) };
     names.extend(lookups.iter().copied());
+    // And its cell from afar.
+    names.extend(names_of(drawables, TERRAIN_FAR));
     if names.is_empty() && atlases.is_empty() {
         return Vec::new();
     }
@@ -290,12 +293,36 @@ fn far_terrain_colour(model: &str, normal: u64) -> Option<u64> {
 /// above) and leave the ground's to the engine; see [`far_terrain_colour`].
 /// Returns how many shaders were changed.
 pub fn bind_far_terrain(game_dir: &Path, drawables: &mut [(String, Drawable)]) -> usize {
-    let far = |d: &Drawable| d.shaders.iter().any(|s| s.sampler(FAR_TERRAIN_NORMAL).is_some());
+    let far = |d: &Drawable| d.shaders.iter().any(|s| s.sampler(FAR_TERRAIN_NORMAL).is_some() || s.terrain().is_some());
     if !drawables.iter().any(|(_, d)| far(d)) {
         return 0;
     }
     let catalog = catalog(game_dir);
-    drawables.iter_mut().map(|(name, d)| bind_far_colours(name, d, &|key| catalog.locate(key).is_some())).sum()
+    let known = |key: u64| catalog.locate(key).is_some();
+    drawables.iter_mut().map(|(name, d)| bind_far_colours(name, d, &known) + bind_cell_colours(name, d, &known)).sum()
+}
+
+/// Gives the shaders of near terrain (`<cell>_<part>_hd`, in four layers) the
+/// picture of their cell from afar ([`rage_formats::drawable::Shader::terrain_far`]).
+/// Returns how many shaders were changed.
+fn bind_cell_colours(model: &str, drawable: &mut Drawable, known: &dyn Fn(u64) -> bool) -> usize {
+    let stem = model.rsplit('/').next().unwrap_or(model);
+    let stem = stem.split_once('.').map_or(stem, |(stem, _)| stem);
+    let Some(cell) = stem.strip_suffix("_hd").and_then(|s| s.rsplit_once('_')).map(|(cell, _)| cell) else { return 0 };
+    let key = rage_rpf::rpf9::names::hash64(format!("{cell}_slod_ab").as_bytes());
+    if !rage_rpf::rpf9::names::terrain::is_cell(cell) || !known(key) {
+        return 0;
+    }
+    let mut bound = 0;
+    for shader in drawable.shaders.iter_mut().filter(|s| s.terrain().is_some() && s.terrain_far().is_none()) {
+        let name = texture_name(key);
+        if !shader.textures.contains(&name) {
+            shader.textures.push(name.clone());
+        }
+        shader.samplers.push((TERRAIN_FAR, name));
+        bound += 1;
+    }
+    bound
 }
 
 fn bind_far_colours(model: &str, drawable: &mut Drawable, known: &dyn Fn(u64) -> bool) -> usize {
@@ -357,6 +384,27 @@ mod tests {
             let mut d = Drawable { shaders: vec![shader(&other, &key(&format!("{stem}_nm")))], ..Drawable::default() };
             assert_eq!(bind_far_colours(model, &mut d, &|_| true), 1);
             assert_eq!(d.shaders[0].sampler(DIFFUSE_TEX), Some(key(&format!("{stem}_ab")).as_str()));
+        }
+    }
+
+    #[test]
+    fn near_terrain_gets_the_picture_of_its_cell_from_afar() {
+        use rage_formats::drawable::{Shader, terrain_atlas_name};
+        use rage_rpf::rpf9::names::hash64;
+        let layers = || Shader {
+            samplers: vec![(TERRAIN_ATLAS, terrain_atlas_name(["01", "02", "03", "04"]))],
+            ..Shader::default()
+        };
+        let mut d = Drawable { shaders: vec![layers(), Shader::default()], ..Drawable::default() };
+        assert_eq!(bind_cell_colours("a.rpf/s03_w09_021_hd.#dr", &mut d, &|_| true), 1);
+        let far = texture_name(hash64(b"s03_w09_slod_ab"));
+        assert_eq!(d.shaders[0].terrain_far(), Some(far.as_str()));
+        assert_eq!((d.shaders[0].textures.as_slice(), d.shaders[1].terrain_far()), ([far].as_slice(), None));
+        // Once is enough; far models, others and cells without the picture are left alone.
+        assert_eq!(bind_cell_colours("s03_w09_021_hd", &mut d, &|_| true), 0);
+        for (name, known) in [("s03_w09_021_lod", true), ("prop_rock_hd", true), ("s03_w09_021_hd", false)] {
+            let mut d = Drawable { shaders: vec![layers()], ..Drawable::default() };
+            assert_eq!(bind_cell_colours(name, &mut d, &|_| known), 0, "{name}");
         }
     }
 
