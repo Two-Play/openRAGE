@@ -175,6 +175,13 @@ are 14 hashes of sampler names at `0x1463dd6d0`; three were found: 3
 A texture that is not found leaves its slot empty; the lookup returns null
 and nothing else is tried.
 
+Counted on the files (all terrain models in `levels.rpf`): 35,970 of 44,462
+near models (`_hd`) have a texture parameter naming `<cell>_nm`, none of the
+11,152 far models has one, and every shader of the model looked at has its
+own base texture besides. For a viewer that shows only the base texture
+nothing has to be bound by cell name; the textures requested here are the
+extra ones (lookup, splat map, grass mask).
+
 ## The map in the pause menu
 
 - The map's pictures are models, not textures:
@@ -263,6 +270,44 @@ So to draw a place OpenRAGE needs: the map files whose `streamingExtents`
 hold the viewer, their parents, the type files for the archetype names, the
 model files, and the pools.
 
+## What a map file places (counted on the files)
+
+Counted over all 166,072 map files:
+
+- A map file has two lists that place things: `entities`, objects one by
+  one (1.7 million), and `instancedData/PropInstanceList`, lists of
+  instances (716,157 lists with 26.6 million places: rocks, trees, props).
+  Only 24,263 files have objects; 98,833 have lists. `GrassInstanceList`
+  (57,651 files) was not read.
+- A list of instances is an entity like an object (the same fields, in a
+  structure of 368 bytes) with an array of instances after them. An
+  instance is 64 bytes: three rows of four floats, then a float, a 32-bit
+  tint, a float and four small values. Each row is one axis of the model
+  and, last, one coordinate of its place. Checked on a list of 29: every
+  instance equals the matrix of one of the 29 objects the list stands for,
+  to six decimal places. This is the record of 64 bytes the draw handler
+  keeps per instance (see below).
+- `parentIndex` counts through the objects and then the lists of the file
+  it points into. Read this way the parents are found (of 1.3 million from
+  level 0 all but 36, each in a list or object of level 1; of 272,000 from
+  level 1 all but 3,721); counting objects only, 1.07 million point
+  nowhere.
+- The byte after `lodLevel` (`0x84799847`) says in which file: an index into
+  the file's list of files (`0x75D16ADF`), or -1 for the file itself (63
+  entities, levels 3 and 4).
+- Levels: 0 (close, has a parent) and 5 (close, has none); above them 1, 2,
+  3, 4 and 6, each the parent of the one before (0 to 1, 1 to 2, 2 to 3, 3
+  to 4, 4 to 6). Lists of instances have levels 0, 1, 2 and 5.
+- `childLodDist` is above 0 for every object that has children and 0 for
+  every list. So the children of a list are each seen as far as they say
+  themselves, as the attach function has it.
+- `lodDist` is 0 or less for 93 % of the close objects: they take it from
+  their kind. The `.#typ` files give 289,458 kinds; all but 2 have a model
+  of their own name. 2,590 placed objects have no kind in any of them.
+- Models in dictionaries: the dictionaries are in the map's folders and in
+  the packs (`pack/<name>/...`); 4,464 models of the map are only in the
+  latter.
+
 ## Which map files are loaded
 
 - A map file (`CMapData`, `.#map`, store 73) has two boxes. `entitiesExtents`
@@ -284,28 +329,236 @@ model files, and the pools.
   name hashes, a rotation, a position and a box (`0x14124d730`). The field
   keys are 64-bit hashes whose names were not found, and the sections were
   not found in the files as plain bytes.
-- The streamer keeps a sphere per slot, not the box: centre x, y, z and the
-  squared radius in four arrays (at `0x50`, `0x60`, `0x70`, `0x80`). The
-  centre is the middle of the box. The radius is, by a flag of the streamer,
-  half the box's diagonal or its smallest half side, plus a distance of the
-  slot's class (seven classes; a scale times a distance, at `0x11c` and
-  `0x138`). A box thinner than 2 m in the second mode gets radius −1 and is
-  never chosen.
-- Choosing (`0x1423d41d0`, the test itself in `0x142987e60`, eight slots at
-  a time): a slot is wanted when the distance from its centre to the segment
-  between two given points is at most its radius. The nearest point of the
-  segment is taken (the projection, held between its ends). With both points
-  the same this is: the viewer is inside the sphere.
-- Each step (`0x1423d5370`): the list of wanted slots is kept as the old
-  list, the new one is built, bit 0 of each slot's 16-bit state is cleared
-  for the old and set for the new. Then every wanted slot that is not loaded
-  is requested (`0x144da21d0`). `0x145254e50` answers the opposite question:
-  whether a box lies inside one of up to 65,535 active search boxes.
+- Which box is which: when a map file itself has been loaded, the same two
+  boxes are taken from it (`0x1423cb350`), the first from its offset `0xb0`
+  and the second from `0x90`. `streamingExtents` comes before
+  `entitiesExtents` in the file's fields, so the first box is
+  `entitiesExtents` and the second `streamingExtents` (taking the field
+  order for the order in memory).
+- The streamer keeps the box of each slot and, for a quick first test, a
+  sphere: centre x, y, z and the squared radius in four arrays (at `0x50`,
+  `0x60`, `0x70`, `0x80`). By a flag of the streamer (at `0x24`) the sphere
+  is around the first box (centre its middle, radius half its diagonal) or
+  around the second (centre its middle, radius its smallest half side), in
+  both cases plus a distance of the slot's class (seven classes; a scale
+  times a distance, at `0x11c` and `0x138`). In the second case a box
+  thinner than 2 m gets radius −1 and is never chosen.
+- What is wanted is asked with searches: records of 96 bytes in the
+  streamer (list at `0xf8`, count at `0x100`), each with a kind, a set of
+  classes and its shape. Each step (`0x1423d4a50`) the new list starts with
+  the slots that are always wanted (list at `0xf0`), then every active
+  search adds its slots (`0x1423d4e60`; more than one search run as parallel
+  jobs):
+  - kind 0, a box (`0x141099dd0`): first the slots whose sphere touches the
+    box, eight at a time, then for each of those the slot's own box is
+    fetched and must overlap the search box (`slot.min <= search.max` and
+    `search.min <= slot.max` on x, y and z). Slots of a class the search
+    does not name, or in a state that excludes them, are skipped.
+  - kind 2, a segment between two points (`0x1423d41d0`, the test in
+    `0x142987e60`): a slot is wanted when the distance from its centre to the
+    nearest point of the segment is at most its radius.
+  - kind 1, two points given to `0x1423d4650`; not read further.
+  So for a viewer standing still a map file is wanted when its box, grown
+  by its class's distance, holds the viewer's search box.
+- Then (`0x1423d5370`) bit 0 of each slot's 16-bit state is cleared for the
+  old list and set for the new, and every wanted slot that is not loaded is
+  requested (`0x144da21d0`). `0x145254e50` answers a different question:
+  whether a given box lies inside one of the active searches.
 - Asking for a map file asks for more (`0x1423d70d0`, recursive): its parent
   (`parent64`), every file in its `parents64` list, and three further linked
   map files. A slot is a 22-bit index, `0x3fffff` is none.
 - 164,108 of the 166,072 map files have no name in the archives, and their
   `name` field inside is a hash too (1 of the 74 had a readable one).
+
+## How level-of-detail entities are linked
+
+Read from the code; the field names are matched to the offsets by what the
+code does with them, not by a name table.
+
+- A loaded map file gets a contents object (built by `0x1407b60f0`) with a
+  pointer to the map data and the array of its entities. The entities are
+  made by `0x1423d1c50`, which goes over three arrays of the map data:
+  pointers to definitions (at `0xd0`, count `0xd8`), definitions of 0x170
+  bytes (at `0x148`) and records of 0x1a0 bytes (at `0x158`).
+- From a definition an entity takes (`0x14526fd50`, `0x145290580`):
+
+  | Definition | Entity | Taken to be |
+  | --- | --- | --- |
+  | float at `0x60`; if not above 0, the archetype's (`0x3c`) | u16 at `0x88` | `lodDist` |
+  | float at `0x64`; above 0 also sets flag `0x10` at `0x95` | u16 at `0x8a` | `childLodDist` |
+  | u16 at `0x68` | `0x8c` | `numChildren` |
+  | byte at `0x7e` | low four bits of `0x96` | `lodLevel` |
+
+  So distances are whole metres once in an entity.
+- Parents are linked after that (`0x1423d1a90`, loop `0x1423d0c70`), only for
+  map files with flag 8. For each definition the signed 16-bit index at
+  `0x5c` (`parentIndex`) is read; −1 means no parent. Where the parent is
+  looked up is chosen by `0x1453b9530` from the signed byte at `0x7f`:
+  0 or more is an index into the list of map files this one is linked to;
+  −1 with flag 8 at the definition's `0x48` is the parent map file; −1
+  without it is the same file. The parent is that file's entity number
+  `parentIndex`.
+- Attaching (`0x140264080`): the child's pointer at `0x80` is set to the
+  parent. If the parent has a `childLodDist`, the child's distance becomes
+  that value; if not, the child keeps its own and the parent's `0x8a` is
+  raised to the largest distance among its children. The parent counts
+  attached children at `0x8e`. An entity of level 0 without a parent is
+  given level 5.
+- Each frame `0x144e69da0` goes over the list of visible entities and calls
+  `0x144e69e70`, which acts only when all of a parent's children are attached
+  (`0x8e` equals `0x8c`), marks the child in a bit set of the parent (at
+  `0x130`) and writes an alpha value at `0x90`: a parent and its children
+  are cross-faded, and a parent stays until every child is there.
+
+### Which entities are drawn, and how they fade
+
+- Each frame a scan fills a list of visible entities (entries of 32 bytes:
+  entity, distance, alpha, flags). It runs as jobs over up to 320 entities
+  each (`0x1406ed3b0`, job `0x1423e00f0`); the test is `0x144f2ea90` and the
+  entry is written by `0x144f2e420`.
+- The scan reads a packed word per entity, built by `0x140068c00`: the
+  entity's distance (its `0x88`) in the low 16 bits, its kind in the next
+  four, the low three bits of its level in the next three.
+- The distance used (`0x144f2e350`): with `s` = a scale of the entity's kind
+  times the scale of its level, `D = s * lodDist` when `s >= 1`, otherwise
+  `D = s * (lodDist - r) + r` with a float `r` kept per entity (not
+  identified).
+- Each level has a fade distance (table at `0x148550ae4`; level 5 uses 5 m
+  when `lodDist` is at most 20).
+- An entity is dropped when it is farther than `D + fade` (plus a margin).
+  Its alpha is 255 up to `D` and falls in a line to 0 at `D + fade`
+  (`alpha = 0.0255 + (D + fade - clamp(dist, D, D + fade)) * 255 / fade`).
+  Entries with alpha 0 are sorted out afterwards.
+- The alpha an entity shows moves towards that value by 51 a frame, so a
+  full fade takes five frames (`0x142628250`). The same function raises the
+  parent's cross-fade byte (at `0x91`) to the largest alpha among its
+  visible children in this frame.
+- Parent and children (`0x144e69e70`): a parent whose children are all
+  attached gets 255 minus that byte as its alpha, and alpha 0 is not drawn.
+  A child that is drawn but whose model is not ready forces the parent to
+  full alpha.
+
+So no distance of the parent is compared to hide it: the parent goes
+exactly as far as its children are shown, and the children are shown up to
+the distance they got when attached, the parent's `childLodDist` if it has
+one and their own `lodDist` otherwise. No other use of `childLodDist` was
+identified (about 50 functions touch a word at that offset of some
+structure; one was looked at). The values of the scale and fade tables are
+filled at run time and were not read (20.0 looks like the default fade).
+
+For openRAGE: draw an entity up to its `lodDist` (times a user scale), fade
+it out over a fixed distance beyond that; give a parent the alpha 255 minus the largest alpha of its children,
+and full alpha while a child's model is not loaded, the range of a child being the
+parent's `childLodDist` when that is above 0 and the child's own `lodDist`
+otherwise; resolve `parentIndex` in the same file, the parent file or a
+linked file as above.
+
+## How a visible entity reaches the renderer
+
+Only the CPU side was followed, and not to its end.
+
+- The program has passes named `visibility_buffer`, `visibilityms`,
+  `visibilitydepth`, `meshlet_culling` and `InstanceCulling`, and buffers
+  named "Entity batch culled meshlets": models are drawn as meshlets that
+  are culled on the GPU into a visibility buffer, and shaded after that.
+- About 14 functions (`0x1425f7910` to `0x142602b20`), one per pass, go over
+  the list of visible entities, ask the entity's draw handler (the object at
+  the entity's `0x28`, virtual call at `0x60`), skip alpha of 4 or less and
+  add a record of 32 bytes to the pass's list: entity, draw handler, flags,
+  distance and the handler's answer. `0x14547be70` sorts that list into 28
+  buckets.
+- `0x145c3bf70` makes eight entity batches on the GPU, each with a buffer of
+  262,144 32-bit entries for the meshlets that pass culling and a counter.
+- Textures of a shader: `0x140325270` (from `0x1451e4180`) fills one 8-byte
+  slot per texture parameter with a texture pointer or a pool record with
+  the top bit set; it asks the lookup of the section below through a
+  function pointer (`0x1468929b0`) and falls back to the pools.
+
+- The draw handler (one vtable is `0x14646d060`): the call at `0x60` ends
+  in `0x14008fe30`, which chooses the model's levels of detail and answers
+  with a mask of levels, a fade value and a "fading" bit. Other slots count
+  and build the handler's draw items (`0x1400699b0`).
+- Draw items are built in jobs of 30 handlers (`0x1425d8030`); the writer is
+  `0x1435a3b80`. For a model it writes a block of 140 bytes (bounds, the
+  range of geometries per level, the distances of the levels, the first
+  instance) and 12 bytes per geometry: the index of its meshlets in one big
+  meshlet buffer, flags with the number of groups of 64 meshlets, and the
+  meshlet count. The geometry's shader is found through the model's table
+  of 16-bit shader indices into the drawable's shader group.
+- `0x144e4af00` fills a block of 92 bytes per draw with indices of buffers
+  and meshlet offsets and sorts items by kind of draw; `0x1425d8590`
+  uploads one 32-bit word per 64 meshlets and starts the culling, as does
+  `0x1403dea00` for instances in groups of 64 (taken to be compute
+  dispatches).
+- A material record exists (`0x144f966a0`, last step of `0x140325270`): a
+  copy of the shader's constants and one 32-bit number per texture, the
+  texture's index in a global table (its address minus a base, divided by
+  32), in the order the effect gives. A texture that is missing is replaced
+  by the effect's default. So the GPU reaches textures by index, not by a
+  binding per draw.
+
+- The GPU calls for an opaque model (each read from code; see below for
+  what is known of their order):
+  1. `InstanceCulling`, a compute dispatch (`0x1425d8590`; the context's
+     slot `0x160` ends in the command list's `Dispatch`).
+  2. `meshlet_culling`, a compute dispatch over groups of 64 meshlets
+     (`0x1403deb80`).
+  3. `visibility_buffer` (`0x142495400`): a compute step, then the meshlets
+     that are left are drawn with mesh shaders through an indirect call
+     (`ExecuteIndirect` with a `DispatchMesh` signature, `0x1475e75f8`; the
+     call is the command list's slot `0x1e8`). `DispatchMesh` is never
+     called directly.
+  4. `deferred_to_gbuffer_fill` (`0x14355c280`): a compute dispatch over the
+     screen in tiles of 8 x 8 that writes four targets, the step that turns
+     the visibility buffer into material values.
+  A draw item can also be drawn the plain way with indexed draws
+  (`0x14248d500`).
+- Transforms: the handler of an ordinary world model keeps an array of
+  records of 64 bytes, one per instance (count at `0x228`, this frame's at
+  `0x298`, last frame's at `0x2a0`); `0x144f13a50` writes one each frame
+  with the packer `0x144f14830`: three rows of four floats with the
+  position in the fourth (48 bytes), then the inverse scale and a few small
+  values. The position is the entity's own floats plus two 16-bit numbers
+  times 32 for x and y, with no camera in it. Other handler classes keep two
+  4 x 4 matrices instead (at `0x40` and `0x80`, this frame's and the last),
+  copied from the entity's matrix at its `0x40`.
+- Nothing is copied to the GPU after that: the records lie in graphics
+  memory that is one Direct3D resource (base `0x1475df140`), and what is
+  handed on is the record's offset from that base (`0x144da8e10`).
+- A shader's material records are bound per draw as offsets into the same
+  memory (`0x144da8bd0`), the last of them the record with the texture
+  indices.
+- `visibilityms`, `visibilitydepth` and their alpha-clip forms are names of
+  groups of shader techniques (registered in `0x14374f390` with `_draw`
+  added); who uses them was not found.
+- Inside one batch (`0x14047e1b0`) the order is: meshlet culling, the items,
+  instance culling, a second meshlet culling. The culling is registered for
+  render phases `0x56` to `0x59`, the fill of the G-buffer for phase `0x4a`.
+
+Not found: how the culling shaders reach an item's instance records, how a
+sample of the visibility buffer leads to its material when the G-buffer is
+filled, and the order of culling, drawing and filling within a frame (no
+common caller).
+
+## Where texture keys are resolved at run time
+
+- `0x143e42300` takes a 64-bit key: a cache first (`0x1498d26c8`), then the
+  alias tables (`0x143bdcf50`), the cache again with the new key, then the
+  pools (`0x144f66960`). If nothing has the key it tries the fixed key
+  `0xf98c39ca2f0cd62a`, a default texture. The terrain path described above
+  has no such default.
+- It is called for every key of a tree of sorted 64-bit keys
+  (`0x144dabf60`, nodes of 48 bytes with up to four keys), as the first
+  state of a state machine of the streaming side (`0x144dab690`). So keys
+  are resolved once when things are streamed in, not for each draw.
+- At bind time `0x144ec7e70` looks a key up in the current tree and returns
+  the pool entry if it is loaded; `0x144ec7c90` falls back to dictionaries
+  keyed by 32-bit hashes. A shader's slot then holds a pointer, or a record
+  pointer with the top bit set (`0x144ee12a0`).
+
+Not found: who builds the key tree from a model's shaders, and the path from
+a visible entity to the call that hands its geometry to the GPU.
+`0x140f435f0` only opens a loose resource file and reads its header.
 
 ## The terrain's virtual texture
 
@@ -318,15 +571,15 @@ are the ones under *Map tiles*.
 
 ## Not looked at
 
-Which of a record's two boxes is which, who gives the two points of the
-segment, the code that draws a model, the names of the last 144 entries of `minimap.rpf`, what the 16 bytes of an `ETPF` record say
+Who adds the searches (the
+viewer's place), the last steps of drawing and of the level-of-detail choice (see
+above), the names of the last 144 entries of `minimap.rpf`, what the 16 bytes of an `ETPF` record say
 beyond what `rage_formats::ttpf` reads, and the names of the textures of
 people, vehicles and the UI.
 
-The decompilations are from Ghidra on single functions of a project imported
-without analysis: first with a script of our own, later through REA's
-command line (`rea decompile`, Ghidra provider, `REA_GHIDRA_PROJECT_PATH`
-set to that project), which takes about 13 s a function. REA's own import
-did not get through this 120 MB file with 2 GB for Ghidra (first the start
-limit of 330 s, then the memory). Cross-references are from a scan of the
-code for relative addresses, not from an analysis.
+The decompilations are from Ghidra: first on single functions of a project
+imported without analysis (a script of our own, then REA's command line with
+`REA_GHIDRA_PROJECT_PATH`), later on a full analysis made through REA
+(`rea decompile` with 24 GB for Ghidra and `REA_GHIDRA_CHECKPOINT_DIR`; the
+analysis took about 50 minutes and is reused from the checkpoint, about 30 s
+a query). With REA's default of 2 GB the import fails on this 120 MB file.

@@ -459,8 +459,16 @@ fn inline_array(w: &mut Writer, site: &Site, entry: &Entry, infos: &[Entry], ena
     let len = entry.key as usize;
     match entry.kind {
         ty::ARRAY_OF_BYTES => {
-            let text = byte_array_text(site.data, site.at, len, split_infos(infos).0.kind)?;
-            w.text(site.level, ename, &text.join(" "));
+            let kind = split_infos(infos).0.kind;
+            // Vectors (the rows of an instance's matrix, say): one a line.
+            if let Some(items) = other_items(kind).filter(|_| vector_len(kind).is_some()) {
+                let bytes = site.data.get(site.at..site.at + len * items.size).ok_or("array beyond its block")?;
+                let rows: Vec<String> = bytes.chunks_exact(items.size).map(items.text).collect();
+                w.raw_array(site.level, ename, &rows, 1);
+            } else {
+                let text = byte_array_text(site.data, site.at, len, kind)?;
+                w.text(site.level, ename, &text.join(" "));
+            }
         }
         ty::ARRAY_OF_CHARS => chars_entry(w, site, len, ename),
         _ => fixed_array(w, site, len, infos.last(), ename)?,
@@ -717,6 +725,19 @@ impl Meta {
         let mut w = Writer::new();
         self.node(&mut w, 0, self.root_block, 0, Tag::Structure, 0, 0);
         w.finish()
+    }
+
+    /// [`Meta::to_xml`] without the items of the arrays of structures with
+    /// these names: `<name folded="n" count="c" />` stands for each, and the
+    /// bytes of its items are the `n`-th of the arrays returned. For arrays
+    /// too long to read as text (the instances of a map file).
+    pub fn to_xml_folding(&self, names: &[&str]) -> (String, Vec<String>, Vec<Vec<u8>>) {
+        let mut w = Writer::new();
+        w.fold = names.iter().map(|n| (*n).to_owned()).collect();
+        self.node(&mut w, 0, self.root_block, 0, Tag::Structure, 0, 0);
+        let folded = std::mem::take(&mut w.folded);
+        let (text, errors) = w.finish();
+        (text, errors, folded)
     }
 
     fn entry(&self, w: &mut Writer, site: &Site, ctx: &EntryCtx, ename: &str) -> Result<(), String> {
@@ -1052,6 +1073,9 @@ impl Meta {
             return Ok(());
         }
         let info = self.structs.get(&item.key).ok_or("array item structure not found")?;
+        if w.fold_array(level, ename, count, || self.array(ptr, count, info.size).ok()) {
+            return Ok(());
+        }
         let (mut id, mut off) = self.unpack(ptr);
         w.open(level, &tag);
         for n in 0..count {
