@@ -19,6 +19,10 @@ export global Theme {
 
     out property <length> radius: 6px;
     out property <length> radius-s: 4px;
+    // The roomier pages (navigation, ModHub, asset explorer): cards, pills and page margins.
+    out property <length> radius-m: 8px;
+    out property <length> radius-l: 12px;
+    out property <length> space-2xl: 32px;
 
     // Text size (View → Text size, saved as `text_size`): text, list rows and
     // file icons grow with it.
@@ -44,6 +48,18 @@ export global Theme {
     // A border that is never the accent (some widget styles draw Palette.border in it).
     out property <color> border-neutral: Palette.foreground.with-alpha(dark ? 0.2 : 0.18);
     out property <color> scrim: dark ? #000000a0 : #00000066;
+    // Cards of the roomier pages: a lifted surface without a hard frame, a soft shadow,
+    // a faint outline (dark mode has no shadow to show the edge) and the filled pills.
+    out property <color> card: dark ? #ffffff0b : #ffffff;
+    out property <color> card-hover: dark ? #ffffff14 : #ffffff;
+    out property <color> card-outline: dark ? #ffffff0d : #0000000f;
+    out property <color> shadow: dark ? #00000070 : #0000001f;
+    out property <color> pill: dark ? #ffffff10 : #0000000b;
+    out property <color> pill-hover: dark ? #ffffff1c : #00000014;
+    // The stage behind a preview picture: a soft spot of light in the middle.
+    out property <brush> stage: dark
+        ? @radial-gradient(circle, #ffffff1a 0%, #ffffff08 70%, #ffffff04 100%)
+        : @radial-gradient(circle, #ffffff 0%, #f1f2f5 70%, #e8eaee 100%);
 
     // Text
     out property <color> text: Palette.foreground;

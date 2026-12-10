@@ -23,18 +23,28 @@ component NavItem inherits Rectangle {
     // Shown greyed with this note, e.g. "not yet available".
     in property <string> note;
     callback clicked();
-    height: 30px;
-    border-radius: Theme.radius;
+    height: 34px;
+    border-radius: Theme.radius-m;
     background: root.active ? Theme.accent-subtle : (ta.has-hover && root.enabled ? Theme.hover : transparent);
+    animate background { duration: 120ms; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-item-selected: root.active;
     accessible-action-default => { root.clicked(); }
+    // A short bar of the accent on the left marks the open area.
+    if root.active && !root.collapsed: Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: Theme.accent;
+    }
     HorizontalLayout {
-        padding-left: root.collapsed ? (root.width - 18px) / 2 : Theme.space-s;
+        padding-left: root.collapsed ? (root.width - 18px) / 2 : Theme.space-m;
         padding-right: Theme.space-s;
-        spacing: Theme.space-s;
+        spacing: Theme.space-m;
         Image {
             y: (parent.height - self.height) / 2;
             width: 18px;
@@ -60,13 +70,21 @@ component NavItem inherits Rectangle {
     }
 }
 
-component NavHeading inherits Text {
+component NavHeading inherits Rectangle {
+    in property <string> text;
     in property <bool> collapsed;
-    height: root.collapsed ? 1px : self.preferred-height + Theme.space-s;
-    vertical-alignment: bottom;
-    font-size: Theme.font-small;
-    color: Theme.text-faint;
-    visible: !root.collapsed;
+    // Folded: a thin gap instead, so the groups still stand apart.
+    height: root.collapsed ? Theme.space-s : label.preferred-height + Theme.space-l + Theme.space-xs;
+    label := Text {
+        x: Theme.space-m;
+        y: parent.height - self.height - Theme.space-xs;
+        visible: !root.collapsed;
+        text: root.text;
+        font-size: Theme.font-small;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        color: Theme.text-faint;
+    }
 }
 
 export component SideNav inherits Rectangle {
@@ -81,7 +99,7 @@ export component SideNav inherits Rectangle {
     callback show-history();
     callback show-favourites();
     callback show-plugins();
-    width: root.collapsed ? 46px : 184px;
+    width: root.collapsed ? 52px : 192px;
     background: Theme.surface;
     accessible-role: list;
     accessible-label: @tr("Areas");
@@ -91,8 +109,15 @@ export component SideNav inherits Rectangle {
         root.chosen(s);
     }
 
+    // A hairline to the page on the right.
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.card-outline;
+    }
     VerticalLayout {
-        padding: Theme.space-xs;
+        padding: Theme.space-s;
+        padding-top: Theme.space-m;
         spacing: 2px;
         NavItem {
             icon: @image-url("../icons/sidebar.svg");

@@ -385,6 +385,10 @@ msgstr ""
 msgid "Colours"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/modhub.slint:180
+msgid "Coming soon"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/oiv_create.slint:146
 msgid "Compares the {} folder with the game and lets you choose which changes go into the package."
 msgstr ""

@@ -2114,6 +2114,9 @@ msgstr "Max. Geschwindigkeit (eben)"
 msgid "Mod store"
 msgstr "Mod-Store"
 
+msgid "Coming soon"
+msgstr "Bald verfügbar"
+
 msgid "ModHub"
 msgstr "ModHub"
 

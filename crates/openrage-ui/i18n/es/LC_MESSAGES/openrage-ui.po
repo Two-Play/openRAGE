@@ -2114,6 +2114,9 @@ msgstr "Velocidad máx. en llano"
 msgid "Mod store"
 msgstr "Tienda de mods"
 
+msgid "Coming soon"
+msgstr "Próximamente"
+
 msgid "ModHub"
 msgstr "ModHub"
 
