@@ -41,6 +41,8 @@ pub struct Plan {
     pub wanted: Vec<u32>,
     /// There is more to read before all is known.
     pub more: bool,
+    /// GTA VI: the level of detail each drawn model is placed as.
+    pub levels: HashMap<u32, u8>,
 }
 
 /// What a stream shows around the camera: GTA VI's levels of detail
@@ -80,6 +82,8 @@ struct Wish {
     from: Option<From>,
     /// Other levels of detail to show, when they were changed.
     levels: Option<Levels>,
+    /// Whether to tint models by their level of detail, when that was changed.
+    level_colours: Option<bool>,
     stop: bool,
 }
 
@@ -143,6 +147,15 @@ impl Stream {
     }
 }
 
+impl Stream {
+    /// Tints the models by the level of detail they are placed as, or not,
+    /// from the next round on: for finding mistakes in the levels.
+    pub fn set_level_colours(&mut self, on: bool) {
+        self.wish.0.lock().unwrap_or_else(|e| e.into_inner()).level_colours = Some(on);
+        self.look_again();
+    }
+}
+
 impl Drop for Stream {
     fn drop(&mut self) {
         let (lock, changed) = &*self.wish;
@@ -169,7 +182,9 @@ pub fn scene_look(preview: &ModelPreview, wet_tracks: bool) -> Look {
     let name = preview.name.to_ascii_lowercase();
     // GTA VI: boxes marking where water plants grow, which the game does not draw.
     let volume = name.contains("waterveg");
-    let kind = ModelKind { water: name.contains("water") && !volume, volume, wet_tracks };
+    // Named as water, but a prop: a crate of water bottles, a water cooler.
+    let water = name.contains("water") && !volume && !name.starts_with("prop_");
+    let kind = ModelKind { water, volume, wet_tracks };
     for (slot, l) in preview.loaded.materials.iter().zip(look.materials.iter_mut()) {
         material_look(slot, l, &kind);
     }
@@ -252,14 +267,16 @@ impl Source for Whole {
         let more = read_close_files(&self.lod, &mut self.close, &near);
         let cut = self.lod.cut_as(self.levels, eye, *range, (loaded, failed), self.close.values());
         self.afar = cut.wanted[cut.near..].iter().copied().collect();
-        Plan { draw: cut.draw, wanted: cut.wanted, more }
+        Plan { draw: cut.draw, wanted: cut.wanted, more, levels: cut.levels }
     }
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {
         let (afar, near): (Vec<u32>, Vec<u32>) = models.iter().partition(|m| self.afar.contains(m));
-        let mut loaded = self.lod.load(&near, Quality::Near, &|_, _| {});
-        loaded.extend(self.lod.load(&afar, Quality::Far, &|_, _| {}));
-        ready(loaded)
+        // Made ready apart: what is seen from afar stays for long, and what
+        // is made ready together shares its buffers on the graphics card.
+        let mut loaded = ready(self.lod.load(&near, Quality::Near, &|_, _| {}));
+        loaded.extend(ready(self.lod.load(&afar, Quality::Far, &|_, _| {})));
+        loaded
     }
 
     fn sharpens(&self) -> bool {
@@ -285,6 +302,8 @@ struct Worker {
     /// Models that cannot be read are not tried again.
     failed: HashSet<u32>,
     turn: u64,
+    /// Models are tinted by their level of detail.
+    level_colours: bool,
 }
 
 /// What a round loads after the picture is shown.
@@ -300,7 +319,7 @@ impl Worker {
     fn new(far: HashMap<u32, Arc<ModelPreview>>) -> Self {
         // Only GTA VI keeps models from the start, and has no wet tracks.
         let models = far.into_iter().map(|(m, p)| (m, kept(p, true, false))).collect();
-        Self { models, failed: HashSet::new(), turn: 0 }
+        Self { models, failed: HashSet::new(), turn: 0, level_colours: false }
     }
 
     /// A round from the camera: what to draw now, and what to load next.
@@ -308,7 +327,12 @@ impl Worker {
         self.turn += 1;
         let (models, failed) = (&self.models, &self.failed);
         let plan = source.plan(from, &|m| models.contains_key(&m), &|m| failed.contains(&m));
-        let (drawn, mut better) = drawn_models(&mut self.models, plan.draw, &from.0, self.turn);
+        let (mut drawn, mut better) = drawn_models(&mut self.models, plan.draw, &from.0, self.turn);
+        if self.level_colours {
+            colour_levels(&mut drawn, &plan.levels, |preview| {
+                self.models.iter().find(|(_, k)| Arc::ptr_eq(&k.preview, preview)).map(|(m, _)| *m)
+            });
+        }
         let wanted: Vec<u32> = plan.wanted.into_iter().take(AT_ONCE).collect();
         if !source.sharpens() {
             better.clear();
@@ -347,6 +371,9 @@ fn work(
         }
         if let Some(levels) = wish.0.lock().unwrap_or_else(|e| e.into_inner()).levels.take() {
             source.set_levels(levels);
+        }
+        if let Some(on) = wish.0.lock().unwrap_or_else(|e| e.into_inner()).level_colours.take() {
+            worker.level_colours = on;
         }
         let Some(at) = from else { continue };
         let (drawn, next) = worker.plan(source, &at);
@@ -387,6 +414,32 @@ fn read_close_files(lod: &Lod, close: &mut HashMap<u32, Close>, near: &HashSet<u
         close.entry(file).or_default();
     }
     files_left
+}
+
+/// The tint of a level of detail: close objects keep their colours, then
+/// green (1), yellow (2), orange (3), red (4), and violet above.
+fn level_colour(level: u8) -> Option<[f32; 3]> {
+    match level {
+        0 => None,
+        1 => Some([0.45, 1.0, 0.45]),
+        2 => Some([1.0, 1.0, 0.35]),
+        3 => Some([1.0, 0.65, 0.3]),
+        4 => Some([1.0, 0.35, 0.35]),
+        _ => Some([0.8, 0.45, 1.0]),
+    }
+}
+
+/// Tints what is drawn by its level of detail, for finding mistakes in the levels.
+fn colour_levels(drawn: &mut Drawn, levels: &HashMap<u32, u8>, model_of: impl Fn(&Arc<ModelPreview>) -> Option<u32>) {
+    for (preview, look, _) in drawn.iter_mut() {
+        let level = model_of(preview).and_then(|m| levels.get(&m)).copied().unwrap_or(0);
+        let Some(colour) = level_colour(level) else { continue };
+        for material in &mut look.materials {
+            for (c, tint) in material.tint.iter_mut().zip(colour) {
+                *c *= tint;
+            }
+        }
+    }
 }
 
 /// What to draw of the models kept, and those near the camera that could have better textures.

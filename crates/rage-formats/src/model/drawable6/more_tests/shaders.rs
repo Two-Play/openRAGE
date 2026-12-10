@@ -205,11 +205,12 @@ fn terrain_layers_repeat_as_often_as_their_shader_says() {
     let plain = with_numbers(&textures, &params, &[]);
     // Four numbers in the second buffer, from its start.
     params.push(Param { name: super::super::TERRAIN_REPEATS, data: 16 << 20 | 1 << 2 | 3 });
-    let repeated = with_numbers(&textures, &params, &[128.0, 128.0, 0.0, 0.0]);
+    // One number for each direction: a road repeats more along than across.
+    let repeated = with_numbers(&textures, &params, &[3.0, 36.0, 0.0, 0.0]);
     let (before, after) = (&plain.meshes[0].uvs, &repeated.meshes[0].uvs);
     assert!(!before.is_empty());
     for (b, a) in before.iter().zip(after) {
-        assert_eq!(*a, [b[0] * 128.0, b[1] * 128.0]);
+        assert_eq!(*a, [b[0] * 3.0, b[1] * 36.0]);
     }
     // A number that makes no sense leaves them as they are.
     let wild = with_numbers(&textures, &params, &[f32::NAN, 0.0, 0.0, 0.0]);

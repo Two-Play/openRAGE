@@ -39,6 +39,10 @@ pub struct Writer {
     truncated: bool,
     /// The most text to write (0: [`MAX_OUTPUT`]).
     limit: usize,
+    /// Arrays of structures with these names are not written out: their bytes
+    /// are kept in `folded`, and the element says which and how many.
+    pub fold: Vec<String>,
+    pub folded: Vec<Vec<u8>>,
 }
 
 impl Writer {
@@ -51,6 +55,24 @@ impl Writer {
 
     /// A writer with another limit than [`MAX_OUTPUT`] (for big files read
     /// by the application rather than shown).
+    /// Keeps the bytes of an array in place of its items, if arrays of this
+    /// name are folded; true if it did.
+    pub fn fold_array(
+        &mut self,
+        level: usize,
+        name: &str,
+        count: usize,
+        bytes: impl FnOnce() -> Option<Vec<u8>>,
+    ) -> bool {
+        if !self.fold.iter().any(|f| f == name) {
+            return false;
+        }
+        let Some(bytes) = bytes() else { return false };
+        self.empty(level, &format!("{name} folded=\"{}\" count=\"{count}\"", self.folded.len()));
+        self.folded.push(bytes);
+        true
+    }
+
     pub fn with_limit(limit: usize) -> Self {
         Self { limit, ..Self::new() }
     }
@@ -294,6 +316,17 @@ mod tests {
         w.raw_array(0, "c", &[], 3);
         w.raw_array(0, "d", &items[..2], 0);
         assert_eq!(w.out, " <a>1 2 3</a>\n <b>\n  1 2 3\n  4 5\n </b>\n<c />\n<d>\n 1\n 2\n</d>\n");
+    }
+
+    #[test]
+    fn a_folded_array_keeps_its_bytes_and_says_which() {
+        let mut w = Writer { fold: vec!["list".to_owned()], ..Writer::default() };
+        assert!(!w.fold_array(0, "other", 1, || Some(vec![1])));
+        assert!(!w.fold_array(0, "list", 1, || None));
+        assert!(w.fold_array(1, "list", 2, || Some(vec![7, 8])));
+        assert!(w.fold_array(1, "list", 0, || Some(Vec::new())));
+        assert_eq!(w.out, " <list folded=\"0\" count=\"2\" />\n <list folded=\"1\" count=\"0\" />\n");
+        assert_eq!(w.folded, [vec![7, 8], vec![]]);
     }
 
     #[test]

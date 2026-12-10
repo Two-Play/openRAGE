@@ -215,6 +215,21 @@ fn terrain_in_four_layers_hands_its_layers_to_the_graphics_card() {
 }
 
 #[test]
+fn near_terrain_of_gta6_hands_its_cell_from_afar_to_the_graphics_card() {
+    use rage_formats::drawable::param::{DIFFUSE_TEX, TERRAIN_ATLAS, TERRAIN_FAR};
+    let atlas = rage_formats::drawable::terrain_atlas_name(["a", "b", "c", "d"]);
+    let samplers = [(DIFFUSE_TEX, "a"), (TERRAIN_ATLAS, atlas.as_str()), (TERRAIN_FAR, "cell")];
+    let textures = |names: &[&str]| names.iter().map(|n| texture(n, 1, 1, &[RED])).collect::<Vec<_>>();
+    let with = Materials::new(&model(vec![quad()], vec![shader(1, &samplers)], textures(&["a", &atlas, "cell"])));
+    assert!(with.terrain(0, 0) && with.far(0, 0) && !with.tinted(0, 0));
+    // The third picture, where other models have their normal map.
+    assert_eq!(with.pictures(0, 0)[2].and_then(|p| p.rgba()), Some(&RED[..]));
+    // A cell without the picture is drawn by its layers alone.
+    let without = Materials::new(&model(vec![quad()], vec![shader(1, &samplers)], textures(&["a", &atlas])));
+    assert!(without.terrain(0, 0) && !without.far(0, 0) && without.pictures(0, 0)[2].is_none());
+}
+
+#[test]
 fn rdr2_terrain_is_tinted_and_mixed_by_its_mask_alone() {
     use rage_formats::drawable::param::{DIFFUSE_TEX, LOOKUP_TEX, TERRAIN_ATLAS, TERRAIN_TINT};
     let atlas = rage_formats::drawable::terrain_atlas_name(["a", "b", "c", "d"]);

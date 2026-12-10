@@ -2561,6 +2561,9 @@ msgstr "Campo de visión (al volar)"
 msgid "Levels of detail"
 msgstr "Niveles de detalle"
 
+msgid "Colour by level of detail"
+msgstr "Colorear por nivel de detalle"
+
 #: crates/openrage-ui/ui/windows/scene.slint:466
 msgid "By distance"
 msgstr "Según la distancia"

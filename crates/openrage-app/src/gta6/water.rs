@@ -9,11 +9,15 @@
 //! go from north to south.
 //!
 //! A texel is a 16-bit height: 0 to 65535 span 3200 m, from `zInflation`
-//! below 0 (with 1000, 20480 is 0 m). The sea and the waters joined to it
-//! are at about 0. On land the height rises with the distance from the
-//! shore, a few metres within a hundred metres and hundreds of metres inland,
-//! so water is where it stays near 0. Rivers and canals are models of the
-//! map, not part of this grid.
+//! below 0 (with 1000, 20480 is 0 m). The open sea is at 0. Towards the
+//! land the height rises smoothly, along a rounded outline that does not
+//! follow the coast: it reaches about 600 m ([`NO_SEA`]) where the sea ends,
+//! and all land has that or more. Measured with the ground of the map: of
+//! the places below 600, 92,000 squares of 32 m have ground under the sea
+//! and almost none a model of water; of those above, none has. So the sea
+//! is everywhere below that height, and the ground hides it where it is land.
+//! Rivers, canals, pools and puddles are models of the map, not part of
+//! this grid; all of them lie inside the outline.
 
 use std::path::Path;
 
@@ -27,6 +31,8 @@ const GRID: &str = "common.rpf/data/levels/americas/water/watersystemheightmap.m
 const TEXTURES: &str = "levels.rpf/levels/americas/watersystemheightmap/watersystemheightmap.rpf";
 /// The heights a texel spans (metres).
 const SPAN: f32 = 3200.0;
+/// Where the grid says this height or more, there is no sea (metres).
+pub const NO_SEA: f32 = 600.0;
 
 /// A grid atlas of the game, as its file describes it.
 #[derive(Debug, Clone, PartialEq)]

@@ -135,6 +135,9 @@ pub mod param {
     pub const DIFFUSE_SAMPLER: u32 = 0xf1fe2b71;
     /// `DiffuseTex2`: a second colour layer on the second UV set (vehicle liveries and signs).
     pub const DIFFUSE_TEX2: u32 = 0x0df47048;
+    /// GTA VI's far terrain: its normal map, `<cell>_slod_nm` or
+    /// `<cell>_lod_<part>_nm`. The game's name for it is not known.
+    pub const FAR_TERRAIN_NORMAL: u32 = 0xd7c3_8241;
     /// GTA VI: the colour of the second layer of layered shaders.
     pub const LAYER_1_TEX: u32 = 0x7d4f_12e2;
     /// GTA VI terrain: the colours of its first layer, which repeat over the
@@ -158,6 +161,9 @@ pub mod param {
     /// Not a name of the game: the four layers of terrain side by side in one
     /// picture (see [`super::Shader::terrain`]), named by [`super::terrain_atlas_name`].
     pub const TERRAIN_ATLAS: u32 = 0x6f72_6174;
+    /// Not a name of the game: the colours of the whole cell a piece of GTA
+    /// VI's near terrain lies in, as it looks from afar (see [`super::Shader::terrain_far`]).
+    pub const TERRAIN_FAR: u32 = 0x6661_7274;
     /// RDR2 `tintTexture`: the colours of a whole sector of terrain from
     /// above, which tint its four layers (`terrain_uber_4lyr…` shaders).
     pub const TERRAIN_TINT: u32 = 0x3fb7_964f;
@@ -334,12 +340,25 @@ impl Shader {
         self.sampler(param::TERRAIN_ATLAS)
     }
 
+    /// GTA VI's near terrain: the picture of its whole cell (512 m, north at
+    /// the top) as it looks from afar. The game colours its layers further
+    /// (by the vertices and by pictures, each layer as its shader says); this
+    /// picture holds the outcome, so the layers are brought to its colours.
+    pub fn terrain_far(&self) -> Option<&str> {
+        self.terrain().and(self.sampler(param::TERRAIN_FAR))
+    }
+
     /// RDR2 terrain in four layers (`terrain_uber_4lyr…`): the picture of a
     /// whole sector from above that tints its layers, which repeat along the
     /// second UV set; its mask ([`Self::terrain_mask`]) lies on the first and
     /// mixes them by itself ([`lookup_layer_weights`]).
+    ///
+    /// GTA VI's terrain binds the same parameter, but not as its colour: its
+    /// base colour is its first layer, and what it binds there is the colour
+    /// of the grass of its cell or a pattern of dirt. That is not this.
     pub fn terrain_tint(&self) -> Option<&str> {
-        self.terrain().and(self.sampler(param::TERRAIN_TINT))
+        let tint = self.terrain().and(self.sampler(param::TERRAIN_TINT))?;
+        (self.base_texture() == Some(tint)).then_some(tint)
     }
 
     /// GTA V terrain in four layers with a mask: a picture whose blue and

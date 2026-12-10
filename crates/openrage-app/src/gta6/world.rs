@@ -2,9 +2,16 @@
 //! the models for it.
 //!
 //! A map file covers a small piece of the world, and there are more than
-//! 160,000, so reading all of them takes a minute or two. What is needed of
+//! 160,000, so reading all of them takes a few minutes. What is needed of
 //! them is kept (`<cache dir>/openrage/gta6-world-<game>.bin`) until the search
 //! index changes.
+//!
+//! A map file places objects one by one and in lists of instances (rocks,
+//! trees: 26 million places in all). Objects and lists form levels of detail:
+//! each may name another that stands for it from afar, in the same file or in
+//! one the file names. How far an object is seen is said by its map file or
+//! else by its kind (`.#typ`). `docs/scarlett-engine-notes.md` has what the
+//! game does with these.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -24,14 +31,36 @@ use rayon::prelude::*;
 use crate::models::LoadedModel;
 use crate::world::MapScene;
 
-const MAGIC: &[u8; 8] = b"ORG6MAP2";
+const MAGIC: &[u8; 8] = b"ORG6MAP3";
 
 /// Levels of detail: the models seen close, and the ones that stand for whole
 /// neighbourhoods from afar.
 const CLOSE: [u8; 2] = [0, 5];
+/// The level the whole map is shown in from afar. Two more stand above it (4
+/// and 6), for whole regions.
 const FAR: u8 = 3;
-/// The levels between, up to the far one.
-const LEVELS: std::ops::RangeInclusive<u8> = 1..=FAR;
+/// The level of the objects that stand for close ones.
+const NEXT: u8 = 1;
+
+/// Where one of a list of instances stands: three rows of four numbers, the
+/// place last in each.
+pub type Rows = [f32; 12];
+
+/// Each row is one of the model's axes, then one coordinate of its place.
+fn rows_matrix(r: &Rows) -> Mat4 {
+    [r[0], r[1], r[2], 0.0, r[4], r[5], r[6], 0.0, r[8], r[9], r[10], 0.0, r[3], r[7], r[11], 1.0]
+}
+
+/// The arrays of a map file that are not read as text: the instances.
+const FOLDED: [&str; 1] = ["InstanceList"];
+/// The bytes of an instance; its place is the first 48.
+const INSTANCE: usize = 64;
+
+/// What a map file in an archive places.
+fn map_of(rpf: &Rpf9, i: usize) -> Option<Placements> {
+    let (text, folded) = crate::metadata::folded_from_rpf9(rpf, i, &FOLDED).ok()?;
+    Some(read_map_with(&text, &folded))
+}
 /// How well textures are read in views of many models.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Quality {
@@ -53,13 +82,18 @@ impl Quality {
 }
 
 /// Something a map file places.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct Object {
     /// Hash of the model's name.
     model: u32,
     position: [f32; 3],
     rotation: [f32; 4],
     scale: [f32; 2],
+    /// From how far it is seen (metres); 0 if the file does not say.
+    far: f32,
+    /// A list of instances (rocks, trees) stands in these places, not in the
+    /// one above, which is the middle of them.
+    instances: Vec<Rows>,
 }
 
 impl Object {
@@ -67,6 +101,15 @@ impl Object {
         let [x, y, z, w] = self.rotation;
         let [flat, high] = self.scale;
         math::from_trs(self.position, [-x, -y, -z, w], [flat, flat, high])
+    }
+
+    /// Where its model stands: once, or once for each instance.
+    fn places(&self, out: &mut Vec<Mat4>) {
+        if self.instances.is_empty() {
+            out.push(self.transform());
+        } else {
+            out.extend(self.instances.iter().map(rows_matrix));
+        }
     }
 }
 
@@ -79,19 +122,54 @@ struct Node {
     level: u8,
     /// Nearer than this, the others are shown.
     reach: f32,
+    /// A list of instances whose places are read with its map file when the
+    /// camera is near: there are ten million of them.
+    listed: bool,
     object: Object,
+}
+
+/// A map file that is read when the camera is near.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct MapFile {
+    path: String,
+    /// The box around what it places.
+    lo: [f32; 3],
+    hi: [f32; 3],
+    /// How far from that box the game wants the file (metres).
+    margin: f32,
 }
 
 /// What is kept of the map files.
 #[derive(Debug, Default, PartialEq)]
 pub struct Map {
-    /// Map files with the box around what they place.
-    files: Vec<(String, [f32; 3], [f32; 3])>,
+    /// The map files with close objects, or with lists of instances that
+    /// stand for close ones.
+    files: Vec<MapFile>,
     /// The objects that stand for others from afar.
     nodes: Vec<Node>,
     /// Models in dictionaries, by the hash of their name: the dictionary and
     /// the place in it.
     children: HashMap<u32, (String, u16)>,
+    /// From how far each kind of object is seen, by the hash of its name
+    /// (from the `.#typ` files).
+    far: HashMap<u32, f32>,
+    /// Kinds whose model has another name.
+    assets: HashMap<u32, u32>,
+}
+
+impl Map {
+    /// From how far an object is seen: what its map file says, or else what
+    /// its kind says; 0 if neither does.
+    fn far_of(&self, object: &Object) -> f32 {
+        if object.far > 0.0 { object.far } else { self.far.get(&object.model).copied().unwrap_or(0.0) }
+    }
+
+    /// An object as it is drawn: with its model's name and how far it is seen.
+    fn settled(&self, mut object: Object) -> Object {
+        object.far = self.far_of(&object);
+        object.model = self.assets.get(&object.model).copied().unwrap_or(object.model);
+        object
+    }
 }
 
 /// Files of the index, by the archive they are in.
@@ -150,7 +228,11 @@ struct Placements {
     name: u32,
     /// The box around what it places.
     extent: Option<[[f32; 3]; 2]>,
-    /// In the order of the file.
+    /// How far around that box the file is wanted: the game's box for that
+    /// is wider by this.
+    margin: f32,
+    /// In the order of the file: its objects, then its lists of instances.
+    /// What stands for an object is named by its place in this order.
     entries: Vec<Entry>,
 }
 
@@ -162,9 +244,21 @@ struct Entry {
     object: Object,
 }
 
+impl Entry {
+    /// A list of instances that stands for close objects.
+    fn is_listed(&self) -> bool {
+        self.level == NEXT && !self.object.instances.is_empty()
+    }
+}
+
 impl Placements {
     fn has_close(&self) -> bool {
         self.entries.iter().any(|e| CLOSE.contains(&e.level))
+    }
+
+    /// Whether the file is read when the camera is near.
+    fn is_streamed(&self) -> bool {
+        self.entries.iter().any(|e| CLOSE.contains(&e.level) || e.is_listed())
     }
 
     fn close(self) -> impl Iterator<Item = Object> {
@@ -175,15 +269,23 @@ impl Placements {
 /// What a map file places. The XML is read by lines: there is a lot of it,
 /// and it is our own.
 fn read_map(xml: &str) -> Placements {
+    read_map_with(xml, &[])
+}
+
+/// [`read_map`] of a text whose instances were kept as bytes (`folded`).
+fn read_map_with(xml: &str, folded: &[Vec<u8>]) -> Placements {
     let mut reader = MapReader {
+        folded,
         map: Placements::default(),
         lo: None,
         hi: None,
-        now: Object { model: 0, position: [0.0; 3], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2] },
+        wanted: [None, None],
+        now: Object { rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2], ..Object::default() },
         parents: Vec::new(),
         in_parents: false,
         in_entities: false,
         in_extensions: false,
+        rows: None,
         reach: 0.0,
         parent_index: -1.0,
     };
@@ -191,6 +293,7 @@ fn read_map(xml: &str) -> Placements {
         reader.line(line);
     }
     reader.map.extent = reader.lo.zip(reader.hi).map(|(lo, hi)| [lo, hi]);
+    reader.map.margin = reader.margin();
     reader.map
 }
 
@@ -200,23 +303,61 @@ fn value(line: &str) -> Option<f32> {
 }
 
 /// State of [`read_map`] between the lines of a map file.
-struct MapReader {
+struct MapReader<'a> {
+    /// The instances that the text only counts.
+    folded: &'a [Vec<u8>],
     map: Placements,
     lo: Option<[f32; 3]>,
     hi: Option<[f32; 3]>,
+    /// The box in which the game wants the file.
+    wanted: [Option<[f32; 3]>; 2],
     now: Object,
     /// The files with the objects that stand for this one's.
     parents: Vec<u32>,
     in_parents: bool,
     in_entities: bool,
     in_extensions: bool,
+    /// The numbers of an instance's place read so far.
+    rows: Option<Vec<f32>>,
     reach: f32,
     parent_index: f32,
 }
 
-impl MapReader {
+impl MapReader<'_> {
+    /// The instances of a list, from their bytes.
+    fn folded_line(&mut self, line: &str) {
+        let number = between(line, "<InstanceList folded=\"", "\"").and_then(|n| n.parse::<usize>().ok());
+        let (Some(bytes), Some(entry)) = (number.and_then(|n| self.folded.get(n)), self.map.entries.last_mut()) else {
+            return;
+        };
+        let rows =
+            bytes.as_chunks::<INSTANCE>().0.iter().map(|b| std::array::from_fn(|k| b.f32_at(k * 4).unwrap_or(0.0)));
+        entry.object.instances.extend(rows);
+    }
+
+    /// How much wider the box is in which the game wants the file.
+    fn margin(&self) -> f32 {
+        let ([Some(wide_lo), Some(wide_hi)], Some(lo), Some(hi)) = (self.wanted, self.lo, self.hi) else { return 0.0 };
+        (0..3).map(|k| (lo[k] - wide_lo[k]).max(wide_hi[k] - hi[k])).fold(0.0, f32::max)
+    }
+
+    /// A line of an instance's place; they end with `</InstMat>`.
+    fn row_line(&mut self, line: &str) {
+        let Some(rows) = &mut self.rows else { return };
+        if line != "</InstMat>" {
+            rows.extend(line.split(',').filter_map(|v| v.trim().parse::<f32>().ok()));
+            return;
+        }
+        let rows = self.rows.take().unwrap_or_default();
+        if let (Ok(rows), Some(entry)) = (Rows::try_from(rows), self.map.entries.last_mut()) {
+            entry.object.instances.push(rows);
+        }
+    }
+
     fn line(&mut self, line: &str) {
-        if self.in_extensions {
+        if self.rows.is_some() {
+            self.row_line(line);
+        } else if self.in_extensions {
             self.in_extensions = line != "</extensions>";
         } else if self.in_entities {
             self.entity_line(line);
@@ -229,8 +370,12 @@ impl MapReader {
     fn entity_line(&mut self, line: &str) {
         if line == "<extensions>" || line.starts_with("<extensions ") && !line.ends_with("/>") {
             self.in_extensions = true;
-        } else if line == "</entities>" {
+        } else if line == "</entities>" || line == "</PropInstanceList>" {
             self.in_entities = false;
+        } else if line == "<InstMat>" {
+            self.rows = Some(Vec::with_capacity(12));
+        } else if line.starts_with("<InstanceList folded=") {
+            self.folded_line(line);
         } else if let Some(name) = between(line, "<archetypeName>", "<") {
             self.now.model = name_hash(name);
         } else {
@@ -251,6 +396,8 @@ impl MapReader {
             self.parent_index = value(line).unwrap_or(-1.0);
         } else if line.starts_with("<childLodDist ") {
             self.reach = value(line).unwrap_or(0.0);
+        } else if line.starts_with("<lodDist ") {
+            self.now.far = value(line).unwrap_or(0.0).max(0.0);
         } else {
             self.entity_lod(line);
         }
@@ -263,15 +410,17 @@ impl MapReader {
         } else if line.starts_with("<hash_84799847 ")
             && let (Some(entry), Some(file)) = (self.map.entries.last_mut(), value(line))
             && self.parent_index >= 0.0
-            && file >= 0.0
         {
-            entry.parent = self.parents.get(file as usize).map(|file| (*file, self.parent_index as u32));
+            // In one of the files this one names, or (-1) in this file.
+            let file = if file >= 0.0 { self.parents.get(file as usize).copied() } else { Some(self.map.name) };
+            entry.parent = file.map(|file| (file, self.parent_index as u32));
         }
     }
 
     /// A line outside the entities and their extensions.
     fn outer_line(&mut self, line: &str) {
-        if line.starts_with("<entities>") || line.starts_with("<entities ") {
+        // The lists of instances come after the objects, and count on from them.
+        if line.starts_with("<entities>") || line.starts_with("<entities ") || line.starts_with("<PropInstanceList ") {
             self.in_entities = !line.ends_with("/>");
         } else if line == "<hash_75D16ADF>" {
             self.in_parents = true;
@@ -281,6 +430,10 @@ impl MapReader {
             self.parents.push(name_hash(name));
         } else if let Some(name) = between(line, "<name>", "<").filter(|_| self.map.name == 0) {
             self.map.name = name_hash(name);
+        } else if line.starts_with("<streamingExtentsMin") {
+            self.wanted[0] = attributes(line, ["x", "y", "z"]);
+        } else if line.starts_with("<streamingExtentsMax") {
+            self.wanted[1] = attributes(line, ["x", "y", "z"]);
         } else if line.starts_with("<entitiesExtentsMin") {
             self.lo = attributes(line, ["x", "y", "z"]);
         } else if line.starts_with("<entitiesExtentsMax") {
@@ -297,10 +450,56 @@ fn dictionary(system: &[u8]) -> Vec<u32> {
     (0..usize::from(count)).map_while(|i| system.u32_at(list.checked_add(i * 4)?)).collect()
 }
 
+/// How far the objects that a node stands for are seen, by the node's key.
+type Seen = Vec<((u32, u32), f32)>;
+
+/// What a map file gives to the map, with how far the objects are seen that
+/// each of its nodes stands for.
+fn file_part(map: &Map, vpath: String, placements: Placements) -> (Option<MapFile>, Vec<Node>, Seen) {
+    let file = placements.extent.filter(|_| placements.is_streamed()).map(|[lo, hi]| MapFile {
+        path: vpath,
+        lo,
+        hi,
+        margin: placements.margin,
+    });
+    let name = placements.name;
+    let (mut nodes, mut seen) = (Vec::new(), Vec::new());
+    for (k, e) in placements.entries.into_iter().enumerate() {
+        let listed = e.is_listed();
+        let mut object = map.settled(e.object);
+        if let Some(parent) = e.parent {
+            seen.push((parent, object.far));
+        }
+        if CLOSE.contains(&e.level) {
+            continue;
+        }
+        if listed {
+            object.instances = Vec::new();
+        }
+        nodes.push(Node { key: (name, k as u32), parent: e.parent, level: e.level, reach: e.reach, listed, object });
+    }
+    (file, nodes, seen)
+}
+
+/// A node that does not say from how near the objects it stands for are
+/// shown lets each be seen as far as it says itself.
+fn settle_reach(nodes: &mut [Node], seen: Vec<((u32, u32), f32)>) {
+    let mut farthest: HashMap<(u32, u32), f32> = HashMap::new();
+    for (parent, far) in seen {
+        let known = farthest.entry(parent).or_insert(far);
+        *known = known.max(far);
+    }
+    for node in nodes.iter_mut().filter(|n| n.reach <= 0.0) {
+        node.reach = farthest.get(&node.key).copied().unwrap_or(0.0);
+    }
+}
+
 fn build(game: &Path, index: &rage_index::Index, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Map> {
     let maps = by_archive(index.files_with_extensions(&[".#map"])?, |_| true);
-    let dictionaries = by_archive(index.files_with_extensions(&[".#dd"])?, |v| v.contains("/map/"));
-    let total = maps.values().chain(dictionaries.values()).map(Vec::len).sum();
+    let kinds = by_archive(index.files_with_extensions(&[".#typ"])?, |_| true);
+    // The packs have dictionaries of map models, too.
+    let dictionaries = by_archive(index.files_with_extensions(&[".#dd"])?, |_| true);
+    let total = maps.values().chain(dictionaries.values()).chain(kinds.values()).map(Vec::len).sum();
     let count = AtomicUsize::new(0);
     let done = || {
         let n = count.fetch_add(1, Ordering::Relaxed) + 1;
@@ -308,30 +507,36 @@ fn build(game: &Path, index: &rage_index::Index, progress: &(dyn Fn(usize, usize
             progress(n, total);
         }
     };
-    let map = Mutex::new(Map::default());
-    let lock = || map.lock().unwrap_or_else(|e| e.into_inner());
+    let types = Mutex::new(types::Types::default());
+    each_file(
+        game,
+        &kinds,
+        |rpf, i, _| {
+            let Ok(xml) = crate::metadata::from_rpf9(rpf, i) else { return };
+            types.lock().unwrap_or_else(|e| e.into_inner()).extend(types::read_types(&xml.text));
+        },
+        &done,
+    );
+    let types = types.into_inner().unwrap_or_else(|e| e.into_inner());
+    let kinds = Map { far: types.far, assets: types.assets, ..Map::default() };
+    let parts = Mutex::new((Vec::new(), Vec::new(), Vec::new()));
     each_file(
         game,
         &maps,
         |rpf, i, vpath| {
-            let Ok(xml) = crate::metadata::from_rpf9(rpf, i) else { return };
-            let placements = read_map(&xml.text);
-            let mut map = lock();
-            if let Some([lo, hi]) = placements.extent.filter(|_| placements.has_close()) {
-                map.files.push((vpath, lo, hi));
-            }
-            let name = placements.name;
-            let nodes = placements.entries.into_iter().enumerate().filter(|(_, e)| LEVELS.contains(&e.level));
-            map.nodes.extend(nodes.map(|(k, e)| Node {
-                key: (name, k as u32),
-                parent: e.parent,
-                level: e.level,
-                reach: e.reach,
-                object: e.object,
-            }));
+            let Some(placements) = map_of(rpf, i) else { return };
+            let (file, nodes, seen) = file_part(&kinds, vpath, placements);
+            let mut parts = parts.lock().unwrap_or_else(|e| e.into_inner());
+            parts.0.extend(file);
+            parts.1.extend(nodes);
+            parts.2.extend(seen);
         },
         &done,
     );
+    let (files, mut nodes, seen) = parts.into_inner().unwrap_or_else(|e| e.into_inner());
+    settle_reach(&mut nodes, seen);
+    let map = Mutex::new(Map { files, nodes, ..kinds });
+    let lock = || map.lock().unwrap_or_else(|e| e.into_inner());
     each_file(
         game,
         &dictionaries,
@@ -341,14 +546,20 @@ fn build(game: &Path, index: &rage_index::Index, progress: &(dyn Fn(usize, usize
             let Ok(start) = rpf.read_start(&entries[i], system as usize) else { return };
             let names = dictionary(&start);
             let mut map = lock();
+            // A name in two dictionaries: the one of the map's own folders,
+            // or else the first by path, so that every build gives the same.
+            let rank = |path: &str| (!path.contains("/map/"), path.to_owned());
             for (k, name) in names.into_iter().enumerate() {
-                map.children.entry(name).or_insert_with(|| (vpath.clone(), k as u16));
+                let known = map.children.entry(name).or_insert_with(|| (vpath.clone(), k as u16));
+                if rank(&vpath) < rank(&known.0) {
+                    *known = (vpath.clone(), k as u16);
+                }
             }
         },
         &done,
     );
     let mut map = map.into_inner().unwrap_or_else(|e| e.into_inner());
-    map.files.sort_by(|a, b| a.0.cmp(&b.0));
+    map.files.sort_by(|a, b| a.path.cmp(&b.path));
     map.nodes.sort_by_key(|n| n.key);
     Ok(map)
 }
@@ -366,21 +577,25 @@ fn encode(map: &Map, stamp: i64) -> Vec<u8> {
     };
     let floats = |out: &mut Vec<u8>, v: &[f32]| v.iter().for_each(|f| out.extend(f.to_le_bytes()));
     out.extend((map.files.len() as u32).to_le_bytes());
-    for (path, lo, hi) in &map.files {
-        text(&mut out, path);
-        floats(&mut out, lo);
-        floats(&mut out, hi);
+    for file in &map.files {
+        text(&mut out, &file.path);
+        floats(&mut out, &file.lo);
+        floats(&mut out, &file.hi);
+        floats(&mut out, &[file.margin]);
     }
     out.extend((map.nodes.len() as u32).to_le_bytes());
     for n in &map.nodes {
         let parent = n.parent.unwrap_or((u32::MAX, u32::MAX));
-        for v in [n.key.0, n.key.1, parent.0, parent.1, u32::from(n.level), n.object.model] {
+        let level = u32::from(n.level) | u32::from(n.listed) << 8;
+        for v in [n.key.0, n.key.1, parent.0, parent.1, level, n.object.model] {
             out.extend(v.to_le_bytes());
         }
-        floats(&mut out, &[n.reach]);
+        floats(&mut out, &[n.reach, n.object.far]);
         floats(&mut out, &n.object.position);
         floats(&mut out, &n.object.rotation);
         floats(&mut out, &n.object.scale);
+        out.extend((n.object.instances.len() as u32).to_le_bytes());
+        n.object.instances.iter().for_each(|rows| floats(&mut out, rows));
     }
     // Dictionaries once, then their models.
     let mut by_path: BTreeMap<&str, Vec<(u32, u16)>> = BTreeMap::new();
@@ -396,6 +611,16 @@ fn encode(map: &Map, stamp: i64) -> Vec<u8> {
             out.extend(u32::from(k).to_le_bytes());
         }
     }
+    out.extend((map.far.len() as u32).to_le_bytes());
+    for (name, far) in &map.far {
+        out.extend(name.to_le_bytes());
+        out.extend(far.to_le_bytes());
+    }
+    out.extend((map.assets.len() as u32).to_le_bytes());
+    for (name, asset) in &map.assets {
+        out.extend(name.to_le_bytes());
+        out.extend(asset.to_le_bytes());
+    }
     out
 }
 
@@ -406,6 +631,7 @@ fn decode(data: &[u8], stamp: i64) -> Option<Map> {
     reader.read_files(&mut map)?;
     reader.read_nodes(&mut map)?;
     reader.read_dictionaries(&mut map)?;
+    reader.read_kinds(&mut map)?;
     Some(map)
 }
 
@@ -426,8 +652,8 @@ impl Reader<'_> {
     fn read_files(&mut self, map: &mut Map) -> Option<()> {
         for _ in 0..self.number()? {
             let path = self.text()?;
-            let (lo, hi) = (self.floats()?, self.floats()?);
-            map.files.push((path, lo, hi));
+            let (lo, hi, [margin]) = (self.floats()?, self.floats()?, self.floats()?);
+            map.files.push(MapFile { path, lo, hi, margin });
         }
         Some(())
     }
@@ -441,10 +667,12 @@ impl Reader<'_> {
 
     fn read_node(&mut self) -> Option<Node> {
         let (key, parent) = (self.pair()?, self.pair()?);
-        let (level, model) = (self.number()? as u8, self.number()?);
-        let [reach] = self.floats()?;
-        let object = self.read_object(model)?;
-        Some(Node { key, parent: (parent.0 != u32::MAX).then_some(parent), level, reach, object })
+        let (level, model) = (self.number()?, self.number()?);
+        let [reach, far] = self.floats()?;
+        let mut object = self.read_object(model)?;
+        object.far = far;
+        let parent = (parent.0 != u32::MAX).then_some(parent);
+        Some(Node { key, parent, level: level as u8, reach, listed: level >> 8 == 1, object })
     }
 
     fn pair(&mut self) -> Option<(u32, u32)> {
@@ -452,7 +680,31 @@ impl Reader<'_> {
     }
 
     fn read_object(&mut self, model: u32) -> Option<Object> {
-        Some(Object { model, position: self.floats()?, rotation: self.floats()?, scale: self.floats()? })
+        let mut object = Object {
+            model,
+            position: self.floats()?,
+            rotation: self.floats()?,
+            scale: self.floats()?,
+            ..Object::default()
+        };
+        // No more than the data can hold: a cut-off file must not ask for memory.
+        let count = (self.number()? as usize).min(self.data.len() / 48);
+        for _ in 0..count {
+            object.instances.push(self.floats()?);
+        }
+        Some(object)
+    }
+
+    fn read_kinds(&mut self, map: &mut Map) -> Option<()> {
+        for _ in 0..self.number()? {
+            let (name, far) = (self.number()?, f32::from_bits(self.number()?));
+            map.far.insert(name, far);
+        }
+        for _ in 0..self.number()? {
+            let (name, asset) = self.pair()?;
+            map.assets.insert(name, asset);
+        }
+        Some(())
     }
 
     fn read_dictionaries(&mut self, map: &mut Map) -> Option<()> {
@@ -547,12 +799,39 @@ struct Models<'a> {
     game: &'a Path,
     files: &'a HashMap<u32, String>,
     map: &'a Map,
+    /// The archives opened before, to be used again.
+    opened: Option<&'a Opened>,
 }
+
+/// Archives models were read from, by their paths. Opening one takes far
+/// longer than reading a model from it (a fifth of a second against a few
+/// milliseconds), and a map is read a few models at a time.
+type Opened = Mutex<HashMap<String, Arc<Rpf9>>>;
+
+/// No more opened archives than this are kept.
+const OPENED_MOST: usize = 2048;
 
 impl Models<'_> {
     fn source(&self, model: u32) -> Option<Source> {
         let file = self.files.get(&model).map(|file| Source::File(file.clone()));
         file.or_else(|| self.map.children.get(&model).map(|(file, k)| Source::Child(file.clone(), *k)))
+    }
+
+    /// The archive at this path, opened now or before.
+    fn open(&self, archive: &str) -> Option<Arc<Rpf9>> {
+        let kept = |opened: &Opened| opened.lock().unwrap_or_else(|e| e.into_inner()).get(archive).cloned();
+        if let Some(rpf) = self.opened.and_then(kept) {
+            return Some(rpf);
+        }
+        let Ok((Node9::Rpf9Dir(rpf, _), _)) = rage_mods::resolve(self.game, archive, None) else { return None };
+        if let Some(opened) = self.opened {
+            let mut opened = opened.lock().unwrap_or_else(|e| e.into_inner());
+            if opened.len() >= OPENED_MOST {
+                opened.clear();
+            }
+            opened.insert(archive.to_owned(), Arc::clone(&rpf));
+        }
+        Some(rpf)
     }
 
     /// Loads models; those that cannot be read are left out.
@@ -572,10 +851,7 @@ impl Models<'_> {
         archives
             .into_par_iter()
             .flat_map(|(archive, files)| {
-                let opened = match rage_mods::resolve(self.game, &archive, None) {
-                    Ok((Node9::Rpf9Dir(rpf, _), _)) => rpf.entries().ok().map(|entries| (rpf, entries)),
-                    _ => None,
-                };
+                let opened = self.open(&archive).and_then(|rpf| rpf.entries().ok().map(|entries| (rpf, entries)));
                 files.into_par_iter().filter_map(move |(file, model, source)| {
                     let loaded = opened.as_ref().and_then(|(rpf, entries)| {
                         let i = rpf.find(entries, &file)?;
@@ -598,10 +874,10 @@ fn scene(
     progress: &(dyn Fn(usize, usize) + Sync),
 ) -> Result<MapScene> {
     let files = model_files(game)?;
-    let models = Models { game, files: &files, map };
+    let models = Models { game, files: &files, map, opened: None };
     let mut places: HashMap<u32, Vec<Mat4>> = HashMap::new();
     for o in objects {
-        places.entry(o.model).or_default().push(o.transform());
+        o.places(places.entry(o.model).or_default());
     }
     let (wanted, unknown): (Vec<u32>, Vec<u32>) = places.keys().partition(|m| models.source(**m).is_some());
     let mut missing: Vec<(String, usize)> =
@@ -618,6 +894,7 @@ fn scene(
 fn load_model(game: &Path, rpf: &Rpf9, i: usize, source: &Source, quality: Quality) -> Result<(String, LoadedModel)> {
     let (Source::File(vpath) | Source::Child(vpath, _)) = source;
     let mut drawables: Vec<(String, Drawable)> = crate::gta6_models::load(rpf, i)?;
+    crate::gta6_textures::bind_far_terrain(game, &mut drawables);
     if let Source::Child(_, k) = source {
         let k = usize::from(*k);
         anyhow::ensure!(k < drawables.len(), "no such model in the dictionary");
@@ -654,20 +931,21 @@ pub fn place(game: &Path, vpath: &str, around: f32, progress: &Progress) -> Resu
     let (extent, has_close) = (own.extent, own.has_close());
     let mut objects: Vec<Object> =
         if has_close { own.close().collect() } else { own.entries.into_iter().map(|e| e.object).collect() };
+    objects = objects.into_iter().map(|o| map.settled(o)).collect();
     if let Some([lo, hi]) = extent.filter(|_| has_close) {
         let middle = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0];
         let near = |p: &[f32; 3]| (0..2).all(|k| (p[k] - middle[k]).abs() <= around);
-        let others = map.files.iter().filter(|(path, lo, hi)| {
-            path != vpath && (0..2).all(|k| lo[k] <= middle[k] + around && hi[k] >= middle[k] - around)
+        let others = map.files.iter().filter(|f| {
+            f.path != vpath && (0..2).all(|k| f.lo[k] <= middle[k] + around && f.hi[k] >= middle[k] - around)
         });
-        let others = by_archive(others.map(|(path, ..)| (String::new(), path.clone())).collect(), |_| true);
+        let others = by_archive(others.map(|f| (String::new(), f.path.clone())).collect(), |_| true);
         let found = Mutex::new(Vec::new());
         each_file(
             game,
             &others,
             |rpf, i, _| {
-                let Ok(xml) = crate::metadata::from_rpf9(rpf, i) else { return };
-                let near = read_map(&xml.text).close().filter(|o| near(&o.position));
+                let Some(placements) = map_of(rpf, i) else { return };
+                let near = placements.close().filter(|o| near(&o.position)).map(|o| map.settled(o));
                 found.lock().unwrap_or_else(|e| e.into_inner()).extend(near);
             },
             &|| {},
@@ -677,8 +955,12 @@ pub fn place(game: &Path, vpath: &str, around: f32, progress: &Progress) -> Resu
     scene(game, &map, &objects, Quality::Near, &|done, total| progress("Loading the map's models", done, total))
 }
 
-/// How near the camera a map file has to be for its close objects (metres).
+/// How near the camera a close object has to be when nothing says from how
+/// far it is seen (metres).
 const NEAR: f32 = 200.0;
+/// The farthest a map file is read from. A few objects are seen from
+/// kilometres away; their files are not read for them alone.
+const MARGIN_MOST: f32 = 600.0;
 /// How near objects have to be that stand for others but have none above them. Those of the two
 /// farthest levels are seen from everywhere: nothing else stands where they are.
 const ALONE: [f32; 4] = [0.0, 800.0, f32::MAX, f32::MAX];
@@ -690,6 +972,8 @@ pub struct Lod {
     game: PathBuf,
     map: Arc<Map>,
     files: HashMap<u32, String>,
+    /// The archives its models were read from so far.
+    opened: Opened,
     /// Nodes by their key.
     by_key: HashMap<(u32, u32), u32>,
     /// What each node stands for, among the nodes.
@@ -697,10 +981,13 @@ pub struct Lod {
     roots: Vec<u32>,
 }
 
-/// The close objects of a map file, with the node they are part of.
+/// What is read of a map file near the camera: its close objects with the
+/// node they are part of, and the places of its lists of instances that are
+/// nodes.
 #[derive(Default)]
 pub struct Close {
     objects: Vec<(Option<u32>, Object)>,
+    lists: Vec<(u32, Vec<Rows>)>,
 }
 
 /// What to draw: models with their places, and what is missing for more
@@ -711,6 +998,14 @@ pub struct Cut {
     pub wanted: Vec<u32>,
     /// How many of the wanted ones are near; the rest only shows from afar.
     pub near: usize,
+    /// The level of detail each drawn model is placed as (0: a close object).
+    pub levels: HashMap<u32, u8>,
+}
+
+/// From how far something is seen that nothing stands for: what it says, or
+/// else `unsaid`.
+fn alone(far: f32, unsaid: f32) -> f32 {
+    if far > 0.0 { far } else { unsaid }
 }
 
 fn distance(a: &[f32; 3], b: &[f32; 3]) -> f32 {
@@ -740,12 +1035,20 @@ impl Lod {
                 None => roots.push(i as u32),
             }
         }
-        Self { game: game.to_owned(), map, files, by_key, children, roots }
+        Self { game: game.to_owned(), map, files, opened: Opened::default(), by_key, children, roots }
     }
 
-    /// The models of the farthest level.
+    /// From how far a node is seen that has none above it: as far as it
+    /// says. The far levels are seen from everywhere: nothing else stands
+    /// where they are.
+    fn alone(&self, node: &Node) -> f32 {
+        let unsaid = ALONE[usize::from(node.level.min(FAR))];
+        if node.level < FAR { alone(node.object.far, unsaid) } else { unsaid }
+    }
+
+    /// The models of the levels seen from afar.
     pub fn far(&self) -> Vec<u32> {
-        let far = self.map.nodes.iter().filter(|n| n.level == FAR).map(|n| n.object.model);
+        let far = self.map.nodes.iter().filter(|n| n.level >= FAR).map(|n| n.object.model);
         far.collect::<HashSet<u32>>().into_iter().collect()
     }
 
@@ -756,19 +1059,41 @@ impl Lod {
 
     /// Loads models.
     pub fn load(&self, models: &[u32], quality: Quality, progress: &(dyn Fn(usize, usize) + Sync)) -> Vec<Loaded> {
-        let of = Models { game: &self.game, files: &self.files, map: &self.map };
+        let of = Models { game: &self.game, files: &self.files, map: &self.map, opened: Some(&self.opened) };
         of.load(models, quality, progress)
     }
 
-    /// The map files with close objects near a place.
+    /// The map files to read near a place: as the game does, those whose box,
+    /// made wider by how far their objects are seen, holds the place.
     pub fn near(&self, eye: &[f32; 3], range: f32) -> HashSet<u32> {
-        let near = |(_, lo, hi): &&(String, [f32; 3], [f32; 3])| distance_to_box(eye, lo, hi) < NEAR * range;
+        let near = |f: &&MapFile| {
+            let margin = if f.margin > 0.0 { f.margin.min(MARGIN_MOST) } else { NEAR };
+            distance_to_box(eye, &f.lo, &f.hi) < margin * range
+        };
         (0..).zip(&self.map.files).filter(|(_, f)| near(f)).map(|(i, _)| i).collect()
+    }
+
+    /// What is read of one map file.
+    fn close_of(&self, placements: Placements) -> Close {
+        let mut close = Close::default();
+        let name = placements.name;
+        for (k, e) in placements.entries.into_iter().enumerate() {
+            if CLOSE.contains(&e.level) {
+                let node = e.parent.and_then(|key| self.by_key.get(&key).copied());
+                close.objects.push((node, self.map.settled(e.object)));
+            } else if e.is_listed()
+                && let Some(node) = self.by_key.get(&(name, k as u32))
+            {
+                close.lists.push((*node, e.object.instances));
+            }
+        }
+        close
     }
 
     /// Reads the close objects of map files.
     pub fn read(&self, files: &[u32]) -> Vec<(u32, Close)> {
-        let number: HashMap<&str, u32> = files.iter().map(|i| (self.map.files[*i as usize].0.as_str(), *i)).collect();
+        let number: HashMap<&str, u32> =
+            files.iter().map(|i| (self.map.files[*i as usize].path.as_str(), *i)).collect();
         let by_archive = by_archive(number.keys().map(|p| (String::new(), (*p).to_owned())).collect(), |_| true);
         let found = Mutex::new(Vec::new());
         each_file(
@@ -776,11 +1101,9 @@ impl Lod {
             &by_archive,
             |rpf, i, vpath| {
                 let Some(&number) = number.get(vpath.as_str()) else { return };
-                let entries = crate::metadata::from_rpf9(rpf, i).map(|x| read_map(&x.text).entries).unwrap_or_default();
-                let close = entries.into_iter().filter(|e| CLOSE.contains(&e.level));
-                let node = |e: &Entry| e.parent.and_then(|key| self.by_key.get(&key).copied());
-                let objects = close.map(|e| (node(&e), e.object)).collect();
-                found.lock().unwrap_or_else(|e| e.into_inner()).push((number, Close { objects }));
+                let Some(placements) = map_of(rpf, i) else { return };
+                let close = self.close_of(placements);
+                found.lock().unwrap_or_else(|e| e.into_inner()).push((number, close));
             },
             &|| {},
         );
@@ -822,36 +1145,46 @@ impl Lod {
             unreadable,
             levels,
             close: HashMap::new(),
+            lists: HashMap::new(),
             draw: Vec::new(),
             wanted: HashMap::new(),
         };
-        for (node, object) in close.flat_map(|c| &c.objects) {
-            match node {
-                Some(node) => of_node.entry(*node).or_default().push(object),
-                None if levels != Levels::StandIns
-                    && distance(eye, &object.position) < NEAR * range
-                    && cut.take(object) =>
-                {
-                    cut.draw.push(object)
+        for close in close {
+            cut.lists.extend(close.lists.iter().map(|(node, rows)| (*node, rows.as_slice())));
+            for (node, object) in &close.objects {
+                match node {
+                    Some(node) => of_node.entry(*node).or_default().push(object),
+                    None if levels != Levels::StandIns
+                        && distance(eye, &object.position) < alone(object.far, NEAR) * range
+                        && cut.take(object) =>
+                    {
+                        cut.draw.push((object, None, 0))
+                    }
+                    None => {}
                 }
-                None => {}
             }
         }
         cut.close = of_node;
         for &root in &self.roots {
             let node = &self.map.nodes[root as usize];
-            if distance(eye, &node.object.position) < ALONE[usize::from(node.level.min(FAR))] {
+            if distance(eye, &node.object.position) < self.alone(node) * range {
                 cut.visit(root);
             }
         }
         let mut wanted: Vec<(u32, f32)> = cut.wanted.into_iter().collect();
         wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
         let mut draw: HashMap<u32, Vec<Mat4>> = HashMap::new();
-        for object in cut.draw {
-            draw.entry(object.model).or_default().push(object.transform());
+        let mut levels = HashMap::new();
+        for (object, rows, level) in cut.draw {
+            levels.insert(object.model, level);
+            let places = draw.entry(object.model).or_default();
+            match rows {
+                Some(rows) => places.extend(rows.iter().map(rows_matrix)),
+                None => object.places(places),
+            }
         }
         let near = wanted.partition_point(|(_, far)| *far < AFAR * range);
-        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect(), near }
+        Cut { draw, wanted: wanted.into_iter().map(|(m, _)| m).collect(), near, levels }
     }
 }
 
@@ -864,7 +1197,10 @@ struct Choice<'a> {
     unreadable: &'a dyn Fn(u32) -> bool,
     levels: Levels,
     close: HashMap<u32, Vec<&'a Object>>,
-    draw: Vec<&'a Object>,
+    /// The places of the lists of instances read so far, by their node.
+    lists: HashMap<u32, &'a [Rows]>,
+    /// What is drawn: an object, the places of a list read for it, and its level.
+    draw: Vec<(&'a Object, Option<&'a [Rows]>, u8)>,
     /// Models to load, with how near they are.
     wanted: HashMap<u32, f32>,
 }
@@ -906,7 +1242,7 @@ impl<'a> Choice<'a> {
             for object in objects.into_iter().filter(|_| with_close) {
                 any = true;
                 if self.take(object) {
-                    self.draw.push(object);
+                    self.draw.push((object, None, 0));
                 } else {
                     all &= !self.expects(object.model);
                 }
@@ -916,14 +1252,26 @@ impl<'a> Choice<'a> {
             }
             self.draw.truncate(before);
         }
+        // A list whose places are not read shows nothing. Farther away than
+        // it is seen (or than files are read from), nothing is missing: its
+        // file is not read from there, and what it is part of is not held back.
+        let rows = if n.listed { self.lists.get(&node).copied() } else { None };
+        if n.listed && rows.is_none() {
+            let read_from = n.object.far.min(MARGIN_MOST) * self.range;
+            return n.object.far > 0.0 && distance(self.eye, &n.object.position) >= read_from;
+        }
         if self.take(&n.object) {
-            self.draw.push(&n.object);
+            self.draw.push((&n.object, rows, n.level));
             return true;
         }
         !self.expects(n.object.model)
     }
 }
 
+mod types;
+
+#[cfg(test)]
+mod list_tests;
 #[cfg(test)]
 mod more_tests;
 
@@ -978,16 +1326,23 @@ mod tests {
     }
 
     fn node(key: (u32, u32), parent: Option<(u32, u32)>, level: u8, model: u32) -> Node {
-        let object = Object { model, position: [0.0; 3], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2] };
-        Node { key, parent, level, reach: 100.0, object }
+        let object = Object { model, rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2], ..Object::default() };
+        Node { key, parent, level, reach: 100.0, listed: false, object }
     }
 
     #[test]
     fn the_cache_reads_back() {
+        let mut list = node((3, 1), None, 2, 9);
+        list.object.far = 250.0;
+        list.object.instances = vec![[1.5; 12], [2.5; 12]];
+        let mut listed = node((3, 2), None, 1, 9);
+        listed.listed = true;
         let map = Map {
-            files: vec![("a.rpf/b.#map".into(), [1.0; 3], [2.0; 3])],
-            nodes: vec![node((1, 0), None, 3, 7), node((2, 0), Some((1, 0)), 2, 8)],
+            files: vec![MapFile { path: "a.rpf/b.#map".into(), lo: [1.0; 3], hi: [2.0; 3], margin: 9.0 }],
+            nodes: vec![node((1, 0), None, 3, 7), node((2, 0), Some((1, 0)), 2, 8), list, listed],
             children: HashMap::from([(7, ("c.rpf/d.#dd".to_owned(), 3))]),
+            far: HashMap::from([(7, 60.0)]),
+            assets: HashMap::from([(8, 9)]),
         };
         let data = encode(&map, 5);
         assert_eq!(decode(&data, 5).unwrap(), map);
@@ -1000,17 +1355,17 @@ mod tests {
     #[test]
     fn detail_follows_the_camera() {
         let map = Map {
-            files: Vec::new(),
             nodes: vec![
                 node((1, 0), None, 3, 10),
                 node((2, 0), Some((1, 0)), 2, 20),
                 node((2, 1), Some((1, 0)), 2, 21),
             ],
             children: HashMap::from([10, 20, 21, 30].map(|m| (m, (String::new(), 0)))),
+            ..Map::default()
         };
         let lod = Lod::new(Path::new(""), Arc::new(map), HashMap::new());
-        let object = Object { model: 30, position: [0.0; 3], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2] };
-        let close = Close { objects: vec![(Some(1), object)] };
+        let object = Object { model: 30, rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2], ..Object::default() };
+        let close = Close { objects: vec![(Some(1), object)], ..Close::default() };
         let cut = |at: f32, loaded: &[u32]| {
             let cut = lod.cut(&[at, 0.0, 0.0], 1.0, &|m| loaded.contains(&m), &|_| false, std::iter::once(&close));
             let mut draw: Vec<u32> = cut.draw.into_keys().collect();

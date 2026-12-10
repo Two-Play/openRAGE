@@ -254,6 +254,11 @@ pub fn numbered(type_id: u8, part: u32, try_name: &mut dyn FnMut(&str)) {
             let name = if type_id == 104 { "moverdeepsurfacetype" } else { "minmaxheight" };
             (0..100).for_each(|y| try_name(&format!("{name}/tile_{part}_{y}")));
         }
+        2 | 15 if part < terrain::CELL_ROWS => terrain::model_names(part, false, try_name),
+        4 | 16 => {
+            terrain::model_names(part, true, try_name);
+            terrain::minimap_names(part, try_name);
+        }
         6 if part < 80 => {
             let row = format!("{}{:02}", if part < 40 { 'n' } else { 's' }, part % 40);
             for column in 0..80 {
@@ -267,6 +272,12 @@ pub fn numbered(type_id: u8, part: u32, try_name: &mut dyn FnMut(&str)) {
 
 /// Number of parts of [`numbered`]: more than the world has cells one way.
 pub const GRID_PARTS: u32 = 512;
+
+/// Calls `try_name` with the names of the textures of the terrain in one row
+/// of cells (`part` below [`terrain::CELL_ROWS`]), the names of pool keys.
+pub fn terrain_textures(part: u32, try_name: &mut dyn FnMut(&str)) {
+    terrain::texture_names(part, try_name);
+}
 
 /// The texts in a file's data that may be paths or names of files.
 pub fn tokens(data: &[u8]) -> Vec<String> {
@@ -489,3 +500,4 @@ mod tests {
 
 #[cfg(test)]
 mod more_tests;
+pub mod terrain;

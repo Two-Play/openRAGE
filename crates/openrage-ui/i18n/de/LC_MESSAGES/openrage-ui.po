@@ -2564,6 +2564,9 @@ msgstr "Sichtfeld (beim Fliegen)"
 msgid "Levels of detail"
 msgstr "Detailstufen"
 
+msgid "Colour by level of detail"
+msgstr "Nach Detailstufe einfärben"
+
 #: crates/openrage-ui/ui/windows/scene.slint:466
 msgid "By distance"
 msgstr "Entfernungsabhängig"
