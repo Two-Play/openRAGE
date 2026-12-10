@@ -27,6 +27,8 @@ export component TextureWindow inherits Window {
     min-height: 320px;
     background: Theme.background;
     default-font-size: Theme.font-body;
+    // The arrow keys work as soon as the window opens.
+    forward-focus: keys;
 
     in-out property <int> theme-mode;
     in property <string> heading;
@@ -59,6 +61,8 @@ export component TextureWindow inherits Window {
     callback export-selected();
     callback show-in-list();
     callback close-window();
+    // How many textures stand side by side: the step of the up and down keys in the grid.
+    property <int> grid-columns: 1;
 
     changed theme-mode => { root.apply-theme(); }
     init => { root.apply-theme(); }
@@ -73,11 +77,15 @@ export component TextureWindow inherits Window {
         }
     }
 
-    FocusScope {
+    keys := FocusScope {
         key-pressed(e) => {
-            if e.text == Key.UpArrow || e.text == Key.LeftArrow {
+            if e.text == Key.UpArrow {
+                root.step(root.grid ? -root.grid-columns : -1);
+            } else if e.text == Key.DownArrow {
+                root.step(root.grid ? root.grid-columns : 1);
+            } else if e.text == Key.LeftArrow {
                 root.step(-1);
-            } else if e.text == Key.DownArrow || e.text == Key.RightArrow {
+            } else if e.text == Key.RightArrow {
                 root.step(1);
             } else if e.text == Key.Escape {
                 root.close-window();
@@ -148,15 +156,31 @@ export component TextureWindow inherits Window {
                         border-color: Theme.border;
                         border-radius: Theme.radius-s;
                         clip: true;
-                        ListView {
+                        texture-list := ListView {
+                            property <length> row-height: Theme.row-height * 1.7;
+                            // Keeps the picked row in sight when the keys move it.
+                            property <int> shown: root.picked;
+                            changed shown => {
+                                if self.shown >= 0 {
+                                    let top = self.shown * self.row-height;
+                                    if top + self.viewport-y < 0 {
+                                        self.viewport-y = -top;
+                                    } else if top + self.row-height + self.viewport-y > self.visible-height {
+                                        self.viewport-y = self.visible-height - top - self.row-height;
+                                    }
+                                }
+                            }
                             for r[i] in root.rows: Rectangle {
-                                height: Theme.row-height * 1.7;
+                                height: texture-list.row-height;
                                 background: i == root.picked ? Theme.accent-subtle : row-area.has-hover ? Theme.hover : transparent;
                                 accessible-role: list-item;
                                 accessible-label: r.name + ", " + r.info;
                                 accessible-item-selected: i == root.picked;
                                 row-area := TouchArea {
-                                    clicked => { root.pick(i); }
+                                    clicked => {
+                                        keys.focus();
+                                        root.pick(i);
+                                    }
                                     double-clicked => {
                                         root.pick(i);
                                         root.grid = false;
@@ -241,6 +265,20 @@ export component TextureWindow inherits Window {
                         if root.grid: Flickable {
                             property <length> cell: 132px;
                             property <int> columns: max(1, floor((self.width - 8px) / self.cell));
+                            init => { root.grid-columns = self.columns; }
+                            changed columns => { root.grid-columns = self.columns; }
+                            // Keeps the picked tile in sight when the keys move it.
+                            property <int> shown: root.picked;
+                            changed shown => {
+                                if self.shown >= 0 {
+                                    let top = 4px + floor(self.shown / self.columns) * self.cell;
+                                    if top + self.viewport-y < 0 {
+                                        self.viewport-y = -top;
+                                    } else if top + self.cell + self.viewport-y > self.height {
+                                        self.viewport-y = self.height - top - self.cell;
+                                    }
+                                }
+                            }
                             content-height: ceil(root.rows.length / self.columns) * self.cell + 8px;
                             for r[i] in root.rows: Rectangle {
                                 x: 4px + mod(i, parent.columns) * parent.cell;
@@ -274,7 +312,10 @@ export component TextureWindow inherits Window {
                                     color: white;
                                 }
                                 tile-area := TouchArea {
-                                    clicked => { root.pick(i); }
+                                    clicked => {
+                                        keys.focus();
+                                        root.pick(i);
+                                    }
                                     double-clicked => {
                                         root.pick(i);
                                         root.grid = false;
