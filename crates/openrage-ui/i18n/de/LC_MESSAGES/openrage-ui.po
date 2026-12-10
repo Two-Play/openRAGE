@@ -796,8 +796,8 @@ msgstr "Zurück · vorwärts"
 msgid "Address · search · filter"
 msgstr "Adresse · Suche · Filter"
 
-msgid "Rename · delete (inside archives)"
-msgstr "Umbenennen · löschen (in Archiven)"
+msgid "Rename · delete (files on disk: to the trash)"
+msgstr "Umbenennen · löschen (Dateien auf der Festplatte: in den Papierkorb)"
 
 msgid "Undo the newest change"
 msgstr "Letzte Änderung rückgängig machen"
@@ -2061,3 +2061,33 @@ msgstr "Die Größe aller Texte in OpenRAGE."
 
 msgid "How folders and files are shown in the main window."
 msgstr "Wie Ordner und Dateien im Hauptfenster angezeigt werden."
+
+msgid "Delete {} items"
+msgstr "{} Elemente löschen"
+
+msgid "Move {} items to the trash"
+msgstr "{} Elemente in den Papierkorb verschieben"
+
+msgid "Move to trash"
+msgstr "In den Papierkorb verschieben"
+
+msgid "Move to trash (Del)"
+msgstr "In den Papierkorb verschieben (Entf)"
+
+msgid "Move to the trash?"
+msgstr "In den Papierkorb verschieben?"
+
+msgid "Move {} items to the trash?"
+msgstr "{} Elemente in den Papierkorb verschieben?"
+
+msgid "Original game files"
+msgstr "Originale Spieldateien"
+
+msgid "The game may stop working without them. You can restore them from the trash."
+msgstr "Ohne sie funktioniert das Spiel möglicherweise nicht mehr. Du kannst sie aus dem Papierkorb wiederherstellen."
+
+msgid "… and {} more"
+msgstr "… und {} weitere"
+
+msgid "You can restore them from the trash."
+msgstr "Du kannst sie aus dem Papierkorb wiederherstellen."

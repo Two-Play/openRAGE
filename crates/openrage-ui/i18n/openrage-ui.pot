@@ -449,6 +449,10 @@ msgstr ""
 msgid "Delete (Del)"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:661
+msgid "Delete {} items"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/viewer.slint:282
 msgid "Detail (L)"
 msgstr ""
@@ -1029,6 +1033,28 @@ msgstr ""
 msgid "Install package (.oiv)…"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3684
+msgid "Move to the trash?"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:668
+#: crates/openrage-ui/ui/windows/main.slint:1580
+#: crates/openrage-ui/ui/windows/main.slint:3742
+msgid "Move to trash"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:2083
+msgid "Move to trash (Del)"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:668
+msgid "Move {} items to the trash"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3684
+msgid "Move {} items to the trash?"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/dlc_pack.slint:382
 msgid "Into a folder"
 msgstr ""
@@ -1071,6 +1097,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:1391
 msgid "New archive…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3706
+msgid "Original game files"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/dlc_pack.slint:541
@@ -1834,7 +1864,7 @@ msgid "Remove {} missing"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3674
-msgid "Rename · delete (inside archives)"
+msgid "Rename · delete (files on disk: to the trash)"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:632 crates/openrage-ui/ui/windows/main.slint:1490
@@ -2205,6 +2235,10 @@ msgstr ""
 msgid "The folder it is in, “/” between nested folders"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3712
+msgid "The game may stop working without them. You can restore them from the trash."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/dlc_pack.slint:225
 msgid "The game already has a pack named {}."
 msgstr ""
@@ -2413,6 +2447,10 @@ msgstr ""
 msgid "XML"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint:3730
+msgid "You can restore them from the trash."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/texture.slint:322
 msgid "as DDS"
 msgstr ""
@@ -2543,6 +2581,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/widgets.slint:447
 msgid "• Game files are never changed: an archive is copied to the {} folder before its first change."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3726
+msgid "… and {} more"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:402

@@ -37,6 +37,8 @@ sha2 = "0.10"
 memchr = "2"
 oozextract = { version = "0.5", default-features = false }
 thiserror = "2"
+# Moving files and folders on disk to the system's trash (MIT).
+trash = { version = "5", default-features = false, features = ["freedesktop", "coinit_apartmentthreaded"] }
 # The UI crate needs its base features; the explorer adds its backends and renderers.
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2"] }
 

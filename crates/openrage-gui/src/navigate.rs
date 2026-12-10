@@ -511,6 +511,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         as_textures: false,
         as_xml: false,
         as_models: false,
+        on_disk: false,
         plugin_actions: plugin_actions(item),
         kind: file_list::row_kind(item, type_name),
         size: file_list::row_size(item),
