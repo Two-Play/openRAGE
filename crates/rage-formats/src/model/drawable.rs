@@ -135,6 +135,9 @@ pub mod param {
     pub const DIFFUSE_SAMPLER: u32 = 0xf1fe2b71;
     /// `DiffuseTex2`: a second colour layer on the second UV set (vehicle liveries and signs).
     pub const DIFFUSE_TEX2: u32 = 0x0df47048;
+    /// GTA VI's far terrain: its normal map, `<cell>_slod_nm` or
+    /// `<cell>_lod_<part>_nm`. The game's name for it is not known.
+    pub const FAR_TERRAIN_NORMAL: u32 = 0xd7c3_8241;
     /// GTA VI: the colour of the second layer of layered shaders.
     pub const LAYER_1_TEX: u32 = 0x7d4f_12e2;
     /// GTA VI terrain: the colours of its first layer, which repeat over the

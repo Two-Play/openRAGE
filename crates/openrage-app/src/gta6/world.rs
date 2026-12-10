@@ -870,6 +870,7 @@ fn scene(
 fn load_model(game: &Path, rpf: &Rpf9, i: usize, source: &Source, quality: Quality) -> Result<(String, LoadedModel)> {
     let (Source::File(vpath) | Source::Child(vpath, _)) = source;
     let mut drawables: Vec<(String, Drawable)> = crate::gta6_models::load(rpf, i)?;
+    crate::gta6_textures::bind_far_terrain(game, &mut drawables);
     if let Source::Child(_, k) = source {
         let k = usize::from(*k);
         anyhow::ensure!(k < drawables.len(), "no such model in the dictionary");

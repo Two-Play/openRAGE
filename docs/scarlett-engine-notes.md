@@ -175,6 +175,22 @@ are 14 hashes of sampler names at `0x1463dd6d0`; three were found: 3
 A texture that is not found leaves its slot empty; the lookup returns null
 and nothing else is tried.
 
+Checked on the far terrain models (`<cell>_<part>_lod` and `<cell>_<nnn>_slod`
+under `map/terrain`): they have one of two shaders.
+
+| Shader | Models | Textures it names |
+| --- | ---: | --- |
+| `0xd76ad078` | 64 + 16 | `_ab` (as `DiffuseTex`), `_ma`, `_nm`, `_mb` |
+| `0x31873a26` | 192 + 48 | `_ma`, `_nm`, `_mb`, and four that have no such name |
+
+The second one does not name `_ab`. What it has as `DiffuseTex` is a picture
+of what stands on the ground (tree tops, roofs), filled between them, without
+roads; three of the unnamed ones look like its `_ma`, `_mb` and `_nm`. How
+the game lays these over the ground was not looked at. OpenRAGE gives such a
+shader the `_ab` named like its `_nm` as its colour: roads and lots then show
+as on the near model. A `_lod` texture is shared by the four parts of a
+`_slod` (each uses a quarter of it), so its number is not the model's.
+
 Counted on the files (all terrain models in `levels.rpf`): 35,970 of 44,462
 near models (`_hd`) have a texture parameter naming `<cell>_nm`, none of the
 11,152 far models has one, and every shader of the model looked at has its

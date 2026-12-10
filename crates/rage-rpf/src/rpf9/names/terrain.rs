@@ -67,6 +67,25 @@ pub fn texture_names(index: u32, try_name: &mut dyn FnMut(&str)) {
     });
 }
 
+/// What the textures of far terrain are named after: `<cell>_slod` for the
+/// cell's own, `<cell>_lod_<part>` for those of a part. To each a layer is
+/// added (`_ab` the colour, `_nm` the normal map, `_ma`, `_mb`). `model` is
+/// the name of a terrain model, which starts with its cell; nothing if it
+/// does not.
+pub fn far_texture_stems(model: &str) -> Vec<String> {
+    let name = model.rsplit('/').next().unwrap_or(model).to_ascii_lowercase();
+    let Some(cell) = name.get(..7).filter(|c| is_cell(c)) else { return Vec::new() };
+    let parts = (1..=PARTS).map(|part| format!("{cell}_lod_{part:03}"));
+    std::iter::once(format!("{cell}_slod")).chain(parts).collect()
+}
+
+/// Whether this is the name of a cell, like `s07_w14`.
+fn is_cell(name: &str) -> bool {
+    let b = name.as_bytes();
+    let digits = |at: usize| b[at].is_ascii_digit() && b[at + 1].is_ascii_digit();
+    b.len() == 7 && b"ns".contains(&b[0]) && digits(1) && b[3] == b'_' && b"ew".contains(&b[4]) && digits(5)
+}
+
 /// Calls `try_name` with the names of the map tiles of a row of tiles,
 /// `index` below [`MINIMAP_ROWS`]: `minimap_<tile>_<layer>`, the tile like
 /// `s08w08` (a cell's name without the underscore).

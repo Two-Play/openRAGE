@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use rage_formats::drawable::Drawable;
 use rage_formats::drawable::param::{
-    BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, LAYER_1_TEX, LOOKUP_TEX, SPECULAR_TEX, TERRAIN_ATLAS,
+    BUMP_TEX, DIFFUSE_TEX, DIFFUSE_TEX2, FAR_TERRAIN_NORMAL, LAYER_1_TEX, LOOKUP_TEX, SPECULAR_TEX, TERRAIN_ATLAS,
 };
 use rage_formats::drawable6::texture_name;
 use rage_formats::texture::Texture;
@@ -274,8 +274,86 @@ pub(crate) fn dictionary(textures: Vec<Texture>) -> TextureDictionary {
     }
 }
 
+/// The colour of far terrain whose normal map has the key `normal`: the
+/// texture named like it, `_ab` for `_nm`. The engine binds it by that name;
+/// a shader does not always name it (`docs/scarlett-engine-notes.md`, "How
+/// a terrain model gets its cell's textures"). `model` is the model's name.
+fn far_terrain_colour(model: &str, normal: u64) -> Option<u64> {
+    use rage_rpf::rpf9::names::{hash64, terrain::far_texture_stems};
+    let stems = far_texture_stems(model);
+    let stem = stems.iter().find(|stem| hash64(format!("{stem}_nm").as_bytes()) == normal)?;
+    Some(hash64(format!("{stem}_ab").as_bytes()))
+}
+
+/// Gives the shaders of far terrain the colour of their ground. Some name
+/// another picture as their colour (what stands on the ground, seen from
+/// above) and leave the ground's to the engine; see [`far_terrain_colour`].
+/// Returns how many shaders were changed.
+pub fn bind_far_terrain(game_dir: &Path, drawables: &mut [(String, Drawable)]) -> usize {
+    let far = |d: &Drawable| d.shaders.iter().any(|s| s.sampler(FAR_TERRAIN_NORMAL).is_some());
+    if !drawables.iter().any(|(_, d)| far(d)) {
+        return 0;
+    }
+    let catalog = catalog(game_dir);
+    drawables.iter_mut().map(|(name, d)| bind_far_colours(name, d, &|key| catalog.locate(key).is_some())).sum()
+}
+
+fn bind_far_colours(model: &str, drawable: &mut Drawable, known: &dyn Fn(u64) -> bool) -> usize {
+    let mut bound = 0;
+    for shader in &mut drawable.shaders {
+        let key = |name: &str| u64::from_str_radix(name, 16).ok();
+        let Some(normal) = shader.sampler(FAR_TERRAIN_NORMAL).and_then(key) else { continue };
+        let Some(colour) = far_terrain_colour(model, normal).filter(|c| known(*c)) else { continue };
+        let Some(old) = shader.sampler(DIFFUSE_TEX).map(str::to_owned) else { continue };
+        if key(&old) == Some(colour) {
+            continue;
+        }
+        let new = texture_name(colour);
+        for (_, name) in shader.samplers.iter_mut().filter(|(p, _)| *p == DIFFUSE_TEX) {
+            name.clone_from(&new);
+        }
+        for name in shader.textures.iter_mut().filter(|n| **n == old) {
+            name.clone_from(&new);
+        }
+        bound += 1;
+    }
+    bound
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn far_terrain_gets_the_colour_named_like_its_normal_map() {
+        use rage_formats::drawable::Shader;
+        use rage_rpf::rpf9::names::hash64;
+        let key = |name: &str| texture_name(hash64(name.as_bytes()));
+        let shader = |colour: &str, normal: &str| Shader {
+            textures: vec![colour.to_owned()],
+            samplers: vec![(DIFFUSE_TEX, colour.to_owned()), (FAR_TERRAIN_NORMAL, normal.to_owned())],
+            ..Shader::default()
+        };
+        let other = texture_name(7);
+        let mut d = Drawable {
+            shaders: vec![
+                shader(&other, &key("s14_e04_lod_005_nm")),
+                shader(&other, &key("s14_e04_slod_nm")),
+                // Named after another cell, and no far terrain at all: left alone.
+                shader(&other, &key("s15_e04_slod_nm")),
+                Shader { samplers: vec![(DIFFUSE_TEX, other.clone())], ..Shader::default() },
+            ],
+            ..Drawable::default()
+        };
+        assert_eq!(bind_far_colours("s14_e04_014_lod.#dr", &mut d, &|_| true), 2);
+        let colours: Vec<&str> = d.shaders.iter().filter_map(|s| s.sampler(DIFFUSE_TEX)).collect();
+        assert_eq!(colours, [key("s14_e04_lod_005_ab"), key("s14_e04_slod_ab"), other.clone(), other.clone()]);
+        assert_eq!(d.shaders[0].textures, [key("s14_e04_lod_005_ab")]);
+        // Already the right one, or a colour no pool has: nothing changes.
+        assert_eq!(bind_far_colours("s14_e04_014_lod", &mut d, &|_| true), 0);
+        let mut d = Drawable { shaders: vec![shader(&other, &key("s14_e04_slod_nm"))], ..Drawable::default() };
+        assert_eq!(bind_far_colours("s14_e04_003_slod", &mut d, &|_| false), 0);
+        assert_eq!(bind_far_colours("prop_barrel", &mut d, &|_| true), 0);
+    }
+
     use super::*;
 
     fn table(pairs: &[(u64, u64)]) -> AliasTable {

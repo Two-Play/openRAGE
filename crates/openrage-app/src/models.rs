@@ -901,6 +901,7 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         return Ok(model);
     }
     let mut drawables = crate::gta6_models::load(rpf, i)?;
+    crate::gta6_textures::bind_far_terrain(game_dir, &mut drawables);
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
     let plain = crate::gta6_models::wear_skin(game_dir, name, &mut drawables);
     let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
