@@ -119,19 +119,13 @@ struct SeaOut {
     @location(0) world: vec3<f32>,
 };
 
-// Where there is water: how far the water is above the sea (red, up to
-// WATER_SPAN metres) over an area of the world. Bindings of their own, so
-// they do not meet the textures of models in group 1.
+// Where there is no sea (red: 1 on land, 0 where the sea is) over an area of
+// the world. Bindings of their own, so they do not meet the textures of
+// models in group 1.
 @group(1) @binding(5) var water_mask: texture_2d<f32>;
 @group(1) @binding(6) var water_sampler: sampler;
 // x, y: the west and north edges, z, w: 1 / the size from west to east and from north to south.
 @group(1) @binding(7) var<uniform> water_area: vec4<f32>;
-const WATER_SPAN: f32 = 8.0;
-// Higher than this above the sea, it is land (metres). A texel of the mask is
-// 16 m wide and the height often rises by more than WATER_SPAN from one to
-// the next, so the sea ends most of a texel beyond the last one at 0: at the
-// beach, the ground hides the rest of it.
-const SHORE: f32 = 6.0;
 
 // The sea: a square around the camera, up to the horizon.
 @vertex
@@ -146,7 +140,7 @@ fn vs_sea(@builtin(vertex_index) i: u32) -> SeaOut {
 @fragment
 fn fs_sea(i: SeaOut) -> @location(0) vec4<f32> {
     let at = vec2<f32>((i.world.x - water_area.x) * water_area.z, (water_area.y - i.world.y) * water_area.w);
-    if (textureSample(water_mask, water_sampler, at).r * WATER_SPAN > SHORE) {
+    if (textureSample(water_mask, water_sampler, at).r > 0.5) {
         discard;
     }
     let ray = i.world - globals.eye.xyz;
@@ -583,9 +577,6 @@ pub struct Outdoors {
     /// There is a sea at height 0.
     pub sea: bool,
 }
-
-/// The heights the sea's mask of water spans (metres); as in the shader.
-const WATER_SPAN: f32 = 8.0;
 
 /// Marks a material's colour as water, or as a lamp that shines at night.
 pub const WATER: f32 = 2.0;
@@ -1206,10 +1197,12 @@ fn water_group(
     })
 }
 
-/// How high the water is above the sea, as the sea's shader reads it: in
-/// red, 0 to 255 for 0 to `WATER_SPAN` metres.
+/// Where there is no sea, as the sea's shader reads it: red is 255 there
+/// and 0 where the sea is. The sea reaches under the land along the coast;
+/// the ground hides it there.
 fn water_mask(map: &WaterMap) -> Vec<u8> {
-    map.heights.iter().flat_map(|h| [((h / WATER_SPAN).clamp(0.0, 1.0) * 255.0).round() as u8, 0, 0, 255]).collect()
+    let land = |h: &f32| if *h >= openrage_app::gta6::water::NO_SEA { 255 } else { 0 };
+    map.heights.iter().flat_map(|h| [land(h), 0, 0, 255]).collect()
 }
 
 /// The mask of where a map has water, on the GPU.
@@ -2375,17 +2368,17 @@ mod tests {
     }
 
     #[test]
-    fn the_mask_of_water_holds_its_height_above_the_sea() {
+    fn the_mask_of_water_says_where_there_is_no_sea() {
         let map = openrage_app::gta6::water::WaterMap {
             west: 0.0,
             north: 0.0,
             size: [1.0, 1.0],
             columns: 4,
             rows: 1,
-            heights: vec![-0.5, 0.0, 4.0, 600.0],
+            heights: vec![-0.5, 0.0, 300.0, 600.5],
         };
         let red: Vec<u8> = super::water_mask(&map).chunks(4).map(|t| t[0]).collect();
-        assert_eq!(red, [0, 0, 128, 255]);
+        assert_eq!(red, [0, 0, 0, 255]);
     }
 
     #[test]
