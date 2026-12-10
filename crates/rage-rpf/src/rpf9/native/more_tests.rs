@@ -168,3 +168,18 @@ fn the_words_of_a_record_are_read_with_bounds_checks() {
     assert_eq!(u32_at(&[1, 2, 3, 4], 1), None);
     assert_eq!(u32_at(&[1, 2, 3, 4], usize::MAX), None);
 }
+
+#[test]
+fn pack_archives_are_the_archives_one_folder_below_pack() {
+    let game = std::env::temp_dir().join(format!("rage-rpf9-packs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&game);
+    for file in ["pack/b/b.rpf", "pack/a/a_data.RPF", "pack/a/notes.txt", "pack/top.rpf", "pack/a/deep/c.rpf"] {
+        let path = game.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"").unwrap();
+    }
+    let executable = game.join("game_scarlett_master.exe");
+    assert_eq!(pack_archives(&executable), [game.join("pack/a/a_data.RPF"), game.join("pack/b/b.rpf")]);
+    std::fs::remove_dir_all(&game).unwrap();
+    assert!(pack_archives(&executable).is_empty(), "no pack folder");
+}

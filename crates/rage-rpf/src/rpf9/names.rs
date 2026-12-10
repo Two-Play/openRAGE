@@ -292,6 +292,44 @@ pub fn tokens(data: &[u8]) -> Vec<String> {
     found
 }
 
+/// How the game's mount manifests start: the setup of a content pack
+/// (`setup2.xml`), its list of change sets (`content.xml`) and a change set
+/// (`changesets/*.meta`).
+const MANIFESTS: [&str; 3] = ["<SSetupData", "<CDataFileMgr__ContentDef", "<CDataFileMgr__ContentChangeSetDef"];
+/// The elements of a manifest that hold the path of a file.
+const MANIFEST_PATHS: [&str; 3] = ["filename", "loadPath", "datFile"];
+
+/// The paths of the files a mount manifest lists; none for other data.
+/// A macro in front (`$(root)/`, `$(target)/`, `$(common)/`) is dropped, a
+/// mount (`platform:/`) is kept. Like all texts, a path is a candidate: it
+/// names an entry only when it has the entry's hashes.
+pub fn manifest_paths(data: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(data);
+    if !MANIFESTS.iter().any(|root| text.contains(root)) {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for element in MANIFEST_PATHS {
+        let (open, close) = (format!("<{element}>"), format!("</{element}>"));
+        let mut rest = &*text;
+        while let Some((_, after)) = rest.split_once(&open) {
+            let Some((value, after)) = after.split_once(&close) else { break };
+            let path = value.trim().replace('\\', "/");
+            let path = match path.strip_prefix("$(").and_then(|macro_on| macro_on.split_once(")/")) {
+                Some((name, below)) if !name.contains('/') => below.to_owned(),
+                _ => path,
+            };
+            if !path.is_empty() && !path.contains(['<', '$']) {
+                found.push(path);
+            }
+            rest = after;
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    found
+}
+
 /// Candidate path hashes and the recognized static extension type, if any.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PathHashes {
