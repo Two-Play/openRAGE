@@ -47,7 +47,12 @@ fn base_texture_by_parameter() {
     assert_eq!(part.base_texture(), Some("pcj_detail"));
     // The camouflage of worn paint is its colour, not the worn mask.
     let camo = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_worn_diff"), (param::CAMOUFLAGE, "tank_camo")]);
+    let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
     assert_eq!(camo.base_texture(), Some("tank_camo"));
+    // Other paint: panel lines there, the placeholder in DiffuseSampler, no colour texture.
+    let panels = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_smallspecmap"), (param::CAMOUFLAGE, "volatol_panels")]);
+    let panels = Shader { name_hash: rage_core::hash::joaat("vehicle_paint8"), ..panels };
+    assert_eq!(panels.base_texture(), None);
     // Without DiffuseTex, a texture bound only to DiffuseTex2 is skipped.
     let livery_only = s(&[(param::DIFFUSE_TEX2, "airbus_sign_1"), (0, "airbus_body")]);
     assert_eq!(livery_only.base_texture(), Some("airbus_body"));

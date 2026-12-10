@@ -242,22 +242,17 @@ fn vehicle_dictionaries_are_found_in_vehicle_archives() {
 }
 
 #[test]
-fn vehicles_take_the_dictionaries_of_their_txd_and_its_parents() {
+fn txd_relationships_are_read_and_older_models_kept() {
     let xml = r#"<CVehicleModelInfo__InitDataList><txdRelationships>
         <Item><parent>vehicles_biker_shared</parent><child>Reever</child></Item>
         <Item><parent>vehshare</parent><child>vehicles_biker_shared</child></Item>
     </txdRelationships></CVehicleModelInfo__InitDataList>"#;
     let parents = vehicles::parse_txd_parents(xml);
     assert_eq!(parents.get("reever").map(String::as_str), Some("vehicles_biker_shared"));
+    assert_eq!(parents.get("vehicles_biker_shared").map(String::as_str), Some("vehshare"));
     let mut f = found();
-    f.txd_parents = parents;
-    f.txd_parents.insert("testcar".into(), "reever".into());
-    for name in ["testcar", "reever", "vehicles_biker_shared", "vehshare"] {
-        f.dictionaries.insert(name.into(), format!("v.rpf/{name}.ytd"));
-    }
     f.models.get_mut("testcar").unwrap().insert(0, "old.rpf/testcar.yft".into());
     let v = &f.vehicles()[0];
-    assert_eq!(v.dictionaries, ["v.rpf/testcar.ytd", "v.rpf/reever.ytd", "v.rpf/vehicles_biker_shared.ytd"]);
     assert_eq!(v.model_path.as_deref(), Some("x64e.rpf/levels/gta5/vehicles.rpf/testcar.yft"));
     assert_eq!(v.older_models, ["old.rpf/testcar.yft"]);
 }

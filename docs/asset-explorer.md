@@ -85,9 +85,11 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
 - Texturen erbt ein Fahrzeug über seinen `txdName` und die `txdRelationships` aus
   vehicles.meta (z. B. Reever → `vehicles_biker_shared`). Ist die Livery-Ebene leer
   (`blank`) oder fehlt ihr Bild, kommt die erste Livery aus den Mod-Teilen (`…_livery1`).
+  Beides macht der gemeinsame Modell-Lader (`models::livery`), also auch der Viewer und
+  die CLI; der Index entsteht mit dem der Mod-Teile (`vehicle_mods`).
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
-- Offen: Schatten auf dem Boden; Modelle, deren Teile verstreut erscheinen (Volatol).
+- Offen: Schatten auf dem Boden.
   auf dem Boden.
 
 ## 4. Reihenfolge

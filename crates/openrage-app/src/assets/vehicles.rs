@@ -31,9 +31,6 @@ pub struct Vehicle {
     /// Models of the same name read before it, the latest first (a patch
     /// may put an empty placeholder over the real model).
     pub older_models: Vec<String>,
-    /// Virtual paths of the texture dictionaries it takes textures from: its
-    /// `txdName` and their parents (`txdRelationships`), nearest first.
-    pub dictionaries: Vec<String>,
     /// Virtual path of the `vehicles.meta` that defines it.
     pub meta_path: String,
     /// The simple fields of its `vehicles.meta` entry, in file order.
@@ -148,7 +145,6 @@ pub fn vehicle(fields: Fields, meta_path: &str, found: &Found) -> Vehicle {
             .get(&name.to_ascii_lowercase())
             .map(|m| m.iter().rev().skip(1).cloned().collect())
             .unwrap_or_default(),
-        dictionaries: dictionaries(value(&fields, "txdName").unwrap_or(&name), found),
         handling: found.handling.get(&handling_id.to_ascii_uppercase()).cloned().unwrap_or_default(),
         paint: found
             .variations
@@ -161,25 +157,6 @@ pub fn vehicle(fields: Fields, meta_path: &str, found: &Found) -> Vehicle {
     }
 }
 
-/// The dictionaries of `txd` and its parents, nearest first; `vehshare`,
-/// which every vehicle model loads anyway, is left out.
-fn dictionaries(txd: &str, found: &Found) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut name = txd.to_ascii_lowercase();
-    for _ in 0..8 {
-        if name != "vehshare"
-            && let Some(path) = found.dictionaries.get(&name)
-        {
-            out.push(path.clone());
-        }
-        match found.txd_parents.get(&name) {
-            Some(parent) => name = parent.clone(),
-            None => break,
-        }
-    }
-    out
-}
-
 /// What the archives hold for the vehicle list.
 #[derive(Default)]
 pub struct Found {
@@ -189,10 +166,6 @@ pub struct Found {
     pub handling: HashMap<String, Fields>,
     /// Model name (lower case) → virtual paths of its `.yft`, in reading order.
     pub models: HashMap<String, Vec<String>>,
-    /// Texture dictionaries of vehicles: name (lower case) → virtual path.
-    pub dictionaries: HashMap<String, String>,
-    /// Texture dictionary → the one it inherits from (`txdRelationships`).
-    pub txd_parents: HashMap<String, String>,
     /// Text label hash → text.
     pub texts: HashMap<u32, String>,
     /// The paint colours (`carcols.ymt`).
@@ -208,8 +181,6 @@ impl Found {
         for (name, paths) in other.models {
             self.models.entry(name).or_default().extend(paths);
         }
-        self.dictionaries.extend(other.dictionaries);
-        self.txd_parents.extend(other.txd_parents);
         self.texts.extend(other.texts);
         self.variations.extend(other.variations);
         if !other.palette.is_empty() {
@@ -293,10 +264,7 @@ fn meta_file(name: &str) -> Option<MetaFile> {
 
 fn read_meta(found: &mut Found, file: MetaFile, path: &str, xml: &str) {
     match file {
-        MetaFile::Vehicles => {
-            found.metas.push((path.to_owned(), parse_vehicles_meta(xml)));
-            found.txd_parents.extend(parse_txd_parents(xml));
-        }
+        MetaFile::Vehicles => found.metas.push((path.to_owned(), parse_vehicles_meta(xml))),
         MetaFile::Handling => found.handling.extend(parse_handling_meta(xml)),
         MetaFile::Colours => {
             let palette = paint::parse_palette(xml);
@@ -313,8 +281,6 @@ fn scan_entry(a: &Rpf7, id: EntryId, path: &str, found: &mut Found) {
     let name = a.entry(id).name.to_ascii_lowercase();
     if let Some(model) = model_name(path) {
         found.models.entry(model).or_default().push(path.to_owned());
-    } else if let Some(stem) = vehicle_dictionary(path) {
-        found.dictionaries.insert(stem, path.to_owned());
     } else if let Some(file) = meta_file(&name) {
         if let Ok(xml) = a.read(id).map_err(anyhow::Error::from).and_then(|d| crate::metadata::from_bytes(&d)) {
             read_meta(found, file, path, &xml.text);

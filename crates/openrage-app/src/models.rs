@@ -19,6 +19,7 @@ mod bones;
 mod collision;
 mod kept;
 mod lean;
+mod livery;
 mod parts;
 
 pub use collision::{load_collision, load_lod};
@@ -976,7 +977,9 @@ fn load_gta5(
     let dir = rpf.entry(id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
     add_neighbor_textures(&file, dir, &mut external);
     if lower.ends_with(".yft") {
-        add_shared_textures(game_dir, keys, &file, &drawables, &mut external);
+        add_shared_textures(game_dir, keys.clone(), &file, &drawables, &mut external);
+        livery::add_inherited_textures(game_dir, keys, &stem, &mut external);
+        livery::put_first_livery(&mut drawables, &mut external);
     }
     // Peds keep their skeleton in a fragment next to the drawable dictionary.
     let skeleton = drawables.iter().find_map(|(_, d)| d.skeleton.clone()).or_else(|| {
