@@ -6,7 +6,7 @@
 
 import { Button, CheckBox, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
+import { AccentButton, ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
 import { PackageDetails, PackageDetailsForm } from "package_details.slint";
 
 // A row of the list of changes: a top-level file with its changes, or one change.
@@ -403,15 +403,13 @@ export component OivCreateWindow inherits Window {
                 enabled: root.view.can-back && !root.view.running;
                 clicked => { root.action("back", 0); }
             }
-            if root.view.step != 3: Button {
+            if root.view.step != 3: AccentButton {
                 text: @tr("Next");
-                primary: true;
                 enabled: root.view.can-next;
                 clicked => { root.action("next", 0); }
             }
-            if root.view.step == 3: Button {
+            if root.view.step == 3: AccentButton {
                 text: @tr("Save package…");
-                primary: true;
                 enabled: root.view.can-next && !root.view.running;
                 clicked => { root.action("save", 0); }
             }

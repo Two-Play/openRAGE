@@ -3,7 +3,7 @@
 
 import { Button, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText, Dialog, UnlockDialog } from "../widgets.slint";
+import { AccentButton, CopyText, Dialog, UnlockDialog } from "../widgets.slint";
 
 export struct HistoryRow {
     when: string,
@@ -204,11 +204,9 @@ export component HistoryWindow inherits Window {
                     enabled: root.group != "" && root.edit-mode && !root.busy;
                     clicked => { root.uninstall(root.group); }
                 }
-                Button {
+                AccentButton {
                     text: @tr("Undo newest");
                     icon: @image-url("../icons/undo.svg");
-                    colorize-icon: true;
-                    primary: true;
                     enabled: root.rows.length > 0 && root.edit-mode && !root.busy;
                     clicked => { root.undo(); }
                 }
@@ -238,9 +236,8 @@ export component HistoryWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.confirm-restore = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Restore");
-                primary: true;
                 clicked => {
                     root.confirm-restore = false;
                     root.restore-originals();

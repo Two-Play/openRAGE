@@ -56,3 +56,12 @@ fn tags_are_not_repeated() {
     v.kind = "heli".into();
     assert_eq!(tags(&v), ["plane", "heli"]);
 }
+
+#[test]
+fn dlcs_are_counted_base_game_first() {
+    let mut list = [vehicle("a", "", "suv"), vehicle("b", "", "suv"), vehicle("c", "", "suv")];
+    list[0].meta_path = "update/x64/dlcpacks/mpbiker/dlc.rpf/vehicles.meta".into();
+    list[1].meta_path = "common.rpf/data/levels/gta5/vehicles.meta".into();
+    list[2].meta_path = "update/x64/dlcpacks/mpBeach/dlc.rpf/vehicles.meta".into();
+    assert_eq!(dlc_counts(&list), vec![(None, 1), (Some("mpBeach".to_owned()), 1), (Some("mpbiker".to_owned()), 1)]);
+}

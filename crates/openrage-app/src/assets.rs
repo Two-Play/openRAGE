@@ -10,6 +10,15 @@ pub mod vehicles;
 #[cfg(test)]
 mod tests;
 
+/// The DLC pack a file of the game belongs to: the folder name after `dlcpacks/`
+/// (`mpchristmas2017`), or `None` for the base game and its updates.
+pub fn dlc_pack(path: &str) -> Option<&str> {
+    let lower = path.to_ascii_lowercase();
+    let start = lower.find("dlcpacks/")? + "dlcpacks/".len();
+    let len = path[start..].find('/').unwrap_or(path.len() - start);
+    Some(&path[start..start + len]).filter(|name| !name.is_empty())
+}
+
 /// The kinds of asset the explorer lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Category {

@@ -4,7 +4,7 @@
 
 import { ListView, ScrollView, Button } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Arrow, CopyText, IconButton, Spinner } from "../widgets.slint";
+import { AccentButton, Arrow, CopyText, IconButton, Spinner } from "../widgets.slint";
 
 export struct AssetCard {
     name: string,
@@ -308,6 +308,108 @@ component SearchPill inherits Rectangle {
     }
 }
 
+// The DLC filter: a pill that opens a list of the DLC packs with their counts.
+component DlcPicker inherits Rectangle {
+    // Empty label: the base game.
+    in property <[AssetChip]> dlcs;
+    in property <int> total;
+    // 0 = all, else index + 1 into `dlcs`.
+    in property <int> selected;
+    callback chosen(int);
+    pure function name(label: string) -> string {
+        label == "" ? @tr("Base game") : label
+    }
+    property <string> current: root.selected <= 0 ? @tr("All DLCs") : root.name(root.dlcs[root.selected - 1].label);
+    height: 36px;
+    width: row.preferred-width;
+    border-radius: self.height / 2;
+    background: ta.has-hover ? Theme.pill-hover : Theme.pill;
+    border-width: 1px;
+    border-color: root.selected > 0 ? Theme.accent : transparent;
+    accessible-role: combobox;
+    accessible-label: @tr("DLC pack");
+    accessible-value: root.current;
+    accessible-action-default => { popup.show(); }
+    ta := TouchArea {
+        clicked => { popup.show(); }
+    }
+    row := HorizontalLayout {
+        padding-left: Theme.space-m + 2px;
+        padding-right: Theme.space-m + 2px;
+        spacing: Theme.space-s;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("../icons/package.svg");
+            colorize: root.selected > 0 ? Theme.accent : Theme.text-faint;
+            image-rendering: smooth;
+        }
+        Text {
+            text: root.current;
+            vertical-alignment: center;
+            overflow: elide;
+            max-width: 180px;
+        }
+        Arrow {
+            y: (parent.height - self.height) / 2;
+            direction: 1;
+            colour: Theme.text-muted;
+        }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + Theme.space-xs;
+        width: max(root.width, 260px);
+        height: min(420px, (root.dlcs.length + 1) * 32px + 2 * Theme.space-s);
+        Rectangle {
+            border-radius: Theme.radius-l;
+            background: Theme.dark ? #2a2a2a : #ffffff;
+            border-width: 1px;
+            border-color: Theme.card-outline;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.shadow;
+            ScrollView {
+                VerticalLayout {
+                    padding: Theme.space-s;
+                    for i in root.dlcs.length + 1: Rectangle {
+                        height: 32px;
+                        border-radius: Theme.radius-m;
+                        background: i == root.selected ? Theme.accent-subtle : item.has-hover ? Theme.hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                        accessible-item-selected: i == root.selected;
+                        accessible-action-default => { root.chosen(i); }
+                        item := TouchArea {
+                            clicked => { root.chosen(i); }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-m;
+                            padding-right: Theme.space-m;
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                                vertical-alignment: center;
+                                overflow: elide;
+                                font-weight: i == root.selected ? 600 : 400;
+                                color: i == root.selected ? Theme.accent : Theme.text;
+                            }
+                            Text {
+                                text: i == 0 ? root.total : root.dlcs[i - 1].count;
+                                vertical-alignment: center;
+                                font-size: Theme.font-small;
+                                color: Theme.text-faint;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component AssetExplorer inherits Rectangle {
     in property <string> title;
     in property <image> placeholder;
@@ -316,6 +418,9 @@ export component AssetExplorer inherits Rectangle {
     in property <int> total;
     in property <[AssetChip]> chips;
     in property <int> chip-selected;
+    // DLC packs (empty label: the base game) and the one chosen, 0 = all.
+    in property <[AssetChip]> dlcs;
+    in property <int> dlc-selected;
     in-out property <string> search;
     // Shown instead of the grid while reading, or when there is nothing.
     in property <string> status;
@@ -337,6 +442,7 @@ export component AssetExplorer inherits Rectangle {
     in property <int> pictures-done;
     in property <int> pictures-total;
     callback chip-chosen(int);
+    callback dlc-chosen(int);
     callback search-edited(string);
     callback card-chosen(int);
     callback detail-closed();
@@ -419,6 +525,15 @@ export component AssetExplorer inherits Rectangle {
                         icon: @image-url("../icons/stop.svg");
                         label: @tr("Stop");
                         clicked => { root.stop-pictures(); }
+                    }
+                }
+                if root.dlcs.length > 1: VerticalLayout {
+                    alignment: center;
+                    DlcPicker {
+                        dlcs: root.dlcs;
+                        total: root.total;
+                        selected: root.dlc-selected;
+                        chosen(i) => { root.dlc-chosen(i); }
                     }
                 }
                 VerticalLayout {
@@ -593,7 +708,7 @@ export component AssetExplorer inherits Rectangle {
                     HorizontalLayout {
                         spacing: Theme.space-s;
                         alignment: start;
-                        Button {
+                        AccentButton {
                             text: @tr("Show in File Explorer");
                             clicked => { root.show-in-files(); }
                         }

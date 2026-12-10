@@ -139,6 +139,91 @@ export component Spinner inherits Rectangle {
     }
 }
 
+// A button in the accent color chosen in View → Accent color (the standard widget's primary
+// button takes the style's own blue). Clicked with the mouse, or with Space / Enter when focused.
+export component AccentButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    // Plain (not coloured) while false, e.g. for the unchosen one of a pair.
+    in property <bool> primary: true;
+    // `checkable` buttons toggle `checked` on a click (before `clicked`), like the standard button,
+    // and are coloured only while checked.
+    in property <bool> checkable;
+    in-out property <bool> checked;
+    callback clicked();
+    property <bool> lit: root.primary && (!root.checkable || root.checked);
+    property <color> face: Theme.accent;
+    min-width: row.preferred-width;
+    min-height: 32px;
+    border-radius: Theme.radius-m;
+    background: !root.enabled ? Theme.pill
+        : !root.lit ? (ta.has-hover ? Theme.pill-hover : Theme.pill)
+        : ta.pressed ? root.face.darker(0.12)
+        : ta.has-hover ? root.face.brighter(0.08) : root.face;
+    animate background { duration: 100ms; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.activate(); }
+    function activate() {
+        if (root.checkable) {
+            root.checked = !root.checked;
+        }
+        root.clicked();
+    }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) {
+                root.activate();
+                return accept;
+            }
+            reject
+        }
+    }
+    // Focus ring around the button.
+    if fs.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-m + 3px;
+        border-width: 2px;
+        border-color: Theme.accent.with-alpha(0.55);
+    }
+    property <color> ink: !root.enabled ? Theme.text-faint : root.lit ? Theme.selection-text : Theme.text;
+    row := HorizontalLayout {
+        padding-left: Theme.space-l;
+        padding-right: Theme.space-l;
+        spacing: Theme.space-s;
+        alignment: center;
+        if root.icon.width > 0: Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: root.icon;
+            colorize: root.ink;
+            image-rendering: smooth;
+        }
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            font-weight: 600;
+            color: root.ink;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            fs.focus();
+            root.activate();
+        }
+    }
+}
+
 // Flat icon button for the toolbar.
 export component IconButton inherits Rectangle {
     in property <image> icon;

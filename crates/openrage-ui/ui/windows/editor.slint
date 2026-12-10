@@ -3,7 +3,7 @@
 
 import { Button, ComboBox, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog } from "../widgets.slint";
+import { AccentButton, CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog } from "../widgets.slint";
 
 // Text editor window: read-only until edit mode is unlocked in the main window;
 // saving writes into the mods folder like every other change.
@@ -120,11 +120,9 @@ export component EditorWindow inherits Window {
                         enabled: !root.saving;
                         clicked => { root.reload(); }
                     }
-                    Button {
+                    AccentButton {
                         text: @tr("Save (Ctrl+S)");
                         icon: @image-url("../icons/import.svg");
-                        colorize-icon: true;
-                        primary: true;
                         enabled: root.can-save;
                         clicked => { root.save(); }
                     }
@@ -299,9 +297,8 @@ export component EditorWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.confirm-close = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Save");
-                primary: true;
                 enabled: root.editable && root.locked-reason == "";
                 clicked => {
                     root.confirm-close = false;

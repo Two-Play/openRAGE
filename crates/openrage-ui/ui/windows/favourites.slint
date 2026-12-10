@@ -4,7 +4,7 @@
 import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { FavouriteNode, FavouriteRow } from "../types.slint";
-import { Arrow } from "../widgets.slint";
+import { AccentButton, Arrow } from "../widgets.slint";
 
 // The favourites of the open game, in a window of their own: open, rename, group, move and remove them.
 export component FavouritesWindow inherits Window {
@@ -204,9 +204,8 @@ export component FavouritesWindow inherits Window {
                     root.folder-picked = "";
                 }
             }
-            Button {
+            AccentButton {
                 text: @tr("Remove all");
-                primary: true;
                 clicked => {
                     root.folder-remove(root.folder-picked, false);
                     root.confirm-remove = false;
@@ -216,9 +215,8 @@ export component FavouritesWindow inherits Window {
         }
         HorizontalLayout {
             spacing: Theme.space-s;
-            Button {
+            AccentButton {
                 text: @tr("Open");
-                primary: true;
                 enabled: root.favourite-picked >= 0;
                 clicked => {
                     root.close-window();

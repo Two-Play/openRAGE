@@ -4,7 +4,7 @@
 import { Button, CheckBox, ComboBox, ScrollView, ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { PartRow } from "../types.slint";
-import { CopyText, IconButton, Spinner } from "../widgets.slint";
+import { AccentButton, CopyText, IconButton, Spinner } from "../widgets.slint";
 
 // A part of a map that is loaded only when switched on.
 export struct ViewExtra {
@@ -191,7 +191,7 @@ export component SceneWindow inherits Window {
                     text: root.cut-camera ? @tr("Free camera") : @tr("Cutscene camera");
                     clicked => { root.toggle-camera(); }
                 }
-                if root.can-fly: Button {
+                if root.can-fly: AccentButton {
                     text: @tr("Fly (F)");
                     checkable: true;
                     checked: root.fly-mode;
@@ -201,7 +201,7 @@ export component SceneWindow inherits Window {
                         scope.focus();
                     }
                 }
-                if root.can-fly: Button {
+                if root.can-fly: AccentButton {
                     text: @tr("View");
                     checkable: true;
                     checked: root.show-panel;

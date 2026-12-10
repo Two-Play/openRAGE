@@ -137,6 +137,10 @@ msgstr ""
 msgid "All"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/assets.slint:322 crates/openrage-ui/ui/windows/assets.slint:381 crates/openrage-ui/ui/windows/assets.slint:393
+msgid "All DLCs"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:1635
 msgid "All mod changes"
 msgstr ""
@@ -235,6 +239,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:3949
 msgid "Back · forward"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint:320
+msgid "Base game"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/settings.slint:644
@@ -499,6 +507,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/scene.slint:191
 msgid "Cutscene camera"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/assets.slint:330
+msgid "DLC pack"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/modhub.slint:107

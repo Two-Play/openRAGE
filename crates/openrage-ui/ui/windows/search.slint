@@ -3,7 +3,7 @@
 
 import { Button, LineEdit, ComboBox, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { FormatIcon } from "../widgets.slint";
+import { AccentButton, FormatIcon } from "../widgets.slint";
 
 // A hit of the search window.
 export struct SearchHit {
@@ -109,18 +109,15 @@ export component SearchWindow inherits Window {
                             accepted(text) => { root.search(text); }
                             init => { self.focus(); }
                         }
-                        Button {
+                        AccentButton {
                             text: root.busy ? @tr("Searching…") : @tr("Search");
                             icon: @image-url("../icons/search.svg");
-                            colorize-icon: true;
-                            primary: true;
                             enabled: !root.busy && (root.query != "" || root.filter-count > 0);
                             clicked => { root.search(root.query); }
                         }
-                        Button {
+                        AccentButton {
                             text: root.filter-count > 0 ? @tr("Filters ({})", root.filter-count) : @tr("Filters");
                             icon: root.show-filters ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                            colorize-icon: true;
                             checkable: true;
                             checked <=> root.show-filters;
                             accessible-label: @tr("Advanced search filters");

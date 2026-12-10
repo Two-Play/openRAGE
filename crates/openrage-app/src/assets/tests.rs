@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::paint::{Kinds, Paint, colour_for, parse_palette, parse_variations, pick};
 use super::thumbs::{fit, opaque_bounds, relative_path};
 use super::vehicles::{Found, model_name, parse_handling_meta, parse_vehicles_meta, stats, title};
-use super::{Category, enum_label, vehicles};
+use super::{Category, dlc_pack, enum_label, vehicles};
 
 const VEHICLES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <CVehicleModelInfo__InitDataList>
@@ -255,4 +255,16 @@ fn txd_relationships_are_read_and_older_models_kept() {
     let v = &f.vehicles()[0];
     assert_eq!(v.model_path.as_deref(), Some("x64e.rpf/levels/gta5/vehicles.rpf/testcar.yft"));
     assert_eq!(v.older_models, ["old.rpf/testcar.yft"]);
+}
+
+#[test]
+fn the_dlc_pack_is_the_folder_after_dlcpacks() {
+    assert_eq!(
+        dlc_pack("update/x64/dlcpacks/mpchristmas2017/dlc.rpf/common/data/levels/gta5/vehicles.meta"),
+        Some("mpchristmas2017")
+    );
+    assert_eq!(dlc_pack("x64/DLCPacks/mpBiker/dlc.rpf/vehicles.meta"), Some("mpBiker"));
+    assert_eq!(dlc_pack("common.rpf/data/levels/gta5/vehicles.meta"), None);
+    assert_eq!(dlc_pack("update/update.rpf/common/data/levels/gta5/vehicles.meta"), None);
+    assert_eq!(dlc_pack("x64/dlcpacks/"), None);
 }

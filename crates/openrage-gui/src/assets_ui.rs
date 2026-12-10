@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::Context as _;
 use openrage_app::assets::paint::{self, Kinds};
 use openrage_app::assets::vehicles::{self, Vehicle};
-use openrage_app::assets::{Category, thumbs};
+use openrage_app::assets::{Category, dlc_pack, thumbs};
 use rayon::prelude::*;
 use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
@@ -48,6 +48,10 @@ struct State {
     classes: Vec<(String, usize)>,
     /// 0 = all, else index + 1 into `classes`.
     chip: usize,
+    /// The DLC packs with their counts, the base game (`None`) first.
+    dlcs: Vec<(Option<String>, usize)>,
+    /// 0 = all, else index + 1 into `dlcs`.
+    dlc: usize,
     search: String,
     /// Indices into `list` of the cards shown.
     shown: Rc<Vec<usize>>,
@@ -78,6 +82,8 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     ui.on_section_chosen(move |s| with_ui(&w, |ui| section_chosen(ui, s)));
     let w = ui.as_weak();
     ui.on_asset_chip_chosen(move |i| with_ui(&w, |ui| chip_chosen(ui, i)));
+    let w = ui.as_weak();
+    ui.on_asset_dlc_chosen(move |i| with_ui(&w, |ui| dlc_chosen(ui, i)));
     let w = ui.as_weak();
     ui.on_asset_search_edited(move |t| with_ui(&w, |ui| search_edited(ui, &t)));
     let w = ui.as_weak();
@@ -142,15 +148,19 @@ fn catalogue_read(ui: &AppWindow, dir: PathBuf, list: Vec<Vehicle>) {
         return;
     }
     let classes = class_counts(&list);
+    let dlcs = dlc_counts(&list);
     with_state(|s| {
         s.reading = false;
         s.game = Some(dir);
         s.list = Arc::new(list);
         s.classes = classes;
         s.chip = 0;
+        s.dlcs = dlcs;
+        s.dlc = 0;
         s.selected = None;
     });
     show_chips(ui);
+    show_dlcs(ui);
     apply_filter(ui);
 }
 
@@ -174,6 +184,36 @@ fn show_chips(ui: &AppWindow) {
     });
     ui.set_asset_chips(ModelRc::new(VecModel::from(chips)));
     ui.set_asset_chip(with_state(|s| s.chip as i32));
+}
+
+/// The DLC packs that define the vehicles of `list` and how many each defines:
+/// the base game first, then the packs by name.
+pub(crate) fn dlc_counts(list: &[Vehicle]) -> Vec<(Option<String>, usize)> {
+    let mut counts: HashMap<Option<&str>, usize> = HashMap::new();
+    for v in list {
+        *counts.entry(dlc_pack(&v.meta_path)).or_default() += 1;
+    }
+    let mut out: Vec<(Option<String>, usize)> = counts.into_iter().map(|(d, n)| (d.map(str::to_owned), n)).collect();
+    out.sort_by(|a, b| a.0.as_deref().map(str::to_lowercase).cmp(&b.0.as_deref().map(str::to_lowercase)));
+    out
+}
+
+/// The DLC choices: the base game gets an empty name (the page writes "Base game").
+fn show_dlcs(ui: &AppWindow) {
+    let dlcs: Vec<AssetChip> = with_state(|s| {
+        s.dlcs
+            .iter()
+            .map(|(d, n)| AssetChip { label: d.clone().unwrap_or_default().into(), count: *n as i32 })
+            .collect()
+    });
+    ui.set_asset_dlcs(ModelRc::new(VecModel::from(dlcs)));
+    ui.set_asset_dlc(with_state(|s| s.dlc as i32));
+}
+
+fn dlc_chosen(ui: &AppWindow, index: i32) {
+    with_state(|s| s.dlc = usize::try_from(index).unwrap_or(0));
+    ui.set_asset_dlc(index);
+    apply_filter(ui);
 }
 
 fn chip_chosen(ui: &AppWindow, index: i32) {
@@ -205,8 +245,14 @@ pub(crate) fn matches(v: &Vehicle, search: &str) -> bool {
 fn apply_filter(ui: &AppWindow) {
     let (list, shown) = with_state(|s| {
         let class = s.chip.checked_sub(1).and_then(|i| s.classes.get(i)).map(|(c, _)| c.clone());
+        let dlc = s.dlc.checked_sub(1).and_then(|i| s.dlcs.get(i)).map(|(d, _)| d.as_deref());
         let shown: Vec<usize> = (0..s.list.len())
-            .filter(|&i| class.as_ref().is_none_or(|c| &s.list[i].class == c) && matches(&s.list[i], &s.search))
+            .filter(|&i| {
+                let v = &s.list[i];
+                class.as_ref().is_none_or(|c| &v.class == c)
+                    && dlc.is_none_or(|d| dlc_pack(&v.meta_path) == d)
+                    && matches(v, &s.search)
+            })
             .collect();
         s.shown = Rc::new(shown);
         s.selected = None;

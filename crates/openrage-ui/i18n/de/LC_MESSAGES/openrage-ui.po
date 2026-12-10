@@ -2117,6 +2117,15 @@ msgstr "Mod-Store"
 msgid "Coming soon"
 msgstr "Bald verfügbar"
 
+msgid "All DLCs"
+msgstr "Alle DLCs"
+
+msgid "Base game"
+msgstr "Hauptspiel"
+
+msgid "DLC pack"
+msgstr "DLC-Paket"
+
 msgid "ModHub"
 msgstr "ModHub"
 

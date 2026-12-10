@@ -1,8 +1,9 @@
 // ModHub: what OpenRAGE does with mods, in one place (packages, DLC packs,
 // ASI mods, the mods folder) and, later, the mod store.
 
-import { Button, CheckBox, ScrollView } from "std-widgets.slint";
+import { CheckBox, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { AccentButton } from "../widgets.slint";
 
 component HubCard inherits Rectangle {
     in property <image> icon;
@@ -72,7 +73,7 @@ component HubCard inherits Rectangle {
         }
         if root.action != "": HorizontalLayout {
             alignment: start;
-            Button {
+            AccentButton {
                 text: root.action;
                 enabled: root.enabled;
                 clicked => { root.clicked(); }

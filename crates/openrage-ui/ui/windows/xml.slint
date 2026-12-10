@@ -4,7 +4,7 @@
 import { Button, LineEdit, ListView, Palette, TabWidget } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { InfoRow } from "../types.slint";
-import { Arrow, CopyText, HeaderCell, InfoValue, Splitter } from "../widgets.slint";
+import { AccentButton, Arrow, CopyText, HeaderCell, InfoValue, Splitter } from "../widgets.slint";
 
 export struct XmlNodeRow {
     id: int,
@@ -199,11 +199,9 @@ export component XmlWindow inherits Window {
                         color: Theme.text-muted;
                     }
                 }
-                if root.is-map: Button {
+                if root.is-map: AccentButton {
                     text: @tr("Show in 3D");
                     icon: @image-url("../icons/map.svg");
-                    colorize-icon: true;
-                    primary: true;
                     clicked => { root.show-map(); }
                 }
                 Button {
@@ -691,11 +689,9 @@ export component XmlWindow inherits Window {
                             vertical-alignment: center;
                             color: Theme.text-muted;
                         }
-                        if root.is-cutscene: Button {
+                        if root.is-cutscene: AccentButton {
                             text: @tr("Play whole cutscene");
                             icon: @image-url("../icons/play.svg");
-                            colorize-icon: true;
-                            primary: true;
                             clicked => { root.play-scene(); }
                         }
                     }

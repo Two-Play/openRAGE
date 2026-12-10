@@ -3,7 +3,7 @@
 
 import { Button, CheckBox, ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText } from "../widgets.slint";
+import { AccentButton, CopyText } from "../widgets.slint";
 
 // An ASI mod of GTA V in the settings.
 export struct AsiRow {
@@ -70,9 +70,8 @@ export component AsiWindow inherits Window {
                     text: @tr("Refresh");
                     clicked => { root.refresh(); }
                 }
-                Button {
+                AccentButton {
                     text: @tr("Install ASI mod…");
-                    primary: true;
                     clicked => { root.install(); }
                 }
             }
@@ -106,9 +105,8 @@ export component AsiWindow inherits Window {
                 }
                 if root.can-fix-proton || root.proton-set: HorizontalLayout {
                     alignment: start;
-                    if root.can-fix-proton: Button {
+                    if root.can-fix-proton: AccentButton {
                         text: @tr("Let Proton load the ASI loader");
-                        primary: true;
                         clicked => { root.proton(true); }
                     }
                     if root.proton-set: Button {

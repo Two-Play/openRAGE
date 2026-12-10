@@ -2,6 +2,7 @@
 // All user-visible strings go through @tr() so the UI can be translated.
 
 import { Button, CheckBox, LineEdit, ComboBox, ScrollView, Palette, TabWidget } from "std-widgets.slint";
+import { AccentButton } from "../widgets.slint";
 import { Theme } from "../theme.slint";
 import { GameRow, PluginRow } from "../types.slint";
 
@@ -559,17 +560,17 @@ export component SettingsWindow inherits Window {
                                 HorizontalLayout {
                                     alignment: start;
                                     spacing: Theme.space-s;
-                                    Button {
+                                    AccentButton {
                                         text: @tr("File type");
                                         primary: root.group-by == 1;
                                         clicked => { root.group-by-chosen(1); }
                                     }
-                                    Button {
+                                    AccentButton {
                                         text: @tr("Category");
                                         primary: root.group-by == 2;
                                         clicked => { root.group-by-chosen(2); }
                                     }
-                                    Button {
+                                    AccentButton {
                                         text: @tr("Nothing");
                                         primary: root.group-by == 0;
                                         clicked => { root.group-by-chosen(0); }
@@ -797,9 +798,8 @@ export component SettingsWindow inherits Window {
                         HorizontalLayout {
                             alignment: start;
                             spacing: Theme.space-s;
-                            Button {
+                            AccentButton {
                                 text: @tr("Install plugin…");
-                                primary: true;
                                 clicked => { root.pick-plugin-package(); }
                             }
                             Button {
