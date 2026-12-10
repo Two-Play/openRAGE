@@ -1,10 +1,10 @@
 // The SceneWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, ComboBox, ScrollView, ListView, Palette, Slider } from "std-widgets.slint";
+import { ComboBox, ScrollView, ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { PartRow } from "../types.slint";
-import { CopyText, IconButton, Spinner } from "../widgets.slint";
+import { AccentButton, Button, CheckBox, CopyText, IconButton, Spinner } from "../widgets.slint";
 
 // A part of a map that is loaded only when switched on.
 export struct ViewExtra {
@@ -195,7 +195,7 @@ export component SceneWindow inherits Window {
                     text: root.cut-camera ? @tr("Free camera") : @tr("Cutscene camera");
                     clicked => { root.toggle-camera(); }
                 }
-                if root.can-fly: Button {
+                if root.can-fly: AccentButton {
                     text: @tr("Fly (F)");
                     checkable: true;
                     checked: root.fly-mode;
@@ -205,7 +205,7 @@ export component SceneWindow inherits Window {
                         scope.focus();
                     }
                 }
-                if root.can-fly: Button {
+                if root.can-fly: AccentButton {
                     text: @tr("View");
                     checkable: true;
                     checked: root.show-panel;
@@ -246,7 +246,7 @@ export component SceneWindow inherits Window {
                     Text {
                         horizontal-alignment: center;
                         text: root.load-text != "" ? root.load-text : @tr("Loading the cast …");
-                        color: #ffffff;
+                        color: Theme.on-overlay;
                     }
                 }
                 if root.subtitle != "": Rectangle {
@@ -254,15 +254,15 @@ export component SceneWindow inherits Window {
                     y: parent.height - self.height - 3 * Theme.space-l;
                     width: min(subtitle-text.preferred-width + 2 * Theme.space-m, parent.width - 2 * Theme.space-l);
                     height: subtitle-text.preferred-height + 2 * Theme.space-s;
-                    border-radius: 6px;
-                    background: #000000a0;
+                    border-radius: Theme.radius;
+                    background: Theme.overlay;
                     subtitle-text := Text {
                         x: Theme.space-m;
                         width: parent.width - 2 * Theme.space-m;
                         text: root.subtitle;
                         horizontal-alignment: center;
                         wrap: word-wrap;
-                        color: #ffffff;
+                        color: Theme.on-overlay;
                         font-size: Theme.font-title;
                     }
                 }
@@ -272,8 +272,8 @@ export component SceneWindow inherits Window {
                     y: parent.height - self.height - Theme.space-m;
                     width: row.preferred-width + 2 * Theme.space-s;
                     height: row.preferred-height + 2 * Theme.space-xs;
-                    border-radius: 6px;
-                    background: #000000b0;
+                    border-radius: Theme.radius;
+                    background: Theme.overlay;
                     row := HorizontalLayout {
                         padding-left: Theme.space-s;
                         padding-right: Theme.space-s;
@@ -289,7 +289,7 @@ export component SceneWindow inherits Window {
                         Text {
                             vertical-alignment: center;
                             text: root.load-text;
-                            color: #ffffff;
+                            color: Theme.on-overlay;
                             font-size: Theme.font-small;
                         }
                     }
@@ -322,7 +322,7 @@ export component SceneWindow inherits Window {
                     y: Theme.space-s;
                     width: min(beta.preferred-width + 2 * Theme.space-s, parent.width - 2 * Theme.space-m);
                     height: beta.preferred-height + 2 * Theme.space-xs;
-                    border-radius: 6px;
+                    border-radius: Theme.radius;
                     background: #c05000d0;
                     beta := Text {
                         x: Theme.space-s;
@@ -331,7 +331,7 @@ export component SceneWindow inherits Window {
                         text: @tr("Beta: the map view is not finished; parts can be missing, overlap or look wrong");
                         font-size: Theme.font-small;
                         overflow: elide;
-                        color: #ffffff;
+                        color: Theme.on-overlay;
                     }
                 }
                 if root.can-fly && !root.loading && root.load-text == "": Rectangle {
@@ -339,8 +339,8 @@ export component SceneWindow inherits Window {
                     y: parent.height - self.height - Theme.space-s;
                     width: min(hint.preferred-width + 2 * Theme.space-s, parent.width - 2 * Theme.space-m);
                     height: hint.preferred-height + 2 * Theme.space-xs;
-                    border-radius: 6px;
-                    background: #000000a0;
+                    border-radius: Theme.radius;
+                    background: Theme.overlay;
                     hint := Text {
                     x: Theme.space-s;
                     y: Theme.space-xs;
@@ -349,7 +349,7 @@ export component SceneWindow inherits Window {
                         : @tr("Drag to turn · scroll to zoom · F flies");
                     font-size: Theme.font-small;
                     overflow: elide;
-                    color: #e0e0e0;
+                    color: Theme.on-overlay.with-alpha(0.88);
                 }
                 }
             }

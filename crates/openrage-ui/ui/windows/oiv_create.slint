@@ -4,9 +4,9 @@
 // fills `OivCreateView`; this file only shows it.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, ListView, Palette } from "std-widgets.slint";
+import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
+import { AccentButton, Button, CheckBox, ChoiceCard, Spinner, StepMark, WizardPage } from "../widgets.slint";
 import { PackageDetails, PackageDetailsForm } from "package_details.slint";
 
 // A row of the list of changes: a top-level file with its changes, or one change.
@@ -228,8 +228,11 @@ export component OivCreateWindow inherits Window {
             if root.view.changes-ready && root.view.change-count > 0: Rectangle {
                 vertical-stretch: 1;
                 min-height: 120px;
-                background: Theme.surface-raised;
-                border-radius: Theme.radius;
+                background: Theme.card;
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.card-outline;
+                clip: true;
                 ListView {
                     for row in root.view.rows: HorizontalLayout {
                         padding-left: row.indented ? Theme.space-xl : Theme.space-s;
@@ -344,7 +347,7 @@ export component OivCreateWindow inherits Window {
             }
             if root.view.prepare-warnings != "": Rectangle {
                 max-height: 160px;
-                border-radius: Theme.radius;
+                border-radius: Theme.radius-m;
                 background: Theme.warning.with-alpha(0.14);
                 border-width: 1px;
                 border-color: Theme.warning.with-alpha(0.5);
@@ -403,15 +406,13 @@ export component OivCreateWindow inherits Window {
                 enabled: root.view.can-back && !root.view.running;
                 clicked => { root.action("back", 0); }
             }
-            if root.view.step != 3: Button {
+            if root.view.step != 3: AccentButton {
                 text: @tr("Next");
-                primary: true;
                 enabled: root.view.can-next;
                 clicked => { root.action("next", 0); }
             }
-            if root.view.step == 3: Button {
+            if root.view.step == 3: AccentButton {
                 text: @tr("Save package…");
-                primary: true;
                 enabled: root.view.can-next && !root.view.running;
                 clicked => { root.action("save", 0); }
             }

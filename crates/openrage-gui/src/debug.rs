@@ -3,6 +3,11 @@
 #[cfg(debug_assertions)]
 use crate::*;
 
+#[cfg(debug_assertions)]
+mod maps;
+#[cfg(debug_assertions)]
+use maps::{debug_map, debug_scene};
+
 /// Development aid (debug builds only): `OPENRAGE_SNAPSHOT=out.png` saves an
 /// image of this window after a few seconds and quits; `OPENRAGE_THEME`
 /// (`light`/`dark`), `OPENRAGE_VIEWER`, `OPENRAGE_EDIT`, `OPENRAGE_UNLOCK` and
@@ -17,6 +22,11 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
     if let Ok(model) = std::env::var("OPENRAGE_OPEN_MODEL") {
         open_model(ui, model, None);
     }
+    // `OPENRAGE_SECTION=<n>` shows that area of the navigation bar (10 = vehicles);
+    // `OPENRAGE_ASSET=<n>` opens the details of that card once it is there.
+    if let Some(section) = std::env::var("OPENRAGE_SECTION").ok().and_then(|s| s.parse().ok()) {
+        ui.invoke_section_chosen(section);
+    }
     let weak = ui.as_weak();
     // `OPENRAGE_SNAPSHOT_DELAY=<seconds>`: for folders that open slowly.
     let delay = std::env::var("OPENRAGE_SNAPSHOT_DELAY").ok().and_then(|s| s.parse().ok()).unwrap_or(5);
@@ -24,6 +34,17 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
         let Some(ui) = weak.upgrade() else { return };
         debug_viewer(&ui);
         debug_set_state(&ui);
+        if let Some(card) = std::env::var("OPENRAGE_ASSET").ok().and_then(|s| s.parse().ok()) {
+            ui.invoke_asset_card_chosen(card);
+        }
+        // `OPENRAGE_ASSET_3D` (with `OPENRAGE_ASSET`): opens that asset in the 3D view and captures it.
+        if std::env::var("OPENRAGE_ASSET_3D").is_ok() {
+            ui.invoke_asset_open_3d();
+            slint::Timer::single_shot(Duration::from_secs(20), move || {
+                save_snapshot_and_quit(viewer::newest().map(|v| v.window().take_snapshot()), &path);
+            });
+            return;
+        }
         debug_open_dialogs(&ui);
         debug_select_file(&ui);
         // `OPENRAGE_CLICK=x,y[,right]` clicks there, e.g. to capture a context menu.
@@ -40,7 +61,7 @@ fn debug_set_state(ui: &AppWindow) {
     {
         v.invoke_toggle_fly();
     }
-    // `OPENRAGE_VIEWER_OPTS=edges,points,geometry,bounds,skeleton,help` switches those on in the viewer
+    // `OPENRAGE_VIEWER_OPTS=edges,points,geometry,bounds,skeleton,help,export,export-picture` switches those on in the viewer
     // (`geometry` switches it off).
     if let Ok(opts) = std::env::var("OPENRAGE_VIEWER_OPTS")
         && let Some(v) = viewer::newest()
@@ -53,6 +74,11 @@ fn debug_set_state(ui: &AppWindow) {
                 "bounds" => v.set_bounds(true),
                 "skeleton" => v.set_skeleton(true),
                 "help" => v.set_help_visible(true),
+                "export" => v.set_export_open(true),
+                "export-picture" => {
+                    v.set_export_kind(1);
+                    v.set_export_open(true);
+                }
                 "lod" => v.invoke_lod_next(),
                 "lod3" => (0..3).for_each(|_| v.invoke_lod_next()),
                 _ => {}
@@ -194,6 +220,11 @@ pub(crate) fn debug_viewer(ui: &AppWindow) {
             v.set_outfit_index(n);
             v.invoke_outfit_selected(n);
         }
+        // `OPENRAGE_PAINT=<n>`: a vehicle's colour combination.
+        if let Some(n) = std::env::var("OPENRAGE_PAINT").ok().and_then(|n| n.parse().ok()) {
+            v.set_paint_index(n);
+            v.invoke_paint_selected(n);
+        }
         // `OPENRAGE_ANIM_SEARCH=<text or .ycd path>` fills the clip dictionary results first.
         if let Ok(text) = std::env::var("OPENRAGE_ANIM_SEARCH") {
             v.invoke_anim_search(text.into());
@@ -317,130 +348,6 @@ fn debug_cast(path: &str) -> bool {
         save_snapshot_and_quit(viewer::newest().map(|v| v.window().take_snapshot()), &path);
     });
     true
-}
-
-/// `OPENRAGE_MAP=<ymap>` (GTA IV: `.wpl` or a map `.img`): the map file's 3D scene, once its models have loaded.
-#[cfg(debug_assertions)]
-fn debug_map(ui: &AppWindow, path: &str) -> bool {
-    let Ok(map) = std::env::var("OPENRAGE_MAP") else { return false };
-    let lower = map.to_ascii_lowercase();
-    if lower.ends_with(".wpl") || lower.ends_with(".img") {
-        scene::open_map(ui, map);
-    } else if lower == "world" {
-        scene::open_map(ui, String::new()); // GTA VI's whole map
-    } else {
-        open_xml_view(ui, map);
-        if let Some(x) = xmlview::newest() {
-            x.invoke_show_map();
-        }
-    }
-    let path = path.to_owned();
-    let waiting = std::rc::Rc::new(slint::Timer::default());
-    let (started, timer) = (Instant::now(), std::rc::Rc::clone(&waiting));
-    waiting.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
-        if !scene::ready() && started.elapsed() < Duration::from_secs(600) {
-            return;
-        }
-        timer.stop();
-        debug_map_snapshot(path.clone());
-    });
-    true
-}
-
-#[cfg(debug_assertions)]
-fn debug_map_snapshot(path: String) {
-    // `OPENRAGE_FLY_TO=x,y,z,yaw,pitch`, and `OPENRAGE_FLY_WAIT=<s>` for the details to load.
-    let to: Vec<f32> = std::env::var("OPENRAGE_FLY_TO")
-        .map(|t| t.split(',').filter_map(|v| v.parse().ok()).collect())
-        .unwrap_or_default();
-    // `OPENRAGE_MORE=interiors,0,-0,…`: the rows of "Load as well" switched on (`-`: off; `interiors`:
-    // all of those) one after the other, `OPENRAGE_MORE_GAP` seconds apart.
-    let rows: Vec<String> =
-        std::env::var("OPENRAGE_MORE").map(|m| m.split(',').map(str::to_owned).collect()).unwrap_or_default();
-    let gap: u64 = std::env::var("OPENRAGE_MORE_GAP").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
-    for (n, row) in rows.iter().cloned().enumerate() {
-        slint::Timer::single_shot(Duration::from_secs(gap * n as u64), move || switch_row(&row));
-    }
-    let mut wait = 800 + gap * 1000 * rows.len().saturating_sub(1) as u64;
-    let flies = <[f32; 5]>::try_from(to).map(scene::fly_to).is_ok();
-    if flies || !rows.is_empty() {
-        wait += std::env::var("OPENRAGE_FLY_WAIT").ok().and_then(|s| s.parse().ok()).unwrap_or(20) * 1000;
-    }
-    slint::Timer::single_shot(Duration::from_millis(wait), move || {
-        // `OPENRAGE_BENCH=<pictures>`: how long they take.
-        if let Some(n) = std::env::var("OPENRAGE_BENCH").ok().and_then(|n| n.parse().ok()) {
-            scene::bench(n);
-        }
-        save_snapshot_and_quit(scene::newest().map(|w| w.window().take_snapshot()), &path);
-    });
-}
-
-/// Switches a row of "Load as well" as [`debug_map_snapshot`] reads it.
-#[cfg(debug_assertions)]
-fn switch_row(row: &str) {
-    use slint::Model;
-    let Some(win) = scene::newest() else { return };
-    let (name, on) = row.strip_prefix('-').map_or((row, true), |off| (off, false));
-    // The interiors are the rows from the one headed so.
-    let rows: Vec<crate::ViewExtra> = win.get_view_extras().iter().collect();
-    let first = rows.iter().position(|r| !r.head.is_empty()).unwrap_or(rows.len());
-    for i in 0..rows.len() {
-        if name.parse() == Ok(i) || (name == "interiors" && i >= first) {
-            win.invoke_view_extra_toggled(i as i32, on);
-        }
-    }
-}
-
-/// Takes the picture of the scene window after `delay`, then quits.
-#[cfg(debug_assertions)]
-fn scene_snapshot_after(delay: Duration, path: String) {
-    slint::Timer::single_shot(delay, move || {
-        save_snapshot_and_quit(scene::newest().map(|w| w.window().take_snapshot()), &path);
-    });
-}
-
-/// `OPENRAGE_SCENE=<cut>` (+ `OPENRAGE_SCENE_TIME`, `OPENRAGE_FREE`): the whole cutscene.
-/// `OPENRAGE_SCENE_SNAP_AT=<ms>` takes the picture that soon (while loading);
-/// `OPENRAGE_SCENE_PLAY=<s>` plays that long and quits without a picture.
-#[cfg(debug_assertions)]
-fn debug_scene(ui: &AppWindow, path: &str) -> bool {
-    let Ok(cut) = std::env::var("OPENRAGE_SCENE") else { return false };
-    if with_app(|a| a.game_dir.as_deref().is_some_and(openrage_app::gta4::is_gta4_dir)) {
-        scene::open_gta4(ui, cut);
-    } else {
-        open_xml_view(ui, cut);
-        if let Some(x) = xmlview::newest() {
-            x.invoke_play_scene();
-        }
-    }
-    if let Ok(at) = std::env::var("OPENRAGE_SCENE_SNAP_AT") {
-        scene_snapshot_after(Duration::from_millis(at.parse().unwrap_or(1000)), path.to_owned());
-        return true;
-    }
-    let path = path.to_owned();
-    let waiting = std::rc::Rc::new(slint::Timer::default());
-    let (started, timer) = (Instant::now(), std::rc::Rc::clone(&waiting));
-    waiting.start(slint::TimerMode::Repeated, Duration::from_millis(500), move || {
-        if !scene::ready() && started.elapsed() < Duration::from_secs(180) {
-            return;
-        }
-        timer.stop();
-        debug_scene_ready(&path);
-    });
-    true
-}
-
-#[cfg(debug_assertions)]
-fn debug_scene_ready(path: &str) {
-    if let Ok(secs) = std::env::var("OPENRAGE_SCENE_PLAY") {
-        slint::Timer::single_shot(Duration::from_secs(secs.parse().unwrap_or(10)), || {
-            let _ = slint::quit_event_loop();
-        });
-        return;
-    }
-    let time = std::env::var("OPENRAGE_SCENE_TIME").ok().and_then(|t| t.parse().ok()).unwrap_or(0.0);
-    scene::debug_pose(time, std::env::var("OPENRAGE_FREE").is_ok());
-    scene_snapshot_after(Duration::from_millis(800), path.to_owned());
 }
 
 /// The snapshot of whichever window is in front, after a short wait.

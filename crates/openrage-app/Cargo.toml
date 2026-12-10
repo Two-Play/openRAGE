@@ -32,6 +32,8 @@ rustls-native-certs = "0.8"
 # Unpacking a downloaded update (.tar.gz on Linux and macOS; Windows uses .zip).
 flate2.workspace = true
 tar = { version = "0.4", default-features = false }
+# "Move to trash" in the file list.
+trash.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

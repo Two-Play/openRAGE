@@ -20,6 +20,7 @@ pub(crate) fn wire_callbacks(ui: &AppWindow) {
     wire_about(ui);
     wire_setup(ui);
     crate::update_ui::wire_update(ui);
+    crate::assets_ui::wire_assets(ui);
 }
 
 /// The address bar, back/forward/up and the folder tree.
@@ -714,6 +715,10 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_archive_delete(move || with_ui(&w, archive_delete));
     let w = ui.as_weak();
+    ui.on_trash_selected(move || with_ui(&w, trash_ui::ask));
+    let w = ui.as_weak();
+    ui.on_trash_confirm(move || with_ui(&w, trash_ui::confirm));
+    let w = ui.as_weak();
     ui.on_archive_rename(move || {
         with_ui(&w, |ui| {
             let Some((vpath, name)) = selected_entry() else { return };
@@ -953,11 +958,19 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         return;
     }
     match action {
-        "open" | "play" | "view" | "edit" | "system" | "extract" | "gltf" | "openformats-import" | "png" => {
-            row_view_action(ui, row, action)
-        }
+        // The right click itself: `focus_row` above has selected the row.
+        "focus" => {}
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "gltf" | "openformats-import"
+        | "png" => row_view_action(ui, row, action),
         "swf" | "text-export" | "xml-view" | "xml" | "openformats-export" => row_export_action(ui, row, action),
-        "replace" | "rename" | "delete" | "uninstall" => row_archive_action(ui, action),
+        "replace" | "rename" | "delete" | "trash" | "uninstall" => row_archive_action(ui, action),
+        _ => row_other_action(ui, row, action),
+    }
+}
+
+/// The rest of the row actions: names, favourites, duplicating and "Extract as".
+fn row_other_action(ui: &AppWindow, row: usize, action: &str) {
+    match action {
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
         "copy-name" | "copy-path" => row_copy_action(ui, row, action),
         a if a == "favourite" || a.starts_with("favourite:") || a == "favourite-pick" => {
@@ -968,16 +981,24 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
     }
 }
 
-/// Makes `row` the selected one before an action on it. Extracting works on all rows selected
-/// together when the clicked one is among them; then the selection stays as it is.
+/// Makes `row` the selected one before an action on it. Extracting, deleting and moving to the trash work on
+/// all rows selected together when the clicked one is among them; then the selection stays as it is.
 fn focus_row(ui: &AppWindow, row: usize, action: &str) {
-    let extracting = matches!(action, "extract" | "png") || action.starts_with("extract-as:");
-    if extracting && row_is_marked(row) {
+    if on_selection(ui, action) && row_is_marked(row) {
         return;
     }
     marks::drop_marks(ui);
     if ui.get_file_selected() != row as i32 {
         select_row(ui, row);
+    }
+}
+
+/// Whether a context-menu action works on all rows selected together (removing textures works on one).
+fn on_selection(ui: &AppWindow, action: &str) -> bool {
+    match action {
+        "extract" | "png" | "trash" => true,
+        "delete" => !ui.get_texture_mode(),
+        _ => action.starts_with("extract-as:"),
     }
 }
 
@@ -1055,6 +1076,7 @@ fn row_archive_action(ui: &AppWindow, action: &str) {
         "rename" => ui.invoke_archive_rename(),
         "delete" if ui.get_texture_mode() => ui.invoke_texture_remove(),
         "delete" => ui.invoke_archive_delete(),
+        "trash" => ui.invoke_trash_selected(),
         "uninstall" => ui.invoke_uninstall_group(),
         _ => {}
     }

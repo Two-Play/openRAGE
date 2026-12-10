@@ -1,9 +1,9 @@
 // The SearchWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, LineEdit, ComboBox, ListView, Palette } from "std-widgets.slint";
+import { ComboBox, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { FormatIcon } from "../widgets.slint";
+import { AccentButton, Button, Card, FormatIcon, LineEdit, WindowFooter } from "../widgets.slint";
 
 // A hit of the search window.
 export struct SearchHit {
@@ -95,10 +95,11 @@ export component SearchWindow inherits Window {
         }
         VerticalLayout {
             Rectangle {
-                background: Theme.surface;
                 VerticalLayout {
-                    padding: Theme.space-m;
-                    spacing: Theme.space-s;
+                    padding: Theme.space-l;
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    spacing: Theme.space-m;
                     HorizontalLayout {
                         spacing: Theme.space-s;
                         field := LineEdit {
@@ -109,18 +110,15 @@ export component SearchWindow inherits Window {
                             accepted(text) => { root.search(text); }
                             init => { self.focus(); }
                         }
-                        Button {
+                        AccentButton {
                             text: root.busy ? @tr("Searching…") : @tr("Search");
                             icon: @image-url("../icons/search.svg");
-                            colorize-icon: true;
-                            primary: true;
                             enabled: !root.busy && (root.query != "" || root.filter-count > 0);
                             clicked => { root.search(root.query); }
                         }
-                        Button {
+                        AccentButton {
                             text: root.filter-count > 0 ? @tr("Filters ({})", root.filter-count) : @tr("Filters");
                             icon: root.show-filters ? @image-url("../icons/chevron-down.svg") : @image-url("../icons/chevron-right.svg");
-                            colorize-icon: true;
                             checkable: true;
                             checked <=> root.show-filters;
                             accessible-label: @tr("Advanced search filters");
@@ -219,16 +217,17 @@ export component SearchWindow inherits Window {
                     }
                 }
             }
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
-            }
-            Rectangle {
+            VerticalLayout {
                 vertical-stretch: 1;
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                padding-bottom: Theme.space-l;
+            Card {
+                clip: true;
                 list := ListView {
                     for h[i] in root.hits: Rectangle {
-                        height: 44px;
-                        background: i == root.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+                        height: 48px;
+                        background: i == root.selected ? Theme.selection : area.has-hover ? Theme.hover : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
                         area := TouchArea {
                             clicked => { root.selected = i; }
                             double-clicked => {
@@ -296,16 +295,8 @@ export component SearchWindow inherits Window {
                     }
                 }
             }
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
             }
-            Rectangle {
-                background: Theme.surface;
-                HorizontalLayout {
-                    padding: Theme.space-s;
-                    padding-left: Theme.space-m;
-                    spacing: Theme.space-s;
+            WindowFooter {
                     Text {
                         horizontal-stretch: 1;
                         vertical-alignment: center;
@@ -324,7 +315,6 @@ export component SearchWindow inherits Window {
                         enabled: root.shown != "" && root.hits.length > 0;
                         clicked => { root.show-in-main(); }
                     }
-                }
             }
         }
     }

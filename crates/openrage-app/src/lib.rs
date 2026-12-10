@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anim;
+pub mod assets;
 pub mod audio;
 pub mod audiodata;
 pub mod batch;
@@ -35,6 +36,7 @@ pub mod setup;
 pub mod suggest;
 pub mod texttable;
 pub mod textures;
+pub mod trash;
 pub mod update;
 pub mod vehicle_mods;
 pub mod world;

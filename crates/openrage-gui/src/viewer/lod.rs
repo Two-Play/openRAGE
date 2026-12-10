@@ -69,6 +69,7 @@ pub fn next(w: &slint::Weak<ViewerWindow>, state: &SharedState) {
     let st = state.borrow();
     if let Content::Model(m) = &st.content {
         refresh_lists(&win, m, &st.entries);
+        super::texture_list::show(&win, m);
     }
     let clip = st.anim.as_ref().and_then(|a| a.clip);
     drop(st);

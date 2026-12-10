@@ -111,3 +111,63 @@ fn exports_write_dds_files_into_a_folder_of_the_dictionarys_name() {
     assert!(msg.starts_with("Exported 1 texture(s)"), "{msg}");
     assert!(out.path().join("beta.png").is_file());
 }
+
+#[test]
+fn a_texture_named_on_opening_is_picked_in_any_case() {
+    let dict = dict();
+    let ui = headless();
+    open_at(&ui, "common.rpf/textures/test.ytd", Some("BETA"));
+    let (id, win, state) =
+        OPEN.with(|o| o.borrow().last().map(|(i, w, s)| (*i, w.clone_strong(), Rc::clone(s)))).expect("a window");
+    loaded(&win, id, Ok(dict));
+    assert_eq!((win.get_picked(), win.get_name().as_str()), (1, "beta"));
+    // Opening it again picks another texture in the same window; an unknown name keeps the pick.
+    open_at(&ui, "common.rpf/textures/test.ytd", Some("alpha"));
+    assert_eq!(win.get_name(), "alpha");
+    open_at(&ui, "common.rpf/textures/test.ytd", Some("gamma"));
+    assert_eq!(win.get_name(), "alpha");
+    assert_eq!(row_named(&state.borrow(), "Beta"), Some(1));
+}
+
+#[test]
+fn show_in_the_file_list_opens_the_dictionary_with_the_picked_texture_selected() {
+    let (ui, win, state) = window();
+    win.invoke_pick(1);
+    let path = list_path(&state.borrow(), win.get_picked());
+    assert_eq!(path, "common.rpf/textures/test.ytd/beta");
+    assert_eq!(list_path(&state.borrow(), -1), "common.rpf/textures/test.ytd");
+    // The file browser opens the dictionary and selects the texture (in a game folder that stays).
+    let game = game_folder();
+    install_app(Some(&game_path(&game)));
+    navigate_now(&ui, &path, true);
+    assert_eq!(ui.get_address().as_str(), "common.rpf/textures/test.ytd");
+    let selected = with_app(|a| a.selected.and_then(|i| a.listing.as_ref().map(|l| l.items[i].name.clone())));
+    assert_eq!(selected.as_deref(), Some("beta"));
+    assert!(ui.get_file_selected() >= 0);
+}
+
+fn press(win: &TextureWindow, key: slint::platform::Key) {
+    let text: slint::SharedString = key.into();
+    win.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+    win.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+}
+
+#[test]
+fn the_arrow_keys_pick_textures_as_soon_as_the_window_opens() {
+    use slint::platform::Key;
+    let (_ui, win, _state) = window();
+    win.show().unwrap();
+    assert_eq!(win.get_picked(), 0);
+    press(&win, Key::DownArrow);
+    assert_eq!(win.get_picked(), 1);
+    press(&win, Key::DownArrow);
+    assert_eq!(win.get_picked(), 1, "the last texture stays picked");
+    press(&win, Key::LeftArrow);
+    assert_eq!(win.get_picked(), 0);
+    win.set_grid(true);
+    press(&win, Key::RightArrow);
+    assert_eq!(win.get_picked(), 1);
+    press(&win, Key::UpArrow);
+    assert_eq!(win.get_picked(), 0, "up goes a line of tiles back, here to the first");
+    win.hide().unwrap();
+}

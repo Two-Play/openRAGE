@@ -193,7 +193,13 @@ pub mod param {
     /// (`carcols.ymt`), columns from dark to light.
     pub const VEH_TINT_PALETTE_TEX: u32 = 0x7b21acbf;
 
-    /// Parameters that hold the base colour.
+    /// GTA V `vehicle_paint6`'s camouflage pattern (name unknown; `tank_camo`
+    /// on the Rhino): the colour of the body, over a worn mask in
+    /// `DiffuseSampler`. Other paint shaders bind panel lines to it
+    /// (`volatol_panels`, mostly see-through): not their colour.
+    pub const CAMOUFLAGE: u32 = 0x0294_945c;
+
+    /// Parameters that hold the base colour, the first bound one wins.
     pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
     /// Parameters that never hold the base colour.
     pub const NOT_BASE: [u32; 11] = [
@@ -284,10 +290,26 @@ impl Shader {
                 || n.contains("mud")
                 || n.starts_with("detail")
         };
+        let shader = crate::shaders::name(self.name_hash);
+        let paint = shader.is_some_and(|n| n.starts_with("vehicle_paint"));
+        // Paint shaders bind the game's generic stand-ins where a model has no
+        // picture of its own (`vehicle_generic_worn_env1`, `blank`, nearly or
+        // wholly see-through): the colour then comes from the paint.
+        let stand_in = |n: &str| {
+            let n = n.to_ascii_lowercase();
+            paint && (n == "blank" || n.starts_with("vehicle_generic_"))
+        };
+        if shader.is_some_and(|n| n.starts_with("vehicle_paint6"))
+            && let Some(camouflage) = self.sampler(param::CAMOUFLAGE)
+            && !stand_in(camouflage)
+        {
+            return Some(camouflage);
+        }
         if let Some(name) = param::BASE.iter().find_map(|&h| self.sampler(h)) {
-            let vehicle = crate::shaders::name(self.name_hash).is_some_and(|n| n.starts_with("vehicle_"));
-            let placeholder = vehicle && is_detail(name);
-            return (!placeholder).then_some(name);
+            let vehicle = shader.is_some_and(|n| n.starts_with("vehicle_"));
+            // `pcj_detail`, `tank_detail`: colour pictures of the parts, not detail maps.
+            let placeholder = vehicle && is_detail(name) && !name.to_ascii_lowercase().ends_with("_detail");
+            return (!placeholder && !stand_in(name)).then_some(name);
         }
         // Bound only to parameters that are known not to be the base colour
         // (e.g. a livery in `DiffuseTex2`, which uses the second UV set).

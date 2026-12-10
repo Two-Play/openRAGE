@@ -17,8 +17,16 @@ export global Theme {
     // its text, shared by the header and the rows so they line up.
     out property <length> column-inset: 6px + space-s;
 
-    out property <length> radius: 6px;
-    out property <length> radius-s: 4px;
+    // Corners: small marks and inner parts (s), controls and rows (default), menu items (m),
+    // cards, panels and dialogs (l, xl).
+    out property <length> radius-s: 5px;
+    out property <length> radius: 8px;
+    out property <length> radius-m: 10px;
+    out property <length> radius-l: 12px;
+    out property <length> radius-xl: 16px;
+    out property <length> space-2xl: 32px;
+    // Height of buttons and one-line fields.
+    out property <length> control-height: max(32px, round(30px * text-scale / 1px) * 1px);
 
     // Text size (View → Text size, saved as `text_size`): text, list rows and
     // file icons grow with it.
@@ -33,6 +41,8 @@ export global Theme {
     out property <length> font-body: 13px * text-scale;
     out property <length> font-title: 16px * text-scale;
     out property <length> font-heading: 20px * text-scale;
+    // Page titles (ModHub, asset explorer).
+    out property <length> font-display: 26px * text-scale;
 
     // Surfaces
     out property <color> background: Palette.background;
@@ -40,10 +50,31 @@ export global Theme {
     out property <color> surface-raised: Palette.alternate-background;
     out property <color> hover: dark ? #ffffff10 : #0000000b;
     out property <color> stripe: dark ? #ffffff06 : #00000006;
-    out property <color> border: Palette.border;
+    // Hairlines and panel edges: softer than the widget style's own border (which in light mode
+    // is meant for the frame of text fields).
+    out property <color> border: dark ? #ffffff17 : #0000001f;
     // A border that is never the accent (some widget styles draw Palette.border in it).
     out property <color> border-neutral: Palette.foreground.with-alpha(dark ? 0.2 : 0.18);
     out property <color> scrim: dark ? #000000a0 : #00000066;
+    // Cards of the roomier pages: a lifted surface without a hard frame, a soft shadow,
+    // a faint outline (dark mode has no shadow to show the edge) and the filled pills.
+    out property <color> card: dark ? #ffffff0b : #ffffff;
+    out property <color> card-hover: dark ? #ffffff14 : #ffffff;
+    out property <color> card-outline: dark ? #ffffff0d : #0000000f;
+    out property <color> shadow: dark ? #00000070 : #0000001f;
+    out property <color> pill: dark ? #ffffff10 : #0000000b;
+    out property <color> pill-hover: dark ? #ffffff1c : #00000014;
+    // The chosen one of tabs or segments on a pill track.
+    out property <color> raised: dark ? #ffffff26 : #ffffff;
+    // Popups and dialogs: a surface above the window.
+    out property <color> popup: dark ? #2a2a2a : #ffffff;
+    // Text and panels drawn over a picture or a 3D view (the same in both modes).
+    out property <color> overlay: #000000a0;
+    out property <color> on-overlay: #ffffff;
+    // The stage behind a preview picture: a soft spot of light in the middle.
+    out property <brush> stage: dark
+        ? @radial-gradient(circle, #ffffff1a 0%, #ffffff08 70%, #ffffff04 100%)
+        : @radial-gradient(circle, #ffffff 0%, #f1f2f5 70%, #e8eaee 100%);
 
     // Text
     out property <color> text: Palette.foreground;

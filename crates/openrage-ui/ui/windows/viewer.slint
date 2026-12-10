@@ -1,10 +1,11 @@
 // The ViewerWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ListView, Palette, Slider, TabWidget } from "std-widgets.slint";
+import { ComboBox, ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
-import { AxisGizmo, FormatIcon, InfoValue, ModelControls } from "../widgets.slint";
+import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, Dialog, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, PillTabs } from "../widgets.slint";
+import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
 
 // A line of the viewer's help page: a heading, or keys and what they do.
 export struct HelpRow {
@@ -19,6 +20,207 @@ export struct MaterialRow {
     color: color,
     paint: bool,
     textured: bool,
+}
+
+// One of a vehicle's colour combinations (carvariations).
+export struct PaintChoice {
+    primary: color,
+    secondary: color,
+    wheels: color,
+    standard: bool,
+}
+
+// The colours of a combination side by side.
+component PaintSwatches inherits HorizontalLayout {
+    in property <PaintChoice> paint;
+    spacing: 2px;
+    for c in [root.paint.primary, root.paint.secondary, root.paint.wheels]: Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: c;
+    }
+}
+
+// A card of frosted glass floating over the model: behind its tint it shows the
+// background and a blurred copy of the picture (`backdrop`, the size of the
+// stage), each where they lie under the card.
+component GlassCard inherits Rectangle {
+    in property <brush> fill;
+    in property <image> backdrop;
+    in property <length> stage-width;
+    in property <length> stage-height;
+    border-radius: Theme.radius-m;
+    // Under the glass, for the shadow; covered by it.
+    background: Theme.popup;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: Theme.shadow;
+    Rectangle {
+        border-radius: root.border-radius;
+        clip: true;
+        Rectangle {
+            x: -root.x;
+            y: -root.y;
+            width: root.stage-width;
+            height: root.stage-height;
+            background: root.fill;
+            Image {
+                x: Theme.space-l;
+                y: Theme.space-l;
+                width: parent.width - 2 * Theme.space-l;
+                height: parent.height - 2 * Theme.space-l;
+                source: root.backdrop;
+                image-fit: contain;
+                image-rendering: smooth;
+                accessible-role: none;
+            }
+        }
+        Rectangle {
+            background: Theme.popup.with-alpha(0.72);
+        }
+    }
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff1a : #0000001a;
+    }
+    @children
+}
+
+// A switch of the viewer: its name, its key, and lit while it is on.
+component ToggleRow inherits Rectangle {
+    in property <string> text;
+    in property <string> key;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    // A little room above, to start a new group.
+    in property <bool> gap-above;
+    callback clicked();
+    height: root.gap-above ? 36px : 28px;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 28px;
+        border-radius: Theme.radius;
+        background: root.on ? Theme.accent-subtle : ta.has-hover && root.enabled ? Theme.hover : transparent;
+        animate background { duration: 100ms; }
+        HorizontalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-s;
+            spacing: Theme.space-s;
+            Rectangle {
+                width: 8px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.on ? Theme.accent : transparent;
+                    border-width: root.on ? 0px : 1.5px;
+                    border-color: Theme.text-faint;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                vertical-alignment: center;
+                overflow: elide;
+                color: !root.enabled ? Theme.text-faint : root.on ? Theme.accent : Theme.text;
+                font-weight: root.on ? 600 : 400;
+            }
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: max(18px, key-text.preferred-width + 8px);
+                height: 18px;
+                border-radius: Theme.radius-s;
+                border-width: 1px;
+                border-color: Theme.border;
+                key-text := Text {
+                    text: root.key;
+                    font-size: Theme.font-small;
+                    color: Theme.text-faint;
+                }
+            }
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One choice of a segmented control.
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 30px;
+    min-width: label.preferred-width + 2 * Theme.space-m;
+    border-radius: Theme.radius;
+    background: root.on ? Theme.accent : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 100ms; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        font-weight: root.on ? 600 : 400;
+        color: root.on ? Theme.selection-text : Theme.text;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+// A round sample of a background.
+component Swatch inherits Rectangle {
+    in property <string> label;
+    in property <brush> fill;
+    in property <bool> checker;
+    in property <bool> on;
+    callback clicked();
+    width: 30px;
+    height: 30px;
+    accessible-role: button;
+    accessible-label: @tr("Background: {}", root.label);
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        border-width: 2px;
+        border-color: root.on ? Theme.accent : ta.has-hover ? Theme.text-faint : transparent;
+        Rectangle {
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: root.fill;
+            border-width: 1px;
+            border-color: Theme.border;
+            clip: true;
+            if root.checker: Image {
+                width: parent.width;
+                height: parent.height;
+                source: @image-url("../icons/checker.svg");
+                horizontal-tiling: repeat;
+                vertical-tiling: repeat;
+                accessible-role: none;
+            }
+        }
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    Tooltip {
+        text: @markdown("\{root.label}");
+    }
 }
 
 // Separate window showing a model (orbit) or an image; opened by double-click.
@@ -38,6 +240,8 @@ export component ViewerWindow inherits Window {
     in property <string> icon-name;
     in property <color> tint;
     in property <image> image;
+    // A small blurred copy of `image`, behind the cards over the model.
+    in property <image> backdrop;
     in property <bool> model-mode;
     in property <[GizmoAxis]> gizmo;
     in property <[InfoRow]> rows;
@@ -52,6 +256,15 @@ export component ViewerWindow inherits Window {
     in property <string> fly-speed;
     in property <[PartRow]> parts;
     in property <[MaterialRow]> materials;
+    // GTA V vehicles: their colour combinations and the one shown.
+    in property <[PaintChoice]> paints;
+    in-out property <int> paint-index: -1;
+    callback paint-selected(int);
+    // The textures the model uses (see model_textures.slint).
+    in property <[ModelTextureRow]> texture-rows;
+    in property <int> textures-missing;
+    callback open-texture(int);
+    callback reveal-texture(int);
     // RDR2 peds: the outfits to choose from (empty for other models).
     in property <[string]> outfits;
     in-out property <int> outfit-index;
@@ -70,6 +283,17 @@ export component ViewerWindow inherits Window {
     in-out property <int> anim-speed-index: 2;
     in-out property <bool> anim-loop: true;
     in-out property <int> panel-tab;
+    // The side panel's tabs (Details, Parts, Materials, Textures, Animation: `panel-tab` counts
+    // them all); those with nothing to show are left out.
+    property <[bool]> panel-hidden: [
+        root.rows.length == 0,
+        root.parts.length == 0,
+        root.materials.length == 0,
+        root.texture-rows.length == 0,
+        !root.has-skeleton
+    ];
+    // The tab shown: Details while the chosen one has nothing to show.
+    out property <int> shown-tab: root.panel-hidden[root.panel-tab] ? 0 : root.panel-tab;
     // Render options: the shaded model, the edges of its faces, its vertices, the collision model and the skeleton.
     in-out property <bool> geometry: true;
     in-out property <bool> edges;
@@ -77,6 +301,29 @@ export component ViewerWindow inherits Window {
     in-out property <bool> bounds;
     in-out property <bool> skeleton;
     callback options-changed();
+    // How the surfaces are shown (standard, studio, unlit, clay, normals, UV) and what is behind
+    // the model (studio, dark, light, sky, transparent); changing them calls `look-changed`.
+    in-out property <int> shading;
+    in-out property <int> background-index;
+    callback look-changed(int, int);
+    // The export dialog: a model (0, glTF) or a picture of the view (1, PNG), and its choices.
+    in-out property <bool> export-open;
+    in-out property <int> export-kind;
+    in-out property <bool> export-all-parts;
+    in-out property <bool> export-skeleton: true;
+    in-out property <bool> export-textures: true;
+    in-out property <bool> export-colours: true;
+    in-out property <bool> export-collision;
+    // The picture's size: the view's own, or 1080p, 1440p, 2160p.
+    in-out property <int> export-size;
+    in-out property <bool> export-grid;
+    callback export-run();
+    // What is behind the model; the cards show the transparent background as plain grey.
+    property <brush> stage-fill: root.background-index == 1 ? #16181c
+        : root.background-index == 2 ? @radial-gradient(circle, #ffffff 0%, #dfe2e7 100%)
+        : root.background-index == 3 ? @linear-gradient(180deg, #7fa9d6 0%, #c9dbec 55%, #eef1f4 100%)
+        : root.background-index == 4 ? transparent
+        : @radial-gradient(circle, #59606b 0%, #2a2e35 70%, #1d2025 100%);
     // The model's level of detail (0 the most detailed) and loading the next one.
     in property <int> lod-level;
     callback lod-next();
@@ -174,13 +421,20 @@ export component ViewerWindow inherits Window {
                 HorizontalLayout {
                     padding: Theme.space-s;
                     padding-left: Theme.space-l;
+                    padding-right: Theme.space-m;
                     spacing: Theme.space-s;
-                    FormatIcon {
+                    Rectangle {
                         y: (parent.height - self.height) / 2;
-                        width: 20px;
-                        height: 20px;
-                        name: root.icon-name;
-                        tint: root.tint;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: Theme.radius;
+                        background: Theme.pill;
+                        FormatIcon {
+                            width: 20px;
+                            height: 20px;
+                            name: root.icon-name;
+                            tint: root.tint;
+                        }
                     }
                     VerticalLayout {
                         horizontal-stretch: 1;
@@ -200,38 +454,61 @@ export component ViewerWindow inherits Window {
                             color: Theme.text-muted;
                         }
                     }
-                    if root.model-mode: Button {
-                        text: @tr("Grid");
-                        checkable: true;
-                        checked: root.show-grid;
-                        clicked => {
-                            root.show-grid = self.checked;
-                            root.grid-toggled(self.checked);
-                            scope.focus();
+                    if root.model-mode: HorizontalLayout {
+                        spacing: 2px;
+                        alignment: center;
+                        IconButton {
+                            icon: @image-url("../icons/view-grid.svg");
+                            label: root.show-grid ? @tr("Hide grid and axes") : @tr("Show grid and axes");
+                            active: root.show-grid;
+                            tint: root.show-grid ? Theme.accent : Theme.text;
+                            clicked => {
+                                root.show-grid = !root.show-grid;
+                                root.grid-toggled(root.show-grid);
+                                scope.focus();
+                            }
+                        }
+                        IconButton {
+                            icon: @image-url("../icons/reset-view.svg");
+                            label: @tr("Reset view");
+                            clicked => {
+                                root.reset-view();
+                                scope.focus();
+                            }
+                        }
+                        IconButton {
+                            icon: @image-url("../icons/help.svg");
+                            label: @tr("Help (F1)");
+                            active: root.help-visible;
+                            tint: root.help-visible ? Theme.accent : Theme.text;
+                            clicked => {
+                                root.help-visible = !root.help-visible;
+                                scope.focus();
+                            }
                         }
                     }
-                    if root.model-mode: Button {
-                        text: @tr("Reset view");
-                        clicked => { root.reset-view(); }
+                    if root.model-mode: Rectangle {
+                        width: 1px;
+                        height: 22px;
+                        y: (parent.height - self.height) / 2;
+                        background: Theme.border;
                     }
                     if root.model-mode: Button {
-                        text: @tr("Export glTF…");
+                        text: @tr("Export…");
                         icon: @image-url("../icons/export.svg");
-                        colorize-icon: true;
-                        clicked => { root.export-gltf(); }
+                        clicked => { root.export-open = true; }
                     }
                     if !root.model-mode: Button {
                         text: @tr("Save PNG…");
                         icon: @image-url("../icons/image.svg");
-                        colorize-icon: true;
                         clicked => { root.save-png(); }
                     }
                     Button {
                         text: @tr("Details (F2)");
+                        icon: @image-url("../icons/panel-right.svg");
                         checkable: true;
                         checked: root.show-info;
                         clicked => {
-                            self.checked = root.show-info;
                             root.show-info = !root.show-info;
                             scope.focus();
                         }
@@ -246,8 +523,16 @@ export component ViewerWindow inherits Window {
                 vertical-stretch: 1;
                 area := Rectangle {
                     horizontal-stretch: 1;
-                    background: Theme.surface-raised;
+                    background: !root.model-mode ? Theme.surface-raised : root.stage-fill;
                     clip: true;
+                    if root.model-mode && root.background-index == 4: Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: @image-url("../icons/checker.svg");
+                        horizontal-tiling: repeat;
+                        vertical-tiling: repeat;
+                        accessible-role: none;
+                    }
                     Image {
                         x: Theme.space-l;
                         y: Theme.space-l;
@@ -265,124 +550,171 @@ export component ViewerWindow inherits Window {
                         double-clicked => { root.reset-view(); }
                         pressed-down => { scope.focus(); }
                     }
-                    if root.model-mode && !root.hud-hidden: VerticalLayout {
-                        x: parent.width - self.width - Theme.space-m;
-                        y: Theme.space-m;
-                        width: 128px;
-                        height: self.preferred-height;
-                        spacing: Theme.space-xs;
-                        for o[i] in [
-                            { label: @tr("Help (F1)"), on: root.help-visible },
-                            { label: @tr("Camera (C)"), on: root.fly-mode },
-                            { label: @tr("Edges (T)"), on: root.edges },
-                            { label: @tr("Points (P)"), on: root.points },
-                            { label: @tr("Geometry (G)"), on: root.geometry },
-                            { label: @tr("Bounds (B)"), on: root.bounds },
-                            { label: @tr("Skeleton (K)"), on: root.skeleton },
-                            { label: @tr("Detail (L)"), on: root.lod-level > 0 },
-                        ]: Button {
-                            text: o.label;
-                            checkable: true;
-                            checked: o.on;
-                            enabled: i != 6 || root.has-skeleton;
-                            clicked => {
-                                self.checked = o.on;
-                                if (i == 0) {
-                                    root.help-visible = !root.help-visible;
-                                } else if (i == 1) {
-                                    root.toggle-fly();
-                                } else if (i == 2) {
-                                    root.edges = !root.edges;
-                                    root.options-changed();
-                                } else if (i == 3) {
-                                    root.points = !root.points;
-                                    root.options-changed();
-                                } else if (i == 4) {
-                                    root.geometry = !root.geometry;
-                                    root.options-changed();
-                                } else if (i == 5) {
-                                    root.bounds = !root.bounds;
-                                    root.options-changed();
-                                } else if (i == 6) {
-                                    root.skeleton = !root.skeleton;
-                                    root.options-changed();
-                                } else {
-                                    root.lod-next();
-                                }
-                                scope.focus();
-                            }
-                        }
-                    }
-                    if root.model-mode && !root.hud-hidden: Text {
+                    // Numbers about the model, top left.
+                    if root.model-mode && !root.hud-hidden && root.stats != "": GlassCard {
+                        fill: root.background-index == 4 ? #d8dadd : root.stage-fill;
+                        backdrop: root.backdrop;
+                        stage-width: area.width;
+                        stage-height: area.height;
                         x: Theme.space-m;
                         y: Theme.space-m;
-                        text: root.stats;
-                        font-size: Theme.font-small;
-                        color: Theme.text-muted;
-                    }
-                    if root.model-mode && !root.hud-hidden: VerticalLayout {
-                        x: parent.width - self.width - 96px - 2 * Theme.space-m;
-                        y: parent.height - self.height - Theme.space-m;
-                        width: 220px;
-                        height: self.preferred-height;
-                        spacing: Theme.space-xs;
-                        alignment: end;
-                        Text {
-                            text: @tr("Added textures");
+                        width: stats-text.preferred-width + 2 * Theme.space-m;
+                        height: stats-text.preferred-height + 2 * Theme.space-s;
+                        stats-text := Text {
+                            x: Theme.space-m;
+                            y: Theme.space-s;
+                            text: root.stats;
+                            font-family: root.mono-font;
                             font-size: Theme.font-small;
                             color: Theme.text-muted;
-                            horizontal-alignment: right;
                         }
-                        for t in root.added-textures: HorizontalLayout {
-                            spacing: Theme.space-xs;
-                            alignment: end;
-                            Text {
-                                text: t;
-                                overflow: elide;
-                                vertical-alignment: center;
-                                color: Theme.text;
+                    }
+                    // What is drawn, top right: one row per switch with its key.
+                    if root.model-mode && !root.hud-hidden: GlassCard {
+                        fill: root.background-index == 4 ? #d8dadd : root.stage-fill;
+                        backdrop: root.backdrop;
+                        stage-width: area.width;
+                        stage-height: area.height;
+                        x: parent.width - self.width - Theme.space-m;
+                        y: Theme.space-m;
+                        width: 196px;
+                        height: toggles.preferred-height;
+                        toggles := VerticalLayout {
+                            padding: Theme.space-xs;
+                            spacing: 1px;
+                            HorizontalLayout {
+                                padding-left: Theme.space-s;
+                                height: 22px;
+                                Text {
+                                    text: @tr("Show");
+                                    font-size: Theme.font-small;
+                                    font-weight: 600;
+                                    color: Theme.text-faint;
+                                    vertical-alignment: center;
+                                }
                             }
-                            Button {
-                                text: "−";
-                                accessible-label: @tr("Remove {}", t);
+                            for o[i] in [
+                                { label: @tr("Geometry"), key: "G", on: root.geometry },
+                                { label: @tr("Edges"), key: "T", on: root.edges },
+                                { label: @tr("Points"), key: "P", on: root.points },
+                                { label: @tr("Bounds"), key: "B", on: root.bounds },
+                                { label: @tr("Skeleton"), key: "K", on: root.skeleton },
+                                { label: @tr("Fly camera"), key: "C", on: root.fly-mode },
+                                { label: @tr("Less detail"), key: "L", on: root.lod-level > 0 },
+                            ]: ToggleRow {
+                                text: o.label;
+                                key: o.key;
+                                on: o.on;
+                                enabled: i != 4 || root.has-skeleton;
+                                gap-above: i == 5;
                                 clicked => {
-                                    root.remove-texture(t);
+                                    if (i == 0) {
+                                        root.geometry = !root.geometry;
+                                        root.options-changed();
+                                    } else if (i == 1) {
+                                        root.edges = !root.edges;
+                                        root.options-changed();
+                                    } else if (i == 2) {
+                                        root.points = !root.points;
+                                        root.options-changed();
+                                    } else if (i == 3) {
+                                        root.bounds = !root.bounds;
+                                        root.options-changed();
+                                    } else if (i == 4) {
+                                        root.skeleton = !root.skeleton;
+                                        root.options-changed();
+                                    } else if (i == 5) {
+                                        root.toggle-fly();
+                                    } else {
+                                        root.lod-next();
+                                    }
                                     scope.focus();
                                 }
                             }
                         }
-                        if root.texture-status != "": Text {
-                            text: root.texture-status;
-                            font-size: Theme.font-small;
-                            color: Theme.text-faint;
-                            wrap: word-wrap;
-                            horizontal-alignment: right;
-                        }
-                        Button {
-                            text: @tr("+ Add texture");
-                            clicked => {
-                                root.add-texture();
-                                scope.focus();
+                    }
+                    // Shading and background, bottom centre.
+                    if root.model-mode && !root.hud-hidden: GlassCard {
+                        fill: root.background-index == 4 ? #d8dadd : root.stage-fill;
+                        backdrop: root.backdrop;
+                        stage-width: area.width;
+                        stage-height: area.height;
+                        // Centred beside the compass, which takes the bottom right corner.
+                        x: max(Theme.space-m, (parent.width - 96px - self.width) / 2);
+                        y: parent.height - self.height - Theme.space-m;
+                        width: look-bar.preferred-width;
+                        height: look-bar.preferred-height;
+                        look-bar := HorizontalLayout {
+                            padding: Theme.space-xs;
+                            spacing: 2px;
+                            for s[i] in [@tr("Standard"), @tr("Studio"), @tr("Unlit"), @tr("Clay"), @tr("Normals"), @tr("UV")]: Segment {
+                                text: s;
+                                on: root.shading == i;
+                                clicked => {
+                                    root.shading = i;
+                                    root.look-changed(root.shading, root.background-index);
+                                    scope.focus();
+                                }
                             }
+                            Rectangle {
+                                width: 1px + 2 * Theme.space-s;
+                                Rectangle {
+                                    width: 1px;
+                                    height: 20px;
+                                    background: Theme.border;
+                                }
+                            }
+                            for b[i] in [
+                                { label: @tr("Studio"), fill: @radial-gradient(circle, #59606b 0%, #1d2025 100%) },
+                                { label: @tr("Dark"), fill: #16181c },
+                                { label: @tr("Light"), fill: @radial-gradient(circle, #ffffff 0%, #d5d9df 100%) },
+                                { label: @tr("Sky"), fill: @linear-gradient(180deg, #7fa9d6 0%, #eef1f4 100%) },
+                                { label: @tr("Transparent"), fill: #c9ccd1 },
+                            ]: Swatch {
+                                label: b.label;
+                                fill: b.fill;
+                                checker: i == 4;
+                                on: root.background-index == i;
+                                clicked => {
+                                    root.background-index = i;
+                                    root.look-changed(root.shading, root.background-index);
+                                    scope.focus();
+                                }
+                            }
+                            Rectangle { width: Theme.space-xs; }
                         }
                     }
                     if root.model-mode && !root.hud-hidden: AxisGizmo {
                         x: parent.width - self.width - Theme.space-m;
                         y: parent.height - self.height - Theme.space-m;
-                        width: 96px;
-                        height: 96px;
-                        border-radius: 48px;
+                        width: 84px;
+                        height: 84px;
+                        border-radius: 42px;
                         axes: root.gizmo;
                         pick(i) => { root.look-along(i); }
                     }
-                    Text {
+                    if !root.hud-hidden: GlassCard {
+                        fill: root.background-index == 4 ? #d8dadd : root.stage-fill;
+                        backdrop: root.backdrop;
+                        stage-width: area.width;
+                        stage-height: area.height;
                         x: Theme.space-m;
-                        y: parent.height - self.height - Theme.space-s;
-                        text: !root.model-mode ? @tr("Esc closes")
-                            : root.fly-mode ? @tr("{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · C orbits · F1 help · Esc closes", root.fly-speed)
-                            : @tr("Drag to rotate · scroll to zoom · C flies · R or double-click resets · F1 help · Esc closes");
-                        font-size: Theme.font-small;
-                        color: Theme.text-faint;
+                        y: parent.height - self.height - Theme.space-m;
+                        width: min(hint.preferred-width + 2 * Theme.space-m, max(120px, (parent.width - 96px - 620px) / 2 - Theme.space-l));
+                        height: hint.preferred-height + 2 * Theme.space-xs;
+                        // Beside the bar of shadings only where there is room.
+                        visible: parent.width > 1180px || !root.model-mode;
+                        hint := Text {
+                            x: Theme.space-m;
+                            y: Theme.space-xs;
+                            width: parent.width - 2 * Theme.space-m;
+                            text: !root.model-mode ? @tr("Esc closes")
+                                : root.fly-mode ? @tr("{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster · drag to look · C orbits · F1 help · Esc closes", root.fly-speed)
+                                : @tr("Drag to rotate · scroll to zoom · C flies · R or double-click resets · F1 help · Esc closes");
+                            wrap: word-wrap;
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
                     }
                     if root.help-visible: Rectangle {
                         x: 0px;
@@ -478,9 +810,9 @@ export component ViewerWindow inherits Window {
                             }
                             if root.model-mode: MenuSeparator { }
                             if root.model-mode: MenuItem {
-                                title: @tr("Export glTF…");
+                                title: @tr("Export…");
                                 icon: @image-url("../icons/menu/export.svg");
-                                activated => { root.export-gltf(); }
+                                activated => { root.export-open = true; }
                             }
                             if !root.model-mode: MenuItem {
                                 title: @tr("Save PNG…");
@@ -509,12 +841,22 @@ export component ViewerWindow inherits Window {
                     background: Theme.border;
                 }
                 if root.show-info: Rectangle {
-                    width: 320px;
+                    width: 400px;
                     background: Theme.surface;
-                    TabWidget {
-                        current-index <=> root.panel-tab;
-                        Tab {
-                            title: @tr("Details");
+                    VerticalLayout {
+                        padding-top: Theme.space-m;
+                        HorizontalLayout {
+                            padding-left: Theme.space-m;
+                            padding-right: Theme.space-m;
+                            PillTabs {
+                                horizontal-stretch: 1;
+                                tabs: [@tr("Details"), @tr("Parts"), @tr("Materials"), @tr("Textures"), @tr("Animation")];
+                                hidden: root.panel-hidden;
+                                current <=> root.panel-tab;
+                            }
+                        }
+                        if root.shown-tab == 0: VerticalLayout {
+                            vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-l;
                                 spacing: Theme.space-s;
@@ -537,8 +879,8 @@ export component ViewerWindow inherits Window {
                                 }
                             }
                         }
-                        Tab {
-                            title: @tr("Parts");
+                        if root.shown-tab == 1: VerticalLayout {
+                            vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-m;
                                 spacing: Theme.space-s;
@@ -610,11 +952,58 @@ export component ViewerWindow inherits Window {
                                 }
                             }
                         }
-                        Tab {
-                            title: @tr("Materials");
+                        if root.shown-tab == 2: VerticalLayout {
+                            vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-m;
                                 spacing: Theme.space-s;
+                                if root.paints.length > 0: HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: @tr("Colours");
+                                        vertical-alignment: center;
+                                        color: Theme.text-muted;
+                                    }
+                                    paint-button := Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 32px;
+                                        border-radius: Theme.radius-s;
+                                        border-width: 1px;
+                                        border-color: paint-ta.has-hover ? Theme.text-muted : Theme.border;
+                                        background: paint-ta.has-hover ? Theme.hover : transparent;
+                                        accessible-role: combobox;
+                                        accessible-label: @tr("Colour combination");
+                                        accessible-value: @tr("Combination {} of {}", root.paint-index + 1, root.paints.length);
+                                        paint-ta := TouchArea {
+                                            clicked => { paint-popup.show(); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: Theme.space-s;
+                                            padding-right: Theme.space-s;
+                                            spacing: Theme.space-s;
+                                            if root.paint-index >= 0 && root.paint-index < root.paints.length: VerticalLayout {
+                                                alignment: center;
+                                                PaintSwatches {
+                                                    paint: root.paints[root.paint-index];
+                                                }
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: root.paint-index >= 0
+                                                    ? @tr("Combination {} of {}", root.paint-index + 1, root.paints.length)
+                                                    : @tr("Own colours");
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                color: Theme.text;
+                                            }
+                                            Text {
+                                                text: "▾";
+                                                vertical-alignment: center;
+                                                color: Theme.text-muted;
+                                            }
+                                        }
+                                    }
+                                }
                                 Text {
                                     text: @tr("Click a colour to paint a material; untick to hide it.");
                                     wrap: word-wrap;
@@ -639,9 +1028,11 @@ export component ViewerWindow inherits Window {
                                                 Text {
                                                     text: m.label;
                                                     overflow: elide;
+                                                    horizontal-alignment: left;
                                                     color: Theme.text;
                                                 }
                                                 if m.paint || m.textured: Text {
+                                                    horizontal-alignment: left;
                                                     text: m.paint ? @tr("paint") : @tr("textured");
                                                     font-size: Theme.font-small;
                                                     color: Theme.text-faint;
@@ -667,10 +1058,61 @@ export component ViewerWindow inherits Window {
                                         }
                                     }
                                 }
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.border;
+                                }
+                                HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: @tr("Added textures");
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        color: Theme.text;
+                                    }
+                                    Button {
+                                        text: @tr("+ Add texture");
+                                        clicked => {
+                                            root.add-texture();
+                                            scope.focus();
+                                        }
+                                    }
+                                }
+                                for t in root.added-textures: HorizontalLayout {
+                                    spacing: Theme.space-xs;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: t;
+                                        overflow: elide;
+                                        vertical-alignment: center;
+                                        color: Theme.text;
+                                    }
+                                    IconButton {
+                                        icon: @image-url("../icons/close.svg");
+                                        label: @tr("Remove {}", t);
+                                        clicked => {
+                                            root.remove-texture(t);
+                                            scope.focus();
+                                        }
+                                    }
+                                }
+                                if root.texture-status != "": Text {
+                                    text: root.texture-status;
+                                    font-size: Theme.font-small;
+                                    color: Theme.text-faint;
+                                    wrap: word-wrap;
+                                }
                             }
                         }
-                        Tab {
-                            title: @tr("Animation");
+                        if root.shown-tab == 3: ModelTextureList {
+                            rows: root.texture-rows;
+                            missing: root.textures-missing;
+                            open(i) => { root.open-texture(i); }
+                            reveal(i) => { root.reveal-texture(i); }
+                        }
+                        if root.shown-tab == 4: VerticalLayout {
+                            vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-m;
                                 spacing: Theme.space-s;
@@ -880,6 +1322,155 @@ export component ViewerWindow inherits Window {
                         clicked => {
                             root.material-reset(root.editing-material);
                             color-popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.export-open: Dialog {
+        width: root.width;
+        height: root.height;
+        title: @tr("Export");
+        subtitle: root.heading;
+        panel-width: 560px;
+        panel-height: 470px;
+        close => {
+            root.export-open = false;
+            scope.focus();
+        }
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            ChoiceCard {
+                horizontal-stretch: 1;
+                title: @tr("3D model");
+                description: @tr("glTF binary (.glb), for Blender and other 3D programs.");
+                selected: root.export-kind == 0;
+                clicked => { root.export-kind = 0; }
+            }
+            ChoiceCard {
+                horizontal-stretch: 1;
+                title: @tr("Picture of the view");
+                description: @tr("PNG as shown now, transparent around the model.");
+                selected: root.export-kind == 1;
+                clicked => { root.export-kind = 1; }
+            }
+        }
+        if root.export-kind == 0: VerticalLayout {
+            spacing: Theme.space-xs;
+            Text {
+                text: @tr("What goes into the file");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            CheckBox {
+                text: @tr("Hidden parts too");
+                checked <=> root.export-all-parts;
+            }
+            CheckBox {
+                text: @tr("Skeleton, with the meshes bound to it");
+                checked <=> root.export-skeleton;
+            }
+            CheckBox {
+                text: @tr("Textures");
+                checked <=> root.export-textures;
+            }
+            CheckBox {
+                text: @tr("Material colours (paint)");
+                checked <=> root.export-colours;
+            }
+            CheckBox {
+                text: @tr("Collision model, as a second file beside it");
+                checked <=> root.export-collision;
+            }
+        }
+        if root.export-kind == 1: VerticalLayout {
+            spacing: Theme.space-s;
+            Text {
+                text: @tr("Size");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            PillTabs {
+                tabs: [@tr("As shown"), "1920 × 1080", "2560 × 1440", "3840 × 2160"];
+                current <=> root.export-size;
+            }
+            CheckBox {
+                text: @tr("Grid and axes");
+                checked <=> root.export-grid;
+            }
+            Text {
+                text: @tr("The shading, the shown parts and the edges and points are as in the view.");
+                wrap: word-wrap;
+                font-size: Theme.font-small;
+                color: Theme.text-muted;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                clicked => {
+                    root.export-open = false;
+                    scope.focus();
+                }
+            }
+            AccentButton {
+                text: @tr("Export…");
+                icon: @image-url("../icons/export.svg");
+                clicked => { root.export-run(); }
+            }
+        }
+    }
+
+    paint-popup := PopupWindow {
+        x: root.width - 340px;
+        y: 110px;
+        width: 300px;
+        Rectangle {
+            background: Theme.popup;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: Theme.shadow;
+            VerticalLayout {
+                padding: Theme.space-s;
+                spacing: 2px;
+                Text {
+                    text: @tr("Colour combinations of the game");
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                for p[i] in root.paints: Rectangle {
+                    height: 32px;
+                    border-radius: Theme.radius-s;
+                    background: i == root.paint-index ? Theme.selection : (choice-ta.has-hover ? Theme.hover : transparent);
+                    choice-ta := TouchArea {
+                        clicked => {
+                            root.paint-index = i;
+                            root.paint-selected(i);
+                            paint-popup.close();
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        VerticalLayout {
+                            alignment: center;
+                            PaintSwatches {
+                                paint: p;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: p.standard ? @tr("Combination {} (default)", i + 1) : @tr("Combination {}", i + 1);
+                            vertical-alignment: center;
+                            color: i == root.paint-index ? Theme.selection-text : Theme.text;
                         }
                     }
                 }

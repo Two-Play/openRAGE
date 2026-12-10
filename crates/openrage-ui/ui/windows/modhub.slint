@@ -1,0 +1,188 @@
+// ModHub: what OpenRAGE does with mods, in one place (packages, DLC packs,
+// ASI mods, the mods folder) and, later, the mod store.
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AccentButton, CheckBox } from "../widgets.slint";
+
+component HubCard inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> description;
+    in property <string> action;
+    in property <bool> enabled: true;
+    // A small label next to the title, e.g. "Coming soon".
+    in property <string> badge;
+    callback clicked();
+    border-radius: Theme.radius-l;
+    background: hover.has-hover ? Theme.card-hover : Theme.card;
+    border-width: 1px;
+    border-color: Theme.card-outline;
+    drop-shadow-blur: hover.has-hover ? 18px : 8px;
+    drop-shadow-offset-y: hover.has-hover ? 4px : 1px;
+    drop-shadow-color: Theme.shadow;
+    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: 150ms; easing: ease-out; }
+    hover := TouchArea { }
+    VerticalLayout {
+        padding: Theme.space-xl - Theme.space-xs;
+        spacing: Theme.space-m;
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            // The icon on a soft disc of the accent.
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: Theme.radius-l;
+                background: Theme.accent-subtle;
+                Image {
+                    width: 22px;
+                    height: 22px;
+                    source: root.icon;
+                    colorize: Theme.accent;
+                    image-rendering: smooth;
+                }
+            }
+            Text {
+                text: root.title;
+                font-weight: 700;
+                font-size: Theme.font-title;
+                vertical-alignment: center;
+            }
+            if root.badge != "": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 20px;
+                    width: badge.preferred-width + 2 * Theme.space-s;
+                    border-radius: 10px;
+                    background: Theme.pill;
+                    badge := Text {
+                        text: root.badge;
+                        font-size: Theme.font-small;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Text {
+            vertical-stretch: 1;
+            text: root.description;
+            wrap: word-wrap;
+            color: Theme.text-muted;
+        }
+        if root.action != "": HorizontalLayout {
+            alignment: start;
+            AccentButton {
+                text: root.action;
+                enabled: root.enabled;
+                clicked => { root.clicked(); }
+            }
+        }
+    }
+}
+
+export component ModHubView inherits Rectangle {
+    in property <bool> busy;
+    in property <bool> asi-available;
+    in property <bool> mods-available;
+    in-out property <bool> mods-overlay;
+    callback install-oiv();
+    callback create-oiv();
+    callback new-dlc-pack();
+    callback open-asi();
+    callback overlay-toggled(bool);
+    background: Theme.background;
+    ScrollView {
+        VerticalLayout {
+            alignment: start;
+            padding: Theme.space-2xl;
+            spacing: Theme.space-xl;
+            VerticalLayout {
+                spacing: Theme.space-s;
+                Text {
+                    text: @tr("ModHub");
+                    font-size: Theme.font-display;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Install, create and manage mods. Everything goes into the mods folder; the game files stay as they are.");
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                }
+            }
+            if root.mods-available: Rectangle {
+                border-radius: Theme.radius-l;
+                background: Theme.card;
+                border-width: 1px;
+                border-color: Theme.card-outline;
+                HorizontalLayout {
+                    padding: Theme.space-m;
+                    padding-left: Theme.space-l;
+                    spacing: Theme.space-m;
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        source: @image-url("../icons/folder.svg");
+                        colorize: Theme.text-muted;
+                        image-rendering: smooth;
+                    }
+                    CheckBox {
+                        text: @tr("Show the files of the mods folder in place of the game's");
+                        checked <=> root.mods-overlay;
+                        toggled => { root.overlay-toggled(self.checked); }
+                    }
+                }
+            }
+            GridLayout {
+                spacing: Theme.space-l;
+                Row {
+                    HubCard {
+                        icon: @image-url("../icons/package.svg");
+                        title: @tr("OIV packages");
+                        description: @tr("Install a mod package (.oiv) as OpenIV does, with a preview of every change.");
+                        action: @tr("Install package (.oiv)…");
+                        enabled: !root.busy;
+                        clicked => { root.install-oiv(); }
+                    }
+                    HubCard {
+                        icon: @image-url("../icons/export.svg");
+                        title: @tr("Create a package");
+                        description: @tr("Pack your own changes as an .oiv package for others.");
+                        action: @tr("Create OIV package…");
+                        enabled: !root.busy;
+                        clicked => { root.create-oiv(); }
+                    }
+                }
+                Row {
+                    HubCard {
+                        icon: @image-url("../icons/archive.svg");
+                        title: @tr("DLC packs");
+                        description: @tr("Start a DLC pack of your own and add it to the game's list.");
+                        action: @tr("New DLC pack…");
+                        enabled: !root.busy;
+                        clicked => { root.new-dlc-pack(); }
+                    }
+                    HubCard {
+                        icon: @image-url("../icons/settings.svg");
+                        title: @tr("ASI mods");
+                        description: @tr("Script mods loaded by an ASI loader: turn them on and off.");
+                        action: @tr("ASI mods…");
+                        enabled: root.asi-available;
+                        clicked => { root.open-asi(); }
+                    }
+                }
+                Row {
+                    HubCard {
+                        colspan: 2;
+                        icon: @image-url("../icons/hub.svg");
+                        title: @tr("Mod store");
+                        badge: @tr("Coming soon");
+                        description: @tr("Planned: a catalogue of signed mods to search, install, update and remove, from an official and your own repositories.");
+                    }
+                }
+            }
+        }
+    }
+}

@@ -127,6 +127,10 @@ tiles, the terrain's collisions (`s09_w04_55`) and variants of other files
 Names of the other types inside nested archives (most textures, maps and the
 collisions of buildings) and of the audio archives, signature checks and archive writing.
 
+See [rpf9-content-packs.md](rpf9-content-packs.md) for the header inventory of
+the ten `pack/` content archives and their XML mount manifest hierarchy
+(`setup2.xml`, `content.xml`, and `changesets/*.meta`).
+
 ## Local recovery validation
 
 The updated CLI was built and tested against the local `common.rpf` above.
