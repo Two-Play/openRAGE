@@ -184,3 +184,38 @@ fn a_file_is_read_as_far_as_the_game_wants_it_but_not_from_kilometres() {
     assert_eq!(near(300.0), [1, 2]);
     assert!(near(700.0).is_empty());
 }
+
+#[test]
+fn a_list_too_far_to_be_seen_does_not_hold_back_what_it_is_part_of() {
+    // A coarse model stands for an object and for a list seen 50 m far.
+    let coarse = Node { key: (1, 0), parent: None, level: 2, reach: 500.0, listed: false, object: Object::default() };
+    let mut list =
+        Node { key: (1, 1), parent: Some((1, 0)), level: 1, reach: 0.0, listed: true, object: Object::default() };
+    let mut fine =
+        Node { key: (1, 2), parent: Some((1, 0)), level: 1, reach: 0.0, listed: false, object: Object::default() };
+    (list.object.model, list.object.far, fine.object.model) = (2, 50.0, 3);
+    let mut nodes = vec![coarse, list, fine];
+    nodes[0].object.model = 1;
+    let children = [1, 2, 3].into_iter().map(|m| (m, (String::new(), 0))).collect();
+    let lod = Lod::new(Path::new(""), Arc::new(Map { nodes, children, ..Map::default() }), HashMap::new());
+    // From 100 m the list is not read and not seen: the fine model alone takes the coarse one's place.
+    assert_eq!(drawn(&lod, 100.0, &Close::default()), [(3, 1)]);
+    // From 20 m its places are still to be read: the coarse model stays.
+    assert_eq!(drawn(&lod, 20.0, &Close::default()), [(1, 1)]);
+    let read = Close { lists: vec![(1, vec![[0.0; 12]; 4])], ..Close::default() };
+    assert_eq!(drawn(&lod, 20.0, &read), [(2, 4), (3, 1)]);
+}
+
+#[test]
+fn a_model_with_none_above_it_is_seen_as_far_as_it_says() {
+    let node = |level, far| {
+        let mut n = Node { key: (1, 0), parent: None, level, reach: 10.0, listed: false, object: Object::default() };
+        (n.object.model, n.object.far) = (1, far);
+        let children = [(1, (String::new(), 0))].into_iter().collect();
+        Lod::new(Path::new(""), Arc::new(Map { nodes: vec![n], children, ..Map::default() }), HashMap::new())
+    };
+    let seen = |lod: &Lod, eye| !drawn(lod, eye, &Close::default()).is_empty();
+    assert!(seen(&node(2, 900.0), 800.0) && !seen(&node(2, 900.0), 1000.0));
+    // The far levels from everywhere, and a level that does not say, too.
+    assert!(seen(&node(3, 900.0), 50000.0) && seen(&node(2, 0.0), 50000.0));
+}

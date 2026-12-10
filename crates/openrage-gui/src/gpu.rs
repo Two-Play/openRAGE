@@ -127,8 +127,11 @@ struct SeaOut {
 // x, y: the west and north edges, z, w: 1 / the size from west to east and from north to south.
 @group(1) @binding(7) var<uniform> water_area: vec4<f32>;
 const WATER_SPAN: f32 = 8.0;
-// Higher than this above the sea, it is land (metres).
-const SHORE: f32 = 1.0;
+// Higher than this above the sea, it is land (metres). A texel of the mask is
+// 16 m wide and the height often rises by more than WATER_SPAN from one to
+// the next, so the sea ends most of a texel beyond the last one at 0: at the
+// beach, the ground hides the rest of it.
+const SHORE: f32 = 6.0;
 
 // The sea: a square around the camera, up to the horizon.
 @vertex

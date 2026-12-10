@@ -1009,17 +1009,12 @@ impl Lod {
         Self { game: game.to_owned(), map, files, by_key, children, roots }
     }
 
-    /// From how far a node is seen that has none above it. Lists of instances
-    /// and the nodes next to the close objects are seen as far as they say;
-    /// the levels above them from everywhere: nothing else stands where
-    /// they are.
+    /// From how far a node is seen that has none above it: as far as it
+    /// says. The far levels are seen from everywhere: nothing else stands
+    /// where they are.
     fn alone(&self, node: &Node) -> f32 {
         let unsaid = ALONE[usize::from(node.level.min(FAR))];
-        if node.listed || !node.object.instances.is_empty() || node.level <= NEXT {
-            alone(node.object.far, unsaid)
-        } else {
-            unsaid
-        }
+        if node.level < FAR { alone(node.object.far, unsaid) } else { unsaid }
     }
 
     /// The models of the levels seen from afar.
@@ -1225,10 +1220,13 @@ impl<'a> Choice<'a> {
             }
             self.draw.truncate(before);
         }
-        // A list whose places are not read yet shows nothing.
+        // A list whose places are not read shows nothing. Farther away than
+        // it is seen (or than files are read from), nothing is missing: its
+        // file is not read from there, and what it is part of is not held back.
         let rows = if n.listed { self.lists.get(&node).copied() } else { None };
         if n.listed && rows.is_none() {
-            return false;
+            let read_from = n.object.far.min(MARGIN_MOST) * self.range;
+            return n.object.far > 0.0 && distance(self.eye, &n.object.position) >= read_from;
         }
         if self.take(&n.object) {
             self.draw.push((&n.object, rows));
