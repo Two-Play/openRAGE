@@ -18,8 +18,14 @@ use super::{TextureIndex, build_texture_index, forget_texture_index};
 pub enum Progress {
     /// Reading the entry tables; no count.
     Tables,
-    Names { done: usize, total: usize },
-    Textures { done: usize, total: usize },
+    Names {
+        done: usize,
+        total: usize,
+    },
+    Textures {
+        done: usize,
+        total: usize,
+    },
 }
 
 /// What a collection found.
