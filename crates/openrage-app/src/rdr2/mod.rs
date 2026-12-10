@@ -8,6 +8,7 @@
 //! down to the dictionary, so they work for unnamed files too. It is built
 //! once (a few minutes) and cached next to the file names.
 
+pub mod collect;
 pub mod install;
 pub mod metaped;
 pub mod tint;
@@ -209,14 +210,26 @@ pub fn open_dictionary(game: &Path, loc: &Location) -> Option<TextureDictionary>
 
 /// The texture index of a game folder, loaded once (None until it was built).
 pub fn texture_index(game: &Path) -> Option<Arc<TextureIndex>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Option<Arc<TextureIndex>>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    let mut map = cache.lock().ok()?;
+    let mut map = texture_cache().lock().ok()?;
     map.entry(game.to_path_buf())
         .or_insert_with(|| {
             TextureIndex::default_path(game).and_then(|p| TextureIndex::load(&p).ok().flatten()).map(Arc::new)
         })
         .clone()
+}
+
+type TextureCache = Mutex<HashMap<PathBuf, Option<Arc<TextureIndex>>>>;
+
+fn texture_cache() -> &'static TextureCache {
+    static CACHE: OnceLock<TextureCache> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+/// Drops the loaded texture index of a game, after it was built again.
+pub fn forget_texture_index(game: &Path) {
+    if let Ok(mut map) = texture_cache().lock() {
+        map.remove(game);
+    }
 }
 
 /// Makes the file names found in the game known to metadata: archetype and

@@ -742,7 +742,7 @@ fn archive_rows(location: &Location) -> Meta {
                 kv("Entries", grouped(h.entry_count as usize)),
                 note(
                     "Changes go into lml/replace (Lenny's Mod Loader), never into the game's archives. \
-                     Names come from `openrage rdr2-names`; unnamed files are under hash/.",
+                     Names are collected from the game on first use; unnamed files are under hash/.",
                 ),
             ]
         }

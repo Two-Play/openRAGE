@@ -315,7 +315,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
     if is_rdr2_dir(&game_dir) {
         if !register_rdr2(&game_dir) {
             ui.set_setup_log(
-                "This is Red Dead Redemption 2. Its archive keys exist only while the game runs: make a memory dump of the running game and run\n  openrage rdr2-keys --dump <dump file> <game folder>\nonce (see the README), then try again. `openrage rdr2-names <game folder>` adds file names."
+                "This is Red Dead Redemption 2. Its archive keys exist only while the game runs: make a memory dump of the running game and run\n  openrage rdr2-keys --dump <dump file> <game folder>\nonce (see the README), then try again. File names are then collected from the game on first use."
                     .into(),
             );
             return;
