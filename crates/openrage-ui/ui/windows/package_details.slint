@@ -1,0 +1,145 @@
+// What an OpenIV package (.oiv) says about itself: name, version, author, web page,
+// descriptions and icon. Shared by File → Create OIV package… (oiv_create.slint) and
+// the DLC pack wizard (dlc_pack.slint). The Rust side keeps the values and checks them
+// (see `Details` in oiv_create_ui.rs); this form only shows them and reports edits.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { TextEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Button, LineEdit } from "../widgets.slint";
+
+export struct PackageDetails {
+    name: string,
+    version: string,
+    author: string,
+    web: string,
+    description: string,
+    large-description: string,
+    // The file name of the chosen icon ("" without one).
+    icon: string,
+    // What keeps the package from being made: 0 nothing, 1 no name, 2 no author,
+    // 3 the version is not valid, 4 the icon is not a PNG image.
+    problem: int,
+}
+
+// A label above a field.
+component FieldLabel inherits Text {
+    font-weight: 600;
+    color: Theme.text;
+}
+
+// The fields; `edited` reports a changed field (`name`, `version`, `author`, `web`,
+// `description`, `large-description`) with its new text.
+export component PackageDetailsForm inherits VerticalLayout {
+    in property <PackageDetails> details;
+    callback edited(string, string);
+    callback choose-icon();
+    callback remove-icon();
+    spacing: Theme.space-s;
+
+    GridLayout {
+        spacing-horizontal: Theme.space-m;
+        spacing-vertical: Theme.space-s;
+        Row {
+            FieldLabel {
+                text: @tr("Package name");
+                vertical-alignment: center;
+            }
+            LineEdit {
+                colspan: 3;
+                text: root.details.name;
+                accessible-label: @tr("Package name");
+                placeholder-text: @tr("e.g. My car pack");
+                edited(text) => { root.edited("name", text); }
+            }
+        }
+        Row {
+            FieldLabel {
+                text: @tr("Version");
+                vertical-alignment: center;
+            }
+            LineEdit {
+                text: root.details.version;
+                accessible-label: @tr("Version");
+                placeholder-text: "1.0";
+                edited(text) => { root.edited("version", text); }
+            }
+            FieldLabel {
+                text: @tr("Author");
+                vertical-alignment: center;
+            }
+            LineEdit {
+                text: root.details.author;
+                accessible-label: @tr("Author");
+                edited(text) => { root.edited("author", text); }
+            }
+        }
+        Row {
+            FieldLabel {
+                text: @tr("Web page");
+                vertical-alignment: center;
+            }
+            LineEdit {
+                colspan: 3;
+                text: root.details.web;
+                accessible-label: @tr("Web page");
+                placeholder-text: @tr("Optional, e.g. https://…");
+                edited(text) => { root.edited("web", text); }
+            }
+        }
+        Row {
+            FieldLabel {
+                text: @tr("Short description");
+                vertical-alignment: center;
+            }
+            LineEdit {
+                colspan: 3;
+                text: root.details.description;
+                accessible-label: @tr("Short description");
+                placeholder-text: @tr("One line shown in lists");
+                edited(text) => { root.edited("description", text); }
+            }
+        }
+    }
+    FieldLabel {
+        text: @tr("Long description");
+    }
+    TextEdit {
+        vertical-stretch: 1;
+        min-height: 72px;
+        text: root.details.large-description;
+        wrap: word-wrap;
+        accessible-label: @tr("Long description");
+        placeholder-text: @tr("Shown before the package is installed: what it changes, how to use it, credits …");
+        edited(text) => { root.edited("large-description", text); }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        Button {
+            text: @tr("Choose icon…");
+            clicked => { root.choose-icon(); }
+        }
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.details.icon != "" ? root.details.icon : @tr("No icon (optional, a PNG image)");
+            overflow: elide;
+            color: root.details.icon != "" ? Theme.text : Theme.text-faint;
+        }
+        if root.details.icon != "": Button {
+            text: @tr("Remove");
+            clicked => { root.remove-icon(); }
+        }
+    }
+    if root.details.problem != 0: Text {
+        text: root.details.problem == 1
+            ? @tr("The package needs a name.")
+            : root.details.problem == 2
+                ? @tr("The package needs an author.")
+                : root.details.problem == 3
+                    ? @tr("The version is major.minor, e.g. 1.0 or 1.2 Beta.")
+                    : @tr("The icon has to be a PNG image.");
+        wrap: word-wrap;
+        color: Theme.danger;
+    }
+}

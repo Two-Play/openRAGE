@@ -1,9 +1,17 @@
 // Building blocks used by more than one window.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { GizmoAxis } from "types.slint";
+import { Button, AccentButton, IconButton } from "components/buttons.slint";
+import { LineEdit } from "components/inputs.slint";
+import { Pill, Chip, CopyLabel } from "components/labels.slint";
+import { Card, Notice, WindowHeader, WindowFooter } from "components/surfaces.slint";
+import { PillTabs } from "components/tabs.slint";
+import { CheckBox } from "components/toggles.slint";
+
+// The component library (components/, see its README.md), for the windows to import from here.
+export { CheckBox, Button, AccentButton, IconButton, LineEdit, Pill, Chip, CopyLabel, Card, Notice, WindowHeader, WindowFooter, PillTabs }
 
 // A value in an info table: selectable and copyable (Ctrl+C), and wrapped
 // anywhere so long names without spaces stay inside the table.
@@ -139,42 +147,6 @@ export component Spinner inherits Rectangle {
     }
 }
 
-// Flat icon button for the toolbar.
-export component IconButton inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    in property <bool> enabled: true;
-    in property <bool> active;
-    in property <color> tint: Theme.text;
-    // Nudges the icon right of centre, for glyphs whose visual centre is off (play triangle).
-    in property <length> icon-shift-x: 0px;
-    callback clicked();
-    width: 30px;
-    height: 30px;
-    border-radius: Theme.radius;
-    background: root.active ? Theme.accent-subtle : (ta.has-hover && root.enabled ? Theme.hover : transparent);
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { root.clicked(); }
-    Image {
-        x: (parent.width - self.width) / 2 + root.icon-shift-x;
-        y: (parent.height - self.height) / 2;
-        width: 18px;
-        height: 18px;
-        source: root.icon;
-        colorize: root.enabled ? root.tint : Theme.text-faint;
-        image-rendering: smooth;
-    }
-    ta := TouchArea {
-        enabled: root.enabled;
-        clicked => { root.clicked(); }
-    }
-    Tooltip {
-        text: @markdown("\{root.label}");
-    }
-}
-
 export component Splitter inherits Rectangle {
     callback dragged(length);
     width: 5px;
@@ -276,7 +248,10 @@ export component AxisGizmo inherits Rectangle {
         viewbox-height: 2;
         stroke: root.colors[i].with-alpha(a.away ? 0.45 : 1.0);
         stroke-width: a.away ? 1.5px : 2.5px;
-        commands: "M 0 0 L " + (a.dx * 0.62) + " " + (a.dy * 0.62);
+        // Elements, not a `commands` string: numbers turned into text get the
+        // locale's decimal comma (e.g. German), which the path parser rejects.
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: a.dx * 0.62; y: a.dy * 0.62; }
     }
     for a[i] in root.axes: Rectangle {
         x: root.width / 2 + a.dx * 0.62 * root.width / 2 - self.width / 2;
@@ -344,12 +319,13 @@ export component Dialog inherits Rectangle {
         Rectangle {
             width: min(root.panel-width, root.width - 48px);
             height: min(root.panel-height, root.height - 48px);
-            border-radius: 10px;
+            border-radius: Theme.radius-xl;
             background: Theme.background;
             border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: #00000050;
+            border-color: Theme.card-outline;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
             accessible-role: groupbox;
             accessible-label: root.title;
             VerticalLayout {
@@ -384,6 +360,166 @@ export component Dialog inherits Rectangle {
         }
     }
     init => { scope.focus(); }
+}
+
+// One of several choices, shown as a card with a radio mark (kind of pack, destination).
+// Clicking the card chooses it; elements put inside (e.g. a "Choose folder…" button)
+// appear below the description.
+export component ChoiceCard inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+    in property <bool> selected;
+    in property <bool> enabled: true;
+    callback clicked();
+    // Focus that came from the keyboard: only then is the focus ring drawn.
+    property <bool> keyboard-focus;
+    border-radius: Theme.radius-l;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.card-outline;
+    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.card-hover : Theme.card;
+    accessible-role: radio-button;
+    accessible-checked: root.selected;
+    accessible-enabled: root.enabled;
+    accessible-label: root.title;
+    accessible-description: root.description;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            focus.focus();
+            root.clicked();
+        }
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.keyboard-focus = reason == FocusReason.tab-navigation; }
+        focus-lost => { root.keyboard-focus = false; }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-m;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: root.selected ? 2px : 1.5px;
+                border-color: !root.enabled ? Theme.text-faint : root.selected ? Theme.accent : Theme.text-muted;
+                background: Theme.background;
+                if root.selected: Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.space-xs;
+            Text {
+                text: root.title;
+                font-weight: 600;
+                wrap: word-wrap;
+                color: root.enabled ? Theme.text : Theme.text-faint;
+            }
+            Text {
+                text: root.description;
+                wrap: word-wrap;
+                font-size: Theme.font-small;
+                color: root.enabled ? Theme.text-muted : Theme.text-faint;
+            }
+            @children
+        }
+    }
+    if root.keyboard-focus && focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: Theme.radius-l + 3px;
+        border-width: 2px;
+        border-color: Theme.accent.with-alpha(0.6);
+    }
+}
+
+// The content of a wizard in a window of its own: a title, a subtitle and the steps
+// below; Escape asks to close (when `closable`).
+export component WizardPage inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> closable: true;
+    callback close();
+    background: Theme.background;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    scope := FocusScope {
+        KeyBinding {
+            keys: @keys(Escape);
+            enabled: root.closable;
+            activated => { root.close(); }
+        }
+        VerticalLayout {
+            padding: Theme.space-xl;
+            spacing: Theme.space-m;
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                Text {
+                    text: root.title;
+                    font-size: Theme.font-heading;
+                    font-weight: 700;
+                    overflow: elide;
+                    color: Theme.text;
+                }
+                if root.subtitle != "": Text {
+                    text: root.subtitle;
+                    overflow: elide;
+                    color: Theme.text-muted;
+                }
+            }
+            @children
+        }
+    }
+    init => { scope.focus(); }
+}
+
+// One step in the row at the top: done, the current one, or still to come.
+export component StepMark inherits HorizontalLayout {
+    in property <string> label;
+    // 0 still to come, 1 current, 2 done.
+    in property <int> state;
+    in property <bool> last;
+    spacing: Theme.space-s;
+    Rectangle {
+        border-radius: Theme.radius-s;
+        background: root.state == 1 ? Theme.accent-subtle : transparent;
+        HorizontalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-s;
+            padding-top: Theme.space-xs / 2;
+            padding-bottom: Theme.space-xs / 2;
+            Text {
+                text: root.label;
+                font-weight: root.state == 1 ? 700 : 400;
+                color: root.state == 1 ? Theme.accent : root.state == 2 ? Theme.text : Theme.text-faint;
+            }
+        }
+    }
+    if !root.last: Text {
+        text: "›";
+        vertical-alignment: center;
+        color: Theme.text-faint;
+    }
 }
 
 // Asks before unlocking edit mode (used by the main window and editor windows).
@@ -470,11 +606,9 @@ export component UnlockDialog {
                 text: @tr("Cancel");
                 clicked => { root.cancel(); }
             }
-            Button {
+            AccentButton {
                 text: @tr("Unlock editing");
                 icon: @image-url("icons/unlock.svg");
-                colorize-icon: true;
-                primary: true;
                 clicked => { root.confirm(); }
             }
         }

@@ -7,6 +7,7 @@ mod about;
 mod accent;
 mod archive_ops;
 mod asi_ui;
+mod assets_ui;
 mod audio;
 mod audiodata_ui;
 mod backend;
@@ -16,6 +17,7 @@ mod browser;
 mod callbacks;
 mod container_window;
 mod debug;
+mod dlc_pack_ui;
 mod docs;
 mod drop_ui;
 mod duplicate_ui;
@@ -39,6 +41,7 @@ mod mods_ui;
 mod names_ui;
 mod navigate;
 mod new_archive_ui;
+mod oiv_create_ui;
 mod openformats_ui;
 mod os_events;
 mod player;
@@ -59,7 +62,9 @@ mod stream;
 #[cfg(test)]
 mod test_env;
 mod texture_window;
+mod thumb_shadow;
 mod tools_ui;
+mod trash_ui;
 mod update_ui;
 mod util;
 mod video_ui;
@@ -202,6 +207,12 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn run() -> anyhow::Result<()> {
+    // Only to choose the `--thumbs` mode (making preview pictures), no security decision.
+    // nosemgrep: rust.lang.security.args-os.args-os
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|a| a == "--thumbs") {
+        return assets_ui::thumbs_command(&args[1..]);
+    }
     backend::prefer_file_drops(Config::load().x11_for_drops.unwrap_or(false));
     let ui = AppWindow::new()?;
     // Wayland shows a window's icon only through its app id and the desktop

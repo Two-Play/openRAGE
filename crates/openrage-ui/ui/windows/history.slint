@@ -1,9 +1,9 @@
 // The HistoryWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, ListView, Palette } from "std-widgets.slint";
+import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText, Dialog, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Button, Card, CopyText, Dialog, UnlockDialog, WindowFooter, WindowHeader } from "../widgets.slint";
 
 export struct HistoryRow {
     when: string,
@@ -54,37 +54,23 @@ export component HistoryWindow inherits Window {
     property <string> group: root.selected >= 0 && root.selected < root.rows.length ? root.rows[root.selected].group : "";
 
     VerticalLayout {
-        Rectangle {
-            background: Theme.surface;
-            HorizontalLayout {
-                padding: Theme.space-m;
-                padding-left: Theme.space-l;
-                spacing: Theme.space-s;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
-                    Text {
-                        text: @tr("History");
-                        font-size: Theme.font-title;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    Text {
-                        text: root.write-in-game || root.originals > 0
-                            ? @tr("Every change OpenRAGE made to the {} folder and the game files, newest first. Everything can be undone.", root.overlay-folder)
-                            : @tr("Every change OpenRAGE made to the {} folder, newest first. Everything can be undone.", root.overlay-folder);
-                        font-size: Theme.font-small;
-                        overflow: elide;
-                        color: Theme.text-muted;
-                    }
-                }
-                Button {
-                    text: @tr("Show in main window");
-                    clicked => { root.show-in-main(); }
-                }
+        WindowHeader {
+            title: @tr("History");
+            subtitle: root.write-in-game || root.originals > 0
+                ? @tr("Every change OpenRAGE made to the {} folder and the game files, newest first. Everything can be undone.", root.overlay-folder)
+                : @tr("Every change OpenRAGE made to the {} folder, newest first. Everything can be undone.", root.overlay-folder);
+            icon: @image-url("../icons/history.svg");
+            Button {
+                text: @tr("Show in main window");
+                clicked => { root.show-in-main(); }
             }
         }
-        if !root.edit-mode: Rectangle {
+        if !root.edit-mode: VerticalLayout {
+            padding-left: Theme.space-xl;
+            padding-right: Theme.space-xl;
+            padding-bottom: Theme.space-m;
+            Rectangle {
+            border-radius: Theme.radius-m;
             background: Theme.accent-subtle;
             HorizontalLayout {
                 padding: Theme.space-s;
@@ -94,6 +80,7 @@ export component HistoryWindow inherits Window {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
                     text: @tr("Read-only. Unlock editing in the main window to undo or uninstall.");
+                    wrap: word-wrap;
                     color: Theme.text;
                 }
                 Button {
@@ -103,16 +90,18 @@ export component HistoryWindow inherits Window {
                     clicked => { root.unlock-visible = true; }
                 }
             }
+            }
         }
-        Rectangle {
-            height: 1px;
-            background: Theme.border;
-        }
-        Rectangle {
+        VerticalLayout {
             vertical-stretch: 1;
+            padding-left: Theme.space-xl;
+            padding-right: Theme.space-xl;
+            padding-bottom: Theme.space-l;
+            Card {
+            clip: true;
             ListView {
                 for r[i] in root.rows: Rectangle {
-                    height: 44px;
+                    height: 48px;
                     background: i == root.selected ? Theme.accent-subtle : ta.has-hover ? Theme.hover : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
                     ta := TouchArea {
                         clicked => { root.selected = i; }
@@ -147,7 +136,7 @@ export component HistoryWindow inherits Window {
                         if r.group != "": Rectangle {
                             y: (parent.height - self.height) / 2;
                             height: 22px;
-                            border-radius: 11px;
+                            border-radius: self.height / 2;
                             background: Theme.accent-subtle;
                             HorizontalLayout {
                                 padding-left: Theme.space-s;
@@ -167,17 +156,9 @@ export component HistoryWindow inherits Window {
                 text: @tr("No changes yet.");
                 color: Theme.text-faint;
             }
+            }
         }
-        Rectangle {
-            height: 1px;
-            background: Theme.border;
-        }
-        Rectangle {
-            background: Theme.surface;
-            HorizontalLayout {
-                padding: Theme.space-s;
-                padding-left: Theme.space-l;
-                spacing: Theme.space-s;
+        WindowFooter {
                 Rectangle {
                     horizontal-stretch: 1;
                     clip: true;
@@ -204,15 +185,12 @@ export component HistoryWindow inherits Window {
                     enabled: root.group != "" && root.edit-mode && !root.busy;
                     clicked => { root.uninstall(root.group); }
                 }
-                Button {
+                AccentButton {
                     text: @tr("Undo newest");
                     icon: @image-url("../icons/undo.svg");
-                    colorize-icon: true;
-                    primary: true;
                     enabled: root.rows.length > 0 && root.edit-mode && !root.busy;
                     clicked => { root.undo(); }
                 }
-            }
         }
     }
 
@@ -238,9 +216,8 @@ export component HistoryWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.confirm-restore = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Restore");
-                primary: true;
                 clicked => {
                     root.confirm-restore = false;
                     root.restore-originals();

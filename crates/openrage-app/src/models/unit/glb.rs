@@ -4,7 +4,7 @@ use rage_formats::math::{self, Mat4};
 use serde_json::Value;
 
 use super::support::{bone, dictionary, drawable, shader, skeleton, texture, triangle};
-use crate::models::{LoadedModel, MaterialLook, scene_to_glb, to_glb};
+use crate::models::{GlbOptions, LoadedModel, MaterialLook, scene_to_glb, to_glb, to_glb_with};
 
 fn json_of(glb: &[u8]) -> Value {
     assert_eq!(&glb[..4], b"glTF");
@@ -116,6 +116,36 @@ fn meshes_left_rigid_are_counted_by_reason() {
     assert_eq!(bare.rigid_meshes(&look), [(Rigid::NoSkeleton, 1)]);
     let hidden = crate::models::Look { parts: vec![false], materials: look.materials.clone() };
     assert!(bare.rigid_meshes(&hidden).is_empty());
+}
+
+#[test]
+fn every_part_can_be_exported_also_the_hidden() {
+    let model = model();
+    let mut look = model.default_look();
+    look.parts[1] = false;
+    let all = GlbOptions { all_parts: true, ..GlbOptions::default() };
+    let json = json_of(&to_glb_with(&model, "x", &look, all).unwrap());
+    assert_eq!(names(&json), ["x", "body", "second"]);
+}
+
+#[test]
+fn textures_and_colours_can_be_left_out() {
+    let model = model();
+    let mut look = model.default_look();
+    look.materials[1] = MaterialLook { visible: true, tint: [0.5, 0.25, 0.0, 1.0] };
+    let bare = GlbOptions { textures: false, colours: false, ..GlbOptions::default() };
+    let json = json_of(&to_glb_with(&model, "x", &look, bare).unwrap());
+    assert!(json.get("images").is_none_or(|i| i.as_array().is_some_and(Vec::is_empty)), "{json}");
+    let materials = json["materials"].as_array().unwrap();
+    assert!(materials.iter().all(|m| m["pbrMetallicRoughness"].get("baseColorFactor").is_none()), "{json}");
+}
+
+#[test]
+fn the_skeleton_can_be_left_out() {
+    let model = skinned([0, 1, 0, 0]);
+    let rigid = GlbOptions { skeleton: false, ..GlbOptions::default() };
+    let json = json_of(&to_glb_with(&model, "ped", &model.default_look(), rigid).unwrap());
+    assert!(json.get("skins").is_none_or(|s| s.as_array().is_some_and(Vec::is_empty)), "{json}");
 }
 
 fn at(x: f32) -> Mat4 {
