@@ -202,6 +202,11 @@ pub(crate) fn debug_viewer(ui: &AppWindow) {
             v.set_outfit_index(n);
             v.invoke_outfit_selected(n);
         }
+        // `OPENRAGE_PAINT=<n>`: a vehicle's colour combination.
+        if let Some(n) = std::env::var("OPENRAGE_PAINT").ok().and_then(|n| n.parse().ok()) {
+            v.set_paint_index(n);
+            v.invoke_paint_selected(n);
+        }
         // `OPENRAGE_ANIM_SEARCH=<text or .ycd path>` fills the clip dictionary results first.
         if let Ok(text) = std::env::var("OPENRAGE_ANIM_SEARCH") {
             v.invoke_anim_search(text.into());

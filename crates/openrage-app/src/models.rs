@@ -67,6 +67,10 @@ pub struct LoadedModel {
     pub ped: Option<PedOutfit>,
     /// Material index per drawable and shader.
     shader_material: Vec<Vec<usize>>,
+    /// A GTA V vehicle's colour combinations (`carvariations`).
+    pub paints: Vec<crate::assets::paint::Paint>,
+    /// The combination of [`Self::paints`] the default look shows.
+    pub paint: Option<usize>,
 }
 
 /// Which outfit of an RDR2 ped a model shows.
@@ -132,6 +136,8 @@ impl LoadedModel {
             materials: Vec::new(),
             shared: Vec::new(),
             shader_material: Vec::new(),
+            paints: Vec::new(),
+            paint: None,
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -152,6 +158,8 @@ impl LoadedModel {
             materials: Vec::new(),
             shared: self.shared.clone(),
             shader_material: Vec::new(),
+            paints: Vec::new(),
+            paint: None,
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -245,8 +253,19 @@ impl LoadedModel {
         self.parts.iter().map(|p| p.visible).collect()
     }
 
-    /// Default parts, every material shown in its own colours.
+    /// Default parts, every material shown in its own colours; a vehicle in
+    /// its default colour combination.
     pub fn default_look(&self) -> Look {
+        let mut look = self.plain_look();
+        let paint = self.paint.and_then(|i| self.paints.get(i)).copied();
+        if paint.is_some() {
+            crate::assets::paint::apply(self, &mut look, paint, None);
+        }
+        look
+    }
+
+    /// Default parts, every material shown in its own colours.
+    fn plain_look(&self) -> Look {
         Look {
             parts: self.default_visibility(),
             materials: self
@@ -839,6 +858,8 @@ fn assembled_model(
         materials: Vec::new(),
         shared: Vec::new(),
         shader_material: Vec::new(),
+        paints: Vec::new(),
+        paint: None,
         skeleton,
         expressions: Vec::new(),
         ped: None,
@@ -978,7 +999,7 @@ fn load_gta5(
     add_neighbor_textures(&file, dir, &mut external);
     if lower.ends_with(".yft") {
         add_shared_textures(game_dir, keys.clone(), &file, &drawables, &mut external);
-        livery::add_inherited_textures(game_dir, keys, &stem, &mut external);
+        livery::add_inherited_textures(game_dir, keys.clone(), &stem, &mut external);
         livery::put_first_livery(&mut drawables, &mut external);
     }
     // Peds keep their skeleton in a fragment next to the drawable dictionary.
@@ -989,7 +1010,13 @@ fn load_gta5(
     if let Some(sk) = &skeleton {
         fit_to_skeleton(&mut drawables, sk);
     }
-    Ok(assembled_model((drawables, parts), external, skeleton))
+    let vehicle = lower.ends_with(".yft") && skeleton.as_ref().is_some_and(|s| s.find_name("chassis").is_some());
+    let mut model = assembled_model((drawables, parts), external, skeleton);
+    if vehicle {
+        model.paints = crate::vehicle_mods::colour_combinations(game_dir, keys, &stem);
+        model.paint = crate::assets::paint::default_index(&model.paints, joaat(&stem.to_ascii_lowercase()));
+    }
+    Ok(model)
 }
 
 /// Builds the drawables and parts of a GTA V model file by its kind.
@@ -1777,6 +1804,8 @@ pub fn load_gta4_members(game: &Path, vpath: &str, wanted: &[(String, u32)]) -> 
             materials: Vec::new(),
             shared: Vec::new(),
             shader_material: Vec::new(),
+            paints: Vec::new(),
+            paint: None,
             skeleton: d.skeleton.clone(),
             expressions: Vec::new(),
             ped: None,

@@ -2192,3 +2192,21 @@ msgstr "{} entradas"
 
 msgid "{} of {}"
 msgstr "{} de {}"
+
+msgid "Colour combination"
+msgstr "Combinación de colores"
+
+msgid "Combination {} of {}"
+msgstr "Combinación {} de {}"
+
+msgid "Own colours"
+msgstr "Colores propios"
+
+msgid "Colour combinations of the game"
+msgstr "Combinaciones de colores del juego"
+
+msgid "Combination {} (default)"
+msgstr "Combinación {} (predeterminada)"
+
+msgid "Combination {}"
+msgstr "Combinación {}"

@@ -39,9 +39,12 @@ fn holds(dict: &TextureDictionary, name: &str) -> bool {
     dict.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name))
 }
 
-/// Whether a drawable is a livery mod part (`polgreen_livery3`).
-fn is_livery_part(name: &str) -> bool {
-    name.to_ascii_lowercase().contains("_livery")
+/// Whether a drawable takes no livery: a livery mod part itself
+/// (`polgreen_livery3`) or a wheel (`wheel_lf`), whose empty livery layer
+/// stays empty in the game.
+fn takes_no_livery(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("_livery") || name.starts_with("wheel")
 }
 
 /// The livery layers that show nothing: `blank`, or a picture neither the
@@ -51,7 +54,7 @@ pub(super) fn empty_liveries(
     external: &[(String, TextureDictionary)],
 ) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    for (_, d) in drawables.iter().filter(|(n, _)| !is_livery_part(n)) {
+    for (_, d) in drawables.iter().filter(|(n, _)| !takes_no_livery(n)) {
         for name in d.shaders.iter().filter_map(|s| s.overlay_texture()) {
             let found =
                 d.textures.as_ref().is_some_and(|t| holds(t, name)) || external.iter().any(|(_, t)| holds(t, name));
@@ -87,7 +90,7 @@ pub(super) fn put_first_livery(drawables: &mut [(String, Drawable)], external: &
 /// Binds `texture` to the livery layers that name one of `empty`.
 pub(super) fn set_livery(drawables: &mut [(String, Drawable)], empty: &[String], texture: &str) {
     let is_empty = |n: &str| empty.iter().any(|e| e == n);
-    let bodies = drawables.iter_mut().filter(|(n, _)| !is_livery_part(n));
+    let bodies = drawables.iter_mut().filter(|(n, _)| !takes_no_livery(n));
     for s in bodies.flat_map(|(_, d)| &mut d.shaders) {
         let mut changed = false;
         for (h, name) in &mut s.samplers {
@@ -124,6 +127,7 @@ mod tests {
     fn an_empty_livery_layer_takes_the_first_livery() {
         let mut drawables = vec![
             ("polgreenwood".to_owned(), drawable("BLANK")),
+            ("wheel_lf".to_owned(), drawable("BLANK")),
             ("polgreen_livery2".to_owned(), drawable("polgreenwood_livery2")),
             ("polgreen_livery1".to_owned(), drawable("polgreenwood_livery1")),
         ];
@@ -132,8 +136,9 @@ mod tests {
         put_first_livery(&mut drawables, &mut external);
         assert_eq!(drawables[0].1.shaders[0].overlay_texture(), Some("polgreenwood_livery1"));
         assert_eq!(drawables[0].1.shaders[0].textures[1], "polgreenwood_livery1");
-        // The other livery parts keep theirs.
-        assert_eq!(drawables[1].1.shaders[0].overlay_texture(), Some("polgreenwood_livery2"));
+        // Wheels stay without; the other livery parts keep theirs.
+        assert_eq!(drawables[1].1.shaders[0].overlay_texture(), Some("BLANK"));
+        assert_eq!(drawables[2].1.shaders[0].overlay_texture(), Some("polgreenwood_livery2"));
     }
 
     #[test]
