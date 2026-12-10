@@ -379,7 +379,14 @@ component FileItem inherits Rectangle {
 
     area := TouchArea {
         pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                // The menu is for the row under the pointer, so that row becomes the selected
+                // one first, unless it is among the rows marked together.
+                if (!root.selected) {
+                    root.action("focus");
+                }
+                row-menu.show({ x: self.mouse-x, y: self.mouse-y });
+            } else if (e.kind == PointerEventKind.down) {
                 root.click-mode = e.modifiers.control ? 1 : e.modifiers.shift ? 2 : 0;
             }
         }
@@ -534,8 +541,9 @@ component FileItem inherits Rectangle {
             text: @markdown("\{item.mark-tip}");
         }
     }
-    // Last, so it is on top: a TouchArea inside would take the right click too.
-    ContextMenuArea {
+    // Shown by the right click on `area`, after the row is selected.
+    row-menu := ContextMenuArea {
+        enabled: false;
         Menu {
             if item.can-open: MenuItem {
                 title: @tr("Open");

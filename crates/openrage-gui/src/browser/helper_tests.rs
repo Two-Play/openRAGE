@@ -223,3 +223,13 @@ fn mod_items_replace_mark_and_add() {
         ]
     );
 }
+
+#[test]
+fn a_texture_in_a_dictionary_or_inside_a_model_is_a_container_item() {
+    assert!(is_container_item("x64.rpf/a.ytd/body"));
+    assert!(is_container_item("x64.rpf/adder.yft/textures/body"));
+    assert!(is_container_item("pc/vehicles.img/taxi.wdr/textures/taxi_body"));
+    assert!(is_container_item("x64.rpf/a.awc/engine"));
+    assert!(!is_container_item("x64.rpf/adder.yft/body"));
+    assert!(!is_container_item("x64.rpf/folder/textures/body"));
+}

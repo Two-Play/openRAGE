@@ -6,11 +6,25 @@ import { Theme } from "../theme.slint";
 // Tabs as a row of pills on a soft track: the chosen one is lifted. Left / Right move between them.
 export component PillTabs inherits Rectangle {
     in property <[string]> tabs;
+    // Tabs with nothing to show, left out (missing entries count as shown).
+    in property <[bool]> hidden;
     in-out property <int> current;
+    // The tab drawn as chosen: the first while the chosen one is left out.
+    property <int> lit: root.hidden[root.current] ? 0 : root.current;
     callback chosen(int);
     function pick(i: int) {
         root.current = i;
         root.chosen(i);
+    }
+    function shown(t: int) -> bool {
+        t >= 0 && t < root.tabs.length && !root.hidden[t]
+    }
+    // The next shown tab from `from` in direction `step` (±1), or -1 (looks up to four tabs on).
+    function next-shown(from: int, step: int) -> int {
+        root.shown(from + step) ? from + step
+            : root.shown(from + 2 * step) ? from + 2 * step
+            : root.shown(from + 3 * step) ? from + 3 * step
+            : root.shown(from + 4 * step) ? from + 4 * step : -1
     }
     height: Theme.control-height + 8px;
     border-radius: self.height / 2;
@@ -18,12 +32,12 @@ export component PillTabs inherits Rectangle {
     accessible-role: tab-list;
     fs := FocusScope {
         key-pressed(event) => {
-            if (event.text == Key.LeftArrow && root.current > 0) {
-                root.pick(root.current - 1);
+            if (event.text == Key.LeftArrow && root.next-shown(root.lit, -1) >= 0) {
+                root.pick(root.next-shown(root.lit, -1));
                 return accept;
             }
-            if (event.text == Key.RightArrow && root.current < root.tabs.length - 1) {
-                root.pick(root.current + 1);
+            if (event.text == Key.RightArrow && root.next-shown(root.lit, 1) >= 0) {
+                root.pick(root.next-shown(root.lit, 1));
                 return accept;
             }
             reject
@@ -33,16 +47,18 @@ export component PillTabs inherits Rectangle {
         padding: 4px;
         spacing: 2px;
         for t[i] in root.tabs: Rectangle {
-            horizontal-stretch: 1;
-            min-width: label.preferred-width + 2 * Theme.space-l;
+            visible: !root.hidden[i];
+            horizontal-stretch: root.hidden[i] ? 0 : 1;
+            min-width: root.hidden[i] ? 0px : label.preferred-width + 2 * Theme.space-l;
+            max-width: root.hidden[i] ? 0px : 100000px;
             border-radius: self.height / 2;
-            background: i == root.current ? Theme.raised : ta.has-hover ? Theme.pill-hover : transparent;
-            drop-shadow-blur: i == root.current ? 4px : 0px;
+            background: i == root.lit ? Theme.raised : ta.has-hover ? Theme.pill-hover : transparent;
+            drop-shadow-blur: i == root.lit ? 4px : 0px;
             drop-shadow-color: Theme.shadow;
             animate background { duration: 120ms; }
             accessible-role: tab;
             accessible-label: t;
-            accessible-item-selected: i == root.current;
+            accessible-item-selected: i == root.lit;
             accessible-action-default => { root.pick(i); }
             ta := TouchArea {
                 clicked => {
@@ -52,8 +68,8 @@ export component PillTabs inherits Rectangle {
             }
             label := Text {
                 text: t;
-                font-weight: i == root.current ? 600 : 400;
-                color: i == root.current ? Theme.text : Theme.text-muted;
+                font-weight: i == root.lit ? 600 : 400;
+                color: i == root.lit ? Theme.text : Theme.text-muted;
             }
         }
     }

@@ -5,6 +5,7 @@ import { ComboBox, ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
 import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, Dialog, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, PillTabs } from "../widgets.slint";
+import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
 
 // A line of the viewer's help page: a heading, or keys and what they do.
 export struct HelpRow {
@@ -259,6 +260,11 @@ export component ViewerWindow inherits Window {
     in property <[PaintChoice]> paints;
     in-out property <int> paint-index: -1;
     callback paint-selected(int);
+    // The textures the model uses (see model_textures.slint).
+    in property <[ModelTextureRow]> texture-rows;
+    in property <int> textures-missing;
+    callback open-texture(int);
+    callback reveal-texture(int);
     // RDR2 peds: the outfits to choose from (empty for other models).
     in property <[string]> outfits;
     in-out property <int> outfit-index;
@@ -277,6 +283,17 @@ export component ViewerWindow inherits Window {
     in-out property <int> anim-speed-index: 2;
     in-out property <bool> anim-loop: true;
     in-out property <int> panel-tab;
+    // The side panel's tabs (Details, Parts, Materials, Textures, Animation: `panel-tab` counts
+    // them all); those with nothing to show are left out.
+    property <[bool]> panel-hidden: [
+        root.rows.length == 0,
+        root.parts.length == 0,
+        root.materials.length == 0,
+        root.texture-rows.length == 0,
+        !root.has-skeleton
+    ];
+    // The tab shown: Details while the chosen one has nothing to show.
+    out property <int> shown-tab: root.panel-hidden[root.panel-tab] ? 0 : root.panel-tab;
     // Render options: the shaded model, the edges of its faces, its vertices, the collision model and the skeleton.
     in-out property <bool> geometry: true;
     in-out property <bool> edges;
@@ -833,11 +850,12 @@ export component ViewerWindow inherits Window {
                             padding-right: Theme.space-m;
                             PillTabs {
                                 horizontal-stretch: 1;
-                                tabs: [@tr("Details"), @tr("Parts"), @tr("Materials"), @tr("Animation")];
+                                tabs: [@tr("Details"), @tr("Parts"), @tr("Materials"), @tr("Textures"), @tr("Animation")];
+                                hidden: root.panel-hidden;
                                 current <=> root.panel-tab;
                             }
                         }
-                        if root.panel-tab == 0: VerticalLayout {
+                        if root.shown-tab == 0: VerticalLayout {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-l;
@@ -861,7 +879,7 @@ export component ViewerWindow inherits Window {
                                 }
                             }
                         }
-                        if root.panel-tab == 1: VerticalLayout {
+                        if root.shown-tab == 1: VerticalLayout {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-m;
@@ -934,7 +952,7 @@ export component ViewerWindow inherits Window {
                                 }
                             }
                         }
-                        if root.panel-tab == 2: VerticalLayout {
+                        if root.shown-tab == 2: VerticalLayout {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-m;
@@ -1087,7 +1105,13 @@ export component ViewerWindow inherits Window {
                                 }
                             }
                         }
-                        if root.panel-tab == 3: VerticalLayout {
+                        if root.shown-tab == 3: ModelTextureList {
+                            rows: root.texture-rows;
+                            missing: root.textures-missing;
+                            open(i) => { root.open-texture(i); }
+                            reveal(i) => { root.reveal-texture(i); }
+                        }
+                        if root.shown-tab == 4: VerticalLayout {
                             vertical-stretch: 1;
                             VerticalLayout {
                                 padding: Theme.space-m;

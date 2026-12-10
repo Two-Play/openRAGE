@@ -1,0 +1,132 @@
+// The textures a model in the viewer uses: a small picture, the name and
+// the file each comes from; missing ones are marked.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { IconButton } from "widgets.slint";
+
+// A texture of the model. `kind`: 0 embedded in the model, 1 in the
+// dictionary `source`, 2 added by the user from the file `source`,
+// 3 shared with the scene, 4 missing.
+export struct ModelTextureRow {
+    name: string,
+    kind: int,
+    source: string,
+    has-thumb: bool,
+    thumb: image,
+    // Its dictionary can be opened and shown in the file browser.
+    located: bool,
+}
+
+component OriginText inherits Text {
+    in property <ModelTextureRow> entry;
+    text: entry.kind == 0 ? @tr("Embedded in the model")
+        : entry.kind == 1 ? entry.source
+        : entry.kind == 2 ? @tr("Added from {}", entry.source)
+        : entry.kind == 3 ? @tr("Shared with the scene")
+        : @tr("Missing");
+    font-size: Theme.font-small;
+    color: entry.kind == 4 ? Theme.danger : Theme.text-muted;
+    overflow: elide;
+}
+
+component TextureLine inherits Rectangle {
+    in property <ModelTextureRow> entry;
+    callback open();
+    callback reveal();
+    height: 40px;
+    border-radius: Theme.radius-s;
+    background: ta.has-hover && root.entry.located ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.entry.name;
+    accessible-enabled: root.entry.located;
+    accessible-action-default => { root.open(); }
+    ta := TouchArea {
+        enabled: root.entry.located;
+        mouse-cursor: root.entry.located ? pointer : default;
+        clicked => { root.open(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-xs;
+        padding-right: Theme.space-xs;
+        spacing: Theme.space-s;
+        alignment: stretch;
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            border-radius: Theme.radius-s;
+            background: Theme.surface;
+            border-width: root.entry.kind == 4 ? 1px : 0px;
+            border-color: Theme.danger;
+            if root.entry.has-thumb: Image {
+                width: 32px;
+                height: 32px;
+                source: root.entry.thumb;
+                image-fit: contain;
+            }
+            if root.entry.kind == 4: Image {
+                width: 18px;
+                height: 18px;
+                source: @image-url("icons/warning.svg");
+                colorize: Theme.danger;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.entry.name;
+                font-size: Theme.font-body;
+                color: root.entry.kind == 4 ? Theme.danger : Theme.text;
+                overflow: elide;
+            }
+            OriginText {
+                entry: root.entry;
+            }
+        }
+        if root.entry.located: IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/folder.svg");
+            label: @tr("Show in file browser");
+            clicked => { root.reveal(); }
+        }
+    }
+}
+
+// The viewer's Textures tab: a click opens a texture in the texture window,
+// the folder button shows it in the file browser.
+export component ModelTextureList inherits VerticalLayout {
+    in property <[ModelTextureRow]> rows;
+    in property <int> missing;
+    callback open(int);
+    callback reveal(int);
+    padding: Theme.space-m;
+    spacing: Theme.space-s;
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        Text {
+            text: @tr("Textures used ({})", root.rows.length);
+            font-size: Theme.font-small;
+            font-weight: 600;
+            color: Theme.text-muted;
+        }
+        if root.missing > 0: Text {
+            text: @tr("{} missing", root.missing);
+            font-size: Theme.font-small;
+            color: Theme.danger;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+    ListView {
+        vertical-stretch: 1;
+        for r[i] in root.rows: TextureLine {
+            entry: r;
+            open => { root.open(i); }
+            reveal => { root.reveal(i); }
+        }
+    }
+}

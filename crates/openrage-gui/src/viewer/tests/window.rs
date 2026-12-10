@@ -190,3 +190,38 @@ fn a_material_colour_is_reset_to_its_default() {
     assert_eq!(preview.look.read().unwrap().materials[0].tint, [0.5, 0.5, 0.5, 1.0]);
     assert_eq!(h.win.get_materials().row_data(0).unwrap().color, slint::Color::from_rgb_u8(128, 128, 128));
 }
+
+#[test]
+fn the_textures_tab_lists_what_the_model_uses() {
+    let preview = model(&[("a", "")], vec![shader("tab_textured", true), shader("tab_plain", false)], None);
+    let h = harness(Content::Model(preview.clone()));
+    h.win.set_path("x64e.rpf/props/a.ydr".into());
+    texture_list::show(&h.win, &preview);
+    let rows: Vec<(String, i32, bool)> =
+        h.win.get_texture_rows().iter().map(|r| (r.name.to_string(), r.kind, r.located)).collect();
+    // The test model shares its texture: shown as shared, with no file to go to.
+    assert_eq!(rows, [("tab_textured_tex".to_owned(), 3, false)]);
+    assert_eq!(h.win.get_textures_missing(), 0);
+    texture_list::wire(&h.main, &h.win, &h.state);
+    h.win.invoke_open_texture(7);
+    h.win.invoke_reveal_texture(-1);
+    assert_eq!(h.win.get_texture_rows().row_count(), 1);
+}
+
+#[test]
+fn tabs_with_nothing_to_show_are_left_out() {
+    let preview = model(&[("a", "")], vec![shader("tabs_textured", true)], None);
+    let h = harness(Content::Model(preview.clone()));
+    h.win.set_rows(ModelRc::new(VecModel::from(vec![crate::InfoRow::default()])));
+    // No textures listed yet and no skeleton: the Textures and Animation tabs fall back to Details.
+    h.win.set_panel_tab(3);
+    assert_eq!(h.win.get_shown_tab(), 0);
+    h.win.set_panel_tab(ANIMATION_TAB);
+    assert_eq!(h.win.get_shown_tab(), 0);
+    texture_list::show(&h.win, &preview);
+    h.win.set_panel_tab(3);
+    assert_eq!(h.win.get_shown_tab(), 3);
+    h.win.set_has_skeleton(true);
+    h.win.set_panel_tab(ANIMATION_TAB);
+    assert_eq!(h.win.get_shown_tab(), ANIMATION_TAB);
+}

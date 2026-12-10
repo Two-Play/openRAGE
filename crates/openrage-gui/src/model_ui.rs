@@ -675,7 +675,12 @@ pub(crate) fn clip_dictionary_without_model(ui: &AppWindow) {
 /// Files whose name contains `query` and ends with `extension`, from the search index.
 pub(crate) fn find_files(query: &str, extension: &str, limit: usize) -> Vec<String> {
     let Some(game_dir) = with_app(|a| a.game_dir.clone()) else { return Vec::new() };
-    let Some(path) = openrage_app::index_path(&game_dir).filter(|p| p.exists()) else { return Vec::new() };
+    find_files_in(&game_dir, query, extension, limit)
+}
+
+/// [`find_files`] in the index of `game_dir` (needs no app state: for worker threads).
+pub(crate) fn find_files_in(game_dir: &Path, query: &str, extension: &str, limit: usize) -> Vec<String> {
+    let Some(path) = openrage_app::index_path(game_dir).filter(|p| p.exists()) else { return Vec::new() };
     let Ok(index) = rage_index::Index::open(&path) else { return Vec::new() };
     let Ok(results) = index.search(query, limit * 4, None) else { return Vec::new() };
     let mut out: Vec<String> = results

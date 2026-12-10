@@ -958,6 +958,8 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         return;
     }
     match action {
+        // The right click itself: `focus_row` above has selected the row.
+        "focus" => {}
         "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "gltf" | "openformats-import"
         | "png" => row_view_action(ui, row, action),
         "swf" | "text-export" | "xml-view" | "xml" | "openformats-export" => row_export_action(ui, row, action),

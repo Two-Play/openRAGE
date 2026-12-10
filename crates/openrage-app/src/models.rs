@@ -21,10 +21,12 @@ mod kept;
 mod lean;
 mod livery;
 mod parts;
+mod used;
 
 pub use collision::{load_collision, load_lod};
 pub(crate) use kept::dictionary_at;
 pub use kept::keep_small_on_this_thread;
+pub use used::{Found, TextureOrigin, UsedTexture};
 
 /// Dictionaries the user added to a model are named with this prefix and win over the model's own textures.
 pub const ADDED_PREFIX: &str = "+ ";
@@ -168,14 +170,10 @@ impl LoadedModel {
         Some(model)
     }
 
-    /// Finds a texture by name: embedded in the drawable first, then next to the model.
+    /// Finds a texture by name: embedded in the drawable first, then next to the model
+    /// ([`LoadedModel::find_texture`] also says where it was found).
     pub fn texture<'a>(&'a self, drawable: &'a Drawable, name: &str) -> Option<&'a Texture> {
-        let find = |d: &'a TextureDictionary| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name));
-        let added = self.external.iter().filter(|(n, _)| n.starts_with(ADDED_PREFIX)).find_map(|(_, d)| find(d));
-        let own = added
-            .or_else(|| drawable.textures.as_ref().and_then(find))
-            .or_else(|| self.external.iter().find_map(|(_, d)| find(d)));
-        own.or_else(|| self.shared_texture(name).map(|t| &**t))
+        self.find_texture(drawable, name).map(|(t, _)| t)
     }
 
     /// The texture of this name that is shared with other models.
