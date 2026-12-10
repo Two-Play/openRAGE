@@ -11,6 +11,8 @@ use rage_crypto::GtaVKeys;
 use rage_rpf::{Rpf7, vfs};
 use rayon::prelude::*;
 
+use crate::assets::paint::Paint;
+
 /// A mod part of a vehicle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModPart {
@@ -39,6 +41,10 @@ struct Found {
     txds: Vec<(String, String)>,
     /// (dictionary, parent) from `vehicles.meta`'s `txdRelationships`.
     parents: Vec<(String, String)>,
+    /// The paint colours (`carcols`), if this archive has them.
+    palette: Vec<[u8; 3]>,
+    /// Colour combinations by model (`carvariations`).
+    variations: Vec<(String, Vec<Vec<usize>>)>,
 }
 
 #[derive(Default)]
@@ -53,6 +59,10 @@ struct Index {
     txds: HashMap<String, String>,
     /// Texture dictionary → the one it inherits from.
     parents: HashMap<String, String>,
+    /// The paint colours (the last `carcols` that has them).
+    palette: Vec<[u8; 3]>,
+    /// Colour combinations by model (lower case).
+    variations: HashMap<String, Vec<Vec<usize>>>,
 }
 
 fn indexes() -> &'static Mutex<HashMap<PathBuf, Arc<Index>>> {
@@ -94,6 +104,15 @@ pub fn inherited_dictionaries(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vehi
         }
     }
     out
+}
+
+/// The colour combinations of `vehicle` (its model name) from the game's
+/// `carvariations` and `carcols`. The first call reads every archive of the
+/// game once.
+pub fn colour_combinations(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vehicle: &str) -> Vec<Paint> {
+    let index = index(game_dir, keys);
+    let combos = index.variations.get(&vehicle.to_ascii_lowercase());
+    combos.map(|c| crate::assets::paint::combinations(c, &index.palette)).unwrap_or_default()
 }
 
 /// The mod parts of `vehicle` (its model name, `sultan`), sorted by name.
@@ -151,6 +170,10 @@ fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Index {
         index.dictionaries.extend(f.dictionaries);
         index.txds.extend(f.txds);
         index.parents.extend(f.parents);
+        index.variations.extend(f.variations);
+        if !f.palette.is_empty() {
+            index.palette = f.palette;
+        }
     }
     crate::progress::clear();
     index
@@ -171,6 +194,14 @@ fn read_entry(a: &Rpf7, id: rage_rpf::EntryId, path: &str, found: &mut Found) {
     } else if name.starts_with("carcols") && (name.ends_with(".meta") || name.ends_with(".ymt")) {
         if let Some(xml) = xml() {
             found.placements.extend(read_placements(&xml.text));
+            let palette = crate::assets::paint::parse_palette(&xml.text);
+            if !palette.is_empty() {
+                found.palette = palette;
+            }
+        }
+    } else if name.starts_with("carvariations") && (name.ends_with(".meta") || name.ends_with(".ymt")) {
+        if let Some(xml) = xml() {
+            found.variations.extend(crate::assets::paint::parse_variations(&xml.text));
         }
     } else if name == "vehicles.meta"
         && let Some(xml) = xml()

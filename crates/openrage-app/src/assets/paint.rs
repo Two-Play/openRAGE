@@ -69,28 +69,44 @@ fn colourful(c: [u8; 3]) -> bool {
     max - min >= 40
 }
 
-/// The paint shown: one of the vehicle's combinations, picked by `seed`
-/// (its name's hash) so that the pictures vary. Colourful primaries come
-/// first, then any that is not near black (a black body shows little of its
-/// shape), then the rest.
-pub fn pick(combos: &[Vec<usize>], palette: &[[u8; 3]], seed: u32) -> Option<Paint> {
+/// The vehicle's colour combinations with their colours from `palette`
+/// (combinations naming no known colour are left out).
+pub fn combinations(combos: &[Vec<usize>], palette: &[[u8; 3]]) -> Vec<Paint> {
     let colour = |i: Option<&usize>| i.and_then(|&i| palette.get(i)).copied();
-    let all: Vec<Paint> = combos
-        .iter()
-        .filter_map(|c| {
-            Some(Paint {
-                primary: colour(c.first())?,
-                secondary: colour(c.get(1)).or(colour(c.first()))?,
-                wheels: colour(c.get(3)),
-                interior: colour(c.get(4)),
-                dashboard: colour(c.get(5)),
-            })
-        })
-        .collect();
+    let mut out: Vec<Paint> = Vec::new();
+    for c in combos {
+        let Some(primary) = colour(c.first()) else { continue };
+        let paint = Paint {
+            primary,
+            secondary: colour(c.get(1)).unwrap_or(primary),
+            wheels: colour(c.get(3)),
+            interior: colour(c.get(4)),
+            dashboard: colour(c.get(5)),
+        };
+        if !out.contains(&paint) {
+            out.push(paint);
+        }
+    }
+    out
+}
+
+/// Which of `paints` to show by default, picked by `seed` (the vehicle
+/// name's hash) so that vehicles vary. Colourful primaries come first, then
+/// any that is not near black (a black body shows little of its shape),
+/// then the rest.
+pub fn default_index(paints: &[Paint], seed: u32) -> Option<usize> {
     let tiers: [&dyn Fn(&Paint) -> bool; 3] = [&|p| colourful(p.primary), &|p| shows_shape(p.primary), &|_| true];
-    let from: Vec<Paint> =
-        tiers.iter().map(|keep| all.iter().copied().filter(|p| keep(p)).collect::<Vec<_>>()).find(|t| !t.is_empty())?;
+    let from: Vec<usize> = tiers
+        .iter()
+        .map(|keep| (0..paints.len()).filter(|&i| keep(&paints[i])).collect::<Vec<_>>())
+        .find(|t| !t.is_empty())?;
     from.get(seed as usize % from.len()).copied()
+}
+
+/// The paint shown by default (see [`default_index`]).
+pub fn pick(combos: &[Vec<usize>], palette: &[[u8; 3]], seed: u32) -> Option<Paint> {
+    let all = combinations(combos, palette);
+    default_index(&all, seed).map(|i| all[i])
 }
 
 /// What a material shows as, for the renderer's studio light.

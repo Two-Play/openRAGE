@@ -12,7 +12,7 @@ use openrage_app::render::{self, Camera, View};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::fly::Fly;
-use crate::{AppWindow, ClipRow, MaterialRow, ModelPreview, PartRow, ViewerWindow};
+use crate::{AppWindow, ClipRow, MaterialRow, ModelPreview, PaintChoice, PartRow, ViewerWindow};
 use openrage_app::anim::Binding;
 use rage_formats::clip::ClipDictionary;
 use rage_formats::math::Mat4;
@@ -187,6 +187,7 @@ pub fn open_posed(
     };
     if let Content::Model(m) = &content {
         refresh_lists(&win, m, &entries);
+        show_paints(&win, &m.loaded);
         if let Some(p) = &m.loaded.ped {
             let names: Vec<slint::SharedString> = (0..p.outfits).map(|k| slint::format!("Outfit {k}")).collect();
             win.set_outfits(ModelRc::new(VecModel::from(names)));
@@ -460,7 +461,40 @@ fn wire_parts(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     win.on_outfit_selected(move |n| change_outfit(&w, &s, n));
 }
 
+/// A GTA V vehicle's colour combinations for the colours list.
+fn show_paints(win: &ViewerWindow, model: &openrage_app::models::LoadedModel) {
+    let colour = |c: [u8; 3]| slint::Color::from_rgb_u8(c[0], c[1], c[2]);
+    let choices: Vec<PaintChoice> = model
+        .paints
+        .iter()
+        .enumerate()
+        .map(|(i, p)| PaintChoice {
+            primary: colour(p.primary),
+            secondary: colour(p.secondary),
+            wheels: colour(p.wheels.unwrap_or(p.primary)),
+            standard: model.paint == Some(i),
+        })
+        .collect();
+    win.set_paints(ModelRc::new(VecModel::from(choices)));
+    win.set_paint_index(model.paint.map_or(-1, |i| i as i32));
+}
+
+/// Paints the model in combination `index` of its colour combinations.
+fn set_paint(state: &State, index: i32) {
+    let Some(m) = state.model() else { return };
+    let Some(paint) = usize::try_from(index).ok().and_then(|i| m.loaded.paints.get(i)).copied() else { return };
+    if let Ok(mut look) = m.look.write() {
+        openrage_app::assets::paint::apply(&m.loaded, &mut look, Some(paint), None);
+    }
+}
+
 fn wire_materials(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    let main = ui.as_weak();
+    win.on_paint_selected(move |i| {
+        set_paint(&s.borrow(), i);
+        look_changed(&w, &s, &main);
+    });
     let (w, s) = (win.as_weak(), Rc::clone(state));
     let main = ui.as_weak();
     win.on_material_visible(move |i, on| {

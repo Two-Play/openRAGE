@@ -22,6 +22,28 @@ export struct MaterialRow {
     textured: bool,
 }
 
+// One of a vehicle's colour combinations (carvariations).
+export struct PaintChoice {
+    primary: color,
+    secondary: color,
+    wheels: color,
+    standard: bool,
+}
+
+// The colours of a combination side by side.
+component PaintSwatches inherits HorizontalLayout {
+    in property <PaintChoice> paint;
+    spacing: 2px;
+    for c in [root.paint.primary, root.paint.secondary, root.paint.wheels]: Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: c;
+    }
+}
+
 // A card of frosted glass floating over the model: behind its tint it shows the
 // background and a blurred copy of the picture (`backdrop`, the size of the
 // stage), each where they lie under the card.
@@ -234,6 +256,10 @@ export component ViewerWindow inherits Window {
     in property <string> fly-speed;
     in property <[PartRow]> parts;
     in property <[MaterialRow]> materials;
+    // GTA V vehicles: their colour combinations and the one shown.
+    in property <[PaintChoice]> paints;
+    in-out property <int> paint-index: -1;
+    callback paint-selected(int);
     // The textures the model uses (see model_textures.slint).
     in property <[ModelTextureRow]> texture-rows;
     in property <int> textures-missing;
@@ -931,6 +957,53 @@ export component ViewerWindow inherits Window {
                             VerticalLayout {
                                 padding: Theme.space-m;
                                 spacing: Theme.space-s;
+                                if root.paints.length > 0: HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: @tr("Colours");
+                                        vertical-alignment: center;
+                                        color: Theme.text-muted;
+                                    }
+                                    paint-button := Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 32px;
+                                        border-radius: Theme.radius-s;
+                                        border-width: 1px;
+                                        border-color: paint-ta.has-hover ? Theme.text-muted : Theme.border;
+                                        background: paint-ta.has-hover ? Theme.hover : transparent;
+                                        accessible-role: combobox;
+                                        accessible-label: @tr("Colour combination");
+                                        accessible-value: @tr("Combination {} of {}", root.paint-index + 1, root.paints.length);
+                                        paint-ta := TouchArea {
+                                            clicked => { paint-popup.show(); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: Theme.space-s;
+                                            padding-right: Theme.space-s;
+                                            spacing: Theme.space-s;
+                                            if root.paint-index >= 0 && root.paint-index < root.paints.length: VerticalLayout {
+                                                alignment: center;
+                                                PaintSwatches {
+                                                    paint: root.paints[root.paint-index];
+                                                }
+                                            }
+                                            Text {
+                                                horizontal-stretch: 1;
+                                                text: root.paint-index >= 0
+                                                    ? @tr("Combination {} of {}", root.paint-index + 1, root.paints.length)
+                                                    : @tr("Own colours");
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                                color: Theme.text;
+                                            }
+                                            Text {
+                                                text: "▾";
+                                                vertical-alignment: center;
+                                                color: Theme.text-muted;
+                                            }
+                                        }
+                                    }
+                                }
                                 Text {
                                     text: @tr("Click a colour to paint a material; untick to hide it.");
                                     wrap: word-wrap;
@@ -1349,6 +1422,58 @@ export component ViewerWindow inherits Window {
                 text: @tr("Export…");
                 icon: @image-url("../icons/export.svg");
                 clicked => { root.export-run(); }
+            }
+        }
+    }
+
+    paint-popup := PopupWindow {
+        x: root.width - 340px;
+        y: 110px;
+        width: 300px;
+        Rectangle {
+            background: Theme.popup;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 16px;
+            drop-shadow-color: Theme.shadow;
+            VerticalLayout {
+                padding: Theme.space-s;
+                spacing: 2px;
+                Text {
+                    text: @tr("Colour combinations of the game");
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                for p[i] in root.paints: Rectangle {
+                    height: 32px;
+                    border-radius: Theme.radius-s;
+                    background: i == root.paint-index ? Theme.selection : (choice-ta.has-hover ? Theme.hover : transparent);
+                    choice-ta := TouchArea {
+                        clicked => {
+                            root.paint-index = i;
+                            root.paint-selected(i);
+                            paint-popup.close();
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: Theme.space-s;
+                        padding-right: Theme.space-s;
+                        spacing: Theme.space-s;
+                        VerticalLayout {
+                            alignment: center;
+                            PaintSwatches {
+                                paint: p;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: p.standard ? @tr("Combination {} (default)", i + 1) : @tr("Combination {}", i + 1);
+                            vertical-alignment: center;
+                            color: i == root.paint-index ? Theme.selection-text : Theme.text;
+                        }
+                    }
+                }
             }
         }
     }
