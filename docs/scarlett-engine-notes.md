@@ -285,6 +285,23 @@ tile and give each model a flat colour by its name.
   `platform:/data/heightmapStreaming.zmt` (`0x1457f5750`) and the fallback
   `common:/data/levels/americas/fallback_heightmap.dat`.
 
+### Colours of props and buildings
+
+Many props and buildings bind a `tintpalettetex` (`0x2c8d7182`) whose key is
+the 64-bit hash of `<model>_pal`. The blue channel of their vertex colour
+(slot 24) is a small whole number (0 to about 40): which colour of that
+palette a vertex takes. Their colour texture is grey or a white stand-in of
+4 × 4 pixels. Their stand-ins from afar (`_lod`, `_slod`) have the colours
+baked in, so they look right where the close models stay pale.
+
+The palettes themselves were not found: no texture pool has these keys, the
+models only name them, and no file in the archives has such a name. Until
+they are, the viewer shows these models without their paint.
+
+The shader number `0x4344d2cc` of terrain holds two values, how often the
+layers repeat along each texture coordinate. Roads repeat a few times across
+and many times along (3 and 36, for one).
+
 ## How the world is put together
 
 Checked on 74 map files and 3 type files (225 archetypes), not on all.

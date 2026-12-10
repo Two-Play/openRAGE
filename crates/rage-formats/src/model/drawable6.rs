@@ -445,25 +445,27 @@ impl<'a> Reader<'a> {
         Some(out)
     }
 
-    /// Terrain in four layers repeats them along the first UV set times a
-    /// number of its shader: the meshes get their first UV set multiplied by
-    /// it, so the layers repeat along it as it is.
+    /// Terrain in four layers repeats them along the first UV set times two
+    /// numbers of its shader, one for each direction: the meshes get their
+    /// first UV set multiplied by them, so the layers repeat along it as it is.
     fn repeat_terrain_layers(&self, drawable: usize, shaders: &[Shader], meshes: &mut [Mesh]) {
         let Some(list) = self.s(drawable + 16, 64).ok().and_then(|group| self.s(group + 16, shaders.len() * 8).ok())
         else {
             return;
         };
-        let repeats: Vec<Option<f32>> = (0..shaders.len())
+        let repeats: Vec<Option<[f32; 2]>> = (0..shaders.len())
             .map(|i| {
                 shaders[i].terrain()?;
                 let shader = self.s(list + i * 8, 64).ok()?;
-                let [times, ..] = self.number(shader, TERRAIN_REPEATS)?;
-                (times.is_finite() && times > 0.0 && times < 4096.0).then_some(times)
+                // Two numbers, one for each direction: roads repeat more along than across.
+                let [u, v, ..] = self.number(shader, TERRAIN_REPEATS)?;
+                let fits = |times: f32| times.is_finite() && times > 0.0 && times < 4096.0;
+                (fits(u) && fits(v)).then_some([u, v])
             })
             .collect();
         for mesh in meshes {
-            if let Some(Some(times)) = repeats.get(usize::from(mesh.shader)) {
-                mesh.uvs.iter_mut().for_each(|uv| *uv = [uv[0] * times, uv[1] * times]);
+            if let Some(Some([u, v])) = repeats.get(usize::from(mesh.shader)) {
+                mesh.uvs.iter_mut().for_each(|uv| *uv = [uv[0] * u, uv[1] * v]);
             }
         }
     }
