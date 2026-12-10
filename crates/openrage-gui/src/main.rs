@@ -207,6 +207,7 @@ fn main() -> anyhow::Result<()> {
 
 fn run() -> anyhow::Result<()> {
     // Only to choose the `--thumbs` mode (making preview pictures), no security decision.
+    // nosemgrep: rust.lang.security.args-os.args-os
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().is_some_and(|a| a == "--thumbs") {
         return assets_ui::thumbs_command(&args[1..]);
