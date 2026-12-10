@@ -81,9 +81,16 @@ struct State {
     fps: std::cell::Cell<f32>,
     /// The collision model, once looked for (`Some(None)`: there is none).
     collision: Option<Option<Arc<ModelPreview>>>,
+    /// The pose without an animation (weapons: their parts sit at their bones).
+    rest: Option<Vec<Mat4>>,
 }
 
 impl State {
+    /// The pose of `m`: the animation's, else the rest pose, else none.
+    fn skin(&self, m: &ModelPreview) -> Option<Vec<Mat4>> {
+        self.anim.as_ref().and_then(|a| a.skin(m)).or_else(|| self.rest.clone())
+    }
+
     fn model(&self) -> Option<&Arc<ModelPreview>> {
         match &self.content {
             Content::Model(m) => Some(m),
@@ -155,6 +162,17 @@ const RDR2_MOTION_NOTE: &str = " · RDR2: some motion is approximated";
 
 /// Opens a viewer; with `animation` (path of a `.ycd`) its first clip plays.
 pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Option<String>) {
+    open_posed(ui, content, labels, animation, None);
+}
+
+/// Like [`open_with`], with the model shown in `rest` when no animation plays.
+pub fn open_posed(
+    ui: &AppWindow,
+    content: Content,
+    labels: Labels,
+    animation: Option<String>,
+    rest: Option<Vec<Mat4>>,
+) {
     let Ok(win) = ViewerWindow::new() else { return };
     fill_window(ui, &win, labels, &content);
     let id = NEXT_ID.with(|n| {
@@ -194,6 +212,7 @@ pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Op
         lod: 0,
         fps: std::cell::Cell::new(0.0),
         collision: None,
+        rest,
     }));
 
     wire_orbit(&win, &state);
@@ -551,7 +570,7 @@ fn export_picture(win: &ViewerWindow, st: &State, main: slint::Weak<AppWindow>) 
         studio,
         shading,
     };
-    let skin = st.anim.as_ref().and_then(|a| a.skin(m));
+    let skin = st.skin(m);
     let shot = options::Shot { skin: skin.as_deref(), grid: win.get_export_grid(), size };
     match options::render_image(m, flags, None, |lo, hi| st.camera(lo, hi), shot) {
         Some((img, _)) => crate::save_png_image(&straight(&img), win.get_heading().to_string(), main),
@@ -826,7 +845,7 @@ fn render(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     let Content::Model(m) = &st.content else { return };
     let width = (win.get_area_width() - 32.0).max(64.0) as usize;
     let height = (win.get_area_height() - 32.0).max(64.0) as usize;
-    let skin = st.anim.as_ref().and_then(|a| a.skin(m));
+    let skin = st.skin(m);
     let grid = win.get_show_grid();
     let size = (width, height);
     let drawn = if flags.plain() {

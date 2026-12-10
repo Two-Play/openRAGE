@@ -478,10 +478,36 @@ fn show_in_files(ui: &AppWindow) {
 }
 
 /// Opens the selected asset's model in a 3D viewer window.
+/// Opens the chosen asset in the 3D view as its picture shows it: with the
+/// textures beside it, the weapon tints, the paint and, for weapons, the
+/// parts at their bones. It loads in the background.
 fn open_3d(ui: &AppWindow) {
-    if let Some(path) = selected_asset().and_then(|v| v.model_path) {
-        crate::model_ui::open_model(ui, path, None);
+    let Some(v) = selected_asset().filter(|v| v.model_path.is_some()) else { return };
+    let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
+    ui.set_status(format!("Opening {} …", v.name).into());
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = load(&game_dir, keys, &v);
+        let _ = weak.upgrade_in_event_loop(move |ui| match result {
+            Ok(preview) => show_in_3d(&ui, &v, preview),
+            Err(e) => crate::show_error(&ui, format!("Cannot open {}: {e:#}", v.name)),
+        });
+    });
+}
+
+/// Opens a viewer on `preview`, dressed like the picture of `v`.
+fn show_in_3d(ui: &AppWindow, v: &Asset, preview: Arc<ModelPreview>) {
+    if let Ok(mut look) = preview.look.write() {
+        paint::apply(&preview.loaded, &mut look, v.paint, None);
     }
+    let path = v.model_path.clone().unwrap_or_default();
+    let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+    let (icon, tint) = crate::badges::icon(&name, ItemKind::Resource);
+    let labels =
+        crate::viewer::Labels { heading: name, path, icon: icon.into(), tint, rows: slint::ModelRc::default() };
+    let rest = rest_pose(&preview, v.category);
+    crate::viewer::open_posed(ui, crate::viewer::Content::Model(preview), labels, None, rest);
+    ui.set_status(slint::SharedString::new());
 }
 
 fn copy(ui: &AppWindow, text: &str) {

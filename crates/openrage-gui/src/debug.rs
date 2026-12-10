@@ -32,6 +32,14 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
         if let Some(card) = std::env::var("OPENRAGE_ASSET").ok().and_then(|s| s.parse().ok()) {
             ui.invoke_asset_card_chosen(card);
         }
+        // `OPENRAGE_ASSET_3D` (with `OPENRAGE_ASSET`): opens that asset in the 3D view and captures it.
+        if std::env::var("OPENRAGE_ASSET_3D").is_ok() {
+            ui.invoke_asset_open_3d();
+            slint::Timer::single_shot(Duration::from_secs(20), move || {
+                save_snapshot_and_quit(viewer::newest().map(|v| v.window().take_snapshot()), &path);
+            });
+            return;
+        }
         debug_open_dialogs(&ui);
         debug_select_file(&ui);
         // `OPENRAGE_CLICK=x,y[,right]` clicks there, e.g. to capture a context menu.
