@@ -41,6 +41,26 @@ fn base_texture_by_parameter() {
     let paint = Shader { name_hash: rage_core::hash::joaat("vehicle_paint3"), ..paint };
     assert_eq!(paint.base_texture(), None);
     assert_eq!(paint.overlay_texture(), Some("ambulance_sign_1"));
+    // A vehicle part's own colour picture named `…_detail` is no placeholder.
+    let part = s(&[(param::DIFFUSE_TEX, "pcj_detail"), (param::DIRT_TEX, "vehicle_genericmud_car")]);
+    let part = Shader { name_hash: rage_core::hash::joaat("vehicle_mesh"), ..part };
+    assert_eq!(part.base_texture(), Some("pcj_detail"));
+    // The camouflage of worn paint is its colour, not the worn mask.
+    let camo = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_worn_diff"), (param::CAMOUFLAGE, "tank_camo")]);
+    let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
+    assert_eq!(camo.base_texture(), Some("tank_camo"));
+    // Other paint: panel lines there, the placeholder in DiffuseSampler, no colour texture.
+    let panels = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_smallspecmap"), (param::CAMOUFLAGE, "volatol_panels")]);
+    let panels = Shader { name_hash: rage_core::hash::joaat("vehicle_paint8"), ..panels };
+    assert_eq!(panels.base_texture(), None);
+    // Generic stand-ins on paint (the freight train's hood): no colour picture, the paint colours it.
+    let worn =
+        s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_worn_diff"), (param::CAMOUFLAGE, "vehicle_generic_worn_env1")]);
+    let worn = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..worn };
+    assert_eq!(worn.base_texture(), None);
+    let blank = s(&[(param::DIFFUSE_SAMPLER, "blank")]);
+    let blank = Shader { name_hash: rage_core::hash::joaat("vehicle_paint1"), ..blank };
+    assert_eq!(blank.base_texture(), None);
     // Without DiffuseTex, a texture bound only to DiffuseTex2 is skipped.
     let livery_only = s(&[(param::DIFFUSE_TEX2, "airbus_sign_1"), (0, "airbus_body")]);
     assert_eq!(livery_only.base_texture(), Some("airbus_body"));

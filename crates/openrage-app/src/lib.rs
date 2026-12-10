@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod anim;
+pub mod assets;
 pub mod audio;
 pub mod audiodata;
 pub mod batch;

@@ -1,0 +1,89 @@
+// Toggles: CheckBox.
+// Part of the component library (see README.md). All user-visible strings go through @tr().
+
+import { Theme } from "../theme.slint";
+
+// A check box with its label, which wraps onto more lines instead of running out of the window.
+// Same properties as the standard CheckBox (text, checked, enabled, toggled), so it replaces it one for one.
+export component CheckBox inherits Rectangle {
+    in property <string> text;
+    in-out property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+    function toggle() {
+        root.checked = !root.checked;
+        root.toggled();
+    }
+    min-height: max(20px, label.preferred-height);
+    // Without text only the box: lists put their own label beside it, which then gets the room.
+    horizontal-stretch: root.text != "" ? 1 : 0;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.toggle(); }
+    fs := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Space) {
+                root.toggle();
+                return accept;
+            }
+            reject
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            fs.focus();
+            root.toggle();
+        }
+    }
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        VerticalLayout {
+            alignment: start;
+            padding-top: max(0px, (min(label.preferred-height, 20px) - 18px) / 2);
+            box := Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: Theme.radius-s;
+                background: !root.enabled ? Theme.pill
+                    : root.checked ? (ta.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+                    : ta.has-hover ? Theme.pill-hover : Theme.pill;
+                border-width: root.checked && root.enabled ? 0 : 1px;
+                border-color: fs.has-focus ? Theme.accent : Theme.text-faint.with-alpha(0.6);
+                animate background { duration: 100ms; }
+                if root.checked: Path {
+                    width: 12px;
+                    height: 12px;
+                    viewbox-width: 12;
+                    viewbox-height: 12;
+                    stroke: root.enabled ? Theme.selection-text : Theme.text-faint;
+                    stroke-width: 2px;
+                    MoveTo { x: 2; y: 6.5; }
+                    LineTo { x: 5; y: 9.5; }
+                    LineTo { x: 10; y: 3; }
+                }
+            }
+        }
+        label := Text {
+            // Without text the box takes no more room than it needs (lists put a label beside it).
+            horizontal-stretch: root.text != "" ? 1 : 0;
+            text: root.text;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            color: root.enabled ? Theme.text : Theme.text-faint;
+        }
+    }
+    if fs.has-focus: Rectangle {
+        x: -3px;
+        y: -2px;
+        width: box.width + 6px;
+        height: box.height + 6px;
+        border-radius: Theme.radius-s + 3px;
+        border-width: 2px;
+        border-color: Theme.accent.with-alpha(0.55);
+    }
+}

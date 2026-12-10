@@ -45,6 +45,7 @@ pub(super) fn state(content: Content) -> SharedState {
         lod: 0,
         fps: std::cell::Cell::new(0.0),
         collision: None,
+        rest: None,
     }))
 }
 

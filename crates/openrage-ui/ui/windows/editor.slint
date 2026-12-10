@@ -1,9 +1,9 @@
 // The EditorWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, ComboBox, Palette, TextEdit } from "std-widgets.slint";
+import { ComboBox, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Button, CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog, WindowFooter } from "../widgets.slint";
 
 // Text editor window: read-only until edit mode is unlocked in the main window;
 // saving writes into the mods folder like every other change.
@@ -71,17 +71,23 @@ export component EditorWindow inherits Window {
         }
         VerticalLayout {
             Rectangle {
-                background: Theme.surface;
                 HorizontalLayout {
-                    padding: Theme.space-s;
-                    padding-left: Theme.space-l;
-                    spacing: Theme.space-s;
-                    FormatIcon {
+                    padding: Theme.space-l;
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    spacing: Theme.space-m;
+                    Rectangle {
                         y: (parent.height - self.height) / 2;
-                        width: 20px;
-                        height: 20px;
-                        name: "text";
-                        tint: #7c8592;
+                        width: 36px;
+                        height: 36px;
+                        border-radius: Theme.radius-m;
+                        background: Theme.accent-subtle;
+                        FormatIcon {
+                            width: 20px;
+                            height: 20px;
+                            name: "text";
+                            tint: Theme.accent;
+                        }
                     }
                     VerticalLayout {
                         horizontal-stretch: 1;
@@ -120,11 +126,9 @@ export component EditorWindow inherits Window {
                         enabled: !root.saving;
                         clicked => { root.reload(); }
                     }
-                    Button {
+                    AccentButton {
                         text: @tr("Save (Ctrl+S)");
                         icon: @image-url("../icons/import.svg");
-                        colorize-icon: true;
-                        primary: true;
                         enabled: root.can-save;
                         clicked => { root.save(); }
                     }
@@ -136,7 +140,12 @@ export component EditorWindow inherits Window {
                 lock => { root.set-edit-mode(false); }
             }
             // Protection banner
-            if !root.editable || root.locked-reason != "": Rectangle {
+            if !root.editable || root.locked-reason != "": VerticalLayout {
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                padding-bottom: Theme.space-m;
+                Rectangle {
+                border-radius: Theme.radius-m;
                 background: Theme.accent-subtle;
                 HorizontalLayout {
                     padding: Theme.space-s;
@@ -164,13 +173,18 @@ export component EditorWindow inherits Window {
                         clicked => { root.unlock-visible = true; }
                     }
                 }
+                }
             }
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
-            }
-            Rectangle {
+            VerticalLayout {
                 vertical-stretch: 1;
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                padding-bottom: Theme.space-m;
+            Rectangle {
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.card-outline;
+                clip: true;
                 editor := TextEdit {
                     width: 100%;
                     height: 100%;
@@ -239,16 +253,9 @@ export component EditorWindow inherits Window {
                     }
                 }
             }
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
             }
-            Rectangle {
-                background: Theme.surface;
-                HorizontalLayout {
-                    padding-left: Theme.space-l;
-                    padding-right: Theme.space-l;
-                    height: 28px;
+            WindowFooter {
+                    compact: true;
                     Rectangle {
                         horizontal-stretch: 1;
                         clip: true;
@@ -261,7 +268,6 @@ export component EditorWindow inherits Window {
                             color: Theme.text-muted;
                         }
                     }
-                }
             }
         }
     }
@@ -299,9 +305,8 @@ export component EditorWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.confirm-close = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Save");
-                primary: true;
                 enabled: root.editable && root.locked-reason == "";
                 clicked => {
                     root.confirm-close = false;

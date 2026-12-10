@@ -19,6 +19,7 @@ mod bones;
 mod collision;
 mod kept;
 mod lean;
+mod livery;
 mod parts;
 
 pub use collision::{load_collision, load_lod};
@@ -85,6 +86,8 @@ pub struct MaterialSlot {
     pub label: String,
     /// Takes its colour from the paint (vehicle_paint*).
     pub paint: bool,
+    /// Paint on a vehicle's wheels (drawables `wheel_*`): the rim colour.
+    pub wheel: bool,
     /// At least one of its shaders has a colour texture.
     pub textured: bool,
 }
@@ -288,24 +291,39 @@ impl LoadedModel {
         self.collect_materials();
     }
 
+    /// Adds texture dictionaries found elsewhere (named like their file)
+    /// that the model does not have yet, and looks its materials up again.
+    pub fn add_dictionaries(&mut self, dicts: impl IntoIterator<Item = (String, TextureDictionary)>) {
+        for (name, dict) in dicts {
+            if !self.external.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+                self.external.push((name, dict));
+            }
+        }
+        self.collect_materials();
+    }
+
     /// Groups materials of all drawables by shader name.
     fn collect_materials(&mut self) {
         let mut materials: Vec<MaterialSlot> = Vec::new();
         let mut shader_material = Vec::new();
-        for (_, d) in &self.drawables {
+        for (name, d) in &self.drawables {
             let mut per_shader = Vec::new();
             for shader in &d.shaders {
                 let textured = shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
-                let index = match materials.iter().position(|m| m.name_hash == shader.name_hash) {
+                // Paint on the wheels takes the rim colour: a material of its own.
+                let wheel = rage_formats::shaders::is_paint(shader.name_hash) && name.starts_with("wheel");
+                let index = match materials.iter().position(|m| m.name_hash == shader.name_hash && m.wheel == wheel) {
                     Some(i) => {
                         materials[i].textured |= textured;
                         i
                     }
                     None => {
+                        let label = rage_formats::shaders::label(shader.name_hash);
                         materials.push(MaterialSlot {
                             name_hash: shader.name_hash,
-                            label: rage_formats::shaders::label(shader.name_hash),
+                            label: if wheel { format!("{label} (wheels)") } else { label },
                             paint: rage_formats::shaders::is_paint(shader.name_hash),
+                            wheel,
                             textured,
                         });
                         materials.len() - 1
@@ -970,7 +988,9 @@ fn load_gta5(
     let dir = rpf.entry(id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
     add_neighbor_textures(&file, dir, &mut external);
     if lower.ends_with(".yft") {
-        add_shared_textures(game_dir, keys, &file, &drawables, &mut external);
+        add_shared_textures(game_dir, keys.clone(), &file, &drawables, &mut external);
+        livery::add_inherited_textures(game_dir, keys, &stem, &mut external);
+        livery::put_first_livery(&mut drawables, &mut external);
     }
     // Peds keep their skeleton in a fragment next to the drawable dictionary.
     let skeleton = drawables.iter().find_map(|(_, d)| d.skeleton.clone()).or_else(|| {
@@ -1136,6 +1156,51 @@ fn add_shared_textures(
             external.push((name, dict));
         }
     }
+    add_parent_textures(game_dir, keys, drawables, external);
+}
+
+/// Dictionaries of the base game that vehicles inherit from besides
+/// `vehshare` (as vehicles.meta's `txdRelationships` say): worn paint,
+/// military camouflage, truck interiors.
+const VEHICLE_PARENTS: [&str; 3] = ["vehshare_worn.ytd", "vehshare_army.ytd", "vehshare_truck.ytd"];
+
+/// Loads the [`VEHICLE_PARENTS`] that hold a texture the vehicle's shaders
+/// name and no dictionary loaded so far has.
+fn add_parent_textures(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    drawables: &[(String, Drawable)],
+    external: &mut Vec<(String, TextureDictionary)>,
+) {
+    let mut missing = missing_textures(drawables, external);
+    for name in VEHICLE_PARENTS {
+        if missing.is_empty() {
+            return;
+        }
+        let Some(dict) = base_vehicle_textures(game_dir, keys.clone(), name) else { continue };
+        let before = missing.len();
+        missing.retain(|t| !dict.textures.iter().any(|x| x.name.eq_ignore_ascii_case(t)));
+        if missing.len() < before {
+            external.push((name.to_owned(), dict));
+        }
+    }
+}
+
+/// The textures the drawables' shaders name that neither they nor `external` hold.
+fn missing_textures(drawables: &[(String, Drawable)], external: &[(String, TextureDictionary)]) -> Vec<String> {
+    let held = |d: &Drawable, name: &str| {
+        let has = |dict: &TextureDictionary| dict.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name));
+        d.textures.as_ref().is_some_and(has) || external.iter().any(|(_, dict)| has(dict))
+    };
+    let mut missing: Vec<String> = Vec::new();
+    for (_, d) in drawables {
+        for name in d.shaders.iter().flat_map(|s| &s.textures) {
+            if !held(d, name) && !missing.iter().any(|m| m.eq_ignore_ascii_case(name)) {
+                missing.push(name.clone());
+            }
+        }
+    }
+    missing
 }
 
 /// Makes the meshes of every drawable use the model's skeleton: blend indices
@@ -1393,9 +1458,38 @@ const PED_GROUP_LABELS: &[(&str, &str)] = &[
     ("jbib", "Jacket"),
 ];
 
+/// What [`to_glb_with`] puts into the file besides the meshes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GlbOptions {
+    /// Every part, also those the look hides.
+    pub all_parts: bool,
+    /// The skeleton, with the meshes bound to it (else all rigid).
+    pub skeleton: bool,
+    /// The textures.
+    pub textures: bool,
+    /// The material colours of the look (paint), as base colour factors.
+    pub colours: bool,
+}
+
+impl Default for GlbOptions {
+    fn default() -> Self {
+        GlbOptions { all_parts: false, skeleton: true, textures: true, colours: true }
+    }
+}
+
 /// Exports the model as shown by `look` as `.glb` (one node per part,
 /// material colours as base colour factors, hidden materials left out).
 pub fn to_glb(model: &LoadedModel, name: &str, look: &Look) -> Option<Vec<u8>> {
+    to_glb_with(model, name, look, GlbOptions::default())
+}
+
+/// Like [`to_glb`], with what goes into the file chosen by `options`.
+pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOptions) -> Option<Vec<u8>> {
+    let mut look = look.clone();
+    if options.all_parts {
+        look.parts.iter_mut().for_each(|p| *p = true);
+    }
+    let look = &look;
     let meshes: Vec<(&str, &Drawable)> = model.drawables.iter().map(|(n, d)| (n.as_str(), d)).collect();
     let nodes: Vec<rage_formats::gltf::Node> = model
         .shown(&look.parts)
@@ -1408,9 +1502,9 @@ pub fn to_glb(model: &LoadedModel, name: &str, look: &Look) -> Option<Vec<u8>> {
         name,
         &meshes,
         &nodes,
-        &|d, t| model.texture(&model.drawables[d].1, t),
-        &|d, s| model.tint(look, d, s as u16),
-        &|d| model.export_skeleton(d),
+        &|d, t| model.texture(&model.drawables[d].1, t).filter(|_| options.textures),
+        &|d, s| model.tint(look, d, s as u16).filter(|_| options.colours),
+        &|d| model.export_skeleton(d).filter(|_| options.skeleton),
     ))
 }
 

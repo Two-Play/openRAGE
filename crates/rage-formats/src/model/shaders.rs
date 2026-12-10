@@ -347,10 +347,12 @@ pub fn is_paint(hash: u32) -> bool {
 }
 
 /// Shaders whose base texture keeps other data than opacity in its alpha
-/// channel (GTA IV's skin shaders), so the texture is drawn opaque.
+/// channel (GTA IV's skin shaders), so the texture is drawn opaque. Vehicle
+/// paint is opaque too: its textures' alpha is a wear or dirt mask, and a
+/// see-through one would cut holes into the body.
 pub fn alpha_is_not_opacity(hash: u32) -> bool {
     static OPAQUE: OnceLock<[u32; 2]> = OnceLock::new();
-    OPAQUE.get_or_init(|| [joaat("gta_ped_skin"), joaat("gta_ped_skin_blendshape")]).contains(&hash)
+    is_paint(hash) || OPAQUE.get_or_init(|| [joaat("gta_ped_skin"), joaat("gta_ped_skin_blendshape")]).contains(&hash)
 }
 
 /// Shaders of what lies on other things and is blended over them (road
@@ -369,6 +371,12 @@ pub fn is_decal(hash: u32) -> bool {
         0x5ee4_53cc,
     ];
     UNNAMED.contains(&hash) || crate::names::value(hash).contains("decal")
+}
+
+/// Vehicle glass (windows, lights' covers inside): drawn see-through, over
+/// what lies behind it, like decals.
+pub fn is_vehicle_glass(hash: u32) -> bool {
+    name(hash).is_some_and(|n| n.starts_with("vehicle_vehglass"))
 }
 
 /// RDR2's decal of wet mud in wheel tracks: its colour texture is white,
@@ -393,6 +401,8 @@ mod tests {
         assert!(is_decal(0xec8e_6107) && !is_decal(joaat("default")));
         assert!(is_decal(0x7074_6df0) && is_decal(0x5ee4_53cc), "GTA VI's ground dirt");
         assert!(is_unseen(0xe5d7_af85) && !is_unseen(joaat("default")));
+        assert!(is_vehicle_glass(joaat("vehicle_vehglass")) && is_vehicle_glass(joaat("vehicle_vehglass_inner")));
+        assert!(!is_vehicle_glass(joaat("vehicle_paint1")));
         assert!(is_wetness(0xec8e_6107) && is_decal(0xec8e_6107) && !is_wetness(0xe0b4_c573));
     }
 
@@ -463,5 +473,8 @@ mod tests {
         assert!(alpha_is_not_opacity(joaat("gta_ped_skin")));
         assert!(alpha_is_not_opacity(joaat("gta_ped_skin_blendshape")));
         assert!(!alpha_is_not_opacity(joaat("gta_ped")));
+        // Paint is opaque, whatever its texture's alpha holds.
+        assert!(alpha_is_not_opacity(joaat("vehicle_paint6_enveff")));
+        assert!(!alpha_is_not_opacity(joaat("vehicle_decal")));
     }
 }

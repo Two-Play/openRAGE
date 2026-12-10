@@ -1,9 +1,17 @@
 // Building blocks used by more than one window.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox } from "std-widgets.slint";
 import { Theme, Icons } from "theme.slint";
 import { GizmoAxis } from "types.slint";
+import { Button, AccentButton, IconButton } from "components/buttons.slint";
+import { LineEdit } from "components/inputs.slint";
+import { Pill, Chip, CopyLabel } from "components/labels.slint";
+import { Card, Notice, WindowHeader, WindowFooter } from "components/surfaces.slint";
+import { PillTabs } from "components/tabs.slint";
+import { CheckBox } from "components/toggles.slint";
+
+// The component library (components/, see its README.md), for the windows to import from here.
+export { CheckBox, Button, AccentButton, IconButton, LineEdit, Pill, Chip, CopyLabel, Card, Notice, WindowHeader, WindowFooter, PillTabs }
 
 // A value in an info table: selectable and copyable (Ctrl+C), and wrapped
 // anywhere so long names without spaces stay inside the table.
@@ -136,42 +144,6 @@ export component Spinner inherits Rectangle {
             sweep: true;
             large-arc: root.span > 0.5;
         }
-    }
-}
-
-// Flat icon button for the toolbar.
-export component IconButton inherits Rectangle {
-    in property <image> icon;
-    in property <string> label;
-    in property <bool> enabled: true;
-    in property <bool> active;
-    in property <color> tint: Theme.text;
-    // Nudges the icon right of centre, for glyphs whose visual centre is off (play triangle).
-    in property <length> icon-shift-x: 0px;
-    callback clicked();
-    width: 30px;
-    height: 30px;
-    border-radius: Theme.radius;
-    background: root.active ? Theme.accent-subtle : (ta.has-hover && root.enabled ? Theme.hover : transparent);
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { root.clicked(); }
-    Image {
-        x: (parent.width - self.width) / 2 + root.icon-shift-x;
-        y: (parent.height - self.height) / 2;
-        width: 18px;
-        height: 18px;
-        source: root.icon;
-        colorize: root.enabled ? root.tint : Theme.text-faint;
-        image-rendering: smooth;
-    }
-    ta := TouchArea {
-        enabled: root.enabled;
-        clicked => { root.clicked(); }
-    }
-    Tooltip {
-        text: @markdown("\{root.label}");
     }
 }
 
@@ -347,12 +319,13 @@ export component Dialog inherits Rectangle {
         Rectangle {
             width: min(root.panel-width, root.width - 48px);
             height: min(root.panel-height, root.height - 48px);
-            border-radius: 10px;
+            border-radius: Theme.radius-xl;
             background: Theme.background;
             border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: #00000050;
+            border-color: Theme.card-outline;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
             accessible-role: groupbox;
             accessible-label: root.title;
             VerticalLayout {
@@ -400,10 +373,10 @@ export component ChoiceCard inherits Rectangle {
     callback clicked();
     // Focus that came from the keyboard: only then is the focus ring drawn.
     property <bool> keyboard-focus;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-l;
     border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Theme.accent : Theme.border-neutral;
-    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.hover : Theme.surface;
+    border-color: root.selected ? Theme.accent : Theme.card-outline;
+    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.card-hover : Theme.card;
     accessible-role: radio-button;
     accessible-checked: root.selected;
     accessible-enabled: root.enabled;
@@ -474,7 +447,7 @@ export component ChoiceCard inherits Rectangle {
         y: -3px;
         width: parent.width + 6px;
         height: parent.height + 6px;
-        border-radius: Theme.radius + 3px;
+        border-radius: Theme.radius-l + 3px;
         border-width: 2px;
         border-color: Theme.accent.with-alpha(0.6);
     }
@@ -633,11 +606,9 @@ export component UnlockDialog {
                 text: @tr("Cancel");
                 clicked => { root.cancel(); }
             }
-            Button {
+            AccentButton {
                 text: @tr("Unlock editing");
                 icon: @image-url("icons/unlock.svg");
-                colorize-icon: true;
-                primary: true;
                 clicked => { root.confirm(); }
             }
         }

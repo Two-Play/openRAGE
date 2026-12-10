@@ -1,0 +1,110 @@
+// Surfaces: Card, Notice, WindowHeader, WindowFooter.
+// Part of the component library (see README.md). All user-visible strings go through @tr().
+
+import { Theme } from "../theme.slint";
+
+// A panel of the roomier look: a lifted surface with large corners and a faint outline.
+export component Card inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.card-outline;
+}
+
+// A line of advice or warning in a soft tinted box.
+export component Notice inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.warning;
+    border-radius: Theme.radius-m;
+    background: root.tone.with-alpha(Theme.dark ? 0.14 : 0.10);
+    border-width: 1px;
+    border-color: root.tone.with-alpha(0.3);
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding: Theme.space-m;
+        padding-left: Theme.space-l;
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            color: Theme.text;
+        }
+    }
+}
+
+// The top of a tool window: an optional icon on an accent disc, the title, a line below it,
+// and the window's own buttons (the children) on the right.
+export component WindowHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> icon;
+    HorizontalLayout {
+        padding: Theme.space-l;
+        padding-left: Theme.space-xl;
+        padding-top: Theme.space-l + Theme.space-xs;
+        spacing: Theme.space-m;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: Theme.radius-m;
+                background: Theme.accent-subtle;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    source: root.icon;
+                    colorize: Theme.accent;
+                    image-rendering: smooth;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Theme.font-heading;
+                font-weight: 700;
+                overflow: elide;
+                color: Theme.text;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: Theme.font-small;
+                overflow: elide;
+                color: Theme.text-muted;
+            }
+        }
+        // The buttons keep their own height, centred on the title.
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                @children
+            }
+        }
+    }
+}
+
+// The bottom of a tool window: a strip for its buttons and status (the children), with a hairline above.
+export component WindowFooter inherits Rectangle {
+    // A thin status line instead of a bar of buttons.
+    in property <bool> compact;
+    background: Theme.surface;
+    min-height: root.compact ? 28px : Theme.control-height + 2 * Theme.space-m;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.card-outline;
+    }
+    HorizontalLayout {
+        padding: root.compact ? 0 : Theme.space-m;
+        padding-left: Theme.space-l;
+        padding-right: Theme.space-l;
+        spacing: Theme.space-s;
+        @children
+    }
+}

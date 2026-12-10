@@ -88,6 +88,9 @@ msgstr "Abrir en una ventana propia"
 msgid "Open in viewer"
 msgstr "Abrir en el visor"
 
+msgid "Open in 3D view"
+msgstr "Abrir en vista 3D"
+
 msgid "Open in text editor"
 msgstr "Abrir en el editor de texto"
 
@@ -757,6 +760,9 @@ msgstr "En la carpeta {} (el juego carga este archivo en lugar del suyo)"
 msgid "Copying needs edit mode."
 msgstr "Para copiar, activa el modo de edición."
 
+msgid "Copy “{}”"
+msgstr "Copiar «{}»"
+
 msgid "Copy here"
 msgstr "Copiar aquí"
 
@@ -795,9 +801,6 @@ msgstr "Atrás · adelante"
 
 msgid "Address · search · filter"
 msgstr "Dirección · búsqueda · filtro"
-
-msgid "Rename · delete (files on disk: to the trash)"
-msgstr "Renombrar · eliminar (archivos en disco: a la papelera)"
 
 msgid "Undo the newest change"
 msgstr "Deshacer el último cambio"
@@ -913,9 +916,6 @@ msgstr "magic.dat del proyecto CodeWalker en GitHub"
 msgid "OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds Rockstar's archive keys in obfuscated form and opens GTA V Legacy and Enhanced. It is saved in OpenRAGE's settings folder and only used on this computer."
 msgstr "OpenRAGE no incluye claves. magic.dat es el bloque de claves de CodeWalker: contiene las claves de los archivos de Rockstar en forma ofuscada y permite abrir GTA V Legacy y Enhanced. Se guarda en la carpeta de ajustes de OpenRAGE y solo se usa en este equipo."
 
-msgid "Grid"
-msgstr "Cuadrícula"
-
 msgid "Reset view"
 msgstr "Restablecer vista"
 
@@ -924,27 +924,6 @@ msgstr "Detalles (F2)"
 
 msgid "Help (F1)"
 msgstr "Ayuda (F1)"
-
-msgid "Camera (C)"
-msgstr "Cámara (C)"
-
-msgid "Edges (T)"
-msgstr "Aristas (T)"
-
-msgid "Points (P)"
-msgstr "Puntos (P)"
-
-msgid "Geometry (G)"
-msgstr "Geometría (G)"
-
-msgid "Bounds (B)"
-msgstr "Límites (B)"
-
-msgid "Skeleton (K)"
-msgstr "Esqueleto (K)"
-
-msgid "Detail (L)"
-msgstr "Detalle (L)"
 
 msgid "Added textures"
 msgstr "Texturas añadidas"
@@ -2061,6 +2040,308 @@ msgstr "El tamaño de todo el texto en OpenRAGE."
 
 msgid "How folders and files are shown in the main window."
 msgstr "Cómo se muestran las carpetas y los archivos en la ventana principal."
+
+msgid "Archetype (.ytyp)"
+msgstr "Arquetipo (.ytyp)"
+
+msgid "Areas"
+msgstr "Áreas"
+
+msgid "Assets"
+msgstr "Recursos"
+
+msgid "Clip size"
+msgstr "Tamaño del cargador"
+
+msgid "Components"
+msgstr "Componentes"
+
+msgid "Create a package"
+msgstr "Crear un paquete"
+
+msgid "DLC packs"
+msgstr "Paquetes DLC"
+
+msgid "Damage"
+msgstr "Daño"
+
+msgid "Defined in"
+msgstr "Definido en"
+
+msgid "File Explorer"
+msgstr "Explorador de archivos"
+
+msgid "GTA V only so far"
+msgstr "por ahora solo GTA V"
+
+msgid "Gears"
+msgstr "Marchas"
+
+msgid "Handling"
+msgstr "Handling"
+
+msgid "Handling (handling.meta)"
+msgstr "Handling (handling.meta)"
+
+
+msgid "Install a mod package (.oiv) as OpenIV does, with a preview of every change."
+msgstr "Instala un paquete de mod (.oiv) como OpenIV, con una vista previa de cada cambio."
+
+msgid "Install, create and manage mods. Everything goes into the mods folder; the game files stay as they are."
+msgstr "Instala, crea y gestiona mods. Todo va a la carpeta mods; los archivos del juego no cambian."
+
+msgid "Joaat hash"
+msgstr "Hash Joaat"
+
+msgid "Make {} missing pictures"
+msgstr "Crear {} imágenes que faltan"
+
+msgid "Mass"
+msgstr "Masa"
+
+msgid "Max. flat speed"
+msgstr "Velocidad máx. en llano"
+
+msgid "Mod store"
+msgstr "Tienda de mods"
+
+msgid "Coming soon"
+msgstr "Próximamente"
+
+msgid "All DLCs"
+msgstr "Todos los DLC"
+
+msgid "Base game"
+msgstr "Juego base"
+
+msgid "DLC pack"
+msgstr "Paquete DLC"
+
+msgid "ModHub"
+msgstr "ModHub"
+
+msgid "Model file"
+msgstr "Archivo del modelo"
+
+msgid "More"
+msgstr "Más"
+
+msgid "No ped matches."
+msgstr "Ningún ped coincide."
+
+msgid "No prop matches."
+msgstr "Ningún prop coincide."
+
+msgid "No vehicle matches."
+msgstr "Ningún vehículo coincide."
+
+msgid "No weapon matches."
+msgstr "Ningún arma coincide."
+
+msgid "OIV packages"
+msgstr "Paquetes OIV"
+
+msgid "Pack your own changes as an .oiv package for others."
+msgstr "Empaqueta tus propios cambios como paquete .oiv para otros."
+
+msgid "Ped definition (peds.meta)"
+msgstr "Definición del ped (peds.meta)"
+
+msgid "Peds"
+msgstr "Peds"
+
+msgid "Pictures: {} of {}"
+msgstr "Imágenes: {} de {}"
+
+msgid "Planned: a catalogue of signed mods to search, install, update and remove, from an official and your own repositories."
+msgstr "Previsto: un catálogo de mods firmados para buscar, instalar, actualizar y quitar, desde un repositorio oficial y los tuyos."
+
+msgid "Props"
+msgstr "Props"
+
+msgid "Range"
+msgstr "Alcance"
+
+msgid "Reading the peds of the game…"
+msgstr "Leyendo los peds del juego…"
+
+msgid "Reading the props of the game…"
+msgstr "Leyendo los props del juego…"
+
+msgid "Reading the vehicles of the game…"
+msgstr "Leyendo los vehículos del juego…"
+
+msgid "Reading the weapons of the game…"
+msgstr "Leyendo las armas del juego…"
+
+msgid "Script mods loaded by an ASI loader: turn them on and off."
+msgstr "Mods de script cargados por un cargador ASI: actívalos y desactívalos."
+
+msgid "Search by name or hash"
+msgstr "Buscar por nombre o hash"
+
+msgid "Show in File Explorer"
+msgstr "Mostrar en el explorador de archivos"
+
+msgid "Show the files of the mods folder in place of the game's"
+msgstr "Mostrar los archivos de la carpeta mods en lugar de los del juego"
+
+
+msgid "Signed"
+msgstr "Con signo"
+
+msgid "So far the asset explorer knows the assets of GTA V."
+msgstr "Por ahora el explorador de recursos conoce los recursos de GTA V."
+
+msgid "Start a DLC pack of your own and add it to the game's list."
+msgstr "Crea un paquete DLC propio y añádelo a la lista del juego."
+
+msgid "Unsigned"
+msgstr "Sin signo"
+
+msgid "Vehicle definition (vehicles.meta)"
+msgstr "Definición del vehículo (vehicles.meta)"
+
+msgid "Vehicles"
+msgstr "Vehículos"
+
+msgid "Weapon definition (weapons.meta)"
+msgstr "Definición del arma (weapons.meta)"
+
+msgid "Weapons"
+msgstr "Armas"
+
+msgid "World map"
+msgstr "Mapa del mundo"
+
+msgid "{} entries"
+msgstr "{} entradas"
+
+msgid "{} of {}"
+msgstr "{} de {}"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:488
+msgid "Show"
+msgstr "Mostrar"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:496
+msgid "Geometry"
+msgstr "Geometría"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:497
+msgid "Edges"
+msgstr "Aristas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:498
+msgid "Points"
+msgstr "Puntos"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:499
+msgid "Bounds"
+msgstr "Límites"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:500
+msgid "Skeleton"
+msgstr "Esqueleto"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:502
+msgid "Less detail"
+msgstr "Menos detalle"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Standard"
+msgstr "Estándar"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Studio"
+msgstr "Estudio"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Unlit"
+msgstr "Sin luz"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Clay"
+msgstr "Arcilla"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Normals"
+msgstr "Normales"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "UV"
+msgstr "UV"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:566
+msgid "Sky"
+msgstr "Cielo"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:567
+msgid "Transparent"
+msgstr "Transparente"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:133
+msgid "Background: {}"
+msgstr "Fondo: {}"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:454
+msgid "Export…"
+msgstr "Exportar…"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1248
+msgid "3D model"
+msgstr "Modelo 3D"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1249
+msgid "glTF binary (.glb), for Blender and other 3D programs."
+msgstr "glTF binario (.glb), para Blender y otros programas 3D."
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1255
+msgid "Picture of the view"
+msgstr "Imagen de la vista"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1256
+msgid "PNG as shown now, transparent around the model."
+msgstr "PNG tal como se ve ahora, transparente alrededor del modelo."
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1264
+msgid "What goes into the file"
+msgstr "Qué incluye el archivo"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1269
+msgid "Hidden parts too"
+msgstr "También las partes ocultas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1273
+msgid "Skeleton, with the meshes bound to it"
+msgstr "Esqueleto, con las mallas vinculadas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1277
+msgid "Textures"
+msgstr "Texturas"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1281
+msgid "Material colours (paint)"
+msgstr "Colores de material (pintura)"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1285
+msgid "Collision model, as a second file beside it"
+msgstr "Modelo de colisión, como segundo archivo al lado"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1297
+msgid "As shown"
+msgstr "Como se ve"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1301
+msgid "Grid and axes"
+msgstr "Cuadrícula y ejes"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1305
+msgid "The shading, the shown parts and the edges and points are as in the view."
+msgstr "El sombreado, las partes visibles y las aristas y puntos son los de la vista."
+
+msgid "Rename · delete (files on disk: to the trash)"
+msgstr "Renombrar · eliminar (archivos en disco: a la papelera)"
 
 msgid "Delete {} items"
 msgstr "Eliminar {} elementos"
