@@ -4,7 +4,7 @@
 import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { FavouriteNode, FavouriteRow } from "../types.slint";
-import { AccentButton, Arrow } from "../widgets.slint";
+import { AccentButton, Arrow, Card, WindowHeader } from "../widgets.slint";
 
 // The favourites of the open game, in a window of their own: open, rename, group, move and remove them.
 export component FavouritesWindow inherits Window {
@@ -65,20 +65,30 @@ export component FavouritesWindow inherits Window {
     }
 
     VerticalLayout {
-        padding: Theme.space-m;
+    WindowHeader {
+        title: @tr("Favourites");
+        icon: @image-url("../icons/star.svg");
+    }
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: Theme.space-xl;
+        padding-top: 0;
         spacing: Theme.space-m;
         Text {
             text: @tr("The places saved for this game, in their folders. Double-click opens one; pick a favourite or a folder to rename it, move it to another folder or remove it.");
             color: Theme.text-muted;
             wrap: word-wrap;
         }
+        Card {
+        vertical-stretch: 1;
+        clip: true;
         ScrollView {
-            vertical-stretch: 1;
             VerticalLayout {
+                padding: Theme.space-xs;
                 alignment: start;
                 for n in root.nodes: Rectangle {
-                    height: Theme.row-height;
-                    border-radius: Theme.radius-s;
+                    height: Theme.row-height + 4px;
+                    border-radius: Theme.radius;
                     property <bool> is-picked: n.index >= 0 ? n.index == root.favourite-picked : n.group == root.folder-picked;
                     background: self.is-picked ? Theme.accent-subtle : fav-area.has-hover ? Theme.hover : transparent;
                     accessible-role: list-item;
@@ -148,6 +158,7 @@ export component FavouritesWindow inherits Window {
                     }
                 }
             }
+        }
         }
         HorizontalLayout {
             spacing: Theme.space-s;
@@ -256,5 +267,6 @@ export component FavouritesWindow inherits Window {
                 }
             }
         }
+    }
     }
 }

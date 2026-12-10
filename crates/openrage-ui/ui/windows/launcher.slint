@@ -58,10 +58,10 @@ export component LauncherWindow inherits Window {
         }
         for g[i] in root.games: Rectangle {
             height: 56px;
-            border-radius: Theme.radius;
+            border-radius: Theme.radius-l;
             border-width: 1px;
-            border-color: card-ta.has-hover ? Theme.accent : Theme.border;
-            background: card-ta.has-hover ? Theme.hover : transparent;
+            border-color: card-ta.has-hover ? Theme.accent : Theme.card-outline;
+            background: card-ta.has-hover ? Theme.card-hover : Theme.card;
             accessible-role: button;
             accessible-label: g.name;
             opacity: root.loading == "" ? 1 : 0.5;

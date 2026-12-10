@@ -1,13 +1,13 @@
 // The AppWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, TabWidget, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, TextEdit } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
-import { AccentButton, Arrow, AxisGizmo, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, ModelControls, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Arrow, AxisGizmo, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
     name: string,
@@ -3970,11 +3970,15 @@ export component AppWindow inherits Window {
         panel-width: 980px;
         panel-height: 680px;
         close => { root.about-visible = false; }
-        TabWidget {
+        VerticalLayout {
             vertical-stretch: 1;
-            current-index <=> root.about-tab;
-            Tab {
-                title: @tr("OpenRAGE");
+            spacing: Theme.space-m;
+            PillTabs {
+                tabs: [@tr("OpenRAGE"), @tr("Credits"), @tr("Third-party licenses")];
+                current <=> root.about-tab;
+            }
+            if root.about-tab == 0: VerticalLayout {
+                vertical-stretch: 1;
                 VerticalLayout {
                     padding: Theme.space-l;
                     spacing: Theme.space-l;
@@ -4034,8 +4038,8 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            Tab {
-                title: @tr("Credits");
+            if root.about-tab == 1: VerticalLayout {
+                vertical-stretch: 1;
                 ScrollView {
                     VerticalLayout {
                         padding: Theme.space-l;
@@ -4056,8 +4060,8 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            Tab {
-                title: @tr("Third-party licenses");
+            if root.about-tab == 2: VerticalLayout {
+                vertical-stretch: 1;
                 HorizontalLayout {
                     padding: Theme.space-s;
                     spacing: Theme.space-m;

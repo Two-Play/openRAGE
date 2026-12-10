@@ -3,7 +3,7 @@
 
 import { Button, LineEdit, ComboBox, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, FormatIcon } from "../widgets.slint";
+import { AccentButton, Card, FormatIcon, WindowFooter } from "../widgets.slint";
 
 // A hit of the search window.
 export struct SearchHit {
@@ -95,10 +95,11 @@ export component SearchWindow inherits Window {
         }
         VerticalLayout {
             Rectangle {
-                background: Theme.surface;
                 VerticalLayout {
-                    padding: Theme.space-m;
-                    spacing: Theme.space-s;
+                    padding: Theme.space-l;
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    spacing: Theme.space-m;
                     HorizontalLayout {
                         spacing: Theme.space-s;
                         field := LineEdit {
@@ -216,16 +217,17 @@ export component SearchWindow inherits Window {
                     }
                 }
             }
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
-            }
-            Rectangle {
+            VerticalLayout {
                 vertical-stretch: 1;
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                padding-bottom: Theme.space-l;
+            Card {
+                clip: true;
                 list := ListView {
                     for h[i] in root.hits: Rectangle {
-                        height: 44px;
-                        background: i == root.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+                        height: 48px;
+                        background: i == root.selected ? Theme.selection : area.has-hover ? Theme.hover : Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
                         area := TouchArea {
                             clicked => { root.selected = i; }
                             double-clicked => {
@@ -293,16 +295,8 @@ export component SearchWindow inherits Window {
                     }
                 }
             }
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
             }
-            Rectangle {
-                background: Theme.surface;
-                HorizontalLayout {
-                    padding: Theme.space-s;
-                    padding-left: Theme.space-m;
-                    spacing: Theme.space-s;
+            WindowFooter {
                     Text {
                         horizontal-stretch: 1;
                         vertical-alignment: center;
@@ -321,7 +315,6 @@ export component SearchWindow inherits Window {
                         enabled: root.shown != "" && root.hits.length > 0;
                         clicked => { root.show-in-main(); }
                     }
-                }
             }
         }
     }

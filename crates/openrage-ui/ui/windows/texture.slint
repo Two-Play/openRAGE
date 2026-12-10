@@ -145,8 +145,8 @@ export component TextureWindow inherits Window {
                     Rectangle {
                         vertical-stretch: 1;
                         border-width: 1px;
-                        border-color: Theme.border;
-                        border-radius: Theme.radius-s;
+                        border-color: Theme.card-outline;
+                        border-radius: Theme.radius-l;
                         clip: true;
                         ListView {
                             for r[i] in root.rows: Rectangle {
@@ -205,7 +205,7 @@ export component TextureWindow inherits Window {
                     }
                     stage := Rectangle {
                         vertical-stretch: 1;
-                        border-radius: Theme.radius-s;
+                        border-radius: Theme.radius-l;
                         clip: true;
                         background: @linear-gradient(180deg, Theme.dark ? #4a5563 : #8a97a8 0%, Theme.dark ? #1c2027 : #3b424c 100%);
                         if root.alpha-background: Image {

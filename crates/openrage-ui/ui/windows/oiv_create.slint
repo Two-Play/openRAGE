@@ -228,8 +228,11 @@ export component OivCreateWindow inherits Window {
             if root.view.changes-ready && root.view.change-count > 0: Rectangle {
                 vertical-stretch: 1;
                 min-height: 120px;
-                background: Theme.surface-raised;
-                border-radius: Theme.radius;
+                background: Theme.card;
+                border-radius: Theme.radius-l;
+                border-width: 1px;
+                border-color: Theme.card-outline;
+                clip: true;
                 ListView {
                     for row in root.view.rows: HorizontalLayout {
                         padding-left: row.indented ? Theme.space-xl : Theme.space-s;
@@ -344,7 +347,7 @@ export component OivCreateWindow inherits Window {
             }
             if root.view.prepare-warnings != "": Rectangle {
                 max-height: 160px;
-                border-radius: Theme.radius;
+                border-radius: Theme.radius-m;
                 background: Theme.warning.with-alpha(0.14);
                 border-width: 1px;
                 border-color: Theme.warning.with-alpha(0.5);

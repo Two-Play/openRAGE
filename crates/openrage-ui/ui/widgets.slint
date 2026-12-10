@@ -155,8 +155,8 @@ export component AccentButton inherits Rectangle {
     property <bool> lit: root.primary && (!root.checkable || root.checked);
     property <color> face: Theme.accent;
     min-width: row.preferred-width;
-    min-height: 32px;
-    border-radius: Theme.radius-m;
+    height: Theme.control-height;
+    border-radius: Theme.radius;
     background: !root.enabled ? Theme.pill
         : !root.lit ? (ta.has-hover ? Theme.pill-hover : Theme.pill)
         : ta.pressed ? root.face.darker(0.12)
@@ -190,7 +190,7 @@ export component AccentButton inherits Rectangle {
         y: -3px;
         width: parent.width + 6px;
         height: parent.height + 6px;
-        border-radius: Theme.radius-m + 3px;
+        border-radius: Theme.radius + 3px;
         border-width: 2px;
         border-color: Theme.accent.with-alpha(0.55);
     }
@@ -220,6 +220,168 @@ export component AccentButton inherits Rectangle {
         clicked => {
             fs.focus();
             root.activate();
+        }
+    }
+}
+
+// A panel of the roomier look: a lifted surface with large corners and a faint outline.
+export component Card inherits Rectangle {
+    border-radius: Theme.radius-l;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.card-outline;
+}
+
+// The top of a tool window: an optional icon on an accent disc, the title, a line below it,
+// and the window's own buttons (the children) on the right.
+export component WindowHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> icon;
+    HorizontalLayout {
+        padding: Theme.space-l;
+        padding-left: Theme.space-xl;
+        padding-top: Theme.space-l + Theme.space-xs;
+        spacing: Theme.space-m;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: Theme.radius-m;
+                background: Theme.accent-subtle;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    source: root.icon;
+                    colorize: Theme.accent;
+                    image-rendering: smooth;
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: Theme.font-heading;
+                font-weight: 700;
+                overflow: elide;
+                color: Theme.text;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                font-size: Theme.font-small;
+                overflow: elide;
+                color: Theme.text-muted;
+            }
+        }
+        // The buttons keep their own height, centred on the title.
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: Theme.space-s;
+                @children
+            }
+        }
+    }
+}
+
+// The bottom of a tool window: a strip for its buttons and status (the children), with a hairline above.
+export component WindowFooter inherits Rectangle {
+    // A thin status line instead of a bar of buttons.
+    in property <bool> compact;
+    background: Theme.surface;
+    min-height: root.compact ? 28px : Theme.control-height + 2 * Theme.space-m;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.card-outline;
+    }
+    HorizontalLayout {
+        padding: root.compact ? 0 : Theme.space-m;
+        padding-left: Theme.space-l;
+        padding-right: Theme.space-l;
+        spacing: Theme.space-s;
+        @children
+    }
+}
+
+// A line of advice or warning in a soft tinted box.
+export component Notice inherits Rectangle {
+    in property <string> text;
+    in property <color> tone: Theme.warning;
+    border-radius: Theme.radius-m;
+    background: root.tone.with-alpha(Theme.dark ? 0.14 : 0.10);
+    border-width: 1px;
+    border-color: root.tone.with-alpha(0.3);
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    HorizontalLayout {
+        padding: Theme.space-m;
+        padding-left: Theme.space-l;
+        Text {
+            text: root.text;
+            wrap: word-wrap;
+            vertical-alignment: center;
+            color: Theme.text;
+        }
+    }
+}
+
+// Tabs as a row of pills on a soft track: the chosen one is lifted. Left / Right move between them.
+export component PillTabs inherits Rectangle {
+    in property <[string]> tabs;
+    in-out property <int> current;
+    callback chosen(int);
+    function pick(i: int) {
+        root.current = i;
+        root.chosen(i);
+    }
+    height: Theme.control-height + 8px;
+    border-radius: self.height / 2;
+    background: Theme.pill;
+    accessible-role: tab-list;
+    fs := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow && root.current > 0) {
+                root.pick(root.current - 1);
+                return accept;
+            }
+            if (event.text == Key.RightArrow && root.current < root.tabs.length - 1) {
+                root.pick(root.current + 1);
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        for t[i] in root.tabs: Rectangle {
+            horizontal-stretch: 1;
+            min-width: label.preferred-width + 2 * Theme.space-l;
+            border-radius: self.height / 2;
+            background: i == root.current ? Theme.raised : ta.has-hover ? Theme.pill-hover : transparent;
+            drop-shadow-blur: i == root.current ? 4px : 0px;
+            drop-shadow-color: Theme.shadow;
+            animate background { duration: 120ms; }
+            accessible-role: tab;
+            accessible-label: t;
+            accessible-item-selected: i == root.current;
+            accessible-action-default => { root.pick(i); }
+            ta := TouchArea {
+                clicked => {
+                    fs.focus();
+                    root.pick(i);
+                }
+            }
+            label := Text {
+                text: t;
+                font-weight: i == root.current ? 600 : 400;
+                color: i == root.current ? Theme.text : Theme.text-muted;
+            }
         }
     }
 }
@@ -432,12 +594,13 @@ export component Dialog inherits Rectangle {
         Rectangle {
             width: min(root.panel-width, root.width - 48px);
             height: min(root.panel-height, root.height - 48px);
-            border-radius: 10px;
+            border-radius: Theme.radius-xl;
             background: Theme.background;
             border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: #00000050;
+            border-color: Theme.card-outline;
+            drop-shadow-blur: 32px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.shadow;
             accessible-role: groupbox;
             accessible-label: root.title;
             VerticalLayout {
@@ -485,10 +648,10 @@ export component ChoiceCard inherits Rectangle {
     callback clicked();
     // Focus that came from the keyboard: only then is the focus ring drawn.
     property <bool> keyboard-focus;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-l;
     border-width: root.selected ? 2px : 1px;
-    border-color: root.selected ? Theme.accent : Theme.border-neutral;
-    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.hover : Theme.surface;
+    border-color: root.selected ? Theme.accent : Theme.card-outline;
+    background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.card-hover : Theme.card;
     accessible-role: radio-button;
     accessible-checked: root.selected;
     accessible-enabled: root.enabled;
@@ -559,7 +722,7 @@ export component ChoiceCard inherits Rectangle {
         y: -3px;
         width: parent.width + 6px;
         height: parent.height + 6px;
-        border-radius: Theme.radius + 3px;
+        border-radius: Theme.radius-l + 3px;
         border-width: 2px;
         border-color: Theme.accent.with-alpha(0.6);
     }
@@ -718,11 +881,9 @@ export component UnlockDialog {
                 text: @tr("Cancel");
                 clicked => { root.cancel(); }
             }
-            Button {
+            AccentButton {
                 text: @tr("Unlock editing");
                 icon: @image-url("icons/unlock.svg");
-                colorize-icon: true;
-                primary: true;
                 clicked => { root.confirm(); }
             }
         }

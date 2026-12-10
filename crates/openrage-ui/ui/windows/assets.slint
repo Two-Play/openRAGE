@@ -364,7 +364,7 @@ component DlcPicker inherits Rectangle {
         height: min(420px, (root.dlcs.length + 1) * 32px + 2 * Theme.space-s);
         Rectangle {
             border-radius: Theme.radius-l;
-            background: Theme.dark ? #2a2a2a : #ffffff;
+            background: Theme.popup;
             border-width: 1px;
             border-color: Theme.card-outline;
             drop-shadow-blur: 20px;
@@ -490,7 +490,7 @@ export component AssetExplorer inherits Rectangle {
                     spacing: 2px;
                     Text {
                         text: root.title;
-                        font-size: Theme.font-heading + 6px;
+                        font-size: Theme.font-display;
                         font-weight: 700;
                     }
                     Text {

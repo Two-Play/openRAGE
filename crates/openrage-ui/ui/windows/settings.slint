@@ -1,8 +1,8 @@
 // The SettingsWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ScrollView, Palette, TabWidget } from "std-widgets.slint";
-import { AccentButton } from "../widgets.slint";
+import { Button, CheckBox, LineEdit, ComboBox, ScrollView, Palette } from "std-widgets.slint";
+import { AccentButton, PillTabs } from "../widgets.slint";
 import { Theme } from "../theme.slint";
 import { GameRow, PluginRow } from "../types.slint";
 
@@ -34,10 +34,10 @@ component SettingsGroup inherits Rectangle {
     in property <image> icon;
     in property <string> title;
     in property <string> description;
-    background: Theme.surface;
-    border-radius: Theme.radius;
+    background: Theme.card;
+    border-radius: Theme.radius-l;
     border-width: 1px;
-    border-color: Theme.border;
+    border-color: Theme.card-outline;
     accessible-role: AccessibleRole.groupbox;
     accessible-label: root.title;
     VerticalLayout {
@@ -46,10 +46,10 @@ component SettingsGroup inherits Rectangle {
         HorizontalLayout {
             spacing: Theme.space-m;
             Rectangle {
-                width: 32px;
-                height: 32px;
+                width: 36px;
+                height: 36px;
                 y: 0;
-                border-radius: Theme.radius;
+                border-radius: Theme.radius-m;
                 background: Theme.accent-subtle;
                 Image {
                     width: 18px;
@@ -102,7 +102,7 @@ component ChoiceCard inherits Rectangle {
     in property <length> preview-height: 56px;
     callback clicked();
     width: 128px;
-    border-radius: Theme.radius;
+    border-radius: Theme.radius-m;
     border-width: root.selected || focus.has-focus ? 2px : 1px;
     border-color: root.selected || focus.has-focus ? Theme.accent : touch.has-hover ? Theme.text-faint : Theme.border;
     background: root.selected ? Theme.accent-subtle : touch.has-hover ? Theme.hover : transparent;
@@ -317,12 +317,16 @@ export component SettingsWindow inherits Window {
     }
 
     VerticalLayout {
-        padding: Theme.space-m;
-        TabWidget {
+        padding: Theme.space-l;
+        VerticalLayout {
             vertical-stretch: 1;
-            current-index <=> root.settings-tab;
-            Tab {
-                title: @tr("Appearance");
+            spacing: Theme.space-l;
+            PillTabs {
+                tabs: [@tr("Appearance"), @tr("Game"), @tr("Behaviour"), @tr("Plugins")];
+                current <=> root.settings-tab;
+            }
+            if root.settings-tab == 0: VerticalLayout {
+                vertical-stretch: 1;
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
@@ -581,8 +585,8 @@ export component SettingsWindow inherits Window {
                     }
                 }
             }
-            Tab {
-                title: @tr("Game");
+            if root.settings-tab == 1: VerticalLayout {
+                vertical-stretch: 1;
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
@@ -641,8 +645,8 @@ export component SettingsWindow inherits Window {
                     }
                 }
             }
-            Tab {
-                title: @tr("Behaviour");
+            if root.settings-tab == 2: VerticalLayout {
+                vertical-stretch: 1;
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
@@ -782,8 +786,8 @@ export component SettingsWindow inherits Window {
                     }
                 }
             }
-            Tab {
-                title: @tr("Plugins");
+            if root.settings-tab == 3: VerticalLayout {
+                vertical-stretch: 1;
                 ScrollView {
                     VerticalLayout {
                         alignment: start;
