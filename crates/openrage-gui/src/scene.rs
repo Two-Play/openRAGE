@@ -102,6 +102,9 @@ struct State {
     water_timer: slint::Timer,
     /// Loads the details of GTA VI's whole map around the camera.
     stream: Option<Stream>,
+    /// Draws a streamed map on a thread of its own, and what it draws: the
+    /// same as `surroundings`, shared with that thread.
+    painter: Option<(painter::Painter, Arc<Drawn>)>,
     /// What of the map is loaded only when switched on.
     more: Option<More>,
     /// Where the map has water; with none known, the sea is everywhere.
@@ -781,6 +784,7 @@ fn start(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, id: u64, loaded:
         outdoors: None,
         water_timer: slint::Timer::default(),
         stream: None,
+        painter: None,
         more: None,
         water: None,
     });
@@ -1092,9 +1096,12 @@ fn draw(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, moving: bool) {
     // for a smooth flight.
     let scale = (MOST_PIXELS / (width * height)).sqrt().min(1.0);
     let (width, height) = ((width * scale) as u32, (height * scale) as u32);
+    let camera = if st.cut_camera { cut_camera(st) } else { None }.unwrap_or_else(|| st.free_camera());
+    if paint_apart(st, &camera, (width, height), moving) {
+        return;
+    }
     let posed = pose_actors(st);
     let items = posed.gpu_items(st);
-    let camera = if st.cut_camera { cut_camera(st) } else { None }.unwrap_or_else(|| st.free_camera());
     let gpu = if std::env::var_os("OPENRAGE_SOFTWARE_RENDERER").is_none() {
         gpu_frame(st, &items, &camera, (width, height), moving)
     } else {
@@ -1108,6 +1115,38 @@ fn draw(win: &SceneWindow, state: &Rc<RefCell<Option<State>>>, moving: bool) {
     win.set_time_text(format!("{:.1} / {:.1} s", st.time, st.duration).into());
     let subtitle = st.subtitles.iter().find(|(start, end, _)| (*start..*end).contains(&st.time)).map(|(_, _, t)| t);
     win.set_subtitle(subtitle.map(|t| t.as_str()).unwrap_or_default().into());
+}
+
+/// Has a streamed map drawn on its own thread, which shows the picture when
+/// it is there; false if this scene is not drawn so.
+fn paint_apart(st: &State, camera: &Camera, size: (u32, u32), moving: bool) -> bool {
+    let Some((painter, drawn)) = &st.painter else { return false };
+    // Only a map as its stream gave it: nothing hidden, nothing besides it.
+    let whole = st.show_surroundings && st.actors.is_empty() && st.object_shown.iter().all(|shown| *shown);
+    if !whole || std::env::var_os("OPENRAGE_SOFTWARE_RENDERER").is_some() {
+        return false;
+    }
+    painter.paint(painter::Job {
+        drawn: Arc::clone(drawn),
+        camera: *camera,
+        outdoors: outdoors_now(st),
+        water: st.water.clone(),
+        live: moving.then_some(st.number),
+        size,
+    });
+    true
+}
+
+/// The weather and the hour as the renderer takes them.
+fn outdoors_now(st: &State) -> Option<crate::gpu::Outdoors> {
+    // Seen from above, haze would hide a whole map.
+    st.outdoors.map(|w| crate::gpu::Outdoors {
+        haze: if st.fly.is_some() { w.haze * w.haze / 1000.0 } else { 0.0 },
+        hour: w.hour,
+        brightness: w.brightness,
+        seconds: w.since.elapsed().as_secs_f32(),
+        sea: w.sea,
+    })
 }
 
 /// Tells the map stream where the free camera is.
@@ -1253,14 +1292,7 @@ fn gpu_frame(
         None => &[],
     };
     let sprites = gta4_effects::sprites_at(&st.effect_library, &st.effects, st.time);
-    // Seen from above, haze would hide a whole map.
-    let outdoors = st.outdoors.map(|w| crate::gpu::Outdoors {
-        haze: if st.fly.is_some() { w.haze * w.haze / 1000.0 } else { 0.0 },
-        hour: w.hour,
-        brightness: w.brightness,
-        seconds: w.since.elapsed().as_secs_f32(),
-        sea: w.sea,
-    });
+    let outdoors = outdoors_now(st);
     let live = moving.then_some(st.number);
     let water = st.water.as_ref();
     let around = crate::gpu::Around { lights, sprites: &sprites, outdoors, water, live, ..Default::default() };
@@ -1595,6 +1627,7 @@ fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
         outdoors: Some(Weather { sea: whole_map && !inland, ..Weather::default() }),
         water_timer: slint::Timer::default(),
         stream: None,
+        painter: None,
         more: scene.more,
         water: scene.water,
     });
@@ -1637,12 +1670,22 @@ fn start_stream(
     let weak = win.as_weak();
     let mut stream = Stream::start(source, far, move |drawn, more| {
         let weak = weak.clone();
-        weak.upgrade_in_event_loop(move |win| show_stream(&win, drawn, more)).is_ok()
+        // Copied here, not on the window's thread: what the thread that draws gets.
+        let shared = Arc::new(drawn.clone());
+        weak.upgrade_in_event_loop(move |win| show_stream(&win, drawn, shared, more)).is_ok()
+    });
+    let weak = win.as_weak();
+    let painter = crate::gpu::usable().then(|| {
+        painter::Painter::start(move |pixels| {
+            let show = |win: SceneWindow| win.set_frame(slint::Image::from_rgba8_premultiplied(pixels));
+            weak.upgrade_in_event_loop(show).is_ok()
+        })
     });
     stream.set_levels(levels_of(win.get_view_levels()));
     stream.set_level_colours(win.get_view_has_level_colours() && win.get_view_level_colours());
     if let Some(st) = state.borrow_mut().as_mut() {
         st.stream = Some(stream);
+        st.painter = painter.map(|p| (p, Arc::default()));
     }
 }
 
@@ -1665,7 +1708,7 @@ fn fly_from(win: &SceneWindow, state: &Shared, start: [f32; 3]) {
 }
 
 /// The whole map in the detail loaded by now.
-fn show_stream(win: &SceneWindow, drawn: Drawn, more: bool) {
+fn show_stream(win: &SceneWindow, drawn: Drawn, shared: Arc<Drawn>, more: bool) {
     let state = OPEN.with(|o| {
         let open = o.borrow();
         let window = |w: &SceneWindow| std::ptr::eq(w.window(), win.window());
@@ -1678,6 +1721,10 @@ fn show_stream(win: &SceneWindow, drawn: Drawn, more: bool) {
         win.set_status(format!("{objects} objects · {} models{loading}", drawn.len()).into());
         st.surroundings = drawn;
         st.surroundings.extend(st.lasting.iter().cloned());
+        if let Some((_, painted)) = &mut st.painter {
+            // With more than the stream gave, the copy is made here.
+            *painted = if st.lasting.is_empty() { shared } else { Arc::new(st.surroundings.clone()) };
+        }
         st.object_shown = vec![true; st.surroundings.len()];
     }
     render_frame(win, &state);
@@ -2124,6 +2171,8 @@ pub fn debug_pose(time: f32, free: bool) {
 pub fn newest() -> Option<SceneWindow> {
     OPEN.with(|o| o.borrow().last().map(|(_, w, _)| w.clone_strong()))
 }
+
+mod painter;
 
 #[cfg(test)]
 mod tests;

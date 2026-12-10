@@ -112,6 +112,7 @@ pub(super) fn state(dict: ClipDictionary, actors: Vec<SceneActor>) -> State {
         number: 0,
         water_timer: slint::Timer::default(),
         stream: None,
+        painter: None,
     }
 }
 

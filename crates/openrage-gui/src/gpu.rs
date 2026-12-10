@@ -750,7 +750,6 @@ struct Targets {
 
 #[derive(Default)]
 struct State {
-    models: Vec<GpuModel>,
     targets: Option<Targets>,
     /// Bone palette of items without a skin (all identity), shared by them.
     rest_pose: Option<wgpu::BindGroup>,
@@ -762,6 +761,9 @@ struct State {
 
 /// The graphics device; `None` if there is no usable one.
 static GPU: LazyLock<Option<Gpu>> = LazyLock::new(init);
+
+/// The models on the graphics card, for all threads that draw: one draws at a time.
+static MODELS: Mutex<Vec<GpuModel>> = Mutex::new(Vec::new());
 
 /// Models uploaded by other threads.
 static READY: Mutex<Vec<GpuModel>> = Mutex::new(Vec::new());
@@ -1908,23 +1910,43 @@ pub struct Around<'a> {
 /// Renders several models (each with its own placement and pose) and
 /// particles from `camera`, e.g. all actors of a cutscene.
 pub fn render_scene(items: &[SceneItem], around: &Around, camera: &Camera, w: u32, h: u32) -> Option<slint::Image> {
+    render_scene_pixels(items, around, camera, w, h).map(slint::Image::from_rgba8_premultiplied)
+}
+
+/// Whether there is a graphics card to draw with.
+pub fn usable() -> bool {
+    GPU.is_some()
+}
+
+/// The same as pixels, which a thread other than the window's can make.
+pub fn render_scene_pixels(items: &[SceneItem], around: &Around, camera: &Camera, w: u32, h: u32) -> Option<Pixels> {
+    // Held while the graphics card is used: the program does not end in the middle of it.
+    let ended = ENDED.read().unwrap_or_else(|e| e.into_inner());
+    if *ended {
+        return None;
+    }
     STATE.with(|state| {
         let mut st = state.borrow_mut();
-        render_in(&mut st, items, around, camera, (w, h))
+        let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        render_in(&mut st, &mut models, items, around, camera, (w, h))
     })
 }
 
+/// A picture as it comes back from the graphics card.
+pub type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+
 fn render_in(
     st: &mut State,
+    models: &mut Vec<GpuModel>,
     items: &[SceneItem],
     around: &Around,
     camera: &Camera,
     (w, h): (u32, u32),
-) -> Option<slint::Image> {
+) -> Option<Pixels> {
     let &Around { lights, sprites, lines, overlay, outdoors, water, live } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
-    sync_resources(gpu, st, items, sprites, (w, h));
+    sync_resources(gpu, st, models, items, sprites, (w, h));
     let t = st.targets.as_mut()?;
 
     let globals = scene_globals(camera, lights, outdoors, (w, h));
@@ -1936,7 +1958,7 @@ fn render_in(
     });
 
     let cull = Cull::new(camera, outdoors, &globals.view_proj, (w, h));
-    let shown = shown_draws(items, &st.models, &cull);
+    let shown = shown_draws(items, models, &cull);
     let instances: Vec<Instance> = shown.iter().map(|(_, i)| *i).collect();
     let instance_buffer = vertex_buffer(gpu, "instances", &instances);
 
@@ -1965,7 +1987,7 @@ fn render_in(
         water_group,
         instance_buffer: instance_buffer.as_ref(),
         shown: &shown,
-        models: &st.models,
+        models,
         skin_groups: &skin_groups,
         rest_pose,
         sprite_buffer: sprite_buffer.as_ref(),
@@ -1982,23 +2004,30 @@ fn render_in(
     if t.pending.as_ref().is_none_or(|(_, kept, _)| *kept != taken) {
         t.readback[taken].unmap();
     }
-    Some(slint::Image::from_rgba8_premultiplied(pixels))
+    Some(pixels)
 }
 
 /// Uploads what the scene needs and is not there yet: models (forgetting
 /// those that are gone), particle textures and the render targets.
-fn sync_resources(gpu: &Gpu, st: &mut State, items: &[SceneItem], sprites: &[Sprite], (w, h): (u32, u32)) {
+fn sync_resources(
+    gpu: &Gpu,
+    st: &mut State,
+    models: &mut Vec<GpuModel>,
+    items: &[SceneItem],
+    sprites: &[Sprite],
+    (w, h): (u32, u32),
+) {
     // Upload once per model; forget models that are gone. A scene places
     // the same model many times: look models up by pointer, not by a scan
     // of every uploaded model for every placement.
-    st.models.append(&mut READY.lock().unwrap_or_else(|e| e.into_inner()));
-    st.models.retain(|m| m.owner.strong_count() > 0);
-    let mut known: HashSet<*const crate::ModelPreview> = st.models.iter().map(|m| m.owner.as_ptr()).collect();
+    models.append(&mut READY.lock().unwrap_or_else(|e| e.into_inner()));
+    models.retain(|m| m.owner.strong_count() > 0);
+    let mut known: HashSet<*const crate::ModelPreview> = models.iter().map(|m| m.owner.as_ptr()).collect();
     let new: Vec<&Arc<crate::ModelPreview>> =
         items.iter().map(|item| item.preview).filter(|p| known.insert(Arc::as_ptr(p))).collect();
     if !new.is_empty() {
         let built = new.into_iter().filter_map(|p| fits(gpu, || build(gpu, p))).collect();
-        st.models.extend(fits(gpu, || upload(gpu, built)).unwrap_or_default());
+        models.extend(fits(gpu, || upload(gpu, built)).unwrap_or_default());
     }
 
     st.sprite_textures.retain(|(owner, _)| owner.strong_count() > 0);
