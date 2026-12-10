@@ -126,6 +126,7 @@ fn finish(w: &slint::Weak<ViewerWindow>, state: &SharedState, result: Result<Str
     let st = state.borrow();
     if let Content::Model(m) = &st.content {
         refresh_lists(&win, m, &st.entries);
+        super::texture_list::show(&win, m);
         win.set_added_textures(slint::ModelRc::new(slint::VecModel::from(names(m))));
     }
     drop(st);

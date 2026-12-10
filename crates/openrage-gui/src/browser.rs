@@ -354,7 +354,8 @@ pub fn list(
 /// A path that does not resolve: it may still name something inside a container, a pool page or a model.
 fn list_unresolved(ctx: &ListCtx, vpath: String, err: RpfError) -> Result<(Listing, Option<String>), RpfError> {
     let not_found = matches!(err, RpfError::NotFound(_));
-    // `…/name.ytd/texture` or `…/name.awc/sound`: open the container and select the item.
+    // `…/name.ytd/texture`, `…/model.ydr/textures/texture` or `…/name.awc/sound`: open the container and select
+    // the item.
     if not_found && is_container_item(&vpath) {
         return ctx.list_parent_selecting(&vpath);
     }
@@ -373,9 +374,9 @@ fn list_unresolved(ctx: &ListCtx, vpath: String, err: RpfError) -> Result<(Listi
     Err(err)
 }
 
-/// Whether `vpath` names an item inside a texture dictionary or audio container.
+/// Whether `vpath` names an item inside a texture dictionary (also a model's own) or audio container.
 fn is_container_item(vpath: &str) -> bool {
-    parent(vpath).is_some_and(|p| is_texture_dict(&p) || is_audio(&p))
+    parent(vpath).is_some_and(|p| is_texture_dict(&p) || is_audio(&p) || model_of_textures(&p).is_some())
 }
 
 fn list_pool_page_path(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<String>), RpfError> {
