@@ -111,3 +111,29 @@ fn exports_write_dds_files_into_a_folder_of_the_dictionarys_name() {
     assert!(msg.starts_with("Exported 1 texture(s)"), "{msg}");
     assert!(out.path().join("beta.png").is_file());
 }
+
+fn press(win: &TextureWindow, key: slint::platform::Key) {
+    let text: slint::SharedString = key.into();
+    win.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: text.clone() });
+    win.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text });
+}
+
+#[test]
+fn the_arrow_keys_pick_textures_as_soon_as_the_window_opens() {
+    use slint::platform::Key;
+    let (_ui, win, _state) = window();
+    win.show().unwrap();
+    assert_eq!(win.get_picked(), 0);
+    press(&win, Key::DownArrow);
+    assert_eq!(win.get_picked(), 1);
+    press(&win, Key::DownArrow);
+    assert_eq!(win.get_picked(), 1, "the last texture stays picked");
+    press(&win, Key::LeftArrow);
+    assert_eq!(win.get_picked(), 0);
+    win.set_grid(true);
+    press(&win, Key::RightArrow);
+    assert_eq!(win.get_picked(), 1);
+    press(&win, Key::UpArrow);
+    assert_eq!(win.get_picked(), 0, "up goes a line of tiles back, here to the first");
+    win.hide().unwrap();
+}

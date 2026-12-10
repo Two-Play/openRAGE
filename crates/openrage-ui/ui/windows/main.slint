@@ -1,13 +1,13 @@
 // The AppWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, CheckBox, LineEdit, ComboBox, ScrollView, ListView, Palette, TabWidget, TextEdit } from "std-widgets.slint";
+import { ComboBox, ScrollView, ListView, Palette, TextEdit } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
 import { AssetCard, AssetChip, AssetStat, AssetField, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
-import { Arrow, AxisGizmo, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, ModelControls, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
     name: string,
@@ -168,6 +168,8 @@ export struct FileRow {
     can-duplicate: bool,
     // Part of a selection of several rows (Ctrl+click, Shift+click, Ctrl+A).
     marked: bool,
+    // A file or folder on disk (not inside an archive): offers "Move to trash".
+    on-disk: bool,
     // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
     as-textures: bool,
     as-xml: bool,
@@ -199,7 +201,7 @@ component TreeItem inherits Rectangle {
     callback activate();
     callback action(string);
     height: Theme.row-height;
-    border-radius: Theme.radius-s;
+    border-radius: Theme.radius-m;
     background: selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
     accessible-role: list-item;
     accessible-label: item.name;
@@ -659,10 +661,17 @@ component FileItem inherits Rectangle {
                 activated => { root.action("rename"); }
             }
             if root.archive-mode || root.texture-mode: MenuItem {
-                title: root.texture-mode ? @tr("Remove") : @tr("Delete");
+                title: root.texture-mode ? @tr("Remove") : root.multi ? @tr("Delete {} items", root.marked-count) : @tr("Delete");
                 icon: @image-url("../icons/menu/trash.svg");
                 enabled: root.can-edit;
                 activated => { root.action("delete"); }
+            }
+            if item.on-disk && !root.history-mode: MenuSeparator { }
+            if item.on-disk && !root.history-mode: MenuItem {
+                title: root.multi ? @tr("Move {} items to the trash", root.marked-count) : @tr("Move to trash");
+                icon: @image-url("../icons/menu/trash.svg");
+                enabled: root.can-edit;
+                activated => { root.action("trash"); }
             }
             if root.history-mode: MenuItem {
                 title: @tr("Uninstall package");
@@ -1078,6 +1087,17 @@ export component AppWindow inherits Window {
     // File → Create OIV package…: opens the wizard's window (see oiv_create.slint).
     callback oiv-create-new();
     callback archive-delete();
+    // Files and folders on disk: the Delete key and "Move to trash" ask first (`trash-visible`),
+    // "Move to trash" in that dialog moves them.
+    callback trash-selected();
+    callback trash-confirm();
+    in-out property <bool> trash-visible;
+    // How many rows the dialog is about, the first few names (one per line), how many more there are,
+    // and whether any of them are the game's own files (outside the overlay folder).
+    in property <int> trash-count;
+    in property <string> trash-names;
+    in property <int> trash-more;
+    in property <bool> trash-game-files;
     callback files-dropped(data-transfer);
     // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
     in-out property <bool> drop-visible;
@@ -1110,6 +1130,9 @@ export component AppWindow inherits Window {
     in property <int> asset-total;
     in property <[AssetChip]> asset-chips;
     in property <int> asset-chip;
+    // DLC packs that define assets (empty label: the base game) and the one chosen, 0 = all.
+    in property <[AssetChip]> asset-dlcs;
+    in property <int> asset-dlc;
     in-out property <string> asset-search;
     // 0 shown, 1 reading the game, 2 nothing matches, 3 not available for this game.
     in property <int> asset-state;
@@ -1128,9 +1151,12 @@ export component AppWindow inherits Window {
     in property <int> asset-pictures-done;
     in property <int> asset-pictures-total;
     callback asset-chip-chosen(int);
+    callback asset-dlc-chosen(int);
     callback asset-search-edited(string);
     callback asset-card-chosen(int);
     callback asset-show-in-files();
+    in property <bool> asset-detail-has-model;
+    callback asset-open-3d();
     callback asset-copy(string);
     callback asset-make-pictures();
     callback asset-stop-pictures();
@@ -1313,6 +1339,10 @@ export component AppWindow inherits Window {
     property <bool> has-selection: root.file-selected >= 0;
     property <bool> can-view: (root.model-mode || (root.has-image && root.image-viewable)) && !root.audio-mode;
     property <bool> can-edit: root.edit-mode && !root.busy && !root.textures-locked;
+    // Rows on disk are selected: Delete moves them to the trash.
+    property <bool> can-trash: root.folder-on-disk && (root.file-selected >= 0 || root.marked-count > 0);
+    // Something can be deleted (archive entries, a texture) or moved to the trash.
+    property <bool> can-delete: (root.archive-mode && (root.entry-selected || root.marked-count > 0)) || (root.texture-mode && root.texture-selected) || root.can-trash;
     // The open texture list belongs to a particle dictionary and cannot be changed.
     in property <bool> textures-locked;
     // The open texture list is a Red Dead Redemption 2 dictionary (read-only).
@@ -1430,10 +1460,12 @@ export component AppWindow inherits Window {
         if (!root.can-edit) {
             return;
         }
-        if (root.archive-mode && root.entry-selected) {
+        if (root.archive-mode && (root.entry-selected || root.marked-count > 0)) {
             root.archive-delete();
         } else if (root.texture-mode && root.texture-selected) {
             root.texture-remove();
+        } else if (root.can-trash) {
+            root.trash-selected();
         }
     }
 
@@ -1606,9 +1638,9 @@ export component AppWindow inherits Window {
                 activated => { root.archive-new-folder(); }
             }
             MenuItem {
-                title: root.texture-mode ? @tr("Remove texture") : @tr("Delete");
+                title: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash") : @tr("Delete");
                 icon: @image-url("../icons/menu/trash.svg");
-                enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                enabled: root.can-delete && root.can-edit;
                 activated => { root.delete-selected(); }
             }
         }
@@ -2009,10 +2041,10 @@ export component AppWindow inherits Window {
                             }
                         }
                         if !root.address-editing: Rectangle {
-                            border-radius: Theme.radius;
+                            border-radius: self.height / 2;
                             border-width: 1px;
-                            border-color: edit-area.has-hover ? Theme.text-faint : Theme.border;
-                            background: Theme.background;
+                            border-color: edit-area.has-hover ? Theme.border-neutral : transparent;
+                            background: Theme.pill;
                             accessible-role: AccessibleRole.list;
                             accessible-label: @tr("Location");
                             edit-area := TouchArea {
@@ -2020,8 +2052,10 @@ export component AppWindow inherits Window {
                                 clicked => { root.address-editing = true; }
                             }
                             HorizontalLayout {
-                                padding-left: Theme.space-xs;
-                                padding-right: Theme.space-xs;
+                                padding-left: Theme.space-s;
+                                padding-right: Theme.space-s;
+                                padding-top: 3px;
+                                padding-bottom: 3px;
                                 alignment: start;
                                 for c[i] in root.crumbs: HorizontalLayout {
                                     if i > 0: CrumbArrow {
@@ -2033,7 +2067,7 @@ export component AppWindow inherits Window {
                                     }
                                     Rectangle {
                                         max-width: 240px;
-                                        border-radius: Theme.radius-s;
+                                        border-radius: Theme.radius-m + 4px;
                                         background: crumb-area.has-hover ? Theme.hover : transparent;
                                         accessible-role: button;
                                         accessible-label: c.label;
@@ -2072,10 +2106,9 @@ export component AppWindow inherits Window {
                         clicked => { root.search-requested(root.search-shown); }
                     }
                     VSeparator { }
-                    Button {
+                    AccentButton {
                         text: root.edit-mode ? @tr("Editing") : @tr("Read-only");
                         icon: root.edit-mode ? @image-url("../icons/unlock.svg") : @image-url("../icons/lock.svg");
-                        colorize-icon: true;
                         checkable: true;
                         checked: root.edit-mode;
                         clicked => {
@@ -2089,16 +2122,12 @@ export component AppWindow inherits Window {
                 }
             }
 
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
-            }
-
             // Action bar: what the Edit menu offers for the folder and the selection, as icons.
             Rectangle {
                 background: Theme.surface;
                 HorizontalLayout {
                     padding: 2px;
+                    padding-bottom: Theme.space-xs;
                     padding-left: Theme.space-m;
                     padding-right: Theme.space-m;
                     spacing: 2px;
@@ -2133,8 +2162,8 @@ export component AppWindow inherits Window {
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/trash.svg");
-                        label: root.texture-mode ? @tr("Remove texture") : @tr("Delete (Del)");
-                        enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                        label: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash (Del)") : @tr("Delete (Del)");
+                        enabled: root.can-delete && root.can-edit;
                         clicked => { root.delete-selected(); }
                     }
                     VSeparator { }
@@ -2179,7 +2208,7 @@ export component AppWindow inherits Window {
                     Rectangle {
                         horizontal-stretch: 1;
                     }
-                    if root.mods-available: Button {
+                    if root.mods-available: AccentButton {
                         text: @tr("Mods");
                         checkable: true;
                         checked <=> root.mods-overlay;
@@ -2226,7 +2255,7 @@ export component AppWindow inherits Window {
 
             Rectangle {
                 height: 1px;
-                background: Theme.border;
+                background: Theme.card-outline;
             }
 
             if root.edit-mode: EditModeStrip {
@@ -2259,9 +2288,8 @@ export component AppWindow inherits Window {
                     }
                     VerticalLayout {
                         alignment: center;
-                        Button {
+                        AccentButton {
                             text: root.mod-loader-busy ? @tr("Downloading…") : @tr("Download and install");
-                            primary: true;
                             enabled: !root.mod-loader-busy;
                             clicked => { root.mod-loader-install(); }
                         }
@@ -2297,9 +2325,8 @@ export component AppWindow inherits Window {
                         color: Theme.text;
                         text: root.asi-hint;
                     }
-                    Button {
+                    AccentButton {
                         text: @tr("Let Proton load it");
-                        primary: true;
                         clicked => { root.asi-hint-fix(); }
                     }
                     Button {
@@ -2330,18 +2357,16 @@ export component AppWindow inherits Window {
                         color: Theme.text;
                         text: root.update-text;
                     }
-                    if root.update-state == 0 && root.update-can-install: Button {
+                    if root.update-state == 0 && root.update-can-install: AccentButton {
                         text: @tr("Update now");
-                        primary: true;
                         clicked => { root.update-install(); }
                     }
                     if root.update-state == 0: Button {
                         text: @tr("What's new…");
                         clicked => { root.update-open-page(); }
                     }
-                    if root.update-state == 2: Button {
+                    if root.update-state == 2: AccentButton {
                         text: @tr("Restart now");
-                        primary: true;
                         clicked => { root.update-restart(); }
                     }
                     if root.update-state != 1: IconButton {
@@ -2503,10 +2528,9 @@ export component AppWindow inherits Window {
                             enabled: root.can-undo && root.can-edit;
                             clicked => { root.undo(); }
                         }
-                        Button {
+                        AccentButton {
                             text: root.history-group == "" ? @tr("Uninstall package") : @tr("Uninstall “{}”", root.history-group);
                             icon: @image-url("../icons/remove.svg");
-                            colorize-icon: true;
                             primary: root.history-group != "";
                             enabled: root.history-group != "" && root.can-edit;
                             clicked => { root.uninstall-group(); }
@@ -2525,11 +2549,9 @@ export component AppWindow inherits Window {
                             colorize-icon: true;
                             clicked => { root.unlock-visible = true; }
                         }
-                        if root.edit-mode: Button {
+                        if root.edit-mode: AccentButton {
                             text: @tr("Import…");
                             icon: @image-url("../icons/import.svg");
-                            colorize-icon: true;
-                            primary: true;
                             enabled: root.can-edit;
                             clicked => { root.archive-import(); }
                         }
@@ -2565,11 +2587,9 @@ export component AppWindow inherits Window {
                             colorize-icon: true;
                             clicked => { root.unlock-visible = true; }
                         }
-                        if root.edit-mode: Button {
+                        if root.edit-mode: AccentButton {
                             text: @tr("Add…");
                             icon: @image-url("../icons/plus.svg");
-                            colorize-icon: true;
-                            primary: true;
                             enabled: root.can-edit;
                             clicked => { root.texture-add(); }
                         }
@@ -2599,14 +2619,15 @@ export component AppWindow inherits Window {
                     // Column headers + list
                     Rectangle {
                         vertical-stretch: 1;
-                        border-radius: Theme.radius;
+                        border-radius: Theme.radius-l;
+                        background: Theme.card;
                         border-width: drop.has-drag ? 2px : 1px;
-                        border-color: drop.has-drag || list-scope.has-focus ? Theme.accent : Theme.border;
+                        border-color: drop.has-drag || list-scope.has-focus ? Theme.accent : Theme.card-outline;
                         clip: true;
                         VerticalLayout {
                             if root.view-mode == 0: Rectangle {
-                                height: 28px;
-                                background: Theme.surface;
+                                height: 30px;
+                                background: Theme.stripe;
                                 HorizontalLayout {
                                     padding-left: Theme.space-s + Theme.icon-size + Theme.space-s;
                                     padding-right: Theme.space-s;
@@ -2658,7 +2679,7 @@ export component AppWindow inherits Window {
                             }
                             if root.view-mode == 0: Rectangle {
                                 height: 1px;
-                                background: Theme.border;
+                                background: Theme.card-outline;
                             }
                             list-scope := FocusScope {
                                 vertical-stretch: 1;
@@ -2917,11 +2938,9 @@ export component AppWindow inherits Window {
                                             alignment: center;
                                             spacing: Theme.space-s;
                                             padding-top: Theme.space-s;
-                                            Button {
+                                            AccentButton {
                                                 text: @tr("Search “{}” in all archives", root.filter);
                                                 icon: @image-url("../icons/search.svg");
-                                                colorize-icon: true;
-                                                primary: true;
                                                 clicked => { root.search-requested(root.filter); }
                                             }
                                             Button {
@@ -2979,10 +2998,10 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.info-rows.length > 0: Rectangle {
-                        border-radius: Theme.radius;
-                        background: Theme.surface;
+                        border-radius: Theme.radius-l;
+                        background: Theme.card;
                         border-width: 1px;
-                        border-color: Theme.border;
+                        border-color: Theme.card-outline;
                         // As tall as its rows, up to a fixed height (not one from the window's:
                         // that depends on this layout); longer lists scroll.
                         preferred-height: info-list.preferred-height;
@@ -3063,10 +3082,10 @@ export component AppWindow inherits Window {
 
                     if root.audio-mode: Rectangle {
                         height: 50px;
-                        border-radius: Theme.radius;
-                        background: Theme.surface;
+                        border-radius: Theme.radius-l;
+                        background: Theme.card;
                         border-width: 1px;
-                        border-color: Theme.border;
+                        border-color: Theme.card-outline;
                         // Every control sits centred in a cell spanning the row's height.
                         HorizontalLayout {
                             padding-left: Theme.space-s;
@@ -3188,10 +3207,10 @@ export component AppWindow inherits Window {
                     }
                     preview-area := Rectangle {
                         vertical-stretch: 1;
-                        border-radius: Theme.radius;
+                        border-radius: Theme.radius-l;
                         border-width: 1px;
-                        border-color: Theme.border;
-                        background: Theme.surface-raised;
+                        border-color: Theme.card-outline;
+                        background: Theme.stage;
                         clip: true;
                         if root.has-image: Image {
                             x: 8px;
@@ -3464,7 +3483,7 @@ export component AppWindow inherits Window {
 
             Rectangle {
                 height: 1px;
-                background: Theme.border;
+                background: Theme.card-outline;
             }
 
             // Status bar
@@ -3576,17 +3595,31 @@ export component AppWindow inherits Window {
             if root.section >= Sections.vehicles: AssetExplorer {
                 width: parent.width;
                 height: parent.height;
-                title: @tr("Vehicles");
-                placeholder: @image-url("../icons/car.svg");
+                title: root.section == Sections.weapons ? @tr("Weapons")
+                    : root.section == Sections.peds ? @tr("Peds")
+                    : root.section == Sections.props ? @tr("Props") : @tr("Vehicles");
+                placeholder: root.section == Sections.weapons ? @image-url("../icons/weapon.svg")
+                    : root.section == Sections.peds ? @image-url("../icons/ped.svg")
+                    : root.section == Sections.props ? @image-url("../icons/prop.svg") : @image-url("../icons/car.svg");
+                meta-title: root.section == Sections.weapons ? @tr("Weapon definition (weapons.meta)")
+                    : root.section == Sections.peds ? @tr("Ped definition (peds.meta)")
+                    : root.section == Sections.props ? @tr("Archetype (.ytyp)") : @tr("Vehicle definition (vehicles.meta)");
+                extra-title: root.section == Sections.weapons ? @tr("Components") : @tr("Handling (handling.meta)");
                 mono-font: root.mono-font;
                 cards: root.asset-cards;
                 total: root.asset-total;
                 chips: root.asset-chips;
                 chip-selected: root.asset-chip;
+                dlcs: root.asset-dlcs;
+                dlc-selected: root.asset-dlc;
                 search <=> root.asset-search;
-                status: root.asset-state == 1 ? @tr("Reading the vehicles of the game…")
-                    : root.asset-state == 2 ? @tr("No vehicle matches.")
-                    : root.asset-state == 3 ? @tr("So far the asset explorer knows the vehicles of GTA V.") : "";
+                status: root.asset-state == 1 ? (root.section == Sections.weapons ? @tr("Reading the weapons of the game…")
+                        : root.section == Sections.peds ? @tr("Reading the peds of the game…")
+                        : root.section == Sections.props ? @tr("Reading the props of the game…") : @tr("Reading the vehicles of the game…"))
+                    : root.asset-state == 2 ? (root.section == Sections.weapons ? @tr("No weapon matches.")
+                        : root.section == Sections.peds ? @tr("No ped matches.")
+                        : root.section == Sections.props ? @tr("No prop matches.") : @tr("No vehicle matches."))
+                    : root.asset-state == 3 ? @tr("So far the asset explorer knows the assets of GTA V.") : "";
                 busy: root.asset-state == 1;
                 selected: root.asset-selected;
                 detail-name: root.asset-detail-name;
@@ -3603,10 +3636,13 @@ export component AppWindow inherits Window {
                 pictures-done: root.asset-pictures-done;
                 pictures-total: root.asset-pictures-total;
                 chip-chosen(i) => { root.asset-chip-chosen(i); }
+                dlc-chosen(i) => { root.asset-dlc-chosen(i); }
                 search-edited(t) => { root.asset-search-edited(t); }
                 card-chosen(i) => { root.asset-card-chosen(i); }
                 detail-closed => { root.asset-card-chosen(-1); }
                 show-in-files => { root.asset-show-in-files(); }
+                detail-has-model: root.asset-detail-has-model;
+                open-3d => { root.asset-open-3d(); }
                 copy-text(t) => { root.asset-copy(t); }
                 make-pictures => { root.asset-make-pictures(); }
                 stop-pictures => { root.asset-stop-pictures(); }
@@ -3710,9 +3746,8 @@ export component AppWindow inherits Window {
                 enabled: !root.oiv-running;
                 clicked => { root.oiv-visible = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Install");
-                primary: true;
                 enabled: root.oiv-can-install && !root.oiv-running && root.edit-mode;
                 clicked => { root.oiv-confirm(); }
             }
@@ -3770,17 +3805,85 @@ export component AppWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.drop-visible = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Copy here");
                 primary: !root.drop-mods-ok;
                 enabled: root.drop-here-ok && root.can-edit;
                 clicked => { root.drop-copy(false); }
             }
-            Button {
+            AccentButton {
                 text: @tr("Copy to the {} folder", root.overlay-folder);
                 primary: root.drop-mods-ok;
                 enabled: root.drop-mods-ok && root.can-edit;
                 clicked => { root.drop-copy(true); }
+            }
+        }
+    }
+
+    // Asks before moving files and folders on disk to the trash.
+    if root.trash-visible: Dialog {
+        title: root.trash-count == 1 ? @tr("Move to the trash?") : @tr("Move {} items to the trash?", root.trash-count);
+        panel-width: 540px;
+        panel-height: root.trash-game-files ? 420px : 330px;
+        close => { root.trash-visible = false; }
+        if root.trash-game-files: Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.warning.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Theme.warning.with-alpha(0.5);
+            HorizontalLayout {
+                padding: Theme.space-m;
+                spacing: Theme.space-m;
+                Image {
+                    y: Theme.space-xs;
+                    width: 22px;
+                    height: 22px;
+                    source: @image-url("../icons/warning.svg");
+                    colorize: Theme.warning;
+                }
+                VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Text {
+                        text: @tr("Original game files");
+                        font-weight: 700;
+                        wrap: word-wrap;
+                        color: Theme.warning;
+                    }
+                    Text {
+                        text: @tr("The game may stop working without them. You can restore them from the trash.");
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.trash-names;
+            color: Theme.text;
+            overflow: elide;
+            vertical-stretch: 1;
+        }
+        if root.trash-more > 0: Text {
+            text: @tr("… and {} more", root.trash-more);
+            color: Theme.text-muted;
+        }
+        if !root.trash-game-files: Text {
+            text: @tr("You can restore them from the trash.");
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.trash-visible = false; }
+            }
+            Button {
+                text: @tr("Move to trash");
+                primary: true;
+                enabled: root.can-edit;
+                clicked => { root.trash-confirm(); }
             }
         }
     }
@@ -3803,9 +3906,8 @@ export component AppWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.prompt-visible = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("OK");
-                primary: true;
                 enabled: root.prompt-value != "";
                 clicked => { root.prompt-accepted(root.prompt-value); }
             }
@@ -3876,9 +3978,8 @@ export component AppWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.favourite-pick-visible = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Add");
-                primary: true;
                 clicked => { root.favourite-pick-accepted(root.favourite-pick-folder); }
             }
         }
@@ -3911,9 +4012,8 @@ export component AppWindow inherits Window {
                 text: @tr("Keep the folder only");
                 clicked => { root.favourite-missing-answered(2); }
             }
-            Button {
+            AccentButton {
                 text: @tr("Remove favourite");
-                primary: true;
                 clicked => { root.favourite-missing-answered(1); }
             }
         }
@@ -3954,7 +4054,7 @@ export component AppWindow inherits Window {
             }
             Row {
                 Text { text: "F2 · Delete"; color: Theme.text-muted; }
-                Text { text: @tr("Rename · delete (inside archives)"); color: Theme.text; }
+                Text { text: @tr("Rename · delete (files on disk: to the trash)"); color: Theme.text; }
             }
             Row {
                 Text { text: "Ctrl+Z"; color: Theme.text-muted; }
@@ -3980,11 +4080,15 @@ export component AppWindow inherits Window {
         panel-width: 980px;
         panel-height: 680px;
         close => { root.about-visible = false; }
-        TabWidget {
+        VerticalLayout {
             vertical-stretch: 1;
-            current-index <=> root.about-tab;
-            Tab {
-                title: @tr("OpenRAGE");
+            spacing: Theme.space-m;
+            PillTabs {
+                tabs: [@tr("OpenRAGE"), @tr("Credits"), @tr("Third-party licenses")];
+                current <=> root.about-tab;
+            }
+            if root.about-tab == 0: VerticalLayout {
+                vertical-stretch: 1;
                 VerticalLayout {
                     padding: Theme.space-l;
                     spacing: Theme.space-l;
@@ -4044,8 +4148,8 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            Tab {
-                title: @tr("Credits");
+            if root.about-tab == 1: VerticalLayout {
+                vertical-stretch: 1;
                 ScrollView {
                     VerticalLayout {
                         padding: Theme.space-l;
@@ -4066,8 +4170,8 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            Tab {
-                title: @tr("Third-party licenses");
+            if root.about-tab == 2: VerticalLayout {
+                vertical-stretch: 1;
                 HorizontalLayout {
                     padding: Theme.space-s;
                     spacing: Theme.space-m;
@@ -4247,9 +4351,8 @@ export component AppWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.plugin-pkg-visible = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Install");
-                primary: true;
                 clicked => { root.plugin-pkg-confirm(); }
             }
         }
@@ -4380,9 +4483,8 @@ export component AppWindow inherits Window {
                 enabled: !root.setup-running;
                 clicked => { root.setup-leave(); }
             }
-            Button {
+            AccentButton {
                 text: @tr("Open");
-                primary: true;
                 enabled: !root.setup-running && root.setup-game-dir != "";
                 clicked => { root.setup-run(); }
             }
@@ -4415,9 +4517,8 @@ export component AppWindow inherits Window {
                     root.gta6-names-answer(false);
                 }
             }
-            Button {
+            AccentButton {
                 text: @tr("Download");
-                primary: true;
                 clicked => {
                     root.gta6-names-ask = false;
                     root.gta6-names-answer(true);
@@ -4446,9 +4547,8 @@ export component AppWindow inherits Window {
                 text: @tr("Cancel");
                 clicked => { root.setup-magic-ask = false; }
             }
-            Button {
+            AccentButton {
                 text: @tr("Download");
-                primary: true;
                 clicked => {
                     root.setup-magic-ask = false;
                     root.setup-download-magic();

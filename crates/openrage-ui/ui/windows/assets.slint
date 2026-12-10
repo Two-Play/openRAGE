@@ -1,10 +1,10 @@
-// The asset explorer: the vehicles (later weapons, peds, props) a game
+// The asset explorer: the vehicles, weapons, peds and props a game
 // defines, as a grid of cards with preview pictures, filters by class and a
 // detail column with the asset's metadata.
 
-import { LineEdit, ListView, ScrollView, Button } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { CopyText, IconButton, Spinner } from "../widgets.slint";
+import { AccentButton, Arrow, Button, Chip, CopyLabel, CopyText, IconButton, LineEdit, Pill, Spinner } from "../widgets.slint";
 
 export struct AssetCard {
     name: string,
@@ -38,54 +38,100 @@ component FieldTable inherits VerticalLayout {
     in property <[AssetField]> fields;
     in property <string> mono-font;
     in-out property <bool> open: true;
-    spacing: 2px;
+    spacing: Theme.space-xs;
     if root.fields.length > 0: Rectangle {
-        height: 26px;
+        height: 30px;
+        border-radius: Theme.radius-m;
+        background: head.has-hover ? Theme.hover : transparent;
         accessible-role: button;
         accessible-label: root.title;
         accessible-expanded: root.open;
         accessible-action-default => { root.open = !root.open; }
-        HorizontalLayout {
-            spacing: Theme.space-xs;
-            Text {
-                text: (root.open ? "▾ " : "▸ ") + root.title;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.fields.length;
-                color: Theme.text-faint;
-                font-size: Theme.font-small;
-                vertical-alignment: center;
-            }
-        }
-        TouchArea {
+        head := TouchArea {
             clicked => { root.open = !root.open; }
         }
+        HorizontalLayout {
+            padding-left: Theme.space-xs;
+            padding-right: Theme.space-xs;
+            spacing: Theme.space-s;
+            Arrow {
+                y: (parent.height - self.height) / 2;
+                direction: root.open ? 1 : 0;
+                colour: Theme.text-muted;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Pill {
+                y: (parent.height - self.height) / 2;
+                text: root.fields.length;
+            }
+        }
     }
-    if root.open: VerticalLayout {
-        for f[i] in root.fields: Rectangle {
-            background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
-            HorizontalLayout {
-                padding-left: Theme.space-xs;
-                padding-right: Theme.space-xs;
-                spacing: Theme.space-s;
-                CopyText {
-                    width: 45%;
-                    text: f.key;
-                    color: Theme.text-muted;
-                    font-family: root.mono-font;
-                    font-size: Theme.font-small;
-                    wrap: char-wrap;
-                }
-                CopyText {
-                    text: f.value;
-                    font-family: root.mono-font;
-                    font-size: Theme.font-small;
-                    wrap: char-wrap;
+    if root.open && root.fields.length > 0: Rectangle {
+        border-radius: Theme.radius-m;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.card-outline;
+        clip: true;
+        VerticalLayout {
+            padding-top: Theme.space-xs;
+            padding-bottom: Theme.space-xs;
+            for f[i] in root.fields: Rectangle {
+                background: Math.mod(i, 2) == 1 ? Theme.stripe : transparent;
+                HorizontalLayout {
+                    padding-left: Theme.space-s;
+                    padding-right: Theme.space-s;
+                    padding-top: 2px;
+                    padding-bottom: 2px;
+                    spacing: Theme.space-s;
+                    CopyText {
+                        width: 45%;
+                        text: f.key;
+                        color: Theme.text-muted;
+                        font-family: root.mono-font;
+                        font-size: Theme.font-small;
+                        wrap: char-wrap;
+                    }
+                    CopyText {
+                        text: f.value;
+                        font-family: root.mono-font;
+                        font-size: Theme.font-small;
+                        wrap: char-wrap;
+                    }
                 }
             }
         }
+    }
+}
+
+// The picture of an asset on its stage, or the placeholder icon when there is none.
+component Stage inherits Rectangle {
+    in property <image> picture;
+    in property <bool> has-picture;
+    in property <image> placeholder;
+    // Room around the picture; smaller makes the picture larger.
+    in property <length> inset: Theme.space-s;
+    background: Theme.stage;
+    clip: true;
+    if root.has-picture: Image {
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - 2 * root.inset;
+        height: parent.height - 2 * root.inset;
+        source: root.picture;
+        image-fit: contain;
+    }
+    if !root.has-picture: Image {
+        width: 36%;
+        height: 36%;
+        source: root.placeholder;
+        colorize: Theme.text-faint;
+        image-fit: contain;
     }
 }
 
@@ -94,57 +140,61 @@ component Card inherits Rectangle {
     in property <bool> selected;
     in property <image> placeholder;
     callback clicked();
-    border-radius: Theme.radius;
-    background: ta.has-hover ? Theme.hover : Theme.surface;
-    border-width: 1px;
-    border-color: root.selected ? Theme.accent : Theme.border-neutral.with-alpha(0.4);
+    border-radius: Theme.radius-l;
+    background: ta.has-hover ? Theme.card-hover : Theme.card;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.card-outline;
+    drop-shadow-blur: ta.has-hover ? 18px : 6px;
+    drop-shadow-offset-y: ta.has-hover ? 5px : 1px;
+    drop-shadow-color: Theme.shadow;
+    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: 150ms; easing: ease-out; }
     accessible-role: list-item;
     accessible-label: root.card.name + ", " + root.card.title;
     accessible-item-selected: root.selected;
     accessible-action-default => { root.clicked(); }
     VerticalLayout {
-        padding: Theme.space-s;
-        spacing: 2px;
-        Rectangle {
+        padding: 6px;
+        Stage {
             vertical-stretch: 1;
-            if root.card.has-picture: Image {
-                width: parent.width;
-                height: parent.height;
-                source: root.card.picture;
-                image-fit: contain;
-            }
-            if !root.card.has-picture: Image {
-                width: 40%;
-                height: 40%;
-                source: root.placeholder;
-                colorize: Theme.text-faint;
-                image-fit: contain;
-            }
+            border-radius: Theme.radius-l - 4px;
+            picture: root.card.picture;
+            has-picture: root.card.has-picture;
+            placeholder: root.placeholder;
+            // The picture comes a little closer under the mouse.
+            inset: ta.has-hover ? 2px : Theme.space-s;
+            animate inset { duration: 180ms; easing: ease-out; }
         }
-        Text {
-            text: root.card.name;
-            font-weight: 700;
-            overflow: elide;
-            color: root.selected ? Theme.accent : Theme.text;
-        }
-        Text {
-            text: root.card.title;
-            overflow: elide;
-            color: Theme.text-muted;
-            font-size: Theme.font-small;
-        }
-        HorizontalLayout {
+        VerticalLayout {
+            padding: Theme.space-xs;
+            padding-top: Theme.space-s;
+            spacing: 2px;
             Text {
-                text: root.card.class;
+                text: root.card.name;
+                font-weight: 700;
                 overflow: elide;
-                color: Theme.text-faint;
-                font-size: Theme.font-small;
+                color: root.selected ? Theme.accent : Theme.text;
             }
             Text {
-                text: root.card.info;
-                horizontal-alignment: right;
-                color: Theme.text-faint;
-                font-size: Theme.font-small;
+                text: root.card.title;
+                overflow: elide;
+                color: Theme.text-muted;
+            }
+            HorizontalLayout {
+                padding-top: Theme.space-xs;
+                spacing: Theme.space-s;
+                if root.card.class != "": Pill {
+                    text: root.card.class;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text {
+                    min-width: 0;
+                    overflow: elide;
+                    text: root.card.info;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    color: Theme.text-faint;
+                    font-size: Theme.font-small;
+                }
             }
         }
     }
@@ -153,39 +203,105 @@ component Card inherits Rectangle {
     }
 }
 
-component Chip inherits Rectangle {
-    in property <AssetChip> chip;
-    in property <bool> active;
-    callback clicked();
-    height: 24px;
+// The DLC filter: a pill that opens a list of the DLC packs with their counts.
+component DlcPicker inherits Rectangle {
+    // Empty label: the base game.
+    in property <[AssetChip]> dlcs;
+    in property <int> total;
+    // 0 = all, else index + 1 into `dlcs`.
+    in property <int> selected;
+    callback chosen(int);
+    pure function name(label: string) -> string {
+        label == "" ? @tr("Base game") : label
+    }
+    property <string> current: root.selected <= 0 ? @tr("All DLCs") : root.name(root.dlcs[root.selected - 1].label);
+    height: 36px;
     width: row.preferred-width;
-    border-radius: 12px;
-    background: root.active ? Theme.accent : ta.has-hover ? Theme.hover : transparent;
+    border-radius: self.height / 2;
+    background: ta.has-hover ? Theme.pill-hover : Theme.pill;
     border-width: 1px;
-    border-color: root.active ? Theme.accent : Theme.border-neutral;
-    accessible-role: button;
-    accessible-label: root.chip.label;
-    accessible-checked: root.active;
-    accessible-action-default => { root.clicked(); }
+    border-color: root.selected > 0 ? Theme.accent : transparent;
+    accessible-role: combobox;
+    accessible-label: @tr("DLC pack");
+    accessible-value: root.current;
+    accessible-action-default => { popup.show(); }
+    ta := TouchArea {
+        clicked => { popup.show(); }
+    }
     row := HorizontalLayout {
-        padding-left: Theme.space-s;
-        padding-right: Theme.space-s;
-        spacing: Theme.space-xs;
-        Text {
-            text: root.chip.label;
-            vertical-alignment: center;
-            font-size: Theme.font-small;
-            color: root.active ? Theme.selection-text : Theme.text;
+        padding-left: Theme.space-m + 2px;
+        padding-right: Theme.space-m + 2px;
+        spacing: Theme.space-s;
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: @image-url("../icons/package.svg");
+            colorize: root.selected > 0 ? Theme.accent : Theme.text-faint;
+            image-rendering: smooth;
         }
         Text {
-            text: root.chip.count;
+            text: root.current;
             vertical-alignment: center;
-            font-size: Theme.font-small;
-            color: root.active ? Theme.selection-text : Theme.text-faint;
+            overflow: elide;
+            max-width: 180px;
+        }
+        Arrow {
+            y: (parent.height - self.height) / 2;
+            direction: 1;
+            colour: Theme.text-muted;
         }
     }
-    ta := TouchArea {
-        clicked => { root.clicked(); }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + Theme.space-xs;
+        width: max(root.width, 260px);
+        height: min(420px, (root.dlcs.length + 1) * 32px + 2 * Theme.space-s);
+        Rectangle {
+            border-radius: Theme.radius-l;
+            background: Theme.popup;
+            border-width: 1px;
+            border-color: Theme.card-outline;
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.shadow;
+            ScrollView {
+                VerticalLayout {
+                    padding: Theme.space-s;
+                    for i in root.dlcs.length + 1: Rectangle {
+                        height: 32px;
+                        border-radius: Theme.radius-m;
+                        background: i == root.selected ? Theme.accent-subtle : item.has-hover ? Theme.hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                        accessible-item-selected: i == root.selected;
+                        accessible-action-default => { root.chosen(i); }
+                        item := TouchArea {
+                            clicked => { root.chosen(i); }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-m;
+                            padding-right: Theme.space-m;
+                            spacing: Theme.space-s;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                                vertical-alignment: center;
+                                overflow: elide;
+                                font-weight: i == root.selected ? 600 : 400;
+                                color: i == root.selected ? Theme.accent : Theme.text;
+                            }
+                            Text {
+                                text: i == 0 ? root.total : root.dlcs[i - 1].count;
+                                vertical-alignment: center;
+                                font-size: Theme.font-small;
+                                color: Theme.text-faint;
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -197,6 +313,9 @@ export component AssetExplorer inherits Rectangle {
     in property <int> total;
     in property <[AssetChip]> chips;
     in property <int> chip-selected;
+    // DLC packs (empty label: the base game) and the one chosen, 0 = all.
+    in property <[AssetChip]> dlcs;
+    in property <int> dlc-selected;
     in-out property <string> search;
     // Shown instead of the grid while reading, or when there is nothing.
     in property <string> status;
@@ -212,16 +331,23 @@ export component AssetExplorer inherits Rectangle {
     in property <[AssetField]> detail-ids;
     in property <[AssetField]> detail-meta;
     in property <[AssetField]> detail-handling;
+    // Titles of the two field tables (`detail-meta`, `detail-handling`).
+    in property <string> meta-title: @tr("Vehicle definition (vehicles.meta)");
+    in property <string> extra-title: @tr("Handling (handling.meta)");
     // Preview pictures missing for the shown assets, and making them.
     in property <int> missing-pictures;
     in property <bool> pictures-running;
     in property <int> pictures-done;
     in property <int> pictures-total;
     callback chip-chosen(int);
+    callback dlc-chosen(int);
     callback search-edited(string);
     callback card-chosen(int);
     callback detail-closed();
+    // The selected asset has a model the 3D viewer can open.
+    in property <bool> detail-has-model;
     callback show-in-files();
+    callback open-3d();
     callback copy-text(string);
     callback make-pictures();
     callback stop-pictures();
@@ -231,6 +357,11 @@ export component AssetExplorer inherits Rectangle {
         if key == "speed" { return @tr("Max. flat speed"); }
         if key == "mass" { return @tr("Mass"); }
         if key == "gears" { return @tr("Gears"); }
+        if key == "damage" { return @tr("Damage"); }
+        if key == "clip" { return @tr("Clip size"); }
+        if key == "range" { return @tr("Range"); }
+        if key == "size" { return @tr("Size"); }
+        if key == "lod" { return @tr("Detail distance"); }
         if key == "hash" { return @tr("Joaat hash"); }
         if key == "unsigned" { return @tr("Unsigned"); }
         if key == "signed" { return @tr("Signed"); }
@@ -240,43 +371,56 @@ export component AssetExplorer inherits Rectangle {
         key
     }
 
-    property <length> gap: Theme.space-s;
-    property <length> card-min: 168px;
-    property <int> columns: max(1, floor((grid.visible-width - root.gap) / (root.card-min + root.gap)));
-    property <length> card-width: (grid.visible-width - root.gap * (root.columns + 1)) / root.columns;
-    property <length> card-height: root.card-width * 0.75 + 62px;
+    property <length> gap: Theme.space-l;
+    property <length> card-min: 188px;
+    // The grid's margin; the cards' shadows need a little room at the edges.
+    property <length> margin: Theme.space-xl;
+    property <int> columns: max(1, floor((grid.visible-width - 2 * root.margin + root.gap) / (root.card-min + root.gap)));
+    property <length> card-width: (grid.visible-width - 2 * root.margin - root.gap * (root.columns - 1)) / root.columns;
+    property <length> card-height: root.card-width * 0.66 + 86px;
     property <int> rows: ceil(root.cards.length / root.columns);
 
     background: Theme.background;
     HorizontalLayout {
         VerticalLayout {
             horizontal-stretch: 1;
-            padding: Theme.space-m;
-            spacing: Theme.space-s;
+            padding-top: Theme.space-xl;
+            spacing: Theme.space-m;
+            // Title and count, the picture maker and the search.
             HorizontalLayout {
-                spacing: Theme.space-m;
-                Text {
-                    text: root.title;
-                    font-size: Theme.font-heading;
-                    font-weight: 700;
-                    vertical-alignment: center;
+                padding-left: root.margin;
+                padding-right: root.margin;
+                spacing: Theme.space-l;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: root.title;
+                        font-size: Theme.font-display;
+                        font-weight: 700;
+                    }
+                    Text {
+                        text: root.cards.length == root.total ? @tr("{} entries", root.total) : @tr("{} of {}", root.cards.length, root.total);
+                        color: Theme.text-muted;
+                    }
                 }
-                LineEdit {
-                    horizontal-stretch: 1;
-                    max-width: 420px;
-                    placeholder-text: @tr("Search by name or hash");
-                    text <=> root.search;
-                    edited(t) => { root.search-edited(t); }
-                }
-                Rectangle { horizontal-stretch: 0.01; }
-                if root.missing-pictures > 0 && !root.pictures-running: Button {
-                    text: @tr("Make {} missing pictures", root.missing-pictures);
-                    clicked => { root.make-pictures(); }
+                Rectangle { horizontal-stretch: 1; }
+                if root.missing-pictures > 0 && !root.pictures-running: VerticalLayout {
+                    alignment: center;
+                    Button {
+                        text: @tr("Make {} missing pictures", root.missing-pictures);
+                        clicked => { root.make-pictures(); }
+                    }
                 }
                 if root.pictures-running: HorizontalLayout {
-                    spacing: Theme.space-xs;
+                    spacing: Theme.space-s;
                     alignment: center;
-                    Spinner { width: 16px; height: 16px; indeterminate: true; }
+                    Spinner {
+                        y: (parent.height - self.height) / 2;
+                        width: 16px;
+                        height: 16px;
+                        indeterminate: true;
+                    }
                     Text {
                         text: @tr("Pictures: {} of {}", root.pictures-done, root.pictures-total);
                         vertical-alignment: center;
@@ -289,20 +433,46 @@ export component AssetExplorer inherits Rectangle {
                         clicked => { root.stop-pictures(); }
                     }
                 }
-                Text {
-                    text: root.cards.length == root.total ? @tr("{} entries", root.total) : @tr("{} of {}", root.cards.length, root.total);
-                    vertical-alignment: center;
-                    color: Theme.text-muted;
+                if root.dlcs.length > 1: VerticalLayout {
+                    alignment: center;
+                    DlcPicker {
+                        dlcs: root.dlcs;
+                        total: root.total;
+                        selected: root.dlc-selected;
+                        chosen(i) => { root.dlc-chosen(i); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    // Gives way first when the detail column takes room.
+                    LineEdit {
+                        min-width: 160px;
+                        preferred-width: 340px;
+                        max-width: 340px;
+                        icon: @image-url("../icons/search.svg");
+                        placeholder-text: @tr("Search by name or hash");
+                        accessible-label: @tr("Search by name or hash");
+                        text <=> root.search;
+                        edited(t) => { root.search-edited(t); }
+                    }
                 }
             }
-            // Filter chips: one per class, wrapping is not needed for a scrollable row.
+            // Filter chips: one per class, in a row that scrolls sideways. It takes the
+            // whole width whatever its content: a short row (or none, while loading)
+            // must not narrow the page, which put the grid and spinner off centre.
             Flickable {
-                height: 26px;
+                height: 30px;
+                min-width: 0px;
+                max-width: 100000px;
+                horizontal-stretch: 1;
                 content-width: chips-row.preferred-width;
                 chips-row := HorizontalLayout {
-                    spacing: Theme.space-xs;
+                    padding-left: root.margin;
+                    padding-right: root.margin;
+                    spacing: Theme.space-s;
                     for c[i] in root.chips: Chip {
-                        chip: { label: c.label == "" ? @tr("All") : c.label, count: c.count };
+                        label: c.label == "" ? @tr("All") : c.label;
+                        count: c.count;
                         active: i == root.chip-selected;
                         clicked => { root.chip-chosen(i); }
                     }
@@ -313,11 +483,12 @@ export component AssetExplorer inherits Rectangle {
                 grid := ListView {
                     visible: root.status == "";
                     for row in root.rows: Rectangle {
-                        height: root.card-height + root.gap;
+                        // The first line starts a little lower, so its shadows show.
+                        height: root.card-height + root.gap + (row == 0 ? Theme.space-xs : 0) + (row == root.rows - 1 ? root.margin - root.gap : 0);
                         for c in root.columns: Card {
                             property <int> index: row * root.columns + c;
-                            x: root.gap / 2 + c * (root.card-width + root.gap);
-                            y: root.gap / 2;
+                            x: root.margin + c * (root.card-width + root.gap);
+                            y: row == 0 ? Theme.space-xs : 0;
                             width: root.card-width;
                             height: root.card-height;
                             visible: self.index < root.cards.length;
@@ -330,6 +501,7 @@ export component AssetExplorer inherits Rectangle {
                 }
                 if root.status != "": VerticalLayout {
                     alignment: center;
+                    padding: root.margin;
                     spacing: Theme.space-m;
                     if root.busy: HorizontalLayout {
                         alignment: center;
@@ -345,118 +517,140 @@ export component AssetExplorer inherits Rectangle {
             }
         }
         if root.selected >= 0: Rectangle {
-            width: 360px;
+            width: 380px;
             background: Theme.surface;
-            border-width: 1px;
-            border-color: Theme.border-neutral.with-alpha(0.4);
+            Rectangle {
+                x: 0;
+                width: 1px;
+                background: Theme.card-outline;
+            }
             ScrollView {
                 VerticalLayout {
-                    padding: Theme.space-m;
-                    spacing: Theme.space-s;
-                    HorizontalLayout {
-                        Rectangle { horizontal-stretch: 1; }
+                    padding: Theme.space-l;
+                    padding-top: Theme.space-xl;
+                    spacing: Theme.space-l;
+                    Stage {
+                        height: 220px;
+                        border-radius: Theme.radius-l;
+                        picture: root.detail-picture;
+                        has-picture: root.detail-has-picture;
+                        placeholder: root.placeholder;
+                        inset: Theme.space-m;
                         IconButton {
+                            x: parent.width - self.width - Theme.space-s;
+                            y: Theme.space-s;
                             icon: @image-url("../icons/close.svg");
                             label: @tr("Close");
                             clicked => { root.detail-closed(); }
                         }
                     }
-                    Rectangle {
-                        height: 240px;
-                        if root.detail-has-picture: Image {
-                            width: parent.width;
-                            height: parent.height;
-                            source: root.detail-picture;
-                            image-fit: contain;
-                        }
-                        if !root.detail-has-picture: Image {
-                            width: 30%;
-                            height: 30%;
-                            source: root.placeholder;
-                            colorize: Theme.text-faint;
-                            image-fit: contain;
-                        }
-                    }
-                    CopyText {
-                        text: root.detail-name;
-                        font-size: Theme.font-title;
-                        font-weight: 700;
-                        font-family: root.mono-font;
-                    }
-                    CopyText {
-                        text: root.detail-title;
-                        font-weight: 600;
-                    }
-                    HorizontalLayout {
+                    VerticalLayout {
                         spacing: Theme.space-xs;
-                        alignment: start;
-                        for t in root.detail-tags: Rectangle {
-                            height: 20px;
-                            width: tag.preferred-width + 2 * Theme.space-s;
-                            border-radius: 10px;
-                            border-width: 1px;
-                            border-color: Theme.border-neutral;
-                            tag := Text {
-                                text: t;
-                                font-size: Theme.font-small;
-                                color: Theme.text-muted;
-                            }
+                        CopyLabel {
+                            text: root.detail-name;
+                            font-size: Theme.font-heading;
+                            font-weight: 700;
+                            copy(t) => { root.copy-text(t); }
+                        }
+                        if root.detail-title != "": CopyLabel {
+                            text: root.detail-title;
+                            text-color: Theme.text-muted;
+                            copy(t) => { root.copy-text(t); }
+                        }
+                        HorizontalLayout {
+                            padding-top: Theme.space-xs;
+                            spacing: Theme.space-xs;
+                            alignment: start;
+                            for t in root.detail-tags: Pill { text: t; }
                         }
                     }
                     if root.detail-stats.length > 0: HorizontalLayout {
-                        spacing: Theme.space-xs;
+                        spacing: Theme.space-s;
+                        // The tiles share the width and shorten their labels rather than widen the column.
                         for s in root.detail-stats: Rectangle {
-                            border-radius: Theme.radius;
+                            horizontal-stretch: 1;
+                            min-width: 64px;
+                            clip: true;
+                            border-radius: Theme.radius-m;
+                            background: Theme.card;
                             border-width: 1px;
-                            border-color: Theme.border-neutral.with-alpha(0.5);
+                            border-color: Theme.card-outline;
                             VerticalLayout {
-                                padding: Theme.space-s;
+                                padding: Theme.space-m;
+                                spacing: 2px;
                                 Text {
                                     text: root.label(s.label);
                                     font-size: Theme.font-small;
                                     color: Theme.text-faint;
                                     overflow: elide;
                                 }
-                                Text {
-                                    text: s.value + (s.unit == "" ? "" : " " + s.unit);
-                                    font-weight: 700;
-                                    font-family: root.mono-font;
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: Theme.space-xs;
+                                    Text {
+                                        text: s.value;
+                                        font-size: Theme.font-title;
+                                        font-weight: 700;
+                                    }
+                                    if s.unit != "": Text {
+                                        text: s.unit;
+                                        vertical-alignment: bottom;
+                                        color: Theme.text-muted;
+                                        font-size: Theme.font-small;
+                                    }
                                 }
                             }
                         }
                     }
-                    for f in root.detail-ids: HorizontalLayout {
-                        spacing: Theme.space-s;
-                        Text {
-                            width: 40%;
-                            text: root.label(f.key);
-                            color: Theme.text-muted;
-                        }
-                        CopyText {
-                            text: f.value;
-                            font-family: root.mono-font;
-                            wrap: char-wrap;
+                    if root.detail-ids.length > 0: Rectangle {
+                        border-radius: Theme.radius-m;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.card-outline;
+                        VerticalLayout {
+                            padding: Theme.space-m;
+                            spacing: Theme.space-s;
+                            for f in root.detail-ids: HorizontalLayout {
+                                spacing: Theme.space-s;
+                                Text {
+                                    width: 36%;
+                                    text: root.label(f.key);
+                                    color: Theme.text-muted;
+                                    font-size: Theme.font-small;
+                                    overflow: elide;
+                                }
+                                CopyLabel {
+                                    horizontal-stretch: 1;
+                                    text: f.value;
+                                    font-family: root.mono-font;
+                                    font-size: Theme.font-small;
+                                    copy(t) => { root.copy-text(t); }
+                                }
+                            }
                         }
                     }
-                    HorizontalLayout {
-                        spacing: Theme.space-xs;
-                        alignment: start;
-                        Button {
-                            text: @tr("Copy name");
-                            clicked => { root.copy-text(root.detail-name); }
+                    // One above the other: side by side they need more room than the column has.
+                    VerticalLayout {
+                        spacing: Theme.space-s;
+                        AccentButton {
+                            text: @tr("Open in 3D view");
+                            icon: @image-url("../icons/model.svg");
+                            enabled: root.detail-has-model;
+                            clicked => { root.open-3d(); }
                         }
                         Button {
                             text: @tr("Show in File Explorer");
+                            icon: @image-url("../icons/open.svg");
                             clicked => { root.show-in-files(); }
                         }
                     }
                     FieldTable {
-                        title: @tr("Vehicle definition (vehicles.meta)");
+                        title: root.meta-title;
                         fields: root.detail-meta;
                         mono-font: root.mono-font;
                     }
                     FieldTable {
-                        title: @tr("Handling (handling.meta)");
+                        title: root.extra-title;
                         fields: root.detail-handling;
                         mono-font: root.mono-font;
                     }

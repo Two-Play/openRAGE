@@ -36,6 +36,7 @@ pub mod setup;
 pub mod suggest;
 pub mod texttable;
 pub mod textures;
+pub mod trash;
 pub mod update;
 pub mod vehicle_mods;
 pub mod world;

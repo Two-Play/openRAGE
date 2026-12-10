@@ -4,8 +4,9 @@
 // (see `Details` in oiv_create_ui.rs); this form only shows them and reports edits.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { Button, LineEdit, TextEdit } from "std-widgets.slint";
+import { TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Button, LineEdit } from "../widgets.slint";
 
 export struct PackageDetails {
     name: string,

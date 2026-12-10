@@ -285,8 +285,17 @@ impl Shader {
                 || n.starts_with("detail")
         };
         let shader = crate::shaders::name(self.name_hash);
+        let paint = shader.is_some_and(|n| n.starts_with("vehicle_paint"));
+        // Paint shaders bind the game's generic stand-ins where a model has no
+        // picture of its own (`vehicle_generic_worn_env1`, `blank`, nearly or
+        // wholly see-through): the colour then comes from the paint.
+        let stand_in = |n: &str| {
+            let n = n.to_ascii_lowercase();
+            paint && (n == "blank" || n.starts_with("vehicle_generic_"))
+        };
         if shader.is_some_and(|n| n.starts_with("vehicle_paint6"))
             && let Some(camouflage) = self.sampler(param::CAMOUFLAGE)
+            && !stand_in(camouflage)
         {
             return Some(camouflage);
         }
@@ -294,7 +303,7 @@ impl Shader {
             let vehicle = shader.is_some_and(|n| n.starts_with("vehicle_"));
             // `pcj_detail`, `tank_detail`: colour pictures of the parts, not detail maps.
             let placeholder = vehicle && is_detail(name) && !name.to_ascii_lowercase().ends_with("_detail");
-            return (!placeholder).then_some(name);
+            return (!placeholder && !stand_in(name)).then_some(name);
         }
         // Bound only to parameters that are known not to be the base colour
         // (e.g. a livery in `DiffuseTex2`, which uses the second UV set).

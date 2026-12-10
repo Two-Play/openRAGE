@@ -1,8 +1,9 @@
 // ModHub: what OpenRAGE does with mods, in one place (packages, DLC packs,
 // ASI mods, the mods folder) and, later, the mod store.
 
-import { Button, CheckBox, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { AccentButton, CheckBox } from "../widgets.slint";
 
 component HubCard inherits Rectangle {
     in property <image> icon;
@@ -10,21 +11,36 @@ component HubCard inherits Rectangle {
     in property <string> description;
     in property <string> action;
     in property <bool> enabled: true;
+    // A small label next to the title, e.g. "Coming soon".
+    in property <string> badge;
     callback clicked();
-    border-radius: Theme.radius;
-    background: Theme.surface;
+    border-radius: Theme.radius-l;
+    background: hover.has-hover ? Theme.card-hover : Theme.card;
     border-width: 1px;
-    border-color: Theme.border-neutral.with-alpha(0.4);
+    border-color: Theme.card-outline;
+    drop-shadow-blur: hover.has-hover ? 18px : 8px;
+    drop-shadow-offset-y: hover.has-hover ? 4px : 1px;
+    drop-shadow-color: Theme.shadow;
+    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: 150ms; easing: ease-out; }
+    hover := TouchArea { }
     VerticalLayout {
-        padding: Theme.space-m;
-        spacing: Theme.space-s;
+        padding: Theme.space-xl - Theme.space-xs;
+        spacing: Theme.space-m;
         HorizontalLayout {
-            spacing: Theme.space-s;
-            Image {
-                width: 20px;
-                height: 20px;
-                source: root.icon;
-                colorize: Theme.accent;
+            spacing: Theme.space-m;
+            // The icon on a soft disc of the accent.
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: Theme.radius-l;
+                background: Theme.accent-subtle;
+                Image {
+                    width: 22px;
+                    height: 22px;
+                    source: root.icon;
+                    colorize: Theme.accent;
+                    image-rendering: smooth;
+                }
             }
             Text {
                 text: root.title;
@@ -32,6 +48,22 @@ component HubCard inherits Rectangle {
                 font-size: Theme.font-title;
                 vertical-alignment: center;
             }
+            if root.badge != "": VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 20px;
+                    width: badge.preferred-width + 2 * Theme.space-s;
+                    border-radius: 10px;
+                    background: Theme.pill;
+                    badge := Text {
+                        text: root.badge;
+                        font-size: Theme.font-small;
+                        font-weight: 600;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
         Text {
             vertical-stretch: 1;
@@ -41,7 +73,7 @@ component HubCard inherits Rectangle {
         }
         if root.action != "": HorizontalLayout {
             alignment: start;
-            Button {
+            AccentButton {
                 text: root.action;
                 enabled: root.enabled;
                 clicked => { root.clicked(); }
@@ -64,25 +96,47 @@ export component ModHubView inherits Rectangle {
     ScrollView {
         VerticalLayout {
             alignment: start;
-            padding: Theme.space-l;
-            spacing: Theme.space-m;
-            Text {
-                text: @tr("ModHub");
-                font-size: Theme.font-heading;
-                font-weight: 700;
+            padding: Theme.space-2xl;
+            spacing: Theme.space-xl;
+            VerticalLayout {
+                spacing: Theme.space-s;
+                Text {
+                    text: @tr("ModHub");
+                    font-size: Theme.font-display;
+                    font-weight: 700;
+                }
+                Text {
+                    text: @tr("Install, create and manage mods. Everything goes into the mods folder; the game files stay as they are.");
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                }
             }
-            Text {
-                text: @tr("Install, create and manage mods. Everything goes into the mods folder; the game files stay as they are.");
-                wrap: word-wrap;
-                color: Theme.text-muted;
-            }
-            if root.mods-available: CheckBox {
-                text: @tr("Show the files of the mods folder in place of the game's");
-                checked <=> root.mods-overlay;
-                toggled => { root.overlay-toggled(self.checked); }
+            if root.mods-available: Rectangle {
+                border-radius: Theme.radius-l;
+                background: Theme.card;
+                border-width: 1px;
+                border-color: Theme.card-outline;
+                HorizontalLayout {
+                    padding: Theme.space-m;
+                    padding-left: Theme.space-l;
+                    spacing: Theme.space-m;
+                    Image {
+                        y: (parent.height - self.height) / 2;
+                        width: 20px;
+                        height: 20px;
+                        source: @image-url("../icons/folder.svg");
+                        colorize: Theme.text-muted;
+                        image-rendering: smooth;
+                    }
+                    CheckBox {
+                        text: @tr("Show the files of the mods folder in place of the game's");
+                        checked <=> root.mods-overlay;
+                        toggled => { root.overlay-toggled(self.checked); }
+                    }
+                }
             }
             GridLayout {
-                spacing: Theme.space-m;
+                spacing: Theme.space-l;
                 Row {
                     HubCard {
                         icon: @image-url("../icons/package.svg");
@@ -124,6 +178,7 @@ export component ModHubView inherits Rectangle {
                         colspan: 2;
                         icon: @image-url("../icons/hub.svg");
                         title: @tr("Mod store");
+                        badge: @tr("Coming soon");
                         description: @tr("Planned: a catalogue of signed mods to search, install, update and remove, from an official and your own repositories.");
                     }
                 }

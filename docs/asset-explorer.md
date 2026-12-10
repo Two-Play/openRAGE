@@ -1,6 +1,6 @@
 # Seitennavigation und Asset Explorer: Entwurf
 
-Status: Schritte 1–4 gebaut (Navigation, ModHub-Seite, GTA-V-Fahrzeuge mit Bildern, Lack und Detailansicht).
+Status: Schritte 1–6 gebaut für GTA V (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht).
 
 ## 1. Layout
 
@@ -58,6 +58,18 @@ DLC-Packs überschreiben Basisdaten: Reihenfolge wie im Spiel (`dlclist.xml`,
 `update.rpf` zuletzt). Der Index (`rage-index`) liefert die Fundstellen, damit nicht
 bei jedem Start alle Archive gelesen werden.
 
+### Kategorien in GTA V
+
+| Bereich | Einträge | Klasse (Filterchips) | Detailtabellen | Modell |
+|---|---|---|---|---|
+| Fahrzeuge | `vehicles.meta` | `vehicleClass` | vehicles.meta, handling.meta | `.yft` |
+| Waffen | `CWeaponInfo` aus `weapons*.meta`/`vehicleweapons*.meta`, nur mit Modell; Name über `HumanNameHash` (GXT2) | `Group` | Definition, Komponenten je Anbaupunkt | `.ydr` in `weapons.rpf` |
+| Peds | `peds.ymt` (Basis) und `peds.meta` der DLCs; Ped-Typen per Hash aufgelöst | Namenspräfix (`a_` ambient, `s_` service, `ig_` story …) | Definition | `.ydd` (Komponenten), sonst `.yft` mit Ordner (Streamed Peds) |
+| Props | Modelle unter `levels/gta5/props/` (Basis und DLC), Archetyp aus den `.ytyp` dort per Namens-Hash | Ordner (`roadside`, `vegetation` …), bei DLC-Archiven das Paket | Archetyp (Größe, Detailabstand) | `.ydr`/`.yft` |
+
+Die Daten liest `openrage_app::assets::catalogue(Kategorie, …)` als gemeinsames
+`Asset`; jeder Bereich behält beim Umschalten Liste, Chip und Suche.
+
 ## 3. Vorschaubilder
 
 **Entscheidung (Maintainer):** Die Vorschaubilder werden mit OpenRAGE ausgeliefert.
@@ -76,7 +88,11 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
 - `python3 dev/pack-thumbs.py <ordner>` schreibt sie verlustbehaftet (WebP, Qualität 85)
   nach `crates/openrage-gui/thumbs/`: 935 Bilder, etwa 6,4 MB. Der Build bettet den Ordner
   ein. Fehlt ein Bild, zeigt die Kachel das Kategoriesymbol.
-- Nach einem Spiel-Update: Der Asset Explorer zählt Fahrzeuge ohne Bild und bietet
+- Waffen werden von der Seite, Peds fast von vorn aufgenommen. `--thumbs` erzeugt ohne
+  `--category` Fahrzeuge, Waffen und Peds; `--category props` die Props (rund 14 600,
+  daher nicht eingebettet).
+- Nach einem Spiel-Update (und für die Props): Der Asset Explorer zählt die gezeigten
+  Einträge ohne Bild (also nach Filterchip und Suche) und bietet
   „{n} fehlende Bilder erzeugen“ an. Das rendert nur diese, im Hintergrund und abbrechbar,
   nach `~/.cache/openrage/thumbs/`. Der Cache hat Vorrang vor den eingebetteten Bildern.
 - Felgen nehmen die Felgenfarbe der Kombination (Index 3), Innenraum und Armaturen die
@@ -90,7 +106,6 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
 - Offen: Schatten auf dem Boden.
-  auf dem Boden.
 
 ## 4. Reihenfolge
 
@@ -99,5 +114,5 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
 3. Fahrzeuge für GTA V: `vehicles.meta` + `handling.meta` lesen, Detailansicht.
 4. Vorschaubilder (`openrage-gui --thumbs`, `dev/pack-thumbs.py`) und Cache; Anzeige der Bilder.
 5. ModHub-Bereich mit den vorhandenen Mod-Funktionen.
-6. Weitere Kategorien (Waffen, Peds, Props) und Spiele.
+6. Weitere Kategorien (Waffen, Peds, Props) – GTA V erledigt; weitere Spiele offen.
 7. Später: Fahrzeug-Mods, Liveries, Ped-Komponenten; Mod Store.

@@ -56,10 +56,10 @@ impl Vehicle {
 /// Fields of one entry: name and value.
 pub type Fields = Vec<(String, String)>;
 
-/// The value of a simple element: its `value` attribute, `x, y, z` of a
-/// vector, or its text. `None` for elements with children.
-fn simple_value(node: roxmltree::Node) -> Option<String> {
-    if let Some(v) = node.attribute("value") {
+/// The value of a simple element: its `value` (or `ref`) attribute, `x, y, z`
+/// of a vector, or its text. `None` for elements with children.
+pub(super) fn simple_value(node: roxmltree::Node) -> Option<String> {
+    if let Some(v) = node.attribute("value").or_else(|| node.attribute("ref")) {
         return Some(v.to_owned());
     }
     if let (Some(x), Some(y)) = (node.attribute("x"), node.attribute("y")) {
@@ -73,7 +73,7 @@ fn simple_value(node: roxmltree::Node) -> Option<String> {
 }
 
 /// The simple fields of an `<Item>`, in order.
-fn item_fields(item: roxmltree::Node) -> Fields {
+pub(super) fn item_fields(item: roxmltree::Node) -> Fields {
     item.children()
         .filter(|c| c.is_element())
         .filter_map(|c| Some((c.tag_name().name().to_owned(), simple_value(c)?)))
@@ -105,7 +105,7 @@ pub fn parse_handling_meta(xml: &str) -> HashMap<String, Fields> {
         .collect()
 }
 
-fn value<'a>(fields: &'a Fields, name: &str) -> Option<&'a str> {
+pub(super) fn value<'a>(fields: &'a Fields, name: &str) -> Option<&'a str> {
     fields.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
 }
 
@@ -114,7 +114,7 @@ fn has(fields: &Fields, name: &str) -> bool {
 }
 
 /// Display text for a text label, `None` for empty and `NULL` labels.
-fn label_text(texts: &HashMap<u32, String>, label: Option<&str>) -> Option<String> {
+pub(super) fn label_text(texts: &HashMap<u32, String>, label: Option<&str>) -> Option<String> {
     let label = label.filter(|l| !l.is_empty() && !l.eq_ignore_ascii_case("NULL"))?;
     texts.get(&rage_core::hash::joaat(&label.to_ascii_lowercase())).cloned()
 }
@@ -238,7 +238,7 @@ pub fn parse_txd_parents(xml: &str) -> HashMap<String, String> {
 }
 
 /// Whether a `.gxt2` belongs to the English (American) text.
-fn english_text(path: &str) -> bool {
+pub(super) fn english_text(path: &str) -> bool {
     path.to_ascii_lowercase().contains("/american")
 }
 
@@ -338,4 +338,25 @@ pub fn stats(v: &Vehicle) -> Vec<(&'static str, String, &'static str)> {
         out.push(("gears", format!("{gears:.0}"), ""));
     }
     out
+}
+
+/// A vehicle as the asset explorer shows it.
+pub fn asset(v: Vehicle) -> super::Asset {
+    let mut ids = vec![("handling".to_owned(), v.handling_id.clone())];
+    ids.extend(super::file_rows(v.model_path.as_ref(), &v.meta_path));
+    super::Asset {
+        category: super::Category::Vehicles,
+        stats: stats(&v),
+        ids,
+        title: v.title,
+        class: v.class,
+        info: v.kind,
+        model_path: v.model_path,
+        older_models: v.older_models,
+        meta_path: v.meta_path,
+        fields: v.fields,
+        extra: v.handling,
+        paint: v.paint,
+        name: v.name,
+    }
 }

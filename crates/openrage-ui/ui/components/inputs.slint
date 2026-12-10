@@ -1,0 +1,91 @@
+// Inputs: LineEdit (a one-line text field, optionally with a leading icon).
+// Part of the component library (see README.md). All user-visible strings go through @tr().
+
+import { Theme } from "../theme.slint";
+
+// A one-line text field. Same properties and callbacks as the standard LineEdit
+// (text, placeholder-text, enabled, read-only, edited, accepted, focus(), select-all()),
+// so it replaces it one for one; `icon` adds a glyph in front (a magnifier for search fields).
+export component LineEdit inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder-text;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> read-only;
+    in property <length> font-size: Theme.font-body;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted(string);
+    public function select-all() {
+        input.select-all();
+    }
+    public function clear-selection() {
+        input.clear-selection();
+    }
+    forward-focus: input;
+    min-width: 80px;
+    min-height: Theme.control-height;
+    preferred-height: Theme.control-height;
+    max-height: Theme.control-height;
+    border-radius: Theme.radius;
+    background: input.has-focus && root.enabled ? Theme.card : Theme.pill;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : ta.has-hover && root.enabled ? Theme.card-outline : transparent;
+    animate border-color, background { duration: 100ms; }
+    accessible-role: text-input;
+    accessible-value: root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-enabled: root.enabled;
+    accessible-read-only: root.read-only;
+    accessible-action-set-value(v) => {
+        root.text = v;
+        root.edited(v);
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        spacing: Theme.space-s;
+        if root.icon.width > 0: Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            source: root.icon;
+            colorize: input.has-focus ? Theme.accent : Theme.text-faint;
+            image-rendering: smooth;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if input.text == "": Text {
+                width: parent.width;
+                text: root.placeholder-text;
+                font-size: root.font-size;
+                color: Theme.text-faint;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                width: parent.width;
+                height: parent.height;
+                vertical-alignment: center;
+                text <=> root.text;
+                enabled: root.enabled;
+                read-only: root.read-only;
+                single-line: true;
+                font-size: root.font-size;
+                color: root.enabled ? Theme.text : Theme.text-faint;
+                selection-background-color: Theme.accent.with-alpha(0.35);
+                selection-foreground-color: Theme.text;
+                // The field itself speaks for it (role, label, value).
+                accessible-role: none;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+    }
+}

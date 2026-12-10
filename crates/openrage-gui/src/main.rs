@@ -61,7 +61,9 @@ mod stream;
 #[cfg(test)]
 mod test_env;
 mod texture_window;
+mod thumb_shadow;
 mod tools_ui;
+mod trash_ui;
 mod update_ui;
 mod util;
 mod video_ui;
@@ -204,7 +206,9 @@ fn main() -> anyhow::Result<()> {
 }
 
 fn run() -> anyhow::Result<()> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Only to choose the `--thumbs` mode (making preview pictures), no security decision.
+    // nosemgrep: rust.lang.security.args-os.args-os
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if args.first().is_some_and(|a| a == "--thumbs") {
         return assets_ui::thumbs_command(&args[1..]);
     }

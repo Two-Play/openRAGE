@@ -1,0 +1,60 @@
+// Tabs: PillTabs.
+// Part of the component library (see README.md). All user-visible strings go through @tr().
+
+import { Theme } from "../theme.slint";
+
+// Tabs as a row of pills on a soft track: the chosen one is lifted. Left / Right move between them.
+export component PillTabs inherits Rectangle {
+    in property <[string]> tabs;
+    in-out property <int> current;
+    callback chosen(int);
+    function pick(i: int) {
+        root.current = i;
+        root.chosen(i);
+    }
+    height: Theme.control-height + 8px;
+    border-radius: self.height / 2;
+    background: Theme.pill;
+    accessible-role: tab-list;
+    fs := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.LeftArrow && root.current > 0) {
+                root.pick(root.current - 1);
+                return accept;
+            }
+            if (event.text == Key.RightArrow && root.current < root.tabs.length - 1) {
+                root.pick(root.current + 1);
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        for t[i] in root.tabs: Rectangle {
+            horizontal-stretch: 1;
+            min-width: label.preferred-width + 2 * Theme.space-l;
+            border-radius: self.height / 2;
+            background: i == root.current ? Theme.raised : ta.has-hover ? Theme.pill-hover : transparent;
+            drop-shadow-blur: i == root.current ? 4px : 0px;
+            drop-shadow-color: Theme.shadow;
+            animate background { duration: 120ms; }
+            accessible-role: tab;
+            accessible-label: t;
+            accessible-item-selected: i == root.current;
+            accessible-action-default => { root.pick(i); }
+            ta := TouchArea {
+                clicked => {
+                    fs.focus();
+                    root.pick(i);
+                }
+            }
+            label := Text {
+                text: t;
+                font-weight: i == root.current ? 600 : 400;
+                color: i == root.current ? Theme.text : Theme.text-muted;
+            }
+        }
+    }
+}

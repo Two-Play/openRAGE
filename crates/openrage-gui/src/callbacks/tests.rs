@@ -217,6 +217,7 @@ fn wired(ui: &AppWindow) -> Calls {
     ui.on_archive_replace(log("replace", &calls));
     ui.on_archive_rename(log("rename", &calls));
     ui.on_archive_delete(log("delete", &calls));
+    ui.on_trash_selected(log("trash", &calls));
     ui.on_texture_replace(log("texture-replace", &calls));
     ui.on_texture_remove(log("texture-remove", &calls));
     ui.on_uninstall_group(log("uninstall", &calls));
@@ -252,6 +253,22 @@ fn replace_and_delete_mean_textures_when_a_dictionary_is_open() {
     act(&ui, 0, "replace");
     act(&ui, 0, "delete");
     assert_eq!(*calls.borrow(), ["texture-replace", "texture-remove"]);
+}
+
+#[test]
+fn deleting_or_trashing_a_marked_row_works_on_all_rows_selected_together() {
+    show("a", disk(), vec![item("x.txt", ItemKind::File), item("y.txt", ItemKind::File), item("z", ItemKind::Dir)]);
+    let ui = headless();
+    let calls = wired(&ui);
+    marks::mark_all(&ui);
+    row_action(&ui, 1, "trash");
+    assert_eq!(ui.get_marked_count(), 3);
+    row_action(&ui, 1, "delete");
+    assert_eq!(ui.get_marked_count(), 3);
+    ui.set_texture_mode(true);
+    row_action(&ui, 1, "delete");
+    assert_eq!(ui.get_marked_count(), 0, "a texture is removed alone");
+    assert_eq!(*calls.borrow(), ["trash", "delete", "texture-remove"]);
 }
 
 #[test]
