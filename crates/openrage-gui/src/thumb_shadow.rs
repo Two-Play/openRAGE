@@ -79,7 +79,7 @@ fn flatten(camera: &Camera, lo: [f32; 3], hi: [f32; 3]) -> Mat4 {
 }
 
 /// A box blur run three times each way (close to a Gaussian).
-fn blur(mask: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
+pub(crate) fn blur(mask: &[f32], w: usize, h: usize, radius: usize) -> Vec<f32> {
     let mut a = mask.to_vec();
     let mut b = vec![0.0; a.len()];
     for _ in 0..3 {

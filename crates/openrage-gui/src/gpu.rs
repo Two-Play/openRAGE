@@ -56,6 +56,7 @@ struct Globals {
     ambient: vec4<f32>,
     zenith: vec4<f32>,
     horizon: vec4<f32>,
+    // w: the viewer's shading (see `Shading`; studio light is `up.w`).
     below: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -387,6 +388,28 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
     return clamp(lit * (2.51 * lit + 0.03) / (lit * (2.43 * lit + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// The viewer's other ways of showing a model (`Shading`): the colour alone,
+// grey clay under studio lights, the surface's direction, or its UV layout.
+fn shading_mode(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, mode: f32) -> vec3<f32> {
+    if (mode < 1.5) {
+        return colour;
+    }
+    if (mode < 2.5) {
+        let v = normalize(globals.eye.xyz - i.world);
+        let n = select(-normal, normal, dot(normal, v) >= 0.0);
+        let key = normalize(-globals.forward.xyz * 0.55 - globals.right.xyz * 0.6 + globals.up.xyz * 0.75);
+        let rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+        let light = 0.18 + 0.72 * max(dot(n, normalize(key)), 0.0) + 0.18 * (n.z * 0.5 + 0.5) + 0.25 * rim;
+        return vec3<f32>(0.78, 0.76, 0.72) * light;
+    }
+    if (mode < 3.5) {
+        return normal * 0.5 + vec3<f32>(0.5);
+    }
+    let cell = floor(i.uv * 8.0);
+    let check = select(0.55, 0.95, (i32(cell.x) + i32(cell.y)) % 2 == 0);
+    return mix(vec3<f32>(fract(i.uv), 0.6), vec3<f32>(1.0), 0.35) * check;
+}
+
 // The colour, with the base texture's alpha.
 fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     let terrain = i.shading.z > 0.75;
@@ -462,6 +485,10 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
         colour = terrain_colour(i, ux, uy, shine, mask);
     } else if (i.shading.z > 0.25) {
         colour = ground_colour(i, base.rgb, layer.rgb);
+    }
+    let mode = globals.below.w;
+    if (mode > 0.5) {
+        return vec4<f32>(shading_mode(i, n, colour, mode), base.a);
     }
     if (globals.up.w > 0.5 && globals.right.w < 0.5) {
         return vec4<f32>(studio(i, n, colour, shine), base.a);
@@ -1832,6 +1859,9 @@ pub struct Extras<'a> {
     pub collision: Option<(&'a Arc<crate::ModelPreview>, &'a Look)>,
     /// The picture's width and height.
     pub size: (u32, u32),
+    /// Studio light instead of the headlight, and how surfaces are shown.
+    pub studio: bool,
+    pub shading: Shading,
 }
 
 /// Like [`render`], with the viewer's edges, points and bounds switches (`extras`).
@@ -1842,7 +1872,13 @@ pub fn render_with(
     skin: Option<&[math::Mat4]>,
     extras: &Extras,
 ) -> Option<slint::Image> {
-    let around = Around { lines: extras.lines, overlay: extras.overlay, ..Around::default() };
+    let around = Around {
+        lines: extras.lines,
+        overlay: extras.overlay,
+        studio: extras.studio,
+        shading: extras.shading,
+        ..Around::default()
+    };
     let mut items = vec![SceneItem { preview, look, model: math::IDENTITY, skin }];
     items.extend(extras.collision.map(|(preview, look)| SceneItem {
         preview,
@@ -1924,6 +1960,37 @@ pub struct Around<'a> {
     pub live: Option<u64>,
     /// Studio light (preview pictures of assets) instead of the headlight.
     pub studio: bool,
+    /// How the viewer shows the models' surfaces.
+    pub shading: Shading,
+}
+
+/// How the viewer shows a model's surfaces. Studio light is [`Around::studio`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Shading {
+    /// Textures under the headlight (or studio or outdoor light).
+    #[default]
+    Lit,
+    /// The colour alone, without light.
+    Unlit,
+    /// Grey clay under studio lights: the shape without textures.
+    Clay,
+    /// Each direction of the surface as a colour.
+    Normals,
+    /// A checkerboard over the UV layout.
+    Uv,
+}
+
+impl Shading {
+    /// The number the shader reads (`globals.below.w`).
+    fn code(self) -> f32 {
+        match self {
+            Shading::Lit => 0.0,
+            Shading::Unlit => 1.0,
+            Shading::Clay => 2.0,
+            Shading::Normals => 3.0,
+            Shading::Uv => 4.0,
+        }
+    }
 }
 
 /// Renders several models (each with its own placement and pose) and
@@ -1942,7 +2009,7 @@ fn render_in(
     camera: &Camera,
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
-    let &Around { lights, sprites, lines, overlay, outdoors, water, live, studio } = around;
+    let &Around { lights, sprites, lines, overlay, outdoors, water, live, studio, shading } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
     sync_resources(gpu, st, items, sprites, (w, h));
@@ -1950,6 +2017,7 @@ fn render_in(
 
     let mut globals = scene_globals(camera, lights, outdoors, (w, h));
     globals.up[3] = if studio { 1.0 } else { 0.0 };
+    globals.below[3] = shading.code();
     let globals_buffer = filled_buffer(gpu, Some("globals"), bytemuck::bytes_of(&globals), wgpu::BufferUsages::UNIFORM);
     let globals_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,

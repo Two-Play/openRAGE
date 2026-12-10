@@ -37,6 +37,10 @@ pub struct Config {
     pub preview_pane: Option<bool>,
     /// Whether the 3D viewer shows the floor grid and the axes (default: yes).
     pub viewer_grid: Option<bool>,
+    /// The 3D viewer's shading (0 standard, 1 studio, 2 unlit, 3 clay, 4 normals, 5 UV) and
+    /// background (0 studio, 1 dark, 2 light, 3 sky, 4 checkerboard).
+    pub viewer_shading: Option<u32>,
+    pub viewer_background: Option<u32>,
     /// GUI text size in percent (100 = normal).
     pub text_size: Option<u32>,
     /// GUI file list view: `list`, `icons` or `large-icons`.
@@ -137,6 +141,8 @@ impl Config {
         opt_line(&mut text, "track_hash", self.track_hash);
         opt_line(&mut text, "preview_pane", self.preview_pane);
         opt_line(&mut text, "viewer_grid", self.viewer_grid);
+        opt_line(&mut text, "viewer_shading", self.viewer_shading);
+        opt_line(&mut text, "viewer_background", self.viewer_background);
         opt_line(&mut text, "text_size", self.text_size);
         opt_line(&mut text, "file_view", self.file_view.as_deref());
         opt_line(&mut text, "icon_style", self.icon_style.as_deref());
@@ -182,6 +188,8 @@ const KEYS: &[(&str, Setter)] = &[
     ("track_hash", |c, v| c.track_hash = Some(v == "true")),
     ("preview_pane", |c, v| c.preview_pane = Some(v == "true")),
     ("viewer_grid", |c, v| c.viewer_grid = Some(v == "true")),
+    ("viewer_shading", |c, v| c.viewer_shading = v.parse().ok()),
+    ("viewer_background", |c, v| c.viewer_background = v.parse().ok()),
     ("text_size", |c, v| c.text_size = v.parse().ok()),
     ("file_view", |c, v| c.file_view = Some(v.to_owned())),
     ("icon_style", |c, v| c.icon_style = Some(v.to_owned())),
@@ -258,7 +266,7 @@ mod tests {
     fn every_setting_is_read() {
         let cfg = Config::parse(
             "game_dir=/g/one\ngame=/g/two\ndefault_game=/g/two\nmagic_path=/k/magic.dat\ntheme=dark\nui_language=de\naccent=#ff8800\n\
-             history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
+             history_window=true\nown_windows=false\ntrack_autoplay=false\ntrack_next=true\ntrack_hash=true\npreview_pane=false\ntext_size=125\nfile_view=icons\nicon_style=line\ngroup_by=category\nwrite_in_game=/g/one\nasi_hint_off=/g/two\nmod_loader_hint_off=/g/one\nkeep_originals=false\nviewer_grid=false\nviewer_shading=3\nviewer_background=2\nx11_for_drops=true\ngta6_names=/n/list.txt\ngta6_names_asked=true\n\
              update_check=false\nupdate_prereleases=true\nupdate_skip=v0.8.0\nlog_level=debug\n\
              plugin=strings:read-game+write-mods\nplugin=bare\nunknown=1\nno equals sign\n",
         );
@@ -280,6 +288,7 @@ mod tests {
         assert_eq!(cfg.write_in_game, [PathBuf::from("/g/one")]);
         assert_eq!(cfg.keep_originals, Some(false));
         assert_eq!(cfg.viewer_grid, Some(false));
+        assert_eq!((cfg.viewer_shading, cfg.viewer_background), (Some(3), Some(2)));
         assert_eq!(cfg.x11_for_drops, Some(true));
         assert_eq!(cfg.asi_hint_off, [PathBuf::from("/g/two")]);
         assert_eq!(cfg.mod_loader_hint_off, [PathBuf::from("/g/one")]);

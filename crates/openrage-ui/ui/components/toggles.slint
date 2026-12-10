@@ -15,6 +15,8 @@ export component CheckBox inherits Rectangle {
         root.toggled();
     }
     min-height: max(20px, label.preferred-height);
+    // Without text only the box: lists put their own label beside it, which then gets the room.
+    horizontal-stretch: root.text != "" ? 1 : 0;
     accessible-role: checkbox;
     accessible-label: root.text;
     accessible-checkable: true;
@@ -67,7 +69,8 @@ export component CheckBox inherits Rectangle {
             }
         }
         label := Text {
-            horizontal-stretch: 1;
+            // Without text the box takes no more room than it needs (lists put a label beside it).
+            horizontal-stretch: root.text != "" ? 1 : 0;
             text: root.text;
             wrap: word-wrap;
             vertical-alignment: center;

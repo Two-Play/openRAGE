@@ -477,6 +477,18 @@ pub(crate) fn save_scene_glb(
 
 /// Asks for a file name and writes the model as `.glb`; reports in the main window.
 pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>) {
+    save_glb_with(model, openrage_app::models::GlbOptions::default(), None, main);
+}
+
+/// Asks for a file name and writes the model as `.glb` with what `options`
+/// chooses; `collision`, when given, goes into a second file beside it
+/// (`<name>_collision.glb`). Reports in the main window.
+pub(crate) fn save_glb_with(
+    model: Arc<ModelPreview>,
+    options: openrage_app::models::GlbOptions,
+    collision: Option<Arc<ModelPreview>>,
+    main: Weak<AppWindow>,
+) {
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
             .set_title("Export glTF")
@@ -486,16 +498,29 @@ pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>) {
         else {
             return;
         };
-        let look = model.look.read().map(|l| l.clone()).unwrap_or_else(|_| model.loaded.default_look());
-        let result = openrage_app::models::to_glb(&model.loaded, &model.name, &look)
-            .ok_or_else(|| "nothing visible to export".to_owned())
-            .and_then(|glb| std::fs::write(&path, glb).map_err(|e| e.to_string()));
+        let mut result = write_glb(&model, options, &path);
+        if let Some(c) = collision.filter(|_| result.is_ok()) {
+            let stem = path.file_stem().map_or_else(|| model.name.clone(), |s| s.to_string_lossy().into_owned());
+            result = write_glb(&c, options, &path.with_file_name(format!("{stem}_collision.glb")));
+        }
         let msg = match result {
             Ok(()) => format!("Exported {}", path.display()),
             Err(e) => failed(format!("Export failed: {e}")),
         };
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
     });
+}
+
+/// Writes `model` as `.glb` to `path`.
+fn write_glb(
+    model: &ModelPreview,
+    options: openrage_app::models::GlbOptions,
+    path: &std::path::Path,
+) -> Result<(), String> {
+    let look = model.look.read().map(|l| l.clone()).unwrap_or_else(|_| model.loaded.default_look());
+    let glb = openrage_app::models::to_glb_with(&model.loaded, &model.name, &look, options)
+        .ok_or_else(|| "nothing visible to export".to_owned())?;
+    std::fs::write(path, glb).map_err(|e| e.to_string())
 }
 
 /// Asks for a file name and saves an image shown in a viewer as PNG.

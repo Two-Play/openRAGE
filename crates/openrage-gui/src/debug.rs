@@ -48,7 +48,7 @@ fn debug_set_state(ui: &AppWindow) {
     {
         v.invoke_toggle_fly();
     }
-    // `OPENRAGE_VIEWER_OPTS=edges,points,geometry,bounds,skeleton,help` switches those on in the viewer
+    // `OPENRAGE_VIEWER_OPTS=edges,points,geometry,bounds,skeleton,help,export,export-picture` switches those on in the viewer
     // (`geometry` switches it off).
     if let Ok(opts) = std::env::var("OPENRAGE_VIEWER_OPTS")
         && let Some(v) = viewer::newest()
@@ -61,6 +61,11 @@ fn debug_set_state(ui: &AppWindow) {
                 "bounds" => v.set_bounds(true),
                 "skeleton" => v.set_skeleton(true),
                 "help" => v.set_help_visible(true),
+                "export" => v.set_export_open(true),
+                "export-picture" => {
+                    v.set_export_kind(1);
+                    v.set_export_open(true);
+                }
                 "lod" => v.invoke_lod_next(),
                 "lod3" => (0..3).for_each(|_| v.invoke_lod_next()),
                 _ => {}

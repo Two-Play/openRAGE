@@ -2246,3 +2246,123 @@ msgstr "{} Einträge"
 
 msgid "{} of {}"
 msgstr "{} von {}"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:488
+msgid "Show"
+msgstr "Anzeigen"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:496
+msgid "Geometry"
+msgstr "Geometrie"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:497
+msgid "Edges"
+msgstr "Kanten"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:498
+msgid "Points"
+msgstr "Punkte"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:499
+msgid "Bounds"
+msgstr "Begrenzungen"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:500
+msgid "Skeleton"
+msgstr "Skelett"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:502
+msgid "Less detail"
+msgstr "Weniger Details"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Standard"
+msgstr "Standard"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Studio"
+msgstr "Studio"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Unlit"
+msgstr "Unbeleuchtet"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Clay"
+msgstr "Ton"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "Normals"
+msgstr "Normalen"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:545
+msgid "UV"
+msgstr "UV"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:566
+msgid "Sky"
+msgstr "Himmel"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:567
+msgid "Transparent"
+msgstr "Transparent"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:133
+msgid "Background: {}"
+msgstr "Hintergrund: {}"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:454
+msgid "Export…"
+msgstr "Exportieren…"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1248
+msgid "3D model"
+msgstr "3D-Modell"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1249
+msgid "glTF binary (.glb), for Blender and other 3D programs."
+msgstr "glTF binär (.glb), für Blender und andere 3D-Programme."
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1255
+msgid "Picture of the view"
+msgstr "Bild der Ansicht"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1256
+msgid "PNG as shown now, transparent around the model."
+msgstr "PNG so wie gerade gezeigt, um das Modell herum transparent."
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1264
+msgid "What goes into the file"
+msgstr "Was in die Datei kommt"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1269
+msgid "Hidden parts too"
+msgstr "Auch ausgeblendete Teile"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1273
+msgid "Skeleton, with the meshes bound to it"
+msgstr "Skelett, mit daran gebundenen Meshes"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1277
+msgid "Textures"
+msgstr "Texturen"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1281
+msgid "Material colours (paint)"
+msgstr "Materialfarben (Lack)"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1285
+msgid "Collision model, as a second file beside it"
+msgstr "Kollisionsmodell, als zweite Datei daneben"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1297
+msgid "As shown"
+msgstr "Wie angezeigt"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1301
+msgid "Grid and axes"
+msgstr "Raster und Achsen"
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1305
+msgid "The shading, the shown parts and the edges and points are as in the view."
+msgstr "Darstellung, sichtbare Teile sowie Kanten und Punkte entsprechen der Ansicht."
