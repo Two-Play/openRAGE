@@ -3,7 +3,8 @@
 
 use std::time::UNIX_EPOCH;
 
-use openrage_app::rdr2::collect::{Caches, Progress, collect};
+use openrage_app::rdr2::collect::{Caches, Collected, Progress, collect};
+use rage_rpf::rpf8::Rdr2Keys;
 
 use super::StatusFn;
 use crate::*;
@@ -34,31 +35,9 @@ pub(super) fn collect_if_missing(game_dir: &Path, status: StatusFn) -> bool {
         Ok(Some(keys)) => keys,
         _ => return false,
     };
-    let last = std::sync::Mutex::new(Instant::now());
-    let shared = std::sync::Mutex::new(Vec::new());
-    let report = |p: Progress| {
-        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
-        if p == Progress::Tables || last.elapsed() > Duration::from_millis(200) {
-            *last = Instant::now();
-            shared.lock().unwrap_or_else(|e| e.into_inner()).push(p);
-        }
-    };
     let started = Instant::now();
-    // The status callback stays on this thread; the scan runs beside it.
-    let result = std::thread::scope(|scope| {
-        let scan = scope.spawn(|| collect(game_dir, &keys, &caches, report));
-        while !scan.is_finished() {
-            let latest = shared.lock().unwrap_or_else(|e| e.into_inner()).drain(..).next_back();
-            if let Some(p) = latest {
-                let (text, part) = progress_text(p);
-                status(text, part);
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        scan.join()
-    });
-    match result {
-        Ok(Ok(found)) => {
+    match scan_reporting(game_dir, &keys, &caches, status) {
+        Ok(found) => {
             log::info!(
                 "RDR2 names: {} of {} entries, {} textures ({:.0} s)",
                 found.names,
@@ -68,15 +47,42 @@ pub(super) fn collect_if_missing(game_dir: &Path, status: StatusFn) -> bool {
             );
             true
         }
-        Ok(Err(e)) => {
+        Err(e) => {
             log::warn!("RDR2 names: {e:#}");
             false
         }
-        Err(_) => {
-            log::warn!("RDR2 names: the collection failed");
-            false
-        }
     }
+}
+
+/// Runs the scan beside this thread, which passes its progress on: the status
+/// callback stays here.
+fn scan_reporting(
+    game_dir: &Path,
+    keys: &Arc<Rdr2Keys>,
+    caches: &Caches,
+    status: StatusFn,
+) -> anyhow::Result<Collected> {
+    let last = std::sync::Mutex::new(Instant::now());
+    let shared = std::sync::Mutex::new(Vec::new());
+    let report = |p: Progress| {
+        let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+        if p == Progress::Tables || last.elapsed() > Duration::from_millis(200) {
+            *last = Instant::now();
+            shared.lock().unwrap_or_else(|e| e.into_inner()).push(p);
+        }
+    };
+    std::thread::scope(|scope| {
+        let scan = scope.spawn(|| collect(game_dir, keys, caches, report));
+        while !scan.is_finished() {
+            let latest = shared.lock().unwrap_or_else(|e| e.into_inner()).drain(..).next_back();
+            if let Some(p) = latest {
+                let (text, part) = progress_text(p);
+                status(text, part);
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        scan.join().unwrap_or_else(|_| Err(anyhow::anyhow!("the collection failed")))
+    })
 }
 
 /// Identifies the cached names, for the index to notice that they changed.

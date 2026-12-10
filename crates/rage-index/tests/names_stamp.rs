@@ -1,5 +1,6 @@
 //! New file names make the next update read every archive again.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -8,7 +9,7 @@ use rage_rpf::rpf8_editor::empty_archive;
 
 #[test]
 fn a_new_list_of_names_reads_the_archives_again() {
-    let dir = std::env::temp_dir().join(format!("rage-index-stamp-{}", std::process::id()));
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("names-stamp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let game = dir.join("game");
     std::fs::create_dir_all(&game).unwrap();
