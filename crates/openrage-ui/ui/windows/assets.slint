@@ -457,9 +457,14 @@ export component AssetExplorer inherits Rectangle {
                     }
                 }
             }
-            // Filter chips: one per class, in a row that scrolls sideways.
+            // Filter chips: one per class, in a row that scrolls sideways. It takes the
+            // whole width whatever its content: a short row (or none, while loading)
+            // must not narrow the page, which put the grid and spinner off centre.
             Flickable {
                 height: 30px;
+                min-width: 0px;
+                max-width: 100000px;
+                horizontal-stretch: 1;
                 content-width: chips-row.preferred-width;
                 chips-row := HorizontalLayout {
                     padding-left: root.margin;
