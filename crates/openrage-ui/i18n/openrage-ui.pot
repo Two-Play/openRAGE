@@ -2103,10 +2103,6 @@ msgstr ""
 msgid "Remove {} missing"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3957
-msgid "Rename · delete (inside archives)"
-msgstr ""
-
 #: crates/openrage-ui/ui/windows/main.slint:656
 msgid "Rename…"
 msgstr ""
@@ -3086,4 +3082,50 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:1305
 msgid "The shading, the shown parts and the edges and points are as in the view."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:661
+msgid "Delete {} items"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3684
+msgid "Move to the trash?"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:668
+#: crates/openrage-ui/ui/windows/main.slint:1580
+#: crates/openrage-ui/ui/windows/main.slint:3742
+msgid "Move to trash"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:2083
+msgid "Move to trash (Del)"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:668
+msgid "Move {} items to the trash"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3684
+msgid "Move {} items to the trash?"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3706
+msgid "Original game files"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3674
+msgid "Rename · delete (files on disk: to the trash)"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3712
+msgid "The game may stop working without them. You can restore them from the trash."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3730
+msgid "You can restore them from the trash."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:3726
+msgid "… and {} more"
 msgstr ""

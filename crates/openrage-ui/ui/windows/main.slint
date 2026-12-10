@@ -168,6 +168,8 @@ export struct FileRow {
     can-duplicate: bool,
     // Part of a selection of several rows (Ctrl+click, Shift+click, Ctrl+A).
     marked: bool,
+    // A file or folder on disk (not inside an archive): offers "Move to trash".
+    on-disk: bool,
     // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
     as-textures: bool,
     as-xml: bool,
@@ -659,10 +661,17 @@ component FileItem inherits Rectangle {
                 activated => { root.action("rename"); }
             }
             if root.archive-mode || root.texture-mode: MenuItem {
-                title: root.texture-mode ? @tr("Remove") : @tr("Delete");
+                title: root.texture-mode ? @tr("Remove") : root.multi ? @tr("Delete {} items", root.marked-count) : @tr("Delete");
                 icon: @image-url("../icons/menu/trash.svg");
                 enabled: root.can-edit;
                 activated => { root.action("delete"); }
+            }
+            if item.on-disk && !root.history-mode: MenuSeparator { }
+            if item.on-disk && !root.history-mode: MenuItem {
+                title: root.multi ? @tr("Move {} items to the trash", root.marked-count) : @tr("Move to trash");
+                icon: @image-url("../icons/menu/trash.svg");
+                enabled: root.can-edit;
+                activated => { root.action("trash"); }
             }
             if root.history-mode: MenuItem {
                 title: @tr("Uninstall package");
@@ -1078,6 +1087,17 @@ export component AppWindow inherits Window {
     // File → Create OIV package…: opens the wizard's window (see oiv_create.slint).
     callback oiv-create-new();
     callback archive-delete();
+    // Files and folders on disk: the Delete key and "Move to trash" ask first (`trash-visible`),
+    // "Move to trash" in that dialog moves them.
+    callback trash-selected();
+    callback trash-confirm();
+    in-out property <bool> trash-visible;
+    // How many rows the dialog is about, the first few names (one per line), how many more there are,
+    // and whether any of them are the game's own files (outside the overlay folder).
+    in property <int> trash-count;
+    in property <string> trash-names;
+    in property <int> trash-more;
+    in property <bool> trash-game-files;
     callback files-dropped(data-transfer);
     // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
     in-out property <bool> drop-visible;
@@ -1319,6 +1339,10 @@ export component AppWindow inherits Window {
     property <bool> has-selection: root.file-selected >= 0;
     property <bool> can-view: (root.model-mode || (root.has-image && root.image-viewable)) && !root.audio-mode;
     property <bool> can-edit: root.edit-mode && !root.busy && !root.textures-locked;
+    // Rows on disk are selected: Delete moves them to the trash.
+    property <bool> can-trash: root.folder-on-disk && (root.file-selected >= 0 || root.marked-count > 0);
+    // Something can be deleted (archive entries, a texture) or moved to the trash.
+    property <bool> can-delete: (root.archive-mode && (root.entry-selected || root.marked-count > 0)) || (root.texture-mode && root.texture-selected) || root.can-trash;
     // The open texture list belongs to a particle dictionary and cannot be changed.
     in property <bool> textures-locked;
     // The open texture list is a Red Dead Redemption 2 dictionary (read-only).
@@ -1436,10 +1460,12 @@ export component AppWindow inherits Window {
         if (!root.can-edit) {
             return;
         }
-        if (root.archive-mode && root.entry-selected) {
+        if (root.archive-mode && (root.entry-selected || root.marked-count > 0)) {
             root.archive-delete();
         } else if (root.texture-mode && root.texture-selected) {
             root.texture-remove();
+        } else if (root.can-trash) {
+            root.trash-selected();
         }
     }
 
@@ -1612,9 +1638,9 @@ export component AppWindow inherits Window {
                 activated => { root.archive-new-folder(); }
             }
             MenuItem {
-                title: root.texture-mode ? @tr("Remove texture") : @tr("Delete");
+                title: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash") : @tr("Delete");
                 icon: @image-url("../icons/menu/trash.svg");
-                enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                enabled: root.can-delete && root.can-edit;
                 activated => { root.delete-selected(); }
             }
         }
@@ -2136,8 +2162,8 @@ export component AppWindow inherits Window {
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/trash.svg");
-                        label: root.texture-mode ? @tr("Remove texture") : @tr("Delete (Del)");
-                        enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                        label: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash (Del)") : @tr("Delete (Del)");
+                        enabled: root.can-delete && root.can-edit;
                         clicked => { root.delete-selected(); }
                     }
                     VSeparator { }
@@ -3794,6 +3820,74 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Asks before moving files and folders on disk to the trash.
+    if root.trash-visible: Dialog {
+        title: root.trash-count == 1 ? @tr("Move to the trash?") : @tr("Move {} items to the trash?", root.trash-count);
+        panel-width: 540px;
+        panel-height: root.trash-game-files ? 420px : 330px;
+        close => { root.trash-visible = false; }
+        if root.trash-game-files: Rectangle {
+            border-radius: Theme.radius;
+            background: Theme.warning.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Theme.warning.with-alpha(0.5);
+            HorizontalLayout {
+                padding: Theme.space-m;
+                spacing: Theme.space-m;
+                Image {
+                    y: Theme.space-xs;
+                    width: 22px;
+                    height: 22px;
+                    source: @image-url("../icons/warning.svg");
+                    colorize: Theme.warning;
+                }
+                VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Text {
+                        text: @tr("Original game files");
+                        font-weight: 700;
+                        wrap: word-wrap;
+                        color: Theme.warning;
+                    }
+                    Text {
+                        text: @tr("The game may stop working without them. You can restore them from the trash.");
+                        wrap: word-wrap;
+                        color: Theme.text;
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.trash-names;
+            color: Theme.text;
+            overflow: elide;
+            vertical-stretch: 1;
+        }
+        if root.trash-more > 0: Text {
+            text: @tr("… and {} more", root.trash-more);
+            color: Theme.text-muted;
+        }
+        if !root.trash-game-files: Text {
+            text: @tr("You can restore them from the trash.");
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.trash-visible = false; }
+            }
+            Button {
+                text: @tr("Move to trash");
+                primary: true;
+                enabled: root.can-edit;
+                clicked => { root.trash-confirm(); }
+            }
+        }
+    }
+
     // Text prompt (rename, new folder)
     if root.prompt-visible: Dialog {
         title: root.prompt-title;
@@ -3960,7 +4054,7 @@ export component AppWindow inherits Window {
             }
             Row {
                 Text { text: "F2 · Delete"; color: Theme.text-muted; }
-                Text { text: @tr("Rename · delete (inside archives)"); color: Theme.text; }
+                Text { text: @tr("Rename · delete (files on disk: to the trash)"); color: Theme.text; }
             }
             Row {
                 Text { text: "Ctrl+Z"; color: Theme.text-muted; }

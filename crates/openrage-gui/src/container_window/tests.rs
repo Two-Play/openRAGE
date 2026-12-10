@@ -76,6 +76,20 @@ fn a_double_click_opens_the_window_or_with_the_setting_off_lists_the_contents() 
 }
 
 #[test]
+fn the_context_menu_takes_the_other_way_of_opening() {
+    let (s, ui) = game();
+    // With the setting off, a double click lists the contents and the menu opens the window.
+    ui.invoke_own_windows_changed(false);
+    open_listing(&game_path(&s), "common.rpf/textures");
+    crate::callbacks::row_action(&ui, index_of("test.ytd"), "open-other");
+    let win = texture_window::newest().expect("a texture window from the context menu");
+    assert_eq!(win.get_heading(), "test.ytd");
+    win.invoke_close_window();
+    ui.invoke_own_windows_changed(true);
+    set_enabled(true);
+}
+
+#[test]
 fn the_setting_is_shown_and_changed_in_the_settings_window() {
     let (_s, ui) = game();
     ui.set_own_windows(true);

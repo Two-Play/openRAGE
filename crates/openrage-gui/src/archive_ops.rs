@@ -83,19 +83,37 @@ pub(crate) enum Prompt {
 pub(crate) fn selected_entry() -> Option<(String, String)> {
     with_app(|a| {
         let l = a.listing.as_ref()?;
-        let item = &l.items[a.selected?];
-        match l.location {
-            Location::Archive(..) => {
-                item.entry?;
-            }
-            // GTA IV archives: every listed entry (removed ones are shown greyed out).
-            Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
-            // RDR2 archives: files and nested archives (folders are only paths).
-            Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
-            _ => return None,
-        }
-        Some((browser::join(&l.vpath, &item.name), item.name.clone()))
+        let item = l.items.get(a.selected?)?;
+        Some((entry_vpath(l, item)?, item.name.clone()))
     })
+}
+
+/// Virtual paths and names of the entries an action on the selection works on: the marked ones, or the selected one.
+pub(crate) fn picked_entries() -> Vec<(String, String)> {
+    with_app(|a| {
+        let Some(l) = a.listing.as_ref() else { return Vec::new() };
+        let picked = marks::picked(a);
+        picked
+            .into_iter()
+            .filter_map(|i| l.items.get(i))
+            .filter_map(|it| Some((entry_vpath(l, it)?, it.name.clone())))
+            .collect()
+    })
+}
+
+/// The virtual path of an item that can be changed inside an archive listing.
+fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
+    match l.location {
+        Location::Archive(..) => {
+            item.entry?;
+        }
+        // GTA IV archives: every listed entry (removed ones are shown greyed out).
+        Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
+        // RDR2 archives: files and nested archives (folders are only paths).
+        Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
+        _ => return None,
+    }
+    Some(browser::join(&l.vpath, &item.name))
 }
 
 /// The overlay folder of the current game: `mods`, or `update` for GTA IV.
@@ -366,9 +384,20 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
     });
 }
 
+/// Deletes the marked entries (or the selected one) as one change: one journal entry, undone at once.
 pub(crate) fn archive_delete(ui: &AppWindow) {
-    let Some((vpath, name)) = selected_entry() else { return };
-    run_archive_ops(ui, vec![(vpath, OpTarget::Op(Op::Remove))], format!("Deleted {name}"), None);
+    let Some((ops, description)) = delete_ops(picked_entries()) else { return };
+    run_archive_ops(ui, ops, description, None);
+}
+
+/// The operations deleting `entries` (virtual path, name) and what the change is called.
+pub(crate) fn delete_ops(entries: Vec<(String, String)>) -> Option<(Vec<(String, OpTarget)>, String)> {
+    let description = match entries.as_slice() {
+        [] => return None,
+        [(_, name)] => format!("Deleted {name}"),
+        many => format!("Deleted {} items", many.len()),
+    };
+    Some((entries.into_iter().map(|(vpath, _)| (vpath, OpTarget::Op(Op::Remove))).collect(), description))
 }
 
 /// Shows or hides the Undo button with the newest journal entry.
