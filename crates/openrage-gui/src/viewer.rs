@@ -186,6 +186,7 @@ pub fn open_posed(
         Content::Image(_) => Vec::new(),
     };
     if let Content::Model(m) = &content {
+        win.set_software_rendering(crate::gpu::software());
         refresh_lists(&win, m, &entries);
         show_paints(&win, &m.loaded);
         if let Some(p) = &m.loaded.ped {
