@@ -462,13 +462,53 @@ pub fn map_file(world: &World, xml: &str) -> (Vec<MapEntity>, LodLinks) {
     let mut links = LodLinks::default();
     let Some(doc) = parse_doc(xml) else { return (out, links) };
     links.parent = text(doc.root_element(), "parent");
-    let Some(entities) = child(doc.root_element(), "entities") else { return (out, links) };
-    for (index, e) in entities.children().filter(|c| c.has_tag_name("Item")).enumerate() {
+    let entities = child(doc.root_element(), "entities");
+    for (index, e) in entities.iter().flat_map(|e| e.children()).filter(|c| c.has_tag_name("Item")).enumerate() {
         let (link, lod) = lod_of(e, index);
         links.entities.push(link);
         push_entity(world, e, &lod, &mut out);
     }
+    let lists = child(doc.root_element(), "instancedData").and_then(|d| child(d, "PropInstanceList"));
+    for list in lists.iter().flat_map(|l| l.children()).filter(|c| c.has_tag_name("Item")) {
+        push_instances(list, &mut out);
+    }
     (out, links)
+}
+
+/// The objects of a list of instances (`rage__fwPropInstanceListDef`; RDR2's
+/// trees and rocks): one model at many places. Each is a detailed object
+/// that nothing stands in for.
+fn push_instances(list: roxmltree::Node, out: &mut Vec<MapEntity>) {
+    let (Some(archetype), Some(instances)) = (text(list, "archetypeName"), child(list, "InstanceList")) else {
+        return;
+    };
+    let lod_dist = child(list, "lodDist").and_then(|n| n.attribute("value")?.parse::<f32>().ok());
+    let lod_dist = lod_dist.filter(|d| *d > 0.0).unwrap_or(f32::MAX);
+    for instance in instances.children().filter(|c| c.has_tag_name("Item")) {
+        let Some(transform) = child(instance, "InstMat").and_then(|m| rows_matrix(m.text()?)) else { continue };
+        out.push(MapEntity {
+            placed: Placed { archetype: archetype.clone(), transform },
+            high_detail: true,
+            in_interior: false,
+            lod_dist,
+            child_lod_dist: 0.0,
+            stands_in_for_detail: false,
+            has_parent: false,
+            // Not among the entities that others name as their parent.
+            index: usize::MAX,
+        });
+    }
+}
+
+/// The place of an instance from its three rows of four numbers: each row
+/// is one of the model's axes (with its scale), then one coordinate.
+fn rows_matrix(rows: &str) -> Option<Mat4> {
+    let mut r = [0.0f32; 12];
+    let mut numbers = rows.split([',', '\n']).map(str::trim).filter(|n| !n.is_empty());
+    for slot in &mut r {
+        *slot = numbers.next()?.parse().ok()?;
+    }
+    Some([r[0], r[1], r[2], 0.0, r[4], r[5], r[6], 0.0, r[8], r[9], r[10], 0.0, r[3], r[7], r[11], 1.0])
 }
 
 /// What an entity's objects share of its place among the stand-ins.

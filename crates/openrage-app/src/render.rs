@@ -123,6 +123,8 @@ struct Slots {
     mask: Option<usize>,
     /// RDR2 terrain: `base` tints the layers ([`Materials::tinted`]).
     tinted: bool,
+    /// GTA VI's near terrain: its cell from afar ([`Materials::far`]).
+    far: Option<usize>,
 }
 
 /// The four layers of terrain side by side as a picture (see
@@ -177,7 +179,10 @@ impl Materials {
                             let base = decode(d, s.base_texture(), true);
                             let mask = decode(d, s.terrain_mask(), false);
                             let tinted = s.terrain_tint().is_some() && base.is_some() && mask.is_some();
-                            return Slots { base, detail, terrain: detail.is_some(), mask, tinted, ..Slots::default() };
+                            // As the game has it, so all pieces of a cell share the one picture.
+                            let far = decode(d, s.terrain_far(), false).filter(|_| !tinted);
+                            let terrain = detail.is_some();
+                            return Slots { base, detail, terrain, mask, tinted, far, ..Slots::default() };
                         }
                         Slots {
                             base: decode(d, s.base_texture(), opaque),
@@ -188,6 +193,7 @@ impl Materials {
                             terrain: false,
                             mask: None,
                             tinted: false,
+                            far: None,
                         }
                     })
                     .collect()
@@ -215,10 +221,12 @@ impl Materials {
     /// has what repeats over it in place of the overlay ([`Self::ground`]);
     /// terrain with a mask has it in place of the specular map.
     pub fn pictures(&self, drawable: usize, shader: u16) -> [Option<&Arc<Image>>; 4] {
-        let Slots { base, overlay, detail, normal, specular, terrain, mask, .. } = self.slot(drawable, shader);
-        // Terrain's fourth picture is the mask of how its layers mix, when it has one.
+        let Slots { base, overlay, detail, normal, specular, terrain, mask, far, .. } = self.slot(drawable, shader);
+        // Terrain's fourth picture is the mask of how its layers mix, when it
+        // has one; its third its cell from afar, as it has no normal map here.
         let fourth = if terrain { mask.or(specular) } else { specular };
-        [base, overlay.or(detail), normal, fourth].map(|i| i.map(|i| &self.images[i]))
+        let third = if terrain { far } else { normal };
+        [base, overlay.or(detail), third, fourth].map(|i| i.map(|i| &self.images[i]))
     }
 
     /// Whether the second of a shader's pictures is repeated over the ground,
@@ -234,6 +242,14 @@ impl Materials {
     /// they mix ([`rage_formats::drawable::Mesh::layer_weights`]).
     pub fn terrain(&self, drawable: usize, shader: u16) -> bool {
         self.slot(drawable, shader).terrain
+    }
+
+    /// Whether the shader is GTA VI's near terrain with the picture of its
+    /// cell from afar ([`rage_formats::drawable::Shader::terrain_far`]), the
+    /// third of its pictures: 512 m wide and high, north at the top.
+    pub fn far(&self, drawable: usize, shader: u16) -> bool {
+        let slots = self.slot(drawable, shader);
+        slots.terrain && slots.far.is_some()
     }
 
     /// Whether the shader is RDR2 terrain in four layers

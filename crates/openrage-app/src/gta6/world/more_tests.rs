@@ -1,16 +1,16 @@
 use super::*;
 
 fn object(model: u32, x: f32) -> Object {
-    Object { model, position: [x, 0.0, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2] }
+    Object { model, position: [x, 0.0, 0.0], rotation: [0.0, 0.0, 0.0, 1.0], scale: [1.0; 2], ..Object::default() }
 }
 
 fn node(key: (u32, u32), parent: Option<(u32, u32)>, level: u8, model: u32) -> Node {
-    Node { key, parent, level, reach: 100.0, object: object(model, 0.0) }
+    Node { key, parent, level, reach: 100.0, listed: false, object: object(model, 0.0) }
 }
 
 fn lod(nodes: Vec<Node>, models: &[u32]) -> Lod {
     let children = models.iter().map(|m| (*m, (String::new(), 0))).collect();
-    Lod::new(Path::new(""), Arc::new(Map { files: Vec::new(), nodes, children }), HashMap::new())
+    Lod::new(Path::new(""), Arc::new(Map { nodes, children, ..Map::default() }), HashMap::new())
 }
 
 #[test]
@@ -78,13 +78,18 @@ fn an_object_takes_the_values_given_before_its_level() {
     let e = &map.entries[0];
     assert_eq!(e.level, 0);
     assert_eq!(e.reach, 30.0);
-    let expected =
-        Object { model: joaat("tree"), position: [1.0, 2.0, 3.0], rotation: [0.0, 0.0, 0.5, 0.5], scale: [2.0, 4.0] };
+    let expected = Object {
+        model: joaat("tree"),
+        position: [1.0, 2.0, 3.0],
+        rotation: [0.0, 0.0, 0.5, 0.5],
+        scale: [2.0, 4.0],
+        ..Object::default()
+    };
     assert_eq!(e.object, expected);
 }
 
 #[test]
-fn a_parent_needs_an_index_and_a_file_in_the_list() {
+fn a_parent_needs_an_index_and_is_in_a_listed_file_or_in_the_same_one() {
     let level = |parent: &str, file: &str| {
         let map = entities(&format!(
             "<archetypeName>a</archetypeName>\n<parentIndex value=\"{parent}\" />\n<lodLevel value=\"2\" />\n\
@@ -95,7 +100,8 @@ fn a_parent_needs_an_index_and_a_file_in_the_list() {
     assert_eq!(level("7", "1"), Some((0xAA, 7)));
     assert_eq!(level("7", "0"), Some((0x99, 7)));
     assert_eq!(level("-1", "0"), None);
-    assert_eq!(level("7", "-1"), None);
+    // No file named: the file itself (its name is 0x77).
+    assert_eq!(level("7", "-1"), Some((0x77, 7)));
     assert_eq!(level("7", "5"), None);
 }
 
@@ -165,11 +171,11 @@ fn a_dictionary_list_that_does_not_fit_is_cut_short_or_empty() {
 }
 
 #[test]
-fn an_empty_map_is_encoded_as_its_header_and_three_zero_counts() {
+fn an_empty_map_is_encoded_as_its_header_and_five_zero_counts() {
     let data = encode(&Map::default(), 7);
-    let mut expected = b"ORG6MAP2".to_vec();
+    let mut expected = b"ORG6MAP3".to_vec();
     expected.extend(7i64.to_le_bytes());
-    expected.extend([0u8; 12]);
+    expected.extend([0u8; 20]);
     assert_eq!(data, expected);
     assert_eq!(decode(&data, 7), Some(Map::default()));
 }
@@ -187,7 +193,7 @@ fn a_cache_of_another_kind_or_time_is_not_read() {
 
 #[test]
 fn a_cache_whose_text_is_not_utf8_is_not_read() {
-    let map = Map { files: vec![("ab".into(), [0.0; 3], [0.0; 3])], ..Map::default() };
+    let map = Map { files: vec![MapFile { path: "ab".into(), ..MapFile::default() }], ..Map::default() };
     let mut data = encode(&map, 1);
     let at = data.windows(2).position(|w| w == b"ab").unwrap();
     data[at] = 0xFF;
@@ -262,11 +268,12 @@ fn a_model_is_known_from_the_files_or_the_dictionaries() {
 
 #[test]
 fn map_files_are_near_when_their_box_is_within_the_range() {
-    let files = vec![
-        ("a".to_owned(), [0.0; 3], [10.0; 3]),
-        ("b".to_owned(), [500.0, 0.0, 0.0], [510.0, 10.0, 10.0]),
-        ("c".to_owned(), [-150.0, 0.0, 0.0], [-100.0, 10.0, 10.0]),
+    let files = [
+        ("a", [0.0; 3], [10.0; 3]),
+        ("b", [500.0, 0.0, 0.0], [510.0, 10.0, 10.0]),
+        ("c", [-150.0, 0.0, 0.0], [-100.0, 10.0, 10.0]),
     ];
+    let files = files.map(|(path, lo, hi)| MapFile { path: path.to_owned(), lo, hi, margin: 0.0 }).to_vec();
     let lod = Lod::new(Path::new(""), Arc::new(Map { files, ..Map::default() }), HashMap::new());
     let mut near: Vec<u32> = lod.near(&[5.0, 5.0, 5.0], 1.0).into_iter().collect();
     near.sort_unstable();
@@ -283,7 +290,7 @@ fn cut_of(lod: &Lod, eye: f32, loaded: &[u32], unreadable: &[u32], close: &Close
 #[test]
 fn a_close_object_is_drawn_once_its_model_is_loaded() {
     let lod = lod(Vec::new(), &[5]);
-    let close = Close { objects: vec![(None, object(5, 50.0))] };
+    let close = Close { objects: vec![(None, object(5, 50.0))], ..Close::default() };
     let cut = cut_of(&lod, 0.0, &[5], &[], &close);
     assert_eq!(cut.draw[&5].len(), 1);
     assert_eq!(cut.draw[&5][0][12], 50.0);
@@ -293,7 +300,7 @@ fn a_close_object_is_drawn_once_its_model_is_loaded() {
 #[test]
 fn a_close_object_beyond_reach_is_left_out() {
     let lod = lod(Vec::new(), &[5]);
-    let close = Close { objects: vec![(None, object(5, 300.0))] };
+    let close = Close { objects: vec![(None, object(5, 300.0))], ..Close::default() };
     let cut = cut_of(&lod, 0.0, &[5], &[], &close);
     assert!(cut.draw.is_empty() && cut.wanted.is_empty());
 }
@@ -302,7 +309,7 @@ fn a_close_object_beyond_reach_is_left_out() {
 fn missing_models_are_wanted_nearest_first_unless_unreadable_or_unknown() {
     let lod = lod(Vec::new(), &[1, 2, 3]);
     let objects = [(1, 80.0), (2, 20.0), (3, 50.0), (4, 10.0), (2, 90.0)];
-    let close = Close { objects: objects.iter().map(|(m, x)| (None, object(*m, *x))).collect() };
+    let close = Close { objects: objects.iter().map(|(m, x)| (None, object(*m, *x))).collect(), ..Close::default() };
     assert_eq!(cut_of(&lod, 0.0, &[], &[], &close).wanted, [2, 3, 1]);
     assert_eq!(cut_of(&lod, 0.0, &[], &[3], &close).wanted, [2, 1]);
 }
@@ -327,8 +334,10 @@ fn a_node_with_none_above_it_shows_from_everywhere_unless_of_the_nearest_level()
 fn only_detail_or_only_stand_ins_can_be_shown() {
     // A stand-in (model 10) for two close objects (5 loaded, 6 not yet), and one with none above it (7).
     let lod = lod(vec![node((1, 0), None, 1, 10)], &[5, 6, 7, 10]);
-    let close =
-        Close { objects: vec![(Some(0), object(5, 10.0)), (Some(0), object(6, 20.0)), (None, object(7, 30.0))] };
+    let close = Close {
+        objects: vec![(Some(0), object(5, 10.0)), (Some(0), object(6, 20.0)), (None, object(7, 30.0))],
+        ..Close::default()
+    };
     let cut = |levels| {
         let loaded = |m| [5, 7, 10].contains(&m);
         let mut drawn: Vec<u32> = lod

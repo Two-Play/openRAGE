@@ -132,7 +132,7 @@ impl Source for Around {
         {
             hold(&mut draw, before, places, loaded);
         }
-        Plan { draw, wanted: wanted.into_iter().map(|(_, _, m)| m).collect(), more: false }
+        Plan { draw, wanted: wanted.into_iter().map(|(_, _, m)| m).collect(), more: false, ..Plan::default() }
     }
 
     fn load(&self, models: &[u32]) -> Vec<(u32, Arc<ModelPreview>)> {

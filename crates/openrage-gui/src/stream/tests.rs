@@ -83,6 +83,28 @@ fn an_untextured_material_of_a_model_named_water_is_water() {
 }
 
 #[test]
+fn a_prop_named_after_water_is_no_water() {
+    let look = scene_look(&preview("prop_am_crate_water_01a_batchlod", &[(PLAIN_SHADER, false)]), false);
+    assert_ne!(look.materials[0].tint[3], crate::gpu::WATER);
+    assert!(look.materials[0].visible);
+}
+
+#[test]
+fn levels_of_detail_are_tinted_and_close_objects_keep_their_colours() {
+    let (near, far) = (plain_preview(), plain_preview());
+    let looks = [scene_look(&near, false), scene_look(&far, false)];
+    let mut drawn: Drawn =
+        vec![(Arc::clone(&near), looks[0].clone(), Vec::new()), (Arc::clone(&far), looks[1].clone(), Vec::new())];
+    let levels = HashMap::from([(1, 0), (2, 2)]);
+    colour_levels(&mut drawn, &levels, |p| Some(if Arc::ptr_eq(p, &near) { 1 } else { 2 }));
+    assert_eq!(drawn[0].1.materials[0].tint, looks[0].materials[0].tint);
+    let (was, now) = (looks[1].materials[0].tint, drawn[1].1.materials[0].tint);
+    // Level 2 is yellow: less blue, and what the material is stays.
+    assert_eq!(now, [was[0], was[1], was[2] * 0.35, was[3]]);
+    assert_eq!([1, 2, 3, 4, 6].map(|l| level_colour(l).is_some()), [true; 5]);
+}
+
+#[test]
 fn where_water_plants_grow_is_no_water_and_not_drawn() {
     let look = scene_look(&preview("n03_w04_01_waterveg_slod", &[(PLAIN_SHADER, false)]), true);
     assert!(!look.materials[0].visible);

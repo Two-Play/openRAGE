@@ -142,6 +142,10 @@ export component SceneWindow inherits Window {
     // Levels of detail: 0 by distance as in the game, 1 close detail only, 2 stand-ins only.
     in-out property <int> view-levels;
     callback view-levels-changed(int);
+    // Tints the models by the level of detail they are placed as (GTA VI's map).
+    in property <bool> view-has-level-colours;
+    in-out property <bool> view-level-colours;
+    callback view-level-colours-changed(bool);
     // What of the map is loaded only when switched on: the interiors, and parts that are not always there.
     in property <bool> view-has-more;
     in-out property <[ViewExtra]> view-extras;
@@ -630,6 +634,14 @@ export component SceneWindow inherits Window {
                                         }
                                     }
                                 }
+                                if root.view-has-level-colours: CheckBox {
+                                    text: @tr("Colour by level of detail");
+                                    checked <=> root.view-level-colours;
+                                    toggled => {
+                                        root.view-level-colours-changed(self.checked);
+                                        scope.focus();
+                                    }
+                                }
                             }
                             Button {
                                 text: @tr("Reset");
@@ -644,6 +656,8 @@ export component SceneWindow inherits Window {
                                     root.view-shading = 0;
                                     root.view-levels = 0;
                                     root.view-levels-changed(0);
+                                    root.view-level-colours = false;
+                                    root.view-level-colours-changed(false);
                                     root.view-changed();
                                     scope.focus();
                                 }

@@ -370,3 +370,16 @@ fn gta5_distant_tree_cards_are_spread_from_their_middle_into_two_crossed_upright
     assert!(!cross_tree_cards(&mut mesh, [4.0, 6.0]));
     assert_eq!(mesh.positions, before);
 }
+
+#[test]
+fn terrain_of_gta6_is_not_tinted_by_what_it_binds_as_tint() {
+    // Its first layer is its base colour; the tint is another picture.
+    let mut s = Shader::default();
+    s.add_sampler(param::DIFFUSE_TEX, "layer0".into());
+    s.add_sampler(param::LOOKUP_TEX, "lookup".into());
+    s.add_sampler(param::TERRAIN_TINT, "cell_tint".into());
+    s.add_sampler(param::TERRAIN_ATLAS, terrain_atlas_name(["layer0", "layer1", "layer2", "layer3"]));
+    assert!(s.terrain().is_some() && s.terrain_mask().is_some());
+    assert_eq!(s.terrain_tint(), None);
+    assert!(rdr2_terrain_shader().terrain_tint().is_some());
+}

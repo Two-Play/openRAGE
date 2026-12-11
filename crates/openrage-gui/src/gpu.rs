@@ -123,16 +123,13 @@ struct SeaOut {
     @location(0) world: vec3<f32>,
 };
 
-// Where there is water: how far the water is above the sea (red, up to
-// WATER_SPAN metres) over an area of the world. Bindings of their own, so
-// they do not meet the textures of models in group 1.
+// Where there is no sea (red: 1 on land, 0 where the sea is) over an area of
+// the world. Bindings of their own, so they do not meet the textures of
+// models in group 1.
 @group(1) @binding(5) var water_mask: texture_2d<f32>;
 @group(1) @binding(6) var water_sampler: sampler;
 // x, y: the west and north edges, z, w: 1 / the size from west to east and from north to south.
 @group(1) @binding(7) var<uniform> water_area: vec4<f32>;
-const WATER_SPAN: f32 = 8.0;
-// Higher than this above the sea, it is land (metres).
-const SHORE: f32 = 1.0;
 
 // The sea: a square around the camera, up to the horizon.
 @vertex
@@ -147,7 +144,7 @@ fn vs_sea(@builtin(vertex_index) i: u32) -> SeaOut {
 @fragment
 fn fs_sea(i: SeaOut) -> @location(0) vec4<f32> {
     let at = vec2<f32>((i.world.x - water_area.x) * water_area.z, (water_area.y - i.world.y) * water_area.w);
-    if (textureSample(water_mask, water_sampler, at).r * WATER_SPAN > SHORE) {
+    if (textureSample(water_mask, water_sampler, at).r > 0.5) {
         discard;
     }
     let ray = i.world - globals.eye.xyz;
@@ -155,8 +152,10 @@ fn fs_sea(i: SeaOut) -> @location(0) vec4<f32> {
     let dir = ray / max(far, 0.001);
     let haze = sky_colour(normalize(vec3<f32>(dir.xy, 0.0)));
     let lit = mix(haze, water_colour(i.world), exp(-far * globals.eye.w)) * globals.ambient.w;
-    // Looking down, the ground shows through a little.
-    let alpha = mix(0.97, 0.82, clamp(-dir.z, 0.0, 1.0));
+    // Looking down, the ground shows through a little: near the camera only.
+    // From afar the squares of sea bed would show as lighter patches.
+    let near = mix(0.97, 0.82, clamp(-dir.z, 0.0, 1.0));
+    let alpha = mix(near, 1.0, smoothstep(150.0, 1200.0, far));
     return vec4<f32>(lit * alpha, alpha);
 }
 
@@ -278,7 +277,46 @@ fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask:
         let l = vec4<f32>(look.rgb, max(1.0 - look.r - look.g - look.b, 0.0));
         w = w * (l + vec4<f32>(0.05));
     }
-    return terrain_layers(i, ux, uy, w);
+    let colour = terrain_layers(i, ux, uy, w);
+    if (i.shading.z < 0.98) {
+        return colour * far_tint(i, w);
+    }
+    return colour;
+}
+
+// How wide and high a cell of GTA VI's terrain is, in metres.
+const CELL: f32 = 512.0;
+// As many pixels of the cell's picture at least go into one of the screen.
+const FAR_BLOCK: f32 = 4.0;
+
+// GTA VI's near terrain: what brings its layers, mixed by `weights`, to the
+// colours of its cell from afar (`normal_map`, the whole cell with north at
+// the top). The game colours each layer further, by the vertices and by
+// pictures; the far picture holds the outcome. It is as much as that picture
+// differs from the layers' colours on the whole, so the layers keep their
+// own light and dark.
+fn far_tint(i: VsOut, weights: vec4<f32>) -> vec3<f32> {
+    let w = weights / max(weights.x + weights.y + weights.z + weights.w, 1e-3);
+    let half = max(f32(textureNumLevels(overlay)) - 2.0, 0.0);
+    var mean = vec3<f32>(0.0);
+    for (var k = 0u; k < 4u; k = k + 1u) {
+        let corner = vec2<f32>(f32(k & 1u), f32(k >> 1u)) * 0.5 + vec2<f32>(0.25);
+        mean = mean + textureSampleLevel(overlay, samp, corner, half).rgb * w[k];
+    }
+    let at = i.world.xy / CELL;
+    let size = vec2<f32>(textureDimensions(normal_map, 0));
+    // Not its finest pixels: those come in blocks of four by four, each of
+    // two colours, which show as squares from up close.
+    let inside = vec2<f32>(FAR_BLOCK) / size;
+    let cell = clamp(vec2<f32>(fract(at.x), 1.0 - fract(at.y)), inside, vec2<f32>(1.0) - inside);
+    var gx = dpdx(at) * vec2<f32>(1.0, -1.0);
+    var gy = dpdy(at) * vec2<f32>(1.0, -1.0);
+    let covers = max(length(gx * size), length(gy * size));
+    let wider = max(FAR_BLOCK / max(covers, 1e-5), 1.0);
+    gx = gx * wider;
+    gy = gy * wider;
+    let far = textureSampleGrad(normal_map, samp, cell, gx, gy).rgb;
+    return clamp(far / max(mean, vec3<f32>(0.03)), vec3<f32>(0.2), vec3<f32>(3.0));
 }
 
 // The four layers of terrain (see `terrain_colour`) mixed by `weights`.
@@ -715,9 +753,6 @@ pub struct Outdoors {
     pub sea: bool,
 }
 
-/// The heights the sea's mask of water spans (metres); as in the shader.
-const WATER_SPAN: f32 = 8.0;
-
 /// Marks a material's colour as water, or as a lamp that shines at night.
 pub const WATER: f32 = 2.0;
 pub const LAMP: f32 = 3.0;
@@ -854,7 +889,6 @@ struct Targets {
 
 #[derive(Default)]
 struct State {
-    models: Vec<GpuModel>,
     targets: Option<Targets>,
     /// Bone palette of items without a skin (all identity), shared by them.
     rest_pose: Option<wgpu::BindGroup>,
@@ -866,6 +900,9 @@ struct State {
 
 /// The graphics device; `None` if there is no usable one.
 static GPU: LazyLock<Option<Gpu>> = LazyLock::new(init);
+
+/// The models on the graphics card, for all threads that draw: one draws at a time.
+static MODELS: Mutex<Vec<GpuModel>> = Mutex::new(Vec::new());
 
 /// Models uploaded by other threads.
 static READY: Mutex<Vec<GpuModel>> = Mutex::new(Vec::new());
@@ -1229,6 +1266,9 @@ fn upload_texture(device: &wgpu::Device, queue: &wgpu::Queue, w: u32, h: u32, rg
     texture.create_view(&Default::default())
 }
 
+/// After as many new textures, those of pictures that are gone are let go.
+const VIEWS_BETWEEN: u64 = 256;
+
 /// The texture of a picture on a model, made once for all that have it.
 fn picture_view(gpu: &Gpu, picture: &Arc<Picture>) -> Option<wgpu::TextureView> {
     let key = Arc::as_ptr(picture) as usize;
@@ -1247,7 +1287,9 @@ fn picture_view(gpu: &Gpu, picture: &Arc<Picture>) -> Option<wgpu::TextureView> 
         None => upload_texture(&gpu.device, &gpu.queue, w as u32, h as u32, picture.rgba()?),
     };
     let mut views = VIEWS.lock().unwrap_or_else(|e| e.into_inner());
-    if views.len().is_power_of_two() {
+    // Those of pictures that are gone hold their textures on the card: not for long.
+    static MADE: AtomicU64 = AtomicU64::new(0);
+    if MADE.fetch_add(1, Ordering::Relaxed).is_multiple_of(VIEWS_BETWEEN) {
         views.retain(|_, (of, _)| of.strong_count() > 0);
     }
     views.insert(key, (Arc::downgrade(picture), view.clone()));
@@ -1340,10 +1382,12 @@ fn water_group(
     })
 }
 
-/// How high the water is above the sea, as the sea's shader reads it: in
-/// red, 0 to 255 for 0 to `WATER_SPAN` metres.
+/// Where there is no sea, as the sea's shader reads it: red is 255 there
+/// and 0 where the sea is. The sea reaches under the land along the coast;
+/// the ground hides it there.
 fn water_mask(map: &WaterMap) -> Vec<u8> {
-    map.heights.iter().flat_map(|h| [((h / WATER_SPAN).clamp(0.0, 1.0) * 255.0).round() as u8, 0, 0, 255]).collect()
+    let land = |h: &f32| if *h >= openrage_app::gta6::water::NO_SEA { 255 } else { 0 };
+    map.heights.iter().flat_map(|h| [land(h), 0, 0, 255]).collect()
 }
 
 /// The mask of where a map has water, on the GPU.
@@ -1480,6 +1524,7 @@ impl Assembly<'_> {
         let terrain = self.materials.terrain(part.drawable, mesh.shader);
         let ground = match () {
             _ if terrain && self.materials.tinted(part.drawable, mesh.shader) && has_uv1 => Ground::TintedLayers,
+            _ if terrain && self.materials.far(part.drawable, mesh.shader) => Ground::FarLayers,
             _ if terrain => Ground::Layers,
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
             _ => Ground::No,
@@ -1628,11 +1673,23 @@ enum Ground {
     /// RDR2's, tinted (see [`openrage_app::render::Materials::tinted`]); it
     /// has both UV sets.
     TintedLayers,
+    /// GTA VI's with the picture of its cell from afar (see
+    /// [`openrage_app::render::Materials::far`]).
+    FarLayers,
 }
 
 impl Ground {
     fn layers(self) -> bool {
-        matches!(self, Ground::Layers | Ground::TintedLayers)
+        matches!(self, Ground::Layers | Ground::TintedLayers | Ground::FarLayers)
+    }
+
+    /// The mark of terrain in four layers in the second value of its shading.
+    fn mark(self) -> u8 {
+        match self {
+            Ground::TintedLayers => TINTED_TERRAIN,
+            Ground::FarLayers => FAR_TERRAIN,
+            _ => 255,
+        }
     }
 }
 
@@ -1645,7 +1702,7 @@ impl Ground {
 fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground, decal: bool) -> [u8; 4] {
     if ground.layers() {
         let weights = mesh.layer_weights.get(i).copied().unwrap_or([1.0, 0.0, 0.0, 0.0]);
-        return layer_shading(weights, ground == Ground::TintedLayers);
+        return layer_shading(weights, ground.mark());
     }
     let [sky, _, other, mut amount] = mesh.shading.get(i).copied().unwrap_or([255; 4]);
     if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
@@ -1659,11 +1716,15 @@ fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground,
 /// mixed with its mask ([`MASKED`], from 0.8 on).
 const TINTED_TERRAIN: u8 = 197;
 
+/// The mark of GTA VI's terrain with the picture of its cell from afar: from
+/// 0.95 of the whole on like other terrain of its kind, below 0.98.
+const FAR_TERRAIN: u8 = 246;
+
 /// The shading of a vertex of terrain in four layers: how much of the
 /// first three shows (see [`vertex_shading`]).
-fn layer_shading(weights: [f32; 4], tinted: bool) -> [u8; 4] {
+fn layer_shading(weights: [f32; 4], mark: u8) -> [u8; 4] {
     let [first, second, third, _] = weights.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-    [first, if tinted { TINTED_TERRAIN } else { 255 }, second, third]
+    [first, mark, second, third]
 }
 
 /// Uploads the pictures of one material as a bind group and returns its index in `textures`.
@@ -1698,8 +1759,11 @@ fn bounding_sphere(vertices: &[Vertex]) -> ([f32; 3], f32) {
     (centre, radius)
 }
 
-/// Bytes of vertices or indices that share a buffer.
-const BATCH: usize = 64 << 20;
+/// Bytes of vertices or indices that share a buffer. A buffer stays on the
+/// card as long as one model in it does: with large ones, a map flown over
+/// filled the card (9 GB after six kilometres where 5 GB were in use), each
+/// held by a model or two still seen from afar.
+const BATCH: usize = 8 << 20;
 
 /// Puts models into buffers they share: changing buffers takes longer than
 /// drawing a small model.
@@ -2030,23 +2094,43 @@ impl Shading {
 /// Renders several models (each with its own placement and pose) and
 /// particles from `camera`, e.g. all actors of a cutscene.
 pub fn render_scene(items: &[SceneItem], around: &Around, camera: &Camera, w: u32, h: u32) -> Option<slint::Image> {
+    render_scene_pixels(items, around, camera, w, h).map(slint::Image::from_rgba8_premultiplied)
+}
+
+/// Whether there is a graphics card to draw with.
+pub fn usable() -> bool {
+    GPU.is_some()
+}
+
+/// The same as pixels, which a thread other than the window's can make.
+pub fn render_scene_pixels(items: &[SceneItem], around: &Around, camera: &Camera, w: u32, h: u32) -> Option<Pixels> {
+    // Held while the graphics card is used: the program does not end in the middle of it.
+    let ended = ENDED.read().unwrap_or_else(|e| e.into_inner());
+    if *ended {
+        return None;
+    }
     STATE.with(|state| {
         let mut st = state.borrow_mut();
-        render_in(&mut st, items, around, camera, (w, h))
+        let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
+        render_in(&mut st, &mut models, items, around, camera, (w, h))
     })
 }
 
+/// A picture as it comes back from the graphics card.
+pub type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+
 fn render_in(
     st: &mut State,
+    models: &mut Vec<GpuModel>,
     items: &[SceneItem],
     around: &Around,
     camera: &Camera,
     (w, h): (u32, u32),
-) -> Option<slint::Image> {
+) -> Option<Pixels> {
     let &Around { lights, sprites, lines, overlay, outdoors, water, live, studio, shading } = around;
     let gpu = GPU.as_ref()?;
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
-    sync_resources(gpu, st, items, sprites, (w, h));
+    sync_resources(gpu, st, models, items, sprites, (w, h));
     let t = st.targets.as_mut()?;
 
     let mut globals = scene_globals(camera, lights, outdoors, (w, h));
@@ -2060,7 +2144,7 @@ fn render_in(
     });
 
     let cull = Cull::new(camera, outdoors, &globals.view_proj, (w, h));
-    let shown = shown_draws(items, &st.models, &cull);
+    let shown = shown_draws(items, models, &cull);
     let instances: Vec<Instance> = shown.iter().map(|(_, i)| *i).collect();
     let instance_buffer = vertex_buffer(gpu, "instances", &instances);
 
@@ -2089,7 +2173,7 @@ fn render_in(
         water_group,
         instance_buffer: instance_buffer.as_ref(),
         shown: &shown,
-        models: &st.models,
+        models,
         skin_groups: &skin_groups,
         rest_pose,
         sprite_buffer: sprite_buffer.as_ref(),
@@ -2106,23 +2190,30 @@ fn render_in(
     if t.pending.as_ref().is_none_or(|(_, kept, _)| *kept != taken) {
         t.readback[taken].unmap();
     }
-    Some(slint::Image::from_rgba8_premultiplied(pixels))
+    Some(pixels)
 }
 
 /// Uploads what the scene needs and is not there yet: models (forgetting
 /// those that are gone), particle textures and the render targets.
-fn sync_resources(gpu: &Gpu, st: &mut State, items: &[SceneItem], sprites: &[Sprite], (w, h): (u32, u32)) {
+fn sync_resources(
+    gpu: &Gpu,
+    st: &mut State,
+    models: &mut Vec<GpuModel>,
+    items: &[SceneItem],
+    sprites: &[Sprite],
+    (w, h): (u32, u32),
+) {
     // Upload once per model; forget models that are gone. A scene places
     // the same model many times: look models up by pointer, not by a scan
     // of every uploaded model for every placement.
-    st.models.append(&mut READY.lock().unwrap_or_else(|e| e.into_inner()));
-    st.models.retain(|m| m.owner.strong_count() > 0);
-    let mut known: HashSet<*const crate::ModelPreview> = st.models.iter().map(|m| m.owner.as_ptr()).collect();
+    models.append(&mut READY.lock().unwrap_or_else(|e| e.into_inner()));
+    models.retain(|m| m.owner.strong_count() > 0);
+    let mut known: HashSet<*const crate::ModelPreview> = models.iter().map(|m| m.owner.as_ptr()).collect();
     let new: Vec<&Arc<crate::ModelPreview>> =
         items.iter().map(|item| item.preview).filter(|p| known.insert(Arc::as_ptr(p))).collect();
     if !new.is_empty() {
         let built = new.into_iter().filter_map(|p| fits(gpu, || build(gpu, p))).collect();
-        st.models.extend(fits(gpu, || upload(gpu, built)).unwrap_or_default());
+        models.extend(fits(gpu, || upload(gpu, built)).unwrap_or_default());
     }
 
     st.sprite_textures.retain(|(owner, _)| owner.strong_count() > 0);
@@ -2553,20 +2644,21 @@ mod tests {
         let mark = |v: u8| f32::from(v) / 255.0;
         assert!((0.75..0.8).contains(&mark(super::TINTED_TERRAIN)));
         assert!((0.8..0.95).contains(&mark(super::MASKED)));
+        assert!((0.95..0.98).contains(&mark(super::FAR_TERRAIN)));
     }
 
     #[test]
-    fn the_mask_of_water_holds_its_height_above_the_sea() {
+    fn the_mask_of_water_says_where_there_is_no_sea() {
         let map = openrage_app::gta6::water::WaterMap {
             west: 0.0,
             north: 0.0,
             size: [1.0, 1.0],
             columns: 4,
             rows: 1,
-            heights: vec![-0.5, 0.0, 4.0, 600.0],
+            heights: vec![-0.5, 0.0, 300.0, 600.5],
         };
         let red: Vec<u8> = super::water_mask(&map).chunks(4).map(|t| t[0]).collect();
-        assert_eq!(red, [0, 0, 128, 255]);
+        assert_eq!(red, [0, 0, 0, 255]);
     }
 
     #[test]

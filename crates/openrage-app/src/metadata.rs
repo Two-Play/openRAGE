@@ -140,6 +140,18 @@ pub fn from_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Xml> {
     }
 }
 
+/// A GTA VI meta file as XML without the items of the arrays with these names,
+/// and the bytes of those items (see [`rage_formats::meta::Meta::to_xml_folding`]).
+pub fn folded_from_rpf9(rpf: &rage_rpf::Rpf9, i: usize, names: &[&str]) -> Result<(String, Vec<Vec<u8>>)> {
+    let (system, graphics) = crate::rpf9::resource(rpf, i)?;
+    if !rage_formats::meta::is_gta6(&system) {
+        bail!("not a meta file");
+    }
+    let res = Resource { version: rage_formats::meta::VERSION_RDR2, system, graphics };
+    let (text, _, folded) = rage_formats::meta::parse(&res)?.to_xml_folding(names);
+    Ok((text, folded))
+}
+
 /// Reads a metadata file (mods included) and converts it to XML.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Xml> {
     let (node, _) = rage_mods::resolve(game_dir, vpath, keys)?;
