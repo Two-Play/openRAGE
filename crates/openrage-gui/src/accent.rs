@@ -209,4 +209,50 @@ mod tests {
         assert_eq!((theme.get_motion_fast(), theme.get_motion(), theme.get_motion_slow()), (0, 0, 0));
         set_reduce_motion(false);
     }
+
+    #[test]
+    fn the_navigation_glides_when_it_folds() {
+        use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+        let ui = crate::test_env::main_window();
+        set_reduce_motion(false);
+        apply(&ui);
+        ui.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
+        ui.show().expect("the testing backend shows the window");
+        let width =
+            || ElementHandle::find_by_accessible_label(&ui, "Areas").next().expect("the navigation bar").size().width;
+        ui.set_nav_collapsed(true);
+        mock_elapsed_time(std::time::Duration::from_millis(100));
+        let halfway = width();
+        mock_elapsed_time(std::time::Duration::from_millis(300));
+        assert!(halfway > 52.0 && halfway < 192.0, "halfway through folding ({halfway})");
+        assert_eq!(width(), 52.0);
+        ui.hide().expect("hide");
+    }
+
+    #[test]
+    fn a_page_rises_into_place_when_it_opens() {
+        use i_slint_backend_testing::{ElementHandle, mock_elapsed_time};
+        let ui = crate::test_env::main_window();
+        set_reduce_motion(false);
+        apply(&ui);
+        ui.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
+        ui.show().expect("the testing backend shows the window");
+        ui.set_section(1);
+        let heading = || {
+            ElementHandle::find_by_accessible_label(&ui, "ModHub")
+                .filter(|e| e.type_name().as_deref() == Some("Text") && e.absolute_position().x > 200.0)
+                .map(|e| e.absolute_position().y)
+                .next()
+                .expect("the ModHub heading")
+        };
+        let start = heading();
+        // The move starts after the first picture (a 16 ms timer).
+        mock_elapsed_time(std::time::Duration::from_millis(20));
+        mock_elapsed_time(std::time::Duration::from_millis(60));
+        let moving = heading();
+        mock_elapsed_time(std::time::Duration::from_millis(400));
+        let end = heading();
+        assert!(start > moving && moving > end, "the page rises ({start} -> {moving} -> {end})");
+        ui.hide().expect("hide");
+    }
 }

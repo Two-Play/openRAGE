@@ -12,7 +12,6 @@ export component Reveal inherits Rectangle {
     in property <length> from-x: 0px;
     in property <length> from-y: 8px;
     property <bool> shown;
-    property <length> start;
     content := Rectangle {
         x: root.shown ? 0px : root.from-x;
         y: root.shown ? 0px : root.from-y;
@@ -22,10 +21,12 @@ export component Reveal inherits Rectangle {
         animate x, y, opacity { duration: Theme.motion; easing: ease-out; }
         @children
     }
-    init => {
-        // Reading the start values first makes the change below an animation instead of the
-        // first value.
-        root.start = content.x + content.y + content.opacity * 1px;
-        root.shown = true;
+    // Starts the move once the first picture (still at the start) is drawn: switched on in
+    // `init`, Slint would take the end as the first value and nothing would move; and a page
+    // whose first picture takes long would lose its whole animation to it.
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
     }
 }

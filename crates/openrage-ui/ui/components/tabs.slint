@@ -12,7 +12,13 @@ export component PillTabs inherits Rectangle {
     // The tab drawn as chosen: the first while the chosen one is left out.
     property <int> lit: root.hidden[root.current] ? 0 : root.current;
     callback chosen(int);
+    // The lifted pill behind the chosen tab: where it is, and whether it glides there (only
+    // once the user picked a tab, so it does not slide in when the window opens).
+    property <length> mark-x;
+    property <length> mark-width;
+    property <bool> glide;
     function pick(i: int) {
+        root.glide = true;
         root.current = i;
         root.chosen(i);
     }
@@ -30,6 +36,17 @@ export component PillTabs inherits Rectangle {
     border-radius: self.height / 2;
     background: Theme.pill;
     accessible-role: tab-list;
+    if root.mark-width > 0: Rectangle {
+        x: root.mark-x;
+        y: 4px;
+        width: root.mark-width;
+        height: root.height - 8px;
+        border-radius: self.height / 2;
+        background: Theme.raised;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: Theme.shadow;
+        animate x, width { duration: root.glide ? Theme.motion : 0ms; easing: ease-out; }
+    }
     fs := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.LeftArrow && root.next-shown(root.lit, -1) >= 0) {
@@ -47,15 +64,25 @@ export component PillTabs inherits Rectangle {
         padding: 4px;
         spacing: 2px;
         for t[i] in root.tabs: Rectangle {
+            // Tells the lifted pill where the chosen tab is, also after a resize.
+            property <bool> lit: i == root.lit;
+            function mark() {
+                if (self.lit) {
+                    root.mark-x = self.x;
+                    root.mark-width = self.width;
+                }
+            }
+            changed lit => { self.mark(); }
+            changed x => { self.mark(); }
+            changed width => { self.mark(); }
+            init => { self.mark(); }
             visible: !root.hidden[i];
             horizontal-stretch: root.hidden[i] ? 0 : 1;
             min-width: root.hidden[i] ? 0px : label.preferred-width + 2 * Theme.space-l;
             max-width: root.hidden[i] ? 0px : 100000px;
             border-radius: self.height / 2;
-            background: i == root.lit ? Theme.raised : ta.has-hover ? Theme.pill-hover : transparent;
-            drop-shadow-blur: i == root.lit ? 4px : 0px;
-            drop-shadow-color: Theme.shadow;
-            animate background, drop-shadow-blur { duration: Theme.motion-fast; }
+            background: i != root.lit && ta.has-hover ? Theme.pill-hover : transparent;
+            animate background { duration: Theme.motion-fast; }
             accessible-role: tab;
             accessible-label: t;
             accessible-item-selected: i == root.lit;

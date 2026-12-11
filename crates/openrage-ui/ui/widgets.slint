@@ -311,8 +311,6 @@ export component Dialog inherits Rectangle {
     callback close();
     // Fades in with the scrim while the panel rises the last few pixels (Theme.motion).
     property <bool> shown;
-    property <length> start;
-    property <brush> start-scrim;
     background: root.shown ? Theme.scrim : Theme.scrim.transparentize(1);
     animate background { duration: Theme.motion; easing: ease-out; }
     TouchArea { }
@@ -368,13 +366,13 @@ export component Dialog inherits Rectangle {
             }
         }
     }
-    init => {
-        scope.focus();
-        // Reading the start values first makes the change below an animation.
-        root.start = panel.y + panel.opacity * 1px;
-        root.start-scrim = root.background;
-        root.shown = true;
+    // Starts the fade once the first picture is drawn (see Reveal).
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
     }
+    init => { scope.focus(); }
 }
 
 // One of several choices, shown as a card with a radio mark (kind of pack, destination).
