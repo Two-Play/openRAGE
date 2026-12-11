@@ -171,7 +171,9 @@ fn the_words_of_a_record_are_read_with_bounds_checks() {
 
 #[test]
 fn pack_archives_are_the_archives_one_folder_below_pack() {
-    let game = std::env::temp_dir().join(format!("rage-rpf9-packs-{}", std::process::id()));
+    // A folder of its own below the workspace's `target/tmp`.
+    let game =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../target/tmp/rage-rpf9-packs-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&game);
     for file in ["pack/b/b.rpf", "pack/a/a_data.RPF", "pack/a/notes.txt", "pack/top.rpf", "pack/a/deep/c.rpf"] {
         let path = game.join(file);
