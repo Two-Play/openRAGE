@@ -3,7 +3,7 @@
 
 use std::time::UNIX_EPOCH;
 
-use openrage_app::rdr2::collect::{Caches, Collected, Progress, collect};
+use openrage_app::rdr2::collect::{Caches, Collected, Parts, Progress, collect};
 use rage_rpf::rpf8::Rdr2Keys;
 
 use super::StatusFn;
@@ -21,9 +21,10 @@ pub(super) fn progress_text(progress: Progress) -> (String, f32) {
     }
 }
 
-/// Collects the names if the keys are there and the cache is not. Runs on the
-/// index thread; whether it collected.
-pub(super) fn collect_if_missing(game_dir: &Path, status: StatusFn) -> bool {
+/// Collects the names and texture index if the keys are there and one of the
+/// caches is not (only what is missing). Runs on the index thread and ends
+/// early when `cancel` is set (keeping nothing half done); whether it collected.
+pub(super) fn collect_if_missing(game_dir: &Path, cancel: &AtomicBool, status: StatusFn) -> bool {
     // Stopping and resuming must not read the game twice at once.
     static COLLECTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _collecting = COLLECTING.lock().unwrap_or_else(|e| e.into_inner());
@@ -36,8 +37,12 @@ pub(super) fn collect_if_missing(game_dir: &Path, status: StatusFn) -> bool {
         _ => return false,
     };
     let started = Instant::now();
-    match scan_reporting(game_dir, &keys, &caches, status) {
-        Ok(found) => {
+    match scan_reporting(game_dir, &keys, &caches, cancel, status) {
+        Ok(None) => {
+            log::info!("RDR2 names: stopped after {:.0} s", started.elapsed().as_secs_f32());
+            false
+        }
+        Ok(Some(found)) => {
             log::info!(
                 "RDR2 names: {} of {} entries, {} textures ({:.0} s)",
                 found.names,
@@ -60,8 +65,9 @@ fn scan_reporting(
     game_dir: &Path,
     keys: &Arc<Rdr2Keys>,
     caches: &Caches,
+    cancel: &AtomicBool,
     status: StatusFn,
-) -> anyhow::Result<Collected> {
+) -> anyhow::Result<Option<Collected>> {
     let last = std::sync::Mutex::new(Instant::now());
     let shared = std::sync::Mutex::new(Vec::new());
     let report = |p: Progress| {
@@ -72,7 +78,7 @@ fn scan_reporting(
         }
     };
     std::thread::scope(|scope| {
-        let scan = scope.spawn(|| collect(game_dir, keys, caches, report));
+        let scan = scope.spawn(|| collect(game_dir, keys, caches, Parts::Missing, cancel, report));
         while !scan.is_finished() {
             let latest = shared.lock().unwrap_or_else(|e| e.into_inner()).drain(..).next_back();
             if let Some(p) = latest {
@@ -110,7 +116,7 @@ mod tests {
     fn a_game_without_archives_is_not_scanned() {
         let s = Scratch::new("rdr2-no-archives");
         s.write("RDR2.exe", b"");
-        assert!(!collect_if_missing(s.path(), &|text, _| panic!("{text}")));
+        assert!(!collect_if_missing(s.path(), &AtomicBool::new(false), &|text, _| panic!("{text}")));
     }
 
     #[test]
