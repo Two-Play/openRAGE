@@ -4,7 +4,7 @@
 import { ScrollView, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { PartRow } from "../types.slint";
-import { AccentButton, Arrow, Button, Card, CheckBox, CopyText, IconButton, ModelControls, Pill, PillTabs, Slider, Spinner, ToggleRow, WindowFooter } from "../widgets.slint";
+import { AccentButton, Arrow, Button, Card, CheckBox, ChoiceCard, CopyText, Dialog, IconButton, ModelControls, Pill, PillTabs, Slider, Spinner, ToggleRow, WindowFooter } from "../widgets.slint";
 
 // A part of a map that is loaded only when switched on.
 export struct ViewExtra {
@@ -156,6 +156,13 @@ export component SceneWindow inherits Window {
     callback all-objects(bool);
     in property <bool> can-export;
     callback export-gltf();
+    // The export dialog: what is exported (0 the scene as a 3D model, 1 a picture of the view),
+    // and whether the objects switched off in the list go into the model too.
+    in-out property <bool> export-open;
+    property <int> export-kind;
+    property <int> shown-export-kind: root.can-export ? root.export-kind : 1;
+    in-out property <bool> export-hidden;
+    callback export-picture();
     out property <length> area-width: area.width;
     out property <length> area-height: area.height;
 
@@ -301,19 +308,17 @@ export component SceneWindow inherits Window {
                         scope.focus();
                     }
                 }
-                if root.can-export: Rectangle {
+                Rectangle {
                     width: 1px;
                     height: 22px;
                     y: (parent.height - self.height) / 2;
                     background: Theme.border;
                 }
-                if root.can-export: Button {
+                Button {
                     text: @tr("Export…");
                     icon: @image-url("../icons/export.svg");
-                    clicked => {
-                        root.export-gltf();
-                        scope.focus();
-                    }
+                    enabled: !root.loading;
+                    clicked => { root.export-open = true; }
                 }
                 if root.can-fly || root.objects.length > 0: Button {
                     text: @tr("View");
@@ -819,6 +824,73 @@ export component SceneWindow inherits Window {
         changed has-focus => {
             if (!self.has-focus) {
                 root.focus-lost();
+            }
+        }
+    }
+    if root.export-open: Dialog {
+        width: root.width;
+        height: root.height;
+        title: @tr("Export");
+        subtitle: root.heading;
+        panel-width: 560px;
+        panel-height: 360px;
+        close => {
+            root.export-open = false;
+            scope.focus();
+        }
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            ChoiceCard {
+                horizontal-stretch: 1;
+                title: @tr("3D scene");
+                description: root.can-export ? @tr("glTF binary (.glb), for Blender and other 3D programs.") : @tr("This scene has nothing to export as a model.");
+                enabled: root.can-export;
+                selected: root.shown-export-kind == 0;
+                clicked => { root.export-kind = 0; }
+            }
+            ChoiceCard {
+                horizontal-stretch: 1;
+                title: @tr("Picture of the view");
+                description: @tr("PNG of the view as it is shown now.");
+                selected: root.shown-export-kind == 1;
+                clicked => { root.export-kind = 1; }
+            }
+        }
+        if root.shown-export-kind == 0 && root.objects.length > 0: VerticalLayout {
+            spacing: Theme.space-xs;
+            Text {
+                text: @tr("What goes into the file");
+                font-weight: 600;
+                color: Theme.text;
+            }
+            CheckBox {
+                text: @tr("Hidden objects too");
+                checked <=> root.export-hidden;
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            alignment: end;
+            Button {
+                text: @tr("Cancel");
+                clicked => {
+                    root.export-open = false;
+                    scope.focus();
+                }
+            }
+            AccentButton {
+                text: @tr("Export…");
+                icon: @image-url("../icons/export.svg");
+                clicked => {
+                    root.export-open = false;
+                    if (root.shown-export-kind == 0) {
+                        root.export-gltf();
+                    } else {
+                        root.export-picture();
+                    }
+                    scope.focus();
+                }
             }
         }
     }

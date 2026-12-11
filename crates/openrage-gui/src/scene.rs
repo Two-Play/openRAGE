@@ -442,6 +442,7 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
     win.set_status("Loading the actors' models and the animation …".into());
     let state: Rc<RefCell<Option<State>>> = Rc::new(RefCell::new(None));
     wire(&win, &state);
+    wire_picture(&win, ui.as_weak());
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
         // The sound and the animation stop with the window.
@@ -1342,6 +1343,7 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     win.set_status("Reading the map …".into());
     let state: Shared = Rc::new(RefCell::new(None));
     wire(&win, &state);
+    wire_picture(&win, ui.as_weak());
     wire_map(&win, &state, ui.as_weak(), name);
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
@@ -1772,21 +1774,33 @@ fn wire_map(win: &SceneWindow, state: &Shared, main: slint::Weak<AppWindow>, nam
     win.on_object_toggled(move |i, on| set_shown(&s, &w, usize::try_from(i).ok(), on));
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_all_objects(move |on| set_shown(&s, &w, None, on));
-    let s = Rc::clone(state);
+    let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_export_gltf(move || {
         let st = s.borrow();
         let Some(st) = st.as_ref() else { return };
+        // The objects switched off in the list too, when the export dialog says so.
+        let hidden = w.upgrade().is_some_and(|win| win.get_export_hidden());
         // The shown objects, as they are (the export runs in the background).
         let shown: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)> = st
             .surroundings
             .iter()
             .zip(&st.object_shown)
-            .filter(|(_, v)| **v)
+            .filter(|(_, v)| hidden || **v)
             .map(|((p, l, t), _)| (Arc::clone(p), l.clone(), t.clone()))
             .collect();
         let (lo, hi) = st.bounds;
         let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
         crate::save_scene_glb(name.clone(), shown, center, main.clone());
+    });
+}
+
+/// The export dialog's picture: the view as it is shown now, as a PNG.
+fn wire_picture(win: &SceneWindow, main: slint::Weak<AppWindow>) {
+    let w = win.as_weak();
+    win.on_export_picture(move || {
+        if let Some(win) = w.upgrade() {
+            crate::save_png_image(&win.get_frame(), win.get_heading().to_string(), main.clone());
+        }
     });
 }
 
