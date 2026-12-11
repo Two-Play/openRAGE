@@ -1270,6 +1270,8 @@ export component AppWindow inherits Window {
     callback text-scale-chosen(float);
     // The file icons (View menu, saved as `icon_style`): colourful or line drawings.
     callback icon-style-chosen(bool);
+    // Settings → Appearance → Animations (saved as `reduce_motion`): true turns them off.
+    callback reduce-motion-changed(bool);
     // The search has a window of its own; the filter field is folded into a button until used.
     // The query of the search results on show ("" when the list is not a search).
     in property <string> search-shown;
@@ -1986,6 +1988,9 @@ export component AppWindow inherits Window {
             horizontal-stretch: 1;
             files-view := VerticalLayout {
                 visible: root.section == Sections.files;
+                // Fades in when the page comes back (Theme.motion).
+                opacity: root.section == Sections.files ? 1 : 0;
+                animate opacity { duration: Theme.motion; easing: ease-out; }
                 width: parent.width;
                 height: parent.height;
             // Toolbar: navigation · location · search · views · actions

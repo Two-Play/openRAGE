@@ -55,7 +55,7 @@ export component PillTabs inherits Rectangle {
             background: i == root.lit ? Theme.raised : ta.has-hover ? Theme.pill-hover : transparent;
             drop-shadow-blur: i == root.lit ? 4px : 0px;
             drop-shadow-color: Theme.shadow;
-            animate background { duration: 120ms; }
+            animate background, drop-shadow-blur { duration: Theme.motion-fast; }
             accessible-role: tab;
             accessible-label: t;
             accessible-item-selected: i == root.lit;
@@ -84,7 +84,7 @@ export component Segment inherits Rectangle {
     min-width: label.preferred-width + 2 * Theme.space-m;
     border-radius: Theme.radius;
     background: root.on ? Theme.accent : ta.has-hover ? Theme.hover : transparent;
-    animate background { duration: 100ms; }
+    animate background { duration: Theme.motion-fast; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-checked: root.on;

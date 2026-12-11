@@ -15,6 +15,8 @@ thread_local! {
     static TEXT_SCALE: Cell<f32> = const { Cell::new(1.0) };
     /// The file icons (View → File icons): colourful, or line drawings; saved as `icon_style`.
     static COLOUR_ICONS: Cell<bool> = const { Cell::new(true) };
+    /// No animations (Settings → Appearance → Animations); saved as `reduce_motion`.
+    static REDUCE_MOTION: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Sets the text size (applying it is up to the caller, like the accent).
@@ -25,6 +27,11 @@ pub fn set_text_scale(scale: f32) {
 /// Sets the file icons' style (applying it is up to the caller, like the accent).
 pub fn set_colour_icons(on: bool) {
     COLOUR_ICONS.with(|c| c.set(on));
+}
+
+/// Turns the animations off or on (applying it is up to the caller, like the accent).
+pub fn set_reduce_motion(on: bool) {
+    REDUCE_MOTION.with(|c| c.set(on));
 }
 
 /// The file icons' style of the setting `icon_style` (colourful unless it says `line`).
@@ -54,6 +61,7 @@ where
     theme.set_accent_mode(mode);
     theme.set_text_scale(TEXT_SCALE.with(Cell::get));
     theme.set_colour_icons(COLOUR_ICONS.with(Cell::get));
+    theme.set_reduce_motion(REDUCE_MOTION.with(Cell::get));
 }
 
 /// Sets the current accent (applying it is up to the caller).
@@ -184,5 +192,21 @@ mod tests {
         set_colour_icons(true);
         apply(&ui);
         assert!(ui.global::<Theme>().get_colour_icons());
+    }
+
+    #[test]
+    fn reduced_motion_reaches_the_window_and_takes_the_time_out_of_the_transitions() {
+        crate::test_env::headless();
+        let ui = crate::AppWindow::new().expect("window");
+        apply(&ui);
+        let theme = ui.global::<Theme>();
+        assert!(!theme.get_reduce_motion());
+        assert!(theme.get_motion_fast() > 0 && theme.get_motion() > 0 && theme.get_motion_slow() > 0);
+        assert!(theme.get_motion_slow() <= 200, "transitions stay short");
+        set_reduce_motion(true);
+        apply(&ui);
+        assert!(theme.get_reduce_motion());
+        assert_eq!((theme.get_motion_fast(), theme.get_motion(), theme.get_motion_slow()), (0, 0, 0));
+        set_reduce_motion(false);
     }
 }

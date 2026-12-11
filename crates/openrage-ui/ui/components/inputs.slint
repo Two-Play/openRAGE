@@ -31,7 +31,7 @@ export component LineEdit inherits Rectangle {
     background: input.has-focus && root.enabled ? Theme.card : Theme.pill;
     border-width: 1px;
     border-color: input.has-focus ? Theme.accent : ta.has-hover && root.enabled ? Theme.card-outline : transparent;
-    animate border-color, background { duration: 100ms; }
+    animate border-color, background { duration: Theme.motion-fast; }
     accessible-role: text-input;
     accessible-value: root.text;
     accessible-placeholder-text: root.placeholder-text;
@@ -164,7 +164,7 @@ export component Slider inherits Rectangle {
         background: !root.enabled ? Theme.text-faint : ta.pressed ? Theme.accent.darker(0.12) : ta.has-hover ? Theme.accent.brighter(0.08) : Theme.accent;
         border-width: 2px;
         border-color: Theme.popup;
-        animate background { duration: 100ms; }
+        animate background { duration: Theme.motion-fast; }
         // Focus ring around the knob.
         if fs.has-focus: Rectangle {
             x: -3px;

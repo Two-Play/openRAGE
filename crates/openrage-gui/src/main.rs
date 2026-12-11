@@ -371,6 +371,7 @@ fn apply_settings(ui: &AppWindow) {
     accent::set(mode, color);
     accent::set_text_scale(with_app(|a| a.cfg.text_size.unwrap_or(100)) as f32 / 100.0);
     accent::set_colour_icons(with_app(|a| accent::colour_icons(a.cfg.icon_style.as_deref())));
+    accent::set_reduce_motion(with_app(|a| a.cfg.reduce_motion.unwrap_or(false)));
     accent::apply(ui);
     ui.set_view_mode(with_app(|a| view_mode(a.cfg.file_view.as_deref())));
     with_app(|a| a.group_by = groups::GroupBy::from_setting(a.cfg.group_by.as_deref()));

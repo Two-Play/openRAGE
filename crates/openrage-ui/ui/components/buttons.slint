@@ -31,7 +31,7 @@ export component Button inherits Rectangle {
         : root.soft ? Theme.accent-subtle
         : ta.pressed ? Theme.pill-hover.darker(0.1)
         : ta.has-hover ? Theme.pill-hover : Theme.pill;
-    animate background { duration: 100ms; }
+    animate background { duration: Theme.motion-fast; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.enabled;
@@ -113,6 +113,7 @@ export component IconButton inherits Rectangle {
     height: 30px;
     border-radius: Theme.radius;
     background: root.active ? Theme.accent-subtle : (ta.has-hover && root.enabled ? Theme.hover : transparent);
+    animate background { duration: Theme.motion-fast; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;

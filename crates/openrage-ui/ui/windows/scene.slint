@@ -56,7 +56,7 @@ component ChoiceButton inherits Rectangle {
     background: root.on ? (ta.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
         : ta.pressed ? Theme.pill-hover.darker(0.1)
         : ta.has-hover ? Theme.pill-hover : Theme.pill;
-    animate background { duration: 100ms; }
+    animate background { duration: Theme.motion-fast; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-checkable: true;
