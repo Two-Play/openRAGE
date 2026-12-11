@@ -73,7 +73,9 @@ export component CheckBox inherits Rectangle {
             horizontal-stretch: root.text != "" ? 1 : 0;
             text: root.text;
             wrap: word-wrap;
-            vertical-alignment: center;
+            // Beside the box, which sits at the top: a check box made taller
+            // than its text keeps both together.
+            vertical-alignment: top;
             color: root.enabled ? Theme.text : Theme.text-faint;
         }
     }
