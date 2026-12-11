@@ -29,6 +29,8 @@ pub struct AnimState {
     playing: bool,
     speed: f32,
     last: Instant,
+    /// Where the game's data links the dictionary from (`From peds.ymt · …`; empty: a search result).
+    source: String,
 }
 
 impl AnimState {
@@ -61,8 +63,16 @@ enum PartEntry {
 struct State {
     content: Content,
     anim: Option<AnimState>,
-    /// Clip dictionaries found by the animation search.
+    /// What the animation list's rows open: virtual paths of clip
+    /// dictionaries (a bare name: a linked one not in the game's files).
     results: Vec<String>,
+    /// Where each row of the list comes from, while it lists the linked
+    /// dictionaries (empty for search results).
+    sources: Vec<String>,
+    /// The animations the game's data links to the model, once looked up.
+    links: Option<openrage_app::model_anims::Linked>,
+    /// Waits for that lookup.
+    links_timer: slint::Timer,
     anim_timer: slint::Timer,
     /// Rows of the parts list.
     entries: Vec<(String, i32, PartEntry)>,
@@ -204,6 +214,9 @@ pub fn open_posed(
         content,
         anim: None,
         results: Vec::new(),
+        sources: Vec::new(),
+        links: None,
+        links_timer: slint::Timer::default(),
         anim_timer: slint::Timer::default(),
         entries,
         view: View::default(),
@@ -631,7 +644,7 @@ fn straight(img: &slint::Image) -> slint::Image {
 /// The clip dictionary search, opening one, choosing a clip and playback.
 fn wire_animation(win: &ViewerWindow, state: &SharedState) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
-    win.on_anim_search(move |text| anim_search(&w, &s, &text));
+    win.on_anim_search(move |text| linked::search(&w, &s, &text));
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_anim_open(move |i| anim_open(&w, &s, i));
     let (w, s) = (win.as_weak(), Rc::clone(state));
@@ -665,14 +678,20 @@ fn anim_open(w: &slint::Weak<ViewerWindow>, s: &SharedState, i: i32) {
         return;
     }
     let Some(vpath) = s.borrow().results.get(i as usize).cloned() else { return };
+    if !vpath.contains('/') {
+        win.set_anim_status(format!("{vpath} is linked to this model, but it is not in the game's files.").into());
+        return;
+    }
     win.set_anim_status(format!("Loading {vpath} …").into());
+    let source = s.borrow().sources.get(i as usize).map(|f| format!("From {f} · ")).unwrap_or_default();
     match crate::load_clip_dictionary(&vpath) {
-        Ok(dict) => show_clip_dictionary(&win, s, &vpath, dict),
+        Ok(dict) => show_clip_dictionary(&win, s, &vpath, dict, &source),
         Err(e) => win.set_anim_status(format!("Cannot read {vpath}: {e:#}").into()),
     }
 }
 
-fn show_clip_dictionary(win: &ViewerWindow, s: &SharedState, vpath: &str, dict: ClipDictionary) {
+/// Lists the clips of `dict`; `source` (may be empty) starts the status line.
+fn show_clip_dictionary(win: &ViewerWindow, s: &SharedState, vpath: &str, dict: ClipDictionary, source: &str) {
     let rows: Vec<ClipRow> = dict
         .clips
         .iter()
@@ -686,7 +705,7 @@ fn show_clip_dictionary(win: &ViewerWindow, s: &SharedState, vpath: &str, dict: 
     // is interpolated between values every 64 frames.
     let rdr2 = dict.animations.iter().any(|a| a.flags != 0);
     let note = if rdr2 { RDR2_MOTION_NOTE } else { "" };
-    win.set_anim_status(format!("{} clips · {vpath}{note}", dict.clips.len()).into());
+    win.set_anim_status(format!("{source}{} clips · {vpath}{note}", dict.clips.len()).into());
     s.borrow_mut().anim = Some(AnimState {
         dict: Arc::new(dict),
         clip: None,
@@ -695,6 +714,7 @@ fn show_clip_dictionary(win: &ViewerWindow, s: &SharedState, vpath: &str, dict: 
         playing: false,
         speed: 1.0,
         last: Instant::now(),
+        source: source.to_owned(),
     });
 }
 
@@ -734,7 +754,7 @@ fn bind_clip(w: &slint::Weak<ViewerWindow>, s: &SharedState, i: i32) -> bool {
             win.set_anim_status("This clip animates none of the model's bones (different skeleton).".into());
         } else {
             let note = if rdr2 { RDR2_MOTION_NOTE } else { "" };
-            win.set_anim_status(format!("{moved} bones animated{note}").into());
+            win.set_anim_status(format!("{}{moved} bones animated{note}", a.source).into());
         }
     }
     true
@@ -785,7 +805,8 @@ fn wire_window_close(win: &ViewerWindow, id: u64) {
     });
 }
 
-/// Starts the clip given to [`open_with`], or suggests the generic movement clips for peds.
+/// Starts the clip given to [`open_with`], else lists the animations the
+/// game's data links to the model.
 fn start_initial_animation(win: &ViewerWindow, state: &SharedState, animation: Option<String>, has_skeleton: bool) {
     if let Some(ycd) = animation.filter(|_| has_skeleton) {
         let rows = vec![ClipRow { name: ycd.rsplit('/').next().unwrap_or(&ycd).into(), info: ycd.clone().into() }];
@@ -795,9 +816,7 @@ fn start_initial_animation(win: &ViewerWindow, state: &SharedState, animation: O
         win.invoke_anim_select(best_clip_index(win, state) as i32);
         win.set_panel_tab(ANIMATION_TAB);
     } else if has_skeleton {
-        // Suggest the generic movement clips for peds.
-        let female = win.get_heading().contains("_f_");
-        anim_search(&win.as_weak(), state, if female { "move_f@generic" } else { "move_m@generic" });
+        linked::start(win, state);
     }
 }
 
@@ -949,8 +968,8 @@ fn stats_text(m: &ModelPreview, lod: u64, fps: f32) -> String {
     text
 }
 
-fn anim_search(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, text: &str) {
-    let Some(win) = w.upgrade() else { return };
+/// Lists the clip dictionaries whose names contain `text` (or the one a full path names).
+fn anim_search_rows(win: &ViewerWindow, state: &SharedState, text: &str) {
     // A full path (from "Copy path") opens directly: RDR2 has no search index.
     let text = text.trim();
     let lower = text.to_ascii_lowercase();
@@ -1219,6 +1238,7 @@ pub fn set_accent() {
 }
 
 mod backdrop;
+mod linked;
 mod lod;
 pub(crate) mod options;
 mod texture_list;
