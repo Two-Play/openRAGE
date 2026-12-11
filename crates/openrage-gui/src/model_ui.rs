@@ -1,6 +1,7 @@
 //! Model previews, the viewer window, animations and exporting models.
 
 use crate::*;
+use anyhow::Context as _;
 
 /// A loaded model ready to be rendered.
 pub(crate) struct ModelPreview {
@@ -104,8 +105,16 @@ pub(crate) fn show_model_preview(ui: &AppWindow, m: ModelPreview, mut meta: Meta
 pub(crate) fn particle_rows(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Meta {
     let read = || -> anyhow::Result<rage_formats::ypt::ParticleDictionary> {
         let (node, _) = rage_mods::resolve(game_dir, vpath, keys)?;
-        let Node::ArchiveFile(rpf, id) = node else { anyhow::bail!("not in an archive") };
-        Ok(rage_formats::ypt::parse(&rpf.read_resource(id)?)?)
+        let res = match node {
+            Node::ArchiveFile(rpf, id) => rpf.read_resource(id)?,
+            // Red Dead Redemption 2.
+            Node::Rpf8File(rpf, i) => {
+                let entry = rpf.entries().and_then(|e| e.get(i)).context("no such entry")?;
+                rpf.read_resource(entry)?
+            }
+            _ => anyhow::bail!("not in an archive"),
+        };
+        Ok(rage_formats::ypt::parse(&res)?)
     };
     match read() {
         Ok(p) => {

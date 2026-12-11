@@ -6,6 +6,11 @@
 //! like `.ydd`: name hashes at `0x20` (u16 count at `0x28`), pointers at `0x30`
 //! (u16 count at `0x38`). Effect and emitter rules keep their name at `0x20`,
 //! particle rules at `0x120`.
+//!
+//! Red Dead Redemption 2 (resource version 81) has another root: name `0x10`,
+//! effect rules `0x28`, emitter rules `0x30`, particle rules `0x38`. Effect and
+//! emitter rules keep their name at `0x20`, particle rules at `0x190`. Only the
+//! names are read so far.
 
 use rage_resource::{Resource, ResourceError};
 
@@ -84,7 +89,29 @@ fn drawables(res: &Resource, dict: u64, enhanced: bool) -> Result<Vec<(u32, Draw
     Ok(out)
 }
 
+/// The resource version of a Red Dead Redemption 2 particle dictionary.
+const RDR2_VERSION: u32 = 81;
+
+/// The names of the effects and rules of a Red Dead Redemption 2 dictionary.
+fn parse_rdr2(res: &Resource) -> Result<ParticleDictionary, ResourceError> {
+    let root = Resource::ROOT;
+    let name_ptr = res.u64(root + 0x10)?;
+    let mut out = ParticleDictionary {
+        name: if name_ptr != 0 { res.string(name_ptr)? } else { String::new() },
+        ..Default::default()
+    };
+    let mut errors = Vec::new();
+    out.effects = names(res, res.u64(root + 0x28)?, 0x20, &mut errors, "effects");
+    out.emitters = names(res, res.u64(root + 0x30)?, 0x20, &mut errors, "emitters");
+    out.particles = names(res, res.u64(root + 0x38)?, 0x190, &mut errors, "particle rules");
+    out.errors = errors;
+    Ok(out)
+}
+
 pub fn parse(res: &Resource) -> Result<ParticleDictionary, ResourceError> {
+    if res.version == RDR2_VERSION {
+        return parse_rdr2(res);
+    }
     let root = Resource::ROOT;
     let name_ptr = res.u64(root + 0x10)?;
     let mut out = ParticleDictionary {
@@ -173,6 +200,25 @@ mod tests {
         assert_eq!(d.effects[1], "");
         assert_eq!(d.emitters.len(), 1);
         assert_eq!(d.particles.len(), 1);
+    }
+
+    #[test]
+    fn red_dead_redemption_2_has_its_own_root_and_particle_name_offset() {
+        let mut m = Mem::new();
+        m.put(0xFC0, b"scr\0");
+        m.ptr(0x10, 0xFC0);
+        m.rules(0x100, 0x400, 0x20, &[Some("fx")]);
+        m.rules(0x200, 0x800, 0x20, &[Some("emit")]);
+        m.rules(0x300, 0xA00, 0x190, &[Some("rule")]);
+        m.ptr(0x28, 0x100);
+        m.ptr(0x30, 0x200);
+        m.ptr(0x38, 0x300);
+        let mut res = m.res();
+        res.version = RDR2_VERSION;
+        let d = parse(&res).unwrap();
+        assert_eq!(d.name, "scr");
+        assert!(d.errors.is_empty(), "{:?}", d.errors);
+        assert_eq!((d.effects, d.emitters, d.particles), (vec!["fx".into()], vec!["emit".into()], vec!["rule".into()]));
     }
 
     #[test]
