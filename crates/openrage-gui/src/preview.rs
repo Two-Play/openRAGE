@@ -224,6 +224,7 @@ fn mark_selected(ui: &AppWindow, row: usize, item: &Item) {
         ui.set_history_group(item.info.clone().into());
     }
     ui.set_entry_selected(item.entry.is_some());
+    disk_edit::show_selection(ui);
 }
 
 /// Type and size of an item.
