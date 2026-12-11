@@ -1168,6 +1168,12 @@ export component AppWindow inherits Window {
     callback asset-copy(string);
     callback asset-make-pictures();
     callback asset-stop-pictures();
+    callback asset-card-opened(int);
+    in property <bool> asset-detail-modded;
+    in property <bool> asset-detail-picture-current;
+    in property <int> asset-changed-pictures;
+    callback asset-render-again();
+    callback asset-render-changed();
     callback uninstall-group();
     callback prompt-accepted(string);
     callback texture-replace();
@@ -3654,6 +3660,12 @@ export component AppWindow inherits Window {
                 copy-text(t) => { root.asset-copy(t); }
                 make-pictures => { root.asset-make-pictures(); }
                 stop-pictures => { root.asset-stop-pictures(); }
+                card-opened(i) => { root.asset-card-opened(i); }
+                detail-modded: root.asset-detail-modded;
+                detail-picture-current: root.asset-detail-picture-current;
+                changed-pictures: root.asset-changed-pictures;
+                render-again => { root.asset-render-again(); }
+                render-changed => { root.asset-render-changed(); }
             }
         }
     }

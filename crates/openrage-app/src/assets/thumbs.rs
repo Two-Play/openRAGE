@@ -29,6 +29,12 @@ pub fn cache_root() -> Option<PathBuf> {
     Some(crate::paths::cache_dir()?.join("thumbs"))
 }
 
+/// The folder of pictures rendered again for assets a mod changes; they are
+/// shown instead of the others while the mod is there.
+pub fn modded_root() -> Option<PathBuf> {
+    Some(cache_root()?.join("modded"))
+}
+
 /// The camera of a category's preview pictures: vehicles and props from the
 /// front left, a little from above (they face +Y); peds (facing -Y) nearly
 /// from the front; weapons (along +X) from their left side.

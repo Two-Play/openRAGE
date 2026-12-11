@@ -105,6 +105,15 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
   die CLI; der Index entsteht mit dem der Mod-Teile (`vehicle_mods`).
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
+- Gemoddete Assets: Beim Öffnen einer Asset-Seite vergleicht OpenRAGE im Hintergrund den
+  `mods`-Ordner mit dem Spiel (`rage_mods::list_changes`, schnell, nur wenn sich der Ordner
+  geändert hat). Ein Asset gilt als gemoddet, wenn ein geändertes Modell oder eine Textur
+  seinen Namen trägt (`adder.yft`, `adder_hi.yft`, `adder+hi.ytd`), ein Ordner seines Namens
+  (Peds) oder ein ganzes Archiv um sein Modell neu ist (`assets::modded`). Die Kachel
+  bekommt das Abzeichen „Mod“; die Details bieten „Neu rendern“, die Kopfzeile alle
+  gezeigten gemoddeten Assets ohne aktuelles Bild. Diese Bilder liegen in
+  `~/.cache/openrage/thumbs/modded/` und gelten nur, solange der Mod da ist; ist der Mod
+  neuer als das Bild, wird es wieder angeboten.
 - Offen: Schatten auf dem Boden.
 
 ## 4. Reihenfolge
