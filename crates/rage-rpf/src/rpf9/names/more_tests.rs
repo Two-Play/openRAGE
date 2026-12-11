@@ -238,3 +238,38 @@ fn a_terrain_model_names_its_cell() {
         assert_eq!(cell(bad), None, "{bad}");
     }
 }
+
+#[test]
+fn a_mount_manifest_gives_the_paths_of_the_files_it_lists() {
+    let content = b"\xEF\xBB\xBF<?xml version=\"1.0\"?>\n<CDataFileMgr__ContentDef>\n <includedChangesets>\n  <Item>\n\
+        <loadPath>$(root)/changesets/ccs_demo_map.meta</loadPath>\n  </Item>\n </includedChangesets>\n\
+        </CDataFileMgr__ContentDef>";
+    assert_eq!(manifest_paths(content), ["changesets/ccs_demo_map.meta"]);
+    let change_set = b"<CDataFileMgr__ContentChangeSetDef><id>demo_map</id><fileList>\
+        <Item><filename> $(target)/levels/demo/Town_Merged.rpf </filename><fileType>RPF_FILE</fileType></Item>\
+        <Item><filename>$(common)\\movies\\intro.bk2</filename></Item>\
+        <Item><filename>platform:/levels/demo/props.ityp</filename></Item>\
+        <Item><filename>$(target)/levels/demo/Town_Merged.rpf</filename></Item>\
+        <Item><filename></filename></Item><Item><filename>$(a/b)/x.rpf</filename></Item>\
+        <Item><filename>cut off.rpf</fileList></CDataFileMgr__ContentChangeSetDef>";
+    assert_eq!(
+        manifest_paths(change_set),
+        ["levels/demo/Town_Merged.rpf", "movies/intro.bk2", "platform:/levels/demo/props.ityp"]
+    );
+    let setup = b"<SSetupData><deviceName>demo</deviceName><datFile>content.xml</datFile></SSetupData>";
+    assert_eq!(manifest_paths(setup), ["content.xml"]);
+    // Other files are not searched, whatever they hold.
+    assert!(manifest_paths(b"<Other><filename>levels/demo/town.rpf</filename></Other>").is_empty());
+    assert!(manifest_paths(b"\xff\x00binary").is_empty());
+}
+
+#[test]
+fn manifest_paths_name_entries_by_their_hashes() {
+    let mut names = Dictionary::default();
+    let manifest = b"<CDataFileMgr__ContentChangeSetDef><fileList><Item>\
+        <filename>$(target)/levels/demo/Town_Merged.rpf</filename></Item></fileList></CDataFileMgr__ContentChangeSetDef>";
+    manifest_paths(manifest).iter().for_each(|path| names.add(path));
+    let find = |name: &str, ty| names.find(hash64(name.as_bytes()), Some(hash32(name.as_bytes())), ty);
+    assert_eq!(find("levels/demo/town_merged", 0).as_deref(), Some("levels/demo/Town_Merged.rpf"));
+    assert_eq!(find("target/levels/demo/town_merged", 0), None, "the macro is no folder");
+}

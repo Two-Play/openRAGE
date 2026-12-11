@@ -113,7 +113,12 @@ checksums and every decoded length matching.
 The table holds only hashes, of paths relative to the archive without the
 extensions that have a type number. Names come from path strings in the
 executable and in the files of `common.rpf` and `data.rpf`, checked against
-the hashes. They cover most top-level files. Inside nested archives, drawables, fragments,
+the hashes. They cover most top-level files. The archives of the content
+packs (`pack/<pack>/<name>.rpf`) list their own files in mount manifests:
+`setup2.xml`, `content.xml` and the change sets that `content.xml` names.
+The paths in their `<filename>`, `<loadPath>` and `<datFile>` elements are
+used the same way, without the macro in front (`$(root)/`, `$(target)/`,
+`$(common)/`). Inside nested archives, drawables, fragments,
 clip dictionaries and some other types hold their own name, which is checked
 against the hash the same way (over 99% of drawables and fragments in a sample
 of 1,826 archives). Some names follow a pattern: navigation meshes

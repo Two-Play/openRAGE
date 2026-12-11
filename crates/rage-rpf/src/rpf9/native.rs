@@ -83,7 +83,8 @@ fn load_materials(executable: &Path) -> Option<Materials> {
     let bytes = std::fs::read(executable).ok()?;
     let cipher = Cipher::from_exe(&bytes)?;
     // Names: path strings of the executable and of the metadata in the two
-    // archives that list most of the game's files.
+    // archives that list most of the game's files, and the paths in the
+    // mount manifests of the content packs.
     let mut names = rpf9_names::Dictionary::default();
     for candidate in rpf9_names::candidates(&bytes) {
         names.add(&candidate);
@@ -95,11 +96,25 @@ fn load_materials(executable: &Path) -> Option<Materials> {
         for archive in ["common.rpf", "data.rpf"].map(|name| executable.with_file_name(name)) {
             strings.extend(NativeArchive::strings(&archive, &nameless).unwrap_or_default());
         }
+        for archive in pack_archives(executable) {
+            strings.extend(NativeArchive::manifest_paths(&archive, &nameless).unwrap_or_default());
+        }
     };
     crate::in_own_threads(read);
     strings.iter().for_each(|text| names.add(text));
     let cipher = Arc::into_inner(nameless)?.cipher;
     Some(Materials { cipher, names })
+}
+
+/// The archives of the content packs next to the executable:
+/// `pack/<pack>/<name>.rpf`, sorted.
+fn pack_archives(executable: &Path) -> Vec<PathBuf> {
+    let files = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|entry| entry.path());
+    let is_archive = |path: &PathBuf| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("rpf"));
+    let mut found: Vec<PathBuf> =
+        files(executable.with_file_name("pack")).flat_map(files).filter(|path| is_archive(path)).collect();
+    found.sort();
+    found
 }
 
 #[derive(Debug)]
@@ -441,6 +456,21 @@ impl NativeArchive {
         Ok(found)
     }
 
+    /// The paths in an archive's mount manifests (see
+    /// [`rpf9_names::manifest_paths`]): small files without a type.
+    fn manifest_paths(path: &Path, materials: &Arc<Materials>) -> Result<Vec<String>, String> {
+        let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+        let archive = Self::open(path, 0, size, Arc::clone(materials))?;
+        let mut found = Vec::new();
+        for e in archive.catalog.entries.iter().filter(|e| e.type_id == u8::MAX && e.size <= MANIFEST_MAX) {
+            let mut data = Vec::new();
+            if archive.copy_to(path, 0, e, &mut data).is_ok() {
+                found.extend(rpf9_names::manifest_paths(&data));
+            }
+        }
+        Ok(found)
+    }
+
     /// Writes a member's decoded bytes to `out` and returns their number. A
     /// resource comes out as its system part followed by its graphics part.
     pub fn copy_to(&self, path: &Path, base: u64, entry: &NativeEntry, out: &mut dyn Write) -> Result<u64, String> {
@@ -514,6 +544,9 @@ const LEARN_MAX: u64 = 8 << 20;
 const KEPT: usize = 192;
 /// Larger members are not searched for names of others.
 const STRINGS_MAX: u64 = 64 << 20;
+
+/// Larger members are not read as mount manifests.
+const MANIFEST_MAX: u64 = 4 << 20;
 
 /// Clear bytes in front of a resource's chunks.
 const RESOURCE_PREFIX: u64 = 16;
