@@ -91,7 +91,8 @@ export component SideNav inherits Rectangle {
     in-out property <int> section;
     in-out property <bool> collapsed;
     in property <bool> has-world-map;
-    // Whether the game has an asset catalogue (GTA V so far).
+    // Whether the open game has asset catalogues; without them the
+    // "Assets" group is left out of the bar.
     in property <bool> assets-available;
     callback chosen(int);
     callback collapse-toggled(bool);
@@ -143,40 +144,32 @@ export component SideNav inherits Rectangle {
             active: root.section == Sections.modhub;
             clicked => { root.pick(Sections.modhub); }
         }
-        NavHeading { text: @tr("Assets"); collapsed: root.collapsed; }
-        NavItem {
+        if root.assets-available: NavHeading { text: @tr("Assets"); collapsed: root.collapsed; }
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/car.svg");
             label: @tr("Vehicles");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.vehicles;
             clicked => { root.pick(Sections.vehicles); }
         }
-        NavItem {
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/weapon.svg");
             label: @tr("Weapons");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.weapons;
             clicked => { root.pick(Sections.weapons); }
         }
-        NavItem {
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/ped.svg");
             label: @tr("Peds");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.peds;
             clicked => { root.pick(Sections.peds); }
         }
-        NavItem {
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/prop.svg");
             label: @tr("Props");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.props;
             clicked => { root.pick(Sections.props); }
         }

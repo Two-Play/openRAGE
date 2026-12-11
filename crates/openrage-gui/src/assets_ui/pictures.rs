@@ -129,7 +129,7 @@ pub(super) fn thumbs_args(args: &[String]) -> anyhow::Result<ThumbsArgs> {
 /// explorer reads first.
 pub(crate) fn thumbs_command(args: &[String]) -> anyhow::Result<()> {
     let cfg = Config::load();
-    let dir = cfg.default_game.clone().or(cfg.game_dir.clone()).filter(|d| has_assets(d));
+    let dir = cfg.default_game.clone().or(cfg.game_dir.clone()).filter(|d| assets::supports(d));
     let dir = dir.context("the default game is no GTA V (Settings → Game)")?;
     let keys = load_keys()?;
     let a = thumbs_args(args)?;

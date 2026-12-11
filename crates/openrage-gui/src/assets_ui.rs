@@ -131,11 +131,14 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_asset_make_pictures(move || with_ui(&w, make_pictures));
     ui.on_asset_stop_pictures(|| with_state(|s| s.stop_pictures.store(true, Ordering::Relaxed)));
+    ui.set_asset_games(assets::SUPPORTED_GAMES.join(", ").into());
 }
 
-/// A game was opened: the asset explorer starts over (and is there for GTA V only).
+/// A game was opened: the asset explorer starts over. The navigation bar
+/// shows its areas only for games with a catalogue; if one of them is on
+/// screen and the new game has none, the file explorer takes its place.
 pub(crate) fn game_opened(ui: &AppWindow) {
-    let available = with_app(|a| a.game_dir.as_deref().is_some_and(has_assets));
+    let available = with_app(|a| a.game_dir.as_deref().is_some_and(assets::supports));
     with_state(|s| {
         s.stop_pictures.store(true, Ordering::Relaxed);
         *s = State { current: s.current, ..State::default() };
@@ -147,15 +150,11 @@ pub(crate) fn game_opened(ui: &AppWindow) {
     }
 }
 
-fn has_assets(dir: &Path) -> bool {
-    detect::is_gta5_dir(dir) && !is_rdr2_dir(dir) && !is_gta4_dir(dir)
-}
-
 fn section_chosen(ui: &AppWindow, section: i32) {
     ui.set_section(section);
     let Some(category) = category_of(section) else { return };
     with_state(|s| s.current = category);
-    let Some(dir) = with_app(|a| a.game_dir.clone()).filter(|d| has_assets(d)) else {
+    let Some(dir) = with_app(|a| a.game_dir.clone()).filter(|d| assets::supports(d)) else {
         ui.set_asset_state(STATE_UNAVAILABLE);
         return;
     };
