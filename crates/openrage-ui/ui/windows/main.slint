@@ -4406,12 +4406,20 @@ export component AppWindow inherits Window {
             }
             HorizontalLayout {
                 spacing: Theme.space-s;
-                LineEdit {
+                // Clipped: a long path would otherwise run under the buttons.
+                Rectangle {
                     horizontal-stretch: 1;
-                    text <=> root.setup-game-dir;
-                    edited => { root.setup-game-dir-edited(); }
-                    accessible-label: @tr("Game directory");
-                    placeholder-text: @tr("Folder of GTA V, GTA IV, Red Dead Redemption 2 or GTA VI");
+                    min-height: setup-game-dir-edit.min-height;
+                    preferred-height: setup-game-dir-edit.preferred-height;
+                    clip: true;
+                    setup-game-dir-edit := LineEdit {
+                        width: parent.width;
+                        height: parent.height;
+                        text <=> root.setup-game-dir;
+                        edited => { root.setup-game-dir-edited(); }
+                        accessible-label: @tr("Game directory");
+                        placeholder-text: @tr("Folder of GTA V, GTA IV, Red Dead Redemption 2 or GTA VI");
+                    }
                 }
                 Button {
                     text: @tr("Browse…");
@@ -4437,11 +4445,19 @@ export component AppWindow inherits Window {
             }
             HorizontalLayout {
                 spacing: Theme.space-s;
-                LineEdit {
+                // Clipped: a long path would otherwise run under the buttons.
+                Rectangle {
                     horizontal-stretch: 1;
-                    text <=> root.setup-magic-path;
-                    accessible-label: @tr("Key blob");
-                    placeholder-text: @tr("Path to magic.dat");
+                    min-height: setup-magic-path-edit.min-height;
+                    preferred-height: setup-magic-path-edit.preferred-height;
+                    clip: true;
+                    setup-magic-path-edit := LineEdit {
+                        width: parent.width;
+                        height: parent.height;
+                        text <=> root.setup-magic-path;
+                        accessible-label: @tr("Key blob");
+                        placeholder-text: @tr("Path to magic.dat");
+                    }
                 }
                 Button {
                     text: @tr("Browse…");
