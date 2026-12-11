@@ -134,7 +134,12 @@ fn a_new_folder_does_not_take_the_name_of_one_that_is_there() {
     ui.set_edit_mode(true);
     press(&ui, NEW_FOLDER);
     ui.invoke_prompt_accepted("MODS".into());
-    assert!(!game_path(&s).join("MODS").exists());
+    // One folder of that name, whatever the file system does with the case.
+    let named_mods = fs::read_dir(game_path(&s))
+        .unwrap()
+        .filter(|e| e.as_ref().is_ok_and(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case("mods")))
+        .count();
+    assert_eq!(named_mods, 1);
     assert!(ui.get_status().contains("is there already"), "{}", ui.get_status());
 }
 
