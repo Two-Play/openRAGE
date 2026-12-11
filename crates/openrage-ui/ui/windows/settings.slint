@@ -243,6 +243,11 @@ export component SettingsWindow inherits Window {
     callback icon-style-chosen(bool);
     in-out property <bool> keep-originals;
     callback keep-originals-changed(bool);
+    // Changes go into the game's own files instead of the overlay folder (`overlay-folder`).
+    in-out property <bool> write-in-game;
+    in property <bool> can-write-in-game;
+    in property <string> overlay-folder: "mods";
+    callback write-target-changed(bool);
     in-out property <bool> own-windows: true;
     callback own-windows-changed(bool);
     in property <bool> mods-available;
@@ -668,6 +673,20 @@ export component SettingsWindow inherits Window {
                         SettingsGroup {
                             icon: @image-url("../icons/folder-mods.svg");
                             title: @tr("Mods");
+                            CheckBox {
+                                text: @tr("Write changes directly into the game files instead of the {} folder (originals are kept as set below)", root.overlay-folder);
+                                enabled: root.can-write-in-game;
+                                checked: root.write-in-game;
+                                toggled => {
+                                    root.write-in-game = self.checked;
+                                    root.write-target-changed(self.checked);
+                                }
+                            }
+                            if root.write-in-game: Text {
+                                wrap: word-wrap;
+                                color: Theme.warning;
+                                text: @tr("Game updates and file checks in the launcher can undo these changes or break the game. Never play online with changed game files.");
+                            }
                             CheckBox {
                                 text: @tr("Keep a copy of a game archive before changing it in place (can need as much space as the archive)");
                                 checked: root.keep-originals;

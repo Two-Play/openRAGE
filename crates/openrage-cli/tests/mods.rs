@@ -243,10 +243,9 @@ fn write_target_shows_and_validates_the_target() {
     let shown = "Changes go into the mods folder; the game folder stays untouched.";
     assert_eq!(s.run(&["write-target"]).success().lines(), [shown]);
     assert_eq!(s.run(&["write-target", "mods"]).success().lines(), [shown]);
-    assert_eq!(
-        s.run(&["write-target", "game"]).failure().stderr,
-        "error: writing into the game folder is only offered for GTA IV\n"
-    );
+    assert!(s.run(&["write-target", "game"]).success().lines()[0].starts_with("Changes go into the game's own files."));
+    assert!(s.run(&["write-target"]).success().lines()[0].starts_with("Changes go into the game's own files."));
+    assert_eq!(s.run(&["write-target", "mods"]).success().lines(), [shown]);
     assert_eq!(
         s.run(&["write-target", "bogus"]).failure().stderr,
         "error: unknown write target \"bogus\": use `mods` or `game`\n"

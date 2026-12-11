@@ -154,7 +154,7 @@ pub(crate) fn overlay_note() -> Option<&'static str> {
 /// Shows the current write target in every window.
 pub(crate) fn show_write_target(ui: &AppWindow) {
     let game = with_app(|a| a.game_dir.clone());
-    ui.set_can_write_in_game(game.as_deref().is_some_and(openrage_app::gta4::is_gta4_dir));
+    ui.set_can_write_in_game(game.as_deref().is_some_and(install::can_write_in_game));
     ui.set_write_in_game(writes_in_game());
     editor::set_write_in_game(writes_in_game());
     history::refresh(ui);
@@ -271,12 +271,13 @@ pub(crate) fn run_archive_ops_to(
     else {
         return;
     };
-    let place = if matches!(dest, Some(install::Dest::Game { .. })) { "game" } else { write_folder() };
+    let dest = dest.unwrap_or_else(|| install::Dest::chosen(&game_dir));
+    let place = if matches!(dest, install::Dest::Game { .. }) { "game" } else { write_folder() };
     set_busy(ui, true, format!("Writing into the {place} folder…"));
+    copy_notice::show(ui, copy_notice::first_copies(&game_dir, ops.iter().map(|(v, _)| v.as_str()), dest));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
-        let dest = dest.unwrap_or_else(|| install::Dest::chosen(&game_dir));
         let result = apply_grouped(&game_dir, keys, ops, &description, dest);
         let _ = weak.upgrade_in_event_loop(move |ui| {
             set_busy(&ui, false, String::new());
@@ -493,8 +494,11 @@ pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
         let Some(edit) = texture_edit::pick_edit(action, &selected, &weak) else {
             return;
         };
-        let _ = weak.upgrade_in_event_loop(|ui| {
-            set_busy(&ui, true, format!("Writing the changed dictionary into the {} folder…", write_folder()))
+        let owner = browser::texture_owner(&ytd).to_owned();
+        let copies = copy_notice::first_copies(&game_dir, [owner.as_str()], install::Dest::chosen(&game_dir));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            set_busy(&ui, true, format!("Writing the changed dictionary into the {} folder…", write_folder()));
+            copy_notice::show(&ui, copies);
         });
         let started = Instant::now();
         let result = openrage_app::textures::edit_textures(&game_dir, keys, browser::texture_owner(&ytd), &[edit]);

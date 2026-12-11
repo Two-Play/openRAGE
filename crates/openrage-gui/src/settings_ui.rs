@@ -58,6 +58,9 @@ fn sync(ui: &AppWindow, win: &SettingsWindow) {
     win.set_gta6_names_text(ui.get_gta6_names_text());
     win.set_history_in_window(ui.get_history_in_window());
     win.set_keep_originals(ui.get_keep_originals());
+    win.set_write_in_game(ui.get_write_in_game());
+    win.set_can_write_in_game(ui.get_can_write_in_game());
+    win.set_overlay_folder(ui.get_overlay_folder());
     win.set_own_windows(ui.get_own_windows());
     win.set_log_levels(ui.get_log_levels());
     win.set_log_level_index(ui.get_log_level_index());
@@ -128,6 +131,7 @@ fn wire(ui: &AppWindow, win: &SettingsWindow) {
     hand_on!(ui, win, on_overlay_toggled => invoke_overlay_toggled(on));
     hand_on!(ui, win, on_history_window_changed => invoke_history_window_changed(on));
     hand_on!(ui, win, on_keep_originals_changed => invoke_keep_originals_changed(on));
+    hand_on!(ui, win, on_write_target_changed => invoke_write_target_changed(on));
     hand_on!(ui, win, on_own_windows_changed => invoke_own_windows_changed(on));
     hand_on!(ui, win, on_x11_for_drops_changed => invoke_x11_for_drops_changed(on));
     hand_on!(ui, win, on_update_check_changed => invoke_update_check_changed(on));

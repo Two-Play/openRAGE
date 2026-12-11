@@ -77,9 +77,10 @@ fn the_write_target_is_shown_in_the_window() {
     install_app(Some(&game_path(&s)));
     let ui = headless();
     ui.set_write_in_game(true);
-    ui.set_can_write_in_game(true);
+    ui.set_can_write_in_game(false);
     show_write_target(&ui);
-    assert!(!ui.get_write_in_game() && !ui.get_can_write_in_game());
+    // GTA V may write into its own files when chosen; until then changes go into the mods folder.
+    assert!(!ui.get_write_in_game() && ui.get_can_write_in_game());
 }
 
 #[test]
