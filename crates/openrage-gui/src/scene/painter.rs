@@ -18,6 +18,8 @@ pub(super) struct Job {
     pub water: Option<Arc<WaterMap>>,
     /// See [`Around::live`].
     pub live: Option<u64>,
+    /// See [`Around::studio`] and [`Around::shading`].
+    pub look: (bool, crate::gpu::Shading),
     pub size: (u32, u32),
 }
 
@@ -89,6 +91,14 @@ fn paint(job: &Job) -> Option<Pixels> {
             places.iter().map(move |at| SceneItem { preview, look, model: *at, skin: None })
         })
         .collect();
-    let around = Around { outdoors: job.outdoors, water: job.water.as_ref(), live: job.live, ..Default::default() };
+    let (studio, shading) = job.look;
+    let around = Around {
+        outdoors: job.outdoors,
+        water: job.water.as_ref(),
+        live: job.live,
+        studio,
+        shading,
+        ..Default::default()
+    };
     crate::gpu::render_scene_pixels(&items, &around, &job.camera, job.size.0, job.size.1)
 }

@@ -1,4 +1,5 @@
 mod casting;
+mod groups;
 mod lights;
 mod poses;
 mod sound;

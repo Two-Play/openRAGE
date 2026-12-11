@@ -1220,7 +1220,7 @@ pub fn set_accent() {
 
 mod backdrop;
 mod lod;
-mod options;
+pub(crate) mod options;
 mod texture_list;
 mod textures;
 

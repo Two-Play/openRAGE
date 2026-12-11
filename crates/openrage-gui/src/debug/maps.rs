@@ -44,6 +44,7 @@ fn debug_map_snapshot(path: String) {
     for (n, row) in rows.iter().cloned().enumerate() {
         slint::Timer::single_shot(Duration::from_secs(gap * n as u64), move || switch_row(&row));
     }
+    debug_scene_look();
     let mut wait = 800 + gap * 1000 * rows.len().saturating_sub(1) as u64;
     let flies = <[f32; 5]>::try_from(to).map(scene::fly_to).is_ok();
     if flies || !rows.is_empty() {
@@ -56,6 +57,18 @@ fn debug_map_snapshot(path: String) {
         }
         save_snapshot_and_quit(scene::newest().map(|w| w.window().take_snapshot()), &path);
     });
+}
+
+/// `OPENRAGE_SHADING=<n>`: the n-th way of showing surfaces (1: realistic).
+/// `OPENRAGE_SCENE_EXPORT`: the export dialog is open.
+#[cfg(debug_assertions)]
+fn debug_scene_look() {
+    let Some(win) = scene::newest() else { return };
+    if let Some(mode) = std::env::var("OPENRAGE_SHADING").ok().and_then(|m| m.parse().ok()) {
+        win.set_view_shading(mode);
+        win.invoke_view_changed();
+    }
+    win.set_export_open(std::env::var("OPENRAGE_SCENE_EXPORT").is_ok());
 }
 
 /// Switches a row of "Load as well" as [`debug_map_snapshot`] reads it.
