@@ -388,6 +388,36 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
     return clamp(lit * (2.51 * lit + 0.03) / (lit * (2.43 * lit + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// Outdoors with gloss (a map shown as "Realistic"): the sun glints on what shines,
+// and paint, glass and other shiny things mirror the sky the flatter they are seen.
+// `lit` is the surface under the sun and the sky.
+fn outdoor_gloss(i: VsOut, normal: vec3<f32>, lit: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+    let v = normalize(globals.eye.xyz - i.world);
+    let n = select(-normal, normal, dot(normal, v) >= 0.0);
+    var strength = max(max(shine.r, shine.g), shine.b);
+    var gloss = 40.0;
+    var base = 0.02 * strength;
+    if (abs(i.kind - PAINT) < 0.5) {
+        strength = 1.0;
+        gloss = 120.0;
+        base = 0.06;
+    }
+    if (abs(i.kind - GLASS) < 0.5) {
+        strength = 1.0;
+        gloss = 200.0;
+        base = 0.1;
+    }
+    let sun = normalize(globals.sun.xyz);
+    // No glint on what the sun does not reach.
+    let facing = smoothstep(0.0, 0.1, dot(n, sun));
+    let spec = pow(max(dot(n, normalize(sun + v)), 0.0), gloss) * strength * facing;
+    let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    let mirror = min(fresnel * strength * 0.6, 0.85);
+    let r = reflect(-v, n);
+    let sky = sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
+    return mix(lit, sky, mirror) + globals.sun_colour.rgb * spec;
+}
+
 // The viewer's other ways of showing a model (`Shading`): the colour alone,
 // grey clay under studio lights, the surface's direction, or its UV layout.
 fn shading_mode(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, mode: f32) -> vec3<f32> {
@@ -499,6 +529,9 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     var lit = colour * light + vec3<f32>(glint);
     if (globals.right.w > 0.5) {
         lit = colour * light;
+        if (globals.up.w > 0.5 && !terrain) {
+            lit = outdoor_gloss(i, n, lit, shine);
+        }
         if (abs(i.kind - WATER) < 0.5) {
             lit = water_colour(i.world);
         }
@@ -1959,6 +1992,7 @@ pub struct Around<'a> {
     /// picture before, which is much quicker.
     pub live: Option<u64>,
     /// Studio light (preview pictures of assets) instead of the headlight.
+    /// Outdoors: the sun glints on what shines, which mirrors the sky.
     pub studio: bool,
     /// How the viewer shows the models' surfaces.
     pub shading: Shading,

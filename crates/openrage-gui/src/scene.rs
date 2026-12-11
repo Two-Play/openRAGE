@@ -177,6 +177,9 @@ struct Weather {
     moving: bool,
     /// There is a sea at height 0.
     sea: bool,
+    /// What shines glints in the sun and mirrors the sky, and how surfaces are shown.
+    gloss: bool,
+    shading: crate::gpu::Shading,
     since: Instant,
 }
 
@@ -194,6 +197,8 @@ impl Default for Weather {
             range: DETAIL_RANGE,
             moving: true,
             sea: false,
+            gloss: false,
+            shading: crate::gpu::Shading::Lit,
             since: Instant::now(),
         }
     }
@@ -1263,7 +1268,9 @@ fn gpu_frame(
     });
     let live = moving.then_some(st.number);
     let water = st.water.as_ref();
-    let around = crate::gpu::Around { lights, sprites: &sprites, outdoors, water, live, ..Default::default() };
+    let (studio, shading) = st.outdoors.map(|w| (w.gloss, w.shading)).unwrap_or_default();
+    let around =
+        crate::gpu::Around { lights, sprites: &sprites, outdoors, water, live, studio, shading, ..Default::default() };
     crate::gpu::render_scene(items, &around, camera, width, height)
 }
 
@@ -1747,34 +1754,73 @@ fn show_more(win: &SceneWindow, more: Option<&More>) {
         name: name.into(),
         on: false,
         head: head(n).into(),
+        all: false,
+        grouped: first.is_some_and(|first| n >= first),
     };
     let rows: Vec<crate::ViewExtra> = rows.iter().enumerate().map(row).collect();
     win.set_view_has_more(more.is_some());
     win.set_view_extras(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
 
-/// The switches for what of the map is loaded only when switched on.
+/// The rows of the group that starts at the headed row `first`: up to the next heading.
+fn group_of(rows: &[crate::ViewExtra], first: usize) -> std::ops::Range<usize> {
+    let more = rows.iter().skip(first + 1).take_while(|r| r.head.is_empty()).count();
+    first..(first + 1 + more).min(rows.len())
+}
+
+/// Shows `rows` of "Load as well" as switched on or off, and each group's heading as on when all
+/// of its rows are. The list is made anew, so that every check box shows it.
+fn mark_rows(win: &SceneWindow, rows: std::ops::Range<usize>, on: bool) {
+    use slint::Model;
+    let mut all: Vec<crate::ViewExtra> = win.get_view_extras().iter().collect();
+    for row in all.iter_mut().take(rows.end).skip(rows.start) {
+        row.on = on;
+    }
+    for first in 0..all.len() {
+        if !all[first].head.is_empty() {
+            all[first].all = all[group_of(&all, first)].iter().all(|r| r.on);
+        }
+    }
+    win.set_view_extras(slint::ModelRc::new(slint::VecModel::from(all)));
+}
+
+/// Switches on or off what a row of "Load as well" stands for; where to fly to for it.
+fn switch_part(more: &More, row: usize, on: bool) -> Option<[f32; 3]> {
+    match more.rows.get(row)?.1 {
+        Part::Interiors(group) => {
+            more.switches.show_interiors(group, on);
+            None
+        }
+        // A part away from the map: there when it is switched on, back when it is switched off.
+        Part::Extra(number, at) => {
+            more.switches.show_extra(number, on);
+            if on { Some(at) } else { more.home }
+        }
+    }
+}
+
+/// Switches `rows` of "Load as well" on or off: in the list, and on the map.
+fn switch_rows(win: &SceneWindow, state: &Shared, rows: std::ops::Range<usize>, on: bool) {
+    mark_rows(win, rows.clone(), on);
+    switch_more(win, state, |more| rows.fold(None, |to, row| switch_part(more, row, on).or(to)));
+}
+
+/// The switches for what of the map is loaded only when switched on: one row, or a whole group
+/// (all interiors) by its heading.
 fn wire_more(win: &SceneWindow, state: &Shared) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_view_extra_toggled(move |row, on| {
-        let Some(win) = w.upgrade() else { return };
-        // The row knows it too: it is drawn anew when the menu is opened again.
-        use slint::Model;
-        let rows = win.get_view_extras();
-        if let Some(shown) = usize::try_from(row).ok().and_then(|r| Some((r, rows.row_data(r)?))) {
-            rows.set_row_data(shown.0, crate::ViewExtra { on, ..shown.1 });
+        if let (Some(win), Ok(row)) = (w.upgrade(), usize::try_from(row)) {
+            switch_rows(&win, &s, row..row + 1, on);
         }
-        switch_more(&win, &s, |more| match more.rows.get(usize::try_from(row).ok()?)?.1 {
-            Part::Interiors(group) => {
-                more.switches.show_interiors(group, on);
-                None
-            }
-            // A part away from the map: there when it is switched on, back when it is switched off.
-            Part::Extra(number, at) => {
-                more.switches.show_extra(number, on);
-                if on { Some(at) } else { more.home }
-            }
-        });
+    });
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_view_group_toggled(move |first, on| {
+        use slint::Model;
+        if let (Some(win), Ok(first)) = (w.upgrade(), usize::try_from(first)) {
+            let rows: Vec<crate::ViewExtra> = win.get_view_extras().iter().collect();
+            switch_rows(&win, &s, group_of(&rows, first), on);
+        }
     });
 }
 
@@ -1818,6 +1864,7 @@ fn wire_view(win: &SceneWindow, state: &Shared) {
             weather.range = win.get_view_range();
             weather.moving = win.get_view_water();
             weather.sea = win.get_view_sea();
+            (weather.gloss, weather.shading) = crate::viewer::options::shading(win.get_view_shading());
         }
         move_water(&win, &s);
         render_frame(&win, &s);

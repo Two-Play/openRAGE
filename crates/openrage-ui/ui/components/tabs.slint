@@ -1,4 +1,4 @@
-// Tabs: PillTabs.
+// Tabs: PillTabs, Segment.
 // Part of the component library (see README.md). All user-visible strings go through @tr().
 
 import { Theme } from "../theme.slint";
@@ -72,5 +72,29 @@ export component PillTabs inherits Rectangle {
                 color: i == root.lit ? Theme.text : Theme.text-muted;
             }
         }
+    }
+}
+
+// One choice of a segmented control: put some in a row; the chosen one is filled with the accent.
+export component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    height: 30px;
+    min-width: label.preferred-width + 2 * Theme.space-m;
+    border-radius: Theme.radius;
+    background: root.on ? Theme.accent : ta.has-hover ? Theme.hover : transparent;
+    animate background { duration: 100ms; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        font-weight: root.on ? 600 : 400;
+        color: root.on ? Theme.selection-text : Theme.text;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
     }
 }

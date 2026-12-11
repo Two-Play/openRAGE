@@ -4,7 +4,7 @@
 import { ComboBox, ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
-import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, Dialog, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, PillTabs } from "../widgets.slint";
+import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, Dialog, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Segment, ToggleRow } from "../widgets.slint";
 import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
 
 // A line of the viewer's help page: a heading, or keys and what they do.
@@ -87,95 +87,6 @@ component GlassCard inherits Rectangle {
         border-color: Theme.dark ? #ffffff1a : #0000001a;
     }
     @children
-}
-
-// A switch of the viewer: its name, its key, and lit while it is on.
-component ToggleRow inherits Rectangle {
-    in property <string> text;
-    in property <string> key;
-    in property <bool> on;
-    in property <bool> enabled: true;
-    // A little room above, to start a new group.
-    in property <bool> gap-above;
-    callback clicked();
-    height: root.gap-above ? 36px : 28px;
-    accessible-role: checkbox;
-    accessible-label: root.text;
-    accessible-checked: root.on;
-    accessible-enabled: root.enabled;
-    accessible-action-default => { root.clicked(); }
-    Rectangle {
-        y: parent.height - self.height;
-        height: 28px;
-        border-radius: Theme.radius;
-        background: root.on ? Theme.accent-subtle : ta.has-hover && root.enabled ? Theme.hover : transparent;
-        animate background { duration: 100ms; }
-        HorizontalLayout {
-            padding-left: Theme.space-s;
-            padding-right: Theme.space-s;
-            spacing: Theme.space-s;
-            Rectangle {
-                width: 8px;
-                Rectangle {
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: root.on ? Theme.accent : transparent;
-                    border-width: root.on ? 0px : 1.5px;
-                    border-color: Theme.text-faint;
-                }
-            }
-            Text {
-                horizontal-stretch: 1;
-                text: root.text;
-                vertical-alignment: center;
-                overflow: elide;
-                color: !root.enabled ? Theme.text-faint : root.on ? Theme.accent : Theme.text;
-                font-weight: root.on ? 600 : 400;
-            }
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                width: max(18px, key-text.preferred-width + 8px);
-                height: 18px;
-                border-radius: Theme.radius-s;
-                border-width: 1px;
-                border-color: Theme.border;
-                key-text := Text {
-                    text: root.key;
-                    font-size: Theme.font-small;
-                    color: Theme.text-faint;
-                }
-            }
-        }
-    }
-    ta := TouchArea {
-        enabled: root.enabled;
-        clicked => { root.clicked(); }
-    }
-}
-
-// One choice of a segmented control.
-component Segment inherits Rectangle {
-    in property <string> text;
-    in property <bool> on;
-    callback clicked();
-    height: 30px;
-    min-width: label.preferred-width + 2 * Theme.space-m;
-    border-radius: Theme.radius;
-    background: root.on ? Theme.accent : ta.has-hover ? Theme.hover : transparent;
-    animate background { duration: 100ms; }
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-checked: root.on;
-    accessible-action-default => { root.clicked(); }
-    label := Text {
-        text: root.text;
-        font-weight: root.on ? 600 : 400;
-        color: root.on ? Theme.selection-text : Theme.text;
-    }
-    ta := TouchArea {
-        clicked => { root.clicked(); }
-    }
 }
 
 // A round sample of a background.

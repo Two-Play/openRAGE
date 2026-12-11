@@ -1,4 +1,4 @@
-// Toggles: CheckBox.
+// Toggles: CheckBox, ToggleRow.
 // Part of the component library (see README.md). All user-visible strings go through @tr().
 
 import { Theme } from "../theme.slint";
@@ -85,5 +85,71 @@ export component CheckBox inherits Rectangle {
         border-radius: Theme.radius-s + 3px;
         border-width: 2px;
         border-color: Theme.accent.with-alpha(0.55);
+    }
+}
+
+// A switch as a row of a list: its name, a dot that is filled while it is on, and its key
+// (left out while empty). Rows where only one can be on work as a choice.
+export component ToggleRow inherits Rectangle {
+    in property <string> text;
+    in property <string> key;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    // A little room above, to start a new group.
+    in property <bool> gap-above;
+    callback clicked();
+    height: root.gap-above ? 36px : 28px;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        y: parent.height - self.height;
+        height: 28px;
+        border-radius: Theme.radius;
+        background: root.on ? Theme.accent-subtle : ta.has-hover && root.enabled ? Theme.hover : transparent;
+        animate background { duration: 100ms; }
+        HorizontalLayout {
+            padding-left: Theme.space-s;
+            padding-right: Theme.space-s;
+            spacing: Theme.space-s;
+            Rectangle {
+                width: 8px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: root.on ? Theme.accent : transparent;
+                    border-width: root.on ? 0px : 1.5px;
+                    border-color: Theme.text-faint;
+                }
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.text;
+                vertical-alignment: center;
+                overflow: elide;
+                color: !root.enabled ? Theme.text-faint : root.on ? Theme.accent : Theme.text;
+                font-weight: root.on ? 600 : 400;
+            }
+            if root.key != "": Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: max(18px, key-text.preferred-width + 8px);
+                height: 18px;
+                border-radius: Theme.radius-s;
+                border-width: 1px;
+                border-color: Theme.border;
+                key-text := Text {
+                    text: root.key;
+                    font-size: Theme.font-small;
+                    color: Theme.text-faint;
+                }
+            }
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
     }
 }

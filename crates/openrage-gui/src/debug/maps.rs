@@ -44,6 +44,13 @@ fn debug_map_snapshot(path: String) {
     for (n, row) in rows.iter().cloned().enumerate() {
         slint::Timer::single_shot(Duration::from_secs(gap * n as u64), move || switch_row(&row));
     }
+    // `OPENRAGE_SHADING=<n>`: the n-th way of showing surfaces (1: realistic).
+    if let (Some(win), Some(mode)) =
+        (scene::newest(), std::env::var("OPENRAGE_SHADING").ok().and_then(|m| m.parse().ok()))
+    {
+        win.set_view_shading(mode);
+        win.invoke_view_changed();
+    }
     let mut wait = 800 + gap * 1000 * rows.len().saturating_sub(1) as u64;
     let flies = <[f32; 5]>::try_from(to).map(scene::fly_to).is_ok();
     if flies || !rows.is_empty() {

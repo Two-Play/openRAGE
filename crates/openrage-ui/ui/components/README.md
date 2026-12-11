@@ -11,11 +11,11 @@ the standard ones one for one and take the accent colour and the rounder look.
 | File | Components | Use for |
 |---|---|---|
 | `buttons.slint` | `Button`, `AccentButton`, `IconButton` | Plain actions; the one main action of a window (`AccentButton`, or `primary: true`); toolbar glyphs |
-| `inputs.slint` | `LineEdit` | One-line text; `icon` for search fields |
-| `toggles.slint` | `CheckBox` | On/off settings; the label wraps |
+| `inputs.slint` | `LineEdit`, `Slider` | One-line text, `icon` for search fields; a number on a scale |
+| `toggles.slint` | `CheckBox`, `ToggleRow` | On/off settings, the label wraps; a switch or one choice of a few as a row with a dot |
 | `surfaces.slint` | `Card`, `Notice`, `WindowHeader`, `WindowFooter` | Grouped content; hints and warnings; the top and bottom of a tool window |
 | `labels.slint` | `Pill`, `Chip`, `CopyLabel` | Read-only tags; filters with a count; names and hashes to copy with a click |
-| `tabs.slint` | `PillTabs` | Switching between pages of a window |
+| `tabs.slint` | `PillTabs`, `Segment` | Switching between pages of a window; the choices of a segmented control |
 
 Rules of thumb:
 
