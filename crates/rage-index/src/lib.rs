@@ -120,6 +120,21 @@ impl Index {
         &self.path
     }
 
+    /// Records which list of file names the archives are read with (`stamp`
+    /// identifies it). When it differs from the one of the last update, every
+    /// archive is read again by the next [`Index::update`]: their entries were
+    /// stored under hashes. Returns whether it differed.
+    pub fn set_names_stamp(&mut self, stamp: &str) -> Result<bool, IndexError> {
+        if schema::get_meta(&self.conn, "names")?.as_deref() == Some(stamp) {
+            return Ok(false);
+        }
+        let tx = self.conn.transaction()?;
+        tx.execute("UPDATE sources SET mtime = -1 WHERE path <> ''", [])?;
+        schema::set_meta(&tx, "names", stamp)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Every file whose name ends with one of `extensions` (lowercase, with
     /// the dot): (name, virtual path).
     pub fn files_with_extensions(&self, extensions: &[&str]) -> Result<Vec<(String, String)>, IndexError> {

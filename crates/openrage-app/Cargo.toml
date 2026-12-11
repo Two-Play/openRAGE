@@ -36,5 +36,6 @@ tar = { version = "0.4", default-features = false }
 trash.workspace = true
 
 [dev-dependencies]
+rage-tfit2.workspace = true
 flate2.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

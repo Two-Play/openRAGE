@@ -534,56 +534,46 @@ pub(crate) fn cmd_rdr2_keys(game: &Path, dump: Option<&Path>, file: Option<&Path
 }
 
 pub(crate) fn cmd_rdr2_names(game: &Path, import: Option<&Path>) -> Result<()> {
+    use openrage_app::rdr2::collect::{Caches, Progress, collect};
     use rage_rpf::rpf8_keys::archives_under;
-    use rage_rpf::rpf8_names::{NameIndex, build, entry_hashes};
+    use rage_rpf::rpf8_names::{NameIndex, entry_hashes};
     let started = Instant::now();
     let keys = openrage_app::rdr2::load_keys()?.context("no RDR2 keys yet: run `openrage rdr2-keys` first")?;
-    let files = archives_under(game);
-    if files.is_empty() {
-        bail!("no .rpf archives under {}", game.display());
-    }
-    let wanted = entry_hashes(&files, &keys);
-    let path = openrage_app::paths::rdr2_names(game).context("no cache folder")?;
-    let mut index = NameIndex::load(&path)?.unwrap_or_default();
-    match import {
+    let caches = Caches::of(game).context("no cache folder")?;
+    let (known, wanted) = match import {
         Some(list) => {
+            let files = archives_under(game);
+            if files.is_empty() {
+                bail!("no .rpf archives under {}", game.display());
+            }
+            let wanted = entry_hashes(&files, &keys);
+            let mut index = NameIndex::load(&caches.names)?.unwrap_or_default();
             let text = std::fs::read_to_string(list).with_context(|| format!("cannot read {}", list.display()))?;
             let added = index.add_list(&text, &wanted);
             outln!("{}: {added} new names", list.display());
+            index.save(&caches.names)?;
+            (index.trusted_count(), wanted.len())
         }
         None => {
-            let found = build(&files, &keys, &wanted, |done, total| {
-                eprint!("\rsearching the game's files: {done}/{total} archives")
-            });
+            let found = collect(game, &keys, &caches, |p| match p {
+                Progress::Tables => eprintln!("reading the archive tables"),
+                Progress::Names { done, total } => eprint!("\rsearching the game's files: {done}/{total} archives"),
+                Progress::Textures { done, total } => eprint!("\rindexing textures: {done}/{total} archives"),
+            })?;
             eprintln!();
-            for (h, n) in found.names {
-                let files = found.files.get(&h).copied().unwrap_or(1);
-                index.files.entry(h).or_insert(files);
-                index.names.entry(h).or_insert(n);
-            }
+            outln!(
+                "{} textures in {} dictionaries indexed; stored in {}",
+                found.textures,
+                found.dictionaries,
+                caches.textures.display()
+            );
+            (found.names, found.entries)
         }
-    }
-    index.save(&path)?;
-    if import.is_none() {
-        let textures = openrage_app::rdr2::build_texture_index(game, &files, &keys, |done, total| {
-            eprint!("\rindexing textures: {done}/{total} archives")
-        });
-        eprintln!();
-        let tpath = openrage_app::rdr2::TextureIndex::default_path(game).context("no cache folder")?;
-        textures.save(&tpath)?;
-        outln!(
-            "{} textures in {} dictionaries indexed; stored in {}",
-            textures.textures.len(),
-            textures.dictionaries.len(),
-            tpath.display()
-        );
-    }
+    };
     outln!(
-        "{} of {} entry names known ({:.1} %); stored in {} ({:.0} s)",
-        index.trusted_count(),
-        wanted.len(),
-        index.trusted_count() as f64 * 100.0 / wanted.len().max(1) as f64,
-        path.display(),
+        "{known} of {wanted} entry names known ({:.1} %); stored in {} ({:.0} s)",
+        known as f64 * 100.0 / wanted.max(1) as f64,
+        caches.names.display(),
         started.elapsed().as_secs_f32()
     );
     Ok(())

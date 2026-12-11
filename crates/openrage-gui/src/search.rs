@@ -3,6 +3,7 @@
 use crate::*;
 
 mod folder_diff;
+mod rdr2_names;
 mod result_list;
 
 pub(crate) fn start_index_update(ui: &AppWindow) {
@@ -16,6 +17,9 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
     ui.set_index_progress(-1.0);
     std::thread::spawn(move || {
         let current = Arc::clone(&cancel);
+        if is_rdr2_dir(&game_dir) {
+            prepare_rdr2(&game_dir, &cancel, &weak);
+        }
         let (result, stopped) = run_index_update(&game_dir, keys, &cancel, &weak);
         let text = match result {
             Ok(s) if stopped => format!("Index stopped: {} entries so far", s.entries),
@@ -38,6 +42,34 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
             }
         });
     });
+}
+
+/// Collects RDR2's file names on first use, before the index reads the archives.
+fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow>) {
+    let status = |text: String, progress: f32| {
+        if !cancel.load(Ordering::Relaxed) {
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                ui.set_index_status(text.into());
+                ui.set_index_progress(progress);
+            });
+        }
+    };
+    let collected = rdr2_names::collect_if_missing(game_dir, &status);
+    // Another game may have been opened meanwhile: its names must stay.
+    if cancel.load(Ordering::Relaxed) {
+        return;
+    }
+    register_rdr2(game_dir);
+    if collected {
+        let dir = game_dir.to_path_buf();
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            // What is shown was listed with hashes.
+            if with_app(|a| a.game_dir.as_ref() == Some(&dir)) {
+                rebuild_tree(&ui);
+                navigate(&ui, "", false);
+            }
+        });
+    }
 }
 
 type IndexRun = (PathBuf, Option<Arc<GtaVKeys>>, Arc<AtomicBool>);
@@ -91,6 +123,11 @@ fn update_index(
     let _updating = UPDATING.lock().unwrap_or_else(|e| e.into_inner());
     let path = index_path(game_dir).ok_or_else(|| std::io::Error::other("no cache directory"))?;
     let mut index = Index::open(&path)?;
+    if is_rdr2_dir(game_dir)
+        && let Some(stamp) = openrage_app::paths::rdr2_names(game_dir).and_then(|p| rdr2_names::names_stamp(&p))
+    {
+        index.set_names_stamp(&stamp)?;
+    }
     let mut last = Instant::now();
     let stats = index.update(game_dir, keys, cancel, &mut |p| {
         if last.elapsed() > Duration::from_millis(200) {
