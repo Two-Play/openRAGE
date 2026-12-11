@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-11 18:21+0000\n"
+"POT-Creation-Date: 2026-12-11 18:43+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -1078,7 +1078,6 @@ msgstr ""
 msgid "Everything that can be converted…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:638
 #: crates/openrage-ui/ui/windows/main.slint:638
 #: crates/openrage-ui/ui/windows/main.slint:638
 #: crates/openrage-ui/ui/windows/main.slint:638
@@ -2573,187 +2572,194 @@ msgstr ""
 msgid "Full screen (F)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:234
+#: crates/openrage-ui/ui/windows/scene.slint:267
 msgid "Sound off"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:234
+#: crates/openrage-ui/ui/windows/scene.slint:267
 msgid "Sound on"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:241
+#: crates/openrage-ui/ui/windows/scene.slint:274
 msgid "Lights off"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:241
+#: crates/openrage-ui/ui/windows/scene.slint:274
 msgid "Lights on"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:248
+#: crates/openrage-ui/ui/windows/scene.slint:281
 msgid "Hide surroundings"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:248
+#: crates/openrage-ui/ui/windows/scene.slint:281
 msgid "Show surroundings"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:255
+#: crates/openrage-ui/ui/windows/scene.slint:288
 msgid "Free camera"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:255
+#: crates/openrage-ui/ui/windows/scene.slint:288
 msgid "Cutscene camera"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:262
+#: crates/openrage-ui/ui/windows/scene.slint:295
 msgid "Fly (F)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:339
+#: crates/openrage-ui/ui/windows/scene.slint:311
+#: crates/openrage-ui/ui/windows/scene.slint:311
+#: crates/openrage-ui/ui/windows/scene.slint:311
+#: crates/openrage-ui/ui/windows/scene.slint:311
+msgid "Export…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/scene.slint:372
 msgid "Loading the cast …"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:376
+#: crates/openrage-ui/ui/windows/scene.slint:409
 msgid ""
 "Beta: the map view is not finished; parts can be missing, overlap or look "
 "wrong"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:416
+#: crates/openrage-ui/ui/windows/scene.slint:449
 msgid ""
 "{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster "
 "· drag to look · F orbits"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:417
+#: crates/openrage-ui/ui/windows/scene.slint:450
 msgid "Drag to turn · scroll to zoom · F flies"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:439
+#: crates/openrage-ui/ui/windows/scene.slint:472
 msgid "Objects"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:454
+#: crates/openrage-ui/ui/windows/scene.slint:487
 msgid "Shading"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:462
-#: crates/openrage-ui/ui/windows/scene.slint:462
+#: crates/openrage-ui/ui/windows/scene.slint:491
+#: crates/openrage-ui/ui/windows/scene.slint:491
 msgid "Standard"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:462
+#: crates/openrage-ui/ui/windows/scene.slint:491
 msgid "Realistic"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:463
-#: crates/openrage-ui/ui/windows/scene.slint:463
+#: crates/openrage-ui/ui/windows/scene.slint:492
+#: crates/openrage-ui/ui/windows/scene.slint:492
 msgid "Unlit"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:463
-#: crates/openrage-ui/ui/windows/scene.slint:463
+#: crates/openrage-ui/ui/windows/scene.slint:492
+#: crates/openrage-ui/ui/windows/scene.slint:492
 msgid "Clay"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:464
-#: crates/openrage-ui/ui/windows/scene.slint:464
+#: crates/openrage-ui/ui/windows/scene.slint:493
+#: crates/openrage-ui/ui/windows/scene.slint:493
 msgid "Normals"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:464
-#: crates/openrage-ui/ui/windows/scene.slint:464
+#: crates/openrage-ui/ui/windows/scene.slint:493
+#: crates/openrage-ui/ui/windows/scene.slint:493
 msgid "UV"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:483
+#: crates/openrage-ui/ui/windows/scene.slint:509
 msgid "Time of day"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:492
+#: crates/openrage-ui/ui/windows/scene.slint:514
 msgid "Dawn"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:492
+#: crates/openrage-ui/ui/windows/scene.slint:514
 msgid "Noon"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:493
+#: crates/openrage-ui/ui/windows/scene.slint:515
 msgid "Dusk"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:493
+#: crates/openrage-ui/ui/windows/scene.slint:515
 msgid "Night"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:510
+#: crates/openrage-ui/ui/windows/scene.slint:529
 msgid "Hour"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:518
+#: crates/openrage-ui/ui/windows/scene.slint:537
 msgid "Brightness"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:526
+#: crates/openrage-ui/ui/windows/scene.slint:545
 msgid "Haze (when flying)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:535
+#: crates/openrage-ui/ui/windows/scene.slint:554
 msgid "Water"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:537
+#: crates/openrage-ui/ui/windows/scene.slint:556
 msgid "Sea"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:545
+#: crates/openrage-ui/ui/windows/scene.slint:564
 msgid "Moving water"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:554
+#: crates/openrage-ui/ui/windows/scene.slint:573
 msgid "Load as well"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:605
+#: crates/openrage-ui/ui/windows/scene.slint:624
 msgid "Camera"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:607
+#: crates/openrage-ui/ui/windows/scene.slint:626
 msgid "Field of view (when flying)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:624
+#: crates/openrage-ui/ui/windows/scene.slint:643
 msgid "Levels of detail"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:627
+#: crates/openrage-ui/ui/windows/scene.slint:646
 msgid "By distance"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:627
+#: crates/openrage-ui/ui/windows/scene.slint:646
 msgid "Close detail only"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:627
+#: crates/openrage-ui/ui/windows/scene.slint:646
 msgid "Low detail only"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:638
+#: crates/openrage-ui/ui/windows/scene.slint:657
 msgid "Colour by level of detail"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:647
-#: crates/openrage-ui/ui/windows/scene.slint:647
+#: crates/openrage-ui/ui/windows/scene.slint:666
+#: crates/openrage-ui/ui/windows/scene.slint:666
 msgid "Reset"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:675
-#: crates/openrage-ui/ui/windows/scene.slint:675
+#: crates/openrage-ui/ui/windows/scene.slint:694
+#: crates/openrage-ui/ui/windows/scene.slint:694
 msgid "Show all"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/scene.slint:683
-#: crates/openrage-ui/ui/windows/scene.slint:683
+#: crates/openrage-ui/ui/windows/scene.slint:702
+#: crates/openrage-ui/ui/windows/scene.slint:702
 msgid "Hide all"
 msgstr ""
 
@@ -3239,12 +3245,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:392
 msgid "Help (F1)"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/viewer.slint:408
-#: crates/openrage-ui/ui/windows/viewer.slint:408
-#: crates/openrage-ui/ui/windows/viewer.slint:408
-msgid "Export…"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:418

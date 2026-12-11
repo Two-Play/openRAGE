@@ -4,7 +4,7 @@
 import { ScrollView, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { PartRow } from "../types.slint";
-import { AccentButton, Arrow, Button, Card, CheckBox, CopyText, IconButton, ModelControls, Pill, PillTabs, Segment, Slider, Spinner, ToggleRow, WindowFooter } from "../widgets.slint";
+import { AccentButton, Arrow, Button, Card, CheckBox, CopyText, IconButton, ModelControls, Pill, PillTabs, Slider, Spinner, ToggleRow, WindowFooter } from "../widgets.slint";
 
 // A part of a map that is loaded only when switched on.
 export struct ViewExtra {
@@ -39,6 +39,39 @@ component Section inherits Card {
             color: Theme.text-faint;
         }
         @children
+    }
+}
+
+// One of a few choices as a button of its own: all of a group are equally wide, the chosen one
+// is filled with the accent.
+component ChoiceButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    height: Theme.control-height;
+    border-radius: Theme.radius;
+    background: root.on ? (ta.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
+        : ta.pressed ? Theme.pill-hover.darker(0.1)
+        : ta.has-hover ? Theme.pill-hover : Theme.pill;
+    animate background { duration: 100ms; }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        width: parent.width - 2 * Theme.space-xs;
+        text: root.text;
+        horizontal-alignment: center;
+        overflow: elide;
+        font-weight: root.on ? 600 : 500;
+        color: root.on ? Theme.selection-text : Theme.text;
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
@@ -275,7 +308,7 @@ export component SceneWindow inherits Window {
                     background: Theme.border;
                 }
                 if root.can-export: Button {
-                    text: @tr("Export glTF…");
+                    text: @tr("Export…");
                     icon: @image-url("../icons/export.svg");
                     clicked => {
                         root.export-gltf();
@@ -426,7 +459,7 @@ export component SceneWindow inherits Window {
                 background: Theme.border;
             }
             if root.panel-shown: Rectangle {
-                width: 300px;
+                width: 336px;
                 background: Theme.surface;
                 VerticalLayout {
                     padding-top: root.objects.length > 0 ? Theme.space-m : 0px;
@@ -452,28 +485,21 @@ export component SceneWindow inherits Window {
                             alignment: start;
                             Section {
                                 title: @tr("Shading");
-                                Rectangle {
-                                    border-radius: Theme.radius-m;
-                                    background: Theme.pill;
-                                    VerticalLayout {
-                                        padding: 2px;
-                                        spacing: 2px;
-                                        for row in [
-                                            [{ label: @tr("Standard"), mode: 0 }, { label: @tr("Realistic"), mode: 1 }],
-                                            [{ label: @tr("Unlit"), mode: 2 }, { label: @tr("Clay"), mode: 3 }],
-                                            [{ label: @tr("Normals"), mode: 4 }, { label: @tr("UV"), mode: 5 }],
-                                        ]: HorizontalLayout {
-                                            spacing: 2px;
-                                            for m in row: Segment {
-                                                horizontal-stretch: 1;
-                                                preferred-width: 0px;
-                                                text: m.label;
-                                                on: root.view-shading == m.mode;
-                                                clicked => {
-                                                    root.view-shading = m.mode;
-                                                    root.view-changed();
-                                                    scope.focus();
-                                                }
+                                VerticalLayout {
+                                    spacing: Theme.space-s;
+                                    for row in [
+                                        [{ label: @tr("Standard"), mode: 0 }, { label: @tr("Realistic"), mode: 1 }],
+                                        [{ label: @tr("Unlit"), mode: 2 }, { label: @tr("Clay"), mode: 3 }],
+                                        [{ label: @tr("Normals"), mode: 4 }, { label: @tr("UV"), mode: 5 }],
+                                    ]: HorizontalLayout {
+                                        spacing: Theme.space-s;
+                                        for m in row: ChoiceButton {
+                                            text: m.label;
+                                            on: root.view-shading == m.mode;
+                                            clicked => {
+                                                root.view-shading = m.mode;
+                                                root.view-changed();
+                                                scope.focus();
                                             }
                                         }
                                     }
@@ -482,26 +508,19 @@ export component SceneWindow inherits Window {
                             Section {
                                 title: @tr("Time of day");
                                 // Two rows, so that long names (other languages) fit.
-                                Rectangle {
-                                    border-radius: Theme.radius-m;
-                                    background: Theme.pill;
-                                    VerticalLayout {
-                                        padding: 2px;
-                                        spacing: 2px;
-                                        for row in [
-                                            [{ label: @tr("Dawn"), hour: 6.4 }, { label: @tr("Noon"), hour: 12.5 }],
-                                            [{ label: @tr("Dusk"), hour: 17.6 }, { label: @tr("Night"), hour: 23 }],
-                                        ]: HorizontalLayout {
-                                            spacing: 2px;
-                                            for p in row: Segment {
-                                                horizontal-stretch: 1;
-                                                preferred-width: 0px;
-                                                text: p.label;
-                                                on: abs(root.view-hour - p.hour) < 0.05;
-                                                clicked => {
-                                                    root.set-hour(p.hour);
-                                                    scope.focus();
-                                                }
+                                VerticalLayout {
+                                    spacing: Theme.space-s;
+                                    for row in [
+                                        [{ label: @tr("Dawn"), hour: 6.4 }, { label: @tr("Noon"), hour: 12.5 }],
+                                        [{ label: @tr("Dusk"), hour: 17.6 }, { label: @tr("Night"), hour: 23 }],
+                                    ]: HorizontalLayout {
+                                        spacing: Theme.space-s;
+                                        for p in row: ChoiceButton {
+                                            text: p.label;
+                                            on: abs(root.view-hour - p.hour) < 0.05;
+                                            clicked => {
+                                                root.set-hour(p.hour);
+                                                scope.focus();
                                             }
                                         }
                                     }
