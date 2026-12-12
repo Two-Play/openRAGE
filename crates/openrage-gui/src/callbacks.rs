@@ -721,6 +721,9 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_archive_rename(move || {
         with_ui(&w, |ui| {
+            if disk_edit::active() {
+                return disk_edit::ask_rename(ui);
+            }
             let Some((vpath, name)) = selected_entry() else { return };
             open_prompt(ui, Prompt::Rename { vpath }, "Rename to", &name);
         })
@@ -728,6 +731,9 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_archive_new_folder(move || {
         with_ui(&w, |ui| {
+            if disk_edit::active() {
+                return disk_edit::ask_new_folder(ui);
+            }
             let Some(dir) = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())) else { return };
             open_prompt(ui, Prompt::NewFolder { dir }, "New folder name", "new_folder");
         })
