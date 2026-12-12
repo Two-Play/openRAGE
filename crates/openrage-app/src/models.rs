@@ -15,7 +15,9 @@ use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 use rage_rpf::vfs::Node;
 
+mod archetype;
 mod bones;
+pub use archetype::add_folder_dictionary;
 mod collision;
 mod detail;
 mod kept;
@@ -1024,6 +1026,8 @@ fn load_gta5(
     }
     let vehicle = lower.ends_with(".yft") && skeleton.as_ref().is_some_and(|s| s.find_name("chassis").is_some());
     let mut model = assembled_model((drawables, parts), external, skeleton);
+    // Weapons: their base picture's alpha picks a palette colour, it is no transparency.
+    crate::assets::tint::bake_palettes(&mut model);
     if vehicle {
         model.paints = crate::vehicle_mods::colour_combinations(game_dir, keys, &stem);
         model.paint = crate::assets::paint::default_index(&model.paints, joaat(&stem.to_ascii_lowercase()));

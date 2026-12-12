@@ -21,8 +21,10 @@ use rage_formats::math::{self, Mat4};
 
 use crate::detect::collect_rpfs;
 
+mod archetype_textures;
 mod field;
 pub mod lakes;
+pub use archetype_textures::add_archetype_textures;
 mod shared;
 pub use field::{CELL, Field, Levels, NearField, Switches, densest};
 
@@ -289,10 +291,13 @@ fn floats<const N: usize>(s: &str) -> Option<[f32; N]> {
     v.try_into().ok()
 }
 
-fn load_cache(path: &Path, index_changed: Option<i64>) -> Option<World> {
+/// The cached world; `index_changed`: only if it is that of the archives as
+/// they are now (`None`: as old as it may be).
+fn load_cache(path: &Path, index_changed: Option<Option<i64>>) -> Option<World> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
-    if lines.next()? != cache_header(index_changed) {
+    let header = lines.next()?;
+    if index_changed.is_some_and(|changed| header != cache_header(changed)) {
         return None;
     }
     let mut w = World::default();
@@ -322,6 +327,29 @@ fn load_cache(path: &Path, index_changed: Option<i64>) -> Option<World> {
 /// The world, from the cache or read from the game (and cached). The cache is
 /// rebuilt when the indexed archives changed.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
+    if let Some(w) = from_cache(game_dir) {
+        return Ok(w);
+    }
+    let path = cache_path(game_dir).context("no cache directory")?;
+    let world = if crate::detect::is_rdr2_dir(game_dir) { build_listed(game_dir)? } else { build(game_dir, keys)? };
+    let _ = save(&world, &path, index_changed(game_dir));
+    Ok(world)
+}
+
+/// The world as read before, if its cache is still that of the game's archives.
+fn from_cache(game_dir: &Path) -> Option<World> {
+    register_names(game_dir);
+    load_cache(&cache_path(game_dir)?, Some(index_changed(game_dir)))
+}
+
+/// The world as read last, however old: for what changes seldom, like which
+/// texture dictionary an archetype has.
+fn last_read(game_dir: &Path) -> Option<World> {
+    register_names(game_dir);
+    load_cache(&cache_path(game_dir)?, None)
+}
+
+fn register_names(game_dir: &Path) {
     // Archetype names are hashes in the files; the index knows the names.
     if rage_formats::names::registered() == 0
         && let Some(index) = crate::index_path(game_dir).filter(|p| p.exists())
@@ -329,19 +357,14 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
     {
         rage_formats::names::register(names);
     }
-    let path = cache_path(game_dir).context("no cache directory")?;
-    // Rebuilt when the game's archives changed (as the index saw them), not
-    // each time the index merely checked them: building reads every map file
-    // of the game.
-    let index_changed = crate::index_path(game_dir)
+}
+
+/// When the game's archives last changed as the index saw them (not each
+/// time the index merely checked them: building reads every map file).
+fn index_changed(game_dir: &Path) -> Option<i64> {
+    crate::index_path(game_dir)
         .filter(|p| p.exists())
-        .and_then(|p| rage_index::Index::open(&p).ok()?.changed_at().ok().flatten());
-    if let Some(w) = load_cache(&path, index_changed) {
-        return Ok(w);
-    }
-    let world = if crate::detect::is_rdr2_dir(game_dir) { build_listed(game_dir)? } else { build(game_dir, keys)? };
-    let _ = save(&world, &path, index_changed);
-    Ok(world)
+        .and_then(|p| rage_index::Index::open(&p).ok()?.changed_at().ok().flatten())
 }
 
 /// Entities placed within `radius` of `center` (high-detail ones; interiors

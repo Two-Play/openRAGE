@@ -24,6 +24,7 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Resu
         let mut model = models::load(game_dir, keys.clone(), path)?;
         if asset.category != Category::Vehicles {
             model.add_dictionaries(older_textures(game_dir, keys.clone(), asset));
+            crate::world::add_archetype_textures(game_dir, keys.clone(), path, &mut model);
         }
         if asset.category == Category::Weapons {
             super::tint::bake_palettes(&mut model);

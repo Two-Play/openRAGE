@@ -26,7 +26,7 @@ mod tests;
 #[cfg(test)]
 use pictures::thumbs_args;
 pub(crate) use pictures::thumbs_command;
-use pictures::{load, make_pictures, rest_pose};
+use pictures::{load, make_pictures};
 
 /// The pictures that come with the program: path below `thumbs/`, WebP.
 static EMBEDDED: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/thumbs.rs"));
@@ -510,8 +510,7 @@ fn show_in_3d(ui: &AppWindow, v: &Asset, preview: Arc<ModelPreview>) {
     let (icon, tint) = crate::badges::icon(&name, ItemKind::Resource);
     let labels =
         crate::viewer::Labels { heading: name, path, icon: icon.into(), tint, rows: slint::ModelRc::default() };
-    let rest = rest_pose(&preview, v.category);
-    crate::viewer::open_posed(ui, crate::viewer::Content::Model(preview), labels, None, rest);
+    crate::viewer::open_posed(ui, crate::viewer::Content::Model(preview), labels, None, None);
     ui.set_status(slint::SharedString::new());
 }
 
