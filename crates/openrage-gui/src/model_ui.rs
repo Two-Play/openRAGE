@@ -143,7 +143,9 @@ pub(crate) fn load_model_preview(
     keys: Option<Arc<GtaVKeys>>,
     vpath: &str,
 ) -> anyhow::Result<ModelPreview> {
-    openrage_app::models::load(game_dir, keys, vpath).map(model_preview)
+    let mut model = openrage_app::models::load(game_dir, keys.clone(), vpath)?;
+    openrage_app::world::add_archetype_textures(game_dir, keys, vpath, &mut model);
+    Ok(model_preview(model))
 }
 
 /// A loaded model ready to show: default look, materials, a name for exports.

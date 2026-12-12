@@ -30,6 +30,14 @@ pub fn parse_ytyp(xml: &str) -> Vec<(u32, Fields)> {
         .collect()
 }
 
+/// The hash of the texture dictionary that a `.ytyp` (as XML) gives the
+/// archetype named `model` (any case): where the game finds its textures.
+pub fn texture_dictionary(xml: &str, model: &str) -> Option<u32> {
+    let wanted = rage_core::hash::joaat(&model.to_ascii_lowercase());
+    let (_, fields) = parse_ytyp(xml).into_iter().find(|(h, _)| *h == wanted)?;
+    value(&fields, "textureDictionary").filter(|t| !t.is_empty()).map(name_hash)
+}
+
 /// The hash of an archetype name: `hash_8A1EB560` as it is, else `joaat`.
 pub fn name_hash(name: &str) -> u32 {
     name.strip_prefix("hash_")

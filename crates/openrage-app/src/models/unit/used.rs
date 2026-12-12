@@ -67,3 +67,11 @@ fn unseen_shaders_are_left_out() {
     let d = drawable(vec![shader(0xe4df_46d5, &["givemechecker"])], vec![triangle(0)]);
     assert!(LoadedModel::from_drawables(vec![("fx".into(), d)]).used_textures().is_empty());
 }
+
+#[test]
+fn the_engine_placeholder_is_not_missing() {
+    let d = drawable(vec![shader(joaat("weapon_normal_spec_alpha"), &["sight", "givemechecker"])], vec![triangle(0)]);
+    let m = LoadedModel::from_drawables(vec![("w".into(), d)]);
+    let names: Vec<String> = m.used_textures().into_iter().map(|u| u.name).collect();
+    assert_eq!(names, ["sight"]);
+}

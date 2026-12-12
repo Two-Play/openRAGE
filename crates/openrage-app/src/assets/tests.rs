@@ -476,3 +476,16 @@ fn each_category_has_its_camera() {
     assert!(view(Category::Peds).yaw < 0.0);
     assert!(view(Category::Weapons).yaw > 1.5);
 }
+
+#[test]
+fn a_prop_takes_the_dictionary_its_archetype_names() {
+    // The yacht's light rigs are not named like their dictionary.
+    let xml = r#"<CMapTypes><archetypes>
+      <Item type="CBaseArchetypeDef"><name>hash_949F49C7</name><textureDictionary>apa_mp_apa_yacht_light</textureDictionary></Item>
+      <Item type="CBaseArchetypeDef"><name>prop_other</name><textureDictionary /></Item>
+    </archetypes></CMapTypes>"#;
+    let wanted = rage_core::hash::joaat("apa_mp_apa_yacht_light");
+    assert_eq!(props::texture_dictionary(xml, "APA_MP_APA_Y1_L1A"), Some(wanted));
+    assert_eq!(props::texture_dictionary(xml, "prop_other"), None);
+    assert_eq!(props::texture_dictionary(xml, "prop_missing"), None);
+}
