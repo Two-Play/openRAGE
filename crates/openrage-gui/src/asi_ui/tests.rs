@@ -242,6 +242,8 @@ fn box_x(win: &AsiWindow, name: &str) -> f32 {
 
 #[test]
 fn the_check_boxes_line_up_whatever_the_names() {
+    // The testing backend: without it the window would need a display.
+    crate::test_env::headless();
     let win = AsiWindow::new().unwrap();
     win.window().set_size(slint::LogicalSize::new(720.0, 560.0));
     let row = |name: &str| AsiRow { name: name.into(), size: "1.0K".into(), enabled: true };
