@@ -455,22 +455,24 @@ pub fn first_copy(game_dir: &Path, archive: &str, dest: Dest) -> Option<FirstCop
     let rel = source.strip_prefix(game_dir).ok()?.to_string_lossy().replace('\\', "/");
     let mods =
         rage_mods::mods_dir(game_dir).unwrap_or_else(|| game_dir.join(rage_mods::overlay::folder_name(game_dir)));
-    let in_mods = vfs::find_case_insensitive(&mods, &rel).is_some_and(|p| p.is_file());
-    let partial = match dest {
-        // RDR2's lml/replace takes single files, never a whole archive.
-        Dest::Overlay if in_mods || rage_mods::overlay::is_rdr2(game_dir) => return None,
-        Dest::Overlay => partial_copy(&mods.join(&rel)),
-        Dest::Game { keep_original: true } if !in_mods => {
-            let kept = originals_dir(&mods).join(&rel);
-            if kept.is_file() {
-                return None;
-            }
-            partial_original(&kept)
-        }
-        Dest::Game { .. } => return None,
-    };
+    let partial = copy_target(game_dir, &mods, &rel, dest)?;
     let size = source.metadata().ok()?.len();
     Some(FirstCopy { rel, size, partial, to_overlay: dest == Dest::Overlay })
+}
+
+/// The file the first change to `rel` writes while it copies, if it copies.
+fn copy_target(game_dir: &Path, mods: &Path, rel: &str, dest: Dest) -> Option<PathBuf> {
+    let in_mods = vfs::find_case_insensitive(mods, rel).is_some_and(|p| p.is_file());
+    match dest {
+        // RDR2's lml/replace takes single files, never a whole archive.
+        Dest::Overlay if in_mods || rage_mods::overlay::is_rdr2(game_dir) => None,
+        Dest::Overlay => Some(partial_copy(&mods.join(rel))),
+        Dest::Game { keep_original: true } if !in_mods => {
+            let kept = originals_dir(mods).join(rel);
+            (!kept.is_file()).then(|| partial_original(&kept))
+        }
+        Dest::Game { .. } => None,
+    }
 }
 
 fn originals_dir(mods: &Path) -> PathBuf {
