@@ -64,6 +64,8 @@ fn run_line(y: &mut Ypt, line: &str) -> std::result::Result<String, EditError> {
     match w.as_slice() {
         ["set", k, rule, spec] => run_set(y, k, rule, spec),
         ["rename" | "asset", ..] => run_name(y, &w, line),
+        ["clone", ..] => run_copy(y, &w, line),
+        ["remove" | "shader" | "technique" | "texture", ..] => run_look(y, &w, line),
         _ => unknown(line),
     }
 }
@@ -86,6 +88,57 @@ fn run_name(y: &mut Ypt, w: &[&str], line: &str) -> std::result::Result<String, 
             Ok(format!("{s} strings, {h} hashes"))
         }
         ["asset", new] => y.rename_asset(new).map(|_| "asset renamed".into()),
+        _ => unknown(line),
+    }
+}
+
+fn run_copy(y: &mut Ypt, w: &[&str], line: &str) -> std::result::Result<String, EditError> {
+    match w {
+        ["clone", k @ ("emitter" | "particle"), src, new] => {
+            y.clone_rule(kind(k)?, src, new)?;
+            Ok("cloned".into())
+        }
+        // clone effect SRC NEW [EVENT:EMITTER:PARTICLE ...]  (EMITTER or PARTICLE may be `-` to keep it)
+        ["clone", "effect", src, new, repoint @ ..] => {
+            let repoint = repoint.iter().map(|item| parse_repoint(item)).collect::<std::result::Result<Vec<_>, _>>()?;
+            y.clone_effect(src, new, &repoint)?;
+            Ok("effect cloned".into())
+        }
+        _ => unknown(line),
+    }
+}
+
+/// `EVENT:EMITTER:PARTICLE`, a `-` keeping the rule the event has.
+fn parse_repoint(item: &str) -> std::result::Result<(usize, Option<String>, Option<String>), EditError> {
+    let parts: Vec<&str> = item.split(':').collect();
+    let [event, emitter, particle] = parts.as_slice() else {
+        return Err(EditError(format!("'{item}': expected EVENT:EMITTER:PARTICLE")));
+    };
+    let event = event.parse().map_err(|_| EditError(format!("bad event index in '{item}'")))?;
+    let name = |s: &str| (s != "-").then(|| s.to_owned());
+    Ok((event, name(emitter), name(particle)))
+}
+
+fn run_look(y: &mut Ypt, w: &[&str], line: &str) -> std::result::Result<String, EditError> {
+    match w {
+        ["remove", rule, class] => {
+            let off = y.find(Kind::Particles, rule)?;
+            y.remove_behaviour(off, class).map(|n| format!("{n} behaviours removed"))
+        }
+        ["shader", rule, name, values] => {
+            let off = y.find(Kind::Particles, rule)?;
+            let v: std::result::Result<Vec<f32>, _> = values.split(',').map(str::parse::<f32>).collect();
+            y.set_shader_var(off, name, &v.map_err(|_| EditError(format!("bad values '{values}'")))?)
+                .map(|_| "set".into())
+        }
+        ["technique", rule, name] => {
+            let off = y.find(Kind::Particles, rule)?;
+            y.set_technique(off, name);
+            Ok("set".into())
+        }
+        ["texture", name] => {
+            y.register_texture(name).map(|new| if new { "registered" } else { "already known" }.into())
+        }
         _ => unknown(line),
     }
 }

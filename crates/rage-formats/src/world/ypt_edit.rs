@@ -10,15 +10,17 @@
 //! (one owner per object, adjacent blocks stay adjacent, same alignment modulo 16): the game relocates every owned
 //! object once, so anything else crashes it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
 use crate::world::ypt_model::{self, Key, KeyframeList};
 
+mod copy;
 mod graph;
 mod keys;
+mod rules;
 #[cfg(test)]
 mod tests;
 
@@ -86,7 +88,16 @@ impl Kind {
 pub struct Ypt {
     pub v: Vec<u8>,
     pub p: Vec<u8>,
+    /// Length of the physical segment when the file was read: the last original block ends there.
+    p0: usize,
     ptrs: BTreeMap<usize, usize>,
+    inc: HashMap<usize, Vec<usize>>,
+    vt: Vec<usize>,
+    pt: Vec<usize>,
+    out: HashMap<usize, Vec<(usize, usize)>>,
+    blocks: Option<(Vec<usize>, Vec<usize>)>,
+    /// `(start, end)` of the blocks copied by the last [`Ypt::clone_blocks`], in the new addresses.
+    pub last_spans: Vec<(usize, usize)>,
 }
 
 /// Sets the page counts in the pages info the root's second pointer leads to (if there is one): one system
@@ -110,7 +121,18 @@ impl Ypt {
         if res.version != 81 {
             return err("not a Red Dead Redemption 2 resource (version 81)");
         }
-        let mut y = Ypt { v: res.system.clone(), p: res.graphics.clone(), ptrs: BTreeMap::new() };
+        let mut y = Ypt {
+            v: res.system.clone(),
+            p: res.graphics.clone(),
+            p0: res.graphics.len(),
+            ptrs: BTreeMap::new(),
+            inc: HashMap::new(),
+            vt: Vec::new(),
+            pt: Vec::new(),
+            out: HashMap::new(),
+            blocks: None,
+            last_spans: Vec::new(),
+        };
         y.refresh();
         Ok(y)
     }
@@ -212,6 +234,18 @@ impl Ypt {
             .ok_or_else(|| EditError(format!("{kind:?}: '{name}' not found")))
     }
 
+    /// The addresses of the root, the dictionaries and the rules they hold: objects a copy shares.
+    fn shared(&self) -> HashSet<usize> {
+        let mut s = HashSet::from([0usize]);
+        for kind in [Kind::Effects, Kind::Emitters, Kind::Particles] {
+            if let Ok(d) = self.root_dict(kind) {
+                s.insert(d);
+                s.extend(self.dict_at(d).1);
+            }
+        }
+        s
+    }
+
     fn write_dict(&mut self, d: usize, pairs: &[(u32, usize)], in_place: bool) -> Result<()> {
         let (_, _, (hp, vp, hn, hc, vn, vc)) = self.dict_at(d);
         let n = pairs.len();
@@ -249,6 +283,24 @@ impl Ypt {
         self.put_u16s(d + 0x38, n as u16, vcap as u16);
         self.refresh();
         Ok(())
+    }
+
+    /// Registers `name -> off` in a dictionary: same hash replaces, free capacity appends in place, otherwise the
+    /// arrays are reallocated at the end (n+1). Hashes stay sorted.
+    pub fn register(&mut self, kind: Kind, name: &str, off: usize) -> Result<()> {
+        let d = self.root_dict(kind)?;
+        let h = joaat(name);
+        let (hs, vs, (_, _, hn, hc, vn, vc)) = self.dict_at(d);
+        let mut pairs: Vec<(u32, usize)> = hs.iter().copied().zip(vs.iter().copied()).collect();
+        let in_place = if let Some(p) = pairs.iter_mut().find(|(x, _)| *x == h) {
+            p.1 = off;
+            true
+        } else {
+            pairs.push((h, off));
+            hn < hc && vn < vc
+        };
+        pairs.sort_unstable();
+        self.write_dict(d, &pairs, in_place)
     }
 
     /// Sorts the three root dictionaries by hash (after a rename changed hashes).
