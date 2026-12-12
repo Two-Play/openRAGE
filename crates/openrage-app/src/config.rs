@@ -57,7 +57,7 @@ pub struct Config {
     /// `(id, "perm+perm")` (see `crate::plugins`).
     pub plugins: Vec<(String, String)>,
     /// Games whose changes are written into the game folder itself instead of
-    /// the overlay folder (GTA IV only; see `crate::install::WriteTarget`).
+    /// the overlay folder (see `crate::install::WriteTarget`).
     pub write_in_game: Vec<PathBuf>,
     /// Whether a game file is copied once before it is changed in place (default: yes). The copy
     /// can be as large as the archive; without it only the journal's undo restores the file.

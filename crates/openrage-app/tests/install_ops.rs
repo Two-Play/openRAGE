@@ -7,8 +7,8 @@ use std::path::Path;
 
 use common::Scratch;
 use openrage_app::install::{
-    Op, WriteTarget, apply, apply_at, create_archive, differs_from_original, originals, put_loose, remove_loose,
-    restore_original, set_write_target, split, undo_last, write_target,
+    Dest, Op, WriteTarget, apply, apply_at, can_write_in_game, create_archive, differs_from_original, first_copy,
+    originals, put_loose, remove_loose, restore_original, set_write_target, split, undo_last, write_target,
 };
 use openrage_app::journal::{Journal, Kind};
 use rage_rpf::ArchiveWriter;
@@ -177,13 +177,36 @@ fn a_new_archive_is_empty_recorded_and_refused_when_it_exists() {
 }
 
 #[test]
-fn writing_into_the_game_is_only_offered_for_gta_iv() {
+fn writing_into_the_game_is_offered_except_for_gta_vi() {
     let game = fake_game("target");
-    assert_eq!(write_target(game.path()), WriteTarget::Overlay);
+    assert_eq!(write_target(game.path()), WriteTarget::Overlay, "the mods folder unless chosen");
+    assert!(can_write_in_game(game.path()));
+    let gta6 = Scratch::new("target-gta6");
+    gta6.write("game_scarlett_master.exe", b"");
+    assert!(!can_write_in_game(gta6.path()));
     assert_eq!(
-        error_of(set_write_target(game.path(), WriteTarget::Game)),
-        "writing into the game folder is only offered for GTA IV"
+        error_of(set_write_target(gta6.path(), WriteTarget::Game)),
+        "GTA VI archives are read-only: changes cannot be written into its game folder"
     );
+}
+
+#[test]
+fn the_first_change_to_a_game_archive_copies_it_once() {
+    let game = fake_game("first-copy");
+    let size = std::fs::metadata(game.join("update/Update.rpf")).unwrap().len();
+    let copy = first_copy(game.path(), "update/update.rpf", Dest::Overlay).expect("a copy into the mods folder");
+    assert_eq!((copy.rel.as_str(), copy.size, copy.to_overlay), ("update/Update.rpf", size, true));
+    assert_eq!(copy.partial, game.join("mods/update/Update.rpf.openrage-tmp"));
+    let kept = first_copy(game.path(), "update/Update.rpf", Dest::Game { keep_original: true }).expect("the original");
+    assert!(!kept.to_overlay);
+    assert_eq!(kept.partial, game.join("mods/.openrage/originals/update/Update.openrage-tmp"));
+    assert_eq!(first_copy(game.path(), "update/Update.rpf", Dest::Game { keep_original: false }), None);
+    assert_eq!(first_copy(game.path(), "update/other.rpf", Dest::Overlay), None, "no such archive");
+
+    apply(game.path(), None, "update/Update.rpf", &[("data/b.txt".into(), Op::Set(b"b".to_vec()))], "b").unwrap();
+    assert!(game.join("mods/update/Update.rpf").is_file());
+    assert!(!copy.partial.exists(), "the partial copy was renamed when complete");
+    assert_eq!(first_copy(game.path(), "update/Update.rpf", Dest::Overlay), None, "copied already");
 }
 
 #[test]

@@ -107,7 +107,7 @@ fn ensure_in_mods(game_dir: &Path, mods: &Path, archive: &str, journal: &Journal
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = dest.with_extension("rpf.openrage-tmp");
+    let tmp = partial_copy(&dest);
     // `fs::copy` uses copy_file_range on Linux, which reflinks on btrfs/XFS.
     fs::copy(&source, &tmp).with_context(|| format!("copying {} into the mods folder", source.display()))?;
     fs::rename(&tmp, &dest)?;
@@ -385,9 +385,14 @@ pub fn keeps_originals() -> bool {
 pub enum WriteTarget {
     /// The overlay folder (`mods`, GTA IV: `update`); the game folder stays untouched.
     Overlay,
-    /// The game's own files (GTA IV only, when chosen). The original of every
-    /// changed file is kept first in `<overlay>/.openrage/originals/<same path>`.
+    /// The game's own files, when chosen. The original of every changed file is kept first in
+    /// `<overlay>/.openrage/originals/<same path>` (unless `keep_originals` is off).
     Game,
+}
+
+/// Whether a game's own files may be changed in place: not for GTA VI, whose archives are read-only.
+pub fn can_write_in_game(game_dir: &Path) -> bool {
+    !crate::detect::is_gta6_dir(game_dir)
 }
 
 fn same_game(a: &Path, b: &Path) -> bool {
@@ -398,10 +403,9 @@ fn same_game(a: &Path, b: &Path) -> bool {
     norm(a) == norm(b)
 }
 
-/// The write target chosen for a game (`settings.conf`: `write_in_game=`).
-/// Always [`WriteTarget::Overlay`] except for GTA IV.
+/// The write target chosen for a game (`settings.conf`: `write_in_game=`); the overlay folder unless chosen.
 pub fn write_target(game_dir: &Path) -> WriteTarget {
-    if !crate::gta4::is_gta4_dir(game_dir) {
+    if !can_write_in_game(game_dir) {
         return WriteTarget::Overlay;
     }
     let cfg = crate::config::Config::load();
@@ -410,8 +414,8 @@ pub fn write_target(game_dir: &Path) -> WriteTarget {
 
 /// Chooses the write target for a game and saves it.
 pub fn set_write_target(game_dir: &Path, target: WriteTarget) -> Result<()> {
-    if target == WriteTarget::Game && !crate::gta4::is_gta4_dir(game_dir) {
-        bail!("writing into the game folder is only offered for GTA IV");
+    if target == WriteTarget::Game && !can_write_in_game(game_dir) {
+        bail!("GTA VI archives are read-only: changes cannot be written into its game folder");
     }
     let mut cfg = crate::config::Config::load();
     cfg.write_in_game.retain(|g| !same_game(g, game_dir));
@@ -419,6 +423,56 @@ pub fn set_write_target(game_dir: &Path, target: WriteTarget) -> Result<()> {
         cfg.write_in_game.push(game_dir.to_owned());
     }
     cfg.save()
+}
+
+/// The file a copy into the overlay folder is written to until it is complete.
+fn partial_copy(dest: &Path) -> PathBuf {
+    dest.with_extension("rpf.openrage-tmp")
+}
+
+/// The file a kept original is written to until it is complete.
+fn partial_original(dest: &Path) -> PathBuf {
+    dest.with_extension("openrage-tmp")
+}
+
+/// A whole game file copied before its first change: into the overlay folder, or as the kept original before it
+/// is changed in place. Copying a large archive takes a while; the window says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirstCopy {
+    /// The file's path relative to the game folder (`update/update.rpf`).
+    pub rel: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// The file being written while it copies: how large it is tells how far the copy is.
+    pub partial: PathBuf,
+    /// Into the overlay folder (true), or the original kept before the game's file is changed (false).
+    pub to_overlay: bool,
+}
+
+/// The copy the first change to `archive` (relative to the game folder) at `dest` makes, if it makes one.
+pub fn first_copy(game_dir: &Path, archive: &str, dest: Dest) -> Option<FirstCopy> {
+    let source = vfs::find_case_insensitive(game_dir, archive).filter(|p| p.is_file())?;
+    let rel = source.strip_prefix(game_dir).ok()?.to_string_lossy().replace('\\', "/");
+    let mods =
+        rage_mods::mods_dir(game_dir).unwrap_or_else(|| game_dir.join(rage_mods::overlay::folder_name(game_dir)));
+    let partial = copy_target(game_dir, &mods, &rel, dest)?;
+    let size = source.metadata().ok()?.len();
+    Some(FirstCopy { rel, size, partial, to_overlay: dest == Dest::Overlay })
+}
+
+/// The file the first change to `rel` writes while it copies, if it copies.
+fn copy_target(game_dir: &Path, mods: &Path, rel: &str, dest: Dest) -> Option<PathBuf> {
+    let in_mods = vfs::find_case_insensitive(mods, rel).is_some_and(|p| p.is_file());
+    match dest {
+        // RDR2's lml/replace takes single files, never a whole archive.
+        Dest::Overlay if in_mods || rage_mods::overlay::is_rdr2(game_dir) => None,
+        Dest::Overlay => Some(partial_copy(&mods.join(rel))),
+        Dest::Game { keep_original: true } if !in_mods => {
+            let kept = originals_dir(mods).join(rel);
+            (!kept.is_file()).then(|| partial_original(&kept))
+        }
+        Dest::Game { .. } => None,
+    }
 }
 
 fn originals_dir(mods: &Path) -> PathBuf {
@@ -455,7 +509,7 @@ fn keep_original(mods: &Path, path: &Path, rel: &str) -> Result<()> {
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = dest.with_extension("openrage-tmp");
+    let tmp = partial_original(&dest);
     fs::copy(path, &tmp).with_context(|| format!("keeping the original of {rel}"))?;
     fs::rename(&tmp, &dest)?;
     Ok(())

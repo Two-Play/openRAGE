@@ -555,7 +555,7 @@ export component UnlockDialog {
         height: root.height;
         title: @tr("Unlock editing?");
         panel-width: 540px;
-        panel-height: root.can-choose ? 395px : 360px;
+        panel-height: root.can-choose ? (root.in-game ? 450px : 395px) : 360px;
         close => { root.cancel(); }
         Text {
             wrap: word-wrap;
@@ -611,6 +611,11 @@ export component UnlockDialog {
                 text: @tr("Write directly into the game files (instead of the {} folder)", root.folder);
                 checked: root.in-game;
                 toggled => { root.choose(self.checked); }
+            }
+            if root.can-choose && root.in-game: Text {
+                wrap: word-wrap;
+                color: Theme.warning;
+                text: @tr("Game updates and file checks in the launcher can undo these changes or break the game. Never play online with changed game files.");
             }
         }
         Rectangle {

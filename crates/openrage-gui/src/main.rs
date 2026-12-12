@@ -16,6 +16,7 @@ mod batch_ui;
 mod browser;
 mod callbacks;
 mod container_window;
+mod copy_notice;
 mod debug;
 mod disk_edit;
 mod dlc_pack_ui;

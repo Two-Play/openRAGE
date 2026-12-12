@@ -112,6 +112,9 @@ pub(crate) fn save_settings(ui: &AppWindow) {
 pub(crate) fn set_busy(ui: &AppWindow, busy: bool, status: String) {
     with_app(|a| a.busy = busy);
     ui.set_busy(busy);
+    if !busy {
+        copy_notice::hide(ui);
+    }
     ui.set_cancellable(false);
     ui.set_status(status.into());
 }

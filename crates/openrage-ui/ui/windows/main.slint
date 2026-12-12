@@ -958,6 +958,14 @@ export component AppWindow inherits Window {
     in property <bool> can-write-in-game;
     callback write-target-changed(bool);
     in-out property <bool> unlock-visible;
+    // A game file is copied before its first change (see copy_notice.rs): into the overlay folder
+    // (`copy-to-overlay`), or as the original kept before the game's file is changed in place.
+    in property <bool> copy-visible;
+    in property <string> copy-name;
+    in property <int> copy-more;
+    in property <string> copy-size;
+    in property <bool> copy-to-overlay: true;
+    in property <float> copy-progress;
     // The current archive or folder comes from the mods folder.
     in property <bool> in-mods;
     in property <bool> entry-selected;
@@ -2171,7 +2179,7 @@ export component AppWindow inherits Window {
                     }
                     VSeparator { }
                     AccentButton {
-                        text: root.edit-mode ? @tr("Editing") : @tr("Read-only");
+                        text: !root.edit-mode ? @tr("Read-only") : root.write-in-game ? @tr("Editing game files") : @tr("Editing");
                         icon: root.edit-mode ? @image-url("../icons/unlock.svg") : @image-url("../icons/lock.svg");
                         checkable: true;
                         checked: root.edit-mode;
@@ -4291,6 +4299,46 @@ export component AppWindow inherits Window {
                         text: root.about-text;
                     }
                 }
+            }
+        }
+    }
+
+    // A game file being copied before its first change.
+    if root.copy-visible: Dialog {
+        title: root.copy-to-overlay ? @tr("Copying {} to the {} folder…", root.copy-name, root.overlay-folder) : @tr("Keeping a copy of {}…", root.copy-name);
+        closable: false;
+        panel-width: 500px;
+        panel-height: 220px;
+        width: root.width;
+        height: root.height;
+        HorizontalLayout {
+            spacing: Theme.space-l;
+            Spinner {
+                width: 40px;
+                height: 40px;
+                progress: root.copy-progress;
+                indeterminate: root.copy-progress <= 0;
+            }
+            VerticalLayout {
+                spacing: Theme.space-xs;
+                Text {
+                    wrap: word-wrap;
+                    color: Theme.text;
+                    text: root.copy-to-overlay
+                        ? @tr("The first change to a game archive copies it into the {} folder, so the game's own files stay untouched. Afterwards the change itself is made.", root.overlay-folder)
+                        : @tr("Before the game's file is changed in place, a copy of the original is kept so it can be restored from History. Afterwards the change itself is made.");
+                }
+                Text {
+                    color: Theme.text-muted;
+                    text: root.copy-more > 0
+                        ? @tr("{} and {} more archive(s), {} in all", root.copy-name, root.copy-more, root.copy-size)
+                        : root.copy-name + " · " + root.copy-size;
+                }
+                if root.copy-progress > 0: Text {
+                    color: Theme.text-muted;
+                    text: @tr("{}% copied", round(root.copy-progress * 100));
+                }
+                Rectangle { vertical-stretch: 1; }
             }
         }
     }
