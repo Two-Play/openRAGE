@@ -8,6 +8,11 @@ use rage_formats::ytd::TextureDictionary;
 
 use super::{ADDED_PREFIX, LoadedModel};
 
+/// The game's built-in test pattern: shaders bind it where a model has no
+/// map of its own (normal and specular maps of some weapons). No dictionary
+/// holds it, so it is not a missing texture.
+pub(super) const ENGINE_PLACEHOLDER: &str = "givemechecker";
+
 /// Where [`LoadedModel::find_texture`] found a texture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Found {
@@ -94,7 +99,7 @@ impl LoadedModel {
         let mut out: Vec<UsedTexture> = Vec::new();
         for (k, (_, d)) in self.drawables.iter().enumerate() {
             let names = d.shaders.iter().filter(|s| !s.is_unseen()).flat_map(|s| s.textures.iter());
-            for name in names {
+            for name in names.filter(|n| !n.eq_ignore_ascii_case(ENGINE_PLACEHOLDER)) {
                 if out.iter().any(|u| u.name.eq_ignore_ascii_case(name)) {
                     continue;
                 }

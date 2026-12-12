@@ -17,6 +17,7 @@ use rage_rpf::vfs::Node;
 
 mod bones;
 mod collision;
+mod detail;
 mod kept;
 mod lean;
 mod livery;
@@ -1012,6 +1013,7 @@ fn load_gta5(
         livery::add_inherited_textures(game_dir, keys.clone(), &stem, &mut external);
         livery::put_first_livery(&mut drawables, &mut external);
     }
+    detail::add(game_dir, keys.clone(), &drawables, &mut external);
     // Peds keep their skeleton in a fragment next to the drawable dictionary.
     let skeleton = drawables.iter().find_map(|(_, d)| d.skeleton.clone()).or_else(|| {
         let tid = rpf.find_child(dir, &format!("{stem}.yft"))?;

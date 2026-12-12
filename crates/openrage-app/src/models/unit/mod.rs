@@ -1,4 +1,5 @@
 mod bind;
+mod detail;
 mod fragments;
 mod glb;
 mod layout;
