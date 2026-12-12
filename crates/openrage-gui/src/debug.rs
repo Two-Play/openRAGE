@@ -4,7 +4,11 @@
 use crate::*;
 
 #[cfg(debug_assertions)]
+mod assets;
+#[cfg(debug_assertions)]
 mod maps;
+#[cfg(debug_assertions)]
+use assets::debug_assets;
 #[cfg(debug_assertions)]
 use maps::{debug_map, debug_scene};
 
@@ -34,15 +38,7 @@ pub(crate) fn debug_snapshot(ui: &AppWindow) {
         let Some(ui) = weak.upgrade() else { return };
         debug_viewer(&ui);
         debug_set_state(&ui);
-        if let Some(card) = std::env::var("OPENRAGE_ASSET").ok().and_then(|s| s.parse().ok()) {
-            ui.invoke_asset_card_chosen(card);
-        }
-        // `OPENRAGE_ASSET_3D` (with `OPENRAGE_ASSET`): opens that asset in the 3D view and captures it.
-        if std::env::var("OPENRAGE_ASSET_3D").is_ok() {
-            ui.invoke_asset_open_3d();
-            slint::Timer::single_shot(Duration::from_secs(20), move || {
-                save_snapshot_and_quit(viewer::newest().map(|v| v.window().take_snapshot()), &path);
-            });
+        if debug_assets(&ui, &path) {
             return;
         }
         debug_open_dialogs(&ui);
@@ -191,8 +187,8 @@ fn debug_wait_then_snapshot(ui: &AppWindow, path: String) {
     let started = Instant::now();
     let (weak, timer) = (ui.as_weak(), std::rc::Rc::clone(&waiting));
     waiting.start(slint::TimerMode::Repeated, Duration::from_millis(250), move || {
-        let loading =
-            std::env::var("OPENRAGE_NO_WAIT").is_err() && weak.upgrade().is_some_and(|ui| ui.get_preview_loading());
+        let loading = std::env::var("OPENRAGE_NO_WAIT").is_err()
+            && weak.upgrade().is_some_and(|ui| ui.get_preview_loading() || ui.get_asset_pictures_running());
         if (with_app(|a| a.suggest_pending || a.busy) || loading) && started.elapsed() < Duration::from_secs(60) {
             return;
         }

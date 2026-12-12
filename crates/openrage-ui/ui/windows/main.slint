@@ -4,7 +4,7 @@
 import { ComboBox, ScrollView, ListView, Palette, TextEdit } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
-import { AssetCard, AssetChip, AssetStat, AssetField, AssetExplorer } from "assets.slint";
+import { AssetCard, AssetChip, AssetStat, AssetField, AssetFile, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
 import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
@@ -1172,6 +1172,15 @@ export component AppWindow inherits Window {
     callback asset-copy(string);
     callback asset-make-pictures();
     callback asset-stop-pictures();
+    callback asset-card-opened(int);
+    in property <bool> asset-detail-modded;
+    in property <int> asset-detail-picture-state;
+    in property <[AssetFile]> asset-detail-files;
+    callback asset-show-path(string);
+    callback asset-picture-original(bool);
+    in property <int> asset-changed-pictures;
+    callback asset-render-again();
+    callback asset-render-changed();
     callback uninstall-group();
     callback prompt-accepted(string);
     callback texture-replace();
@@ -3695,6 +3704,15 @@ export component AppWindow inherits Window {
                 copy-text(t) => { root.asset-copy(t); }
                 make-pictures => { root.asset-make-pictures(); }
                 stop-pictures => { root.asset-stop-pictures(); }
+                card-opened(i) => { root.asset-card-opened(i); }
+                detail-modded: root.asset-detail-modded;
+                detail-picture-state: root.asset-detail-picture-state;
+                detail-files: root.asset-detail-files;
+                show-path(p) => { root.asset-show-path(p); }
+                picture-original(on) => { root.asset-picture-original(on); }
+                changed-pictures: root.asset-changed-pictures;
+                render-again => { root.asset-render-again(); }
+                render-changed => { root.asset-render-changed(); }
             }
         }
     }

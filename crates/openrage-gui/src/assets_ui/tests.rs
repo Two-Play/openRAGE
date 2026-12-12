@@ -43,7 +43,7 @@ fn the_detail_rows_name_hash_then_the_assets_own() {
 #[test]
 fn the_card_model_shows_the_filtered_assets() {
     let list = Arc::new(vec![asset("a", "Alpha", "suv"), asset("b", "Beta", "boat")]);
-    let model = CardModel::new(list, Rc::new(vec![1]));
+    let model = CardModel::new(list, Rc::new(vec![1]), None);
     assert_eq!(model.row_count(), 1);
     let card = model.row_data(0).unwrap();
     assert_eq!(card.name, "b");
@@ -107,6 +107,32 @@ fn dlcs_are_counted_base_game_first() {
     // A prop without an archetype: the pack of its model.
     list[3].model_path = Some("update/x64/dlcpacks/mpbiker/dlc.rpf/x64/levels/gta5/props/p.rpf/p.ydr".into());
     assert_eq!(dlc_counts(&list), vec![(None, 1), (Some("mpBeach".to_owned()), 1), (Some("mpbiker".to_owned()), 2)]);
+}
+
+#[test]
+fn assets_a_mod_changes_are_marked_and_rendered_again() {
+    use openrage_app::assets::modded::Mods;
+    use rage_mods::{Change, ChangeKind};
+    let pack = "update/x64/dlcpacks/zz_openrage_test/dlc.rpf/x64/vehicles.rpf";
+    let mut changed = asset("zz_openrage_test_car", "", "suv");
+    changed.model_path = Some(format!("{pack}/zz_openrage_test_car.yft"));
+    let mut same = asset("zz_openrage_test_other", "", "suv");
+    same.model_path = Some(format!("{pack}/zz_openrage_test_other.yft"));
+    let change = Change {
+        vpath: format!("{pack}/zz_openrage_test_car_hi.yft"),
+        kind: ChangeKind::Modified,
+        is_dir: false,
+        size: 1,
+    };
+    let mods = Arc::new(Mods::from_changes(&[change], |_| None));
+    let list = Arc::new(vec![changed, same]);
+    let model = CardModel::new(list.clone(), Rc::new(vec![0, 1]), Some(mods.clone()));
+    assert!(model.row_data(0).unwrap().modded);
+    assert!(!model.row_data(1).unwrap().modded);
+    // No picture with the mod yet: it is to be rendered again; without mods nothing is.
+    let names: Vec<String> = stale(&list, &[0, 1], Some(&mods)).into_iter().map(|a| a.name).collect();
+    assert_eq!(names, ["zz_openrage_test_car"]);
+    assert!(stale(&list, &[0, 1], None).is_empty());
 }
 
 /// The navigation bar's asset areas on screen, by label.

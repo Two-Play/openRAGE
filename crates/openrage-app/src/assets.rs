@@ -8,6 +8,7 @@ use std::sync::Arc;
 use rage_crypto::GtaVKeys;
 
 pub mod dress;
+pub mod modded;
 pub mod paint;
 pub mod peds;
 pub mod props;

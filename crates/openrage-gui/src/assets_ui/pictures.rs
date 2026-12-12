@@ -7,8 +7,17 @@ use super::*;
 /// the cache folder (after a game update brought new ones; the props).
 pub(super) fn make_pictures(ui: &AppWindow) {
     let Some(root) = thumbs::cache_root() else { return };
-    let (Some(dir), keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone())) else { return };
     let todo = with_shelf(|s| missing(&s.list, &s.shown));
+    start_pictures(ui, todo, root);
+}
+
+/// Renders the pictures of `todo` into `root` in the background, showing
+/// the progress; the cards follow when it is done.
+pub(super) fn start_pictures(ui: &AppWindow, todo: Vec<Asset>, root: PathBuf) {
+    let (Some(dir), keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone())) else { return };
+    if todo.is_empty() || ui.get_asset_pictures_running() {
+        return;
+    }
     let stop = Arc::new(AtomicBool::new(false));
     with_state(|s| s.stop_pictures = stop.clone());
     ui.set_asset_pictures_running(true);
@@ -22,7 +31,7 @@ pub(super) fn make_pictures(ui: &AppWindow) {
         make_all(&dir, keys, &todo, &root, &stop, progress);
         let _ = w.upgrade_in_event_loop(|ui| {
             ui.set_asset_pictures_running(false);
-            apply_filter(&ui);
+            refresh_cards(&ui);
         });
     });
 }

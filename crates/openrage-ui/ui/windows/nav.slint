@@ -25,6 +25,8 @@ component NavItem inherits Rectangle {
     property <bool> labelled: !root.collapsed && root.width >= 100px;
     // Shown greyed with this note, e.g. "not yet available".
     in property <string> note;
+    // Opens a window of its own: a small mark at the right edge says so.
+    in property <bool> opens-window;
     callback clicked();
     height: 34px;
     border-radius: Theme.radius-m;
@@ -63,6 +65,17 @@ component NavItem inherits Rectangle {
             overflow: elide;
             font-weight: root.active ? 600 : 400;
             color: !root.enabled ? Theme.text-faint : root.active ? Theme.text : Theme.text-muted;
+            horizontal-stretch: 1;
+        }
+        if root.opens-window && !root.collapsed: Image {
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            source: @image-url("../icons/external.svg");
+            colorize: Theme.text-faint;
+            image-rendering: smooth;
+            accessible-role: AccessibleRole.image;
+            accessible-label: @tr("Opens a window");
         }
     }
     ta := TouchArea {
@@ -188,6 +201,7 @@ export component SideNav inherits Rectangle {
             icon: @image-url("../icons/map.svg");
             label: @tr("World map");
             collapsed: root.collapsed;
+            opens-window: true;
             enabled: root.has-world-map;
             clicked => { root.open-world-map(); }
         }
@@ -195,18 +209,21 @@ export component SideNav inherits Rectangle {
             icon: @image-url("../icons/history.svg");
             label: @tr("History");
             collapsed: root.collapsed;
+            opens-window: true;
             clicked => { root.show-history(); }
         }
         NavItem {
             icon: @image-url("../icons/star.svg");
             label: @tr("Favourites");
             collapsed: root.collapsed;
+            opens-window: true;
             clicked => { root.show-favourites(); }
         }
         NavItem {
             icon: @image-url("../icons/wrench.svg");
             label: @tr("Plugins");
             collapsed: root.collapsed;
+            opens-window: true;
             clicked => { root.show-plugins(); }
         }
         Rectangle { vertical-stretch: 1; }
