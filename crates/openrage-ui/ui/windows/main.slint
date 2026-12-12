@@ -1135,8 +1135,9 @@ export component AppWindow inherits Window {
     in-out property <bool> nav-collapsed;
     callback section-chosen(int);
     callback nav-collapse-toggled(bool);
-    // Asset explorer (GTA V vehicles so far)
+    // Asset explorer: whether the open game has catalogues, and the games that do ("GTA V")
     in property <bool> assets-available;
+    in property <string> asset-games;
     in property <[AssetCard]> asset-cards;
     in property <int> asset-total;
     in property <[AssetChip]> asset-chips;
@@ -3662,7 +3663,7 @@ export component AppWindow inherits Window {
                     : root.asset-state == 2 ? (root.section == Sections.weapons ? @tr("No weapon matches.")
                         : root.section == Sections.peds ? @tr("No ped matches.")
                         : root.section == Sections.props ? @tr("No prop matches.") : @tr("No vehicle matches."))
-                    : root.asset-state == 3 ? @tr("So far the asset explorer knows the assets of GTA V.") : "";
+                    : root.asset-state == 3 ? @tr("The asset explorer supports only these games so far: {}. Open one of them to browse its assets.", root.asset-games) : "";
                 busy: root.asset-state == 1;
                 selected: root.asset-selected;
                 detail-name: root.asset-detail-name;

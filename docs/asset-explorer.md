@@ -1,6 +1,6 @@
 # Seitennavigation und Asset Explorer: Entwurf
 
-Status: Schritte 1–6 gebaut für GTA V (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht).
+Status: Schritte 1–6 gebaut für GTA V (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
 
 ## 1. Layout
 
@@ -69,6 +69,18 @@ bei jedem Start alle Archive gelesen werden.
 
 Die Daten liest `openrage_app::assets::catalogue(Kategorie, …)` als gemeinsames
 `Asset`; jeder Bereich behält beim Umschalten Liste, Chip und Suche.
+
+### Spiele ohne Katalog
+
+Welche Spiele einen Katalog haben, steht an einer Stelle:
+`openrage_app::assets::supports(Spielordner)` prüft den Ordner,
+`assets::SUPPORTED_GAMES` nennt die Spiele für die Oberfläche (bisher nur GTA V).
+Für alle anderen Spiele (RDR2, GTA IV, GTA VI) blendet die Seitennavigation die
+Gruppe *Assets* ganz aus, statt sie ausgegraut zu zeigen. Ist beim Öffnen eines
+solchen Spiels gerade ein Asset-Bereich offen, wechselt die Seite in den File
+Explorer. Wird ein Asset-Bereich trotzdem aufgerufen (etwa über
+`OPENRAGE_SECTION` im Debug-Build), zeigt die Seite einen Hinweis mit den
+unterstützten Spielen.
 
 ## 3. Vorschaubilder
 
