@@ -21,12 +21,13 @@ use crate::*;
 
 mod cards;
 mod modded;
+mod paths;
 mod pictures;
 #[cfg(test)]
 mod tests;
 
 use cards::{CardModel, cached_names, embedded, picture};
-use modded::{ModState, check_mods, current_mods, mod_time, modded_file, picture_current, refresh_cards, stale};
+use modded::{ModState, check_mods, current_mods, mod_time, modded_file, picture_state, refresh_cards, stale};
 
 #[cfg(test)]
 use pictures::thumbs_args;
@@ -149,6 +150,9 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     ui.on_asset_render_again(move || with_ui(&w, modded::render_again));
     let w = ui.as_weak();
     ui.on_asset_render_changed(move || with_ui(&w, modded::render_changed));
+    let w = ui.as_weak();
+    ui.on_asset_picture_original(move |on| with_ui(&w, |ui| modded::switch_picture(ui, on)));
+    paths::wire_paths(ui);
 }
 
 /// A game was opened: the asset explorer starts over (and is there for GTA V only).
@@ -401,12 +405,13 @@ fn show_detail(ui: &AppWindow, v: &Asset) {
     ui.set_asset_detail_tags(ModelRc::new(VecModel::from(tags)));
     let written = mod_time(current_mods().as_deref(), v);
     ui.set_asset_detail_modded(written.is_some());
-    ui.set_asset_detail_picture_current(written.is_some_and(|t| picture_current(v, t)));
+    ui.set_asset_detail_picture_state(written.map_or(modded::SHOWS_ORIGINAL, |t| picture_state(v, t)));
     let pic = picture(v, written.is_some());
     ui.set_asset_detail_has_picture(pic.is_some());
     ui.set_asset_detail_picture(pic.unwrap_or_default());
     ui.set_asset_detail_stats(ModelRc::new(VecModel::from(stat_rows(v))));
-    ui.set_asset_detail_ids(fields(&id_rows(v)));
+    ui.set_asset_detail_ids(fields(&paths::plain_rows(id_rows(v))));
+    ui.set_asset_detail_files(ModelRc::new(VecModel::from(paths::file_rows(v))));
     ui.set_asset_detail_meta(fields(&v.fields));
     ui.set_asset_detail_handling(fields(&v.extra));
 }

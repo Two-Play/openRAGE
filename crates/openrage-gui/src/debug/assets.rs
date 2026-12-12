@@ -6,7 +6,9 @@ use super::*;
 /// `OPENRAGE_ASSET_SEARCH=<text>` searches the asset page; `OPENRAGE_ASSET=<n>`
 /// opens the details of that card; with it, `OPENRAGE_RENDER_AGAIN` renders
 /// the card's picture again (with its mod) and `OPENRAGE_ASSET_3D` opens it in
-/// the 3D view and captures that instead (then true: the snapshot is taken here).
+/// the 3D view and captures that instead; `OPENRAGE_ASSET_CLICK=x,y` clicks
+/// there once the details have slid in and captures the page a little later
+/// (then true: the snapshot is taken here).
 #[cfg(debug_assertions)]
 pub(super) fn debug_assets(ui: &AppWindow, path: &str) -> bool {
     if let Ok(text) = std::env::var("OPENRAGE_ASSET_SEARCH") {
@@ -18,6 +20,19 @@ pub(super) fn debug_assets(ui: &AppWindow, path: &str) -> bool {
     }
     if std::env::var("OPENRAGE_RENDER_AGAIN").is_ok() {
         ui.invoke_asset_render_again();
+    }
+    if std::env::var("OPENRAGE_ASSET_CLICK").is_ok() {
+        let (w, path) = (ui.as_weak(), path.to_owned());
+        slint::Timer::single_shot(Duration::from_secs(1), move || {
+            let Some(ui) = w.upgrade() else { return };
+            debug_click(ui.window(), "OPENRAGE_ASSET_CLICK");
+            slint::Timer::single_shot(Duration::from_secs(2), move || {
+                if let Some(ui) = w.upgrade() {
+                    save_snapshot_and_quit(Some(ui.window().take_snapshot()), &path);
+                }
+            });
+        });
+        return true;
     }
     if std::env::var("OPENRAGE_ASSET_3D").is_err() {
         return false;

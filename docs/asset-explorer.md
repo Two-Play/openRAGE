@@ -113,7 +113,13 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
   bekommt das Abzeichen „Mod“; die Details bieten „Neu rendern“, die Kopfzeile alle
   gezeigten gemoddeten Assets ohne aktuelles Bild. Diese Bilder liegen in
   `~/.cache/openrage/thumbs/modded/` und gelten nur, solange der Mod da ist; ist der Mod
-  neuer als das Bild, wird es wieder angeboten.
+  neuer als das Bild, wird es wieder angeboten. Die mitgelieferten Bilder sind ins Programm
+  eingebettet und werden nie ersetzt: „Zurück zum Original“ legt das Mod-Bild beiseite
+  (`….webp.parked`), „Bild mit Mod“ holt es zurück; solange das Original gewählt ist, bietet
+  die Kopfzeile das Asset nicht zum Neu-Rendern an.
+- Dateien in den Details: Dateiname, darunter der Ordner gedämpft und in der Mitte gekürzt
+  (`update/…/gta5/vehicles`); der ganze Pfad im Tooltip, Knöpfe zum Kopieren und für
+  „Im Datei-Explorer zeigen“.
 - Offen: Schatten auf dem Boden.
 
 ## 4. Reihenfolge

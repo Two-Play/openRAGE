@@ -89,10 +89,53 @@ pub(super) fn modded_file(v: &Asset) -> Option<PathBuf> {
     Some(thumbs::modded_root()?.join(relative(v.category, &v.name))).filter(|p| p.is_file())
 }
 
+/// Where the picture with the mod waits while the original is chosen.
+fn parked_path(v: &Asset) -> Option<PathBuf> {
+    Some(thumbs::modded_root()?.join(format!("{}.parked", relative(v.category, &v.name))))
+}
+
+/// When `file` was written, if it is there.
+fn written_at(file: Option<PathBuf>) -> Option<SystemTime> {
+    file.and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok())
+}
+
 /// Whether the picture rendered with the mod is newer than the mod.
 pub(super) fn picture_current(v: &Asset, written: SystemTime) -> bool {
-    let made = modded_file(v).and_then(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok());
-    made.is_some_and(|made| made >= written)
+    written_at(modded_file(v)).is_some_and(|made| made >= written)
+}
+
+/// Which picture an asset a mod changes shows (`picture-state` in assets.slint).
+pub(super) const SHOWS_ORIGINAL: i32 = 0;
+pub(super) const SHOWS_MOD: i32 = 1;
+pub(super) const ORIGINAL_CHOSEN: i32 = 2;
+
+/// What the picture of `v`, which a mod written at `written` changes, shows:
+/// the mod (rendered after it), the original by choice (a picture with this
+/// mod is parked), or the original because none was rendered yet.
+pub(super) fn picture_state(v: &Asset, written: SystemTime) -> i32 {
+    if picture_current(v, written) {
+        SHOWS_MOD
+    } else if written_at(parked_path(v)).is_some_and(|made| made >= written) {
+        ORIGINAL_CHOSEN
+    } else {
+        SHOWS_ORIGINAL
+    }
+}
+
+/// Moves the selected asset's picture with the mod aside (`to_parked`) or
+/// back; the shipped picture is never touched, so the card shows it again.
+pub(super) fn switch_picture(ui: &AppWindow, to_parked: bool) {
+    let Some(v) = selected_asset() else { return };
+    let (Some(active), Some(parked)) =
+        (thumbs::modded_root().map(|r| r.join(relative(v.category, &v.name))), parked_path(&v))
+    else {
+        return;
+    };
+    let (from, to) = if to_parked { (active, parked) } else { (parked, active) };
+    if let Err(e) = std::fs::rename(&from, &to) {
+        log::warn!("Switching the picture of {}: {e}", v.name);
+    }
+    refresh_cards(ui);
 }
 
 /// The shown assets a mod changes whose picture does not show the mod yet.
@@ -100,7 +143,7 @@ pub(super) fn stale(list: &[Asset], shown: &[usize], mods: Option<&Mods>) -> Vec
     shown
         .iter()
         .map(|&i| &list[i])
-        .filter(|v| v.model_path.is_some() && mod_time(mods, v).is_some_and(|t| !picture_current(v, t)))
+        .filter(|v| v.model_path.is_some() && mod_time(mods, v).is_some_and(|t| picture_state(v, t) == SHOWS_ORIGINAL))
         .cloned()
         .collect()
 }
@@ -125,10 +168,14 @@ pub(super) fn refresh_cards(ui: &AppWindow) {
 pub(super) fn render_again(ui: &AppWindow) {
     let Some(v) = selected_asset().filter(|v| v.model_path.is_some()) else { return };
     let Some(root) = thumbs::modded_root() else { return };
+    if let Some(parked) = parked_path(&v).filter(|p| p.is_file()) {
+        let _ = std::fs::remove_file(parked);
+    }
     start_pictures(ui, vec![v], root);
 }
 
-/// Renders the pictures of every shown asset whose mod they do not show yet.
+/// Renders the pictures of every shown asset whose mod they do not show yet
+/// (leaving out those set back to the original).
 pub(super) fn render_changed(ui: &AppWindow) {
     let Some(root) = thumbs::modded_root() else { return };
     let mods = current_mods();
