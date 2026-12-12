@@ -961,6 +961,9 @@ export component AppWindow inherits Window {
     // The current archive or folder comes from the mods folder.
     in property <bool> in-mods;
     in property <bool> entry-selected;
+    // A folder on disk: the selected row stands for one file or folder (rename) / is a file (replace).
+    in property <bool> disk-can-rename;
+    in property <bool> disk-can-replace;
     in property <bool> can-undo;
     in property <string> undo-label;
     // OpenIV package dialog
@@ -1132,8 +1135,9 @@ export component AppWindow inherits Window {
     in-out property <bool> nav-collapsed;
     callback section-chosen(int);
     callback nav-collapse-toggled(bool);
-    // Asset explorer (GTA V vehicles so far)
+    // Asset explorer: whether the open game has catalogues, and the games that do ("GTA V")
     in property <bool> assets-available;
+    in property <string> asset-games;
     in property <[AssetCard]> asset-cards;
     in property <int> asset-total;
     in property <[AssetChip]> asset-chips;
@@ -1349,6 +1353,12 @@ export component AppWindow inherits Window {
     property <bool> has-selection: root.file-selected >= 0;
     property <bool> can-view: (root.model-mode || (root.has-image && root.image-viewable)) && !root.audio-mode;
     property <bool> can-edit: root.edit-mode && !root.busy && !root.textures-locked;
+    // The edit actions are offered while editing is locked too: they ask to unlock it first (see `editing`).
+    property <bool> can-change: !root.busy && !root.textures-locked;
+    property <bool> can-new-folder: root.archive-mode || root.folder-on-disk;
+    property <bool> can-import: root.archive-mode || root.texture-mode || root.folder-on-disk;
+    property <bool> can-replace: (root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected) || root.disk-can-replace;
+    property <bool> can-rename: (root.archive-mode && root.entry-selected) || root.disk-can-rename;
     // Rows on disk are selected: Delete moves them to the trash.
     property <bool> can-trash: root.folder-on-disk && (root.file-selected >= 0 || root.marked-count > 0);
     // Something can be deleted (archive entries, a texture) or moved to the trash.
@@ -1466,8 +1476,46 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Whether an edit action can run now; while editing is locked it opens the unlock dialog instead.
+    function editing() -> bool {
+        if (!root.edit-mode) {
+            root.unlock-visible = true;
+            return false;
+        }
+        return root.can-edit;
+    }
+
+    function new-folder-action() {
+        if (root.can-new-folder && root.editing()) {
+            root.archive-new-folder();
+        }
+    }
+
+    function import-action() {
+        if (!root.can-import || !root.editing()) {
+            return;
+        }
+        if (root.texture-mode) {
+            root.texture-add();
+        } else {
+            root.archive-import();
+        }
+    }
+
+    function rename-action() {
+        if (root.can-rename && root.editing()) {
+            root.archive-rename();
+        }
+    }
+
+    function undo-action() {
+        if (root.can-undo && root.editing()) {
+            root.undo();
+        }
+    }
+
     function delete-selected() {
-        if (!root.can-edit) {
+        if (!root.editing()) {
             return;
         }
         if (root.archive-mode && (root.entry-selected || root.marked-count > 0)) {
@@ -1480,10 +1528,10 @@ export component AppWindow inherits Window {
     }
 
     function replace-selected() {
-        if (!root.can-edit) {
+        if (!root.can-replace || !root.editing()) {
             return;
         }
-        if (root.archive-mode && root.entry-selected) {
+        if ((root.archive-mode && root.entry-selected) || root.disk-can-replace) {
             root.archive-replace();
         } else if (root.texture-mode && root.texture-selected) {
             root.texture-replace();
@@ -1611,46 +1659,40 @@ export component AppWindow inherits Window {
                 title: root.can-undo ? @tr("Undo: {}", root.undo-label) : @tr("Undo");
                 icon: @image-url("../icons/menu/undo.svg");
                 shortcut: @keys(Control + Z);
-                enabled: root.can-undo && root.can-edit;
-                activated => { root.undo(); }
+                enabled: root.can-undo && root.can-change;
+                activated => { root.undo-action(); }
             }
             MenuSeparator { }
             MenuItem {
                 title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
                 icon: @image-url("../icons/menu/import.svg");
-                enabled: (root.archive-mode || root.texture-mode) && root.can-edit;
-                activated => {
-                    if (root.texture-mode) {
-                        root.texture-add();
-                    } else {
-                        root.archive-import();
-                    }
-                }
+                enabled: root.can-import && root.can-change;
+                activated => { root.import-action(); }
             }
             MenuItem {
                 title: @tr("Replace…");
                 icon: @image-url("../icons/menu/replace.svg");
-                enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                enabled: root.can-replace && root.can-change;
                 activated => { root.replace-selected(); }
             }
             MenuItem {
                 title: @tr("Rename…");
                 icon: @image-url("../icons/menu/rename.svg");
                 shortcut: @keys(F2);
-                enabled: root.archive-mode && root.entry-selected && root.can-edit;
-                activated => { root.archive-rename(); }
+                enabled: root.can-rename && root.can-change;
+                activated => { root.rename-action(); }
             }
             MenuItem {
                 title: @tr("New folder…");
                 icon: @image-url("../icons/menu/new-folder.svg");
                 shortcut: @keys(Control + Shift + N);
-                enabled: root.archive-mode && root.can-edit;
-                activated => { root.archive-new-folder(); }
+                enabled: root.can-new-folder && root.can-change;
+                activated => { root.new-folder-action(); }
             }
             MenuItem {
                 title: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash") : @tr("Delete");
                 icon: @image-url("../icons/menu/trash.svg");
-                enabled: root.can-delete && root.can-edit;
+                enabled: root.can-delete && root.can-change;
                 activated => { root.delete-selected(); }
             }
         }
@@ -2148,35 +2190,35 @@ export component AppWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/new-folder.svg");
                         label: @tr("New folder…");
-                        enabled: root.archive-mode && root.can-edit;
-                        clicked => { root.archive-new-folder(); }
+                        enabled: root.can-new-folder && root.can-change;
+                        clicked => { root.new-folder-action(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/import.svg");
                         label: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
-                        enabled: (root.archive-mode || root.texture-mode) && root.can-edit;
-                        clicked => { if (root.texture-mode) { root.texture-add(); } else { root.archive-import(); } }
+                        enabled: root.can-import && root.can-change;
+                        clicked => { root.import-action(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/replace.svg");
                         label: @tr("Replace…");
-                        enabled: ((root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected)) && root.can-edit;
+                        enabled: root.can-replace && root.can-change;
                         clicked => { root.replace-selected(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/rename.svg");
                         label: @tr("Rename… (F2)");
-                        enabled: root.archive-mode && root.entry-selected && root.can-edit;
-                        clicked => { root.archive-rename(); }
+                        enabled: root.can-rename && root.can-change;
+                        clicked => { root.rename-action(); }
                     }
                     IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/trash.svg");
                         label: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash (Del)") : @tr("Delete (Del)");
-                        enabled: root.can-delete && root.can-edit;
+                        enabled: root.can-delete && root.can-change;
                         clicked => { root.delete-selected(); }
                     }
                     VSeparator { }
@@ -2199,8 +2241,8 @@ export component AppWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/undo.svg");
                         label: root.can-undo ? @tr("Undo: {}", root.undo-label) : @tr("Undo");
-                        enabled: root.can-undo && root.can-edit;
-                        clicked => { root.undo(); }
+                        enabled: root.can-undo && root.can-change;
+                        clicked => { root.undo-action(); }
                     }
                     VSeparator { }
                     IconButton {
@@ -2783,25 +2825,19 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         Menu {
-                                            if root.archive-mode: MenuItem {
+                                            if root.can-new-folder: MenuItem {
                                                 title: @tr("New folder…");
                                                 icon: @image-url("../icons/menu/new-folder.svg");
-                                                enabled: root.can-edit;
-                                                activated => { root.archive-new-folder(); }
+                                                enabled: root.can-change;
+                                                activated => { root.new-folder-action(); }
                                             }
-                                            if root.archive-mode || root.texture-mode: MenuItem {
+                                            if root.can-import: MenuItem {
                                                 title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
                                                 icon: @image-url("../icons/menu/import.svg");
-                                                enabled: root.can-edit;
-                                                activated => {
-                                                    if (root.texture-mode) {
-                                                        root.texture-add();
-                                                    } else {
-                                                        root.archive-import();
-                                                    }
-                                                }
+                                                enabled: root.can-change;
+                                                activated => { root.import-action(); }
                                             }
-                                            if root.archive-mode || root.texture-mode: MenuSeparator { }
+                                            if root.can-import: MenuSeparator { }
                                             MenuItem {
                                                 title: @tr("Select all");
                                                 icon: @image-url("../icons/menu/check.svg");
@@ -3632,7 +3668,7 @@ export component AppWindow inherits Window {
                     : root.asset-state == 2 ? (root.section == Sections.weapons ? @tr("No weapon matches.")
                         : root.section == Sections.peds ? @tr("No ped matches.")
                         : root.section == Sections.props ? @tr("No prop matches.") : @tr("No vehicle matches."))
-                    : root.asset-state == 3 ? @tr("So far the asset explorer knows the assets of GTA V.") : "";
+                    : root.asset-state == 3 ? @tr("The asset explorer supports only these games so far: {}. Open one of them to browse its assets.", root.asset-games) : "";
                 busy: root.asset-state == 1;
                 selected: root.asset-selected;
                 detail-name: root.asset-detail-name;

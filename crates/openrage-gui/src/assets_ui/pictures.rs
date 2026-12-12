@@ -80,20 +80,13 @@ pub(super) fn render_picture(preview: Arc<ModelPreview>, v: &Asset) -> anyhow::R
     paint::apply(&preview.loaded, &mut look, v.paint, Some(KINDS));
     let (lo, hi) = openrage_app::render::bounds(&preview.loaded, &look.parts).context("nothing to show")?;
     let camera = openrage_app::render::orbit_camera(lo, hi, thumbs::view(v.category));
-    let skin = rest_pose(&preview, v.category);
     // Weapons lie in the air, seen from the side: no ground for a shadow.
     let shadow = v.category != Category::Weapons;
-    let scene = crate::thumb_shadow::Scene { preview: &preview, look: &look, skin: skin.as_deref(), bounds: (lo, hi) };
+    let scene = crate::thumb_shadow::Scene { preview: &preview, look: &look, skin: None, bounds: (lo, hi) };
     let rgba =
         crate::thumb_shadow::render(&scene, &camera, shadow, thumbs::RENDER).context("no usable graphics card")?;
     let small = thumbs::fit(&rgba, thumbs::RENDER, thumbs::SIZE, thumbs::MARGIN);
     thumbs::encode_webp(&small, thumbs::SIZE.0, thumbs::SIZE.1)
-}
-
-/// Weapons keep each part at its bone: their skeleton's rest pose places them.
-pub(super) fn rest_pose(preview: &ModelPreview, category: Category) -> Option<Vec<rage_formats::math::Mat4>> {
-    let skeleton = preview.loaded.skeleton.as_ref().filter(|_| category == Category::Weapons)?;
-    Some(skeleton.world_transforms())
 }
 
 /// What `--thumbs` was asked for.
@@ -129,7 +122,7 @@ pub(super) fn thumbs_args(args: &[String]) -> anyhow::Result<ThumbsArgs> {
 /// explorer reads first.
 pub(crate) fn thumbs_command(args: &[String]) -> anyhow::Result<()> {
     let cfg = Config::load();
-    let dir = cfg.default_game.clone().or(cfg.game_dir.clone()).filter(|d| has_assets(d));
+    let dir = cfg.default_game.clone().or(cfg.game_dir.clone()).filter(|d| assets::supports(d));
     let dir = dir.context("the default game is no GTA V (Settings → Game)")?;
     let keys = load_keys()?;
     let a = thumbs_args(args)?;

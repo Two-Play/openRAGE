@@ -15,8 +15,11 @@ use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 use rage_rpf::vfs::Node;
 
+mod archetype;
 mod bones;
+pub use archetype::add_folder_dictionary;
 mod collision;
+mod detail;
 mod kept;
 mod lean;
 mod livery;
@@ -1012,6 +1015,7 @@ fn load_gta5(
         livery::add_inherited_textures(game_dir, keys.clone(), &stem, &mut external);
         livery::put_first_livery(&mut drawables, &mut external);
     }
+    detail::add(game_dir, keys.clone(), &drawables, &mut external);
     // Peds keep their skeleton in a fragment next to the drawable dictionary.
     let skeleton = drawables.iter().find_map(|(_, d)| d.skeleton.clone()).or_else(|| {
         let tid = rpf.find_child(dir, &format!("{stem}.yft"))?;
@@ -1022,6 +1026,8 @@ fn load_gta5(
     }
     let vehicle = lower.ends_with(".yft") && skeleton.as_ref().is_some_and(|s| s.find_name("chassis").is_some());
     let mut model = assembled_model((drawables, parts), external, skeleton);
+    // Weapons: their base picture's alpha picks a palette colour, it is no transparency.
+    crate::assets::tint::bake_palettes(&mut model);
     if vehicle {
         model.paints = crate::vehicle_mods::colour_combinations(game_dir, keys, &stem);
         model.paint = crate::assets::paint::default_index(&model.paints, joaat(&stem.to_ascii_lowercase()));

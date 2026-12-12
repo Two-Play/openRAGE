@@ -845,6 +845,8 @@ struct Gpu {
     flat: wgpu::TextureView,
     /// Bones the skinning can use: devices differ.
     bones: usize,
+    /// What kind of device draws: `Cpu` for a software adapter such as llvmpipe, lavapipe or WARP.
+    device_type: wgpu::DeviceType,
 }
 
 struct Draw {
@@ -949,6 +951,9 @@ fn init() -> Option<Gpu> {
     };
     let info = adapter.get_info();
     log::info!("Graphics adapter: {} ({:?}, {:?})", info.name, info.backend, info.device_type);
+    if info.device_type == wgpu::DeviceType::Cpu {
+        log::warn!("The graphics adapter {} draws on the CPU: the 3D views will be slow", info.name);
+    }
     let mut limits = wgpu::Limits::downlevel_defaults().using_resolution(adapter.limits());
     // People of GTA VI have about 600 bones.
     let wanted = adapter.limits().max_uniform_buffer_binding_size.min((MAX_BONES as u32 * BONE).into());
@@ -1167,6 +1172,7 @@ fn init() -> Option<Gpu> {
         clear,
         flat,
         bones,
+        device_type: info.device_type,
     })
 }
 
@@ -2102,6 +2108,19 @@ pub fn usable() -> bool {
     GPU.is_some()
 }
 
+/// True if the 3D views are drawn without a graphics card: the software renderer of OpenRAGE (no usable
+/// adapter, or `OPENRAGE_SOFTWARE_RENDERER` set) or a software adapter of the system (llvmpipe, lavapipe, WARP).
+/// Sets up the graphics device on its first call.
+pub fn software() -> bool {
+    let forced = std::env::var_os("OPENRAGE_SOFTWARE_RENDERER").is_some();
+    drawn_in_software(forced, GPU.as_ref().map(|g| g.device_type))
+}
+
+/// The decision of [`software`]: `device` is the kind of adapter in use, `None` without one.
+fn drawn_in_software(forced: bool, device: Option<wgpu::DeviceType>) -> bool {
+    forced || device.is_none_or(|t| t == wgpu::DeviceType::Cpu)
+}
+
 /// The same as pixels, which a thread other than the window's can make.
 pub fn render_scene_pixels(items: &[SceneItem], around: &Around, camera: &Camera, w: u32, h: u32) -> Option<Pixels> {
     // Held while the graphics card is used: the program does not end in the middle of it.
@@ -2607,6 +2626,20 @@ pub fn shutdown() {
 #[cfg(test)]
 mod tests {
     use wgpu::naga;
+
+    #[test]
+    fn only_a_graphics_card_counts_as_drawing_with_the_gpu() {
+        use super::drawn_in_software;
+        use wgpu::DeviceType;
+        for card in [DeviceType::DiscreteGpu, DeviceType::IntegratedGpu, DeviceType::VirtualGpu, DeviceType::Other] {
+            assert!(!drawn_in_software(false, Some(card)), "{card:?}");
+            assert!(drawn_in_software(true, Some(card)), "{card:?} with the software renderer asked for");
+        }
+        // llvmpipe, lavapipe, WARP.
+        assert!(drawn_in_software(false, Some(DeviceType::Cpu)));
+        // No adapter: the software renderer of OpenRAGE.
+        assert!(drawn_in_software(false, None));
+    }
 
     #[test]
     fn culls_what_is_behind_or_beside_the_camera() {

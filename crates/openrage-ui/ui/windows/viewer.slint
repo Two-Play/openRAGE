@@ -4,7 +4,7 @@
 import { ComboBox, ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
-import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, Dialog, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Segment, ToggleRow } from "../widgets.slint";
+import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, Dialog, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, Notice, PillTabs, Segment, ToggleRow } from "../widgets.slint";
 import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
 
 // A line of the viewer's help page: a heading, or keys and what they do.
@@ -154,6 +154,8 @@ export component ViewerWindow inherits Window {
     // A small blurred copy of `image`, behind the cards over the model.
     in property <image> backdrop;
     in property <bool> model-mode;
+    // The model is drawn without a graphics card (software renderer or a software adapter such as llvmpipe).
+    in property <bool> software-rendering;
     in property <[GizmoAxis]> gizmo;
     in property <[InfoRow]> rows;
     in property <string> mono-font: "monospace";
@@ -479,6 +481,15 @@ export component ViewerWindow inherits Window {
                             font-size: Theme.font-small;
                             color: Theme.text-muted;
                         }
+                    }
+                    // No graphics card, top centre between the numbers and the switches.
+                    if root.model-mode && root.software-rendering: Notice {
+                        solid: true;
+                        text: @tr("Software rendering: no GPU is in use, so the 3D view will be slow.");
+                        width: max(160px, min(self.preferred-width, parent.width - 2 * (196px + 2 * Theme.space-m)));
+                        x: (parent.width - self.width) / 2;
+                        height: self.preferred-height;
+                        y: Theme.space-m;
                     }
                     // What is drawn, top right: one row per switch with its key.
                     if root.model-mode && !root.hud-hidden: GlassCard {

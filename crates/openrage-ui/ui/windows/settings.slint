@@ -858,11 +858,16 @@ export component SettingsWindow inherits Window {
                                         color: p.broken ? Theme.danger : Theme.text-muted;
                                     }
                                 }
-                                if !p.broken: CheckBox {
-                                    text: @tr("On");
-                                    checked: p.enabled;
-                                    accessible-label: @tr("Enable {}", p.title);
-                                    toggled => { root.plugin-toggled(p.id, self.checked); }
+                                // Centred beside the description, like the button.
+                                if !p.broken: VerticalLayout {
+                                    alignment: center;
+                                    CheckBox {
+                                        horizontal-stretch: 0;
+                                        text: @tr("On");
+                                        checked: p.enabled;
+                                        accessible-label: @tr("Enable {}", p.title);
+                                        toggled => { root.plugin-toggled(p.id, self.checked); }
+                                    }
                                 }
                                 if p.removable: VerticalLayout {
                                     alignment: center;
