@@ -14,6 +14,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use rage_core::hash::joaat;
 
@@ -267,17 +268,19 @@ pub fn strings_in(data: &[u8], mut f: impl FnMut(&str)) {
     }
 }
 
-/// Every entry hash in the archives and those nested in them.
-pub fn entry_hashes(files: &[PathBuf], keys: &Arc<Rdr2Keys>) -> HashSet<u32> {
+/// Every entry hash in the archives and those nested in them. Once `stop` is
+/// set it returns early, with what it found so far: the caller must not keep it.
+pub fn entry_hashes(files: &[PathBuf], keys: &Arc<Rdr2Keys>, stop: &AtomicBool) -> HashSet<u32> {
     use rayon::prelude::*;
-    fn walk(r: &Rpf8, out: &mut HashSet<u32>) {
+    fn walk(r: &Rpf8, stop: &AtomicBool, out: &mut HashSet<u32>) {
         let Some(es) = r.entries() else { return };
         for e in es {
             out.insert(e.hash);
             if e.ext_id == 0
+                && !stop.load(Ordering::Relaxed)
                 && let Ok(c) = r.open_child(e)
             {
-                walk(&c, out);
+                walk(&c, stop, out);
             }
         }
     }
@@ -285,8 +288,10 @@ pub fn entry_hashes(files: &[PathBuf], keys: &Arc<Rdr2Keys>) -> HashSet<u32> {
         .par_iter()
         .map(|p| {
             let mut out = HashSet::new();
-            if let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone())) {
-                walk(&r, &mut out);
+            if !stop.load(Ordering::Relaxed)
+                && let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone()))
+            {
+                walk(&r, stop, &mut out);
             }
             out
         })
@@ -300,12 +305,15 @@ pub fn entry_hashes(files: &[PathBuf], keys: &Arc<Rdr2Keys>) -> HashSet<u32> {
 type Hits = HashMap<u32, (String, u32)>;
 
 /// Counts the names of `wanted` hashes in the files of `r` and its nested archives.
-fn walk_for_names(r: &Rpf8, wanted: &HashSet<u32>, out: &mut Hits) {
+fn walk_for_names(r: &Rpf8, wanted: &HashSet<u32>, stop: &AtomicBool, out: &mut Hits) {
     let Some(es) = r.entries() else { return };
     for e in es {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
         if e.ext_id == 0 {
             if let Ok(c) = r.open_child(e) {
-                walk_for_names(&c, wanted, out);
+                walk_for_names(&c, wanted, stop, out);
             }
         } else if e.size() < 16 << 20
             && let Ok(data) = r.read(e)
@@ -336,24 +344,29 @@ fn count_names_in(e: &Entry, data: &[u8], wanted: &HashSet<u32>, out: &mut Hits)
 }
 
 /// Searches every file below 16 MiB for names of the `wanted` hashes.
-/// `progress` is called after each archive file with (done, total).
+/// `progress` is called after each archive file with (done, total). Once
+/// `stop` is set it returns early, with what it found so far: the caller must
+/// not keep it.
 ///
 /// Resources are searched in their virtual pages only.
 pub fn build(
     files: &[PathBuf],
     keys: &Arc<Rdr2Keys>,
     wanted: &HashSet<u32>,
+    stop: &AtomicBool,
     progress: impl Fn(usize, usize) + Sync,
 ) -> NameIndex {
     use rayon::prelude::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     let done = AtomicUsize::new(0);
     let hits: Hits = files
         .par_iter()
         .map(|p| {
             let mut out = Hits::new();
-            if let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone())) {
-                walk_for_names(&r, wanted, &mut out);
+            if !stop.load(Ordering::Relaxed)
+                && let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone()))
+            {
+                walk_for_names(&r, wanted, stop, &mut out);
             }
             progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
             out

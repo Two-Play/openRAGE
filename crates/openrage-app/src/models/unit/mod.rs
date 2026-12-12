@@ -1,4 +1,5 @@
 mod bind;
+mod detail;
 mod fragments;
 mod glb;
 mod layout;
@@ -8,3 +9,4 @@ mod ped_tint;
 mod skeleton;
 mod support;
 mod used;
+mod weapon_tint;

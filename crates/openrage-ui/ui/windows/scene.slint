@@ -4,7 +4,7 @@
 import { ScrollView, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { PartRow } from "../types.slint";
-import { AccentButton, Arrow, Button, Card, CheckBox, ChoiceCard, CopyText, Dialog, IconButton, ModelControls, Pill, PillTabs, Slider, Spinner, ToggleRow, WindowFooter } from "../widgets.slint";
+import { AccentButton, Arrow, Button, Card, CheckBox, ChoiceCard, CopyText, Dialog, IconButton, ModelControls, Notice, Pill, PillTabs, Slider, Spinner, ToggleRow, WindowFooter } from "../widgets.slint";
 
 // A part of a map that is loaded only when switched on.
 export struct ViewExtra {
@@ -56,7 +56,7 @@ component ChoiceButton inherits Rectangle {
     background: root.on ? (ta.has-hover ? Theme.accent.brighter(0.08) : Theme.accent)
         : ta.pressed ? Theme.pill-hover.darker(0.1)
         : ta.has-hover ? Theme.pill-hover : Theme.pill;
-    animate background { duration: 100ms; }
+    animate background { duration: Theme.motion-fast; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-checkable: true;
@@ -125,6 +125,8 @@ export component SceneWindow inherits Window {
     in property <string> heading;
     in property <string> path;
     in property <image> frame;
+    // The scene is drawn without a graphics card (software renderer or a software adapter such as llvmpipe).
+    in property <bool> software-rendering;
     in property <bool> loading: true;
     // What is loading (cast while `loading`, then the surroundings) and how
     // far: 0..1, or below 0 when the amount is not known.
@@ -417,6 +419,15 @@ export component SceneWindow inherits Window {
                         color: Theme.text;
                     }
                 }
+                // No graphics card, top right: the beta note takes the top left.
+                if root.software-rendering: Notice {
+                    solid: true;
+                    text: @tr("Software rendering: no GPU is in use, so the 3D view will be slow.");
+                    width: max(160px, min(self.preferred-width, parent.width / 2 - 2 * Theme.space-m));
+                    x: parent.width - self.width - Theme.space-m;
+                    height: self.preferred-height;
+                    y: Theme.space-m;
+                }
                 // Bottom left: what is loading while the scene already shows, or else how to move.
                 if !root.loading && root.load-text != "": HudCard {
                     x: Theme.space-m;
@@ -481,7 +492,7 @@ export component SceneWindow inherits Window {
                     }
                     if root.shown-tab == 0: view-scroll := ScrollView {
                         vertical-stretch: 1;
-                        viewport-width: self.visible-width;
+                        content-width: self.visible-width;
                         VerticalLayout {
                             // As wide as the panel: long texts wrap or are cut instead of scrolling sideways.
                             width: view-scroll.visible-width;

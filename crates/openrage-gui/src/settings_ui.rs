@@ -126,6 +126,7 @@ fn wire(ui: &AppWindow, win: &SettingsWindow) {
     hand_on!(ui, win, on_accent_chosen => invoke_accent_chosen(mode, color));
     hand_on!(ui, win, on_text_scale_chosen => invoke_text_scale_chosen(scale));
     hand_on!(ui, win, on_icon_style_chosen => invoke_icon_style_chosen(colourful));
+    hand_on!(ui, win, on_reduce_motion_changed => invoke_reduce_motion_changed(on));
     hand_on!(ui, win, on_group_by_chosen => invoke_group_by_chosen(by));
     hand_on!(ui, win, on_ask_game_changed => invoke_ask_game_changed(on));
     hand_on!(ui, win, on_overlay_toggled => invoke_overlay_toggled(on));

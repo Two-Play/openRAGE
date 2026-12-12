@@ -4,7 +4,7 @@
 import { ComboBox, ScrollView, ListView, Palette, TextEdit } from "std-widgets.slint";
 import { Theme, Icons } from "../theme.slint";
 import { ClipRow, FavouriteNode, FavouriteRow, GameRow, GizmoAxis, InfoRow, PluginRow } from "../types.slint";
-import { AssetCard, AssetChip, AssetStat, AssetField, AssetExplorer } from "assets.slint";
+import { AssetCard, AssetChip, AssetStat, AssetField, AssetFile, AssetExplorer } from "assets.slint";
 import { ModHubView } from "modhub.slint";
 import { SideNav, Sections } from "nav.slint";
 import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
@@ -1143,8 +1143,9 @@ export component AppWindow inherits Window {
     in-out property <bool> nav-collapsed;
     callback section-chosen(int);
     callback nav-collapse-toggled(bool);
-    // Asset explorer (GTA V vehicles so far)
+    // Asset explorer: whether the open game has catalogues, and the games that do ("GTA V")
     in property <bool> assets-available;
+    in property <string> asset-games;
     in property <[AssetCard]> asset-cards;
     in property <int> asset-total;
     in property <[AssetChip]> asset-chips;
@@ -1179,6 +1180,15 @@ export component AppWindow inherits Window {
     callback asset-copy(string);
     callback asset-make-pictures();
     callback asset-stop-pictures();
+    callback asset-card-opened(int);
+    in property <bool> asset-detail-modded;
+    in property <int> asset-detail-picture-state;
+    in property <[AssetFile]> asset-detail-files;
+    callback asset-show-path(string);
+    callback asset-picture-original(bool);
+    in property <int> asset-changed-pictures;
+    callback asset-render-again();
+    callback asset-render-changed();
     callback uninstall-group();
     callback prompt-accepted(string);
     callback texture-replace();
@@ -1281,6 +1291,8 @@ export component AppWindow inherits Window {
     callback text-scale-chosen(float);
     // The file icons (View menu, saved as `icon_style`): colourful or line drawings.
     callback icon-style-chosen(bool);
+    // Settings → Appearance → Animations (saved as `reduce_motion`): true turns them off.
+    callback reduce-motion-changed(bool);
     // The search has a window of its own; the filter field is folded into a button until used.
     // The query of the search results on show ("" when the list is not a search).
     in property <string> search-shown;
@@ -2035,6 +2047,9 @@ export component AppWindow inherits Window {
             horizontal-stretch: 1;
             files-view := VerticalLayout {
                 visible: root.section == Sections.files;
+                // Fades in when the page comes back (Theme.motion).
+                opacity: root.section == Sections.files ? 1 : 0;
+                animate opacity { duration: Theme.motion; easing: ease-out; }
                 width: parent.width;
                 height: parent.height;
             // Toolbar: navigation · location · search · views · actions
@@ -3670,7 +3685,7 @@ export component AppWindow inherits Window {
                     : root.asset-state == 2 ? (root.section == Sections.weapons ? @tr("No weapon matches.")
                         : root.section == Sections.peds ? @tr("No ped matches.")
                         : root.section == Sections.props ? @tr("No prop matches.") : @tr("No vehicle matches."))
-                    : root.asset-state == 3 ? @tr("So far the asset explorer knows the assets of GTA V.") : "";
+                    : root.asset-state == 3 ? @tr("The asset explorer supports only these games so far: {}. Open one of them to browse its assets.", root.asset-games) : "";
                 busy: root.asset-state == 1;
                 selected: root.asset-selected;
                 detail-name: root.asset-detail-name;
@@ -3697,6 +3712,15 @@ export component AppWindow inherits Window {
                 copy-text(t) => { root.asset-copy(t); }
                 make-pictures => { root.asset-make-pictures(); }
                 stop-pictures => { root.asset-stop-pictures(); }
+                card-opened(i) => { root.asset-card-opened(i); }
+                detail-modded: root.asset-detail-modded;
+                detail-picture-state: root.asset-detail-picture-state;
+                detail-files: root.asset-detail-files;
+                show-path(p) => { root.asset-show-path(p); }
+                picture-original(on) => { root.asset-picture-original(on); }
+                changed-pictures: root.asset-changed-pictures;
+                render-again => { root.asset-render-again(); }
+                render-changed => { root.asset-render-changed(); }
             }
         }
     }

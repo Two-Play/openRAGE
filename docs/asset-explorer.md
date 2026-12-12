@@ -1,6 +1,6 @@
 # Seitennavigation und Asset Explorer: Entwurf
 
-Status: Schritte 1–6 gebaut für GTA V (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht).
+Status: Schritte 1–6 gebaut für GTA V (Navigation, ModHub-Seite; Fahrzeuge, Waffen, Peds und Props mit Bildern und Detailansicht). Bei anderen Spielen ist die Gruppe *Assets* ausgeblendet.
 
 ## 1. Layout
 
@@ -70,6 +70,18 @@ bei jedem Start alle Archive gelesen werden.
 Die Daten liest `openrage_app::assets::catalogue(Kategorie, …)` als gemeinsames
 `Asset`; jeder Bereich behält beim Umschalten Liste, Chip und Suche.
 
+### Spiele ohne Katalog
+
+Welche Spiele einen Katalog haben, steht an einer Stelle:
+`openrage_app::assets::supports(Spielordner)` prüft den Ordner,
+`assets::SUPPORTED_GAMES` nennt die Spiele für die Oberfläche (bisher nur GTA V).
+Für alle anderen Spiele (RDR2, GTA IV, GTA VI) blendet die Seitennavigation die
+Gruppe *Assets* ganz aus, statt sie ausgegraut zu zeigen. Ist beim Öffnen eines
+solchen Spiels gerade ein Asset-Bereich offen, wechselt die Seite in den File
+Explorer. Wird ein Asset-Bereich trotzdem aufgerufen (etwa über
+`OPENRAGE_SECTION` im Debug-Build), zeigt die Seite einen Hinweis mit den
+unterstützten Spielen.
+
 ## 3. Vorschaubilder
 
 **Entscheidung (Maintainer):** Die Vorschaubilder werden mit OpenRAGE ausgeliefert.
@@ -105,6 +117,21 @@ Es sind Abbildungen, keine Kopien der Modelle. Zur Laufzeit wird nichts gerender
   die CLI; der Index entsteht mit dem der Mod-Teile (`vehicle_mods`).
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
+- Gemoddete Assets: Beim Öffnen einer Asset-Seite vergleicht OpenRAGE im Hintergrund den
+  `mods`-Ordner mit dem Spiel (`rage_mods::list_changes`, schnell, nur wenn sich der Ordner
+  geändert hat). Ein Asset gilt als gemoddet, wenn ein geändertes Modell oder eine Textur
+  seinen Namen trägt (`adder.yft`, `adder_hi.yft`, `adder+hi.ytd`), ein Ordner seines Namens
+  (Peds) oder ein ganzes Archiv um sein Modell neu ist (`assets::modded`). Die Kachel
+  bekommt das Abzeichen „Mod“; die Details bieten „Neu rendern“, die Kopfzeile alle
+  gezeigten gemoddeten Assets ohne aktuelles Bild. Diese Bilder liegen in
+  `~/.cache/openrage/thumbs/modded/` und gelten nur, solange der Mod da ist; ist der Mod
+  neuer als das Bild, wird es wieder angeboten. Die mitgelieferten Bilder sind ins Programm
+  eingebettet und werden nie ersetzt: „Zurück zum Original“ legt das Mod-Bild beiseite
+  (`….webp.parked`), „Bild mit Mod“ holt es zurück; solange das Original gewählt ist, bietet
+  die Kopfzeile das Asset nicht zum Neu-Rendern an.
+- Dateien in den Details: Dateiname, darunter der Ordner gedämpft und in der Mitte gekürzt
+  (`update/…/gta5/vehicles`); der ganze Pfad im Tooltip, Knöpfe zum Kopieren und für
+  „Im Datei-Explorer zeigen“.
 - Offen: Schatten auf dem Boden.
 
 ## 4. Reihenfolge

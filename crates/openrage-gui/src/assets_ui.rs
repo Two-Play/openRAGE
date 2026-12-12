@@ -19,14 +19,20 @@ use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel, Shared
 
 use crate::*;
 
+mod cards;
+mod modded;
+mod paths;
 mod pictures;
 #[cfg(test)]
 mod tests;
 
+use cards::{CardModel, cached_names, embedded, picture};
+use modded::{ModState, check_mods, current_mods, mod_time, modded_file, picture_state, refresh_cards, stale};
+
 #[cfg(test)]
 use pictures::thumbs_args;
 pub(crate) use pictures::thumbs_command;
-use pictures::{load, make_pictures, rest_pose};
+use pictures::{load, make_pictures, start_pictures};
 
 /// The pictures that come with the program: path below `thumbs/`, WebP.
 static EMBEDDED: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/thumbs.rs"));
@@ -83,6 +89,8 @@ struct State {
     /// The category on screen.
     current: Category,
     stop_pictures: Arc<AtomicBool>,
+    /// What the mods folder changes.
+    mods: ModState,
 }
 
 thread_local! {
@@ -131,14 +139,31 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_asset_make_pictures(move || with_ui(&w, make_pictures));
     ui.on_asset_stop_pictures(|| with_state(|s| s.stop_pictures.store(true, Ordering::Relaxed)));
+    let w = ui.as_weak();
+    ui.on_asset_card_opened(move |i| {
+        with_ui(&w, |ui| {
+            card_chosen(ui, i);
+            open_3d(ui);
+        });
+    });
+    let w = ui.as_weak();
+    ui.on_asset_render_again(move || with_ui(&w, modded::render_again));
+    let w = ui.as_weak();
+    ui.on_asset_render_changed(move || with_ui(&w, modded::render_changed));
+    let w = ui.as_weak();
+    ui.on_asset_picture_original(move |on| with_ui(&w, |ui| modded::switch_picture(ui, on)));
+    paths::wire_paths(ui);
+    ui.set_asset_games(assets::SUPPORTED_GAMES.join(", ").into());
 }
 
-/// A game was opened: the asset explorer starts over (and is there for GTA V only).
+/// A game was opened: the asset explorer starts over. The navigation bar
+/// shows its areas only for games with a catalogue; if one of them is on
+/// screen and the new game has none, the file explorer takes its place.
 pub(crate) fn game_opened(ui: &AppWindow) {
-    let available = with_app(|a| a.game_dir.as_deref().is_some_and(has_assets));
+    let available = with_app(|a| a.game_dir.as_deref().is_some_and(assets::supports));
     with_state(|s| {
         s.stop_pictures.store(true, Ordering::Relaxed);
-        *s = State { current: s.current, ..State::default() };
+        *s = State { current: s.current, mods: std::mem::take(&mut s.mods), ..State::default() };
     });
     ui.set_assets_available(available);
     ui.set_asset_selected(-1);
@@ -147,19 +172,16 @@ pub(crate) fn game_opened(ui: &AppWindow) {
     }
 }
 
-fn has_assets(dir: &Path) -> bool {
-    detect::is_gta5_dir(dir) && !is_rdr2_dir(dir) && !is_gta4_dir(dir)
-}
-
 fn section_chosen(ui: &AppWindow, section: i32) {
     ui.set_section(section);
     let Some(category) = category_of(section) else { return };
     with_state(|s| s.current = category);
-    let Some(dir) = with_app(|a| a.game_dir.clone()).filter(|d| has_assets(d)) else {
+    let Some(dir) = with_app(|a| a.game_dir.clone()).filter(|d| assets::supports(d)) else {
         ui.set_asset_state(STATE_UNAVAILABLE);
         return;
     };
     let (fresh, reading) = with_shelf(|s| (s.game.as_deref() == Some(dir.as_path()), s.reading));
+    check_mods(ui, dir.clone());
     if fresh {
         show_shelf(ui);
     } else if reading {
@@ -305,9 +327,11 @@ fn apply_filter(ui: &AppWindow) {
     });
     ui.set_asset_total(list.len() as i32);
     ui.set_asset_state(if shown.is_empty() { STATE_NO_MATCH } else { STATE_SHOWN });
-    ui.set_asset_cards(ModelRc::new(CardModel::new(list.clone(), shown.clone())));
+    let mods = current_mods();
+    ui.set_asset_cards(ModelRc::new(CardModel::new(list.clone(), shown.clone(), mods.clone())));
     ui.set_asset_selected(-1);
     ui.set_asset_missing_pictures(missing(&list, &shown).len() as i32);
+    ui.set_asset_changed_pictures(stale(&list, &shown, mods.as_deref()).len() as i32);
 }
 
 /// The shown assets with a model but no picture yet.
@@ -330,83 +354,6 @@ fn file_name(name: &str) -> String {
 
 fn relative(category: Category, name: &str) -> String {
     thumbs::relative_path(GAME, category, name).to_string_lossy().replace('\\', "/")
-}
-
-/// The pictures of `category` made on this computer, by file name.
-fn cached_names(category: Category) -> HashSet<String> {
-    let Some(dir) = thumbs::cache_root().map(|r| r.join(GAME).join(category.key())) else { return HashSet::new() };
-    let Ok(entries) = std::fs::read_dir(dir) else { return HashSet::new() };
-    entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()
-}
-
-fn cached_file(category: Category, name: &str) -> Option<PathBuf> {
-    Some(thumbs::cache_root()?.join(relative(category, name))).filter(|p| p.is_file())
-}
-
-fn embedded(category: Category, name: &str) -> Option<&'static [u8]> {
-    static BY_PATH: OnceLock<HashMap<&'static str, &'static [u8]>> = OnceLock::new();
-    BY_PATH.get_or_init(|| EMBEDDED.iter().copied().collect()).get(relative(category, name).as_str()).copied()
-}
-
-/// The preview picture of an asset: made on this computer, else shipped.
-fn picture(category: Category, name: &str) -> Option<Image> {
-    let cached = cached_file(category, name).and_then(|f| std::fs::read(f).ok());
-    let data = cached.as_deref().or_else(|| embedded(category, name))?;
-    let p = openrage_app::pictures::decode("picture.webp", data).ok()?;
-    Some(Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&p.rgba, p.width, p.height)))
-}
-
-/// The cards of the shown assets. Pictures are decoded when a card comes
-/// into view, and only the recent ones are kept.
-struct CardModel {
-    list: Arc<Vec<Asset>>,
-    shown: Rc<Vec<usize>>,
-    pictures: RefCell<HashMap<usize, Option<Image>>>,
-    notify: ModelNotify,
-}
-
-/// Pictures kept decoded at most.
-const KEPT_PICTURES: usize = 240;
-
-impl CardModel {
-    fn new(list: Arc<Vec<Asset>>, shown: Rc<Vec<usize>>) -> Self {
-        Self { list, shown, pictures: RefCell::default(), notify: ModelNotify::default() }
-    }
-
-    fn picture(&self, index: usize) -> Option<Image> {
-        let mut cache = self.pictures.borrow_mut();
-        if cache.len() > KEPT_PICTURES {
-            cache.clear();
-        }
-        let a = &self.list[index];
-        cache.entry(index).or_insert_with(|| picture(a.category, &a.name)).clone()
-    }
-}
-
-impl Model for CardModel {
-    type Data = AssetCard;
-
-    fn row_count(&self) -> usize {
-        self.shown.len()
-    }
-
-    fn row_data(&self, row: usize) -> Option<AssetCard> {
-        let index = *self.shown.get(row)?;
-        let v = &self.list[index];
-        let picture = self.picture(index);
-        Some(AssetCard {
-            name: v.name.as_str().into(),
-            title: v.title.as_str().into(),
-            class: v.class.as_str().into(),
-            info: v.info.as_str().into(),
-            has_picture: picture.is_some(),
-            picture: picture.unwrap_or_default(),
-        })
-    }
-
-    fn model_tracker(&self) -> &dyn ModelTracker {
-        &self.notify
-    }
 }
 
 fn fields(list: &[(String, String)]) -> ModelRc<AssetField> {
@@ -455,11 +402,15 @@ fn show_detail(ui: &AppWindow, v: &Asset) {
     ui.set_asset_detail_title(v.title.as_str().into());
     let tags: Vec<slint::SharedString> = tags(v).into_iter().map(Into::into).collect();
     ui.set_asset_detail_tags(ModelRc::new(VecModel::from(tags)));
-    let pic = picture(v.category, &v.name);
+    let written = mod_time(current_mods().as_deref(), v);
+    ui.set_asset_detail_modded(written.is_some());
+    ui.set_asset_detail_picture_state(written.map_or(modded::SHOWS_ORIGINAL, |t| picture_state(v, t)));
+    let pic = picture(v, written.is_some());
     ui.set_asset_detail_has_picture(pic.is_some());
     ui.set_asset_detail_picture(pic.unwrap_or_default());
     ui.set_asset_detail_stats(ModelRc::new(VecModel::from(stat_rows(v))));
-    ui.set_asset_detail_ids(fields(&id_rows(v)));
+    ui.set_asset_detail_ids(fields(&paths::plain_rows(id_rows(v))));
+    ui.set_asset_detail_files(ModelRc::new(VecModel::from(paths::file_rows(v))));
     ui.set_asset_detail_meta(fields(&v.fields));
     ui.set_asset_detail_handling(fields(&v.extra));
 }
@@ -510,8 +461,7 @@ fn show_in_3d(ui: &AppWindow, v: &Asset, preview: Arc<ModelPreview>) {
     let (icon, tint) = crate::badges::icon(&name, ItemKind::Resource);
     let labels =
         crate::viewer::Labels { heading: name, path, icon: icon.into(), tint, rows: slint::ModelRc::default() };
-    let rest = rest_pose(&preview, v.category);
-    crate::viewer::open_posed(ui, crate::viewer::Content::Model(preview), labels, None, rest);
+    crate::viewer::open_posed(ui, crate::viewer::Content::Model(preview), labels, None, None);
     ui.set_status(slint::SharedString::new());
 }
 

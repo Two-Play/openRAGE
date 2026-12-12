@@ -16,9 +16,14 @@ the standard ones one for one and take the accent colour and the rounder look.
 | `surfaces.slint` | `Card`, `Notice`, `WindowHeader`, `WindowFooter` | Grouped content; hints and warnings; the top and bottom of a tool window |
 | `labels.slint` | `Pill`, `Chip`, `CopyLabel` | Read-only tags; filters with a count; names and hashes to copy with a click |
 | `tabs.slint` | `PillTabs`, `Segment` | Switching between pages of a window; the choices of a segmented control |
+| `motion.slint` | `Reveal` | A page, panel or dialog that fades in and slides the last few pixels into place when it appears |
 
 Rules of thumb:
 
 - One `AccentButton` per window or panel; everything else is a plain `Button`.
 - Use the tokens (`Theme.space-*`, `Theme.radius-*`, `Theme.card`…) instead of fixed values.
+- Animate with the motion tokens: `Theme.motion-fast` for hover and press, `Theme.motion` for
+  things appearing, `Theme.motion-slow` for the side navigation folding. They drop to 0 ms when
+  the user turns on *Reduce motion* (`Theme.reduce-motion`), so never write a fixed duration.
+  Leave rows of a `ListView` and anything redrawn every frame (the 3D views) unanimated.
 - New pieces that more than one window needs go here, each in the file of its kind.

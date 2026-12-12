@@ -34,6 +34,9 @@ pub(super) fn state(content: Content) -> SharedState {
         content,
         anim: None,
         results: Vec::new(),
+        sources: Vec::new(),
+        links: None,
+        links_timer: slint::Timer::default(),
         anim_timer: slint::Timer::default(),
         entries,
         view: View::default(),
@@ -158,5 +161,6 @@ pub(super) fn anim_state(dict: ClipDictionary, clip: Option<usize>) -> AnimState
         playing: false,
         speed: 1.0,
         last: Instant::now(),
+        source: String::new(),
     }
 }

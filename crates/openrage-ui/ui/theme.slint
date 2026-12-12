@@ -36,6 +36,16 @@ export global Theme {
     out property <length> row-height: round(26px * text-scale / 1px) * 1px;
     out property <length> icon-size: round(16px * text-scale / 1px) * 1px;
 
+    // Motion (Settings → Appearance → Animations, saved as `reduce_motion`): with
+    // `reduce-motion` every transition takes no time, so nothing slides or fades.
+    in-out property <bool> reduce-motion: false;
+    // Hover and press of buttons, tabs and chips.
+    out property <duration> motion-fast: reduce-motion ? 0ms : 120ms;
+    // Pages, panels and dialogs appearing.
+    out property <duration> motion: reduce-motion ? 0ms : 180ms;
+    // The side navigation folding and unfolding.
+    out property <duration> motion-slow: reduce-motion ? 0ms : 200ms;
+
     // Type scale
     out property <length> font-small: 11px * text-scale;
     out property <length> font-body: 13px * text-scale;

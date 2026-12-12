@@ -1,6 +1,7 @@
 // Surfaces: Card, Notice, WindowHeader, WindowFooter.
 // Part of the component library (see README.md). All user-visible strings go through @tr().
 
+import { Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 
 // A panel of the roomier look: a lifted surface with large corners and a faint outline.
@@ -11,12 +12,14 @@ export component Card inherits Rectangle {
     border-color: Theme.card-outline;
 }
 
-// A line of advice or warning in a soft tinted box.
+// A line of advice or warning in a soft tinted box. `solid` makes the box opaque, for a notice over a picture.
 export component Notice inherits Rectangle {
     in property <string> text;
     in property <color> tone: Theme.warning;
+    in property <bool> solid;
     border-radius: Theme.radius-m;
-    background: root.tone.with-alpha(Theme.dark ? 0.14 : 0.10);
+    background: root.solid ? root.tone.mix(Palette.background, Theme.dark ? 0.14 : 0.10)
+        : root.tone.with-alpha(Theme.dark ? 0.14 : 0.10);
     border-width: 1px;
     border-color: root.tone.with-alpha(0.3);
     accessible-role: AccessibleRole.text;

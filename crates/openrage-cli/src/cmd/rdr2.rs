@@ -534,9 +534,10 @@ pub(crate) fn cmd_rdr2_keys(game: &Path, dump: Option<&Path>, file: Option<&Path
 }
 
 pub(crate) fn cmd_rdr2_names(game: &Path, import: Option<&Path>) -> Result<()> {
-    use openrage_app::rdr2::collect::{Caches, Progress, collect};
+    use openrage_app::rdr2::collect::{Caches, Parts, Progress, collect};
     use rage_rpf::rpf8_keys::archives_under;
     use rage_rpf::rpf8_names::{NameIndex, entry_hashes};
+    use std::sync::atomic::AtomicBool;
     let started = Instant::now();
     let keys = openrage_app::rdr2::load_keys()?.context("no RDR2 keys yet: run `openrage rdr2-keys` first")?;
     let caches = Caches::of(game).context("no cache folder")?;
@@ -546,7 +547,7 @@ pub(crate) fn cmd_rdr2_names(game: &Path, import: Option<&Path>) -> Result<()> {
             if files.is_empty() {
                 bail!("no .rpf archives under {}", game.display());
             }
-            let wanted = entry_hashes(&files, &keys);
+            let wanted = entry_hashes(&files, &keys, &AtomicBool::new(false));
             let mut index = NameIndex::load(&caches.names)?.unwrap_or_default();
             let text = std::fs::read_to_string(list).with_context(|| format!("cannot read {}", list.display()))?;
             let added = index.add_list(&text, &wanted);
@@ -555,11 +556,13 @@ pub(crate) fn cmd_rdr2_names(game: &Path, import: Option<&Path>) -> Result<()> {
             (index.trusted_count(), wanted.len())
         }
         None => {
-            let found = collect(game, &keys, &caches, |p| match p {
+            let never = AtomicBool::new(false);
+            let found = collect(game, &keys, &caches, Parts::All, &never, |p| match p {
                 Progress::Tables => eprintln!("reading the archive tables"),
                 Progress::Names { done, total } => eprint!("\rsearching the game's files: {done}/{total} archives"),
                 Progress::Textures { done, total } => eprint!("\rindexing textures: {done}/{total} archives"),
-            })?;
+            })?
+            .context("the collection was stopped")?;
             eprintln!();
             outln!(
                 "{} textures in {} dictionaries indexed; stored in {}",

@@ -84,6 +84,7 @@ component ChoiceCard inherits Rectangle {
     border-width: root.selected || focus.has-focus ? 2px : 1px;
     border-color: root.selected || focus.has-focus ? Theme.accent : touch.has-hover ? Theme.text-faint : Theme.border;
     background: root.selected ? Theme.accent-subtle : touch.has-hover ? Theme.hover : transparent;
+    animate background { duration: Theme.motion-fast; }
     accessible-role: AccessibleRole.button;
     accessible-label: root.label;
     accessible-checkable: true;
@@ -241,6 +242,8 @@ export component SettingsWindow inherits Window {
     in-out property <bool> history-in-window;
     callback history-window-changed(bool);
     callback icon-style-chosen(bool);
+    // No animations (saved as `reduce_motion`); what is on shows in Theme.reduce-motion.
+    callback reduce-motion-changed(bool);
     in-out property <bool> keep-originals;
     callback keep-originals-changed(bool);
     // Changes go into the game's own files instead of the overlay folder (`overlay-folder`).
@@ -474,6 +477,16 @@ export component SettingsWindow inherits Window {
                                         }
                                     }
                                 }
+                            }
+                        }
+                        SettingsGroup {
+                            icon: @image-url("../icons/play.svg");
+                            title: @tr("Animations");
+                            description: @tr("Short transitions when the navigation folds, pages switch and dialogs open.");
+                            CheckBox {
+                                text: @tr("Reduce motion (everything appears at once)");
+                                checked: Theme.reduce-motion;
+                                toggled => { root.reduce-motion-changed(self.checked); }
                             }
                         }
                         SettingsGroup {
@@ -864,11 +877,16 @@ export component SettingsWindow inherits Window {
                                         color: p.broken ? Theme.danger : Theme.text-muted;
                                     }
                                 }
-                                if !p.broken: CheckBox {
-                                    text: @tr("On");
-                                    checked: p.enabled;
-                                    accessible-label: @tr("Enable {}", p.title);
-                                    toggled => { root.plugin-toggled(p.id, self.checked); }
+                                // Centred beside the description, like the button.
+                                if !p.broken: VerticalLayout {
+                                    alignment: center;
+                                    CheckBox {
+                                        horizontal-stretch: 0;
+                                        text: @tr("On");
+                                        checked: p.enabled;
+                                        accessible-label: @tr("Enable {}", p.title);
+                                        toggled => { root.plugin-toggled(p.id, self.checked); }
+                                    }
                                 }
                                 if p.removable: VerticalLayout {
                                     alignment: center;

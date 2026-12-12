@@ -1,0 +1,32 @@
+// Motion: Reveal.
+// Part of the component library (see README.md). Durations come from Theme.motion*, so
+// Theme.reduce-motion turns every one of them off.
+
+import { Theme } from "../theme.slint";
+
+// Fades its content in and slides it the last few pixels into place when it appears: a page,
+// a panel or a dialog shown with `if`. Going away is instant. It fills its parent like a
+// Rectangle; give it a size in a layout.
+export component Reveal inherits Rectangle {
+    // Where the content starts, relative to its place.
+    in property <length> from-x: 0px;
+    in property <length> from-y: 8px;
+    property <bool> shown;
+    content := Rectangle {
+        x: root.shown ? 0px : root.from-x;
+        y: root.shown ? 0px : root.from-y;
+        width: root.width;
+        height: root.height;
+        opacity: root.shown ? 1 : 0;
+        animate x, y, opacity { duration: Theme.motion; easing: ease-out; }
+        @children
+    }
+    // Starts the move once the first picture (still at the start) is drawn: switched on in
+    // `init`, Slint would take the end as the first value and nothing would move; and a page
+    // whose first picture takes long would lose its whole animation to it.
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+}
