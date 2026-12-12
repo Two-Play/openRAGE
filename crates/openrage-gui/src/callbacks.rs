@@ -609,6 +609,26 @@ fn wire_settings(ui: &AppWindow) {
         oiv_create_ui::set_accent();
     });
     let w = ui.as_weak();
+    ui.on_reduce_motion_changed(move |on| {
+        accent::set_reduce_motion(on);
+        with_app(|a| a.cfg.reduce_motion = Some(on));
+        if let Some(ui) = w.upgrade() {
+            save_settings(&ui);
+            accent::apply(&ui);
+        }
+        viewer::set_accent();
+        player::set_accent();
+        container_window::set_accent();
+        editor::set_accent();
+        xmlview::set_accent();
+        history::set_accent();
+        favourites_ui::set_accent();
+        search_ui::set_accent();
+        legend::set_accent();
+        dlc_pack_ui::set_accent();
+        oiv_create_ui::set_accent();
+    });
+    let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
         with_app(|a| a.cfg.file_view = Some(view_name(mode).to_owned()));
         with_ui(&w, save_settings);
@@ -721,6 +741,9 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_archive_rename(move || {
         with_ui(&w, |ui| {
+            if disk_edit::active() {
+                return disk_edit::ask_rename(ui);
+            }
             let Some((vpath, name)) = selected_entry() else { return };
             open_prompt(ui, Prompt::Rename { vpath }, "Rename to", &name);
         })
@@ -728,6 +751,9 @@ pub(crate) fn wire_archive(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_archive_new_folder(move || {
         with_ui(&w, |ui| {
+            if disk_edit::active() {
+                return disk_edit::ask_new_folder(ui);
+            }
             let Some(dir) = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())) else { return };
             open_prompt(ui, Prompt::NewFolder { dir }, "New folder name", "new_folder");
         })

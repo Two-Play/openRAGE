@@ -119,6 +119,8 @@ export component AsiWindow inherits Window {
                                     color: m.enabled ? Theme.text : Theme.text-muted;
                                 }
                                 CheckBox {
+                                    // At the right edge in every row, whatever the name's length.
+                                    horizontal-stretch: 0;
                                     text: @tr("On");
                                     checked: m.enabled;
                                     accessible-label: @tr("Enable {}", m.name);

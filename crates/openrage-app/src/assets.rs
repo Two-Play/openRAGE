@@ -30,6 +30,16 @@ pub fn dlc_pack(path: &str) -> Option<&str> {
     Some(&path[start..start + len]).filter(|name| !name.is_empty())
 }
 
+/// The games the asset explorer has catalogues for, as the page names them.
+/// [`supports`] tells them apart; keep both in step.
+pub const SUPPORTED_GAMES: [&str; 1] = ["GTA V"];
+
+/// Whether the asset explorer has catalogues for the game in `game_dir`:
+/// GTA V (Legacy and Enhanced) so far, not RDR2, GTA IV or GTA VI.
+pub fn supports(game_dir: &Path) -> bool {
+    crate::detect::is_gta5_dir(game_dir) && !crate::detect::is_rdr2_dir(game_dir) && !crate::gta4::is_gta4_dir(game_dir)
+}
+
 /// The kinds of asset the explorer lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Category {

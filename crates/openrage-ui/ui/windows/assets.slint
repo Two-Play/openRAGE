@@ -4,7 +4,7 @@
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, Arrow, Button, Chip, CopyLabel, CopyText, IconButton, LineEdit, Notice, Pill, Spinner } from "../widgets.slint";
+import { AccentButton, Arrow, Button, Chip, CopyLabel, CopyText, IconButton, LineEdit, Notice, Pill, Reveal, Spinner } from "../widgets.slint";
 
 export struct AssetCard {
     name: string,
@@ -231,7 +231,7 @@ component Card inherits Rectangle {
     drop-shadow-blur: ta.has-hover ? 18px : 6px;
     drop-shadow-offset-y: ta.has-hover ? 5px : 1px;
     drop-shadow-color: Theme.shadow;
-    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: 150ms; easing: ease-out; }
+    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: Theme.motion; easing: ease-out; }
     accessible-role: list-item;
     accessible-label: root.card.name + ", " + root.card.title;
     accessible-item-selected: root.selected;
@@ -246,7 +246,7 @@ component Card inherits Rectangle {
             placeholder: root.placeholder;
             // The picture comes a little closer under the mouse.
             inset: ta.has-hover ? 2px : Theme.space-s;
-            animate inset { duration: 180ms; easing: ease-out; }
+            animate inset { duration: Theme.motion; easing: ease-out; }
             if root.card.modded: ModBadge {
                 x: Theme.space-s;
                 y: Theme.space-s;
@@ -394,7 +394,8 @@ component DlcPicker inherits Rectangle {
     }
 }
 
-export component AssetExplorer inherits Rectangle {
+// Fades in and rises into place when the page opens (Reveal).
+export component AssetExplorer inherits Reveal {
     in property <string> title;
     in property <image> placeholder;
     in property <string> mono-font: "monospace";

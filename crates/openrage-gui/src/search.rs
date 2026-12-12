@@ -54,7 +54,7 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
             });
         }
     };
-    let collected = rdr2_names::collect_if_missing(game_dir, &status);
+    let collected = rdr2_names::collect_if_missing(game_dir, cancel, &status);
     // Another game may have been opened meanwhile: its names must stay.
     if cancel.load(Ordering::Relaxed) {
         return;
@@ -66,10 +66,22 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
             // What is shown was listed with hashes.
             if with_app(|a| a.game_dir.as_ref() == Some(&dir)) {
                 rebuild_tree(&ui);
-                navigate(&ui, "", false);
+                let shown = ui.get_address().to_string();
+                show_nearest(&ui, shown);
             }
         });
     }
+}
+
+/// Lists `path` again, or the nearest folder above it that is still there (a
+/// folder listed under its hash has a name now).
+fn show_nearest(ui: &AppWindow, path: String) {
+    if path.is_empty() {
+        navigate(ui, "", false);
+        return;
+    }
+    let parent = path.rsplit_once('/').map_or(String::new(), |(p, _)| p.to_owned());
+    navigate_or(ui, &path, false, |_| {}, move |ui, _| show_nearest(ui, parent));
 }
 
 type IndexRun = (PathBuf, Option<Arc<GtaVKeys>>, Arc<AtomicBool>);

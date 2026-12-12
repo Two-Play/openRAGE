@@ -134,3 +134,71 @@ fn assets_a_mod_changes_are_marked_and_rendered_again() {
     assert_eq!(names, ["zz_openrage_test_car"]);
     assert!(stale(&list, &[0, 1], None).is_empty());
 }
+
+/// The navigation bar's asset areas on screen, by label.
+fn nav_shows(ui: &AppWindow, label: &str) -> bool {
+    use slint::ComponentHandle;
+    ui.show().expect("shown");
+    i_slint_backend_testing::ElementHandle::find_by_accessible_label(ui, label).next().is_some()
+}
+
+/// A scratch folder holding only the program file `exe`.
+fn game_with(name: &str, exe: &str) -> crate::util::test_support::Scratch {
+    let scratch = crate::util::test_support::Scratch::new(name);
+    scratch.write(&format!("game/{exe}"), b"");
+    scratch
+}
+
+/// Opens the game in `scratch`'s `game` folder in a headless window showing `section`.
+fn open_game(scratch: &crate::util::test_support::Scratch, section: i32) -> AppWindow {
+    use crate::util::test_support::{headless, install_app};
+    install_app(Some(&scratch.path().join("game")));
+    let ui = headless();
+    wire_assets(&ui);
+    ui.set_section(section);
+    game_opened(&ui);
+    ui
+}
+
+#[test]
+fn gta5_shows_the_asset_areas() {
+    let game = game_with("assets-gta5", "GTA5.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    assert!(ui.get_assets_available());
+    assert_eq!(ui.get_asset_games(), "GTA V");
+    for label in ["Vehicles", "Weapons", "Peds", "Props"] {
+        assert!(nav_shows(&ui, label), "{label}");
+    }
+}
+
+#[test]
+fn games_without_a_catalogue_leave_the_asset_areas_out() {
+    for (name, exe) in [("rdr2", "RDR2.exe"), ("gta4", "GTAIV.exe"), ("gta6", "game_scarlett_master.exe")] {
+        let game = game_with(&format!("assets-{name}"), exe);
+        let ui = open_game(&game, SECTION_FILES);
+        assert!(!ui.get_assets_available(), "{name}");
+        assert_eq!(ui.get_section(), SECTION_FILES, "{name}");
+        assert!(nav_shows(&ui, "File Explorer"), "{name}");
+        for label in ["Vehicles", "Weapons", "Peds", "Props"] {
+            assert!(!nav_shows(&ui, label), "{name}: {label}");
+        }
+    }
+}
+
+#[test]
+fn opening_a_game_without_a_catalogue_leaves_the_asset_explorer_for_the_files() {
+    let game = game_with("assets-switch", "RDR2.exe");
+    let ui = open_game(&game, SECTION_VEHICLES + 1);
+    assert_eq!(ui.get_section(), SECTION_FILES);
+    assert!(!ui.get_assets_available());
+}
+
+#[test]
+fn an_asset_area_asked_for_anyway_names_the_supported_games() {
+    let game = game_with("assets-notice", "game_scarlett_master.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    ui.invoke_section_chosen(SECTION_VEHICLES);
+    assert_eq!(ui.get_section(), SECTION_VEHICLES);
+    assert_eq!(ui.get_asset_state(), STATE_UNAVAILABLE);
+    assert_eq!(ui.get_asset_games(), assets::SUPPORTED_GAMES.join(", "));
+}

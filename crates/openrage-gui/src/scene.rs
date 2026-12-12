@@ -1805,6 +1805,7 @@ fn wire_picture(win: &SceneWindow, main: slint::Weak<AppWindow>) {
 }
 
 fn wire(win: &SceneWindow, state: &Shared) {
+    win.set_software_rendering(crate::gpu::software());
     wire_view(win, state);
     wire_more(win, state);
     wire_fly(win, state);

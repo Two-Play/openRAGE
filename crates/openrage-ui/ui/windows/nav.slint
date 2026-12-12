@@ -1,6 +1,6 @@
 // The navigation bar on the left of the main window: switches between the
 // areas (file explorer, ModHub, asset categories) like tabs, and opens the
-// windows of the other places. It folds to a column of icons.
+// windows of the other places. It folds to a column of icons, gliding in Theme.motion-slow.
 
 import { Theme } from "../theme.slint";
 
@@ -19,7 +19,10 @@ component NavItem inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     in property <bool> enabled: true;
+    // The bar is folded (or folding): only the icon, centred.
     in property <bool> collapsed;
+    // The label waits for room while the bar unfolds, instead of being squeezed.
+    property <bool> labelled: !root.collapsed && root.width >= 100px;
     // Shown greyed with this note, e.g. "not yet available".
     in property <string> note;
     // Opens a window of its own: a small mark at the right edge says so.
@@ -28,14 +31,14 @@ component NavItem inherits Rectangle {
     height: 34px;
     border-radius: Theme.radius-m;
     background: root.active ? Theme.accent-subtle : (ta.has-hover && root.enabled ? Theme.hover : transparent);
-    animate background { duration: 120ms; }
+    animate background { duration: Theme.motion-fast; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-item-selected: root.active;
     accessible-action-default => { root.clicked(); }
     // A short bar of the accent on the left marks the open area.
-    if root.active && !root.collapsed: Rectangle {
+    if root.active && root.labelled: Rectangle {
         x: 0;
         y: (parent.height - self.height) / 2;
         width: 3px;
@@ -44,7 +47,8 @@ component NavItem inherits Rectangle {
         background: Theme.accent;
     }
     HorizontalLayout {
-        padding-left: root.collapsed ? (root.width - 18px) / 2 : Theme.space-m;
+        // Centres the icon once the bar is folded, and moves it there smoothly while it folds.
+        padding-left: min(Theme.space-m, (root.width - 18px) / 2);
         padding-right: Theme.space-s;
         spacing: Theme.space-m;
         Image {
@@ -55,7 +59,7 @@ component NavItem inherits Rectangle {
             colorize: !root.enabled ? Theme.text-faint : root.active ? Theme.accent : Theme.text-muted;
             image-rendering: smooth;
         }
-        if !root.collapsed: Text {
+        if root.labelled: Text {
             text: root.label;
             vertical-alignment: center;
             overflow: elide;
@@ -86,12 +90,17 @@ component NavItem inherits Rectangle {
 component NavHeading inherits Rectangle {
     in property <string> text;
     in property <bool> collapsed;
-    // Folded: a thin gap instead, so the groups still stand apart.
+    // Folded: a thin gap instead, so the groups still stand apart. It shrinks and grows
+    // with the bar, so the items below glide instead of jumping.
     height: root.collapsed ? Theme.space-s : label.preferred-height + Theme.space-l + Theme.space-xs;
+    animate height { duration: Theme.motion-slow; easing: ease-in-out; }
+    clip: true;
     label := Text {
         x: Theme.space-m;
         y: parent.height - self.height - Theme.space-xs;
-        visible: !root.collapsed;
+        visible: self.opacity > 0;
+        opacity: root.collapsed ? 0 : 1;
+        animate opacity { duration: Theme.motion-slow; easing: ease-in-out; }
         text: root.text;
         font-size: Theme.font-small;
         font-weight: 600;
@@ -104,7 +113,8 @@ export component SideNav inherits Rectangle {
     in-out property <int> section;
     in-out property <bool> collapsed;
     in property <bool> has-world-map;
-    // Whether the game has an asset catalogue (GTA V so far).
+    // Whether the open game has asset catalogues; without them the
+    // "Assets" group is left out of the bar.
     in property <bool> assets-available;
     callback chosen(int);
     callback collapse-toggled(bool);
@@ -113,6 +123,7 @@ export component SideNav inherits Rectangle {
     callback show-favourites();
     callback show-plugins();
     width: root.collapsed ? 52px : 192px;
+    animate width { duration: Theme.motion-slow; easing: ease-in-out; }
     background: Theme.surface;
     accessible-role: list;
     accessible-label: @tr("Areas");
@@ -156,40 +167,32 @@ export component SideNav inherits Rectangle {
             active: root.section == Sections.modhub;
             clicked => { root.pick(Sections.modhub); }
         }
-        NavHeading { text: @tr("Assets"); collapsed: root.collapsed; }
-        NavItem {
+        if root.assets-available: NavHeading { text: @tr("Assets"); collapsed: root.collapsed; }
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/car.svg");
             label: @tr("Vehicles");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.vehicles;
             clicked => { root.pick(Sections.vehicles); }
         }
-        NavItem {
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/weapon.svg");
             label: @tr("Weapons");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.weapons;
             clicked => { root.pick(Sections.weapons); }
         }
-        NavItem {
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/ped.svg");
             label: @tr("Peds");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.peds;
             clicked => { root.pick(Sections.peds); }
         }
-        NavItem {
+        if root.assets-available: NavItem {
             icon: @image-url("../icons/prop.svg");
             label: @tr("Props");
             collapsed: root.collapsed;
-            enabled: root.assets-available;
-            note: root.assets-available ? "" : @tr("GTA V only so far");
             active: root.section == Sections.props;
             clicked => { root.pick(Sections.props); }
         }

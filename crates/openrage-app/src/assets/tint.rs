@@ -1,4 +1,4 @@
-//! Weapon colours for preview pictures. The `weapon_*_palette` shaders draw
+//! Weapon colours for the viewer and the preview pictures. The `weapon_*_palette` shaders draw
 //! a light grey picture whose alpha picks a colour from a small palette
 //! texture (`…_Dpal`): one row per weapon tint, the first the game's own.
 //! Here the default tint is baked into the picture, so the renderer needs
@@ -54,12 +54,23 @@ pub fn bake(base: &[u8], palette: &[u8], palette_width: usize) -> Vec<u8> {
     out
 }
 
+/// Whether a base picture has its tint baked in already (opaque all over):
+/// the game's own keep the palette column in their alpha.
+fn is_baked(rgba: &[u8]) -> bool {
+    rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255)
+}
+
 fn baked(base: &Texture, palette: &Texture) -> Option<Texture> {
-    let rgba = bake(&base.to_rgba()?, &palette.to_rgba()?, palette.width as usize);
+    let base_rgba = base.to_rgba()?;
+    if is_baked(&base_rgba) {
+        return None;
+    }
+    let rgba = bake(&base_rgba, &palette.to_rgba()?, palette.width as usize);
     rage_formats::ydr_write::uncompressed_texture_from_rgba(&base.name, base.width, base.height, &rgba).ok()
 }
 
-/// Bakes the default tint into the textures of the model's palette shaders.
+/// Bakes the default tint into the textures of the model's palette shaders,
+/// once: the model loader does it, and again after more dictionaries came.
 pub fn bake_palettes(model: &mut LoadedModel) {
     for (base, palette) in palette_pairs(model) {
         let (Some(b), Some(p)) = (find(model, &base), find(model, &palette)) else { continue };

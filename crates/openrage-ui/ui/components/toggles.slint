@@ -54,7 +54,7 @@ export component CheckBox inherits Rectangle {
                     : ta.has-hover ? Theme.pill-hover : Theme.pill;
                 border-width: root.checked && root.enabled ? 0 : 1px;
                 border-color: fs.has-focus ? Theme.accent : Theme.text-faint.with-alpha(0.6);
-                animate background { duration: 100ms; }
+                animate background { duration: Theme.motion-fast; }
                 if root.checked: Path {
                     width: 12px;
                     height: 12px;
@@ -73,7 +73,9 @@ export component CheckBox inherits Rectangle {
             horizontal-stretch: root.text != "" ? 1 : 0;
             text: root.text;
             wrap: word-wrap;
-            vertical-alignment: center;
+            // Beside the box, which sits at the top: a check box made taller
+            // than its text keeps both together.
+            vertical-alignment: top;
             color: root.enabled ? Theme.text : Theme.text-faint;
         }
     }
@@ -109,7 +111,7 @@ export component ToggleRow inherits Rectangle {
         height: 28px;
         border-radius: Theme.radius;
         background: root.on ? Theme.accent-subtle : ta.has-hover && root.enabled ? Theme.hover : transparent;
-        animate background { duration: 100ms; }
+        animate background { duration: Theme.motion-fast; }
         HorizontalLayout {
             padding-left: Theme.space-s;
             padding-right: Theme.space-s;

@@ -13,7 +13,7 @@ fn ped() -> std::sync::Arc<ModelPreview> {
 fn with_dictionary() -> Harness {
     let h = harness(Content::Model(ped()));
     wire_animation(&h.win, &h.state);
-    show_clip_dictionary(&h.win, &h.state, "anims/ped.ycd", dictionary(vec![turning(10, 1.0), turning(99, 2.0)]));
+    show_clip_dictionary(&h.win, &h.state, "anims/ped.ycd", dictionary(vec![turning(10, 1.0), turning(99, 2.0)]), "");
     h
 }
 
@@ -131,7 +131,7 @@ fn a_dictionary_with_flagged_animations_warns_about_approximated_motion() {
     let h = image_harness();
     let mut dict = dictionary(vec![turning(10, 1.0)]);
     dict.animations[0].flags = 4;
-    show_clip_dictionary(&h.win, &h.state, "ped.ycd", dict);
+    show_clip_dictionary(&h.win, &h.state, "ped.ycd", dict, "");
     assert_eq!(h.win.get_anim_status().as_str(), format!("1 clips · ped.ycd{RDR2_MOTION_NOTE}"));
 }
 
@@ -166,7 +166,7 @@ fn a_clip_that_does_not_exist_is_not_bound() {
 #[test]
 fn a_model_without_a_skeleton_gets_clips_without_bindings() {
     let h = harness(Content::Model(model(&[("a", "")], Vec::new(), None)));
-    show_clip_dictionary(&h.win, &h.state, "a.ycd", dictionary(vec![turning(10, 1.0)]));
+    show_clip_dictionary(&h.win, &h.state, "a.ycd", dictionary(vec![turning(10, 1.0)]), "");
     assert!(bind_clip(&h.win.as_weak(), &h.state, 0));
     assert_eq!(h.state.borrow().anim.as_ref().unwrap().bindings.len(), 1);
     assert!(h.state.borrow().anim.as_ref().unwrap().bindings[0].is_none());
