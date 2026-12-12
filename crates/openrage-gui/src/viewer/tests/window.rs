@@ -225,3 +225,45 @@ fn tabs_with_nothing_to_show_are_left_out() {
     h.win.set_panel_tab(ANIMATION_TAB);
     assert_eq!(h.win.get_shown_tab(), ANIMATION_TAB);
 }
+
+/// Clicks the middle of the element with one of these accessible labels (the
+/// English text or its translation, whichever language the tests run in).
+fn click_label(win: &ViewerWindow, labels: &[&str]) {
+    use i_slint_backend_testing::ElementHandle;
+    use slint::platform::{PointerEventButton, WindowEvent};
+    // Instantiates what the last property changes made appear.
+    win.window().dispatch_event(WindowEvent::PointerMoved { position: slint::LogicalPosition::new(1.0, 1.0) });
+    // The card, not its title (both carry the label).
+    let e = labels
+        .iter()
+        .flat_map(|label| ElementHandle::find_by_accessible_label(win, label))
+        .max_by(|a, b| a.size().width.total_cmp(&b.size().width))
+        .unwrap_or_else(|| {
+            let near: Vec<String> = i_slint_backend_testing::ElementQuery::from_root(win)
+                .find_all()
+                .into_iter()
+                .filter_map(|e| e.accessible_label().map(|l| l.to_string()))
+                .filter(|l| !l.is_empty())
+                .collect();
+            panic!("no {labels:?} in {near:?}")
+        });
+    let (p, s) = (e.absolute_position(), e.size());
+    let position = slint::LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0);
+    let button = PointerEventButton::Left;
+    win.window().dispatch_event(WindowEvent::PointerMoved { position });
+    win.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+    win.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
+#[test]
+fn one_click_chooses_what_to_export() {
+    let (h, _) = wired_model();
+    h.win.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
+    h.win.show().unwrap();
+    h.win.set_export_open(true);
+    click_label(&h.win, &["Picture of the view", "Bild der Ansicht"]);
+    assert_eq!(h.win.get_export_kind(), 1, "the picture after one click");
+    click_label(&h.win, &["3D model", "3D-Modell"]);
+    assert_eq!(h.win.get_export_kind(), 0, "the model after one click");
+    h.win.hide().unwrap();
+}

@@ -15,6 +15,7 @@ pub mod tint;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rage_formats::ytd::TextureDictionary;
@@ -139,23 +140,33 @@ fn texture_names(res: &rage_resource::Resource) -> Vec<String> {
         .collect()
 }
 
-/// Reads every texture dictionary in the game and records which holds which texture.
+/// Reads every texture dictionary in the game and records which holds which
+/// texture. Once `stop` is set it returns early, with what it found so far: the
+/// caller must not keep it.
 pub fn build_texture_index(
     game: &Path,
     files: &[PathBuf],
     keys: &Arc<Rdr2Keys>,
+    stop: &AtomicBool,
     progress: impl Fn(usize, usize) + Sync,
 ) -> TextureIndex {
     use rayon::prelude::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
     type Found = Vec<(Location, Vec<String>)>;
-    fn walk(r: &Rpf8, archive: &str, chain: &mut Vec<u32>, out: &mut Found) {
+    struct Walk<'a> {
+        archive: &'a str,
+        stop: &'a AtomicBool,
+    }
+    fn walk(r: &Rpf8, w: &Walk, chain: &mut Vec<u32>, out: &mut Found) {
         let Some(entries) = r.entries() else { return };
         for e in entries {
+            if w.stop.load(Ordering::Relaxed) {
+                return;
+            }
             if e.ext_id == 0 {
                 if let Ok(child) = r.open_child(e) {
                     chain.push(e.hash);
-                    walk(&child, archive, chain, out);
+                    walk(&child, w, chain, out);
                     chain.pop();
                 }
             } else if e.ext_id == 5
@@ -166,7 +177,7 @@ pub fn build_texture_index(
                 if !names.is_empty() {
                     let mut c = chain.clone();
                     c.push(e.hash);
-                    out.push((Location { archive: archive.to_owned(), chain: c }, names));
+                    out.push((Location { archive: w.archive.to_owned(), chain: c }, names));
                 }
             }
         }
@@ -177,8 +188,10 @@ pub fn build_texture_index(
         .map(|p| {
             let mut out = Found::new();
             let rel = p.strip_prefix(game).unwrap_or(p).to_string_lossy().replace('\\', "/");
-            if let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone())) {
-                walk(&r, &rel, &mut Vec::new(), &mut out);
+            if !stop.load(Ordering::Relaxed)
+                && let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone()))
+            {
+                walk(&r, &Walk { archive: &rel, stop }, &mut Vec::new(), &mut out);
             }
             progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
             out

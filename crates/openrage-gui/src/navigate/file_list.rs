@@ -109,6 +109,7 @@ pub(super) fn show_archive_mode(ui: &AppWindow, selected_row: Option<usize>) {
     ui.set_in_mods(with_app(|a| in_mods(a)));
     ui.set_archive_mode(archive_mode);
     ui.set_entry_selected(archive_mode && selected_row.is_some());
+    disk_edit::show_selection(ui);
 }
 
 /// What the context menu of the list's empty part offers beyond the edit actions, which follow the modes above.

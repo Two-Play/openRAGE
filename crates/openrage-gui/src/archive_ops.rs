@@ -75,8 +75,20 @@ pub(crate) fn write_textures(
 
 #[derive(Debug, Clone)]
 pub(crate) enum Prompt {
-    Rename { vpath: String },
-    NewFolder { dir: String },
+    Rename {
+        vpath: String,
+    },
+    NewFolder {
+        dir: String,
+    },
+    /// A folder on disk: renaming the file or folder at `path`.
+    DiskRename {
+        path: PathBuf,
+    },
+    /// A folder on disk: a new folder in `dir`.
+    DiskFolder {
+        dir: PathBuf,
+    },
 }
 
 /// Virtual path and name of the selected entry in an archive listing.
@@ -207,6 +219,8 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
                 Some(text.to_owned()),
             );
         }
+        Some(Prompt::DiskRename { path }) => disk_edit::rename(ui, &path, text),
+        Some(Prompt::DiskFolder { dir }) => disk_edit::create_folder(ui, &dir, text),
         None => {}
     }
 }
@@ -328,6 +342,9 @@ fn applied_message(description: &str, started: Instant, created: bool) -> String
 }
 
 pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
+    if dropped.is_none() && disk_edit::active() {
+        return disk_edit::import(ui);
+    }
     let Some(dir) = with_app(|a| {
         let l = a.listing.as_ref()?;
         matches!(l.location, Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..)).then(|| l.vpath.clone())
@@ -370,6 +387,9 @@ pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
 }
 
 pub(crate) fn archive_replace(ui: &AppWindow) {
+    if disk_edit::active() {
+        return disk_edit::replace(ui);
+    }
     let Some((vpath, name)) = selected_entry() else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {

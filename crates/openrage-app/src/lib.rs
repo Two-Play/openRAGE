@@ -19,6 +19,7 @@ pub mod gta6;
 pub mod licenses;
 pub mod media;
 pub mod metadata;
+pub mod model_anims;
 pub mod models;
 pub mod mods;
 pub mod natives;

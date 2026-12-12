@@ -163,10 +163,10 @@ export component TextureWindow inherits Window {
                             changed shown => {
                                 if self.shown >= 0 {
                                     let top = self.shown * self.row-height;
-                                    if top + self.viewport-y < 0 {
-                                        self.viewport-y = -top;
-                                    } else if top + self.row-height + self.viewport-y > self.visible-height {
-                                        self.viewport-y = self.visible-height - top - self.row-height;
+                                    if top + self.content-y < 0 {
+                                        self.content-y = -top;
+                                    } else if top + self.row-height + self.content-y > self.visible-height {
+                                        self.content-y = self.visible-height - top - self.row-height;
                                     }
                                 }
                             }
@@ -272,10 +272,10 @@ export component TextureWindow inherits Window {
                             changed shown => {
                                 if self.shown >= 0 {
                                     let top = 4px + floor(self.shown / self.columns) * self.cell;
-                                    if top + self.viewport-y < 0 {
-                                        self.viewport-y = -top;
-                                    } else if top + self.cell + self.viewport-y > self.height {
-                                        self.viewport-y = self.height - top - self.cell;
+                                    if top + self.content-y < 0 {
+                                        self.content-y = -top;
+                                    } else if top + self.cell + self.content-y > self.height {
+                                        self.content-y = self.height - top - self.cell;
                                     }
                                 }
                             }
