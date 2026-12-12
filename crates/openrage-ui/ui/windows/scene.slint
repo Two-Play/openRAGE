@@ -481,7 +481,7 @@ export component SceneWindow inherits Window {
                     }
                     if root.shown-tab == 0: view-scroll := ScrollView {
                         vertical-stretch: 1;
-                        viewport-width: self.visible-width;
+                        content-width: self.visible-width;
                         VerticalLayout {
                             // As wide as the panel: long texts wrap or are cut instead of scrolling sideways.
                             width: view-scroll.visible-width;
