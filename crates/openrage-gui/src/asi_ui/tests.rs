@@ -226,3 +226,34 @@ fn the_hint_button_does_nothing_without_a_gta5_game() {
     ui.invoke_asi_hint_fix();
     assert_eq!(ui.get_status(), "");
 }
+
+/// Where the check box of a row starts (found by its label, which names the file).
+fn box_x(win: &AsiWindow, name: &str) -> f32 {
+    i_slint_backend_testing::ElementQuery::from_root(win)
+        .find_all()
+        .into_iter()
+        .find(|e| {
+            e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Checkbox)
+                && e.accessible_label().is_some_and(|l| l.contains(name))
+        })
+        .map(|e| e.absolute_position().x)
+        .unwrap_or_else(|| panic!("no check box for {name}"))
+}
+
+#[test]
+fn the_check_boxes_line_up_whatever_the_names() {
+    // The testing backend: without it the window would need a display.
+    crate::test_env::headless();
+    let win = AsiWindow::new().unwrap();
+    win.window().set_size(slint::LogicalSize::new(720.0, 560.0));
+    let row = |name: &str| AsiRow { name: name.into(), size: "1.0K".into(), enabled: true };
+    win.set_mods(slint::ModelRc::new(slint::VecModel::from(vec![
+        row("a.asi"),
+        row("a_much_longer_name_than_that.asi"),
+    ])));
+    win.show().unwrap();
+    let position = slint::LogicalPosition::new(1.0, 1.0);
+    win.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+    assert_eq!(box_x(&win, "a.asi"), box_x(&win, "a_much_longer_name_than_that.asi"));
+    win.hide().unwrap();
+}
