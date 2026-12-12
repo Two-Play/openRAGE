@@ -302,26 +302,32 @@ fn load_cache(path: &Path, index_changed: Option<Option<i64>>) -> Option<World> 
     }
     let mut w = World::default();
     for line in lines {
-        let f: Vec<&str> = line.split('\t').collect();
-        match f.as_slice() {
-            ["Y", p, lo, hi] => w.maps.push(((*p).to_owned(), floats(lo)?, floats(hi)?)),
-            ["A", name, txd, ydd] => {
-                let a = w.archetypes.entry((*name).to_owned()).or_default();
-                a.textures = (!txd.is_empty()).then(|| (*txd).to_owned());
-                a.drawables = (!ydd.is_empty()).then(|| (*ydd).to_owned());
-            }
-            ["I", vpath] => w.with_interiors.push((*vpath).to_owned()),
-            ["P", child, parent] => {
-                w.parents.insert((*child).to_owned(), (*parent).to_owned());
-            }
-            ["M", name, arch, p, r] => {
-                let o = InteriorObject { archetype: (*arch).to_owned(), position: floats(p)?, rotation: floats(r)? };
-                w.archetypes.entry((*name).to_owned()).or_default().interior.push(o);
-            }
-            _ => {}
-        }
+        read_cache_line(&mut w, line)?;
     }
     Some(w)
+}
+
+/// Adds one line of the cache to `w`; `None` if it is damaged.
+fn read_cache_line(w: &mut World, line: &str) -> Option<()> {
+    let f: Vec<&str> = line.split('\t').collect();
+    match f.as_slice() {
+        ["Y", p, lo, hi] => w.maps.push(((*p).to_owned(), floats(lo)?, floats(hi)?)),
+        ["A", name, txd, ydd] => {
+            let a = w.archetypes.entry((*name).to_owned()).or_default();
+            a.textures = (!txd.is_empty()).then(|| (*txd).to_owned());
+            a.drawables = (!ydd.is_empty()).then(|| (*ydd).to_owned());
+        }
+        ["I", vpath] => w.with_interiors.push((*vpath).to_owned()),
+        ["P", child, parent] => {
+            w.parents.insert((*child).to_owned(), (*parent).to_owned());
+        }
+        ["M", name, arch, p, r] => {
+            let o = InteriorObject { archetype: (*arch).to_owned(), position: floats(p)?, rotation: floats(r)? };
+            w.archetypes.entry((*name).to_owned()).or_default().interior.push(o);
+        }
+        _ => {}
+    }
+    Some(())
 }
 
 /// The world, from the cache or read from the game (and cached). The cache is
