@@ -9,9 +9,10 @@ import { Pill, Chip, CopyLabel } from "components/labels.slint";
 import { Card, Notice, WindowHeader, WindowFooter } from "components/surfaces.slint";
 import { PillTabs, Segment } from "components/tabs.slint";
 import { CheckBox, ToggleRow } from "components/toggles.slint";
+import { Reveal } from "components/motion.slint";
 
 // The component library (components/, see its README.md), for the windows to import from here.
-export { CheckBox, Button, AccentButton, IconButton, LineEdit, Pill, Chip, CopyLabel, Card, Notice, WindowHeader, WindowFooter, PillTabs, Segment, ToggleRow, Slider }
+export { CheckBox, Button, AccentButton, IconButton, LineEdit, Pill, Chip, CopyLabel, Card, Notice, WindowHeader, WindowFooter, PillTabs, Segment, ToggleRow, Slider, Reveal }
 
 // A value in an info table: selectable and copyable (Ctrl+C), and wrapped
 // anywhere so long names without spaces stay inside the table.
@@ -308,7 +309,10 @@ export component Dialog inherits Rectangle {
     in property <length> panel-height: 400px;
     in property <bool> closable: true;
     callback close();
-    background: Theme.scrim;
+    // Fades in with the scrim while the panel rises the last few pixels (Theme.motion).
+    property <bool> shown;
+    background: root.shown ? Theme.scrim : Theme.scrim.transparentize(1);
+    animate background { duration: Theme.motion; easing: ease-out; }
     TouchArea { }
     scope := FocusScope {
         KeyBinding {
@@ -316,9 +320,12 @@ export component Dialog inherits Rectangle {
             enabled: root.closable;
             activated => { root.close(); }
         }
-        Rectangle {
+        panel := Rectangle {
             width: min(root.panel-width, root.width - 48px);
             height: min(root.panel-height, root.height - 48px);
+            y: (parent.height - self.height) / 2 + (root.shown ? 0px : 12px);
+            opacity: root.shown ? 1 : 0;
+            animate y, opacity { duration: Theme.motion; easing: ease-out; }
             border-radius: Theme.radius-xl;
             background: Theme.background;
             border-width: 1px;
@@ -359,6 +366,12 @@ export component Dialog inherits Rectangle {
             }
         }
     }
+    // Starts the fade once the first picture is drawn (see Reveal).
+    Timer {
+        interval: 16ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
     init => { scope.focus(); }
 }
 
@@ -377,6 +390,7 @@ export component ChoiceCard inherits Rectangle {
     border-width: root.selected ? 2px : 1px;
     border-color: root.selected ? Theme.accent : Theme.card-outline;
     background: root.selected ? Theme.accent-subtle : touch.has-hover && root.enabled ? Theme.card-hover : Theme.card;
+    animate background, border-color { duration: Theme.motion-fast; }
     accessible-role: radio-button;
     accessible-checked: root.selected;
     accessible-enabled: root.enabled;

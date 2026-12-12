@@ -33,7 +33,7 @@ export component Chip inherits Rectangle {
     width: row.preferred-width;
     border-radius: self.height / 2;
     background: root.active ? Theme.accent : ta.has-hover ? Theme.pill-hover : Theme.pill;
-    animate background { duration: 120ms; }
+    animate background { duration: Theme.motion-fast; }
     accessible-role: button;
     accessible-label: root.label;
     accessible-checkable: true;

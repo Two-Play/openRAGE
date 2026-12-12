@@ -3,7 +3,7 @@
 
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, CheckBox } from "../widgets.slint";
+import { AccentButton, CheckBox, Reveal } from "../widgets.slint";
 
 component HubCard inherits Rectangle {
     in property <image> icon;
@@ -21,7 +21,7 @@ component HubCard inherits Rectangle {
     drop-shadow-blur: hover.has-hover ? 18px : 8px;
     drop-shadow-offset-y: hover.has-hover ? 4px : 1px;
     drop-shadow-color: Theme.shadow;
-    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: 150ms; easing: ease-out; }
+    animate background, drop-shadow-blur, drop-shadow-offset-y { duration: Theme.motion; easing: ease-out; }
     hover := TouchArea { }
     VerticalLayout {
         padding: Theme.space-xl - Theme.space-xs;
@@ -82,7 +82,8 @@ component HubCard inherits Rectangle {
     }
 }
 
-export component ModHubView inherits Rectangle {
+// Fades in and rises into place when the page opens (Reveal).
+export component ModHubView inherits Reveal {
     in property <bool> busy;
     in property <bool> asi-available;
     in property <bool> mods-available;
