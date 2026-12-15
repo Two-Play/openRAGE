@@ -60,13 +60,35 @@ fn verify_written(res: &rage_resource::Resource) -> Result<rage_formats::ybn::St
     Ok(stats)
 }
 
-pub(crate) fn replace_rdr2_collision(node: Node, vpath: &str, obj: &Path, o: &ReplaceOptions) -> Result<()> {
+/// The donor: a loose RSC8 file, else a path in the game.
+fn read_donor(game_dir: &Path, donor: &str, keys: Option<Arc<GtaVKeys>>) -> Result<rage_resource::Resource> {
+    let loose = Path::new(donor);
+    let node = if loose.is_file() {
+        Node::PlainFile(loose.to_path_buf())
+    } else {
+        rage_mods::resolve(game_dir, donor, keys)?.0
+    };
+    let res = read_template(node, donor)?.1;
+    if !ybn_write::can_donate_rdr2(&res) {
+        bail!("{donor} has no triangle mesh collision to copy the structure from");
+    }
+    Ok(res)
+}
+
+pub(crate) fn replace_rdr2_collision(
+    game_dir: &Path,
+    node: Node,
+    (vpath, obj): (&str, &Path),
+    o: &ReplaceOptions,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
     check_options(o)?;
+    let donor = o.donor.map(|d| read_donor(game_dir, d, keys)).transpose()?;
     let Some(out) = o.out else { bail!("--out is needed") };
     let (file, template) = read_template(node, vpath)?;
     let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
     let meshes = openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))?;
-    let written = ybn_write::replace_collision_rdr2(&template, &collision_of_obj(&meshes), None)?;
+    let written = ybn_write::replace_collision_rdr2(&template, &collision_of_obj(&meshes), donor.as_ref())?;
     let bytes = rage_rpf::rpf8::resource_file_with_pages(&file, &written).context("building the resource file")?;
     let back = rage_rpf::rpf8::parse_resource_file(&bytes).context("the written file does not read back")?;
     let stats = verify_written(&back)?;

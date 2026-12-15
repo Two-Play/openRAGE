@@ -368,6 +368,10 @@ pub(crate) enum Command {
         /// original (OBJ materials named like a collision material, e.g. CONCRETE, get it).
         #[arg(long, value_name = "OBJ")]
         collision: Option<PathBuf>,
+        /// Red Dead Redemption 2 collision files (.ybn) without a triangle mesh bound: a collision
+        /// file (a path in the game, or a loose file) to copy the structure from.
+        #[arg(long, value_name = "PATH")]
+        donor: Option<String>,
     },
     /// Export a model or texture dictionary as OpenIV openFormats text files: .ydr → .odr,
     /// .yft → .oft, .ydd → .odd, .ytd → .otd, with meshes (.mesh), skeletons (.skel) and
