@@ -203,13 +203,20 @@ fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     }
 }
 fn pso_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<super::verify::PsoRoundTrip>, String> {
+    if e.is_resource {
+        return rpf
+            .read_resource(e)
+            .map_err(|err| err.to_string())
+            .and_then(|res| super::verify::meta_round_trip(&res))
+            .map(Some);
+    }
     rpf.read(e).map_err(|err| err.to_string()).and_then(|d| {
         if rage_formats::pso::is_pso(&d) { super::verify::pso_round_trip(&d, true).map(Some) } else { Ok(None) }
     })
 }
 fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     use super::verify::PsoRoundTrip;
-    if !(matches!(e.ext_id, 1 | 11 | 73 | 74) && !e.is_resource) {
+    if !matches!(e.ext_id, 1 | 11 | 73 | 74) {
         return;
     }
     match pso_rebuild(rpf, e) {
@@ -427,7 +434,7 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.meta && checks.rebuild {
         outln!(
-            "\n{textures} PSO files converted to XML and back: {identical} identical, {} with other bytes but \
+            "\n{textures} metadata files converted to XML and back: {identical} identical, {} with other bytes but \
              the same XML, {unreadable} not fully readable (skipped)",
             textures - identical - unreadable
         );

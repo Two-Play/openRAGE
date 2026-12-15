@@ -140,6 +140,23 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         tree: bool,
     },
+    /// Write XML (as `xml` prints it, edited) as a Red Dead Redemption 2 .ymap or .ytyp. The
+    /// structures come from template files: the game's own, or yours (a .ytyp with rooms
+    /// and portals, say); the first is the base, the others add the structures it lacks.
+    XmlWrite {
+        /// The XML file.
+        xml: PathBuf,
+        /// Where to write the .ymap or .ytyp.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// A file on disk or a virtual path of the game; at least one (repeat for more).
+        #[arg(short, long, required = true)]
+        template: Vec<String>,
+        /// Store the pages as they are, as an archive editor wants them (default: deflated,
+        /// as in a resource's `stream` folder).
+        #[arg(long)]
+        stored: bool,
+    },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).
     Map {
@@ -271,7 +288,7 @@ pub(crate) enum Command {
         /// Instead of only reading files, convert all metadata (.ymap, .ytyp, .ymt, .ymf) to XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "text"])]
         meta: bool,
-        /// With --meta: convert every PSO file to XML and back, and check that it comes out the
+        /// With --meta: convert every metadata file (PSO files, .ymap, .ytyp) to XML and back, and check that it comes out the
         /// same bytes or at least reads back to the same XML.
         #[arg(long, requires = "meta")]
         rebuild: bool,

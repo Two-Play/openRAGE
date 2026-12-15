@@ -793,6 +793,25 @@ pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
     })
 }
 
+/// Reads a resource saved as a file of its own: like [`parse_resource_file`], and also the
+/// files whose pages are deflated, as the game's streaming folders have them (the version
+/// is then the first byte of the info word).
+pub fn parse_stream_file(file: &[u8]) -> Option<rage_resource::Resource> {
+    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC {
+        return None;
+    }
+    let info = u32::from_le_bytes(file[4..8].try_into().ok()?);
+    if info >> 8 & 0x1F == 0x1F {
+        return parse_resource_file(file);
+    }
+    let flags = u64::from_le_bytes(file[8..16].try_into().ok()?);
+    let (virtual_len, physical_len) = ((flags & 0xFFFF_FFF0) as usize, (flags >> 32 & 0xFFFF_FFF0) as usize);
+    let mut pages = Vec::new();
+    flate2::read::DeflateDecoder::new(&file[16..]).take(crate::MAX_UNPACKED).read_to_end(&mut pages).ok()?;
+    let graphics = pages.get(virtual_len..virtual_len + physical_len)?.to_vec();
+    Some(rage_resource::Resource { version: info & 0xFF, system: pages[..virtual_len].to_vec(), graphics })
+}
+
 /// Matches the NUL-separated paths of a name table to the entries.
 fn apply_names(entries: &mut [Entry], names: &[u8], platform: char) {
     for name in names.split(|&b| b == 0).filter(|n| !n.is_empty()) {

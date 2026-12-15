@@ -71,6 +71,10 @@ fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
     if data.starts_with(b"RSC7") {
         return from_meta_resource(&Resource::from_rsc7(data)?);
     }
+    // A Red Dead Redemption 2 resource saved as a file of its own (a streaming folder's, say).
+    if let Some(res) = rage_rpf::rpf8::parse_stream_file(data) {
+        return from_meta_resource(&res);
+    }
     if rage_formats::psin::is_psin(data) {
         return from_psin(data);
     }
@@ -150,6 +154,38 @@ pub fn folded_from_rpf9(rpf: &rage_rpf::Rpf9, i: usize, names: &[&str]) -> Resul
     let res = Resource { version: rage_formats::meta::VERSION_RDR2, system, graphics };
     let (text, _, folded) = rage_formats::meta::parse(&res)?.to_xml_folding(names);
     Ok((text, folded))
+}
+
+/// A Red Dead Redemption 2 meta file to take the structures from when writing XML back
+/// (see [`rdr2_from_xml`]): a file on disk (`.ymap`, `.ytyp` as saved by the game's tools)
+/// or a virtual path of the game.
+pub fn rdr2_template(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, spec: &str) -> Result<Resource> {
+    if Path::new(spec).is_file() {
+        let data = std::fs::read(spec)?;
+        return rage_rpf::rpf8::parse_stream_file(&data).ok_or_else(|| anyhow::anyhow!("{spec} is not an RSC8 file"));
+    }
+    match rage_mods::resolve(game_dir, spec, keys)?.0 {
+        Node::Rpf8File(rpf, i) => {
+            let entry =
+                rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
+            Ok(rpf.read_resource(entry)?)
+        }
+        Node::PlainFile(p) => rdr2_template(game_dir, None, &p.to_string_lossy()),
+        _ => bail!("{spec} is not a Red Dead Redemption 2 resource"),
+    }
+}
+
+/// Writes XML (as [`from_rpf8`] gives it) as a Red Dead Redemption 2 `.ymap` or `.ytyp` file.
+/// `templates` are meta files that hold the structures the XML uses: the first one is the
+/// base, the others add the structures it lacks. With `deflate` the pages are compressed,
+/// as in a streaming folder; without, they are stored as an archive editor wants them.
+pub fn rdr2_from_xml(templates: &[Resource], xml: &str, deflate: bool) -> Result<Vec<u8>> {
+    let mut metas = templates.iter().map(rage_formats::meta::parse);
+    let mut base = metas.next().ok_or_else(|| anyhow::anyhow!("no template file"))??;
+    for other in metas {
+        base.add_schema_of(&other?)?;
+    }
+    Ok(base.from_xml(xml)?.to_rsc8(deflate)?)
 }
 
 /// Reads a metadata file (mods included) and converts it to XML.

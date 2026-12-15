@@ -26,6 +26,7 @@ pub mod xml;
 
 mod access;
 mod node;
+mod write;
 
 use rage_core::bytes::{LeRead, f16_to_f32};
 use std::collections::HashMap;
@@ -152,6 +153,8 @@ pub struct Meta {
     offset_shift: u32,
     /// GTA VI: a sorted map names its key in the low half of the entry's key.
     gta6: bool,
+    /// What a file read from RDR2 keeps for writing it back (see [`Meta::to_resource`]).
+    template: Option<write::Template>,
 }
 
 /// The name of a block that holds the items of a map.
@@ -190,8 +193,9 @@ fn list_counts(res: &Resource) -> Result<(usize, usize, usize), MetaError> {
 /// The name of the file, empty when it has none.
 fn meta_name(res: &Resource, shift: u64) -> Result<String, MetaError> {
     let name_ptr = res.u64(Resource::ROOT + 0x38 + shift)?;
-    // GTA VI has a list in place of the name.
-    Ok(if name_ptr != 0 && !is_gta6(&res.system) { res.string(name_ptr).unwrap_or_default() } else { String::new() })
+    // GTA VI has a list in place of the name; RDR2's pointer leads to checksums.
+    let named = !is_gta6(&res.system) && res.version != VERSION_RDR2;
+    Ok(if name_ptr != 0 && named { res.string(name_ptr).unwrap_or_default() } else { String::new() })
 }
 
 fn read_struct(res: &Resource, at: u64) -> Result<(u32, StructInfo), MetaError> {
@@ -284,7 +288,8 @@ pub fn parse(res: &Resource) -> Result<Meta, MetaError> {
     let name = meta_name(res, shift)?;
     let (structs, enums, blocks) = read_lists(res, shift, counts)?;
     let offset_shift = if rdr2 { 20 } else { 12 };
-    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift, gta6: is_gta6(&res.system) })
+    let template = write::Template::read(res, counts);
+    Ok(Meta { name, root_block, structs, enums, blocks, offset_shift, gta6: is_gta6(&res.system), template })
 }
 
 /// Parses a meta file and writes it as XML (see [`Meta::to_xml`]).
@@ -1156,6 +1161,7 @@ mod tests {
             blocks,
             offset_shift: 20,
             gta6: true,
+            template: None,
         };
         assert_eq!(meta.label_texts(), [(7, "Motel".to_owned())]);
     }

@@ -104,6 +104,30 @@ pub(crate) fn pso_round_trip(data: &[u8], rdr2: bool) -> Result<PsoRoundTrip, St
     Ok(PsoRoundTrip::SameXml)
 }
 
+/// Converts a meta resource (RDR2 `.ymap`, `.ytyp`) to XML and back, and compares.
+pub(crate) fn meta_round_trip(res: &rage_resource::Resource) -> Result<PsoRoundTrip, String> {
+    use rage_formats::meta;
+    let original = meta::parse(res).map_err(|e| e.to_string())?;
+    let (xml, problems) = original.to_xml();
+    if !problems.is_empty() {
+        return Ok(PsoRoundTrip::Unreadable);
+    }
+    let written = original.from_xml(&xml).and_then(|m| m.to_resource()).map_err(|e| format!("writing: {e}"))?;
+    if written.system == res.system && written.graphics == res.graphics {
+        return Ok(PsoRoundTrip::Identical);
+    }
+    let (again, problems) = meta::parse(&written).map_err(|e| format!("reading back: {e}"))?.to_xml();
+    if let Some(p) = problems.first() {
+        return Err(format!("reading back: {p}"));
+    }
+    if again != xml {
+        let line = xml.lines().zip(again.lines()).position(|(a, b)| a != b).unwrap_or(0);
+        let show = |t: &str| t.lines().nth(line).unwrap_or("(end)").trim().chars().take(120).collect::<String>();
+        return Err(format!("XML differs at line {}: {} → {}", line + 1, show(&xml), show(&again)));
+    }
+    Ok(PsoRoundTrip::SameXml)
+}
+
 check_stats! {
     /// Per worker: PSO files identical, with the same XML, not fully readable.
     PsoCounts {

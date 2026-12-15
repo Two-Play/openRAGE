@@ -345,6 +345,28 @@ pub(crate) fn cmd_ttpf(
     Ok(())
 }
 
+pub(crate) fn cmd_xml_write(
+    game_dir: &Path,
+    xml: &Path,
+    out: &Path,
+    templates: &[String],
+    deflate: bool,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
+        rage_formats::names::register(names);
+    }
+    let templates: Vec<_> = templates
+        .iter()
+        .map(|t| openrage_app::metadata::rdr2_template(game_dir, keys.clone(), t).with_context(|| t.clone()))
+        .collect::<Result<_>>()?;
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let data = openrage_app::metadata::rdr2_from_xml(&templates, &text, deflate)?;
+    fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Wrote {} ({})", out.display(), human(data.len() as u64));
+    Ok(())
+}
+
 pub(crate) fn cmd_xml(
     game_dir: &Path,
     path: &str,
