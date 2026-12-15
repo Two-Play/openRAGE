@@ -2,6 +2,8 @@
 
 use super::super::*;
 
+/// The size of the block at root + 0x40, as the game's own files have it.
+const SIGNATURE_LEN: usize = 0x50;
 /// The root structure (`rage::Meta`) is 0x60 bytes in RDR2.
 const ROOT_LEN: usize = 0x60;
 /// The page map the root points to: 32 bytes, then 16 bytes that stay the same in every file.
@@ -165,7 +167,9 @@ impl Meta {
         for (at, ptr) in [0x28, 0x30, 0x38].into_iter().zip(lists) {
             s.put_u64(root + at, ptr);
         }
-        s.put_u64(root + 0x40, 0);
+        // The game follows this pointer: it has to lead to a block (of zeros: no signature).
+        let signature = s.add(&[0; SIGNATURE_LEN]);
+        s.put_u64(root + 0x40, signature);
         for (at, n) in [(0x48, t.structs.len()), (0x4A, t.enums.len()), (0x4C, self.blocks.len())] {
             s.put(root + at, &(n as u16).to_le_bytes());
         }
