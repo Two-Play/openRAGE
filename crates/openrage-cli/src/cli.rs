@@ -273,7 +273,9 @@ pub(crate) enum Command {
         meta: bool,
         /// With --meta: convert every PSO file to XML and back, and check that it comes out the
         /// same bytes or at least reads back to the same XML.
-        #[arg(long, requires = "meta")]
+        /// With --collisions: check the hierarchy of every collision file and write it anew from its
+        /// own triangles (those without primitives), then check that it reads back the same.
+        #[arg(long)]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta"])]
