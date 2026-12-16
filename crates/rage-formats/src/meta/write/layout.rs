@@ -38,26 +38,35 @@ impl Template {
         if res.version != VERSION_RDR2 || is_gta6(&res.system) {
             return None;
         }
-        let list = |ptr: u64, size: u64, count: usize, entries: fn(&Resource, u64) -> Option<(u64, usize)>| {
-            (0..count as u64)
-                .map(|i| {
-                    let at = ptr + i * size;
-                    let (entries_ptr, n) = entries(res, at)?;
-                    let entries = if n == 0 { Vec::new() } else { res.bytes(entries_ptr, n * 16).ok()?.to_vec() };
-                    Some(Raw { info: res.bytes(at, size as usize).ok()?.to_vec(), entries })
-                })
-                .collect::<Option<Vec<_>>>()
-        };
         let root = Resource::ROOT;
-        let structs = list(res.u64(root + 0x28).ok()?, STRUCT_INFO_SIZE, counts.0, |r, at| {
-            Some((r.u64(at + 0x10).ok()?, usize::from(r.u16(at + 0x1E).ok()?)))
-        })?;
-        let enums = list(res.u64(root + 0x30).ok()?, ENUM_INFO_SIZE, counts.1, |r, at| {
-            Some((r.u64(at + 8).ok()?, r.u32(at + 0x10).ok()? as usize))
-        })?;
+        let structs = raw_infos(res, root + 0x28, STRUCT_INFO_SIZE, counts.0, struct_entries)?;
+        let enums = raw_infos(res, root + 0x30, ENUM_INFO_SIZE, counts.1, enum_entries)?;
         let pages = res.bytes(res.u64(root + 8).ok()?, PAGES_LEN).ok()?.to_vec();
         Some(Template { root: res.bytes(root, ROOT_LEN).ok()?.to_vec(), structs, enums, pages })
     }
+}
+
+/// Where the entries of the info at an address are, and how many.
+type EntriesOf = fn(&Resource, u64) -> Option<(u64, usize)>;
+
+fn struct_entries(res: &Resource, at: u64) -> Option<(u64, usize)> {
+    Some((res.u64(at + 0x10).ok()?, usize::from(res.u16(at + 0x1E).ok()?)))
+}
+
+fn enum_entries(res: &Resource, at: u64) -> Option<(u64, usize)> {
+    Some((res.u64(at + 8).ok()?, res.u32(at + 0x10).ok()? as usize))
+}
+
+/// The `count` infos of `size` bytes in the list the root points to at `field`.
+fn raw_infos(res: &Resource, field: u64, size: u64, count: usize, entries: EntriesOf) -> Option<Vec<Raw>> {
+    let ptr = res.u64(field).ok()?;
+    (0..count as u64).map(|i| raw_info(res, ptr + i * size, size, entries)).collect()
+}
+
+fn raw_info(res: &Resource, at: u64, size: u64, entries: EntriesOf) -> Option<Raw> {
+    let (ptr, n) = entries(res, at)?;
+    let entries = if n == 0 { Vec::new() } else { res.bytes(ptr, n * 16).ok()?.to_vec() };
+    Some(Raw { info: res.bytes(at, size as usize).ok()?.to_vec(), entries })
 }
 
 impl Meta {

@@ -3,9 +3,8 @@ use super::Template;
 use rage_core::hash::joaat;
 
 /// A RDR2 meta file saved as an RSC8 file: pages stored or deflated.
-fn load(path: &std::path::Path) -> Option<Resource> {
+fn load(f: &[u8]) -> Option<Resource> {
     use std::io::Read;
-    let f = std::fs::read(path).ok()?;
     let flags = u64::from_le_bytes(f.get(8..16)?.try_into().ok()?);
     let size = (flags & 0xFFFF_FFF0) as usize;
     let info = u32::from_le_bytes(f.get(4..8)?.try_into().ok()?);
@@ -29,7 +28,7 @@ fn stock_files_round_trip() {
     let mut n = 0;
     for e in std::fs::read_dir(dir).unwrap() {
         let p = e.unwrap().path();
-        let Some(res) = load(&p) else { continue };
+        let Some(res) = std::fs::read(&p).ok().and_then(|f| load(&f)) else { continue };
         n += 1;
         let name = p.file_name().unwrap().to_string_lossy().into_owned();
         let Ok(meta) = parse(&res) else {
@@ -282,10 +281,7 @@ fn files_of_their_own_read_back() {
     let meta = template_meta().from_xml(SAMPLE).unwrap();
     for deflate in [false, true] {
         let file = meta.to_rsc8(deflate).unwrap();
-        let path = std::env::temp_dir().join(format!("openrage-meta-write-{}-{deflate}.ymap", std::process::id()));
-        std::fs::write(&path, &file).unwrap();
-        let res = load(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
+        let res = load(&file).unwrap();
         assert_eq!(parse(&res).unwrap().to_xml().0, SAMPLE);
         assert_eq!(&file[..4], b"RSC8");
         assert_eq!(file[4], 3);

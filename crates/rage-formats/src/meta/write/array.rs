@@ -150,17 +150,25 @@ fn byte_items(kind: u8, len: usize, content: &str) -> R<Vec<u8>> {
         let rows: Vec<Vec<u8>> = floats.chunks(n).map(|row| float_bytes(row, items.size)).collect::<R<_>>()?;
         return fitting(rows.concat(), len * items.size);
     }
-    let size = match kind {
-        ty::SBYTE | ty::UBYTE => 1,
-        ty::SSHORT | ty::USHORT => 2,
-        ty::SINT | ty::UINT | ty::FLOAT => 4,
-        _ => return hex_bytes(content, len),
-    };
-    let mut out = Vec::with_capacity(len * size);
-    for t in words {
-        out.extend(if kind == ty::FLOAT { float(t)?.to_le_bytes().to_vec() } else { int_of_size(t, size)? });
+    match number_size(kind) {
+        Some(size) => fitting(number_row(kind, size, &words)?, len * size),
+        None => hex_bytes(content, len),
     }
-    fitting(out, len * size)
+}
+
+/// The size of one number in an `ARRAY_OF_BYTES` entry; `None` for bytes in hex.
+fn number_size(kind: u8) -> Option<usize> {
+    match kind {
+        ty::SBYTE | ty::UBYTE => Some(1),
+        ty::SSHORT | ty::USHORT => Some(2),
+        ty::SINT | ty::UINT | ty::FLOAT => Some(4),
+        _ => None,
+    }
+}
+
+fn number_row(kind: u8, size: usize, words: &[&str]) -> R<Vec<u8>> {
+    let one = |t: &&str| if kind == ty::FLOAT { Ok(float(t)?.to_le_bytes().to_vec()) } else { int_of_size(t, size) };
+    Ok(words.iter().map(one).collect::<R<Vec<_>>>()?.concat())
 }
 
 /// The bytes of an inline array, which must not reach the entries after it.

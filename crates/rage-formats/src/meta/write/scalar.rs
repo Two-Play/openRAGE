@@ -63,16 +63,26 @@ pub(super) fn int_of_size(text: &str, size: usize) -> R<Vec<u8>> {
 
 /// The bytes of a plain number or boolean entry (see `number_text`); `None` for other kinds.
 pub(super) fn number_bytes(kind: u8, text: &str) -> R<Option<Vec<u8>>> {
-    Ok(Some(match kind {
-        ty::BOOLEAN => vec![boolean(text)?],
-        ty::BYTE_ENUM | ty::UBYTE | ty::SBYTE => int_of_size(text, 1)?,
-        ty::HALF => f32_to_f16(float(text)?).to_le_bytes().to_vec(),
-        ty::SHORT_ENUM | ty::USHORT | ty::SSHORT => int_of_size(text, 2)?,
-        ty::FLOAT => float(text)?.to_le_bytes().to_vec(),
-        ty::SINT | ty::UINT => int_of_size(text, 4)?,
-        ty::ULONG | ty::ULONG2 => int_of_size(text, 8)?,
-        _ => return Ok(None),
-    }))
+    let bytes = match kind {
+        ty::BOOLEAN => boolean(text).map(|b| vec![b]),
+        ty::HALF => float(text).map(|v| f32_to_f16(v).to_le_bytes().to_vec()),
+        ty::FLOAT => float(text).map(|v| v.to_le_bytes().to_vec()),
+        _ => match integer_size(kind) {
+            Some(size) => int_of_size(text, size),
+            None => return Ok(None),
+        },
+    };
+    bytes.map(Some)
+}
+
+fn integer_size(kind: u8) -> Option<usize> {
+    match kind {
+        ty::BYTE_ENUM | ty::UBYTE | ty::SBYTE => Some(1),
+        ty::SHORT_ENUM | ty::USHORT | ty::SSHORT => Some(2),
+        ty::SINT | ty::UINT => Some(4),
+        ty::ULONG | ty::ULONG2 => Some(8),
+        _ => None,
+    }
 }
 
 /// The numbers of a raw array: separated by white space or commas.
