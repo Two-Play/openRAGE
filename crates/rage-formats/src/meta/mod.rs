@@ -56,6 +56,9 @@ pub enum MetaError {
     Resource(#[from] ResourceError),
     #[error("invalid meta file: {0}")]
     Invalid(String),
+    /// The file is fine, but it needs something the writer does not do yet.
+    #[error("writing this meta file is not supported: {0}")]
+    Unsupported(String),
 }
 
 /// Data types of structure entries.

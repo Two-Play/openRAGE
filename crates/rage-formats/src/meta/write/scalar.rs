@@ -51,21 +51,26 @@ pub(super) fn f32_to_f16(v: f32) -> u16 {
     sign | best.unwrap_or(near)
 }
 
-/// The bytes of an integer of `size` bytes (little-endian, cut to fit).
-fn int_bytes(v: i128, size: usize) -> Vec<u8> {
-    v.to_le_bytes()[..size].to_vec()
+/// The `size` little-endian bytes of the integer in `text`, signed or unsigned.
+pub(super) fn int_of_size(text: &str, size: usize) -> R<Vec<u8>> {
+    let v = int(text)?;
+    let bits = size * 8;
+    if v < -(1i128 << (bits - 1)) || v >= 1i128 << bits {
+        return Err(format!("{} does not fit {bits} bits", text.trim()));
+    }
+    Ok(v.to_le_bytes()[..size].to_vec())
 }
 
 /// The bytes of a plain number or boolean entry (see `number_text`); `None` for other kinds.
 pub(super) fn number_bytes(kind: u8, text: &str) -> R<Option<Vec<u8>>> {
     Ok(Some(match kind {
         ty::BOOLEAN => vec![boolean(text)?],
-        ty::BYTE_ENUM | ty::UBYTE | ty::SBYTE => int_bytes(int(text)?, 1),
+        ty::BYTE_ENUM | ty::UBYTE | ty::SBYTE => int_of_size(text, 1)?,
         ty::HALF => f32_to_f16(float(text)?).to_le_bytes().to_vec(),
-        ty::SHORT_ENUM | ty::USHORT | ty::SSHORT => int_bytes(int(text)?, 2),
+        ty::SHORT_ENUM | ty::USHORT | ty::SSHORT => int_of_size(text, 2)?,
         ty::FLOAT => float(text)?.to_le_bytes().to_vec(),
-        ty::SINT | ty::UINT => int_bytes(int(text)?, 4),
-        ty::ULONG | ty::ULONG2 => int_bytes(int(text)?, 8),
+        ty::SINT | ty::UINT => int_of_size(text, 4)?,
+        ty::ULONG | ty::ULONG2 => int_of_size(text, 8)?,
         _ => return Ok(None),
     }))
 }
@@ -99,7 +104,7 @@ pub(super) fn item_bytes(kind: u8, size: usize, text: &str) -> R<Vec<u8>> {
     match kind {
         ty::BOOLEAN => Ok(vec![boolean(text)?]),
         ty::UINT | ty::USHORT | ty::UBYTE | ty::ULONG | ty::ULONG2 | ty::SINT | ty::SSHORT => {
-            Ok(int_bytes(int(text)?, size))
+            Ok(int_of_size(text, size)?)
         }
         ty::FLOAT | ty::FLOAT_XYZ | ty::FLOAT_XYZW | ty::VEC3_PADDED | ty::VEC3 | ty::VEC2 => {
             let floats: Vec<f32> = tokens(text).into_iter().map(float).collect::<R<_>>()?;
@@ -129,6 +134,8 @@ mod tests {
         assert_eq!(number_bytes(ty::SINT, "-2").unwrap().unwrap(), (-2i32).to_le_bytes());
         assert_eq!(number_bytes(ty::BOOLEAN, "true").unwrap().unwrap(), [1]);
         assert!(number_bytes(ty::BOOLEAN, "yes").is_err());
+        assert!(number_bytes(ty::USHORT, "70000").is_err());
+        assert!(number_bytes(ty::SBYTE, "-129").is_err());
         assert!(number_bytes(ty::HASH, "x").unwrap().is_none());
     }
 }

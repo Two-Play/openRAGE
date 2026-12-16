@@ -17,6 +17,8 @@ pub(super) struct Builder<'a> {
     /// The block (index) new items of a name go to.
     open: HashMap<u32, usize>,
     struct_names: HashMap<String, u32>,
+    /// A data type the writer does not know was met.
+    unsupported: bool,
 }
 
 pub(super) fn element_children<'a, 'i>(node: Node<'a, 'i>) -> impl Iterator<Item = Node<'a, 'i>> {
@@ -54,7 +56,13 @@ impl<'a> Builder<'a> {
             blocks: Vec::new(),
             open: HashMap::new(),
             struct_names: meta.structs.keys().map(|h| (names::field(*h), *h)).collect(),
+            unsupported: false,
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn for_test(meta: &'a Meta) -> Self {
+        Self::new(meta)
     }
 
     fn pack(&self, id: usize, off: usize) -> u64 {
@@ -169,9 +177,14 @@ impl<'a> Builder<'a> {
             ty::DATA_BLOCK_POINTER => self.data_block(id, at, &text(node)),
             ty::STRUCTURE => self.structure(id, at, e.key, node, depth + 1),
             ty::STRUCTURE_POINTER => self.structure_pointer(id, at, node, depth),
-            kind if is_unsupported(kind) => Err(format!("data type {kind:#04x} cannot be written")),
+            kind if is_unsupported(kind) => Err(self.refuse(kind)),
             _ => self.scalar(id, at, e, node),
         }
+    }
+
+    pub(super) fn refuse(&mut self, kind: u8) -> String {
+        self.unsupported = true;
+        format!("data type {kind:#04x} cannot be written")
     }
 
     /// A string: its characters in the block of characters, then pointer, length and capacity.
@@ -303,7 +316,9 @@ impl Meta {
     pub fn from_xml(&self, xml: &str) -> Result<Meta, MetaError> {
         let invalid = |m: String| MetaError::Invalid(m);
         if self.template.is_none() || self.gta6 {
-            return Err(invalid("only meta files read from Red Dead Redemption 2 can be written".into()));
+            return Err(MetaError::Unsupported(
+                "only meta files read from Red Dead Redemption 2 can be written".into(),
+            ));
         }
         let doc = Document::parse(xml).map_err(|e| invalid(format!("the XML cannot be read: {e}")))?;
         let root = doc.root_element();
@@ -314,7 +329,9 @@ impl Meta {
             .map_err(|_| invalid(format!("the root element <{tag}> is not a structure of the file")))?;
         let info = b.struct_info(root_hash).map_err(invalid)?;
         let (id, off) = b.alloc(root_hash, info.size, info.align).map_err(invalid)?;
-        b.structure(id, off, root_hash, root, 0).map_err(invalid)?;
+        if let Err(e) = b.structure(id, off, root_hash, root, 0) {
+            return Err(if b.unsupported { MetaError::Unsupported(e) } else { invalid(e) });
+        }
         Ok(Meta { root_block: id, blocks: b.blocks, ..self.clone() })
     }
 }

@@ -48,6 +48,8 @@ struct Tally {
     /// PSO files rebuilt byte for byte, and ones not fully readable.
     identical: usize,
     unreadable: usize,
+    /// Metadata files that read but use something the writer does not do yet.
+    unsupported: usize,
     /// Fragment children with meshes (wheels) and cloths.
     parts: usize,
     cloths: usize,
@@ -227,6 +229,7 @@ fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
                 PsoRoundTrip::Identical => t.identical += 1,
                 PsoRoundTrip::SameXml => {}
                 PsoRoundTrip::Unreadable => t.unreadable += 1,
+                PsoRoundTrip::Unsupported => t.unsupported += 1,
             }
         }
         Err(err) => t.fail(at, err),
@@ -397,6 +400,7 @@ struct Totals {
     triangles: usize,
     identical: usize,
     unreadable: usize,
+    unsupported: usize,
     parts: usize,
     cloths: usize,
 }
@@ -415,6 +419,7 @@ impl Totals {
         self.triangles += t.triangles;
         self.identical += t.identical;
         self.unreadable += t.unreadable;
+        self.unsupported += t.unsupported;
         self.parts += t.parts;
         self.cloths += t.cloths;
     }
@@ -422,7 +427,7 @@ impl Totals {
 
 /// The line that says what the selected checks found.
 fn print_check_summary(t: &Totals, checks: Checks) {
-    let Totals { textures, triangles, identical, unreadable, parts, cloths, .. } = *t;
+    let Totals { textures, triangles, identical, unreadable, unsupported, parts, cloths, .. } = *t;
     if checks.textures {
         outln!("\n{textures} textures decoded");
     }
@@ -435,8 +440,8 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     if checks.meta && checks.rebuild {
         outln!(
             "\n{textures} metadata files converted to XML and back: {identical} identical, {} with other bytes but \
-             the same XML, {unreadable} not fully readable (skipped)",
-            textures - identical - unreadable
+             the same XML, {unreadable} not fully readable and {unsupported} not supported by the writer (skipped)",
+            textures - identical - unreadable - unsupported
         );
     } else if checks.meta {
         outln!("\n{textures} metadata files converted ({triangles} parts not read)");

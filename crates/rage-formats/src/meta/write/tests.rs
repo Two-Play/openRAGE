@@ -302,3 +302,23 @@ fn page_sizes() {
     assert_eq!(super::layout::page_size(0x28BD0), (0x30000, 1));
     assert_eq!(super::layout::page_size(0x40000), (0x40000, 2));
 }
+
+#[test]
+fn inline_arrays_stay_in_their_entry() {
+    let bytes = |kind: u8, len: u32, text: &str| {
+        let info = entry("zw_info", 0, kind, 0);
+        let infos = [info];
+        let meta = template_meta();
+        let mut b = super::build::Builder::for_test(&meta);
+        let (id, off) = b.alloc(1, 64, 16).unwrap();
+        let ctx = super::build::Context { id, at: off, infos: &infos, depth: 0 };
+        b.inline_array(
+            &ctx,
+            &entry("zw_bytes", 0, ty::ARRAY_OF_BYTES, len),
+            roxmltree::Document::parse(text).unwrap().root_element(),
+        )
+    };
+    assert!(bytes(ty::UBYTE, 2, "<a>1 2</a>").is_ok());
+    assert!(bytes(ty::UBYTE, 2, "<a>1 2 3</a>").unwrap_err().contains("3 bytes in an array of 2"));
+    assert!(bytes(0, 2, "<a>\u{e8}\u{e8}</a>").unwrap_err().contains("not hex"));
+}

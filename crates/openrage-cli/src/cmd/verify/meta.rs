@@ -77,6 +77,8 @@ pub(crate) enum PsoRoundTrip {
     SameXml,
     /// The original has parts that cannot be read, so its XML is incomplete.
     Unreadable,
+    /// The original reads, but uses something the writer does not do yet.
+    Unsupported,
 }
 
 /// Converts a PSO file to XML and back, and compares.
@@ -112,7 +114,11 @@ pub(crate) fn meta_round_trip(res: &rage_resource::Resource) -> Result<PsoRoundT
     if !problems.is_empty() {
         return Ok(PsoRoundTrip::Unreadable);
     }
-    let written = original.from_xml(&xml).and_then(|m| m.to_resource()).map_err(|e| format!("writing: {e}"))?;
+    let written = match original.from_xml(&xml).and_then(|m| m.to_resource()) {
+        Ok(w) => w,
+        Err(meta::MetaError::Unsupported(_)) => return Ok(PsoRoundTrip::Unsupported),
+        Err(e) => return Err(format!("writing: {e}")),
+    };
     if written.system == res.system && written.graphics == res.graphics {
         return Ok(PsoRoundTrip::Identical);
     }
@@ -148,7 +154,7 @@ fn check_pso(a: &Rpf7, id: EntryId, p: &str, c: &mut PsoCounts) {
     match pso_round_trip(&data, false) {
         Ok(PsoRoundTrip::Identical) => c.same += 1,
         Ok(PsoRoundTrip::SameXml) => c.xml += 1,
-        Ok(PsoRoundTrip::Unreadable) => c.unreadable += 1,
+        Ok(PsoRoundTrip::Unreadable | PsoRoundTrip::Unsupported) => c.unreadable += 1,
         Err(err) => c.errors.push(format!("{p}: {err}")),
     }
 }

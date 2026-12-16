@@ -140,7 +140,7 @@ impl Meta {
     /// a file that was read ([`parse`]); a file that was not made by [`Meta::from_xml`] of one.
     pub fn to_resource(&self) -> Result<Resource, MetaError> {
         let t = self.template.as_ref().ok_or_else(|| {
-            MetaError::Invalid("only meta files read from Red Dead Redemption 2 can be written".into())
+            MetaError::Unsupported("only meta files read from Red Dead Redemption 2 can be written".into())
         })?;
         if self.blocks.is_empty() || self.blocks.len() > 0xFFF {
             return Err(MetaError::Invalid(format!("{} data blocks", self.blocks.len())));

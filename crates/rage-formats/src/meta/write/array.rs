@@ -50,7 +50,8 @@ impl Builder<'_> {
         match item.kind {
             ty::STRUCTURE => self.structure_items(item, node, depth),
             ty::STRUCTURE_POINTER => self.pointer_items(node, depth),
-            ty::ARRAY | ty::ARRAY32 => self.array_items(inner, node, depth),
+            ty::ARRAY => self.array_items(inner, node, depth),
+            ty::ARRAY32 => Err(self.refuse(item.kind)),
             kind if is_enum_item(kind) => self.enum_items(item, node),
             kind => self.number_items(kind, items, node),
         }
@@ -147,7 +148,7 @@ fn byte_items(kind: u8, len: usize, content: &str) -> R<Vec<u8>> {
         let items = other_items(kind).ok_or("array item type unknown")?;
         let floats: Vec<f32> = words.iter().map(|t| float(t)).collect::<R<_>>()?;
         let rows: Vec<Vec<u8>> = floats.chunks(n).map(|row| float_bytes(row, items.size)).collect::<R<_>>()?;
-        return Ok(rows.concat());
+        return fitting(rows.concat(), len * items.size);
     }
     let size = match kind {
         ty::SBYTE | ty::UBYTE => 1,
@@ -157,17 +158,24 @@ fn byte_items(kind: u8, len: usize, content: &str) -> R<Vec<u8>> {
     };
     let mut out = Vec::with_capacity(len * size);
     for t in words {
-        out.extend(if kind == ty::FLOAT {
-            float(t)?.to_le_bytes().to_vec()
-        } else {
-            int(t)?.to_le_bytes()[..size].to_vec()
-        });
+        out.extend(if kind == ty::FLOAT { float(t)?.to_le_bytes().to_vec() } else { int_of_size(t, size)? });
     }
-    Ok(out)
+    fitting(out, len * size)
+}
+
+/// The bytes of an inline array, which must not reach the entries after it.
+fn fitting(bytes: Vec<u8>, room: usize) -> R<Vec<u8>> {
+    if bytes.len() > room {
+        return Err(format!("{} bytes in an array of {room}", bytes.len()));
+    }
+    Ok(bytes)
 }
 
 fn hex_bytes(content: &str, len: usize) -> R<Vec<u8>> {
     let hex: String = content.split_whitespace().collect();
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) || !hex.len().is_multiple_of(2) {
+        return Err(format!("\"{hex}\" is not hex"));
+    }
     let bytes: Vec<u8> = (0..hex.len() / 2)
         .map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| format!("\"{hex}\" is not hex")))
         .collect::<R<_>>()?;
