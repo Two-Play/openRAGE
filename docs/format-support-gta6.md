@@ -1,6 +1,8 @@
 # GTA VI: what writing its formats would take
 
-Status: study, nothing here is implemented. GTA VI stays read-only in OpenRAGE.
+Status: steps 0 to 3 of the [recommended order](#4-recommended-order) are
+built, for the command line only; the rest is a study. GTA VI's archives stay
+read-only in OpenRAGE, and no edited file was ever tried in the game.
 It covers one build, the Xbox Series build 1.0.2.1 described in
 [rpf9-scarlett.md](rpf9-scarlett.md). No game content and no keys are included.
 
@@ -130,11 +132,10 @@ meta resources (`#ldbmt`) and are read by `Meta::label_texts`.
 
 ### What every resource writer needs first
 
-- [F] Extraction writes the system part followed by the graphics part and
-  nothing else. Where one ends is only in the archive's record. The code says so
-  itself: GTA VI conversions read the archive again
-  (`openrage-app/src/batch/convert.rs`). An extracted file therefore cannot be
-  read back alone.
+- [F] Where the system part ends and the graphics part starts is only in the
+  archive's record. Extraction therefore adds this record to the file, see
+  [extracted resources](#extracted-resources). Files extracted with version
+  0.9.0 or older lack it and cannot be read back alone.
 - [F] The 16 clear bytes in front of a stored resource hold no header to use:
   they were zero in all 36 resources of ten types sampled (measured).
 - [F] The record's flag words are read as sizes; their low four bits and the top
@@ -205,14 +206,12 @@ now: no loader would use the copy, and the effect cannot be tested here.
   game. The same is to be expected for a PC version of GTA VI. No such loader
   exists for this console build, so an overlay folder would have no effect.
 
-### A gap in today's write protection
+### Write protection
 
-[F] *Read in the code, not tried.* `install.rs` refuses only the target "game
-folder". For GTA VI `write_target` then answers "overlay", and `apply_on` has no
-check for RPF9: it copies the whole archive into `mods/` (`levels.rpf`: 76 GB),
-records that in the journal and only then fails, as `ArchiveEditor` opens RPF7
-only. The window refuses drops on GTA VI archives itself; the command line and
-plugins go through this path. A refusal at the start of `apply_on` closes it.
+[F] `install.rs` refuses an RPF9 archive before anything is copied, and creates
+no archive in a GTA VI folder (`tests/gta6_read_only.rs`). Before step 0 the
+command line and plugins would have copied the whole archive into `mods/`
+(`levels.rpf`: 76 GB) and failed only then.
 
 ## 3. Testing
 
@@ -239,6 +238,8 @@ Rules for the steps below:
 
 ## 4. Recommended order
 
+Steps 0 to 3 are done, see [What steps 0 to 3 can do](#5-what-steps-0-to-3-can-do).
+
 Effort: S = one small pull request, M = several, L = a project of its own with
 research. Risk is the chance that the step fails or has to be redone.
 
@@ -257,7 +258,7 @@ research. Risk is the chance that the step fails or has to be redone.
 | 8 | Check `rage9-meshlets.md` against all models and collisions | turns a report into facts; also better reading (real normals, LODs) | M | low | counts and bounds agree in all files, or the exceptions are listed |
 | 9 | Replace geometry in `#dr`/`#bn` within existing buffers | edited models from glTF/OBJ | L | high: ray-tracing data goes stale | structure checks, then view both in OpenRAGE |
 
-Steps 0 to 3 are the recommended first package. They need no keys beyond today's
+Steps 0 to 3 were the recommended first package. They need no keys beyond today's
 reading, and the file form and comparison would serve a PC version too. Small
 formats (`#hdat`, `#msk`, `#fd`) fit beside step 3 if someone wants them. Sounds
 (Opus) and clips come after that, each M to L.
@@ -275,15 +276,73 @@ be put into the game with OpenRAGE. The window must say so before editing starts
 | Overlay folder and installing packages | an existing mod loader and its folder rules |
 | Writing archives | whether the PC build asks for signatures, and what its publisher and loaders allow. Not before that is clear |
 
-## 5. Decisions needed
+## 5. What steps 0 to 3 can do
 
-1. Build steps 0 to 3 now, or leave GTA VI read-only until a PC version exists?
-   Recommendation: build 0 to 3; step 0 in any case.
-2. May edited files be offered although no one can use them in the game yet?
-   Recommendation: yes, marked as not tested in the game.
-3. Invest in textures (6, 7) or models (8, 9) before a PC version?
+### Extracted resources
+
+`extract` writes a resource as before, system part and then graphics part, and
+adds 64 bytes at the end (`crates/rage-rpf/src/rpf9/loose.rs`). They hold the
+16 clear bytes in front of the stored resource, both flag words, the type, the
+name's hashes and the magic `ORG6RES1`. This is OpenRAGE's own form, not one of
+the game's. Tools that read from the front are not disturbed. `info`, `xml`,
+`compare` and the converters read such a file like one in the archive.
+
+### Commands
+
+```bash
+openrage extract "data.rpf/data/example.#mt" -o out
+openrage xml "/full/path/out/example.#mt" -o example.xml
+# change values in example.xml
+openrage xml "/full/path/out/example.#mt" --import example.xml -o "changed.#mt"
+openrage compare "/full/path/out/example.#mt" "/full/path/changed.#mt"
+openrage verify data.rpf --meta --rebuild
+openrage verify levels.rpf --rebuild --sample 1000
+```
+
+### Changing values
+
+`--import` compares the XML with that of the file, encodes only the values that
+differ, writes them in their place and reads the result again. It refuses the
+change when the result does not show exactly the edited XML, or when any other
+value has other bytes. The output must lie outside the game folder.
+
+Can be changed: numbers, booleans, vectors, hashes, enums, flags and texts
+stored inside their structure in meta resources, PSIN and RBF; texts in RBF may
+get longer or shorter.
+
+Is refused:
+
+- adding or removing entries, map keys, names and types;
+- texts stored outside their structure (behind a pointer);
+- files in GTA V's PSO layout or plain XML text;
+- files whose XML exceeds the output limit;
+- values whose text does not give the stored bytes again, such as texts with
+  Windows line ends, which XML does not keep.
+
+### Checked on the local copy
+
+Read-only runs of `verify` (2026-12-18), counts only:
+
+| Run | Files | Result |
+| --- | ---: | --- |
+| `data.rpf --meta --rebuild`, all | 19,803 metadata files | unchanged XML gives the same bytes; 23,712,042 values would be written as stored, 13 not (texts with Windows line ends, refused); 56 files of another layout left out; 1 file too large for the XML limit (refused) |
+| `levels.rpf --meta --rebuild --sample 1500` | 1,500 of 195,442 | all 37,531,143 values written as stored, no errors |
+| `--rebuild --sample …` of `levels.rpf`, `anim.rpf`, `packs.rpf`, `pack` | 4,000 / 1,500 / 1,500 / 1,500 resources | all keep data, flags and name hashes in the extracted form |
+| `--rebuild` of `data.rpf`, `textures.rpf`, `script.rpf`, all | 18,911 / 1,365 / 1 resources | the same, no errors |
+
+Samples are spread evenly over the archive. They say nothing about the files
+not in them: `levels.rpf` as a whole was not checked, as a full run takes hours.
+By hand, on one meta resource and one RBF file: extract, XML back unchanged
+gives the identical file; one changed value changes only its 2 or 4 bytes.
+Nothing was tried in the game.
+
+## 6. Decisions needed
+
+1. May edited files be offered in the window although no one can use them in the
+   game yet? Recommendation: yes, marked as not tested in the game.
+2. Invest in textures (6, 7) or models (8, 9) before a PC version?
    Recommendation: only step 8, as it improves reading as well.
-4. Leave archives alone, in-place patching included? Recommendation: yes, until
+3. Leave archives alone, in-place patching included? Recommendation: yes, until
    a PC version and its loader exist.
 
 ## Method

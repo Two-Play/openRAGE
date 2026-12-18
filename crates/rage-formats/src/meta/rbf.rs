@@ -12,6 +12,7 @@
 //! GTA VI: most files have `FB FF 01 00` after the magic, and with it
 //! integers and floats of 8 bytes instead of 4.
 
+use super::edit::{self, Code, Part};
 use crate::xml::{self, Writer};
 
 pub const MAGIC: &[u8; 4] = b"RBF0";
@@ -112,8 +113,8 @@ const MARKER_TAIL: u8 = 0xFF;
 
 const TYPE_ELEMENT: u8 = 0x00;
 const TYPE_UINT: u8 = 0x10;
-const TYPE_TRUE: u8 = 0x20;
-const TYPE_FALSE: u8 = 0x30;
+pub(super) const TYPE_TRUE: u8 = 0x20;
+pub(super) const TYPE_FALSE: u8 = 0x30;
 const TYPE_FLOAT: u8 = 0x40;
 const TYPE_FLOAT3: u8 = 0x50;
 const TYPE_STRING: u8 = 0x60;
@@ -123,6 +124,8 @@ struct Parser<'a> {
     wide: bool,
     names: Vec<String>,
     stack: Vec<Element>,
+    /// Where each value is stored, in the order of the file.
+    places: Vec<u64>,
 }
 
 impl Parser<'_> {
@@ -145,6 +148,7 @@ impl Parser<'_> {
         if self.r.u8()? != MARKER_TAIL {
             return Err(RbfError::Invalid("bad content marker".into()));
         }
+        self.places.push(self.r.pos as u64);
         let n = self.r.u32()? as usize;
         let bytes = self.r.take(n)?.to_vec();
         self.stack
@@ -157,6 +161,7 @@ impl Parser<'_> {
 
     /// One named record: an element start or a value for the current element.
     fn record(&mut self, index: u8) -> Result<(), RbfError> {
+        let type_at = self.r.pos as u64;
         let kind = self.r.u8()?;
         if index as usize == self.names.len() {
             let name = self.r.string()?;
@@ -167,7 +172,9 @@ impl Parser<'_> {
             .get(index as usize)
             .cloned()
             .ok_or_else(|| RbfError::Invalid(format!("unknown name {index}")))?;
+        let at = if matches!(kind, TYPE_TRUE | TYPE_FALSE) { type_at } else { self.r.pos as u64 };
         let Some(value) = self.value(kind, name)? else { return Ok(()) };
+        self.places.push(at);
         self.stack.last_mut().ok_or_else(|| RbfError::Invalid("value outside element".into()))?.add(value);
         Ok(())
     }
@@ -230,18 +237,27 @@ impl Parser<'_> {
     }
 }
 
+/// GTA VI: with these four bytes after the magic, numbers take 8 bytes.
+fn is_wide(data: &[u8]) -> bool {
+    data.get(4..8) == Some(&[0xFB, 0xFF, 0x01, 0x00])
+}
+
 /// Parses the file into its root element.
 pub fn parse(data: &[u8]) -> Result<Element, RbfError> {
+    Ok(parse_placed(data)?.0)
+}
+
+/// Like [`parse`], with where each value is stored, in the order of the file.
+fn parse_placed(data: &[u8]) -> Result<(Element, Vec<u64>), RbfError> {
     if !is_rbf(data) {
         return Err(RbfError::Invalid("missing RBF0 header".into()));
     }
-    // GTA VI: with these four bytes, numbers take 8 bytes.
-    let wide = data.get(4..8) == Some(&[0xFB, 0xFF, 0x01, 0x00]);
+    let wide = is_wide(data);
     let r = Reader { d: data, pos: if wide { 8 } else { 4 } };
-    let mut p = Parser { r, wide, names: Vec::new(), stack: Vec::new() };
+    let mut p = Parser { r, wide, names: Vec::new(), stack: Vec::new(), places: Vec::new() };
     while p.r.pos < data.len() {
         if let Some(root) = p.step()? {
-            return Ok(root);
+            return Ok((root, p.places));
         }
     }
     Err(RbfError::Invalid("unexpected end of file".into()))
@@ -251,7 +267,7 @@ pub fn parse(data: &[u8]) -> Result<Element, RbfError> {
 pub fn to_xml(data: &[u8]) -> Result<(String, Vec<String>, String), RbfError> {
     let root = parse(data)?;
     let mut w = Writer::new();
-    write(&mut w, 0, &root);
+    write(&mut w, 0, &root, &mut [].iter());
     let (text, errors) = w.finish();
     Ok((text, errors, root.name))
 }
@@ -298,6 +314,66 @@ fn content_text(b: &[u8]) -> String {
     String::from_utf8_lossy(b.strip_suffix(&[0]).unwrap_or(b)).into_owned()
 }
 
+/// How the items of array content are stored; `None` for text and unknown kinds.
+fn content_items(kind: &str) -> Option<(usize, Code)> {
+    Some(match kind {
+        "char_array" => (1, Code::Int { size: 1, signed: false }),
+        "short_array" => (2, Code::Int { size: 2, signed: false }),
+        "matrix34" | "matrix44" | "float_array" | "vector2_array" | "vec2v_array" | "vector3_array"
+        | "vector4_array" => (4, Code::Float),
+        _ => return None,
+    })
+}
+
+/// Notes where the content `b` of the element at `element` is, which must be all it has.
+fn mark_content(w: &mut Writer, element: usize, e: &Element, b: &[u8], at: u64) {
+    let (part, code, places) = match e.attribute("content") {
+        // Written on the line of the element when there are no attributes.
+        None if e.attributes.is_empty() => (Part::Text, Code::Content, vec![at]),
+        None => (Part::Trimmed, Code::Content, vec![at]),
+        Some(kind) => match content_items(kind) {
+            Some((size, code)) => {
+                (Part::Numbers, code, (0..b.len() / size).map(|i| at + 4 + (i * size) as u64).collect())
+            }
+            None => return,
+        },
+    };
+    if let Some(spots) = &mut w.spots {
+        spots.push(edit::Spot { element, part, code, places });
+    }
+}
+
+/// Notes where a named value is: an attribute, or a child element of its own.
+fn mark_value(w: &mut Writer, level: usize, v: &Value, attribute: bool, at: u64) {
+    // The namespaces of the XML are no attributes in it.
+    if attribute && matches!(v, Value::Str(n, _) if n == "xmlns" || n.starts_with("xmlns:")) {
+        return;
+    }
+    let (name, code) = match v {
+        Value::Uint(n, _) => (n, Code::Int { size: 4, signed: false }),
+        Value::Uint64(n, _) => (n, Code::Int { size: 8, signed: false }),
+        Value::Float(n, _) => (n, Code::Float),
+        Value::Float64(n, _) => (n, Code::Double),
+        Value::Bool(n, _) => (n, Code::TypeBool),
+        Value::Str(n, _) => (n, Code::CountedText),
+        Value::Float3(..) if attribute => return,
+        Value::Float3(..) => {
+            let (size, code) = if w.wide { (8, Code::ShortenedDouble) } else { (4, Code::Float) };
+            for (i, axis) in ["x", "y", "z"].into_iter().enumerate() {
+                w.mark(level, Part::Attribute(axis.to_owned()), code, || vec![at + size * i as u64]);
+            }
+            return;
+        }
+        Value::Element(_) | Value::Bytes(_) => return,
+    };
+    let part = match code {
+        _ if attribute => Part::Attribute(name.clone()),
+        Code::CountedText => Part::Text,
+        _ => Part::Attribute("value".to_owned()),
+    };
+    w.mark(level, part, code, || vec![at]);
+}
+
 fn write_content(w: &mut Writer, inner: usize, e: &Element, b: &[u8]) {
     match e.attribute("content") {
         Some("char_array") => {
@@ -323,10 +399,15 @@ fn write_content(w: &mut Writer, inner: usize, e: &Element, b: &[u8]) {
     }
 }
 
-fn write_child(w: &mut Writer, inner: usize, e: &Element, child: &Value) {
+fn write_child(w: &mut Writer, inner: usize, e: &Element, child: &Value, places: &mut Places) {
+    if !matches!(child, Value::Element(_))
+        && let Some(at) = places.next()
+    {
+        mark_value(w, inner, child, false, *at);
+    }
     match child {
         Value::Bytes(b) => write_content(w, inner, e, b),
-        Value::Element(c) => write(w, inner, c),
+        Value::Element(c) => write(w, inner, c, places),
         Value::Uint(n, v) => w.value(inner, n, &format!("0x{v:08X}")),
         Value::Uint64(n, v) => w.value(inner, n, &uint64(*v)),
         Value::Float64(n, v) => w.value(inner, n, &float64(*v)),
@@ -340,7 +421,19 @@ fn write_child(w: &mut Writer, inner: usize, e: &Element, child: &Value) {
     }
 }
 
-fn write(w: &mut Writer, level: usize, e: &Element) {
+/// Where the values to write next are stored; nothing when that is not asked for.
+type Places<'a> = std::slice::Iter<'a, u64>;
+
+fn write(w: &mut Writer, level: usize, e: &Element, places: &mut Places) {
+    let element = w.next_element(level);
+    for attribute in &e.attributes {
+        if let Some(at) = places.next() {
+            mark_value(w, level, attribute, true, *at);
+        }
+    }
+    if let ([Value::Bytes(b)], Some(at)) = (e.children.as_slice(), places.as_slice().first()) {
+        mark_content(w, element, e, b, *at);
+    }
     let mut tag = e.name.clone();
     for (name, value) in e.attributes.iter().filter_map(attribute_text) {
         tag.push_str(&format!(" {name}=\"{value}\""));
@@ -350,14 +443,54 @@ fn write(w: &mut Writer, level: usize, e: &Element) {
     }
     // A single text child stays on one line.
     if let ([Value::Bytes(b)], true) = (e.children.as_slice(), e.attributes.is_empty()) {
+        places.next();
         return w.text(level, &tag, &content_text(b));
     }
     w.open(level, &tag);
     let inner = level + 1;
     for child in &e.children {
-        write_child(w, inner, e, child);
+        write_child(w, inner, e, child, places);
     }
     w.close(level, &e.name);
+}
+
+/// The bytes of a file, to change values in.
+struct File(Vec<u8>);
+
+impl edit::Source for File {
+    fn show(&self) -> Result<edit::Shown, String> {
+        let (root, places) = parse_placed(&self.0).map_err(|e| e.to_string())?;
+        let mut w = Writer::marking();
+        w.wide = is_wide(&self.0);
+        let mut rest = places.iter();
+        write(&mut w, 0, &root, &mut rest);
+        // An element among the attributes would be written out of order.
+        if rest.next().is_some() {
+            return Err("the values are not in the order of the XML".into());
+        }
+        edit::Shown::new(w, edit::Enums::new())
+    }
+
+    fn bytes(&self, at: u64, len: usize) -> Option<&[u8]> {
+        self.0.get(at as usize..(at as usize).checked_add(len)?)
+    }
+
+    fn patched(&self, patches: &[edit::Patch]) -> Result<Self, String> {
+        Ok(File(edit::splice(&self.0, patches)))
+    }
+}
+
+/// The file with the values of an edited XML of it (from [`to_xml`]), and what
+/// was changed. Only values can be changed, see [`crate::meta::edit`]; texts
+/// may get longer or shorter.
+pub fn edit_xml(data: &[u8], xml: &str) -> Result<(Vec<u8>, Vec<edit::Change>), RbfError> {
+    let (file, changes) = edit::edit(&File(data.to_vec()), xml).map_err(RbfError::Invalid)?;
+    Ok((file.0, changes))
+}
+
+/// Checks that every value would be written the way it is stored.
+pub fn check_values(data: &[u8]) -> Result<edit::Checked, RbfError> {
+    edit::check(&File(data.to_vec())).map_err(RbfError::Invalid)
 }
 
 #[cfg(test)]

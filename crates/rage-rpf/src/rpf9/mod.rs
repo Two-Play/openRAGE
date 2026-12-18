@@ -31,6 +31,7 @@
 
 pub(crate) mod cipher;
 pub mod index;
+pub mod loose;
 pub mod names;
 pub(crate) mod native;
 
@@ -45,6 +46,7 @@ use rayon::prelude::*;
 
 use crate::RpfError;
 use crate::rpf9::index::{NativeEntry, Storage};
+use crate::rpf9::loose::Trailer;
 use crate::rpf9::native::NativeArchive;
 pub use crate::rpf9::native::{add_names, set_name_list};
 
@@ -102,6 +104,8 @@ pub enum Kind {
     Awc,
     /// A file of the archive's own table, at this slot.
     Native { slot: u32 },
+    /// The one resource of an extracted file (see [`loose`]).
+    Loose,
 }
 
 /// One recovered file.
@@ -150,7 +154,7 @@ impl Entry {
         match self.kind {
             Kind::Bink2 => return "bk2".into(),
             Kind::Awc => return "awc".into(),
-            Kind::Zlib | Kind::Native { .. } => {}
+            Kind::Zlib | Kind::Native { .. } | Kind::Loose => {}
         }
         if self.is_resource() {
             return "res".into();
@@ -311,6 +315,8 @@ pub struct Rpf9 {
     entries: Mutex<Option<Arc<Vec<Entry>>>>,
     /// Filled on first use.
     names: Mutex<Option<Arc<Names>>>,
+    /// This is no archive but an extracted resource, shown as its one entry.
+    loose: Option<Trailer>,
 }
 
 impl Rpf9 {
@@ -350,19 +356,69 @@ impl Rpf9 {
             native: OnceLock::new(),
             entries: Mutex::new(None),
             names: Mutex::new(None),
+            loose: None,
         })
     }
 
     /// The archive's own table; `None` without the game's executable (or
     /// with another build's) and for damaged tables.
     fn native(&self) -> Option<&NativeArchive> {
+        if self.loose.is_some() {
+            return None;
+        }
         self.native.get_or_init(|| NativeArchive::cached(&self.path, self.base, self.size)).as_deref()
     }
 
+    /// Opens an extracted resource as an archive with one entry; `None` when
+    /// the file does not end with a [`loose`] trailer.
+    pub fn open_loose(path: &Path) -> Option<Rpf9> {
+        let trailer = loose::read_trailer(path)?;
+        Some(Rpf9 {
+            path: path.to_path_buf(),
+            display: path.parent().unwrap_or(Path::new("")).display().to_string(),
+            header: Header { data_offset: 0, entry_count: 1, toc_transform: 0 },
+            size: trailer.data_len(),
+            base: 0,
+            depth: 0,
+            native: OnceLock::new(),
+            entries: Mutex::new(Some(Arc::new(vec![loose::entry(&trailer)]))),
+            names: Mutex::new(Some(Arc::default())),
+            loose: Some(trailer),
+        })
+    }
+
+    /// Whether this is an extracted resource rather than an archive.
+    pub fn is_loose(&self) -> bool {
+        self.loose.is_some()
+    }
+
+    /// What an extracted file of this resource keeps at its end; `None` for
+    /// files that are no resources.
+    pub fn trailer(&self, entry: &Entry) -> Result<Option<Trailer>, RpfError> {
+        if self.loose.is_some() {
+            return Ok(self.loose);
+        }
+        let Some((_, e)) = self.native_entry(entry) else { return Ok(None) };
+        let Storage::Resource { system_flags, graphics_flags } = e.storage else { return Ok(None) };
+        let mut prefix = [0; loose::PREFIX_LEN];
+        let mut file = File::open(&self.path)?;
+        file.seek(SeekFrom::Start(self.base + e.offset))?;
+        file.read_exact(&mut prefix)?;
+        Ok(Some(Trailer {
+            prefix,
+            system_flags,
+            graphics_flags,
+            type_id: e.type_id,
+            name_hash64: e.name_hash64,
+            name_hash32: e.name_hash32,
+        }))
+    }
+
     /// Whether the archive's own table is read, rather than a recovery view
-    /// made by scanning. Decides it on first use, without a scan.
+    /// made by scanning (an extracted resource needs neither). Decides it on
+    /// first use, without a scan.
     pub fn is_native(&self) -> bool {
-        self.native().is_some()
+        self.loose.is_some() || self.native().is_some()
     }
 
     /// Whether the archive lies inside another one.
@@ -385,10 +441,11 @@ impl Rpf9 {
     /// The sizes of a resource's system and graphics parts, which follow
     /// each other in its data. `None` for other files.
     pub fn resource_parts(&self, entry: &Entry) -> Option<(u64, u64)> {
+        if let Some(trailer) = &self.loose {
+            return Some(trailer.parts());
+        }
         match self.native_entry(entry)?.1.storage {
-            Storage::Resource { system_flags, graphics_flags } => {
-                Some((u64::from(system_flags & 0x7fff_fff0), u64::from(graphics_flags & 0xffff_fff0)))
-            }
+            Storage::Resource { system_flags, graphics_flags } => Some(loose::parts(system_flags, graphics_flags)),
             _ => None,
         }
     }
@@ -444,6 +501,7 @@ impl Rpf9 {
             native: OnceLock::new(),
             entries: Mutex::new(None),
             names: Mutex::new(None),
+            loose: None,
         };
         if child.native().is_none() {
             return Err(RpfError::CorruptToc { archive: child.display, reason: "its table cannot be read".into() });
@@ -558,6 +616,9 @@ impl Rpf9 {
     }
 
     fn entry_name_with(&self, names: &Names, entry: &Entry) -> String {
+        if self.loose.is_some() {
+            return self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        }
         if let Some((native, e)) = self.native_entry(entry) {
             return native.paths[e.slot].clone();
         }
@@ -582,6 +643,9 @@ impl Rpf9 {
             return native.find(path).filter(|slot| *slot < entries.len());
         }
         let names = self.names();
+        if self.loose.is_some() {
+            return entries.first().filter(|e| self.entry_name_with(&names, e).eq_ignore_ascii_case(path)).map(|_| 0);
+        }
         let file = path.rsplit('/').next()?;
         let by_offset = file.split('.').next().and_then(|stem| u64::from_str_radix(stem, 16).ok());
         [by_offset, names.offset_of(file)].into_iter().flatten().find_map(|offset| {
@@ -637,6 +701,10 @@ impl Rpf9 {
             });
         }
         let outside = || RpfError::OutOfBounds { archive: self.display.clone(), entry: name.clone() };
+        if self.loose.is_some() {
+            let copied = std::io::copy(&mut File::open(&self.path)?.take(entry.size), out)?;
+            return if copied == entry.size { Ok(copied) } else { Err(outside()) };
+        }
         if !self.stored_in_bounds(entry) {
             return Err(outside());
         }
@@ -1032,7 +1100,7 @@ pub fn encode_index(entries: &[Entry]) -> Vec<u8> {
             Kind::Bink2 => 1,
             Kind::Awc => 2,
             // Read from the archive, never stored.
-            Kind::Native { .. } => u8::MAX,
+            Kind::Native { .. } | Kind::Loose => u8::MAX,
         });
         out.push(e.head_len.min(16));
         out.extend_from_slice(&e.head);

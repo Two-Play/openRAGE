@@ -116,6 +116,8 @@ pub(crate) enum Command {
         /// from its own triangles and check that it reads back the same.
         /// With --meta: convert every PSO file (.ymt, .ymf, .pso, …) to XML and back, and check
         /// that it comes out byte for byte the same or at least reads back to the same XML.
+        /// GTA VI: check that every resource survives extraction unchanged; with --meta also that
+        /// every value of the metadata files would be written the way it is stored.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
         /// check that it matches the stored one byte for byte (nothing is written).
         /// RDR2 without --textures: edit a temporary copy of every archive (top-level ones up to
@@ -123,6 +125,10 @@ pub(crate) enum Command {
         /// as it should, undo the edit and check that the copy is the original again.
         #[arg(long)]
         rebuild: bool,
+        /// GTA VI, with --rebuild or --meta: only check this many files, spread evenly over the
+        /// archives below the path.
+        #[arg(long, value_name = "FILES")]
+        sample: Option<usize>,
         /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
         /// OpenIV openFormats text and read it back, checking that nothing changes; GTA V
         /// Enhanced drawables and fragments are also imported back onto themselves (meshes
@@ -140,6 +146,20 @@ pub(crate) enum Command {
         /// Print the readable structure (as in the GUI) instead of the XML.
         #[arg(long, conflicts_with = "out")]
         tree: bool,
+        /// GTA VI: take the values of this edited XML and write the changed file to --out.
+        /// Values can be changed, entries not added or removed; everything else stays byte for
+        /// byte. The game's archives are not touched, and the result was not tested in the game.
+        #[arg(long, value_name = "XML", requires = "out", conflicts_with = "tree")]
+        import: Option<PathBuf>,
+    },
+    /// Compare two files: their bytes, for GTA VI resources also their parts, flags and name, and
+    /// for metadata the lines of their XML. Each is a virtual path or a file on disk.
+    Compare {
+        a: String,
+        b: String,
+        /// Show at most this many differences of each kind.
+        #[arg(long, default_value_t = 20)]
+        max: usize,
     },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).

@@ -2,6 +2,8 @@
 //! per level, `value="…"` attributes for numbers), so files exported by
 //! OpenRAGE can be imported by CodeWalker and compared with its exports.
 
+use super::edit::{Code, Part, Spot};
+
 pub const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
 
 /// Escapes text and attribute values.
@@ -43,6 +45,10 @@ pub struct Writer {
     /// are kept in `folded`, and the element says which and how many.
     pub fold: Vec<String>,
     pub folded: Vec<Vec<u8>>,
+    /// Where the values shown are stored, if asked for (see [`Writer::mark`]).
+    pub(super) spots: Option<Vec<Spot>>,
+    /// RBF: the numbers of this file take 8 bytes.
+    pub(super) wide: bool,
 }
 
 impl Writer {
@@ -71,6 +77,36 @@ impl Writer {
         self.empty(level, &format!("{name} folded=\"{}\" count=\"{count}\"", self.folded.len()));
         self.folded.push(bytes);
         true
+    }
+
+    /// A writer that keeps where the values are stored.
+    pub(super) fn marking() -> Self {
+        Self { spots: Some(Vec::new()), ..Self::new() }
+    }
+
+    /// Where the next element of this level will start.
+    pub(super) fn next_element(&self, level: usize) -> usize {
+        self.out.len() + level
+    }
+
+    /// Notes where the values of the element written next are stored.
+    pub(super) fn mark(&mut self, level: usize, part: Part, code: Code, places: impl FnOnce() -> Vec<u64>) {
+        let element = self.next_element(level);
+        if let Some(spots) = &mut self.spots {
+            spots.push(Spot { element, part, code, places: places() });
+        }
+    }
+
+    /// Like [`mark`](Self::mark) for one value shown as `value="…"`.
+    pub(super) fn mark_value(&mut self, level: usize, code: Code, at: u64) {
+        self.mark(level, Part::Attribute("value".to_owned()), code, || vec![at]);
+    }
+
+    /// Like [`mark`](Self::mark) for `n` floats shown as `x`, `y`, `z` and `w`.
+    pub(super) fn mark_axes(&mut self, level: usize, n: usize, at: u64) {
+        for (i, axis) in ["x", "y", "z", "w"].into_iter().take(n).enumerate() {
+            self.mark(level, Part::Attribute(axis.to_owned()), Code::Float, || vec![at + 4 * i as u64]);
+        }
     }
 
     pub fn with_limit(limit: usize) -> Self {

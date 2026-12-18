@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use rage_crypto::GtaVKeys;
+pub use rage_formats::meta::edit::{Change, Checked};
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
@@ -138,6 +139,68 @@ pub fn from_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Xml> {
         }
         _ => from_bytes(&rpf.read_at(i)?),
     }
+}
+
+/// Whether the values of a GTA VI metadata file can be changed through its
+/// XML: meta resources, `PSIN` with an `LSCH` schema, and RBF. The few files
+/// in GTA V's PSO layout and XML text are not.
+pub fn can_edit(rpf: &rage_rpf::Rpf9, i: usize) -> Result<bool> {
+    let entries = rpf.entries()?;
+    let entry = entries.get(i).ok_or_else(|| anyhow::anyhow!("no such entry"))?;
+    if rpf.resource_parts(entry).is_some() {
+        return Ok(rage_formats::meta::is_gta6(&rpf.read_start(entry, 0x20)?));
+    }
+    let data = rpf.read(entry)?;
+    Ok(rage_formats::psin::is_psin(&data) || rage_formats::rbf::is_rbf(&data))
+}
+
+/// A GTA VI metadata file with the values of an edited XML of it, as an
+/// extracted file would be (a resource with its trailer), and what was
+/// changed. Only values can be changed, see [`rage_formats::meta::edit`].
+pub fn edit_rpf9(rpf: &rage_rpf::Rpf9, i: usize, xml: &str) -> Result<(Vec<u8>, Vec<Change>)> {
+    let entries = rpf.entries()?;
+    let entry = entries.get(i).ok_or_else(|| anyhow::anyhow!("no such entry"))?;
+    if let Some(trailer) = rpf.trailer(entry)? {
+        let (res, changes) = rage_formats::meta::edit_xml(gta6_meta(rpf, i)?, xml)?;
+        let mut data = res.system;
+        data.extend(res.graphics);
+        data.extend(trailer.encode());
+        return Ok((data, changes));
+    }
+    edit_bytes(&rpf.read(entry)?, xml)
+}
+
+/// Like [`edit_rpf9`] for the bytes of a PSIN or RBF file.
+pub fn edit_bytes(data: &[u8], xml: &str) -> Result<(Vec<u8>, Vec<Change>)> {
+    if rage_formats::psin::is_psin(data) {
+        return Ok(rage_formats::psin::edit_xml(data, xml)?);
+    }
+    if rage_formats::rbf::is_rbf(data) {
+        return Ok(rage_formats::rbf::edit_xml(data, xml)?);
+    }
+    bail!("only meta resources, PSIN and RBF files can be changed through their XML")
+}
+
+/// Checks that every value of a GTA VI metadata file would be written the way it is stored.
+pub fn check_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Checked> {
+    let entries = rpf.entries()?;
+    let entry = entries.get(i).ok_or_else(|| anyhow::anyhow!("no such entry"))?;
+    if rpf.resource_parts(entry).is_some() {
+        return Ok(rage_formats::meta::check_values(gta6_meta(rpf, i)?)?);
+    }
+    let data = rpf.read(entry)?;
+    if rage_formats::psin::is_psin(&data) {
+        return Ok(rage_formats::psin::check_values(&data)?);
+    }
+    Ok(rage_formats::rbf::check_values(&data)?)
+}
+
+fn gta6_meta(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Resource> {
+    let (system, graphics) = crate::rpf9::resource(rpf, i)?;
+    if !rage_formats::meta::is_gta6(&system) {
+        bail!("not a meta file");
+    }
+    Ok(Resource { version: rage_formats::meta::VERSION_RDR2, system, graphics })
 }
 
 /// A GTA VI meta file as XML without the items of the arrays with these names,

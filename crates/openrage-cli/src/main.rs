@@ -254,12 +254,12 @@ fn run() -> Result<()> {
             media,
             cutscenes,
             rebuild,
+            sample,
             openformats,
         } if openrage_app::detect::is_gta6_dir(&game_dir) => {
             if textures
                 || models
                 || audio
-                || meta
                 || text
                 || particles
                 || collisions
@@ -267,18 +267,24 @@ fn run() -> Result<()> {
                 || scripts
                 || media
                 || cutscenes
-                || rebuild
                 || openformats
             {
                 bail!(
-                    "GTA VI verification checks archive data, or clip dictionaries with --animations; use `verify <path>` without other format or rebuild flags"
+                    "GTA VI verification checks archive data, clip dictionaries with --animations, or metadata with --meta; use `verify <path>` without other format flags"
                 );
+            }
+            if meta || rebuild {
+                return cmd_verify_gta6_files(&game_dir, &path, (meta, rebuild), sample);
+            }
+            if sample.is_some() {
+                bail!("--sample needs --rebuild or --meta");
             }
             if animations {
                 return cmd_verify_animations(&game_dir, &path, keys);
             }
             cmd_verify(&game_dir, &path, keys)
         }
+        Command::Verify { sample: Some(_), .. } => bail!("--sample is for GTA VI"),
         Command::Verify { path, models: true, .. } if gta4 => cmd_verify_gta4_models(&game_dir, &path),
         Command::Verify { path, models: true, openformats: true, .. } => cmd_verify_openformats(&game_dir, &path, keys),
         Command::Verify { path, models: true, rebuild: true, .. } => cmd_verify_model_writer(&game_dir, &path, keys),
@@ -383,7 +389,11 @@ fn run() -> Result<()> {
         Command::Particles { path } => cmd_particles(&game_dir, &path, keys),
         Command::Text { path, out, import: None } => cmd_text(&game_dir, &path, out.as_deref(), keys),
         Command::Text { path, import: Some(file), .. } => cmd_import_wpl(&game_dir, &path, &file, keys),
-        Command::Xml { path, out, tree } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
+        Command::Xml { path, out: Some(out), import: Some(xml), .. } => {
+            cmd_import_xml(&game_dir, &path, &xml, &out, keys)
+        }
+        Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
+        Command::Compare { a, b, max } => cmd_compare(&game_dir, (&a, &b), max, keys),
         Command::Audio { path, export, entries, find, entry } => {
             if openrage_app::audiodata::is_audio_data(&path) {
                 let show = AudioDataShow::new(entries, find, entry);

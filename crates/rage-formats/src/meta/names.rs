@@ -70,7 +70,15 @@ pub fn field(hash: u32) -> String {
     if hash == 0 {
         return String::new();
     }
-    lookup(hash, true).unwrap_or_else(|| format!("hash_{hash:08X}"))
+    // A registered name may be any file's and meet a field's hash by chance; XML allows few names.
+    let known = builtin().contains_key(&hash);
+    lookup(hash, true).filter(|n| known || is_element_name(n)).unwrap_or_else(|| format!("hash_{hash:08X}"))
+}
+
+/// Whether XML allows this as the name of an element.
+fn is_element_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
 }
 
 /// A hash value stored in a field (usually a model, texture or other asset
@@ -149,5 +157,11 @@ mod tests {
     fn registered_names() {
         register(["openrage_test_model"]);
         assert_eq!(value(joaat("openrage_test_model")), "openrage_test_model");
+        // Not every name of a file can name an element.
+        register(["000001_openrage", "open rage"]);
+        for name in ["000001_openrage", "open rage"] {
+            assert_eq!(value(joaat(name)), name);
+            assert_eq!(field(joaat(name)), format!("hash_{:08X}", joaat(name)));
+        }
     }
 }

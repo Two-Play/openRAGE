@@ -18,6 +18,7 @@
 //! Pointers inside block data are packed: bits 0–11 the 1-based block, bits 12–31
 //! the offset in it. Arrays are 16 bytes: pointer, count (u16), capacity (u16).
 
+pub mod edit;
 pub mod names;
 pub mod psin;
 pub mod pso;
@@ -32,6 +33,7 @@ use std::collections::HashMap;
 
 use rage_resource::{Resource, ResourceError};
 
+use edit::{Code, Part};
 use node::Tag;
 use xml::Writer;
 
@@ -136,6 +138,8 @@ struct StructInfo {
 #[derive(Debug, Clone)]
 struct Block {
     name: u32,
+    /// Where its data is in the resource.
+    at: u64,
     data: Vec<u8>,
 }
 
@@ -260,7 +264,7 @@ fn read_blocks(res: &Resource, infos: u64, count: usize) -> Result<Vec<Block>, M
         let len = res.u32(at + 4)? as usize;
         let ptr = res.u64(at + 8)?;
         let data = if len == 0 { Vec::new() } else { res.bytes(ptr, len)?.to_vec() };
-        blocks.push(Block { name: res.u32(at)?, data });
+        blocks.push(Block { name: res.u32(at)?, at: ptr, data });
     }
     Ok(blocks)
 }
@@ -290,6 +294,51 @@ pub fn parse(res: &Resource) -> Result<Meta, MetaError> {
 /// Parses a meta file and writes it as XML (see [`Meta::to_xml`]).
 pub fn to_xml(res: &Resource) -> Result<(String, Vec<String>), MetaError> {
     Ok(parse(res)?.to_xml())
+}
+
+/// A resource and what was read from it, to change values in.
+struct File {
+    res: Resource,
+    meta: Meta,
+}
+
+impl edit::Source for File {
+    fn show(&self) -> Result<edit::Shown, String> {
+        let wide = |v: &Vec<(u32, i32)>| v.iter().map(|(n, v)| (*n, i64::from(*v))).collect();
+        let enums = self.meta.enums.iter().map(|(k, v)| (*k, wide(v))).collect();
+        edit::Shown::new(self.meta.write(Writer::marking()), enums)
+    }
+
+    fn bytes(&self, at: u64, len: usize) -> Option<&[u8]> {
+        self.res.bytes(at, len).ok()
+    }
+
+    fn patched(&self, patches: &[edit::Patch]) -> Result<Self, String> {
+        let Resource { version, system, graphics } = &self.res;
+        let mut res = Resource { version: *version, system: system.clone(), graphics: graphics.clone() };
+        for p in patches {
+            res.bytes_mut(p.at, p.len).map_err(|e| e.to_string())?.copy_from_slice(&p.bytes);
+        }
+        File::new(res).map_err(|e| e.to_string())
+    }
+}
+
+impl File {
+    fn new(res: Resource) -> Result<Self, MetaError> {
+        Ok(File { meta: parse(&res)?, res })
+    }
+}
+
+/// The resource with the values of an edited XML of it (from [`Meta::to_xml`]),
+/// and what was changed. Only values can be changed, see [`edit`].
+pub fn edit_xml(res: Resource, xml: &str) -> Result<(Resource, Vec<edit::Change>), MetaError> {
+    let (file, changes) = edit::edit(&File::new(res)?, xml).map_err(MetaError::Invalid)?;
+    Ok((file.res, changes))
+}
+
+/// Checks that every value would be written the way it is stored.
+pub fn check_values(res: Resource) -> Result<edit::Checked, MetaError> {
+    edit::check(&File::new(res)?).map_err(MetaError::Invalid)
 }
 
 fn le<T>(data: &[u8], at: usize, n: usize, v: Option<T>) -> Result<T, String> {
@@ -339,11 +388,57 @@ fn hash64_text(hash: u64) -> String {
 /// Where an entry is read: the output level, the block it lives in, and the position.
 #[derive(Clone, Copy)]
 struct Site<'a> {
+    /// Where the block is in the resource.
+    base: u64,
     level: usize,
     block_id: usize,
     data: &'a [u8],
     at: usize,
     depth: usize,
+}
+
+impl Site<'_> {
+    /// Where the entry is in the resource.
+    fn address(&self) -> u64 {
+        self.base + self.at as u64
+    }
+}
+
+/// How a plain number, boolean or hash is stored.
+fn scalar_code(kind: u8) -> Option<Code> {
+    let int = |size, signed| Some(Code::Int { size, signed });
+    match kind {
+        ty::BOOLEAN => Some(Code::Bool),
+        ty::SBYTE => int(1, true),
+        ty::UBYTE | ty::BYTE_ENUM => int(1, false),
+        ty::SSHORT => int(2, true),
+        ty::USHORT | ty::SHORT_ENUM => int(2, false),
+        ty::SINT => int(4, true),
+        ty::UINT => int(4, false),
+        ty::ULONG | ty::ULONG2 => int(8, false),
+        ty::HALF => Some(Code::Half),
+        ty::FLOAT => Some(Code::Float),
+        ty::HASH | ty::HASH2 => Some(Code::Hash),
+        ty::HASH64 => Some(Code::Hash64),
+        _ => None,
+    }
+}
+
+/// Notes where the items of an array of numbers, hashes or vectors are.
+fn mark_items(w: &mut Writer, level: usize, kind: u8, starts: impl FnOnce() -> Vec<u64>) {
+    // In arrays the fourth number of these is shown too.
+    if let Some(n) = if kind == ty::FLOAT_XYZ { Some(4) } else { vector_len(kind) } {
+        let floats = || starts().into_iter().flat_map(|at| (0..n as u64).map(move |i| at + 4 * i)).collect();
+        return w.mark(level, Part::Numbers, Code::Float, floats);
+    }
+    let Some(code) = scalar_code(kind) else { return };
+    let part = if matches!(code, Code::Hash | Code::Hash64) { Part::Items } else { Part::Numbers };
+    w.mark(level, part, code, starts);
+}
+
+/// The places of `count` values of `size` bytes, one after the other.
+fn row(at: u64, count: usize, size: usize) -> Vec<u64> {
+    (0..count).map(|i| at + (i * size) as u64).collect()
 }
 
 /// The entry being read, the array infos right before it (the last one
@@ -444,11 +539,13 @@ fn matrix_entry(w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<()
     let Site { level, data, at, .. } = *site;
     if kind == ty::MATRIX {
         let m = vector(data, at, 16)?;
+        w.mark(level, Part::Numbers, Code::Float, || row(site.address(), 16, 4));
         let rows: Vec<String> =
             m.chunks(4).map(|r| r.iter().map(|v| xml::float(*v)).collect::<Vec<_>>().join(" ")).collect();
         w.raw_array(level, ename, &rows, 1);
     } else {
         let v: Vec<String> = vector(data, at, 12)?.into_iter().map(xml::float).collect();
+        w.mark(level, Part::Numbers, Code::Float, || row(site.address(), 12, 4));
         w.raw_array(level, ename, &v, 4);
     }
     Ok(())
@@ -464,9 +561,14 @@ fn inline_array(w: &mut Writer, site: &Site, entry: &Entry, infos: &[Entry], ena
             if let Some(items) = other_items(kind).filter(|_| vector_len(kind).is_some()) {
                 let bytes = site.data.get(site.at..site.at + len * items.size).ok_or("array beyond its block")?;
                 let rows: Vec<String> = bytes.chunks_exact(items.size).map(items.text).collect();
+                mark_items(w, site.level, kind, || row(site.address(), len, items.size));
                 w.raw_array(site.level, ename, &rows, 1);
             } else {
                 let text = byte_array_text(site.data, site.at, len, kind)?;
+                match byte_array_item(kind) {
+                    Some(size) => mark_items(w, site.level, kind, || row(site.address(), len, size)),
+                    None => w.mark(site.level, Part::Text, Code::Hex(len), || vec![site.address()]),
+                }
                 w.text(site.level, ename, &text.join(" "));
             }
         }
@@ -499,11 +601,13 @@ fn write_items(w: &mut Writer, level: usize, ename: &str, items: &ArrayItems, by
 /// only the items in use are written. Without an array info of plain numbers,
 /// 32 bytes are written as bytes.
 fn fixed_array(w: &mut Writer, site: &Site, len: usize, info: Option<&Entry>, ename: &str) -> Result<(), String> {
-    let items = info.and_then(|i| array_items(i.kind)).filter(|_| len > 0);
+    let kind = info.map_or(0, |i| i.kind);
+    let items = array_items(kind).filter(|_| len > 0);
     let Some(items) = items else { return opaque_entry(w, site, ty::FIXED_ARRAY, ename) };
     let Site { level, data, at, .. } = *site;
     let used = (u32_at(data, at + len * items.size)? as usize).min(len);
     let bytes = data.get(at..at + used * items.size).ok_or("array beyond its block")?;
+    mark_items(w, level, kind, || row(site.address(), used, items.size));
     write_items(w, level, ename, &items, bytes);
     Ok(())
 }
@@ -513,6 +617,7 @@ fn opaque_entry(w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<()
     let size = if kind == ty::FIXED_ARRAY { 32 } else { 16 };
     let b: Vec<String> =
         (0..size).map(|i| byte_at(data, at + i).map(|v| format!("{v:02X}"))).collect::<Result<_, _>>()?;
+    w.mark(level, Part::Numbers, Code::Hex(1), || row(site.address(), size, 1));
     w.raw_array(level, ename, &b, 16);
     Ok(())
 }
@@ -521,7 +626,20 @@ fn chars_entry(w: &mut Writer, site: &Site, n: usize, ename: &str) {
     let Site { level, data, at, .. } = *site;
     let bytes = data.get(at..(at + n).min(data.len())).unwrap_or_default();
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    if !bytes.is_empty() {
+        w.mark(level, Part::Text, Code::FixedText(bytes.len()), || vec![site.address()]);
+    }
     w.text(level, ename, &String::from_utf8_lossy(&bytes[..end]));
+}
+
+/// The size of an item of an `ARRAY_OF_BYTES` entry that is shown as numbers.
+fn byte_array_item(kind: u8) -> Option<usize> {
+    match kind {
+        ty::SBYTE | ty::UBYTE => Some(1),
+        ty::SSHORT | ty::USHORT => Some(2),
+        ty::SINT | ty::UINT | ty::FLOAT => Some(4),
+        _ => None,
+    }
 }
 
 fn byte_at(data: &[u8], at: usize) -> Result<u8, String> {
@@ -706,6 +824,29 @@ impl Meta {
         Ok(out)
     }
 
+    /// Where the items are that [`Self::array`] reads.
+    fn array_places(&self, ptr: u64, count: usize, size: usize) -> Vec<u64> {
+        let (mut id, mut off) = self.unpack(ptr);
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            if self.block(id).is_some_and(|b| off + size > b.data.len()) {
+                id += 1;
+                off = 0;
+            }
+            out.push(self.block(id).map_or(0, |b| b.at) + off as u64);
+            off += size;
+        }
+        out
+    }
+
+    /// How an enum or flags entry of `size` bytes is stored.
+    fn enum_code(entry: &Entry, size: usize) -> Code {
+        match entry.kind {
+            ty::INT_ENUM => Code::Enum { key: entry.key, size },
+            _ => Code::Flags { key: entry.key, size, all: false },
+        }
+    }
+
     fn enum_string(&self, entry: &Entry, value: i32) -> String {
         let Some(values) = self.enums.get(&entry.key) else { return value.to_string() };
         if matches!(entry.kind, ty::INT_FLAGS1 | ty::INT_FLAGS2 | ty::SHORT_FLAGS) {
@@ -722,9 +863,12 @@ impl Meta {
     /// The file as XML, formatted like CodeWalker's export, plus the problems
     /// found while reading (also written as `<error>` elements).
     pub fn to_xml(&self) -> (String, Vec<String>) {
-        let mut w = Writer::new();
+        self.write(Writer::new()).finish()
+    }
+
+    fn write(&self, mut w: Writer) -> Writer {
         self.node(&mut w, 0, self.root_block, 0, Tag::Structure, 0, 0);
-        w.finish()
+        w
     }
 
     /// [`Meta::to_xml`] without the items of the arrays of structures with
@@ -767,6 +911,7 @@ impl Meta {
         let last = data.get(at + 15).copied().unwrap_or_default();
         if last & 0x80 != 0 && usize::from(last & 0x7F) < 16 {
             let bytes = &data[at..at + usize::from(last & 0x7F)];
+            w.mark(level, Part::Text, Code::ShortText, || vec![site.address()]);
             w.text(level, ename, &String::from_utf8_lossy(bytes));
             return Ok(());
         }
@@ -787,7 +932,10 @@ impl Meta {
     fn data_block_pointer(&self, w: &mut Writer, site: &Site, ename: &str) -> Result<(), String> {
         let (id, _) = self.unpack(u64_at(site.data, site.at)?);
         let bytes: Vec<String> = match self.block(id) {
-            Some(b) => b.data.iter().map(|b| format!("{b:02X}")).collect(),
+            Some(b) => {
+                w.mark(site.level, Part::Numbers, Code::Hex(1), || row(b.at, b.data.len(), 1));
+                b.data.iter().map(|b| format!("{b:02X}")).collect()
+            }
             None => Vec::new(),
         };
         w.raw_array(site.level, ename, &bytes, 32);
@@ -816,7 +964,7 @@ impl Meta {
 
     /// Nested structures, inline or through a pointer.
     fn structure_entry(&self, w: &mut Writer, site: &Site, entry: &Entry, ename: &str) -> Result<(), String> {
-        let Site { level, block_id, data, at, depth } = *site;
+        let Site { level, block_id, data, at, depth, .. } = *site;
         if entry.kind == ty::STRUCTURE {
             w.open(level, ename);
             self.node(w, level, block_id, at, Tag::None, entry.key, depth + 1);
@@ -840,14 +988,25 @@ impl Meta {
     fn scalar_entry(&self, w: &mut Writer, site: &Site, entry: &Entry, ename: &str) -> Result<(), String> {
         let Site { level, data, at, .. } = *site;
         if let Some(text) = number_text(entry.kind, ename, data, at)? {
+            if let Some(code) = scalar_code(entry.kind) {
+                w.mark_value(level, code, site.address());
+            }
             w.value(level, ename, &text);
             return Ok(());
         }
         if let Some(n) = vector_len(entry.kind) {
-            w.empty(level, &vector_attrs(ename, &vector(data, at, n)?));
+            let v = vector(data, at, n)?;
+            w.mark_axes(level, n, site.address());
+            w.empty(level, &vector_attrs(ename, &v));
             return Ok(());
         }
         if let Some(text) = self.enum_text(entry, data, at)? {
+            let size = match entry.kind {
+                ty::INT_FLAGS1 if self.offset_shift == 20 => 1,
+                ty::SHORT_FLAGS => 2,
+                _ => 4,
+            };
+            w.mark(level, Part::Text, Self::enum_code(entry, size), || vec![site.address()]);
             w.string(level, ename, &text);
             return Ok(());
         }
@@ -870,8 +1029,16 @@ impl Meta {
     fn blob_entry(&self, w: &mut Writer, site: &Site, kind: u8, ename: &str) -> Result<(), String> {
         let Site { level, data, at, .. } = *site;
         match kind {
-            ty::HASH | ty::HASH2 => w.string(level, ename, &names::value(u32_at(data, at)?)),
-            ty::HASH64 => w.text(level, ename, &hash64_text(u64_at(data, at)?)),
+            ty::HASH | ty::HASH2 => {
+                let text = names::value(u32_at(data, at)?);
+                w.mark(level, Part::Text, Code::Hash, || vec![site.address()]);
+                w.string(level, ename, &text)
+            }
+            ty::HASH64 => {
+                let text = hash64_text(u64_at(data, at)?);
+                w.mark(level, Part::Text, Code::Hash64, || vec![site.address()]);
+                w.text(level, ename, &text)
+            }
             ty::MATRIX | ty::MATRIX34 => matrix_entry(w, site, kind, ename)?,
             ty::OPAQUE16B => opaque_entry(w, site, kind, ename)?,
             other => return Err(format!("unexpected data type {other:#04x}")),
@@ -1010,8 +1177,8 @@ impl Meta {
             _ => u32_at(&m.block.data, pair)?.to_string(),
         };
         w.open(m.level, &format!("Item key=\"{}\"", xml::escape(&key)));
-        let site =
-            Site { level: m.level + 1, block_id: m.id, data: &m.block.data, at: pair + m.value_at, depth: m.depth };
+        let (data, at) = (m.block.data.as_slice(), pair + m.value_at);
+        let site = Site { base: m.block.at, level: m.level + 1, block_id: m.id, data, at, depth: m.depth };
         if let Err(e) = self.entry(
             w,
             &site,
@@ -1056,7 +1223,8 @@ impl Meta {
         let items = self.array(ptr, count, 16)?;
         w.open(level, ename);
         for i in 0..count {
-            let site = Site { level: level + 1, block_id: 0, data: &items, at: i * 16, depth: depth + 1 };
+            // A copy of the arrays' headers, which are not values to change.
+            let site = Site { base: 0, level: level + 1, block_id: 0, data: &items, at: i * 16, depth: depth + 1 };
             if let Err(e) = self.array_node(w, &site, kind, inner, "Item") {
                 w.error(level + 1, format!("Item: {e}"));
             }
@@ -1116,6 +1284,7 @@ impl Meta {
         let bytes = self.array(loc.ptr, loc.count, 4)?;
         let v: Vec<String> =
             bytes.as_chunks::<4>().0.iter().map(|b| self.enum_string(item, i32::from_le_bytes(*b))).collect();
+        w.mark(loc.level, Part::Items, Self::enum_code(item, 4), || self.array_places(loc.ptr, loc.count, 4));
         w.item_array(loc.level, ename, &v);
         Ok(())
     }
@@ -1124,6 +1293,7 @@ impl Meta {
     fn number_array(&self, w: &mut Writer, loc: &ArrayRef, kind: u8, ename: &str) -> Result<(), String> {
         let Some(items) = array_items(kind) else { return Err(format!("unexpected array item type {kind:#04x}")) };
         let bytes = self.array(loc.ptr, loc.count, items.size)?;
+        mark_items(w, loc.level, kind, || self.array_places(loc.ptr, loc.count, items.size));
         write_items(w, loc.level, ename, &items, &bytes);
         Ok(())
     }
@@ -1137,8 +1307,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn array_items_have_a_place_for_every_number_shown() {
+        for kind in [ty::FLOAT_XYZ, ty::FLOAT_XYZW, ty::VEC3_PADDED, ty::VEC3, ty::VEC2, ty::FLOAT, ty::HALF, ty::UINT]
+        {
+            let Some(items) = array_items(kind) else { continue };
+            let bytes = vec![0u8; 2 * items.size];
+            let shown: usize = bytes
+                .chunks(items.size)
+                .map(|b| (items.text)(b).split([',', ' ']).filter(|t| !t.is_empty()).count())
+                .sum();
+            let mut w = Writer::marking();
+            mark_items(&mut w, 0, kind, || row(0, 2, items.size));
+            write_items(&mut w, 0, "a", &items, &bytes);
+            let spots = w.spots.take().unwrap_or_default();
+            assert_eq!(spots[0].places.len(), shown, "{kind:#x}");
+        }
+    }
+
+    #[test]
     fn gta6_label_texts() {
-        let block = |name, data: Vec<u8>| Block { name, data };
+        let block = |name, data: Vec<u8>| Block { name, at: 0, data };
         let mut map = vec![0x80u8; 16];
         map[2] = 0x2a;
         map.resize(16 + 16 * 16, 0);
