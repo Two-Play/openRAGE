@@ -71,8 +71,8 @@ fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
     if data.starts_with(b"RSC7") {
         return from_meta_resource(&Resource::from_rsc7(data)?);
     }
-    // Red Dead Redemption 2's resources as files of their own (in `lml/replace`).
-    if let Some(res) = rage_rpf::rpf8::parse_resource_file(data) {
+    // Red Dead Redemption 2's resources as files of their own (in `lml/replace` or a `stream` folder).
+    if let Some(res) = rage_rpf::rpf8::parse_stream_file(data) {
         return from_meta_resource(&res);
     }
     // GTA VI's layout. RDR2's files are read as PSO, which is what can be written back.

@@ -18,8 +18,8 @@ files. That is not repeated in the table.
 |---|---|---|---|---|---|
 | Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI) | – | no | [#266](https://github.com/Two-Play/openRAGE/pull/266): file name lists |
 | Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | DDS (GUI, CLI) | library only (`ytd_rdr2::create`) | – |
-| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | no, its schema comes from the original | [#266](https://github.com/Two-Play/openRAGE/pull/266): more readable names |
-| Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | no, its structures come from the original | #266: more readable names |
+| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (schema of a template, e.g. a `_manifest.ymf` for new names) | [#266](https://github.com/Two-Play/openRAGE/pull/266): more readable names |
+| Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) | #266: more readable names |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file | – |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) | – |
 | Models `.ydr` | yes: GUI, CLI; export glTF | no | no | no | [#291](https://github.com/Two-Play/openRAGE/pull/291): new meshes from OBJ, CLI, written to a file (`--out`) |

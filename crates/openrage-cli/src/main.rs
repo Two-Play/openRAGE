@@ -358,6 +358,10 @@ fn run() -> Result<()> {
             Game::Rdr2 => cmd_set_xml(&game_dir, &path, &xml),
             Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("--set is for Red Dead Redemption 2 only so far"),
         },
+        Command::XmlWrite { xml, out, template, stored } => match single_game(&game_dir, chosen)? {
+            Game::Rdr2 => cmd_xml_write(&game_dir, &xml, &out, &template, !stored),
+            Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("xml-write is for Red Dead Redemption 2 only so far"),
+        },
         Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref()),

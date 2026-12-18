@@ -215,6 +215,27 @@ pub(crate) fn cmd_set_xml(game_dir: &Path, path: &str, xml: &Path) -> Result<()>
     Ok(())
 }
 
+/// `openrage xml-write`: writes XML as a metadata file of its own, from template files.
+pub(crate) fn cmd_xml_write(
+    game_dir: &Path,
+    xml: &Path,
+    out: &Path,
+    templates: &[String],
+    deflate: bool,
+) -> Result<()> {
+    use openrage_app::rdr2::metadata::{template, write_file};
+    if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
+        rage_formats::names::register(names);
+    }
+    let templates =
+        templates.iter().map(|t| template(game_dir, t).with_context(|| t.clone())).collect::<Result<Vec<_>>>()?;
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let data = write_file(&templates, &text, deflate)?;
+    fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Wrote {} ({})", out.display(), human(data.len() as u64));
+    Ok(())
+}
+
 /// `openrage text <path> --import <file>`: writes edited text back into a text table.
 pub(crate) fn cmd_import_yldb(game_dir: &Path, path: &str, file: &Path) -> Result<()> {
     use openrage_app::texttable;

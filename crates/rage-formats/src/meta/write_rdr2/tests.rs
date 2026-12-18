@@ -60,13 +60,20 @@ fn structures() -> Vec<(u32, u32, Vec<E>)> {
         (joaat("Object"), 64, object),
         (joaat("Bounds"), 32, bounds),
         (joaat("Extra"), 56, extra),
+        (joaat("Spare"), 16, vec![(joaat("tag"), 0, ty::INT_ENUM, joaat("eSpare"))]),
     ]
 }
 
 /// A file with these structures, an empty root and the object ids `ids`.
 fn empty(ids: Option<&[ObjectId]>) -> Resource {
+    without(ids, &[], &[])
+}
+
+/// Like [`empty`], without the structures and enums by these names.
+fn without(ids: Option<&[ObjectId]>, skip_structs: &[&str], skip_enums: &[&str]) -> Resource {
     let mut out = Segment { data: vec![0; ROOT_SIZE] };
-    let structs = structures();
+    let structs: Vec<_> =
+        structures().into_iter().filter(|(n, ..)| !skip_structs.iter().any(|s| joaat(s) == *n)).collect();
     let mut infos = Vec::new();
     for (name, size, entries) in &structs {
         let bytes: Vec<u8> = entries
@@ -88,7 +95,14 @@ fn empty(ids: Option<&[ObjectId]>) -> Resource {
     // 20 bits take two units of 16.
     let mut wide = vec![("red", 0); 20];
     wide[19] = ("blue", 19);
-    let enums = [("eFlags", vec![("red", 0), ("blue", 2)]), ("eMode", vec![("off", 0), ("on", 7)]), ("eWide", wide)];
+    let enums = [
+        ("eFlags", vec![("red", 0), ("blue", 2)]),
+        ("eMode", vec![("off", 0), ("on", 7)]),
+        ("eWide", wide),
+        ("eSpare", vec![("spare_one", 1), ("spare_two", 2)]),
+    ];
+    let enums: Vec<_> = enums.into_iter().filter(|(n, _)| !skip_enums.contains(n)).collect();
+    let enum_count = enums.len();
     for (name, values) in enums {
         let bytes = values.iter().flat_map(|(n, v)| [*v, 0, joaat(n), 0]).flat_map(u32::to_le_bytes);
         let at = out.add(&bytes.collect::<Vec<u8>>());
@@ -113,8 +127,8 @@ fn empty(ids: Option<&[ObjectId]>) -> Resource {
     }
     out.data[0x10..0x18].copy_from_slice(b"0DRP\x79\0\0\0");
     out.data[0x20] = 1;
-    out.data[0x48] = 4;
-    out.data[0x4A] = 3;
+    out.data[0x48] = structs.len() as u8;
+    out.data[0x4A] = enum_count as u8;
     out.data[0x4C] = 1;
     out.data.resize(out.data.len().next_multiple_of(16), 0);
     Resource { version: VERSION_RDR2, system: out.data, graphics: Vec::new() }
@@ -184,9 +198,49 @@ const FILLED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 
 fn register() {
     names::register([
-        "Object", "Bounds", "name", "flags", "mode", "small", "half", "entities", "heights", "rows", "boxes", "bytes",
-        "box", "id", "owner", "position", "note", "tint", "min", "solid", "red", "blue", "off", "on", "test_map",
-        "adder", "banshee", "extra", "Extra", "wide", "size", "verts", "tags", "masks", "code",
+        "Object",
+        "Bounds",
+        "name",
+        "flags",
+        "mode",
+        "small",
+        "half",
+        "entities",
+        "heights",
+        "rows",
+        "boxes",
+        "bytes",
+        "box",
+        "id",
+        "owner",
+        "position",
+        "note",
+        "tint",
+        "min",
+        "solid",
+        "red",
+        "blue",
+        "off",
+        "on",
+        "test_map",
+        "adder",
+        "banshee",
+        "extra",
+        "Extra",
+        "wide",
+        "size",
+        "verts",
+        "tags",
+        "masks",
+        "code",
+        "Spare",
+        "tag",
+        "spare_one",
+        "spare_two",
+        "Spare",
+        "tag",
+        "one",
+        "two",
     ]);
 }
 
@@ -404,4 +458,56 @@ fn objects_can_share_an_id_or_have_none() {
     let ids = object_ids(&file).unwrap();
     assert_eq!(ids.iter().map(first_half).collect::<Vec<_>>(), [u64::MAX]);
     assert_eq!(object_ids(&from_xml(&file, &without).unwrap()).unwrap(), ids);
+}
+
+#[test]
+fn files_lend_their_structures_to_a_file_that_lacks_them() {
+    register();
+    let base = without(None, &["Spare"], &["eSpare"]);
+    let lender = empty(None);
+    let xml = FILLED.replace(
+        "  <Item />\n  <Item type=\"Object\">",
+        "  <Item type=\"Spare\">\n   <tag>spare_two</tag>\n  </Item>\n  <Item type=\"Object\">",
+    );
+    assert_ne!(xml, FILLED);
+    assert!(new_from_xml(&base, &[], &xml).is_err());
+    let new = new_from_xml(&base, std::slice::from_ref(&lender), &xml).unwrap();
+    assert_eq!(whole_xml(&new).unwrap(), xml);
+    // The result has them: it is a template of its own, and nothing is added twice.
+    assert_eq!(new.u16(Resource::ROOT + 0x48).unwrap(), 5);
+    assert_eq!(new.u16(Resource::ROOT + 0x4A).unwrap(), 4);
+    assert!(from_xml(&new, &xml).is_ok());
+    let again = new_from_xml(&new, &[lender], &xml).unwrap();
+    assert_eq!(again.u16(Resource::ROOT + 0x48).unwrap(), 5);
+}
+
+#[test]
+fn files_that_define_a_structure_differently_are_refused() {
+    register();
+    let base = without(None, &["Spare"], &["eSpare"]);
+    let first = empty(None);
+    let mut second = empty(None);
+    let value = joaat("spare_two").to_le_bytes();
+    let at = second.system.windows(4).position(|w| w == value).unwrap();
+    second.system[at + 4] ^= 1;
+    let xml = FILLED.replace(
+        "  <Item />\n  <Item type=\"Object\">",
+        "  <Item type=\"Spare\">\n   <tag>spare_two</tag>\n  </Item>\n  <Item type=\"Object\">",
+    );
+    assert!(new_from_xml(&base, &[first.clone(), first.clone()], &xml).is_ok());
+    let err = new_from_xml(&base, &[first, second], &xml).err().unwrap().to_string();
+    assert!(err.contains("defined differently"), "{err}");
+}
+
+#[test]
+fn a_file_made_anew_may_use_a_template_that_holds_more_than_its_xml_shows() {
+    register();
+    let mut file = empty(None);
+    let xml = whole_xml(&file).unwrap();
+    let blocks = (file.system.as_slice().u64_at(BLOCKS).unwrap() - Resource::ROOT) as usize;
+    let root = (file.system.as_slice().u64_at(blocks + 8).unwrap() - Resource::ROOT) as usize;
+    file.system[root + 13] = 1;
+    assert!(from_xml(&file, &xml).is_err());
+    let new = new_from_xml(&file, &[], FILLED).unwrap();
+    assert_eq!(whole_xml(&new).unwrap(), FILLED);
 }
