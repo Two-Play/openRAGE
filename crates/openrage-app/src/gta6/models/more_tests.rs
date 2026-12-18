@@ -261,8 +261,8 @@ fn only_whole_people_and_animals_have_a_body_to_put_together() {
         assert!(!has_body(name), "{name}");
         assert!(body_parts(Path::new("/no/game"), name).is_empty());
     }
-    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft").is_none());
-    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft")).is_none());
+    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft", None).unwrap().is_none());
+    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft"), None).unwrap().is_none());
 }
 
 #[test]
@@ -411,4 +411,22 @@ fn skin_wears_what_the_kits_have_for_its_part() {
     let names: Vec<&str> = plain.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, [hand, "skin (stand-in)", "cloth (stand-in)"]);
     assert_eq!(plain[0].to_rgba().map(|p| p[..4].to_vec()), Some(vec![1, 2, 3, 255]));
+}
+
+#[test]
+fn a_gun_seen_from_far_gives_the_colour_of_its_largest_mesh() {
+    use rage_formats::drawable::Shader;
+    let shader = |name_hash, texture: &str| Shader {
+        name_hash,
+        textures: vec![texture.to_owned()],
+        samplers: vec![(DIFFUSE_TEX, texture.to_owned())],
+        ..Shader::default()
+    };
+    let mesh = |shader, triangles: usize| Mesh { shader, indices: vec![0; 3 * triangles], ..Mesh::default() };
+    let drawable =
+        |shaders| Drawable { shaders, meshes: vec![mesh(0, 4), mesh(1, 9), mesh(2, 99)], ..Drawable::default() };
+    let copy = drawable(vec![shader(FAR_COPY, "red"), shader(FAR_COPY, "dark"), shader(1, "glass")]);
+    assert_eq!(far_colour(&[("w".to_owned(), copy)]).as_deref(), Some("dark"));
+    let knife = drawable(vec![shader(1, "a"), shader(1, "b"), shader(1, "c")]);
+    assert_eq!(far_colour(&[("w".to_owned(), knife)]), None);
 }

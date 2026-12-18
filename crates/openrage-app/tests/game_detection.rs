@@ -48,7 +48,7 @@ const SINGLE: &[Case] = &[
     (&["GTAIV.exe"],         ["gta4", "Some(\"GTA IV\")",         "Gta4", "update",      "Some(Gta4)", "Found(GTA IV)"]),
     (&["RDR2.exe"],          ["rdr2", "Some(\"RDR2\")",           "Rdr2", "lml/replace", "None",       "Found(RDR2)"]),
     // GTA VI: the plugin way has no GTA VI and says GTA V.
-    (&["game_scarlett_master.exe"], ["gta6", "Some(\"GTA VI\")",  "Gta5", "mods",        "None",       "Found(GTA VI)"]),
+    (&["game_scarlett_master.exe"], ["gta6", "Some(\"GTA VI\")",  "Gta5", "mods",        "Some(Gta6)", "Found(GTA VI)"]),
     // No game: `batch` and `plugins` fall back to GTA V.
     (&["readme.txt"],        ["gta5", "None",                     "Gta5", "mods",        "None",       "Unknown"]),
 ];
@@ -95,7 +95,7 @@ fn rpf9_archives_alone_tell_gta6_the_same_as_its_program() {
         assert_eq!(detect::game_name(dir), Some("GTA VI"));
         assert_eq!(format!("{:?}", plugins::game_id(dir)), "Gta5");
         assert_eq!(rage_mods::overlay::folder_name(dir), "mods");
-        assert_eq!(assets::Game::of(dir), None);
+        assert_eq!(assets::Game::of(dir), Some(assets::Game::Gta6));
         assert_eq!(Game::detect(dir), Detection::Found(Game::Gta6));
     }
 }

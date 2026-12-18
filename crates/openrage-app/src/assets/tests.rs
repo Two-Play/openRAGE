@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use super::paint::{Kinds, Paint, colour_for, parse_palette, parse_variations, pick};
 use super::thumbs::{fit, opaque_bounds, relative_path};
 use super::vehicles::{Found, model_name, parse_handling_meta, parse_vehicles_meta, stats, title};
-use super::{Category, dlc_pack, enum_label, peds, props, vehicles, weapons};
+use super::{Asset, Category, dlc_pack, enum_label, peds, props, vehicles, weapons};
 use super::{Game, catalogue, supported_games, supports};
 
 const VEHICLES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -463,6 +463,28 @@ fn a_vehicle_becomes_an_asset_with_its_handling() {
     assert_eq!(a.extra, v.handling);
     assert_eq!(a.ids[0], ("handling".to_owned(), "TESTCAR".to_owned()));
     assert_eq!(a.hash(), rage_core::hash::joaat("testcar"));
+}
+
+#[test]
+fn an_asset_named_by_its_hash_has_that_hash() {
+    let hash = |name: &str| Asset { name: name.into(), ..Asset::default() }.hash();
+    let joaat = rage_core::hash::joaat;
+    assert_eq!(hash("hash_0E0E822D"), 0x0E0E_822D);
+    assert_eq!(hash("hash_0e0e822d"), 0x0E0E_822D);
+    assert_eq!(hash(&format!("hash_{:08X}", joaat("adder"))), hash("ADDER"));
+    // Names that only look like it.
+    assert_eq!(hash("hash_cafe"), joaat("hash_cafe"));
+    assert_eq!(hash("hash_browns1"), joaat("hash_browns1"));
+    assert_eq!(hash("hash_tray_01"), joaat("hash_tray_01"));
+}
+
+#[test]
+fn a_name_that_is_a_64_bit_hash_says_so() {
+    let long = |name: &str| Asset { name: name.into(), ..Asset::default() }.long_hash();
+    assert_eq!(long("hash_0123456789ABCDEF"), Some(0x0123_4567_89AB_CDEF));
+    assert_eq!(long("hash_0E0E822D"), None);
+    assert_eq!(long("hash_0123456789abcdeZ"), None);
+    assert_eq!(long("prop_am_volleyball_01a"), None);
 }
 
 #[test]

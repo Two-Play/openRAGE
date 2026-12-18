@@ -185,7 +185,9 @@ fn section_chosen(ui: &AppWindow, section: i32) {
     crate::tour::assets::offer(ui);
     pack::shown(ui, game);
     let (fresh, reading) = with_shelf(|s| (s.game.as_deref() == Some(dir.as_path()), s.reading));
-    check_mods(ui, dir.clone());
+    if game.source().mods() {
+        check_mods(ui, dir.clone());
+    }
     if fresh {
         show_shelf(ui);
     } else if reading {
@@ -308,6 +310,9 @@ pub(crate) fn matches(v: &Asset, search: &str) -> bool {
     if v.name.to_lowercase().contains(&needle) || v.title.to_lowercase().contains(&needle) {
         return true;
     }
+    if let Some(long) = v.long_hash() {
+        return needle.strip_prefix("0x").and_then(|h| u64::from_str_radix(h, 16).ok()) == Some(long);
+    }
     let hash = v.hash();
     let hex = needle.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok());
     hex == Some(hash) || needle.parse::<i64>().is_ok_and(|n| n == i64::from(hash) || n == i64::from(hash as i32))
@@ -370,6 +375,12 @@ fn fields(list: &[(String, String)]) -> ModelRc<AssetField> {
 /// The identifying rows of the detail column (keys are labelled in Slint):
 /// the hash of the name, then the asset's own rows (files, handling …).
 pub(crate) fn id_rows(v: &Asset) -> Vec<(String, String)> {
+    // An entry without a name: only its 64-bit hash is known.
+    if let Some(long) = v.long_hash() {
+        let mut rows = vec![("hash".to_owned(), format!("0x{long:016X}"))];
+        rows.extend(v.ids.iter().cloned());
+        return rows;
+    }
     let hash = v.hash();
     let mut rows = vec![
         ("hash".to_owned(), format!("0x{hash:08X}")),

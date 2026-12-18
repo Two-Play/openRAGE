@@ -58,7 +58,7 @@ pub type Fields = Vec<(String, String)>;
 
 /// The value of a simple element: its `value` (or `ref`) attribute, `x, y, z`
 /// of a vector, or its text. `None` for elements with children.
-pub(super) fn simple_value(node: roxmltree::Node) -> Option<String> {
+pub(crate) fn simple_value(node: roxmltree::Node) -> Option<String> {
     if let Some(v) = node.attribute("value").or_else(|| node.attribute("ref")) {
         return Some(v.to_owned());
     }

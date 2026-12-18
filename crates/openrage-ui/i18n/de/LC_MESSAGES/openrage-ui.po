@@ -5072,3 +5072,35 @@ msgstr "Alle Episoden"
 #: crates/openrage-ui/ui/windows/assets.slint
 msgid "Episode"
 msgstr "Episode"
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Year"
+msgstr "Baujahr"
+
+#: crates/openrage-ui/ui/windows/assets.slint
+msgid "Base body"
+msgstr "Grundkörper"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Weapon definition (.#mt)"
+msgstr "Waffendefinition (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Ped definition (metapeds.#mt)"
+msgstr "Ped-Definition (metapeds.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Archetype (.#typ)"
+msgstr "Archetyp (.#typ)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Vehicle definition (.#mt)"
+msgstr "Fahrzeugdefinition (.#mt)"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Parts by slot"
+msgstr "Bauteile je Steckplatz"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Handling (vehiclehandling.#mt)"
+msgstr "Handling (vehiclehandling.#mt)"

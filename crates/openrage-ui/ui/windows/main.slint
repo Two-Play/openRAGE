@@ -1233,6 +1233,11 @@ export component AppWindow inherits Window {
                 : root.section == Sections.peds ? @tr("Ped definition (peds.ide)")
                 : root.section == Sections.props ? @tr("Object definition (.ide)") : @tr("Vehicle definition (vehicles.ide)");
         }
+        if (root.asset-game == "gta6") {
+            return root.section == Sections.weapons ? @tr("Weapon definition (.#mt)")
+                : root.section == Sections.peds ? @tr("Ped definition (metapeds.#mt)")
+                : root.section == Sections.props ? @tr("Archetype (.#typ)") : @tr("Vehicle definition (.#mt)");
+        }
         root.section == Sections.weapons ? @tr("Weapon definition (weapons.meta)")
             : root.section == Sections.peds ? @tr("Ped definition (peds.meta)")
             : root.section == Sections.props ? @tr("Archetype (.ytyp)") : @tr("Vehicle definition (vehicles.meta)")
@@ -1241,6 +1246,9 @@ export component AppWindow inherits Window {
         if (root.asset-game == "gta4") {
             return root.section == Sections.weapons ? @tr("Model (default.ide)")
                 : root.section == Sections.peds ? @tr("Models per body part (pedVariations.dat)") : @tr("Handling (handling.dat)");
+        }
+        if (root.asset-game == "gta6") {
+            return root.section == Sections.weapons ? @tr("Parts by slot") : @tr("Handling (vehiclehandling.#mt)");
         }
         root.section == Sections.weapons ? @tr("Components") : @tr("Handling (handling.meta)")
     }

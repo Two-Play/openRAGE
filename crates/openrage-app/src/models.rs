@@ -954,8 +954,9 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     if lower.ends_with(".#nv") {
         return gta6_nav_mesh(rpf, i);
     }
-    // A base skeleton has no body of its own: show the person or animal.
-    if let Some(whole) = crate::gta6_models::assemble(game_dir, vpath) {
+    // A kit or a base skeleton has no body of its own: show the person or animal.
+    let name_hash = rpf.entries().ok().and_then(|entries| rpf.name_hash64(entries.get(i)?));
+    if let Some(whole) = crate::gta6_models::assemble(game_dir, vpath, name_hash)? {
         let textures = crate::gta6_textures::for_drawables(game_dir, &whole.drawables);
         let mut model = LoadedModel::from_drawables(whole.drawables);
         model.skeleton = Some(whole.skeleton);
@@ -971,15 +972,29 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     let mut drawables = crate::gta6_models::load(rpf, i)?;
     crate::gta6_textures::bind_far_terrain(game_dir, &mut drawables);
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
-    let plain = crate::gta6_models::wear_skin(game_dir, name, &mut drawables);
+    // A gun is shown with the parts that are fixed to it.
+    let gun = crate::gta6_models::gun_parts(game_dir, vpath, &drawables);
+    let own = drawables.len();
+    let places: Vec<(Mat4, usize)> = gun.parts.iter().map(|part| (part.transform, part.bone)).collect();
+    drawables.extend(gun.parts.into_iter().map(|part| (part.name, part.drawable)));
+    let mut plain = crate::gta6_models::wear_skin(game_dir, name, &mut drawables);
+    plain.extend(gun.colours);
+    // A weapon, its parts aside, in the colours of its materials.
+    if lower.contains("weapons.rpf/") {
+        plain.extend(crate::gta6::surfaces::wear_model(game_dir, vpath, &mut drawables[..own]));
+    }
     let textures = crate::gta6_textures::for_drawables(game_dir, &drawables);
     // A dictionary's drawables have skeletons of their own.
     let worn_on = crate::gta6_models::bind(game_dir, name, &mut drawables);
-    let skeleton = worn_on.or_else(|| match drawables.as_slice() {
+    let skeleton = worn_on.or_else(|| match &drawables[..own] {
         [(_, d)] => d.skeleton.clone(),
         _ => None,
     });
     let mut model = LoadedModel::from_drawables(drawables);
+    model.parts[..own].iter_mut().for_each(|part| part.visible = !gun.instead);
+    for (part, (transform, bone)) in model.parts[own..].iter_mut().zip(places) {
+        (part.transform, part.bone) = (transform, Some(bone));
+    }
     model.skeleton = skeleton;
     if let Some(textures) = textures {
         model.add_textures("texture pools".to_owned(), textures);

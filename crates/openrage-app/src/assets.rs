@@ -6,6 +6,7 @@ pub mod dress;
 pub mod game;
 pub mod gta4;
 pub mod gta5;
+pub mod gta6;
 pub mod modded;
 pub mod packs;
 pub mod paint;
@@ -103,9 +104,21 @@ pub struct Asset {
 }
 
 impl Asset {
-    /// The game's hash of its name (`joaat`, lower case).
+    /// The game's hash of its name (`joaat`, lower case). A name that is only
+    /// known as its hash (`hash_0E0E822D`) is that hash.
     pub fn hash(&self) -> u32 {
-        rage_core::hash::joaat(&self.name.to_ascii_lowercase())
+        let known = self.name.strip_prefix("hash_").filter(|digits| digits.len() == 8);
+        known
+            .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+            .unwrap_or_else(|| rage_core::hash::joaat(&self.name.to_ascii_lowercase()))
+    }
+
+    /// The 64-bit hash a name stands for that is only known as it
+    /// (`hash_0123456789ABCDEF`, GTA VI's entries without a name). Its 32-bit
+    /// name hash is not known: [`Asset::hash`] is then only that of the text.
+    pub fn long_hash(&self) -> Option<u64> {
+        let digits = self.name.strip_prefix("hash_").filter(|digits| digits.len() == 16)?;
+        u64::from_str_radix(digits, 16).ok()
     }
 
     /// The DLC pack or episode it comes from (see [`game::Source::dlc`]): that

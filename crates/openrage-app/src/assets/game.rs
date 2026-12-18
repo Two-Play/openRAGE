@@ -20,6 +20,8 @@ pub enum Game {
     Gta5,
     /// GTA IV with its episodes.
     Gta4,
+    /// GTA VI.
+    Gta6,
 }
 
 /// What the asset explorer needs to know of a game.
@@ -58,17 +60,24 @@ pub trait Source: Sync {
     fn picture_pack(&self) -> bool {
         false
     }
+
+    /// Whether the game loads a folder of mods, so that assets can be marked
+    /// as changed by one.
+    fn mods(&self) -> bool {
+        true
+    }
 }
 
 impl Game {
     /// Every game, in the order the page names them.
-    pub const ALL: [Self; 2] = [Self::Gta5, Self::Gta4];
+    pub const ALL: [Self; 3] = [Self::Gta5, Self::Gta4, Self::Gta6];
 
     /// The module that knows the game.
     pub fn source(self) -> &'static dyn Source {
         match self {
             Self::Gta5 => &super::gta5::Gta5,
             Self::Gta4 => &super::gta4::Gta4,
+            Self::Gta6 => &super::gta6::Gta6,
         }
     }
 
