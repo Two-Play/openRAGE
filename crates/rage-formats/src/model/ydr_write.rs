@@ -54,9 +54,11 @@ use crate::ytd::Layout as DictLayout;
 use crate::ytd_write::{guess_usage, name_hash, write_fields};
 
 mod fragment;
+mod rdr2;
 mod source;
 
 use fragment::{child_drawables, fragment_child_tags};
+pub use rdr2::{VERSION_YDR_RDR2, replace_meshes_rdr2, usable_shaders_rdr2};
 use source::{Layout, TemplateGeometry, template_geometries};
 #[cfg(test)]
 use source::{format_size, read_layout};

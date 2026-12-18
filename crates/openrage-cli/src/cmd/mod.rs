@@ -11,6 +11,7 @@ mod oiv;
 mod openformats;
 mod plugin;
 mod rdr2;
+mod rdr2_model;
 mod search;
 mod update;
 mod verify;

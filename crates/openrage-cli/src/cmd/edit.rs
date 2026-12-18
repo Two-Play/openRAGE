@@ -231,9 +231,11 @@ pub(crate) fn cmd_replace_model(
     o: ReplaceOptions,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let Node::ArchiveFile(rpf, id) = rage_mods::resolve(game_dir, vpath, keys.clone())?.0 else {
-        bail!("{vpath} is not a file inside an archive")
-    };
+    let node = rage_mods::resolve(game_dir, vpath, keys.clone())?.0;
+    if matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
+        return super::rdr2_model::replace_rdr2_drawable(node, vpath, obj, &o);
+    }
+    let Node::ArchiveFile(rpf, id) = node else { bail!("{vpath} is not a file inside an archive") };
     let lower = vpath.to_ascii_lowercase();
     if lower.ends_with(".ybn") {
         let template = rpf.read_resource(id)?;
