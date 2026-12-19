@@ -1,5 +1,6 @@
 //! Replacing, adding and removing textures of a dictionary inside the game.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -45,6 +46,22 @@ fn edit_node(node: Node, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
 
 fn not_in_archive(vpath: &str) -> String {
     format!("{vpath} is not a file inside an archive")
+}
+
+/// Whether `path` is a GTA V resource lying loose on disk (as in a FiveM `stream` folder).
+pub fn is_loose_resource(path: &Path) -> bool {
+    let mut magic = [0u8; 4];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == b"RSC7"
+}
+
+/// The textures of a loose GTA V `.ytd`, or those inside a loose model.
+pub fn loose_dictionary(path: &Path) -> Result<rage_formats::ytd::TextureDictionary> {
+    let name = path.to_string_lossy();
+    let res = rage_resource::Resource::from_rsc7(&std::fs::read(path)?)?;
+    if gta5_model_ext(&name).is_some() {
+        return gta5_model_textures(&res, &name).with_context(|| format!("{name} has no textures of its own"));
+    }
+    Ok(rage_formats::ytd::parse(&res)?)
 }
 
 /// GTA IV (.wtd): an RSC5 resource inside an image archive.

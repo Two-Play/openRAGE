@@ -4613,6 +4613,10 @@ msgstr "Colores propios"
 msgid "Livery"
 msgstr "Librea"
 
+#: crates/openrage-ui/ui/windows/viewer.slint:984
+msgid "Texture"
+msgstr "Textura"
+
 #: crates/openrage-ui/ui/windows/viewer.slint:1013
 msgid "Click a colour to paint a material; untick to hide it."
 msgstr ""

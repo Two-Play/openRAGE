@@ -2,8 +2,8 @@ use rage_core::hash::joaat;
 
 use super::support::{close, dictionary, drawable, shader, texture, triangle};
 use crate::models::{
-    LoadedModel, default_visibility, dictionary_names, is_model, is_ped_dictionary, material_color, ped_group,
-    vehicle_shared_names,
+    LoadedModel, component_diffuse_prefix, component_variants, default_visibility, dictionary_names, dress_component,
+    is_model, is_ped_dictionary, material_color, ped_group, vehicle_shared_names,
 };
 
 fn strings(names: &[&str]) -> Vec<String> {
@@ -143,4 +143,61 @@ fn an_interior_dictionary_is_asked_for_once() {
     let b = drawable(vec![shader(1, &["X_INTERIOR"])], Vec::new());
     let names = vehicle_shared_names(&[("a".into(), a), ("b".into(), b)], &[]);
     assert_eq!(names, ["vehshare.ytd", "vehicles_x_interior.ytd"]);
+}
+
+#[test]
+fn a_clothing_file_names_its_diffuse_textures() {
+    let prefix = component_diffuse_prefix;
+    assert_eq!(prefix("mp_m^P_head_013").as_deref(), Some("mp_m^p_head_diff_013_"));
+    assert_eq!(prefix("mp_m^jbib_000_u").as_deref(), Some("mp_m^jbib_diff_000_"));
+    assert_eq!(prefix("uppr_002_r").as_deref(), Some("uppr_diff_002_"));
+    for stem in ["a_m_y_hipster_01", "player_zero", "013", ""] {
+        assert_eq!(prefix(stem), None, "{stem}");
+    }
+}
+
+#[test]
+fn clothing_wears_its_diffuse_texture_whatever_the_model_calls_it() {
+    let mut own = drawable(vec![shader(1, &["placeholder"]), shader(2, &["Hat"])], vec![triangle(0)]);
+    own.shaders[0].samplers.push((7, "hat_normal".into()));
+    own.textures = Some(dictionary(vec![texture("hat", 1, 1, &[1; 4]), texture("hat_normal", 1, 1, &[2; 4])]));
+    let mut drawables = vec![("hat_000".to_owned(), own)];
+    let worn = dictionary(vec![texture("hat", 1, 1, &[9; 4])]);
+    dress_component(&mut drawables, &worn);
+    let mut model = LoadedModel::from_drawables(drawables);
+    model.add_textures("hat_diff_000_a.ytd".into(), worn);
+    let d = &model.drawables[0].1;
+    for s in &d.shaders {
+        assert_eq!(model.texture(d, s.base_texture().unwrap()).unwrap().data, [9; 4]);
+    }
+    assert_eq!(d.shaders[0].samplers[1].1, "hat_normal");
+    assert!(model.texture(d, "hat_normal").is_some());
+}
+
+#[test]
+fn the_texture_variants_of_clothing_are_listed_by_letter() {
+    let files = ["m^hat_diff_000_b.ytd", "m^hat_000.ydd", "M^Hat_Diff_000_a.YTD", "m^hat_diff_001_a.ytd"];
+    let found = component_variants("m^hat_000", strings(&files));
+    assert_eq!(
+        found,
+        [("a".to_owned(), "M^Hat_Diff_000_a.YTD".to_owned()), ("b".to_owned(), "m^hat_diff_000_b.ytd".to_owned())]
+    );
+    assert!(component_variants("a_m_y_hipster_01", strings(&files)).is_empty());
+}
+
+#[test]
+fn another_texture_variant_takes_the_place_of_the_worn_one() {
+    let mut model =
+        LoadedModel::from_drawables(vec![("hat_000".into(), drawable(vec![shader(1, &["x"])], vec![triangle(0)]))]);
+    model.variants = ["a", "b"].map(|l| (l.to_owned(), format!("hat_diff_000_{l}.ytd"))).to_vec();
+    let worn = |m: &LoadedModel| {
+        let d = &m.drawables[0].1;
+        m.texture(d, d.shaders[0].base_texture().unwrap()).unwrap().data[0]
+    };
+    // Variants may call their textures the same or differently.
+    for (index, name, shade) in [(0, "hat", 1), (1, "hat", 2), (0, "other", 3)] {
+        model.wear(index, dictionary(vec![texture(name, 1, 1, &[shade; 4])]));
+        assert_eq!((model.variant, worn(&model), model.external.len()), (index, shade, 1));
+        assert!(model.materials[0].textured);
+    }
 }
