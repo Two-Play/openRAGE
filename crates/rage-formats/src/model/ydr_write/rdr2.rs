@@ -69,6 +69,9 @@ const FORMAT_FLOAT3: u8 = 6;
 const FORMAT_FLOAT2: u8 = 16;
 const FORMAT_R10G10B10A2: u8 = 24;
 const FORMAT_RGBA8: u8 = 28;
+const FORMAT_RGBA8_UINT: u8 = 30;
+/// The slot with the bone indices of a skinned geometry.
+const SLOT_BLEND_INDICES: usize = 20;
 
 /// A geometry of the template.
 struct TemplateGeometry {
@@ -160,6 +163,28 @@ pub fn usable_shaders_rdr2(template: &Resource) -> Result<Vec<u16>, ResourceErro
     shaders.sort_unstable();
     shaders.dedup();
     Ok(shaders)
+}
+
+/// Whether the template's vertices are bound to more than one bone. The new
+/// vertices of such a template are all bound like the template's first vertex.
+pub fn is_skinned_rdr2(template: &Resource) -> Result<bool, ResourceError> {
+    check_template(template)?;
+    for g in template_geometries(template)? {
+        let vb = template.u64(g.geometry + 0x08)?;
+        let (count, data) = (template.u32(vb + 0x08)? as usize, template.u64(vb + 0x18)?);
+        let declaration = template.u64(vb + 0x38)?;
+        let offsets = template.bytes(declaration, SIZES_AT)?;
+        for s in
+            read_slots(template, vb)?.iter().filter(|s| s.slot == SLOT_BLEND_INDICES && s.format == FORMAT_RGBA8_UINT)
+        {
+            let offset = u32::from_le_bytes(offsets[s.slot * 4..s.slot * 4 + 4].try_into().unwrap_or_default());
+            let stream = template.bytes(data + u64::from(offset), s.size * count)?;
+            if stream.chunks_exact(s.size).any(|v| v != s.first.as_slice()) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The streams of the vertices of the buffer at `vb`.
