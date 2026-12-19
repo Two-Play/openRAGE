@@ -110,17 +110,23 @@ fn level_meshes(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<ra
     Ok(meshes.into_iter().map(|(_, m)| m).collect())
 }
 
-pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &ReplaceOptions) -> Result<()> {
-    check_options(vpath, o)?;
-    let Some(out) = o.out else { bail!("--out is needed") };
-    let (file, template) = read_template(node, vpath)?;
-    let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
-    if rage_formats::ydr_write::is_skinned_rdr2(&template)? {
+/// Says that the new vertices of a skinned template are bound like its first vertex.
+fn warn_if_skinned(template: &rage_resource::Resource) -> Result<()> {
+    if rage_formats::ydr_write::is_skinned_rdr2(template)? {
         eprintln!(
             "warning: the drawable is skinned; the new vertices take the bones and weights of the nearest vertex of the \
              original, as an OBJ has none of its own"
         );
     }
+    Ok(())
+}
+
+pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &ReplaceOptions) -> Result<()> {
+    check_options(vpath, o)?;
+    let Some(out) = o.out else { bail!("--out is needed") };
+    let (file, template) = read_template(node, vpath)?;
+    let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
+    warn_if_skinned(&template)?;
     let mut levels = Vec::new();
     for f in std::iter::once(obj).chain(o.lods.iter().map(PathBuf::as_path)) {
         levels.push(level_meshes(f, &usable, o)?);
