@@ -106,7 +106,7 @@ fn scene_snapshot_after(delay: Duration, path: String) {
 #[cfg(debug_assertions)]
 pub(super) fn debug_scene(ui: &AppWindow, path: &str) -> bool {
     let Ok(cut) = std::env::var("OPENRAGE_SCENE") else { return false };
-    if with_app(|a| a.game_dir.as_deref().is_some_and(openrage_app::gta4::is_gta4_dir)) {
+    if crate::current_game(&["gta4"]) == Some(openrage_app::batch::Game::Gta4) {
         scene::open_gta4(ui, cut);
     } else {
         open_xml_view(ui, cut);

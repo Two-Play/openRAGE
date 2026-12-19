@@ -1050,7 +1050,7 @@ fn anim_search_rows(win: &ViewerWindow, state: &SharedState, text: &str) {
     let found = if text.contains('/') && (lower.ends_with(".ycd") || crate::model_ui::is_gta6_clips(&lower)) {
         vec![text.to_owned()]
     } else {
-        let gta6 = crate::with_app(|a| a.game_dir.as_deref().is_some_and(openrage_app::detect::is_gta6_dir));
+        let gta6 = crate::current_game(&["gta6"]) == Some(openrage_app::batch::Game::Gta6);
         crate::find_files(text, if gta6 { ".#cd" } else { ".ycd" }, 200)
     };
     let rows: Vec<ClipRow> = found

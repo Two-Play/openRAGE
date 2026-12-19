@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use openrage_app::anim::Binding;
+use openrage_app::batch::Game;
 use openrage_app::cutscene::{self, Actor, Cutscene};
 use openrage_app::gta6::water::WaterMap;
 use openrage_app::gta6_world::{self, Lod};
@@ -1411,10 +1412,10 @@ fn load_map_file(
     vpath: &str,
     progress: &LoadProgress,
 ) -> anyhow::Result<MapLoaded> {
-    let scene = if openrage_app::gta4::is_gta4_dir(game_dir) {
+    let scene = if openrage_app::detect::game_of(game_dir, &["gta4", "gta6"]) == Some(Game::Gta4) {
         // GTA IV: a placement file (.wpl) or a map archive (.img).
         openrage_app::gta4::load_map(game_dir, vpath, &|done, total| progress.step(done, total))?
-    } else if openrage_app::detect::is_gta6_dir(game_dir) {
+    } else if openrage_app::detect::game_of(game_dir, &["gta4", "gta6"]) == Some(Game::Gta6) {
         gta6_world::place(game_dir, vpath, gta6_world::AROUND, &|what: &str, done, total| {
             progress.set(what, done, total)
         })?
@@ -1444,19 +1445,20 @@ fn load_whole(
     episode: &str,
     progress: &LoadProgress,
 ) -> anyhow::Result<MapLoaded> {
-    if openrage_app::detect::is_gta6_dir(game_dir) {
+    let game = openrage_app::detect::game_of(game_dir, &["gta6", "gta4", "gta5", "rdr2"]);
+    if game == Some(Game::Gta6) {
         progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
         return load_whole_map(game_dir, &|what: &str, done, total| progress.set(what, done, total));
     }
     let mut models = Vec::new();
     let mut water = None;
     let (field, start, more): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>, Option<More>) =
-        if openrage_app::gta4::is_gta4_dir(game_dir) {
+        if game == Some(Game::Gta4) {
             progress.set("Reading the episode's placement files (once a session) …", 0, 0);
             let field = openrage_app::gta4::Field::new(game_dir, episode);
             let start = field.start();
             (Box::new(field), start, None)
-        } else if openrage_app::detect::is_gta5_dir(game_dir) {
+        } else if matches!(game, Some(Game::Gta5(_))) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let world = openrage_app::world::load(game_dir, keys.clone())?;
             let files = openrage_app::world::files(game_dir)?;
@@ -1477,7 +1479,7 @@ fn load_whole(
             let start = field.start();
             let more = more_of(&field);
             (Box::new(field), start, more)
-        } else if openrage_app::detect::is_rdr2_dir(game_dir) {
+        } else if game == Some(Game::Rdr2) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let field = rdr2_field(game_dir)?;
             let start = field.start();
@@ -1576,7 +1578,7 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
 fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     let whole_map = scene.lod.is_some() || scene.around.is_some();
     // RDR2's land lies well above where the sea is drawn, and its waters are objects of the map.
-    let inland = crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir));
+    let inland = crate::current_game(&["rdr2"]) == Some(Game::Rdr2);
     win.set_view_sea(whole_map && !inland);
     show_more(win, scene.more.as_ref());
     let mut surroundings: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)> = scene

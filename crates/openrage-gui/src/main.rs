@@ -210,6 +210,12 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> R {
     APP.with(|a| f(a.borrow_mut().as_mut().expect("app initialized")))
 }
 
+/// The game in the open folder; for a folder with the programs of several
+/// games the first in the order of `keys` (see [`detect::game_of`]).
+fn current_game(keys: &[&str]) -> Option<Game> {
+    with_app(|a| a.game_dir.as_deref().and_then(|d| detect::game_of(d, keys)))
+}
+
 fn main() -> anyhow::Result<()> {
     logging::init(Config::load().log_level.as_deref());
     let result = run();

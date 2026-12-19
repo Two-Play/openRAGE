@@ -24,7 +24,7 @@ fn window() -> Option<AsiWindow> {
 
 /// The open game if it is GTA V (the only game with ASI mods).
 fn gta5_dir() -> Option<PathBuf> {
-    with_app(|a| a.game_dir.clone()).filter(|d| detect::is_gta5_dir(d))
+    with_app(|a| a.game_dir.clone()).filter(|d| matches!(detect::game_of(d, &["gta5"]), Some(Game::Gta5(_))))
 }
 
 /// Enables Mods → ASI mods… for GTA V, shows or hides the hint above the

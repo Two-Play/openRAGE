@@ -264,7 +264,7 @@ fn wire_map_and_cast(win: &XmlWindow, ui: &AppWindow, vpath: &str, xml: &Xml) {
 fn shows_as_map(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
     (lower.ends_with(".ymap") || lower.ends_with(".#map"))
-        && !crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir))
+        && crate::current_game(&["rdr2"]) != Some(openrage_app::batch::Game::Rdr2)
 }
 
 /// Refills the node list from the state, keeping the selected node if it is still shown.
@@ -378,7 +378,7 @@ fn can_write_back(xml: &Xml) -> bool {
     use openrage_app::metadata::Encoding;
     matches!(xml.encoding, Encoding::Meta | Encoding::Pso)
         && xml.errors.is_empty()
-        && crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir))
+        && crate::current_game(&["rdr2"]) == Some(openrage_app::batch::Game::Rdr2)
 }
 
 /// Converted XML as a document of the text editor, editable if it can be written back.
