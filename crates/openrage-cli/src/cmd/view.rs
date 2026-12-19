@@ -323,6 +323,49 @@ pub(crate) fn cmd_gta4_replace_sounds(
     cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), None)
 }
 
+/// GTA V: gives channels of a multi-channel stream the audio of WAV files (`CHANNEL=FILE.wav`).
+pub(crate) fn cmd_replace_stream_channels(
+    game_dir: &Path,
+    path: &str,
+    specs: &[String],
+    save: Option<&Path>,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    let awc = openrage_app::audio::load(game_dir, keys.clone(), path)?;
+    awc.stream_writable()?;
+    let mut new = Vec::new();
+    for spec in specs {
+        let (channel, file) = spec.split_once('=').with_context(|| format!("{spec:?}: use CHANNEL=FILE.wav"))?;
+        let channel: usize = channel.trim().parse().with_context(|| format!("{channel:?} is not a channel number"))?;
+        let sound = awc.sounds.get(channel).with_context(|| {
+            format!("the stream has {} channels (0 to {}), not {channel}", awc.sounds.len(), awc.sounds.len() - 1)
+        })?;
+        let wav = fs::read(file).with_context(|| format!("reading {file}"))?;
+        let pcm = rage_formats::wav::read_wav(&wav).with_context(|| file.to_owned())?;
+        if pcm.channels != 1 {
+            bail!("{file} has {} channels; channel {channel} is mono (save it as mono)", pcm.channels);
+        }
+        if pcm.sample_rate != sound.sample_rate {
+            bail!(
+                "{file} is at {} Hz; channel {channel} is at {} Hz (save it at that rate)",
+                pcm.sample_rate,
+                sound.sample_rate
+            );
+        }
+        outln!("channel {channel}: {} samples ({:.2} s) of {}", pcm.samples.len(), pcm.duration_secs(), sound.samples);
+        new.push((channel, pcm.samples));
+    }
+    let refs: Vec<(usize, &[i16])> = new.iter().map(|(c, s)| (*c, s.as_slice())).collect();
+    let data = awc.with_stream_channels_replaced(&refs)?;
+    let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or(path);
+    if let Some(out) = save {
+        fs::write(out, &data)?;
+        outln!("Saved {}", out.display());
+        return Ok(());
+    }
+    cmd_edit(game_dir, path, Op::Set(data), &format!("New audio for {name}"), keys)
+}
+
 /// The container's sounds and the first chunks of its first streams.
 fn print_awc(awc: &rage_formats::awc::Awc) {
     outln!("flags {:#06x}, {} streams{}", awc.flags, awc.streams.len(), if awc.encrypted { ", encrypted" } else { "" });

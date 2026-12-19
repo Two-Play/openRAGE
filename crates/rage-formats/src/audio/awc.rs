@@ -44,9 +44,13 @@ pub type Decrypt<'a> = &'a dyn Fn(&mut [u8]);
 type StreamBlocks<'a> = Vec<Vec<(&'a [u8], usize, usize)>>;
 
 mod stream;
+mod stream_write;
 mod write;
 
-pub use write::{ADPCM_BLOCK_SAMPLES, Anim, NewSound, Order, Playback, WriteError, codec_for, encode_adpcm};
+pub use write::{
+    ADPCM_BLOCK_SAMPLES, AdpcmState, Anim, NewSound, Order, Playback, WriteError, codec_for, encode_adpcm,
+    encode_adpcm_from,
+};
 
 pub const CHUNK_DATA: u8 = 0x55;
 pub const CHUNK_FORMAT: u8 = 0xFA;

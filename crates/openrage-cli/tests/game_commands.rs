@@ -22,12 +22,13 @@ fn a_folder_of_two_games_is_not_guessed_by_the_commands_that_differ_by_game() {
     let wav = s.path("a.wav");
     std::fs::write(&wav, b"RIFF").unwrap();
     let wav = wav.to_str().unwrap();
-    let args: [&[&str]; 5] = [
+    let args: [&[&str]; 6] = [
         &["map", "x.ymap"],
         &["text", "x.gxt2", "--import", wav],
         &["xml", "x.ymap", "--set", wav],
         &["audio", "x.awc"],
         &["audio", "x.awc", "--replace", wav],
+        &["audio", "x.awc", "--replace-channel", &format!("0={wav}")],
     ];
     for a in args {
         let out = s.run(a).failure();
@@ -48,6 +49,22 @@ fn a_flag_of_another_game_is_named() {
     assert_eq!(out.stderr, "error: --replace works for GTA IV's sounds\n");
     let out = s.run(&["xml", "x.ymap", "--set", wav]).failure();
     assert_eq!(out.stderr, "error: --set is for Red Dead Redemption 2 only so far\n");
+}
+
+#[test]
+fn replacing_stream_channels_is_for_gta_v_only() {
+    let s = Sandbox::with_game();
+    std::fs::write(s.game.join("GTAIV.exe"), b"MZ").unwrap();
+    let wav = s.path("a.wav");
+    std::fs::write(&wav, b"RIFF").unwrap();
+    let spec = format!("0={}", wav.to_str().unwrap());
+    let out = s.run(&["audio", "x.awc", "--replace-channel", &spec]).failure();
+    assert!(out.stderr.ends_with("error: --replace-channel works for GTA V's streams\n"), "{}", out.stderr);
+    // --save needs one of the two replace options, and the two do not go together.
+    let out = s.run(&["audio", "x.awc", "--save", "out.awc"]).failure();
+    assert!(out.stderr.contains("--replace"), "{}", out.stderr);
+    let out = s.run(&["audio", "x.awc", "--replace", wav.to_str().unwrap(), "--replace-channel", &spec]).failure();
+    assert!(out.stderr.contains("cannot be used"), "{}", out.stderr);
 }
 
 #[test]

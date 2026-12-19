@@ -34,6 +34,16 @@ pub enum WriteError {
     Stream,
     #[error("only GTA V audio containers can be written")]
     NotGtaV,
+    #[error("the container is no multi-channel stream")]
+    NotStream,
+    #[error("channel {channel} is stored as {codec}; only IMA ADPCM streams can be written")]
+    StreamCodec { channel: usize, codec: String },
+    #[error("the stream has no channel {0}")]
+    NoChannel(usize),
+    #[error("channel {channel} has room for {max} samples; the new audio has {got} (cut it or shorten it)")]
+    TooLong { channel: usize, max: usize, got: usize },
+    #[error("the stream cannot be written: {0}")]
+    Damaged(String),
     #[error("the container has no sound {0:08x}")]
     NoSound(u32),
     #[error("sound {id:08x} is mono; the new audio has {channels} channels (save it as mono)")]
@@ -60,8 +70,21 @@ pub fn codec_for(old: Codec) -> Codec {
 /// 4-bit samples, low nibble first. The encoder's state runs on from block to
 /// block; the last block is only as long as its samples need.
 pub fn encode_adpcm(samples: &[i16]) -> Vec<u8> {
+    encode_adpcm_from(samples, &mut AdpcmState::default())
+}
+
+/// The state of an IMA ADPCM encoder: what the decoder has reached after the samples so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AdpcmState {
+    predictor: i32,
+    index: i32,
+}
+
+/// [`encode_adpcm`] from `state` (left at the state after the last sample), for audio written in several pieces:
+/// every unit starts with the state, so a piece that goes on from the last one has no click at the join.
+pub fn encode_adpcm_from(samples: &[i16], state: &mut AdpcmState) -> Vec<u8> {
     let mut out = Vec::with_capacity(samples.len().div_ceil(ADPCM_BLOCK_SAMPLES) * 4 + samples.len().div_ceil(2));
-    let (mut predictor, mut index) = (0i32, 0i32);
+    let (mut predictor, mut index) = (state.predictor, state.index);
     for block in samples.chunks(ADPCM_BLOCK_SAMPLES) {
         out.push(index as u8);
         out.push(0);
@@ -75,6 +98,7 @@ pub fn encode_adpcm(samples: &[i16]) -> Vec<u8> {
             out.push(byte);
         }
     }
+    *state = AdpcmState { predictor, index };
     out
 }
 
@@ -276,7 +300,7 @@ impl Awc {
     }
 
     /// The flags of a written container: nothing encrypted (bits 1 and 3); the chunk index table (bit 0) as before.
-    fn plain_flags(&self) -> u16 {
+    pub(super) fn plain_flags(&self) -> u16 {
         self.flags & !0b1010
     }
 

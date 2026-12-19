@@ -506,10 +506,16 @@ pub(crate) enum Command {
         /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
         /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
         /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
-        #[arg(long, value_name = "WAV", conflicts_with_all = ["export", "entries", "find", "entry"])]
+        #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
-        /// With --replace: write the changed file here and leave the game alone.
-        #[arg(long, value_name = "FILE", requires = "replace")]
+        /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as
+        /// `CHANNEL=FILE.wav` (repeatable; channels count from 0, as `openrage audio` lists them).
+        /// The WAV is mono, 16-bit, at the channel's sample rate and not longer than the channel; a
+        /// shorter one is followed by silence. The other channels stay as they are.
+        #[arg(long, value_name = "CHANNEL=WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
+        replace_channel: Vec<String>,
+        /// With --replace or --replace-channel: write the changed file here and leave the game alone.
+        #[arg(long, value_name = "FILE", requires = "replace_any")]
         save: Option<PathBuf>,
         /// For a .rel file: list all its entries (name or hash, type, size).
         #[arg(long, conflicts_with = "export")]
