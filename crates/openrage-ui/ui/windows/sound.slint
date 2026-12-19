@@ -47,9 +47,11 @@ export component SoundWindow inherits Window {
     in property <bool> loading;
     in property <string> error;
     in property <string> status;
-    // Why the sounds cannot be changed: 0 they can, 1 a stream, 2 not a GTA V container.
+    // Why the sounds cannot be changed: 0 they can, 1 a stream, 2 not a GTA V container, 3 a stream whose
+    // channels can be replaced (nothing added or deleted).
     in property <int> locked;
     property <bool> can-edit: root.locked == 0 && root.tracks.length > 0;
+    property <bool> can-replace: (root.locked == 0 || root.locked == 3) && root.tracks.length > 0;
     callback pick(int);
     callback play-track(int);
     callback toggle();
@@ -115,7 +117,7 @@ export component SoundWindow inherits Window {
             MenuItem {
                 title: @tr("Replace the selected track…");
                 icon: @image-url("../icons/menu/replace.svg");
-                enabled: root.can-edit && root.picked >= 0;
+                enabled: root.can-replace && root.picked >= 0;
                 activated => { root.edit("replace"); }
             }
             MenuItem {
@@ -190,6 +192,7 @@ export component SoundWindow inherits Window {
                     Notice {
                         tone: Theme.info;
                         text: root.locked == 1 ? @tr("Streamed audio (music, radio, cutscenes) can be played and saved, but not changed yet.")
+                            : root.locked == 3 ? @tr("Streamed audio: a channel can be replaced with a WAV of the same sample rate that is not longer. Channels cannot be added or deleted.")
                             : @tr("The sounds can be played and saved. Only those of GTA V can be changed.");
                     }
                 }
@@ -224,7 +227,7 @@ export component SoundWindow inherits Window {
                                 MenuItem {
                                     title: @tr("Replace…");
                                     icon: @image-url("../icons/menu/replace.svg");
-                                    enabled: root.can-edit;
+                                    enabled: root.can-replace;
                                     activated => { root.edit("replace"); }
                                 }
                                 MenuItem {

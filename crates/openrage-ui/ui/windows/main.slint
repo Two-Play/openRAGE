@@ -1500,7 +1500,9 @@ export component AppWindow inherits Window {
     property <bool> can-import: root.archive-mode || root.texture-mode || root.can-edit-sounds || root.folder-on-disk;
     // The sounds of the opened audio container can be changed.
     property <bool> can-edit-sounds: root.audio-mode-folder && root.audio-locked == 0;
-    property <bool> can-replace: (root.can-edit-sounds && root.has-selection) || (root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected) || root.disk-can-replace;
+    // A sound can be given new audio: also in a stream (audio-locked 3), whose channels cannot be added or deleted.
+    property <bool> can-replace-sounds: root.audio-mode-folder && (root.audio-locked == 0 || root.audio-locked == 3);
+    property <bool> can-replace: (root.can-replace-sounds && root.has-selection) || (root.archive-mode && root.entry-selected) || (root.texture-mode && root.texture-selected) || root.disk-can-replace;
     property <bool> can-rename: (root.archive-mode && root.entry-selected) || root.disk-can-rename;
     // Rows on disk are selected: Delete moves them to the trash.
     property <bool> can-trash: root.folder-on-disk && (root.file-selected >= 0 || root.marked-count > 0);
@@ -1732,7 +1734,7 @@ export component AppWindow inherits Window {
         if (!root.can-replace || !root.editing()) {
             return;
         }
-        if ((root.archive-mode && root.entry-selected) || root.can-edit-sounds || root.disk-can-replace) {
+        if ((root.archive-mode && root.entry-selected) || root.can-replace-sounds || root.disk-can-replace) {
             root.archive-replace();
         } else if (root.texture-mode && root.texture-selected) {
             root.texture-replace();
@@ -2994,6 +2996,8 @@ export component AppWindow inherits Window {
                         title: @tr("Audio container");
                         description: root.audio-locked == 1 ? @tr("Streamed audio (music, radio, cutscenes) can be played and saved, but not changed yet.")
                             : root.audio-locked == 2 ? @tr("The sounds can be played and saved. Only those of GTA V can be changed.")
+                            : root.audio-locked == 3 && !root.edit-mode ? @tr("Streamed audio. Unlock editing to replace a channel.")
+                            : root.audio-locked == 3 ? @tr("Select a channel and use Replace… (a WAV of the same sample rate, not longer). Channels cannot be added or deleted.")
                             : !root.edit-mode ? @tr("Read-only. Unlock editing to change the sounds.")
                             : @tr("Drag WAV files or an .oac here to replace sounds.");
                         Button {
@@ -3003,13 +3007,13 @@ export component AppWindow inherits Window {
                             enabled: !root.busy;
                             clicked => { root.extract-selected(); }
                         }
-                        if root.audio-locked == 0 && !root.edit-mode: Button {
+                        if (root.audio-locked == 0 || root.audio-locked == 3) && !root.edit-mode: Button {
                             text: @tr("Unlock editing…");
                             icon: @image-url("../icons/unlock.svg");
                             colorize-icon: true;
                             clicked => { root.unlock-visible = true; }
                         }
-                        if root.audio-locked == 0 && root.edit-mode: Button {
+                        if (root.audio-locked == 0 || root.audio-locked == 3) && root.edit-mode: Button {
                             text: @tr("Replace…");
                             icon: @image-url("../icons/replace.svg");
                             colorize-icon: true;
@@ -3256,7 +3260,7 @@ export component AppWindow inherits Window {
                                             texture-mode: root.texture-mode;
                                             sound-mode: root.audio-mode-folder;
                                             history-mode: root.history-mode;
-                                            can-change: root.can-change && (!root.audio-mode-folder || root.can-edit-sounds);
+                                            can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                             disk-replace: root.disk-can-replace;
                                             disk-rename: root.disk-can-rename;
                                             overlay-folder: root.overlay-folder;
@@ -3318,7 +3322,7 @@ export component AppWindow inherits Window {
                                                     texture-mode: root.texture-mode;
                                                     sound-mode: root.audio-mode-folder;
                                                     history-mode: root.history-mode;
-                                                    can-change: root.can-change && (!root.audio-mode-folder || root.can-edit-sounds);
+                                                    can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                                     disk-replace: root.disk-can-replace;
                                                     disk-rename: root.disk-can-rename;
                                                     overlay-folder: root.overlay-folder;

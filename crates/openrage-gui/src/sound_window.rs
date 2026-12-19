@@ -415,7 +415,9 @@ fn export(win: &SoundWindow, state: &Shared, all: bool) {
 /// where to write and shows how it went, so it comes to the front.
 fn edit(ui: &AppWindow, win: &SoundWindow, state: &Shared, action: &str) {
     let s = state.borrow();
-    let Some(origin) = s.origin.filter(|_| win.get_locked() == 0) else { return };
+    // 3: a stream, whose channels can be replaced.
+    let locked = win.get_locked();
+    let Some(origin) = s.origin.filter(|_| locked == 0 || (locked == 3 && action == "replace")) else { return };
     let opened = audio_replace_ui::Opened { vpath: s.vpath.clone(), origin };
     let picked = usize::try_from(win.get_picked()).ok().and_then(|i| s.tracks.get(i)).map(|t| t.id);
     match (action, picked) {

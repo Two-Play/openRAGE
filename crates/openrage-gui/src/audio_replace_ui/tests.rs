@@ -440,3 +440,26 @@ fn a_change_made_in_the_audio_player_leaves_the_file_list_where_it_is() {
     navigate_now(&ui, "common.rpf/data", true);
     assert_eq!(row_to_select(&target, &replaced), None);
 }
+
+#[test]
+fn the_channels_of_an_adpcm_stream_can_be_replaced_but_no_sound_added_or_deleted() {
+    let s = game_folder();
+    let ui = window(&s, OPENED);
+    with_app(|a| {
+        let Some(Location::Audio { awc }) = a.listing.as_mut().map(|l| &mut l.location) else { panic!("open") };
+        let mut stream = (**awc).clone();
+        stream.stream_format = Some(rage_formats::awc::StreamFormat { block_count: 1, block_size: 1, channels: 2 });
+        stream.sounds.iter_mut().for_each(|s| s.codec = rage_formats::awc::Codec::Adpcm);
+        *awc = Arc::new(stream);
+    });
+    refresh_files(&ui, None);
+    assert_eq!(ui.get_audio_locked(), 3);
+    assert!(Locked::can_replace(Some(Locked::StreamChannels)) && !Locked::can_replace(Some(Locked::Stream)));
+    let reason = "sounds.awc is streamed audio: its channels can be replaced, but sounds cannot be added or deleted.";
+    let actions: [&dyn Fn(); 2] = [&|| archive_ops::archive_import(&ui, None), &|| archive_ops::archive_delete(&ui)];
+    for action in actions {
+        ui.set_status_error("".into());
+        action();
+        assert_eq!(ui.get_status_error(), reason);
+    }
+}

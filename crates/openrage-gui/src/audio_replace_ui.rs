@@ -28,9 +28,12 @@ pub(crate) struct AwcTarget {
 /// Why the sounds of an opened container cannot be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Locked {
+    /// Streamed audio of a kind that is not written yet.
     Stream,
     /// Red Dead Redemption 2 and GTA VI.
     OtherGame,
+    /// An ADPCM stream: its channels can be replaced, but no sound can be added or deleted.
+    StreamChannels,
 }
 
 impl Locked {
@@ -40,7 +43,13 @@ impl Locked {
             None => 0,
             Some(Self::Stream) => 1,
             Some(Self::OtherGame) => 2,
+            Some(Self::StreamChannels) => 3,
         }
+    }
+
+    /// Whether a sound of the container can be given new audio.
+    pub(crate) fn can_replace(reason: Option<Self>) -> bool {
+        matches!(reason, None | Some(Self::StreamChannels))
     }
 
     fn reason(self, name: &str) -> String {
@@ -50,6 +59,9 @@ impl Locked {
                  changed yet."
             ),
             Self::OtherGame => format!("{name} cannot be changed: only GTA V audio containers can."),
+            Self::StreamChannels => format!(
+                "{name} is streamed audio: its channels can be replaced, but sounds cannot be added or deleted."
+            ),
         }
     }
 }
@@ -60,11 +72,14 @@ pub(crate) fn locked(awc: &Awc, game_dir: Option<&Path>) -> Option<Locked> {
     if game_dir.is_some_and(|d| is_rdr2_dir(d) || openrage_app::detect::is_gta6_dir(d)) {
         return Some(Locked::OtherGame);
     }
-    match awc.writable() {
-        Ok(()) => None,
-        Err(WriteError::Stream) => Some(Locked::Stream),
-        Err(_) => Some(Locked::OtherGame),
+    if awc.stream_format.is_some() {
+        return match awc.stream_writable() {
+            Ok(()) => Some(Locked::StreamChannels),
+            Err(WriteError::NotGtaV) => Some(Locked::OtherGame),
+            Err(_) => Some(Locked::Stream),
+        };
     }
+    awc.writable().err().map(|_| Locked::OtherGame)
 }
 
 /// [`locked`] for the container opened in the file list; `None` also when none is open.
@@ -266,13 +281,29 @@ impl Opened {
     }
 }
 
-/// The container opened in the file list, unless it cannot be changed (then a message says why).
-fn changeable(ui: &AppWindow) -> Option<Opened> {
+/// What is done to the sounds of the opened container.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    /// New audio for sounds it has (streams: for their channels).
+    Replace,
+    /// Sounds are added or taken out.
+    Resize,
+}
+
+/// The container opened in the file list, unless it cannot be changed so (then a message says why).
+fn changeable(ui: &AppWindow, change: Change) -> Option<Opened> {
     let (opened, reason) = with_app(|a| {
         let listing = a.listing.as_ref().filter(|l| matches!(l.location, Location::Audio { .. }))?;
         Some((Opened::of(listing), open_locked(a)))
     })?;
-    let Some(reason) = reason else { return Some(opened) };
+    let allowed = match change {
+        Change::Replace => Locked::can_replace(reason),
+        Change::Resize => reason.is_none(),
+    };
+    if allowed {
+        return Some(opened);
+    }
+    let reason = reason?;
     show_error(ui, reason.reason(&container_window::file_name(&opened.vpath)));
     None
 }
@@ -284,14 +315,14 @@ pub(crate) fn active() -> bool {
 
 /// Import… in the container opened in the file list.
 pub(crate) fn import(ui: &AppWindow) {
-    if let Some(opened) = changeable(ui) {
+    if let Some(opened) = changeable(ui, Change::Resize) {
         pick_import(ui, opened);
     }
 }
 
 /// Replace… on the sound selected in the file list.
 pub(crate) fn replace_selected(ui: &AppWindow) {
-    let Some(opened) = changeable(ui) else { return };
+    let Some(opened) = changeable(ui, Change::Replace) else { return };
     let id = with_app(|a| a.listing.as_ref()?.items.get(a.selected?).and_then(sound_id));
     match id {
         Some(id) => pick_replacement(ui, opened, id),
@@ -301,7 +332,7 @@ pub(crate) fn replace_selected(ui: &AppWindow) {
 
 /// Delete on the sounds selected in the file list.
 pub(crate) fn delete_selected(ui: &AppWindow) {
-    let Some(opened) = changeable(ui) else { return };
+    let Some(opened) = changeable(ui, Change::Resize) else { return };
     let ids = with_app(|a| {
         let Some(l) = a.listing.as_ref() else { return Vec::new() };
         marks::picked(a).into_iter().filter_map(|i| l.items.get(i).and_then(sound_id)).collect::<Vec<u32>>()
@@ -413,7 +444,7 @@ pub(crate) fn describe(target: &AwcTarget, replaced: &Replaced) -> (String, Stri
 /// a message. False when the files are to be copied as usual.
 pub(crate) fn dropped(ui: &AppWindow, files: &[LooseFile]) -> bool {
     let overlay = overlay_name();
-    if active() && changeable(ui).is_none() {
+    if active() && changeable(ui, Change::Replace).is_none() {
         return true;
     }
     let found = with_app(|a| match a.listing.as_ref() {

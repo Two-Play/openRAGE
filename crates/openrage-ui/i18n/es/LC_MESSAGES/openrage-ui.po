@@ -5040,3 +5040,15 @@ msgstr "Todos los episodios"
 #: crates/openrage-ui/ui/windows/assets.slint
 msgid "Episode"
 msgstr "Episodio"
+
+#: crates/openrage-ui/ui/windows/sound.slint
+msgid "Streamed audio: a channel can be replaced with a WAV of the same sample rate that is not longer. Channels cannot be added or deleted."
+msgstr "Audio en streaming: un canal se puede reemplazar por un WAV con la misma frecuencia de muestreo que no sea más largo. No se pueden añadir ni eliminar canales."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Streamed audio. Unlock editing to replace a channel."
+msgstr "Audio en streaming. Desbloquea la edición para reemplazar un canal."
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Select a channel and use Replace… (a WAV of the same sample rate, not longer). Channels cannot be added or deleted."
+msgstr "Selecciona un canal y usa Reemplazar… (un WAV con la misma frecuencia de muestreo, no más largo). No se pueden añadir ni eliminar canales."

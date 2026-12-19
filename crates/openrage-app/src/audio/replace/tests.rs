@@ -271,3 +271,93 @@ fn an_exported_container_imports_onto_itself_unchanged() {
     }
     assert!(out.notes.is_empty());
 }
+
+/// A GTA V stream of two ADPCM channels (ids 0x200 and 0x201, 48 kHz, 4088 samples each) in one block.
+fn adpcm_stream(first: &[i16], second: &[i16]) -> Awc {
+    use rage_formats::awc::{CHUNK_STREAM_FORMAT, encode_adpcm};
+    let block_size = 2048 * 3;
+    let mut format = Vec::new();
+    for v in [1u32, block_size as u32, 2] {
+        format.extend_from_slice(&v.to_le_bytes());
+    }
+    for c in 0..2u32 {
+        let mut entry = [0u8; 16];
+        entry[0..4].copy_from_slice(&(0x200 + c).to_le_bytes());
+        entry[4..8].copy_from_slice(&4088u32.to_le_bytes());
+        entry[10..12].copy_from_slice(&48000u16.to_le_bytes());
+        entry[12] = 4;
+        format.extend_from_slice(&entry);
+    }
+    let mut block = vec![0u8; block_size];
+    for (c, pcm) in [first, second].into_iter().enumerate() {
+        block[c * 24 + 4..c * 24 + 8].copy_from_slice(&1u32.to_le_bytes());
+        block[c * 24 + 12..c * 24 + 16].copy_from_slice(&4088u32.to_le_bytes());
+        let encoded = encode_adpcm(pcm);
+        let at = 2048 * (1 + c);
+        block[at..at + encoded.len()].copy_from_slice(&encoded);
+    }
+    let chunks = [(CHUNK_STREAM_FORMAT, format), (CHUNK_DATA, block)];
+    let head = 16 + 4 + chunks.len() * 8;
+    let mut out = b"ADAT".to_vec();
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&0xFF04u16.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&(head as u32).to_le_bytes());
+    out.extend_from_slice(&(2u32 << 29).to_le_bytes());
+    let mut at = head;
+    for (kind, payload) in &chunks {
+        out.extend_from_slice(&(((*kind as u64) << 56) | ((payload.len() as u64) << 28) | at as u64).to_le_bytes());
+        at += payload.len();
+    }
+    for (_, payload) in chunks {
+        out.extend(payload);
+    }
+    Awc::parse(out, None).unwrap()
+}
+
+fn tone(n: usize, period: usize) -> Vec<i16> {
+    (0..n).map(|i| (8000.0 * (i as f64 * std::f64::consts::TAU / period as f64).sin()) as i16).collect()
+}
+
+#[test]
+fn a_channel_of_a_stream_takes_a_wav_and_the_other_keeps_its_audio() {
+    let (a, b) = (tone(4088, 50), tone(4088, 80));
+    let awc = adpcm_stream(&a, &b);
+    assert_eq!(awc.sounds.len(), 2);
+    let new = tone(3000, 30);
+    let out =
+        replace_with_wavs(&awc, "music.awc", &[wav("00000201.wav", 1, 48000, &new)], WavsTo::Named(None)).unwrap();
+    assert_eq!(out.data.len(), awc.data.len(), "the layout stays");
+    assert_eq!(out.changes.len(), 1);
+    assert_eq!((out.changes[0].id, out.changes[0].codec), (0x201, Codec::Adpcm));
+    assert_eq!(out.notes, ["A channel given shorter audio is silent after it"]);
+    let back = Awc::parse(out.data, None).unwrap();
+    let pcm = back.decode_stream().unwrap();
+    let channel = |c: usize| -> Vec<i16> { pcm.samples.iter().skip(c).step_by(2).copied().collect() };
+    assert_eq!(channel(0), awc.decode_stream().unwrap().samples.iter().step_by(2).copied().collect::<Vec<_>>());
+    let tail = channel(1)[3200..].iter().map(|s| s.abs()).max().unwrap();
+    assert!(tail < 100, "silence after the new audio: {tail}");
+    let err = (i32::from(channel(1)[2000]) - i32::from(new[2000])).abs();
+    assert!(err < 1500, "{err}");
+}
+
+#[test]
+fn a_stream_takes_audio_only_that_fits_its_channel() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    let to = |name: &str, rate: u32, n: usize| {
+        replace_with_wavs(&awc, "music.awc", &[wav(name, 1, rate, &tone(n, 40))], WavsTo::Sound(0x200))
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(
+        to("x.wav", 44100, 100).starts_with("x.wav is 44100 Hz, but channel 00000200 of music.awc plays at 48000 Hz")
+    );
+    assert!(to("x.wav", 48000, 5000).contains("cannot write music.awc"), "too long");
+    // A WAV that names no channel does not add one.
+    let err =
+        replace_with_wavs(&awc, "music.awc", &[wav("other.wav", 1, 48000, &[1, 2])], WavsTo::NamedOrNew).unwrap_err();
+    assert!(err.to_string().starts_with("other.wav is not named after a sound of music.awc"), "{err}");
+    // Neither added nor deleted, and no .oac.
+    let err = without_sounds(&awc, "music.awc", &[0x200]).unwrap_err();
+    assert!(err.to_string().contains("channels can be replaced"), "{err}");
+}
