@@ -110,6 +110,11 @@ fn level_meshes(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<ra
     Ok(meshes.into_iter().map(|(_, m)| m).collect())
 }
 
+/// The meshes of the main OBJ and of the `--lod` ones, one list per detail level.
+fn read_levels(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<Vec<rage_formats::ydr_write::NewMesh>>> {
+    std::iter::once(obj).chain(o.lods.iter().map(PathBuf::as_path)).map(|f| level_meshes(f, usable, o)).collect()
+}
+
 /// Says that the new vertices of a skinned template are bound like its first vertex.
 fn warn_if_skinned(template: &rage_resource::Resource) -> Result<()> {
     if rage_formats::ydr_write::is_skinned_rdr2(template)? {
@@ -127,10 +132,7 @@ pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &Rep
     let (file, template) = read_template(node, vpath)?;
     let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
     warn_if_skinned(&template)?;
-    let mut levels = Vec::new();
-    for f in std::iter::once(obj).chain(o.lods.iter().map(PathBuf::as_path)) {
-        levels.push(level_meshes(f, &usable, o)?);
-    }
+    let levels = read_levels(obj, &usable, o)?;
     let levels: Vec<&[_]> = levels.iter().map(Vec::as_slice).collect();
     let bytes = build_file(&file, &rage_formats::ydr_write::replace_lods_rdr2(&template, &levels)?)?;
     fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
