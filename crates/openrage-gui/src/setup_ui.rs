@@ -106,17 +106,18 @@ pub(crate) fn close_launcher() {
     }
 }
 
+/// The order a folder with the programs of several games is read in: RDR2, GTA IV, GTA V; GTA VI
+/// only when it is the only one.
+const GAME_ORDER: [&str; 4] = ["rdr2", "gta4", "gta5", "gta6"];
+
 /// Opens a game that was set up before (from the chooser); `remember` makes it the default.
 pub(crate) fn open_game(ui: &AppWindow, index: usize, remember: bool) {
     let Some(dir) = with_app(|a| installed_games(&a.cfg).get(index).cloned()) else { return };
-    let ready = if is_rdr2_dir(&dir) {
-        register_rdr2(&dir)
-    } else if is_gta4_dir(&dir) {
-        openrage_app::gta4::register(&dir).is_ok()
-    } else if detect::is_gta6_dir(&dir) {
-        true
-    } else {
-        with_app(|a| a.keys.is_some())
+    let ready = match detect::game_of(&dir, &GAME_ORDER) {
+        Some(Game::Rdr2) => register_rdr2(&dir),
+        Some(Game::Gta4) => openrage_app::gta4::register(&dir).is_ok(),
+        Some(Game::Gta6) => true,
+        _ => with_app(|a| a.keys.is_some()),
     };
     let saved = with_app(|a| {
         a.game_dir = Some(dir.clone());
@@ -278,11 +279,14 @@ fn open_without_keys(ui: &AppWindow, game_dir: PathBuf) {
 pub(crate) fn run_setup(ui: &AppWindow) {
     ui.set_setup_magic_needed(false);
     let game_dir = openrage_app::gta4::normalize_dir(&PathBuf::from(ui.get_setup_game_dir().trim()));
-    if detect::is_gta6_dir(&game_dir) {
+    // GTA IV before RDR2 before GTA V for a folder with the programs of several; GTA VI
+    // only when it is the only one.
+    let game = detect::game_of(&game_dir, &["gta4", "rdr2", "gta5", "gta6"]);
+    if game == Some(Game::Gta6) {
         open_without_keys(ui, game_dir);
         return;
     }
-    if is_gta4_dir(&game_dir) {
+    if game == Some(Game::Gta4) {
         ui.set_setup_running(true);
         ui.set_setup_log("Looking for the archive key in GTAIV.exe…".into());
         let weak = ui.as_weak();
@@ -312,7 +316,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
         return;
     }
     let magic = Some(ui.get_setup_magic_path().trim().to_owned()).filter(|s| !s.is_empty()).map(PathBuf::from);
-    if is_rdr2_dir(&game_dir) {
+    if game == Some(Game::Rdr2) {
         if !register_rdr2(&game_dir) {
             ui.set_setup_log(
                 "This is Red Dead Redemption 2. Its archive keys exist only while the game runs: make a memory dump of the running game and run\n  openrage rdr2-keys --dump <dump file> <game folder>\nonce (see the README), then try again. File names are then collected from the game on first use."
@@ -323,7 +327,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
         open_without_keys(ui, game_dir);
         return;
     }
-    if !detect::is_gta5_dir(&game_dir) {
+    if !matches!(game, Some(Game::Gta5(_))) {
         ui.set_setup_log(format!("No supported game in {}. {NO_GAME}", game_dir.display()).into());
         return;
     }

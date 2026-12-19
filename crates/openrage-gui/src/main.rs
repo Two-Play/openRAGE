@@ -93,6 +93,7 @@ use openrage_app::gta4::is_gta4_dir;
 use openrage_app::install::{self, Op};
 use openrage_app::setup::{self, KeyBlobRequired, KeySource};
 use openrage_app::{game_language_from_locale, index_path, load_keys, suggest};
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 use rage_index::{EntryTag, HitReason, Index, LANGUAGES};
 use rage_rpf::vfs::{self, Node};

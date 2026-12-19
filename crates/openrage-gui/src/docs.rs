@@ -184,7 +184,7 @@ pub(crate) fn read_xml(ui: &AppWindow, vpath: &str) -> anyhow::Result<openrage_a
     // RDR2 and GTA VI keep much of their metadata as resources, which the game's own
     // resolution reads; GTA V files are read like any other file.
     if let Some((dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone())))
-        && (is_rdr2_dir(&dir) || detect::is_gta6_dir(&dir))
+        && matches!(detect::game_of(&dir, &["rdr2", "gta4", "gta5", "gta6"]), Some(Game::Rdr2 | Game::Gta6))
     {
         return openrage_app::metadata::load(&dir, keys, vpath);
     }

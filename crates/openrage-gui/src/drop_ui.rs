@@ -51,7 +51,8 @@ pub(crate) struct Offer {
 pub(crate) struct GameKind {
     /// The overlay folder's name (`mods`, `update`, `lml/replace`).
     pub(crate) overlay: &'static str,
-    pub(crate) rdr2: bool,
+    /// The game the folder holds (RDR2 mirrors archives instead of folders).
+    pub(crate) game: openrage_app::batch::Game,
     /// GTA IV, changes written into the game's own files (originals kept).
     pub(crate) writes_in_game: bool,
 }
@@ -145,7 +146,7 @@ pub(crate) fn offer(game: &GameKind, place: &Place, mods_shown: &str) -> Offer {
 fn folder_offer(game: &GameKind, rel: &str, mods_shown: &str) -> Offer {
     let shown = if rel.is_empty() { "the game folder" } else { rel };
     let here = ok(shown, Target::Folder { root: LooseRoot::Game, rel: rel.to_owned() });
-    let mods = if game.rdr2 {
+    let mods = if game.game == openrage_app::batch::Game::Rdr2 {
         refused(mods_shown, RDR2_LOOSE)
     } else {
         ok(mods_shown, Target::Folder { root: LooseRoot::Overlay, rel: rel.to_owned() })
@@ -170,7 +171,9 @@ fn archive_offer(game: &GameKind, vpath: &str, mods_shown: &str) -> Offer {
 pub(crate) fn mods_shown(game_dir: &Path, place: &Place, overlay: &str) -> String {
     let path = match place {
         // lml/replace mirrors the insides of archives: folders are only shown by name.
-        Place::Folder { rel, .. } if is_rdr2_dir(game_dir) => return browser::join(overlay, rel),
+        Place::Folder { rel, .. } if openrage_app::batch::game_of(game_dir) == openrage_app::batch::Game::Rdr2 => {
+            return browser::join(overlay, rel);
+        }
         Place::Folder { rel, .. } => rage_mods::overlay::overlay_path(game_dir, rel),
         Place::Archive { vpath, .. } => rage_mods::overlay::overlay_path(game_dir, vpath),
     };
@@ -309,7 +312,7 @@ pub(crate) fn names(d: &Dropped) -> String {
 }
 
 pub(crate) fn game_kind(game_dir: &Path) -> GameKind {
-    GameKind { overlay: overlay_name(), rdr2: is_rdr2_dir(game_dir), writes_in_game: writes_in_game() }
+    GameKind { overlay: overlay_name(), game: openrage_app::batch::game_of(game_dir), writes_in_game: writes_in_game() }
 }
 
 /// One package on its own is meant to be installed, as when the program opens it. False when it is something else.
