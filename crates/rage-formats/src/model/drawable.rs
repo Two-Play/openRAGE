@@ -6,7 +6,7 @@
 //!   (high, medium, low, very low), each a pointer-list header (pointer, count);
 //! * model: `0x08` geometry pointers + count, `0x20` shader index per geometry;
 //! * geometry: `0x18` vertex buffer, `0x38` index buffer;
-//! * vertex buffer, Legacy: `0x08` stride, `0x10` data, `0x18` count,
+//! * vertex buffer, Legacy: `0x08` stride, `0x10` data (else at `0x20`), `0x18` count,
 //!   `0x30` declaration (component flags + 4-bit types);
 //!   Enhanced: `0x08` count, `0x0C` stride, `0x18` data, `0x38` declaration
 //!   (52 element slots with offsets and DXGI formats);
@@ -891,7 +891,11 @@ fn read_vertex_buffer_gen9(res: &Resource, vb: u64) -> Result<(usize, usize, u64
 
 fn read_vertex_buffer_legacy(res: &Resource, vb: u64) -> Result<(usize, usize, u64, VertexLayout), ResourceError> {
     let stride = res.u16(vb + 0x08)? as usize;
-    let data = res.u64(vb + 0x10)?;
+    // Some files leave the first pointer empty and fill only the second.
+    let data = match res.u64(vb + 0x10)? {
+        0 => res.u64(vb + 0x20)?,
+        data => data,
+    };
     let count = res.u32(vb + 0x18)? as usize;
     Ok((count, stride, data, legacy_layout(res, res.u64(vb + 0x30)?, stride)?))
 }
