@@ -284,8 +284,19 @@ fn run() -> Result<()> {
         }
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
-        Command::Textures { path, sets, removes, .. } if !sets.is_empty() || !removes.is_empty() => {
-            cmd_edit_textures(&game_dir, &path, &sets, &removes, keys)
+        Command::Textures { path, sets, removes, save, format, size, mips, srgb, linear, .. }
+            if !sets.is_empty() || !removes.is_empty() =>
+        {
+            let pictures =
+                PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
+            cmd_edit_textures(
+                &game_dir,
+                &path,
+                TextureEdits { sets: &sets, removes: &removes },
+                &pictures,
+                save.as_deref(),
+                keys,
+            )
         }
         Command::Textures { path, export, png, .. } => cmd_textures(&game_dir, &path, export.as_deref(), png, keys),
         Command::Index => cmd_index(&game_dir, keys),

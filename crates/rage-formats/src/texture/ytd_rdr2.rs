@@ -6,8 +6,10 @@
 //! pixels are overwritten. Any other edit writes the dictionary anew, the way
 //! the game's own are laid out (measured on 69,001 of them, checked on all 88,377):
 //!
-//! * system segment: root (64 bytes), texture structures, pages info, pointer
-//!   list, names, name hashes in ascending order; blocks 16-byte aligned;
+//! * system segment: root (64 bytes), texture structures, pointer list, name
+//!   hashes in ascending order, pages info, names; blocks 16-byte aligned. The
+//!   game stops with a RAGE error when the pages info comes before the pointer
+//!   list (tried in the running game);
 //! * graphics segment: the pixels of each texture, largest first, at
 //!   multiples of 256. Each takes the space [`rdr2_reserved_blocks`] gives,
 //!   its tight rows first, then zeros;
@@ -349,14 +351,14 @@ fn write(root: &[u8], mut slots: Vec<Slot>) -> Result<Resource, ResourceError> {
     let mut system = Segment { data: Vec::new(), base: Resource::ROOT };
     system.add(16, root)?;
     let structures = system.reserve(16, slots.len() * TEXTURE_SIZE)?;
-    let pages = system.reserve(16, 16)?;
     let list = system.reserve(16, slots.len() * 8)?;
+    let hashes: Vec<u8> = slots.iter().flat_map(|s| joaat(&s.name).to_le_bytes()).collect();
+    let hashes = system.add(16, &hashes)?;
+    let pages = system.reserve(16, 16)?;
     let names = slots
         .iter()
         .map(|s| system.add(16, &[s.name.as_bytes(), &[0]].concat()))
         .collect::<Result<Vec<u64>, ResourceError>>()?;
-    let hashes: Vec<u8> = slots.iter().flat_map(|s| joaat(&s.name).to_le_bytes()).collect();
-    let hashes = system.add(16, &hashes)?;
     // Pixels, largest first.
     let mut order = Vec::with_capacity(slots.len());
     for (i, s) in slots.iter().enumerate() {
