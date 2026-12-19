@@ -1055,8 +1055,12 @@ fn load_gta5(
         fit_to_skeleton(&mut drawables, sk);
     }
     let vehicle = lower.ends_with(".yft") && skeleton.as_ref().is_some_and(|s| s.find_name("chassis").is_some());
+    let lone_head_prop = skeleton.is_none() && is_head_prop(&stem);
     let mut model = assembled_model((drawables, parts), external, skeleton);
     model.liveries = liveries;
+    if lone_head_prop {
+        stand_upright(&mut model);
+    }
     // Weapons: their base picture's alpha picks a palette colour, it is no transparency.
     crate::assets::tint::bake_palettes(&mut model);
     if vehicle {
@@ -1149,6 +1153,23 @@ fn fragment_body(f: &Gta5File) -> Result<Gta5Body> {
         fit_to_skeleton(&mut drawables, sk);
     }
     Ok(Gta5Body::Model(Box::new(assembled_model((drawables, parts), textures, skeleton))))
+}
+
+/// Whether `stem` is a prop worn on the head (`p_head_000`, `…^p_eyes_012`): rigid, in the head bone's axes.
+fn is_head_prop(stem: &str) -> bool {
+    let lower = stem.to_ascii_lowercase();
+    let bare = lower.rsplit('^').next().unwrap_or(&lower);
+    ["p_head_", "p_eyes_", "p_ears_", "p_mouth_"].iter().any(|p| bare.strip_prefix(p).is_some_and(|n| !n.is_empty()))
+}
+
+/// Turns a head prop shown without its ped so the head bone's X axis (up the
+/// neck) points up, where the preview's turntable turns about.
+fn stand_upright(model: &mut LoadedModel) {
+    // Columns: X → Z, Y → Y, Z → -X.
+    const UPRIGHT: Mat4 = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+    for p in &mut model.parts {
+        p.transform = math::mul(&UPRIGHT, &p.transform);
+    }
 }
 
 /// Textures usually live next to the model: adder.yft → adder.ytd (+ vehshare.ytd for vehicles).
