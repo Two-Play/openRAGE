@@ -193,7 +193,7 @@ fn modded_dir(listing: &Listing, item: &Item, dir: &Path, game_dir: &Option<Path
 fn disk_source(dir: &Path, item: &Item) -> Option<PreviewSource> {
     match item.kind {
         ItemKind::Archive => Some(PreviewSource::DiskArchive(dir.join(&item.name))),
-        ItemKind::File => Some(PreviewSource::DiskFile(dir.join(&item.name))),
+        ItemKind::File | ItemKind::Resource => Some(PreviewSource::DiskFile(dir.join(&item.name))),
         _ => None,
     }
 }

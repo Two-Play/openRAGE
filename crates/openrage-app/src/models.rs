@@ -914,7 +914,14 @@ fn load_model(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Resu
         Node::Rpf8File(rpf, i) => load_rdr2(&rpf, i),
         Node::Gta4File(archive, id) => load_gta4(&archive, id),
         Node::Rpf9File(rpf, i) => load_gta6(game_dir, &rpf, i, vpath),
-        Node::ArchiveFile(rpf, id) => load_gta5(game_dir, keys, &rpf, id),
+        Node::ArchiveFile(rpf, id) => {
+            load_gta5(game_dir, keys, Place::Archive(&rpf, id), &rpf.entry(id).name, &rpf.read_resource(id)?)
+        }
+        Node::PlainFile(path) if crate::textures::is_loose_resource(&path) => {
+            let res = rage_resource::Resource::from_rsc7(&std::fs::read(&path)?)?;
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            load_gta5(game_dir, keys, Place::Disk(path.parent().unwrap_or(Path::new(""))), &name, &res)
+        }
         _ => bail!("{vpath} is not a file inside an archive"),
     }
 }
@@ -995,12 +1002,34 @@ const PLAIN_COLOURS: &str = "plain colours where the game has no picture";
 
 /// The file of a GTA V model being loaded.
 struct Gta5File<'a> {
-    rpf: &'a rage_rpf::Rpf7,
-    id: rage_rpf::EntryId,
+    place: Place<'a>,
     name: &'a str,
     lower: &'a str,
     stem: &'a str,
     res: &'a rage_resource::Resource,
+}
+
+/// Where a GTA V model file is.
+enum Place<'a> {
+    Archive(&'a rage_rpf::Rpf7, rage_rpf::EntryId),
+    /// Loose in this folder on disk.
+    Disk(&'a Path),
+}
+
+impl Place<'_> {
+    /// The resource `name` next to the file.
+    fn sibling(&self, name: &str) -> Option<rage_resource::Resource> {
+        match self {
+            Place::Archive(rpf, id) => {
+                let dir = rpf.entry(*id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
+                rpf.read_resource(rpf.find_child(dir, name)?).ok()
+            }
+            Place::Disk(dir) => {
+                let path = rage_rpf::vfs::find_case_insensitive(dir, name)?;
+                rage_resource::Resource::from_rsc7(&std::fs::read(path).ok()?).ok()
+            }
+        }
+    }
 }
 
 /// What a GTA V model file makes up.
@@ -1020,14 +1049,13 @@ impl Gta5Body {
 fn load_gta5(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
-    rpf: &rage_rpf::Rpf7,
-    id: rage_rpf::EntryId,
+    place: Place,
+    name: &str,
+    res: &rage_resource::Resource,
 ) -> Result<LoadedModel> {
-    let name = rpf.entry(id).name.clone();
-    let res = rpf.read_resource(id)?;
     let lower = name.to_ascii_lowercase();
-    let stem = name.split('.').next().unwrap_or(&name).to_owned();
-    let file = Gta5File { rpf, id, name: &name, lower: &lower, stem: &stem, res: &res };
+    let stem = name.split('.').next().unwrap_or(name).to_owned();
+    let file = Gta5File { place, name, lower: &lower, stem: &stem, res };
     let ((mut drawables, mut parts), mut external) = match gta5_body(game_dir, keys.clone(), &file)? {
         Gta5Body::Parts(assembled, external) => (assembled, external),
         Gta5Body::Model(model) => return Ok(*model),
@@ -1036,8 +1064,7 @@ fn load_gta5(
     if lower.ends_with(".yft") {
         add_mod_parts(game_dir, keys.clone(), &stem, &mut drawables, &mut parts);
     }
-    let dir = rpf.entry(id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
-    add_neighbor_textures(&file, dir, &mut external);
+    add_neighbor_textures(&file, &mut external);
     let mut liveries = Liveries::default();
     if lower.ends_with(".yft") {
         add_shared_textures(game_dir, keys.clone(), &file, &drawables, &mut external);
@@ -1047,10 +1074,10 @@ fn load_gta5(
     }
     detail::add(game_dir, keys.clone(), &drawables, &mut external);
     // Peds keep their skeleton in a fragment next to the drawable dictionary.
-    let skeleton = drawables.iter().find_map(|(_, d)| d.skeleton.clone()).or_else(|| {
-        let tid = rpf.find_child(dir, &format!("{stem}.yft"))?;
-        drawable::parse_fragment(&rpf.read_resource(tid).ok()?).ok()?.drawable.skeleton
-    });
+    let skeleton = drawables
+        .iter()
+        .find_map(|(_, d)| d.skeleton.clone())
+        .or_else(|| drawable::parse_fragment(&file.place.sibling(&format!("{stem}.yft"))?).ok()?.drawable.skeleton);
     if let Some(sk) = &skeleton {
         fit_to_skeleton(&mut drawables, sk);
     }
@@ -1134,17 +1161,20 @@ fn dictionary_body(f: &Gta5File) -> Result<Gta5Body> {
 }
 
 fn fragment_body(f: &Gta5File) -> Result<Gta5Body> {
-    let folder = f
-        .rpf
-        .find_child(f.rpf.entry(f.id).parent.unwrap_or(rage_rpf::Rpf7::ROOT), f.stem)
-        .filter(|&folder| f.rpf.entry(folder).is_dir());
-    let Some(folder) = folder else {
+    let folder = match f.place {
+        Place::Archive(rpf, id) => rpf
+            .find_child(rpf.entry(id).parent.unwrap_or(rage_rpf::Rpf7::ROOT), f.stem)
+            .filter(|&folder| rpf.entry(folder).is_dir())
+            .map(|folder| (rpf, folder)),
+        Place::Disk(_) => None,
+    };
+    let Some((rpf, folder)) = folder else {
         return Ok(Gta5Body::plain(fragment_parts(drawable::parse_fragment(f.res)?, f.stem)));
     };
     // A streamed ped (online characters, story characters): the fragment
     // holds the skeleton, the folder next to it the components.
     let skeleton = drawable::parse_fragment(f.res)?.drawable.skeleton;
-    let (mut drawables, parts, textures) = streamed_ped(f.rpf, folder)?;
+    let (mut drawables, parts, textures) = streamed_ped(rpf, folder)?;
     if let Some(sk) = &skeleton {
         fit_to_skeleton(&mut drawables, sk);
     }
@@ -1152,7 +1182,7 @@ fn fragment_body(f: &Gta5File) -> Result<Gta5Body> {
 }
 
 /// Textures usually live next to the model: adder.yft → adder.ytd (+ vehshare.ytd for vehicles).
-fn add_neighbor_textures(f: &Gta5File, dir: rage_rpf::EntryId, external: &mut Vec<(String, TextureDictionary)>) {
+fn add_neighbor_textures(f: &Gta5File, external: &mut Vec<(String, TextureDictionary)>) {
     let stem = f.stem;
     let mut candidates = vec![format!("{stem}.ytd"), format!("{stem}+hi.ytd")];
     if f.lower.ends_with(".yft") {
@@ -1161,13 +1191,7 @@ fn add_neighbor_textures(f: &Gta5File, dir: rage_rpf::EntryId, external: &mut Ve
     let total = candidates.len() as u64;
     for (k, c) in candidates.into_iter().enumerate() {
         crate::progress::set("Loading textures", k as u64, total);
-        if let Some(tid) = f.rpf.find_child(dir, &c)
-            && let Ok(dict) = f
-                .rpf
-                .read_resource(tid)
-                .map_err(anyhow::Error::from)
-                .and_then(|r| rage_formats::ytd::parse(&r).context("texture dictionary"))
-        {
+        if let Some(dict) = f.place.sibling(&c).and_then(|r| rage_formats::ytd::parse(&r).ok()) {
             external.push((c, dict));
         }
     }
@@ -1208,13 +1232,8 @@ fn add_shared_textures(
     drawables: &[(String, Drawable)],
     external: &mut Vec<(String, TextureDictionary)>,
 ) {
-    let dir = f.rpf.entry(f.id).parent.unwrap_or(rage_rpf::Rpf7::ROOT);
     for name in vehicle_shared_names(drawables, external) {
-        let local = f
-            .rpf
-            .find_child(dir, &name)
-            .and_then(|tid| f.rpf.read_resource(tid).ok())
-            .and_then(|r| rage_formats::ytd::parse(&r).ok());
+        let local = f.place.sibling(&name).and_then(|r| rage_formats::ytd::parse(&r).ok());
         if let Some(dict) = local.or_else(|| base_vehicle_textures(game_dir, keys.clone(), &name)) {
             external.push((name, dict));
         }

@@ -42,6 +42,9 @@ pub(crate) fn load_ytd(
         Node::ArchiveFile(rpf, id) => gta5_ytd(&rpf, id, path),
         Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i),
         Node::Gta4File(a, id) => gta4_ytd(&a, id, path),
+        Node::PlainFile(p) if openrage_app::textures::is_loose_resource(&p) => {
+            openrage_app::textures::loose_dictionary(&p)
+        }
         // An RDR2 dictionary replaced in lml/replace (an RSC8 file).
         Node::PlainFile(p) => rsc8_ytd(&p, path),
         Node::Rpf9File(rpf, i) => openrage_app::textures::gta6_dictionary(&rpf, i),
