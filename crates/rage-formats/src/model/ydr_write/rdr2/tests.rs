@@ -205,11 +205,9 @@ fn tangents_carry_the_handedness_in_the_top_bits() {
 }
 
 #[test]
-fn page_counts_follow_the_segment_sizes() {
-    let counts: Vec<u8> = [0, 1, 0x10000, 0x10010, 0x20000, 0x20200, 0xA0000, 0xC81B0].map(page_count).to_vec();
-    assert_eq!(counts, [0, 1, 1, 2, 1, 2, 1, 2]);
-    // The barrel: its own segment, and what it becomes with 16 and 10,000 vertices.
-    assert_eq!([131_072, 133_072, 969_424].map(page_count), [1, 2, 2]);
+fn a_system_segment_is_filled_up_to_one_page() {
+    let sizes = [1, 0x400, 0x10000, 0x10010, 0x20000, 0x20200, 0xC81B0].map(one_page);
+    assert_eq!(sizes, [0x10, 0x400, 0x10000, 0x20000, 0x20000, 0x30000, 0xD0000]);
 }
 
 #[test]
@@ -226,15 +224,28 @@ fn a_template_with_several_bones_is_skinned() {
 }
 
 #[test]
-fn the_pages_info_gets_the_new_page_counts() {
+fn a_model_that_grows_past_64_kb_stays_one_page_and_needs_no_more_room_in_the_pages_info() {
     let mut t = template(0);
+    // As in every tenth drawable of the game: room for one system and one graphics page, then other data.
     put64(&mut t.system, 0x08, SYS + 0x700);
     t.system[0x708] = 1;
     t.system[0x709] = 1;
-    t.graphics = vec![0; 0x20200];
-    let out = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
-    assert_eq!(out.system[0x708], page_count(out.system.len()));
-    assert_eq!(out.system[0x709], 2);
+    t.graphics = vec![0; 0x20000];
+    let mut large = quad(0);
+    let corners = large.positions.clone();
+    large.positions = corners.iter().copied().cycle().take(4000).collect();
+    large.normals.clear();
+    large.uvs.clear();
+    large.colors.clear();
+    let out = replace_meshes_rdr2(&t, &[large]).unwrap();
+    assert!(out.system.len() > 0x10000 && out.system.len().is_multiple_of(0x10000), "{:#x}", out.system.len());
+    assert_eq!(out.system[0x708..0x70A], [1, 1]);
+    assert_eq!(out.system[0x710..0x740], t.system[0x710..0x740]);
+    // A small one is not filled up, and one that was two pages is one.
+    t.system[0x708] = 2;
+    let small = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
+    assert!(small.system.len() < 0x10000);
+    assert_eq!(small.system[0x708..0x70A], [1, 1]);
     // Without a pages info nothing is written.
     let none = replace_meshes_rdr2(&template(0), &[quad(0)]).unwrap();
     assert_eq!(none.u64(SYS + 0x08).unwrap(), 0);
