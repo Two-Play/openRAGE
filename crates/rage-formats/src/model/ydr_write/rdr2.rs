@@ -40,12 +40,14 @@
 //! page when empty, one page when `n` is at most 0x10000 or a multiple of it,
 //! and two otherwise; the counts are set for the new size of the segments.
 //!
-//! Blend weights (slot 16, four unsigned bytes) and indices (slot 20, four
-//! bytes: skeleton bones) of a skinned template come from [`NewMesh::blend`]
-//! when the mesh has one per vertex, else from the template's vertex nearest
-//! to each new vertex. The second set (slots 17, 21) is left at the template's
-//! first vertex, as are the other slots a mesh has no data for (the second
-//! colour, a third set of texture coordinates).
+//! Blend weights (slots 16 and 17, four unsigned bytes each) and indices (slots
+//! 20 and 21, four bytes each: indices into the geometry's bone table) of a
+//! skinned template come from the vertex nearest to each new vertex, among
+//! those of the first geometry with the mesh's shader. A mesh with its own
+//! [`NewMesh::blend`] for every vertex has it written as it is to slots 16 and
+//! 20, and zeros to the second set. Other slots a mesh has no data for (the
+//! second colour, a third set of texture coordinates) repeat the template's
+//! first vertex.
 
 use rage_resource::{Resource, ResourceError};
 
@@ -76,6 +78,9 @@ const FORMAT_RGBA8_UINT: u8 = 30;
 /// Slots of the blend weights and indices (first set of four bones).
 const SLOT_WEIGHTS: usize = 16;
 const SLOT_INDICES: usize = 20;
+/// The same for the second set, on templates with more than four bones a vertex.
+const SLOT_WEIGHTS_2: usize = 17;
+const SLOT_INDICES_2: usize = 21;
 
 /// A geometry of the template.
 struct TemplateGeometry {
@@ -185,8 +190,7 @@ fn has_several_bones(template: &Resource, vb: u64) -> Result<bool, ResourceError
     Ok(false)
 }
 
-/// Whether the template's vertices are bound to more than one bone. The new
-/// vertices of such a template are all bound like the template's first vertex.
+/// Whether the template's vertices are bound to more than one bone.
 pub fn is_skinned_rdr2(template: &Resource) -> Result<bool, ResourceError> {
     check_template(template)?;
     for g in template_geometries(template)? {
@@ -231,10 +235,12 @@ fn check_shape(what: &str, m: &NewMesh) -> Result<(), ResourceError> {
     Ok(())
 }
 
-/// Normals, UVs and colours are there for every vertex or not at all.
+/// Normals, UVs, colours and blends are there for every vertex or not at all.
 fn check_attributes(what: &str, m: &NewMesh) -> Result<(), ResourceError> {
     let n = m.positions.len();
-    for (name, len) in [("normals", m.normals.len()), ("uvs", m.uvs.len()), ("colours", m.colors.len())] {
+    for (name, len) in
+        [("normals", m.normals.len()), ("uvs", m.uvs.len()), ("colours", m.colors.len()), ("blends", m.blend.len())]
+    {
         if len != 0 && len != n {
             return Err(bad(format!("{what} has {len} {name} for {n} vertices")));
         }
@@ -332,7 +338,9 @@ impl<'a> Sources<'a> {
             (28 | 29, FORMAT_FLOAT2) => {
                 m.uvs.get(i).copied().unwrap_or([0.0; 2]).iter().flat_map(|v| v.to_le_bytes()).collect()
             }
-            (SLOT_WEIGHTS | SLOT_INDICES, FORMAT_RGBA8 | FORMAT_RGBA8_UINT) => return self.blend_value(slot, i),
+            (SLOT_WEIGHTS | SLOT_WEIGHTS_2 | SLOT_INDICES | SLOT_INDICES_2, FORMAT_RGBA8 | FORMAT_RGBA8_UINT) => {
+                return self.blend_value(slot, i);
+            }
             _ => return None,
         };
         Some(bytes)
@@ -342,10 +350,11 @@ impl<'a> Sources<'a> {
     /// the template's nearest vertex.
     fn blend_value(&self, slot: &Slot, i: usize) -> Option<Vec<u8>> {
         if let Some(blend) = self.mesh.blend.get(i).filter(|_| self.mesh.blend.len() == self.mesh.positions.len()) {
-            return Some(if slot.slot == SLOT_WEIGHTS {
-                pack_weights(blend.weights).to_vec()
-            } else {
-                blend_indices(blend)
+            return Some(match slot.slot {
+                SLOT_WEIGHTS => pack_weights(blend.weights).to_vec(),
+                SLOT_INDICES => blend_indices(blend),
+                // The four bones of the mesh are all in the first set.
+                _ => vec![0; slot.size],
             });
         }
         let at = *self.nearest.get(i)? * slot.size;
@@ -371,61 +380,70 @@ fn blend_indices(blend: &super::Blend) -> Vec<u8> {
     blend.bones.iter().map(|&b| b.min(255) as u8).collect()
 }
 
-/// For each of `points`, the index of the nearest of `candidates` (a grid
-/// of cells keeps this fast for large meshes).
+/// A box of candidate points, split in two until a few are left.
+struct Node {
+    min: [f32; 3],
+    max: [f32; 3],
+    /// The candidates of a box that is not split.
+    leaf: Vec<usize>,
+    halves: Option<Box<[Node; 2]>>,
+}
+
+impl Node {
+    fn build(candidates: &[[f32; 3]], ids: &mut [usize]) -> Node {
+        let (min, max) = bounds(ids.iter().map(|&i| &candidates[i]));
+        if ids.len() <= 8 {
+            return Node { min, max, leaf: ids.to_vec(), halves: None };
+        }
+        let axis = (0..3).max_by(|&a, &b| (max[a] - min[a]).total_cmp(&(max[b] - min[b]))).unwrap_or(0);
+        let middle = ids.len() / 2;
+        ids.select_nth_unstable_by(middle, |&a, &b| candidates[a][axis].total_cmp(&candidates[b][axis]));
+        let (low, high) = ids.split_at_mut(middle);
+        let halves = Box::new([Node::build(candidates, low), Node::build(candidates, high)]);
+        Node { min, max, leaf: Vec::new(), halves: Some(halves) }
+    }
+
+    /// The squared distance from `p` to the box.
+    fn distance(&self, p: &[f32; 3]) -> f32 {
+        (0..3).map(|k| (self.min[k] - p[k]).max(p[k] - self.max[k]).max(0.0).powi(2)).sum()
+    }
+
+    /// Makes `best` (index, squared distance) the nearest candidate to `p` in
+    /// this box, if one is nearer.
+    fn nearest(&self, candidates: &[[f32; 3]], p: &[f32; 3], best: &mut (usize, f32)) {
+        if self.distance(p) >= best.1 {
+            return;
+        }
+        for &i in &self.leaf {
+            let d = dot(sub(candidates[i], *p), sub(candidates[i], *p));
+            if d < best.1 {
+                *best = (i, d);
+            }
+        }
+        if let Some(halves) = &self.halves {
+            let [a, b] = &**halves;
+            let (near, far) = if a.distance(p) <= b.distance(p) { (a, b) } else { (b, a) };
+            near.nearest(candidates, p, best);
+            far.nearest(candidates, p, best);
+        }
+    }
+}
+
+/// For each of `points`, the index of the nearest of `candidates` (a tree
+/// of boxes keeps this fast for large meshes, also ones far from them).
 fn nearest_points(candidates: &[[f32; 3]], points: &[[f32; 3]]) -> Vec<usize> {
     if candidates.is_empty() {
         return Vec::new();
     }
-    let (min, max) = bounds(candidates.iter());
-    let side = ((candidates.len() as f32 / 4.0).cbrt().ceil().max(1.0)) as usize;
-    let size = (0..3).map(|k| (max[k] - min[k]) / side as f32).fold(0.0f32, f32::max).max(1e-6);
-    let cell = |p: &[f32; 3]| [0, 1, 2].map(|k| (((p[k] - min[k]) / size).floor().max(0.0) as usize).min(side - 1));
-    let mut grid = vec![Vec::new(); side * side * side];
-    for (i, c) in candidates.iter().enumerate() {
-        let [x, y, z] = cell(c);
-        grid[(z * side + y) * side + x].push(i);
-    }
-    points.iter().map(|p| nearest_in_grid(candidates, &grid, side, size, (p, cell(p)))).collect()
-}
-
-/// The cells at `ring` cells (chessboard distance) from `c`, as indices into the grid.
-fn ring_cells(c: [usize; 3], ring: usize, side: usize) -> Vec<usize> {
-    let range = |k: usize| c[k].saturating_sub(ring)..=(c[k] + ring).min(side - 1);
-    let mut cells = Vec::new();
-    for z in range(2) {
-        for y in range(1) {
-            cells.extend(
-                range(0)
-                    .filter(|&x| x.abs_diff(c[0]).max(y.abs_diff(c[1])).max(z.abs_diff(c[2])) == ring)
-                    .map(|x| (z * side + y) * side + x),
-            );
-        }
-    }
-    cells
-}
-
-fn nearest_in_grid(
-    candidates: &[[f32; 3]],
-    grid: &[Vec<usize>],
-    side: usize,
-    size: f32,
-    (p, c): (&[f32; 3], [usize; 3]),
-) -> usize {
-    let (mut best, mut best_d) = (0, f32::MAX);
-    for ring in 0..=side {
-        // Nothing in this ring is nearer than (ring - 1) cells.
-        if ((ring as f32 - 1.0) * size).powi(2) > best_d {
-            break;
-        }
-        for &i in ring_cells(c, ring, side).iter().flat_map(|&cell| &grid[cell]) {
-            let d = dot(sub(candidates[i], *p), sub(candidates[i], *p));
-            if d < best_d {
-                (best, best_d) = (i, d);
-            }
-        }
-    }
-    best
+    let tree = Node::build(candidates, &mut (0..candidates.len()).collect::<Vec<_>>());
+    points
+        .iter()
+        .map(|p| {
+            let mut best = (0, f32::MAX);
+            tree.nearest(candidates, p, &mut best);
+            best.0
+        })
+        .collect()
 }
 
 /// The vertex data of `mesh` in the streams of `slots`, and the declaration's

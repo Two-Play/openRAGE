@@ -385,7 +385,7 @@ fn weights_add_up_to_255() {
 }
 
 #[test]
-fn the_nearest_point_is_found_through_the_grid() {
+fn the_nearest_point_is_found_through_the_tree() {
     let candidates: Vec<[f32; 3]> =
         (0..200).map(|i| [(i % 7) as f32, (i / 7 % 5) as f32 * 2.0, (i / 35) as f32]).collect();
     let points = [[0.2, 0.1, 0.0], [6.0, 8.0, 5.0], [3.4, 3.9, 2.2], [-4.0, 20.0, 9.0]];
@@ -395,4 +395,38 @@ fn the_nearest_point_is_found_through_the_grid() {
         let best = candidates.iter().map(d).fold(f32::MAX, f32::min);
         assert_eq!(d(&candidates[g]), best);
     }
+}
+
+/// [`skinned_template`] with a second set: weights in slot 17, indices in slot 21.
+fn eight_bone_template() -> Resource {
+    let mut t = skinned_template();
+    let s = &mut t.system;
+    for (slot, format, offset) in [(SLOT_WEIGHTS_2, FORMAT_RGBA8, 144), (SLOT_INDICES_2, FORMAT_RGBA8_UINT, 156)] {
+        s[0x300 + SIZES_AT + slot] = 4;
+        s[0x300 + FORMATS_AT + slot] = format;
+        put_u32(&mut s[0x300..], slot * 4, offset);
+    }
+    put_u32(&mut s[0x260..], 0x0C, 48);
+    for i in 0..3 {
+        s[0x500 + 144 + i * 4..0x500 + 148 + i * 4].copy_from_slice(&[i as u8 + 10, 0, 0, 0]);
+        s[0x500 + 156 + i * 4..0x500 + 160 + i * 4].copy_from_slice(&[i as u8 + 4, 0, 0, 0]);
+    }
+    t
+}
+
+#[test]
+fn the_second_set_comes_from_the_same_nearest_vertex() {
+    let mut mesh = quad(0);
+    mesh.positions = vec![[0.1, 0.0, 0.0], [0.9, 0.0, 0.0], [0.0, 0.9, 0.0], [0.0, 0.8, 0.1]];
+    let out = replace_meshes_rdr2(&eight_bone_template(), &[mesh.clone()]).unwrap();
+    let first = |slot| stream(&out, slot, 4).iter().map(|b| b[0]).collect::<Vec<u8>>();
+    assert_eq!(first(SLOT_INDICES_2), [4, 5, 6, 6]);
+    assert_eq!(first(SLOT_WEIGHTS_2), [10, 11, 12, 12]);
+    // A mesh with blends of its own has all four bones in the first set.
+    mesh.blend = vec![crate::model::ydr_write::Blend { bones: [5, 6, 0, 0], weights: [0.25, 0.75, 0.0, 0.0] }; 4];
+    let own = replace_meshes_rdr2(&eight_bone_template(), &[mesh.clone()]).unwrap();
+    assert_eq!(stream(&own, SLOT_WEIGHTS_2, 4), [[0; 4]; 4]);
+    assert_eq!(stream(&own, SLOT_INDICES_2, 4), [[0; 4]; 4]);
+    mesh.blend.pop();
+    assert!(replace_meshes_rdr2(&eight_bone_template(), &[mesh]).is_err());
 }
