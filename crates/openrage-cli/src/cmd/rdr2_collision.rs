@@ -59,6 +59,24 @@ fn read_donor(game_dir: &Path, donor: &str, keys: Option<Arc<GtaVKeys>>) -> Resu
     Ok(res)
 }
 
+/// The collision of the OBJ file.
+fn read_collision(obj: &Path) -> Result<CollisionMesh> {
+    let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
+    let meshes = openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))?;
+    Ok(collision_of_obj(&meshes))
+}
+
+/// The written resource as a file like `file`, read back and checked, then saved to `out`.
+fn save(file: &[u8], written: &rage_resource::Resource, out: &Path) -> Result<()> {
+    let bytes = rage_rpf::rpf8::resource_file_with_pages(file, written).context("building the resource file")?;
+    let back = rage_rpf::rpf8::parse_resource_file(&bytes).context("the written file does not read back")?;
+    let stats = verify_written(&back)?;
+    outln!("collision: {} triangles, {} vertices", stats.triangles, stats.vertices);
+    fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Saved {} ({})", out.display(), human(bytes.len() as u64));
+    Ok(())
+}
+
 pub(crate) fn replace_rdr2_collision(
     game_dir: &Path,
     node: Node,
@@ -70,16 +88,8 @@ pub(crate) fn replace_rdr2_collision(
     let donor = o.donor.map(|d| read_donor(game_dir, d, keys)).transpose()?;
     let Some(out) = o.out else { bail!("--out is needed") };
     let (file, template) = read_template(node, vpath)?;
-    let text = fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
-    let meshes = openrage_app::obj::read(&text).with_context(|| format!("reading {}", obj.display()))?;
-    let written = ybn_write::replace_collision_rdr2(&template, &collision_of_obj(&meshes), donor.as_ref())?;
-    let bytes = rage_rpf::rpf8::resource_file_with_pages(&file, &written).context("building the resource file")?;
-    let back = rage_rpf::rpf8::parse_resource_file(&bytes).context("the written file does not read back")?;
-    let stats = verify_written(&back)?;
-    outln!("collision: {} triangles, {} vertices", stats.triangles, stats.vertices);
-    fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
-    outln!("Saved {} ({})", out.display(), human(bytes.len() as u64));
-    Ok(())
+    let written = ybn_write::replace_collision_rdr2(&template, &read_collision(obj)?, donor.as_ref())?;
+    save(&file, &written, out)
 }
 
 /// What the rewrite check made of a collision file.
@@ -103,6 +113,12 @@ fn own_triangles(d: &rage_formats::drawable::Drawable) -> CollisionMesh {
     out
 }
 
+/// Whether there is nothing the writer could write the file anew from.
+fn nothing_to_rewrite(res: &rage_resource::Resource, stats: &rage_formats::ybn::Stats) -> bool {
+    let too_big = stats.triangles.max(stats.vertices) > ybn_write::MAX_TRIANGLES;
+    stats.primitives > 0 || stats.triangles == 0 || too_big || !ybn_write::can_donate_rdr2(res)
+}
+
 /// Checks the hierarchies of the file's own bounds, then writes the file anew from its own triangles.
 pub(crate) fn rewrite_check(res: &rage_resource::Resource) -> Result<Rewrite, String> {
     let text = |e: rage_resource::ResourceError| e.to_string();
@@ -110,8 +126,7 @@ pub(crate) fn rewrite_check(res: &rage_resource::Resource) -> Result<Rewrite, St
         ybn_write::check_bvh_rdr2(res, b).map_err(text)?;
     }
     let (d, stats) = rage_formats::ybn::parse_rdr2(res).map_err(text)?;
-    let too_big = stats.triangles.max(stats.vertices) > ybn_write::MAX_TRIANGLES;
-    if stats.primitives > 0 || stats.triangles == 0 || too_big || !ybn_write::can_donate_rdr2(res) {
+    if nothing_to_rewrite(res, &stats) {
         return Ok(Rewrite::Skipped);
     }
     let written = ybn_write::replace_collision_rdr2(res, &own_triangles(&d), None).map_err(text)?;
