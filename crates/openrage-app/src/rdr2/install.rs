@@ -383,13 +383,9 @@ mod tests {
         f
     }
 
-    #[test]
-    fn a_resource_with_oodle_pages_replaces_a_resource() {
-        let game = std::env::temp_dir().join(format!("openrage-rdr2-oodle-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&game);
-        fs::create_dir_all(&game).unwrap();
-        fs::write(game.join("RDR2.exe"), b"").unwrap();
-        archive(&game.join("update_9.rpf"), &[("x64/t.ytd", resource(0x40)), ("x64/a.ymt", b"plain".to_vec())]);
+    /// A resource with Oodle pages replaces a resource of the game (run in the game folder of the test below).
+    fn oodle_replacements(game: &Path) {
+        archive(&game.join("update_8.rpf"), &[("x64/t.ytd", resource(0x40)), ("x64/a.ymt", b"plain".to_vec())]);
         let stored = rage_rpf::rpf8::oodle_stored_resource_file(&resource(0x80)).unwrap();
         // Compressed pages are shorter than their sizes say.
         let packed = [&stored[..16], &stored[18..18 + 0x10]].concat();
@@ -398,14 +394,13 @@ mod tests {
         assert!(rage_rpf::rpf8::resource_file_flags(&packed).is_none());
         for (i, file) in [stored, packed].into_iter().enumerate() {
             let op = Op::Set(file.clone());
-            install::apply_at(&game, None, "update_9.rpf/x64/t.ytd", op, "oodle").unwrap();
-            let loose = game.join("lml/replace/update_9/x64/t.ytd");
+            install::apply_at(game, None, "update_8.rpf/x64/t.ytd", op, "oodle").unwrap();
+            let loose = game.join("lml/replace/update_8/x64/t.ytd");
             assert_eq!(fs::read(&loose).unwrap(), file, "file {i} is written as it is");
         }
         // It is a resource, so it cannot take a plain file's place.
         let op = Op::Set(rage_rpf::rpf8::oodle_stored_resource_file(&resource(0x80)).unwrap());
-        assert!(install::apply_at(&game, None, "update_9.rpf/x64/a.ymt", op, "oodle").is_err());
-        fs::remove_dir_all(&game).ok();
+        assert!(install::apply_at(game, None, "update_8.rpf/x64/a.ymt", op, "oodle").is_err());
     }
 
     #[test]
@@ -457,6 +452,7 @@ mod tests {
         assert!(!applied.path.exists());
         assert_eq!(fs::read(game.join("update_9.rpf")).unwrap(), before);
         assert_eq!(read(&game, &format!("{inner}/b.ymt")), b"inner b");
+        oodle_replacements(&game);
         fs::remove_dir_all(&game).ok();
     }
 }
