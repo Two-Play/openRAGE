@@ -38,7 +38,8 @@
 //! The pages info holds the number of system and graphics pages (bytes `0x08`
 //! and `0x09`). Measured on 150 game drawables, a segment of `n` bytes has no
 //! page when empty, one page when `n` is at most 0x10000 or a multiple of it,
-//! and two otherwise; the counts are set for the new size of the segments.
+//! and two otherwise. A written system segment is padded to a multiple of
+//! 0x10000, one page: nothing appended is then split between two.
 //!
 //! Blend weights (slots 16 and 17, four unsigned bytes each) and indices (slots
 //! 20 and 21, four bytes each: indices into the geometry's bone table) of a
@@ -718,35 +719,19 @@ fn page_count(len: usize) -> u8 {
     }
 }
 
-/// The bytes a pages info takes: 16, and 8 per page for the address the game
-/// writes there while loading.
-fn pages_info_size(pages: usize) -> usize {
-    16 + 8 * pages
-}
-
-/// Pads the system segment to 16 bytes and sets the page counts in the
-/// drawable's pages info (if it has one) for the size of the segments. A pages
-/// info without room for the addresses of that many pages is moved to the end.
+/// Pads the system segment to a multiple of 64 KB and sets the page counts in
+/// the drawable's pages info (if it has one). Such a segment is one page, so
+/// no structure of it is split between two: the game stops with an error on
+/// drawables written with two. One page needs no more room for page addresses
+/// than the template had.
 fn set_page_counts(system: &mut Vec<u8>, graphics_len: usize) {
-    system.resize(system.len().next_multiple_of(16), 0);
+    system.resize(system.len().next_multiple_of(0x10000), 0);
     let info = u64::from_le_bytes(system[8..16].try_into().unwrap_or_default());
-    let mut at = info.wrapping_sub(SYS) as usize;
-    if info < SYS || at.saturating_add(16) > system.len() {
-        return;
+    let at = info.wrapping_sub(SYS) as usize;
+    if info >= SYS && at.saturating_add(16) <= system.len() {
+        system[at + 8] = page_count(system.len());
+        system[at + 9] = page_count(graphics_len);
     }
-    let room = pages_info_size(usize::from(system[at + 8]) + usize::from(system[at + 9])).next_multiple_of(16);
-    let graphics = page_count(graphics_len);
-    // Moving it makes the segment longer, at most by the largest pages info.
-    let longest = pages_info_size(2 + usize::from(graphics)).next_multiple_of(16);
-    if pages_info_size(usize::from(page_count(system.len() + longest) + graphics)) > room {
-        let head = system[at..at + 16].to_vec();
-        at = system.len();
-        system.extend(head);
-        system.resize(at + longest, 0);
-        put_u64(system, 8, SYS + at as u64);
-    }
-    system[at + 8] = page_count(system.len());
-    system[at + 9] = graphics;
 }
 
 /// A drawable with `meshes` as its geometry, built on `template` (a Red Dead

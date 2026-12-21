@@ -226,37 +226,21 @@ fn a_template_with_several_bones_is_skinned() {
 }
 
 #[test]
-fn the_pages_info_gets_the_new_page_counts() {
+fn a_written_system_segment_is_one_page() {
     let mut t = template(0);
     put64(&mut t.system, 0x08, SYS + 0x700);
-    t.system[0x708] = 1;
-    t.system[0x709] = 1;
+    t.system[0x708] = 2;
+    t.system[0x709] = 2;
     t.graphics = vec![0; 0x20200];
+    // A template just short of a page: the new data goes past it.
+    t.system.resize(0xFFF0, 0);
     let out = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
-    // Two graphics pages: the block has no room and is moved.
-    let at = (out.u64(SYS + 0x08).unwrap() - SYS) as usize;
-    assert_eq!(out.system[at + 8], page_count(out.system.len()));
-    assert_eq!(out.system[at + 9], 2);
+    assert_eq!(out.system.len(), 0x20000);
+    assert_eq!([out.system[0x708], out.system[0x709]], [1, 2]);
     // Without a pages info nothing is written.
     let none = replace_meshes_rdr2(&template(0), &[quad(0)]).unwrap();
     assert_eq!(none.u64(SYS + 0x08).unwrap(), 0);
-}
-
-#[test]
-fn a_pages_info_without_room_is_moved() {
-    let mut t = template(0);
-    put64(&mut t.system, 0x08, SYS + 0x700);
-    t.system[0x708] = 1;
-    t.system[0x709] = 1;
-    t.graphics = vec![0; 0x2000];
-    // Two system pages and one graphics page need 40 bytes, the block has 32.
-    t.system.resize(0x10000, 0);
-    let out = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
-    let info = out.u64(SYS + 0x08).unwrap();
-    assert_ne!(info, SYS + 0x700);
-    let at = (info - SYS) as usize;
-    assert_eq!([out.system[at + 8], out.system[at + 9]], [2, 1]);
-    assert!(out.system.len() >= at + pages_info_size(3));
+    assert_eq!(none.system.len(), 0x10000);
 }
 
 #[test]
