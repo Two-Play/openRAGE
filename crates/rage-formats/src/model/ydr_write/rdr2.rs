@@ -17,7 +17,7 @@
 //!   render masks (u32 each, 0 for a level that is not there);
 //! * model list (0x10): pointer to the model pointers, count and capacity
 //!   (u16 each) at `0x08`;
-//! * model (0x40): `0x08` geometry pointers, `0x10` count and capacity (u16),
+//! * model (0x40): `0x08` geometry pointers, `0x10` count and capacity (u16), `0x36` the count again,
 //!   `0x18` bounding boxes (one per geometry, after one around all of them
 //!   when there are several; `w` repeats `x`), `0x20` shader index per
 //!   geometry (u16), `0x28` bone tags, `0x30` skeleton binding;
@@ -470,6 +470,8 @@ fn write_model(
     put_u64(&mut model, 0x08, out.add(&pointers));
     put_u16(&mut model, 0x10, n as u16);
     put_u16(&mut model, 0x12, n as u16);
+    // The geometry count once more: the game reads this many.
+    put_u16(&mut model, 0x36, n as u16);
     put_u64(&mut model, 0x18, out.add(&boxes));
     put_u64(&mut model, 0x20, out.add(&shaders));
     let mut models = vec![0u8; 16];

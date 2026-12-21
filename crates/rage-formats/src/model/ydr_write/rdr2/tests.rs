@@ -258,6 +258,17 @@ fn a_level_in_a_gap_of_the_template_is_rendered() {
     assert_eq!([0, 1, 2, 3].map(|k| levels.mask(k)), [0xFF01, 0xFF01, 0xFF02, 0xFF01]);
 }
 
+#[test]
+fn the_model_says_how_many_geometries_it_has() {
+    let t = template(0);
+    for meshes in [vec![quad(0)], vec![quad(0), quad(0), quad(0)]] {
+        let out = replace_meshes_rdr2(&t, &meshes).unwrap();
+        let model = out.u64(out.u64(out.u64(SYS + 0x50).unwrap()).unwrap()).unwrap();
+        let n = meshes.len() as u16;
+        assert_eq!([0x10, 0x36].map(|at| out.u16(model + at).unwrap()), [n, n]);
+    }
+}
+
 /// The vertex count of the first model of the level `k` of `res`.
 fn level_vertices(res: &Resource, k: u64) -> Option<u32> {
     let list = res.u64(SYS + 0x50 + k * 8).unwrap();
