@@ -233,11 +233,45 @@ fn the_pages_info_gets_the_new_page_counts() {
     t.system[0x709] = 1;
     t.graphics = vec![0; 0x20200];
     let out = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
-    assert_eq!(out.system[0x708], page_count(out.system.len()));
-    assert_eq!(out.system[0x709], 2);
+    // Two graphics pages: the block has no room and is moved.
+    let at = (out.u64(SYS + 0x08).unwrap() - SYS) as usize;
+    assert_eq!(out.system[at + 8], page_count(out.system.len()));
+    assert_eq!(out.system[at + 9], 2);
     // Without a pages info nothing is written.
     let none = replace_meshes_rdr2(&template(0), &[quad(0)]).unwrap();
     assert_eq!(none.u64(SYS + 0x08).unwrap(), 0);
+}
+
+#[test]
+fn a_pages_info_without_room_is_moved() {
+    let mut t = template(0);
+    put64(&mut t.system, 0x08, SYS + 0x700);
+    t.system[0x708] = 1;
+    t.system[0x709] = 1;
+    t.graphics = vec![0; 0x2000];
+    // Two system pages and one graphics page need 40 bytes, the block has 32.
+    t.system.resize(0x10000, 0);
+    let out = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
+    let info = out.u64(SYS + 0x08).unwrap();
+    assert_ne!(info, SYS + 0x700);
+    let at = (info - SYS) as usize;
+    assert_eq!([out.system[at + 8], out.system[at + 9]], [2, 1]);
+    assert!(out.system.len() >= at + pages_info_size(3));
+}
+
+#[test]
+fn distances_grow_from_level_to_level() {
+    let levels = Levels { distances: [120.0, NO_LOD_DISTANCE, 0.0, 0.0], masks: [0; 4], count: 2 };
+    assert_eq!(levels.switch_distances(3), [120.0, 240.0, NO_LOD_DISTANCE, NO_LOD_DISTANCE]);
+    let far = Levels { distances: [9000.0, NO_LOD_DISTANCE, 0.0, 0.0], masks: [0; 4], count: 2 };
+    let [first, second, ..] = far.switch_distances(3);
+    assert!(first < second && second < NO_LOD_DISTANCE);
+}
+
+#[test]
+fn a_level_in_a_gap_of_the_template_is_rendered() {
+    let levels = Levels { distances: [NO_LOD_DISTANCE; 4], masks: [0xFF01, 0, 0xFF02, 0], count: 3 };
+    assert_eq!([0, 1, 2, 3].map(|k| levels.mask(k)), [0xFF01, 0xFF01, 0xFF02, 0xFF01]);
 }
 
 /// The vertex count of the first model of the level `k` of `res`.

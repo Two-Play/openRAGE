@@ -21,17 +21,27 @@ fn read_template(node: Node, vpath: &str) -> Result<(Vec<u8>, rage_resource::Res
     }
 }
 
-/// One mesh per OBJ material: material `i` goes to the `i`-th shader the
-/// template's geometries use (the last one for further materials), or to
-/// `--shader` when given.
+/// The place of `material` among `materials`, added at the end if new.
+fn material_index(materials: &mut Vec<String>, material: &str) -> usize {
+    materials.iter().position(|m| m == material).unwrap_or_else(|| {
+        materials.push(material.to_owned());
+        materials.len() - 1
+    })
+}
+
+/// One mesh per OBJ material: the `i`-th material seen goes to the `i`-th
+/// shader the template's geometries use (the last one for further materials),
+/// or to `--shader` when given. `materials` holds those seen in the levels
+/// before, so that a material keeps its shader in every level.
 fn meshes_of(
     obj: &[openrage_app::obj::ObjMesh],
     usable: &[u16],
     shader: Option<u16>,
+    materials: &mut Vec<String>,
 ) -> Vec<(String, rage_formats::ydr_write::NewMesh)> {
     obj.iter()
-        .enumerate()
-        .map(|(i, m)| {
+        .map(|m| {
+            let i = material_index(materials, &m.material);
             let shader = shader.unwrap_or_else(|| usable[i.min(usable.len() - 1)]);
             let mesh = rage_formats::ydr_write::NewMesh {
                 shader,
@@ -96,8 +106,13 @@ fn read_obj(obj: &Path, o: &ReplaceOptions) -> Result<Vec<openrage_app::obj::Obj
 }
 
 /// The meshes of one detail level, listed with their materials.
-fn level_meshes(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<rage_formats::ydr_write::NewMesh>> {
-    let meshes = meshes_of(&read_obj(obj, o)?, usable, o.shader);
+fn level_meshes(
+    obj: &Path,
+    usable: &[u16],
+    o: &ReplaceOptions,
+    materials: &mut Vec<String>,
+) -> Result<Vec<rage_formats::ydr_write::NewMesh>> {
+    let meshes = meshes_of(&read_obj(obj, o)?, usable, o.shader, materials);
     for (material, mesh) in &meshes {
         outln!(
             "{} material {material:<24} → shader {} ({} vertices, {} triangles)",
@@ -112,7 +127,11 @@ fn level_meshes(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<ra
 
 /// The meshes of the main OBJ and of the `--lod` ones, one list per detail level.
 fn read_levels(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<Vec<rage_formats::ydr_write::NewMesh>>> {
-    std::iter::once(obj).chain(o.lods.iter().map(PathBuf::as_path)).map(|f| level_meshes(f, usable, o)).collect()
+    let mut materials = Vec::new();
+    std::iter::once(obj)
+        .chain(o.lods.iter().map(PathBuf::as_path))
+        .map(|f| level_meshes(f, usable, o, &mut materials))
+        .collect()
 }
 
 /// Says that the new vertices of a skinned template are bound like its first vertex.
@@ -138,4 +157,21 @@ pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &Rep
     fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
     outln!("Saved {} ({})", out.display(), human(bytes.len() as u64));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_material_keeps_its_shader_in_every_level() {
+        let mesh = |material: &str| openrage_app::obj::ObjMesh { material: material.into(), ..Default::default() };
+        let mut materials = Vec::new();
+        let shaders = |obj: &[openrage_app::obj::ObjMesh], materials: &mut Vec<String>| {
+            meshes_of(obj, &[3, 5, 7], None, materials).iter().map(|(_, m)| m.shader).collect::<Vec<_>>()
+        };
+        assert_eq!(shaders(&[mesh("wood"), mesh("iron")], &mut materials), [3, 5]);
+        // A level without the first material: the second stays on its shader.
+        assert_eq!(shaders(&[mesh("iron"), mesh("glass")], &mut materials), [5, 7]);
+    }
 }
