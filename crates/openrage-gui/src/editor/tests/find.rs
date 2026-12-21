@@ -451,3 +451,33 @@ fn after_replace_all_the_next_match_is_the_first_one() {
     win.invoke_find_step(true);
     assert_eq!(win.get_find_status(), "2 of 4");
 }
+
+#[test]
+fn another_text_in_the_window_is_counted_again_and_searched_from_its_top() {
+    let ui = main_window();
+    let win = replacing(&ui, "one two one", "one", "1");
+    win.invoke_find_step(true);
+    assert_eq!(win.get_find_status(), "2 of 2");
+    // As reloading the file or choosing another view of it does.
+    set_text(&win, "one two one one");
+    assert_eq!(win.get_find_status(), "3 results");
+    win.invoke_replace_one();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("one two one one", "1 of 3"));
+    set_text(&win, "nothing here");
+    assert_eq!((win.get_find_status().as_str(), win.get_find_failed()), ("No results", true));
+}
+
+#[test]
+fn after_tabs_are_shown_another_way_replace_selects_a_match_before_it_changes_one() {
+    let ui = main_window();
+    let win = replacing(&ui, "b\taa", "a", "X");
+    win.invoke_toggle_tabs();
+    win.invoke_find_step(true);
+    assert_eq!(win.get_find_status(), "1 of 2");
+    win.invoke_toggle_tabs();
+    assert_eq!(win.get_find_status(), "2 results");
+    win.invoke_replace_one();
+    assert_eq!((win.get_text().as_str(), win.get_find_status().as_str()), ("b\u{a0}aa", "1 of 2"));
+    win.invoke_replace_one();
+    assert_eq!(win.get_text(), "b\u{a0}Xa");
+}
