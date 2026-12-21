@@ -3,7 +3,7 @@
 
 import { ComboBox, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, Button, CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog, WindowFooter } from "../widgets.slint";
+import { AccentButton, Button, CopyText, Dialog, EditModeStrip, FormatIcon, IconButton, LineEdit, UnlockDialog, WindowFooter } from "../widgets.slint";
 import { TourOverlay } from "../components/tour.slint";
 
 // Text editor window: read-only until edit mode is unlocked in the main window;
@@ -57,6 +57,33 @@ export component EditorWindow inherits Window {
     callback copy-path();
     // The text was typed into; its lines are counted again.
     callback text-edited(string);
+    // Find and replace (Ctrl+F, Ctrl+H): the bar above the text, with the field to replace with when asked for.
+    in-out property <bool> find-shown;
+    in-out property <bool> replace-shown;
+    in-out property <string> find-text;
+    in-out property <string> replace-text;
+    in-out property <bool> find-match-case;
+    // Which match the search stands on (counted from 1; 0: on none) and how many there are.
+    in property <int> find-current;
+    in property <int> find-total;
+    // How many "Replace all" changed, while the bar says so.
+    in property <int> find-replaced;
+    // What the bar says about it, and that nothing was found.
+    out property <string> find-status: root.find-replaced > 0 ? @tr("{} replaced", root.find-replaced)
+        : root.find-text == "" ? ""
+        : root.find-total == 0 ? @tr("No results")
+        : root.find-current > 0 ? @tr("{} of {}", root.find-current, root.find-total)
+        : @tr("{} results", root.find-total);
+    out property <bool> find-failed: root.find-text != "" && root.find-total == 0 && root.find-replaced == 0;
+    // The last replace can be taken back: the text is still as it left it.
+    in property <bool> replace-undoable;
+    // What is looked for changed: the first match from where the search stands is selected.
+    callback find-edited();
+    // The next match (true) or the one before.
+    callback find-step(bool);
+    callback replace-one();
+    callback replace-all();
+    callback undo-replace();
     // The guided tour of the editor (`editor` while it runs, "" otherwise) and its step; it was read to its end
     // or skipped; no tour is to start on its own any more.
     in-out property <string> tour;
@@ -80,6 +107,7 @@ export component EditorWindow inherits Window {
     // The margin around the read-only banner, none around the edit-mode strip (for the tour).
     property <length> lock-inset: !root.editable || root.locked-reason != "" ? Theme.space-xl : 0px;
     property <bool> can-save: root.editable && root.locked-reason == "" && root.modified && !root.saving;
+    property <bool> can-undo-replace: root.replace-undoable && !editor.read-only;
     // Line numbers beside the text. Not while lines are wrapped: a wrapped line takes several rows, and the
     // text field does not tell where each one starts.
     property <bool> numbered: !root.wrap;
@@ -94,7 +122,41 @@ export component EditorWindow inherits Window {
     property <int> first-line: max(0, floor(-editor.content-y / root.line-height));
     property <int> lines-in-view: max(0, min(ceil(editor.visible-height / root.line-height) + 1, root.line-count - root.first-line));
 
+    changed find-match-case => { root.find-edited(); }
+
+    // Selects a part of the text (byte offsets) and scrolls to it.
+    public function select-range(from: int, to: int) {
+        editor.set-selection-offsets(from, to);
+    }
+
+    // Shows the bar, with the field to replace with when `replace` (only a text that can be changed has one).
+    public function open-find(replace: bool) {
+        root.find-shown = true;
+        root.replace-shown = replace && !editor.read-only;
+        find-field.focus();
+        find-field.select-all();
+        if (root.find-text != "") {
+            root.find-edited();
+        }
+    }
+
+    function close-find() {
+        root.find-shown = false;
+        editor.focus();
+    }
+
     scope := FocusScope {
+        // Ctrl+Z takes the last replace back, wherever the cursor is: a replace sets the whole text, which
+        // empties the text field's own history. Only until the text is typed into; from then on the
+        // key is the text field's again.
+        capture-key-pressed(event) => {
+            if (root.can-undo-replace && event.modifiers.control && !event.modifiers.shift
+                    && !event.modifiers.alt && event.text.to-lowercase() == "z") {
+                root.undo-replace();
+                return accept;
+            }
+            reject
+        }
         KeyBinding {
             keys: @keys(Control + S);
             activated => {
@@ -102,6 +164,29 @@ export component EditorWindow inherits Window {
                     root.save();
                 }
             }
+        }
+        KeyBinding {
+            keys: @keys(Control + F);
+            activated => { root.open-find(false); }
+        }
+        KeyBinding {
+            keys: @keys(Control + H);
+            activated => { root.open-find(true); }
+        }
+        KeyBinding {
+            keys: @keys(F3);
+            activated => { root.find-step(true); }
+        }
+        KeyBinding {
+            keys: @keys(Shift + F3);
+            activated => { root.find-step(false); }
+        }
+        key-pressed(event) => {
+            if (event.text == Key.Escape && root.find-shown) {
+                root.close-find();
+                return accept;
+            }
+            reject
         }
         VerticalLayout {
             Rectangle {
@@ -175,6 +260,23 @@ export component EditorWindow inherits Window {
                             checked <=> root.wrap;
                         }
                     }
+                    // Shows the find bar and names its shortcut, as Save does; lit while the bar is there.
+                    HorizontalLayout {
+                        horizontal-stretch: 0;
+                        Button {
+                            icon: @image-url("../icons/search.svg");
+                            text: @tr("Find (Ctrl+F)");
+                            checkable: true;
+                            checked <=> root.find-shown;
+                            clicked => {
+                                if (root.find-shown) {
+                                    root.open-find(false);
+                                } else {
+                                    root.close-find();
+                                }
+                            }
+                        }
+                    }
                     tour-save := HorizontalLayout {
                         horizontal-stretch: 0;
                         spacing: Theme.space-m;
@@ -233,6 +335,103 @@ export component EditorWindow inherits Window {
                             clicked => { root.unlock-visible = true; }
                         }
                     }
+                    }
+                }
+            }
+            // Find and replace. Always there and folded away while not shown, so that the shortcuts can
+            // put the cursor into its field.
+            Rectangle {
+                height: root.find-shown ? find-bar.preferred-height : 0px;
+                visible: root.find-shown;
+                clip: true;
+                find-bar := VerticalLayout {
+                    // The edit mode strip ends where the bar begins; the read-only banner brings its own distance.
+                    padding-top: root.editable && root.locked-reason == "" ? Theme.space-m : 0px;
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    padding-bottom: Theme.space-m;
+                    spacing: Theme.space-s;
+                    HorizontalLayout {
+                        spacing: Theme.space-s;
+                        // Shows or hides the field to replace with; names the shortcut.
+                        replace-toggle := IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("../icons/replace.svg");
+                            label: @tr("Replace (Ctrl+H)");
+                            enabled: !editor.read-only;
+                            active: root.replace-shown;
+                            clicked => { root.open-find(!root.replace-shown); }
+                        }
+                        find-field := LineEdit {
+                            horizontal-stretch: 1;
+                            icon: @image-url("../icons/search.svg");
+                            placeholder-text: @tr("Find in this text");
+                            text <=> root.find-text;
+                            edited => { root.find-edited(); }
+                            accepted => { root.find-step(true); }
+                        }
+                        find-count := Text {
+                            horizontal-stretch: 0;
+                            min-width: 64px;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                            font-size: Theme.font-small;
+                            color: root.find-failed ? Theme.danger : Theme.text-muted;
+                            text: root.find-status;
+                        }
+                        Button {
+                            text: @tr("Previous match");
+                            enabled: root.find-text != "";
+                            clicked => { root.find-step(false); }
+                        }
+                        Button {
+                            text: @tr("Next match");
+                            enabled: root.find-text != "";
+                            clicked => { root.find-step(true); }
+                        }
+                        Button {
+                            text: @tr("Match case");
+                            checkable: true;
+                            checked <=> root.find-match-case;
+                        }
+                        IconButton {
+                            y: (parent.height - self.height) / 2;
+                            icon: @image-url("../icons/close.svg");
+                            label: @tr("Close (Esc)");
+                            clicked => { root.close-find(); }
+                        }
+                    }
+                    if root.replace-shown: HorizontalLayout {
+                        spacing: Theme.space-s;
+                        // Below the find field, not below the button beside it.
+                        Rectangle {
+                            width: replace-toggle.width;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            icon: @image-url("../icons/replace.svg");
+                            placeholder-text: @tr("Replace with");
+                            enabled: !editor.read-only;
+                            text <=> root.replace-text;
+                            accepted => { root.replace-one(); }
+                        }
+                        Button {
+                            text: @tr("Replace");
+                            enabled: !editor.read-only && root.find-text != "";
+                            clicked => { root.replace-one(); }
+                        }
+                        Button {
+                            text: @tr("Replace all");
+                            enabled: !editor.read-only && root.find-text != "";
+                            clicked => { root.replace-all(); }
+                        }
+                        // Always there, so that the buttons before it stay where they are; names the shortcut.
+                        Button {
+                            icon: @image-url("../icons/undo.svg");
+                            text: @tr("Undo (Ctrl+Z)");
+                            enabled: root.can-undo-replace;
+                            clicked => { root.undo-replace(); }
+                        }
                     }
                 }
             }
@@ -320,6 +519,17 @@ export component EditorWindow inherits Window {
                         MenuItem {
                             title: @tr("Select all");
                             activated => { editor.select-all(); }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: @tr("Find…");
+                            icon: @image-url("../icons/menu/search.svg");
+                            activated => { root.open-find(false); }
+                        }
+                        if !editor.read-only: MenuItem {
+                            title: @tr("Replace…");
+                            icon: @image-url("../icons/menu/replace.svg");
+                            activated => { root.open-find(true); }
                         }
                         MenuSeparator { }
                         MenuItem {

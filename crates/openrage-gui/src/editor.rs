@@ -12,6 +12,8 @@ use openrage_app::texttable::{self, Kind};
 
 use crate::{AppWindow, EditorWindow};
 
+pub(crate) mod find;
+
 /// How tabs are shown in the editor (the text field has no glyph for a
 /// tab): as a visible arrow on request, else as blank space.
 pub const TAB_SHOWN: char = '→';
@@ -300,7 +302,7 @@ pub fn open(ui: &AppWindow, doc: Document) {
     let doc = Rc::new(RefCell::new(doc));
 
     wire_save(&win, ui, &doc);
-    wire_line_count(&win);
+    wire_text_edited(&win, find::wire(&win));
     wire_main_window_links(&win, ui);
     wire_toggle_tabs(&win, &doc);
     wire_views(&win, &doc);
@@ -349,18 +351,20 @@ pub fn line_count(text: &str) -> i32 {
     i32::try_from(breaks + 1).unwrap_or(i32::MAX)
 }
 
-/// Shows `text` in the window, with its lines counted.
+/// Shows `text` in the window, with its lines counted. A replace in the text before can no longer be taken back.
 fn set_text(win: &EditorWindow, text: &str) {
     win.set_text(text.into());
     win.set_line_count(line_count(text));
+    win.set_replace_undoable(false);
 }
 
-/// Counts the lines again while the text is typed into.
-fn wire_line_count(win: &EditorWindow) {
+/// While the text is typed into, its lines are counted again and the find bar follows.
+fn wire_text_edited(win: &EditorWindow, search: Rc<find::Search>) {
     let w = win.as_weak();
     win.on_text_edited(move |text| {
         if let Some(win) = w.upgrade() {
             win.set_line_count(line_count(&text));
+            search.text_edited(&win, &text);
         }
     });
 }
