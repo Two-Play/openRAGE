@@ -30,7 +30,8 @@ def about_json() -> dict:
         cwd=ROOT,
         check=True,
         capture_output=True,
-        text=True,
+        # Not the locale's encoding, which is cp1252 on many Windows systems.
+        encoding="utf-8",
     ).stdout
     return json.loads(out)
 
