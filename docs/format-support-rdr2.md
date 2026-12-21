@@ -121,7 +121,7 @@ particle rules and the links between them. Not read:
 - a keyframe list with a key time outside 0 to 1: it is left out without a
   message.
 
-A dictionary that leads to more than 4,000,000 items (shared pointers count each
+A dictionary that leads to more than 1,000,000 items (shared pointers count each
 time) is refused.
 
 ## Page counts of a resource

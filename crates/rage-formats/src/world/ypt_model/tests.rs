@@ -134,6 +134,26 @@ fn pointers_shared_too_often_are_an_error() {
 }
 
 #[test]
+fn shared_lists_without_keys_count_too() {
+    let mut m = Mem(sample().system);
+    m.0.resize(0x90000, 0);
+    // two particle rules, both with one behaviour listed 65535 times; its 8 lists have no keys
+    m.u16(0x300 + 0x38, 2);
+    m.ptr(0x300 + 0x88, 0x800);
+    m.ptr(0x998, 0x2000);
+    m.u16(0x9A0, u16::MAX);
+    for i in 0..usize::from(u16::MAX) {
+        m.ptr(0x2000 + i * 8, 0xC00);
+    }
+    m.u32(0xC18, joaat("ptxu_Rotation"));
+    for (i, p) in BEHAVIOUR_PROPS.iter().find(|(c, _)| *c == "Rotation").unwrap().1.iter().enumerate() {
+        m.property(0xC38 + i * 0x30, &format!("ptxu_Rotation:m_{p}"), 0, 0);
+    }
+    let err = parse(&Resource { version: 81, system: m.0, graphics: Vec::new() }).unwrap_err();
+    assert!(err.to_string().contains("too much data"), "{err}");
+}
+
+#[test]
 fn a_hash_seen_by_chance_is_not_a_property() {
     let mut m = sample();
     // key time outside 0..=1: not a keyframe list

@@ -34,9 +34,9 @@ const BEHAVIOUR_CLASS: u64 = 0x18;
 /// The first keyframe property of a behaviour and the distance to the next one.
 const BEHAVIOUR_FIRST: u64 = 0x38;
 const PROPERTY_SIZE: u64 = 0x30;
-/// Most rules, events, behaviours, variables, keys and name bytes one dictionary may lead to. Pointers can be
+/// Most rules, events, behaviours, variables, keyframe lists, keys and name bytes one dictionary may lead to. Pointers can be
 /// shared, so a small damaged file could otherwise ask for gigabytes.
-const MAX_ITEMS: usize = 4_000_000;
+const MAX_ITEMS: usize = 1_000_000;
 
 const SHADER_VARS: u64 = 0x220;
 const SHADER_TECHNIQUE: u64 = 0x278;
@@ -293,7 +293,7 @@ fn read_property(res: &Reader, field: u64, name: &str) -> Result<Option<Keyframe
     if count > capacity || capacity > 4096 {
         return Ok(None);
     }
-    res.charge(usize::from(count))?;
+    res.charge(1 + usize::from(count))?;
     let keys = if count == 0 {
         Vec::new()
     } else {
