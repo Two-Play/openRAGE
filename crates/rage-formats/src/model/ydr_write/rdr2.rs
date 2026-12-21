@@ -36,10 +36,15 @@
 //!   `i` of it at `offset[s] + i × size[s]`).
 //!
 //! The pages info holds the number of system and graphics pages (bytes `0x08`
-//! and `0x09`). Measured on 150 game drawables, a segment of `n` bytes has no
-//! page when empty, one page when `n` is at most 0x10000 or a multiple of it,
-//! and two otherwise. A written system segment is padded to a multiple of
-//! 0x10000, one page: nothing appended is then split between two.
+//! and `0x09`). Measured on 65,796 game drawables, a segment of `n` bytes has
+//! no page when empty, one page when `n` is at most 0x10000 or a multiple of
+//! it, and two otherwise (one drawable differs). While loading, the game writes
+//! the address of each page behind the first 16 bytes of the pages info, 8
+//! bytes each. The game's files have no room for more pages than they count,
+//! and in every tenth drawable a second system page would be written over the
+//! data that follows. So a system segment above 0x10000 is filled up to a
+//! multiple of it: it is always one page. The graphics segment is the
+//! template's, and so is its count.
 //!
 //! Blend weights (slots 16 and 17, four unsigned bytes each) and indices (slots
 //! 20 and 21, four bytes each: indices into the geometry's bone table) of a
@@ -61,6 +66,8 @@ const BUFFER_OBJECT_SIZE: usize = 0x20;
 const MODEL_SIZE: usize = 0x40;
 const DECLARATION_SIZE: usize = 0x140;
 const SLOTS: usize = 52;
+/// Segments larger than this are made of pages of this size (the last may be smaller).
+const PAGE: usize = 0x1_0000;
 /// Where a declaration holds the offsets, sizes and formats of its slots.
 const SIZES_AT: usize = SLOTS * 4;
 const FORMATS_AT: usize = SIZES_AT + SLOTS;
@@ -711,28 +718,17 @@ fn write_geometries(
     Ok(written)
 }
 
-/// The page count the game's drawables have for a segment of `len` bytes.
-fn page_count(len: usize) -> u8 {
-    match len {
-        0 => 0,
-        1..=0x10000 => 1,
-        _ if len.is_multiple_of(0x10000) => 1,
-        _ => 2,
-    }
+/// The size to fill a system segment of `len` bytes up to, so that it is one page.
+fn one_page(len: usize) -> usize {
+    if len <= PAGE { len.next_multiple_of(16) } else { len.next_multiple_of(PAGE) }
 }
 
-/// Pads the system segment to a multiple of 64 KB and sets the page counts in
-/// the drawable's pages info (if it has one). Such a segment is one page, so
-/// no structure of it is split between two: the game stops with an error on
-/// drawables written with two. One page needs no more room for page addresses
-/// than the template had.
-fn set_page_counts(system: &mut Vec<u8>, graphics_len: usize) {
-    system.resize(system.len().next_multiple_of(0x10000), 0);
+/// Sets the system page count in the drawable's pages info (if it has one): one, see [`one_page`].
+fn set_page_count(system: &mut [u8]) {
     let info = u64::from_le_bytes(system[8..16].try_into().unwrap_or_default());
     let at = info.wrapping_sub(SYS) as usize;
-    if info >= SYS && at.saturating_add(16) <= system.len() {
-        system[at + 8] = page_count(system.len());
-        system[at + 9] = page_count(graphics_len);
+    if info >= SYS && at + 16 <= system.len() {
+        system[at + 8] = 1;
     }
 }
 
@@ -763,7 +759,8 @@ pub fn replace_lods_rdr2(template: &Resource, lods: &[&[NewMesh]]) -> Result<Res
     }
     set_root(&mut out.system, &lists, lods[0], &levels);
     let mut system = out.system;
-    set_page_counts(&mut system, template.graphics.len());
+    system.resize(one_page(system.len()), 0);
+    set_page_count(&mut system);
     Ok(Resource { version: template.version, system, graphics: template.graphics.clone() })
 }
 

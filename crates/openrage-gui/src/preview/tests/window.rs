@@ -90,7 +90,11 @@ fn a_texture_row_is_marked_as_a_texture_and_viewable() {
     let ui = main_window();
     let dict = std::sync::Arc::new(super::loading::dictionary(&["a".into()]));
     with_app(|a| {
-        a.listing = Some(listing("", Location::Textures { dict, read_only: true }, vec![item("a", ItemKind::Texture)]));
+        a.listing = Some(listing(
+            "",
+            Location::Textures { dict, read_only: true, loose: false },
+            vec![item("a", ItemKind::Texture)],
+        ));
         a.visible = vec![0];
     });
     mark_selected(&ui, 0, &item("a", ItemKind::Texture));

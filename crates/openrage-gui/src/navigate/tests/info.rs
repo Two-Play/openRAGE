@@ -99,15 +99,19 @@ fn the_textures_of_a_model_are_described_as_such() {
         },
         Err(e) => panic!("{e}"),
     };
-    let model =
-        listing("a.rpf/adder.ydr/textures", Location::Textures { dict: dict.clone(), read_only: false }, Vec::new());
+    let model = listing(
+        "a.rpf/adder.ydr/textures",
+        Location::Textures { dict: dict.clone(), read_only: false, loose: false },
+        Vec::new(),
+    );
     let (title, _, meta, _) = info(&model);
     assert_eq!(title, "adder.ydr — textures");
     let rows = rows_of(&meta);
     assert_eq!(rows[0], ("Type", "Textures inside a model"));
     assert_eq!(rows[1], ("Textures", "2"));
     assert!(rows[2].1.contains("The same size (or smaller) always fits"), "{}", rows[2].1);
-    let gta4 = listing("a.img/car.wdr/textures", Location::Textures { dict, read_only: false }, Vec::new());
+    let gta4 =
+        listing("a.img/car.wdr/textures", Location::Textures { dict, read_only: false, loose: false }, Vec::new());
     assert!(rows_of(&info(&gta4).2)[2].1.contains("cannot be removed"));
 }
 

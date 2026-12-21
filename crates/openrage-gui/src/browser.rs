@@ -107,6 +107,8 @@ pub enum Location {
         dict: Arc<rage_formats::ytd::TextureDictionary>,
         /// The textures of a particle dictionary (`.ypt`) or a loose file: shown and exported, not changed.
         read_only: bool,
+        /// The textures of a loose GTA V file (FiveM-style `stream` folder), which are never written.
+        loose: bool,
     },
     /// An opened audio container (`.awc`); items are its sounds (or its one
     /// multi-channel stream).
@@ -141,7 +143,7 @@ pub fn is_loose_gta5(path: &Path) -> bool {
 
 /// Whether `listing` shows the textures of a loose file, which cannot be changed.
 pub fn is_loose_textures(listing: &Listing) -> bool {
-    matches!(listing.location, Location::Textures { read_only: true, .. }) && !is_particles(&listing.vpath)
+    matches!(listing.location, Location::Textures { loose: true, .. })
 }
 
 /// GTA VI texture pools (`.ttpf`): they open as folders of [`POOL_PAGE`]
@@ -410,7 +412,7 @@ fn list_model_textures(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<
         ),
         (Node::PlainFile(file), origin) if is_loose_gta5(&file) => {
             let dict = openrage_app::textures::loose_dictionary(&file).map_err(|_| no_textures())?;
-            return Ok((texture_listing(vpath, dict, origin, true), None));
+            return Ok((loose_listing(vpath, dict, origin), None));
         }
         _ => return Err(RpfError::NotFound(vpath.clone())),
     };
@@ -526,7 +528,7 @@ fn list_plain_file(
     if is_texture_dict(&vpath) && is_loose_gta5(&file) {
         let dict = openrage_app::textures::loose_dictionary(&file)
             .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
-        return Ok((texture_listing(vpath, dict, origin, true), None));
+        return Ok((loose_listing(vpath, dict, origin), None));
     }
     // An RDR2 dictionary replaced in lml/replace: a loose RSC8 file.
     if !(is_texture_dict(&vpath) && rage_mods::overlay::is_rdr2(ctx.game_dir)) {
@@ -641,7 +643,16 @@ fn list_textures(vpath: String, rpf: Arc<Rpf7>, id: EntryId, origin: Origin) -> 
             detail: None,
         })
         .collect();
-    Ok(Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only }, items })
+    Ok(Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only, loose: false }, items })
+}
+
+/// The textures of a loose GTA V file: read-only, and named as such.
+fn loose_listing(vpath: String, dict: rage_formats::ytd::TextureDictionary, origin: Origin) -> Listing {
+    let mut listing = texture_listing(vpath, dict, origin, true);
+    if let Location::Textures { loose, .. } = &mut listing.location {
+        *loose = true;
+    }
+    listing
 }
 
 /// The textures of a GTA IV or RDR2 dictionary, or of a model.
@@ -665,7 +676,7 @@ fn texture_listing(
             detail: None,
         })
         .collect();
-    Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only }, items }
+    Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only, loose: false }, items }
 }
 
 /// The textures of a Red Dead Redemption 2 texture dictionary (particle

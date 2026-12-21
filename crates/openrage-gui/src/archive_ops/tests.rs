@@ -201,7 +201,17 @@ fn particle_textures_cannot_be_changed() {
         ui.get_status(),
         "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
     );
-    with_app(|a| a.listing.as_mut().unwrap().vpath = "stream/hat.ytd".into());
+    // Read-only, but neither particles nor a loose file: a GTA VI dictionary.
+    with_app(|a| a.listing.as_mut().unwrap().vpath = "x64/a.rpf/props.ytd".into());
+    edit_texture(&ui, TextureAction::Remove);
+    assert_eq!(ui.get_status(), "These textures can be viewed and extracted, not changed yet.");
+    with_app(|a| {
+        let listing = a.listing.as_mut().unwrap();
+        listing.vpath = "stream/hat.ytd".into();
+        if let Location::Textures { loose, .. } = &mut listing.location {
+            *loose = true;
+        }
+    });
     edit_texture(&ui, TextureAction::Remove);
     assert_eq!(ui.get_status(), "Textures of loose files can be viewed and extracted, not changed yet.");
 }

@@ -94,7 +94,7 @@ fn a_texture_row_previews_the_texture_at_its_index() {
     let dict = Arc::new(super::loading::dictionary(&["a".into(), "b".into()]));
     let l = listing(
         "",
-        Location::Textures { dict, read_only: false },
+        Location::Textures { dict, read_only: false, loose: false },
         vec![item("a", ItemKind::Texture), item("b", ItemKind::Texture)],
     );
     match preview_source(&l, &l.items[1], 1, &None, false) {
