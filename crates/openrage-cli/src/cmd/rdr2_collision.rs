@@ -6,23 +6,7 @@ use crate::*;
 use rage_formats::ybn_write::{self, CollisionMesh};
 
 use super::edit::ReplaceOptions;
-
-/// The collision file at `node` as a resource, and its file (`RSC8` header and pages).
-fn read_template(node: Node, vpath: &str) -> Result<(Vec<u8>, rage_resource::Resource)> {
-    match node {
-        Node::Rpf8File(rpf, i) => {
-            let entry = rpf.entries().and_then(|e| e.get(i)).with_context(|| format!("{vpath} not found"))?;
-            Ok((rpf.resource_file(entry)?, rpf.read_resource(entry)?))
-        }
-        Node::PlainFile(path) => {
-            let file = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            let res = rage_rpf::rpf8::parse_resource_file(&file)
-                .with_context(|| format!("{vpath} is not an RSC8 resource file"))?;
-            Ok((file, res))
-        }
-        _ => bail!("{vpath} is not a file inside an archive"),
-    }
-}
+use super::rdr2_model::read_template;
 
 /// Refuses what the Red Dead Redemption 2 collision writer cannot do.
 fn check_options(o: &ReplaceOptions) -> Result<()> {

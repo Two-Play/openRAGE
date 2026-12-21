@@ -1,6 +1,6 @@
 //! Previews that show a picture: a texture of an open dictionary, and texture dictionaries in archives.
 
-use super::{PreviewSource, texture_dict_preview, texture_image, texture_info};
+use super::{PreviewSource, preview_source, resolve_job_source, texture_dict_preview, texture_image, texture_info};
 use crate::*;
 
 type Shown = (Meta, String, Option<Rgba>);
@@ -108,6 +108,11 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
                 .map_err(|e| e.to_string())
                 .and_then(|r| rage_formats::ytd::parse(&r).map_err(|e| e.to_string())),
         )),
+        PreviewSource::DiskFile(path)
+            if browser::is_texture_dict(&path.to_string_lossy()) && browser::is_loose_gta5(&path) =>
+        {
+            Ok(dict_or_error(openrage_app::textures::loose_dictionary(&path).map_err(|e| format!("{e:#}"))))
+        }
         other => Err(other),
     }
 }
@@ -150,6 +155,40 @@ fn picture_shown(name: &str, data: Result<Vec<u8>, String>) -> Shown {
             (meta, String::new(), Some((p.width, p.height, p.rgba)))
         }
         Err(e) => (vec![kv("Error", e)], String::new(), None),
+    }
+}
+
+/// Where the single texture a picture shows comes from, to read it again as the game has it: one of an opened
+/// dictionary, or a loose `.dds`. The overview of a whole dictionary is a picture of several textures, not one.
+#[derive(Clone)]
+pub(crate) struct TextureFile {
+    source: PreviewSource,
+    keys: Option<Arc<GtaVKeys>>,
+}
+
+impl TextureFile {
+    /// The texture of the selected item, if it is one.
+    pub(crate) fn selected(a: &App) -> Option<Self> {
+        let listing = a.listing.as_ref()?;
+        let idx = a.selected?;
+        let item = listing.items.get(idx)?;
+        if item.kind != ItemKind::Texture && !is_dds(&item.name) {
+            return None;
+        }
+        let source = preview_source(listing, item, idx, &a.game_dir, a.overlay)?;
+        Some(Self { source, keys: a.keys.clone() })
+    }
+
+    /// The texture as a DDS file: its own format and all mipmaps; a loose `.dds` as it is.
+    pub(crate) fn dds(self) -> Result<Vec<u8>, String> {
+        if let PreviewSource::Texture(dict, idx) = &self.source {
+            let texture = dict.textures.get(*idx).ok_or("the texture is no longer there")?;
+            return Ok(rage_formats::dds::to_dds(texture));
+        }
+        match named_bytes(resolve_job_source(self.source, &self.keys).source, is_dds) {
+            Ok((_, data)) => data,
+            Err(_) => Err("the file cannot be read".to_owned()),
+        }
     }
 }
 

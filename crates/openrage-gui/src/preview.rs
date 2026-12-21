@@ -1,6 +1,7 @@
 //! Text / hex rendering of file contents for the preview pane.
 
 use crate::*;
+use openrage_app::gta4::TextForm;
 use std::fmt::Write;
 
 mod entry;
@@ -63,6 +64,7 @@ pub fn hex_dump(data: &[u8]) -> String {
 }
 
 /// What the preview worker needs to load an item off the UI thread.
+#[derive(Clone)]
 pub(crate) enum PreviewSource {
     DiskFile(PathBuf),
     DiskArchive(PathBuf),
@@ -165,11 +167,7 @@ pub(crate) fn preview_source(
         (Location::Changes { .. }, _) => virtual_source(game_dir, item.vpath.clone().unwrap_or_default(), None, true),
         (Location::Search { query, .. }, _) => {
             let vpath = item.vpath.clone().unwrap_or_default();
-            let text = rage_index::Query::parse(query).text;
-            let query = (item.info == legend::HIT_TEXT).then(|| match rage_index::parse_hash(&text) {
-                Some(h) => format!("0x{h:08X}"),
-                None => text,
-            });
+            let query = (item.info == legend::HIT_TEXT).then(|| text_hit_query(query));
             virtual_source(game_dir, vpath, query, overlay)
         }
         (Location::Textures { dict, .. }, _) => Some(PreviewSource::Texture(Arc::clone(dict), idx)),
@@ -191,7 +189,7 @@ fn modded_dir(listing: &Listing, item: &Item, dir: &Path, game_dir: &Option<Path
 fn disk_source(dir: &Path, item: &Item) -> Option<PreviewSource> {
     match item.kind {
         ItemKind::Archive => Some(PreviewSource::DiskArchive(dir.join(&item.name))),
-        ItemKind::File => Some(PreviewSource::DiskFile(dir.join(&item.name))),
+        ItemKind::File | ItemKind::Resource => Some(PreviewSource::DiskFile(dir.join(&item.name))),
         _ => None,
     }
 }
@@ -242,9 +240,46 @@ fn selection_info(item: &Item) -> Meta {
     info
 }
 
+/// A file that was double-clicked while its preview loads: it opens (or plays) with what the preview loaded.
+pub(crate) struct PreviewOpening {
+    /// The game it is in.
+    game_dir: Option<PathBuf>,
+    vpath: String,
+    model: bool,
+    /// Keeps its row saying that it is opening.
+    _loading: loading::Loading,
+}
+
+/// The selected file opens as soon as its preview has loaded.
+pub(crate) fn opens_when_loaded(ui: &AppWindow) {
+    let selected = with_app(|a| {
+        let l = a.listing.as_ref()?;
+        let item = l.items.get(a.selected?)?;
+        Some((item.vpath.clone().unwrap_or_else(|| browser::join(&l.vpath, &item.name)), is_model_item(item)))
+    });
+    let Some((vpath, model)) = selected.filter(|_| ui.get_preview_loading()) else { return };
+    let opening = PreviewOpening {
+        game_dir: with_app(|a| a.game_dir.clone()),
+        _loading: loading::file(ui, &vpath),
+        vpath,
+        model,
+    };
+    with_app(|a| a.preview_opening = Some(opening));
+}
+
+/// The preview has loaded (or could not be).
+pub(crate) fn preview_loaded(ui: &AppWindow) {
+    ui.set_preview_loading(false);
+    with_app(|a| a.preview_opening = None);
+}
+
 /// Clears what was showing: it belongs to the row (or folder) before.
 pub(crate) fn reset_preview(ui: &AppWindow) {
-    ui.set_preview_loading(false);
+    // A model that was to open does so on its own now that its preview goes away.
+    if let Some(o) = with_app(|a| a.preview_opening.take().filter(|o| o.model && o.game_dir == a.game_dir)) {
+        open_model(ui, o.vpath.clone(), None);
+    }
+    preview_loaded(ui);
     ui.set_preview_text(SharedString::new());
     ui.set_has_image(false);
     ui.set_model_mode(false);
@@ -355,7 +390,7 @@ impl Delivery {
 fn start_preview_load(ui: &AppWindow, row: usize, sel: Selected, info: Meta) {
     let nameless = may_be_video(row);
     let Some((job, _)) = preview_job(ui, sel, info, nameless) else {
-        ui.set_preview_loading(false);
+        preview_loaded(ui);
         return;
     };
     ui.set_preview_loading(true);
@@ -412,7 +447,7 @@ fn start_hit_preview(ui: &AppWindow, sel: Selected, info: Meta) {
     let search = sel.search;
     let item = sel.item.clone();
     let Some((job, _)) = preview_job(ui, sel, info, false) else {
-        ui.set_preview_loading(false);
+        preview_loaded(ui);
         return;
     };
     ui.set_preview_loading(true);
@@ -446,12 +481,10 @@ fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
         let row = a.visible.iter().position(|&v| v == idx)?;
         a.listing.as_mut()?.items.get_mut(idx)?.kind = item.kind;
         let listing = a.listing.as_ref()?;
-        let listed = &listing.items[idx];
-        let (as_textures, as_xml) = marks::offers(listing, listed);
         let marked = a.marks.items(listing).contains(&idx);
-        let as_models = marks::offers_models(listing, listed);
-        let on_disk = trash_ui::on_disk(listing);
-        Some((row, FileRow { marked, as_textures, as_xml, as_models, on_disk, ..file_row(listed) }))
+        let listed = &listing.items[idx];
+        let opening = loading::Opening::now().has_item(listing, listed);
+        Some((row, FileRow { marked, opening, ..navigate::listed_row(listing, listed) }))
     });
     if let Some((row, data)) = row {
         slint::Model::set_row_data(&ui.get_files(), row, data);
@@ -495,6 +528,37 @@ fn matching_line(source: &PreviewSource, query: &str) -> Option<String> {
     rage_index::snippet(&rage_index::node_text(&hit::source_node(source)?)?, query)
 }
 
+/// What a search looks for in the text of a file: the query without its operators, a hash in the form metadata
+/// names it by.
+pub(crate) fn text_hit_query(query: &str) -> String {
+    let text = rage_index::Query::parse(query).text;
+    match rage_index::parse_hash(&text) {
+        Some(h) => format!("0x{h:08X}"),
+        None => text,
+    }
+}
+
+/// Where a text hit has what was searched for, in the file its preview shows: `line 12 · 3 matches`, the line
+/// being the one the preview names. `None` for a file that cannot be read or does not have the text as typed.
+pub(crate) fn hit_match_note(
+    game_dir: &Path,
+    vpath: &str,
+    query: &str,
+    keys: Option<Arc<GtaVKeys>>,
+    overlay: bool,
+) -> Option<String> {
+    let source = hit::resolve(game_dir, vpath, keys, overlay)?.source?;
+    let text = rage_index::node_text(&hit::source_node(&source)?)?;
+    Some(match_note(&text, rage_index::locate(&text, query)?))
+}
+
+/// The line and the number of matches; a text of one line (GTA VI metadata is indexed as its words) only has
+/// its matches counted.
+fn match_note(text: &str, found: rage_index::TextMatch) -> String {
+    let matches = if found.count == 1 { "1 match".to_owned() } else { format!("{} matches", found.count) };
+    if text.trim_end().contains('\n') { format!("line {} · {matches}", found.line) } else { matches }
+}
+
 /// Loads a job's preview in the worker and shows it, unless a newer selection superseded it.
 fn finish_job(job: PreviewJob, matching: Option<String>, adopt: Option<Adopt>) {
     let PreviewJob { delivery, plugin, nameless, game, source, keys, vpath, info } = job;
@@ -513,7 +577,7 @@ fn finish_job(job: PreviewJob, matching: Option<String>, adopt: Option<Adopt>) {
         let preview = model_preview(model);
         delivery.post(move |ui| {
             adopt_hit(ui, adopt.as_ref());
-            ui.set_preview_loading(false);
+            preview_loaded(ui);
             show_model_preview(ui, preview, info.iter().cloned().chain(extra).collect());
         });
         return;
@@ -555,7 +619,7 @@ fn show_loaded_preview(
         }
         None => ui.set_has_image(false),
     }
-    ui.set_preview_loading(false);
+    preview_loaded(ui);
 }
 
 /// Whether the row is a file whose name does not tell what it is. RDR2's
@@ -984,6 +1048,10 @@ pub(crate) fn gta4_archive_info(a: &rage_rpf::Gta4Archive) -> Meta {
 /// Details of a file in a GTA IV archive; plain text files are shown as text.
 pub(crate) fn gta4_preview(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let e = a.entry(i);
+    let form = TextForm::of(&e.name).filter(|f| f.in_window() && *f != TextForm::Placements);
+    if let (Some(form), false) = (form, matches!(e.kind, rage_rpf::Gta4EntryKind::Dir { .. })) {
+        return entry::gta4_text_form(a, i, form);
+    }
     match e.kind {
         rage_rpf::Gta4EntryKind::Resource { resource_type, .. } => entry::gta4_resource(a, i, resource_type),
         rage_rpf::Gta4EntryKind::File { .. } if e.name.to_ascii_lowercase().ends_with(".wpl") => entry::gta4_wpl(a, i),

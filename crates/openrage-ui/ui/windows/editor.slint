@@ -4,6 +4,7 @@
 import { ComboBox, Palette, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AccentButton, Button, CopyText, Dialog, EditModeStrip, FormatIcon, UnlockDialog, WindowFooter } from "../widgets.slint";
+import { TourOverlay } from "../components/tour.slint";
 
 // Text editor window: read-only until edit mode is unlocked in the main window;
 // saving writes into the mods folder like every other change.
@@ -20,7 +21,6 @@ export component EditorWindow inherits Window {
     min-height: 320px;
     background: Theme.background;
     default-font-size: Theme.font-body;
-    default-font-family: root.mono-font;
 
     in-out property <int> theme-mode;
     in property <string> heading;
@@ -36,6 +36,10 @@ export component EditorWindow inherits Window {
     in property <string> status;
     in-out property <bool> confirm-close;
     in-out property <bool> wrap: false;
+    // The lines of the text as the text field shows them (an empty text has one), counted by the Rust side.
+    in property <int> line-count: 1;
+    // How far inside the text field its text starts: the padding of the widget style (2px in the cupertino style).
+    in property <length> text-inset: 12px;
     in property <bool> has-tabs;
     in-out property <bool> tabs-shown;
     // Other ways to show the same file (e.g. a plugin's and OpenRAGE's own); empty for one.
@@ -51,6 +55,14 @@ export component EditorWindow inherits Window {
     callback reload();
     callback toggle-tabs();
     callback copy-path();
+    // The text was typed into; its lines are counted again.
+    callback text-edited(string);
+    // The guided tour of the editor (`editor` while it runs, "" otherwise) and its step; it was read to its end
+    // or skipped; no tour is to start on its own any more.
+    in-out property <string> tour;
+    in-out property <int> tour-index;
+    callback tour-done(string);
+    callback tour-all-off();
 
     changed theme-mode => { root.apply-theme(); }
 
@@ -58,7 +70,29 @@ export component EditorWindow inherits Window {
         Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
     }
 
+    // Shows the tour of the editor from its first step.
+    public function start-tour() {
+        root.unlock-visible = false;
+        root.tour-index = 0;
+        root.tour = "editor";
+    }
+
+    // The margin around the read-only banner, none around the edit-mode strip (for the tour).
+    property <length> lock-inset: !root.editable || root.locked-reason != "" ? Theme.space-xl : 0px;
     property <bool> can-save: root.editable && root.locked-reason == "" && root.modified && !root.saving;
+    // Line numbers beside the text. Not while lines are wrapped: a wrapped line takes several rows, and the
+    // text field does not tell where each one starts.
+    property <bool> numbered: !root.wrap;
+    // A text taller than the field tells the height of its lines exactly; measured on a hundred lines it is
+    // off by a hair, which adds up to several pixels thousands of lines down.
+    property <length> line-height: editor.content-height > editor.visible-height
+        ? editor.content-height / root.line-count : line-probe.preferred-height / 100;
+    // Room for the highest number, at least two digits.
+    property <length> gutter-width: !root.numbered ? 0px
+        : max(2 * line-probe.preferred-width, count-probe.preferred-width) + Theme.space-l + Theme.space-s;
+    // Only the numbers of the lines in view are laid out.
+    property <int> first-line: max(0, floor(-editor.content-y / root.line-height));
+    property <int> lines-in-view: max(0, min(ceil(editor.visible-height / root.line-height) + 1, root.line-count - root.first-line));
 
     scope := FocusScope {
         KeyBinding {
@@ -99,80 +133,107 @@ export component EditorWindow inherits Window {
                             overflow: elide;
                             color: Theme.text;
                         }
-                        Text {
-                            text: root.path;
-                            font-family: root.mono-font;
-                            font-size: Theme.font-small;
-                            overflow: elide;
-                            color: Theme.text-muted;
+                        // Right-click copies the path.
+                        ContextMenuArea {
+                            height: tour-path.preferred-height;
+                            Menu {
+                                MenuItem {
+                                    title: @tr("Copy path");
+                                    icon: @image-url("../icons/menu/copy.svg");
+                                    activated => { root.copy-path(); }
+                                }
+                            }
+                            tour-path := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: root.path;
+                                font-family: root.mono-font;
+                                font-size: Theme.font-small;
+                                overflow: elide;
+                                color: Theme.text-muted;
+                            }
                         }
                     }
-                    if root.views.length > 1: ComboBox {
-                        width: 220px;
-                        model: root.views;
-                        current-index <=> root.view;
-                        selected => { root.pick-view(root.view); }
+                    // How the text is shown (pointed at by the tour).
+                    tour-view := HorizontalLayout {
+                        horizontal-stretch: 0;
+                        spacing: Theme.space-m;
+                        if root.views.length > 1: ComboBox {
+                            width: 220px;
+                            model: root.views;
+                            current-index <=> root.view;
+                            selected => { root.pick-view(root.view); }
+                        }
+                        if root.has-tabs: Button {
+                            text: root.tabs-shown ? @tr("Hide tabs") : @tr("Show tabs");
+                            clicked => { root.toggle-tabs(); }
+                        }
+                        // Lit while lines are wrapped (a label that named the action read like the state).
+                        Button {
+                            text: @tr("Wrap lines");
+                            checkable: true;
+                            checked <=> root.wrap;
+                        }
                     }
-                    if root.has-tabs: Button {
-                        text: root.tabs-shown ? @tr("Hide tabs") : @tr("Show tabs");
-                        clicked => { root.toggle-tabs(); }
-                    }
-                    Button {
-                        text: root.wrap ? @tr("No wrap") : @tr("Wrap lines");
-                        clicked => { root.wrap = !root.wrap; }
-                    }
-                    Button {
-                        text: @tr("Reload");
-                        enabled: !root.saving;
-                        clicked => { root.reload(); }
-                    }
-                    AccentButton {
-                        text: @tr("Save (Ctrl+S)");
-                        icon: @image-url("../icons/import.svg");
-                        enabled: root.can-save;
-                        clicked => { root.save(); }
+                    tour-save := HorizontalLayout {
+                        horizontal-stretch: 0;
+                        spacing: Theme.space-m;
+                        Button {
+                            text: @tr("Reload");
+                            enabled: !root.saving;
+                            clicked => { root.reload(); }
+                        }
+                        AccentButton {
+                            text: @tr("Save (Ctrl+S)");
+                            icon: @image-url("../icons/import.svg");
+                            enabled: root.can-save;
+                            clicked => { root.save(); }
+                        }
                     }
                 }
             }
-            if root.editable && root.locked-reason == "": EditModeStrip {
-                folder: root.overlay-folder;
-                in-game: root.write-in-game;
-                lock => { root.set-edit-mode(false); }
-            }
-            // Protection banner
-            if !root.editable || root.locked-reason != "": VerticalLayout {
-                padding-left: Theme.space-xl;
-                padding-right: Theme.space-xl;
-                padding-bottom: Theme.space-m;
-                Rectangle {
-                border-radius: Theme.radius-m;
-                background: Theme.accent-subtle;
-                HorizontalLayout {
-                    padding: Theme.space-s;
-                    padding-left: Theme.space-l;
-                    spacing: Theme.space-s;
-                    Image {
-                        y: (parent.height - self.height) / 2;
-                        width: 16px;
-                        height: 16px;
-                        source: @image-url("../icons/lock.svg");
-                        colorize: Theme.text-muted;
-                    }
-                    Text {
-                        horizontal-stretch: 1;
-                        vertical-alignment: center;
-                        wrap: word-wrap;
-                        color: Theme.text;
-                        text: root.locked-reason != "" ? root.locked-reason
-                            : @tr("Read-only. Unlock editing to change this file; saving writes it into the {} folder and can be undone.", root.overlay-folder);
-                    }
-                    if root.locked-reason == "": Button {
-                        text: @tr("Unlock editing…");
-                        icon: @image-url("../icons/unlock.svg");
-                        colorize-icon: true;
-                        clicked => { root.unlock-visible = true; }
-                    }
+            // Read-only or edit mode (pointed at by the tour).
+            tour-lock := VerticalLayout {
+                if root.editable && root.locked-reason == "": EditModeStrip {
+                    folder: root.overlay-folder;
+                    in-game: root.write-in-game;
+                    lock => { root.set-edit-mode(false); }
                 }
+                // Protection banner
+                if !root.editable || root.locked-reason != "": VerticalLayout {
+                    padding-left: Theme.space-xl;
+                    padding-right: Theme.space-xl;
+                    padding-bottom: Theme.space-m;
+                    Rectangle {
+                    border-radius: Theme.radius-m;
+                    background: Theme.accent-subtle;
+                    HorizontalLayout {
+                        padding: Theme.space-s;
+                        padding-left: Theme.space-l;
+                        spacing: Theme.space-s;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: @image-url("../icons/lock.svg");
+                            colorize: Theme.text-muted;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            color: Theme.text;
+                            text: root.locked-reason != "" ? root.locked-reason
+                                : @tr("Read-only. Unlock editing to change this file; saving writes it into the {} folder and can be undone.", root.overlay-folder);
+                        }
+                        if root.locked-reason == "": Button {
+                            text: @tr("Unlock editing…");
+                            icon: @image-url("../icons/unlock.svg");
+                            colorize-icon: true;
+                            clicked => { root.unlock-visible = true; }
+                        }
+                    }
+                    }
                 }
             }
             VerticalLayout {
@@ -185,14 +246,57 @@ export component EditorWindow inherits Window {
                 border-width: 1px;
                 border-color: Theme.card-outline;
                 clip: true;
+                // A hundred lines and the highest number in the text's font, for the measures of the line numbers
+                // (the height of a single line comes out rounded). In a box without a size, so that they ask for
+                // no room in the window.
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: 0;
+                    height: 0;
+                    visible: false;
+                    line-probe := Text {
+                        text: "0\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n";
+                        font-family: root.mono-font;
+                        font-size: editor.font-size;
+                    }
+                    count-probe := Text {
+                        text: root.line-count;
+                        font-family: root.mono-font;
+                        font-size: editor.font-size;
+                    }
+                }
+                if root.numbered: Rectangle {
+                    x: 0;
+                    width: root.gutter-width;
+                    background: Theme.surface;
+                    clip: true;
+                    for i in root.lines-in-view: line-number := Text {
+                        x: 0;
+                        y: root.text-inset + editor.content-y + (root.first-line + i) * root.line-height;
+                        width: parent.width - Theme.space-s;
+                        height: root.line-height;
+                        text: root.first-line + i + 1;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        font-family: root.mono-font;
+                        font-size: editor.font-size;
+                        color: Theme.text-muted;
+                    }
+                }
                 editor := TextEdit {
-                    width: 100%;
+                    x: root.gutter-width;
+                    width: parent.width - root.gutter-width;
                     height: 100%;
                     text <=> root.text;
+                    font-family: root.mono-font;
                     read-only: !root.editable || root.locked-reason != "" || root.saving;
                     font-size: 13px * Theme.text-scale;
                     wrap: root.wrap ? TextWrap.word-wrap : TextWrap.no-wrap;
-                    edited => { root.modified = true; }
+                    edited(text) => {
+                        root.modified = true;
+                        root.text-edited(text);
+                    }
                 }
                 // On top of the TextEdit, replacing its own menu (cut, copy, paste,
                 // select all) with one that also has the editor's actions.
@@ -237,7 +341,7 @@ export component EditorWindow inherits Window {
                         }
                         MenuSeparator { }
                         MenuItem {
-                            title: root.wrap ? @tr("No wrap") : @tr("Wrap lines");
+                            title: root.wrap ? @tr("Stop wrapping lines") : @tr("Wrap lines");
                             activated => { root.wrap = !root.wrap; }
                         }
                         if root.has-tabs: MenuItem {
@@ -249,6 +353,10 @@ export component EditorWindow inherits Window {
                             title: @tr("Copy path");
                             icon: @image-url("../icons/menu/copy.svg");
                             activated => { root.copy-path(); }
+                        }
+                        MenuItem {
+                            title: @tr("Tour of this view");
+                            activated => { root.start-tour(); }
                         }
                     }
                 }
@@ -268,7 +376,92 @@ export component EditorWindow inherits Window {
                             color: Theme.text-muted;
                         }
                     }
+                    line-total := Text {
+                        horizontal-stretch: 0;
+                        text: @tr("Lines: {}", root.line-count);
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
+                    }
             }
+        }
+    }
+
+    // The guided tour of the editor (right-click menu; once on its own for the first file opened). Below the
+    // dialogs, so that closing the window still asks about unsaved changes on top.
+    if root.tour == "editor": TourOverlay {
+        index <=> root.tour-index;
+        steps: [
+            {
+                icon: @image-url("../icons/lock.svg"),
+                title: @tr("Read-only until you unlock"),
+                body: @tr("Files open read-only, so nothing changes by accident."),
+                points: [
+                    { label: @tr("Unlock editing…"), text: @tr("edit mode here and in the main window") },
+                    { label: @tr("Saving"), text: root.write-in-game
+                        ? @tr("writes into the game's files, keeping the originals")
+                        : @tr("writes into the {} folder; the game's files stay as they are", root.overlay-folder) },
+                    { label: @tr("History"), text: @tr("undoes any change") },
+                    { label: @tr("Lock editing"), text: @tr("ends edit mode") },
+                ],
+                // The read-only banner sits inside a margin; the edit-mode strip spans the window.
+                x: tour-lock.absolute-position.x + root.lock-inset, y: tour-lock.absolute-position.y,
+                width: tour-lock.width - 2 * root.lock-inset,
+                height: tour-lock.height - (root.lock-inset > 0 ? Theme.space-m : 0px),
+            },
+            {
+                icon: @image-url("../icons/import.svg"),
+                title: @tr("Save, reload or discard"),
+                body: @tr("A • in the title means there are unsaved changes."),
+                points: [
+                    { keys: [@tr("Ctrl"), "S"], text: @tr("saves your changes") },
+                    { label: @tr("Reload"), text: @tr("reads the file again and drops them") },
+                    { label: @tr("Closing"), text: @tr("asks whether to save or discard them") },
+                ],
+                x: tour-save.absolute-position.x, y: tour-save.absolute-position.y, width: tour-save.width, height: tour-save.height,
+            },
+            {
+                icon: @image-url("../icons/text.svg"),
+                title: @tr("Wrap lines and show tabs"),
+                body: @tr("How the text is laid out; the file stays the same."),
+                points: [
+                    { label: @tr("Wrap lines"), text: @tr("long lines break at the window's edge; click again to undo") },
+                    { label: @tr("Show tabs"), text: @tr("marks each tab with an arrow (files with tabs)") },
+                    { label: @tr("Views"), text: @tr("a list here when a file can be shown in more ways") },
+                ],
+                x: tour-view.absolute-position.x, y: tour-view.absolute-position.y, width: tour-view.width, height: tour-view.height,
+            },
+            {
+                icon: @image-url("../icons/copy.svg"),
+                title: @tr("Copy the path"),
+                body: @tr("This is where the file lies in the game."),
+                points: [
+                    { label: @tr("Right-click"), text: @tr("the path or the text, then Copy path") },
+                    { label: @tr("Same menu"), text: @tr("Save, Reload and Wrap lines") },
+                ],
+                x: tour-path.absolute-position.x, y: tour-path.absolute-position.y,
+                width: min(tour-path.width, tour-path.preferred-width), height: tour-path.height,
+            },
+            {
+                icon: @image-url("../icons/help.svg"),
+                title: @tr("This tour again"),
+                body: @tr("You can always come back to this tour."),
+                points: [
+                    { label: @tr("Right-click"), text: @tr("in the text, then Tour of this view") },
+                    { label: @tr("Settings"), text: @tr("Behaviour → Tours lists every tour") },
+                ],
+                x: 0, y: 0, width: 0, height: 0,
+            },
+        ];
+        done => {
+            root.tour = "";
+            root.tour-done("editor");
+            editor.focus();
+        }
+        all-off => {
+            root.tour = "";
+            root.tour-all-off();
+            editor.focus();
         }
     }
 

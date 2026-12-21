@@ -295,7 +295,58 @@ fn textures_remove_drops_a_texture_from_the_mods_copy() {
 fn textures_set_needs_name_equals_file() {
     let s = Sandbox::with_game();
     let out = s.run(&["textures", "common.rpf/textures/test.ytd", "--set", "alpha"]).failure();
-    assert_eq!(out.stderr, "error: --set expects name=file.dds\n");
+    assert_eq!(out.stderr, "error: --set expects name=file\n");
+}
+
+fn write_picture(path: &std::path::Path, w: u32, h: u32) {
+    let rgba: Vec<u8> = (0..w * h).flat_map(|i| [(i % w * 255 / w) as u8, (i / w * 255 / h) as u8, 80, 255]).collect();
+    std::fs::write(path, rage_formats::png(w, h, &rgba).unwrap()).unwrap();
+}
+
+#[test]
+fn textures_set_takes_a_picture_and_save_leaves_the_game_alone() {
+    let s = Sandbox::with_game();
+    let picture = s.path("pic.png");
+    write_picture(&picture, 20, 12);
+    let saved = s.path("saved.ytd");
+    let arg = format!("alpha={}", path_str(&picture));
+    let out = s
+        .run(&[
+            "textures",
+            "common.rpf/textures/test.ytd",
+            "--set",
+            &arg,
+            "--format",
+            "bc7",
+            "--size",
+            "16x16",
+            "--mips",
+            "2",
+            "--save",
+            &path_str(&saved),
+        ])
+        .success();
+    assert!(out.lines()[0].starts_with("alpha: 16×16 BC7 with 2 mip levels ("), "{}", out.stdout);
+    assert!(out.lines()[1].ends_with("replaced/added (0 new), 0 removed — dictionary rebuilt"), "{}", out.stdout);
+    assert!(out.lines()[2].starts_with("Saved "), "{}", out.stdout);
+    assert!(out.lines()[2].ends_with("the game was not changed."), "{}", out.stdout);
+    assert_eq!(&std::fs::read(&saved).unwrap()[..4], b"RSC7");
+    assert_eq!(s.run(&["history"]).success().lines()[0], "No mods folder.");
+}
+
+#[test]
+fn textures_set_refuses_unknown_formats_and_sizes() {
+    let s = Sandbox::with_game();
+    let picture = s.path("pic.png");
+    write_picture(&picture, 8, 8);
+    let arg = format!("alpha={}", path_str(&picture));
+    let run = |extra: &[&str]| {
+        let mut args = vec!["textures", "common.rpf/textures/test.ytd", "--set", arg.as_str()];
+        args.extend(extra);
+        s.run(&args).failure().stderr
+    };
+    assert!(run(&["--format", "jpeg2000"]).contains("--format jpeg2000: use auto, bc1"));
+    assert!(run(&["--size", "big"]).contains("--size big: write it as 256x128 or same"));
 }
 
 #[test]
@@ -318,4 +369,20 @@ fn repack_of_something_that_is_no_archive_fails() {
     let s = Sandbox::with_game();
     let out = s.run(&["repack", "common.rpf/data", "-o", &path_str(&s.path("x.rpf"))]).failure();
     assert_eq!(out.stderr, "error: common.rpf/data is not an archive\n");
+}
+
+#[test]
+fn an_edited_text_goes_back_into_its_table() {
+    let s = sandbox_with_files();
+    let (table, file) = ("common.rpf/text/american.gxt2", s.path("american.txt"));
+    s.run(&["text", table, "-o", &path_str(&file)]).success();
+    assert_eq!(s.run(&["text", table, "--import", &path_str(&file)]).success().lines(), ["No changes."]);
+
+    let text = std::fs::read_to_string(&file).unwrap().replace("Hello there", "Good morning");
+    std::fs::write(&file, text).unwrap();
+    s.run(&["text", table, "--import", &path_str(&file)]).success();
+    let back = s.run(&["text", "mods/common.rpf/text/american.gxt2"]).success();
+    assert!(back.stdout.contains("Good morning") && back.stdout.contains("Goodbye now"), "{}", back.stdout);
+    let out = s.run(&["text", "common.rpf/data/hello.txt", "--import", &path_str(&file)]);
+    assert!(out.stderr.contains("--import works for text tables"), "{}", out.stderr);
 }

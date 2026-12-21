@@ -1,0 +1,241 @@
+use super::*;
+use crate::drawable::parse_ydr_rdr2;
+
+fn put64(d: &mut [u8], at: usize, v: u64) {
+    d[at..at + 8].copy_from_slice(&v.to_le_bytes());
+}
+
+/// A drawable of RDR2's layout with one geometry of three vertices (a
+/// triangle), one shader index (`shader`), and streams for position, normal,
+/// tangent, colour and one set of texture coordinates.
+fn template(shader: u16) -> Resource {
+    let mut s = vec![0u8; 0x800];
+    let base = SYS;
+    let a = |off: usize| base + off as u64;
+    put64(&mut s, 0x50, a(0x100)); // model list
+    put64(&mut s, 0x100, a(0x110)); // models
+    put_u16(&mut s, 0x108, 1);
+    put_u16(&mut s, 0x10A, 1);
+    put64(&mut s, 0x110, a(0x120)); // model
+    put64(&mut s, 0x128, a(0x180)); // geometry pointers
+    put_u16(&mut s, 0x130, 1);
+    put_u16(&mut s, 0x132, 1);
+    put64(&mut s, 0x138, a(0x1C0)); // boxes
+    put64(&mut s, 0x140, a(0x200)); // shader indices
+    put_u16(&mut s, 0x200, shader);
+    put64(&mut s, 0x180, a(0x220)); // geometry
+    put64(&mut s, 0x228, a(0x260)); // vertex buffer
+    put64(&mut s, 0x230, a(0x2A0)); // index buffer
+    // Vertex buffer: 3 vertices, stride 12 + 4 + 4 + 4 + 8 = 32.
+    put_u32(&mut s[0x260..], 0x08, 3);
+    put_u32(&mut s[0x260..], 0x0C, 32);
+    put64(&mut s, 0x260 + 0x18, a(0x500));
+    put64(&mut s, 0x260 + 0x30, a(0x2E0));
+    put64(&mut s, 0x260 + 0x38, a(0x300));
+    // Declaration.
+    let slots = [
+        (0usize, 12u8, FORMAT_FLOAT3),
+        (4, 4, FORMAT_R10G10B10A2),
+        (8, 4, FORMAT_R10G10B10A2),
+        (24, 4, FORMAT_RGBA8),
+        (28, 8, FORMAT_FLOAT2),
+    ];
+    let mut offset = 0u32;
+    for (slot, size, format) in slots {
+        put_u32(&mut s[0x300..], slot * 4, offset);
+        s[0x300 + SIZES_AT + slot] = size;
+        s[0x300 + FORMATS_AT + slot] = format;
+        offset += u32::from(size) * 3;
+    }
+    // Index buffer: 3 indices.
+    put_u32(&mut s[0x2A0..], 0x08, 3);
+    put_u32(&mut s[0x2A0..], 0x0C, 2);
+    put64(&mut s, 0x2A0 + 0x18, a(0x600));
+    put64(&mut s, 0x2A0 + 0x30, a(0x2E0));
+    s[0x500..0x500 + 36].copy_from_slice(&[0u8; 36]);
+    for (i, v) in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].iter().enumerate() {
+        put_f32(&mut s[0x500..], i * 4, *v);
+    }
+    for i in 0..3 {
+        // Normals up, tangents along x, white colour, a first vertex of 0,0.
+        s[0x500 + 36 + i * 4..0x500 + 40 + i * 4].copy_from_slice(&pack_1010102([0.0, 0.0, 1.0], 0));
+        s[0x500 + 48 + i * 4..0x500 + 52 + i * 4].copy_from_slice(&pack_1010102([1.0, 0.0, 0.0], 0));
+        s[0x500 + 60 + i * 4..0x500 + 64 + i * 4].copy_from_slice(&[255; 4]);
+    }
+    put_u16(&mut s[0x600..], 0, 0);
+    put_u16(&mut s[0x600..], 2, 1);
+    put_u16(&mut s[0x600..], 4, 2);
+    Resource { version: VERSION_YDR_RDR2, system: s, graphics: vec![0; 0x100] }
+}
+
+fn quad(shader: u16) -> NewMesh {
+    NewMesh {
+        shader,
+        positions: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 3.0, 0.0], [0.0, 3.0, 0.0]],
+        normals: vec![[0.0, 0.0, 1.0]; 4],
+        uvs: vec![[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
+        colors: vec![[1.0, 0.5, 0.0, 1.0]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_template_reads_as_a_drawable() {
+    let d = parse_ydr_rdr2(&template(0)).unwrap();
+    assert_eq!(d.meshes.len(), 1);
+    assert_eq!(d.meshes[0].positions.len(), 3);
+}
+
+#[test]
+fn a_written_mesh_reads_back() {
+    let out = replace_meshes_rdr2(&template(0), &[quad(0)]).unwrap();
+    let d = parse_ydr_rdr2(&out).unwrap();
+    assert_eq!(d.meshes.len(), 1);
+    let m = &d.meshes[0];
+    assert_eq!(m.positions, quad(0).positions);
+    assert_eq!(m.indices, vec![0, 1, 2, 0, 2, 3]);
+    assert_eq!(m.shader, 0);
+    for (got, want) in m.uvs.iter().zip(&quad(0).uvs) {
+        assert_eq!(got, want);
+    }
+    for n in &m.normals {
+        assert!((n[2] - 1.0).abs() < 0.01 && n[0].abs() < 0.01, "normal {n:?}");
+    }
+    for c in &m.colors {
+        assert!((c[0] - 1.0).abs() < 0.01 && (c[1] - 0.5).abs() < 0.01 && c[2] < 0.01, "colour {c:?}");
+    }
+    assert_eq!((d.bounds_min, d.bounds_max), ([0.0, 0.0, 0.0], [2.0, 3.0, 0.0]));
+}
+
+#[test]
+fn the_declaration_follows_the_vertex_count() {
+    let out = replace_meshes_rdr2(&template(0), &[quad(0)]).unwrap();
+    let list = out.u64(SYS + 0x50).unwrap();
+    let model = out.u64(out.u64(list).unwrap()).unwrap();
+    let geometry = out.u64(out.u64(model + 0x08).unwrap()).unwrap();
+    let vb = out.u64(geometry + 0x08).unwrap();
+    assert_eq!((out.u32(vb + 0x08).unwrap(), out.u32(vb + 0x0C).unwrap()), (4, 32));
+    let decl = out.u64(vb + 0x38).unwrap();
+    // Streams one after another: position 12 × 4, then the normals, and so on.
+    let offsets: Vec<u32> = [0, 4, 8, 24, 28].iter().map(|s| out.u32(decl + s * 4).unwrap()).collect();
+    assert_eq!(offsets, vec![0, 48, 64, 80, 96]);
+    assert_eq!(out.u64(decl + SUMMARY_AT as u64).unwrap(), (4 * 4) << 8 | (32 / 4) << 4 | 1);
+}
+
+#[test]
+fn the_old_data_stays_and_the_root_points_at_the_new_model() {
+    let t = template(0);
+    let out = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
+    assert_eq!(&out.system[0x90..0x300], &t.system[0x90..0x300]);
+    assert_eq!(&out.system[0x500..0x700], &t.system[0x500..0x700]);
+    assert!(out.system.len() > t.system.len());
+    assert_eq!(out.system.len() % 16, 0);
+    assert_eq!(out.graphics, t.graphics);
+    assert!(out.u64(SYS + 0x50).unwrap() >= SYS + t.system.len() as u64);
+    assert_eq!(out.u64(SYS + 0x58).unwrap(), 0);
+}
+
+#[test]
+fn several_meshes_get_their_own_geometry_and_boxes() {
+    let mut second = quad(0);
+    second.positions.iter_mut().for_each(|p| p[0] += 10.0);
+    let out = replace_meshes_rdr2(&template(0), &[quad(0), second]).unwrap();
+    let d = parse_ydr_rdr2(&out).unwrap();
+    assert_eq!(d.meshes.len(), 2);
+    assert_eq!(d.meshes[1].positions[0], [10.0, 0.0, 0.0]);
+    let list = out.u64(SYS + 0x50).unwrap();
+    let model = out.u64(out.u64(list).unwrap()).unwrap();
+    assert_eq!(out.u16(model + 0x10).unwrap(), 2);
+    // One box around both, then one per geometry (max x of the first one is 2, of the all-box 12).
+    let boxes = model_boxes(&out, model);
+    assert_eq!(boxes[0].1[0], 12.0);
+    assert_eq!(boxes[1].1[0], 2.0);
+    assert_eq!(boxes[2].1[0], 12.0);
+}
+
+fn model_boxes(res: &Resource, model: u64) -> Vec<([f32; 3], [f32; 3])> {
+    let at = res.u64(model + 0x18).unwrap();
+    (0..3)
+        .map(|i| {
+            let f = |o: u64| f32::from_bits(res.u32(at + i * 32 + o).unwrap());
+            ([f(0), f(4), f(8)], [f(16), f(20), f(24)])
+        })
+        .collect()
+}
+
+#[test]
+fn a_shader_the_template_does_not_use_is_refused() {
+    let err = replace_meshes_rdr2(&template(0), &[quad(3)]).err().expect("refused").to_string();
+    assert!(err.contains("shader 3") && err.contains("[0]"), "{err}");
+}
+
+#[test]
+fn a_mesh_is_checked() {
+    let t = template(0);
+    let mut m = quad(0);
+    m.indices.push(7);
+    assert!(replace_meshes_rdr2(&t, &[m]).is_err());
+    let mut m = quad(0);
+    m.uvs.pop();
+    assert!(replace_meshes_rdr2(&t, &[m]).is_err());
+    assert!(replace_meshes_rdr2(&t, &[]).is_err());
+    let mut m = quad(0);
+    m.positions = vec![[0.0; 3]; 70_000];
+    m.normals.clear();
+    m.uvs.clear();
+    m.colors.clear();
+    assert!(replace_meshes_rdr2(&t, &[m]).is_err());
+}
+
+#[test]
+fn only_rdr2_drawables_are_templates() {
+    let mut t = template(0);
+    t.version = 159;
+    assert!(replace_meshes_rdr2(&t, &[quad(0)]).is_err());
+    assert_eq!(usable_shaders_rdr2(&template(2)).unwrap(), vec![2]);
+}
+
+#[test]
+fn tangents_carry_the_handedness_in_the_top_bits() {
+    let right = pack_tangent([1.0, 0.0, 0.0, 1.0]);
+    let left = pack_tangent([1.0, 0.0, 0.0, -1.0]);
+    assert_eq!(u32::from_le_bytes(right) >> 30, 0);
+    assert_eq!(u32::from_le_bytes(left) >> 30, 3);
+}
+
+#[test]
+fn page_counts_follow_the_segment_sizes() {
+    let counts: Vec<u8> = [0, 1, 0x10000, 0x10010, 0x20000, 0x20200, 0xA0000, 0xC81B0].map(page_count).to_vec();
+    assert_eq!(counts, [0, 1, 1, 2, 1, 2, 1, 2]);
+    // The barrel: its own segment, and what it becomes with 16 and 10,000 vertices.
+    assert_eq!([131_072, 133_072, 969_424].map(page_count), [1, 2, 2]);
+}
+
+#[test]
+fn a_template_with_several_bones_is_skinned() {
+    let mut t = template(0);
+    assert!(!is_skinned_rdr2(&t).unwrap());
+    t.system[0x300 + SIZES_AT + SLOT_BLEND_INDICES] = 4;
+    t.system[0x300 + FORMATS_AT + SLOT_BLEND_INDICES] = FORMAT_RGBA8_UINT;
+    put_u32(&mut t.system[0x300..], SLOT_BLEND_INDICES * 4, 0x180);
+    // Every vertex bound to the same bone: nothing to warn about.
+    assert!(!is_skinned_rdr2(&t).unwrap());
+    t.system[0x500 + 0x180 + 4] = 1;
+    assert!(is_skinned_rdr2(&t).unwrap());
+}
+
+#[test]
+fn the_pages_info_gets_the_new_page_counts() {
+    let mut t = template(0);
+    put64(&mut t.system, 0x08, SYS + 0x700);
+    t.system[0x708] = 1;
+    t.system[0x709] = 1;
+    t.graphics = vec![0; 0x20200];
+    let out = replace_meshes_rdr2(&t, &[quad(0)]).unwrap();
+    assert_eq!(out.system[0x708], page_count(out.system.len()));
+    assert_eq!(out.system[0x709], 2);
+    // Without a pages info nothing is written.
+    let none = replace_meshes_rdr2(&template(0), &[quad(0)]).unwrap();
+    assert_eq!(none.u64(SYS + 0x08).unwrap(), 0);
+}
