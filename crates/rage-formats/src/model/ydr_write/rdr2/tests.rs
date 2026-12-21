@@ -249,4 +249,79 @@ fn a_model_that_grows_past_64_kb_stays_one_page_and_needs_no_more_room_in_the_pa
     // Without a pages info nothing is written.
     let none = replace_meshes_rdr2(&template(0), &[quad(0)]).unwrap();
     assert_eq!(none.u64(SYS + 0x08).unwrap(), 0);
+    assert!(none.system.len() < 0x10000);
+}
+
+#[test]
+fn distances_grow_from_level_to_level() {
+    let levels = Levels { distances: [120.0, NO_LOD_DISTANCE, 0.0, 0.0], masks: [0; 4], count: 2 };
+    assert_eq!(levels.switch_distances(3), [120.0, 240.0, NO_LOD_DISTANCE, NO_LOD_DISTANCE]);
+    let far = Levels { distances: [9000.0, NO_LOD_DISTANCE, 0.0, 0.0], masks: [0; 4], count: 2 };
+    let [first, second, ..] = far.switch_distances(3);
+    assert!(first < second && second < NO_LOD_DISTANCE);
+}
+
+#[test]
+fn a_level_in_a_gap_of_the_template_is_rendered() {
+    let levels = Levels { distances: [NO_LOD_DISTANCE; 4], masks: [0xFF01, 0, 0xFF02, 0], count: 3 };
+    assert_eq!([0, 1, 2, 3].map(|k| levels.mask(k)), [0xFF01, 0xFF01, 0xFF02, 0xFF01]);
+}
+
+#[test]
+fn the_model_says_how_many_geometries_it_has() {
+    let t = template(0);
+    for meshes in [vec![quad(0)], vec![quad(0), quad(0), quad(0)]] {
+        let out = replace_meshes_rdr2(&t, &meshes).unwrap();
+        let model = out.u64(out.u64(out.u64(SYS + 0x50).unwrap()).unwrap()).unwrap();
+        let n = meshes.len() as u16;
+        assert_eq!([0x10, 0x36].map(|at| out.u16(model + at).unwrap()), [n, n]);
+    }
+}
+
+/// The vertex count of the first model of the level `k` of `res`.
+fn level_vertices(res: &Resource, k: u64) -> Option<u32> {
+    let list = res.u64(SYS + 0x50 + k * 8).unwrap();
+    if list == 0 {
+        return None;
+    }
+    let model = res.u64(res.u64(list).unwrap()).unwrap();
+    let geometry = res.u64(res.u64(model + 0x08).unwrap()).unwrap();
+    Some(res.u32(res.u64(geometry + 0x08).unwrap() + 0x08).unwrap())
+}
+
+#[test]
+fn several_detail_levels_get_their_own_model_lists() {
+    let mut low = quad(0);
+    low.indices = vec![0, 1, 2];
+    low.positions.truncate(3);
+    low.uvs.truncate(3);
+    low.normals.truncate(3);
+    low.colors.truncate(3);
+    let (high, mid) = (quad(0), quad(0));
+    let mut t = template(0);
+    put_u32(&mut t.system, 0x80, 0xFF01);
+    let out = replace_lods_rdr2(&t, &[&[high], &[mid], &[low]]).unwrap();
+    assert_eq!(level_vertices(&out, 0), Some(4));
+    assert_eq!(level_vertices(&out, 1), Some(4));
+    assert_eq!(level_vertices(&out, 2), Some(3));
+    assert_eq!(level_vertices(&out, 3), None);
+    let distance = |k: u64| f32::from_bits(out.u32(SYS + 0x70 + k * 4).unwrap());
+    assert_eq!([distance(0), distance(1), distance(2), distance(3)], [50.0, 100.0, NO_LOD_DISTANCE, NO_LOD_DISTANCE]);
+    let masks: Vec<u32> = (0..4).map(|k| out.u32(SYS + 0x80 + k * 4).unwrap()).collect();
+    assert_eq!(masks, [0xFF01, 0xFF01, 0xFF01, 0]);
+    // The drawable reads back as its first level.
+    assert_eq!(parse_ydr_rdr2(&out).unwrap().meshes[0].positions.len(), 4);
+}
+
+#[test]
+fn detail_levels_are_checked() {
+    let t = template(0);
+    let none: &[NewMesh] = &[];
+    assert!(replace_lods_rdr2(&t, &[]).is_err());
+    let five = [quad(0), quad(0), quad(0), quad(0), quad(0)];
+    let lods: Vec<&[NewMesh]> = five.iter().map(std::slice::from_ref).collect();
+    assert!(replace_lods_rdr2(&t, &lods).is_err());
+    let Err(err) = replace_lods_rdr2(&t, &[&[quad(0)], none]) else { panic!("an empty level is refused") };
+    let err = err.to_string();
+    assert!(err.contains("detail level 1"), "{err}");
 }

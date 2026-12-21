@@ -21,17 +21,27 @@ pub(super) fn read_template(node: Node, vpath: &str) -> Result<(Vec<u8>, rage_re
     }
 }
 
-/// One mesh per OBJ material: material `i` goes to the `i`-th shader the
-/// template's geometries use (the last one for further materials), or to
-/// `--shader` when given.
+/// The place of `material` among `materials`, added at the end if new.
+fn material_index(materials: &mut Vec<String>, material: &str) -> usize {
+    materials.iter().position(|m| m == material).unwrap_or_else(|| {
+        materials.push(material.to_owned());
+        materials.len() - 1
+    })
+}
+
+/// One mesh per OBJ material: the `i`-th material seen goes to the `i`-th
+/// shader the template's geometries use (the last one for further materials),
+/// or to `--shader` when given. `materials` holds those seen in the levels
+/// before, so that a material keeps its shader in every level.
 fn meshes_of(
     obj: &[openrage_app::obj::ObjMesh],
     usable: &[u16],
     shader: Option<u16>,
+    materials: &mut Vec<String>,
 ) -> Vec<(String, rage_formats::ydr_write::NewMesh)> {
     obj.iter()
-        .enumerate()
-        .map(|(i, m)| {
+        .map(|m| {
+            let i = material_index(materials, &m.material);
             let shader = shader.unwrap_or_else(|| usable[i.min(usable.len() - 1)]);
             let mesh = rage_formats::ydr_write::NewMesh {
                 shader,
@@ -51,8 +61,11 @@ fn check_options(vpath: &str, o: &ReplaceOptions) -> Result<()> {
     if !vpath.to_ascii_lowercase().ends_with(".ydr") {
         bail!("{vpath}: only drawables (.ydr) can be replaced for Red Dead Redemption 2");
     }
-    if !o.lods.is_empty() || o.collision.is_some() || o.drawable.is_some() {
-        bail!("--lod, --collision and --drawable are not available for Red Dead Redemption 2 drawables yet");
+    if o.lods.len() > 3 {
+        bail!("at most three further detail levels (--lod)");
+    }
+    if o.collision.is_some() || o.drawable.is_some() {
+        bail!("--collision and --drawable are not available for Red Dead Redemption 2 drawables yet");
     }
     if o.donor.is_some() {
         bail!("--donor applies only to a collision file (.ybn)");
@@ -95,16 +108,33 @@ fn read_obj(obj: &Path, o: &ReplaceOptions) -> Result<Vec<openrage_app::obj::Obj
     Ok(meshes)
 }
 
-/// Lists the meshes with the shader each material goes to.
-fn print_meshes(meshes: &[(String, rage_formats::ydr_write::NewMesh)]) {
-    for (material, mesh) in meshes {
+/// The meshes of one detail level, listed with their materials.
+fn level_meshes(
+    obj: &Path,
+    usable: &[u16],
+    o: &ReplaceOptions,
+    materials: &mut Vec<String>,
+) -> Result<Vec<rage_formats::ydr_write::NewMesh>> {
+    let meshes = meshes_of(&read_obj(obj, o)?, usable, o.shader, materials);
+    for (material, mesh) in &meshes {
         outln!(
-            "material {material:<24} → shader {} ({} vertices, {} triangles)",
+            "{} material {material:<24} → shader {} ({} vertices, {} triangles)",
+            obj.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
             mesh.shader,
             mesh.positions.len(),
             mesh.indices.len() / 3
         );
     }
+    Ok(meshes.into_iter().map(|(_, m)| m).collect())
+}
+
+/// The meshes of the main OBJ and of the `--lod` ones, one list per detail level.
+fn read_levels(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<Vec<rage_formats::ydr_write::NewMesh>>> {
+    let mut materials = Vec::new();
+    std::iter::once(obj)
+        .chain(o.lods.iter().map(PathBuf::as_path))
+        .map(|f| level_meshes(f, usable, o, &mut materials))
+        .collect()
 }
 
 /// Says that the new vertices of a skinned template are bound like its first vertex.
@@ -123,12 +153,28 @@ pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &Rep
     let Some(out) = o.out else { bail!("--out is needed") };
     let (file, template) = read_template(node, vpath)?;
     let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
-    let meshes = meshes_of(&read_obj(obj, o)?, &usable, o.shader);
     warn_if_skinned(&template)?;
-    print_meshes(&meshes);
-    let new: Vec<_> = meshes.into_iter().map(|(_, m)| m).collect();
-    let bytes = build_file(&file, &rage_formats::ydr_write::replace_meshes_rdr2(&template, &new)?)?;
+    let levels = read_levels(obj, &usable, o)?;
+    let levels: Vec<&[_]> = levels.iter().map(Vec::as_slice).collect();
+    let bytes = build_file(&file, &rage_formats::ydr_write::replace_lods_rdr2(&template, &levels)?)?;
     fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
     outln!("Saved {} ({})", out.display(), human(bytes.len() as u64));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_material_keeps_its_shader_in_every_level() {
+        let mesh = |material: &str| openrage_app::obj::ObjMesh { material: material.into(), ..Default::default() };
+        let mut materials = Vec::new();
+        let shaders = |obj: &[openrage_app::obj::ObjMesh], materials: &mut Vec<String>| {
+            meshes_of(obj, &[3, 5, 7], None, materials).iter().map(|(_, m)| m.shader).collect::<Vec<_>>()
+        };
+        assert_eq!(shaders(&[mesh("wood"), mesh("iron")], &mut materials), [3, 5]);
+        // A level without the first material: the second stays on its shader.
+        assert_eq!(shaders(&[mesh("iron"), mesh("glass")], &mut materials), [5, 7]);
+    }
 }
