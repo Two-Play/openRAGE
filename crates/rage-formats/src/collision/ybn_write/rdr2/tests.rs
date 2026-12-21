@@ -32,6 +32,9 @@ fn template(material: u8, composite: bool) -> Resource {
         }
         put(&mut d, 0x440, &[0x3e, 0, 0, 0, 0, 0, 0, 0, 0xc0, 0xbe, 0xf3, 0x07, 0, 0, 0, 0]);
     }
+    // The pages info, with its count of system pages.
+    ptr(&mut d, 0x08, 0x460);
+    d[0x468] = 1;
     d[bound + 0x10] = BVH_BOUND;
     ptr(&mut d, bound + 0xF0, 0x360);
     ptr(&mut d, bound + 0x130, 0x380);
@@ -154,13 +157,14 @@ fn the_old_memory_stays_and_the_file_grows() {
 }
 
 #[test]
-fn the_bound_box_is_the_mesh_box() {
+fn the_bound_box_is_the_mesh_box_and_the_margin() {
     let out = replace_collision_rdr2(&template(0, true), &quad(), None).unwrap();
     let at = first_child(&out);
     let v = |o: u64| [0, 4, 8].map(|k| f32::from_bits(out.u32(at + o + k).unwrap()));
-    assert_eq!((v(0x30), v(0x20)), ([0.0, 0.0, 0.0], [2.0, 2.0, 0.0]));
+    let (min, max) = ([-MARGIN; 3], [2.0 + MARGIN, 2.0 + MARGIN, MARGIN]);
+    assert_eq!((v(0x30), v(0x20)), (min, max));
     let root = |o: u64| [0, 4, 8].map(|k| f32::from_bits(out.u32(SYS + o + k).unwrap()));
-    assert_eq!((root(0x30), root(0x20)), ([0.0, 0.0, 0.0], [2.0, 2.0, 0.0]));
+    assert_eq!((root(0x30), root(0x20)), (min, max));
 }
 
 #[test]
@@ -186,4 +190,60 @@ fn unusable_input_is_refused() {
     let mut odd_root = template(0, true);
     odd_root.system[0x10] = 3;
     assert!(replace_collision_rdr2(&odd_root, &quad(), None).is_err());
+}
+
+#[test]
+fn a_large_mesh_fills_whole_pages() {
+    let mut t = template(0, true);
+    t.system[0x468] = 2; // the template had a partial page
+    let out = replace_collision_rdr2(&t, &grid(40), None).unwrap();
+    assert!(out.system.len() > PAGE && out.system.len().is_multiple_of(PAGE));
+    assert_eq!(out.u8(SYS + 0x468).unwrap(), 1);
+    check_bvh_rdr2(&out, first_child(&out)).unwrap();
+    assert_eq!(ybn::parse_rdr2(&out).unwrap().1.triangles, 3200);
+}
+
+#[test]
+fn a_small_mesh_is_one_page_without_padding() {
+    let mut t = template(0, true);
+    t.system[0x468] = 2;
+    let out = replace_collision_rdr2(&t, &quad(), None).unwrap();
+    assert!(out.system.len() < PAGE);
+    assert_eq!(out.u8(SYS + 0x468).unwrap(), 1);
+}
+
+#[test]
+fn a_donor_root_leaves_no_pointer_in_the_child() {
+    let mut bare = template(0, true);
+    bare.system[0x210] = 4;
+    let donor = template(8, false);
+    assert_ne!(donor.u64(SYS + 0x08).unwrap(), 0);
+    let out = replace_collision_rdr2(&bare, &quad(), Some(&donor)).unwrap();
+    assert_eq!(out.u64(first_child(&out) + 0x08).unwrap(), 0);
+    assert_eq!(out.u64(SYS + 0x08).unwrap(), bare.u64(SYS + 0x08).unwrap());
+}
+
+#[test]
+fn the_flags_are_those_of_the_copied_child() {
+    let mut t = template(0, true);
+    t.system.resize(0x600, 0);
+    t.system[0x510] = 3; // a first child that is no triangle mesh
+    put(&mut t.system, 0x98, &[2, 0, 2, 0]);
+    ptr(&mut t.system, 0x100, 0x500);
+    ptr(&mut t.system, 0x108, 0x200);
+    put(&mut t.system, 0x450, &[7; 16]);
+    let out = replace_collision_rdr2(&t, &quad(), None).unwrap();
+    assert_eq!(out.bytes(out.u64(SYS + 0x90).unwrap(), 16).unwrap(), [7; 16]);
+}
+
+#[test]
+fn a_flat_leaf_has_the_margin_as_thickness() {
+    let out = replace_collision_rdr2(&template(0, true), &grid(1), None).unwrap();
+    let bvh = out.u64(first_child(&out) + 0x130).unwrap();
+    let quantum = f32::from_bits(out.u32(bvh + 0x48).unwrap());
+    let nodes = out.u64(bvh + 0x50).unwrap();
+    for i in 0..u64::from(out.u32(bvh + 0x58).unwrap()) {
+        let z = |o: u64| f32::from(out.u16(nodes + i * 16 + o).unwrap() as i16) * quantum;
+        assert!(z(10) - z(4) >= 2.0 * MARGIN - quantum, "node {i}");
+    }
 }

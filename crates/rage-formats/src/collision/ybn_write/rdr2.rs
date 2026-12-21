@@ -18,9 +18,15 @@
 //!   1 / quantum, `0x40` quantum (box size / 65534), `0x50` nodes, `0x58`
 //!   node count, `0x5C` capacity. The nodes are those of GTA V. There are no
 //!   subtree headers;
+//! * every box (bound, hierarchy, node) reaches the bound's margin (`0x2C`) beyond its polygons; without it a
+//!   flat leaf has no thickness and the game's probes pass through it;
 //! * composite (type 6): `0x70` children, `0x78` and `0x80` transforms,
 //!   `0x88` and `0x90` one 16-byte entry of flags per child, `0x98` capacity
 //!   and `0x9A` count (u16).
+//!
+//! A system segment of 64 KB or more that is not a multiple of it has a second page for its last part, which
+//! no block crosses into (seen on the game's files). The written segment is filled up to a multiple, so it is
+//! always one page, and the count in the pages info (root `0x08`) says so.
 
 use rage_resource::{Resource, ResourceError};
 
@@ -31,11 +37,15 @@ const SYS: u64 = Resource::ROOT;
 const GFX: u64 = 0x6000_0000;
 const BOUND_SIZE: usize = 0x150;
 const BVH_SIZE: usize = 0x70;
+/// Segments larger than this are made of pages of this size (the last may be smaller).
+const PAGE: usize = 0x1_0000;
 /// Types of bounds.
 const BVH_BOUND: u8 = 5;
 const COMPOSITE: u8 = 6;
 /// What an edge without a polygon across gets.
 const NO_NEIGHBOUR: u8 = 255;
+/// The margin of the game's bounds, for a template that has none.
+const MARGIN: f32 = 0.005;
 /// The value of a convex edge at a right angle.
 const RIGHT_ANGLE: f32 = 127.0;
 
@@ -195,6 +205,20 @@ fn write_hierarchy(mut bvh: Vec<u8>, g: &Built, nodes: u64) -> Vec<u8> {
     bvh
 }
 
+/// Grows every box by the bound's margin, as in the game's files: see the module.
+fn pad_boxes(g: &mut Built, bound: &[u8]) {
+    let mut bytes = [0; 4];
+    bytes.copy_from_slice(&bound[0x2C..0x30]);
+    let margin = Some(f32::from_le_bytes(bytes)).filter(|&m| m > 0.0).unwrap_or(MARGIN);
+    for n in &mut g.nodes {
+        n.min = n.min.map(|x| x - margin);
+        n.max = n.max.map(|x| x + margin);
+    }
+    g.min = g.min.map(|x| x - margin);
+    g.max = g.max.map(|x| x + margin);
+    g.bvh_quantum = std::array::from_fn(|k| (g.max[k] - g.min[k]) / 65534.0);
+}
+
 /// Appends the new bound with its tables; gives its address.
 fn write_bound(out: &mut Appender, g: &Built, s: Structure) -> u64 {
     let verts: Vec<u8> = g.vertices.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
@@ -215,6 +239,7 @@ fn write_bound(out: &mut Appender, g: &Built, s: Structure) -> u64 {
 
     let mut bound = s.bound;
     put_bound_box(&mut bound, 0, g);
+    bound[0x08..0x10].fill(0); // a donor's root holds its file's pages info
     bound[0x70..0x80].fill(0); // no shrunk vertices
     put_u32(&mut bound, 0x84, g.vertices.len() as u32);
     put_vec3(&mut bound, 0x90, g.quantum);
@@ -231,27 +256,38 @@ fn write_bound(out: &mut Appender, g: &Built, s: Structure) -> u64 {
     out.add(&bound)
 }
 
-/// `n` bytes of the table the pointer at `at` leads to (zeroes where it is null).
-fn first_of(res: &Resource, at: u64, n: usize) -> Result<Vec<u8>, ResourceError> {
+/// Entry `i` (`n` bytes) of the table the pointer at `at` leads to (zeroes where it is null).
+fn table_entry(res: &Resource, at: u64, i: u64, n: usize) -> Result<Vec<u8>, ResourceError> {
     let p = res.u64(at)?;
-    Ok(if p != 0 { res.bytes(p, n)?.to_vec() } else { vec![0; n] })
+    Ok(if p != 0 { res.bytes(p + i * n as u64, n)?.to_vec() } else { vec![0; n] })
 }
 
-/// Makes `bound` the one child of the composite at `root`, without moving it.
+/// The child of the composite at `root` that the bound at `bvh` is, or is below.
+fn child_holding(res: &Resource, root: u64, bvh: u64) -> Result<u64, ResourceError> {
+    let children = res.u64(root + 0x70)?;
+    let holds = |i: u64| {
+        let child = res.u64(children + i * 8).ok().filter(|&c| in_system(c));
+        child.and_then(|c| find_bvh(res, c, 1)) == Some(bvh)
+    };
+    Ok((0..res.u16(root + 0x9A)? as u64).find(|&i| holds(i)).unwrap_or(0))
+}
+
+/// Makes `bound` the one child of the composite at `root`, without moving it, with the transform and flags
+/// of the template's child `child`.
 fn attach_to_composite(
     out: &mut Appender,
     template: &Resource,
     root: u64,
-    bound: u64,
+    (bound, child): (u64, u64),
     g: &Built,
 ) -> Result<(), ResourceError> {
-    let mut transform = first_of(template, root + 0x78, 64)?;
+    let mut transform = table_entry(template, root + 0x78, child, 64)?;
     for (k, v) in [1.0f32, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0].iter().enumerate() {
         // Rows of three; the w of each holds other data.
         let at = (k / 3) * 16 + (k % 3) * 4;
         transform[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
-    let flags = first_of(template, root + 0x90, 16)?;
+    let flags = table_entry(template, root + 0x90, child, 16)?;
     let children = out.add(&bound.to_le_bytes().iter().copied().chain([0; 8]).collect::<Vec<u8>>());
     let (transform, flags) = (out.add(&transform), out.add(&flags));
     for (at, to) in [(0x70, children), (0x78, transform), (0x80, transform), (0x88, flags), (0x90, flags)] {
@@ -286,6 +322,20 @@ fn structure_source<'a>(
     Ok((d, at))
 }
 
+/// Ends the system segment as one page: see the module.
+fn finish_pages(system: &mut Vec<u8>) -> Result<(), ResourceError> {
+    let unit = if system.len() < PAGE { 16 } else { PAGE };
+    system.resize(system.len().next_multiple_of(unit), 0);
+    let mut pointer = [0; 8];
+    pointer.copy_from_slice(&system[0x08..0x10]);
+    let info = u64::from_le_bytes(pointer);
+    if info != 0 {
+        let count = in_system(info).then(|| system.get_mut((info - SYS) as usize + 8)).flatten();
+        *count.ok_or_else(|| bad("the collision file's pages info is outside it"))? = 1;
+    }
+    Ok(())
+}
+
 /// The template (a Red Dead Redemption 2 `.ybn`) with its collision replaced by `mesh`. The structures are
 /// copied from a BVH bound of the template, else of `donor`.
 pub fn replace_collision_rdr2(
@@ -300,15 +350,18 @@ pub fn replace_collision_rdr2(
     }
     let (src, src_at) = structure_source(template, donor)?;
     let structure = copy_structure(src, src_at)?;
-    let built = build_geometry(mesh, structure.material[0])?;
+    let mut built = build_geometry(mesh, structure.material[0])?;
+    pad_boxes(&mut built, &structure.bound);
     let mut out = Appender { system: template.system.clone() };
     let bound = write_bound(&mut out, &built, structure);
     if root_kind == COMPOSITE {
-        attach_to_composite(&mut out, template, SYS, bound, &built)?;
+        // A donor's bound takes the place of the first child.
+        let child = if std::ptr::eq(src, template) { child_holding(template, SYS, src_at)? } else { 0 };
+        attach_to_composite(&mut out, template, SYS, (bound, child), &built)?;
     } else {
         replace_root(&mut out, bound);
     }
-    out.system.resize(out.system.len().next_multiple_of(16), 0);
+    finish_pages(&mut out.system)?;
     Ok(Resource { version: template.version, system: out.system, graphics: template.graphics.clone() })
 }
 
