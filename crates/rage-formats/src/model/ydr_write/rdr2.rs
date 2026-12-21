@@ -501,22 +501,34 @@ impl Levels {
         Ok(levels)
     }
 
-    /// The distance at which level `k` of `count` gives way to the next one:
+    /// The distance at which each of `count` levels gives way to the next one:
     /// the template's where it has a next level, 50 m doubling per level
-    /// otherwise; none for the last level.
-    fn distance(&self, k: usize, count: usize) -> f32 {
-        if k + 1 >= count {
-            NO_LOD_DISTANCE
-        } else if k + 1 < self.count && self.distances[k] > 0.0 && self.distances[k] < NO_LOD_DISTANCE {
-            self.distances[k]
-        } else {
-            50.0 * (1 << k) as f32
+    /// otherwise; none for the last level and those not there. A distance that
+    /// would not be larger than the one before is put past it, so that every
+    /// level is shown.
+    fn switch_distances(&self, count: usize) -> [f32; 4] {
+        let mut out = [NO_LOD_DISTANCE; 4];
+        let mut previous = 0.0f32;
+        for (k, distance) in out.iter_mut().enumerate().take(count.saturating_sub(1)) {
+            let wanted = if k + 1 < self.count && self.distances[k] > 0.0 && self.distances[k] < NO_LOD_DISTANCE {
+                self.distances[k]
+            } else {
+                50.0 * (1 << k) as f32
+            };
+            *distance =
+                if wanted > previous { wanted } else { (previous * 2.0).min(previous.midpoint(NO_LOD_DISTANCE)) };
+            previous = *distance;
         }
+        out
     }
 
-    /// The render mask of level `k`: the template's, or the first level's.
+    /// The render mask of level `k`: the template's, or the first one it has
+    /// for a level the template does not have.
     fn mask(&self, k: usize) -> u32 {
-        if k < self.count { self.masks[k] } else { self.masks[0] }
+        match self.masks[k] {
+            0 => self.masks.iter().copied().find(|&m| m != 0).unwrap_or(0),
+            mask => mask,
+        }
     }
 }
 
@@ -537,12 +549,13 @@ fn set_root(system: &mut [u8], lists: &[u64], meshes: &[NewMesh], levels: &Level
     }
     put_f32(system, 0x2C, radius);
     system[0x50..0x70].fill(0);
-    for lod in 0..4 {
+    let distances = levels.switch_distances(lists.len());
+    for (lod, distance) in distances.into_iter().enumerate() {
         let present = lod < lists.len();
         if let Some(list) = lists.get(lod) {
             put_u64(system, 0x50 + lod * 8, *list);
         }
-        put_f32(system, 0x70 + lod * 4, if present { levels.distance(lod, lists.len()) } else { NO_LOD_DISTANCE });
+        put_f32(system, 0x70 + lod * 4, distance);
         put_u32(system, 0x80 + lod * 4, if present { levels.mask(lod) } else { 0 });
     }
 }
@@ -576,15 +589,35 @@ fn page_count(len: usize) -> u8 {
     }
 }
 
-/// Sets the page counts in the drawable's pages info (if it has one) for the
-/// size of its segments.
-fn set_page_counts(system: &mut [u8], graphics_len: usize) {
+/// The bytes a pages info takes: 16, and 8 per page for the address the game
+/// writes there while loading.
+fn pages_info_size(pages: usize) -> usize {
+    16 + 8 * pages
+}
+
+/// Pads the system segment to 16 bytes and sets the page counts in the
+/// drawable's pages info (if it has one) for the size of the segments. A pages
+/// info without room for the addresses of that many pages is moved to the end.
+fn set_page_counts(system: &mut Vec<u8>, graphics_len: usize) {
+    system.resize(system.len().next_multiple_of(16), 0);
     let info = u64::from_le_bytes(system[8..16].try_into().unwrap_or_default());
-    let at = info.wrapping_sub(SYS) as usize;
-    if info >= SYS && at + 16 <= system.len() {
-        system[at + 8] = page_count(system.len());
-        system[at + 9] = page_count(graphics_len);
+    let mut at = info.wrapping_sub(SYS) as usize;
+    if info < SYS || at.saturating_add(16) > system.len() {
+        return;
     }
+    let room = pages_info_size(usize::from(system[at + 8]) + usize::from(system[at + 9])).next_multiple_of(16);
+    let graphics = page_count(graphics_len);
+    // Moving it makes the segment longer, at most by the largest pages info.
+    let longest = pages_info_size(2 + usize::from(graphics)).next_multiple_of(16);
+    if pages_info_size(usize::from(page_count(system.len() + longest) + graphics)) > room {
+        let head = system[at..at + 16].to_vec();
+        at = system.len();
+        system.extend(head);
+        system.resize(at + longest, 0);
+        put_u64(system, 8, SYS + at as u64);
+    }
+    system[at + 8] = page_count(system.len());
+    system[at + 9] = graphics;
 }
 
 /// A drawable with `meshes` as its geometry, built on `template` (a Red Dead
@@ -614,7 +647,6 @@ pub fn replace_lods_rdr2(template: &Resource, lods: &[&[NewMesh]]) -> Result<Res
     }
     set_root(&mut out.system, &lists, lods[0], &levels);
     let mut system = out.system;
-    system.resize(system.len().next_multiple_of(16), 0);
     set_page_counts(&mut system, template.graphics.len());
     Ok(Resource { version: template.version, system, graphics: template.graphics.clone() })
 }
