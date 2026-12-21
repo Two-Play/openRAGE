@@ -703,12 +703,15 @@ pub(crate) fn cmd_particles(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKe
         p.emitters.len(),
         p.particles.len()
     );
-    match &p.textures {
-        Some(t) => outln!("{} textures", t.textures.len()),
-        None => outln!("no textures"),
+    // Textures and models of Red Dead Redemption 2 dictionaries are not looked for.
+    if res.version != 81 {
+        match &p.textures {
+            Some(t) => outln!("{} textures", t.textures.len()),
+            None => outln!("no textures"),
+        }
+        let tris: usize = p.drawables.iter().map(|(_, d)| d.triangle_count()).sum();
+        outln!("{} models ({tris} triangles)", p.drawables.len());
     }
-    let tris: usize = p.drawables.iter().map(|(_, d)| d.triangle_count()).sum();
-    outln!("{} models ({tris} triangles)", p.drawables.len());
     for e in &p.errors {
         outln!("problem: {e}");
     }

@@ -40,9 +40,12 @@ fn edit_file(file: &[u8], edits: &[Edit]) -> Result<Option<EditResult>> {
 }
 
 /// The `RSC8` file `file` with the pages of `res` instead of its own: the
-/// header says their sizes, all else in it (the version among it) stays.
+/// header says their sizes and that they are not compressed, all else in it
+/// (the version among it) stays.
 pub fn with_pages(file: &[u8], res: &Resource) -> Vec<u8> {
-    let mut out = file[..8].to_vec();
+    let info = u32::from_le_bytes([file[4], file[5], file[6], file[7]]);
+    let mut out = file[..4].to_vec();
+    out.extend(rage_rpf::rpf8::uncompressed_info(info).to_le_bytes());
     for (at, pages) in [(8, &res.system), (12, &res.graphics)] {
         let old = u32::from_le_bytes([file[at], file[at + 1], file[at + 2], file[at + 3]]);
         // The lowest four bits are half of the version; sizes are multiples of 16.
@@ -90,6 +93,13 @@ mod tests {
         let mut out: Vec<_> = dict.textures.iter().map(|t| (t.name.clone(), t.width)).collect();
         out.sort();
         out
+    }
+
+    #[test]
+    fn a_changed_oodle_file_reads_back() {
+        let old = rage_rpf::rpf8::oodle_stored_resource_file(&file(&[texture("a", 64)])).unwrap();
+        let new = edit_file(&old, &[Edit::Set(texture("b", 32))]).unwrap().unwrap();
+        assert_eq!(names(&new.file), [("a".to_string(), 64), ("b".to_string(), 32)]);
     }
 
     #[test]

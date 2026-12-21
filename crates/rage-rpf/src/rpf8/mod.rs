@@ -786,10 +786,10 @@ pub fn resource_file_flags(file: &[u8]) -> Option<u64> {
 /// pages stored in Oodle blocks (compression id 2, as the game's own files).
 /// The blocks are Oodle's "uncompressed" kind (header `CC 06`, 256 KiB each),
 /// so the file is as big as the pages: no Oodle encoder is needed. `None` if
-/// `file` is not an `RSC8` file.
+/// `file` is not an `RSC8` file or its pages are in Oodle blocks already.
 pub fn oodle_stored_resource_file(file: &[u8]) -> Option<Vec<u8>> {
     const BLOCK: usize = 0x40000;
-    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC {
+    if file.len() < 16 || u32::from_le_bytes(file[0..4].try_into().ok()?) != RSC8_MAGIC || has_oodle_pages(file) {
         return None;
     }
     let info = u32::from_le_bytes(file[4..8].try_into().ok()?);
@@ -805,6 +805,12 @@ pub fn oodle_stored_resource_file(file: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Whether the `RSC8` header of `file` says that its pages are in Oodle blocks.
+pub(crate) fn has_oodle_pages(file: &[u8]) -> bool {
+    // Bits 8-12 of the info word: the compression id minus one.
+    stream_header(file).is_some_and(|(info, _)| info >> 8 & 0x1F == 1)
+}
+
 /// Reads a resource saved as a file of its own (`RSC8` header, uncompressed
 /// pages as [`Rpf8::resource_file`] writes them, or Oodle pages), e.g. a
 /// replacement in LML's replace folder.
@@ -816,12 +822,10 @@ pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
     let virtual_len = (flags & 0xFFFF_FFF0) as usize;
     let physical_len = (flags >> 32 & 0xFFFF_FFF0) as usize;
     let version = ((flags as u32 & 0xF) << 4) | ((flags >> 32) as u32 & 0xF);
-    // Bits 8-12 of the info word: the compression id minus one (0x1F: none).
-    let compressor = (u32::from_le_bytes(file[4..8].try_into().ok()?) >> 8) & 0x1F;
     let unpacked;
     // Compression id 2 is Oodle, as in the game's own files. Anything else is read as stored:
     // files without the "none" marker exist.
-    let pages: &[u8] = if compressor == 1 {
+    let pages: &[u8] = if has_oodle_pages(file) {
         let len = virtual_len.checked_add(physical_len).filter(|&n| n <= crate::MAX_UNPACKED as usize)?;
         unpacked = oodle_decode(&file[16..], len).ok()?;
         &unpacked
@@ -840,16 +844,18 @@ pub fn parse_resource_file(file: &[u8]) -> Option<rage_resource::Resource> {
 
 /// A resource saved as a file of its own (`RSC8` header, uncompressed pages)
 /// with the pages of `res`: `file`'s header, its page sizes replaced by those
-/// of `res` (which can be longer than the pages `file` has). `None` if `file`
-/// is no such resource or its pages are not 16-byte multiples.
+/// of `res` (which can be longer than the pages `file` has) and its compressor
+/// by "none", as the new pages are written as they are. `None` if `file` has no
+/// `RSC8` header or the pages of `res` are not 16-byte multiples.
 pub fn resource_file_with_pages(file: &[u8], res: &rage_resource::Resource) -> Option<Vec<u8>> {
-    let flags = resource_file_flags(file)?;
+    let (info, flags) = stream_header(file)?;
     if !res.system.len().is_multiple_of(16) || !res.graphics.len().is_multiple_of(16) {
         return None;
     }
     let virtual_flags = res.system.len() as u64 | (flags & 0xF);
     let physical_flags = (res.graphics.len() as u64 | (flags >> 32 & 0xF)) << 32;
-    let mut out = file[..8].to_vec();
+    let mut out = file[..4].to_vec();
+    out.extend(uncompressed_info(info).to_le_bytes());
     out.extend((virtual_flags | physical_flags).to_le_bytes());
     out.extend(&res.system);
     out.extend(&res.graphics);
@@ -971,6 +977,19 @@ mod tests {
         let (a, b) = (parse_resource_file(&plain).unwrap(), parse_resource_file(&stored).unwrap());
         assert_eq!((a.version, &a.system, &a.graphics), (b.version, &b.system, &b.graphics));
         assert_eq!(b.system.len(), 0x40000 * 2 + 0x1230);
+    }
+
+    #[test]
+    fn new_pages_in_an_oodle_file_are_written_as_they_are() {
+        let stored = oodle_stored_resource_file(&loose_file(0x100)).unwrap();
+        assert!(oodle_stored_resource_file(&stored).is_none(), "not packed twice");
+        let mut res = parse_resource_file(&stored).unwrap();
+        res.system.resize(0x200, 7);
+        let written = resource_file_with_pages(&stored, &res).unwrap();
+        assert_eq!(parse_resource_file(&written).unwrap().system, res.system);
+        // Compressed pages can be shorter than the header says.
+        let short = resource_file_with_pages(&stored[..20], &res).unwrap();
+        assert_eq!(short, written);
     }
 
     #[test]
