@@ -447,9 +447,7 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
         // The sound and the animation stop with the window.
-        if let Some(st) = closing.upgrade().as_ref().and_then(|s| s.borrow_mut().take()) {
-            st.timer.stop();
-        }
+        end_scene(&closing);
         forget_closed();
         slint::CloseRequestResponse::HideWindow
     });
@@ -1351,12 +1349,8 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     crate::tour::map::wire(ui, &win);
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
-        // Loading the map around the camera stops with the window.
-        if let Some(s) = closing.upgrade()
-            && let Some(st) = s.borrow_mut().as_mut()
-        {
-            st.stream = None;
-        }
+        // Loading and drawing the map around the camera stop with the window.
+        end_scene(&closing);
         forget_closed();
         slint::CloseRequestResponse::HideWindow
     });
@@ -1397,6 +1391,8 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
                 }
             }
         });
+        // The window may be closed by now: then nothing took what was uploaded.
+        crate::gpu::release_unused();
     });
 }
 
@@ -2173,10 +2169,19 @@ fn toggle_fly(w: &slint::Weak<SceneWindow>, state: &Shared) {
     render_frame(&win, state);
 }
 
+/// Ends what a scene does and drops its models. Its timers and the window's callbacks hold the state
+/// itself, so it is emptied rather than left to go with the window.
+fn end_scene(state: &std::rc::Weak<RefCell<Option<State>>>) {
+    let ended = state.upgrade().and_then(|s| s.borrow_mut().take());
+    // Dropped only now: the state is no longer borrowed.
+    drop(ended);
+}
+
 /// Forgets a closed window (after the close event has been handled).
 fn forget_closed() {
     slint::Timer::single_shot(Duration::ZERO, || {
         OPEN.with(|o| o.borrow_mut().retain(|(_, w, _)| w.window().is_visible()));
+        crate::gpu::release_unused();
     });
 }
 

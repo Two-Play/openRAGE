@@ -55,7 +55,24 @@ fn debug_map_snapshot(path: String) {
         if let Some(n) = std::env::var("OPENRAGE_BENCH").ok().and_then(|n| n.parse().ok()) {
             scene::bench(n);
         }
+        if let Some(wait) = std::env::var("OPENRAGE_CLOSE").ok().and_then(|s| s.parse().ok()) {
+            return debug_close(wait);
+        }
         save_snapshot_and_quit(scene::newest().map(|w| w.window().take_snapshot()), &path);
+    });
+}
+
+/// `OPENRAGE_CLOSE=<seconds>`: closes the scene as a click on its X does, logs what stays on the
+/// graphics card until then, and quits without a picture.
+#[cfg(debug_assertions)]
+fn debug_close(wait: u64) {
+    log::info!("graphics card before closing: {}", crate::gpu::held());
+    if let Some(win) = scene::newest() {
+        win.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    }
+    slint::Timer::single_shot(Duration::from_secs(wait), || {
+        log::info!("graphics card after closing: {}", crate::gpu::held());
+        let _ = slint::quit_event_loop();
     });
 }
 
