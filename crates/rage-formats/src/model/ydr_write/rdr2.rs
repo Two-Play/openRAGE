@@ -46,9 +46,14 @@
 //! multiple of it: it is always one page. The graphics segment is the
 //! template's, and so is its count.
 //!
-//! Slots a mesh has no data for (blend weights and indices, the second
-//! colour, a third set of texture coordinates) repeat the first vertex of
-//! the template geometry.
+//! Blend weights (slots 16 and 17, four unsigned bytes each) and indices (slots
+//! 20 and 21, four bytes each: indices into the geometry's bone table) of a
+//! skinned template come from the vertex nearest to each new vertex, among
+//! those of the first geometry with the mesh's shader. A mesh with its own
+//! [`NewMesh::blend`] for every vertex has it written as it is to slots 16 and
+//! 20, and zeros to the second set. Other slots a mesh has no data for (the
+//! second colour, a third set of texture coordinates) repeat the template's
+//! first vertex.
 
 use rage_resource::{Resource, ResourceError};
 
@@ -78,8 +83,12 @@ const FORMAT_FLOAT2: u8 = 16;
 const FORMAT_R10G10B10A2: u8 = 24;
 const FORMAT_RGBA8: u8 = 28;
 const FORMAT_RGBA8_UINT: u8 = 30;
-/// The slot with the bone indices of a skinned geometry.
-const SLOT_BLEND_INDICES: usize = 20;
+/// Slots of the blend weights and indices (first set of four bones).
+const SLOT_WEIGHTS: usize = 16;
+const SLOT_INDICES: usize = 20;
+/// The same for the second set, on templates with more than four bones a vertex.
+const SLOT_WEIGHTS_2: usize = 17;
+const SLOT_INDICES_2: usize = 21;
 
 /// A geometry of the template.
 struct TemplateGeometry {
@@ -95,6 +104,8 @@ struct Slot {
     format: u8,
     /// The value of the first vertex.
     first: Vec<u8>,
+    /// The values of all the vertices.
+    stream: Vec<u8>,
 }
 
 /// A geometry written: its address and bounding box.
@@ -177,8 +188,7 @@ pub fn usable_shaders_rdr2(template: &Resource) -> Result<Vec<u16>, ResourceErro
 fn has_several_bones(template: &Resource, vb: u64) -> Result<bool, ResourceError> {
     let (count, data) = (template.u32(vb + 0x08)? as usize, template.u64(vb + 0x18)?);
     let offsets = template.bytes(template.u64(vb + 0x38)?, SIZES_AT)?;
-    for s in read_slots(template, vb)?.iter().filter(|s| s.slot == SLOT_BLEND_INDICES && s.format == FORMAT_RGBA8_UINT)
-    {
+    for s in read_slots(template, vb)?.iter().filter(|s| s.slot == SLOT_INDICES && s.format == FORMAT_RGBA8_UINT) {
         let offset = u32::from_le_bytes(offsets[s.slot * 4..s.slot * 4 + 4].try_into().unwrap_or_default());
         let stream = template.bytes(data + u64::from(offset), s.size * count)?;
         if stream.chunks_exact(s.size).any(|v| v != s.first.as_slice()) {
@@ -188,8 +198,7 @@ fn has_several_bones(template: &Resource, vb: u64) -> Result<bool, ResourceError
     Ok(false)
 }
 
-/// Whether the template's vertices are bound to more than one bone. The new
-/// vertices of such a template are all bound like the template's first vertex.
+/// Whether the template's vertices are bound to more than one bone.
 pub fn is_skinned_rdr2(template: &Resource) -> Result<bool, ResourceError> {
     check_template(template)?;
     for g in template_geometries(template)? {
@@ -212,8 +221,9 @@ fn read_slots(template: &Resource, vb: u64) -> Result<Vec<Slot>, ResourceError> 
     for slot in (0..SLOTS).filter(|&s| formats[s] != 0) {
         let offset = u32::from_le_bytes(offsets[slot * 4..slot * 4 + 4].try_into().unwrap_or_default());
         let size = usize::from(sizes[slot]);
-        let first = if count > 0 { template.bytes(data + u64::from(offset), size)?.to_vec() } else { vec![0; size] };
-        slots.push(Slot { slot, size, format: formats[slot], first });
+        let stream = template.bytes(data + u64::from(offset), size * count)?.to_vec();
+        let first = if count > 0 { stream[..size].to_vec() } else { vec![0; size] };
+        slots.push(Slot { slot, size, format: formats[slot], first, stream });
     }
     Ok(slots)
 }
@@ -233,10 +243,12 @@ fn check_shape(what: &str, m: &NewMesh) -> Result<(), ResourceError> {
     Ok(())
 }
 
-/// Normals, UVs and colours are there for every vertex or not at all.
+/// Normals, UVs, colours and blends are there for every vertex or not at all.
 fn check_attributes(what: &str, m: &NewMesh) -> Result<(), ResourceError> {
     let n = m.positions.len();
-    for (name, len) in [("normals", m.normals.len()), ("uvs", m.uvs.len()), ("colours", m.colors.len())] {
+    for (name, len) in
+        [("normals", m.normals.len()), ("uvs", m.uvs.len()), ("colours", m.colors.len()), ("blends", m.blend.len())]
+    {
         if len != 0 && len != n {
             return Err(bad(format!("{what} has {len} {name} for {n} vertices")));
         }
@@ -297,14 +309,29 @@ struct Sources<'a> {
     mesh: &'a NewMesh,
     normals: Vec<[f32; 3]>,
     tangents: Vec<[f32; 4]>,
+    /// Per vertex the template vertex nearest to it, when the template is
+    /// skinned and the mesh has no blends of its own.
+    nearest: Vec<usize>,
+}
+
+/// The template's vertex positions, if its vertices are skinned.
+fn skinned_positions(slots: &[Slot]) -> Option<Vec<[f32; 3]>> {
+    let skinned = slots.iter().any(|s| s.slot == SLOT_INDICES && s.format == FORMAT_RGBA8_UINT);
+    let position = slots.iter().find(|s| s.slot == 0 && s.format == FORMAT_FLOAT3)?;
+    let at = |v: &[u8], k: usize| f32::from_le_bytes(v[k * 4..k * 4 + 4].try_into().unwrap_or_default());
+    skinned.then(|| position.stream.as_chunks::<12>().0.iter().map(|v| [at(v, 0), at(v, 1), at(v, 2)]).collect())
 }
 
 impl<'a> Sources<'a> {
-    fn new(mesh: &'a NewMesh) -> Self {
+    fn new(mesh: &'a NewMesh, slots: &[Slot]) -> Self {
         let normals =
             if mesh.normals.len() == mesh.positions.len() { mesh.normals.clone() } else { smooth_normals(mesh) };
         let tangents = tangents(mesh, &normals);
-        Self { mesh, normals, tangents }
+        let nearest = match skinned_positions(slots) {
+            Some(template) if mesh.blend.len() != mesh.positions.len() => nearest_points(&template, &mesh.positions),
+            _ => Vec::new(),
+        };
+        Self { mesh, normals, tangents, nearest }
     }
 
     /// The bytes of vertex `i` in stream `slot`, if the mesh has them.
@@ -319,17 +346,119 @@ impl<'a> Sources<'a> {
             (28 | 29, FORMAT_FLOAT2) => {
                 m.uvs.get(i).copied().unwrap_or([0.0; 2]).iter().flat_map(|v| v.to_le_bytes()).collect()
             }
+            (SLOT_WEIGHTS | SLOT_WEIGHTS_2 | SLOT_INDICES | SLOT_INDICES_2, FORMAT_RGBA8 | FORMAT_RGBA8_UINT) => {
+                return self.blend_value(slot, i);
+            }
             _ => return None,
         };
         Some(bytes)
     }
+
+    /// The blend weights or indices of vertex `i`: the mesh's, or those of
+    /// the template's nearest vertex.
+    fn blend_value(&self, slot: &Slot, i: usize) -> Option<Vec<u8>> {
+        if let Some(blend) = self.mesh.blend.get(i).filter(|_| self.mesh.blend.len() == self.mesh.positions.len()) {
+            return Some(match slot.slot {
+                SLOT_WEIGHTS => pack_weights(blend.weights).to_vec(),
+                SLOT_INDICES => blend_indices(blend),
+                // The four bones of the mesh are all in the first set.
+                _ => vec![0; slot.size],
+            });
+        }
+        let at = *self.nearest.get(i)? * slot.size;
+        slot.stream.get(at..at + slot.size).map(<[u8]>::to_vec)
+    }
+}
+
+/// Weights as unsigned bytes that add up to 255 (the rest goes to the largest).
+fn pack_weights(weights: [f32; 4]) -> [u8; 4] {
+    let total: f32 = weights.iter().map(|w| w.max(0.0)).sum();
+    if total <= 0.0 {
+        return [255, 0, 0, 0];
+    }
+    let mut bytes = weights.map(|w| unorm8(w.max(0.0) / total));
+    let sum: i32 = bytes.iter().map(|&b| i32::from(b)).sum();
+    let largest = (0..4).max_by_key(|&k| bytes[k]).unwrap_or(0);
+    bytes[largest] = (i32::from(bytes[largest]) + 255 - sum).clamp(0, 255) as u8;
+    bytes
+}
+
+/// The bone indices of a blend, one byte each (bones past 255 are not possible here).
+fn blend_indices(blend: &super::Blend) -> Vec<u8> {
+    blend.bones.iter().map(|&b| b.min(255) as u8).collect()
+}
+
+/// A box of candidate points, split in two until a few are left.
+struct Node {
+    min: [f32; 3],
+    max: [f32; 3],
+    /// The candidates of a box that is not split.
+    leaf: Vec<usize>,
+    halves: Option<Box<[Node; 2]>>,
+}
+
+impl Node {
+    fn build(candidates: &[[f32; 3]], ids: &mut [usize]) -> Node {
+        let (min, max) = bounds(ids.iter().map(|&i| &candidates[i]));
+        if ids.len() <= 8 {
+            return Node { min, max, leaf: ids.to_vec(), halves: None };
+        }
+        let axis = (0..3).max_by(|&a, &b| (max[a] - min[a]).total_cmp(&(max[b] - min[b]))).unwrap_or(0);
+        let middle = ids.len() / 2;
+        ids.select_nth_unstable_by(middle, |&a, &b| candidates[a][axis].total_cmp(&candidates[b][axis]));
+        let (low, high) = ids.split_at_mut(middle);
+        let halves = Box::new([Node::build(candidates, low), Node::build(candidates, high)]);
+        Node { min, max, leaf: Vec::new(), halves: Some(halves) }
+    }
+
+    /// The squared distance from `p` to the box.
+    fn distance(&self, p: &[f32; 3]) -> f32 {
+        (0..3).map(|k| (self.min[k] - p[k]).max(p[k] - self.max[k]).max(0.0).powi(2)).sum()
+    }
+
+    /// Makes `best` (index, squared distance) the nearest candidate to `p` in
+    /// this box, if one is nearer.
+    fn nearest(&self, candidates: &[[f32; 3]], p: &[f32; 3], best: &mut (usize, f32)) {
+        if self.distance(p) >= best.1 {
+            return;
+        }
+        for &i in &self.leaf {
+            let d = dot(sub(candidates[i], *p), sub(candidates[i], *p));
+            if d < best.1 {
+                *best = (i, d);
+            }
+        }
+        if let Some(halves) = &self.halves {
+            let [a, b] = &**halves;
+            let (near, far) = if a.distance(p) <= b.distance(p) { (a, b) } else { (b, a) };
+            near.nearest(candidates, p, best);
+            far.nearest(candidates, p, best);
+        }
+    }
+}
+
+/// For each of `points`, the index of the nearest of `candidates` (a tree
+/// of boxes keeps this fast for large meshes, also ones far from them).
+fn nearest_points(candidates: &[[f32; 3]], points: &[[f32; 3]]) -> Vec<usize> {
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let tree = Node::build(candidates, &mut (0..candidates.len()).collect::<Vec<_>>());
+    points
+        .iter()
+        .map(|p| {
+            let mut best = (0, f32::MAX);
+            tree.nearest(candidates, p, &mut best);
+            best.0
+        })
+        .collect()
 }
 
 /// The vertex data of `mesh` in the streams of `slots`, and the declaration's
 /// offsets for them.
 fn vertex_streams(mesh: &NewMesh, slots: &[Slot]) -> (Vec<u8>, [u32; SLOTS]) {
     let n = mesh.positions.len();
-    let sources = Sources::new(mesh);
+    let sources = Sources::new(mesh, slots);
     let mut data = Vec::new();
     let mut offsets = [0u32; SLOTS];
     for slot in slots {
@@ -607,8 +736,8 @@ fn set_page_count(system: &mut [u8]) {
 /// Redemption 2 `.ydr`, read with [`Resource`]). Every mesh uses one of the
 /// template's shaders ([`usable_shaders_rdr2`]) and takes its vertex layout;
 /// the result has one detail level. Slots the template's vertices have and the
-/// mesh has no data for repeat the template's first vertex (a skinned
-/// template binds every vertex the way its first one is).
+/// mesh has no data for repeat the template's first vertex (for the blend
+/// weights and indices of a skinned template see the module documentation).
 pub fn replace_meshes_rdr2(template: &Resource, meshes: &[NewMesh]) -> Result<Resource, ResourceError> {
     replace_lods_rdr2(template, &[meshes])
 }

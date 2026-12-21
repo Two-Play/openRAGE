@@ -424,8 +424,9 @@ pub(crate) enum Command {
     /// Red Dead Redemption 2: drawables (.ydr) only, written with --out. The OBJ's meshes replace
     /// the original's, OBJ materials go to its shaders in order (--shader: all on one), and --lod
     /// adds up to three further detail levels. The drawable keeps its own textures; those of the
-    /// OBJ are not used. The new vertices of a skinned drawable are all bound like the original's
-    /// first vertex.
+    /// OBJ are not used. The new vertices of a skinned drawable take the bones and weights of the
+    /// original's nearest vertex; where several parts of it share a shader (the two leaves of a
+    /// door), all take those of the first part.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.

@@ -141,8 +141,8 @@ fn read_levels(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<Vec
 fn warn_if_skinned(template: &rage_resource::Resource) -> Result<()> {
     if rage_formats::ydr_write::is_skinned_rdr2(template)? {
         eprintln!(
-            "warning: the drawable is skinned; every vertex of the new meshes is bound to the bones like the \
-             first vertex of the original, so it moves as one piece"
+            "warning: the drawable is skinned; the new vertices take the bones and weights of the nearest vertex of the \
+             original, as an OBJ has none of its own"
         );
     }
     Ok(())
