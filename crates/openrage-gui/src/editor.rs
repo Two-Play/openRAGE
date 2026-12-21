@@ -356,6 +356,7 @@ fn set_text(win: &EditorWindow, text: &str) {
     win.set_text(text.into());
     win.set_line_count(line_count(text));
     win.set_replace_undoable(false);
+    win.invoke_text_set();
 }
 
 /// While the text is typed into, its lines are counted again and the find bar follows.
@@ -437,6 +438,8 @@ fn wire_toggle_tabs(win: &EditorWindow, doc: &Rc<RefCell<Document>>) {
         let shown = !win.get_tabs_shown();
         win.set_text(show_tabs(&win.get_text(), shown).into());
         win.set_tabs_shown(shown);
+        // The two ways to show a tab differ in length: places in the text are not where they were.
+        win.invoke_text_set();
     });
 }
 

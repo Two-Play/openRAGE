@@ -57,6 +57,8 @@ export component EditorWindow inherits Window {
     callback copy-path();
     // The text was typed into; its lines are counted again.
     callback text-edited(string);
+    // Another text was put into the field (not typed): the find bar starts over.
+    callback text-set();
     // Find and replace (Ctrl+F, Ctrl+H): the bar above the text, with the field to replace with when asked for.
     in-out property <bool> find-shown;
     in-out property <bool> replace-shown;
