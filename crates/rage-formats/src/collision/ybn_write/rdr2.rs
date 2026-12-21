@@ -336,6 +336,23 @@ fn finish_pages(system: &mut Vec<u8>) -> Result<(), ResourceError> {
     Ok(())
 }
 
+/// Puts the appended `bound` where the collision is: as the one child of the composite, or as the root.
+fn attach(
+    out: &mut Appender,
+    template: &Resource,
+    (src, src_at): (&Resource, u64),
+    bound: u64,
+    g: &Built,
+) -> Result<(), ResourceError> {
+    if template.u8(SYS + 0x10)? != COMPOSITE {
+        replace_root(out, bound);
+        return Ok(());
+    }
+    // A donor's bound takes the place of the first child.
+    let child = if std::ptr::eq(src, template) { child_holding(template, SYS, src_at)? } else { 0 };
+    attach_to_composite(out, template, SYS, (bound, child), g)
+}
+
 /// The template (a Red Dead Redemption 2 `.ybn`) with its collision replaced by `mesh`. The structures are
 /// copied from a BVH bound of the template, else of `donor`.
 pub fn replace_collision_rdr2(
@@ -354,13 +371,7 @@ pub fn replace_collision_rdr2(
     pad_boxes(&mut built, &structure.bound);
     let mut out = Appender { system: template.system.clone() };
     let bound = write_bound(&mut out, &built, structure);
-    if root_kind == COMPOSITE {
-        // A donor's bound takes the place of the first child.
-        let child = if std::ptr::eq(src, template) { child_holding(template, SYS, src_at)? } else { 0 };
-        attach_to_composite(&mut out, template, SYS, (bound, child), &built)?;
-    } else {
-        replace_root(&mut out, bound);
-    }
+    attach(&mut out, template, (src, src_at), bound, &built)?;
     finish_pages(&mut out.system)?;
     Ok(Resource { version: template.version, system: out.system, graphics: template.graphics.clone() })
 }
