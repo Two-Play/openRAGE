@@ -29,7 +29,7 @@ files. That is not repeated in the table.
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | no | no | no | – |
 | Facial expressions `.yed` | used for peds | no | no | no | – |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no | – |
-| Particles `.ypt` | no (refused: resource version 81) | no | no | no | – |
+| Particles `.ypt` | names: CLI `particles` (no textures or models) | no | no | no | keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no | – |
 | Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no | – |
 
@@ -108,6 +108,22 @@ openrage rpf8 "<game folder>" --text --rebuild
 Measured: all 55,237 tables of the game, with 5,404,020 strings. Each was written
 unchanged and with strings changed, added and removed, and read back as written.
 
+## Particle dictionaries
+
+`crates/rage-formats/src/world/ypt_model.rs` reads effects, emitter rules,
+particle rules and the links between them. Not read:
+
+- keyframes of behaviour classes other than Colour, Size, Acceleration, Velocity,
+  Dampening and Rotation;
+- the radius of Velocity and the speeds of Rotation, which were not found where
+  the layout would put them;
+- keys of a curve after the 256th;
+- a keyframe list with a key time outside 0 to 1: it is left out without a
+  message.
+
+A dictionary that leads to more than 4,000,000 items (shared pointers count each
+time) is refused.
+
 ## Page counts of a resource
 
 Worked out for the dictionaries, and the same in all 97,387 resources measured
@@ -122,4 +138,4 @@ smaller than 64 KB has 1; any other has 1, plus 1 if its size is no multiple of
 1. Audio `.awc`.
 2. Textures inside models, then new meshes for `.yft` and `.ydd` after #291.
 3. Animations `.ycd`.
-4. Reading particles `.ypt` at all.
+4. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.

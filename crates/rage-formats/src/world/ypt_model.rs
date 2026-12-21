@@ -4,9 +4,12 @@
 //! of the root). An effect is a list of events (array at `0x38`, u16 count at `0x40`); each event points at an
 //! emitter rule (`0x50`) and a particle rule (`0x58`) that live in the dictionaries. A particle rule keeps its
 //! behaviours in lists at `0x198` (all), `0x1a8`/`0x1b8` (updaters) and `0x1d8` (drawables); a behaviour has its
-//! class hash at `0x18` and keyframe properties inline after its `0x30` byte head. A keyframe property is
+//! class hash at `0x18` and keyframe properties inline, one every `0x30` bytes from `0x38`. An emitter rule points
+//! at its creation domain (`0x30`) and target domain (`0x38`). A keyframe property is
 //! `[u32 name hash][..][u64 keys pointer at +8][u16 count at +0x10][u16 capacity]`; a key is 32 bytes:
 //! `[time, 1/delta, 0, 0][x, y, z, w]`.
+
+use std::cell::Cell;
 
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
@@ -21,20 +24,25 @@ const EMITTER_NAME: u64 = 0x20;
 const PARTICLE_NAME: u64 = 0x190;
 /// Size of the head of an emitter rule (its inline keyframe properties live inside).
 const EMITTER_SIZE: u64 = 0x260;
-/// How far into an object an emitter rule points at the emission domain properties are searched.
-const DOMAIN_WINDOW: u64 = 0x300;
+/// Where an emitter rule points at its creation domain and its target domain.
+const DOMAINS: [u64; 2] = [0x30, 0x38];
+/// Where a domain keeps position, rotation, outer size and inner size.
+const DOMAIN_FIELDS: [u64; 4] = [0x10, 0x40, 0x70, 0xa0];
 /// Behaviour lists of a particle rule: all, updaters, updaters, drawable.
 pub const BEHAVIOUR_LISTS: [u64; 4] = [0x198, 0x1a8, 0x1b8, 0x1d8];
 const BEHAVIOUR_CLASS: u64 = 0x18;
-const BEHAVIOUR_HEAD: u64 = 0x30;
-/// How far after its head a behaviour's properties are searched when no other behaviour follows.
-const BEHAVIOUR_WINDOW: u64 = 0x400;
+/// The first keyframe property of a behaviour and the distance to the next one.
+const BEHAVIOUR_FIRST: u64 = 0x38;
+const PROPERTY_SIZE: u64 = 0x30;
+/// Most rules, events, behaviours, variables, keys and name bytes one dictionary may lead to. Pointers can be
+/// shared, so a small damaged file could otherwise ask for gigabytes.
+const MAX_ITEMS: usize = 4_000_000;
 
 const SHADER_VARS: u64 = 0x220;
 const SHADER_TECHNIQUE: u64 = 0x278;
 const SHADER_NAME: u64 = 0x298;
 
-/// Keyframe properties of the behaviours, by class (`ptxu_<class>:m_<prop>`).
+/// Keyframe properties of the behaviours, by class (`ptxu_<class>:m_<prop>`), in the order they are laid out.
 pub const BEHAVIOUR_PROPS: &[(&str, &[&str])] = &[
     ("Colour", &["rgbaMinKFP", "rgbaMaxKFP", "emissiveIntensityKFP"]),
     ("Size", &["whdMinKFP", "whdMaxKFP", "tblrScalarKFP", "tblrVelScalarKFP"]),
@@ -70,7 +78,8 @@ pub const EMITTER_PROPS: &[&str] = &[
     "inheritVelocity",
 ];
 
-/// Emission domains (`ptx<Creation|Target>Domain:m_<name>KFP`).
+/// Emission domains (`ptx<Creation|Target>Domain:m_<name>KFP`): the creation domain's, then the target's, each in
+/// the order of [`DOMAIN_FIELDS`].
 pub const DOMAIN_PROPS: &[&str] = &[
     "ptxCreationDomain:m_positionKFP",
     "ptxCreationDomain:m_rotationKFP",
@@ -208,8 +217,30 @@ pub struct ParticleModel {
     pub particles: Vec<ParticleRule>,
 }
 
+/// The resource being read and how many more items it may give.
+struct Reader<'a> {
+    res: &'a Resource,
+    left: Cell<usize>,
+}
+
+impl std::ops::Deref for Reader<'_> {
+    type Target = Resource;
+    fn deref(&self) -> &Resource {
+        self.res
+    }
+}
+
+impl Reader<'_> {
+    fn charge(&self, items: usize) -> Result<(), ResourceError> {
+        let left = self.left.get().checked_sub(items);
+        self.left
+            .set(left.ok_or_else(|| ResourceError::Format("the particle dictionary leads to too much data".into()))?);
+        Ok(())
+    }
+}
+
 /// The hash dictionary at `dict`: `(hash, value pointer)` pairs.
-fn dictionary(res: &Resource, dict: u64) -> Result<Vec<(u32, u64)>, ResourceError> {
+fn dictionary(res: &Reader, dict: u64) -> Result<Vec<(u32, u64)>, ResourceError> {
     if dict == 0 {
         return Ok(Vec::new());
     }
@@ -217,24 +248,30 @@ fn dictionary(res: &Resource, dict: u64) -> Result<Vec<(u32, u64)>, ResourceErro
     let hash_count = res.u16(dict + 0x28)? as u64;
     let values = res.u64(dict + 0x30)?;
     let count = res.u16(dict + 0x38)? as u64;
+    res.charge(count as usize)?;
     let hash_at = |i: u64| if hashes != 0 && i < hash_count { res.u32(hashes + i * 4) } else { Ok(0) };
     (0..count).map(|i| Ok((hash_at(i)?, res.u64(values + i * 8)?))).collect()
 }
 
-fn name(res: &Resource, rule: u64, at: u64) -> Result<String, ResourceError> {
+fn name(res: &Reader, rule: u64, at: u64) -> Result<String, ResourceError> {
     let ptr = res.u64(rule + at)?;
-    if ptr == 0 { Ok(String::new()) } else { res.string(ptr) }
+    if ptr == 0 {
+        return Ok(String::new());
+    }
+    let name = res.string(ptr)?;
+    res.charge(name.len())?;
+    Ok(name)
 }
 
-fn f32_at(res: &Resource, at: u64) -> Result<f32, ResourceError> {
+fn f32_at(res: &Reader, at: u64) -> Result<f32, ResourceError> {
     Ok(f32::from_bits(res.u32(at)?))
 }
 
-fn vec4(res: &Resource, at: u64) -> Result<[f32; 4], ResourceError> {
+fn vec4(res: &Reader, at: u64) -> Result<[f32; 4], ResourceError> {
     Ok([f32_at(res, at)?, f32_at(res, at + 4)?, f32_at(res, at + 8)?, f32_at(res, at + 12)?])
 }
 
-fn read_keys(res: &Resource, ptr: u64, count: u16) -> Result<Vec<Key>, ResourceError> {
+fn read_keys(res: &Reader, ptr: u64, count: u16) -> Result<Vec<Key>, ResourceError> {
     (0..count as u64)
         .map(|k| {
             let at = ptr + k * 32;
@@ -244,13 +281,14 @@ fn read_keys(res: &Resource, ptr: u64, count: u16) -> Result<Vec<Key>, ResourceE
 }
 
 /// Reads the property structure at `field` when its hash is `hash`'s name and its keys make sense.
-fn read_property(res: &Resource, field: u64, name: &str) -> Result<Option<KeyframeList>, ResourceError> {
+fn read_property(res: &Reader, field: u64, name: &str) -> Result<Option<KeyframeList>, ResourceError> {
     let keys_ptr = res.u64(field + 8)?;
     let count = res.u16(field + 0x10)?;
     let capacity = res.u16(field + 0x12)?;
     if count > capacity || capacity > 4096 {
         return Ok(None);
     }
+    res.charge(usize::from(count))?;
     let keys = if count == 0 {
         Vec::new()
     } else {
@@ -269,7 +307,7 @@ fn behaviour_class(hash: u32) -> Option<&'static str> {
 
 /// Adds to `out` the properties of `wanted` (hash and full name) found between `from` and `stop`, once each.
 fn scan_properties(
-    res: &Resource,
+    res: &Reader,
     from: u64,
     stop: u64,
     wanted: &[(u32, String)],
@@ -288,48 +326,44 @@ fn scan_properties(
     Ok(())
 }
 
-/// The hashes and full names of the key properties of a behaviour class.
-fn class_properties(class: &str) -> Vec<(u32, String)> {
-    let props = BEHAVIOUR_PROPS.iter().find(|(n, _)| class.strip_prefix("ptxu_") == Some(n));
-    props
-        .into_iter()
-        .flat_map(|(_, p)| p.iter())
-        .map(|p| {
-            let full = format!("{class}:m_{p}");
-            (joaat(&full), full)
-        })
-        .collect()
+/// Adds to `out` the property `name` if the structure at `field` carries its hash.
+fn property_at(res: &Reader, field: u64, name: &str, out: &mut Vec<KeyframeList>) -> Result<(), ResourceError> {
+    if res.u32(field).ok() == Some(joaat(name)) {
+        out.extend(read_property(res, field, name)?);
+    }
+    Ok(())
 }
 
-fn behaviour(res: &Resource, ptr: u64, end: u64) -> Result<Behaviour, ResourceError> {
+fn behaviour(res: &Reader, ptr: u64) -> Result<Behaviour, ResourceError> {
     let class_hash = res.u32(ptr + BEHAVIOUR_CLASS)?;
     let class = behaviour_class(class_hash);
     let mut keyframes = Vec::new();
     if let Some(class) = class {
-        // The properties sit inline after the head, spaced by the members between them: find them by name hash,
-        // up to the next behaviour (or a fixed window for the last one).
-        let stop = end.min(ptr + BEHAVIOUR_WINDOW);
-        scan_properties(res, ptr + BEHAVIOUR_HEAD, stop, &class_properties(class), &mut keyframes)?;
+        let props = BEHAVIOUR_PROPS.iter().find(|(n, _)| class.strip_prefix("ptxu_") == Some(n));
+        for (i, prop) in (0..).zip(props.into_iter().flat_map(|(_, p)| p.iter())) {
+            let field = ptr + BEHAVIOUR_FIRST + i * PROPERTY_SIZE;
+            property_at(res, field, &format!("{class}:m_{prop}"), &mut keyframes)?;
+        }
     }
     Ok(Behaviour { ptr, class_hash, class, keyframes })
 }
 
-fn behaviours(res: &Resource, rule: u64) -> Result<Vec<Behaviour>, ResourceError> {
-    let ptrs = list_at(res, rule + BEHAVIOUR_LISTS[0])?;
-    ptrs.iter().map(|&p| behaviour(res, p, ptrs.iter().copied().filter(|&o| o > p).min().unwrap_or(u64::MAX))).collect()
+fn behaviours(res: &Reader, rule: u64) -> Result<Vec<Behaviour>, ResourceError> {
+    list_at(res, rule + BEHAVIOUR_LISTS[0])?.into_iter().map(|p| behaviour(res, p)).collect()
 }
 
-fn texture_name(res: &Resource, var: u64) -> Result<ShaderValue, ResourceError> {
+fn texture_name(res: &Reader, var: u64) -> Result<ShaderValue, ResourceError> {
     Ok(ShaderValue::Texture(name(res, var, 0x28)?))
 }
 
-fn curve(res: &Resource, var: u64) -> Result<ShaderValue, ResourceError> {
+fn curve(res: &Reader, var: u64) -> Result<ShaderValue, ResourceError> {
     let keys = res.u64(var + 0x20)?;
-    let count = res.u16(var + 0x28)?;
-    Ok(ShaderValue::Curve(if keys == 0 { Vec::new() } else { read_keys(res, keys, count.min(256))? }))
+    let count = res.u16(var + 0x28)?.min(256);
+    res.charge(usize::from(count))?;
+    Ok(ShaderValue::Curve(if keys == 0 { Vec::new() } else { read_keys(res, keys, count)? }))
 }
 
-fn shader_var(res: &Resource, ptr: u64) -> Result<ShaderVar, ResourceError> {
+fn shader_var(res: &Reader, ptr: u64) -> Result<ShaderVar, ResourceError> {
     let name_hash = res.u32(ptr + 0x10)?;
     let kind = res.u32(ptr + 0x14)?;
     let value = match kind {
@@ -342,37 +376,39 @@ fn shader_var(res: &Resource, ptr: u64) -> Result<ShaderVar, ResourceError> {
 }
 
 /// The `count` pointers of the array at `list`.
-fn pointers(res: &Resource, list: u64, count: u16) -> Result<Vec<u64>, ResourceError> {
+fn pointers(res: &Reader, list: u64, count: u16) -> Result<Vec<u64>, ResourceError> {
     (0..count as u64).map(|i| res.u64(list + i * 8)).collect()
 }
 
 /// The pointers of the list whose array pointer and u16 count are at `at`; none without an array.
-fn list_at(res: &Resource, at: u64) -> Result<Vec<u64>, ResourceError> {
+fn list_at(res: &Reader, at: u64) -> Result<Vec<u64>, ResourceError> {
     let list = res.u64(at)?;
     if list == 0 {
         return Ok(Vec::new());
     }
-    pointers(res, list, res.u16(at + 8)?)
+    let count = res.u16(at + 8)?;
+    res.charge(usize::from(count))?;
+    pointers(res, list, count)
 }
 
-fn shader_vars(res: &Resource, rule: u64) -> Result<Vec<ShaderVar>, ResourceError> {
+fn shader_vars(res: &Reader, rule: u64) -> Result<Vec<ShaderVar>, ResourceError> {
     list_at(res, rule + SHADER_VARS)?.into_iter().filter(|&p| p != 0).map(|p| shader_var(res, p)).collect()
 }
 
-/// The emission domains: objects the emitter rule points at.
-fn domain_keyframes(res: &Resource, rule: u64, out: &mut Vec<KeyframeList>) -> Result<(), ResourceError> {
-    let domains: Vec<(u32, String)> = DOMAIN_PROPS.iter().map(|n| (joaat(n), (*n).to_owned())).collect();
-    let objects = (rule..rule + EMITTER_SIZE)
-        .step_by(8)
-        .filter_map(|at| res.u64(at).ok())
-        .filter(|&p| p >= Resource::ROOT && res.bytes(p, DOMAIN_WINDOW as usize).is_ok());
-    for ptr in objects {
-        scan_properties(res, ptr, ptr + DOMAIN_WINDOW, &domains, out)?;
+/// The keyframes of the creation and target domains of the emitter rule at `rule`.
+fn domain_keyframes(res: &Reader, rule: u64, out: &mut Vec<KeyframeList>) -> Result<(), ResourceError> {
+    for (at, names) in DOMAINS.into_iter().zip(DOMAIN_PROPS.chunks(DOMAIN_FIELDS.len())) {
+        let domain = res.u64(rule + at)?;
+        if domain != 0 {
+            for (field, name) in DOMAIN_FIELDS.into_iter().zip(names) {
+                property_at(res, domain + field, name, out)?;
+            }
+        }
     }
     Ok(())
 }
 
-fn emitter_keyframes(res: &Resource, rule: u64) -> Result<Vec<KeyframeList>, ResourceError> {
+fn emitter_keyframes(res: &Reader, rule: u64) -> Result<Vec<KeyframeList>, ResourceError> {
     let own: Vec<(u32, String)> =
         EMITTER_PROPS.iter().map(|p| format!("ptxEmitterRule:m_{p}KFP")).map(|n| (joaat(&n), n)).collect();
     let mut out = Vec::new();
@@ -381,11 +417,11 @@ fn emitter_keyframes(res: &Resource, rule: u64) -> Result<Vec<KeyframeList>, Res
     Ok(out)
 }
 
-fn emitter_rule(res: &Resource, (hash, ptr): (u32, u64)) -> Result<EmitterRule, ResourceError> {
+fn emitter_rule(res: &Reader, (hash, ptr): (u32, u64)) -> Result<EmitterRule, ResourceError> {
     Ok(EmitterRule { name: name(res, ptr, EMITTER_NAME)?, hash, ptr, keyframes: emitter_keyframes(res, ptr)? })
 }
 
-fn particle_rule(res: &Resource, (hash, ptr): (u32, u64)) -> Result<ParticleRule, ResourceError> {
+fn particle_rule(res: &Reader, (hash, ptr): (u32, u64)) -> Result<ParticleRule, ResourceError> {
     Ok(ParticleRule {
         name: name(res, ptr, PARTICLE_NAME)?,
         hash,
@@ -400,7 +436,7 @@ fn particle_rule(res: &Resource, (hash, ptr): (u32, u64)) -> Result<ParticleRule
 /// Where each rule is in its list, by the pointer events hold.
 type RuleIndex = std::collections::HashMap<u64, usize>;
 
-fn event(res: &Resource, ptr: u64, emitters: &RuleIndex, particles: &RuleIndex) -> Result<Event, ResourceError> {
+fn event(res: &Reader, ptr: u64, emitters: &RuleIndex, particles: &RuleIndex) -> Result<Event, ResourceError> {
     Ok(Event {
         ptr,
         emitter: emitters.get(&res.u64(ptr + EVENT_EMITTER)?).copied(),
@@ -409,7 +445,7 @@ fn event(res: &Resource, ptr: u64, emitters: &RuleIndex, particles: &RuleIndex) 
 }
 
 fn effect(
-    res: &Resource,
+    res: &Reader,
     (hash, ptr): (u32, u64),
     emitters: &RuleIndex,
     particles: &RuleIndex,
@@ -423,7 +459,7 @@ fn effect(
 
 /// The values of the dictionary whose pointer is at `at` in the root, each read by `read`.
 fn entries<T>(
-    res: &Resource,
+    res: &Reader,
     at: u64,
     read: impl Fn((u32, u64)) -> Result<T, ResourceError>,
 ) -> Result<Vec<T>, ResourceError> {
@@ -432,6 +468,7 @@ fn entries<T>(
 
 /// Reads the model of a Red Dead Redemption 2 `.ypt`.
 pub fn parse(res: &Resource) -> Result<ParticleModel, ResourceError> {
+    let res = &Reader { res, left: Cell::new(MAX_ITEMS) };
     let dictionary_name = name(res, Resource::ROOT, 0x10)?;
     let emitters = entries(res, EMITTERS, |e| emitter_rule(res, e))?;
     let particles = entries(res, PARTICLES, |p| particle_rule(res, p))?;
@@ -513,7 +550,7 @@ mod tests {
         m.u16(0x9A0, 1);
         m.ptr(0xB00, 0xC00);
         m.u32(0xC18, joaat("ptxu_Colour"));
-        m.property(0xC40, "ptxu_Colour:m_rgbaMinKFP", 0x1100, 2);
+        m.property(0xC38, "ptxu_Colour:m_rgbaMinKFP", 0x1100, 2);
         m.f32s(0x1100, &[0.0, 2.0, 0.0, 0.0, 1.0, 0.5, 0.25, 1.0]);
         m.f32s(0x1120, &[0.5, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0]);
         Resource { version: 81, system: m.0, graphics: Vec::new() }
@@ -544,6 +581,38 @@ mod tests {
         assert_eq!(min.keys.len(), 2);
         assert_eq!(min.keys[1], Key { time: 0.5, value: [0.0, 0.5, 1.0, 1.0] });
         assert_eq!(min.keys_ptr, BASE + 0x1100);
+    }
+
+    #[test]
+    fn a_domain_gives_only_its_own_values() {
+        let mut m = Mem(sample().system);
+        // creation and target domain of the emitter rule, the target's right behind the creation's
+        m.ptr(0x630, 0x1200);
+        m.ptr(0x638, 0x1380);
+        m.property(0x1210, "ptxCreationDomain:m_positionKFP", 0x1800, 1);
+        m.property(0x1390, "ptxTargetDomain:m_positionKFP", 0x1820, 1);
+        m.f32s(0x1810, &[1.0; 4]);
+        m.f32s(0x1830, &[2.0; 4]);
+        // another rule's target domain follows the creation domain: not this emitter's
+        m.ptr(0x638, 0);
+        let model = parse(&Resource { version: 81, system: m.0, graphics: Vec::new() }).unwrap();
+        let names: Vec<_> = model.emitters[0].keyframes.iter().map(|k| k.name.as_str()).collect();
+        assert_eq!(names, ["ptxEmitterRule:m_spawnRateOverTimeKFP", "ptxCreationDomain:m_positionKFP"]);
+    }
+
+    #[test]
+    fn pointers_shared_too_often_are_an_error() {
+        let mut m = Mem(sample().system);
+        m.0.resize(0x90000, 0);
+        // one behaviour with 4096 keys, listed 2000 times
+        m.ptr(0x998, 0x2000);
+        m.u16(0x9A0, 2000);
+        for i in 0..2000 {
+            m.ptr(0x2000 + i * 8, 0xC00);
+        }
+        m.property(0xC38, "ptxu_Colour:m_rgbaMinKFP", 0x10000, 4096);
+        let err = parse(&Resource { version: 81, system: m.0, graphics: Vec::new() }).unwrap_err();
+        assert!(err.to_string().contains("too much data"), "{err}");
     }
 
     #[test]
