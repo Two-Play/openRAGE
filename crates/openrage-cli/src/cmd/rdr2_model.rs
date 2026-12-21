@@ -5,7 +5,7 @@ use crate::*;
 use super::edit::ReplaceOptions;
 
 /// The drawable at `node` as a resource, and its file (`RSC8` header and pages).
-fn read_template(node: Node, vpath: &str) -> Result<(Vec<u8>, rage_resource::Resource)> {
+pub(super) fn read_template(node: Node, vpath: &str) -> Result<(Vec<u8>, rage_resource::Resource)> {
     match node {
         Node::Rpf8File(rpf, i) => {
             let entry = rpf.entries().and_then(|e| e.get(i)).with_context(|| format!("{vpath} not found"))?;
@@ -53,6 +53,9 @@ fn check_options(vpath: &str, o: &ReplaceOptions) -> Result<()> {
     }
     if !o.lods.is_empty() || o.collision.is_some() || o.drawable.is_some() {
         bail!("--lod, --collision and --drawable are not available for Red Dead Redemption 2 drawables yet");
+    }
+    if o.donor.is_some() {
+        bail!("--donor applies only to a collision file (.ybn)");
     }
     if o.mods {
         bail!(

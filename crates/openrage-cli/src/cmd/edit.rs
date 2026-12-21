@@ -293,6 +293,8 @@ pub(crate) struct ReplaceOptions<'a> {
     pub(crate) drawable: Option<&'a str>,
     /// An OBJ model to build the collision from (`.ydr`); for a `.ybn` the OBJ itself is.
     pub(crate) collision: Option<&'a Path>,
+    /// A Red Dead Redemption 2 collision file to copy the structure from (a `.ybn` without a triangle mesh).
+    pub(crate) donor: Option<&'a str>,
 }
 
 pub(crate) fn cmd_replace_model(
@@ -303,6 +305,9 @@ pub(crate) fn cmd_replace_model(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let node = rage_mods::resolve(game_dir, vpath, keys.clone())?.0;
+    if vpath.to_ascii_lowercase().ends_with(".ybn") && matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
+        return super::rdr2_collision::replace_rdr2_collision(game_dir, node, (vpath, obj), &o, keys);
+    }
     if matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
         return super::rdr2_model::replace_rdr2_drawable(node, vpath, obj, &o);
     }

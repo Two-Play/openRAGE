@@ -345,6 +345,8 @@ pub(crate) enum Command {
         /// dictionary in place, anew, and with textures added, removed and resized. With --text:
         /// write every text table from its text, unchanged and edited. Checks that each reads
         /// back as written (in memory only).
+        /// With --collisions: check the hierarchy of every collision file and write it anew from its
+        /// own triangles (those without primitives), then check that it reads back the same.
         #[arg(long, requires = "rebuildable", conflicts_with = "models")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
@@ -354,7 +356,7 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio"])]
         anims: bool,
         /// Instead of only reading files, read every collision file (.ybn); with --list, one line of counts per file.
-        #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims"])]
         collisions: bool,
     },
     /// Show facts about a Scaleform movie (.gfx) or a Bink video (.bik, .bk2).
@@ -453,6 +455,10 @@ pub(crate) enum Command {
         /// fragments (.wft): replace the parts of the collision the OBJ's objects are named after.
         #[arg(long, value_name = "OBJ")]
         collision: Option<PathBuf>,
+        /// Red Dead Redemption 2 collision files (.ybn) without a triangle mesh bound: a collision
+        /// file (a path in the game, or a loose file) to copy the structure from.
+        #[arg(long, value_name = "PATH")]
+        donor: Option<String>,
     },
     /// Export a model, texture dictionary or GTA V audio container as OpenIV openFormats text
     /// files: .ydr → .odr, .yft → .oft, .ydd → .odd, .ytd → .otd, .awc → .oac, with meshes
