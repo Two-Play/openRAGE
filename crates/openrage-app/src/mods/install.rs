@@ -446,7 +446,9 @@ fn make_writable(path: &Path) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         perm.set_mode(perm.mode() | 0o200);
     }
+    // The lint warns of files everyone can write to on Unix, where this line is not compiled.
     #[cfg(not(unix))]
+    #[allow(clippy::permissions_set_readonly_false)]
     perm.set_readonly(false);
     fs::set_permissions(path, perm)
 }
