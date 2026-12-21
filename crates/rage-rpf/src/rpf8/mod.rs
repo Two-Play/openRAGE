@@ -806,7 +806,7 @@ pub fn oodle_stored_resource_file(file: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Whether the `RSC8` header of `file` says that its pages are in Oodle blocks.
-pub(crate) fn has_oodle_pages(file: &[u8]) -> bool {
+pub fn has_oodle_pages(file: &[u8]) -> bool {
     // Bits 8-12 of the info word: the compression id minus one.
     stream_header(file).is_some_and(|(info, _)| info >> 8 & 0x1F == 1)
 }
