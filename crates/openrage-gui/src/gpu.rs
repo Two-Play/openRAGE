@@ -2683,6 +2683,44 @@ fn read_pixels(t: &Targets, taken: usize, (w, h): (u32, u32)) -> Option<slint::S
     Some(pixels)
 }
 
+/// What is kept on the graphics card, for debug snapshots: models, waiting models, textures and bytes.
+#[cfg(debug_assertions)]
+pub fn held() -> String {
+    let models = MODELS.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let views = VIEWS.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let report = GPU.as_ref().and_then(|g| g.device.generate_allocator_report());
+    let (used, reserved) = report.map_or((0, 0), |r| (r.total_allocated_bytes >> 20, r.total_reserved_bytes >> 20));
+    format!("{models} models, {ready} waiting, {views} textures, {used} MiB used, {reserved} MiB reserved")
+}
+
+/// Releases what models that are gone still have on the graphics card, soon and on another thread.
+///
+/// Drawing the next picture does that too, but after a window is closed there may be none. To be
+/// called when the last user of models ends: a closed window, or a thread that loads or draws for one.
+pub fn release_unused() {
+    // After what threads have sent to the window before: that may hold models as well.
+    let _ = slint::invoke_from_event_loop(|| {
+        std::thread::spawn(release_now);
+    });
+}
+
+fn release_now() {
+    // Held while the graphics card is used: the program does not end in the middle of it.
+    let ended = ENDED.read().unwrap_or_else(|e| e.into_inner());
+    // Nothing is set up here only to be released.
+    let Some(Some(gpu)) = LazyLock::get(&GPU).filter(|_| !*ended) else { return };
+    for models in [&MODELS, &READY] {
+        models.lock().unwrap_or_else(|e| e.into_inner()).retain(|m| m.owner.strong_count() > 0);
+    }
+    VIEWS.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, (of, _)| of.strong_count() > 0);
+    // The memory is given back once the graphics card is done with it, and only when asked.
+    let wait = wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(2)) };
+    if let Err(e) = gpu.device.poll(wait) {
+        log::debug!("The graphics card is still busy after a window was closed: {e}");
+    }
+}
+
 /// Releases all GPU resources. Must run before the program exits, see [`ThreadResources`].
 pub fn shutdown() {
     // Waits for an upload from another thread: the driver must not be used while the program ends.

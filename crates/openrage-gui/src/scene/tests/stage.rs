@@ -121,3 +121,21 @@ fn a_track_that_is_not_there_leaves_the_mover_at_the_origin() {
     let dict = dictionary(vec![animation(1.0, vec![constant(99, 0, [1.0; 4])])]);
     assert_eq!(cutscene::mover(&dict, &dict.clips[0], 0.0), math::IDENTITY);
 }
+
+#[test]
+fn a_closed_scene_lets_go_of_its_models_while_its_timers_still_hold_the_state() {
+    let shown = Arc::new(model("house", false, 1.0));
+    let kept = Arc::downgrade(&shown);
+    let mut st = state(ClipDictionary::default(), Vec::new());
+    let look = shown.loaded.default_look();
+    st.lasting = vec![(Arc::clone(&shown), look.clone(), vec![math::IDENTITY])];
+    st.surroundings = vec![(shown, look, vec![math::IDENTITY])];
+    let open: Shared = Rc::new(RefCell::new(Some(st)));
+    // As the callbacks of the window and of the flying camera's timer do.
+    let held_by_a_timer = Rc::clone(&open);
+    end_scene(&Rc::downgrade(&open));
+    assert!(held_by_a_timer.borrow().is_none());
+    assert_eq!(kept.strong_count(), 0);
+    // The window can be told to close once more.
+    end_scene(&Rc::downgrade(&open));
+}

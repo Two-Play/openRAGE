@@ -112,6 +112,8 @@ impl Stream {
                 Some(pool) => pool.install(work),
                 None => work(),
             }
+            // A round that was loading when the stream was stopped has uploaded its models since.
+            crate::gpu::release_unused();
         });
         Self { wish, last: None, step }
     }
