@@ -92,10 +92,11 @@ fn location(a: &App) -> Option<&Location> {
 /// The game whose texture names a texture list shows, for its label.
 fn textures_game(a: &App) -> &'static str {
     let textures = matches!(location(a), Some(Location::Textures { .. }));
-    let game = a.game_dir.as_deref().filter(|_| textures).and_then(|d| detect::game_of(d, &["rdr2", "gta4"]));
+    let game = a.game_dir.as_deref().filter(|_| textures).and_then(|d| detect::game_of(d, &["rdr2", "gta4", "gta6"]));
     match game {
         Some(Game::Rdr2) => "Red Dead Redemption 2",
         Some(Game::Gta4) => "GTA IV",
+        Some(Game::Gta6) => "GTA VI",
         _ => "",
     }
 }

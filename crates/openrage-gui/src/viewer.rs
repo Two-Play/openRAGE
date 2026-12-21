@@ -957,6 +957,7 @@ fn change_outfit(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, outf
 fn forget(id: u64) {
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         OPEN.with(|o| o.borrow_mut().retain(|(i, _)| *i != id));
+        crate::gpu::release_unused();
     });
 }
 

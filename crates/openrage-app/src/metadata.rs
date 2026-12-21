@@ -80,7 +80,8 @@ fn from_bytes_for(data: &[u8], rdr2: bool) -> Result<Xml> {
         return from_psin(data);
     }
     if rage_formats::pso::is_pso(data) {
-        return from_pso(data, rdr2);
+        // A loose file of a game not known says by its layout whether it is Red Dead's.
+        return from_pso(data, rdr2 || rage_formats::pso::is_rdr2(data));
     }
     if rage_formats::rbf::is_rbf(data) {
         let (text, errors, root) = rage_formats::rbf::to_xml(data)?;
@@ -240,6 +241,56 @@ mod tests {
         assert!(with_xml(b"RBF0....", "<a/>").unwrap_err().to_string().contains("not written yet"));
         assert!(with_xml(&ytd_file(), "<a/>").unwrap_err().to_string().contains("only GTA V's meta files"));
         assert!(with_xml(b"\x01\x02", "<a/>").is_err());
+    }
+
+    /// A Red Dead Redemption 2 PSO file: a list with one number, not at the start of its block,
+    /// so that the pointer to it reads differently with the GTA V layout.
+    fn rdr2_list() -> Vec<u8> {
+        let be = |values: &[u32]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+        let word = |text: &[u8; 4]| u32::from_be_bytes(*text);
+        let hash = rage_core::hash::joaat;
+        let (root, item) = (hash("CList"), hash("CItem"));
+        // Block 1 (the items) from 16: 16 bytes of something else, then the item. Block 2 is the
+        // root: a pointer to offset 16 of block 1, one item.
+        let data = be(&[word(b"PSIN"), 64, 0, 0, 0, 0, 0, 0, 2.5f32.to_bits(), 0, 0, 0]);
+        let root_data = be(&[1 | 16 << 20, 0, 0x0001_0001, 0]);
+        let map = be(&[word(b"PMAP"), 56, 2, 0, 0x0002_7070, word(b"pppp")]);
+        let blocks = be(&[item, 16, 0, 32, root, 48, 0, 16]);
+        let schema = be(&[
+            word(b"PSCH"),
+            88,
+            2,
+            root,
+            28,
+            item,
+            64,
+            // The root: an array (kind 0x0d) of the item its entry 0 describes.
+            2,
+            16,
+            0,
+            0x100,
+            0x0c00_0000,
+            item,
+            hash("Items"),
+            0x0d00_0000,
+            0,
+            // The item: a float (kind 7).
+            1,
+            8,
+            0,
+            hash("Radius"),
+            0x0700_0000,
+            0,
+        ]);
+        [data, root_data, map, blocks, schema].concat()
+    }
+
+    #[test]
+    fn a_red_dead_pso_file_is_read_without_knowing_its_game() {
+        let xml = from_bytes(&rdr2_list()).unwrap();
+        assert!(xml.errors.is_empty(), "{:?}", xml.errors);
+        assert!(xml.text.contains("value=\"2.5\""), "{}", xml.text);
+        assert_eq!(xml.text, from_bytes_rdr2(&rdr2_list()).unwrap().text);
     }
 
     #[test]

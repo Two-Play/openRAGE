@@ -40,14 +40,16 @@ impl Painter {
         let next = Arc::new((Mutex::new(Next::default()), Condvar::new()));
         let theirs = Arc::clone(&next);
         std::thread::spawn(move || {
-            let _resources = crate::gpu::ThreadResources;
+            let resources = crate::gpu::ThreadResources;
             while let Some(job) = wait(&theirs) {
                 if let Some(pixels) = paint(&job)
                     && !show(pixels)
                 {
-                    return;
+                    break;
                 }
             }
+            drop(resources);
+            crate::gpu::release_unused();
         });
         Self { next }
     }

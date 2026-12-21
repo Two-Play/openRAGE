@@ -114,7 +114,9 @@ fn a_texture_dictionary_opens_as_a_folder_of_textures() {
     let s = game_folder();
     let (l, select) = list_in(&game_path(&s), "common.rpf/textures/test.ytd");
     assert_eq!(select, None);
-    assert!(matches!(&l.location, Location::Textures { dict, read_only: false } if dict.textures.len() == 2));
+    assert!(
+        matches!(&l.location, Location::Textures { dict, read_only: false, loose: false } if dict.textures.len() == 2)
+    );
     let alpha = &l.items[0];
     assert_eq!((alpha.name.as_str(), alpha.kind, alpha.size), ("alpha", ItemKind::Texture, 32));
     assert_eq!(alpha.info, format!("8×8 {}", rage_formats::texture::Format::BC1_UNORM.name()));
@@ -398,4 +400,24 @@ fn a_loose_gta5_dictionary_opens_like_one_in_an_archive() {
     assert!(matches!(l.location, Location::Textures { read_only: true, .. }));
     assert!(is_loose_textures(&l));
     assert_eq!(names(&l), ["alpha", "beta"]);
+}
+
+#[test]
+fn only_loose_files_are_named_as_loose_textures() {
+    let dict = || rage_formats::ytd::TextureDictionary {
+        textures: Vec::new(),
+        errors: Vec::new(),
+        layout: rage_formats::ytd::Layout::Enhanced,
+        version: 13,
+        root: Vec::new(),
+        stored: Vec::new(),
+    };
+    // Read-only lists that are not loose files: GTA VI dictionaries, pool pages, particles.
+    for vpath in ["x64/a.rpf/props.ytd", "x/pool.ttpf/000000-000063", "core.rpf/fx.ypt"] {
+        let l = texture_listing(vpath.to_owned(), dict(), Origin::Base, true);
+        assert!(!is_loose_textures(&l), "{vpath}");
+    }
+    let l = loose_listing("stream/hat.ytd".to_owned(), dict(), Origin::Base);
+    assert!(matches!(l.location, Location::Textures { read_only: true, loose: true, .. }));
+    assert!(is_loose_textures(&l));
 }

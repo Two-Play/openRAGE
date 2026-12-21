@@ -992,6 +992,17 @@ mod tests {
     }
 
     #[test]
+    fn the_block_table_tells_the_game() {
+        assert!(!super::super::is_rdr2(&tiny()));
+        assert!(!super::super::is_rdr2(b"PSIN"));
+        // Red Dead's header: four bytes before the count.
+        let mut file = tiny();
+        let count = file.windows(4).position(|w| w == b"PMAP").unwrap() + 12;
+        file[count..count + 2].fill(0);
+        assert!(super::super::is_rdr2(&file));
+    }
+
+    #[test]
     fn writes_edits() {
         let pso = parse(&tiny()).unwrap();
         let (xml, _) = pso.to_xml();

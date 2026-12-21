@@ -155,10 +155,14 @@ impl Journal {
         let safe = vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
         let root = self.root(in_game);
         let path = vfs::find_case_insensitive(&root, rel).unwrap_or_else(|| root.join(safe));
-        let previous = path.is_file().then(|| fs::read(&path)).transpose()?;
+        let previous = path
+            .is_file()
+            .then(|| fs::read(&path))
+            .transpose()
+            .with_context(|| format!("reading {}", path.display()))?;
         self.write(&Kind::FileWritten { in_game, existed: previous.is_some() }, rel, description, previous.as_deref())?;
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
+            fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         }
         fs::write(&path, data).with_context(|| format!("writing {}", path.display()))?;
         Ok(path)
@@ -168,12 +172,12 @@ impl Journal {
     pub fn delete_file(&self, rel: &str, description: &str) -> Result<()> {
         vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
         let path = vfs::find_case_insensitive(&self.mods, rel).filter(|p| p.is_file()).context("no such file")?;
-        let previous = fs::read(&path)?;
+        let previous = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
         // Undo puts it back under the name it had, not the one asked for.
         let on_disk = path.strip_prefix(&self.mods).map_or(rel.to_owned(), |p| p.to_string_lossy().replace('\\', "/"));
         // Recorded as "written, existed": undo restores the content.
         self.write(&Kind::FileWritten { in_game: false, existed: true }, &on_disk, description, Some(&previous))?;
-        fs::remove_file(&path)?;
+        fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
         Ok(())
     }
 
@@ -226,7 +230,7 @@ impl Journal {
             Kind::FileWritten { in_game, existed } => self.undo_file_write(entry, &bin, in_game, existed)?,
         }
         let _ = fs::remove_file(&bin);
-        fs::remove_file(&txt)?;
+        fs::remove_file(&txt).with_context(|| format!("removing {}", txt.display()))?;
         Ok(())
     }
 

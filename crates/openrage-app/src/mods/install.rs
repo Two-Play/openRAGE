@@ -106,14 +106,14 @@ fn ensure_in_mods(game_dir: &Path, mods: &Path, archive: &str, journal: &Journal
     let rel = source.strip_prefix(game_dir).unwrap_or(Path::new(archive)).to_string_lossy().replace('\\', "/");
     let dest = mods.join(&rel);
     if let Some(dir) = dest.parent() {
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let tmp = partial_copy(&dest);
     // `fs::copy` uses copy_file_range on Linux, which reflinks on btrfs/XFS.
     fs::copy(&source, &tmp).with_context(|| format!("copying {} into the mods folder", source.display()))?;
     // `fs::copy` keeps the read-only flag, and the game's files may carry it: the copy must be editable.
     make_writable(&tmp).with_context(|| format!("making the copy of {} writable", source.display()))?;
-    fs::rename(&tmp, &dest)?;
+    fs::rename(&tmp, &dest).with_context(|| format!("writing {}", dest.display()))?;
     journal.record_created(
         &rel,
         &format!(
@@ -198,11 +198,12 @@ fn apply_on(
         return apply_gta4_rpf(game_dir, mods, archive, ops, description, (journal, dest));
     }
     let (path, rel, created) = place(game_dir, mods, archive, (journal, dest))?;
-    let mut editor = ArchiveEditor::open(&path, keys.clone())?;
+    let mut editor = ArchiveEditor::open(&path, keys.clone()).with_context(|| format!("opening {}", path.display()))?;
     let temp_root = mods.join(".openrage").join("tmp");
     apply_ops(&mut editor, ops, &keys, &temp_root)?;
-    let io = |e: anyhow::Error| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string()));
-    let stats = editor.commit(&mut |backup| record(journal, dest, &rel, description, backup).map_err(io))?;
+    let stats = editor
+        .commit(&mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io))
+        .with_context(|| format!("writing {}", path.display()))?;
     Ok(Applied { path, created, stats })
 }
 
@@ -240,6 +241,13 @@ fn place(
         }
         Dest::Overlay => ensure_in_mods(game_dir, mods, archive, journal),
     }
+}
+
+/// A journal error for the archive's commit; its kind stays, so that refused access is still told apart.
+fn as_io(e: anyhow::Error) -> rage_rpf::RpfError {
+    let kind =
+        e.chain().find_map(|e| e.downcast_ref::<std::io::Error>()).map_or(std::io::ErrorKind::Other, |e| e.kind());
+    rage_rpf::RpfError::Io(std::io::Error::new(kind, format!("{e:#}")))
 }
 
 /// Records one commit for undo, as a change of the game's file or of the overlay folder's.
@@ -353,9 +361,8 @@ fn commit_gta4(
     (journal, dest): (&Journal, Dest),
     commit: &mut Commit,
 ) -> Result<Applied> {
-    let io = |e: anyhow::Error| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string()));
     let (path, rel, created) = place(game_dir, mods, archive, (journal, dest))?;
-    let stats = commit(&path, &mut |backup| record(journal, dest, &rel, description, backup).map_err(io))?;
+    let stats = commit(&path, &mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io))?;
     Ok(Applied { path, created, stats })
 }
 
@@ -439,7 +446,9 @@ fn make_writable(path: &Path) -> std::io::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         perm.set_mode(perm.mode() | 0o200);
     }
+    // The lint warns of files everyone can write to on Unix, where this line is not compiled.
     #[cfg(not(unix))]
+    #[allow(clippy::permissions_set_readonly_false)]
     perm.set_readonly(false);
     fs::set_permissions(path, perm)
 }
@@ -526,11 +535,11 @@ fn keep_original(mods: &Path, path: &Path, rel: &str) -> Result<()> {
         return Ok(());
     }
     if let Some(dir) = dest.parent() {
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
     let tmp = partial_original(&dest);
     fs::copy(path, &tmp).with_context(|| format!("keeping the original of {rel}"))?;
-    fs::rename(&tmp, &dest)?;
+    fs::rename(&tmp, &dest).with_context(|| format!("writing {}", dest.display()))?;
     Ok(())
 }
 
@@ -599,7 +608,7 @@ pub fn restore_original(game_dir: &Path, rel: &str) -> Result<PathBuf> {
     fs::copy(&src, &tmp).with_context(|| format!("restoring {rel}"))?;
     fs::rename(&tmp, &dest).with_context(|| format!("restoring {rel}"))?;
     Journal::new(&mods).forget_game_file(&rel)?;
-    fs::remove_file(&src)?;
+    fs::remove_file(&src).with_context(|| format!("removing {}", src.display()))?;
     Ok(dest)
 }
 
@@ -678,9 +687,9 @@ pub fn create_archive(game_dir: &Path, archive: &str, description: &str, group: 
         bail!("{} already exists", dest.display());
     }
     if let Some(dir) = dest.parent() {
-        fs::create_dir_all(dir)?;
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    fs::write(&dest, rage_rpf::ArchiveWriter::new().build()?)?;
+    fs::write(&dest, rage_rpf::ArchiveWriter::new().build()?).with_context(|| format!("writing {}", dest.display()))?;
     Journal::new(&mods).grouped(group).record_created(archive, description)?;
     Ok(dest)
 }

@@ -781,6 +781,10 @@ msgstr "Tabs anzeigen"
 msgid "Wrap lines"
 msgstr "Zeilen umbrechen"
 
+#: crates/openrage-ui/ui/windows/editor.slint:225
+msgid "Find (Ctrl+F)"
+msgstr "Suchen (Strg+F)"
+
 #: crates/openrage-ui/ui/windows/editor.slint:163
 msgid "Reload"
 msgstr "Neu laden"
@@ -798,6 +802,34 @@ msgstr ""
 "Speichern wird sie in den Ordner {} geschrieben und die Änderung kann "
 "rückgängig gemacht werden."
 
+#: crates/openrage-ui/ui/windows/editor.slint:317
+msgid "Replace (Ctrl+H)"
+msgstr "Ersetzen (Strg+H)"
+
+#: crates/openrage-ui/ui/windows/editor.slint:325
+msgid "Find in this text"
+msgstr "In diesem Text suchen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:383
+msgid "Previous match"
+msgstr "Vorheriger Treffer"
+
+#: crates/openrage-ui/ui/windows/editor.slint:388
+msgid "Next match"
+msgstr "Nächster Treffer"
+
+#: crates/openrage-ui/ui/windows/editor.slint:350
+msgid "Match case"
+msgstr "Groß-/Kleinschreibung beachten"
+
+#: crates/openrage-ui/ui/windows/editor.slint:357
+msgid "Close (Esc)"
+msgstr "Schließen (Esc)"
+
+#: crates/openrage-ui/ui/windows/editor.slint:370
+msgid "Replace with"
+msgstr "Ersetzen durch"
+
 #: crates/openrage-ui/ui/windows/editor.slint:245
 msgid "Cut"
 msgstr "Ausschneiden"
@@ -813,6 +845,10 @@ msgstr "Einfügen"
 #: crates/openrage-ui/ui/windows/editor.slint:260
 msgid "Select all"
 msgstr "Alles auswählen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:433
+msgid "Find…"
+msgstr "Suchen…"
 
 #: crates/openrage-ui/ui/windows/editor.slint:265
 msgid "Save"
@@ -1379,6 +1415,12 @@ msgid "Everything that can be converted…"
 msgstr "Alles, was konvertiert werden kann…"
 
 #: crates/openrage-ui/ui/windows/main.slint:680
+#: crates/openrage-ui/ui/windows/editor.slint:438
+#: crates/openrage-ui/ui/windows/editor.slint:438
+#: crates/openrage-ui/ui/windows/editor.slint:438
+#: crates/openrage-ui/ui/windows/editor.slint:438
+#: crates/openrage-ui/ui/windows/editor.slint:438
+#: crates/openrage-ui/ui/windows/editor.slint:438
 msgid "Replace…"
 msgstr "Ersetzen…"
 
@@ -2030,6 +2072,8 @@ msgid "Nothing matches “{}”"
 msgstr "Keine Übereinstimmung für „{}“"
 
 #: crates/openrage-ui/ui/windows/main.slint:3334
+#: crates/openrage-ui/ui/windows/editor.slint:74
+#: crates/openrage-ui/ui/windows/editor.slint:74
 msgid "No results"
 msgstr "Keine Ergebnisse"
 
@@ -3067,8 +3111,18 @@ msgstr ""
 "übersprungen."
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:211
+#: crates/openrage-ui/ui/windows/editor.slint:376
+#: crates/openrage-ui/ui/windows/editor.slint:376
 msgid "Replace"
 msgstr "Ersetzen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:381
+msgid "Replace all"
+msgstr "Alle ersetzen"
+
+#: crates/openrage-ui/ui/windows/editor.slint:431
+msgid "Undo (Ctrl+Z)"
+msgstr "Rückgängig (Strg+Z)"
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:212
 msgid "Other"
@@ -3079,6 +3133,8 @@ msgid "{} added"
 msgstr "{} hinzugefügt"
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:222
+#: crates/openrage-ui/ui/windows/editor.slint:72
+#: crates/openrage-ui/ui/windows/editor.slint:72
 msgid "{} replaced"
 msgstr "{} ersetzt"
 
@@ -3948,6 +4004,8 @@ msgid "{} results · {}"
 msgstr "{} Ergebnisse · {}"
 
 #: crates/openrage-ui/ui/windows/search.slint:315
+#: crates/openrage-ui/ui/windows/editor.slint:76
+#: crates/openrage-ui/ui/windows/editor.slint:76
 msgid "{} results"
 msgstr "{} Ergebnisse"
 

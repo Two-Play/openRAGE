@@ -147,7 +147,8 @@ pub(crate) fn install_package(ui: &AppWindow) {
                     after_mods_change(&ui, &current);
                 }
                 ui.set_status(format!("Could not install \"{name}\": {e:#}").into());
-                oiv_install_ui::set_result(oiv_install_ui::Stage::Failed { error: format!("{e:#}"), kept });
+                let error = openrage_app::mods::explain_error(&e);
+                oiv_install_ui::set_result(oiv_install_ui::Stage::Failed { error, kept });
             }
         });
     });
