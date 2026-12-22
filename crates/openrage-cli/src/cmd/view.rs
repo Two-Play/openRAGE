@@ -686,8 +686,16 @@ pub(crate) fn cmd_particles(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKe
     if let Node::Rpf9File(rpf, i) = &node {
         return gta6_particles(rpf, *i);
     }
-    let Node::ArchiveFile(rpf, id) = node else { bail!("{path} is not a file inside an archive") };
-    let p = rage_formats::ypt::parse(&rpf.read_resource(id)?)?;
+    let res = match node {
+        Node::ArchiveFile(rpf, id) => rpf.read_resource(id)?,
+        Node::Rpf8File(rpf, i) => {
+            rpf.read_resource(rpf.entries().and_then(|e| e.get(i)).context("archive table not readable")?)?
+        }
+        Node::PlainFile(p) => rage_rpf::rpf8::parse_resource_file(&fs::read(&p)?)
+            .with_context(|| format!("{} is not a Red Dead Redemption 2 resource file", p.display()))?,
+        _ => bail!("{path} is not a file inside an archive"),
+    };
+    let p = rage_formats::ypt::parse(&res)?;
     outln!(
         "{}: {} effects, {} emitters, {} particle rules",
         p.name,
@@ -695,12 +703,15 @@ pub(crate) fn cmd_particles(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKe
         p.emitters.len(),
         p.particles.len()
     );
-    match &p.textures {
-        Some(t) => outln!("{} textures", t.textures.len()),
-        None => outln!("no textures"),
+    // Textures and models of Red Dead Redemption 2 dictionaries are not looked for.
+    if res.version != 81 {
+        match &p.textures {
+            Some(t) => outln!("{} textures", t.textures.len()),
+            None => outln!("no textures"),
+        }
+        let tris: usize = p.drawables.iter().map(|(_, d)| d.triangle_count()).sum();
+        outln!("{} models ({tris} triangles)", p.drawables.len());
     }
-    let tris: usize = p.drawables.iter().map(|(_, d)| d.triangle_count()).sum();
-    outln!("{} models ({tris} triangles)", p.drawables.len());
     for e in &p.errors {
         outln!("problem: {e}");
     }

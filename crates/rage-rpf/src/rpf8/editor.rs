@@ -38,8 +38,8 @@ use crate::RpfError;
 use crate::rpf7::editor::{Backup, CommitStats};
 use crate::rpf8::names::NameIndex;
 use crate::rpf8::{
-    Compression, ENTRY_LEN, Entry, HEADER_LEN, MAGIC, PLAINTEXT, Rdr2Keys, Rpf8, SIGNATURE_LEN, extension, path_hash,
-    resource_file_flags,
+    Compression, ENTRY_LEN, Entry, HEADER_LEN, MAGIC, PLAINTEXT, Rdr2Keys, Rpf8, SIGNATURE_LEN, extension,
+    has_oodle_pages, parse_resource_file, path_hash, resource_file_flags, resource_file_with_pages,
 };
 
 fn err(msg: impl Into<String>) -> RpfError {
@@ -193,7 +193,7 @@ impl Rpf8Editor {
         if path.is_empty() {
             return Err(err("empty path"));
         }
-        let (entry, data) = new_entry(data);
+        let (entry, data) = new_entry(data).ok_or_else(|| err(format!("{path}: damaged Oodle pages")))?;
         match self.find(&path) {
             Some(i) => self.replace(i, &path, entry, data)?,
             None => self.add(path, entry, data)?,
@@ -420,9 +420,13 @@ const MAX_OFFSET: u64 = 0x7FFF_FFFF << 4;
 
 /// The entry (hash, extension and name still to fill in) and stored bytes
 /// for new data: a resource if it starts with an `RSC8` header, cut to the
-/// size its header gives, else a plain file.
-fn new_entry(data: Vec<u8>) -> (Entry, Vec<u8>) {
-    match resource_file_flags(&data) {
+/// size its header gives, else a plain file. Oodle pages are unpacked first, as
+/// the archive stores resources uncompressed; `None` if they are damaged.
+fn new_entry(mut data: Vec<u8>) -> Option<(Entry, Vec<u8>)> {
+    if has_oodle_pages(&data) {
+        data = resource_file_with_pages(&data, &parse_resource_file(&data)?)?;
+    }
+    Some(match resource_file_flags(&data) {
         Some(flags) => {
             let size = (flags & 0xFFFF_FFF0) + (flags >> 32 & 0xFFFF_FFF0);
             let mut stored = data;
@@ -433,7 +437,7 @@ fn new_entry(data: Vec<u8>) -> (Entry, Vec<u8>) {
             let len = data.len() as u64;
             (Entry::new_plain(0, 0, false, len), data)
         }
-    }
+    })
 }
 
 /// Gives one slot its new data position, if its data is written again.
