@@ -28,6 +28,7 @@ use std::collections::{HashMap, HashSet};
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
+use super::skeleton::write_skeleton;
 use super::vertex::{Stream, declaration_fields, streams};
 use super::{Drawable, Geometry, Model, Param, Shader};
 use crate::ydr_write::VERSION_YDR_RDR2;
@@ -53,7 +54,7 @@ pub(super) fn put_u16(d: &mut [u8], at: usize, v: u16) {
     d[at..at + 2].copy_from_slice(&v.to_le_bytes());
 }
 
-fn put_u32(d: &mut [u8], at: usize, v: u32) {
+pub(super) fn put_u32(d: &mut [u8], at: usize, v: u32) {
     d[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -61,7 +62,7 @@ pub(super) fn put_u64(d: &mut [u8], at: usize, v: u64) {
     d[at..at + 8].copy_from_slice(&v.to_le_bytes());
 }
 
-fn put_f32(d: &mut [u8], at: usize, v: f32) {
+pub(super) fn put_f32(d: &mut [u8], at: usize, v: f32) {
     d[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -103,7 +104,7 @@ impl Out {
         SYS + self.system.len().next_multiple_of(16) as u64
     }
 
-    fn string(&mut self, s: &str) -> u64 {
+    pub(super) fn string(&mut self, s: &str) -> u64 {
         if let Some(at) = self.strings.get(s) {
             return *at;
         }
@@ -597,6 +598,7 @@ pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, 
     }
     let at = out.add(&[0u8; ROOT_SIZE]);
     let group = write_shader_group(out, &drawable.shaders)?;
+    let skeleton = drawable.skeleton.as_ref().map(|s| write_skeleton(out, s)).transpose()?;
     let mut lists = [None; 4];
     for (k, models) in drawable.lods.iter().enumerate().filter(|(_, m)| !m.is_empty()) {
         lists[k] = Some(write_level(out, models, drawable.shaders.len())?);
@@ -607,6 +609,7 @@ pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, 
     let mut root = vec![0u8; ROOT_SIZE];
     let name = out.string(&drawable.name);
     write_root(&mut root, drawable, &lists, (group, pages, name));
+    put_u64(&mut root, 0x18, skeleton.unwrap_or(0));
     out.patch(at, &root);
     Ok(at)
 }

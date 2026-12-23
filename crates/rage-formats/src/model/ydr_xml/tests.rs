@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawable::parse_ydr_rdr2;
+use crate::drawable::{Gen, parse_ydr_rdr2, read_drawable_gen};
 use rage_core::hash::joaat;
 use rage_resource::Resource;
 
@@ -203,9 +203,9 @@ fn packs_constants_past_the_first_256_bytes() {
 
 #[test]
 fn says_what_the_xml_has_that_is_not_written() {
-    let xml = one_level().replace("</RDR2Drawable>", "<Skeleton /><Bounds type=\"Box\" /></RDR2Drawable>");
+    let xml = one_level().replace("</RDR2Drawable>", "<Lights /><Bounds type=\"Box\" /></RDR2Drawable>");
     let d = parse_ydr_xml(&xml).unwrap();
-    assert_eq!(d.ignored, ["Skeleton", "Bounds"]);
+    assert_eq!(d.ignored, ["Lights", "Bounds"]);
     assert!(parse_ydr_xml(&one_level()).unwrap().ignored.is_empty());
 }
 
@@ -298,4 +298,44 @@ fn refuses_values_the_game_has_no_room_for() {
         let error = build_ydr_rdr2(&parse_ydr_xml(&xml).unwrap()).err().expect(message).to_string();
         assert!(error.contains(message), "{error} instead of {message}");
     }
+}
+
+const BONES: &str = r#"<Skeleton><Unknown_24 value="16777216" /><Unknown_50>a_0x00000001</Unknown_50>
+<Unknown_60 value="257" /><ParentBoneTag value="37762" /><Bones>
+<Item><Name>root</Name><Tag value="7" /><Flags>RotX, Unk0</Flags><Index value="0" /><ParentIndex value="-1" />
+<NextSiblingIndex value="-1" /><LastSiblingIndex value="2" /><Rotation x="0" y="0" z="0" w="1" />
+<Position x="1" y="2" z="3" /><Scale x="1" y="1" z="1" /></Item>
+<Item><Name>tip</Name><Tag value="18" /><Flags>Unk2</Flags><Index value="1" /><ParentIndex value="0" />
+<NextSiblingIndex value="-1" /><LastSiblingIndex value="2" /><Rotation x="0" y="0" z="0" w="1" />
+<Position x="0" y="0" z="1" /><Scale x="1" y="1" z="1" /></Item></Bones></Skeleton>"#;
+
+#[test]
+fn writes_the_skeleton_the_reader_finds_again() {
+    let xml = one_level().replace("</RDR2Drawable>", &format!("{BONES}</RDR2Drawable>"));
+    let d = parse_ydr_xml(&xml).unwrap();
+    let res = build_ydr_rdr2(&d).unwrap();
+    let read = read_drawable_gen(&res, Resource::ROOT, Gen::Rdr2).unwrap().skeleton.unwrap();
+    let bones: Vec<_> = read.bones.iter().map(|b| (b.name.as_str(), b.tag, b.parent)).collect();
+    assert_eq!(bones, [("root", 7, -1), ("tip", 18, 0)]);
+
+    let skel = res.u64(Resource::ROOT + 0x18).unwrap();
+    assert_eq!((res.u16(skel + 0x18).unwrap(), res.u16(skel + 0x5E).unwrap()), (11, 2));
+    assert_eq!(res.u16(skel + 0x62).unwrap(), 37762);
+    // Both tags fall in bucket 7, the later bone first.
+    let entry = res.u64(res.u64(skel + 0x10).unwrap() + 7 * 8).unwrap();
+    assert_eq!((res.u32(entry).unwrap(), res.u32(entry + 4).unwrap()), (18, 1));
+    let next = res.u64(entry + 8).unwrap();
+    assert_eq!((res.u32(next).unwrap(), res.u32(next + 4).unwrap()), (7, 0));
+    // The inverse bind matrix of the tip takes its place in the model back to the origin.
+    let inverse = res.u64(skel + 0x30).unwrap() + 0x40;
+    let back: Vec<f32> = (0..3).map(|k| f32::from_bits(res.u32(inverse + 0x30 + k * 4).unwrap())).collect();
+    assert_eq!(back, [-1.0, -2.0, -4.0]);
+}
+
+#[test]
+fn refuses_a_skeleton_it_cannot_write() {
+    let with = |bones: &str| parse_ydr_xml(&one_level().replace("</RDR2Drawable>", &format!("{bones}</RDR2Drawable>")));
+    assert!(with("<Skeleton><Bones /></Skeleton>").is_err());
+    assert!(with(&BONES.replace("RotX, Unk0", "Sideways")).is_err());
+    assert!(with(&BONES.replace("<ParentIndex value=\"0\" />", "<ParentIndex value=\"1\" />")).is_err());
 }
