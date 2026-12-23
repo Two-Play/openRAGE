@@ -1326,6 +1326,7 @@ export component AppWindow inherits Window {
     // Opens the Fluxer community in the browser.
     callback join-community();
     callback open-modding-guide();
+    callback report-bug();
     callback texture-add();
     // How a picture picked for Add or Replace is stored: an index into the lists of the texture bar.
     in-out property <int> texture-import-format;
@@ -2281,6 +2282,10 @@ export component AppWindow inherits Window {
                 activated => { root.open-log-folder(); }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Report a bug…");
+                activated => { root.report-bug(); }
+            }
             MenuItem {
                 title: @tr("Join on Fluxer…");
                 activated => { root.join-community(); }

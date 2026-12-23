@@ -1966,6 +1966,10 @@ msgid "Show log folder"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2249
+msgid "Report a bug…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:2249
 msgid "Join on Fluxer…"
 msgstr ""
 
