@@ -283,16 +283,37 @@ fn what_cannot_be_trusted_in_an_entry_makes_it_damaged() {
 }
 
 #[test]
-fn an_entry_without_its_backup_stays_as_it_is_and_is_not_discarded() {
+fn an_entry_without_its_backup_cannot_be_undone_but_discarded() {
     let s = Scratch::new("journal-no-backup");
     let target = s.write("mods/a.txt", b"mine");
-    s.write("mods/.openrage/journal/000001.txt", b"archive=a.txt\nkind=file\nexisted=true\ngroup=Pkg\n");
     let j = journal(&s);
-    assert!(j.undo_last().is_err());
-    assert!(j.discard_newest().is_err());
-    assert_eq!(std::fs::read(target).unwrap(), b"mine");
+    j.write_file(false, "old.txt", b"older", "older change").unwrap();
+    s.write(
+        "mods/.openrage/journal/000002.txt",
+        b"archive=a.txt\ndescription=Edit\nkind=file\nexisted=true\ngroup=Pkg\n",
+    );
     let entry = j.entries().unwrap().remove(0);
+    // Still says which file stays changed and which package it belongs to.
     assert_eq!((entry.archive.as_str(), entry.group.as_deref()), ("a.txt", Some("Pkg")));
+    assert_eq!(entry.description, "Edit (cannot be undone: backup missing)");
+    assert!(matches!(entry.kind, Kind::Damaged { locked: false, .. }) && entry.discardable());
+    let error = j.undo_last().unwrap_err().to_string();
+    assert!(error.contains("its backup 000002.bin is missing, so a.txt stays as changed"), "{error}");
+    assert!(j.undo_group("Pkg").is_err());
+
+    assert_eq!(j.discard_newest().unwrap().unwrap().id, 2);
+    assert_eq!(std::fs::read(target).unwrap(), b"mine", "nothing in the game is changed");
+    assert_eq!(j.undo_last().unwrap().unwrap().description, "older change");
+}
+
+#[test]
+fn an_entry_that_needs_no_backup_is_not_damaged_without_one() {
+    let s = Scratch::new("journal-no-backup-needed");
+    let j = journal(&s);
+    j.write_file(false, "new.txt", b"new", "new file").unwrap();
+    let entry = j.entries().unwrap().remove(0);
+    assert!(matches!(entry.kind, Kind::FileWritten { existed: false, .. }) && !entry.discardable());
+    assert!(j.undo_last().unwrap().is_some());
 }
 
 #[test]

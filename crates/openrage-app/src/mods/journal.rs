@@ -341,7 +341,8 @@ impl Journal {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
                 Err(e) => Err((e.to_string(), e.kind() == io::ErrorKind::PermissionDenied)),
             };
-            out.push(parsed.unwrap_or_else(|(reason, locked)| damaged_entry(id, &f.path(), reason, locked)));
+            let entry = parsed.unwrap_or_else(|(reason, locked)| damaged_entry(id, &f.path(), reason, locked));
+            out.push(self.without_backup(entry));
         }
         out.sort_by_key(|e| std::cmp::Reverse(e.id));
         Ok(out)
@@ -405,6 +406,20 @@ impl Journal {
             self.undo(e)?;
         }
         Ok(Some(newest))
+    }
+
+    /// Marks an entry as damaged whose backup file is gone: undo has nothing to put back. It keeps its
+    /// file name and group, so the history still says what stays changed.
+    fn without_backup(&self, mut entry: Entry) -> Entry {
+        let needs = matches!(entry.kind, Kind::Edited { .. } | Kind::FileWritten { existed: true, .. });
+        let bin = self.dir.join(format!("{:06}.bin", entry.id));
+        // Only a file that is certainly not there: one that cannot be looked at may be fine.
+        if needs && fs::metadata(&bin).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+            let reason = format!("its backup {:06}.bin is missing, so {} stays as changed", entry.id, entry.archive);
+            entry.description = format!("{} (cannot be undone: backup missing)", entry.description);
+            entry.kind = Kind::Damaged { reason, locked: false };
+        }
+        entry
     }
 
     /// Removes the newest entry without undoing it, so that the changes before it can be undone
