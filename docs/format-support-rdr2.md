@@ -12,30 +12,29 @@ Lenny's Mod Loader in single player yet.**
 - **Create**: a new file of this format without one to start from.
 
 Edits go into Lenny's Mod Loader's `lml/replace` folder and can be undone, except
-new meshes and collisions: those are written to a file (`--out`) to put there
-yourself.
+new collisions: those are written to a file (`--out`) to put there yourself.
 Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
 
-| Format | Read | Edit | Import | Create | Open pull requests |
-|---|---|---|---|---|---|
-| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI) | – | no | – |
-| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | library only (`ytd_rdr2::create`) | – |
-| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (schema of a template, e.g. a `_manifest.ymf` for new names) | – |
-| Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) | – |
-| Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file | – |
-| Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) | – |
-| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | no | [#369](https://github.com/Two-Play/openRAGE/pull/369): straight into `lml/replace` (`--mods`) |
-| Models `.yft`, `.ydd`, ped outfits | yes: GUI, CLI; export glTF | no | no | no | – |
-| Textures inside models | shown on the model | no | no | no | – |
-| Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no | – |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | no | no | no | – |
-| Facial expressions `.yed` | used for peds | no | no | no | – |
-| Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no | – |
-| Particles `.ypt` | names and counts of effects and rules: GUI | no | no | no | [#370](https://github.com/Two-Play/openRAGE/pull/370) (draft): CLI `particles`; [#371](https://github.com/Two-Play/openRAGE/pull/371) (draft): keyframes, library only |
-| Videos `.bk2` | yes: GUI, CLI | no | no | no | – |
-| Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no | – |
+| Format | Read | Edit | Import | Create |
+|---|---|---|---|---|
+| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI) | – | no |
+| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | library only (`ytd_rdr2::create`) |
+| Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (schema of a template, e.g. a `_manifest.ymf` for new names) |
+| Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
+| Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
+| Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
+| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | no |
+| Models `.yft`, `.ydd`, ped outfits | yes: GUI, CLI; export glTF | no | no | no |
+| Textures inside models | shown on the model | no | no | no |
+| Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated | no | no | no |
+| Facial expressions `.yed` | used for peds | no | no | no |
+| Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
+| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |
+| Videos `.bk2` | yes: GUI, CLI | no | no | no |
+| Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
 
 ## Tried in the game
 
@@ -128,15 +127,17 @@ unchanged and with strings changed, added and removed, and read back as written.
 
 ## Models
 
-`openrage replace-model <path>.ydr model.obj --out new.ydr` puts the meshes of an OBJ
-into a drawable of the game. `--lod` adds up to three further detail levels. The layout is
-in the module documentation of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
+`openrage replace-model <path>.ydr model.obj --mods` puts the meshes of an OBJ into a
+drawable of the game, in `lml/replace`; with `--out new.ydr` it writes a file instead.
+`--lod` adds up to three further detail levels. The layout is in the module documentation
+of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
 
 - The drawable keeps its shaders, textures, skeleton and collision. OBJ materials go to
   its shaders in order (`--shader`: all to one); textures the OBJ names are not used.
 - The new vertices of a skinned drawable take the bones and weights of the original's
   nearest vertex.
-- The old meshes stay in the file, unused.
+- The old meshes stay in the file, unused. `--mods` always starts from the original in the
+  game's archive, so running it again does not add to an earlier result.
 
 ## Collisions
 
@@ -158,6 +159,22 @@ expected. 9,188 files were written anew from their own triangles and read back w
 same number. The others hold no triangle mesh, hold other shapes as well, or are too large
 (more than 32,767 triangles or vertices).
 
+## Particle dictionaries
+
+`crates/rage-formats/src/world/ypt_model.rs` reads effects, emitter rules,
+particle rules and the links between them. Not read:
+
+- keyframes of behaviour classes other than Colour, Size, Acceleration, Velocity,
+  Dampening and Rotation;
+- the radius of Velocity and the speeds of Rotation, which were not found where
+  the layout would put them;
+- keys of a curve after the 256th;
+- a keyframe list with a key time outside 0 to 1: it is left out without a
+  message.
+
+A dictionary that leads to more than 1,000,000 items (shared pointers count each
+time) is refused.
+
 ## Page counts of a resource
 
 Worked out for the dictionaries, and the same in all 97,387 resources measured
@@ -178,4 +195,4 @@ page.
 1. Audio `.awc`.
 2. Textures inside models, then new meshes for `.yft` and `.ydd`.
 3. Animations `.ycd`.
-4. Particles `.ypt`: more than names, then editing.
+4. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.

@@ -150,6 +150,38 @@ fn resources_are_stored_from_rsc8_files() {
 }
 
 #[test]
+fn oodle_pages_are_stored_unpacked() {
+    let original = build(&[("a.txt", b"x")], false);
+    let (dir, path) = temp("oodle", &original);
+    // Two blocks of virtual pages, the second one short; 0x10 physical ones.
+    let (virt, phys) = (0x40000 + 0x30, 0x10);
+    let pages: Vec<u8> = (0..virt + phys).map(|i| (i * 13 % 251) as u8).collect();
+    let mut plain = Vec::new();
+    plain.extend(RSC8_MAGIC.to_le_bytes());
+    plain.extend(crate::rpf8::uncompressed_info(2).to_le_bytes());
+    plain.extend((virt as u64 | (phys as u64) << 32 | 2).to_le_bytes());
+    plain.extend(&pages);
+    let packed = crate::rpf8::oodle_stored_resource_file(&plain).unwrap();
+    assert!(packed.len() > plain.len());
+    let mut ed = Rpf8Editor::open(&path, None, None).unwrap();
+    ed.set("textures/t.ytd", packed).unwrap();
+    // Pages that do not unpack are refused, and nothing is added for them.
+    let mut damaged = crate::rpf8::oodle_stored_resource_file(&plain).unwrap();
+    damaged.truncate(0x100);
+    assert!(ed.set("textures/bad.ytd", damaged).is_err());
+    commit(ed);
+    let rpf = Rpf8::open(&path).unwrap();
+    assert!(rpf.find("textures/bad.ytd").is_none());
+    let e = &rpf.entries().unwrap()[rpf.find("textures/t.ytd").unwrap()];
+    assert!(e.is_resource);
+    let res = rpf.read_resource(e).unwrap();
+    assert_eq!((res.system.len(), res.graphics.len()), (virt, phys));
+    assert_eq!([res.system, res.graphics].concat(), pages, "no `CC 06` block headers in the pages");
+    assert_eq!(rpf.resource_file(e).unwrap(), plain, "exported as the uncompressed file");
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn unreadable_name_tables_are_kept() {
     let mut original = build(&[("a.txt", b"alpha"), ("b.txt", b"beta")], true);
     // Scramble the name table, as the game's encrypted ones look.

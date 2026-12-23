@@ -290,7 +290,8 @@ fn changed() -> CommitStats {
 fn check_kind(top: &Rpf8, path: &str, data: &[u8]) -> Result<()> {
     let Some(i) = top.find(path) else { return Ok(()) };
     let entry = &top.entries().context("entry table")?[i];
-    let is_resource = rage_rpf::rpf8::resource_file_flags(data).is_some();
+    // Pages in Oodle blocks are usually shorter than the sizes in the header says.
+    let is_resource = rage_rpf::rpf8::resource_file_flags(data).is_some() || rage_rpf::rpf8::has_oodle_pages(data);
     if entry.is_resource && !is_resource {
         bail!("{path} is a resource: replace it with an RSC8 file (as Extract saves it)");
     }
@@ -372,6 +373,36 @@ mod tests {
         }
     }
 
+    /// An `RSC8` file of version 2 with `len` bytes of virtual pages, uncompressed.
+    fn resource(len: u64) -> Vec<u8> {
+        let mut f = Vec::new();
+        f.extend(rage_rpf::rpf8::RSC8_MAGIC.to_le_bytes());
+        f.extend(rage_rpf::rpf8::uncompressed_info(2).to_le_bytes());
+        f.extend((len | 2).to_le_bytes());
+        f.extend((0..len).map(|i| i as u8));
+        f
+    }
+
+    /// A resource with Oodle pages replaces a resource of the game (run in the game folder of the test below).
+    fn oodle_replacements(game: &Path) {
+        archive(&game.join("update_8.rpf"), &[("x64/t.ytd", resource(0x40)), ("x64/a.ymt", b"plain".to_vec())]);
+        let stored = rage_rpf::rpf8::oodle_stored_resource_file(&resource(0x80)).unwrap();
+        // Compressed pages are shorter than their sizes say.
+        let packed = [&stored[..16], &stored[18..18 + 0x10]].concat();
+        let mut packed = packed;
+        packed[5] = 1;
+        assert!(rage_rpf::rpf8::resource_file_flags(&packed).is_none());
+        for (i, file) in [stored, packed].into_iter().enumerate() {
+            let op = Op::Set(file.clone());
+            install::apply_at(game, None, "update_8.rpf/x64/t.ytd", op, "oodle").unwrap();
+            let loose = game.join("lml/replace/update_8/x64/t.ytd");
+            assert_eq!(fs::read(&loose).unwrap(), file, "file {i} is written as it is");
+        }
+        // It is a resource, so it cannot take a plain file's place.
+        let op = Op::Set(rage_rpf::rpf8::oodle_stored_resource_file(&resource(0x80)).unwrap());
+        assert!(install::apply_at(game, None, "update_8.rpf/x64/a.ymt", op, "oodle").is_err());
+    }
+
     #[test]
     fn changes_go_into_lml_replace_and_undo() {
         let game = std::env::temp_dir().join(format!("openrage-rdr2-install-{}", std::process::id()));
@@ -421,6 +452,7 @@ mod tests {
         assert!(!applied.path.exists());
         assert_eq!(fs::read(game.join("update_9.rpf")).unwrap(), before);
         assert_eq!(read(&game, &format!("{inner}/b.ymt")), b"inner b");
+        oodle_replacements(&game);
         fs::remove_dir_all(&game).ok();
     }
 }
