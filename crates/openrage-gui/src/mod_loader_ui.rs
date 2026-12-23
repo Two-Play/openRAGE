@@ -78,8 +78,9 @@ fn dismiss(ui: &AppWindow) {
     let Some(game) = with_app(|a| a.game_dir.clone()) else { return };
     with_app(|a| {
         if !a.cfg.mod_loader_hint_off.contains(&game) {
-            a.cfg.mod_loader_hint_off.push(game);
+            a.cfg.mod_loader_hint_off.push(game.clone());
         }
+        openrage_app::choose_item!(a.cfg, mod_loader_hint_off, game);
     });
     save_settings(ui);
     refresh(ui);

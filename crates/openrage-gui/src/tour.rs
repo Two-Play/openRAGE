@@ -44,6 +44,7 @@ fn mark_seen(cfg: &mut Config, id: &str) {
     if !cfg.tours_seen.iter().any(|seen| seen == id) {
         cfg.tours_seen.push(id.to_owned());
     }
+    openrage_app::choose_item!(cfg, tours_seen, id.to_owned());
 }
 
 /// Forgets the tours seen and lets them start on their own again.
@@ -56,6 +57,7 @@ fn reset(cfg: &mut Config) {
 /// Forgets that the tour `id` was seen, so it starts by itself the next time its view opens.
 fn reset_one(cfg: &mut Config, id: &str) {
     cfg.tours_seen.retain(|seen| seen != id);
+    openrage_app::choose_item!(cfg, tours_seen, id.to_owned());
 }
 
 /// The settings' list of tours.

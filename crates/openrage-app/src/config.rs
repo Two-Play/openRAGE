@@ -111,6 +111,9 @@ pub struct Base {
     seen: Option<Box<Config>>,
     /// The fields the user chose since (see [`choose!`](crate::choose)).
     chosen: Vec<&'static str>,
+    /// The list items the user set or removed since (see [`choose_item!`](crate::choose_item)): of this, only
+    /// the lists are used, and of their items only the keys.
+    items: Option<Box<Config>>,
 }
 
 /// Sets a field of a [`Config`] as the user's choice: `choose!(cfg, theme = Some(value))`. The next save writes
@@ -124,6 +127,20 @@ macro_rules! choose {
         // The assignment makes a wrong field name a compile error.
         $cfg.$field = value;
         $cfg.mark_chosen(stringify!($field));
+    }};
+}
+
+/// Marks one item of a list as the user's choice, after or before the list is changed:
+/// `choose_item!(cfg, write_in_game, game)`. The next save then has that item as this copy has it (there with
+/// this value, or gone), even when this copy sees no change of its own, since another process may have changed
+/// the file since. Only the key of `item` counts; the other items are merged as usual.
+#[macro_export]
+macro_rules! choose_item {
+    ($cfg:expr, $list:ident, $item:expr) => {{
+        // Taken first: it may read from the settings it goes into.
+        let item = $item;
+        // The push makes a wrong field name, or one that is no list, a compile error.
+        $cfg.marked_items().$list.push(item);
     }};
 }
 
@@ -174,15 +191,16 @@ fn lock(dir: &Path, wait: Duration) -> Option<fs::File> {
 }
 
 /// Merges a list item by item. `key` says which items are the same one. An item this copy added, removed or
-/// changed since `base` is as this copy has it; every other one is as the file has it. The order is the file's,
+/// changed since `base`, or one in `marked`, is as this copy has it; every other one is as the file has it. The order is the file's,
 /// with this copy's additions at the end, unless this copy reordered the list.
 fn merge_list<T: Clone + PartialEq, K: PartialEq>(
     base: &[T],
     mine: &[T],
     theirs: Vec<T>,
+    marked: &[T],
     key: impl Fn(&T) -> K,
 ) -> Vec<T> {
-    if mine == base {
+    if mine == base && marked.is_empty() {
         return theirs;
     }
     // An unchanged file: exactly this copy's list, order included.
@@ -203,7 +221,8 @@ fn merge_list<T: Clone + PartialEq, K: PartialEq>(
             continue;
         }
         let own = find(mine, &k);
-        let kept = if own == find(base, &k) { find(&theirs, &k) } else { own };
+        let unchanged = own == find(base, &k) && find(marked, &k).is_none();
+        let kept = if unchanged { find(&theirs, &k) } else { own };
         out.extend(kept);
     }
     out
@@ -215,8 +234,13 @@ impl Config {
         self.thumb_packs.iter().find(|(g, _)| g == game).map(|(_, on)| *on)
     }
 
-    /// Remembers whether the picture pack of `game` may be downloaded.
+    /// Remembers the user's answer whether the picture pack of `game` may be downloaded.
     pub fn set_thumb_pack(&mut self, game: &str, on: bool) {
+        self.put_thumb_pack(game, on);
+        crate::choose_item!(self, thumb_packs, (game.to_owned(), on));
+    }
+
+    fn put_thumb_pack(&mut self, game: &str, on: bool) {
         match self.thumb_packs.iter_mut().find(|(g, _)| g == game) {
             Some(entry) => entry.1 = on,
             None => self.thumb_packs.push((game.to_owned(), on)),
@@ -325,21 +349,25 @@ impl Config {
         }
     }
 
+    /// Where [`choose_item!`](crate::choose_item) notes its items.
+    #[doc(hidden)]
+    pub fn marked_items(&mut self) -> &mut Config {
+        self.base.items.get_or_insert_default()
+    }
+
     /// Sets the open game as the user's choice.
     pub fn choose_game(&mut self, dir: PathBuf) {
         self.remember_game(&dir);
-        // The list is merged item by item: forgotten from the base, the game counts as added here.
-        if let Some(base) = &mut self.base.seen {
-            base.games.retain(|g| *g != dir);
-        }
+        crate::choose_item!(self, games, dir.clone());
         crate::choose!(self, game_dir = Some(dir));
     }
 
     /// Takes from `on_disk` every setting that this copy has not changed since its base and the user has not
-    /// chosen; of a list, every item it has not changed. Returns the settings whose value here changed.
+    /// chosen; of a list, every item it has neither changed nor marked. Returns the settings whose value here changed.
     fn merge(&mut self, on_disk: Self) -> Taken {
         let chosen = std::mem::take(&mut self.base.chosen);
         let base = self.base.seen.take().map_or_else(Self::default, |base| *base);
+        let marked = self.base.items.take().map_or_else(Self::default, |items| *items);
         let mut taken = Taken::default();
         // No `..` in the pattern: a new field does not compile until it is listed here.
         macro_rules! merge {
@@ -353,7 +381,7 @@ impl Config {
                     let list = if chosen.contains(&stringify!($list)) {
                         self.$list.clone()
                     } else {
-                        merge_list(&base.$list, &self.$list, $list, $key)
+                        merge_list(&base.$list, &self.$list, $list, &marked.$list, $key)
                     };
                     if self.$list != list {
                         self.$list = list;
@@ -575,7 +603,7 @@ const KEYS: &[(&str, Setter)] = &[
     ("favourite", |c, v| c.favourites.extend(crate::favourites::Favourite::parse(v))),
     ("thumb_pack", |c, v| {
         let (game, on) = v.split_once(':').unwrap_or((v, ""));
-        c.set_thumb_pack(game, on == "on");
+        c.put_thumb_pack(game, on == "on");
     }),
     ("plugin", |c, v| {
         let (id, grants) = v.split_once(':').unwrap_or((v, ""));
@@ -1152,6 +1180,108 @@ mod tests {
         fs::remove_dir(&part).unwrap();
         held.save_merged_to(&dir).unwrap();
         assert_eq!(text_in(&dir), "theme=dark\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A copy that holds `text` as it read it, while another process has changed the file since.
+    fn outdated(name: &str, text: &str, elsewhere: impl FnOnce(&mut Config)) -> (PathBuf, Config) {
+        let dir = settings_folder(name);
+        Config::parse(text).save_to(&dir).unwrap();
+        let held = Config::load_from(&dir);
+        change_elsewhere(&dir, elsewhere);
+        (dir, held)
+    }
+
+    #[test]
+    fn an_item_set_again_wins_over_a_removal_elsewhere() {
+        let text = "write_in_game=/g/one\nplugin=a:read-game\n";
+        let (dir, mut held) = outdated("item-removed", text, |c| {
+            c.plugins.clear();
+            c.write_in_game.clear();
+            c.tours_seen.push("files".to_owned());
+        });
+        choose_item!(held, plugins, plugin("a", "read-game"));
+        choose_item!(held, write_in_game, PathBuf::from("/g/one"));
+        held.save_merged_to(&dir).unwrap();
+        // What was added elsewhere stays beside them.
+        assert_eq!(text_in(&dir), "write_in_game=/g/one\ntour_seen=files\nplugin=a:read-game\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_item_set_again_wins_over_a_value_changed_elsewhere() {
+        let text = "plugin=a:read-game\nplugin=b:\nthumb_pack=gta5:on\n";
+        let (dir, mut held) = outdated("item-changed", text, |c| {
+            c.plugins[0] = plugin("a", "theirs");
+            c.plugins[1] = plugin("b", "theirs");
+            c.set_thumb_pack("gta5", false);
+        });
+        choose_item!(held, plugins, plugin("a", "read-game"));
+        held.set_thumb_pack("gta5", true);
+        held.save_merged_to(&dir).unwrap();
+        // Only the marked ones: `b` is as the file has it.
+        assert_eq!(text_in(&dir), "plugin=a:read-game\nplugin=b:theirs\nthumb_pack=gta5:on\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_removal_wins_over_an_addition_this_copy_never_saw() {
+        let (dir, mut held) = outdated("item-unseen", "", |c| {
+            c.plugins.push(plugin("a", ""));
+            c.plugins.push(plugin("b", ""));
+            c.write_in_game.push(PathBuf::from("/g/one"));
+        });
+        choose_item!(held, plugins, plugin("a", ""));
+        choose_item!(held, write_in_game, PathBuf::from("/g/one"));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "plugin=b:\n");
+        assert_eq!(held.plugins, [plugin("b", "")]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_marked_item_is_spent_with_the_save() {
+        let (dir, mut held) = outdated("item-spent", "write_in_game=/g/one\nplugin=a:\n", |_| {});
+        choose_item!(held, plugins, plugin("a", ""));
+        choose_item!(held, write_in_game, PathBuf::from("/g/one"));
+        held.save_merged_to(&dir).unwrap();
+        change_elsewhere(&dir, |c| {
+            c.plugins.clear();
+            c.write_in_game.clear();
+        });
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "");
+        assert!(held.plugins.is_empty() && held.write_in_game.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_marked_item_outlasts_a_failed_save() {
+        let (dir, mut held) = outdated("item-failed", "write_in_game=/g/one\nplugin=a:\n", |c| {
+            c.plugins.clear();
+            c.write_in_game.clear();
+        });
+        choose_item!(held, plugins, plugin("a", ""));
+        choose_item!(held, write_in_game, PathBuf::from("/g/one"));
+        let part = dir.canonicalize().unwrap().join(format!("settings.conf.{}.part", std::process::id()));
+        fs::create_dir(&part).unwrap();
+        assert!(held.save_merged_to(&dir).is_err());
+
+        fs::remove_dir(&part).unwrap();
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "write_in_game=/g/one\nplugin=a:\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unmarked_item_that_did_not_change_is_as_the_file_has_it() {
+        let text = "write_in_game=/g/one\nplugin=a:read-game\n";
+        let (dir, mut held) = outdated("item-unmarked", text, |c| {
+            c.plugins[0] = plugin("a", "theirs");
+            c.write_in_game.clear();
+        });
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "plugin=a:theirs\n");
         fs::remove_dir_all(&dir).unwrap();
     }
 

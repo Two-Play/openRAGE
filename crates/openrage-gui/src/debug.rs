@@ -258,6 +258,10 @@ pub(crate) fn debug_viewer(ui: &AppWindow) {
         open_viewer(ui);
     }
     if let Some(v) = viewer::newest() {
+        // `OPENRAGE_VIEWER_STATUS=<text>`: what the window's status line says.
+        if let Ok(text) = std::env::var("OPENRAGE_VIEWER_STATUS") {
+            v.set_status(text.into());
+        }
         if let Ok(tab) = std::env::var("OPENRAGE_TAB") {
             v.set_panel_tab(tab.parse().unwrap_or(0));
         }

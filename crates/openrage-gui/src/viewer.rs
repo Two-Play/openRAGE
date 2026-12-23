@@ -460,9 +460,13 @@ fn wire_options(win: &ViewerWindow, state: &SharedState) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_options_changed(move || render(&w, &s));
     let (w, s) = (win.as_weak(), Rc::clone(state));
-    let look = std::cell::Cell::new((win.get_shading(), win.get_background_index()));
-    win.on_look_changed(move |shading, background| {
-        remember_look(look.replace((shading, background)), (shading, background));
+    win.on_shading_picked(move |shading| {
+        remember_shading(shading);
+        render(&w, &s);
+    });
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_background_picked(move |background| {
+        remember_background(background);
         render(&w, &s);
     });
     let (w, s) = (win.as_weak(), Rc::clone(state));
@@ -625,9 +629,9 @@ fn wire_reset_view(win: &ViewerWindow, state: &SharedState) {
     });
 }
 
-/// A refused export of a viewer window says so in its texture line too.
-fn refusal(win: &slint::Weak<ViewerWindow>) -> crate::mods_ui::Notice {
-    crate::mods_ui::also_in(win.clone(), ViewerWindow::get_texture_status, ViewerWindow::set_texture_status)
+/// A viewer window's exports report in its status line too.
+fn report(win: &slint::Weak<ViewerWindow>) -> crate::model_ui::Report {
+    crate::model_ui::Report::also_in(win.clone(), ViewerWindow::get_status, ViewerWindow::set_status)
 }
 
 fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
@@ -635,7 +639,7 @@ fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_export_gltf(move || {
         if let Content::Model(m) = &s.borrow().content {
-            crate::save_glb(Arc::clone(m), main.clone(), refusal(&w));
+            crate::save_glb(Arc::clone(m), main.clone(), report(&w));
         }
     });
     let (s, w) = (Rc::clone(state), win.as_weak());
@@ -653,7 +657,7 @@ fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_save_png(move || {
         if let (Content::Image(img, _), Some(win)) = (&s.borrow().content, w.upgrade()) {
-            crate::save_png_image(img, win.get_heading().to_string(), main.clone(), refusal(&w));
+            crate::save_png_image(img, win.get_heading().to_string(), main.clone(), report(&w));
         }
     });
 }
@@ -664,7 +668,7 @@ fn wire_export_dds(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_save_dds(move || {
         if let (Content::Image(_, Some(texture)), Some(win)) = (&s.borrow().content, w.upgrade()) {
-            crate::save_dds_texture(texture.clone(), win.get_heading().to_string(), main.clone(), refusal(&w));
+            crate::save_dds_texture(texture.clone(), win.get_heading().to_string(), main.clone(), report(&w));
         }
     });
 }
@@ -683,7 +687,7 @@ fn export_model(win: &ViewerWindow, st: &mut State, main: slint::Weak<AppWindow>
         if st.collision.is_none() {
             // Reading it now would read what a writer may be rewriting.
             if main.upgrade().is_some_and(|ui| crate::mods_ui::refuse_while_writing(&ui)) {
-                return refusal(&win.as_weak())(true);
+                return (report(&win.as_weak()).notice)(true);
             }
             load_collision(win, st);
         }
@@ -691,7 +695,7 @@ fn export_model(win: &ViewerWindow, st: &mut State, main: slint::Weak<AppWindow>
     } else {
         None
     };
-    crate::save_glb_with(m, options, collision, main, refusal(&win.as_weak()));
+    crate::save_glb_with(m, options, collision, main, report(&win.as_weak()));
 }
 
 /// The picture sizes the export dialog offers after the view's own (index 0).
@@ -719,9 +723,9 @@ fn export_picture(win: &ViewerWindow, st: &State, main: slint::Weak<AppWindow>) 
     match options::render_image(m, flags, None, |lo, hi| st.camera(lo, hi), shot) {
         Some((img, _)) => {
             let name = win.get_heading().to_string();
-            crate::save_png_image(&straight(&img), name, main, refusal(&win.as_weak()));
+            crate::save_png_image(&straight(&img), name, main, report(&win.as_weak()));
         }
-        None => win.set_texture_status("No graphics card to render the picture.".into()),
+        None => win.set_status("No graphics card to render the picture.".into()),
     }
 }
 
@@ -1043,7 +1047,7 @@ fn load_collision(win: &ViewerWindow, st: &mut State) {
     let path = win.get_path().to_string();
     let (game_dir, keys) = crate::with_app(|a| (a.game_dir.clone(), a.keys.clone()));
     let loaded = game_dir.and_then(|g| openrage_app::models::load_collision(&g, keys, &path).ok());
-    win.set_texture_status(if loaded.is_some() { "".into() } else { "This model has no collision.".into() });
+    win.set_status(if loaded.is_some() { "".into() } else { "This model has no collision.".into() });
     st.collision = Some(loaded.map(|model| Arc::new(crate::model_preview(model))));
 }
 
@@ -1133,20 +1137,15 @@ fn update_anim_ui(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     win.set_anim_time(format!("{:.2} / {:.2} s", a.time, total).into());
 }
 
-/// Switches between orbiting and flying, starting where the camera is.
-/// Keeps whether the grid and the axes are shown, for the next viewer and the next start.
-/// Keeps the viewer's shading and background for the next model. Only what was changed here: the window may
-/// still show an older value of the other. Choosing the same entry again cannot tell which one, so both count.
-fn remember_look(before: (i32, i32), now: (i32, i32)) {
-    let same = before == now;
-    crate::with_app(|a| {
-        if same || before.0 != now.0 {
-            openrage_app::choose!(a.cfg, viewer_shading = u32::try_from(now.0).ok());
-        }
-        if same || before.1 != now.1 {
-            openrage_app::choose!(a.cfg, viewer_background = u32::try_from(now.1).ok());
-        }
-    });
+/// Keeps the picked shading for the next model.
+fn remember_shading(shading: i32) {
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_shading = u32::try_from(shading).ok()));
+    crate::save_settings_quietly();
+}
+
+/// Keeps the picked background for the next model.
+fn remember_background(background: i32) {
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_background = u32::try_from(background).ok()));
     crate::save_settings_quietly();
 }
 
@@ -1156,11 +1155,13 @@ fn remember_details(on: bool) {
     crate::save_settings_quietly();
 }
 
+/// Keeps whether the grid and the axes are shown, for the next viewer and the next start.
 fn remember_grid(on: bool) {
     crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_grid = Some(on)));
     crate::save_settings_quietly();
 }
 
+/// Switches between orbiting and flying, starting where the camera is.
 fn toggle_fly(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     let mut st = state.borrow_mut();
     if st.model().is_none() {

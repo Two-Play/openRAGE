@@ -31,6 +31,14 @@ impl Favourite {
         (!name.is_empty()).then_some(Self { game, group, name, path, file })
     }
 
+    /// Whether both are one place of one game, as [`add`] and the merge of the settings tell them apart; the
+    /// name and the group may differ.
+    pub fn same_place(&self, other: &Self) -> bool {
+        self.game == other.game
+            && self.path.eq_ignore_ascii_case(&other.path)
+            && self.file.eq_ignore_ascii_case(&other.file)
+    }
+
     /// The value of its line in the settings.
     pub fn to_value(&self) -> String {
         let (group, name) = (clean(&self.group), clean(&self.name));

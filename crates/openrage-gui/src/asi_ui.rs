@@ -254,8 +254,9 @@ pub(crate) fn wire_asi(ui: &AppWindow) {
             let Some(game) = gta5_dir() else { return };
             with_app(|a| {
                 if !a.cfg.asi_hint_off.contains(&game) {
-                    a.cfg.asi_hint_off.push(game);
+                    a.cfg.asi_hint_off.push(game.clone());
                 }
+                openrage_app::choose_item!(a.cfg, asi_hint_off, game);
             });
             save_settings(ui);
             refresh_asi(ui);

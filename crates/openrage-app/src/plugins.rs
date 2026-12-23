@@ -40,12 +40,15 @@ pub fn enable(cfg: &mut Config, id: &str, permissions: &[Permission]) {
         Some(entry) => entry.1 = grants,
         None => cfg.plugins.push((id.to_owned(), grants)),
     }
+    crate::choose_item!(cfg, plugins, (id.to_owned(), String::new()));
 }
 
 /// Disables a plugin; returns whether it was enabled.
 pub fn disable(cfg: &mut Config, id: &str) -> bool {
     let before = cfg.plugins.len();
     cfg.plugins.retain(|(i, _)| i != id);
+    // Also when it was not on here: another process may have turned it on since.
+    crate::choose_item!(cfg, plugins, (id.to_owned(), String::new()));
     cfg.plugins.len() != before
 }
 

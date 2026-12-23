@@ -406,3 +406,37 @@ fn the_import_dialog_starts_in_the_deepest_openiv_folder_there_is() {
     assert_eq!(start(std::slice::from_ref(&apps), None), Some(apps));
     assert_eq!(start(&[], Some("GTA V")), None);
 }
+
+#[test]
+fn a_place_saved_again_is_the_users_choice_and_keeps_its_name() {
+    let s = Scratch::new("favourites-again");
+    let ui = window(&s);
+    add(&ui, "common.rpf");
+    edit(&ui, 0, "Mine", "Group");
+    with_app(|a| a.cfg.marked_items().favourites.clear());
+    add(&ui, "common.rpf/");
+    with_app(|a| {
+        let marked: Vec<String> = a.cfg.marked_items().favourites.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(marked, ["common.rpf"], "so the next save brings it back if it was removed elsewhere");
+    });
+    assert_eq!(names(&ui), ["Mine|Group|common.rpf"]);
+    with_app(|a| a.cfg.marked_items().favourites.clear());
+    remove(&ui, 0);
+    with_app(|a| assert_eq!(a.cfg.marked_items().favourites.len(), 1, "a removal is marked too"));
+}
+
+#[test]
+fn removing_a_missing_favourite_that_was_renamed_meanwhile_still_removes_it() {
+    let s = Scratch::new("favourites-renamed");
+    let ui = window(&s);
+    add(&ui, "common.rpf");
+    ask_missing(&ui, &with_app(|a| a.cfg.favourites[0].clone()), Presence::Gone);
+    // As a save that took over a rename made elsewhere would.
+    with_app(|a| {
+        a.cfg.favourites[0].name = "Renamed".to_owned();
+        a.cfg.marked_items().favourites.clear();
+    });
+    missing_answered(&ui, REMOVE);
+    assert!(names(&ui).is_empty());
+    with_app(|a| assert_eq!(a.cfg.marked_items().favourites[0].path, "common.rpf"));
+}

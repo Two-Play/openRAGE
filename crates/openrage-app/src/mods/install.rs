@@ -449,11 +449,22 @@ pub fn set_write_target(game_dir: &Path, target: WriteTarget) -> Result<()> {
         bail!("GTA VI archives are read-only: changes cannot be written into its game folder");
     }
     let mut cfg = crate::config::Config::load();
+    choose_write_target(&mut cfg, game_dir, target);
+    cfg.save()
+}
+
+/// Puts the choice of [`set_write_target`] into the settings.
+fn choose_write_target(cfg: &mut crate::config::Config, game_dir: &Path, target: WriteTarget) {
+    // Marked, so that choosing what was set already still counts when the file has changed since. Every
+    // spelling of the game this copy knows goes.
+    for old in cfg.write_in_game.clone().into_iter().filter(|g| same_game(g, game_dir)) {
+        crate::choose_item!(cfg, write_in_game, old);
+    }
+    crate::choose_item!(cfg, write_in_game, game_dir.to_owned());
     cfg.write_in_game.retain(|g| !same_game(g, game_dir));
     if target == WriteTarget::Game {
         cfg.write_in_game.push(game_dir.to_owned());
     }
-    cfg.save()
 }
 
 /// Clears the read-only flag of a file we made (a copy of a game file), so that it can be edited.
@@ -726,4 +737,22 @@ pub fn undo_last(game_dir: &Path) -> Result<Option<crate::journal::Entry>> {
 pub fn discard_newest(game_dir: &Path) -> Result<Option<crate::journal::Entry>> {
     let Some(mods) = rage_mods::mods_dir(game_dir) else { return Ok(None) };
     Journal::new(&mods).discard_newest()
+}
+
+#[cfg(test)]
+mod write_target_tests {
+    use super::*;
+
+    #[test]
+    fn the_choice_is_marked_even_when_nothing_changes_here() {
+        let game = Path::new("/g/one");
+        let mut cfg = crate::config::Config::default();
+        choose_write_target(&mut cfg, game, WriteTarget::Overlay);
+        assert!(cfg.write_in_game.is_empty());
+        assert_eq!(cfg.marked_items().write_in_game, [game]);
+
+        choose_write_target(&mut cfg, game, WriteTarget::Game);
+        choose_write_target(&mut cfg, game, WriteTarget::Game);
+        assert_eq!(cfg.write_in_game, [game]);
+    }
 }

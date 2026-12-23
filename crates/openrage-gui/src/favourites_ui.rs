@@ -116,31 +116,15 @@ pub(crate) const KEEP_FOLDER: i32 = 2;
 pub(crate) fn missing_answered(ui: &AppWindow, answer: i32) {
     ui.set_favourite_missing_visible(false);
     let Some(f) = ASKING.with(|a| a.borrow_mut().take()) else { return };
-    let position = |a: &App| a.cfg.favourites.iter().position(|x| *x == f);
     match answer {
         REMOVE => {
-            change(ui, |a| position(a).map(|i| a.cfg.favourites.remove(i)).is_some());
+            change(ui, |a| remove_answered(a, &f));
             mark(&f, Presence::Here);
             ui.set_status(format!("Removed {} from the favourites", f.name).into());
         }
         KEEP_FOLDER => {
             let label = game_label();
-            change(ui, |a| {
-                let Some(i) = position(a) else { return false };
-                let folder =
-                    |x: &Favourite| x.game == f.game && x.file.is_empty() && x.path.eq_ignore_ascii_case(&f.path);
-                if a.cfg.favourites.iter().any(folder) {
-                    // The folder is a favourite already.
-                    a.cfg.favourites.remove(i);
-                    return true;
-                }
-                let favourite = &mut a.cfg.favourites[i];
-                if favourite.name == favourite.file {
-                    favourite.name = favourites::default_name(&favourite.path, &label);
-                }
-                favourite.file.clear();
-                true
-            });
+            change(ui, |a| keep_folder(a, &f, &label));
             mark(&f, Presence::Here);
         }
         KEEP => {}
@@ -148,13 +132,46 @@ pub(crate) fn missing_answered(ui: &AppWindow, answer: i32) {
     }
 }
 
+/// The settings' position of the place of `f`: it may have been renamed or regrouped since the user was asked.
+fn place_position(a: &App, f: &Favourite) -> Option<usize> {
+    a.cfg.favourites.iter().position(|x| x.same_place(f))
+}
+
+/// The user's answer `REMOVE` about the missing favourite `f`.
+fn remove_answered(a: &mut App, f: &Favourite) -> bool {
+    if let Some(i) = place_position(a, f) {
+        a.cfg.favourites.remove(i);
+    }
+    // Also when it is gone here already: the file may still have it.
+    openrage_app::choose_item!(a.cfg, favourites, f.clone());
+    true
+}
+
+/// The user's answer `KEEP_FOLDER`: the folder of `f` takes its place as the favourite.
+fn keep_folder(a: &mut App, f: &Favourite, label: &str) -> bool {
+    let Some(i) = place_position(a, f) else { return false };
+    let folder = Favourite { file: String::new(), ..f.clone() };
+    // The favourite of the file goes, the one of the folder is wanted.
+    openrage_app::choose_item!(a.cfg, favourites, f.clone());
+    openrage_app::choose_item!(a.cfg, favourites, folder.clone());
+    if a.cfg.favourites.iter().any(|x| x.same_place(&folder)) {
+        // The folder is a favourite already.
+        a.cfg.favourites.remove(i);
+        return true;
+    }
+    let favourite = &mut a.cfg.favourites[i];
+    if favourite.name == favourite.file {
+        favourite.name = favourites::default_name(&favourite.path, label);
+    }
+    favourite.file.clear();
+    true
+}
+
 /// Removes the open game's favourites that were found missing.
 pub(crate) fn remove_missing(ui: &AppWindow) {
     let removed = with_app(|a| {
         let Some(game) = a.game_dir.clone() else { return 0 };
-        let before = a.cfg.favourites.len();
-        a.cfg.favourites.retain(|f| f.game != game || !missing(f));
-        before - a.cfg.favourites.len()
+        remove_marked(a, |all| all.retain(|f| f.game != game || !missing(f)))
     });
     if removed > 0 {
         save_settings(ui);
@@ -163,6 +180,32 @@ pub(crate) fn remove_missing(ui: &AppWindow) {
             if removed == 1 { "1 missing favourite".to_owned() } else { format!("{removed} missing favourites") };
         ui.set_status(format!("Removed {what}").into());
     }
+}
+
+/// Removes favourites with `f` and marks each as removed by the user; how many went.
+fn remove_marked(a: &mut App, f: impl FnOnce(&mut Vec<Favourite>)) -> usize {
+    let mut left = a.cfg.favourites.clone();
+    f(&mut left);
+    let gone: Vec<Favourite> = a.cfg.favourites.iter().filter(|x| !left.contains(x)).cloned().collect();
+    let count = gone.len();
+    for favourite in gone {
+        openrage_app::choose_item!(a.cfg, favourites, favourite);
+    }
+    a.cfg.favourites = left;
+    count
+}
+
+/// Saves a place as a favourite of `game` as the user's choice. `false` if this copy has it already; the file
+/// may not, so the next save brings it back.
+fn choose_place(a: &mut App, game: &Path, place: Place, label: &str) -> bool {
+    let key = Favourite {
+        game: game.to_path_buf(),
+        path: place.path.trim_matches('/').to_owned(),
+        file: place.file.clone(),
+        ..Favourite::default()
+    };
+    openrage_app::choose_item!(a.cfg, favourites, key);
+    favourites::add(&mut a.cfg.favourites, game, place, label)
 }
 
 /// How many of the folders used last the context menu offers.
@@ -446,7 +489,7 @@ fn add_place(ui: &AppWindow, place: Place) {
     let group = place.group.clone();
     let added = with_app(|a| {
         let game = a.game_dir.clone()?;
-        Some(favourites::add(&mut a.cfg.favourites, &game, place, &game_label()))
+        Some(choose_place(a, &game, place, &game_label()))
     });
     let place = shown;
     match added {
@@ -460,7 +503,11 @@ fn add_place(ui: &AppWindow, place: Place) {
             };
             ui.set_status(message.into());
         }
-        Some(false) => ui.set_status(format!("{place} is a favourite already").into()),
+        Some(false) => {
+            save_settings(ui);
+            show(ui);
+            ui.set_status(format!("{place} is a favourite already").into());
+        }
         None => {}
     }
 }
@@ -555,9 +602,7 @@ pub(crate) fn import_file(ui: &AppWindow, file: &Path) {
     };
     let found = places.len();
     let label = game_label();
-    let added = with_app(|a| {
-        places.into_iter().filter(|p| favourites::add(&mut a.cfg.favourites, &game, p.clone(), &label)).count()
-    });
+    let added = with_app(|a| places.into_iter().filter(|p| choose_place(a, &game, p.clone(), &label)).count());
     save_settings(ui);
     show(ui);
     let known = if added == found { String::new() } else { format!(" ({} were favourites already)", found - added) };
@@ -598,7 +643,12 @@ fn change(ui: &AppWindow, f: impl FnOnce(&mut App) -> bool) {
 }
 
 pub(crate) fn remove(ui: &AppWindow, index: i32) {
-    change(ui, |a| position(a, index).map(|i| a.cfg.favourites.remove(i)).is_some());
+    change(ui, |a| {
+        let Some(i) = position(a, index) else { return false };
+        let removed = a.cfg.favourites.remove(i);
+        openrage_app::choose_item!(a.cfg, favourites, removed);
+        true
+    });
 }
 
 /// Moves a favourite one place up (`delta` -1) or down (1).
@@ -625,6 +675,9 @@ pub(crate) fn edit(ui: &AppWindow, index: i32, name: &str, group: &str) {
             favourite.name = name;
         }
         favourite.group = favourites::clean_group(group);
+        // Confirmed by the user, even when nothing differs here.
+        let edited = favourite.clone();
+        openrage_app::choose_item!(a.cfg, favourites, edited);
         true
     });
 }
@@ -659,7 +712,9 @@ pub(crate) fn remove_folder(ui: &AppWindow, path: &str, keep: bool) {
         if keep {
             favourites::move_folder(&mut a.cfg.favourites, &game, path, &favourites::parent_folder(path))
         } else {
-            favourites::remove_folder(&mut a.cfg.favourites, &game, path) > 0
+            remove_marked(a, |all| {
+                favourites::remove_folder(all, &game, path);
+            }) > 0
         }
     });
 }

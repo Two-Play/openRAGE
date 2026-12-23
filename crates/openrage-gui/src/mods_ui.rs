@@ -107,7 +107,7 @@ pub(crate) fn main_only() -> Notice {
 }
 
 /// Shows [`WAIT_FOR_TASK`] in a status line of another window too, if it is still open. An export that starts
-/// takes it away again, as these windows report success in the main window.
+/// takes it away again, so that the text does not outlive what it was about.
 pub(crate) fn also_in<W: ComponentHandle + 'static>(
     win: slint::Weak<W>,
     shown: fn(&W) -> SharedString,
