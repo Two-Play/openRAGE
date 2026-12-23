@@ -1,5 +1,7 @@
-//! Writing drawables (`.ydr`) of Red Dead Redemption 2 (resource version 162)
-//! with new geometry, on top of an existing drawable as the template.
+//! Writing drawables (`.ydr`), drawable dictionaries (`.ydd`, both resource
+//! version 162) and fragments (`.yft`, version 186) of Red Dead Redemption 2
+//! with new geometry, on top of an existing file as the template. A dictionary
+//! or fragment keeps everything but the drawable written to ([`Place`]).
 //!
 //! As for GTA V Enhanced, the shaders stay the template's: each new mesh is
 //! drawn with one of its shaders and takes the vertex layout of a template
@@ -57,7 +59,9 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use super::{NewMesh, bad, bounds, dot, put_f32, put_u16, put_u32, smooth_normals, sub, tangents};
+use crate::drawable::fragment_drawable_rdr2;
+
+use super::{NewMesh, Place, bad, bounds, dot, put_f32, put_u16, put_u32, smooth_normals, sub, tangents};
 
 const SYS: u64 = Resource::ROOT;
 const GEOMETRY_SIZE: usize = 0x40;
@@ -73,8 +77,10 @@ const SIZES_AT: usize = SLOTS * 4;
 const FORMATS_AT: usize = SIZES_AT + SLOTS;
 const SUMMARY_AT: usize = 0x138;
 
-/// Resource version of RDR2 drawables.
+/// Resource version of RDR2 drawables and drawable dictionaries.
 pub const VERSION_YDR_RDR2: u32 = 162;
+/// Resource version of RDR2 fragments.
+pub const VERSION_YFT_RDR2: u32 = 186;
 /// What the game uses for the distance of a detail level that is not there.
 const NO_LOD_DISTANCE: f32 = 10000.0;
 
@@ -131,13 +137,40 @@ impl Appender {
     }
 }
 
-fn check_template(template: &Resource) -> Result<(), ResourceError> {
-    if template.version != VERSION_YDR_RDR2 {
-        return Err(bad(format!(
-            "the template is not a Red Dead Redemption 2 drawable (resource version {}, expected {VERSION_YDR_RDR2})",
-            template.version
-        )));
+/// The address of the drawable of the template that `place` names.
+fn drawable_address(template: &Resource, place: Place) -> Result<u64, ResourceError> {
+    match (template.version, place) {
+        (VERSION_YDR_RDR2, Place::Main) => Ok(SYS),
+        (VERSION_YFT_RDR2, Place::Main) => fragment_drawable_rdr2(template),
+        (VERSION_YDR_RDR2, Place::Entry(i)) => super::entries(template)?
+            .get(i)
+            .map(|&(_, d)| d)
+            .ok_or_else(|| bad(format!("the dictionary has no drawable {i}"))),
+        (version, _) => Err(bad(format!(
+            "no drawable to write in a resource of version {version} (Red Dead Redemption 2 drawables and \
+             dictionaries are {VERSION_YDR_RDR2}, fragments {VERSION_YFT_RDR2})"
+        ))),
     }
+}
+
+/// The name hashes of the drawables of a Red Dead Redemption 2 `.ydd`, in order ([`Place::Entry`]).
+pub fn entry_hashes_rdr2(template: &Resource) -> Result<Vec<u32>, ResourceError> {
+    if template.version != VERSION_YDR_RDR2 {
+        return Err(bad("not a Red Dead Redemption 2 drawable dictionary"));
+    }
+    Ok(super::entries(template)?.into_iter().map(|(hash, _)| hash).collect())
+}
+
+/// Gives the drawable of a `.ydd` with a single one another name hash. The game
+/// finds a ped part by the hash of its file's name. (With several drawables the
+/// list would have to be sorted again, which is not done.)
+pub fn rename_entry_rdr2(res: &mut Resource, hash: u32) -> Result<(), ResourceError> {
+    if entry_hashes_rdr2(res)?.len() != 1 {
+        return Err(bad("only a dictionary with one drawable can be renamed"));
+    }
+    let at = res.u64(SYS + 0x20)?.wrapping_sub(SYS) as usize;
+    let slot = res.system.get_mut(at..at.saturating_add(4)).ok_or_else(|| bad("the dictionary has no name list"))?;
+    slot.copy_from_slice(&hash.to_le_bytes());
     Ok(())
 }
 
@@ -160,11 +193,11 @@ fn list_geometries(template: &Resource, list: u64, out: &mut Vec<TemplateGeometr
     Ok(())
 }
 
-/// Every geometry of the template's detail levels, the most detailed first.
-fn template_geometries(template: &Resource) -> Result<Vec<TemplateGeometry>, ResourceError> {
+/// Every geometry of the detail levels of the drawable at `drawable`, the most detailed first.
+fn template_geometries(template: &Resource, drawable: u64) -> Result<Vec<TemplateGeometry>, ResourceError> {
     let mut out = Vec::new();
     for lod in 0..4 {
-        let list = template.u64(SYS + 0x50 + lod * 8)?;
+        let list = template.u64(drawable + 0x50 + lod * 8)?;
         if list != 0 {
             list_geometries(template, list, &mut out)?;
         }
@@ -177,8 +210,13 @@ fn template_geometries(template: &Resource) -> Result<Vec<TemplateGeometry>, Res
 
 /// The shaders (indices into the template's shader group) the template's geometries use.
 pub fn usable_shaders_rdr2(template: &Resource) -> Result<Vec<u16>, ResourceError> {
-    check_template(template)?;
-    let mut shaders: Vec<u16> = template_geometries(template)?.iter().map(|g| g.shader).collect();
+    usable_shaders_rdr2_at(template, Place::Main)
+}
+
+/// Like [`usable_shaders_rdr2`] for the drawable at `place`.
+pub fn usable_shaders_rdr2_at(template: &Resource, place: Place) -> Result<Vec<u16>, ResourceError> {
+    let geometries = template_geometries(template, drawable_address(template, place)?)?;
+    let mut shaders: Vec<u16> = geometries.iter().map(|g| g.shader).collect();
     shaders.sort_unstable();
     shaders.dedup();
     Ok(shaders)
@@ -200,8 +238,12 @@ fn has_several_bones(template: &Resource, vb: u64) -> Result<bool, ResourceError
 
 /// Whether the template's vertices are bound to more than one bone.
 pub fn is_skinned_rdr2(template: &Resource) -> Result<bool, ResourceError> {
-    check_template(template)?;
-    for g in template_geometries(template)? {
+    is_skinned_rdr2_at(template, Place::Main)
+}
+
+/// Like [`is_skinned_rdr2`] for the drawable at `place`.
+pub fn is_skinned_rdr2_at(template: &Resource, place: Place) -> Result<bool, ResourceError> {
+    for g in template_geometries(template, drawable_address(template, place)?)? {
         if has_several_bones(template, template.u64(g.geometry + 0x08)?)? {
             return Ok(true);
         }
@@ -628,14 +670,14 @@ struct Levels {
 }
 
 impl Levels {
-    fn read(template: &Resource) -> Result<Levels, ResourceError> {
+    fn read(template: &Resource, drawable: u64) -> Result<Levels, ResourceError> {
         let mut levels = Levels { distances: [NO_LOD_DISTANCE; 4], masks: [0; 4], count: 0 };
         for k in 0..4u64 {
-            if template.u64(SYS + 0x50 + k * 8)? != 0 {
+            if template.u64(drawable + 0x50 + k * 8)? != 0 {
                 levels.count = k as usize + 1;
             }
-            levels.distances[k as usize] = f32::from_bits(template.u32(SYS + 0x70 + k * 4)?);
-            levels.masks[k as usize] = template.u32(SYS + 0x80 + k * 4)?;
+            levels.distances[k as usize] = f32::from_bits(template.u32(drawable + 0x70 + k * 4)?);
+            levels.masks[k as usize] = template.u32(drawable + 0x80 + k * 4)?;
         }
         Ok(levels)
     }
@@ -673,7 +715,7 @@ impl Levels {
 
 /// Points the drawable at the new model lists (one per detail level) and sets
 /// its bounds from the most detailed level.
-fn set_root(system: &mut [u8], lists: &[u64], meshes: &[NewMesh], levels: &Levels) {
+fn set_root(drawable: &mut [u8], lists: &[u64], meshes: &[NewMesh], levels: &Levels) {
     let all = bounds(meshes.iter().flat_map(|m| &m.positions));
     let centre = [(all.0[0] + all.1[0]) / 2.0, (all.0[1] + all.1[1]) / 2.0, (all.0[2] + all.1[2]) / 2.0];
     let radius = meshes
@@ -682,20 +724,20 @@ fn set_root(system: &mut [u8], lists: &[u64], meshes: &[NewMesh], levels: &Level
         .map(|p| dot(sub(*p, centre), sub(*p, centre)).sqrt())
         .fold(0.0f32, f32::max);
     for (k, c) in centre.iter().enumerate() {
-        put_f32(system, 0x20 + k * 4, *c);
-        put_f32(system, 0x30 + k * 4, all.0[k]);
-        put_f32(system, 0x40 + k * 4, all.1[k]);
+        put_f32(drawable, 0x20 + k * 4, *c);
+        put_f32(drawable, 0x30 + k * 4, all.0[k]);
+        put_f32(drawable, 0x40 + k * 4, all.1[k]);
     }
-    put_f32(system, 0x2C, radius);
-    system[0x50..0x70].fill(0);
+    put_f32(drawable, 0x2C, radius);
+    drawable[0x50..0x70].fill(0);
     let distances = levels.switch_distances(lists.len());
     for (lod, distance) in distances.into_iter().enumerate() {
         let present = lod < lists.len();
         if let Some(list) = lists.get(lod) {
-            put_u64(system, 0x50 + lod * 8, *list);
+            put_u64(drawable, 0x50 + lod * 8, *list);
         }
-        put_f32(system, 0x70 + lod * 4, distance);
-        put_u32(system, 0x80 + lod * 4, if present { levels.mask(lod) } else { 0 });
+        put_f32(drawable, 0x70 + lod * 4, distance);
+        put_u32(drawable, 0x80 + lod * 4, if present { levels.mask(lod) } else { 0 });
     }
 }
 
@@ -746,10 +788,18 @@ pub fn replace_meshes_rdr2(template: &Resource, meshes: &[NewMesh]) -> Result<Re
 /// shown close up, the following ones further away. The drawable's bounds
 /// are those of the first level.
 pub fn replace_lods_rdr2(template: &Resource, lods: &[&[NewMesh]]) -> Result<Resource, ResourceError> {
-    let usable = usable_shaders_rdr2(template)?;
-    let geometries = template_geometries(template)?;
+    replace_lods_rdr2_at(template, Place::Main, lods)
+}
+
+/// Like [`replace_lods_rdr2`] for the drawable at `place`: [`Place::Main`] of a
+/// `.ydr` or `.yft`, or a [`Place::Entry`] of a `.ydd`. A fragment's children
+/// and cloth keep their meshes.
+pub fn replace_lods_rdr2_at(template: &Resource, place: Place, lods: &[&[NewMesh]]) -> Result<Resource, ResourceError> {
+    let drawable = drawable_address(template, place)?;
+    let usable = usable_shaders_rdr2_at(template, place)?;
+    let geometries = template_geometries(template, drawable)?;
     check_levels(lods, &usable)?;
-    let levels = Levels::read(template)?;
+    let levels = Levels::read(template, drawable)?;
     let mut out = Appender { system: template.system.clone() };
     let mut lists = Vec::new();
     for meshes in lods {
@@ -757,7 +807,12 @@ pub fn replace_lods_rdr2(template: &Resource, lods: &[&[NewMesh]]) -> Result<Res
         let first = source_for(&geometries, meshes[0].shader)?;
         lists.push(write_model(&mut out, template, first.model, meshes, &written)?);
     }
-    set_root(&mut out.system, &lists, lods[0], &levels);
+    let root = out
+        .system
+        .get_mut((drawable - SYS) as usize..)
+        .filter(|d| d.len() >= 0x90)
+        .ok_or_else(|| bad("the drawable does not fit the system memory"))?;
+    set_root(root, &lists, lods[0], &levels);
     let mut system = out.system;
     system.resize(one_page(system.len()), 0);
     set_page_count(&mut system);

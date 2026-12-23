@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawable::parse_ydr_rdr2;
+use crate::drawable::{parse_fragment_rdr2, parse_ydd_rdr2, parse_ydr_rdr2};
 
 fn put64(d: &mut [u8], at: usize, v: u64) {
     d[at..at + 8].copy_from_slice(&v.to_le_bytes());
@@ -9,8 +9,14 @@ fn put64(d: &mut [u8], at: usize, v: u64) {
 /// triangle), one shader index (`shader`), and streams for position, normal,
 /// tangent, colour and one set of texture coordinates.
 fn template(shader: u16) -> Resource {
-    let mut s = vec![0u8; 0x800];
-    let base = SYS;
+    template_at(shader, 0, VERSION_YDR_RDR2)
+}
+
+/// [`template`] with the drawable at offset `at` of the system memory, in a resource of `version`.
+fn template_at(shader: u16, at: usize, version: u32) -> Resource {
+    let mut full = vec![0u8; at + 0x800];
+    let mut s = &mut full[at..];
+    let base = SYS + at as u64;
     let a = |off: usize| base + off as u64;
     put64(&mut s, 0x50, a(0x100)); // model list
     put64(&mut s, 0x100, a(0x110)); // models
@@ -65,7 +71,52 @@ fn template(shader: u16) -> Resource {
     put_u16(&mut s[0x600..], 0, 0);
     put_u16(&mut s[0x600..], 2, 1);
     put_u16(&mut s[0x600..], 4, 2);
-    Resource { version: VERSION_YDR_RDR2, system: s, graphics: vec![0; 0x100] }
+    Resource { version, system: full, graphics: vec![0; 0x100] }
+}
+
+/// A dictionary with the drawables of [`template_at`] as its entries, one per name hash.
+fn dictionary(hashes: &[u32]) -> Resource {
+    let mut s = vec![0u8; 0x100];
+    put64(&mut s, 0x20, SYS + 0x60);
+    put64(&mut s, 0x30, SYS + 0x80);
+    put_u16(&mut s, 0x38, hashes.len() as u16);
+    put_u16(&mut s, 0x3A, hashes.len() as u16);
+    for (i, &hash) in hashes.iter().enumerate() {
+        put_u32(&mut s, 0x60 + i * 4, hash);
+        let at = 0x100 + i * 0x800;
+        put64(&mut s, 0x80 + i * 8, SYS + at as u64);
+        let drawable = template_at(0, at, VERSION_YDR_RDR2);
+        s.extend_from_slice(&drawable.system[at..]);
+    }
+    Resource { version: VERSION_YDR_RDR2, system: s, graphics: Vec::new() }
+}
+
+#[test]
+fn one_drawable_of_a_dictionary_is_written() {
+    let t = dictionary(&[10, 20]);
+    let out = replace_lods_rdr2_at(&t, Place::Entry(1), &[&[quad(0)]]).unwrap();
+    let entries = parse_ydd_rdr2(&out).unwrap();
+    assert_eq!(entries.iter().map(|(h, d)| (*h, d.vertex_count())).collect::<Vec<_>>(), [(10, 3), (20, 4)]);
+    assert!(replace_lods_rdr2_at(&t, Place::Entry(2), &[&[quad(0)]]).is_err());
+}
+
+#[test]
+fn a_dictionary_with_one_drawable_is_renamed() {
+    let mut one = dictionary(&[10]);
+    rename_entry_rdr2(&mut one, 77).unwrap();
+    assert_eq!(entry_hashes_rdr2(&one).unwrap(), [77]);
+    assert!(rename_entry_rdr2(&mut dictionary(&[10, 20]), 77).is_err());
+}
+
+#[test]
+fn the_drawable_of_a_fragment_is_written() {
+    let mut t = template_at(0, 0x100, VERSION_YFT_RDR2);
+    put64(&mut t.system, 0x20, SYS + 0x100);
+    // What tells a drawable from the other pointers of a fragment.
+    put64(&mut t.system, 0x110, SYS + 0x100);
+    let out = replace_lods_rdr2_at(&t, Place::Main, &[&[quad(0)]]).unwrap();
+    assert_eq!(parse_fragment_rdr2(&out).unwrap().drawable.vertex_count(), 4);
+    assert!(replace_lods_rdr2_at(&t, Place::Entry(0), &[&[quad(0)]]).is_err());
 }
 
 fn quad(shader: u16) -> NewMesh {

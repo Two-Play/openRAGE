@@ -421,8 +421,10 @@ pub(crate) enum Command {
     /// like those of the original (`chassis`, `door_dside_f`) replace them. Not tried in the
     /// running game yet.
     ///
-    /// Red Dead Redemption 2: drawables (.ydr) only, written with --out. The OBJ's meshes replace
-    /// the original's, OBJ materials go to its shaders in order (--shader: all on one), and --lod
+    /// Red Dead Redemption 2: drawables (.ydr), drawable dictionaries (.ydd: ped parts, clothing;
+    /// --drawable picks one of several) and the main drawable of fragments (.yft), written with
+    /// --out. A .ydd with one drawable named like its file takes the name of the output file. The
+    /// OBJ's meshes replace the original's, OBJ materials go to its shaders in order (--shader: all on one), and --lod
     /// adds up to three further detail levels. The drawable keeps its own textures; those of the
     /// OBJ are not used. The new vertices of a skinned drawable take the bones and weights of the
     /// original's nearest vertex; where several parts of it share a shader (the two leaves of a

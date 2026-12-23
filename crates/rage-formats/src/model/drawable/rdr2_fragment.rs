@@ -69,7 +69,7 @@ pub fn fragment_skeleton_rdr2(res: &Resource) -> Result<Option<Skeleton>, Resour
 
 /// The main drawable of an RDR2 fragment: at `0x20`, else the first of the
 /// root's pointers that looks like one.
-fn fragment_drawable_rdr2(res: &Resource) -> Result<u64, ResourceError> {
+pub(crate) fn fragment_drawable_rdr2(res: &Resource) -> Result<u64, ResourceError> {
     let root = Resource::ROOT;
     let looks_like_drawable = |p: u64| -> bool {
         let ok = |q: u64| (0x5000_0000..0x6000_0000).contains(&q);

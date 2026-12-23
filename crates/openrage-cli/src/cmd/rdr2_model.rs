@@ -1,6 +1,9 @@
-//! `replace-model` for Red Dead Redemption 2 drawables (`.ydr`).
+//! `replace-model` for Red Dead Redemption 2 drawables (`.ydr`), drawable dictionaries (`.ydd`: ped
+//! parts, clothing) and fragments (`.yft`).
 
 use crate::*;
+
+use rage_formats::ydr_write::Place;
 
 use super::edit::ReplaceOptions;
 
@@ -58,14 +61,18 @@ fn meshes_of(
 
 /// Refuses what the Red Dead Redemption 2 writer cannot do yet.
 fn check_options(vpath: &str, o: &ReplaceOptions) -> Result<()> {
-    if !vpath.to_ascii_lowercase().ends_with(".ydr") {
-        bail!("{vpath}: only drawables (.ydr) can be replaced for Red Dead Redemption 2");
+    let lower = vpath.to_ascii_lowercase();
+    if ![".ydr", ".ydd", ".yft"].iter().any(|e| lower.ends_with(e)) {
+        bail!("{vpath}: only drawables (.ydr, .ydd) and fragments (.yft) can be replaced for Red Dead Redemption 2");
     }
     if o.lods.len() > 3 {
         bail!("at most three further detail levels (--lod)");
     }
-    if o.collision.is_some() || o.drawable.is_some() {
-        bail!("--collision and --drawable are not available for Red Dead Redemption 2 drawables yet");
+    if o.collision.is_some() {
+        bail!("--collision is not available for Red Dead Redemption 2 models yet");
+    }
+    if o.drawable.is_some() && !lower.ends_with(".ydd") {
+        bail!("--drawable applies only to a drawable dictionary (.ydd)");
     }
     if o.donor.is_some() {
         bail!("--donor applies only to a collision file (.ybn)");
@@ -78,11 +85,58 @@ fn check_options(vpath: &str, o: &ReplaceOptions) -> Result<()> {
     Ok(())
 }
 
+/// Which drawable of the template is written: the only one, or for a `.ydd` the one `--drawable`
+/// names (by name, `0x` hash or index).
+fn choose_place(template: &rage_resource::Resource, vpath: &str, drawable: Option<&str>) -> Result<Place> {
+    if !vpath.to_ascii_lowercase().ends_with(".ydd") {
+        return Ok(Place::Main);
+    }
+    let hashes = rage_formats::ydr_write::entry_hashes_rdr2(template)?;
+    let Some(wanted) = drawable else {
+        if hashes.len() == 1 {
+            return Ok(Place::Entry(0));
+        }
+        let names: Vec<String> = hashes.iter().map(|&h| rage_formats::names::value(h)).collect();
+        bail!("{vpath} has {} drawables, pick one with --drawable: {}", hashes.len(), names.join(", "));
+    };
+    let hash = wanted.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok());
+    let hash = hash.unwrap_or_else(|| rage_core::hash::joaat(wanted));
+    hashes
+        .iter()
+        .position(|&h| h == hash)
+        .or_else(|| wanted.parse().ok().filter(|&i| i < hashes.len()))
+        .map(Place::Entry)
+        .with_context(|| format!("{vpath} has no drawable {wanted}"))
+}
+
+/// A ped part is found by its file's name: a dictionary whose single drawable is named like the
+/// template file takes the name of the output file.
+fn follow_file_name(written: &mut rage_resource::Resource, vpath: &str, out: &Path) -> Result<()> {
+    let stem = |p: &Path| p.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let (old, new) = (stem(Path::new(vpath)), stem(out));
+    let hashes = rage_formats::ydr_write::entry_hashes_rdr2(written)?;
+    if old != new && hashes == [rage_core::hash::joaat(&old)] {
+        rage_formats::ydr_write::rename_entry_rdr2(written, rage_core::hash::joaat(&new))?;
+        outln!("drawable renamed from {old} to {new}, like the file");
+    }
+    Ok(())
+}
+
 /// The new resource file, read back the way the game's files are read.
-fn build_file(file: &[u8], written: &rage_resource::Resource) -> Result<Vec<u8>> {
+fn build_file(file: &[u8], written: &rage_resource::Resource, place: Place) -> Result<Vec<u8>> {
     let bytes = rage_rpf::rpf8::resource_file_with_pages(file, written).context("building the resource file")?;
     let back = rage_rpf::rpf8::parse_resource_file(&bytes).context("the written file does not read back")?;
-    let drawable = rage_formats::drawable::parse_ydr_rdr2(&back)?;
+    let drawable = match place {
+        Place::Entry(i) => rage_formats::drawable::parse_ydd_rdr2(&back)?
+            .into_iter()
+            .nth(i)
+            .map(|(_, d)| d)
+            .context("the written drawable does not read back")?,
+        _ if back.version == rage_formats::ydr_write::VERSION_YFT_RDR2 => {
+            rage_formats::drawable::parse_fragment_rdr2(&back)?.drawable
+        }
+        _ => rage_formats::drawable::parse_ydr_rdr2(&back)?,
+    };
     outln!(
         "{} mesh(es), {} vertices, {} triangles after reading back",
         drawable.meshes.len(),
@@ -138,8 +192,8 @@ fn read_levels(obj: &Path, usable: &[u16], o: &ReplaceOptions) -> Result<Vec<Vec
 }
 
 /// Says that the new vertices of a skinned template are bound like its first vertex.
-fn warn_if_skinned(template: &rage_resource::Resource) -> Result<()> {
-    if rage_formats::ydr_write::is_skinned_rdr2(template)? {
+fn warn_if_skinned(template: &rage_resource::Resource, place: Place) -> Result<()> {
+    if rage_formats::ydr_write::is_skinned_rdr2_at(template, place)? {
         eprintln!(
             "warning: the drawable is skinned; the new vertices take the bones and weights of the nearest vertex of the \
              original, as an OBJ has none of its own"
@@ -152,11 +206,16 @@ pub(crate) fn replace_rdr2_drawable(node: Node, vpath: &str, obj: &Path, o: &Rep
     check_options(vpath, o)?;
     let Some(out) = o.out else { bail!("--out is needed") };
     let (file, template) = read_template(node, vpath)?;
-    let usable = rage_formats::ydr_write::usable_shaders_rdr2(&template)?;
-    warn_if_skinned(&template)?;
+    let place = choose_place(&template, vpath, o.drawable)?;
+    let usable = rage_formats::ydr_write::usable_shaders_rdr2_at(&template, place)?;
+    warn_if_skinned(&template, place)?;
     let levels = read_levels(obj, &usable, o)?;
     let levels: Vec<&[_]> = levels.iter().map(Vec::as_slice).collect();
-    let bytes = build_file(&file, &rage_formats::ydr_write::replace_lods_rdr2(&template, &levels)?)?;
+    let mut written = rage_formats::ydr_write::replace_lods_rdr2_at(&template, place, &levels)?;
+    if matches!(place, Place::Entry(_)) {
+        follow_file_name(&mut written, vpath, out)?;
+    }
+    let bytes = build_file(&file, &written, place)?;
     fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
     outln!("Saved {} ({})", out.display(), human(bytes.len() as u64));
     Ok(())
