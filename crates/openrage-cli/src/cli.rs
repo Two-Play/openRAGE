@@ -426,7 +426,10 @@ pub(crate) enum Command {
     /// adds up to three further detail levels. The drawable keeps its own textures; those of the
     /// OBJ are not used. The new vertices of a skinned drawable take the bones and weights of the
     /// original's nearest vertex; where several parts of it share a shader (the two leaves of a
-    /// door), all take those of the first part.
+    /// door), all take those of the first part. Instead of an OBJ, a `.ydr.xml` file (the
+    /// `RDR2Drawable` XML of Blender's Sollumz add-on) builds a new drawable of its own: its
+    /// shaders with their textures, samplers and values, up to four detail levels, the
+    /// vertex layouts. The path only names the file; nothing of the original is used.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
