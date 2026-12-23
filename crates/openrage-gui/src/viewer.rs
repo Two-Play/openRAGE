@@ -1118,13 +1118,11 @@ fn update_anim_ui(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
 /// Keeps whether the grid and the axes are shown, for the next viewer and the next start.
 /// Keeps the viewer's shading and background for the next model.
 fn remember_look(shading: i32, background: i32) {
-    if let Err(e) = crate::with_app(|a| {
+    crate::with_app(|a| {
         a.cfg.viewer_shading = u32::try_from(shading).ok();
         a.cfg.viewer_background = u32::try_from(background).ok();
-        a.cfg.save_merged()
-    }) {
-        log::warn!("Could not save the settings: {e}");
-    }
+    });
+    crate::save_settings_quietly();
 }
 
 /// Keeps whether the details panel is shown, for the next viewer (only when it changed).
@@ -1132,21 +1130,13 @@ fn remember_details(on: bool) {
     if crate::with_app(|a| a.cfg.viewer_details.unwrap_or(false) == on) {
         return;
     }
-    if let Err(e) = crate::with_app(|a| {
-        a.cfg.viewer_details = Some(on);
-        a.cfg.save_merged()
-    }) {
-        log::warn!("Could not save the settings: {e}");
-    }
+    crate::with_app(|a| a.cfg.viewer_details = Some(on));
+    crate::save_settings_quietly();
 }
 
 fn remember_grid(on: bool) {
-    if let Err(e) = crate::with_app(|a| {
-        a.cfg.viewer_grid = Some(on);
-        a.cfg.save_merged()
-    }) {
-        log::warn!("Could not save the settings: {e}");
-    }
+    crate::with_app(|a| a.cfg.viewer_grid = Some(on));
+    crate::save_settings_quietly();
 }
 
 fn toggle_fly(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {

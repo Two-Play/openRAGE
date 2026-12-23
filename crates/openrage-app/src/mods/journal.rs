@@ -484,33 +484,61 @@ impl Journal {
     }
 }
 
-/// Reads the text file of entry `id`, or says what is wrong with it. Nothing undo relies on
-/// is guessed: a missing `existed` would, for one, delete the file.
+/// The `key=value` lines of an entry's text file. Nothing undo relies on is guessed: a missing
+/// `existed` would, for one, delete the file.
+struct Fields<'a>(&'a str);
+
+impl<'a> Fields<'a> {
+    fn get(&self, key: &str) -> Option<&'a str> {
+        self.0.lines().find_map(|l| l.strip_prefix(key).and_then(|v| v.strip_prefix('=')))
+    }
+
+    fn need(&self, key: &str) -> Result<&'a str, String> {
+        self.get(key).filter(|v| !v.is_empty()).ok_or_else(|| format!("{key} is missing"))
+    }
+
+    fn number(&self, key: &str) -> Result<u64, String> {
+        self.need(key)?.parse().map_err(|_| format!("{key} is not a number"))
+    }
+
+    fn flag(&self, key: &str) -> Result<bool, String> {
+        match self.need(key)? {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(format!("{key} is neither true nor false")),
+        }
+    }
+
+    /// `in_game` is only written when true for an edited archive.
+    fn in_game(&self) -> Result<bool, String> {
+        self.get("in_game").map_or(Ok(false), |_| self.flag("in_game"))
+    }
+
+    fn kind(&self) -> Result<Kind, String> {
+        match self.need("kind")? {
+            "created" => Ok(Kind::Created),
+            "edited" => Ok(Kind::Edited {
+                old_len: self.number("old_len")?,
+                new_len: self.number("new_len")?,
+                in_game: self.in_game()?,
+            }),
+            "file" => Ok(Kind::FileWritten { in_game: self.in_game()?, existed: self.flag("existed")? }),
+            _ => Err("unknown kind of change".into()),
+        }
+    }
+}
+
+/// Reads the text file of entry `id`, or says what is wrong with it.
 fn parse_entry(id: u64, text: &str) -> Result<Entry, String> {
-    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix('=')));
-    let need = |k: &str| get(k).filter(|v| !v.is_empty()).ok_or_else(|| format!("{k} is missing"));
-    let number = |k: &str| need(k)?.parse::<u64>().map_err(|_| format!("{k} is not a number"));
-    let flag = |k: &str| match need(k)? {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(format!("{k} is neither true nor false")),
-    };
-    // Only written when true for an edited archive.
-    let in_game = || get("in_game").map_or(Ok(false), |_| flag("in_game"));
-    let kind = match need("kind")? {
-        "created" => Kind::Created,
-        "edited" => Kind::Edited { old_len: number("old_len")?, new_len: number("new_len")?, in_game: in_game()? },
-        "file" => Kind::FileWritten { in_game: in_game()?, existed: flag("existed")? },
-        _ => return Err("unknown kind of change".into()),
-    };
+    let fields = Fields(text);
     Ok(Entry {
         id,
-        time: get("time").and_then(|t| t.parse().ok()).unwrap_or(0),
-        kind,
-        archive: need("archive")?.to_owned(),
-        description: get("description").unwrap_or_default().to_owned(),
-        group: get("group").filter(|g| !g.is_empty()).map(str::to_owned),
-        step: get("step") == Some("true"),
+        time: fields.get("time").and_then(|t| t.parse().ok()).unwrap_or(0),
+        kind: fields.kind()?,
+        archive: fields.need("archive")?.to_owned(),
+        description: fields.get("description").unwrap_or_default().to_owned(),
+        group: fields.get("group").filter(|g| !g.is_empty()).map(str::to_owned),
+        step: fields.get("step") == Some("true"),
     })
 }
 

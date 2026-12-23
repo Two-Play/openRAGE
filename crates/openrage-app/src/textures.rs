@@ -195,7 +195,8 @@ pub struct ImportOptions {
     pub size: Option<ImportSize>,
     /// Mip levels; by default the whole chain.
     pub levels: Option<u32>,
-    /// Colour (sRGB) or data texture; by default as the texture being replaced (new ones: data).
+    /// Colour (sRGB) or data texture; by default as the texture being replaced (new ones: by name).
+    /// GTA IV and GTA V Legacy store no such flag: the writers drop it there.
     pub srgb: Option<bool>,
 }
 

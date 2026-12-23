@@ -11,6 +11,8 @@ const OLD: &[u8] = b"table...data that was there before";
 
 /// An archive with the old content and the journal of its mods folder, in a fresh folder.
 fn archive(name: &str) -> (PathBuf, Journal) {
+    // A scratch folder for a test, not a secret.
+    // nosemgrep: rust.lang.security.temp-dir.temp-dir
     let mods = std::env::temp_dir().join(format!("openrage-rollback-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&mods);
     fs::create_dir_all(&mods).unwrap();

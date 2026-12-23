@@ -290,3 +290,18 @@ fn an_action_without_a_file_picker_asks_for_no_files() {
     let picked = pick_plugin_files(&action(), "Fix", &ui.as_weak()).expect("nothing to pick");
     assert!(picked.is_empty());
 }
+
+#[test]
+fn files_picked_while_another_task_runs_start_no_plugin() {
+    let dir = Scratch::new("plugins-ui-run-busy");
+    let ui = main_window();
+    set_busy(&ui, true, "Installing…".into());
+    with_app(|a| a.cancel.store(true, Ordering::Relaxed));
+    let game = plugins::GameContext { dir: Some(dir.path().to_path_buf()), keys: None };
+
+    assert!(start_plugin_run(&ui, action(), "a.bin".into(), Vec::new(), game).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(with_app(|a| a.busy && a.cancel.load(Ordering::Relaxed)));
+    assert!(!dir.path().join("mods").exists());
+    set_busy(&ui, false, String::new());
+}

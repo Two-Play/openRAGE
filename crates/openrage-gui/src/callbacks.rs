@@ -527,15 +527,51 @@ fn wire_plugins(ui: &AppWindow) {
     ui.on_open_game_folder(move || with_ui(&w, plugin_actions::open_game_folder));
 }
 
+/// Gives the other windows the main window's accent, text size and icons.
+pub(crate) fn accent_windows() {
+    viewer::set_accent();
+    player::set_accent();
+    container_window::set_accent();
+    editor::set_accent();
+    xmlview::set_accent();
+    history::set_accent();
+    favourites_ui::set_accent();
+    search_ui::set_accent();
+    legend::set_accent();
+    dlc_pack_ui::set_accent();
+    oiv_create_ui::set_accent();
+    oiv_install_ui::set_accent();
+}
+
+/// Gives the other windows the theme.
+pub(crate) fn theme_windows(mode: i32) {
+    viewer::set_theme(mode);
+    player::set_theme(mode);
+    container_window::set_theme(mode);
+    editor::set_theme(mode);
+    xmlview::set_theme(mode);
+    history::set_theme(mode);
+    favourites_ui::set_theme(mode);
+    search_ui::set_theme(mode);
+    legend::set_theme(mode);
+    dlc_pack_ui::set_theme(mode);
+    oiv_create_ui::set_theme(mode);
+    oiv_install_ui::set_theme(mode);
+}
+
+/// The enabled plugins changed outside this window: reads them again with the new choices.
+pub(crate) fn plugins_taken(ui: &AppWindow) {
+    plugin_actions::read_plugins(ui);
+}
+
 /// Settings, appearance, quitting and cancelling work.
 fn wire_settings(ui: &AppWindow) {
+    remember_main_window(ui);
     let w = ui.as_weak();
     ui.on_ask_game_changed(move |ask| {
         with_ui(&w, |ui| {
-            let saved = with_app(|a| {
-                a.cfg.default_game = if ask { None } else { a.game_dir.clone() };
-                a.cfg.save_merged()
-            });
+            with_app(|a| a.cfg.default_game = if ask { None } else { a.game_dir.clone() });
+            let saved = try_save_settings(ui);
             refresh_games(ui);
             if let Err(e) = saved {
                 show_error(ui, format!("Could not save the settings: {e}"));
@@ -550,18 +586,7 @@ fn wire_settings(ui: &AppWindow) {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
@@ -571,18 +596,7 @@ fn wire_settings(ui: &AppWindow) {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
@@ -592,18 +606,7 @@ fn wire_settings(ui: &AppWindow) {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_reduce_motion_changed(move |on| {
@@ -613,18 +616,7 @@ fn wire_settings(ui: &AppWindow) {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
@@ -646,18 +638,7 @@ fn wire_settings(ui: &AppWindow) {
     ui.on_theme_changed(move |mode| {
         with_app(|a| a.cfg.theme = Some(theme_name(mode).to_owned()));
         with_ui(&w, save_settings);
-        viewer::set_theme(mode);
-        player::set_theme(mode);
-        container_window::set_theme(mode);
-        editor::set_theme(mode);
-        xmlview::set_theme(mode);
-        history::set_theme(mode);
-        favourites_ui::set_theme(mode);
-        search_ui::set_theme(mode);
-        legend::set_theme(mode);
-        dlc_pack_ui::set_theme(mode);
-        oiv_create_ui::set_theme(mode);
-        oiv_install_ui::set_theme(mode);
+        theme_windows(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {

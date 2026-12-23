@@ -126,3 +126,27 @@ fn progress_names_the_phase() {
     let step = Step { converting: true, files: 2, bytes: 0, path: "a/b.ytd" };
     assert_eq!(progress_text(&step), "Converting… 2 files — a/b.ytd");
 }
+
+#[test]
+fn a_folder_picked_while_another_task_runs_gets_nothing() {
+    let s = game_folder();
+    let source = || Source { game_dir: game_path(&s), keys: None, overlay: false };
+    let paths = || vec!["readme.txt".to_owned()];
+    let out = Scratch::new("batch-busy");
+    install_app(None);
+    let ui = headless();
+    set_busy(&ui, true, "Installing…".into());
+    with_app(|a| a.cancel.store(true, Ordering::Relaxed));
+
+    let dir = out.path().to_path_buf();
+    assert!(extract_into(&ui, source(), paths(), dir.clone(), Conversions::default()).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(with_app(|a| a.busy && a.cancel.load(Ordering::Relaxed)));
+    assert_eq!(std::fs::read_dir(out.path()).expect("folder").count(), 0);
+
+    // The same call writes once the other task is done.
+    set_busy(&ui, false, String::new());
+    extract_into(&ui, source(), paths(), dir, Conversions::default()).expect("started").join().expect("worker");
+    assert!(out.path().join("readme.txt").is_file());
+    set_busy(&ui, false, String::new());
+}

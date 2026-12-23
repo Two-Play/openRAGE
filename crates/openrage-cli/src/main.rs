@@ -96,8 +96,7 @@ fn run() -> Result<()> {
         let game_dir = openrage_app::gta4::normalize_dir(&game_dir);
         if single_game(&game_dir, chosen)? == Game::Gta4 {
             cmd_gta4_keys(&game_dir)?;
-            cfg.remember_game(&game_dir);
-            cfg.game_dir = Some(game_dir);
+            cfg.choose_game(game_dir);
             cfg.save()?;
             return Ok(());
         }
@@ -110,7 +109,7 @@ fn run() -> Result<()> {
             magic.clone().or_else(|| cfg.magic_path.clone())
         };
         cmd_keys(&game_dir, exe.as_deref(), magic.as_deref())?;
-        cfg.game_dir = Some(game_dir);
+        cfg.choose_game(game_dir);
         cfg.magic_path = magic;
         cfg.save()?;
         return Ok(());

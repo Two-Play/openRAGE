@@ -124,6 +124,16 @@ fn replacements_gta_iv_cannot_take_are_refused() {
 }
 
 #[test]
+fn an_srgb_texture_is_stored_under_the_plain_format() {
+    let (res, kind, flags, dict) = open(&build(&[tex("a")], &OPEN));
+    let new = texture("b", 4, Format::BC3_UNORM_SRGB, 7);
+    let r = apply(&res, kind, flags, &dict, &[Edit::Set(new.clone())]).unwrap();
+    let (.., back) = open(&r.file);
+    let b = back.textures.iter().find(|t| t.name == "b").unwrap();
+    assert_eq!((b.format, &b.data), (Format::BC3_UNORM, &new.data));
+}
+
+#[test]
 fn removing_a_missing_texture_names_it() {
     let (res, kind, flags, dict) = open(&build(&[tex("a")], &OPEN));
     assert_eq!(error_of(apply(&res, kind, flags, &dict, &[Edit::Remove("zzz".into())])), "zzz: no such texture");

@@ -20,7 +20,7 @@ fn describe(list: Option<&Path>, added: Option<usize>) -> String {
     }
 }
 
-fn show(ui: &AppWindow, added: Option<usize>) {
+pub(crate) fn show(ui: &AppWindow, added: Option<usize>) {
     let list = with_app(|a| names::list_path(&a.cfg));
     ui.set_gta6_names_set(with_app(|a| a.cfg.gta6_names.is_some()));
     ui.set_gta6_names_text(describe(list.as_deref(), added).into());

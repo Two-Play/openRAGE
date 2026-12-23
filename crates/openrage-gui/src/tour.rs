@@ -69,7 +69,7 @@ fn rows(cfg: &Config) -> Vec<TourRow> {
         .collect()
 }
 
-fn show_rows(ui: &AppWindow) {
+pub(crate) fn show_rows(ui: &AppWindow) {
     let rows = with_app(|a| rows(&a.cfg));
     ui.set_tour_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
 }

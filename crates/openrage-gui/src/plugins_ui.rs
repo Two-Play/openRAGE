@@ -1,6 +1,7 @@
 //! Plugins in the UI: installing packages, previews and actions.
 
 use std::cell::RefCell;
+use std::thread::JoinHandle;
 
 use openrage_plugins::ModWrite;
 
@@ -166,18 +167,29 @@ pub(crate) fn run_plugin_action(ui: &AppWindow, action: plugins::ActionRef, vpat
     if with_app(|a| a.busy) {
         return;
     }
-    let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
-    let game = plugins::GameContext { dir: game_dir.clone(), keys: keys.clone() };
-    let cancel = with_app(|a| {
-        a.cancel.store(false, Ordering::Relaxed);
-        Arc::clone(&a.cancel)
-    });
+    let game = with_app(|a| plugins::GameContext { dir: a.game_dir.clone(), keys: a.keys.clone() });
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let title = action.title.trim_end_matches('…').to_owned();
         let Some(picked) = pick_plugin_files(&action, &title, &weak) else { return };
-        let start = format!("{title}…");
-        let _ = weak.upgrade_in_event_loop(move |ui| set_busy_cancellable(&ui, start));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            start_plugin_run(&ui, action, vpath, picked, game);
+        });
+    });
+}
+
+/// Runs the action on the picked files in the background, unless another task runs.
+fn start_plugin_run(
+    ui: &AppWindow,
+    action: plugins::ActionRef,
+    vpath: String,
+    picked: Vec<openrage_app::plugins::Picked>,
+    game: plugins::GameContext,
+) -> Option<JoinHandle<()>> {
+    let title = action.title.trim_end_matches('…').to_owned();
+    let cancel = begin_cancellable(ui, format!("{title}…"))?;
+    let weak = ui.as_weak();
+    Some(std::thread::spawn(move || {
         let mut last = Instant::now();
         let result = plugins::run(&action, &game, &vpath, &picked, &mut |done, total, path| {
             if last.elapsed() > Duration::from_millis(100) {
@@ -190,7 +202,7 @@ pub(crate) fn run_plugin_action(ui: &AppWindow, action: plugins::ActionRef, vpat
         let (msg, pending) = match result {
             Err(e) => (format!("{}: {e}", action.plugin_name), None),
             Ok(r) if r.cancelled => ("Cancelled; nothing was saved or changed.".to_owned(), None),
-            Ok(r) => finish_plugin_run(&action, &title, r, game_dir.as_deref(), keys),
+            Ok(r) => finish_plugin_run(&action, &title, r, game.dir.as_deref(), game.keys.clone()),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             set_busy(&ui, false, msg);
@@ -198,7 +210,7 @@ pub(crate) fn run_plugin_action(ui: &AppWindow, action: plugins::ActionRef, vpat
                 offer_plugin_writes(&ui, pending);
             }
         });
-    });
+    }))
 }
 
 /// Asks for the files the action wants from disk (none: an empty list); `None` when
@@ -332,7 +344,8 @@ fn take_confirmed_writes(ui: &AppWindow) -> Option<PendingWrites> {
     if PENDING.with(|p| p.borrow().is_none()) {
         return None;
     }
-    if with_app(|a| a.busy) {
+    // A package install counts even if another task's end cleared the busy state.
+    if with_app(|a| a.busy) || oiv_install_ui::installing() {
         ui.set_status("Wait for the running task to finish, then apply the changes.".into());
         return None;
     }

@@ -93,12 +93,8 @@ pub(super) fn shown(ui: &AppWindow, game: Game) {
 /// The user's answer to the offer (or "Try again" after a failed download).
 fn answer(ui: &AppWindow, yes: bool) {
     let Some(game) = with_state(|s| s.game) else { return };
-    if let Err(e) = with_app(|a| {
-        a.cfg.set_thumb_pack(game.key(), yes);
-        a.cfg.save_merged()
-    }) {
-        log::warn!("Saving the settings: {e:#}");
-    }
+    with_app(|a| a.cfg.set_thumb_pack(game.key(), yes));
+    save_settings_quietly();
     if yes {
         fetch(ui, game, true);
     } else {

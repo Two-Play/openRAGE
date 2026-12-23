@@ -259,6 +259,29 @@ fn a_picture_becomes_an_edit_for_the_open_dictionary() {
 }
 
 #[test]
+fn a_picture_can_be_added_under_a_new_name_to_a_legacy_dictionary() {
+    use rage_formats::texture::Format;
+    let s = game_folder();
+    let game = game_path(&s);
+    let ytd = "common.rpf/textures/test.ytd";
+    let picture = game.join("picture.png");
+    let rgba = [200u8, 40, 90, 255].repeat(16 * 16);
+    std::fs::write(&picture, rage_formats::png(16, 16, &rgba).unwrap()).unwrap();
+    // Nothing chosen (BC1 for an opaque picture), and BC3 picked from the list.
+    for (format, stored) in [(0, Format::BC1_UNORM), (3, Format::BC3_UNORM)] {
+        let options = texture_edit::options_for(format, 0);
+        let edit = texture_edit::edit_from_file(&game, None, ytd, "painted", &picture, &options).unwrap();
+        let written = openrage_app::textures::edited(&game, None, ytd, &[edit]).expect("Legacy takes it");
+        assert_eq!(written.added, 1);
+        let res = rage_resource::Resource::from_rsc7(&written.file).unwrap();
+        let dict = rage_formats::ytd::parse(&res).unwrap();
+        assert_eq!(dict.layout, rage_formats::ytd::Layout::Legacy);
+        let added = dict.textures.iter().find(|t| t.name == "painted").expect("added");
+        assert_eq!(added.format, stored);
+    }
+}
+
+#[test]
 fn texture_edits_outside_a_dictionary_do_nothing() {
     let s = game_folder();
     install_app(Some(&game_path(&s)));

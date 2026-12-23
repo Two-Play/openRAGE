@@ -2,9 +2,10 @@
 //! (`<config dir>/openrage/settings.conf`, `key=value` lines).
 
 use std::fmt::Display;
-use std::fs;
+use std::fs::{self, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
@@ -106,8 +107,83 @@ pub struct Config {
 #[derive(Default, Clone)]
 pub struct Base(Option<Box<Config>>);
 
+/// The settings a save took from the file into the copy that saved (see [`Config::save_merged`]), by field
+/// name, so that whoever shows them can show them anew.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Taken(pub Vec<&'static str>);
+
+impl Taken {
+    pub fn has(&self, field: &str) -> bool {
+        self.0.contains(&field)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 fn dir() -> Option<PathBuf> {
     crate::paths::config_dir()
+}
+
+/// How long a save waits for another one to finish.
+const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// Keeps other saves out until the returned file is dropped, so that nothing is written between reading the
+/// settings and replacing them. `None` when the lock cannot be taken in `wait` (a stuck process, a file system
+/// without locks): the save then goes on without it, since losing the user's change for good is worse than
+/// the small chance of two writes at once.
+fn lock(dir: &Path, wait: Duration) -> Option<fs::File> {
+    // The file stays on disk: removing it would let two processes lock two different files.
+    let file =
+        fs::OpenOptions::new().create(true).write(true).truncate(false).open(dir.join("settings.conf.lock")).ok()?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(TryLockError::WouldBlock) if start.elapsed() < wait => std::thread::sleep(Duration::from_millis(5)),
+            Err(e) => {
+                eprintln!("warning: saving the settings without a lock: {e}");
+                return None;
+            }
+        }
+    }
+}
+
+/// Merges a list item by item. `key` says which items are the same one. An item this copy added, removed or
+/// changed since `base` is as this copy has it; every other one is as the file has it. The order is the file's,
+/// with this copy's additions at the end, unless this copy reordered the list.
+fn merge_list<T: Clone + PartialEq, K: PartialEq>(
+    base: &[T],
+    mine: &[T],
+    theirs: Vec<T>,
+    key: impl Fn(&T) -> K,
+) -> Vec<T> {
+    if mine == base {
+        return theirs;
+    }
+    // An unchanged file: exactly this copy's list, order included.
+    if theirs == base {
+        return mine.to_vec();
+    }
+    let find = |list: &[T], k: &K| list.iter().find(|item| key(item) == *k).cloned();
+    // The keys both have, in the order of `list`.
+    let common = |list: &[T], other: &[T]| {
+        list.iter().map(&key).filter(|k| other.iter().any(|item| key(item) == *k)).collect::<Vec<_>>()
+    };
+    let reordered = common(mine, base) != common(base, mine);
+    let (first, second) = if reordered { (mine, theirs.as_slice()) } else { (theirs.as_slice(), mine) };
+    let mut out: Vec<T> = Vec::new();
+    for item in first.iter().chain(second) {
+        let k = key(item);
+        if find(&out, &k).is_some() {
+            continue;
+        }
+        let own = find(mine, &k);
+        let kept = if own == find(base, &k) { find(&theirs, &k) } else { own };
+        out.extend(kept);
+    }
+    out
 }
 
 impl Config {
@@ -174,88 +250,118 @@ impl Config {
         cfg
     }
 
-    /// [`Config::save_merged`] under the name the command line uses.
+    /// [`Config::save_merged`] for callers that show nothing of what was taken over.
     pub fn save(&mut self) -> Result<()> {
-        self.save_merged()
+        self.save_merged().map(|_| ())
     }
 
     /// Saves what this copy changed, on top of the file as it is now: another process (the command line, a
     /// second window) may have written it since this copy was loaded. A setting this copy changed wins;
-    /// every other one is taken from the file, into this copy too. A file that cannot be read is left alone.
-    /// There is no lock: a write between the read and the rename here is still lost.
-    pub fn save_merged(&mut self) -> Result<()> {
+    /// every other one is taken from the file, into this copy too. Lists are merged item by item. A file that
+    /// cannot be read is left alone. A lock keeps other saves out meanwhile. Returns what was taken over.
+    pub fn save_merged(&mut self) -> Result<Taken> {
         self.save_merged_to(&dir().context("no per-user config directory available")?)
     }
 
-    fn save_merged_to(&mut self, dir: &Path) -> Result<()> {
+    fn save_merged_to(&mut self, dir: &Path) -> Result<Taken> {
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let _lock = lock(dir, LOCK_WAIT);
         // Merged into a second copy: if writing fails, this one must not count the file's values as
         // its own changes at the next try.
         let mut merged = self.clone();
         // With no file there is nothing to merge: everything here is written.
-        if let Some(on_disk) = Self::read(dir)? {
-            merged.merge(on_disk);
-        }
+        let taken = match Self::read(dir)? {
+            Some(on_disk) => merged.merge(on_disk),
+            None => Taken::default(),
+        };
         merged.save_to(dir)?;
         merged.remember_base();
         *self = merged;
-        Ok(())
+        Ok(taken)
     }
 
-    /// Takes from `on_disk` every setting that this copy has not changed since its base. A list is one
-    /// setting: when both sides changed it, this copy's list wins as a whole.
-    fn merge(&mut self, on_disk: Self) {
+    /// Sets the open game as the user's choice. It is saved even when this copy had it already: another
+    /// process may have opened a different game since.
+    pub fn choose_game(&mut self, dir: PathBuf) {
+        self.remember_game(&dir);
+        if let Some(base) = &mut self.base.0 {
+            // Forgotten from the base, so that it counts as changed.
+            base.game_dir = None;
+            base.games.retain(|g| *g != dir);
+        }
+        self.game_dir = Some(dir);
+    }
+
+    /// Takes from `on_disk` every setting that this copy has not changed since its base; of a list, every
+    /// item it has not changed. Returns the settings whose value here changed.
+    fn merge(&mut self, on_disk: Self) -> Taken {
         let base = self.base.0.take().map_or_else(Self::default, |base| *base);
+        let mut taken = Taken::default();
         // No `..` in the pattern: a new field does not compile until it is listed here.
         macro_rules! merge {
-            ($($field:ident),* $(,)?) => {{
-                let Self { $($field,)* base: _ } = on_disk;
-                $(if self.$field == base.$field {
-                    self.$field = $field;
+            (values: $($value:ident),*; lists: $($list:ident by $key:expr),* $(,)?) => {{
+                let Self { $($value,)* $($list,)* base: _ } = on_disk;
+                $(if self.$value == base.$value && self.$value != $value {
+                    self.$value = $value;
+                    taken.0.push(stringify!($value));
                 })*
+                $(
+                    let list = merge_list(&base.$list, &self.$list, $list, $key);
+                    if self.$list != list {
+                        self.$list = list;
+                        taken.0.push(stringify!($list));
+                    }
+                )*
             }};
         }
         merge!(
-            game_dir,
-            games,
-            default_game,
-            magic_path,
-            theme,
-            ui_language,
-            accent,
-            history_window,
-            own_windows,
-            track_autoplay,
-            track_next,
-            track_hash,
-            preview_pane,
-            viewer_grid,
-            viewer_shading,
-            viewer_background,
-            viewer_details,
-            text_size,
-            file_view,
-            icon_style,
-            reduce_motion,
-            group_by,
-            favourites,
-            plugins,
-            write_in_game,
-            keep_originals,
-            x11_for_drops,
-            drop_hint_off,
-            nav_collapsed,
-            asi_hint_off,
-            mod_loader_hint_off,
-            gta6_names,
-            gta6_names_asked,
-            update_check,
-            update_prereleases,
-            update_skip,
-            log_level,
-            tours_seen,
-            tours_off,
-            thumb_packs,
+            values:
+                game_dir,
+                default_game,
+                magic_path,
+                theme,
+                ui_language,
+                accent,
+                history_window,
+                own_windows,
+                track_autoplay,
+                track_next,
+                track_hash,
+                preview_pane,
+                viewer_grid,
+                viewer_shading,
+                viewer_background,
+                viewer_details,
+                text_size,
+                file_view,
+                icon_style,
+                reduce_motion,
+                group_by,
+                keep_originals,
+                x11_for_drops,
+                drop_hint_off,
+                nav_collapsed,
+                gta6_names,
+                gta6_names_asked,
+                update_check,
+                update_prereleases,
+                update_skip,
+                log_level,
+                tours_off;
+            lists:
+                games by PathBuf::clone,
+                // A favourite is its place, as `favourites::add` tells them apart.
+                favourites by |f: &crate::favourites::Favourite| {
+                    (f.game.clone(), f.path.to_ascii_lowercase(), f.file.to_ascii_lowercase())
+                },
+                plugins by |p: &(String, String)| p.0.clone(),
+                write_in_game by PathBuf::clone,
+                asi_hint_off by PathBuf::clone,
+                mod_loader_hint_off by PathBuf::clone,
+                tours_seen by String::clone,
+                thumb_packs by |p: &(String, bool)| p.0.clone(),
         );
+        taken
     }
 
     /// Writes a temporary file and renames it over `settings.conf`, so that a failure or a reader in
@@ -559,6 +665,8 @@ mod tests {
 
     /// An empty settings folder for one test. The tests pass it in, so they never touch the real settings.
     fn settings_folder(name: &str) -> PathBuf {
+        // A scratch folder for a test, not a secret.
+        // nosemgrep: rust.lang.security.temp-dir.temp-dir
         let dir = std::env::temp_dir().join(format!("openrage-config-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -670,7 +778,8 @@ mod tests {
         held.theme = Some("system".to_owned());
         held.plugins.push(("c".to_owned(), String::new()));
         held.save_merged_to(&dir).unwrap();
-        assert_eq!(text_in(&dir), "theme=system\nplugin=c:\n");
+        // The plugin added elsewhere is another item of the list, not a change of the same setting.
+        assert_eq!(text_in(&dir), "theme=system\nplugin=b:\nplugin=c:\n");
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -735,6 +844,186 @@ mod tests {
         change_elsewhere(&dir, |c| c.theme = Some("system".to_owned()));
         held.save_merged_to(&dir).unwrap();
         assert_eq!(text_in(&dir), "theme=system\ntext_size=125\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn plugin(id: &str, grants: &str) -> (String, String) {
+        (id.to_owned(), grants.to_owned())
+    }
+
+    fn favourite(name: &str, path: &str) -> crate::favourites::Favourite {
+        let (game, path, name) = (PathBuf::from("/g/one"), path.to_owned(), name.to_owned());
+        crate::favourites::Favourite { game, path, name, ..Default::default() }
+    }
+
+    #[test]
+    fn both_sides_add_to_a_list_and_both_items_stay() {
+        let dir = settings_folder("list-both");
+        let mut held = Config::load_from(&dir);
+        change_elsewhere(&dir, |c| {
+            c.plugins.push(plugin("cli", "read-game"));
+            c.tours_seen.push("files".to_owned());
+            c.set_thumb_pack("gta5", true);
+            c.favourites.push(favourite("A", "a.rpf"));
+        });
+        held.plugins.push(plugin("gui", ""));
+        held.tours_seen.push("viewer".to_owned());
+        held.set_thumb_pack("rdr2", false);
+        held.favourites.push(favourite("B", "b.rpf"));
+        held.save_merged_to(&dir).unwrap();
+
+        assert_eq!(held.plugins, [plugin("cli", "read-game"), plugin("gui", "")]);
+        assert_eq!(held.tours_seen, ["files", "viewer"]);
+        assert_eq!((held.thumb_pack("gta5"), held.thumb_pack("rdr2")), (Some(true), Some(false)));
+        assert_eq!(held.favourites, [favourite("A", "a.rpf"), favourite("B", "b.rpf")]);
+        assert_eq!(held.to_text(), text_in(&dir));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_removal_and_an_addition_elsewhere_both_count_and_stay() {
+        let dir = settings_folder("list-remove");
+        Config::parse("write_in_game=/g/one\nwrite_in_game=/g/two\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        change_elsewhere(&dir, |c| c.write_in_game.push(PathBuf::from("/g/three")));
+        held.write_in_game.retain(|g| g != Path::new("/g/one"));
+        held.save_merged_to(&dir).unwrap();
+        let expected = "write_in_game=/g/two\nwrite_in_game=/g/three\n";
+        assert_eq!(text_in(&dir), expected);
+
+        // A second save neither brings the removed one back nor repeats the added one.
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), expected);
+
+        // What was removed elsewhere stays removed.
+        change_elsewhere(&dir, |c| c.write_in_game.retain(|g| g != Path::new("/g/two")));
+        held.write_in_game.push(PathBuf::from("/g/four"));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "write_in_game=/g/three\nwrite_in_game=/g/four\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_changed_on_both_sides_is_as_this_copy_has_it_and_once() {
+        let dir = settings_folder("list-same-key");
+        Config::parse("plugin=a:one\nplugin=b:\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        change_elsewhere(&dir, |c| {
+            c.plugins[0] = plugin("a", "theirs");
+            c.plugins.push(plugin("c", "theirs"));
+        });
+        held.plugins[0] = plugin("a", "mine");
+        held.plugins.push(plugin("c", "mine"));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "plugin=a:mine\nplugin=b:\nplugin=c:mine\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_list_this_copy_reordered_keeps_its_order() {
+        let [a, b, c, d] = ["a", "b", "c", "d"].map(|n| favourite(n, n));
+        let dir = settings_folder("list-order");
+        let start = Config { favourites: vec![a.clone(), b.clone(), c.clone()], ..Config::default() };
+        start.save_to(&dir).unwrap();
+
+        // Over an unchanged file.
+        let mut held = Config::load_from(&dir);
+        held.favourites.swap(0, 1);
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(Config::load_from(&dir).favourites, [b.clone(), a.clone(), c.clone()]);
+
+        // Over a file that gained one and lost one meanwhile.
+        change_elsewhere(&dir, |cfg| {
+            cfg.favourites.retain(|f| f.name != "c");
+            cfg.favourites.push(d.clone());
+        });
+        held.favourites.swap(0, 1);
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(held.favourites, [a, b, d]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_says_what_it_took_over() {
+        let dir = settings_folder("taken");
+        Config::parse("theme=dark\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        held.text_size = Some(125);
+        assert!(held.save_merged_to(&dir).unwrap().is_empty(), "only its own change");
+
+        change_elsewhere(&dir, |c| {
+            c.theme = Some("light".to_owned());
+            c.plugins.push(plugin("a", ""));
+        });
+        let taken = held.save_merged_to(&dir).unwrap();
+        assert_eq!(taken.0, ["theme", "plugins"]);
+        assert!(taken.has("theme") && !taken.has("text_size"));
+        assert!(held.save_merged_to(&dir).unwrap().is_empty());
+
+        // The same change on both sides is nothing new here.
+        change_elsewhere(&dir, |c| c.theme = None);
+        held.theme = None;
+        assert!(held.save_merged_to(&dir).unwrap().is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_game_chosen_again_is_saved_over_the_one_opened_elsewhere() {
+        let dir = settings_folder("chosen");
+        Config::parse("game_dir=/g/a\ngame=/g/a\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        change_elsewhere(&dir, |c| c.choose_game(PathBuf::from("/g/b")));
+        held.choose_game(PathBuf::from("/g/a"));
+        held.save_merged_to(&dir).unwrap();
+        let saved = Config::load_from(&dir);
+        assert_eq!(saved.game_dir.as_deref(), Some(Path::new("/g/a")));
+        assert_eq!(saved.games, [PathBuf::from("/g/a"), PathBuf::from("/g/b")]);
+
+        // The choice is spent with that save.
+        change_elsewhere(&dir, |c| c.choose_game(PathBuf::from("/g/b")));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(held.game_dir.as_deref(), Some(Path::new("/g/b")));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_save_waits_for_the_lock_but_not_for_ever() {
+        let dir = settings_folder("locked");
+        let held = lock(&dir, LOCK_WAIT).expect("free");
+        let start = Instant::now();
+        assert!(lock(&dir, Duration::from_millis(30)).is_none());
+        assert!(start.elapsed() >= Duration::from_millis(30));
+        drop(held);
+        assert!(lock(&dir, Duration::ZERO).is_some());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saves_at_the_same_time_lose_no_change() {
+        let dir = settings_folder("at-once");
+        Config::default().save_to(&dir).unwrap();
+        const ROUNDS: u32 = 30;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for i in 0..ROUNDS {
+                    change_elsewhere(&dir, |c| {
+                        c.text_size = Some(i);
+                        c.tours_seen.push(format!("a{i}"));
+                    });
+                }
+            });
+            scope.spawn(|| {
+                for i in 0..ROUNDS {
+                    change_elsewhere(&dir, |c| {
+                        c.viewer_shading = Some(i);
+                        c.tours_seen.push(format!("b{i}"));
+                    });
+                }
+            });
+        });
+        let cfg = Config::load_from(&dir);
+        assert_eq!((cfg.text_size, cfg.viewer_shading), (Some(ROUNDS - 1), Some(ROUNDS - 1)));
+        assert_eq!(cfg.tours_seen.len(), 2 * ROUNDS as usize, "no item of either lost");
         fs::remove_dir_all(&dir).unwrap();
     }
 }
