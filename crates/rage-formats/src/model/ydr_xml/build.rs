@@ -527,6 +527,7 @@ fn write_model(out: &mut Out, model: &Model, shaders: usize) -> Result<u64, Reso
     put_u16(&mut data, 0x12, n as u16);
     put_u64(&mut data, 0x18, out.add(&boxes));
     put_u64(&mut data, 0x20, out.add(&mapping));
+    data[0x33] = model.bone;
     data[0x34] = 0xFF;
     put_u16(&mut data, 0x36, n as u16);
     if !model.bones.is_empty() {

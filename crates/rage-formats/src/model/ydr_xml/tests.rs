@@ -339,3 +339,17 @@ fn refuses_a_skeleton_it_cannot_write() {
     assert!(with(&BONES.replace("RotX, Unk0", "Sideways")).is_err());
     assert!(with(&BONES.replace("<ParentIndex value=\"0\" />", "<ParentIndex value=\"1\" />")).is_err());
 }
+
+#[test]
+fn keeps_the_bone_a_rigid_model_moves_with() {
+    let skeleton = one_level().replace("</RDR2Drawable>", &format!("{BONES}</RDR2Drawable>"));
+    let bound = skeleton.replacen("<Geometries>", "<BoneIndex value=\"1\" /><Geometries>", 1);
+    let first = |xml: &str| {
+        let res = build_ydr_rdr2(&parse_ydr_xml(xml).unwrap()).unwrap();
+        read_drawable_gen(&res, Resource::ROOT, Gen::Rdr2).unwrap().meshes[0].positions[0]
+    };
+    let (still, moved) = (first(&skeleton), first(&bound));
+    // The reader puts the model where its bone is: the tip, at (1, 2, 4).
+    let shift: [f32; 3] = std::array::from_fn(|k| moved[k] - still[k]);
+    assert_eq!(shift, [1.0, 2.0, 4.0]);
+}

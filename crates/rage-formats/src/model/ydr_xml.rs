@@ -126,6 +126,8 @@ pub struct Model {
     pub geometries: Vec<Geometry>,
     /// The bone tags of a skinned model (`BoneMapping`), empty for a model that is not.
     pub bones: Vec<u16>,
+    /// The bone a model that is not skinned moves with (`BoneIndex`), 0 the root.
+    pub bone: u8,
 }
 
 /// The drawable the XML describes.

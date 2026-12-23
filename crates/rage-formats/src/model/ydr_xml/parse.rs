@@ -138,7 +138,8 @@ fn parse_model(item: Node) -> Result<Model> {
     if skinned && bones.is_empty() {
         return Err("a skinned model has no BoneMapping".into());
     }
-    Ok(Model { bounds: parse_bounds(item), geometries: geometries.transpose()?.unwrap_or_default(), bones })
+    let bone = value_of(item, "BoneIndex").transpose()?.unwrap_or(0.0) as u8;
+    Ok(Model { bounds: parse_bounds(item), geometries: geometries.transpose()?.unwrap_or_default(), bones, bone })
 }
 
 const LEVELS: [(&str, &str, &str); 4] = [
