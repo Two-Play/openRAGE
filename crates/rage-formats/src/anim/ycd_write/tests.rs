@@ -164,6 +164,10 @@ fn tracks_of_two_floats_keep_both() {
     let frame_len = usize::from(u16::from_le_bytes(block[0x18..0x1A].try_into().unwrap()));
     let counts = 32 + frame_offset + frame_len * 4;
     assert_eq!((block[counts + 2 * STATIC_FLOAT], block[counts + 2 * QUANTIZE_FLOAT]), (2, 2));
+    // Each kind is padded to four items with a track that is not there.
+    let items: Vec<u16> =
+        block[counts + 20..counts + 36].chunks(2).map(|b| u16::from_le_bytes(b.try_into().unwrap())).collect();
+    assert_eq!(items, [0, 1, 8, 8, 4, 5, 8, 8]);
 }
 
 #[test]

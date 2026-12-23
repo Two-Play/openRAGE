@@ -141,15 +141,18 @@ fn frame_data(channels: &[Channel], places: &[Place], frames: usize, frame_len: 
     out
 }
 
-/// The count of each kind, then the items.
-fn channel_list(channels: &[Channel]) -> Vec<u8> {
+/// The count of each kind, then the items, each kind padded to four. The game
+/// works through the items four at a time, so the padding must name a track
+/// that is not there (the track count): padding with zero overwrites track 0.
+fn channel_list(channels: &[Channel], tracks: usize) -> Vec<u8> {
+    let spare = ((tracks << 2) as u16).to_le_bytes();
     let count = |kind: usize| channels.iter().filter(|c| c.kind == kind).count();
     let mut out: Vec<u8> = (0..KINDS).flat_map(|k| (count(k) as u16).to_le_bytes()).collect();
     for kind in 0..KINDS {
         for c in channels.iter().filter(|c| c.kind == kind) {
             out.extend(((c.track << 2 | c.component) as u16).to_le_bytes());
         }
-        out.resize(out.len() + (count(kind).wrapping_neg() % 4) * 2, 0);
+        out.extend(std::iter::repeat_n(spare, count(kind).wrapping_neg() % 4).flatten());
     }
     out
 }
@@ -230,7 +233,7 @@ pub(super) fn encode_block(
     let mut data = params;
     let frame_offset = data.len();
     data.extend(frame_data(&channels, &places, frames, frame_len));
-    data.extend(channel_list(&channels));
+    data.extend(channel_list(&channels, tracks.len()));
     let refs_offset = 32 + data.len();
     data.extend(positions.iter().chain(&rotations).flatten());
 
