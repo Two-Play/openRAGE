@@ -42,6 +42,12 @@ fn warn_ignored(xml: &Path, drawable: &ydr_xml::Drawable) {
             drawable.ignored.join(", ")
         );
     }
+    if drawable.ignored.iter().any(|e| e == "Skeleton") {
+        eprintln!(
+            "warning: the skeleton of the XML is not written: vertices weighted to bones the ped does not have show \
+             out of place in the game"
+        );
+    }
 }
 
 fn report(drawable: &rage_formats::drawable::Drawable) {
