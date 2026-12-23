@@ -26,7 +26,8 @@ files. That is not repeated in the table.
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
 | Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without skeleton, collision and embedded textures (CLI `replace-model … model.ydr.xml --out`) |
-| Models `.yft`, `.ydd`, ped outfits | yes: GUI, CLI; export glTF | no | no | no |
+| Models `.ydd` | yes: GUI, CLI; export glTF | no | no | from `.ydd.xml`, also with skinned models (CLI `replace-model … model.ydd.xml --out`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | no | no |
 | Textures inside models | shown on the model | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
