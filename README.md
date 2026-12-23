@@ -38,7 +38,9 @@ replace textures and sounds, install and make `.oiv` packages — compatible wit
 </div>
 
 > [!IMPORTANT]
-> **OpenRAGE is in beta.** It can still contain bugs, so keep a backup of files that matter to you. If something goes wrong, please [report it](https://github.com/Two-Play/openRAGE/issues/new/choose) (from version 0.10 on also in the program: *Help → Report a bug…*)
+> **OpenRAGE is in beta.** It can still contain bugs, so keep a backup of files that matter to you. If something goes wrong, please [report it](https://github.com/Two-Play/openRAGE/issues/new/choose) (from version 0.10 on also in the program: *Help → Report a bug…*).
+
+<!-- Keeps the two notes apart. -->
 
 > [!NOTE]
 > OpenRAGE is an independent community project. It is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive, nor made by the OpenIV team. It contains **no game files and no encryption keys**: keys are taken from your own copy of the game at runtime.
