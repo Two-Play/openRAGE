@@ -60,12 +60,23 @@ fn put_f32(d: &mut [u8], at: usize, v: f32) {
 }
 
 /// Appends blocks to the system segment.
-struct Out {
+pub(crate) struct Out {
     system: Vec<u8>,
     strings: HashMap<String, u64>,
 }
 
 impl Out {
+    pub(crate) fn new() -> Self {
+        Out { system: Vec::new(), strings: HashMap::new() }
+    }
+
+    /// The finished resource: the system segment filled up to one page.
+    pub(crate) fn finish(mut self) -> Resource {
+        let len = one_page(self.system.len());
+        self.system.resize(len, 0);
+        Resource { version: VERSION_YDR_RDR2, system: self.system, graphics: Vec::new() }
+    }
+
     fn add(&mut self, data: &[u8]) -> u64 {
         while !self.system.len().is_multiple_of(16) {
             self.system.push(0);
@@ -442,17 +453,26 @@ fn one_page(len: usize) -> usize {
 
 /// A Red Dead Redemption 2 drawable (resource version 162) as `drawable` describes it.
 pub fn build_ydr_rdr2(drawable: &Drawable) -> Result<Resource, ResourceError> {
+    let mut out = Out::new();
+    write_drawable(&mut out, drawable)?;
+    Ok(out.finish())
+}
+
+/// Appends a drawable (its root, shaders and models) to `out` and returns the
+/// address of its root. The first drawable of an empty `out` is the root of a
+/// `.ydr`; a dictionary or a fragment writes several.
+pub(crate) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, ResourceError> {
     if drawable.lods.iter().all(Vec::is_empty) {
         return Err(bad("the drawable has no model in any detail level"));
     }
     if drawable.shaders.is_empty() {
         return Err(bad("the drawable has no shaders"));
     }
-    let mut out = Out { system: vec![0; ROOT_SIZE], strings: HashMap::new() };
-    let group = write_shader_group(&mut out, &drawable.shaders)?;
+    let at = out.add(&[0u8; ROOT_SIZE]);
+    let group = write_shader_group(out, &drawable.shaders)?;
     let mut lists = [None; 4];
     for (k, models) in drawable.lods.iter().enumerate().filter(|(_, m)| !m.is_empty()) {
-        lists[k] = Some(write_level(&mut out, models, drawable.shaders.len())?);
+        lists[k] = Some(write_level(out, models, drawable.shaders.len())?);
     }
     let mut pages = vec![0u8; 0x30];
     pages[8] = 1;
@@ -460,8 +480,7 @@ pub fn build_ydr_rdr2(drawable: &Drawable) -> Result<Resource, ResourceError> {
     let mut root = vec![0u8; ROOT_SIZE];
     let name = out.string(&drawable.name);
     write_root(&mut root, drawable, &lists, (group, pages, name));
-    out.system[..ROOT_SIZE].copy_from_slice(&root);
-    let len = one_page(out.system.len());
-    out.system.resize(len, 0);
-    Ok(Resource { version: VERSION_YDR_RDR2, system: out.system, graphics: Vec::new() })
+    let start = (at - SYS) as usize;
+    out.system[start..start + ROOT_SIZE].copy_from_slice(&root);
+    Ok(at)
 }

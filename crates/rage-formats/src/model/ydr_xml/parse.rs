@@ -149,6 +149,12 @@ pub fn parse_ydr_xml(xml: &str) -> Result<Drawable> {
     if !root.has_tag_name("RDR2Drawable") {
         return Err(format!("the root element is <{}>, not <RDR2Drawable>", root.tag_name().name()));
     }
+    parse_drawable(root)
+}
+
+/// The drawable an element describes: the root of an `RDR2Drawable` document,
+/// or an `Item` of a dictionary.
+pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     let mut drawable = Drawable {
         name: child(root, "Name").and_then(|n| n.text()).unwrap_or("").trim().to_string(),
         sphere: (

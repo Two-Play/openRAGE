@@ -38,6 +38,10 @@ mod parse;
 mod vertex;
 
 pub use build::build_ydr_rdr2;
+#[allow(unused_imports)]
+pub(crate) use build::{Out, write_drawable};
+#[allow(unused_imports)]
+pub(crate) use parse::parse_drawable;
 pub use parse::{parse_ydr_xml, vertex_layout_values};
 
 /// A parameter of a shader, as the XML lists them.

@@ -232,3 +232,16 @@ fn the_colour_semantic_picks_the_colour_slot() {
     assert_eq!(slots(0), [0, 4, 8, 25, 28]);
     assert_eq!(slots(1), [0, 4, 8, 24, 28]);
 }
+
+#[test]
+fn writes_several_drawables_into_one_resource() {
+    let d = parse_ydr_xml(&one_level()).unwrap();
+    let mut out = super::Out::new();
+    let a = super::write_drawable(&mut out, &d).unwrap();
+    let b = super::write_drawable(&mut out, &d).unwrap();
+    assert_eq!(a, Resource::ROOT);
+    assert!(b > a && b.is_multiple_of(16));
+    let r = out.finish();
+    assert!(r.u64(b + 0x10).unwrap() > Resource::ROOT);
+    assert_ne!(r.u64(a + 0x10).unwrap(), r.u64(b + 0x10).unwrap());
+}
