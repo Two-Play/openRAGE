@@ -1737,6 +1737,10 @@ msgid "Show log folder"
 msgstr "Protokollordner anzeigen"
 
 #: crates/openrage-ui/ui/windows/main.slint:2249
+msgid "Report a bug…"
+msgstr "Fehler melden…"
+
+#: crates/openrage-ui/ui/windows/main.slint:2249
 msgid "Join on Fluxer…"
 msgstr "Auf Fluxer beitreten…"
 
