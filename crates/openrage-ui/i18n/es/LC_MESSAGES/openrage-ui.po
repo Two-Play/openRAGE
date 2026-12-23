@@ -1243,10 +1243,6 @@ msgstr ""
 msgid "Restore"
 msgstr "Restaurar"
 
-#: crates/openrage-ui/ui/windows/launcher.slint:12
-msgid "OpenRAGE — Open a game"
-msgstr "OpenRAGE — Abrir un juego"
-
 #: crates/openrage-ui/ui/windows/launcher.slint:48
 msgid "Open a game"
 msgstr "Abrir un juego"
@@ -2457,6 +2453,10 @@ msgstr "Créditos"
 #: crates/openrage-ui/ui/windows/main.slint:4477
 msgid "Third-party licenses"
 msgstr "Licencias de terceros"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "OpenRAGE is in beta and can still contain bugs. If something goes wrong, please report it."
+msgstr "OpenRAGE está en beta y todavía puede contener errores. Si algo falla, infórmanos, por favor."
 
 #: crates/openrage-ui/ui/windows/main.slint:4506
 msgid "Open-source explorer and mod tool for RAGE engine games"

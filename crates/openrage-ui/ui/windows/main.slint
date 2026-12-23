@@ -9,7 +9,7 @@ import { ModHubView } from "modhub.slint";
 import { TourOverlay, TourRow } from "../components/tour.slint";
 import { SideNav, Sections } from "nav.slint";
 import { ExportNames, TextureExport } from "export_names.slint";
-import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, LoadingOverlay, LoadingPill, ModelControls, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
+import { AccentButton, Arrow, AxisGizmo, Button, CheckBox, CopyText, Dialog, EditModeStrip, FormatIcon, HeaderCell, IconButton, InfoValue, LineEdit, LoadingOverlay, LoadingPill, ModelControls, Notice, PillTabs, Spinner, Splitter, UnlockDialog } from "../widgets.slint";
 
 export struct TreeRow {
     name: string,
@@ -4614,6 +4614,9 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                    Notice {
+                        text: @tr("OpenRAGE is in beta and can still contain bugs. If something goes wrong, please report it.");
+                    }
                     Text {
                         text: root.about-notice;
                         wrap: word-wrap;
@@ -4622,6 +4625,10 @@ export component AppWindow inherits Window {
                     HorizontalLayout {
                         spacing: Theme.space-s;
                         alignment: start;
+                        Button {
+                            text: @tr("Report a bug…");
+                            clicked => { root.report-bug(); }
+                        }
                         Button {
                             text: @tr("Source code");
                             clicked => { root.about-open-source(); }

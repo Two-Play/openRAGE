@@ -209,10 +209,13 @@ jobs:
             fi
             gh release delete "$GITHUB_REF_NAME" --yes
           fi
+          # Stands above the generated list of changes.
+          notes="**OpenRAGE is in beta** and can still contain bugs. If something goes wrong, please [report it](https://github.com/${GITHUB_REPOSITORY}/issues/new/choose)."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --draft \
             --verify-tag \
             --title "OpenRAGE ${GITHUB_REF_NAME}" \
+            --notes "$notes" \
             --generate-notes \
             $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
 

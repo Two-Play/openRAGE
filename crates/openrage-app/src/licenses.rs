@@ -9,6 +9,10 @@ use std::sync::OnceLock;
 
 /// OpenRAGE's version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version as the program shows it.
+pub const VERSION_LABEL: &str = concat!(env!("CARGO_PKG_VERSION"), " Beta");
+/// Name and version, as window titles show them.
+pub const PRODUCT: &str = concat!("OpenRAGE ", env!("CARGO_PKG_VERSION"), " Beta");
 /// Where the source code is.
 pub const REPOSITORY: &str = "https://github.com/Two-Play/openrage";
 /// The Fluxer community for questions, help and development.
