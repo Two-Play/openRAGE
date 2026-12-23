@@ -245,3 +245,18 @@ fn writes_several_drawables_into_one_resource() {
     assert!(r.u64(b + 0x10).unwrap() > Resource::ROOT);
     assert_ne!(r.u64(a + 0x10).unwrap(), r.u64(b + 0x10).unwrap());
 }
+
+#[test]
+fn keeps_a_second_set_of_buffers_behind_the_sampler_numbers() {
+    let r = build_ydr_rdr2(&parse_ydr_xml(&one_level()).unwrap()).unwrap();
+    let group = r.u64(Resource::ROOT + 0x10).unwrap();
+    let shader = r.u64(r.u64(group + 0x10).unwrap()).unwrap();
+    let first = r.u64(shader + 0x08).unwrap();
+    let samplers = r.u64(shader + 0x18).unwrap();
+    let count = u64::from(r.bytes(r.u64(shader + 0x20).unwrap() + 3, 1).unwrap()[0]);
+    let second = (samplers + count).next_multiple_of(16);
+    // The same buffer, reached through either table of pointers.
+    let (a, b) = (r.u64(first).unwrap(), r.u64(second).unwrap());
+    assert_eq!(b - second, a - first);
+    assert_eq!(r.bytes(a, 32).unwrap(), r.bytes(b, 32).unwrap());
+}
