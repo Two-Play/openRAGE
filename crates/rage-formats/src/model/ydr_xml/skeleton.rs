@@ -197,7 +197,7 @@ fn write_bones(out: &mut Out, bones: &[Bone]) -> u64 {
     let names: Vec<u64> = bones.iter().map(|b| out.string(&b.name)).collect();
     let mut data = vec![0u8; 16 + bones.len() * BONE];
     put_u64(&mut data, 0, bones.len() as u64);
-    for ((b, name), d) in bones.iter().zip(names).zip(data[16..].chunks_exact_mut(BONE)) {
+    for ((b, name), d) in bones.iter().zip(names).zip(data[16..].as_chunks_mut::<BONE>().0) {
         for (k, v) in b.rotation.iter().enumerate() {
             put_f32(d, k * 4, *v);
         }
