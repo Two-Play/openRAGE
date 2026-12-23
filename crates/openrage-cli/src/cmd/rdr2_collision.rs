@@ -100,6 +100,19 @@ fn show_layers(res: &rage_resource::Resource) {
     }
 }
 
+/// The template with its collision replaced by the one in `obj` (layers if it is an xml, else a model).
+fn write_collision(
+    template: &rage_resource::Resource,
+    obj: &Path,
+    donor: Option<&rage_resource::Resource>,
+) -> Result<rage_resource::Resource> {
+    Ok(if is_xml(obj) {
+        ybn_write::replace_collision_layers_rdr2(template, &read_layers(obj)?, donor)?
+    } else {
+        ybn_write::replace_collision_rdr2(template, &read_collision(obj)?, donor)?
+    })
+}
+
 pub(crate) fn replace_rdr2_collision(
     game_dir: &Path,
     node: Node,
@@ -111,11 +124,7 @@ pub(crate) fn replace_rdr2_collision(
     let donor = o.donor.map(|d| read_donor(game_dir, d, keys)).transpose()?;
     let Some(out) = o.out else { bail!("--out is needed") };
     let (file, template) = read_template(node, vpath)?;
-    let written = if is_xml(obj) {
-        ybn_write::replace_collision_layers_rdr2(&template, &read_layers(obj)?, donor.as_ref())?
-    } else {
-        ybn_write::replace_collision_rdr2(&template, &read_collision(obj)?, donor.as_ref())?
-    };
+    let written = write_collision(&template, obj, donor.as_ref())?;
     save(&file, &written, out)?;
     show_layers(&written);
     Ok(())
