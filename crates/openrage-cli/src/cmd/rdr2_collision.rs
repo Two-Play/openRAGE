@@ -77,6 +77,29 @@ fn save(file: &[u8], written: &rage_resource::Resource, out: &Path) -> Result<()
     Ok(())
 }
 
+/// Whether the replacement is a collision XML (layers with flags and named materials) rather than an OBJ.
+fn is_xml(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml"))
+}
+
+/// The layers of a collision XML file.
+fn read_layers(xml: &Path) -> Result<Vec<ybn_write::Layer>> {
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    ybn_write::layers_from_xml(&text).with_context(|| format!("reading {}", xml.display()))
+}
+
+/// What each written layer is, one line each.
+fn show_layers(res: &rage_resource::Resource) {
+    use ybn_write::{FlagSet, flag_names};
+    for (i, (type_flags, include)) in ybn_write::layer_flags_rdr2(res).into_iter().enumerate() {
+        outln!(
+            "layer {i}: {} | collides with {}",
+            flag_names(type_flags, FlagSet::Type),
+            flag_names(include, FlagSet::Include)
+        );
+    }
+}
+
 pub(crate) fn replace_rdr2_collision(
     game_dir: &Path,
     node: Node,
@@ -88,8 +111,14 @@ pub(crate) fn replace_rdr2_collision(
     let donor = o.donor.map(|d| read_donor(game_dir, d, keys)).transpose()?;
     let Some(out) = o.out else { bail!("--out is needed") };
     let (file, template) = read_template(node, vpath)?;
-    let written = ybn_write::replace_collision_rdr2(&template, &read_collision(obj)?, donor.as_ref())?;
-    save(&file, &written, out)
+    let written = if is_xml(obj) {
+        ybn_write::replace_collision_layers_rdr2(&template, &read_layers(obj)?, donor.as_ref())?
+    } else {
+        ybn_write::replace_collision_rdr2(&template, &read_collision(obj)?, donor.as_ref())?
+    };
+    save(&file, &written, out)?;
+    show_layers(&written);
+    Ok(())
 }
 
 /// What the rewrite check made of a collision file.
@@ -119,6 +148,33 @@ fn nothing_to_rewrite(res: &rage_resource::Resource, stats: &rage_formats::ybn::
     stats.primitives > 0 || stats.triangles == 0 || too_big || !ybn_write::can_donate_rdr2(res)
 }
 
+/// What a layer is, to compare it before and after: its flags, and its triangles' materials (sorted).
+fn layer_key(l: &ybn_write::Layer) -> (u64, u64, Vec<[u8; 8]>) {
+    let table = |m: Option<u8>| l.materials.get(usize::from(m.unwrap_or(0))).copied().unwrap_or_default();
+    let mut mats: Vec<[u8; 8]> = l.mesh.materials.iter().map(|&m| table(m).to_bytes()).collect();
+    mats.sort_unstable();
+    (l.type_flags, l.include_flags, mats)
+}
+
+/// Writes a composite anew from its own layers (flags, materials, triangles) and checks they come back.
+fn check_layers(res: &rage_resource::Resource) -> Result<(), String> {
+    let text = |e: rage_resource::ResourceError| e.to_string();
+    // Files with primitives, moved bounds or a lone bound as root have no layers to write.
+    let Ok(layers) = ybn_write::read_layers_rdr2(res) else { return Ok(()) };
+    let written = ybn_write::replace_collision_layers_rdr2(res, &layers, None).map_err(text)?;
+    verify_written(&written).map_err(|e| format!("{e:#}"))?;
+    let back = ybn_write::read_layers_rdr2(&written).map_err(text)?;
+    let keys = |ls: &[ybn_write::Layer]| {
+        let mut k: Vec<_> = ls.iter().map(layer_key).collect();
+        k.sort_unstable();
+        k
+    };
+    if keys(&layers) != keys(&back) {
+        return Err("the layers written are not the layers read".into());
+    }
+    Ok(())
+}
+
 /// Checks the hierarchies of the file's own bounds, then writes the file anew from its own triangles.
 pub(crate) fn rewrite_check(res: &rage_resource::Resource) -> Result<Rewrite, String> {
     let text = |e: rage_resource::ResourceError| e.to_string();
@@ -134,5 +190,6 @@ pub(crate) fn rewrite_check(res: &rage_resource::Resource) -> Result<Rewrite, St
     if back.triangles != stats.triangles {
         return Err(format!("{} triangles written, {} read back", stats.triangles, back.triangles));
     }
+    check_layers(res)?;
     Ok(Rewrite::Same)
 }

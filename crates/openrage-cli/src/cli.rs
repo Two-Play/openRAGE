@@ -428,6 +428,13 @@ pub(crate) enum Command {
     /// textures; those of the OBJ are not used. The new vertices of a skinned drawable take the
     /// bones and weights of the original's nearest vertex; where several parts of it share a
     /// shader (the two leaves of a door), all take those of the first part.
+    ///
+    /// Red Dead Redemption 2 collision (.ybn, written with --out): the OBJ becomes one bound. A
+    /// collision XML (`<RDR2Bounds type="Composite">`, one bound per layer) instead of the OBJ
+    /// gives each layer its own type and include flags (names like `CF_MAP_TYPE_MOVER`, or
+    /// numbers), and materials by name with room, procedural id, ped density and flags. The file
+    /// that is replaced must have a composite as its collision. --donor lends the structures if
+    /// it has no triangle mesh bound.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
