@@ -1360,10 +1360,6 @@ msgstr ""
 msgid "Restore"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/launcher.slint:12
-msgid "OpenRAGE — Open a game"
-msgstr ""
-
 #: crates/openrage-ui/ui/windows/launcher.slint:48
 #: crates/openrage-ui/ui/windows/launcher.slint:48
 msgid "Open a game"
@@ -2669,6 +2665,10 @@ msgstr ""
 #: crates/openrage-ui/ui/windows/main.slint:4477
 #: crates/openrage-ui/ui/windows/main.slint:4477
 msgid "Third-party licenses"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "OpenRAGE is in beta and can still contain bugs. If something goes wrong, please report it."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:4506

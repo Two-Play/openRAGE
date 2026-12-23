@@ -9,7 +9,7 @@ import { Button, CheckBox, Spinner } from "../widgets.slint";
 // Shown at start when several games are set up and none is the default:
 // choosing one opens the explorer with it.
 export component LauncherWindow inherits Window {
-    title: @tr("OpenRAGE — Open a game");
+    title: root.product + " — " + @tr("Open a game");
     icon: @image-url("../logo.svg");
     preferred-width: 560px;
     preferred-height: 170px + root.games.length * 64px + 60px;
@@ -17,6 +17,8 @@ export component LauncherWindow inherits Window {
     background: Theme.background;
     default-font-size: Theme.font-body;
 
+    // Name and version, for the title.
+    in property <string> product: "OpenRAGE";
     in-out property <int> theme-mode;
     in property <[GameRow]> games;
     in-out property <bool> remember;

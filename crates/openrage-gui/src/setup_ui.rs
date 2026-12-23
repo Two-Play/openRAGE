@@ -65,6 +65,7 @@ pub(crate) enum LaunchChoice {
 /// window could not be shown.
 pub(crate) fn run_launcher(ui: &AppWindow) -> Result<Option<LaunchChoice>, slint::PlatformError> {
     let win = LauncherWindow::new()?;
+    win.set_product(openrage_app::licenses::PRODUCT.into());
     win.set_theme_mode(ui.get_theme_mode());
     crate::accent::apply(&win);
     win.set_games(ui.get_games());

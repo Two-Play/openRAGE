@@ -9,10 +9,11 @@ thread_local! {
 
 pub(crate) fn register_about(ui: &AppWindow) {
     use openrage_app::licenses;
+    ui.set_window_title(licenses::PRODUCT.into());
     let w = ui.as_weak();
     ui.on_about_open(move || {
         with_ui(&w, |ui| {
-            ui.set_about_version(format!("Version {}", licenses::VERSION).into());
+            ui.set_about_version(format!("Version {}", licenses::VERSION_LABEL).into());
             ui.set_about_notice(licenses::NOTICE_SHORT.into());
             let credits: Vec<InfoRow> = licenses::credits()
                 .into_iter()
