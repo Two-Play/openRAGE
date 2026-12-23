@@ -14,8 +14,7 @@ fn template(shader: u16) -> Resource {
 
 /// [`template`] with the drawable at offset `at` of the system memory, in a resource of `version`.
 fn template_at(shader: u16, at: usize, version: u32) -> Resource {
-    let mut full = vec![0u8; at + 0x800];
-    let mut s = &mut full[at..];
+    let mut s = vec![0u8; 0x800];
     let base = SYS + at as u64;
     let a = |off: usize| base + off as u64;
     put64(&mut s, 0x50, a(0x100)); // model list
@@ -71,7 +70,9 @@ fn template_at(shader: u16, at: usize, version: u32) -> Resource {
     put_u16(&mut s[0x600..], 0, 0);
     put_u16(&mut s[0x600..], 2, 1);
     put_u16(&mut s[0x600..], 4, 2);
-    Resource { version, system: full, graphics: vec![0; 0x100] }
+    let mut system = vec![0u8; at];
+    system.append(&mut s);
+    Resource { version, system, graphics: vec![0; 0x100] }
 }
 
 /// A dictionary with the drawables of [`template_at`] as its entries, one per name hash.

@@ -16,7 +16,7 @@ pub(super) fn read_template(node: Node, vpath: &str) -> Result<(Vec<u8>, rage_re
         }
         Node::PlainFile(path) => {
             let file = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            let res = rage_rpf::rpf8::parse_resource_file(&file)
+            let res = rage_rpf::rpf8::parse_stream_file(&file)
                 .with_context(|| format!("{vpath} is not an RSC8 resource file"))?;
             Ok((file, res))
         }
@@ -235,5 +235,44 @@ mod tests {
         assert_eq!(shaders(&[mesh("wood"), mesh("iron")], &mut materials), [3, 5]);
         // A level without the first material: the second stays on its shader.
         assert_eq!(shaders(&[mesh("iron"), mesh("glass")], &mut materials), [5, 7]);
+    }
+
+    /// A dictionary of `hashes.len()` drawables: only the header and lists, enough to pick one.
+    fn dictionary(hashes: &[u32]) -> rage_resource::Resource {
+        let mut s = vec![0u8; 0x100];
+        let sys = rage_resource::Resource::ROOT;
+        s[0x20..0x28].copy_from_slice(&(sys + 0x40).to_le_bytes());
+        s[0x30..0x38].copy_from_slice(&(sys + 0x80).to_le_bytes());
+        s[0x38..0x3A].copy_from_slice(&(hashes.len() as u16).to_le_bytes());
+        for (i, hash) in hashes.iter().enumerate() {
+            s[0x40 + i * 4..0x44 + i * 4].copy_from_slice(&hash.to_le_bytes());
+            s[0x80 + i * 8..0x88 + i * 8].copy_from_slice(&(sys + 0xC0).to_le_bytes());
+        }
+        let version = rage_formats::ydr_write::VERSION_YDR_RDR2;
+        rage_resource::Resource { version, system: s, graphics: Vec::new() }
+    }
+
+    #[test]
+    fn the_drawable_of_a_dictionary_is_picked_by_name_hash_or_index() {
+        let two = dictionary(&[rage_core::hash::joaat("head_000"), 7]);
+        let pick = |wanted| choose_place(&two, "a.ydd", wanted);
+        assert_eq!(pick(Some("Head_000")).unwrap(), Place::Entry(0));
+        assert_eq!(pick(Some("0x7")).unwrap(), Place::Entry(1));
+        assert_eq!(pick(Some("1")).unwrap(), Place::Entry(1));
+        assert!(pick(Some("2")).is_err());
+        assert!(pick(None).is_err());
+        assert_eq!(choose_place(&dictionary(&[7]), "a.ydd", None).unwrap(), Place::Entry(0));
+        assert_eq!(choose_place(&two, "a.yft", None).unwrap(), Place::Main);
+    }
+
+    #[test]
+    fn a_drawable_named_like_its_file_follows_the_new_file_name() {
+        let hashes = |r: &rage_resource::Resource| rage_formats::ydr_write::entry_hashes_rdr2(r).unwrap();
+        let mut named = dictionary(&[rage_core::hash::joaat("vest_000")]);
+        follow_file_name(&mut named, "x/vest_000.ydd", Path::new("y/hair_000.ydd")).unwrap();
+        assert_eq!(hashes(&named), [rage_core::hash::joaat("hair_000")]);
+        let mut other = dictionary(&[7]);
+        follow_file_name(&mut other, "x/vest_000.ydd", Path::new("y/hair_000.ydd")).unwrap();
+        assert_eq!(hashes(&other), [7]);
     }
 }
