@@ -47,25 +47,32 @@ enum Source {
     Cached(usize),
 }
 
+/// The values of a channel with one float per frame.
+fn frame_values(node: XmlNode) -> Result<Source, ResourceError> {
+    let values = text(node, "Values")?
+        .split_whitespace()
+        .map(|v| v.parse().map_err(|_| bad(format!("XML: {v} is not a number"))))
+        .collect::<Result<Vec<f32>, _>>()?;
+    if values.is_empty() {
+        return Err(bad("XML: a channel without values"));
+    }
+    Ok(Source::Frames(values))
+}
+
+/// A channel of one static value, its parts in the attributes `names`.
+fn fixed_value(node: XmlNode, names: &[&str]) -> Result<Source, ResourceError> {
+    let value = required(node, "Value")?;
+    Ok(Source::Fixed(names.iter().map(|n| attribute(value, n)).collect::<Result<_, _>>()?))
+}
+
 fn read_channel(node: XmlNode) -> Result<Source, ResourceError> {
-    let fixed = |names: &[&str]| -> Result<Source, ResourceError> {
-        let value = required(node, "Value")?;
-        Ok(Source::Fixed(names.iter().map(|n| attribute(value, n)).collect::<Result<_, _>>()?))
-    };
     match node.attribute("type").unwrap_or("") {
-        "StaticQuaternion" => fixed(&["x", "y", "z", "w"]),
-        "StaticVector3" => fixed(&["x", "y", "z"]),
-        "StaticFloat" => fixed(&["value"]),
+        "StaticQuaternion" => fixed_value(node, &["x", "y", "z", "w"]),
+        "StaticVector3" => fixed_value(node, &["x", "y", "z"]),
+        "StaticFloat" => fixed_value(node, &["value"]),
         "CachedQuaternion1" | "CachedQuaternion2" => Ok(Source::Cached(number(node, "QuatIndex", 0.0)? as usize)),
         "RawFloat" | "QuantizeFloat" | "IndirectQuantizeFloat" | "LinearFloat" | "IncrementalFloat" => {
-            let values = text(node, "Values")?
-                .split_whitespace()
-                .map(|v| v.parse().map_err(|_| bad(format!("XML: {v} is not a number"))))
-                .collect::<Result<Vec<f32>, _>>()?;
-            if values.is_empty() {
-                return Err(bad("XML: a channel without values"));
-            }
-            Ok(Source::Frames(values))
+            frame_values(node)
         }
         other => Err(bad(format!("XML: unknown channel type {other}"))),
     }

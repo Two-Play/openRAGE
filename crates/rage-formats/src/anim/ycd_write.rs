@@ -147,31 +147,49 @@ fn canonical(q: [f32; 4]) -> [f32; 4] {
     q.map(|c| sign * c / length)
 }
 
+fn column(values: &[[f32; 4]], c: usize) -> Vec<f32> {
+    values.iter().map(|v| v[c]).collect()
+}
+
+/// A quaternion: one static value, or three floats and the derived w.
+fn quaternion_channels(out: &mut Vec<Channel>, track: usize, values: &[[f32; 4]]) {
+    let q: Vec<[f32; 4]> = values.iter().map(|&v| canonical(v)).collect();
+    if is_static(&q, 4) {
+        out.push(fixed(track, STATIC_QUATERNION, &q[0][..3]));
+        return;
+    }
+    out.extend((0..3).map(|c| quantized(track, c, &column(&q, c))));
+    let cached = fixed(track, CACHED_QUATERNION, &[]);
+    out.push(Channel { component: 3, ..cached });
+}
+
+/// A track of one, two or three floats.
+fn float_channels(out: &mut Vec<Channel>, track: usize, components: usize, values: &[[f32; 4]]) {
+    if !is_static(values, components) {
+        out.extend((0..components).map(|c| quantized(track, c, &column(values, c))));
+    } else if components == 3 {
+        out.push(fixed(track, STATIC_VECTOR3, &values[0][..3]));
+    } else {
+        out.extend((0..components).map(|c| Channel { component: c, ..fixed(track, STATIC_FLOAT, &values[0][c..=c]) }));
+    }
+}
+
+/// How many floats a value of a track format has.
+fn components_of(format: u8) -> Result<usize, ResourceError> {
+    match format {
+        0 => Ok(3),
+        1 => Ok(4),
+        2 => Ok(1),
+        3 => Ok(2),
+        other => Err(bad(format!("tracks of format {other} cannot be written"))),
+    }
+}
+
 /// Adds the channels of one track.
 fn track_channels(out: &mut Vec<Channel>, track: usize, format: u8, values: &[[f32; 4]]) -> Result<(), ResourceError> {
-    let column = |values: &[[f32; 4]], c: usize| -> Vec<f32> { values.iter().map(|v| v[c]).collect() };
-    match format {
-        1 => {
-            let q: Vec<[f32; 4]> = values.iter().map(|&v| canonical(v)).collect();
-            if is_static(&q, 4) {
-                out.push(fixed(track, STATIC_QUATERNION, &q[0][..3]));
-                return Ok(());
-            }
-            out.extend((0..3).map(|c| quantized(track, c, &column(&q, c))));
-            let cached = fixed(track, CACHED_QUATERNION, &[]);
-            out.push(Channel { component: 3, ..cached });
-        }
-        0 if is_static(values, 3) => out.push(fixed(track, STATIC_VECTOR3, &values[0][..3])),
-        0 => out.extend((0..3).map(|c| quantized(track, c, &column(values, c)))),
-        2 if is_static(values, 1) => out.push(fixed(track, STATIC_FLOAT, &values[0][..1])),
-        2 => out.push(quantized(track, 0, &column(values, 0))),
-        // Two floats.
-        3 if is_static(values, 2) => out.extend((0..2).map(|c| {
-            let channel = fixed(track, STATIC_FLOAT, &values[0][c..=c]);
-            Channel { component: c, ..channel }
-        })),
-        3 => out.extend((0..2).map(|c| quantized(track, c, &column(values, c)))),
-        other => return Err(bad(format!("tracks of format {other} cannot be written"))),
+    match components_of(format)? {
+        4 => quaternion_channels(out, track, values),
+        components => float_channels(out, track, components, values),
     }
     Ok(())
 }
@@ -233,14 +251,12 @@ fn mover_refs(channels: &[Channel], places: &[Place], tracks: &[BoneTrack], kind
         .collect()
 }
 
-/// One sequence block holding every frame.
-fn encode_block(
+/// The channels of every track, in the order of their kinds (which parameters and frame bits follow).
+fn channels_of(
     tracks: &[BoneTrack],
     values: &[Vec<[f32; 4]>],
     single: &[usize],
-    frames: usize,
-    id: &BlockId,
-) -> Result<Vec<u8>, ResourceError> {
+) -> Result<Vec<Channel>, ResourceError> {
     let mut channels = Vec::new();
     for (i, (track, v)) in tracks.iter().zip(values).enumerate() {
         match v.first() {
@@ -248,11 +264,15 @@ fn encode_block(
             _ => track_channels(&mut channels, i, track.format, v)?,
         }
     }
-    // Parameters and frame bits follow the order of the kinds.
     channels.sort_by_key(|c| c.kind);
+    Ok(channels)
+}
+
+/// The parameters of all channels, where each channel is, and the bits of a frame.
+fn layout(channels: &[Channel]) -> (Vec<u8>, Vec<Place>, usize) {
     let mut params = Vec::new();
     let mut bit = 0;
-    let places: Vec<Place> = channels
+    let places = channels
         .iter()
         .map(|c| {
             let place = Place { param_word: params.len() / 4, bit };
@@ -261,11 +281,31 @@ fn encode_block(
             place
         })
         .collect();
+    (params, places, bit)
+}
+
+/// One sequence block holding every frame.
+fn encode_block(
+    tracks: &[BoneTrack],
+    values: &[Vec<[f32; 4]>],
+    single: &[usize],
+    frames: usize,
+    id: &BlockId,
+) -> Result<Vec<u8>, ResourceError> {
+    let channels = channels_of(tracks, values, single)?;
+    let (params, places, bit) = layout(&channels);
     let frame_len = bit.div_ceil(32) * 4;
     let positions = mover_refs(&channels, &places, tracks, MOVER_POSITION);
     let rotations = mover_refs(&channels, &places, tracks, MOVER_ROTATION);
-    let too_big = tracks.len() > 0x3FFF || bit > usize::from(u16::MAX) || params.len() / 4 > usize::from(u16::MAX);
-    if too_big || positions.len() > 15 || rotations.len() > 15 {
+    // Track numbers have 14 bits, offsets 16, each count of references 4.
+    let limits = [
+        (tracks.len(), 0x3FFF),
+        (bit, usize::from(u16::MAX)),
+        (params.len() / 4, usize::from(u16::MAX)),
+        (positions.len(), 15),
+        (rotations.len(), 15),
+    ];
+    if limits.iter().any(|&(value, limit)| value > limit) {
         return Err(bad("an animation too big for one sequence block"));
     }
 
@@ -321,19 +361,28 @@ fn short_name(name: &str) -> &str {
     name.strip_suffix(".anim").or_else(|| name.strip_suffix(".clip")).unwrap_or(name)
 }
 
-fn targets(res: &Resource) -> Result<Vec<Target>, ResourceError> {
-    let mut out: Vec<Target> = Vec::new();
-    for dict in animation_dicts(res)?.into_iter().filter(|&d| d != 0) {
-        let (buckets, count) = (res.u64(dict + 0x48)?, res.u16(dict + 0x50)?);
-        for (entry, key) in map_entries(res, buckets, count)? {
-            let at = res.u64(entry + 0x08)?;
-            if at == 0 || out.iter().any(|t| t.at == at) {
-                continue;
-            }
-            let pointer = res.u64(at + 0x30)?;
-            let name = if pointer != 0 { res.string(pointer).unwrap_or_default() } else { String::new() };
-            out.push(Target { at, hash: key as u32, name: short_name(&name).to_owned() });
+fn target_of(res: &Resource, at: u64, key: u64) -> Result<Target, ResourceError> {
+    let pointer = res.u64(at + 0x30)?;
+    let name = if pointer != 0 { res.string(pointer).unwrap_or_default() } else { String::new() };
+    Ok(Target { at, hash: key as u32, name: short_name(&name).to_owned() })
+}
+
+/// Adds the animations of one dictionary not listed yet.
+fn dict_targets(res: &Resource, dict: u64, out: &mut Vec<Target>) -> Result<(), ResourceError> {
+    let (buckets, count) = (res.u64(dict + 0x48)?, res.u16(dict + 0x50)?);
+    for (entry, key) in map_entries(res, buckets, count)? {
+        let at = res.u64(entry + 0x08)?;
+        if at != 0 && !out.iter().any(|t| t.at == at) {
+            out.push(target_of(res, at, key)?);
         }
+    }
+    Ok(())
+}
+
+fn targets(res: &Resource) -> Result<Vec<Target>, ResourceError> {
+    let mut out = Vec::new();
+    for dict in animation_dicts(res)?.into_iter().filter(|&d| d != 0) {
+        dict_targets(res, dict, &mut out)?;
     }
     Ok(out)
 }
@@ -367,24 +416,30 @@ fn check_animation(template: &Animation, new: &NewAnimation) -> Result<usize, Re
     Ok(frames)
 }
 
-/// Appends the new sequence block of an animation and points the animation to it.
-fn write_animation(out: &mut Appender, res: &Resource, at: u64, new: &NewAnimation) -> Result<(), ResourceError> {
-    let frames = check_animation(&super::clip::read_animation_rdr2(res, at)?, new)?;
-    let list = res.u64(at + 0x50)?;
+/// What a new block keeps of the animation's first block.
+fn block_id(res: &Resource, at: u64, name: &str) -> Result<BlockId, ResourceError> {
     if res.u16(at + 0x58)? == 0 {
-        return Err(bad(format!("{}: the template animation has no sequence block", new.name)));
+        return Err(bad(format!("{name}: the template animation has no sequence block")));
     }
-    let old = res.u64(list)?;
+    let old = res.u64(res.u64(at + 0x50)?)?;
     let id = BlockId { hash: res.u32(old)?, unknown: res.u16(old + 0x14)?, kinds: res.u8(old + 0x1E)? };
     if usize::from(id.kinds) != KINDS {
         return Err(bad("a sequence block with an unknown number of channel kinds"));
     }
+    Ok(id)
+}
+
+/// Appends the new sequence block of an animation and points the animation to it.
+fn write_animation(out: &mut Appender, res: &Resource, at: u64, new: &NewAnimation) -> Result<(), ResourceError> {
+    let frames = check_animation(&super::clip::read_animation_rdr2(res, at)?, new)?;
+    let id = block_id(res, at, &new.name)?;
     let block = encode_block(&new.tracks, &new.values, &new.single, frames, &id)?;
     let size = block.len() as u32;
     let address = out.add(&block);
-    out.put_u64(list, address);
+    out.put_u64(res.u64(at + 0x50)?, address);
+    let sequence_size = frames.div_ceil(16) * 16 - 1;
     put(out, at + 0x24, &(frames as u16).to_le_bytes())?;
-    put(out, at + 0x26, &((frames.div_ceil(16) * 16 - 1) as u16).to_le_bytes())?;
+    put(out, at + 0x26, &(sequence_size as u16).to_le_bytes())?;
     put(out, at + 0x28, &new.duration.to_le_bytes())?;
     put(out, at + 0x48, &size.to_le_bytes())?;
     put(out, at + 0x58, &1u16.to_le_bytes())
@@ -400,23 +455,30 @@ fn write_layer(out: &mut Appender, at: u64, layer: &NewLayer) -> Result<(), Reso
     Ok(())
 }
 
+fn mismatch(clip: &str) -> ResourceError {
+    bad(format!("clip {clip}: it must have the template's parts and layers"))
+}
+
+/// Writes the layers and duration of the part at `at`.
+fn write_part(out: &mut Appender, res: &Resource, at: u64, clip: &str, part: &NewPart) -> Result<(), ResourceError> {
+    if usize::from(res.u16(at + 8)?) != part.layers.len() {
+        return Err(mismatch(clip));
+    }
+    let layers = res.u64(at)?;
+    for (j, layer) in part.layers.iter().enumerate() {
+        write_layer(out, layers + j as u64 * LAYER, layer)?;
+    }
+    put(out, at + 0x10, &part.duration.to_le_bytes())
+}
+
 /// Writes the timing of a clip with a list of parts.
 fn write_parts(out: &mut Appender, res: &Resource, clip: u64, new: &NewClip) -> Result<(), ResourceError> {
-    let mismatch = || bad(format!("clip {}: it must have the template's parts and layers", new.name));
     let list = res.u64(clip + 0x68)?;
     if usize::from(res.u16(clip + 0x70)?) != new.parts.len() {
-        return Err(mismatch());
+        return Err(mismatch(&new.name));
     }
     for (i, part) in new.parts.iter().enumerate() {
-        let at = list + i as u64 * PART;
-        if usize::from(res.u16(at + 8)?) != part.layers.len() {
-            return Err(mismatch());
-        }
-        let layers = res.u64(at)?;
-        for (j, layer) in part.layers.iter().enumerate() {
-            write_layer(out, layers + j as u64 * LAYER, layer)?;
-        }
-        put(out, at + 0x10, &part.duration.to_le_bytes())?;
+        write_part(out, res, list + i as u64 * PART, &new.name, part)?;
     }
     let total: f32 = new.parts.iter().map(|p| p.duration).sum();
     put(out, clip + 0x78, &total.to_le_bytes())
@@ -498,48 +560,65 @@ fn rebuild_clip_map(out: &mut Appender, buckets: u64, count: u16, entries: &[(u6
     Ok(())
 }
 
+/// Gives the entries of `clip` the new hash of its name.
+fn set_clip_hash(res: &Resource, entries: &mut [(u64, u64)], clip: u64, hash: u32) -> Result<(), ResourceError> {
+    for (entry, key) in entries {
+        if res.u64(*entry + 0x08)? == clip {
+            *key = *key & !0xFFFF_FFFF | u64::from(hash);
+        }
+    }
+    Ok(())
+}
+
+fn set_dictionary_hash(entries: &mut [(u64, u64)], hash: u32) {
+    for (_, key) in entries {
+        *key = *key & 0xFFFF_FFFF | u64::from(hash) << 32;
+    }
+}
+
 /// Writes the clips and the clip map (keys: dictionary and clip name hashes).
 fn write_clips(out: &mut Appender, res: &Resource, edit: &Edit) -> Result<(), ResourceError> {
     let (buckets, count) = (res.u64(SYS + 0x48)?, res.u16(SYS + 0x50)?);
     let mut entries = map_entries(res, buckets, count)?;
     let clips = map_objects(res, buckets, count.into())?;
-    let dictionary = edit.name.as_deref().map(joaat);
     for (clip, new) in match_clips(res, &clips, &edit.clips)? {
         let hash = write_clip(out, res, clip, new)?;
-        for (entry, key) in &mut entries {
-            if res.u64(*entry + 0x08)? == clip {
-                *key = *key & !0xFFFF_FFFF | u64::from(hash);
-            }
-        }
+        set_clip_hash(res, &mut entries, clip, hash)?;
     }
-    if let Some(dictionary) = dictionary {
-        for (_, key) in &mut entries {
-            *key = *key & 0xFFFF_FFFF | u64::from(dictionary) << 32;
-        }
+    if let Some(name) = &edit.name {
+        set_dictionary_hash(&mut entries, joaat(name));
     }
     rebuild_clip_map(out, buckets, count, &entries)
+}
+
+/// The template animation a new one replaces.
+fn find_target<'a>(targets: &'a [Target], name: &str) -> Result<&'a Target, ResourceError> {
+    let hash = joaat(name);
+    targets.iter().find(|t| t.hash == hash || t.name.eq_ignore_ascii_case(name)).ok_or_else(|| {
+        let names: Vec<&str> = targets.iter().map(|t| t.name.as_str()).collect();
+        bad(format!("the template has no animation {name}; it has {}", names.join(", ")))
+    })
+}
+
+/// The template's memory with the dictionary's new name hashes, after checking that it is one.
+fn renamed(template: &Resource, name: Option<&str>) -> Result<Vec<u8>, ResourceError> {
+    if template.version != RDR2_VERSION || !template.graphics.is_empty() {
+        return Err(bad("the template is not a Red Dead Redemption 2 clip dictionary"));
+    }
+    let mut system = template.system.clone();
+    if let Some(name) = name {
+        replace_words(&mut system, &renames(template, name)?);
+    }
+    Ok(system)
 }
 
 /// The template (a Red Dead Redemption 2 `.ycd`) with the edit applied.
 /// Animations of the template the edit does not name stay as they are.
 pub fn write_rdr2(template: &Resource, edit: &Edit) -> Result<Resource, ResourceError> {
-    if template.version != RDR2_VERSION || !template.graphics.is_empty() {
-        return Err(bad("the template is not a Red Dead Redemption 2 clip dictionary"));
-    }
-    let mut system = template.system.clone();
-    if let Some(name) = &edit.name {
-        replace_words(&mut system, &renames(template, name)?);
-    }
-    let mut out = Appender { system };
+    let mut out = Appender { system: renamed(template, edit.name.as_deref())? };
     let targets = targets(template)?;
     for new in &edit.animations {
-        let hash = joaat(&new.name);
-        let target =
-            targets.iter().find(|t| t.hash == hash || t.name.eq_ignore_ascii_case(&new.name)).ok_or_else(|| {
-                let names: Vec<&str> = targets.iter().map(|t| t.name.as_str()).collect();
-                bad(format!("the template has no animation {}; it has {}", new.name, names.join(", ")))
-            })?;
-        write_animation(&mut out, template, target.at, new)?;
+        write_animation(&mut out, template, find_target(&targets, &new.name)?.at, new)?;
     }
     write_clips(&mut out, template, edit)?;
     finish_pages(&mut out.system)?;
@@ -592,9 +671,8 @@ fn difference(written: &NewAnimation, read: &Animation) -> Option<String> {
     None
 }
 
-/// Writes every animation of the file anew from its own frames and checks that
-/// it reads back the same; returns how many were written.
-pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
+/// The file with every animation written anew from its own frames, and what was written where.
+fn rewrite(res: &Resource) -> Result<(Resource, Vec<(u64, NewAnimation)>), ResourceError> {
     let mut out = Appender { system: res.system.clone() };
     let mut animations = Vec::new();
     for target in targets(res)? {
@@ -605,7 +683,13 @@ pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
         }
     }
     finish_pages(&mut out.system)?;
-    let written = Resource { version: res.version, system: out.system, graphics: Vec::new() };
+    Ok((Resource { version: res.version, system: out.system, graphics: Vec::new() }, animations))
+}
+
+/// Writes every animation of the file anew from its own frames and checks that
+/// it reads back the same; returns how many were written.
+pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
+    let (written, animations) = rewrite(res)?;
     parse_ycd_rdr2(&written)?;
     for (at, new) in &animations {
         let read = super::clip::read_animation_rdr2(&written, *at)?;

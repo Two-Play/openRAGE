@@ -254,8 +254,19 @@ pub(crate) fn cmd_xml_write(
     Ok(())
 }
 
-/// `openrage ycd-write`: the template clip dictionary with the XML's animations, as a file of its own.
-pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &Path, deflate: bool) -> Result<()> {
+/// The clip dictionary to start from: a loose resource file, else a path in the game.
+fn ycd_template(game_dir: &Path, template: &str) -> Result<rage_resource::Resource> {
+    let loose = Path::new(template);
+    if loose.is_file() {
+        let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
+        return rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{template} is not a resource file"));
+    }
+    let node = rage_mods::resolve(game_dir, template, None)?.0;
+    Ok(super::rdr2_model::read_template(node, template)?.1)
+}
+
+/// The XML's content, the dictionary named after the file it is written to.
+fn ycd_edit(xml: &Path, out: &Path) -> Result<(rage_formats::ycd_write::Edit, String)> {
     let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
     let mut edit = rage_formats::ycd_write::parse_xml(&text)?;
     let stem = out.file_stem().map(|s| s.to_string_lossy().into_owned()).context("--out needs a file name")?;
@@ -263,15 +274,13 @@ pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &P
         outln!("note: the XML names the dictionary {name}; the file's name, {stem}, is used");
     }
     edit.name = Some(stem.clone());
-    let loose = Path::new(template);
-    let original = if loose.is_file() {
-        let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
-        rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{template} is not a resource file"))?
-    } else {
-        let node = rage_mods::resolve(game_dir, template, None)?.0;
-        super::rdr2_model::read_template(node, template)?.1
-    };
-    let written = rage_formats::ycd_write::write_rdr2(&original, &edit)?;
+    Ok((edit, stem))
+}
+
+/// `openrage ycd-write`: the template clip dictionary with the XML's animations, as a file of its own.
+pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &Path, deflate: bool) -> Result<()> {
+    let (edit, stem) = ycd_edit(xml, out)?;
+    let written = rage_formats::ycd_write::write_rdr2(&ycd_template(game_dir, template)?, &edit)?;
     let data = rage_rpf::rpf8::stream_file(&written, deflate)?;
     let back = rage_rpf::rpf8::parse_stream_file(&data).context("the written file does not read back")?;
     let dict = rage_formats::clip::parse_ycd(&back).context("the written file does not read back")?;
