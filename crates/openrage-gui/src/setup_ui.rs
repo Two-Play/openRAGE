@@ -125,7 +125,7 @@ pub(crate) fn open_game(ui: &AppWindow, index: usize, remember: bool) {
         if remember {
             a.cfg.default_game = Some(dir.clone());
         }
-        a.cfg.save()
+        a.cfg.save_keeping_app_owned()
     });
     refresh_games(ui);
     if ready {
@@ -266,7 +266,7 @@ fn open_without_keys(ui: &AppWindow, game_dir: PathBuf) {
         a.cfg.remember_game(&game_dir);
         a.game_dir = Some(game_dir.clone());
         a.cfg.game_dir = Some(game_dir);
-        a.cfg.save()
+        a.cfg.save_keeping_app_owned()
     });
     ui.set_setup_visible(false);
     refresh_games(ui);
@@ -300,7 +300,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
                             a.cfg.remember_game(&game_dir);
                             a.game_dir = Some(game_dir.clone());
                             a.cfg.game_dir = Some(game_dir);
-                            a.cfg.save()
+                            a.cfg.save_keeping_app_owned()
                         });
                         ui.set_setup_visible(false);
                         refresh_games(&ui);
@@ -387,7 +387,7 @@ pub(crate) fn finish_setup(ui: &AppWindow, game_dir: PathBuf, magic: Option<Path
         a.game_dir = Some(game_dir.clone());
         a.cfg.game_dir = Some(game_dir);
         a.cfg.magic_path = magic;
-        a.cfg.save()
+        a.cfg.save_keeping_app_owned()
     });
     ui.set_setup_running(false);
     ui.set_setup_visible(false);

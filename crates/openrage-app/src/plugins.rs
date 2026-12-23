@@ -764,8 +764,9 @@ pub fn is_executable(name: &str) -> bool {
     EXECUTABLE.contains(&openrage_plugins::manifest::extension(name).as_str())
 }
 
-/// Applies the changes a plugin asked for to the `mods` folder: files inside
-/// archives through the archive editor, loose files directly; everything is
+/// Applies the changes a plugin asked for to the overlay folder (`mods`, GTA IV:
+/// `update`), never to the game's own files: files inside archives through the
+/// archive editor, loose files directly; everything is
 /// recorded in the journal under `group` so History can undo it at once.
 /// Returns one line per changed archive or file.
 pub fn apply_writes(

@@ -4,13 +4,22 @@
 //! file per change, plus a binary file with the bytes the change overwrote.
 //! Changes are undone in reverse order; all changes of one package install
 //! share a group and can be undone together (uninstall).
+//!
+//! The journal's files are read back as instructions for what to write and
+//! delete, so packages and plugins must not be able to write into its folder,
+//! and an entry that points outside the game is never undone.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
-use rage_rpf::{Backup, vfs};
+use anyhow::{Context, Result, anyhow, bail};
+use rage_mods::overlay::OPENRAGE_FOLDER;
+use rage_rpf::{Backup, CommitStats, RpfError, vfs};
+
+/// How often a new entry moves on to the next number when another writer took its own.
+const ID_ATTEMPTS: u32 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kind {
@@ -50,7 +59,7 @@ pub struct Journal {
 
 impl Journal {
     pub fn new(mods: &Path) -> Self {
-        Self { mods: mods.to_owned(), dir: mods.join(".openrage").join("journal"), group: None, step: false }
+        Self { mods: mods.to_owned(), dir: mods.join(OPENRAGE_FOLDER).join("journal"), group: None, step: false }
     }
 
     /// Records following changes as part of `group`.
@@ -69,7 +78,8 @@ impl Journal {
 
     /// A name for a new step: `description` with the number its first change gets.
     pub fn step_name(&self, description: &str) -> String {
-        format!("{description} (change {})", self.next_id())
+        // An unreadable journal folder is reported by the change that follows.
+        format!("{description} (change {})", self.next_id().unwrap_or(1))
     }
 
     /// The game folder: the overlay folder's parent, two levels up for
@@ -83,13 +93,26 @@ impl Journal {
         parent
     }
 
-    fn next_id(&self) -> u64 {
-        self.entries().map(|e| e.first().map_or(1, |x| x.id + 1)).unwrap_or(1)
+    /// One more than the highest number among the journal's file names. The files are not read, so a
+    /// damaged entry still keeps its number and is never overwritten.
+    fn next_id(&self) -> Result<u64> {
+        let context = || format!("reading {}", self.dir.display());
+        let rd = match fs::read_dir(&self.dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(1),
+            Err(e) => return Err(e).with_context(context),
+        };
+        let mut highest = 0;
+        for f in rd {
+            let name = f.with_context(context)?.file_name().to_string_lossy().into_owned();
+            let number = name.strip_suffix(".txt").or_else(|| name.strip_suffix(".bin"));
+            highest = highest.max(number.and_then(|n| n.parse::<u64>().ok()).unwrap_or(0));
+        }
+        highest.checked_add(1).with_context(|| format!("{}: no entry number is left", self.dir.display()))
     }
 
     fn write(&self, kind: &Kind, path: &str, description: &str, data: Option<&[u8]>) -> Result<u64> {
         fs::create_dir_all(&self.dir).with_context(|| format!("creating {}", self.dir.display()))?;
-        let id = self.next_id();
         let time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let mut text = format!("time={time}\narchive={path}\ndescription={}\n", description.replace('\n', " "));
         if let Some(g) = &self.group {
@@ -108,14 +131,69 @@ impl Journal {
                 text.push_str(&format!("kind=file\nin_game={in_game}\nexisted={existed}\n"))
             }
         }
+        let mut id = self.next_id()?;
+        for _ in 0..ID_ATTEMPTS {
+            match self.create_entry(id, &text, data) {
+                Ok(()) => return Ok(id),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => id = id.saturating_add(1),
+                Err(e) => return Err(e).with_context(|| format!("writing entry {id} in {}", self.dir.display())),
+            }
+        }
+        bail!("{}: no free entry number; is something else writing the journal?", self.dir.display())
+    }
+
+    /// Creates the files of entry `id` without ever overwriting one; on failure none of them is left.
+    fn create_entry(&self, id: u64, text: &str, data: Option<&[u8]>) -> io::Result<()> {
+        let bin = self.dir.join(format!("{id:06}.bin"));
         if let Some(data) = data {
-            let bin = self.dir.join(format!("{id:06}.bin"));
-            fs::write(&bin, data).with_context(|| format!("writing {}", bin.display()))?;
+            create_file(&bin, data)?;
         }
         // The text file is written last: an entry only counts once it is complete.
+        let written = create_file(&self.dir.join(format!("{id:06}.txt")), text.as_bytes());
+        if written.is_err() && data.is_some() {
+            let _ = fs::remove_file(&bin);
+        }
+        written
+    }
+
+    /// Removes entry `id` without undoing it.
+    fn drop_entry(&self, id: u64) -> Result<()> {
+        // The text file goes first: without it the entry no longer counts.
         let txt = self.dir.join(format!("{id:06}.txt"));
-        fs::write(&txt, text).with_context(|| format!("writing {}", txt.display()))?;
-        Ok(id)
+        fs::remove_file(&txt).with_context(|| format!("removing {}", txt.display()))?;
+        let _ = fs::remove_file(self.dir.join(format!("{id:06}.bin")));
+        Ok(())
+    }
+
+    /// Runs an archive commit on `path` that hands its backup to `record` before it writes. A commit
+    /// that fails after that is rolled back and its entry removed: an entry for a half-written archive
+    /// cannot be undone and would block every undo before it.
+    pub(crate) fn recorded_commit(
+        &self,
+        path: &Path,
+        record: &mut dyn FnMut(&Backup) -> Result<u64, RpfError>,
+        commit: impl FnOnce(&mut dyn FnMut(&Backup) -> Result<(), RpfError>) -> Result<CommitStats, RpfError>,
+    ) -> Result<CommitStats> {
+        let mut recorded = None;
+        let result = commit(&mut |backup| {
+            recorded = Some((record(backup)?, backup.clone()));
+            Ok(())
+        });
+        let error = match result {
+            Ok(stats) => return Ok(stats),
+            Err(e) => anyhow::Error::new(e),
+        };
+        let Some((id, backup)) = recorded else { return Err(error) };
+        if let Err(e) = backup.roll_back(path) {
+            return Err(error.context(format!(
+                "{} could not be put back either ({e}); the change stays in the journal",
+                path.display()
+            )));
+        }
+        match self.drop_entry(id) {
+            Ok(()) => Err(error),
+            Err(e) => Err(error.context(format!("the archive was put back, but its journal entry stays ({e:#})"))),
+        }
     }
 
     pub fn record_created(&self, path: &str, description: &str) -> Result<u64> {
@@ -141,8 +219,7 @@ impl Journal {
             let in_game =
                 matches!(e.kind, Kind::Edited { in_game: true, .. } | Kind::FileWritten { in_game: true, .. });
             if in_game && e.archive.eq_ignore_ascii_case(path) {
-                let _ = fs::remove_file(self.dir.join(format!("{:06}.bin", e.id)));
-                fs::remove_file(self.dir.join(format!("{:06}.txt", e.id)))?;
+                self.drop_entry(e.id)?;
                 n += 1;
             }
         }
@@ -153,31 +230,58 @@ impl Journal {
     /// the mods folder), recording its previous content first.
     pub fn write_file(&self, in_game: bool, rel: &str, data: &[u8], description: &str) -> Result<PathBuf> {
         let safe = vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
+        refuse_bookkeeping(rel)?;
         let root = self.root(in_game);
         let path = vfs::find_case_insensitive(&root, rel).unwrap_or_else(|| root.join(safe));
+        // Refused before anything is recorded: such an entry could never be undone.
+        if path.is_dir() {
+            bail!("writing {}: it is a folder", path.display());
+        }
         let previous = path
             .is_file()
             .then(|| fs::read(&path))
             .transpose()
             .with_context(|| format!("reading {}", path.display()))?;
-        self.write(&Kind::FileWritten { in_game, existed: previous.is_some() }, rel, description, previous.as_deref())?;
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let kind = Kind::FileWritten { in_game, existed: previous.is_some() };
+        let id = self.write(&kind, rel, description, previous.as_deref())?;
+        if let Err(e) = create_and_write(&path, data) {
+            return Err(self.take_back(id, &path, previous.as_deref(), e));
         }
-        fs::write(&path, data).with_context(|| format!("writing {}", path.display()))?;
         Ok(path)
+    }
+
+    /// After a failed write: puts `path` back as it was and removes entry `id`. The entry stays if the
+    /// previous content could not be restored, as it then holds the only copy of it.
+    fn take_back(&self, id: u64, path: &Path, previous: Option<&[u8]>, error: anyhow::Error) -> anyhow::Error {
+        let restored = match previous {
+            // A file that may not be written at all still has its content.
+            Some(old) => fs::read(path).is_ok_and(|now| now == old) || fs::write(path, old).is_ok(),
+            None => !path.is_file() || fs::remove_file(path).is_ok(),
+        };
+        if !restored {
+            return error.context(format!("{} could not be put back; undo the change to restore it", path.display()));
+        }
+        match self.drop_entry(id) {
+            Ok(()) => error,
+            Err(e) => error.context(format!("the journal entry of the failed change stays ({e:#})")),
+        }
     }
 
     /// Deletes a loose file in the mods folder, keeping its content for undo.
     pub fn delete_file(&self, rel: &str, description: &str) -> Result<()> {
         vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
+        refuse_bookkeeping(rel)?;
         let path = vfs::find_case_insensitive(&self.mods, rel).filter(|p| p.is_file()).context("no such file")?;
         let previous = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
         // Undo puts it back under the name it had, not the one asked for.
         let on_disk = path.strip_prefix(&self.mods).map_or(rel.to_owned(), |p| p.to_string_lossy().replace('\\', "/"));
         // Recorded as "written, existed": undo restores the content.
-        self.write(&Kind::FileWritten { in_game: false, existed: true }, &on_disk, description, Some(&previous))?;
-        fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+        let kind = Kind::FileWritten { in_game: false, existed: true };
+        let id = self.write(&kind, &on_disk, description, Some(&previous))?;
+        if let Err(e) = fs::remove_file(&path) {
+            let error = anyhow!(e).context(format!("removing {}", path.display()));
+            return Err(self.take_back(id, &path, Some(&previous), error));
+        }
         Ok(())
     }
 
@@ -222,16 +326,17 @@ impl Journal {
     }
 
     fn undo(&self, entry: &Entry) -> Result<()> {
-        let txt = self.dir.join(format!("{:06}.txt", entry.id));
+        // The path comes from a file on disk: it must not lead outside the folder it is joined to.
+        vfs::safe_relative_path(&entry.archive).with_context(|| {
+            format!("change {} names \"{}\", which is not a path inside the game: not undone", entry.id, entry.archive)
+        })?;
         let bin = self.dir.join(format!("{:06}.bin", entry.id));
         match entry.kind {
             Kind::Created => self.undo_created(entry)?,
             Kind::Edited { old_len, new_len, in_game } => self.undo_edit(entry, &bin, (old_len, new_len), in_game)?,
             Kind::FileWritten { in_game, existed } => self.undo_file_write(entry, &bin, in_game, existed)?,
         }
-        let _ = fs::remove_file(&bin);
-        fs::remove_file(&txt).with_context(|| format!("removing {}", txt.display()))?;
-        Ok(())
+        self.drop_entry(entry.id)
     }
 
     /// Deletes the file the change created in the mods folder.
@@ -313,6 +418,37 @@ impl Journal {
     }
 }
 
+/// Whether a part of `rel` is OpenRAGE's own folder, in any spelling a file system may take for it
+/// (Windows ignores case and trailing dots and spaces).
+pub(crate) fn is_bookkeeping(rel: &str) -> bool {
+    rel.split(['/', '\\']).any(|s| s.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(OPENRAGE_FOLDER))
+}
+
+fn refuse_bookkeeping(rel: &str) -> Result<()> {
+    if is_bookkeeping(rel) {
+        bail!("{rel}: the {OPENRAGE_FOLDER} folder belongs to OpenRAGE");
+    }
+    Ok(())
+}
+
+/// Writes a new file; fails with `AlreadyExists` instead of overwriting, and leaves no partial file.
+fn create_file(path: &Path, data: &[u8]) -> io::Result<()> {
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    let written = file.write_all(data);
+    if written.is_err() {
+        drop(file);
+        let _ = fs::remove_file(path);
+    }
+    written
+}
+
+fn create_and_write(path: &Path, data: &[u8]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    fs::write(path, data).with_context(|| format!("writing {}", path.display()))
+}
+
 /// Writes the content kept in `bin` to `path` if the file `existed`, else deletes `path`.
 fn restore_file(path: &Path, bin: &Path, existed: bool) -> Result<()> {
     if existed {
@@ -322,3 +458,6 @@ fn restore_file(path: &Path, bin: &Path, existed: bool) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

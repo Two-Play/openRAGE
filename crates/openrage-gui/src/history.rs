@@ -21,7 +21,9 @@ pub fn open(ui: &AppWindow) {
             win.set_overlay_folder(crate::overlay_name().into());
             let main = ui.as_weak();
             win.on_undo(move || {
-                if let Some(ui) = main.upgrade() {
+                if let Some(ui) = main.upgrade()
+                    && !crate::refuse_while_writing(&ui)
+                {
                     ui.invoke_undo();
                 }
             });
@@ -47,7 +49,9 @@ pub fn open(ui: &AppWindow) {
             });
             let main = ui.as_weak();
             win.on_restore_originals(move || {
-                if let Some(ui) = main.upgrade() {
+                if let Some(ui) = main.upgrade()
+                    && !crate::refuse_while_writing(&ui)
+                {
                     crate::restore_originals(&ui);
                 }
             });

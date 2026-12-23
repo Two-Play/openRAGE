@@ -71,6 +71,8 @@ fn copying_into_the_game_folder_can_be_undone_as_one_step() {
     wait_until("the journal", || {
         newest_change(&s).as_deref() == Some("Copied 1 file and 1 folder (3 files) to the game folder")
     });
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     // Undo puts back the changed file and takes out the new ones one after another, in the background.
     wait_until("undo", || {
@@ -92,6 +94,8 @@ fn copying_to_the_mods_folder_puts_the_files_at_the_same_path() {
     ui.invoke_drop_copy(true);
     wait_until("the copy in the mods folder", || game_file(&s, "mods/x64/data/a.meta").is_some());
     assert!(game_file(&s, "x64/data/a.meta").is_none(), "the game folder stays as it is");
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || game_file(&s, "mods/x64/data/a.meta").is_none());
 }
@@ -111,6 +115,8 @@ fn copying_into_a_game_archive_goes_into_its_copy_in_the_mods_folder() {
     wait_until("the entry in the archive copy", || read().as_deref() == Some(b"new".as_slice()));
     assert_eq!(std::fs::read(game_path(&s).join("common.rpf")).unwrap(), original, "the game's archive is untouched");
     assert_eq!(newest_change(&s).as_deref(), Some("Copied new.txt to mods/common.rpf/data"));
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || read().is_none());
 }
@@ -142,6 +148,8 @@ fn copy_here_in_a_game_archive_changes_the_archive_itself() {
     wait_until("the entry in the game's archive", || read().as_deref() == Some(b"new".as_slice()));
     wait_until("the journal", || newest_change(&s).as_deref() == Some("Copied new.txt to common.rpf/data"));
     assert!(!game_path(&s).join("mods/common.rpf").exists(), "no copy in the mods folder");
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || read().is_none());
     wait_until("the original bytes", || {

@@ -2517,6 +2517,18 @@ msgstr ""
 msgid "Install"
 msgstr "Instalar"
 
+#: crates/openrage-ui/ui/windows/main.slint:4849
+msgid "Apply the plugin's changes?"
+msgstr "¿Aplicar los cambios del complemento?"
+
+#: crates/openrage-ui/ui/windows/main.slint:4855
+msgid ""
+"These files will be changed. The changes go into the {} folder and can be "
+"undone in History."
+msgstr ""
+"Se modificarán estos archivos. Los cambios van a la carpeta {} y se pueden "
+"deshacer desde el historial."
+
 #: crates/openrage-ui/ui/windows/main.slint:4789
 msgid "Set up OpenRAGE"
 msgstr "Configurar OpenRAGE"

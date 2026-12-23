@@ -514,6 +514,12 @@ fn wire_plugins(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_plugin_pkg_confirm(move || with_ui(&w, plugin_actions::confirm_plugin_package));
     let w = ui.as_weak();
+    ui.on_plugin_writes_apply(move || with_ui(&w, apply_plugin_writes));
+    let w = ui.as_weak();
+    ui.on_plugin_writes_cancel(move || with_ui(&w, cancel_plugin_writes));
+    let w = ui.as_weak();
+    ui.on_plugin_writes_game_changed(move || with_ui(&w, drop_stale_plugin_writes));
+    let w = ui.as_weak();
     ui.on_uninstall_plugin(move |id| with_ui(&w, |ui| plugin_actions::uninstall_plugin(ui, &id)));
     let w = ui.as_weak();
     ui.on_open_plugin_folder(move || with_ui(&w, plugin_actions::open_plugin_folder));
@@ -528,7 +534,7 @@ fn wire_settings(ui: &AppWindow) {
         with_ui(&w, |ui| {
             let saved = with_app(|a| {
                 a.cfg.default_game = if ask { None } else { a.game_dir.clone() };
-                a.cfg.save()
+                a.cfg.save_keeping_app_owned()
             });
             refresh_games(ui);
             if let Err(e) = saved {

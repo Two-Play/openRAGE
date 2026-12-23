@@ -202,7 +202,97 @@ fn entries_the_journal_does_not_know_are_skipped() {
     std::fs::write(dir.join("notes.txt"), "kind=created\n").unwrap();
     std::fs::write(dir.join("000003.bin"), b"orphan").unwrap();
     assert_eq!(descriptions(&j), ["known"]);
-    assert_eq!(j.record_created("b.rpf", "next").unwrap(), 2, "numbering continues after the known entries");
+    assert_eq!(j.record_created("b.rpf", "next").unwrap(), 10, "no file name's number is used again");
+}
+
+#[test]
+fn a_damaged_entry_is_never_overwritten() {
+    let s = Scratch::new("journal-damaged");
+    let j = journal(&s);
+    let damaged = s.write("mods/.openrage/journal/000007.txt", b"\xff\xfe");
+    let lone = s.write("mods/.openrage/journal/000001.bin", b"keep");
+    assert!(j.entries().is_err());
+    assert_eq!(j.record_created("a.rpf", "next").unwrap(), 8);
+    assert_eq!(std::fs::read(damaged).unwrap(), b"\xff\xfe");
+    assert_eq!(std::fs::read(lone).unwrap(), b"keep");
+}
+
+#[test]
+fn an_entry_that_points_outside_is_not_undone() {
+    let s = Scratch::new("journal-planted");
+    let outside = s.write("outside.txt", b"mine");
+    let absolute = outside.to_string_lossy().into_owned();
+    for path in ["../outside.txt", absolute.as_str()] {
+        for kind in [
+            "kind=created",
+            "kind=edited\nold_len=1\nnew_len=4",
+            "kind=file\nexisted=true",
+            "kind=file\nexisted=false",
+            "kind=file\nin_game=true\nexisted=false",
+        ] {
+            s.write("mods/.openrage/journal/000001.txt", format!("archive={path}\n{kind}\n").as_bytes());
+            s.write("mods/.openrage/journal/000001.bin", b"evil");
+            let error = journal(&s).undo_last().unwrap_err().to_string();
+            assert!(error.starts_with("change 1 names") && error.ends_with("not undone"), "{error}");
+            assert_eq!(std::fs::read(&outside).unwrap(), b"mine", "{path} {kind}");
+        }
+    }
+}
+
+#[test]
+fn the_journal_folder_cannot_be_written_or_deleted_through_the_journal() {
+    let s = Scratch::new("journal-own-folder");
+    let kept = s.write("mods/.openrage/journal/keep", b"x");
+    let j = journal(&s);
+    for (in_game, rel) in [
+        (false, ".openrage/journal/1.txt"),
+        (false, "a/.OpenRAGE/x"),
+        (false, ".openrage./journal/1.txt"),
+        (true, "mods/.OpenRAGE/x"),
+        (true, "mods\\.openrage \\journal\\1.txt"),
+    ] {
+        let error = j.write_file(in_game, rel, b"evil", "planted").unwrap_err().to_string();
+        assert!(error.ends_with("belongs to OpenRAGE"), "{rel}: {error}");
+    }
+    let error = j.delete_file(".openrage/journal/keep", "planted").unwrap_err().to_string();
+    assert!(error.ends_with("belongs to OpenRAGE"), "{error}");
+    assert_eq!(std::fs::read(kept).unwrap(), b"x");
+    assert!(j.entries().unwrap().is_empty());
+}
+
+#[test]
+fn a_write_that_fails_leaves_no_entry() {
+    let s = Scratch::new("journal-failed-write");
+    s.write("mods/folder/a.txt", b"a");
+    let j = journal(&s);
+    j.record_created("a.rpf", "earlier").unwrap();
+    // A folder is refused before recording; a file in place of a parent folder fails after it.
+    assert!(j.write_file(false, "folder", b"x", "onto a folder").is_err());
+    assert!(j.write_file(false, "folder/a.txt/b.txt", b"x", "below a file").is_err());
+    assert_eq!(descriptions(&j), ["earlier"]);
+    assert_eq!(std::fs::read_dir(s.join("mods/.openrage/journal")).unwrap().count(), 1);
+}
+
+/// Root ignores these permissions, so this test expects an ordinary user.
+#[cfg(unix)]
+#[test]
+fn a_failed_overwrite_or_removal_keeps_the_content_and_leaves_no_entry() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new("journal-denied");
+    let path = s.write("mods/d/a.txt", b"old");
+    let j = journal(&s);
+    let mode = |p: &std::path::Path, m| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+
+    mode(&path, 0o444);
+    assert!(j.write_file(false, "d/a.txt", b"new", "overwrite").is_err());
+    mode(&path, 0o644);
+
+    mode(&s.join("mods/d"), 0o555);
+    assert!(j.delete_file("d/a.txt", "delete").is_err());
+    mode(&s.join("mods/d"), 0o755);
+
+    assert_eq!(std::fs::read(path).unwrap(), b"old");
+    assert!(j.entries().unwrap().is_empty());
 }
 
 #[test]

@@ -1,6 +1,28 @@
 //! Plugins in the UI: installing packages, previews and actions.
 
+use std::cell::RefCell;
+
+use openrage_plugins::ModWrite;
+
 use crate::*;
+
+/// A finished run whose changes wait for the user's go-ahead in the confirmation dialog.
+struct PendingWrites {
+    plugin: String,
+    title: String,
+    writes: Vec<ModWrite>,
+    game_dir: PathBuf,
+    keys: Option<Arc<GtaVKeys>>,
+    /// What became of the files the run saved and the ones it failed on ("" for none): part of the status
+    /// text whether the changes are applied or not.
+    saved: String,
+    failures: String,
+}
+
+thread_local! {
+    /// Only the UI thread touches this; at most one run waits at a time.
+    static PENDING: RefCell<Option<PendingWrites>> = const { RefCell::new(None) };
+}
 
 /// Checks a plugin package (in the background) and shows the install dialog.
 pub(crate) fn offer_plugin_package(ui: &AppWindow, path: PathBuf) {
@@ -124,8 +146,8 @@ fn read_rpf9_for_preview(rpf: &rage_rpf::Rpf9, i: usize) -> Option<Vec<u8>> {
 
 /// Runs a plugin's action on a file, folder or archive: asks for the files
 /// it wants from disk, shows progress (cancellable), saves what it produces
-/// (one file with a save dialog, several into a folder) and applies its
-/// changes to the mods folder as one step History can undo.
+/// (one file with a save dialog, several into a folder) and asks before its
+/// changes are applied (see [`offer_plugin_writes`]).
 pub(crate) fn run_plugin_action(ui: &AppWindow, action: plugins::ActionRef, vpath: String) {
     if action.modify && !ui.get_edit_mode() {
         ui.set_status(
@@ -137,12 +159,15 @@ pub(crate) fn run_plugin_action(ui: &AppWindow, action: plugins::ActionRef, vpat
         );
         return;
     }
+    if PENDING.with(|p| p.borrow().is_some()) {
+        ui.set_status("Apply or cancel the waiting plugin changes first.".into());
+        return;
+    }
     if with_app(|a| a.busy) {
         return;
     }
     let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
     let game = plugins::GameContext { dir: game_dir.clone(), keys: keys.clone() };
-    let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
     let cancel = with_app(|a| {
         a.cancel.store(false, Ordering::Relaxed);
         Arc::clone(&a.cancel)
@@ -162,16 +187,16 @@ pub(crate) fn run_plugin_action(ui: &AppWindow, action: plugins::ActionRef, vpat
             }
             !cancel.load(Ordering::Relaxed)
         });
-        let (msg, mods_changed) = match result {
-            Err(e) => (format!("{}: {e}", action.plugin_name), false),
-            Ok(r) if r.cancelled => ("Cancelled; nothing was saved or changed.".to_owned(), false),
-            Ok(r) => finish_plugin_run(&action, &title, &r, game_dir.as_deref(), &keys),
+        let (msg, pending) = match result {
+            Err(e) => (format!("{}: {e}", action.plugin_name), None),
+            Ok(r) if r.cancelled => ("Cancelled; nothing was saved or changed.".to_owned(), None),
+            Ok(r) => finish_plugin_run(&action, &title, r, game_dir.as_deref(), keys),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| {
-            if mods_changed {
-                after_mods_change(&ui, &current);
-            }
             set_busy(&ui, false, msg);
+            if let Some(pending) = pending {
+                offer_plugin_writes(&ui, pending);
+            }
         });
     });
 }
@@ -204,43 +229,146 @@ fn pick_plugin_files(
     Some(picked)
 }
 
-/// Saves the outputs and applies the writes of a finished run; returns the status
-/// text and whether the mods folder changed.
+/// Saves the outputs of a finished run; returns the status text and, if the run wants to change files, those
+/// changes, which are not applied yet.
 fn finish_plugin_run(
     action: &plugins::ActionRef,
     title: &str,
-    r: &openrage_app::plugins::RunResult,
+    r: openrage_app::plugins::RunResult,
     game_dir: Option<&Path>,
-    keys: &Option<Arc<GtaVKeys>>,
-) -> (String, bool) {
-    let mut mods_changed = false;
-    let mut parts = Vec::new();
-    if !r.outputs.is_empty() {
-        parts.push(save_plugin_outputs(title, &r.outputs));
-    }
+    keys: Option<Arc<GtaVKeys>>,
+) -> (String, Option<PendingWrites>) {
+    let saved = if r.outputs.is_empty() { String::new() } else { save_plugin_outputs(title, &r.outputs) };
+    let failures = match r.failures.first() {
+        Some((path, error)) => format!("{} of {} files failed ({path}: {error})", r.failures.len(), r.files),
+        None => String::new(),
+    };
     if !r.writes.is_empty() {
-        let description = format!("{}: {title}", action.plugin_name);
-        let group = openrage_app::plugins::group_name(&description);
-        match game_dir
-            .map(|dir| openrage_app::plugins::apply_writes(dir, keys.clone(), &r.writes, &description, &group))
-        {
-            Some(Ok(done)) => {
-                mods_changed = true;
-                parts.push(format!("Changed {} (undo in History)", done.join(", ")));
-            }
-            Some(Err(e)) => parts.push(format!("Changing files failed: {e:#}")),
-            None => parts.push("No game is open to change".to_owned()),
-        }
+        let Some(game_dir) = game_dir else {
+            return (status_of(&[&saved, "No game is open to change", &failures]), None);
+        };
+        let message = status_of(&[&saved, &failures]);
+        let pending = PendingWrites {
+            plugin: action.plugin_name.clone(),
+            title: title.to_owned(),
+            writes: r.writes,
+            game_dir: game_dir.to_owned(),
+            keys,
+            saved,
+            failures,
+        };
+        return (message, Some(pending));
     }
-    if let Some((path, error)) = r.failures.first() {
-        parts.push(format!("{} of {} files failed ({path}: {error})", r.failures.len(), r.files));
-    }
-    parts.retain(|p| !p.is_empty());
-    if parts.is_empty() && r.outputs.is_empty() {
+    let mut message = status_of(&[&saved, &failures]);
+    if message.is_empty() && r.outputs.is_empty() {
         let last = r.log.last().map(|l| format!(": {}", l.message)).unwrap_or_default();
-        parts.push(format!("{}: nothing to save or change{last}", action.plugin_name));
+        message = format!("{}: nothing to save or change{last}", action.plugin_name);
     }
-    (parts.join(" · "), mods_changed)
+    (message, None)
+}
+
+/// The parts of a run's status text that there are.
+fn status_of(parts: &[&str]) -> String {
+    parts.iter().copied().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(" · ")
+}
+
+/// Whether the open game is still the one `pending` was run on.
+fn same_game_open(pending: &PendingWrites) -> bool {
+    with_app(|a| a.game_dir.as_deref() == Some(pending.game_dir.as_path()))
+}
+
+/// Lists a finished run's changes and asks whether to apply them. A run that is already waiting is not
+/// replaced: the user has to decide about exactly the list on screen.
+fn offer_plugin_writes(ui: &AppWindow, pending: PendingWrites) {
+    let refusal = if PENDING.with(|p| p.borrow().is_some()) {
+        Some(format!("{}: other plugin changes are still waiting; nothing was changed.", pending.plugin))
+    } else if !same_game_open(&pending) {
+        Some("The game changed; nothing was changed.".to_owned())
+    } else {
+        None
+    };
+    if let Some(refusal) = refusal {
+        ui.set_status(status_of(&[&pending.saved, &refusal, &pending.failures]).into());
+        return;
+    }
+    let files: Vec<InfoRow> = pending
+        .writes
+        .iter()
+        .map(|w| InfoRow { key: w.vpath.as_str().into(), value: human_size(w.data.len() as u64).into() })
+        .collect();
+    ui.set_plugin_writes_title(format!("{}: {}", pending.plugin, pending.title).into());
+    ui.set_plugin_writes_files(ModelRc::new(VecModel::from(files)));
+    ui.set_plugin_writes_visible(true);
+    PENDING.with(|p| *p.borrow_mut() = Some(pending));
+}
+
+/// Closes the confirmation dialog and hands out the run it was about.
+fn close_plugin_writes(ui: &AppWindow) -> Option<PendingWrites> {
+    let pending = PENDING.with(|p| p.borrow_mut().take())?;
+    ui.set_plugin_writes_visible(false);
+    ui.set_plugin_writes_files(ModelRc::default());
+    Some(pending)
+}
+
+/// Cancel in the confirmation dialog: the changes are dropped.
+pub(crate) fn cancel_plugin_writes(ui: &AppWindow) {
+    if let Some(p) = close_plugin_writes(ui) {
+        ui.set_status(status_of(&[&p.saved, "Nothing was changed.", &p.failures]).into());
+    }
+}
+
+/// Drops waiting changes when another game was opened: they were made for the files of the previous one.
+pub(crate) fn drop_stale_plugin_writes(ui: &AppWindow) {
+    let stale = PENDING.with(|p| p.borrow().as_ref().is_some_and(|p| !same_game_open(p)));
+    if stale {
+        cancel_plugin_writes(ui);
+    }
+}
+
+/// The run to apply now; `None` if there is none, it is for another game, or another task is running (then
+/// it keeps waiting).
+fn take_confirmed_writes(ui: &AppWindow) -> Option<PendingWrites> {
+    drop_stale_plugin_writes(ui);
+    if PENDING.with(|p| p.borrow().is_none()) {
+        return None;
+    }
+    if with_app(|a| a.busy) {
+        ui.set_status("Wait for the running task to finish, then apply the changes.".into());
+        return None;
+    }
+    close_plugin_writes(ui)
+}
+
+/// Applies confirmed changes; returns the status text and whether the mods folder may have changed.
+fn apply_confirmed(p: &PendingWrites) -> (String, bool) {
+    let description = format!("{}: {}", p.plugin, p.title);
+    let group = openrage_app::plugins::group_name(&description);
+    let result = openrage_app::plugins::apply_writes(&p.game_dir, p.keys.clone(), &p.writes, &description, &group);
+    let changed = match &result {
+        Ok(done) => format!("Changed {} (undo in History)", done.join(", ")),
+        Err(e) => format!("Changing files failed: {e:#}"),
+    };
+    // A failure may come after some files were already changed, so the views are read again then too, unless
+    // the run was refused before there even was a mods folder.
+    let mods_changed = result.is_ok() || rage_mods::mods_dir(&p.game_dir).is_some();
+    (status_of(&[&p.saved, &changed, &p.failures]), mods_changed)
+}
+
+/// Apply in the confirmation dialog.
+pub(crate) fn apply_plugin_writes(ui: &AppWindow) {
+    let Some(pending) = take_confirmed_writes(ui) else { return };
+    set_busy(ui, true, format!("{}: applying changes…", pending.plugin));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let (msg, mods_changed) = apply_confirmed(&pending);
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            if mods_changed {
+                let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
+                after_mods_change(&ui, &current);
+            }
+            set_busy(&ui, false, msg);
+        });
+    });
 }
 
 /// Saves the files an action produced; returns the status text ("" if the

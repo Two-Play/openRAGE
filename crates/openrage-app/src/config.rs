@@ -3,6 +3,7 @@
 
 use std::fmt::Display;
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -116,7 +117,11 @@ impl Config {
     }
 
     pub fn load() -> Self {
-        let Some(dir) = dir() else { return Self::default() };
+        dir().map(|dir| Self::load_from(&dir)).unwrap_or_default()
+    }
+
+    /// [`Config::load`] from the settings folder `dir`.
+    fn load_from(dir: &Path) -> Self {
         // `cli.conf` is the pre-GUI name of this file.
         let text = fs::read_to_string(dir.join("settings.conf"))
             .or_else(|_| fs::read_to_string(dir.join("cli.conf")))
@@ -142,12 +147,46 @@ impl Config {
         cfg
     }
 
+    /// Writes every setting as it is here. Only for a copy that was loaded just before the change; a copy
+    /// kept for longer (the GUI's) must use [`Config::save_keeping_app_owned`].
     pub fn save(&self) -> Result<()> {
-        let dir = dir().context("no per-user config directory available")?;
-        fs::create_dir_all(&dir)?;
-        let text = self.to_text();
+        self.save_to(&dir().context("no per-user config directory available")?)
+    }
+
+    /// Saves a copy that was loaded a while ago: the settings that the application's own setters write to the
+    /// file are taken from there first, so that the older copy does not undo them. This copy is updated to match.
+    pub fn save_keeping_app_owned(&mut self) -> Result<()> {
+        self.save_keeping_app_owned_to(&dir().context("no per-user config directory available")?)
+    }
+
+    fn save_keeping_app_owned_to(&mut self, dir: &Path) -> Result<()> {
+        self.take_app_owned(Self::load_from(dir));
+        self.save_to(dir)
+    }
+
+    /// The settings owned by setters that load, change and save the file themselves. A setting the GUI changes
+    /// in its own copy must not be listed here, or that change would be lost.
+    fn take_app_owned(&mut self, on_disk: Self) {
+        // `mods::install::set_write_target` (the GUI's switch and the CLI).
+        self.write_in_game = on_disk.write_in_game;
+    }
+
+    /// Writes a temporary file and renames it over `settings.conf`, so that a failure or a reader in
+    /// between never sees half a file.
+    fn save_to(&self, dir: &Path) -> Result<()> {
+        fs::create_dir_all(dir)?;
         let path = dir.join("settings.conf");
-        fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
+        // A linked settings file stays a link: the file behind it is the one replaced.
+        let path = fs::canonicalize(&path).unwrap_or(path);
+        // The process id keeps the CLI and the GUI from writing into each other's temporary file.
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(format!(".{}.part", std::process::id()));
+        let tmp = PathBuf::from(tmp);
+        let written = write_then_move(&tmp, &path, &self.to_text());
+        if written.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        written.with_context(|| format!("writing {}", path.display()))
     }
 
     /// The text of `settings.conf`: one `key=value` line per setting, in a fixed order.
@@ -203,6 +242,14 @@ impl Config {
         }
         text
     }
+}
+
+fn write_then_move(tmp: &Path, path: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = fs::File::create(tmp)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(tmp, path)
 }
 
 /// How the value of a key in `settings.conf` (trimmed) is taken into the settings.
@@ -421,5 +468,62 @@ mod tests {
             ..Config::default()
         };
         assert_eq!(cfg.known_games(), [PathBuf::from("/g/b"), PathBuf::from("/g/a"), PathBuf::from("/g/c")]);
+    }
+
+    /// An empty settings folder for one test. The tests pass it in, so they never touch the real settings.
+    fn settings_folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("openrage-config-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn text_in(dir: &Path) -> String {
+        fs::read_to_string(dir.join("settings.conf")).unwrap()
+    }
+
+    #[test]
+    fn an_older_copy_does_not_bring_back_what_a_setter_removed() {
+        let dir = settings_folder("removed");
+        Config::parse("write_in_game=/g/one\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        let mut setter = Config::load_from(&dir);
+        setter.write_in_game.clear();
+        setter.save_to(&dir).unwrap();
+
+        held.theme = Some("dark".to_owned());
+        held.keep_originals = Some(false);
+        held.save_keeping_app_owned_to(&dir).unwrap();
+
+        assert_eq!(text_in(&dir), "theme=dark\nkeep_originals=false\n");
+        assert!(held.write_in_game.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_older_copy_keeps_what_a_setter_added() {
+        let dir = settings_folder("added");
+        let mut held = Config::load_from(&dir);
+        let mut setter = Config::load_from(&dir);
+        setter.write_in_game.push(PathBuf::from("/g/one"));
+        setter.save_to(&dir).unwrap();
+
+        held.theme = Some("dark".to_owned());
+        held.save_keeping_app_owned_to(&dir).unwrap();
+
+        assert_eq!(text_in(&dir), "theme=dark\nwrite_in_game=/g/one\n");
+        assert_eq!(held.write_in_game, [PathBuf::from("/g/one")]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn saving_leaves_only_the_settings_file() {
+        let dir = settings_folder("atomic");
+        Config::parse("theme=light\n").save_to(&dir).unwrap();
+        Config::parse("theme=dark\n").save_to(&dir).unwrap();
+        let names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["settings.conf"]);
+        assert_eq!(text_in(&dir), "theme=dark\n");
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

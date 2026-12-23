@@ -191,6 +191,8 @@ fn replace_writes_the_file_in_place_and_undo_brings_the_old_one_back() {
     wait_until("the journal", || {
         journal.entries().is_ok_and(|e| e.first().is_some_and(|e| e.description == "Replaced readme.txt"))
     });
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || fs::read_to_string(&readme).is_ok_and(|t| t == "loose"));
 }

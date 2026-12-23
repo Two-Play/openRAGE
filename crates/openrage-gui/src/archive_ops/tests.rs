@@ -335,6 +335,8 @@ fn deleting_marked_entries_is_one_journal_step_that_undo_takes_back() {
     assert_eq!(entries[0].description, format!("Deleted {marked} items"));
     wait_until("the deleted entries", || shown(&game, "common.rpf").is_empty());
 
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     start_undo(&ui);
     wait_until("undo", || journal.entries().is_ok_and(|e| e.is_empty()));
     assert_eq!(shown(&game, "common.rpf"), ["data", "inner.rpf", "sounds.awc", "textures"]);

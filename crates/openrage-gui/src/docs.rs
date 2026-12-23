@@ -292,6 +292,10 @@ pub(crate) fn save_file(
     description: String,
     done: impl FnOnce(Result<String, String>) + Send + 'static,
 ) {
+    // An editor window stays usable while the main window works: its save must wait for that writer.
+    if mods_ui::refuse_while_writing(ui) {
+        return done(Err(mods_ui::WAIT_FOR_TASK.to_owned()));
+    }
     let Some((game_dir, keys)) = with_app(|a| Some((a.game_dir.clone()?, a.keys.clone()))) else { return };
     let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
     let weak = ui.as_weak();

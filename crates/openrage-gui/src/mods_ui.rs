@@ -83,8 +83,28 @@ pub(crate) fn pick_package(ui: &AppWindow) {
     });
 }
 
+/// Whether something is writing into the game's folders, so that no other change may start: a task holds the
+/// busy state, or a package is being installed (which counts even if another task's end cleared that state).
+/// Says so in the status bar and the history window. Menus, shortcuts and other windows reach the handlers
+/// whatever the main window greys out, so they ask here.
+pub(crate) fn refuse_while_writing(ui: &AppWindow) -> bool {
+    let writing = with_app(|a| a.busy) || oiv_install_ui::installing();
+    if writing {
+        ui.set_status(WAIT_FOR_TASK.into());
+        history::refresh(ui);
+    }
+    writing
+}
+
+pub(crate) const WAIT_FOR_TASK: &str = "Wait until the running task has finished, then try again.";
+
 /// Reads a package, previews it and shows it in the install window.
 pub(crate) fn open_package(ui: &AppWindow, file: PathBuf) {
+    // The window keeps the package it is installing; another one must not take its place.
+    if oiv_install_ui::installing() {
+        ui.set_status("Wait until the package has been installed, then open the next one.".into());
+        return;
+    }
     let Some((game_dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -92,6 +112,8 @@ pub(crate) fn open_package(ui: &AppWindow, file: PathBuf) {
         let result = openrage_app::oiv::Package::open(&file)
             .and_then(|pkg| openrage_app::oiv::install::preview(&game_dir, keys, &pkg).map(|r| (pkg, r)));
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
+            // An installation that started while this package was read keeps the window.
+            Ok(_) if oiv_install_ui::installing() => {}
             Ok((pkg, report)) => {
                 ui.set_status(SharedString::new());
                 let offer = oiv_install_ui::offer(&pkg.metadata, &report);
@@ -121,46 +143,76 @@ pub(crate) fn install_package(ui: &AppWindow) {
     }) else {
         return;
     };
-    oiv_install_ui::set_installing();
+    // A second click while installing leaves the window as it is.
+    let again = oiv_install_ui::installing();
+    if refuse_while_writing(ui) {
+        if !again {
+            let error = WAIT_FOR_TASK.to_owned();
+            oiv_install_ui::set_result(oiv_install_ui::Stage::Failed { error, kept: 0 });
+        }
+        return;
+    }
     let name = openrage_app::oiv::install::group_name(&pkg);
     let before = recorded(&game_dir, &name);
+    oiv_install_ui::set_installing();
+    // Without Cancel: an installation cannot stop halfway.
+    set_busy(ui, true, format!("Installing \"{name}\"…"));
+    history::refresh(ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
-        let result = openrage_app::oiv::install::install(&game_dir, keys, &pkg);
+        // A panic must not leave the program busy for good.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            openrage_app::oiv::install::install(&game_dir, keys, &pkg).map(drop)
+        }))
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("the installation stopped unexpectedly (see the log)")));
         // Whatever an error left behind: the changes written before it stay in History.
         let kept = recorded(&game_dir, &name).saturating_sub(before);
-        let _ = weak.upgrade_in_event_loop(move |ui| match result {
-            Ok(_) => {
-                let seconds = started.elapsed().as_secs_f32();
-                with_app(|a| a.package = None);
-                after_mods_change(&ui, &current);
-                ui.set_installed_notice(name.as_str().into());
-                mod_loader_ui::refresh(&ui);
-                ui.set_status(format!("Installed \"{name}\" in {seconds:.1}s — uninstall it from History.").into());
-                // Only a long installation is worth its time.
-                let seconds = if seconds >= 1.0 { format!("{seconds:.1}") } else { String::new() };
-                oiv_install_ui::set_result(oiv_install_ui::Stage::Done { seconds });
-            }
-            Err(e) => {
-                if kept > 0 {
-                    after_mods_change(&ui, &current);
-                }
-                ui.set_status(format!("Could not install \"{name}\": {e:#}").into());
-                let error = openrage_app::mods::explain_error(&e);
-                oiv_install_ui::set_result(oiv_install_ui::Stage::Failed { error, kept });
+        let seconds = started.elapsed().as_secs_f32();
+        let _ = slint::invoke_from_event_loop(move || {
+            // Released even when the window is gone.
+            with_app(|a| a.busy = false);
+            if let Some(ui) = weak.upgrade() {
+                finish_install(&ui, &name, &current, seconds, kept, result);
             }
         });
     });
 }
 
+/// Ends the busy state of an installation and shows how it went.
+fn finish_install(ui: &AppWindow, name: &str, current: &str, seconds: f32, kept: usize, result: anyhow::Result<()>) {
+    set_busy(ui, false, String::new());
+    match result {
+        Ok(()) => {
+            with_app(|a| a.package = None);
+            after_mods_change(ui, current);
+            ui.set_installed_notice(name.into());
+            mod_loader_ui::refresh(ui);
+            ui.set_status(format!("Installed \"{name}\" in {seconds:.1}s — uninstall it from History.").into());
+            // Only a long installation is worth its time.
+            let seconds = if seconds >= 1.0 { format!("{seconds:.1}") } else { String::new() };
+            oiv_install_ui::set_result(oiv_install_ui::Stage::Done { seconds });
+        }
+        Err(e) => {
+            if kept > 0 {
+                after_mods_change(ui, current);
+            }
+            ui.set_status(format!("Could not install \"{name}\": {e:#}").into());
+            history::refresh(ui);
+            let error = openrage_app::mods::explain_error(&e);
+            oiv_install_ui::set_result(oiv_install_ui::Stage::Failed { error, kept });
+        }
+    }
+}
+
 pub(crate) fn uninstall_selected_group(ui: &AppWindow) {
     let group = ui.get_history_group().to_string();
     let Some(game_dir) = with_app(|a| a.game_dir.clone()) else { return };
-    if group.is_empty() {
+    if group.is_empty() || refuse_while_writing(ui) {
         return;
     }
     set_busy(ui, true, format!("Uninstalling \"{group}\"…"));
+    history::refresh(ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = openrage_app::oiv::install::uninstall(&game_dir, &group);

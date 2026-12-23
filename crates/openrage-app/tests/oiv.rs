@@ -179,6 +179,32 @@ fn reports_blockers() {
 }
 
 #[test]
+fn refuses_writing_into_the_journal() {
+    let game = fake_game("own-folder");
+    let cases = [
+        r#"<add source="x.txt">mods/mods/.openrage/journal/999999.txt</add>"#,
+        r#"<add source="x.txt">.OpenRAGE\journal\999999.txt</add>"#,
+        r#"<delete>mods/.openrage/journal/1.txt</delete>"#,
+        r#"<archive path="mods/mods/.openrage/x.rpf" createIfNotExist="True" type="RPF7"><add source="x.txt">a.txt</add></archive>"#,
+    ];
+    for content in cases {
+        let assembly = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<package version="2.2" id="{{1}}" target="Five">
+  <metadata><name>Evil</name><version><major>1</major><minor>0</minor></version>
+    <author><displayName>Me</displayName></author><description>x</description></metadata>
+  <content>{content}</content>
+</package>"#
+        );
+        let pkg = package(&assembly, &[("x.txt", b"x")]);
+        let plan = preview(&game, None, &pkg).unwrap();
+        assert!(plan.blockers.iter().any(|b| b.contains("OpenRAGE's own folder")), "{content}: {:?}", plan.blockers);
+        assert!(install(&game, None, &pkg).is_err(), "{content}");
+    }
+    assert!(!game.join("mods").exists());
+}
+
+#[test]
 fn refuses_paths_outside_the_game() {
     let game = fake_game("traversal");
     let escape = |content: &str| {

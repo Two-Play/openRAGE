@@ -19,7 +19,7 @@ use rage_rpf::vfs::{self, Node};
 use super::package::{Command, Package, TextCmd, XmlCmd};
 use super::{text, xml};
 use crate::install::{self, Op};
-use crate::journal::{Entry, Journal};
+use crate::journal::{self, Entry, Journal};
 
 /// One planned (or performed) change.
 #[derive(Debug, Clone)]
@@ -344,6 +344,12 @@ impl Run<'_> {
                     "\"{raw}\" has a name ending in a dot or space, which Windows drops; the package is not safe \
                      to install"
                 ));
+                continue;
+            }
+            if let Some(raw) = path_of(original).filter(|_| path_of(&top).is_some_and(journal::is_bookkeeping)) {
+                self.report
+                    .blockers
+                    .push(format!("\"{raw}\" writes into OpenRAGE's own folder; the package is not safe to install"));
                 continue;
             }
             if escaping_path(&top).is_some() {

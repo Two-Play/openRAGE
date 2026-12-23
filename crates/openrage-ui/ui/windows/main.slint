@@ -1453,6 +1453,16 @@ export component AppWindow inherits Window {
     in property <string> plugin-pkg-subtitle;
     in property <string> plugin-pkg-details;
     callback plugin-pkg-confirm();
+    // A finished plugin run's changes, waiting for the user's go-ahead: the plugin and action, and each file
+    // (key) with its size (value).
+    in property <bool> plugin-writes-visible;
+    in property <string> plugin-writes-title;
+    in property <[InfoRow]> plugin-writes-files;
+    callback plugin-writes-apply();
+    callback plugin-writes-cancel();
+    // Another game was opened: waiting changes were made for the previous one.
+    callback plugin-writes-game-changed();
+    changed settings-game-dir => { root.plugin-writes-game-changed(); }
     // The configured game for the settings page: short name and folder.
     in property <string> settings-game;
     in property <string> settings-game-dir;
@@ -4829,6 +4839,58 @@ export component AppWindow inherits Window {
             AccentButton {
                 text: @tr("Install");
                 clicked => { root.plugin-pkg-confirm(); }
+            }
+        }
+    }
+
+    // A plugin run wants to change files: the list first, nothing is written before Apply. Escape and the
+    // close button cancel; the dialog keeps the focus itself, so Return does not apply.
+    if root.plugin-writes-visible: Dialog {
+        title: @tr("Apply the plugin's changes?");
+        subtitle: root.plugin-writes-title;
+        panel-width: 640px;
+        panel-height: 460px;
+        close => { root.plugin-writes-cancel(); }
+        Text {
+            text: @tr("These files will be changed. The changes go into the {} folder and can be undone in History.", root.overlay-folder);
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius;
+            ListView {
+                for f in root.plugin-writes-files: HorizontalLayout {
+                    padding-left: Theme.space-s;
+                    padding-right: Theme.space-s;
+                    padding-top: Theme.space-xs;
+                    padding-bottom: Theme.space-xs;
+                    spacing: Theme.space-m;
+                    Text {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        text: f.key;
+                        wrap: char-wrap;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: f.value;
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.plugin-writes-cancel(); }
+            }
+            AccentButton {
+                text: @tr("Apply");
+                clicked => { root.plugin-writes-apply(); }
             }
         }
     }

@@ -171,9 +171,22 @@ pub fn apply_grouped(
     description: &str,
     group: Option<&str>,
 ) -> Result<Applied> {
+    apply_grouped_to(game_dir, keys, archive, ops, description, group, Dest::chosen(game_dir))
+}
+
+/// Like [`apply_grouped`], but at the destination given instead of the one chosen for the game.
+pub(crate) fn apply_grouped_to(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    archive: &str,
+    ops: &[(String, Op)],
+    description: &str,
+    group: Option<&str>,
+    dest: Dest,
+) -> Result<Applied> {
     let mods = mods_dir_or_create(game_dir)?;
     let journal = Journal::new(&mods).grouped(group);
-    apply_on(game_dir, keys, archive, ops, description, &journal, Dest::chosen(game_dir))
+    apply_on(game_dir, keys, archive, ops, description, &journal, dest)
 }
 
 /// Applies `ops` to `archive` at `dest`, by the archive's kind.
@@ -201,8 +214,12 @@ fn apply_on(
     let mut editor = ArchiveEditor::open(&path, keys.clone()).with_context(|| format!("opening {}", path.display()))?;
     let temp_root = mods.join(".openrage").join("tmp");
     apply_ops(&mut editor, ops, &keys, &temp_root)?;
-    let stats = editor
-        .commit(&mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io))
+    let stats = journal
+        .recorded_commit(
+            &path,
+            &mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io),
+            |before| editor.commit(before),
+        )
         .with_context(|| format!("writing {}", path.display()))?;
     Ok(Applied { path, created, stats })
 }
@@ -251,10 +268,10 @@ fn as_io(e: anyhow::Error) -> rage_rpf::RpfError {
 }
 
 /// Records one commit for undo, as a change of the game's file or of the overlay folder's.
-fn record(journal: &Journal, dest: Dest, rel: &str, description: &str, backup: &rage_rpf::Backup) -> Result<()> {
+fn record(journal: &Journal, dest: Dest, rel: &str, description: &str, backup: &rage_rpf::Backup) -> Result<u64> {
     match dest {
-        Dest::Game { .. } => journal.record_game_edit(rel, description, backup).map(|_| ()),
-        Dest::Overlay => journal.record_edit(rel, description, backup).map(|_| ()),
+        Dest::Game { .. } => journal.record_game_edit(rel, description, backup),
+        Dest::Overlay => journal.record_edit(rel, description, backup),
     }
 }
 
@@ -362,7 +379,11 @@ fn commit_gta4(
     commit: &mut Commit,
 ) -> Result<Applied> {
     let (path, rel, created) = place(game_dir, mods, archive, (journal, dest))?;
-    let stats = commit(&path, &mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io))?;
+    let stats = journal.recorded_commit(
+        &path,
+        &mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io),
+        |before| commit(&path, before),
+    )?;
     Ok(Applied { path, created, stats })
 }
 

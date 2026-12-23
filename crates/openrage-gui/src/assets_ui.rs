@@ -112,7 +112,7 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     ui.on_nav_collapse_toggled(|folded| {
         if let Err(e) = with_app(|a| {
             a.cfg.nav_collapsed = Some(folded);
-            a.cfg.save()
+            a.cfg.save_keeping_app_owned()
         }) {
             log::warn!("Saving the settings: {e:#}");
         }

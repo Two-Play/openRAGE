@@ -95,7 +95,7 @@ fn answer(ui: &AppWindow, yes: bool) {
     let Some(game) = with_state(|s| s.game) else { return };
     if let Err(e) = with_app(|a| {
         a.cfg.set_thumb_pack(game.key(), yes);
-        a.cfg.save()
+        a.cfg.save_keeping_app_owned()
     }) {
         log::warn!("Saving the settings: {e:#}");
     }

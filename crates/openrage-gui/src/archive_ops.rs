@@ -270,6 +270,11 @@ pub(crate) fn run_archive_ops_to(
     select: Option<String>,
     dest: Option<install::Dest>,
 ) {
+    // Every change of an archive comes through here, also from a dialog that was opened before another
+    // task started: two writers on one archive and its journal would damage both.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let Some((game_dir, keys, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.keys.clone(), a.listing.as_ref()?.vpath.clone())))
     else {
@@ -466,6 +471,10 @@ pub(crate) fn refresh_undo(ui: &AppWindow) {
 }
 
 pub(crate) fn start_undo(ui: &AppWindow) {
+    // The shortcut reaches this whatever the window greys out: an undo must not run beside another writer.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let Some((game_dir, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.listing.as_ref().map(|l| l.vpath.clone()).unwrap_or_default())))
     else {

@@ -1,5 +1,7 @@
+use std::path::Path;
 use std::sync::Arc;
 
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use rage_rpf::{ArchiveWriter, Rpf7};
 use slint::Model;
 
@@ -95,18 +97,25 @@ fn action() -> plugins::ActionRef {
     }
 }
 
+fn finish(result: openrage_app::plugins::RunResult, game_dir: Option<&Path>) -> (String, Option<PendingWrites>) {
+    finish_plugin_run(&action(), "Fix", result, game_dir, None)
+}
+
+fn changes(data: &[u8]) -> openrage_app::plugins::RunResult {
+    openrage_app::plugins::RunResult {
+        writes: vec![openrage_plugins::ModWrite { vpath: "loose/a.txt".into(), data: data.to_vec() }],
+        ..Default::default()
+    }
+}
+
 #[test]
 fn a_run_without_results_says_so_with_the_last_log_line() {
+    let (message, pending) = finish(Default::default(), None);
+    assert_eq!(message, "Demo: nothing to save or change");
+    assert!(pending.is_none());
     let mut result = openrage_app::plugins::RunResult::default();
-    assert_eq!(
-        finish_plugin_run(&action(), "Fix", &result, None, &None),
-        ("Demo: nothing to save or change".to_owned(), false)
-    );
     result.log.push(openrage_plugins::LogLine { level: openrage_plugins::Level::Info, message: "no match".into() });
-    assert_eq!(
-        finish_plugin_run(&action(), "Fix", &result, None, &None).0,
-        "Demo: nothing to save or change: no match"
-    );
+    assert_eq!(finish(result, None).0, "Demo: nothing to save or change: no match");
 }
 
 #[test]
@@ -116,35 +125,158 @@ fn failures_are_counted_with_the_first_reason() {
         failures: vec![("a/b.bin".into(), "boom".into()), ("c.bin".into(), "bang".into())],
         ..Default::default()
     };
-    assert_eq!(
-        finish_plugin_run(&action(), "Fix", &result, None, &None),
-        ("2 of 5 files failed (a/b.bin: boom)".to_owned(), false)
-    );
+    assert_eq!(finish(result, None).0, "2 of 5 files failed (a/b.bin: boom)");
 }
 
 #[test]
-fn changes_without_an_open_game_are_not_applied() {
-    let result = openrage_app::plugins::RunResult {
-        writes: vec![openrage_plugins::ModWrite { vpath: "a.txt".into(), data: b"x".to_vec() }],
-        ..Default::default()
-    };
-    assert_eq!(
-        finish_plugin_run(&action(), "Fix", &result, None, &None),
-        ("No game is open to change".to_owned(), false)
-    );
+fn changes_without_an_open_game_are_not_offered() {
+    let (message, pending) = finish(changes(b"x"), None);
+    assert_eq!(message, "No game is open to change");
+    assert!(pending.is_none());
+}
+
+/// A main window with `dir` as the open game and a run on it waiting in the dialog.
+fn offered(dir: &Scratch) -> AppWindow {
+    let ui = main_window();
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let (_, pending) = finish(changes(b"changed"), Some(dir.path()));
+    offer_plugin_writes(&ui, pending.expect("changes to confirm"));
+    ui
 }
 
 #[test]
-fn changes_to_a_loose_file_go_into_the_mods_folder() {
-    let dir = Scratch::new("plugins-ui-writes");
-    let result = openrage_app::plugins::RunResult {
-        writes: vec![openrage_plugins::ModWrite { vpath: "loose/a.txt".into(), data: b"changed".to_vec() }],
-        ..Default::default()
-    };
-    let (message, changed) = finish_plugin_run(&action(), "Fix", &result, Some(dir.path()), &None);
+fn changes_are_listed_and_nothing_is_written_until_apply() {
+    let dir = Scratch::new("plugins-ui-confirm");
+    let ui = offered(&dir);
+    assert!(ui.get_plugin_writes_visible());
+    assert_eq!(ui.get_plugin_writes_title(), "Demo: Fix");
+    let row = ui.get_plugin_writes_files().row_data(0).expect("a row");
+    assert_eq!((row.key.as_str(), row.value.as_str()), ("loose/a.txt", "7B"));
+    assert!(!dir.path().join("mods").exists());
+
+    let pending = take_confirmed_writes(&ui).expect("confirmed");
+    assert!(!ui.get_plugin_writes_visible());
+    let (message, changed) = apply_confirmed(&pending);
     assert!(changed);
-    assert!(message.starts_with("Changed ") && message.ends_with(" (undo in History)"), "{message}");
+    assert_eq!(message, "Changed mods/loose/a.txt (undo in History)");
     assert_eq!(std::fs::read(dir.path().join("mods/loose/a.txt")).expect("written"), b"changed");
+    assert!(take_confirmed_writes(&ui).is_none(), "applied once only");
+}
+
+#[test]
+fn cancel_drops_the_changes() {
+    let dir = Scratch::new("plugins-ui-cancel");
+    let ui = offered(&dir);
+    cancel_plugin_writes(&ui);
+    assert!(!ui.get_plugin_writes_visible());
+    assert_eq!(ui.get_status(), "Nothing was changed.");
+    assert!(take_confirmed_writes(&ui).is_none());
+    assert!(!dir.path().join("mods").exists());
+}
+
+#[test]
+fn a_waiting_run_is_not_replaced_and_blocks_further_runs() {
+    let dir = Scratch::new("plugins-ui-second");
+    let ui = offered(&dir);
+    let (_, second) = finish(changes(b"second"), Some(dir.path()));
+    offer_plugin_writes(&ui, second.expect("changes to confirm"));
+    assert_eq!(ui.get_status(), "Demo: other plugin changes are still waiting; nothing was changed.");
+    run_plugin_action(&ui, action(), "a.bin".into());
+    assert_eq!(ui.get_status(), "Apply or cancel the waiting plugin changes first.");
+    assert_eq!(take_confirmed_writes(&ui).expect("the first").writes[0].data, b"changed");
+}
+
+#[test]
+fn a_busy_window_keeps_the_changes_waiting() {
+    let dir = Scratch::new("plugins-ui-busy");
+    let ui = offered(&dir);
+    with_app(|a| a.busy = true);
+    assert!(take_confirmed_writes(&ui).is_none());
+    assert!(ui.get_plugin_writes_visible());
+    with_app(|a| a.busy = false);
+    assert!(take_confirmed_writes(&ui).is_some());
+}
+
+#[test]
+fn switching_the_game_drops_the_changes() {
+    let dir = Scratch::new("plugins-ui-switch");
+    let ui = offered(&dir);
+    drop_stale_plugin_writes(&ui);
+    assert!(ui.get_plugin_writes_visible(), "the same game is still open");
+    with_app(|a| a.game_dir = Some(dir.path().join("other")));
+    drop_stale_plugin_writes(&ui);
+    assert!(!ui.get_plugin_writes_visible());
+    assert!(take_confirmed_writes(&ui).is_none());
+    assert!(!dir.path().join("mods").exists());
+}
+
+#[test]
+fn a_refused_change_leaves_no_mods_folder_behind() {
+    let dir = Scratch::new("plugins-ui-refused");
+    let ui = main_window();
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let mut result = changes(b"x");
+    result.writes[0].vpath = "hook.asi".into();
+    offer_plugin_writes(&ui, finish(result, Some(dir.path())).1.expect("changes to confirm"));
+    let (message, changed) = apply_confirmed(&take_confirmed_writes(&ui).expect("confirmed"));
+    assert!(message.starts_with("Changing files failed: "), "{message}");
+    assert!(!changed);
+    assert!(!dir.path().join("mods").exists());
+}
+
+#[test]
+fn the_dialogs_buttons_and_the_game_switch_reach_the_waiting_run() {
+    let dir = Scratch::new("plugins-ui-dialog");
+    let ui = main_window();
+    ui.window().set_size(slint::PhysicalSize::new(1200, 800));
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let applied = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = std::rc::Rc::clone(&applied);
+    ui.on_plugin_writes_apply(move || count.set(count.get() + 1));
+    let weak = ui.as_weak();
+    ui.on_plugin_writes_cancel(move || cancel_plugin_writes(&weak.unwrap()));
+    let weak = ui.as_weak();
+    ui.on_plugin_writes_game_changed(move || drop_stale_plugin_writes(&weak.unwrap()));
+    let long = format!("update/update.rpf/{}/a.txt", "a_rather_long_folder_name/".repeat(8));
+    let offer = || {
+        let mut result = changes(b"x");
+        result.writes.push(openrage_plugins::ModWrite { vpath: long.clone(), data: b"y".to_vec() });
+        offer_plugin_writes(&ui, finish(result, Some(dir.path())).1.expect("changes to confirm"));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    };
+    let press = |label: &str| {
+        // The button's own text carries the same label: only the button has the action.
+        let button = ElementHandle::find_by_accessible_label(&ui, label)
+            .find(|e| e.accessible_role() == Some(AccessibleRole::Button));
+        button.unwrap_or_else(|| panic!("no {label} button")).invoke_accessible_default_action();
+    };
+    let row = |text: &str| {
+        let found = ElementHandle::find_by_accessible_label(&ui, text).next();
+        let found = found.unwrap_or_else(|| panic!("no row {text}"));
+        (found.absolute_position(), found.size())
+    };
+
+    offer();
+    let (first, second) = (row("loose/a.txt"), row(&long));
+    assert!(first.1.height >= 10.0, "{first:?}");
+    assert!(second.1.height >= 2.0 * first.1.height, "the long path wraps: {second:?}");
+    assert!(second.0.y >= first.0.y + first.1.height, "rows overlap: {first:?} {second:?}");
+    press("Apply");
+    assert_eq!(applied.get(), 1);
+    press("Cancel");
+    assert!(!ui.get_plugin_writes_visible());
+    assert!(PENDING.with(|p| p.borrow().is_none()));
+
+    offer();
+    // The first value of the property, so that the change handler has something to compare with.
+    ui.set_settings_game_dir("first".into());
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    assert!(ui.get_plugin_writes_visible(), "the same game is still open");
+    with_app(|a| a.game_dir = Some(dir.path().join("other")));
+    ui.set_settings_game_dir("second".into());
+    i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+    assert!(!ui.get_plugin_writes_visible());
+    assert!(PENDING.with(|p| p.borrow().is_none()));
 }
 
 #[test]
