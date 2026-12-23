@@ -148,8 +148,14 @@ pub(crate) fn refresh_taken(ui: &AppWindow, taken: &openrage_app::config::Taken)
     if taken.is_empty() {
         return;
     }
+    refresh_look(ui, taken);
+    refresh_switches(ui, taken);
+    refresh_lists(ui, taken);
+}
+
+/// Appearance and behaviour switches, the same way as at start.
+fn refresh_look(ui: &AppWindow, taken: &openrage_app::config::Taken) {
     let any = |fields: &[&str]| fields.iter().any(|f| taken.has(f));
-    // Appearance and behaviour switches, the same way as at start.
     const APPLIED_AT_START: [&str; 14] = [
         "ui_language",
         "theme",
@@ -178,13 +184,14 @@ pub(crate) fn refresh_taken(ui: &AppWindow, taken: &openrage_app::config::Taken)
     if any(&["group_by", "own_windows"]) {
         refresh_files(ui, None);
     }
+}
+
+/// Switches of the settings pages that are not applied at start, the log level and the name list.
+fn refresh_switches(ui: &AppWindow, taken: &openrage_app::config::Taken) {
     ui.set_nav_collapsed(with_app(|a| a.cfg.nav_collapsed.unwrap_or(false)));
     ui.set_update_check(with_app(|a| a.cfg.update_check.unwrap_or(true)));
     ui.set_update_prereleases(with_app(|a| a.cfg.update_prereleases.unwrap_or(false)));
     ui.set_tours_auto(with_app(|a| !a.cfg.tours_off.unwrap_or(false)));
-    if taken.has("tours_seen") {
-        tour::show_rows(ui);
-    }
     if taken.has("log_level") {
         let level = with_app(|a| logging::level_index(a.cfg.log_level.as_deref()));
         if let Some((level, _)) = logging::LEVELS.get(level) {
@@ -198,6 +205,14 @@ pub(crate) fn refresh_taken(ui: &AppWindow, taken: &openrage_app::config::Taken)
             log::warn!("GTA VI name list: {e:#}");
         }
         names_ui::show(ui, None);
+    }
+}
+
+/// What is listed from the settings: tours, games, favourites, plugins, write targets and hints.
+fn refresh_lists(ui: &AppWindow, taken: &openrage_app::config::Taken) {
+    let any = |fields: &[&str]| fields.iter().any(|f| taken.has(f));
+    if taken.has("tours_seen") {
+        tour::show_rows(ui);
     }
     if any(&["games", "game_dir", "default_game"]) {
         refresh_games(ui);
