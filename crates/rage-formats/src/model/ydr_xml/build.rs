@@ -380,6 +380,11 @@ fn check_skin(g: &Geometry, bones: usize) -> Result<(), ResourceError> {
     if !has('W') || !has('I') {
         return Err(bad("a skinned model has vertices without blend weights (W) or indices (I)"));
     }
+    check_influences(g, bones)
+}
+
+/// Every index that has a weight is one of the `bones`.
+fn check_influences(g: &Geometry, bones: usize) -> Result<(), ResourceError> {
     // The values of the first W and I, then of the second ones, at their places in a vertex.
     let places = |letter| {
         let mut at = 0;
