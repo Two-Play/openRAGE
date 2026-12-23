@@ -5,7 +5,8 @@
 //! at a multiple of 16, a label is in the bucket of its hash modulo the bucket
 //! count, and that count is the first of a fixed list that is larger than the
 //! number of strings. Byte `0x27` of the root is 1. The order in a bucket does
-//! not matter (the game's files have every order).
+//! not matter (the game's files have every order). Every file has room for the
+//! address of each page after its pages info.
 
 use std::collections::HashSet;
 
@@ -22,6 +23,8 @@ const VALUE_SIZE: usize = 32;
 const SLOTS: [u32; 15] = [11, 29, 53, 103, 211, 409, 647, 821, 1031, 1291, 4099, 6521, 10331, 26017, 65537];
 /// Segments larger than this are made of pages of this size (the last may be smaller).
 const PAGE: usize = 0x1_0000;
+/// Bytes of the pages info before the room for the page addresses.
+const PAGES_INFO: usize = 16;
 
 /// The bucket count for `n` strings. The largest known count is kept for
 /// larger tables; their buckets hold more strings then.
@@ -70,10 +73,14 @@ pub fn write(entries: &[Entry]) -> Result<Resource, ResourceError> {
         node[16..].copy_from_slice(&bucket.to_le_bytes());
         *bucket = add(&mut out, &node);
     }
-    let mut pages = [0; 16];
-    let size = out.len().next_multiple_of(16) + pages.len();
-    pages[8] = if size < PAGE || size.is_multiple_of(PAGE) { 1 } else { 2 };
-    let pages = add(&mut out, &pages);
+    // One system page, with room for its address: the game writes it behind the first 16
+    // bytes while loading. Above 64 KB the segment is filled up to a multiple of it, so
+    // that it stays one page.
+    let mut info = [0; PAGES_INFO + 8];
+    info[8] = 1;
+    let pages = add(&mut out, &info);
+    let len = out.len();
+    out.resize(if len > PAGE { len.next_multiple_of(PAGE) } else { len.next_multiple_of(16) }, 0);
 
     let at = (table - Resource::ROOT) as usize;
     for (slot, node) in out[at..].as_chunks_mut::<8>().0.iter_mut().zip(&buckets) {
@@ -106,7 +113,11 @@ mod tests {
             assert_eq!(ldb::parse(&res).unwrap(), entries(n));
             assert_eq!(res.system.len() % 16, 0);
             let pages = (res.system.as_slice().u64_at(8).unwrap() - Resource::ROOT) as usize;
-            assert_eq!(res.system[pages + 8], if n == 5000 { 2 } else { 1 });
+            assert_eq!(
+                res.system[pages..pages + 24],
+                [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            );
+            assert!(res.system.len() <= PAGE || res.system.len().is_multiple_of(PAGE), "{n}");
         }
         let empty = [Entry { hash: 3, text: String::new() }];
         assert_eq!(ldb::parse(&write(&empty).unwrap()).unwrap(), empty);
