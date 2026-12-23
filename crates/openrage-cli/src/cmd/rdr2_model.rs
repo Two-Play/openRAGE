@@ -313,15 +313,23 @@ mod tests {
 
     #[test]
     fn mods_replaces_its_own_file_and_starts_from_the_original() {
+        for ext in ["ydr", "ydd", "yft"] {
+            check_mods(ext);
+        }
+    }
+
+    fn check_mods(ext: &str) {
+        let name = format!("x.{ext}");
         // Under the build folder, like the scratch folders of other tests.
         let game = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target/tmp/openrage-cli-rdr2-model")
-            .join(std::process::id().to_string());
+            .join(format!("{}-{ext}", std::process::id()));
         let _ = fs::remove_dir_all(&game);
         fs::create_dir_all(&game).unwrap();
         fs::write(game.join("RDR2.exe"), b"").unwrap();
-        fs::write(game.join("levels.rpf"), archive("x.ydr", &resource(0))).unwrap();
-        let vpath = "levels.rpf/x.ydr";
+        fs::write(game.join("levels.rpf"), archive(&name, &resource(0))).unwrap();
+        let vpath = format!("levels.rpf/{name}");
+        let vpath = vpath.as_str();
         let o = ReplaceOptions {
             out: None,
             mods: true,
@@ -345,11 +353,11 @@ mod tests {
             assert_eq!(template.system, vec![0; 16]);
         }
         // A file that only exists loose is its own template.
-        let loose = game.join("loose.ydr");
+        let loose = game.join(format!("loose.{ext}"));
         fs::write(&loose, resource(7)).unwrap();
-        let node = template_node(&game, Node::PlainFile(loose), "levels.rpf/none.ydr", &o, None);
+        let node = template_node(&game, Node::PlainFile(loose), &format!("levels.rpf/none.{ext}"), &o, None);
         assert_eq!(read_template(node, "none").unwrap().1.system, vec![7; 16]);
-        assert!(check_destination(&game, "loose.ydr", &o).is_err());
+        assert!(check_destination(&game, &format!("loose.{ext}"), &o).is_err());
         fs::remove_dir_all(&game).unwrap();
     }
 
