@@ -5,6 +5,7 @@
 mod common;
 
 use common::{Sandbox, path_str, write};
+use rage_formats::ytd::Layout;
 
 fn sandbox_with_files() -> Sandbox {
     let s = Sandbox::with_game();
@@ -413,4 +414,25 @@ fn an_edited_text_goes_back_into_its_table() {
     assert!(back.stdout.contains("Good morning") && back.stdout.contains("Goodbye now"), "{}", back.stdout);
     let out = s.run(&["text", "common.rpf/data/hello.txt", "--import", &path_str(&file)]);
     assert!(out.stderr.contains("--import works for text tables"), "{}", out.stderr);
+}
+
+/// Legacy has no sRGB format code, so a new colour texture must not be reported as one there.
+#[test]
+fn textures_set_names_the_format_the_edition_stores_for_a_new_texture() {
+    for (layout, stored) in [(Layout::Legacy, "BC1"), (Layout::Enhanced, "BC1_SRGB")] {
+        let s = Sandbox::with_game();
+        let mut archive = rage_rpf::ArchiveWriter::new();
+        archive.add_resource_file("textures/test.ytd", common::ytd_file_of(layout)).unwrap();
+        write(&s.game.join("common.rpf"), &archive.build().unwrap());
+        let picture = s.path("pic.png");
+        write_picture(&picture, 16, 16);
+        let arg = format!("gamma={}", path_str(&picture));
+        let out = s.run(&["textures", "common.rpf/textures/test.ytd", "--set", &arg]).success();
+        let line = format!("gamma: 16×16 {stored} with ");
+        assert!(out.lines()[0].starts_with(&line), "{}", out.stdout);
+
+        let listed = s.run(&["textures", "mods/common.rpf/textures/test.ytd"]).success();
+        let gamma = listed.lines().into_iter().find(|l| l.starts_with("gamma ")).expect("added").to_owned();
+        assert_eq!(gamma.split_whitespace().nth(2), Some(stored), "{gamma}");
+    }
 }

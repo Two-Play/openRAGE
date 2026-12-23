@@ -250,7 +250,7 @@ pub(crate) fn fold_all(ui: &AppWindow, fold: bool) {
 pub(crate) fn choose(ui: &AppWindow, index: i32) {
     with_app(|a| {
         a.group_by = GroupBy::from_index(index);
-        a.cfg.group_by = Some(a.group_by.setting().to_owned());
+        openrage_app::choose!(a.cfg, group_by = Some(a.group_by.setting().to_owned()));
     });
     save_settings(ui);
     refresh_files(ui, None);

@@ -159,3 +159,14 @@ fn saving_while_a_task_runs_is_refused_and_tells_the_editor() {
     assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
     assert!(!dir.path().join("a.txt").exists() && !dir.path().join("mods").exists());
 }
+
+#[test]
+fn a_text_export_waits_for_a_running_task() {
+    let dir = Scratch::new("docs-export-busy");
+    let ui = main_window();
+    let path = dir.path().join("out.xml");
+    set_busy(&ui, true, "Installing…".into());
+    assert!(write_export(&ui, path.clone(), b"<a/>".to_vec(), "", mods_ui::main_only()).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!path.exists());
+}

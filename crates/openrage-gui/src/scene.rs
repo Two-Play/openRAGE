@@ -1802,7 +1802,8 @@ fn wire_map(win: &SceneWindow, state: &Shared, main: slint::Weak<AppWindow>, nam
             .collect();
         let (lo, hi) = st.bounds;
         let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
-        crate::save_scene_glb(name.clone(), shown, center, main.clone());
+        let notice = crate::mods_ui::also_in(w.clone(), SceneWindow::get_status, SceneWindow::set_status);
+        crate::save_scene_glb(name.clone(), shown, center, main.clone(), notice);
     });
 }
 
@@ -1811,7 +1812,8 @@ fn wire_picture(win: &SceneWindow, main: slint::Weak<AppWindow>) {
     let w = win.as_weak();
     win.on_export_picture(move || {
         if let Some(win) = w.upgrade() {
-            crate::save_png_image(&win.get_frame(), win.get_heading().to_string(), main.clone());
+            let notice = crate::mods_ui::also_in(w.clone(), SceneWindow::get_status, SceneWindow::set_status);
+            crate::save_png_image(&win.get_frame(), win.get_heading().to_string(), main.clone(), notice);
         }
     });
 }

@@ -293,7 +293,7 @@ fn search(win: &TextureWindow, state: &Shared, query: &str) {
 }
 
 /// Exports all textures, or the picked one, into a folder the user chooses.
-fn export(win: &TextureWindow, state: &Shared, all: bool) {
+fn export(main: &slint::Weak<AppWindow>, win: &TextureWindow, state: &Shared, all: bool) {
     let (dict, vpath, picked) = {
         let s = state.borrow();
         let Some(dict) = s.dict.clone() else { return };
@@ -304,25 +304,38 @@ fn export(win: &TextureWindow, state: &Shared, all: bool) {
         return;
     }
     let png = win.get_export_format() == 1;
-    let weak = win.as_weak();
+    let (main, weak) = (main.clone(), win.as_weak());
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
-        let one = picked.map(|i| [i]);
-        let chosen = if all { None } else { one.as_ref().map(|i| i.as_slice()) };
-        let msg = write_textures(&dict, chosen, &out, &container_window::stem(&vpath), png);
-        let _ = weak.upgrade_in_event_loop(move |win| win.set_status(msg.into()));
+        let picked = if all { None } else { picked };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            export_into(&ui, weak, dict, picked, container_window::stem(&vpath), out, png);
+        });
     });
 }
 
-fn wire(ui: &AppWindow, win: &TextureWindow, state: &Shared) {
-    let with = |f: fn(&TextureWindow, &Shared)| {
-        let (weak, state) = (win.as_weak(), Rc::downgrade(state));
+/// Writes all textures, or the picked one, into `out` in the background, unless a writer runs.
+fn export_into(
+    ui: &AppWindow,
+    win: slint::Weak<TextureWindow>,
+    dict: Arc<TextureDictionary>,
+    picked: Option<usize>,
+    stem: String,
+    out: PathBuf,
+    png: bool,
+) -> Option<std::thread::JoinHandle<()>> {
+    mods_ui::start_export(
+        ui,
+        mods_ui::also_in(win.clone(), TextureWindow::get_status, TextureWindow::set_status),
         move || {
-            if let (Some(win), Some(state)) = (weak.upgrade(), state.upgrade()) {
-                f(&win, &state);
-            }
-        }
-    };
+            let one = picked.map(|i| [i]);
+            let msg = write_textures(&dict, one.as_ref().map(|i| i.as_slice()), &out, &stem, png);
+            let _ = win.upgrade_in_event_loop(move |win| win.set_status(msg.into()));
+        },
+    )
+}
+
+fn wire(ui: &AppWindow, win: &TextureWindow, state: &Shared) {
     let (weak, shared) = (win.as_weak(), Rc::downgrade(state));
     win.on_pick(move |row| {
         if let (Some(win), Some(state)) = (weak.upgrade(), shared.upgrade()) {
@@ -335,8 +348,19 @@ fn wire(ui: &AppWindow, win: &TextureWindow, state: &Shared) {
             search(&win, &state, &query);
         }
     });
-    win.on_export_all(with(|win, state| export(win, state, true)));
-    win.on_export_selected(with(|win, state| export(win, state, false)));
+    for all in [true, false] {
+        let (main, weak, shared) = (ui.as_weak(), win.as_weak(), Rc::downgrade(state));
+        let run = move || {
+            if let (Some(win), Some(state)) = (weak.upgrade(), shared.upgrade()) {
+                export(&main, &win, &state, all);
+            }
+        };
+        if all {
+            win.on_export_all(run);
+        } else {
+            win.on_export_selected(run);
+        }
+    }
     let (main, weak, shared) = (ui.as_weak(), win.as_weak(), Rc::downgrade(state));
     win.on_show_in_list(move || {
         let (Some(state), Some(win)) = (shared.upgrade(), weak.upgrade()) else { return };

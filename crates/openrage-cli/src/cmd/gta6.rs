@@ -37,7 +37,7 @@ fn change_list(cfg: &mut Config, opts: &Gta6NamesOpts) -> Result<bool> {
     } else if let Some(list) = opts.list {
         remember_list(cfg, list)?;
     } else if opts.no_list {
-        cfg.gta6_names = None;
+        openrage_app::choose!(cfg, gta6_names = None);
         cfg.save()?;
         outln!("The name list is no longer used.");
     } else {
@@ -82,7 +82,7 @@ fn show_list(cfg: &Config) {
 fn remember_list(cfg: &mut Config, list: &Path) -> Result<()> {
     let list = std::path::absolute(list).unwrap_or_else(|_| list.to_path_buf());
     let added = names::use_list(Some(&list))?;
-    cfg.gta6_names = Some(list.clone());
+    openrage_app::choose!(cfg, gta6_names = Some(list.clone()));
     cfg.save()?;
     outln!("Using {}: {added} names to try.", list.display());
     if std::env::var_os(names::LIST_ENV).is_some() {

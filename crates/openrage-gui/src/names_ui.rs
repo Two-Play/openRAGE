@@ -33,7 +33,7 @@ fn choose(ui: &AppWindow) {
     };
     match names::use_list(Some(&path)) {
         Ok(added) => {
-            with_app(|a| a.cfg.gta6_names = Some(path));
+            with_app(|a| openrage_app::choose!(a.cfg, gta6_names = Some(path)));
             save_settings(ui);
             show(ui, Some(added));
         }
@@ -78,7 +78,7 @@ fn finish_download(ui: &AppWindow, result: anyhow::Result<(usize, std::path::Pat
     ui.set_gta6_names_busy(false);
     match result {
         Ok((added, path)) => {
-            with_app(|a| a.cfg.gta6_names = Some(path));
+            with_app(|a| openrage_app::choose!(a.cfg, gta6_names = Some(path)));
             save_settings(ui);
             show(ui, Some(added));
             ui.set_status(
@@ -97,7 +97,7 @@ fn finish_download(ui: &AppWindow, result: anyhow::Result<(usize, std::path::Pat
 }
 
 fn remove(ui: &AppWindow) {
-    with_app(|a| a.cfg.gta6_names = None);
+    with_app(|a| openrage_app::choose!(a.cfg, gta6_names = None));
     save_settings(ui);
     // The environment variable still applies when it is set.
     let list = with_app(|a| names::list_path(&a.cfg));
@@ -122,7 +122,7 @@ pub(crate) fn offer_list(ui: &AppWindow) {
 
 /// The answer to [`offer_list`]; either way it is not asked again.
 fn answer(ui: &AppWindow, download_now: bool) {
-    with_app(|a| a.cfg.gta6_names_asked = Some(true));
+    with_app(|a| openrage_app::choose!(a.cfg, gta6_names_asked = Some(true)));
     save_settings(ui);
     if download_now {
         download(ui);

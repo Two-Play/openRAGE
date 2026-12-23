@@ -48,6 +48,10 @@ impl ToExport {
 /// Asks for a folder and writes the file there as openFormats text files.
 pub(crate) fn export(ui: &AppWindow, vpath: String) {
     let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
+    // Also before the read: the file may be half rewritten.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let file = match ToExport::read(&vpath) {
         Ok(f) => f,
         Err(e) => return show_error(ui, format!("Cannot read {name}: {e:#}")),
@@ -65,12 +69,22 @@ pub(crate) fn export(ui: &AppWindow, vpath: String) {
         else {
             return;
         };
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            export_into(&ui, file, name, dir);
+        });
+    });
+}
+
+/// Writes the openFormats files into `dir` in the background, unless a writer runs.
+fn export_into(ui: &AppWindow, file: ToExport, name: String, dir: PathBuf) -> Option<std::thread::JoinHandle<()>> {
+    let weak = ui.as_weak();
+    mods_ui::start_export(ui, mods_ui::main_only(), move || {
         let msg = match file.files(&name).and_then(|files| Ok((ofs::write_files(&dir, &files)?, files.len()))) {
             Ok((main, n)) => format!("Exported {n} files; open {} in OpenIV or a text editor", main.display()),
             Err(e) => format!("Cannot export {name} as openFormats: {e:#}"),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+    })
 }
 
 /// Asks for an openFormats file and puts the selected file, rebuilt from it,

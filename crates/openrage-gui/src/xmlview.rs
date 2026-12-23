@@ -200,10 +200,14 @@ pub(crate) fn open_with(ui: &AppWindow, vpath: String, xml: Xml, services: Servi
     fields::wire_actions(&win, &state, &services);
     table::wire(&win, &state, &services, (&refresh, &show_fields));
 
-    let (main, p) = (ui.as_weak(), vpath.clone());
+    let (main, weak, p) = (ui.as_weak(), win.as_weak(), vpath.clone());
     win.on_export_xml(move || {
         if let Some(ui) = main.upgrade() {
-            crate::export_xml(&ui, p.clone());
+            crate::export_xml_from(
+                &ui,
+                p.clone(),
+                crate::mods_ui::also_in(weak.clone(), XmlWindow::get_status, XmlWindow::set_status),
+            );
         }
     });
     // XML stored as text is edited as the file itself; converted XML only where it can be written back.

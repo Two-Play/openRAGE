@@ -570,7 +570,7 @@ fn wire_settings(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_ask_game_changed(move |ask| {
         with_ui(&w, |ui| {
-            with_app(|a| a.cfg.default_game = if ask { None } else { a.game_dir.clone() });
+            with_app(|a| openrage_app::choose!(a.cfg, default_game = if ask { None } else { a.game_dir.clone() }));
             let saved = try_save_settings(ui);
             refresh_games(ui);
             if let Err(e) = saved {
@@ -581,7 +581,7 @@ fn wire_settings(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_accent_chosen(move |mode, color| {
         accent::set(mode, color);
-        with_app(|a| a.cfg.accent = Some(accent::to_setting(mode, color)));
+        with_app(|a| openrage_app::choose!(a.cfg, accent = Some(accent::to_setting(mode, color))));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
@@ -591,7 +591,7 @@ fn wire_settings(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
         accent::set_colour_icons(colourful);
-        with_app(|a| a.cfg.icon_style = Some(accent::icon_style(colourful).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, icon_style = Some(accent::icon_style(colourful).to_owned())));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
@@ -601,7 +601,7 @@ fn wire_settings(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
         accent::set_text_scale(scale);
-        with_app(|a| a.cfg.text_size = Some(accent::text_size_setting()));
+        with_app(|a| openrage_app::choose!(a.cfg, text_size = Some(accent::text_size_setting())));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
@@ -611,7 +611,7 @@ fn wire_settings(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_reduce_motion_changed(move |on| {
         accent::set_reduce_motion(on);
-        with_app(|a| a.cfg.reduce_motion = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, reduce_motion = Some(on)));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
@@ -620,7 +620,7 @@ fn wire_settings(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
-        with_app(|a| a.cfg.file_view = Some(view_name(mode).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, file_view = Some(view_name(mode).to_owned())));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
@@ -628,7 +628,7 @@ fn wire_settings(ui: &AppWindow) {
         let setting = i18n::setting(index);
         if let Some(ui) = w.upgrade() {
             i18n::apply(&ui, setting);
-            with_app(|a| a.cfg.ui_language = setting.map(str::to_owned));
+            with_app(|a| openrage_app::choose!(a.cfg, ui_language = setting.map(str::to_owned)));
             save_settings(&ui);
         }
     });
@@ -636,7 +636,7 @@ fn wire_settings(ui: &AppWindow) {
     ui.on_parse_hex(|s| accent::parse_hex(&s).unwrap_or(slint::Color::from_argb_u8(0, 0, 0, 0)));
     let w = ui.as_weak();
     ui.on_theme_changed(move |mode| {
-        with_app(|a| a.cfg.theme = Some(theme_name(mode).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, theme = Some(theme_name(mode).to_owned())));
         with_ui(&w, save_settings);
         theme_windows(mode);
     });
@@ -793,12 +793,12 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_history_window_changed(move |on| {
-        with_app(|a| a.cfg.history_window = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, history_window = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_own_windows_changed(move |on| {
-        with_app(|a| a.cfg.own_windows = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, own_windows = Some(on)));
         container_window::set_enabled(on);
         with_ui(&w, |ui| {
             save_settings(ui);
@@ -808,17 +808,17 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_preview_visible_changed(move |on| {
-        with_app(|a| a.cfg.preview_pane = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, preview_pane = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_x11_for_drops_changed(move |on| {
-        with_app(|a| a.cfg.x11_for_drops = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, x11_for_drops = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_drop_hint_dismiss(move || {
-        with_app(|a| a.cfg.drop_hint_off = Some(true));
+        with_app(|a| openrage_app::choose!(a.cfg, drop_hint_off = Some(true)));
         with_ui(&w, |ui| {
             ui.set_drop_hint(false);
             save_settings(ui);
@@ -826,7 +826,7 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_keep_originals_changed(move |on| {
-        with_app(|a| a.cfg.keep_originals = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, keep_originals = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
@@ -846,7 +846,7 @@ fn wire_log_level(ui: &AppWindow) {
     ui.on_log_level_changed(move |i| {
         let Some((level, _)) = usize::try_from(i).ok().and_then(|i| crate::logging::LEVELS.get(i)) else { return };
         crate::logging::set_level(*level);
-        with_app(|a| a.cfg.log_level = Some(crate::logging::level_name(*level)));
+        with_app(|a| openrage_app::choose!(a.cfg, log_level = Some(crate::logging::level_name(*level))));
         with_ui(&w, save_settings);
     });
 }

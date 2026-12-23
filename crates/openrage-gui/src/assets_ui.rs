@@ -110,7 +110,7 @@ fn current() -> Category {
 pub(crate) fn wire_assets(ui: &AppWindow) {
     ui.set_nav_collapsed(with_app(|a| a.cfg.nav_collapsed.unwrap_or(false)));
     ui.on_nav_collapse_toggled(|folded| {
-        with_app(|a| a.cfg.nav_collapsed = Some(folded));
+        with_app(|a| openrage_app::choose!(a.cfg, nav_collapsed = Some(folded)));
         save_settings_quietly();
     });
     let w = ui.as_weak();

@@ -53,6 +53,15 @@ impl Layout {
             Self::Gta4 => 0x50,
         }
     }
+
+    /// The format a texture of `format` has once a dictionary of this layout stores it: the Direct3D 9 codes of
+    /// GTA IV and GTA V Legacy have no sRGB flag, so reports must not name one there.
+    pub fn stored_format(self, format: Format) -> Format {
+        match self {
+            Self::Legacy | Self::Gta4 => format.without_srgb(),
+            Self::Enhanced | Self::Rdr2 => format,
+        }
+    }
 }
 
 /// Where a texture came from inside the resource; needed to write the dictionary back.

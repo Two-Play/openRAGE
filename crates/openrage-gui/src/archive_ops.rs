@@ -17,9 +17,26 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            export_textures_into(&ui, dict, selected, dict_name, out, png);
+        });
+    });
+}
+
+/// Writes the textures into `out` in the background, unless a writer runs.
+fn export_textures_into(
+    ui: &AppWindow,
+    dict: Arc<rage_formats::ytd::TextureDictionary>,
+    selected: Vec<usize>,
+    dict_name: String,
+    out: PathBuf,
+    png: bool,
+) -> Option<std::thread::JoinHandle<()>> {
+    let weak = ui.as_weak();
+    mods_ui::start_export(ui, mods_ui::main_only(), move || {
         let msg = write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png);
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+    })
 }
 
 /// The title of the folder dialog for exporting textures.

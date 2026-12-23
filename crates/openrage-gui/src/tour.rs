@@ -48,8 +48,9 @@ fn mark_seen(cfg: &mut Config, id: &str) {
 
 /// Forgets the tours seen and lets them start on their own again.
 fn reset(cfg: &mut Config) {
-    cfg.tours_seen.clear();
-    cfg.tours_off = None;
+    // All of them: also one seen elsewhere meanwhile.
+    openrage_app::choose!(cfg, tours_seen = Vec::new());
+    openrage_app::choose!(cfg, tours_off = None);
 }
 
 /// Forgets that the tour `id` was seen, so it starts by itself the next time its view opens.
@@ -98,7 +99,7 @@ pub(super) fn done(ui: &AppWindow, id: &str) {
 
 /// "Show no more tours" (in any window); the settings show it too.
 pub(super) fn all_off(ui: &AppWindow) {
-    with_app(|a| a.cfg.tours_off = Some(true));
+    with_app(|a| openrage_app::choose!(a.cfg, tours_off = Some(true)));
     ui.set_tours_auto(false);
     save_settings(ui);
 }
@@ -122,7 +123,7 @@ pub(crate) fn wire(ui: &AppWindow) {
     ui.on_tour_all_off(move || with_ui(&w, all_off));
     let w = ui.as_weak();
     ui.on_tours_auto_changed(move |on| {
-        with_app(|a| a.cfg.tours_off = (!on).then_some(true));
+        with_app(|a| openrage_app::choose!(a.cfg, tours_off = (!on).then_some(true)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();

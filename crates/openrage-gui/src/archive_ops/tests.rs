@@ -419,3 +419,27 @@ fn a_texture_change_is_written_in_the_background() {
     let journal = openrage_app::journal::Journal::new(&game.join("mods"));
     wait_until("the journal", || journal.entries().is_ok_and(|e| !e.is_empty()));
 }
+
+#[test]
+fn a_texture_export_waits_for_a_running_task() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/textures/test.ytd");
+    let dict = with_app(|a| match &a.listing.as_ref().unwrap().location {
+        Location::Textures { dict, .. } => Arc::clone(dict),
+        _ => panic!("not a texture dictionary"),
+    });
+    let out = Scratch::new("export-textures-busy");
+    set_busy(&ui, true, "Installing…".into());
+    let export = |ui: &AppWindow| {
+        export_textures_into(ui, Arc::clone(&dict), Vec::new(), "test".into(), out.path().to_path_buf(), false)
+    };
+    assert!(export(&ui).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+    set_busy(&ui, false, String::new());
+    export(&ui).expect("started").join().expect("exported");
+    assert!(out.path().join("test/alpha.dds").is_file());
+}

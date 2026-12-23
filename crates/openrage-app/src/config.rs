@@ -103,9 +103,29 @@ pub struct Config {
     pub base: Base,
 }
 
-/// See [`Config::base`]. Empty for a copy that never saw the file: the defaults are its base then.
+/// See [`Config::base`].
 #[derive(Default, Clone)]
-pub struct Base(Option<Box<Config>>);
+pub struct Base {
+    /// The settings as last read or written. `None` for a copy that never saw the file: the defaults are its
+    /// base then.
+    seen: Option<Box<Config>>,
+    /// The fields the user chose since (see [`choose!`](crate::choose)).
+    chosen: Vec<&'static str>,
+}
+
+/// Sets a field of a [`Config`] as the user's choice: `choose!(cfg, theme = Some(value))`. The next save writes
+/// it even when this copy had that value already, since another process may have changed the file since. Of a
+/// list, the whole list of this copy then wins, so use it only where that is meant.
+#[macro_export]
+macro_rules! choose {
+    ($cfg:expr, $field:ident = $value:expr) => {{
+        // Taken first: it may read from the settings it goes into.
+        let value = $value;
+        // The assignment makes a wrong field name a compile error.
+        $cfg.$field = value;
+        $cfg.mark_chosen(stringify!($field));
+    }};
+}
 
 /// The settings a save took from the file into the copy that saved (see [`Config::save_merged`]), by field
 /// name, so that whoever shows them can show them anew.
@@ -128,6 +148,9 @@ fn dir() -> Option<PathBuf> {
 
 /// How long a save waits for another one to finish.
 const LOCK_WAIT: Duration = Duration::from_secs(2);
+
+/// How often a save merges again because the file changed under it, before it writes anyway.
+const SAVE_ATTEMPTS: u32 = 4;
 
 /// Keeps other saves out until the returned file is dropped, so that nothing is written between reading the
 /// settings and replacing them. `None` when the lock cannot be taken in `wait` (a stuck process, a file system
@@ -214,22 +237,13 @@ impl Config {
 
     /// The settings in the folder `dir`; `None` when there is no file, an error when it cannot be read.
     fn read(dir: &Path) -> Result<Option<Self>> {
-        // `cli.conf` is the pre-GUI name of this file.
-        for name in ["settings.conf", "cli.conf"] {
-            let path = dir.join(name);
-            match fs::read_to_string(&path) {
-                Ok(text) => return Ok(Some(Self::parse(&text))),
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-            }
-        }
-        Ok(None)
+        Ok(read_text(dir)?.map(|text| Self::parse(&text)))
     }
 
     fn remember_base(&mut self) {
         // Emptied first, so that the snapshots do not nest.
         self.base = Base::default();
-        self.base = Base(Some(Box::new(self.clone())));
+        self.base.seen = Some(Box::new(self.clone()));
     }
 
     /// Settings from the text of `settings.conf`.
@@ -256,57 +270,91 @@ impl Config {
     }
 
     /// Saves what this copy changed, on top of the file as it is now: another process (the command line, a
-    /// second window) may have written it since this copy was loaded. A setting this copy changed wins;
-    /// every other one is taken from the file, into this copy too. Lists are merged item by item. A file that
-    /// cannot be read is left alone. A lock keeps other saves out meanwhile. Returns what was taken over.
+    /// second window) may have written it since this copy was loaded. A setting this copy changed or the user
+    /// chose (see [`choose!`](crate::choose)) wins; every other one is taken from the file, into this copy too.
+    /// Lists are merged item by item. A file that cannot be read is left alone. A lock keeps other saves out
+    /// meanwhile. Returns what was taken over.
     pub fn save_merged(&mut self) -> Result<Taken> {
         self.save_merged_to(&dir().context("no per-user config directory available")?)
     }
 
     fn save_merged_to(&mut self, dir: &Path) -> Result<Taken> {
+        self.save_merged_checking(dir, &mut || {})
+    }
+
+    /// Writers that do not take the lock (an older OpenRAGE, a text editor) may write while we merge, so the
+    /// file is read again right before the rename and merged anew if it changed. What such a writer can still
+    /// lose: a write between that last look and the rename, or one after [`SAVE_ATTEMPTS`] changes in a row.
+    /// `before_check` runs ahead of each look; tests write there.
+    fn save_merged_checking(&mut self, dir: &Path, before_check: &mut dyn FnMut()) -> Result<Taken> {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
         let _lock = lock(dir, LOCK_WAIT);
-        // Merged into a second copy: if writing fails, this one must not count the file's values as
-        // its own changes at the next try.
+        let mut seen = read_text(dir)?;
+        let mut attempt = 1;
+        loop {
+            let (mut merged, taken) = self.merged_with(seen.as_deref());
+            // Written and synced first: that is the slow part, and it must not widen the window after the look.
+            let staged = Staged::write(dir, &merged.to_text())?;
+            before_check();
+            let now = read_text(dir)?;
+            if now == seen || attempt == SAVE_ATTEMPTS {
+                staged.commit()?;
+                merged.remember_base();
+                *self = merged;
+                return Ok(taken);
+            }
+            seen = now;
+            attempt += 1;
+        }
+    }
+
+    /// A copy of this one with the file's text merged in. A copy, so that a failed write does not leave the
+    /// file's values here, where the next try would count them as changes of our own.
+    fn merged_with(&self, on_disk: Option<&str>) -> (Self, Taken) {
         let mut merged = self.clone();
         // With no file there is nothing to merge: everything here is written.
-        let taken = match Self::read(dir)? {
-            Some(on_disk) => merged.merge(on_disk),
-            None => Taken::default(),
-        };
-        merged.save_to(dir)?;
-        merged.remember_base();
-        *self = merged;
-        Ok(taken)
+        let taken = on_disk.map(|text| merged.merge(Self::parse(text))).unwrap_or_default();
+        (merged, taken)
     }
 
-    /// Sets the open game as the user's choice. It is saved even when this copy had it already: another
-    /// process may have opened a different game since.
+    /// Remembers that the user chose `field`; use [`choose!`](crate::choose).
+    #[doc(hidden)]
+    pub fn mark_chosen(&mut self, field: &'static str) {
+        if !self.base.chosen.contains(&field) {
+            self.base.chosen.push(field);
+        }
+    }
+
+    /// Sets the open game as the user's choice.
     pub fn choose_game(&mut self, dir: PathBuf) {
         self.remember_game(&dir);
-        if let Some(base) = &mut self.base.0 {
-            // Forgotten from the base, so that it counts as changed.
-            base.game_dir = None;
+        // The list is merged item by item: forgotten from the base, the game counts as added here.
+        if let Some(base) = &mut self.base.seen {
             base.games.retain(|g| *g != dir);
         }
-        self.game_dir = Some(dir);
+        crate::choose!(self, game_dir = Some(dir));
     }
 
-    /// Takes from `on_disk` every setting that this copy has not changed since its base; of a list, every
-    /// item it has not changed. Returns the settings whose value here changed.
+    /// Takes from `on_disk` every setting that this copy has not changed since its base and the user has not
+    /// chosen; of a list, every item it has not changed. Returns the settings whose value here changed.
     fn merge(&mut self, on_disk: Self) -> Taken {
-        let base = self.base.0.take().map_or_else(Self::default, |base| *base);
+        let chosen = std::mem::take(&mut self.base.chosen);
+        let base = self.base.seen.take().map_or_else(Self::default, |base| *base);
         let mut taken = Taken::default();
         // No `..` in the pattern: a new field does not compile until it is listed here.
         macro_rules! merge {
             (values: $($value:ident),*; lists: $($list:ident by $key:expr),* $(,)?) => {{
                 let Self { $($value,)* $($list,)* base: _ } = on_disk;
-                $(if self.$value == base.$value && self.$value != $value {
+                $(if !chosen.contains(&stringify!($value)) && self.$value == base.$value && self.$value != $value {
                     self.$value = $value;
                     taken.0.push(stringify!($value));
                 })*
                 $(
-                    let list = merge_list(&base.$list, &self.$list, $list, $key);
+                    let list = if chosen.contains(&stringify!($list)) {
+                        self.$list.clone()
+                    } else {
+                        merge_list(&base.$list, &self.$list, $list, $key)
+                    };
                     if self.$list != list {
                         self.$list = list;
                         taken.0.push(stringify!($list));
@@ -364,22 +412,11 @@ impl Config {
         taken
     }
 
-    /// Writes a temporary file and renames it over `settings.conf`, so that a failure or a reader in
-    /// between never sees half a file.
+    /// Replaces `settings.conf` with these settings, without a lock or a merge.
+    #[cfg(test)]
     fn save_to(&self, dir: &Path) -> Result<()> {
         fs::create_dir_all(dir)?;
-        let path = dir.join("settings.conf");
-        // A linked settings file stays a link: the file behind it is the one replaced.
-        let path = fs::canonicalize(&path).unwrap_or(path);
-        // The process id keeps the CLI and the GUI from writing into each other's temporary file.
-        let mut tmp = path.clone().into_os_string();
-        tmp.push(format!(".{}.part", std::process::id()));
-        let tmp = PathBuf::from(tmp);
-        let written = write_then_move(&tmp, &path, &self.to_text());
-        if written.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        written.with_context(|| format!("writing {}", path.display()))
+        Staged::write(dir, &self.to_text())?.commit()
     }
 
     /// The text of `settings.conf`: one `key=value` line per setting, in a fixed order.
@@ -437,12 +474,60 @@ impl Config {
     }
 }
 
-fn write_then_move(tmp: &Path, path: &Path, text: &str) -> std::io::Result<()> {
-    let mut file = fs::File::create(tmp)?;
+/// The text of the settings file in `dir`; `None` when there is none.
+fn read_text(dir: &Path) -> Result<Option<String>> {
+    // `cli.conf` is the pre-GUI name of this file.
+    for name in ["settings.conf", "cli.conf"] {
+        let path = dir.join(name);
+        match fs::read_to_string(&path) {
+            Ok(text) => return Ok(Some(text)),
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+    Ok(None)
+}
+
+/// A temporary file beside `settings.conf`, renamed over it by [`Staged::commit`], so that a failure or a
+/// reader in between never sees half a file. Removed when it is dropped without that.
+struct Staged {
+    tmp: PathBuf,
+    path: PathBuf,
+    moved: bool,
+}
+
+impl Staged {
+    fn write(dir: &Path, text: &str) -> Result<Self> {
+        let path = dir.join("settings.conf");
+        // A linked settings file stays a link: the file behind it is the one replaced.
+        let path = fs::canonicalize(&path).unwrap_or(path);
+        // The process id keeps the CLI and the GUI from writing into each other's temporary file.
+        let mut tmp = path.clone().into_os_string();
+        tmp.push(format!(".{}.part", std::process::id()));
+        let staged = Self { tmp: PathBuf::from(tmp), path, moved: false };
+        write_synced(&staged.tmp, text).with_context(|| format!("writing {}", staged.path.display()))?;
+        Ok(staged)
+    }
+
+    fn commit(mut self) -> Result<()> {
+        fs::rename(&self.tmp, &self.path).with_context(|| format!("writing {}", self.path.display()))?;
+        self.moved = true;
+        Ok(())
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        if !self.moved {
+            let _ = fs::remove_file(&self.tmp);
+        }
+    }
+}
+
+fn write_synced(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut file = fs::File::create(path)?;
     file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(tmp, path)
+    file.sync_all()
 }
 
 /// How the value of a key in `settings.conf` (trimmed) is taken into the settings.
@@ -983,6 +1068,90 @@ mod tests {
         change_elsewhere(&dir, |c| c.choose_game(PathBuf::from("/g/b")));
         held.save_merged_to(&dir).unwrap();
         assert_eq!(held.game_dir.as_deref(), Some(Path::new("/g/b")));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_write_between_the_read_and_the_rename_is_merged() {
+        let dir = settings_folder("slipped-in");
+        Config::parse("theme=dark\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        held.text_size = Some(125);
+        let mut looks = 0;
+        // A writer that ignores the lock, once.
+        let taken = held.save_merged_checking(&dir, &mut || {
+            looks += 1;
+            if looks == 1 {
+                fs::write(dir.join("settings.conf"), "theme=light\n").unwrap();
+            }
+        });
+        assert_eq!(taken.unwrap().0, ["theme"]);
+        assert_eq!(looks, 2);
+        assert_eq!(text_in(&dir), "theme=light\ntext_size=125\n");
+        assert_eq!(held.theme.as_deref(), Some("light"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_that_keeps_changing_does_not_hold_a_save_for_ever() {
+        let dir = settings_folder("keeps-changing");
+        let mut held = Config::load_from(&dir);
+        held.text_size = Some(125);
+        let mut looks = 0;
+        held.save_merged_checking(&dir, &mut || {
+            looks += 1;
+            fs::write(dir.join("settings.conf"), format!("viewer_shading={looks}\n")).unwrap();
+        })
+        .unwrap();
+        assert_eq!(looks, SAVE_ATTEMPTS);
+        // The last change came after the last merge, so only the one before it is in.
+        assert_eq!(text_in(&dir), format!("viewer_shading={}\ntext_size=125\n", SAVE_ATTEMPTS - 1));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2, "the settings and the lock, no temporary file");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_chosen_field_wins_though_this_copy_had_the_value() {
+        let dir = settings_folder("chosen-field");
+        Config::parse("theme=dark\ntext_size=100\ntours_off=true\ntour_seen=a\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        change_elsewhere(&dir, |c| {
+            c.theme = Some("light".to_owned());
+            c.text_size = Some(130);
+            c.ui_language = Some("de".to_owned());
+            c.tours_seen.push("b".to_owned());
+        });
+        choose!(held, theme = Some("dark".to_owned()));
+        // Choosing "unset" counts too.
+        choose!(held, ui_language = None);
+        // A chosen list wins as a whole.
+        choose!(held, tours_seen = Vec::new());
+        // Assigned but not chosen: the file's value stays.
+        held.text_size = Some(100);
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=dark\ntext_size=130\ntours_off=true\n");
+
+        // The choice is spent with that save.
+        change_elsewhere(&dir, |c| c.theme = Some("system".to_owned()));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(held.theme.as_deref(), Some("system"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_choice_outlasts_a_failed_save() {
+        let dir = settings_folder("chosen-failed");
+        Config::parse("theme=dark\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        change_elsewhere(&dir, |c| c.theme = Some("light".to_owned()));
+        choose!(held, theme = Some("dark".to_owned()));
+        let part = dir.canonicalize().unwrap().join(format!("settings.conf.{}.part", std::process::id()));
+        fs::create_dir(&part).unwrap();
+        assert!(held.save_merged_to(&dir).is_err());
+
+        fs::remove_dir(&part).unwrap();
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=dark\n");
         fs::remove_dir_all(&dir).unwrap();
     }
 

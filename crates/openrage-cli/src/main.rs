@@ -100,6 +100,8 @@ fn run() -> Result<()> {
             cfg.save()?;
             return Ok(());
         }
+        // A remembered blob used again is no choice of one.
+        let magic_given = *download_magic || magic.is_some();
         let magic = if *download_magic {
             outln!("{}", openrage_app::setup::CODEWALKER_MAGIC_NOTICE);
             let path = openrage_app::setup::download_codewalker_magic()?;
@@ -110,7 +112,9 @@ fn run() -> Result<()> {
         };
         cmd_keys(&game_dir, exe.as_deref(), magic.as_deref())?;
         cfg.choose_game(game_dir);
-        cfg.magic_path = magic;
+        if magic_given {
+            openrage_app::choose!(cfg, magic_path = magic);
+        }
         cfg.save()?;
         return Ok(());
     }

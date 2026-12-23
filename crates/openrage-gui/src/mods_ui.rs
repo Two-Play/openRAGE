@@ -98,6 +98,43 @@ pub(crate) fn refuse_while_writing(ui: &AppWindow) -> bool {
 
 pub(crate) const WAIT_FOR_TASK: &str = "Wait until the running task has finished, then try again.";
 
+/// What another window does when its export is refused (`true`) or starts; the main window says it anyway.
+pub(crate) type Notice = Box<dyn FnOnce(bool) + Send>;
+
+/// For an export asked for in the main window.
+pub(crate) fn main_only() -> Notice {
+    Box::new(|_| {})
+}
+
+/// Shows [`WAIT_FOR_TASK`] in a status line of another window too, if it is still open. An export that starts
+/// takes it away again, as these windows report success in the main window.
+pub(crate) fn also_in<W: ComponentHandle + 'static>(
+    win: slint::Weak<W>,
+    shown: fn(&W) -> SharedString,
+    show: fn(&W, SharedString),
+) -> Notice {
+    Box::new(move |refused| {
+        let Some(win) = win.upgrade() else { return };
+        if refused {
+            show(&win, WAIT_FOR_TASK.into());
+        } else if shown(&win) == WAIT_FOR_TASK {
+            show(&win, SharedString::new());
+        }
+    })
+}
+
+/// Runs an export in the background, unless a writer runs: it may be rewriting the files the export reads.
+/// Exports ask here after their file dialog, as a writer can start while that is open.
+pub(crate) fn start_export(
+    ui: &AppWindow,
+    notice: Notice,
+    job: impl FnOnce() + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
+    let refused = refuse_while_writing(ui);
+    notice(refused);
+    (!refused).then(|| std::thread::spawn(job))
+}
+
 /// Reads a package, previews it and shows it in the install window.
 pub(crate) fn open_package(ui: &AppWindow, file: PathBuf) {
     // The window keeps the package it is installing; another one must not take its place.

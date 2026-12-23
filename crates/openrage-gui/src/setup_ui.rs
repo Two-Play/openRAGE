@@ -123,7 +123,7 @@ pub(crate) fn open_game(ui: &AppWindow, index: usize, remember: bool) {
         a.game_dir = Some(dir.clone());
         a.cfg.choose_game(dir.clone());
         if remember {
-            a.cfg.default_game = Some(dir.clone());
+            openrage_app::choose!(a.cfg, default_game = Some(dir.clone()));
         }
     });
     let saved = try_save_settings(ui);

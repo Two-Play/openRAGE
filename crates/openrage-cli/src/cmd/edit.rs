@@ -186,8 +186,8 @@ pub(crate) fn cmd_edit_textures(
     let mut list = Vec::new();
     for s in edits.sets {
         let (name, file) = s.split_once('=').context("--set expects name=file")?;
-        let old = existing.as_ref().and_then(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)));
-        let texture = openrage_app::textures::texture_from_file(name, Path::new(file), &import, old)?;
+        let texture =
+            openrage_app::textures::texture_for_dictionary(existing.as_ref(), name, Path::new(file), &import)?;
         if !file.to_ascii_lowercase().ends_with(".dds") {
             outln!(
                 "{name}: {}×{} {} with {} mip levels ({})",

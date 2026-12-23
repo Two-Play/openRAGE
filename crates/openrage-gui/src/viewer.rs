@@ -216,7 +216,13 @@ pub fn open_posed(
     }
     win.set_show_grid(crate::with_app(|a| a.cfg.viewer_grid.unwrap_or(true)));
     win.set_show_info(crate::with_app(|a| a.cfg.viewer_details.unwrap_or(false)));
-    win.on_info_toggled(remember_details);
+    // Also reports changes the user did not make (the first value, the end of the tour): those equal the last.
+    let details = std::cell::Cell::new(win.get_show_info());
+    win.on_info_toggled(move |on| {
+        if details.replace(on) != on {
+            remember_details(on);
+        }
+    });
     let (shading, background) = crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background));
     win.set_shading(shading.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
     win.set_background_index(background.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
@@ -454,8 +460,9 @@ fn wire_options(win: &ViewerWindow, state: &SharedState) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_options_changed(move || render(&w, &s));
     let (w, s) = (win.as_weak(), Rc::clone(state));
+    let look = std::cell::Cell::new((win.get_shading(), win.get_background_index()));
     win.on_look_changed(move |shading, background| {
-        remember_look(shading, background);
+        remember_look(look.replace((shading, background)), (shading, background));
         render(&w, &s);
     });
     let (w, s) = (win.as_weak(), Rc::clone(state));
@@ -618,12 +625,17 @@ fn wire_reset_view(win: &ViewerWindow, state: &SharedState) {
     });
 }
 
+/// A refused export of a viewer window says so in its texture line too.
+fn refusal(win: &slint::Weak<ViewerWindow>) -> crate::mods_ui::Notice {
+    crate::mods_ui::also_in(win.clone(), ViewerWindow::get_texture_status, ViewerWindow::set_texture_status)
+}
+
 fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let s = Rc::clone(state);
-    let main = ui.as_weak();
+    let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_export_gltf(move || {
         if let Content::Model(m) = &s.borrow().content {
-            crate::save_glb(Arc::clone(m), main.clone());
+            crate::save_glb(Arc::clone(m), main.clone(), refusal(&w));
         }
     });
     let (s, w) = (Rc::clone(state), win.as_weak());
@@ -641,7 +653,7 @@ fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_save_png(move || {
         if let (Content::Image(img, _), Some(win)) = (&s.borrow().content, w.upgrade()) {
-            crate::save_png_image(img, win.get_heading().to_string(), main.clone());
+            crate::save_png_image(img, win.get_heading().to_string(), main.clone(), refusal(&w));
         }
     });
 }
@@ -652,7 +664,7 @@ fn wire_export_dds(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_save_dds(move || {
         if let (Content::Image(_, Some(texture)), Some(win)) = (&s.borrow().content, w.upgrade()) {
-            crate::save_dds_texture(texture.clone(), win.get_heading().to_string(), main.clone());
+            crate::save_dds_texture(texture.clone(), win.get_heading().to_string(), main.clone(), refusal(&w));
         }
     });
 }
@@ -669,13 +681,17 @@ fn export_model(win: &ViewerWindow, st: &mut State, main: slint::Weak<AppWindow>
     };
     let collision = if win.get_export_collision() {
         if st.collision.is_none() {
+            // Reading it now would read what a writer may be rewriting.
+            if main.upgrade().is_some_and(|ui| crate::mods_ui::refuse_while_writing(&ui)) {
+                return refusal(&win.as_weak())(true);
+            }
             load_collision(win, st);
         }
         st.collision.clone().flatten()
     } else {
         None
     };
-    crate::save_glb_with(m, options, collision, main);
+    crate::save_glb_with(m, options, collision, main, refusal(&win.as_weak()));
 }
 
 /// The picture sizes the export dialog offers after the view's own (index 0).
@@ -701,7 +717,10 @@ fn export_picture(win: &ViewerWindow, st: &State, main: slint::Weak<AppWindow>) 
     let skin = st.skin(m);
     let shot = options::Shot { skin: skin.as_deref(), grid: win.get_export_grid(), size };
     match options::render_image(m, flags, None, |lo, hi| st.camera(lo, hi), shot) {
-        Some((img, _)) => crate::save_png_image(&straight(&img), win.get_heading().to_string(), main),
+        Some((img, _)) => {
+            let name = win.get_heading().to_string();
+            crate::save_png_image(&straight(&img), name, main, refusal(&win.as_weak()));
+        }
         None => win.set_texture_status("No graphics card to render the picture.".into()),
     }
 }
@@ -1116,26 +1135,29 @@ fn update_anim_ui(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
 
 /// Switches between orbiting and flying, starting where the camera is.
 /// Keeps whether the grid and the axes are shown, for the next viewer and the next start.
-/// Keeps the viewer's shading and background for the next model.
-fn remember_look(shading: i32, background: i32) {
+/// Keeps the viewer's shading and background for the next model. Only what was changed here: the window may
+/// still show an older value of the other. Choosing the same entry again cannot tell which one, so both count.
+fn remember_look(before: (i32, i32), now: (i32, i32)) {
+    let same = before == now;
     crate::with_app(|a| {
-        a.cfg.viewer_shading = u32::try_from(shading).ok();
-        a.cfg.viewer_background = u32::try_from(background).ok();
+        if same || before.0 != now.0 {
+            openrage_app::choose!(a.cfg, viewer_shading = u32::try_from(now.0).ok());
+        }
+        if same || before.1 != now.1 {
+            openrage_app::choose!(a.cfg, viewer_background = u32::try_from(now.1).ok());
+        }
     });
     crate::save_settings_quietly();
 }
 
-/// Keeps whether the details panel is shown, for the next viewer (only when it changed).
+/// Keeps whether the details panel is shown, for the next viewer.
 fn remember_details(on: bool) {
-    if crate::with_app(|a| a.cfg.viewer_details.unwrap_or(false) == on) {
-        return;
-    }
-    crate::with_app(|a| a.cfg.viewer_details = Some(on));
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_details = Some(on)));
     crate::save_settings_quietly();
 }
 
 fn remember_grid(on: bool) {
-    crate::with_app(|a| a.cfg.viewer_grid = Some(on));
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_grid = Some(on)));
     crate::save_settings_quietly();
 }
 
