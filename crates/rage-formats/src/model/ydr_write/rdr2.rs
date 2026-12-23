@@ -801,22 +801,28 @@ pub fn replace_lods_rdr2_at(template: &Resource, place: Place, lods: &[&[NewMesh
     check_levels(lods, &usable)?;
     let levels = Levels::read(template, drawable)?;
     let mut out = Appender { system: template.system.clone() };
-    let mut lists = Vec::new();
-    for meshes in lods {
-        let written = write_geometries(&mut out, template, &geometries, meshes)?;
-        let first = source_for(&geometries, meshes[0].shader)?;
-        lists.push(write_model(&mut out, template, first.model, meshes, &written)?);
-    }
-    let root = out
-        .system
-        .get_mut((drawable - SYS) as usize..)
-        .filter(|d| d.len() >= 0x90)
-        .ok_or_else(|| bad("the drawable does not fit the system memory"))?;
+    let lists = lods
+        .iter()
+        .map(|meshes| {
+            let written = write_geometries(&mut out, template, &geometries, meshes)?;
+            let first = source_for(&geometries, meshes[0].shader)?;
+            write_model(&mut out, template, first.model, meshes, &written)
+        })
+        .collect::<Result<Vec<_>, ResourceError>>()?;
+    let root = drawable_bytes(&mut out.system, drawable)?;
     set_root(root, &lists, lods[0], &levels);
     let mut system = out.system;
     system.resize(one_page(system.len()), 0);
     set_page_count(&mut system);
     Ok(Resource { version: template.version, system, graphics: template.graphics.clone() })
+}
+
+/// The drawable at `address`, to be written over.
+fn drawable_bytes(system: &mut [u8], address: u64) -> Result<&mut [u8], ResourceError> {
+    system
+        .get_mut((address - SYS) as usize..)
+        .filter(|d| d.len() >= 0x90)
+        .ok_or_else(|| bad("the drawable does not fit the system memory"))
 }
 
 #[cfg(test)]
