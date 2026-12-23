@@ -169,10 +169,27 @@ fn list_line(e: &rage_rpf::rpf8::Entry, indent: &str, name: &str) -> String {
     let enc = if e.is_encrypted() { " encrypted" } else { "" };
     format!("{indent}{name:<60} {:>10}{comp}{enc}", e.size())
 }
-fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+/// Writes a clip dictionary's animations anew from their own frames.
+fn scan_anim_rewrite(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    let written = rpf
+        .read_resource(e)
+        .map_err(|err| err.to_string())
+        .and_then(|res| rage_formats::ycd_write::check_rewrite(&res).map_err(|err| err.to_string()));
+    match written {
+        Ok(n) => {
+            t.textures += 1;
+            t.triangles += n;
+        }
+        Err(err) => t.fail(at, err),
+    }
+}
+fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, rebuild: bool) {
     // Extension id 67 is `.#cd` (`.ycd` on PC).
     if !(e.ext_id == 67 && e.is_resource) {
         return;
+    }
+    if rebuild {
+        return scan_anim_rewrite(rpf, e, at, t);
     }
     match rpf
         .read_resource(e)
@@ -234,6 +251,35 @@ pub(crate) fn cmd_xml_write(
     let data = write_file(&templates, &text, deflate)?;
     fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
     outln!("Wrote {} ({})", out.display(), human(data.len() as u64));
+    Ok(())
+}
+
+/// `openrage ycd-write`: the template clip dictionary with the XML's animations, as a file of its own.
+pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &Path, deflate: bool) -> Result<()> {
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let mut edit = rage_formats::ycd_write::parse_xml(&text)?;
+    let stem = out.file_stem().map(|s| s.to_string_lossy().into_owned()).context("--out needs a file name")?;
+    if let Some(name) = edit.name.as_deref().filter(|n| !n.eq_ignore_ascii_case(&stem)) {
+        outln!("note: the XML names the dictionary {name}; the file's name, {stem}, is used");
+    }
+    edit.name = Some(stem.clone());
+    let loose = Path::new(template);
+    let original = if loose.is_file() {
+        let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
+        rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{template} is not a resource file"))?
+    } else {
+        let node = rage_mods::resolve(game_dir, template, None)?.0;
+        super::rdr2_model::read_template(node, template)?.1
+    };
+    let written = rage_formats::ycd_write::write_rdr2(&original, &edit)?;
+    let data = rage_rpf::rpf8::stream_file(&written, deflate)?;
+    let back = rage_rpf::rpf8::parse_stream_file(&data).context("the written file does not read back")?;
+    let dict = rage_formats::clip::parse_ycd(&back).context("the written file does not read back")?;
+    fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Wrote {} ({}), dictionary {stem}", out.display(), human(data.len() as u64));
+    for clip in &dict.clips {
+        outln!("clip {}: {:.3} s", clip.name, clip.duration());
+    }
     Ok(())
 }
 
@@ -438,7 +484,7 @@ fn scan_meta_file(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At,
 /// Parses a non-archive entry the way the selected check says; without one it is only read.
 fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool, at: &At, t: &mut Tally) {
     if checks.anims {
-        scan_anims(rpf, e, at, t);
+        scan_anims(rpf, e, at, t, checks.rebuild);
     } else if checks.collisions {
         scan_collisions(rpf, e, at, t, (list, checks.rebuild));
     } else if checks.audio {
@@ -619,7 +665,12 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     } else if checks.collisions {
         outln!("\n{textures} collision files read ({triangles} triangles, {parts} bounds, {cloths} primitives)");
     }
-    if checks.anims {
+    if checks.anims && checks.rebuild {
+        outln!(
+            "\n{textures} clip dictionaries checked: {triangles} animations written anew from their own frames and \
+             read back the same"
+        );
+    } else if checks.anims {
         outln!("\n{textures} clips, {triangles} animations read (every frame evaluated)");
     }
 }

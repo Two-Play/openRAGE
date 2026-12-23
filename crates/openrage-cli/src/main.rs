@@ -376,6 +376,10 @@ fn run() -> Result<()> {
             Game::Rdr2 => cmd_xml_write(&game_dir, &xml, &out, &template, !stored),
             Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("xml-write is for Red Dead Redemption 2 only so far"),
         },
+        Command::YcdWrite { xml, template, out, stored } => match single_game(&game_dir, chosen)? {
+            Game::Rdr2 => cmd_ycd_write(&game_dir, &xml, &template, &out, !stored),
+            Game::Gta4 | Game::Gta5(_) | Game::Gta6 => bail!("ycd-write is for Red Dead Redemption 2 only so far"),
+        },
         Command::Xml { path, out, tree, .. } => cmd_xml(&game_dir, &path, out.as_deref(), tree, keys),
         Command::Audio { path, replace_channel, save, .. } if !replace_channel.is_empty() => {
             match single_game(&game_dir, chosen)? {

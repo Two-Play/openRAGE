@@ -39,6 +39,8 @@ use crate::ybn::kind;
 pub(super) mod geometry;
 mod rdr2;
 
+pub(crate) use rdr2::{Appender, finish_pages};
+
 pub use rdr2::{bvh_bounds_rdr2, can_donate_rdr2, replace_collision_rdr2};
 
 use geometry::{Built, Node, build_geometry, sub};

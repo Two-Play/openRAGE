@@ -26,7 +26,7 @@ files. That is not repeated in the table.
 | Models `.yft`, `.ydd`, ped outfits | yes: GUI, CLI; export glTF | no | no | no | – |
 | Textures inside models | shown on the model | no | no | no | – |
 | Collisions `.ybn` | no | no | no | no | [#292](https://github.com/Two-Play/openRAGE/pull/292) (draft): reading |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | no | no | no | – |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) | – |
 | Facial expressions `.yed` | used for peds | no | no | no | – |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no | – |
 | Particles `.ypt` | no (refused: resource version 81) | no | no | no | – |

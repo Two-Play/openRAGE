@@ -22,7 +22,7 @@ mod packed;
 mod rdr2_animation;
 
 use packed::packed_float;
-use rdr2_animation::read_animation_rdr2;
+pub(crate) use rdr2_animation::read_animation_rdr2;
 
 pub(crate) fn bad(msg: impl Into<String>) -> ResourceError {
     ResourceError::Format(msg.into())

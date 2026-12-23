@@ -108,20 +108,20 @@ fn copy_structure(src: &Resource, at: u64) -> Result<Structure, ResourceError> {
 }
 
 /// Appends blocks to the system segment of a resource.
-struct Appender {
-    system: Vec<u8>,
+pub(crate) struct Appender {
+    pub(crate) system: Vec<u8>,
 }
 
 impl Appender {
     /// Appends `data` (16-byte aligned); gives its address.
-    fn add(&mut self, data: &[u8]) -> u64 {
+    pub(crate) fn add(&mut self, data: &[u8]) -> u64 {
         self.system.resize(self.system.len().next_multiple_of(16), 0);
         let at = SYS + self.system.len() as u64;
         self.system.extend_from_slice(data);
         at
     }
 
-    fn put_u64(&mut self, at: u64, v: u64) {
+    pub(crate) fn put_u64(&mut self, at: u64, v: u64) {
         let at = (at - SYS) as usize;
         self.system[at..at + 8].copy_from_slice(&v.to_le_bytes());
     }
@@ -323,7 +323,7 @@ fn structure_source<'a>(
 }
 
 /// Ends the system segment as one page: see the module.
-fn finish_pages(system: &mut Vec<u8>) -> Result<(), ResourceError> {
+pub(crate) fn finish_pages(system: &mut Vec<u8>) -> Result<(), ResourceError> {
     let unit = if system.len() < PAGE { 16 } else { PAGE };
     system.resize(system.len().next_multiple_of(unit), 0);
     let mut pointer = [0; 8];
@@ -331,7 +331,7 @@ fn finish_pages(system: &mut Vec<u8>) -> Result<(), ResourceError> {
     let info = u64::from_le_bytes(pointer);
     if info != 0 {
         let count = in_system(info).then(|| system.get_mut((info - SYS) as usize + 8)).flatten();
-        *count.ok_or_else(|| bad("the collision file's pages info is outside it"))? = 1;
+        *count.ok_or_else(|| bad("the file's pages info is outside it"))? = 1;
     }
     Ok(())
 }
