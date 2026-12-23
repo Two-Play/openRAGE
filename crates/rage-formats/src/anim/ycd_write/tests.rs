@@ -1,3 +1,4 @@
+use super::block::{MOVER_POSITION, QUANTIZE_FLOAT, STATIC_FLOAT};
 use super::*;
 use crate::clip::parse_ycd;
 
