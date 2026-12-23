@@ -45,7 +45,7 @@ All on a RedM test server, with the files streamed from a resource:
 | Models `.ydr` | new meshes, three detail levels, skinned models at rest and a model grown past 64 KB load and are shown |
 | Collisions `.ybn` | a slab of up to 3,200 triangles is hit where it should be by rays; walking and driving on it were not tried |
 | Metadata | an interior and a manifest from new XML, and a `.ymap` with 2,000 objects, load and are there |
-| Animations `.ycd` | new dictionaries written from a walk clip load and play on peds; mover motion was not tried |
+| Animations `.ycd` | new dictionaries load and play on peds, mover motion included; a single-animation clip was only loaded and timed on a ped |
 | Textures `.ytd` | shown, but written by an earlier version of the writer; not repeated since |
 
 Not tried: `lml/replace` and single player, text tables, metadata edited in place,
