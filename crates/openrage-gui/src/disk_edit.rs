@@ -58,11 +58,12 @@ pub(crate) fn active() -> bool {
 }
 
 fn needs_edit_mode(ui: &AppWindow) -> bool {
-    if !ui.get_edit_mode() || ui.get_busy() {
+    if !ui.get_edit_mode() {
         ui.set_status("Unlock editing first.".into());
         return true;
     }
-    false
+    // A name or file dialog may be answered after another task started.
+    mods_ui::refuse_while_writing(ui)
 }
 
 /// New folder…: asks for the name.

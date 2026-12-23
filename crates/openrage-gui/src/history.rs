@@ -28,6 +28,12 @@ pub fn open(ui: &AppWindow) {
                 }
             });
             let main = ui.as_weak();
+            win.on_discard_entry(move || {
+                if let Some(ui) = main.upgrade() {
+                    ui.invoke_discard_entry();
+                }
+            });
+            let main = ui.as_weak();
             win.on_uninstall(move |group| {
                 if let Some(ui) = main.upgrade() {
                     ui.set_history_group(group);
@@ -65,9 +71,33 @@ pub fn open(ui: &AppWindow) {
     let _ = win.show();
 }
 
+/// Removes the newest entry without undoing it, which the journal only allows if undo never could.
+pub(crate) fn discard_entry(ui: &AppWindow) {
+    if crate::mods_ui::refuse_while_writing(ui) {
+        return;
+    }
+    let Some(game_dir) = crate::with_app(|a| a.game_dir.clone()) else { return };
+    let status = match openrage_app::install::discard_newest(&game_dir) {
+        Ok(Some(e)) => format!("Discarded: {}. Nothing in the game was changed.", e.description),
+        Ok(None) => "Nothing to discard.".into(),
+        Err(e) => format!("Could not discard the entry: {e:#}"),
+    };
+    // The history may be shown in the file list instead of its own window.
+    if crate::with_app(|a| a.listing.as_ref().is_some_and(|l| matches!(l.location, crate::Location::History))) {
+        crate::show_history(ui, false);
+    }
+    ui.set_status(status.into());
+    crate::refresh_undo(ui);
+}
+
 /// Reloads the entries and the main window's state (after every change).
 pub fn refresh(ui: &AppWindow) {
+    let entries = crate::journal_entries();
+    // Only the newest entry can be discarded, and only if it cannot be undone.
+    let can_discard = entries.first().is_some_and(openrage_app::journal::Entry::discardable);
+    ui.set_can_discard_entry(can_discard);
     let Some(win) = WINDOW.with(|w| w.borrow().as_ref().map(ComponentHandle::clone_strong)) else { return };
+    win.set_can_discard_entry(can_discard);
     win.set_edit_mode(ui.get_edit_mode());
     win.set_busy(ui.get_busy());
     win.set_status(ui.get_status());
@@ -75,7 +105,7 @@ pub fn refresh(ui: &AppWindow) {
     win.set_write_in_game(crate::writes_in_game());
     win.set_originals(crate::kept_originals().len() as i32);
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let rows: Vec<HistoryRow> = crate::journal_entries()
+    let rows: Vec<HistoryRow> = entries
         .into_iter()
         .map(|e| {
             use openrage_app::journal::Kind;

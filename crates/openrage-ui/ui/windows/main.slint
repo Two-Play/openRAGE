@@ -1046,6 +1046,11 @@ export component AppWindow inherits Window {
     // Journal / history view
     in property <bool> history-mode;
     in property <string> history-group;
+    // The newest entry cannot be undone and may be removed from the history.
+    in property <bool> can-discard-entry;
+    in-out property <bool> discard-asked;
+    callback discard-entry();
+    changed can-discard-entry => { root.discard-asked = false; }
     // Text prompt (rename, new folder)
     in-out property <bool> prompt-visible;
     in property <string> prompt-title;
@@ -2948,6 +2953,13 @@ export component AppWindow inherits Window {
                             enabled: root.can-undo && root.can-edit;
                             clicked => { root.undo(); }
                         }
+                        if root.can-discard-entry: Button {
+                            text: @tr("Discard entry");
+                            icon: @image-url("../icons/remove.svg");
+                            colorize-icon: true;
+                            enabled: root.can-edit;
+                            clicked => { root.discard-asked = true; }
+                        }
                         AccentButton {
                             text: root.history-group == "" ? @tr("Uninstall package") : @tr("Uninstall “{}”", root.history-group);
                             icon: @image-url("../icons/remove.svg");
@@ -4198,6 +4210,36 @@ export component AppWindow inherits Window {
                 clicked => {
                     root.uninstall-asked = false;
                     root.uninstall-group();
+                }
+            }
+        }
+    }
+
+    if root.discard-asked: Dialog {
+        title: @tr("Discard this history entry?");
+        panel-width: 480px;
+        fit-content: true;
+        close => { root.discard-asked = false; }
+        Text {
+            text: @tr("The newest change cannot be undone. Its entry is removed from the history and nothing in the game is changed.");
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.discard-asked = false; }
+            }
+            AccentButton {
+                text: @tr("Discard entry");
+                clicked => {
+                    root.discard-asked = false;
+                    root.discard-entry();
                 }
             }
         }

@@ -76,6 +76,40 @@ fn fix_proton(game: &Path, on: bool) -> Result<String, String> {
     }
 }
 
+/// Whether a change must wait for another writer; says so in this window and the main one.
+fn refused(win: &AsiWindow, main: &slint::Weak<AppWindow>) -> bool {
+    let refused = main.upgrade().is_some_and(|ui| mods_ui::refuse_while_writing(&ui));
+    if refused {
+        win.set_status(mods_ui::WAIT_FOR_TASK.into());
+        // A switch that was clicked shows what is on disk again.
+        fill(win);
+    }
+    refused
+}
+
+/// Puts the picked ASI mod into the game folder.
+fn install_file(win: &AsiWindow, main: &slint::Weak<AppWindow>, file: &Path) {
+    let Some(game) = gta5_dir() else { return };
+    // Another task may have started while the file dialog was open.
+    if refused(win, main) {
+        return;
+    }
+    win.set_status(
+        match asi::install(&game, file) {
+            Ok(path) => {
+                // The main window's undo button and History know it now.
+                if let Some(ui) = main.upgrade() {
+                    refresh_undo(&ui);
+                }
+                format!("Installed {} (undo removes it)", path.display())
+            }
+            Err(e) => format!("Cannot install the ASI mod: {e:#}"),
+        }
+        .into(),
+    );
+    fill(win);
+}
+
 /// Shows the ASI window (creating it on first use).
 pub(crate) fn open_asi_window(ui: &AppWindow) {
     let win = match window() {
@@ -150,10 +184,14 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
             win.set_status(SharedString::new());
         }
     });
-    let w = win.as_weak();
+    let (w, main) = (win.as_weak(), ui.as_weak());
     win.on_toggled(move |name, on| {
         let Some(win) = w.upgrade() else { return };
         let Some(game) = gta5_dir() else { return };
+        // This window stays usable while the main one writes.
+        if refused(&win, &main) {
+            return;
+        }
         win.set_status(
             match asi::set_enabled(&game, &name, on) {
                 Ok(()) => format!("{name} {}", if on { "enabled" } else { "disabled (put aside, not deleted)" }),
@@ -172,29 +210,16 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
             else {
                 return;
             };
-            let _ = w.upgrade_in_event_loop(move |win| {
-                let Some(game) = gta5_dir() else { return };
-                win.set_status(
-                    match asi::install(&game, &file) {
-                        Ok(path) => {
-                            // The main window's undo button and History know it now.
-                            if let Some(ui) = main.upgrade() {
-                                refresh_undo(&ui);
-                            }
-                            format!("Installed {} (undo removes it)", path.display())
-                        }
-                        Err(e) => format!("Cannot install the ASI mod: {e:#}"),
-                    }
-                    .into(),
-                );
-                fill(&win);
-            });
+            let _ = w.upgrade_in_event_loop(move |win| install_file(&win, &main, &file));
         });
     });
     let (w, main) = (win.as_weak(), ui.as_weak());
     win.on_proton(move |on| {
         let Some(win) = w.upgrade() else { return };
         let Some(game) = gta5_dir() else { return };
+        if refused(&win, &main) {
+            return;
+        }
         win.set_status(fix_proton(&game, on).unwrap_or_else(|e| e).into());
         fill(&win);
         // The hint above the main window's file list follows.
@@ -212,6 +237,10 @@ pub(crate) fn wire_asi(ui: &AppWindow) {
     ui.on_asi_hint_fix(move || {
         with_ui(&w, |ui| {
             let Some(game) = gta5_dir() else { return };
+            // The hint stays clickable while another task runs.
+            if mods_ui::refuse_while_writing(ui) {
+                return;
+            }
             match fix_proton(&game, true) {
                 Ok(done) => ui.set_status(done.into()),
                 Err(e) => show_error(ui, e),

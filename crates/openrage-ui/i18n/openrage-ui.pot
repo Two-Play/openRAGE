@@ -1318,6 +1318,18 @@ msgstr ""
 msgid "Undo newest"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard entry"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard this history entry?"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "The newest change cannot be undone. Its entry is removed from the history and nothing in the game is changed."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/history.slint:201
 #: crates/openrage-ui/ui/windows/history.slint:201
 msgid "Uninstall “{}”?"

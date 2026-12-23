@@ -544,22 +544,14 @@ pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
         ui.set_status("Select a texture first.".into());
         return;
     }
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let weak = ui.as_weak();
     let options = texture_edit::import_options(ui);
     std::thread::spawn(move || {
-        let Some(edit) = texture_edit::pick_edit(action, &open, &options, &weak) else {
-            return;
-        };
-        let (game_dir, keys, ytd, _) = open;
-        let owner = browser::texture_owner(&ytd).to_owned();
-        let copies = copy_notice::first_copies(&game_dir, [owner.as_str()], install::Dest::chosen(&game_dir));
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            set_busy(&ui, true, format!("Writing the changed dictionary into the {} folder…", write_folder()));
-            copy_notice::show(&ui, copies);
-        });
-        let started = Instant::now();
-        let result = openrage_app::textures::edit_textures(&game_dir, keys, browser::texture_owner(&ytd), &[edit]);
-        let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::show_written(&ui, &result, started, &ytd));
+        let Some(picked) = texture_edit::pick(action, &open) else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::write(&ui, open, picked, options));
     });
 }
 

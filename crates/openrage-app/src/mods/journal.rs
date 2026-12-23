@@ -8,6 +8,9 @@
 //! The journal's files are read back as instructions for what to write and
 //! delete, so packages and plugins must not be able to write into its folder,
 //! and an entry that points outside the game is never undone.
+//!
+//! An entry that cannot be read is listed as damaged instead of being left out:
+//! undoing the changes before it would be out of order and corrupt archives.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -33,6 +36,9 @@ pub enum Kind {
     /// A loose file was written (in the game folder if `in_game`, else in mods);
     /// undo restores the previous content or deletes the file if it did not exist.
     FileWritten { in_game: bool, existed: bool },
+    /// The entry's file cannot be read back, so what it changed is unknown. `locked`
+    /// if reading it was denied: it may be fine once that is fixed, so it is kept.
+    Damaged { reason: String, locked: bool },
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +54,37 @@ pub struct Entry {
     pub group: Option<String>,
     /// Part of a step: [`Journal::undo_last`] undoes the whole group at once.
     pub step: bool,
+}
+
+impl Entry {
+    /// Whether [`Journal::discard_newest`] may remove this entry: undo can never take it back,
+    /// being damaged or naming a path outside the game.
+    pub fn discardable(&self) -> bool {
+        match self.kind {
+            Kind::Damaged { locked, .. } => !locked,
+            _ => vfs::safe_relative_path(&self.archive).is_none(),
+        }
+    }
+
+    /// Why undo refuses this entry whatever the game's files look like, if it does.
+    fn refusal(&self) -> Option<String> {
+        const DISCARD: &str = "discard it in History or with `openrage undo --discard-damaged`";
+        match &self.kind {
+            Kind::Damaged { reason, locked } => {
+                let way_out = if *locked { "make its file readable and try again" } else { DISCARD };
+                Some(format!(
+                    "change {} is damaged and cannot be undone ({reason}), nor can the changes before it: {way_out}",
+                    self.id
+                ))
+            }
+            // The path comes from a file on disk: it must not lead outside the folder it is joined to.
+            _ if vfs::safe_relative_path(&self.archive).is_none() => Some(format!(
+                "change {} names \"{}\", which is not a path inside the game: not undone; {DISCARD}",
+                self.id, self.archive
+            )),
+            _ => None,
+        }
+    }
 }
 
 pub struct Journal {
@@ -130,6 +167,7 @@ impl Journal {
             Kind::FileWritten { in_game, existed } => {
                 text.push_str(&format!("kind=file\nin_game={in_game}\nexisted={existed}\n"))
             }
+            Kind::Damaged { .. } => unreachable!("only read back, never recorded"),
         }
         let mut id = self.next_id()?;
         for _ in 0..ID_ATTEMPTS {
@@ -285,36 +323,25 @@ impl Journal {
         Ok(())
     }
 
-    /// All entries, newest first.
+    /// All entries, newest first. One that cannot be read is listed as [`Kind::Damaged`].
     pub fn entries(&self) -> Result<Vec<Entry>> {
         let Ok(rd) = fs::read_dir(&self.dir) else { return Ok(Vec::new()) };
         let mut out = Vec::new();
         for f in rd.flatten() {
             let name = f.file_name().to_string_lossy().into_owned();
             let Some(id) = name.strip_suffix(".txt").and_then(|n| n.parse::<u64>().ok()) else { continue };
-            let text = fs::read_to_string(f.path())?;
-            let get =
-                |k: &str| text.lines().find_map(|l| l.strip_prefix(&format!("{k}="))).unwrap_or_default().to_owned();
-            let kind = match get("kind").as_str() {
-                "created" => Kind::Created,
-                "edited" => Kind::Edited {
-                    old_len: get("old_len").parse().unwrap_or(0),
-                    new_len: get("new_len").parse().unwrap_or(0),
-                    in_game: get("in_game") == "true",
-                },
-                "file" => Kind::FileWritten { in_game: get("in_game") == "true", existed: get("existed") == "true" },
-                _ => continue,
+            // Only the name entries are written under: `7.txt` must not stand in for `000007.txt`.
+            if name != format!("{id:06}.txt") {
+                continue;
+            }
+            let read = fs::read_to_string(f.path());
+            let parsed = match &read {
+                Ok(text) => parse_entry(id, text).map_err(|reason| (reason, false)),
+                // Undone or discarded since the folder was listed.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+                Err(e) => Err((e.to_string(), e.kind() == io::ErrorKind::PermissionDenied)),
             };
-            let group = Some(get("group")).filter(|g| !g.is_empty());
-            out.push(Entry {
-                id,
-                time: get("time").parse().unwrap_or(0),
-                kind,
-                archive: get("archive"),
-                description: get("description"),
-                group,
-                step: get("step") == "true",
-            });
+            out.push(parsed.unwrap_or_else(|(reason, locked)| damaged_entry(id, &f.path(), reason, locked)));
         }
         out.sort_by_key(|e| std::cmp::Reverse(e.id));
         Ok(out)
@@ -326,15 +353,15 @@ impl Journal {
     }
 
     fn undo(&self, entry: &Entry) -> Result<()> {
-        // The path comes from a file on disk: it must not lead outside the folder it is joined to.
-        vfs::safe_relative_path(&entry.archive).with_context(|| {
-            format!("change {} names \"{}\", which is not a path inside the game: not undone", entry.id, entry.archive)
-        })?;
+        if let Some(why) = entry.refusal() {
+            bail!(why);
+        }
         let bin = self.dir.join(format!("{:06}.bin", entry.id));
         match entry.kind {
             Kind::Created => self.undo_created(entry)?,
             Kind::Edited { old_len, new_len, in_game } => self.undo_edit(entry, &bin, (old_len, new_len), in_game)?,
             Kind::FileWritten { in_game, existed } => self.undo_file_write(entry, &bin, in_game, existed)?,
+            Kind::Damaged { .. } => unreachable!("refused above"),
         }
         self.drop_entry(entry.id)
     }
@@ -380,13 +407,37 @@ impl Journal {
         Ok(Some(newest))
     }
 
+    /// Removes the newest entry without undoing it, so that the changes before it can be undone
+    /// again. Refused unless the entry is [`Entry::discardable`]: any other would leave a changed
+    /// file with no record of it. Returns the entry removed.
+    pub fn discard_newest(&self) -> Result<Option<Entry>> {
+        let Some(newest) = self.entries()?.into_iter().next() else { return Ok(None) };
+        if !newest.discardable() {
+            match newest.refusal() {
+                Some(why) => bail!(why),
+                None => bail!("change {} (\"{}\") can be undone, so it is kept", newest.id, newest.description),
+            }
+        }
+        self.drop_entry(newest.id)?;
+        Ok(Some(newest))
+    }
+
     /// Undoes all changes of a group (newest first). Refuses if a later change
-    /// outside the group touched the same file.
+    /// outside the group touched the same file, or may have.
     pub fn undo_group(&self, group: &str) -> Result<Vec<Entry>> {
         let entries = self.entries()?;
         let members: Vec<&Entry> = entries.iter().filter(|e| e.group.as_deref() == Some(group)).collect();
         if members.is_empty() {
             bail!("nothing recorded for \"{group}\"");
+        }
+        // A damaged entry names no file, so a newer one may have changed any of the group's.
+        let oldest = members.iter().map(|m| m.id).min().unwrap_or(0);
+        let damaged = |e: &&Entry| e.id > oldest && matches!(e.kind, Kind::Damaged { .. });
+        // Checked before the first undo: a package must not stay half installed.
+        if let Some(why) =
+            entries.iter().find(damaged).into_iter().chain(members.iter().copied()).find_map(Entry::refusal)
+        {
+            bail!(why);
         }
         for m in &members {
             if let Some(later) = entries.iter().find(|e| {
@@ -415,6 +466,53 @@ impl Journal {
             }
         }
         Ok(out)
+    }
+}
+
+/// Reads the text file of entry `id`, or says what is wrong with it. Nothing undo relies on
+/// is guessed: a missing `existed` would, for one, delete the file.
+fn parse_entry(id: u64, text: &str) -> Result<Entry, String> {
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k).and_then(|v| v.strip_prefix('=')));
+    let need = |k: &str| get(k).filter(|v| !v.is_empty()).ok_or_else(|| format!("{k} is missing"));
+    let number = |k: &str| need(k)?.parse::<u64>().map_err(|_| format!("{k} is not a number"));
+    let flag = |k: &str| match need(k)? {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(format!("{k} is neither true nor false")),
+    };
+    // Only written when true for an edited archive.
+    let in_game = || get("in_game").map_or(Ok(false), |_| flag("in_game"));
+    let kind = match need("kind")? {
+        "created" => Kind::Created,
+        "edited" => Kind::Edited { old_len: number("old_len")?, new_len: number("new_len")?, in_game: in_game()? },
+        "file" => Kind::FileWritten { in_game: in_game()?, existed: flag("existed")? },
+        _ => return Err("unknown kind of change".into()),
+    };
+    Ok(Entry {
+        id,
+        time: get("time").and_then(|t| t.parse().ok()).unwrap_or(0),
+        kind,
+        archive: need("archive")?.to_owned(),
+        description: get("description").unwrap_or_default().to_owned(),
+        group: get("group").filter(|g| !g.is_empty()).map(str::to_owned),
+        step: get("step") == Some("true"),
+    })
+}
+
+/// The stand-in for an entry whose text file `path` cannot be read back.
+fn damaged_entry(id: u64, path: &Path, reason: String, locked: bool) -> Entry {
+    // The file's own time, so the history can still say how old it is.
+    let modified = fs::metadata(path).and_then(|m| m.modified()).ok();
+    let time = modified.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
+    Entry {
+        id,
+        time,
+        description: format!("Damaged entry {id:06} (cannot be undone): {reason}"),
+        kind: Kind::Damaged { reason, locked },
+        // Where the broken file is, for whoever wants to look.
+        archive: format!("{OPENRAGE_FOLDER}/journal/{id:06}.txt"),
+        group: None,
+        step: false,
     }
 }
 

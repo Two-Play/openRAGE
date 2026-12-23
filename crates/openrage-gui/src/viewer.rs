@@ -1121,7 +1121,7 @@ fn remember_look(shading: i32, background: i32) {
     if let Err(e) = crate::with_app(|a| {
         a.cfg.viewer_shading = u32::try_from(shading).ok();
         a.cfg.viewer_background = u32::try_from(background).ok();
-        a.cfg.save_keeping_app_owned()
+        a.cfg.save_merged()
     }) {
         log::warn!("Could not save the settings: {e}");
     }
@@ -1134,7 +1134,7 @@ fn remember_details(on: bool) {
     }
     if let Err(e) = crate::with_app(|a| {
         a.cfg.viewer_details = Some(on);
-        a.cfg.save_keeping_app_owned()
+        a.cfg.save_merged()
     }) {
         log::warn!("Could not save the settings: {e}");
     }
@@ -1143,7 +1143,7 @@ fn remember_details(on: bool) {
 fn remember_grid(on: bool) {
     if let Err(e) = crate::with_app(|a| {
         a.cfg.viewer_grid = Some(on);
-        a.cfg.save_keeping_app_owned()
+        a.cfg.save_merged()
     }) {
         log::warn!("Could not save the settings: {e}");
     }

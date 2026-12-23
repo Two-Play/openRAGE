@@ -107,8 +107,12 @@ pub(crate) fn duplicate_tree_node(ui: &AppWindow, vpath: &str) {
 
 fn run_duplicate(ui: &AppWindow, vpath: &str, on_disk: bool, select: Option<String>) {
     let Some(game_dir) = game_dir() else { return };
-    if !ui.get_edit_mode() || with_app(|a| a.busy) {
+    if !ui.get_edit_mode() {
         return ui.set_status("Duplicating needs edit mode: unlock editing first.".into());
+    }
+    // The context menu reaches this while another task writes.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
     }
     let Some(plan) = plan(&game_dir, vpath, on_disk) else {
         return ui.set_status(format!("{vpath} has no counterpart in the {} folder.", overlay_name()).into());

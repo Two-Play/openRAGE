@@ -151,3 +151,15 @@ fn duplicating_an_entry_copies_its_archive_and_so_does_the_tree() {
     duplicate_tree_node(&ui, &vpath);
     wait_until("the archive copy from the tree", || copy.is_file());
 }
+
+#[test]
+fn duplicating_waits_for_a_running_task() {
+    let s = game_folder();
+    let ui = started(&s, "");
+    ui.set_edit_mode(true);
+    set_busy(&ui, true, "Installing…".into());
+    let (row, _) = row_of(&ui, "readme.txt");
+    duplicate_row(&ui, row);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!game_path(&s).join("mods/readme.txt").exists());
+}

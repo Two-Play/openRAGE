@@ -411,7 +411,7 @@ fn run() -> Result<()> {
                 Arc::new(openrage_app::plugins::GameDir::new(&game_dir, keys.clone()));
             cmd_plugin(&mut cfg, Some((&game_dir, keys, game)), &cmd)
         }
-        Command::Undo => cmd_undo(&game_dir),
+        Command::Undo { discard_damaged } => cmd_undo(&game_dir, discard_damaged),
         Command::WriteTarget { target } => cmd_write_target(&game_dir, target.as_deref()),
         Command::Originals { restore, restore_all, yes } => {
             cmd_originals(&game_dir, restore.as_deref(), restore_all, yes)

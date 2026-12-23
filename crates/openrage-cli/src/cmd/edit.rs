@@ -703,7 +703,16 @@ pub(crate) fn cmd_originals(game_dir: &Path, restore: Option<&str>, restore_all:
     Ok(())
 }
 
-pub(crate) fn cmd_undo(game_dir: &Path) -> Result<()> {
+pub(crate) fn cmd_undo(game_dir: &Path, discard_damaged: bool) -> Result<()> {
+    if discard_damaged {
+        match install::discard_newest(game_dir)? {
+            Some(e) => {
+                outln!("Discarded without undoing: {} ({}). Nothing in the game was changed.", e.description, e.archive)
+            }
+            None => outln!("Nothing to discard."),
+        }
+        return Ok(());
+    }
     match install::undo_last(game_dir)? {
         Some(e) => outln!("Undone: {} ({})", e.description, e.archive),
         None => outln!("Nothing to undo."),

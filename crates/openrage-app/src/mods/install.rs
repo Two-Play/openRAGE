@@ -720,3 +720,10 @@ pub fn undo_last(game_dir: &Path) -> Result<Option<crate::journal::Entry>> {
     let Some(mods) = rage_mods::mods_dir(game_dir) else { return Ok(None) };
     Journal::new(&mods).undo_last()
 }
+
+/// Removes the newest change from the journal without undoing it, if it cannot be undone
+/// (see [`Journal::discard_newest`](crate::journal::Journal::discard_newest)).
+pub fn discard_newest(game_dir: &Path) -> Result<Option<crate::journal::Entry>> {
+    let Some(mods) = rage_mods::mods_dir(game_dir) else { return Ok(None) };
+    Journal::new(&mods).discard_newest()
+}

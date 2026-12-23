@@ -342,3 +342,57 @@ fn deleting_marked_entries_is_one_journal_step_that_undo_takes_back() {
     assert_eq!(shown(&game, "common.rpf"), ["data", "inner.rpf", "sounds.awc", "textures"]);
     assert_eq!(shown(&game, "common.rpf/data"), ["config.xml", "hello.txt"]);
 }
+
+#[test]
+fn archive_changes_and_undo_wait_for_a_running_task() {
+    let s = game_folder();
+    let game = game_path(&s);
+    s.write("game/mods/common.rpf", &sample_archive());
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/data");
+    let before = std::fs::read(game.join("mods/common.rpf")).unwrap();
+    set_busy(&ui, true, "Installing…".into());
+    let ops = vec![("common.rpf/data/hello.txt".into(), OpTarget::Op(Op::Remove))];
+    run_archive_ops(&ui, ops, "Deleted hello.txt".into(), None);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    ui.set_status("".into());
+    start_undo(&ui);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read(game.join("mods/common.rpf")).unwrap(), before);
+    assert!(!game.join("mods/.openrage").exists(), "no journal was started");
+}
+
+#[test]
+fn a_texture_change_waits_for_a_running_task() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/textures/test.ytd");
+    let open = texture_edit::open_dictionary().expect("a dictionary is open");
+    set_busy(&ui, true, "Installing…".into());
+    let picked = texture_edit::Picked::Remove("alpha".into());
+    texture_edit::write(&ui, open, picked, texture_edit::options_for(0, 0));
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!game.join("mods/common.rpf").exists());
+}
+
+#[test]
+fn a_texture_change_is_written_in_the_background() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/textures/test.ytd");
+    let open = texture_edit::open_dictionary().expect("a dictionary is open");
+    let picture = game.join("picture.png");
+    let rgba = [200u8, 40, 90, 255].repeat(16 * 16);
+    std::fs::write(&picture, rage_formats::png(16, 16, &rgba).unwrap()).unwrap();
+    let picked = texture_edit::Picked::File { name: "alpha".into(), file: picture };
+    texture_edit::write(&ui, open, picked, texture_edit::options_for(0, 0));
+    assert!(ui.get_busy());
+    assert_eq!(ui.get_status(), "Converting the picture…");
+    let journal = openrage_app::journal::Journal::new(&game.join("mods"));
+    wait_until("the journal", || journal.entries().is_ok_and(|e| !e.is_empty()));
+}

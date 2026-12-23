@@ -144,3 +144,18 @@ fn saving_without_an_open_game_does_nothing_and_never_calls_back() {
     assert!(receiver.try_recv().is_err());
     assert!(!Path::new("a.txt").exists());
 }
+
+#[test]
+fn saving_while_a_task_runs_is_refused_and_tells_the_editor() {
+    let dir = Scratch::new("docs-save-busy");
+    let ui = main_window();
+    game(&dir);
+    set_busy(&ui, true, "Installing…".into());
+    let (sender, receiver) = std::sync::mpsc::channel();
+    save_file(&ui, "a.txt".into(), b"x".to_vec(), "test".into(), move |r| {
+        let _ = sender.send(r);
+    });
+    assert_eq!(receiver.try_recv(), Ok(Err(mods_ui::WAIT_FOR_TASK.to_owned())));
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!dir.path().join("a.txt").exists() && !dir.path().join("mods").exists());
+}

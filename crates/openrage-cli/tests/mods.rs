@@ -205,6 +205,34 @@ fn undo_without_changes_says_nothing_to_undo() {
 }
 
 #[test]
+fn undo_discards_a_damaged_entry_only_when_asked() {
+    let s = sandbox_with_files();
+    s.run(&["put", &path_str(&s.path("new.txt")), "common.rpf/data/new.txt"]).success();
+    let out = s.run(&["undo", "--discard-damaged"]).failure();
+    assert!(out.stderr.contains("can be undone, so it is kept"), "{}", out.stderr);
+
+    let damaged = s.game.join("mods/.openrage/journal/000003.txt");
+    std::fs::write(&damaged, "broken").unwrap();
+    let history = s.run(&["history"]).success();
+    assert!(history.lines()[0].contains("Damaged entry 000003 (cannot be undone)"), "{}", history.stdout);
+    assert_eq!(history.lines().len(), 3);
+    let out = s.run(&["undo"]).failure();
+    assert!(out.stderr.contains("change 3 is damaged"), "{}", out.stderr);
+    assert!(out.stderr.contains("--discard-damaged"), "{}", out.stderr);
+
+    let out = s.run(&["undo", "--discard-damaged"]).success();
+    assert!(out.lines()[0].starts_with("Discarded without undoing: Damaged entry 000003"), "{}", out.stdout);
+    assert!(!damaged.exists());
+    s.run(&["undo"]).success();
+}
+
+#[test]
+fn there_is_nothing_to_discard_without_changes() {
+    let s = Sandbox::with_game();
+    assert_eq!(s.run(&["undo", "--discard-damaged"]).success().lines(), ["Nothing to discard."]);
+}
+
+#[test]
 fn mods_lists_the_replaced_archives() {
     let s = sandbox_with_files();
     s.run(&["put", &path_str(&s.path("new.txt")), "common.rpf/data/new.txt"]).success();

@@ -534,7 +534,7 @@ fn wire_settings(ui: &AppWindow) {
         with_ui(&w, |ui| {
             let saved = with_app(|a| {
                 a.cfg.default_game = if ask { None } else { a.game_dir.clone() };
-                a.cfg.save_keeping_app_owned()
+                a.cfg.save_merged()
             });
             refresh_games(ui);
             if let Err(e) = saved {
@@ -852,6 +852,8 @@ fn wire_mods(ui: &AppWindow) {
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
+    let w = ui.as_weak();
+    ui.on_discard_entry(move || with_ui(&w, history::discard_entry));
 }
 
 /// Settings → Log: the level, applied at once and kept for the next start.

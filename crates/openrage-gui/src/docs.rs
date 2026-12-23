@@ -298,6 +298,8 @@ pub(crate) fn save_file(
     }
     let Some((game_dir, keys)) = with_app(|a| Some((a.game_dir.clone()?, a.keys.clone()))) else { return };
     let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
+    // Busy until it is written: no other writer may start beside the save.
+    set_busy(ui, true, format!("Saving {}…", vpath.rsplit('/').next().unwrap_or_default()));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = (|| -> anyhow::Result<String> {
@@ -327,6 +329,7 @@ pub(crate) fn save_file(
             openrage_app::gta4::forget_texture_index(&game_dir);
         }
         let _ = weak.upgrade_in_event_loop(move |ui| {
+            set_busy(&ui, false, String::new());
             if result.is_ok() {
                 after_mods_change(&ui, &current);
             }

@@ -191,3 +191,15 @@ fn a_dropped_package_is_installed_not_copied() {
     assert!(!ui.get_drop_visible());
     assert!(with_app(|a| a.pending_drop.is_none()));
 }
+
+#[test]
+fn copying_waits_for_a_task_started_while_the_dialog_was_open() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    drop_on(&ui, &outside(&s, &[("new.txt", "new")]));
+    set_busy(&ui, true, "Installing…".into());
+    ui.invoke_drop_copy(false);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(game_file(&s, "new.txt").is_none());
+}

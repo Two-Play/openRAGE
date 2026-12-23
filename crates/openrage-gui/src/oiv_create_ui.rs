@@ -282,6 +282,12 @@ fn pick_save_path(ui: &AppWindow) {
 
 /// Writes the prepared package to `path` in the background.
 pub(crate) fn save(ui: &AppWindow, path: PathBuf) {
+    // Another task may have started while the save dialog was open; the wizard can be tried again.
+    if mods_ui::refuse_while_writing(ui) {
+        with_wizard(|w| w.error = mods_ui::WAIT_FOR_TASK.to_owned());
+        refresh();
+        return;
+    }
     let ready = with_wizard(|w| {
         let PrepareState::Ready(p) = &w.prepared else { return None };
         if w.step != Step::Summary || !w.can_next() {

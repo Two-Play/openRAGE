@@ -48,16 +48,20 @@ pub(super) fn options_for(format: i32, size: i32) -> ImportOptions {
     ImportOptions { codec, size, ..Default::default() }
 }
 
-/// The change to make: removal of the selected texture, or a picture or DDS file the user picks; `None` when the
-/// pick is cancelled or the file cannot be used, which is then shown in the status line.
-pub(super) fn pick_edit(
-    action: TextureAction,
-    (game_dir, keys, ytd, selected): &OpenDictionary,
-    options: &ImportOptions,
-    weak: &slint::Weak<AppWindow>,
-) -> Option<Edit> {
+/// What the user wants changed, before anything is converted or written.
+pub(super) enum Picked {
+    Remove(String),
+    /// A picture or DDS file that becomes the texture `name`.
+    File {
+        name: String,
+        file: PathBuf,
+    },
+}
+
+/// Removal of the selected texture, or a picture or DDS file the user picks; `None` when the pick is cancelled.
+pub(super) fn pick(action: TextureAction, (_, _, _, selected): &OpenDictionary) -> Option<Picked> {
     if action == TextureAction::Remove {
-        return Some(Edit::Remove(selected.clone().unwrap_or_default()));
+        return Some(Picked::Remove(selected.clone().unwrap_or_default()));
     }
     let title = if action == TextureAction::Replace { "Replace texture" } else { "Add texture" };
     let file = rfd::FileDialog::new()
@@ -69,19 +73,46 @@ pub(super) fn pick_edit(
         TextureAction::Replace => selected.clone().unwrap_or_default(),
         _ => file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
     };
-    // A large picture takes a while to encode: show that before it starts.
-    let _ = weak.upgrade_in_event_loop(|ui| set_busy(&ui, true, "Converting the picture…".into()));
-    match edit_from_file(game_dir, keys.clone(), browser::texture_owner(ytd), &name, &file, options) {
-        Ok(edit) => Some(edit),
-        Err(e) => {
-            let msg = format!("{e:#}");
-            let _ = weak.upgrade_in_event_loop(move |ui| {
-                set_busy(&ui, false, String::new());
-                ui.set_status(msg.into());
-            });
-            None
-        }
+    Some(Picked::File { name, file })
+}
+
+/// Makes the change and writes the dictionary, in the background.
+pub(super) fn write(ui: &AppWindow, (game_dir, keys, ytd, _): OpenDictionary, picked: Picked, options: ImportOptions) {
+    // Another task may have started while the file dialog was open.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
     }
+    let writing = format!("Writing the changed dictionary into the {} folder…", write_folder());
+    // A large picture takes a while to encode: say so before it starts.
+    let status = match picked {
+        Picked::File { .. } => "Converting the picture…".into(),
+        Picked::Remove(_) => writing.clone(),
+    };
+    set_busy(ui, true, status);
+    let owner = browser::texture_owner(&ytd).to_owned();
+    copy_notice::show(ui, copy_notice::first_copies(&game_dir, [owner.as_str()], install::Dest::chosen(&game_dir)));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let edit = match picked {
+            Picked::Remove(name) => Ok(Edit::Remove(name)),
+            Picked::File { name, file } => edit_from_file(&game_dir, keys.clone(), &owner, &name, &file, &options),
+        };
+        let edit = match edit {
+            Ok(edit) => edit,
+            Err(e) => {
+                let msg = format!("{e:#}");
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    set_busy(&ui, false, String::new());
+                    ui.set_status(msg.into());
+                });
+                return;
+            }
+        };
+        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(writing.into()));
+        let started = Instant::now();
+        let result = openrage_app::textures::edit_textures(&game_dir, keys, &owner, &[edit]);
+        let _ = weak.upgrade_in_event_loop(move |ui| show_written(&ui, &result, started, &ytd));
+    });
 }
 
 /// The edit that puts `file` into the dictionary at `ytd` as `name`.

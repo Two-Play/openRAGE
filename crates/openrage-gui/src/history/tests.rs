@@ -34,7 +34,7 @@ fn ages_are_told_in_minutes_hours_and_days() {
 }
 
 #[test]
-fn refreshing_without_a_window_does_nothing() {
+fn refreshing_without_a_window_opens_none() {
     install_app(None);
     let ui = headless();
     refresh(&ui);
@@ -169,4 +169,65 @@ fn showing_the_history_in_the_main_window_opens_the_history_page() {
     window().invoke_show_in_main();
     assert_eq!(ui.get_address(), "!history");
     assert_eq!(ui.get_files().row_count(), 2);
+}
+
+/// Writes a journal entry that cannot be read back.
+fn damage(scratch: &Scratch, id: u32) {
+    scratch.write(&format!("game/mods/.openrage/journal/{id:06}.txt"), b"broken");
+}
+
+#[test]
+fn discarding_is_offered_only_for_a_newest_entry_that_cannot_be_undone() {
+    let s = game_folder();
+    record(&s);
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    open(&ui);
+    assert!(!window().get_can_discard_entry() && !ui.get_can_discard_entry());
+
+    damage(&s, 3);
+    refresh(&ui);
+    assert!(window().get_can_discard_entry() && ui.get_can_discard_entry());
+    assert!(window().get_rows().row_data(0).unwrap().description.starts_with("Damaged entry 000003"));
+
+    // A newer change covers the damaged one.
+    let journal = openrage_app::journal::Journal::new(&game_path(&s).join("mods"));
+    journal.write_file(true, "more.txt", b"x", "Wrote more.txt").unwrap();
+    refresh(&ui);
+    assert!(!window().get_can_discard_entry() && !ui.get_can_discard_entry());
+}
+
+#[test]
+fn discarding_removes_the_damaged_entry_and_says_so() {
+    let s = game_folder();
+    record(&s);
+    damage(&s, 3);
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    {
+        let weak = ui.as_weak();
+        ui.on_discard_entry(move || discard_entry(&weak.unwrap()));
+    }
+    open(&ui);
+    window().invoke_discard_entry();
+    assert_eq!(window().get_rows().row_count(), 2);
+    assert!(window().get_status().starts_with("Discarded: Damaged entry 000003"), "{}", window().get_status());
+    assert!(!window().get_can_discard_entry());
+
+    // Asked again, the healthy entry stays.
+    discard_entry(&ui);
+    assert!(ui.get_status().starts_with("Could not discard the entry: "), "{}", ui.get_status());
+    assert_eq!(window().get_rows().row_count(), 2);
+}
+
+#[test]
+fn nothing_is_discarded_while_a_task_writes() {
+    let s = game_folder();
+    damage(&s, 1);
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    crate::with_app(|a| a.busy = true);
+    discard_entry(&ui);
+    assert_eq!(ui.get_status(), crate::mods_ui::WAIT_FOR_TASK);
+    assert_eq!(crate::journal_entries().len(), 1);
 }

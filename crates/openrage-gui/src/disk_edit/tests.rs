@@ -237,3 +237,25 @@ fn rename_inside_an_archive_still_asks_for_the_entry_name() {
         matches!(with_app(|a| a.prompt.clone()), Some(archive_ops::Prompt::Rename { vpath }) if vpath == "common.rpf/data/hello.txt")
     );
 }
+
+#[test]
+fn changes_on_disk_wait_for_a_running_task() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    select(&ui, "readme.txt");
+    let (item, path) = with_app(|a| selected_path(a)).expect("selected");
+    set_busy(&ui, true, "Installing…".into());
+    let refused = |ui: &AppWindow| {
+        assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+        ui.set_status("".into());
+    };
+    create_folder(&ui, &game_path(&s), "new");
+    refused(&ui);
+    rename(&ui, &path, "other.txt");
+    refused(&ui);
+    replace_with(&ui, &item, s.write("outside/new.txt", b"replaced"));
+    refused(&ui);
+    assert!(!game_path(&s).join("new").exists() && !game_path(&s).join("other.txt").exists());
+    assert_eq!(fs::read(&path).unwrap(), b"loose");
+}

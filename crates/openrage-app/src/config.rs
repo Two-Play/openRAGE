@@ -3,7 +3,7 @@
 
 use std::fmt::Display;
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -96,7 +96,15 @@ pub struct Config {
     /// Whether the asset explorer may download the preview picture pack of a
     /// game (`gta5`): asked once per game; with yes, newer packs come by themselves.
     pub thumb_packs: Vec<(String, bool)>,
+    /// The settings as this copy last read or wrote them: what [`Config::save_merged`] compares with to
+    /// tell what this copy changed. Not a setting. Public only so that `..Config::default()` works elsewhere.
+    #[doc(hidden)]
+    pub base: Base,
 }
+
+/// See [`Config::base`]. Empty for a copy that never saw the file: the defaults are its base then.
+#[derive(Default, Clone)]
+pub struct Base(Option<Box<Config>>);
 
 fn dir() -> Option<PathBuf> {
     crate::paths::config_dir()
@@ -120,13 +128,32 @@ impl Config {
         dir().map(|dir| Self::load_from(&dir)).unwrap_or_default()
     }
 
-    /// [`Config::load`] from the settings folder `dir`.
+    /// [`Config::load`] from the settings folder `dir`. A file that cannot be read gives the defaults
+    /// here; saving then refuses to overwrite it.
     fn load_from(dir: &Path) -> Self {
+        let mut cfg = Self::read(dir).ok().flatten().unwrap_or_default();
+        cfg.remember_base();
+        cfg
+    }
+
+    /// The settings in the folder `dir`; `None` when there is no file, an error when it cannot be read.
+    fn read(dir: &Path) -> Result<Option<Self>> {
         // `cli.conf` is the pre-GUI name of this file.
-        let text = fs::read_to_string(dir.join("settings.conf"))
-            .or_else(|_| fs::read_to_string(dir.join("cli.conf")))
-            .unwrap_or_default();
-        Self::parse(&text)
+        for name in ["settings.conf", "cli.conf"] {
+            let path = dir.join(name);
+            match fs::read_to_string(&path) {
+                Ok(text) => return Ok(Some(Self::parse(&text))),
+                Err(e) if e.kind() == ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+            }
+        }
+        Ok(None)
+    }
+
+    fn remember_base(&mut self) {
+        // Emptied first, so that the snapshots do not nest.
+        self.base = Base::default();
+        self.base = Base(Some(Box::new(self.clone())));
     }
 
     /// Settings from the text of `settings.conf`.
@@ -147,28 +174,88 @@ impl Config {
         cfg
     }
 
-    /// Writes every setting as it is here. Only for a copy that was loaded just before the change; a copy
-    /// kept for longer (the GUI's) must use [`Config::save_keeping_app_owned`].
-    pub fn save(&self) -> Result<()> {
-        self.save_to(&dir().context("no per-user config directory available")?)
+    /// [`Config::save_merged`] under the name the command line uses.
+    pub fn save(&mut self) -> Result<()> {
+        self.save_merged()
     }
 
-    /// Saves a copy that was loaded a while ago: the settings that the application's own setters write to the
-    /// file are taken from there first, so that the older copy does not undo them. This copy is updated to match.
-    pub fn save_keeping_app_owned(&mut self) -> Result<()> {
-        self.save_keeping_app_owned_to(&dir().context("no per-user config directory available")?)
+    /// Saves what this copy changed, on top of the file as it is now: another process (the command line, a
+    /// second window) may have written it since this copy was loaded. A setting this copy changed wins;
+    /// every other one is taken from the file, into this copy too. A file that cannot be read is left alone.
+    /// There is no lock: a write between the read and the rename here is still lost.
+    pub fn save_merged(&mut self) -> Result<()> {
+        self.save_merged_to(&dir().context("no per-user config directory available")?)
     }
 
-    fn save_keeping_app_owned_to(&mut self, dir: &Path) -> Result<()> {
-        self.take_app_owned(Self::load_from(dir));
-        self.save_to(dir)
+    fn save_merged_to(&mut self, dir: &Path) -> Result<()> {
+        // Merged into a second copy: if writing fails, this one must not count the file's values as
+        // its own changes at the next try.
+        let mut merged = self.clone();
+        // With no file there is nothing to merge: everything here is written.
+        if let Some(on_disk) = Self::read(dir)? {
+            merged.merge(on_disk);
+        }
+        merged.save_to(dir)?;
+        merged.remember_base();
+        *self = merged;
+        Ok(())
     }
 
-    /// The settings owned by setters that load, change and save the file themselves. A setting the GUI changes
-    /// in its own copy must not be listed here, or that change would be lost.
-    fn take_app_owned(&mut self, on_disk: Self) {
-        // `mods::install::set_write_target` (the GUI's switch and the CLI).
-        self.write_in_game = on_disk.write_in_game;
+    /// Takes from `on_disk` every setting that this copy has not changed since its base. A list is one
+    /// setting: when both sides changed it, this copy's list wins as a whole.
+    fn merge(&mut self, on_disk: Self) {
+        let base = self.base.0.take().map_or_else(Self::default, |base| *base);
+        // No `..` in the pattern: a new field does not compile until it is listed here.
+        macro_rules! merge {
+            ($($field:ident),* $(,)?) => {{
+                let Self { $($field,)* base: _ } = on_disk;
+                $(if self.$field == base.$field {
+                    self.$field = $field;
+                })*
+            }};
+        }
+        merge!(
+            game_dir,
+            games,
+            default_game,
+            magic_path,
+            theme,
+            ui_language,
+            accent,
+            history_window,
+            own_windows,
+            track_autoplay,
+            track_next,
+            track_hash,
+            preview_pane,
+            viewer_grid,
+            viewer_shading,
+            viewer_background,
+            viewer_details,
+            text_size,
+            file_view,
+            icon_style,
+            reduce_motion,
+            group_by,
+            favourites,
+            plugins,
+            write_in_game,
+            keep_originals,
+            x11_for_drops,
+            drop_hint_off,
+            nav_collapsed,
+            asi_hint_off,
+            mod_loader_hint_off,
+            gta6_names,
+            gta6_names_asked,
+            update_check,
+            update_prereleases,
+            update_skip,
+            log_level,
+            tours_seen,
+            tours_off,
+            thumb_packs,
+        );
     }
 
     /// Writes a temporary file and renames it over `settings.conf`, so that a failure or a reader in
@@ -493,7 +580,7 @@ mod tests {
 
         held.theme = Some("dark".to_owned());
         held.keep_originals = Some(false);
-        held.save_keeping_app_owned_to(&dir).unwrap();
+        held.save_merged_to(&dir).unwrap();
 
         assert_eq!(text_in(&dir), "theme=dark\nkeep_originals=false\n");
         assert!(held.write_in_game.is_empty());
@@ -509,7 +596,7 @@ mod tests {
         setter.save_to(&dir).unwrap();
 
         held.theme = Some("dark".to_owned());
-        held.save_keeping_app_owned_to(&dir).unwrap();
+        held.save_merged_to(&dir).unwrap();
 
         assert_eq!(text_in(&dir), "theme=dark\nwrite_in_game=/g/one\n");
         assert_eq!(held.write_in_game, [PathBuf::from("/g/one")]);
@@ -524,6 +611,130 @@ mod tests {
         let names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, ["settings.conf"]);
         assert_eq!(text_in(&dir), "theme=dark\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What another process does: load, change, save.
+    fn change_elsewhere(dir: &Path, change: impl FnOnce(&mut Config)) {
+        let mut cfg = Config::load_from(dir);
+        change(&mut cfg);
+        cfg.save_merged_to(dir).unwrap();
+    }
+
+    #[test]
+    fn changes_made_elsewhere_survive_a_save_of_something_else() {
+        let dir = settings_folder("elsewhere");
+        Config::parse("magic_path=/k/old.dat\ntheme=dark\nplugin=a:\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        change_elsewhere(&dir, |c| {
+            c.theme = Some("light".to_owned());
+            c.magic_path = None;
+            c.gta6_names = Some(PathBuf::from("/n/list.txt"));
+            c.plugins.push(("b".to_owned(), "read-game".to_owned()));
+            c.remember_game(Path::new("/g/one"));
+            c.game_dir = Some(PathBuf::from("/g/one"));
+        });
+
+        held.text_size = Some(125);
+        held.save_merged_to(&dir).unwrap();
+
+        let expected = "game_dir=/g/one\ngame=/g/one\ntheme=light\ntext_size=125\ngta6_names=/n/list.txt\nplugin=a:\nplugin=b:read-game\n";
+        assert_eq!(text_in(&dir), expected);
+        assert_eq!(held.to_text(), expected, "the held copy has the same now");
+
+        // Another save must not take the merged values for changes of its own.
+        change_elsewhere(&dir, |c| c.theme = Some("system".to_owned()));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(held.theme.as_deref(), Some("system"));
+        assert_eq!(text_in(&dir), expected.replace("theme=light", "theme=system"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_this_copy_changed_wins() {
+        let dir = settings_folder("wins");
+        Config::parse("theme=dark\nplugin=a:\n").save_to(&dir).unwrap();
+
+        // Over an unchanged file.
+        let mut held = Config::load_from(&dir);
+        held.theme = None;
+        held.plugins.clear();
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "");
+
+        // Over a change of the same setting elsewhere.
+        change_elsewhere(&dir, |c| {
+            c.theme = Some("light".to_owned());
+            c.plugins.push(("b".to_owned(), String::new()));
+        });
+        held.theme = Some("system".to_owned());
+        held.plugins.push(("c".to_owned(), String::new()));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=system\nplugin=c:\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_file_takes_nothing_away() {
+        let dir = settings_folder("missing");
+        let mut held = Config::load_from(&dir);
+        held.theme = Some("dark".to_owned());
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=dark\n");
+
+        fs::remove_file(dir.join("settings.conf")).unwrap();
+        held.text_size = Some(125);
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=dark\ntext_size=125\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_older_file_name_is_merged_too() {
+        let dir = settings_folder("cli-conf");
+        fs::write(dir.join("cli.conf"), "theme=dark\n").unwrap();
+        let mut held = Config::load_from(&dir);
+        fs::write(dir.join("cli.conf"), "theme=light\n").unwrap();
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=light\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_file_is_not_overwritten() {
+        let dir = settings_folder("invalid");
+        let path = dir.join("settings.conf");
+        fs::write(&path, b"theme=\xff\n").unwrap();
+        let mut held = Config::load_from(&dir);
+        held.text_size = Some(125);
+        assert!(held.save_merged_to(&dir).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"theme=\xff\n");
+
+        // Once it is repaired, what it says counts.
+        fs::write(&path, "theme=dark\n").unwrap();
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=dark\ntext_size=125\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_failed_write_changes_nothing_in_the_copy() {
+        let dir = settings_folder("failed");
+        Config::parse("theme=dark\n").save_to(&dir).unwrap();
+        let mut held = Config::load_from(&dir);
+        held.text_size = Some(125);
+        change_elsewhere(&dir, |c| c.theme = Some("light".to_owned()));
+
+        // A folder where the temporary file goes makes the write fail.
+        let part = dir.canonicalize().unwrap().join(format!("settings.conf.{}.part", std::process::id()));
+        fs::create_dir(&part).unwrap();
+        assert!(held.save_merged_to(&dir).is_err());
+        assert_eq!(held.theme.as_deref(), Some("dark"));
+
+        fs::remove_dir(&part).unwrap();
+        change_elsewhere(&dir, |c| c.theme = Some("system".to_owned()));
+        held.save_merged_to(&dir).unwrap();
+        assert_eq!(text_in(&dir), "theme=system\ntext_size=125\n");
         fs::remove_dir_all(&dir).unwrap();
     }
 }

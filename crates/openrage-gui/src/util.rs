@@ -102,7 +102,7 @@ pub(crate) fn save_settings(ui: &AppWindow) {
     if cfg!(test) {
         return;
     }
-    if let Err(e) = with_app(|a| a.cfg.save_keeping_app_owned()) {
+    if let Err(e) = with_app(|a| a.cfg.save_merged()) {
         show_error(ui, format!("Could not save the settings: {e}"));
     }
 }

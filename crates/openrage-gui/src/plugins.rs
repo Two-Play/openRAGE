@@ -467,7 +467,7 @@ pub fn set_enabled(cfg: &mut Config, id: &str, on: bool) -> anyhow::Result<()> {
     } else {
         openrage_app::plugins::disable(cfg, id);
     }
-    cfg.save_keeping_app_owned()?;
+    cfg.save_merged()?;
     reload(cfg);
     Ok(())
 }
@@ -554,7 +554,7 @@ pub fn uninstall(cfg: &mut Config, id: &str) -> anyhow::Result<()> {
     let root = user_folder().ok_or_else(|| anyhow::anyhow!("no per-user config folder"))?;
     openrage_plugins::package::uninstall(&root, id)?;
     if openrage_app::plugins::disable(cfg, id) {
-        cfg.save_keeping_app_owned()?;
+        cfg.save_merged()?;
     }
     reload(cfg);
     Ok(())
