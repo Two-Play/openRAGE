@@ -70,3 +70,36 @@ fn a_cancellable_task_offers_cancel_until_it_is_done() {
     assert_eq!(ui.get_status(), "");
     assert!(!with_app(|a| a.busy));
 }
+
+#[test]
+fn what_a_save_took_over_from_the_file_is_shown_anew() {
+    use openrage_app::config::Taken;
+    use openrage_app::favourites::{self, Place};
+    use slint::Model;
+
+    let s = Scratch::new("settings-taken");
+    install_app(Some(s.path()));
+    let ui = headless();
+    refresh_games(&ui);
+    ui.set_keep_originals(true);
+    // As a save leaves the copy after the command line wrote these.
+    with_app(|a| {
+        let game = a.game_dir.clone().expect("a game");
+        a.cfg.keep_originals = Some(false);
+        a.cfg.nav_collapsed = Some(true);
+        a.cfg.tours_off = Some(true);
+        a.cfg.update_check = Some(false);
+        a.cfg.remember_game(&game);
+        a.cfg.default_game = Some(game.clone());
+        favourites::add(&mut a.cfg.favourites, &game, Place::at("common.rpf"), "GTA V");
+    });
+
+    refresh_taken(&ui, &Taken::default());
+    assert!(ui.get_keep_originals(), "nothing taken, nothing changes");
+
+    refresh_taken(&ui, &Taken(vec!["keep_originals", "favourites", "games", "default_game"]));
+    assert!(!ui.get_keep_originals());
+    assert!(ui.get_nav_collapsed() && !ui.get_tours_auto() && !ui.get_update_check());
+    assert_eq!(ui.get_favourites().row_count(), 1);
+    assert!(!ui.get_ask_game());
+}

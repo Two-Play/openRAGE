@@ -410,3 +410,33 @@ fn a_failed_save_stays_in_the_wizard() {
     action(&ui, "cancel", 0);
     assert!(!is_open());
 }
+
+#[test]
+fn saving_waits_for_a_running_task_and_can_be_tried_again() {
+    let s = game_folder();
+    let game = modded_game(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open(&ui);
+    let changes = mod_changes(&game, None, &mut |_, _, _| {}).expect("changes");
+    with_wizard(|w| {
+        w.next();
+        let (id, _) = w.start_load().expect("started");
+        w.load_done(id, Ok(changes));
+        w.next();
+    });
+    details_edited("name", "Hello");
+    details_edited("author", "Tester");
+    with_wizard(|w| assert!(w.next()));
+    let (id, info, job) = with_wizard(Wizard::start_prepare).flatten().expect("ready");
+    let prepared = prepare(info, &job, None).map_err(|e| e.to_string());
+    with_wizard(|w| w.prepare_done(id, prepared));
+    let out = s.path().join("hello.oiv");
+    set_busy(&ui, true, "Installing…".into());
+    save(&ui, out.clone());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    let state = with_wizard(|w| (w.running, w.error.clone())).expect("open");
+    assert_eq!(state, (false, mods_ui::WAIT_FOR_TASK.to_owned()));
+    assert!(shown().can_next, "the button stays usable");
+    assert!(!out.exists());
+}

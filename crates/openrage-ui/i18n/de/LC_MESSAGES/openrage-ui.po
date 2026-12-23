@@ -1205,6 +1205,18 @@ msgstr "„{}“ deinstallieren"
 msgid "Undo newest"
 msgstr "Letzte Änderung rückgängig machen"
 
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard entry"
+msgstr "Eintrag verwerfen"
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard this history entry?"
+msgstr "Diesen Verlaufseintrag verwerfen?"
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "The newest change cannot be undone. Its entry is removed from the history and nothing in the game is changed."
+msgstr "Die letzte Änderung lässt sich nicht rückgängig machen. Ihr Eintrag wird aus dem Verlauf entfernt, am Spiel wird nichts geändert."
+
 #: crates/openrage-ui/ui/windows/history.slint:201
 msgid "Uninstall “{}”?"
 msgstr "„{}“ deinstallieren?"
@@ -2526,6 +2538,18 @@ msgstr ""
 #: crates/openrage-ui/ui/windows/main.slint:4781
 msgid "Install"
 msgstr "Installieren"
+
+#: crates/openrage-ui/ui/windows/main.slint:4849
+msgid "Apply the plugin's changes?"
+msgstr "Änderungen des Plugins übernehmen?"
+
+#: crates/openrage-ui/ui/windows/main.slint:4855
+msgid ""
+"These files will be changed. The changes go into the {} folder and can be "
+"undone in History."
+msgstr ""
+"Diese Dateien werden geändert. Die Änderungen kommen in den Ordner {} und "
+"lassen sich über den Verlauf rückgängig machen."
 
 #: crates/openrage-ui/ui/windows/main.slint:4789
 msgid "Set up OpenRAGE"

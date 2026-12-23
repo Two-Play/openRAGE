@@ -37,6 +37,14 @@ fn d3d9_codes_map_to_dxgi_and_back() {
 }
 
 #[test]
+fn srgb_formats_use_the_d3d9_code_of_their_plain_format() {
+    for (srgb, plain) in [(29, 28), (72, 71), (75, 74), (78, 77), (91, 87), (93, 88), (99, 98)] {
+        assert!(Format(srgb).to_d3d9().is_some(), "code {srgb}");
+        assert_eq!(Format(srgb).to_d3d9(), Format(plain).to_d3d9(), "code {srgb}");
+    }
+}
+
+#[test]
 fn unknown_d3d9_codes_and_formats_without_one_give_none() {
     assert_eq!(Format::from_d3d9(0), None);
     assert_eq!(Format::from_d3d9(0xDEAD_BEEF), None);

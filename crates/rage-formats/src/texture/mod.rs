@@ -76,9 +76,11 @@ impl Format {
         })
     }
 
-    /// The Direct3D 9 code GTA V Legacy uses for this format, if it has one.
+    /// The Direct3D 9 code GTA IV and GTA V Legacy use for this format, if it has one.
     pub fn to_d3d9(self) -> Option<u32> {
-        Some(match self {
+        // Direct3D 9 codes carry no sRGB flag and the pixel data is the same
+        // either way, so an sRGB texture is stored under the plain code.
+        Some(match self.without_srgb() {
             Self::B8G8R8A8_UNORM => 21,
             Self::B8G8R8X8_UNORM => 22,
             Self::B5G5R5A1_UNORM => 25,
@@ -133,6 +135,21 @@ impl Format {
         } else {
             let row = w.checked_mul(self.bits_per_pixel()?)?.div_ceil(8);
             Some((row, row.checked_mul(h)?))
+        }
+    }
+
+    /// The same pixel layout without the sRGB flag.
+    fn without_srgb(self) -> Self {
+        match self {
+            Self::R8G8B8A8_UNORM_SRGB => Self::R8G8B8A8_UNORM,
+            Self::BC1_UNORM_SRGB => Self::BC1_UNORM,
+            Self::BC2_UNORM_SRGB => Self::BC2_UNORM,
+            Self::BC3_UNORM_SRGB => Self::BC3_UNORM,
+            Self::B8G8R8A8_UNORM_SRGB => Self::B8G8R8A8_UNORM,
+            // B8G8R8X8, which has no constant for its sRGB code.
+            Self(93) => Self::B8G8R8X8_UNORM,
+            Self::BC7_UNORM_SRGB => Self::BC7_UNORM,
+            other => other,
         }
     }
 

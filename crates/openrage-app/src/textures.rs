@@ -195,7 +195,8 @@ pub struct ImportOptions {
     pub size: Option<ImportSize>,
     /// Mip levels; by default the whole chain.
     pub levels: Option<u32>,
-    /// Colour (sRGB) or data texture; by default as the texture being replaced (new ones: data).
+    /// Colour (sRGB) or data texture; by default as the texture being replaced (new ones: by name).
+    /// GTA IV and GTA V Legacy store no such flag: the writers drop it there.
     pub srgb: Option<bool>,
 }
 
@@ -305,6 +306,23 @@ pub fn texture_from_file(
         .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
     if let Some(old) = existing {
         texture.usage = old.usage;
+    }
+    Ok(texture)
+}
+
+/// [`texture_from_file`] for the dictionary it goes into, `None` if that cannot be read. The texture is named in
+/// the format the dictionary stores (no sRGB on GTA IV and GTA V Legacy), so that it can be reported as it is.
+pub fn texture_for_dictionary(
+    dict: Option<&rage_formats::ytd::TextureDictionary>,
+    name: &str,
+    path: &Path,
+    options: &ImportOptions,
+) -> Result<rage_formats::texture::Texture> {
+    let existing = dict.and_then(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)));
+    let mut texture = texture_from_file(name, path, options, existing)?;
+    // After encoding, so that the pixel data is the same either way.
+    if let Some(dict) = dict {
+        texture.format = dict.layout.stored_format(texture.format);
     }
     Ok(texture)
 }

@@ -333,3 +333,32 @@ fn a_variant_that_cannot_be_read_leaves_the_worn_one_chosen() {
     assert_eq!(h.win.get_texture_variant_index(), 0);
     assert!(!h.win.get_texture_status().is_empty());
 }
+
+#[test]
+fn picking_a_shading_or_background_keeps_only_that_one() {
+    crate::test_env::fresh_app();
+    let h = image_harness();
+    wire_options(&h.win, &h.state);
+    let kept = || crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background));
+    // Newer values than the window shows, as another process may have saved them.
+    let newer = || crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background) = (Some(2), Some(3)));
+    newer();
+    h.win.invoke_shading_picked(h.win.get_shading());
+    assert_eq!(kept(), (Some(0), Some(3)));
+    newer();
+    h.win.invoke_background_picked(h.win.get_background_index());
+    assert_eq!(kept(), (Some(2), Some(0)));
+}
+
+#[test]
+fn a_refused_export_of_an_image_says_so_in_its_window() {
+    crate::test_env::fresh_app();
+    let h = image_harness();
+    let out = crate::test_env::Scratch::new("viewer-busy");
+    let path = out.path().join("picture.png");
+    crate::set_busy(&h.main, true, "Installing…".into());
+    let started = crate::model_ui::write_picture(&h.main, path.clone(), report(&h.win.as_weak()), || Ok(vec![0]));
+    assert!(started.is_none());
+    assert_eq!(h.win.get_status(), crate::mods_ui::WAIT_FOR_TASK);
+    assert!(!path.exists());
+}

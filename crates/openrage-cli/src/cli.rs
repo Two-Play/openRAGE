@@ -694,7 +694,12 @@ pub(crate) enum Command {
     /// Show the changes made to the mods folder, newest first.
     History,
     /// Undo the newest change to the mods folder.
-    Undo,
+    Undo {
+        /// Remove the newest history entry without undoing it, if it cannot be undone
+        /// (damaged, or naming a path outside the game). Nothing in the game is changed.
+        #[arg(long)]
+        discard_damaged: bool,
+    },
     /// Where changes go: `update` (the game's mods, update or lml/replace folder, default)
     /// or `game` (the game's own files, originals kept). Without a value: show it.
     WriteTarget { target: Option<String> },

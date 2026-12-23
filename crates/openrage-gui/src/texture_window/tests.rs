@@ -171,3 +171,31 @@ fn the_arrow_keys_pick_textures_as_soon_as_the_window_opens() {
     assert_eq!(win.get_picked(), 0, "up goes a line of tiles back, here to the first");
     win.hide().unwrap();
 }
+
+#[test]
+fn an_export_from_the_window_waits_for_a_running_task_and_says_so_there() {
+    let (ui, win, state) = window();
+    let dict = state.borrow().dict.clone().expect("read");
+    let out = Scratch::new("texture-window-busy");
+    set_busy(&ui, true, "Installing…".into());
+    let export = |ui: &AppWindow| {
+        export_into(ui, win.as_weak(), Arc::clone(&dict), None, "test".into(), out.path().to_path_buf(), false)
+    };
+    assert!(export(&ui).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(win.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_refusal_in_another_window_goes_away_when_the_export_starts() {
+    let (_ui, win, _) = window();
+    let notice = || mods_ui::also_in(win.as_weak(), TextureWindow::get_status, TextureWindow::set_status);
+    notice()(true);
+    assert_eq!(win.get_status(), mods_ui::WAIT_FOR_TASK);
+    notice()(false);
+    assert_eq!(win.get_status(), "");
+    win.set_status("Something else".into());
+    notice()(false);
+    assert_eq!(win.get_status(), "Something else");
+}

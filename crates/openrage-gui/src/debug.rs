@@ -149,6 +149,25 @@ fn debug_open_dialogs(ui: &AppWindow) {
     if let Ok(text) = std::env::var("OPENRAGE_SEARCH") {
         search_ui::open(ui, &text);
     }
+    // `OPENRAGE_PLUGIN_WRITES=1` shows the dialog that asks before a plugin's changes are applied, with
+    // sample files; `OPENRAGE_DISCARD=1` the one that asks before a history entry is discarded.
+    if std::env::var("OPENRAGE_PLUGIN_WRITES").is_ok() {
+        // Without a game the setup dialog would cover it.
+        ui.set_setup_visible(false);
+        let row = |key: &str, value: &str| InfoRow { key: key.into(), value: value.into() };
+        let files = vec![
+            row("x64a.rpf/data/handling.meta", "412 KiB"),
+            row("update/update.rpf/common/data/levels/gta5/weather.xml", "38 KiB"),
+            row("config/notes.txt", "1 KiB"),
+        ];
+        ui.set_plugin_writes_title("Sample plugin: Rebalance handling".into());
+        ui.set_plugin_writes_files(ModelRc::new(VecModel::from(files)));
+        ui.set_plugin_writes_visible(true);
+    }
+    if std::env::var("OPENRAGE_DISCARD").is_ok() {
+        ui.set_setup_visible(false);
+        ui.set_discard_asked(true);
+    }
     // `OPENRAGE_FAVOURITES=1` opens the window that manages the favourites.
     if std::env::var("OPENRAGE_FAVOURITES").is_ok() {
         favourites_ui::open_window(ui);
@@ -239,6 +258,10 @@ pub(crate) fn debug_viewer(ui: &AppWindow) {
         open_viewer(ui);
     }
     if let Some(v) = viewer::newest() {
+        // `OPENRAGE_VIEWER_STATUS=<text>`: what the window's status line says.
+        if let Ok(text) = std::env::var("OPENRAGE_VIEWER_STATUS") {
+            v.set_status(text.into());
+        }
         if let Ok(tab) = std::env::var("OPENRAGE_TAB") {
             v.set_panel_tab(tab.parse().unwrap_or(0));
         }

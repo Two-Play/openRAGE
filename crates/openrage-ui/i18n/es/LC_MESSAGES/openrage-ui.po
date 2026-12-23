@@ -1202,6 +1202,18 @@ msgstr "Desinstalar «{}»"
 msgid "Undo newest"
 msgstr "Deshacer el último cambio"
 
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard entry"
+msgstr "Descartar entrada"
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard this history entry?"
+msgstr "¿Descartar esta entrada del historial?"
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "The newest change cannot be undone. Its entry is removed from the history and nothing in the game is changed."
+msgstr "El último cambio no se puede deshacer. Su entrada se elimina del historial y no se cambia nada en el juego."
+
 #: crates/openrage-ui/ui/windows/history.slint:201
 msgid "Uninstall “{}”?"
 msgstr "¿Desinstalar «{}»?"
@@ -2520,6 +2532,18 @@ msgstr ""
 #: crates/openrage-ui/ui/windows/main.slint:4781
 msgid "Install"
 msgstr "Instalar"
+
+#: crates/openrage-ui/ui/windows/main.slint:4849
+msgid "Apply the plugin's changes?"
+msgstr "¿Aplicar los cambios del complemento?"
+
+#: crates/openrage-ui/ui/windows/main.slint:4855
+msgid ""
+"These files will be changed. The changes go into the {} folder and can be "
+"undone in History."
+msgstr ""
+"Se modificarán estos archivos. Los cambios van a la carpeta {} y se pueden "
+"deshacer desde el historial."
 
 #: crates/openrage-ui/ui/windows/main.slint:4789
 msgid "Set up OpenRAGE"

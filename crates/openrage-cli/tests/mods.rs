@@ -5,6 +5,7 @@
 mod common;
 
 use common::{Sandbox, path_str, write};
+use rage_formats::ytd::Layout;
 
 fn sandbox_with_files() -> Sandbox {
     let s = Sandbox::with_game();
@@ -205,6 +206,34 @@ fn undo_without_changes_says_nothing_to_undo() {
 }
 
 #[test]
+fn undo_discards_a_damaged_entry_only_when_asked() {
+    let s = sandbox_with_files();
+    s.run(&["put", &path_str(&s.path("new.txt")), "common.rpf/data/new.txt"]).success();
+    let out = s.run(&["undo", "--discard-damaged"]).failure();
+    assert!(out.stderr.contains("can be undone, so it is kept"), "{}", out.stderr);
+
+    let damaged = s.game.join("mods/.openrage/journal/000003.txt");
+    std::fs::write(&damaged, "broken").unwrap();
+    let history = s.run(&["history"]).success();
+    assert!(history.lines()[0].contains("Damaged entry 000003 (cannot be undone)"), "{}", history.stdout);
+    assert_eq!(history.lines().len(), 3);
+    let out = s.run(&["undo"]).failure();
+    assert!(out.stderr.contains("change 3 is damaged"), "{}", out.stderr);
+    assert!(out.stderr.contains("--discard-damaged"), "{}", out.stderr);
+
+    let out = s.run(&["undo", "--discard-damaged"]).success();
+    assert!(out.lines()[0].starts_with("Discarded without undoing: Damaged entry 000003"), "{}", out.stdout);
+    assert!(!damaged.exists());
+    s.run(&["undo"]).success();
+}
+
+#[test]
+fn there_is_nothing_to_discard_without_changes() {
+    let s = Sandbox::with_game();
+    assert_eq!(s.run(&["undo", "--discard-damaged"]).success().lines(), ["Nothing to discard."]);
+}
+
+#[test]
 fn mods_lists_the_replaced_archives() {
     let s = sandbox_with_files();
     s.run(&["put", &path_str(&s.path("new.txt")), "common.rpf/data/new.txt"]).success();
@@ -385,4 +414,25 @@ fn an_edited_text_goes_back_into_its_table() {
     assert!(back.stdout.contains("Good morning") && back.stdout.contains("Goodbye now"), "{}", back.stdout);
     let out = s.run(&["text", "common.rpf/data/hello.txt", "--import", &path_str(&file)]);
     assert!(out.stderr.contains("--import works for text tables"), "{}", out.stderr);
+}
+
+/// Legacy has no sRGB format code, so a new colour texture must not be reported as one there.
+#[test]
+fn textures_set_names_the_format_the_edition_stores_for_a_new_texture() {
+    for (layout, stored) in [(Layout::Legacy, "BC1"), (Layout::Enhanced, "BC1_SRGB")] {
+        let s = Sandbox::with_game();
+        let mut archive = rage_rpf::ArchiveWriter::new();
+        archive.add_resource_file("textures/test.ytd", common::ytd_file_of(layout)).unwrap();
+        write(&s.game.join("common.rpf"), &archive.build().unwrap());
+        let picture = s.path("pic.png");
+        write_picture(&picture, 16, 16);
+        let arg = format!("gamma={}", path_str(&picture));
+        let out = s.run(&["textures", "common.rpf/textures/test.ytd", "--set", &arg]).success();
+        let line = format!("gamma: 16×16 {stored} with ");
+        assert!(out.lines()[0].starts_with(&line), "{}", out.stdout);
+
+        let listed = s.run(&["textures", "mods/common.rpf/textures/test.ytd"]).success();
+        let gamma = listed.lines().into_iter().find(|l| l.starts_with("gamma ")).expect("added").to_owned();
+        assert_eq!(gamma.split_whitespace().nth(2), Some(stored), "{gamma}");
+    }
 }

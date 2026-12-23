@@ -269,7 +269,8 @@ fn refresh() {
     }
 }
 
-fn installing() -> bool {
+/// Whether a package is being installed right now.
+pub(crate) fn installing() -> bool {
     with_state(|s| s.stage == Stage::Installing) == Some(true)
 }
 

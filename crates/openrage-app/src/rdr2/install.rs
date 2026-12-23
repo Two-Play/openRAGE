@@ -198,12 +198,15 @@ pub(crate) fn apply_in_game(
     let platform = editor.archive().platform();
     let mut added = Vec::new();
     edit(&mut editor, ops, &ctx, &mut added)?;
-    let stats = editor.commit(&mut |backup| {
-        journal
-            .record_game_edit(rel, description, backup)
-            .map(|_| ())
-            .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
-    })?;
+    let stats = journal.recorded_commit(
+        path,
+        &mut |backup| {
+            journal
+                .record_game_edit(rel, description, backup)
+                .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
+        },
+        |before| editor.commit(before),
+    )?;
     remember_names(mods, platform, &added)?;
     Ok(Applied { path: path.to_owned(), created: false, stats })
 }
@@ -260,12 +263,15 @@ fn apply_nested(
     let (path, created) = ensure_copied(t.top, nested_path, t.mods, &rel, t.journal)?;
     let mut editor = Rpf8Editor::open(&path, ctx.keys.clone(), ctx.names.clone())?;
     edit(&mut editor, sub_ops, ctx, added)?;
-    let stats = editor.commit(&mut |backup| {
-        t.journal
-            .record_edit(&rel, t.description, backup)
-            .map(|_| ())
-            .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
-    })?;
+    let stats = t.journal.recorded_commit(
+        &path,
+        &mut |backup| {
+            t.journal
+                .record_edit(&rel, t.description, backup)
+                .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
+        },
+        |before| editor.commit(before),
+    )?;
     Ok(Applied { path, created, stats })
 }
 

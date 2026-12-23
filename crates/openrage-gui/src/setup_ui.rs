@@ -119,14 +119,14 @@ pub(crate) fn open_game(ui: &AppWindow, index: usize, remember: bool) {
         Some(Game::Gta6) => true,
         _ => with_app(|a| a.keys.is_some()),
     };
-    let saved = with_app(|a| {
+    with_app(|a| {
         a.game_dir = Some(dir.clone());
-        a.cfg.game_dir = Some(dir.clone());
+        a.cfg.choose_game(dir.clone());
         if remember {
-            a.cfg.default_game = Some(dir.clone());
+            openrage_app::choose!(a.cfg, default_game = Some(dir.clone()));
         }
-        a.cfg.save()
     });
+    let saved = try_save_settings(ui);
     refresh_games(ui);
     if ready {
         start_browsing(ui);
@@ -262,12 +262,11 @@ pub(crate) fn leave_setup(ui: &AppWindow) {
 
 /// Opens a game that needs no keys.
 fn open_without_keys(ui: &AppWindow, game_dir: PathBuf) {
-    let saved = with_app(|a| {
-        a.cfg.remember_game(&game_dir);
+    with_app(|a| {
         a.game_dir = Some(game_dir.clone());
-        a.cfg.game_dir = Some(game_dir);
-        a.cfg.save()
+        a.cfg.choose_game(game_dir);
     });
+    let saved = try_save_settings(ui);
     ui.set_setup_visible(false);
     refresh_games(ui);
     start_browsing(ui);
@@ -296,12 +295,11 @@ pub(crate) fn run_setup(ui: &AppWindow) {
                 ui.set_setup_running(false);
                 match result {
                     Ok(_) => {
-                        let saved = with_app(|a| {
-                            a.cfg.remember_game(&game_dir);
+                        with_app(|a| {
                             a.game_dir = Some(game_dir.clone());
-                            a.cfg.game_dir = Some(game_dir);
-                            a.cfg.save()
+                            a.cfg.choose_game(game_dir);
                         });
+                        let saved = try_save_settings(&ui);
                         ui.set_setup_visible(false);
                         refresh_games(&ui);
                         start_browsing(&ui);
@@ -381,14 +379,13 @@ pub(crate) fn run_setup(ui: &AppWindow) {
 }
 
 pub(crate) fn finish_setup(ui: &AppWindow, game_dir: PathBuf, magic: Option<PathBuf>, keys: Arc<GtaVKeys>) {
-    let saved = with_app(|a| {
+    with_app(|a| {
         a.keys = Some(keys);
-        a.cfg.remember_game(&game_dir);
         a.game_dir = Some(game_dir.clone());
-        a.cfg.game_dir = Some(game_dir);
+        a.cfg.choose_game(game_dir);
         a.cfg.magic_path = magic;
-        a.cfg.save()
     });
+    let saved = try_save_settings(ui);
     ui.set_setup_running(false);
     ui.set_setup_visible(false);
     refresh_games(ui);

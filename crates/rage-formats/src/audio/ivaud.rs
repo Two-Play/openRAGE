@@ -214,6 +214,10 @@ impl Blocks<'_> {
         let count = u32_at(d, e + 0x0C)? as usize;
         let bytes = if self.codec == IMA { count.div_ceil(2) } else { count * 2 };
         let Some(data) = d.get(at..at + bytes) else { return Err(err(format!("channel {c} runs past the file"))) };
+        // Blocks of a damaged file can share data and so grow a channel without bound.
+        if out.len() + count > most_samples(self.codec, d.len()) {
+            return Err(err(format!("channel {c} has more samples than the file can hold")));
+        }
         if self.codec == IMA {
             append_ima(out, state, data, count);
         } else {
@@ -230,6 +234,18 @@ fn append_ima(out: &mut Vec<i16>, state: &mut Ima, data: &[u8], count: usize) {
             out.push(state.decode(b >> 4));
         }
     }
+}
+
+/// The most samples one channel of a file of `len` bytes can hold: IMA ADPCM
+/// has two per byte, PCM one per two bytes.
+fn most_samples(codec: u32, len: usize) -> usize {
+    if codec == IMA { len.saturating_mul(2) } else { len / 2 }
+}
+
+/// Samples to reserve per channel: what the header says, as far as the channels
+/// together can find them in the file.
+fn reserved_samples(info: &StreamInfo, len: usize) -> usize {
+    info.samples.min(most_samples(info.codec, len) / info.channels.max(1))
 }
 
 /// The state every channel starts with.
@@ -254,7 +270,8 @@ pub fn decode(d: &[u8]) -> Result<Pcm, IvaudError> {
     let (block_size, start) = (u32_at(d, 0x0C)? as usize, u32_at(d, 0x2C)? as usize);
     let header = if info.channels > 3 { 0x1000 } else { 0x800 };
     let blocks = Blocks { d, codec: info.codec, header };
-    let mut channels: Vec<Vec<i16>> = vec![Vec::with_capacity(info.samples); info.channels];
+    let reserve = reserved_samples(&info, d.len());
+    let mut channels: Vec<Vec<i16>> = (0..info.channels).map(|_| Vec::with_capacity(reserve)).collect();
     let mut states = first_states(d, info.channels)?;
     let mut block = start;
     while block + header <= d.len() && blocks.append(block, &mut channels, &mut states)? {
@@ -543,5 +560,31 @@ mod tests {
     fn more_samples_than_the_header_names_are_cut() {
         let d = built(PCM16, 1, &[vec![chan(3, &[1, 0, 2, 0, 3, 0])]]);
         assert_eq!(decode(&d).unwrap().samples, [1]);
+    }
+
+    #[test]
+    fn a_huge_sample_count_reserves_no_more_than_the_file_can_hold() {
+        let one = |codec| built(codec, u32::MAX, &[vec![chan(2, &[0; 4])]]);
+        let (ima, pcm) = (one(IMA), one(PCM16));
+        assert_eq!(reserved_samples(&info(&ima).unwrap(), ima.len()), 2 * ima.len());
+        assert_eq!(reserved_samples(&info(&pcm).unwrap(), pcm.len()), pcm.len() / 2);
+        // Several channels share the file's bytes.
+        let four = built(IMA, u32::MAX, &[(0..4).map(|_| chan(2, &[0; 4])).collect()]);
+        assert_eq!(reserved_samples(&info(&four).unwrap(), four.len()), 2 * four.len() / 4);
+        for d in [ima, pcm, four] {
+            let channels = info(&d).unwrap().channels;
+            assert_eq!(decode(&d).unwrap().samples.len(), 2 * channels);
+        }
+    }
+
+    #[test]
+    fn blocks_sharing_data_cannot_exceed_what_the_file_holds() {
+        let mut d = built(IMA, u32::MAX, &[vec![chan(0, &[])], vec![chan(0, &[])]]);
+        // Each block claims everything from its data to the end of the file.
+        for block in [0x200, 0x200 + 0x2800] {
+            let count = 2 * (d.len() - block - 0x800) as u32;
+            put(&mut d, block + 0x18 + 0x0C, count);
+        }
+        assert_eq!(message(decode(&d)), "channel 0 has more samples than the file can hold");
     }
 }

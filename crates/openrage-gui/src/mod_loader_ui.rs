@@ -30,8 +30,13 @@ fn progress_text(what: &str, done: u64, total: Option<u64>) -> String {
 /// Downloads what is missing in the background and puts it into the game folder.
 fn install(ui: &AppWindow) {
     let Some((game, missing)) = missing() else { return };
+    // The hint stays clickable while another task writes into the game folder.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     ui.set_mod_loader_busy(true);
-    ui.set_status("Downloading what loads the mods folder …".into());
+    // Busy until `finish`: the download ends in a write that no other writer may run beside.
+    set_busy(ui, true, "Downloading what loads the mods folder …".into());
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let mut shown = String::new();
@@ -50,6 +55,8 @@ fn install(ui: &AppWindow) {
 /// Says how the installation ended; the hints and the undo button follow.
 pub(crate) fn finish(ui: &AppWindow, game: &Path, result: anyhow::Result<Vec<String>>) {
     ui.set_mod_loader_busy(false);
+    // Before the status below: this clears it.
+    set_busy(ui, false, String::new());
     match result {
         Ok(files) if files.is_empty() => ui.set_status("Nothing was missing any more.".into()),
         Ok(files) => ui.set_status(
@@ -71,8 +78,9 @@ fn dismiss(ui: &AppWindow) {
     let Some(game) = with_app(|a| a.game_dir.clone()) else { return };
     with_app(|a| {
         if !a.cfg.mod_loader_hint_off.contains(&game) {
-            a.cfg.mod_loader_hint_off.push(game);
+            a.cfg.mod_loader_hint_off.push(game.clone());
         }
+        openrage_app::choose_item!(a.cfg, mod_loader_hint_off, game);
     });
     save_settings(ui);
     refresh(ui);

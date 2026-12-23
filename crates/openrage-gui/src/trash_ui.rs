@@ -95,6 +95,10 @@ pub(crate) fn confirm_with(ui: &AppWindow, bin: Arc<dyn Bin>) {
     if paths.is_empty() || !ui.get_edit_mode() {
         return;
     }
+    // The dialog may be confirmed after another task started, e.g. a package install.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     set_busy(ui, true, "Moving to the trash…".into());
     let weak = ui.as_weak();
     std::thread::spawn(move || {

@@ -42,10 +42,12 @@ fn the_end_of_the_installation_is_told_and_the_hint_follows() {
     let (_s, game, ui) = window();
     refresh(&ui);
     ui.set_mod_loader_busy(true);
+    set_busy(&ui, true, "Downloading…".into());
     let files = [("dinput8.dll", b"MZ..Ultimate ASI Loader".to_vec()), ("RageOpenV.asi", b"MZ".to_vec())];
     finish(&ui, &game, mod_loader::install_files(&game, &files));
     assert!(ui.get_status().starts_with("Installed dinput8.dll and RageOpenV.asi in "), "{}", ui.get_status());
     assert!(!ui.get_mod_loader_busy());
+    assert!(!ui.get_busy() && !with_app(|a| a.busy), "other changes may start again");
     assert_eq!(ui.get_mod_loader_hint(), "");
 
     finish(&ui, &game, Ok(Vec::new()));
@@ -58,4 +60,14 @@ fn the_end_of_the_installation_is_told_and_the_hint_follows() {
 fn progress_is_given_in_percent_or_kilobytes() {
     assert_eq!(progress_text("RageOpenV", 50, Some(200)), "Downloading RageOpenV … 25 %");
     assert_eq!(progress_text("RageOpenV", 4096, None), "Downloading RageOpenV … 4 KB");
+}
+
+#[test]
+fn the_download_waits_for_a_running_task() {
+    let (_s, game, ui) = window();
+    set_busy(&ui, true, "Installing…".into());
+    ui.invoke_mod_loader_install();
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!ui.get_mod_loader_busy());
+    assert!(!game.join("dinput8.dll").exists());
 }

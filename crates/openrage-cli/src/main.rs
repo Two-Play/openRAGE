@@ -96,11 +96,12 @@ fn run() -> Result<()> {
         let game_dir = openrage_app::gta4::normalize_dir(&game_dir);
         if single_game(&game_dir, chosen)? == Game::Gta4 {
             cmd_gta4_keys(&game_dir)?;
-            cfg.remember_game(&game_dir);
-            cfg.game_dir = Some(game_dir);
+            cfg.choose_game(game_dir);
             cfg.save()?;
             return Ok(());
         }
+        // A remembered blob used again is no choice of one.
+        let magic_given = *download_magic || magic.is_some();
         let magic = if *download_magic {
             outln!("{}", openrage_app::setup::CODEWALKER_MAGIC_NOTICE);
             let path = openrage_app::setup::download_codewalker_magic()?;
@@ -110,8 +111,10 @@ fn run() -> Result<()> {
             magic.clone().or_else(|| cfg.magic_path.clone())
         };
         cmd_keys(&game_dir, exe.as_deref(), magic.as_deref())?;
-        cfg.game_dir = Some(game_dir);
-        cfg.magic_path = magic;
+        cfg.choose_game(game_dir);
+        if magic_given {
+            openrage_app::choose!(cfg, magic_path = magic);
+        }
         cfg.save()?;
         return Ok(());
     }
@@ -411,7 +414,7 @@ fn run() -> Result<()> {
                 Arc::new(openrage_app::plugins::GameDir::new(&game_dir, keys.clone()));
             cmd_plugin(&mut cfg, Some((&game_dir, keys, game)), &cmd)
         }
-        Command::Undo => cmd_undo(&game_dir),
+        Command::Undo { discard_damaged } => cmd_undo(&game_dir, discard_damaged),
         Command::WriteTarget { target } => cmd_write_target(&game_dir, target.as_deref()),
         Command::Originals { restore, restore_all, yes } => {
             cmd_originals(&game_dir, restore.as_deref(), restore_all, yes)

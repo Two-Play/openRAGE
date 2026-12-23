@@ -224,7 +224,11 @@ fn texture(name: &str, size: u32, format: Format, fill: u8) -> Texture {
 }
 
 pub fn ytd_file() -> Vec<u8> {
-    let layout = Layout::Legacy;
+    ytd_file_of(Layout::Legacy)
+}
+
+/// The same dictionary as GTA V Legacy or Enhanced stores it.
+pub fn ytd_file_of(layout: Layout) -> Vec<u8> {
     let textures = vec![texture("alpha", 8, Format::BC1_UNORM, 1), texture("beta", 4, Format::B8G8R8A8_UNORM, 2)];
     let mut root = vec![0u8; 64];
     root[8] = 1;
@@ -233,7 +237,7 @@ pub fn ytd_file() -> Vec<u8> {
         textures,
         errors: Vec::new(),
         layout,
-        version: 13,
+        version: if layout == Layout::Enhanced { 5 } else { 13 },
         root,
     };
     rage_formats::ytd_write::rebuild(&dict).unwrap()
