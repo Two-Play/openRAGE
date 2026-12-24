@@ -380,6 +380,13 @@ fn check_skin(g: &Geometry, bones: usize) -> Result<(), ResourceError> {
     if !has('W') || !has('I') {
         return Err(bad("a skinned model has vertices without blend weights (W) or indices (I)"));
     }
+    let count = |letter| g.layout.iter().filter(|e| e.letter == letter).count();
+    if count('W') != count('I') {
+        return Err(bad("a skinned model needs as many blend weights (W) as indices (I)"));
+    }
+    if g.layout.iter().any(|e| matches!(e.letter, 'W' | 'I') && !matches!(e.format, 5 | 6)) {
+        return Err(bad("blend weights (W) and indices (I) take four bytes each (formats 5 and 6)"));
+    }
     check_influences(g, bones)
 }
 

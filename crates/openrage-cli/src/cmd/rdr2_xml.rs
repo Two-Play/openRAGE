@@ -205,6 +205,16 @@ mod tests {
             assert!(replace_rdr2_drawable_from_xml("cli_test.ydd", &xml, &options(Some(&out))).is_err());
         }
         assert!(replace_rdr2_drawable_from_xml("cli_test.ydr", &xml, &options(Some(&out))).is_err());
+
+        // Weights and indices that do not take four bytes each, and a second I without a second W.
+        let wide = dictionary.replace("39562", "39442");
+        let unpaired =
+            dictionary.replace("PNWIT", "PNWIIT").replace("39562", "395662").replace("1 0 0 0\t", "1 0 0 0\t1 0 0 0\t");
+        for (bad, message) in [(wide, "four bytes"), (unpaired, "as many")] {
+            fs::write(&xml, bad).unwrap();
+            let error = replace_rdr2_drawable_from_xml("cli_test.ydd", &xml, &options(Some(&out))).unwrap_err();
+            assert!(format!("{error:#}").contains(message), "{error:#}");
+        }
         let _ = (fs::remove_file(&xml), fs::remove_file(&out));
     }
 }
