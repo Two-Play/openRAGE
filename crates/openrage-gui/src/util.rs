@@ -242,6 +242,7 @@ pub(crate) fn set_busy(ui: &AppWindow, busy: bool, status: String) {
     }
     ui.set_cancellable(false);
     ui.set_status(status.into());
+    history::show_busy(ui);
 }
 
 /// Marks a task as running that watches `App::cancel`: the status bar offers Cancel.

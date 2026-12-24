@@ -241,13 +241,9 @@ pub(crate) fn write_export(
     hint: &'static str,
     notice: mods_ui::Notice,
 ) -> Option<std::thread::JoinHandle<()>> {
-    let weak = ui.as_weak();
-    mods_ui::start_export(ui, notice, move || {
-        let msg = match std::fs::write(&path, data) {
-            Ok(()) => format!("Exported {}{hint}", path.display()),
-            Err(e) => format!("Export failed: {e}"),
-        };
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+    mods_ui::start_export(ui, notice, move || match std::fs::write(&path, data) {
+        Ok(()) => format!("Exported {}{hint}", path.display()),
+        Err(e) => format!("Export failed: {e}"),
     })
 }
 
