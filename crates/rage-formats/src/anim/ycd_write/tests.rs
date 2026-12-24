@@ -115,7 +115,7 @@ fn new_frames_and_names_read_back() {
             name: "wave".into(),
             parts: vec![NewPart {
                 duration: new.duration,
-                layers: vec![NewLayer { start: 0.0, end: new.duration, rate: 1.0, keep_remap: false }],
+                layers: vec![NewLayer { animation: None, start: 0.0, end: new.duration, rate: 1.0, keep_remap: false }],
             }],
         }],
     };
@@ -226,11 +226,89 @@ fn xml_channels_become_frames() {
 </RDR2ClipDictionary>"#;
     let edit = parse_xml(xml).unwrap();
     assert_eq!(edit.name.as_deref(), Some("my_dict"));
-    let layer = edit.clips[0].parts[0].layers[0];
+    let layer = &edit.clips[0].parts[0].layers[0];
+    assert_eq!(layer.animation.as_deref(), Some("body"));
     assert_eq!((edit.clips[0].name.as_str(), layer.end, layer.keep_remap), ("wave", 0.1, false));
     let body = &edit.animations[0];
     assert_eq!(body.values[0][1], [0.6, 0.0, 0.0, 0.8]);
     assert_eq!((body.values[1].len(), body.single.clone()), (2, vec![1]));
     assert!(parse_xml("<Other />").is_err());
     assert!(parse_xml(&xml.replace("QuantizeFloat", "Unheard")).is_err());
+}
+
+/// An animation of one float track in sequences with the given frames.
+fn float_xml(total: &str, sequences: &[&str]) -> String {
+    let sequences: String = sequences
+        .iter()
+        .map(|values| {
+            let frames = values.split(' ').count();
+            format!(
+                r#"<Item><FrameCount value="{frames}" /><Tracks><Item><Channels>
+<Item type="QuantizeFloat"><Values>{values}</Values></Item></Channels></Item></Tracks></Item>"#
+            )
+        })
+        .collect();
+    format!(
+        r#"<RDR2ClipDictionary><AnimDict><Animations><Item>
+<Name>body</Name><FrameCount value="{total}" /><Duration value="1" />
+<BoneIds><Item><BoneId value="20" /><TrackId value="33" /><TypeId value="2" /></Item></BoneIds>
+<Sequences>{sequences}</Sequences></Item></Animations></AnimDict></RDR2ClipDictionary>"#
+    )
+}
+
+fn floats_of(xml: &str) -> Vec<f32> {
+    parse_xml(xml).unwrap().animations[0].values[0].iter().map(|v| v[0]).collect()
+}
+
+#[test]
+fn a_frame_shared_by_two_sequences_is_read_once() {
+    assert_eq!(floats_of(&float_xml("5", &["0 1 2", "2 3 4"])), [0.0, 1.0, 2.0, 3.0, 4.0]);
+    assert_eq!(floats_of(&float_xml("4", &["0 1", "2 3"])), [0.0, 1.0, 2.0, 3.0]);
+    assert!(parse_xml(&float_xml("7", &["0 1 2", "2 3 4"])).is_err());
+}
+
+#[test]
+fn a_huge_frame_count_is_refused() {
+    let xml = float_xml("4", &["0 1", "2 3"]).replace(r#"<FrameCount value="2" />"#, r#"<FrameCount value="1e30" />"#);
+    assert!(parse_xml(&xml).is_err());
+}
+
+#[test]
+fn channels_must_fit_the_type() {
+    let float = float_xml("2", &["0 1"]);
+    for format in ["0", "1", "3"] {
+        let xml = float.replace(r#"<TypeId value="2" />"#, &format!(r#"<TypeId value="{format}" />"#));
+        let error = parse_xml(&xml).unwrap_err().to_string();
+        assert!(error.contains("do not fit"), "{error}");
+    }
+    let cached = float.replace("</Channels>", r#"<Item type="CachedQuaternion1" /></Channels>"#);
+    assert!(parse_xml(&cached).is_err(), "a cached channel without QuatIndex");
+}
+
+#[test]
+fn clip_timing_and_layer_names_are_checked() {
+    let layer = NewLayer { animation: None, start: 0.0, end: 1.0, rate: 1.0, keep_remap: false };
+    let write = |layer: NewLayer, duration: f32| {
+        let parts = vec![NewPart { duration, layers: vec![layer] }];
+        let edit = Edit { clips: vec![NewClip { name: OLD.into(), parts }], ..Default::default() };
+        write_rdr2(&template(), &edit).map(|_| ())
+    };
+    assert!(write(layer.clone(), 1.0).is_ok());
+    assert!(write(NewLayer { animation: Some("body".into()), ..layer.clone() }, 1.0).is_ok());
+    assert!(write(NewLayer { animation: Some("other".into()), ..layer.clone() }, 1.0).is_err());
+    assert!(write(NewLayer { start: f32::NAN, ..layer.clone() }, 1.0).is_err());
+    assert!(write(NewLayer { end: f32::INFINITY, ..layer.clone() }, 1.0).is_err());
+    assert!(write(NewLayer { rate: -1.0, ..layer.clone() }, 1.0).is_err());
+    assert!(write(layer, -1.0).is_err());
+}
+
+#[test]
+fn a_quaternion_with_four_floats_ignores_the_cached_channel() {
+    let float = |v: &str| format!(r#"<Item type="StaticFloat"><Value value="{v}" /></Item>"#);
+    let channels = ["0", "0", "0.6", "0.8"].map(float).concat()
+        + r#"<Item type="CachedQuaternion2"><QuatIndex value="0" /></Item>"#;
+    let xml = float_xml("1", &["0"])
+        .replace(r#"<TypeId value="2" />"#, r#"<TypeId value="1" />"#)
+        .replace(r#"<Item type="QuantizeFloat"><Values>0</Values></Item>"#, &channels);
+    assert_eq!(parse_xml(&xml).unwrap().animations[0].values[0], [[0.0, 0.0, 0.6, 0.8]]);
 }

@@ -80,8 +80,11 @@ pub struct NewPart {
     pub layers: Vec<NewLayer>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct NewLayer {
+    /// The animation the layer is meant for: checked against the template's
+    /// layer in the same place, so that timing does not go to another one.
+    pub animation: Option<String>,
     pub start: f32,
     pub end: f32,
     pub rate: f32,
@@ -171,8 +174,8 @@ fn check_animation(template: &Animation, new: &NewAnimation) -> Result<usize, Re
     if !(1..=MAX_FRAMES).contains(&frames) || !complete {
         return Err(bad(format!("{}: every track needs the same number of frames (1 to {MAX_FRAMES})", new.name)));
     }
-    if !new.values.iter().flatten().flatten().all(|v| v.is_finite()) || !new.duration.is_finite() {
-        return Err(bad(format!("{}: values must be finite numbers", new.name)));
+    if !new.values.iter().flatten().flatten().all(|v| v.is_finite()) || !is_time(new.duration) {
+        return Err(bad(format!("{}: values must be finite numbers, the duration not negative", new.name)));
     }
     Ok(frames)
 }
@@ -206,7 +209,31 @@ fn write_animation(out: &mut Appender, res: &Resource, at: u64, new: &NewAnimati
     put(out, at + 0x58, &1u16.to_le_bytes())
 }
 
-fn write_layer(out: &mut Appender, at: u64, layer: &NewLayer) -> Result<(), ResourceError> {
+/// A time or speed a clip can hold.
+fn is_time(value: f32) -> bool {
+    value.is_finite() && value >= 0.0
+}
+
+/// Refuses a layer meant for another animation than the one the template's
+/// layer at `at` plays (when both are named).
+fn check_layer_animation(res: &Resource, at: u64, layer: &NewLayer) -> Result<(), ResourceError> {
+    let (Some(wanted), animation) = (&layer.animation, res.u64(at)?) else { return Ok(()) };
+    let pointer = if animation == 0 { 0 } else { res.u64(animation + 0x30).unwrap_or(0) };
+    let name = if pointer == 0 { String::new() } else { res.string(pointer).unwrap_or_default() };
+    let name = short_name(&name);
+    if !name.is_empty() && !name.eq_ignore_ascii_case(wanted) {
+        return Err(bad(format!(
+            "the layer for {wanted} is where the template plays {name}: keep the layers in the template's order"
+        )));
+    }
+    Ok(())
+}
+
+fn write_layer(out: &mut Appender, res: &Resource, at: u64, layer: &NewLayer) -> Result<(), ResourceError> {
+    check_layer_animation(res, at, layer)?;
+    if ![layer.start, layer.end, layer.rate].into_iter().all(is_time) {
+        return Err(bad("a clip's StartTime, EndTime and Speed must be finite and not negative"));
+    }
     if !layer.keep_remap {
         put(out, at + 0x10, &[0; 12])?;
     }
@@ -227,7 +254,10 @@ fn write_part(out: &mut Appender, res: &Resource, at: u64, clip: &str, part: &Ne
     }
     let layers = res.u64(at)?;
     for (j, layer) in part.layers.iter().enumerate() {
-        write_layer(out, layers + j as u64 * LAYER, layer)?;
+        write_layer(out, res, layers + j as u64 * LAYER, layer)?;
+    }
+    if !is_time(part.duration) {
+        return Err(bad(format!("clip {clip}: a part's Duration must be finite and not negative")));
     }
     put(out, at + 0x10, &part.duration.to_le_bytes())
 }
@@ -253,7 +283,7 @@ fn write_clip(out: &mut Appender, res: &Resource, clip: u64, new: &NewClip) -> R
         // One animation: its layer is in the clip.
         let [part] = new.parts.as_slice() else { return Err(bad("the template clip plays one animation")) };
         let [layer] = part.layers.as_slice() else { return Err(bad("the template clip plays one animation")) };
-        write_layer(out, clip + 0x68, layer)?;
+        write_layer(out, res, clip + 0x68, layer)?;
     } else {
         write_parts(out, res, clip, new)?;
     }
@@ -401,12 +431,16 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
     targets(res)?.iter().map(|t| frames_of(res, t)).collect()
 }
 
+/// The cosine of half the largest angle a rotation may be read back off by
+/// (1.5 degrees).
+const MIN_ROTATION_DOT: f32 = 0.999_914;
+
 /// How far a value read back may be from the one written: the quantization
 /// step for vectors and floats; more for quaternions, whose w is derived.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
         let (a, b) = (canonical(a), canonical(b));
-        return (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs() > 0.999;
+        return (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs() >= MIN_ROTATION_DOT;
     }
     let components = match format {
         0 => 3,

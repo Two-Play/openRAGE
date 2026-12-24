@@ -65,16 +65,48 @@ fn fixed_value(node: XmlNode, names: &[&str]) -> Result<Source, ResourceError> {
     Ok(Source::Fixed(names.iter().map(|n| attribute(value, n)).collect::<Result<_, _>>()?))
 }
 
+/// The index the derived component of a quaternion goes to.
+fn cached_value(node: XmlNode) -> Result<Source, ResourceError> {
+    let index = attribute(required(node, "QuatIndex")?, "value")?;
+    if ![0.0, 1.0, 2.0, 3.0].contains(&index) {
+        return Err(bad("XML: QuatIndex must be 0, 1, 2 or 3"));
+    }
+    Ok(Source::Cached(index as usize))
+}
+
 fn read_channel(node: XmlNode) -> Result<Source, ResourceError> {
     match node.attribute("type").unwrap_or("") {
         "StaticQuaternion" => fixed_value(node, &["x", "y", "z", "w"]),
         "StaticVector3" => fixed_value(node, &["x", "y", "z"]),
         "StaticFloat" => fixed_value(node, &["value"]),
-        "CachedQuaternion1" | "CachedQuaternion2" => Ok(Source::Cached(number(node, "QuatIndex", 0.0)? as usize)),
+        "CachedQuaternion1" | "CachedQuaternion2" => cached_value(node),
         "RawFloat" | "QuantizeFloat" | "IndirectQuantizeFloat" | "LinearFloat" | "IncrementalFloat" => {
             frame_values(node)
         }
         other => Err(bad(format!("XML: unknown channel type {other}"))),
+    }
+}
+
+/// Whether the channels give exactly the values of a track of this format: a
+/// vector three floats, a quaternion four (or three and the derived one). Some
+/// exporters write four floats and a cached channel: the floats are used.
+fn channels_fit(channels: &[Source], format: u8) -> bool {
+    let floats: usize = channels
+        .iter()
+        .map(|c| match c {
+            Source::Fixed(v) => v.len(),
+            Source::Frames(_) => 1,
+            Source::Cached(_) => 0,
+        })
+        .sum();
+    let cached = channels.iter().filter(|c| matches!(c, Source::Cached(_))).count();
+    let shape = (floats, cached);
+    match format {
+        0 => shape == (3, 0),
+        1 => matches!(shape, (4, 0 | 1) | (3, 1)),
+        2 => shape == (1, 0),
+        3 => shape == (2, 0),
+        _ => false,
     }
 }
 
@@ -102,40 +134,85 @@ fn is_single(channels: &[Source]) -> bool {
     matches!(channels, [Source::Fixed(v)] if v.len() == 1)
 }
 
-/// The frames of one sequence, added to `values`; the tracks given as one
-/// static float are added to `single`.
-fn read_sequence(node: XmlNode, values: &mut [Vec<[f32; 4]>], single: &mut Vec<usize>) -> Result<(), ResourceError> {
-    let frames = number(node, "FrameCount", 0.0)? as usize;
-    let tracks: Vec<XmlNode> = items(node, "Tracks").collect();
-    let total = values.first().map_or(0, Vec::len) + frames;
-    if tracks.len() != values.len() || total > MAX_FRAMES {
+/// The frames a sequence says it has.
+fn frame_count(node: XmlNode) -> Result<usize, ResourceError> {
+    let frames = number(node, "FrameCount", 0.0)?;
+    if !(0.0..=MAX_FRAMES as f32).contains(&frames) {
+        return Err(bad(format!("XML: a FrameCount must be from 0 to {MAX_FRAMES}")));
+    }
+    Ok(frames as usize)
+}
+
+/// Whether neighbouring sequences repeat a frame (the last of one is the first
+/// of the next, as in the game's files): the animation's `FrameCount` tells.
+fn sequences_overlap(animation: XmlNode, sequences: &[XmlNode]) -> Result<bool, ResourceError> {
+    let counts = sequences.iter().map(|&s| frame_count(s)).collect::<Result<Vec<_>, _>>()?;
+    let sum: usize = counts.iter().sum();
+    let joints = counts.len().saturating_sub(1);
+    if child(animation, "FrameCount").is_none() && joints == 0 {
+        return Ok(false);
+    }
+    required(animation, "FrameCount")?;
+    let total = frame_count(animation)?;
+    if total == sum {
+        Ok(false)
+    } else if total + joints == sum {
+        Ok(true)
+    } else {
+        Err(bad(format!("XML: an animation of {total} frames has sequences with {sum}")))
+    }
+}
+
+/// The frames of one sequence, added to `values` without the first `skip`; the
+/// tracks given as one static float are added to `single`.
+fn read_sequence(
+    node: XmlNode,
+    skip: usize,
+    tracks: &[BoneTrack],
+    values: &mut [Vec<[f32; 4]>],
+    single: &mut Vec<usize>,
+) -> Result<(), ResourceError> {
+    let frames = frame_count(node)?;
+    let nodes: Vec<XmlNode> = items(node, "Tracks").collect();
+    let total = values.first().map_or(0, Vec::len) + frames.saturating_sub(skip);
+    if nodes.len() != values.len() || total > MAX_FRAMES {
         return Err(bad("XML: a sequence needs one track per bone id and a sensible frame count"));
     }
-    for (k, (track, out)) in tracks.into_iter().zip(values).enumerate() {
+    for (k, (track, out)) in nodes.into_iter().zip(values).enumerate() {
         let channels = items(track, "Channels").map(read_channel).collect::<Result<Vec<_>, _>>()?;
-        if is_single(&channels) && !single.contains(&k) {
-            single.push(k);
+        if is_single(&channels) {
+            if !single.contains(&k) {
+                single.push(k);
+            }
+        } else if !channels_fit(&channels, tracks[k].format) {
+            return Err(bad(format!(
+                "XML: track {k} (bone {}) has channels that do not fit TypeId {}",
+                tracks[k].bone, tracks[k].format
+            )));
         }
-        out.extend((0..frames).map(|f| value_at(&channels, f)));
+        out.extend((skip..frames).map(|f| value_at(&channels, f)));
     }
     Ok(())
 }
 
+fn read_track(node: XmlNode) -> Result<BoneTrack, ResourceError> {
+    Ok(BoneTrack {
+        bone: number(node, "BoneId", 0.0)? as u16,
+        track: number(node, "TrackId", 0.0)? as u8,
+        format: number(node, "TypeId", 0.0)? as u8,
+        ..Default::default()
+    })
+}
+
 fn read_animation(node: XmlNode) -> Result<NewAnimation, ResourceError> {
-    let tracks = items(node, "BoneIds")
-        .map(|b| {
-            Ok(BoneTrack {
-                bone: number(b, "BoneId", 0.0)? as u16,
-                track: number(b, "TrackId", 0.0)? as u8,
-                format: number(b, "TypeId", 0.0)? as u8,
-                ..Default::default()
-            })
-        })
-        .collect::<Result<Vec<_>, ResourceError>>()?;
+    let tracks = items(node, "BoneIds").map(read_track).collect::<Result<Vec<_>, _>>()?;
     let mut values = vec![Vec::new(); tracks.len()];
     let mut single = Vec::new();
-    for sequence in items(node, "Sequences") {
-        read_sequence(sequence, &mut values, &mut single)?;
+    let sequences: Vec<XmlNode> = items(node, "Sequences").collect();
+    let overlap = sequences_overlap(node, &sequences)?;
+    for (i, &sequence) in sequences.iter().enumerate() {
+        let skip = usize::from(overlap && i > 0);
+        read_sequence(sequence, skip, &tracks, &mut values, &mut single)?;
     }
     // A track that changes from one sequence to the next is not a single value.
     single.retain(|&k| values[k].windows(2).all(|w| w[0] == w[1]));
@@ -144,7 +221,9 @@ fn read_animation(node: XmlNode) -> Result<NewAnimation, ResourceError> {
 }
 
 fn read_layer(node: XmlNode) -> Result<NewLayer, ResourceError> {
+    let animation = child(node, "Animation").and_then(|a| a.text()).map(str::trim).filter(|a| !a.is_empty());
     Ok(NewLayer {
+        animation: animation.map(|a| short_name(a).to_owned()),
         start: number(node, "StartTime", 0.0)?,
         end: number(node, "EndTime", 0.0)?,
         rate: number(node, "Speed", 1.0)?,
