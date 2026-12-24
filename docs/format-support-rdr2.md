@@ -50,7 +50,7 @@ All on a RedM test server, with the files streamed from a resource:
 | Textures `.ytd` | shown, but written by an earlier version of the writer; not repeated since |
 
 Not tried: `lml/replace` and single player, text tables, metadata edited in place,
-and skinned models whose bones move.
+skinned models whose bones move and skinned `.ydr` built from XML.
 
 ## Texture dictionaries
 

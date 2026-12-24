@@ -335,7 +335,6 @@ fn writes_the_skeleton_the_reader_finds_again() {
 #[test]
 fn refuses_a_skeleton_it_cannot_write() {
     let with = |bones: &str| parse_ydr_xml(&one_level().replace("</RDR2Drawable>", &format!("{bones}</RDR2Drawable>")));
-    assert!(with("<Skeleton><Bones /></Skeleton>").is_err());
     assert!(with(&BONES.replace("RotX, Unk0", "Sideways")).is_err());
     assert!(with(&BONES.replace("<ParentIndex value=\"0\" />", "<ParentIndex value=\"1\" />")).is_err());
 }
@@ -352,4 +351,53 @@ fn keeps_the_bone_a_rigid_model_moves_with() {
     // The reader puts the model where its bone is: the tip, at (1, 2, 4).
     let shift: [f32; 3] = std::array::from_fn(|k| moved[k] - still[k]);
     assert_eq!(shift, [1.0, 2.0, 4.0]);
+}
+
+#[test]
+fn refuses_bones_and_numbers_that_do_not_fit() {
+    let build =
+        |xml: String| parse_ydr_xml(&xml).and_then(|d| build_ydr_rdr2(&d).map(|_| ()).map_err(|e| e.to_string()));
+    let skinned = one_level().replace("</RDR2Drawable>", &format!("{BONES}</RDR2Drawable>"));
+    let moved =
+        |xml: &str, bone: &str| xml.replacen("<Geometries>", &format!("<BoneIndex value=\"{bone}\" /><Geometries>"), 1);
+    assert!(build(moved(&skinned, "1")).is_ok());
+    for bone in ["2", "300", "-1"] {
+        assert!(build(moved(&skinned, bone)).is_err(), "{bone}");
+    }
+    assert!(build(moved(&one_level(), "0")).is_ok());
+    assert!(build(moved(&one_level(), "5")).is_err());
+    for (from, to) in [
+        ("<Tag value=\"18\" />", "<Tag value=\"70000\" />"),
+        ("<ParentIndex value=\"0\" />", "<ParentIndex value=\"65536\" />"),
+        ("<ParentIndex value=\"0\" />", "<ParentIndex value=\"-7\" />"),
+        ("<NextSiblingIndex value=\"-1\" />", "<NextSiblingIndex value=\"9\" />"),
+    ] {
+        assert!(build(skinned.replacen(from, to, 1)).is_err(), "{to}");
+    }
+}
+
+#[test]
+fn works_out_siblings_and_skips_an_empty_skeleton() {
+    let empty = one_level().replace("</RDR2Drawable>", "<Skeleton /></RDR2Drawable>");
+    assert!(parse_ydr_xml(&empty).unwrap().skeleton.is_none());
+
+    // A root with two children, without a NextSiblingIndex in the XML.
+    let bone = |parent: i32| format!("<Item><ParentIndex value=\"{parent}\" /></Item>");
+    let bones = format!("<Skeleton><Bones>{}{}{}</Bones></Skeleton>", bone(-1), bone(0), bone(0));
+    let xml = one_level().replace("</RDR2Drawable>", &format!("{bones}</RDR2Drawable>"));
+    let skeleton = parse_ydr_xml(&xml).unwrap().skeleton.unwrap();
+    assert_eq!(skeleton.bones.iter().map(|b| b.next_sibling).collect::<Vec<_>>(), [-1, 2, -1]);
+}
+
+#[test]
+fn the_inverse_bind_matrix_undoes_the_scale_of_the_parents() {
+    let scaled = BONES.replacen("<Scale x=\"1\" y=\"1\" z=\"1\" />", "<Scale x=\"2\" y=\"2\" z=\"2\" />", 1);
+    let xml = one_level().replace("</RDR2Drawable>", &format!("{scaled}</RDR2Drawable>"));
+    let res = build_ydr_rdr2(&parse_ydr_xml(&xml).unwrap()).unwrap();
+    let skel = res.u64(Resource::ROOT + 0x18).unwrap();
+    let inverse = res.u64(skel + 0x30).unwrap() + 0x40;
+    let value = |at: u64| f32::from_bits(res.u32(inverse + at).unwrap());
+    // The tip sits at (1, 2, 3 + 2 × 1) and is twice as large as in its own space.
+    assert_eq!([value(0x00), value(0x14), value(0x28)], [0.5; 3]);
+    assert_eq!([value(0x30), value(0x34), value(0x38)], [-0.5, -1.0, -2.5]);
 }

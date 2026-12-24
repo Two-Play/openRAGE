@@ -75,8 +75,16 @@ fn text<'a>(node: Node<'a, '_>, name: &str) -> &'a str {
     child(node, name).and_then(|n| n.text()).unwrap_or("").trim()
 }
 
-fn whole(node: Node, name: &str) -> Result<i64> {
-    child(node, name).map_or(Ok(0), |n| attr_number(n, "value"))
+/// The whole number of the element `name`, `None` without that element. A
+/// number the game's field has no room for is refused.
+fn number<T: TryFrom<i64>>(node: Node, name: &str) -> Result<Option<T>> {
+    let Some(element) = child(node, name) else { return Ok(None) };
+    let value: i64 = attr_number(element, "value")?;
+    T::try_from(value).map(Some).map_err(|_| format!("<{name}> {value} is out of range"))
+}
+
+fn whole<T: TryFrom<i64> + Default>(node: Node, name: &str) -> Result<T> {
+    number(node, name).map(Option::unwrap_or_default)
 }
 
 fn parse_flags(list: &str) -> Result<u32> {
@@ -86,41 +94,70 @@ fn parse_flags(list: &str) -> Result<u32> {
     })
 }
 
-fn parse_bone(item: Node) -> Result<Bone> {
+/// A bone and whether the XML gives its `NextSiblingIndex`.
+fn parse_bone(item: Node) -> Result<(Bone, bool)> {
     let scale = child(item, "Scale").map_or([1.0; 3], |n| vector(Some(n)));
-    Ok(Bone {
+    let next_sibling = number(item, "NextSiblingIndex")?;
+    let bone = Bone {
         name: text(item, "Name").to_string(),
-        tag: whole(item, "Tag")? as u16,
+        tag: whole(item, "Tag")?,
         flags: parse_flags(text(item, "Flags"))?,
-        index: whole(item, "Index")? as i16,
-        parent: whole(item, "ParentIndex")? as i16,
-        next_sibling: whole(item, "NextSiblingIndex")? as i16,
-        last_sibling: whole(item, "LastSiblingIndex")? as i16,
+        index: whole(item, "Index")?,
+        parent: whole(item, "ParentIndex")?,
+        next_sibling: next_sibling.unwrap_or(-1),
+        last_sibling: whole(item, "LastSiblingIndex")?,
         rotation: attributes(child(item, "Rotation"), ["x", "y", "z", "w"], [0.0, 0.0, 0.0, 1.0]),
         position: vector(child(item, "Position")),
         scale,
         column: attributes(child(item, "TransformUnk"), ["x", "y", "z", "w"], DEFAULT_COLUMN),
-    })
+    };
+    Ok((bone, next_sibling.is_some()))
 }
 
-/// Reads a `<Skeleton>` element.
-pub(super) fn parse_skeleton(node: Node) -> Result<Skeleton> {
-    let bones = child(node, "Bones").map(|b| children(b, "Item").map(parse_bone).collect::<Result<Vec<_>>>());
-    let bones = bones.transpose()?.unwrap_or_default();
-    if bones.is_empty() || bones.len() > 2048 {
-        return Err(format!("a skeleton has {} bones, not 1 to 2048", bones.len()));
+/// The next bone with the same parent, `-1` after the last one: what the
+/// game's skeletons hold.
+fn next_sibling(bones: &[Bone], i: usize) -> i16 {
+    let after = bones.iter().enumerate().skip(i + 1).find(|(_, b)| b.parent == bones[i].parent);
+    after.and_then(|(k, _)| i16::try_from(k).ok()).unwrap_or(-1)
+}
+
+/// Refuses a bone whose links lead nowhere.
+fn check_links(bones: &[Bone]) -> Result<()> {
+    let count = bones.len() as i64;
+    for (i, b) in bones.iter().enumerate() {
+        // A parent comes before its children, which also rules out loops.
+        if i64::from(b.parent) >= i as i64 {
+            return Err(format!("bone {i} of the skeleton comes before its parent"));
+        }
+        let outside = |v: i16| v < -1 || i64::from(v) > count;
+        if outside(b.parent) || outside(b.next_sibling) || outside(b.last_sibling) {
+            return Err(format!("bone {i} of the skeleton points to a bone that is not there"));
+        }
     }
-    // A parent comes before its children, which also rules out loops.
-    if let Some((i, _)) = bones.iter().enumerate().find(|(i, b)| b.parent >= *i as i16) {
-        return Err(format!("bone {i} of the skeleton comes before its parent"));
+    Ok(())
+}
+
+/// Reads a `<Skeleton>` element; `None` for one without bones.
+pub(super) fn parse_skeleton(node: Node) -> Result<Option<Skeleton>> {
+    let items = child(node, "Bones").map(|b| children(b, "Item").map(parse_bone).collect::<Result<Vec<_>>>());
+    let (mut bones, given): (Vec<Bone>, Vec<bool>) = items.transpose()?.unwrap_or_default().into_iter().unzip();
+    if bones.is_empty() {
+        return Ok(None);
     }
-    Ok(Skeleton {
-        unknown_24: whole(node, "Unknown_24")? as u32,
+    if bones.len() > 2048 {
+        return Err(format!("a skeleton has {} bones, at most 2048 fit", bones.len()));
+    }
+    for i in (0..bones.len()).filter(|&i| !given[i]) {
+        bones[i].next_sibling = next_sibling(&bones, i);
+    }
+    check_links(&bones)?;
+    Ok(Some(Skeleton {
+        unknown_24: whole(node, "Unknown_24")?,
         hashes: ["Unknown_50", "Unknown_54", "Unknown_58"].map(|n| name_hash(text(node, n))),
-        unknown_60: whole(node, "Unknown_60")? as u16,
-        parent_bone_tag: whole(node, "ParentBoneTag")? as u16,
+        unknown_60: whole(node, "Unknown_60")?,
+        parent_bone_tag: whole(node, "ParentBoneTag")?,
         bones,
-    })
+    }))
 }
 
 /// Rows of an affine transform for row vectors: three axes and the translation.
@@ -142,43 +179,35 @@ fn local(b: &Bone) -> Affine {
     [scaled(x, b.scale[0]), scaled(y, b.scale[1]), scaled(z, b.scale[2]), b.position]
 }
 
-/// `rotation` then `after`, as quaternions.
-fn combined([ax, ay, az, aw]: [f32; 4], [bx, by, bz, bw]: [f32; 4]) -> [f32; 4] {
-    [
-        aw * bx + ax * bw + ay * bz - az * by,
-        aw * by - ax * bz + ay * bw + az * bx,
-        aw * bz + ax * by - ay * bx + az * bw,
-        aw * bw - ax * bx - ay * by - az * bz,
-    ]
-}
-
-fn rotated(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
-    let m = axes(q);
-    std::array::from_fn(|i| v[0] * m[0][i] + v[1] * m[1][i] + v[2] * m[2][i])
-}
-
-/// The bone's place in the model: parents' rotations and positions applied,
-/// and its own scale.
-fn global(bones: &[Bone], i: usize) -> Bone {
-    let mut bone = bones[i].clone();
-    let mut parent = bone.parent;
+/// The bone's transform in the model: its own, then its parents', scales included.
+fn global(bones: &[Bone], i: usize) -> Affine {
+    let mut rows = local(&bones[i]);
+    let mut parent = bones[i].parent;
     while let Some(p) = usize::try_from(parent).ok().and_then(|p| bones.get(p)) {
-        let turned = rotated(p.rotation, bone.position);
-        bone.position = std::array::from_fn(|k| turned[k] + p.position[k]);
-        bone.rotation = combined(p.rotation, bone.rotation);
+        let outer = local(p);
+        rows = std::array::from_fn(|r| {
+            std::array::from_fn(|c| {
+                let moved = if r == 3 { outer[3][c] } else { 0.0 };
+                (0..3).map(|k| rows[r][k] * outer[k][c]).sum::<f32>() + moved
+            })
+        });
         parent = p.parent;
     }
-    bone
+    rows
 }
 
-/// The inverse of the bone's transform in the model (rotation times scale,
-/// then translation).
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+
+/// The inverse of the bone's transform in the model; all zero axes for a bone
+/// scaled to nothing.
 fn inverse_bind(bones: &[Bone], i: usize) -> Affine {
-    let bone = global(bones, i);
-    let m = axes(bone.rotation);
-    let inverse_scale = bone.scale.map(|s| if s == 0.0 { 0.0 } else { 1.0 / s });
-    let rows: [[f32; 3]; 3] = std::array::from_fn(|r| std::array::from_fn(|c| m[c][r] * inverse_scale[c]));
-    let p = bone.position;
+    let [x, y, z, p] = global(bones, i);
+    let columns = [cross(y, z), cross(z, x), cross(x, y)];
+    let volume: f32 = (0..3).map(|k| x[k] * columns[0][k]).sum();
+    let share = if volume == 0.0 { 0.0 } else { 1.0 / volume };
+    let rows: [[f32; 3]; 3] = std::array::from_fn(|r| std::array::from_fn(|c| columns[c][r] * share));
     let back = std::array::from_fn(|c| -(p[0] * rows[0][c] + p[1] * rows[1][c] + p[2] * rows[2][c]));
     [rows[0], rows[1], rows[2], back]
 }

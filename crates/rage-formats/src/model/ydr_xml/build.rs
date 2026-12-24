@@ -597,6 +597,11 @@ pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, 
     if drawable.shaders.is_empty() {
         return Err(bad("the drawable has no shaders"));
     }
+    // Without a skeleton only the root is there, as in the game's files.
+    let bones = drawable.skeleton.as_ref().map_or(1, |s| s.bones.len());
+    if let Some(m) = drawable.lods.iter().flatten().find(|m| usize::from(m.bone) >= bones) {
+        return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
+    }
     let at = out.add(&[0u8; ROOT_SIZE]);
     let group = write_shader_group(out, &drawable.shaders)?;
     let skeleton = drawable.skeleton.as_ref().map(|s| write_skeleton(out, s)).transpose()?;

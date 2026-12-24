@@ -138,7 +138,7 @@ fn parse_model(item: Node) -> Result<Model> {
     if skinned && bones.is_empty() {
         return Err("a skinned model has no BoneMapping".into());
     }
-    let bone = value_of(item, "BoneIndex").transpose()?.unwrap_or(0.0) as u8;
+    let bone = child(item, "BoneIndex").map(|n| attr_number(n, "value")).transpose()?.unwrap_or(0);
     Ok(Model { bounds: parse_bounds(item), geometries: geometries.transpose()?.unwrap_or_default(), bones, bone })
 }
 
@@ -176,7 +176,7 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     drawable.shaders =
         shaders.map(|s| children(s, "Item").map(parse_shader).collect()).transpose()?.unwrap_or_default();
     drawable.ignored = ignored_elements(root);
-    drawable.skeleton = child(root, "Skeleton").map(parse_skeleton).transpose()?;
+    drawable.skeleton = child(root, "Skeleton").map(parse_skeleton).transpose()?.flatten();
     for (k, (lod, distance, flags)) in LEVELS.into_iter().enumerate() {
         drawable.distances[k] = value_of(root, distance).transpose()?;
         drawable.flags[k] = value_of(root, flags).transpose()?.map(|f| f as u32);
