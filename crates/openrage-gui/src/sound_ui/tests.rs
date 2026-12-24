@@ -6,6 +6,7 @@ use rage_mods::Origin;
 
 use super::*;
 use crate::audio::Output;
+use crate::util::test_support::{Scratch, awc_bytes};
 
 thread_local! {
     static READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -201,4 +202,25 @@ fn exporting_and_saving_need_something_to_save() {
     save_wav(&ui);
     export_sounds(&ui);
     assert!(with_app(|a| a.sound.is_none() && a.listing.is_none()));
+}
+
+#[test]
+fn sound_exports_wait_for_a_running_task() {
+    let ui = window();
+    let awc = Arc::new(openrage_app::audio::parse(awc_bytes(), None).expect("a container"));
+    let out = Scratch::new("export-sounds-busy");
+    let one = out.path().join("one.wav");
+    set_busy(&ui, true, "Installing…".into());
+    let all =
+        |ui: &AppWindow| export_sounds_into(ui, Arc::clone(&awc), None, "sounds".into(), out.path().to_path_buf());
+    assert!(all(&ui).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    ui.set_status("".into());
+    assert!(save_wav_to(&ui, pcm(1), one.clone()).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+    set_busy(&ui, false, String::new());
+    all(&ui).expect("started").join().expect("exported");
+    save_wav_to(&ui, pcm(1), one.clone()).expect("started").join().expect("saved");
+    assert!(out.path().join("sounds_00000007.wav").is_file() && one.is_file());
 }

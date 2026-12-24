@@ -40,12 +40,15 @@ pub fn enable(cfg: &mut Config, id: &str, permissions: &[Permission]) {
         Some(entry) => entry.1 = grants,
         None => cfg.plugins.push((id.to_owned(), grants)),
     }
+    crate::choose_item!(cfg, plugins, (id.to_owned(), String::new()));
 }
 
 /// Disables a plugin; returns whether it was enabled.
 pub fn disable(cfg: &mut Config, id: &str) -> bool {
     let before = cfg.plugins.len();
     cfg.plugins.retain(|(i, _)| i != id);
+    // Also when it was not on here: another process may have turned it on since.
+    crate::choose_item!(cfg, plugins, (id.to_owned(), String::new()));
     cfg.plugins.len() != before
 }
 
@@ -764,8 +767,9 @@ pub fn is_executable(name: &str) -> bool {
     EXECUTABLE.contains(&openrage_plugins::manifest::extension(name).as_str())
 }
 
-/// Applies the changes a plugin asked for to the `mods` folder: files inside
-/// archives through the archive editor, loose files directly; everything is
+/// Applies the changes a plugin asked for to the overlay folder (`mods`, GTA IV:
+/// `update`), never to the game's own files: files inside archives through the
+/// archive editor, loose files directly; everything is
 /// recorded in the journal under `group` so History can undo it at once.
 /// Returns one line per changed archive or file.
 pub fn apply_writes(

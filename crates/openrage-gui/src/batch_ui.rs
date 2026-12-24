@@ -1,6 +1,8 @@
 //! Extracting everything selected in the file list at once, and "Extract as":
 //! the same with texture dictionaries written as images and metadata as XML.
 
+use std::thread::JoinHandle;
+
 use openrage_app::batch::{self, Conversions, Source, Step};
 
 use crate::*;
@@ -94,14 +96,26 @@ fn run(ui: &AppWindow, paths: Vec<String>, conversions: Conversions) {
     else {
         return ui.set_status("Open a game folder first.".into());
     };
-    let cancel = with_app(|a| {
-        a.cancel.store(false, Ordering::Relaxed);
-        Arc::clone(&a.cancel)
-    });
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
-        let _ = weak.upgrade_in_event_loop(|ui| set_busy_cancellable(&ui, "Extracting…".into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            extract_into(&ui, source, paths, out, conversions);
+        });
+    });
+}
+
+/// Extracts `paths` into `out` in the background, unless another task runs.
+fn extract_into(
+    ui: &AppWindow,
+    source: Source,
+    paths: Vec<String>,
+    out: PathBuf,
+    conversions: Conversions,
+) -> Option<JoinHandle<()>> {
+    let cancel = begin_cancellable(ui, "Extracting…".into())?;
+    let weak = ui.as_weak();
+    Some(std::thread::spawn(move || {
         let mut last = Instant::now();
         let result = batch::extract_batch(&source, &paths, &out, conversions, &cancel, &mut |step| {
             if last.elapsed() > Duration::from_millis(100) {
@@ -115,7 +129,7 @@ fn run(ui: &AppWindow, paths: Vec<String>, conversions: Conversions) {
             Err(e) => failed(format!("Extraction failed: {e:#}")),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, false, msg));
-    });
+    }))
 }
 
 #[cfg(test)]

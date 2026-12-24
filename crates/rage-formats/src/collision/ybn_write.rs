@@ -37,11 +37,18 @@ use rage_resource::{Resource, ResourceError};
 use crate::ybn::kind;
 
 pub(super) mod geometry;
+mod layers;
 mod rdr2;
+mod xml;
 
 pub(crate) use rdr2::{Appender, finish_pages};
 
-pub use rdr2::{bvh_bounds_rdr2, can_donate_rdr2, replace_collision_rdr2};
+pub use layers::{BoundMaterial, DEFAULT_MATERIAL, FlagSet, Layer, flag_names, material_hash, parse_flags};
+pub use rdr2::{
+    bvh_bounds_rdr2, can_donate_rdr2, layer_flags_rdr2, read_layers_rdr2, replace_collision_layers_rdr2,
+    replace_collision_rdr2,
+};
+pub use xml::layers_from_xml;
 
 use geometry::{Built, Node, build_geometry, sub};
 

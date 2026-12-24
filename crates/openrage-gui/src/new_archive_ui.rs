@@ -13,15 +13,31 @@ pub(crate) fn archive_new(ui: &AppWindow) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(dest) = save_dialog("New archive", start.as_deref(), "new.rpf") else { return };
-        let name = file_name(&dest);
+        let _ = weak.upgrade_in_event_loop(move |ui| create_empty(&ui, game, dest));
+    });
+}
+
+/// Writes an empty archive at `dest` in the background.
+fn create_empty(ui: &AppWindow, game: Option<PathBuf>, dest: PathBuf) {
+    // Another task may have started while the save dialog was open.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
+    let name = file_name(&dest);
+    set_busy(ui, true, format!("Creating {name}…"));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
         let result = new_archive::create(game.as_deref(), &dest, None, true, &format!("Created archive {name}"));
-        let _ = weak.upgrade_in_event_loop(move |ui| show_created(&ui, result, None));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            set_busy(&ui, false, String::new());
+            show_created(&ui, result, None);
+        });
     });
 }
 
 /// Asks for a folder and where to save the archive, then packs it (in the background).
 pub(crate) fn archive_pack_folder(ui: &AppWindow) {
-    if with_app(|a| a.busy) {
+    if mods_ui::refuse_while_writing(ui) {
         return;
     }
     let game = game_dir();
@@ -35,10 +51,21 @@ pub(crate) fn archive_pack_folder(ui: &AppWindow) {
         let Some(source) = pick.pick_folder() else { return };
         let dir = source.parent().map(Path::to_path_buf).or(start);
         let Some(dest) = save_dialog("Save the archive as", dir.as_deref(), &packed_name(&source)) else { return };
-        let name = file_name(&dest);
-        let started = Instant::now();
-        let busy = format!("Packing {} into {name}…", source.display());
-        let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, true, busy));
+        let _ = weak.upgrade_in_event_loop(move |ui| pack(&ui, game, source, dest));
+    });
+}
+
+/// Packs `source` into the archive `dest` in the background.
+fn pack(ui: &AppWindow, game: Option<PathBuf>, source: PathBuf, dest: PathBuf) {
+    // Another task may have started while the dialogs were open.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
+    let name = file_name(&dest);
+    let started = Instant::now();
+    set_busy(ui, true, format!("Packing {} into {name}…", source.display()));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
         let description = format!("Packed {} into {name}", file_name(&source));
         let result = new_archive::create(game.as_deref(), &dest, Some(&source), true, &description);
         let _ = weak.upgrade_in_event_loop(move |ui| {

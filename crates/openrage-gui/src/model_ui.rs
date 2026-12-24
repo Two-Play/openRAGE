@@ -478,9 +478,38 @@ pub(crate) fn open_viewer(ui: &AppWindow) {
     }
 }
 
+/// What the window an export was asked in hears of it; the main window says it anyway.
+pub(crate) struct Report {
+    /// Told whether the export is refused (`true`) or starts.
+    pub notice: mods_ui::Notice,
+    /// Told how a started export ended.
+    pub done: Box<dyn FnOnce(String) + Send>,
+}
+
+impl Report {
+    /// For an export asked for in the main window.
+    pub(crate) fn main_only() -> Self {
+        Report { notice: mods_ui::main_only(), done: Box::new(|_| {}) }
+    }
+
+    /// For another window with a status line, if it is still open then.
+    pub(crate) fn also_in<W: slint::ComponentHandle + 'static>(
+        win: Weak<W>,
+        shown: fn(&W) -> SharedString,
+        show: fn(&W, SharedString),
+    ) -> Self {
+        Report {
+            notice: mods_ui::also_in(win.clone(), shown, show),
+            done: Box::new(move |msg| {
+                let _ = win.upgrade_in_event_loop(move |win| show(&win, msg.into()));
+            }),
+        }
+    }
+}
+
 pub(crate) fn export_gltf(ui: &AppWindow) {
     if let Some(model) = with_app(|a| a.model.clone()) {
-        save_glb(model, ui.as_weak());
+        save_glb(model, ui.as_weak(), Report::main_only());
     }
 }
 
@@ -491,6 +520,7 @@ pub(crate) fn save_scene_glb(
     items: Vec<(Arc<ModelPreview>, openrage_app::models::Look, Vec<rage_formats::math::Mat4>)>,
     center: [f32; 3],
     main: Weak<AppWindow>,
+    report: Report,
 ) {
     std::thread::spawn(move || {
         let stem = name.split('.').next().unwrap_or(&name).to_owned();
@@ -502,6 +532,24 @@ pub(crate) fn save_scene_glb(
         else {
             return;
         };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            write_scene(&ui, stem, items, center, path, report);
+        });
+    });
+}
+
+/// Writes the scene to `path` in the background, unless a writer runs.
+fn write_scene(
+    ui: &AppWindow,
+    stem: String,
+    items: Vec<(Arc<ModelPreview>, openrage_app::models::Look, Vec<rage_formats::math::Mat4>)>,
+    center: [f32; 3],
+    path: PathBuf,
+    report: Report,
+) -> Option<std::thread::JoinHandle<()>> {
+    let main = ui.as_weak();
+    let Report { notice, done } = report;
+    mods_ui::start_export(ui, notice, move || {
         let _loading = loading::begin_in(&main, loading::Kind::Work);
         let refs: Vec<(&openrage_app::models::LoadedModel, &openrage_app::models::Look, &[rage_formats::math::Mat4])> =
             items.iter().map(|(p, l, t)| (&p.loaded, l, t.as_slice())).collect();
@@ -512,13 +560,14 @@ pub(crate) fn save_scene_glb(
             Ok(()) => format!("Exported {}", path.display()),
             Err(e) => failed(format!("Cannot export {stem}: {e}")),
         };
+        done(message.clone());
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(message.into()));
-    });
+    })
 }
 
 /// Asks for a file name and writes the model as `.glb`; reports in the main window.
-pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>) {
-    save_glb_with(model, openrage_app::models::GlbOptions::default(), None, main);
+pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>, report: Report) {
+    save_glb_with(model, openrage_app::models::GlbOptions::default(), None, main, report);
 }
 
 /// Asks for a file name and writes the model as `.glb` with what `options`
@@ -529,6 +578,7 @@ pub(crate) fn save_glb_with(
     options: openrage_app::models::GlbOptions,
     collision: Option<Arc<ModelPreview>>,
     main: Weak<AppWindow>,
+    report: Report,
 ) {
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
@@ -539,6 +589,24 @@ pub(crate) fn save_glb_with(
         else {
             return;
         };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            write_model(&ui, model, options, collision, path, report);
+        });
+    });
+}
+
+/// Writes the model, and its collision beside it, to `path` in the background, unless a writer runs.
+fn write_model(
+    ui: &AppWindow,
+    model: Arc<ModelPreview>,
+    options: openrage_app::models::GlbOptions,
+    collision: Option<Arc<ModelPreview>>,
+    path: PathBuf,
+    report: Report,
+) -> Option<std::thread::JoinHandle<()>> {
+    let main = ui.as_weak();
+    let Report { notice, done } = report;
+    mods_ui::start_export(ui, notice, move || {
         let _loading = loading::begin_in(&main, loading::Kind::Work);
         let mut result = write_glb(&model, options, &path);
         if let Some(c) = collision.filter(|_| result.is_ok()) {
@@ -549,8 +617,9 @@ pub(crate) fn save_glb_with(
             Ok(()) => format!("Exported {}", path.display()),
             Err(e) => failed(format!("Export failed: {e}")),
         };
+        done(msg.clone());
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+    })
 }
 
 /// Writes `model` as `.glb` to `path`.
@@ -577,16 +646,21 @@ const PNG: PictureFormat = PictureFormat { title: "Export to PNG", name: "PNG im
 const DDS: PictureFormat = PictureFormat { title: "Export to DDS", name: "DDS texture", extension: "dds" };
 
 /// Asks for a file name and saves an image shown in a viewer as PNG.
-pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWindow>) {
+pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWindow>, report: Report) {
     let Some(pixels) = img.to_rgba8() else { return };
     let (w, h) = (pixels.width(), pixels.height());
     let rgba = pixels.as_bytes().to_vec();
-    save_picture(&PNG, name, main, move || rage_formats::png(w, h, &rgba).map_err(|e| e.to_string()));
+    save_picture(&PNG, name, main, report, move || rage_formats::png(w, h, &rgba).map_err(|e| e.to_string()));
 }
 
 /// Asks for a file name and saves the texture shown in a viewer as DDS: the game's format, with all its mipmaps.
-pub(crate) fn save_dds_texture(texture: preview::image::TextureFile, name: String, main: Weak<AppWindow>) {
-    save_picture(&DDS, name, main, move || texture.dds());
+pub(crate) fn save_dds_texture(
+    texture: preview::image::TextureFile,
+    name: String,
+    main: Weak<AppWindow>,
+    report: Report,
+) {
+    save_picture(&DDS, name, main, report, move || texture.dds());
 }
 
 /// Asks for a file name for a picture of this format and writes what `data` makes there.
@@ -594,6 +668,7 @@ fn save_picture(
     format: &'static PictureFormat,
     name: String,
     main: Weak<AppWindow>,
+    report: Report,
     data: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
 ) {
     std::thread::spawn(move || {
@@ -606,14 +681,31 @@ fn save_picture(
         else {
             return;
         };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            write_picture(&ui, path, report, data);
+        });
+    });
+}
+
+/// Writes what `data` makes to `path` in the background, unless a writer runs; `data` may read the game.
+pub(crate) fn write_picture(
+    ui: &AppWindow,
+    path: PathBuf,
+    report: Report,
+    data: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
+    let main = ui.as_weak();
+    let Report { notice, done } = report;
+    mods_ui::start_export(ui, notice, move || {
         let _loading = loading::begin_in(&main, loading::Kind::Work);
         let result = data().and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
         let msg = match result {
             Ok(()) => format!("Saved {}", path.display()),
             Err(e) => failed(format!("Saving failed: {e}")),
         };
+        done(msg.clone());
         let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+    })
 }
 
 // ---------------------------------------------------------------------------

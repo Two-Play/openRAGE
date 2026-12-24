@@ -294,6 +294,18 @@ pub fn set_namer(load: Arc<Namer>) {
     }
 }
 
+/// Refuses a header whose data area does not start behind it and inside the
+/// `size` bytes of the archive: the data's length is worked out from the two.
+fn check_data_offset(header: Header, size: u64, display: &str) -> Result<(), RpfError> {
+    if u64::from(header.data_offset) < HEADER_LEN as u64 || u64::from(header.data_offset) > size {
+        return Err(RpfError::CorruptToc {
+            archive: display.to_owned(),
+            reason: "the data starts outside the file".into(),
+        });
+    }
+    Ok(())
+}
+
 /// An opened RPF9 archive.
 #[derive(Debug)]
 pub struct Rpf9 {
@@ -337,9 +349,7 @@ impl Rpf9 {
         let Some(header) = Header::parse(&head) else {
             return Err(RpfError::BadMagic(display, crate::word(&head, 0)));
         };
-        if u64::from(header.data_offset) < HEADER_LEN as u64 || u64::from(header.data_offset) > size {
-            return Err(RpfError::CorruptToc { archive: display, reason: "the data starts outside the file".into() });
-        }
+        check_data_offset(header, size, &display)?;
         Ok(Rpf9 {
             path: path.to_path_buf(),
             display,
@@ -441,6 +451,7 @@ impl Rpf9 {
         let Some(header) = Header::parse(&head) else {
             return Err(RpfError::BadMagic(display, crate::word(&head, 0)));
         };
+        check_data_offset(header, entry.size, &display)?;
         let child = Rpf9 {
             path: self.path.clone(),
             display,

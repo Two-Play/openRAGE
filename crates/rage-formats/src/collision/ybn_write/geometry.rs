@@ -23,6 +23,26 @@ pub(in crate::collision) struct Built {
     pub(in crate::collision) bvh_quantum: [f32; 3],
 }
 
+impl Built {
+    /// The box and hierarchy of a composite over its children's boxes (no polygons of its own).
+    pub(in crate::collision) fn envelope(min: [f32; 3], max: [f32; 3], nodes: Vec<Node>) -> Built {
+        let quantum = std::array::from_fn(|k| (max[k] - min[k]) / 65534.0);
+        let centre = std::array::from_fn(|k| (min[k] + max[k]) / 2.0);
+        Built {
+            min,
+            max,
+            quantum,
+            centre,
+            vertices: Vec::new(),
+            polygons: Vec::new(),
+            materials: Vec::new(),
+            nodes,
+            subtrees: Vec::new(),
+            bvh_quantum: quantum,
+        }
+    }
+}
+
 /// A polygon: corners, area, neighbours, material index.
 type Polygon = ([u16; 3], f32, [i16; 3], u8);
 
@@ -58,7 +78,7 @@ pub(in crate::collision) fn build_geometry(mesh: &CollisionMesh, default_materia
     }
     // The hierarchy over polygon boxes; it gives the polygons' order.
     let boxes = polygon_boxes(&polys, &vertices, grid);
-    let Hierarchy { order, nodes, subtrees } = hierarchy(&boxes)?;
+    let Hierarchy { order, nodes, subtrees } = hierarchy(&boxes, LEAF_ITEMS)?;
     // Polygons in leaf order, with their neighbours.
     let polygons = polygons_in_order(&polys, &order, &vertices, grid, &poly_material);
     let (quantum, centre) = (grid.quantum, grid.centre);
@@ -161,6 +181,15 @@ fn material_indices(mesh: &CollisionMesh, polygons: usize, default_material: u8)
     (materials, poly_material)
 }
 
+/// The hierarchy over the boxes of a composite's children (one per leaf): the nodes, and the children in leaf
+/// order (indices into `boxes`).
+pub(in crate::collision) fn children_hierarchy(
+    boxes: &[([f32; 3], [f32; 3])],
+) -> Result<(Vec<usize>, Vec<Node>), ResourceError> {
+    let h = hierarchy(boxes, 1)?;
+    Ok((h.order, h.nodes))
+}
+
 /// The box around each polygon.
 fn polygon_boxes(polys: &[[u16; 3]], vertices: &[[i16; 3]], grid: Grid) -> Vec<([f32; 3], [f32; 3])> {
     polys
@@ -183,12 +212,12 @@ struct Hierarchy {
     subtrees: Vec<(usize, usize)>,
 }
 
-/// The hierarchy over the polygon boxes.
-fn hierarchy(boxes: &[([f32; 3], [f32; 3])]) -> Result<Hierarchy, ResourceError> {
+/// The hierarchy over the boxes, with at most `leaf` of them in a leaf.
+fn hierarchy(boxes: &[([f32; 3], [f32; 3])], leaf: usize) -> Result<Hierarchy, ResourceError> {
     let mut order: Vec<usize> = (0..boxes.len()).collect();
     let mut nodes = Vec::new();
     let mut subtrees = Vec::new();
-    build_nodes(boxes, &mut order, 0, &mut nodes, &mut subtrees);
+    build_nodes(boxes, &mut order, (0, leaf), &mut nodes, &mut subtrees);
     if nodes.len() <= SUBTREE_NODES {
         subtrees = vec![(0, nodes.len())];
     }
@@ -255,7 +284,7 @@ fn area_and_neighbours(
 fn build_nodes(
     boxes: &[([f32; 3], [f32; 3])],
     order: &mut [usize],
-    first: usize,
+    (first, leaf): (usize, usize),
     nodes: &mut Vec<Node>,
     subtrees: &mut Vec<(usize, usize)>,
 ) -> usize {
@@ -267,7 +296,7 @@ fn build_nodes(
         }
     }
     let at = nodes.len();
-    if order.len() <= LEAF_ITEMS {
+    if order.len() <= leaf {
         nodes.push(Node { min, max, item: first, count: order.len() });
         return at;
     }
@@ -285,8 +314,8 @@ fn build_nodes(
     order.sort_by(|&a, &b| centre(a, axis).total_cmp(&centre(b, axis)));
     let half = order.len() / 2;
     let (left, right) = order.split_at_mut(half);
-    let l = build_nodes(boxes, left, first, nodes, subtrees);
-    let r = build_nodes(boxes, right, first + half, nodes, subtrees);
+    let l = build_nodes(boxes, left, (first, leaf), nodes, subtrees);
+    let r = build_nodes(boxes, right, (first + half, leaf), nodes, subtrees);
     let size = nodes.len() - at;
     nodes[at].item = size;
     // Subtrees small enough under a node too large get headers.

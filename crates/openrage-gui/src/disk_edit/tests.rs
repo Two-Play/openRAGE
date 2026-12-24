@@ -191,6 +191,8 @@ fn replace_writes_the_file_in_place_and_undo_brings_the_old_one_back() {
     wait_until("the journal", || {
         journal.entries().is_ok_and(|e| e.first().is_some_and(|e| e.description == "Replaced readme.txt"))
     });
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || fs::read_to_string(&readme).is_ok_and(|t| t == "loose"));
 }
@@ -234,4 +236,26 @@ fn rename_inside_an_archive_still_asks_for_the_entry_name() {
     assert!(
         matches!(with_app(|a| a.prompt.clone()), Some(archive_ops::Prompt::Rename { vpath }) if vpath == "common.rpf/data/hello.txt")
     );
+}
+
+#[test]
+fn changes_on_disk_wait_for_a_running_task() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    select(&ui, "readme.txt");
+    let (item, path) = with_app(|a| selected_path(a)).expect("selected");
+    set_busy(&ui, true, "Installing…".into());
+    let refused = |ui: &AppWindow| {
+        assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+        ui.set_status("".into());
+    };
+    create_folder(&ui, &game_path(&s), "new");
+    refused(&ui);
+    rename(&ui, &path, "other.txt");
+    refused(&ui);
+    replace_with(&ui, &item, s.write("outside/new.txt", b"replaced"));
+    refused(&ui);
+    assert!(!game_path(&s).join("new").exists() && !game_path(&s).join("other.txt").exists());
+    assert_eq!(fs::read(&path).unwrap(), b"loose");
 }

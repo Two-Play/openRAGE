@@ -5,7 +5,7 @@ use crate::*;
 /// Turns a plugin on or off.
 pub(super) fn toggle_plugin(ui: &AppWindow, id: &str, on: bool) {
     let result = with_app(|a| plugins::set_enabled(&mut a.cfg, id, on));
-    if let Err(e) = result {
+    if let Err(e) = result.and_then(|()| try_save_settings(ui)) {
         show_error(ui, format!("Cannot change plugin {id}: {e:#}"));
     }
     after_plugins_change(ui);
@@ -13,9 +13,14 @@ pub(super) fn toggle_plugin(ui: &AppWindow, id: &str, on: bool) {
 
 /// Reads the plugins again.
 pub(super) fn reload_plugins(ui: &AppWindow) {
+    read_plugins(ui);
+    ui.set_status("Plugins reloaded".into());
+}
+
+/// Reads the plugins with the current choices and shows what came of it.
+pub(super) fn read_plugins(ui: &AppWindow) {
     with_app(|a| plugins::reload(&a.cfg));
     after_plugins_change(ui);
-    ui.set_status("Plugins reloaded".into());
 }
 
 /// Asks for a plugin package (in the background) and offers to install it.
@@ -51,7 +56,7 @@ pub(super) fn confirm_plugin_package(ui: &AppWindow) {
 
 /// Removes a plugin.
 pub(super) fn uninstall_plugin(ui: &AppWindow, id: &str) {
-    let result = with_app(|a| plugins::uninstall(&mut a.cfg, id));
+    let result = with_app(|a| plugins::uninstall(&mut a.cfg, id)).and_then(|()| try_save_settings(ui));
     after_plugins_change(ui);
     ui.set_status(
         match result {

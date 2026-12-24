@@ -259,6 +259,29 @@ fn a_picture_becomes_an_edit_for_the_open_dictionary() {
 }
 
 #[test]
+fn a_picture_can_be_added_under_a_new_name_to_a_legacy_dictionary() {
+    use rage_formats::texture::Format;
+    let s = game_folder();
+    let game = game_path(&s);
+    let ytd = "common.rpf/textures/test.ytd";
+    let picture = game.join("picture.png");
+    let rgba = [200u8, 40, 90, 255].repeat(16 * 16);
+    std::fs::write(&picture, rage_formats::png(16, 16, &rgba).unwrap()).unwrap();
+    // Nothing chosen (BC1 for an opaque picture), and BC3 picked from the list.
+    for (format, stored) in [(0, Format::BC1_UNORM), (3, Format::BC3_UNORM)] {
+        let options = texture_edit::options_for(format, 0);
+        let edit = texture_edit::edit_from_file(&game, None, ytd, "painted", &picture, &options).unwrap();
+        let written = openrage_app::textures::edited(&game, None, ytd, &[edit]).expect("Legacy takes it");
+        assert_eq!(written.added, 1);
+        let res = rage_resource::Resource::from_rsc7(&written.file).unwrap();
+        let dict = rage_formats::ytd::parse(&res).unwrap();
+        assert_eq!(dict.layout, rage_formats::ytd::Layout::Legacy);
+        let added = dict.textures.iter().find(|t| t.name == "painted").expect("added");
+        assert_eq!(added.format, stored);
+    }
+}
+
+#[test]
 fn texture_edits_outside_a_dictionary_do_nothing() {
     let s = game_folder();
     install_app(Some(&game_path(&s)));
@@ -335,8 +358,88 @@ fn deleting_marked_entries_is_one_journal_step_that_undo_takes_back() {
     assert_eq!(entries[0].description, format!("Deleted {marked} items"));
     wait_until("the deleted entries", || shown(&game, "common.rpf").is_empty());
 
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     start_undo(&ui);
     wait_until("undo", || journal.entries().is_ok_and(|e| e.is_empty()));
     assert_eq!(shown(&game, "common.rpf"), ["data", "inner.rpf", "sounds.awc", "textures"]);
     assert_eq!(shown(&game, "common.rpf/data"), ["config.xml", "hello.txt"]);
+}
+
+#[test]
+fn archive_changes_and_undo_wait_for_a_running_task() {
+    let s = game_folder();
+    let game = game_path(&s);
+    s.write("game/mods/common.rpf", &sample_archive());
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/data");
+    let before = std::fs::read(game.join("mods/common.rpf")).unwrap();
+    set_busy(&ui, true, "Installing…".into());
+    let ops = vec![("common.rpf/data/hello.txt".into(), OpTarget::Op(Op::Remove))];
+    run_archive_ops(&ui, ops, "Deleted hello.txt".into(), None);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    ui.set_status("".into());
+    start_undo(&ui);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read(game.join("mods/common.rpf")).unwrap(), before);
+    assert!(!game.join("mods/.openrage").exists(), "no journal was started");
+}
+
+#[test]
+fn a_texture_change_waits_for_a_running_task() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/textures/test.ytd");
+    let open = texture_edit::open_dictionary().expect("a dictionary is open");
+    set_busy(&ui, true, "Installing…".into());
+    let picked = texture_edit::Picked::Remove("alpha".into());
+    texture_edit::write(&ui, open, picked, texture_edit::options_for(0, 0));
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!game.join("mods/common.rpf").exists());
+}
+
+#[test]
+fn a_texture_change_is_written_in_the_background() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/textures/test.ytd");
+    let open = texture_edit::open_dictionary().expect("a dictionary is open");
+    let picture = game.join("picture.png");
+    let rgba = [200u8, 40, 90, 255].repeat(16 * 16);
+    std::fs::write(&picture, rage_formats::png(16, 16, &rgba).unwrap()).unwrap();
+    let picked = texture_edit::Picked::File { name: "alpha".into(), file: picture };
+    texture_edit::write(&ui, open, picked, texture_edit::options_for(0, 0));
+    assert!(ui.get_busy());
+    assert_eq!(ui.get_status(), "Converting the picture…");
+    let journal = openrage_app::journal::Journal::new(&game.join("mods"));
+    wait_until("the journal", || journal.entries().is_ok_and(|e| !e.is_empty()));
+}
+
+#[test]
+fn a_texture_export_waits_for_a_running_task() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open_listing(&game, "common.rpf/textures/test.ytd");
+    let dict = with_app(|a| match &a.listing.as_ref().unwrap().location {
+        Location::Textures { dict, .. } => Arc::clone(dict),
+        _ => panic!("not a texture dictionary"),
+    });
+    let out = Scratch::new("export-textures-busy");
+    set_busy(&ui, true, "Installing…".into());
+    let export = |ui: &AppWindow| {
+        export_textures_into(ui, Arc::clone(&dict), Vec::new(), "test".into(), out.path().to_path_buf(), false)
+    };
+    assert!(export(&ui).is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+    set_busy(&ui, false, String::new());
+    export(&ui).expect("started").join().expect("exported");
+    assert!(out.path().join("test/alpha.dds").is_file());
 }

@@ -44,7 +44,7 @@ jobs:
       UPLOAD: ${{ inputs.upload }}
     steps:
       # Run by hand, this is the default branch: it has the bundle README also for older tags.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Download the archives of the release
         run: |
           gh release view "$TAG" > /dev/null
@@ -93,7 +93,7 @@ jobs:
           zip -q -r -X -9 "out/${bundle}.zip" "$bundle"
           (cd out && sha256sum "${bundle}.zip" | tee "${bundle}.zip.sha256")
           unzip -l "out/${bundle}.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: bundle
           path: out/*.zip

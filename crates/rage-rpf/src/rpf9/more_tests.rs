@@ -29,6 +29,19 @@ fn a_header_is_read_when_it_has_the_magic_and_enough_bytes() {
 }
 
 #[test]
+fn the_data_must_start_behind_the_header_and_inside_the_archive() {
+    let at = |data_offset| Header { data_offset, entry_count: 0, toc_transform: 0 };
+    let size = 0x1000;
+    for offset in [HEADER_LEN as u32, size as u32] {
+        assert!(check_data_offset(at(offset), size, "a").is_ok());
+    }
+    for offset in [0, HEADER_LEN as u32 - 1, size as u32 + 1, u32::MAX] {
+        let refused = check_data_offset(at(offset), size, "a");
+        assert!(matches!(refused, Err(RpfError::CorruptToc { .. })), "{offset:#x}");
+    }
+}
+
+#[test]
 fn the_head_of_an_entry_is_as_long_as_it_says_but_at_most_sixteen_bytes() {
     let mut e = entry(0, 1, 1, Kind::Zlib, b"abcd");
     assert_eq!(e.head(), b"abcd");

@@ -118,3 +118,74 @@ fn the_changes_of_a_package_are_counted_by_its_group() {
     journal(&s).grouped(Some("Other")).record_created("c.rpf", "Created c.rpf").unwrap();
     assert_eq!((recorded(&game, "Pack 1.0"), recorded(&game, "Other")), (2, 1));
 }
+
+/// A window with a package ready to install, as after it was opened.
+fn package_shown(scratch: &Scratch) -> AppWindow {
+    let info = openrage_app::oiv::PackageInfo { name: "Pack".into(), author: "Tester".into(), ..Default::default() };
+    let mut builder = openrage_app::oiv::PackageBuilder::new(info);
+    builder.add("common.rpf/data/new.txt", b"new".to_vec()).unwrap();
+    let file = scratch.path().join("pack.oiv");
+    builder.write(&file).unwrap();
+    install_app(Some(&game_path(scratch)));
+    let pkg = openrage_app::oiv::Package::open(&file).expect("a package");
+    with_app(|a| a.package = Some(Arc::new(pkg)));
+    let ui = headless();
+    oiv_install_ui::show(&ui, oiv_install_ui::Offer::default());
+    ui
+}
+
+fn stage() -> i32 {
+    oiv_install_ui::window().expect("the install window").get_view().stage
+}
+
+#[test]
+fn installing_while_busy_is_refused_and_changes_nothing() {
+    let s = game_folder();
+    let ui = package_shown(&s);
+    set_busy(&ui, true, "Extracting…".into());
+    install_package(&ui);
+    assert_eq!(ui.get_status(), WAIT_FOR_TASK);
+    assert_eq!(stage(), 3);
+    assert!(ui.get_busy() && with_app(|a| a.busy), "the running task stays busy");
+    assert!(with_app(|a| a.package.is_some()), "the package can be tried again");
+    assert!(journal(&s).entries().unwrap().is_empty());
+}
+
+#[test]
+fn an_installation_holds_the_busy_state_and_blocks_other_changes() {
+    let s = game_folder();
+    let ui = package_shown(&s);
+    install_package(&ui);
+    assert!(ui.get_busy() && with_app(|a| a.busy) && !ui.get_cancellable());
+    assert_eq!(stage(), 1);
+    // Let the worker write before the scratch folder goes; without an event loop it cannot report back.
+    let start = Instant::now();
+    while journal(&s).entries().map_or(true, |e| e.is_empty()) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(30), "the package was never written");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // Even if another task's end cleared the busy state.
+    set_busy(&ui, false, String::new());
+    ui.set_history_group("Pack".into());
+    uninstall_selected_group(&ui);
+    assert!(!ui.get_busy());
+    assert_eq!(ui.get_status(), WAIT_FOR_TASK);
+    install_package(&ui);
+    assert_eq!(stage(), 1, "a second start leaves the window as it is");
+    open_package(&ui, PathBuf::from("other.oiv"));
+    assert!(ui.get_status().starts_with("Wait until the package"));
+}
+
+#[test]
+fn a_failed_installation_releases_the_busy_state() {
+    let s = game_folder();
+    let ui = package_shown(&s);
+    oiv_install_ui::set_installing();
+    set_busy(&ui, true, "Installing…".into());
+    finish_install(&ui, "Pack", "", 0.0, 0, Err(anyhow::anyhow!("disk full")));
+    assert!(!ui.get_busy() && !with_app(|a| a.busy));
+    assert!(!oiv_install_ui::installing());
+    assert_eq!(stage(), 3);
+    assert_eq!(ui.get_status(), "Could not install \"Pack\": disk full");
+    assert!(!refuse_while_writing(&ui));
+}

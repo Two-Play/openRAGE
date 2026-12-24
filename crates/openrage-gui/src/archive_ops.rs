@@ -17,9 +17,26 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            export_textures_into(&ui, dict, selected, dict_name, out, png);
+        });
+    });
+}
+
+/// Writes the textures into `out` in the background, unless a writer runs.
+fn export_textures_into(
+    ui: &AppWindow,
+    dict: Arc<rage_formats::ytd::TextureDictionary>,
+    selected: Vec<usize>,
+    dict_name: String,
+    out: PathBuf,
+    png: bool,
+) -> Option<std::thread::JoinHandle<()>> {
+    let weak = ui.as_weak();
+    mods_ui::start_export(ui, mods_ui::main_only(), move || {
         let msg = write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png);
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+    })
 }
 
 /// The title of the folder dialog for exporting textures.
@@ -270,6 +287,11 @@ pub(crate) fn run_archive_ops_to(
     select: Option<String>,
     dest: Option<install::Dest>,
 ) {
+    // Every change of an archive comes through here, also from a dialog that was opened before another
+    // task started: two writers on one archive and its journal would damage both.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let Some((game_dir, keys, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.keys.clone(), a.listing.as_ref()?.vpath.clone())))
     else {
@@ -466,6 +488,10 @@ pub(crate) fn refresh_undo(ui: &AppWindow) {
 }
 
 pub(crate) fn start_undo(ui: &AppWindow) {
+    // The shortcut reaches this whatever the window greys out: an undo must not run beside another writer.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let Some((game_dir, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.listing.as_ref().map(|l| l.vpath.clone()).unwrap_or_default())))
     else {
@@ -535,22 +561,14 @@ pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
         ui.set_status("Select a texture first.".into());
         return;
     }
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let weak = ui.as_weak();
     let options = texture_edit::import_options(ui);
     std::thread::spawn(move || {
-        let Some(edit) = texture_edit::pick_edit(action, &open, &options, &weak) else {
-            return;
-        };
-        let (game_dir, keys, ytd, _) = open;
-        let owner = browser::texture_owner(&ytd).to_owned();
-        let copies = copy_notice::first_copies(&game_dir, [owner.as_str()], install::Dest::chosen(&game_dir));
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            set_busy(&ui, true, format!("Writing the changed dictionary into the {} folder…", write_folder()));
-            copy_notice::show(&ui, copies);
-        });
-        let started = Instant::now();
-        let result = openrage_app::textures::edit_textures(&game_dir, keys, browser::texture_owner(&ytd), &[edit]);
-        let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::show_written(&ui, &result, started, &ytd));
+        let Some(picked) = texture_edit::pick(action, &open) else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::write(&ui, open, picked, options));
     });
 }
 

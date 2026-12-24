@@ -205,6 +205,10 @@ pub(crate) fn open_xml_view(ui: &AppWindow, vpath: String) {
 
 /// Asks for a file name and writes a Scaleform movie as `.swf` for Flash tools.
 pub(crate) fn export_swf(ui: &AppWindow, vpath: String) {
+    // Also before the read: the file may be half rewritten.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let swf = match read_file(ui, &vpath).and_then(|d| Ok(rage_formats::media::gfx_to_swf(&d)?)) {
         Ok(s) => s,
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
@@ -221,18 +225,40 @@ pub(crate) fn export_swf(ui: &AppWindow, vpath: String) {
         else {
             return;
         };
-        let msg = match std::fs::write(&path, &swf) {
-            Ok(()) => format!("Exported {} (open it with a Flash tool such as JPEXS or Ruffle)", path.display()),
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            let hint = " (open it with a Flash tool such as JPEXS or Ruffle)";
+            write_export(&ui, path, swf, hint, mods_ui::main_only());
+        });
+    });
+}
+
+/// Writes an exported file to `path` in the background, unless a writer runs; `hint` follows the path in the
+/// status.
+pub(crate) fn write_export(
+    ui: &AppWindow,
+    path: PathBuf,
+    data: Vec<u8>,
+    hint: &'static str,
+    notice: mods_ui::Notice,
+) -> Option<std::thread::JoinHandle<()>> {
+    let weak = ui.as_weak();
+    mods_ui::start_export(ui, notice, move || {
+        let msg = match std::fs::write(&path, data) {
+            Ok(()) => format!("Exported {}{hint}", path.display()),
             Err(e) => format!("Export failed: {e}"),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+    })
 }
 
 /// Asks for a file name and writes a text table as text (`.oxt` for `.gxt2`, like OpenIV).
 pub(crate) fn export_text_table(ui: &AppWindow, vpath: String) {
     use openrage_app::texttable::{self, Kind};
     let Some(kind) = Kind::of(&vpath) else { return };
+    // Also before the read: the file may be half rewritten.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let text = match read_file(ui, &vpath).and_then(|d| texttable::to_text(kind, &d)) {
         Ok((t, _)) => t,
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
@@ -250,16 +276,23 @@ pub(crate) fn export_text_table(ui: &AppWindow, vpath: String) {
         else {
             return;
         };
-        let msg = match std::fs::write(&path, &text) {
-            Ok(()) => format!("Exported {}", path.display()),
-            Err(e) => format!("Export failed: {e}"),
-        };
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            write_export(&ui, path, text.into(), "", mods_ui::main_only());
+        });
     });
 }
 
 /// Asks for a file name and writes a metadata file as XML (`name.ymap.xml`, like CodeWalker).
 pub(crate) fn export_xml(ui: &AppWindow, vpath: String) {
+    export_xml_from(ui, vpath, mods_ui::main_only());
+}
+
+/// [`export_xml`] asked for in a window that shows a refusal too.
+pub(crate) fn export_xml_from(ui: &AppWindow, vpath: String, notice: mods_ui::Notice) {
+    // Also before the read: the file may be half rewritten.
+    if mods_ui::refuse_while_writing(ui) {
+        return notice(true);
+    }
     let xml = match read_xml(ui, &vpath) {
         Ok(x) => x,
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
@@ -275,11 +308,9 @@ pub(crate) fn export_xml(ui: &AppWindow, vpath: String) {
         else {
             return;
         };
-        let msg = match std::fs::write(&path, &xml.text) {
-            Ok(()) => format!("Exported {}", path.display()),
-            Err(e) => format!("Export failed: {e}"),
-        };
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            write_export(&ui, path, xml.text.into(), "", notice);
+        });
     });
 }
 
@@ -292,8 +323,14 @@ pub(crate) fn save_file(
     description: String,
     done: impl FnOnce(Result<String, String>) + Send + 'static,
 ) {
+    // An editor window stays usable while the main window works: its save must wait for that writer.
+    if mods_ui::refuse_while_writing(ui) {
+        return done(Err(mods_ui::WAIT_FOR_TASK.to_owned()));
+    }
     let Some((game_dir, keys)) = with_app(|a| Some((a.game_dir.clone()?, a.keys.clone()))) else { return };
     let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
+    // Busy until it is written: no other writer may start beside the save.
+    set_busy(ui, true, format!("Saving {}…", vpath.rsplit('/').next().unwrap_or_default()));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let result = (|| -> anyhow::Result<String> {
@@ -323,6 +360,7 @@ pub(crate) fn save_file(
             openrage_app::gta4::forget_texture_index(&game_dir);
         }
         let _ = weak.upgrade_in_event_loop(move |ui| {
+            set_busy(&ui, false, String::new());
             if result.is_ok() {
                 after_mods_change(&ui, &current);
             }

@@ -187,9 +187,8 @@ smaller than 64 KB has 1; any other has 1, plus 1 if its size is no multiple of
 
 While loading, the game writes the address of each page behind the first 16 bytes of that
 block, 8 bytes each. Many of the game's files have no room for more pages than they count:
-a model that grew to two pages stopped the game. So the writers for textures, models and
-collisions fill a system segment above 64 KB up to a multiple of it, which keeps it one
-page.
+a model that grew to two pages stopped the game. So every writer leaves that room and fills
+a system segment above 64 KB up to a multiple of it, which keeps it one page.
 
 ## What is missing, by value for modding
 

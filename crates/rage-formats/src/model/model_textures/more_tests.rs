@@ -86,6 +86,14 @@ fn replacements_with_too_little_pixel_data_are_refused() {
 }
 
 #[test]
+fn legacy_models_store_an_srgb_texture_under_the_plain_format() {
+    let new = texture("beta", 8, Format::BC1_UNORM_SRGB, 3);
+    let r = run(Layout::Legacy, &ROOT, &[Edit::Set(new.clone())]).unwrap();
+    let beta = &read(&r.file, false)[1];
+    assert_eq!((beta.format, &beta.data), (Format::BC1_UNORM, &new.data));
+}
+
+#[test]
 fn legacy_models_refuse_dxgi_only_formats_and_enhanced_ones_take_them() {
     let new = texture("beta", 8, Format::BC6H_UF16, 3);
     let msg = message(run(Layout::Legacy, &ROOT, &[Edit::Set(new.clone())]));

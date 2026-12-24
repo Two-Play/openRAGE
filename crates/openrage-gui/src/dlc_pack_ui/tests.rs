@@ -440,3 +440,24 @@ fn a_pack_saved_as_a_package_installs_into_the_game() {
     assert_eq!((package.metadata.name.as_str(), package.metadata.author.as_str()), ("my_pack", "Tester"));
     assert!(!game.join("mods/update/x64/dlcpacks/my_pack").exists(), "nothing goes into the game");
 }
+
+#[test]
+fn creating_waits_for_a_running_task_and_can_be_tried_again() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    open(&ui);
+    name_edited("my_pack");
+    for (what, value) in [("next", 0), ("kind", 0), ("next", 0), ("next", 0)] {
+        action(&ui, what, value);
+    }
+    assert_eq!(shown().step, Step::Summary as i32);
+    let out = s.path().join("out");
+    set_busy(&ui, true, "Installing…".into());
+    start_create(&ui, Destination::Folder(out.clone()));
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    let state = with_wizard(|w| (w.running, w.error.clone())).expect("open");
+    assert_eq!(state, (false, mods_ui::WAIT_FOR_TASK.to_owned()));
+    assert!(shown().can_next, "the button stays usable");
+    assert!(!out.exists());
+}

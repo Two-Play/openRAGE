@@ -13,8 +13,9 @@ fn dep_names(ui: &AppWindow) -> Vec<String> {
 fn opening_the_dialog_shows_the_version_notice_credits_and_all_crates() {
     let ui = main_window();
     register_about(&ui);
+    assert_eq!(ui.get_window_title(), format!("OpenRAGE {} Beta", licenses::VERSION));
     ui.invoke_about_open();
-    assert_eq!(ui.get_about_version(), format!("Version {}", licenses::VERSION));
+    assert_eq!(ui.get_about_version(), format!("Version {} Beta", licenses::VERSION));
     assert_eq!(ui.get_about_notice(), licenses::NOTICE_SHORT);
     assert_eq!(ui.get_about_credits().row_count(), licenses::credits().len());
     assert_eq!(ui.get_about_deps().row_count(), licenses::dependencies().len());
@@ -96,4 +97,13 @@ fn the_license_texts_replace_the_crate_text_and_select_the_third_tab() {
     assert_eq!(ui.get_about_text(), licenses::agpl_text());
     ui.invoke_about_show("anything else".into());
     assert_eq!(ui.get_about_text(), licenses::notice());
+}
+
+#[test]
+fn the_bug_report_opens_a_form_that_exists_with_an_address_windows_can_pass_on() {
+    let url = bug_report_url();
+    let form = url.strip_prefix(&format!("{}/issues/new?template=", licenses::REPOSITORY)).unwrap();
+    let forms = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/ISSUE_TEMPLATE");
+    assert!(forms.join(form).is_file(), "{form}");
+    assert!(!url.contains('&'));
 }

@@ -199,3 +199,16 @@ fn a_stream_cannot_be_edited() {
     win.invoke_edit("delete".into());
     assert!(!ui.get_unlock_visible());
 }
+
+#[test]
+fn an_export_from_the_player_waits_for_a_running_task_and_says_so_there() {
+    let (ui, win, state) = window();
+    let awc = state.borrow().awc.clone().expect("read");
+    let out = Scratch::new("sound-window-busy");
+    set_busy(&ui, true, "Installing…".into());
+    let export = export_into(&ui, win.as_weak(), awc, None, "sounds".into(), out.path().to_path_buf());
+    assert!(export.is_none());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(win.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+}

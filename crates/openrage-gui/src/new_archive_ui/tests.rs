@@ -92,3 +92,46 @@ fn a_failure_shows_as_an_error() {
     let err = ui.get_status_error().to_string();
     assert!(err.starts_with("Creating the archive failed"), "{err}");
 }
+
+#[test]
+fn new_and_packed_archives_wait_for_a_running_task() {
+    let s = game_folder();
+    let game = game_path(&s);
+    s.write("source/a.txt", b"a");
+    install_app(Some(&game));
+    let ui = headless();
+    set_busy(&ui, true, "Installing…".into());
+    create_empty(&ui, Some(game.clone()), game.join("new.rpf"));
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    ui.set_status("".into());
+    pack(&ui, Some(game.clone()), s.path().join("source"), game.join("packed.rpf"));
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    for rel in ["new.rpf", "packed.rpf", "mods/new.rpf", "mods/packed.rpf"] {
+        assert!(!game.join(rel).exists(), "{rel}");
+    }
+}
+
+#[test]
+fn an_empty_and_a_packed_archive_are_written_in_the_background() {
+    let s = game_folder();
+    s.write("source/a.txt", b"a");
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    let wait_for = |path: PathBuf| {
+        let start = Instant::now();
+        while !path.is_file() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(10), "no {}", path.display());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let empty = s.path().join("empty.rpf");
+    create_empty(&ui, Some(game_path(&s)), empty.clone());
+    assert!(ui.get_busy());
+    wait_for(empty);
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
+    let packed = s.path().join("packed.rpf");
+    pack(&ui, Some(game_path(&s)), s.path().join("source"), packed.clone());
+    assert!(ui.get_busy());
+    wait_for(packed);
+}

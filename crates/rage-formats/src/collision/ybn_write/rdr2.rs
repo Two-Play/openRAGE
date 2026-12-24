@@ -31,7 +31,12 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::geometry::{Built, build_geometry, sub};
+use super::layers::{BoundMaterial, Layer};
 use super::{CollisionMesh, bad, check_mesh, node_bytes, put_bound_box, put_u16, put_u32, put_vec3};
+
+mod layers;
+
+pub use layers::{layer_flags_rdr2, read_layers_rdr2, replace_collision_layers_rdr2};
 
 const SYS: u64 = Resource::ROOT;
 const GFX: u64 = 0x6000_0000;
@@ -94,6 +99,7 @@ pub fn bvh_bounds_rdr2(res: &Resource) -> Vec<u64> {
 }
 
 /// The structures copied from a BVH bound: the bound, its hierarchy and its first material.
+#[derive(Clone)]
 struct Structure {
     bound: Vec<u8>,
     bvh: Vec<u8>,
@@ -219,18 +225,39 @@ fn pad_boxes(g: &mut Built, bound: &[u8]) {
     g.bvh_quantum = std::array::from_fn(|k| (g.max[k] - g.min[k]) / 65534.0);
 }
 
-/// Appends the new bound with its tables; gives its address.
-fn write_bound(out: &mut Appender, g: &Built, s: Structure) -> u64 {
-    let verts: Vec<u8> = g.vertices.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
-    let materials: Vec<u8> = g
-        .materials
+/// The material list of a new bound: the entries of `table` the polygons use (`g.materials` holds their indices),
+/// else the template's first material with each type number.
+fn material_bytes(g: &Built, template: &[u8], table: Option<&[BoundMaterial]>) -> Vec<u8> {
+    g.materials
         .iter()
-        .flat_map(|&m| {
-            let mut x = s.material.clone();
-            x[0] = m;
-            x
+        .flat_map(|&m| match table {
+            Some(t) => t[m as usize].to_bytes().to_vec(),
+            None => {
+                let mut x = template.to_vec();
+                x[0] = m;
+                x
+            }
         })
-        .collect();
+        .collect()
+}
+
+/// The geometry of a layer: its triangles, the boxes grown by the margin of the copied bound.
+fn build_layer(layer: &Layer, structure: &Structure) -> Result<Built, ResourceError> {
+    check_mesh(&layer.mesh)?;
+    let mut built = build_geometry(&layer.mesh, 0)?;
+    pad_boxes(&mut built, &structure.bound);
+    Ok(built)
+}
+
+/// The composite's own box (`g`: the union of its children's).
+fn attach_composite_box(out: &mut Appender, g: &Built) {
+    put_bound_box(&mut out.system, 0, g);
+}
+
+/// Appends the new bound with its tables (the polygons' materials from `table`, if any); gives its address.
+fn write_bound(out: &mut Appender, g: &Built, s: Structure, table: Option<&[BoundMaterial]>) -> u64 {
+    let verts: Vec<u8> = g.vertices.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+    let materials = material_bytes(g, &s.material, table);
     let (verts, polys) = (out.add(&padded(verts)), out.add(&padded(polygon_bytes(g))));
     let (materials, poly_materials) =
         (out.add(&padded(materials)), out.add(&padded(g.polygons.iter().map(|p| p.3).collect())));
@@ -370,7 +397,7 @@ pub fn replace_collision_rdr2(
     let mut built = build_geometry(mesh, structure.material[0])?;
     pad_boxes(&mut built, &structure.bound);
     let mut out = Appender { system: template.system.clone() };
-    let bound = write_bound(&mut out, &built, structure);
+    let bound = write_bound(&mut out, &built, structure, None);
     attach(&mut out, template, (src, src_at), bound, &built)?;
     finish_pages(&mut out.system)?;
     Ok(Resource { version: template.version, system: out.system, graphics: template.graphics.clone() })

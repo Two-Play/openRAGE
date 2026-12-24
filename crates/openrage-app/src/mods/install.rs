@@ -171,9 +171,22 @@ pub fn apply_grouped(
     description: &str,
     group: Option<&str>,
 ) -> Result<Applied> {
+    apply_grouped_to(game_dir, keys, archive, ops, description, group, Dest::chosen(game_dir))
+}
+
+/// Like [`apply_grouped`], but at the destination given instead of the one chosen for the game.
+pub(crate) fn apply_grouped_to(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    archive: &str,
+    ops: &[(String, Op)],
+    description: &str,
+    group: Option<&str>,
+    dest: Dest,
+) -> Result<Applied> {
     let mods = mods_dir_or_create(game_dir)?;
     let journal = Journal::new(&mods).grouped(group);
-    apply_on(game_dir, keys, archive, ops, description, &journal, Dest::chosen(game_dir))
+    apply_on(game_dir, keys, archive, ops, description, &journal, dest)
 }
 
 /// Applies `ops` to `archive` at `dest`, by the archive's kind.
@@ -201,8 +214,12 @@ fn apply_on(
     let mut editor = ArchiveEditor::open(&path, keys.clone()).with_context(|| format!("opening {}", path.display()))?;
     let temp_root = mods.join(".openrage").join("tmp");
     apply_ops(&mut editor, ops, &keys, &temp_root)?;
-    let stats = editor
-        .commit(&mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io))
+    let stats = journal
+        .recorded_commit(
+            &path,
+            &mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io),
+            |before| editor.commit(before),
+        )
         .with_context(|| format!("writing {}", path.display()))?;
     Ok(Applied { path, created, stats })
 }
@@ -251,10 +268,10 @@ fn as_io(e: anyhow::Error) -> rage_rpf::RpfError {
 }
 
 /// Records one commit for undo, as a change of the game's file or of the overlay folder's.
-fn record(journal: &Journal, dest: Dest, rel: &str, description: &str, backup: &rage_rpf::Backup) -> Result<()> {
+fn record(journal: &Journal, dest: Dest, rel: &str, description: &str, backup: &rage_rpf::Backup) -> Result<u64> {
     match dest {
-        Dest::Game { .. } => journal.record_game_edit(rel, description, backup).map(|_| ()),
-        Dest::Overlay => journal.record_edit(rel, description, backup).map(|_| ()),
+        Dest::Game { .. } => journal.record_game_edit(rel, description, backup),
+        Dest::Overlay => journal.record_edit(rel, description, backup),
     }
 }
 
@@ -362,7 +379,11 @@ fn commit_gta4(
     commit: &mut Commit,
 ) -> Result<Applied> {
     let (path, rel, created) = place(game_dir, mods, archive, (journal, dest))?;
-    let stats = commit(&path, &mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io))?;
+    let stats = journal.recorded_commit(
+        &path,
+        &mut |backup| record(journal, dest, &rel, description, backup).map_err(as_io),
+        |before| commit(&path, before),
+    )?;
     Ok(Applied { path, created, stats })
 }
 
@@ -428,11 +449,22 @@ pub fn set_write_target(game_dir: &Path, target: WriteTarget) -> Result<()> {
         bail!("GTA VI archives are read-only: changes cannot be written into its game folder");
     }
     let mut cfg = crate::config::Config::load();
+    choose_write_target(&mut cfg, game_dir, target);
+    cfg.save()
+}
+
+/// Puts the choice of [`set_write_target`] into the settings.
+fn choose_write_target(cfg: &mut crate::config::Config, game_dir: &Path, target: WriteTarget) {
+    // Marked, so that choosing what was set already still counts when the file has changed since. Every
+    // spelling of the game this copy knows goes.
+    for old in cfg.write_in_game.clone().into_iter().filter(|g| same_game(g, game_dir)) {
+        crate::choose_item!(cfg, write_in_game, old);
+    }
+    crate::choose_item!(cfg, write_in_game, game_dir.to_owned());
     cfg.write_in_game.retain(|g| !same_game(g, game_dir));
     if target == WriteTarget::Game {
         cfg.write_in_game.push(game_dir.to_owned());
     }
-    cfg.save()
 }
 
 /// Clears the read-only flag of a file we made (a copy of a game file), so that it can be edited.
@@ -698,4 +730,29 @@ pub fn create_archive(game_dir: &Path, archive: &str, description: &str, group: 
 pub fn undo_last(game_dir: &Path) -> Result<Option<crate::journal::Entry>> {
     let Some(mods) = rage_mods::mods_dir(game_dir) else { return Ok(None) };
     Journal::new(&mods).undo_last()
+}
+
+/// Removes the newest change from the journal without undoing it, if it cannot be undone
+/// (see [`Journal::discard_newest`](crate::journal::Journal::discard_newest)).
+pub fn discard_newest(game_dir: &Path) -> Result<Option<crate::journal::Entry>> {
+    let Some(mods) = rage_mods::mods_dir(game_dir) else { return Ok(None) };
+    Journal::new(&mods).discard_newest()
+}
+
+#[cfg(test)]
+mod write_target_tests {
+    use super::*;
+
+    #[test]
+    fn the_choice_is_marked_even_when_nothing_changes_here() {
+        let game = Path::new("/g/one");
+        let mut cfg = crate::config::Config::default();
+        choose_write_target(&mut cfg, game, WriteTarget::Overlay);
+        assert!(cfg.write_in_game.is_empty());
+        assert_eq!(cfg.marked_items().write_in_game, [game]);
+
+        choose_write_target(&mut cfg, game, WriteTarget::Game);
+        choose_write_target(&mut cfg, game, WriteTarget::Game);
+        assert_eq!(cfg.write_in_game, [game]);
+    }
 }

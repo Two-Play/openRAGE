@@ -315,6 +315,40 @@ fn a_failing_backup_stops_the_commit_before_anything_is_written() {
 }
 
 #[test]
+fn a_torn_commit_is_rolled_back_to_the_exact_bytes() {
+    let s = Scratch::new();
+    let path = base(&s);
+    let before = std::fs::read(&path).unwrap();
+    let mut ed = ArchiveEditor::open(&path, None).unwrap();
+    let raw = RawEntry::Binary { data: vec![9; 2000], compressed: false, size: 2000, encrypted: false };
+    ed.set("new.bin", raw).unwrap();
+    let mut backup = None;
+    ed.commit(&mut |b| {
+        backup = Some(b.clone());
+        Ok(())
+    })
+    .unwrap();
+    let backup = backup.unwrap();
+    let committed = std::fs::read(&path).unwrap();
+    // Appended only in part, with half a table written.
+    let torn_len = (backup.old_len + backup.new_len) / 2;
+    let mut torn = committed[..torn_len as usize].to_vec();
+    torn[..backup.region.len() / 2].fill(0xAA);
+    // Everything appended, the saved region scribbled over.
+    let mut scribbled = committed.clone();
+    scribbled[..backup.region.len()].fill(0x55);
+    for state in [torn, scribbled, committed, before.clone()] {
+        std::fs::write(&path, state).unwrap();
+        backup.roll_back(&path).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+    // Shorter than before the commit: something else changed the file.
+    std::fs::write(&path, &before[..before.len() - 1]).unwrap();
+    assert!(backup.roll_back(&path).is_err());
+    assert_eq!(std::fs::read(&path).unwrap().len(), before.len() - 1);
+}
+
+#[test]
 fn the_backup_describes_the_overwritten_start_and_the_lengths() {
     let s = Scratch::new();
     let path = base(&s);

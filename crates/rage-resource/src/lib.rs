@@ -29,6 +29,10 @@ pub enum ResourceError {
 /// could otherwise exhaust memory (the game's largest are a few hundred MB).
 pub const MAX_PAGES: u64 = 2 << 30;
 
+/// Most bytes reserved before inflating: the size a header claims is not yet
+/// backed by any data.
+const PREALLOCATE: u64 = 64 << 20;
+
 /// Total size described by an RSC7 page flag word: a base page size
 /// (`0x200 << shift`) times a weighted count of pages in nine size buckets.
 pub fn page_size_from_flags(flags: u32) -> usize {
@@ -157,9 +161,15 @@ impl Resource {
         use std::io::Read;
         let (version, flags) = rsc5_header(file).ok_or_else(|| ResourceError::Format("not an RSC5 resource".into()))?;
         let (sys, gfx) = rsc5_sizes(flags);
-        let mut pages = Vec::with_capacity(sys + gfx);
+        let total = sys as u64 + gfx as u64;
+        if total > MAX_PAGES {
+            return Err(ResourceError::Format(format!(
+                "resource claims {total} bytes of pages, more than the {MAX_PAGES} allowed"
+            )));
+        }
+        let mut pages = Vec::with_capacity(total.min(PREALLOCATE) as usize);
         flate2::read::ZlibDecoder::new(&file[12..])
-            .take((sys + gfx) as u64)
+            .take(total)
             .read_to_end(&mut pages)
             .map_err(|e| ResourceError::Format(format!("cannot inflate resource: {e}")))?;
         if pages.len() < sys {
@@ -246,6 +256,15 @@ mod tests {
 
     fn rsc5(kind: u32, flags: u32, system: &[u8], graphics: &[u8]) -> Vec<u8> {
         write_rsc5(kind, flags, system, graphics).unwrap()
+    }
+
+    #[test]
+    fn an_rsc5_header_claiming_gigabytes_is_refused_before_reserving() {
+        let mut file = b"RSC\x05".to_vec();
+        file.extend([8, 0, 0, 0]);
+        file.extend([0xFF; 4]);
+        let Err(ResourceError::Format(message)) = Resource::from_rsc5(&file) else { panic!("expected a refusal") };
+        assert!(message.contains("claims 34342961152 bytes"), "{message}");
     }
 
     #[test]

@@ -216,6 +216,26 @@ fn a_legacy_dictionary_cannot_hold_dxgi_only_formats() {
 }
 
 #[test]
+fn a_new_srgb_texture_is_stored_as_each_edition_can() {
+    for (srgb, plain) in [
+        (Format::BC1_UNORM_SRGB, Format::BC1_UNORM),
+        (Format::BC3_UNORM_SRGB, Format::BC3_UNORM),
+        (Format::BC7_UNORM_SRGB, Format::BC7_UNORM),
+        (Format::R8G8B8A8_UNORM_SRGB, Format::R8G8B8A8_UNORM),
+    ] {
+        let new = texture("new", 8, srgb, 5);
+        // Legacy has no sRGB formats: the same bytes under the plain one. Enhanced keeps the flag.
+        for (layout, stored) in [(Layout::Legacy, plain), (Layout::Enhanced, srgb)] {
+            let (res, dict, (system, graphics)) = written(layout);
+            let r = apply(&res, system, graphics, &dict, &[Edit::Set(new.clone())]).unwrap();
+            let back = parse(&Resource::from_rsc7(&r.file).unwrap()).unwrap();
+            let got = find(&back, "new");
+            assert_eq!((got.format, &got.data), (stored, &new.data), "{layout:?}");
+        }
+    }
+}
+
+#[test]
 fn an_enhanced_dictionary_keeps_dxgi_only_formats() {
     let dict = dictionary(Layout::Enhanced, vec![texture("a", 4, Format::BC6H_UF16, 1)], true);
     let d = parse(&Resource::from_rsc7(&rebuild(&dict).unwrap()).unwrap()).unwrap();

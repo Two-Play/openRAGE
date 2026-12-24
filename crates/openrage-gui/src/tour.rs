@@ -44,17 +44,20 @@ fn mark_seen(cfg: &mut Config, id: &str) {
     if !cfg.tours_seen.iter().any(|seen| seen == id) {
         cfg.tours_seen.push(id.to_owned());
     }
+    openrage_app::choose_item!(cfg, tours_seen, id.to_owned());
 }
 
 /// Forgets the tours seen and lets them start on their own again.
 fn reset(cfg: &mut Config) {
-    cfg.tours_seen.clear();
-    cfg.tours_off = None;
+    // All of them: also one seen elsewhere meanwhile.
+    openrage_app::choose!(cfg, tours_seen = Vec::new());
+    openrage_app::choose!(cfg, tours_off = None);
 }
 
 /// Forgets that the tour `id` was seen, so it starts by itself the next time its view opens.
 fn reset_one(cfg: &mut Config, id: &str) {
     cfg.tours_seen.retain(|seen| seen != id);
+    openrage_app::choose_item!(cfg, tours_seen, id.to_owned());
 }
 
 /// The settings' list of tours.
@@ -69,7 +72,7 @@ fn rows(cfg: &Config) -> Vec<TourRow> {
         .collect()
 }
 
-fn show_rows(ui: &AppWindow) {
+pub(crate) fn show_rows(ui: &AppWindow) {
     let rows = with_app(|a| rows(&a.cfg));
     ui.set_tour_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
@@ -98,7 +101,7 @@ pub(super) fn done(ui: &AppWindow, id: &str) {
 
 /// "Show no more tours" (in any window); the settings show it too.
 pub(super) fn all_off(ui: &AppWindow) {
-    with_app(|a| a.cfg.tours_off = Some(true));
+    with_app(|a| openrage_app::choose!(a.cfg, tours_off = Some(true)));
     ui.set_tours_auto(false);
     save_settings(ui);
 }
@@ -122,7 +125,7 @@ pub(crate) fn wire(ui: &AppWindow) {
     ui.on_tour_all_off(move || with_ui(&w, all_off));
     let w = ui.as_weak();
     ui.on_tours_auto_changed(move |on| {
-        with_app(|a| a.cfg.tours_off = (!on).then_some(true));
+        with_app(|a| openrage_app::choose!(a.cfg, tours_off = (!on).then_some(true)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
