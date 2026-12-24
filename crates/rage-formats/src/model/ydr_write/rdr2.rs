@@ -59,7 +59,7 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use crate::drawable::fragment_drawable_rdr2;
+use crate::drawable::{fragment_drawable_rdr2, is_cloth_drawable_rdr2};
 
 use super::{NewMesh, Place, bad, bounds, dot, put_f32, put_u16, put_u32, smooth_normals, sub, tangents};
 
@@ -793,9 +793,13 @@ pub fn replace_lods_rdr2(template: &Resource, lods: &[&[NewMesh]]) -> Result<Res
 
 /// Like [`replace_lods_rdr2`] for the drawable at `place`: [`Place::Main`] of a
 /// `.ydr` or `.yft`, or a [`Place::Entry`] of a `.ydd`. A fragment's children
-/// and cloth keep their meshes.
+/// and cloth keep their meshes; a fragment whose main drawable is its cloth
+/// (a flag, an awning) is refused, as the cloth's data belongs to its vertices.
 pub fn replace_lods_rdr2_at(template: &Resource, place: Place, lods: &[&[NewMesh]]) -> Result<Resource, ResourceError> {
     let drawable = drawable_address(template, place)?;
+    if template.version == VERSION_YFT_RDR2 && is_cloth_drawable_rdr2(template, drawable)? {
+        return Err(bad("the main drawable of this fragment is its cloth, whose meshes cannot be replaced"));
+    }
     let usable = usable_shaders_rdr2_at(template, place)?;
     let geometries = template_geometries(template, drawable)?;
     check_levels(lods, &usable)?;

@@ -120,6 +120,22 @@ fn the_drawable_of_a_fragment_is_written() {
     assert!(replace_lods_rdr2_at(&t, Place::Entry(0), &[&[quad(0)]]).is_err());
 }
 
+#[test]
+fn a_fragment_whose_drawable_is_its_cloth_is_refused() {
+    let mut t = template_at(0, 0x100, VERSION_YFT_RDR2);
+    put64(&mut t.system, 0x20, SYS + 0x100);
+    put64(&mut t.system, 0x110, SYS + 0x100);
+    put64(&mut t.system, 0x48, SYS + 0x60); // cloth list
+    put_u16(&mut t.system, 0x50, 1);
+    put64(&mut t.system, 0x60, SYS + 0x80); // cloth
+    put64(&mut t.system, 0x98, SYS + 0x100); // its drawable
+    let error = replace_lods_rdr2_at(&t, Place::Main, &[&[quad(0)]]).err().unwrap();
+    assert!(error.to_string().contains("cloth"), "{error}");
+    // Cloth with a drawable of its own does not stand in the way.
+    put64(&mut t.system, 0x98, SYS + 0x200);
+    assert!(replace_lods_rdr2_at(&t, Place::Main, &[&[quad(0)]]).is_ok());
+}
+
 fn quad(shader: u16) -> NewMesh {
     NewMesh {
         shader,

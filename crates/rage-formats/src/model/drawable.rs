@@ -33,7 +33,7 @@ use crate::ytd::{self, TextureDictionary};
 
 mod rdr2_fragment;
 
-pub(crate) use rdr2_fragment::fragment_drawable_rdr2;
+pub(crate) use rdr2_fragment::{fragment_drawable_rdr2, is_cloth_drawable_rdr2};
 pub use rdr2_fragment::{fragment_skeleton_rdr2, parse_fragment_rdr2};
 
 /// Resource versions of drawable resources.
