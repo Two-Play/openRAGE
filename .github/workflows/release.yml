@@ -41,7 +41,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.experimental || false }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Check that the tag matches the version in Cargo.toml
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -56,8 +56,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libudev-dev libasound2-dev
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # The actions of the release build are pinned to commits: a tag that is moved later
+      # cannot change what builds the published programs.
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release
       - name: Build
@@ -79,7 +81,7 @@ jobs:
         id: plugins
         shell: bash
         run: echo "rev=$(sed -n 's/^openrage-plugin-sdk = .*rev = "\([0-9a-f]*\)".*/\1/p' plugins/Cargo.toml)" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: openRAGE-org/openrage-plugins
           ref: ${{ steps.plugins.outputs.rev }}
@@ -132,11 +134,18 @@ jobs:
           cp packaging/openrage.png "$app/usr/share/icons/hicolor/256x256/apps/"
           cp README.md LICENSE NOTICE.md THIRD_PARTY_LICENSES.md "$app/usr/share/doc/openrage/"
           cp crates/rage-tfit2/LICENSE "$app/usr/share/doc/openrage/LICENSE-AGPL-3.0"
-          curl -sSfL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          # A fixed release, checked against its SHA-256 before it runs: the rolling
+          # "continuous" build could change under a release without notice.
+          curl -sSfL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  appimagetool" | sha256sum -c -
+          # The start of the AppImage. Without --runtime-file the tool downloads the rolling
+          # "continuous" build of it, unchecked.
+          curl -sSfL -o runtime-x86_64 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
+          echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  runtime-x86_64" | sha256sum -c -
           chmod +x appimagetool
           # No FUSE on the runners: let the tool unpack itself.
-          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool --no-appstream "$app" "out/openrage-${ref}-x86_64.AppImage"
-      - uses: actions/upload-artifact@v4
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool --no-appstream --runtime-file runtime-x86_64 "$app" "out/openrage-${ref}-x86_64.AppImage"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ matrix.name }}
           path: out/*
@@ -147,8 +156,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: linux-x86_64
           path: linux
@@ -165,7 +174,7 @@ jobs:
           mkdir -p unpacked out
           tar xzf "linux/openrage-${ref}-linux-x86_64.tar.gz" -C unpacked
           packaging/flatpak/build.sh "unpacked/openrage-${ref}-linux-x86_64" "$version" "out/openrage-${ref}-x86_64.flatpak"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: flatpak
           path: out/*.flatpak
@@ -178,8 +187,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
@@ -200,10 +209,13 @@ jobs:
             fi
             gh release delete "$GITHUB_REF_NAME" --yes
           fi
+          # Stands above the generated list of changes.
+          notes="**OpenRAGE is in beta** and can still contain bugs. If something goes wrong, please [report it](https://github.com/${GITHUB_REPOSITORY}/issues/new/choose)."
           gh release create "$GITHUB_REF_NAME" dist/* \
             --draft \
             --verify-tag \
             --title "OpenRAGE ${GITHUB_REF_NAME}" \
+            --notes "$notes" \
             --generate-notes \
             $([[ "$GITHUB_REF_NAME" == *-* ]] && echo --prerelease)
 

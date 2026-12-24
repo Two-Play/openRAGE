@@ -379,8 +379,12 @@ pub(crate) fn drop_copy(ui: &AppWindow, to_mods: bool) {
         Ok(t) => t,
         Err(reason) => return ui.set_status(reason.into()),
     };
-    if !ui.get_edit_mode() || with_app(|a| a.busy) {
+    if !ui.get_edit_mode() {
         return ui.set_status("Copying needs edit mode: unlock editing, then drop the files again.".into());
+    }
+    // Another task may have started while the dialog was open.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
     }
     if let Some((name, data)) = pending.replace {
         return replace_entry(ui, target, (name, data), pending.what, pending.select);

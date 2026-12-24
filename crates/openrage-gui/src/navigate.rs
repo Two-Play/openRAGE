@@ -26,7 +26,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
         let dir = a.game_dir.clone().expect("game dir");
         a.history = History::default();
         let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        format!("OpenRAGE — {name}")
+        format!("{} — {name}", openrage_app::licenses::PRODUCT)
     });
     ui.set_window_title(title.into());
     ui.set_has_world_map(with_app(|a| a.game_dir.as_deref().is_some_and(has_world_map)));

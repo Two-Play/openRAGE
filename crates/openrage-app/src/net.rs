@@ -9,7 +9,7 @@ use anyhow::{Result, bail};
 /// How OpenRAGE introduces itself to the servers it asks (GitHub's API wants a name).
 pub const USER_AGENT: &str = concat!("OpenRAGE/", env!("CARGO_PKG_VERSION"));
 
-/// An HTTPS client that gives up after `timeout` for a whole request.
+/// An HTTPS client that gives up after `timeout` for a whole request and refuses plain HTTP.
 pub fn agent(timeout: Duration) -> Result<ureq::Agent> {
     use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
@@ -20,6 +20,8 @@ pub fn agent(timeout: Duration) -> Result<ureq::Agent> {
         bail!("no certificate authorities found on this system to check the download with");
     }
     Ok(ureq::Agent::config_builder()
+        // A redirect or an address from downloaded data must not take a download off TLS.
+        .https_only(true)
         .timeout_global(Some(timeout))
         .user_agent(USER_AGENT)
         .tls_config(TlsConfig::builder().root_certs(RootCerts::new_with_certs(&certs)).build())

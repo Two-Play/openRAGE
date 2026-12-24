@@ -1,5 +1,7 @@
 //! Extracting files to disk.
 
+use std::thread::JoinHandle;
+
 use crate::*;
 
 pub(crate) fn start_extract(ui: &AppWindow) {
@@ -131,16 +133,37 @@ fn resolve_listed(a: &App, item: &browser::Item) -> Result<(Arc<Rpf7>, EntryId),
     }
 }
 
-/// Asks for a folder and extracts one archive entry there in the background.
-fn extract_archive_entry(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId) {
+/// Takes the busy state for a task the Cancel button stops, and hands out its cancel flag. `None` if
+/// another task runs. Called once the folder or file dialog is answered: one may have started meanwhile,
+/// and its cancel flag must not be reset either.
+pub(crate) fn begin_cancellable(ui: &AppWindow, status: String) -> Option<Arc<AtomicBool>> {
+    if mods_ui::refuse_while_writing(ui) {
+        return None;
+    }
     let cancel = with_app(|a| {
         a.cancel.store(false, Ordering::Relaxed);
         Arc::clone(&a.cancel)
     });
+    set_busy_cancellable(ui, status);
+    Some(cancel)
+}
+
+/// Asks for a folder and extracts one archive entry there in the background.
+fn extract_archive_entry(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
-        let _ = weak.upgrade_in_event_loop(|ui| set_busy_cancellable(&ui, "Extracting…".into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            extract_entry_into(&ui, rpf, id, out);
+        });
+    });
+}
+
+/// Extracts one archive entry into `out` in the background, unless another task runs.
+fn extract_entry_into(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId, out: PathBuf) -> Option<JoinHandle<()>> {
+    let cancel = begin_cancellable(ui, "Extracting…".into())?;
+    let weak = ui.as_weak();
+    Some(std::thread::spawn(move || {
         let mut last = Instant::now();
         let result = extract_entry(&rpf, id, &out, false, &cancel, &mut |s, path| {
             if last.elapsed() > Duration::from_millis(100) {
@@ -151,7 +174,7 @@ fn extract_archive_entry(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId) {
         });
         let msg = extract_message(result);
         let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, false, msg));
-    });
+    }))
 }
 
 pub(crate) type ExtractProgress<'a> = &'a mut dyn FnMut(&openrage_app::extract::ExtractSummary, &str);
@@ -164,14 +187,26 @@ pub(crate) fn spawn_extract(
     + Send
     + 'static,
 ) {
-    let cancel = with_app(|a| {
-        a.cancel.store(false, Ordering::Relaxed);
-        Arc::clone(&a.cancel)
-    });
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
-        let _ = weak.upgrade_in_event_loop(|ui| set_busy_cancellable(&ui, "Extracting…".into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            extract_into(&ui, out, job);
+        });
+    });
+}
+
+/// Runs `job` with the chosen folder in the background, unless another task runs.
+fn extract_into(
+    ui: &AppWindow,
+    out: PathBuf,
+    job: impl FnOnce(&Path, &AtomicBool, ExtractProgress) -> anyhow::Result<openrage_app::extract::ExtractSummary>
+    + Send
+    + 'static,
+) -> Option<JoinHandle<()>> {
+    let cancel = begin_cancellable(ui, "Extracting…".into())?;
+    let weak = ui.as_weak();
+    Some(std::thread::spawn(move || {
         let mut last = Instant::now();
         let result = job(&out, &cancel, &mut |s, path| {
             if last.elapsed() > Duration::from_millis(100) {
@@ -192,7 +227,7 @@ pub(crate) fn spawn_extract(
             Err(e) => failed(format!("Extraction failed: {e:#}")),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, false, msg));
-    });
+    }))
 }
 
 /// The status line for a finished extraction.

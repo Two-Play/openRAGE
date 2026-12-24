@@ -124,6 +124,8 @@ fn duplicating_a_loose_file_puts_a_copy_in_the_mods_folder_that_undo_removes() {
     row_action(&ui, row, "duplicate");
     let copy = game_path(&s).join("mods/readme.txt");
     wait_until("the copy", || std::fs::read(&copy).is_ok_and(|d| d == b"loose"));
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || !copy.exists());
     assert!(game_path(&s).join("readme.txt").is_file());
@@ -138,6 +140,8 @@ fn duplicating_an_entry_copies_its_archive_and_so_does_the_tree() {
     row_action(&ui, row, "duplicate");
     let copy = game_path(&s).join("mods/common.rpf");
     wait_until("the archive copy", || copy.is_file());
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || !copy.exists());
     let node = with_app(|a| a.tree.nodes.iter().position(|n| n.vpath == "common.rpf")).unwrap();
@@ -146,4 +150,16 @@ fn duplicating_an_entry_copies_its_archive_and_so_does_the_tree() {
     let vpath = with_app(|a| a.tree.nodes[node].vpath.clone());
     duplicate_tree_node(&ui, &vpath);
     wait_until("the archive copy from the tree", || copy.is_file());
+}
+
+#[test]
+fn duplicating_waits_for_a_running_task() {
+    let s = game_folder();
+    let ui = started(&s, "");
+    ui.set_edit_mode(true);
+    set_busy(&ui, true, "Installing…".into());
+    let (row, _) = row_of(&ui, "readme.txt");
+    duplicate_row(&ui, row);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!game_path(&s).join("mods/readme.txt").exists());
 }

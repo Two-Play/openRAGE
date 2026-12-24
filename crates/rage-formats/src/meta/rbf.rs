@@ -118,6 +118,9 @@ const TYPE_FLOAT: u8 = 0x40;
 const TYPE_FLOAT3: u8 = 0x50;
 const TYPE_STRING: u8 = 0x60;
 
+/// Elements nest at most this deep: writing and dropping them recurses per level.
+const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     r: Reader<'a>,
     wide: bool,
@@ -191,6 +194,9 @@ impl Parser<'_> {
     fn open_element(&mut self, name: String) -> Result<(), RbfError> {
         let _ = (self.r.u16()?, self.r.u16()?);
         let pending = self.r.u16()? as usize;
+        if self.stack.len() >= MAX_DEPTH {
+            return Err(RbfError::Invalid(format!("elements nest more than {MAX_DEPTH} deep")));
+        }
         self.stack.push(Element { name, pending, ..Default::default() });
         Ok(())
     }
@@ -382,6 +388,33 @@ mod tests {
         let (text, errors, _) = to_xml(&d).unwrap();
         assert!(errors.is_empty());
         assert!(text.contains("<root a=\"x\">\n <v value=\"1.5\" />\n</root>"), "{text}");
+    }
+
+    /// `depth` elements named `e`, each inside the one before, all closed.
+    fn nested(depth: usize) -> Vec<u8> {
+        let mut d = b"RBF0".to_vec();
+        d.extend([0, 0, 1, 0, b'e', 0, 0, 0, 0, 0, 0]);
+        for _ in 1..depth {
+            d.extend([0, 0, 0, 0, 0, 0, 0, 0]);
+        }
+        for _ in 0..depth {
+            d.extend([0xFF, 0xFF]);
+        }
+        d
+    }
+
+    #[test]
+    fn refuses_elements_nested_too_deep() {
+        // A small stack, as recursion over the elements would overflow it.
+        let thread = std::thread::Builder::new().stack_size(256 * 1024);
+        let test = || {
+            assert!(to_xml(&nested(MAX_DEPTH)).is_ok());
+            for depth in [MAX_DEPTH + 1, 100_000] {
+                let error = to_xml(&nested(depth)).unwrap_err().to_string();
+                assert!(error.contains("nest more than 64 deep"), "{error}");
+            }
+        };
+        thread.spawn(test).unwrap().join().unwrap();
     }
 
     /// GTA VI: 8-byte numbers after the four bytes that announce them.

@@ -514,6 +514,12 @@ fn wire_plugins(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_plugin_pkg_confirm(move || with_ui(&w, plugin_actions::confirm_plugin_package));
     let w = ui.as_weak();
+    ui.on_plugin_writes_apply(move || with_ui(&w, apply_plugin_writes));
+    let w = ui.as_weak();
+    ui.on_plugin_writes_cancel(move || with_ui(&w, cancel_plugin_writes));
+    let w = ui.as_weak();
+    ui.on_plugin_writes_game_changed(move || with_ui(&w, drop_stale_plugin_writes));
+    let w = ui.as_weak();
     ui.on_uninstall_plugin(move |id| with_ui(&w, |ui| plugin_actions::uninstall_plugin(ui, &id)));
     let w = ui.as_weak();
     ui.on_open_plugin_folder(move || with_ui(&w, plugin_actions::open_plugin_folder));
@@ -521,15 +527,51 @@ fn wire_plugins(ui: &AppWindow) {
     ui.on_open_game_folder(move || with_ui(&w, plugin_actions::open_game_folder));
 }
 
+/// Gives the other windows the main window's accent, text size and icons.
+pub(crate) fn accent_windows() {
+    viewer::set_accent();
+    player::set_accent();
+    container_window::set_accent();
+    editor::set_accent();
+    xmlview::set_accent();
+    history::set_accent();
+    favourites_ui::set_accent();
+    search_ui::set_accent();
+    legend::set_accent();
+    dlc_pack_ui::set_accent();
+    oiv_create_ui::set_accent();
+    oiv_install_ui::set_accent();
+}
+
+/// Gives the other windows the theme.
+pub(crate) fn theme_windows(mode: i32) {
+    viewer::set_theme(mode);
+    player::set_theme(mode);
+    container_window::set_theme(mode);
+    editor::set_theme(mode);
+    xmlview::set_theme(mode);
+    history::set_theme(mode);
+    favourites_ui::set_theme(mode);
+    search_ui::set_theme(mode);
+    legend::set_theme(mode);
+    dlc_pack_ui::set_theme(mode);
+    oiv_create_ui::set_theme(mode);
+    oiv_install_ui::set_theme(mode);
+}
+
+/// The enabled plugins changed outside this window: reads them again with the new choices.
+pub(crate) fn plugins_taken(ui: &AppWindow) {
+    plugin_actions::read_plugins(ui);
+}
+
 /// Settings, appearance, quitting and cancelling work.
 fn wire_settings(ui: &AppWindow) {
+    remember_main_window(ui);
     let w = ui.as_weak();
     ui.on_ask_game_changed(move |ask| {
         with_ui(&w, |ui| {
-            let saved = with_app(|a| {
-                a.cfg.default_game = if ask { None } else { a.game_dir.clone() };
-                a.cfg.save()
-            });
+            with_app(|a| openrage_app::choose!(a.cfg, default_game = if ask { None } else { a.game_dir.clone() }));
+            let saved = try_save_settings(ui);
             refresh_games(ui);
             if let Err(e) = saved {
                 show_error(ui, format!("Could not save the settings: {e}"));
@@ -539,90 +581,46 @@ fn wire_settings(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_accent_chosen(move |mode, color| {
         accent::set(mode, color);
-        with_app(|a| a.cfg.accent = Some(accent::to_setting(mode, color)));
+        with_app(|a| openrage_app::choose!(a.cfg, accent = Some(accent::to_setting(mode, color))));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
         accent::set_colour_icons(colourful);
-        with_app(|a| a.cfg.icon_style = Some(accent::icon_style(colourful).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, icon_style = Some(accent::icon_style(colourful).to_owned())));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
         accent::set_text_scale(scale);
-        with_app(|a| a.cfg.text_size = Some(accent::text_size_setting()));
+        with_app(|a| openrage_app::choose!(a.cfg, text_size = Some(accent::text_size_setting())));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_reduce_motion_changed(move |on| {
         accent::set_reduce_motion(on);
-        with_app(|a| a.cfg.reduce_motion = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, reduce_motion = Some(on)));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
-        with_app(|a| a.cfg.file_view = Some(view_name(mode).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, file_view = Some(view_name(mode).to_owned())));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
@@ -630,7 +628,7 @@ fn wire_settings(ui: &AppWindow) {
         let setting = i18n::setting(index);
         if let Some(ui) = w.upgrade() {
             i18n::apply(&ui, setting);
-            with_app(|a| a.cfg.ui_language = setting.map(str::to_owned));
+            with_app(|a| openrage_app::choose!(a.cfg, ui_language = setting.map(str::to_owned)));
             save_settings(&ui);
         }
     });
@@ -638,20 +636,9 @@ fn wire_settings(ui: &AppWindow) {
     ui.on_parse_hex(|s| accent::parse_hex(&s).unwrap_or(slint::Color::from_argb_u8(0, 0, 0, 0)));
     let w = ui.as_weak();
     ui.on_theme_changed(move |mode| {
-        with_app(|a| a.cfg.theme = Some(theme_name(mode).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, theme = Some(theme_name(mode).to_owned())));
         with_ui(&w, save_settings);
-        viewer::set_theme(mode);
-        player::set_theme(mode);
-        container_window::set_theme(mode);
-        editor::set_theme(mode);
-        xmlview::set_theme(mode);
-        history::set_theme(mode);
-        favourites_ui::set_theme(mode);
-        search_ui::set_theme(mode);
-        legend::set_theme(mode);
-        dlc_pack_ui::set_theme(mode);
-        oiv_create_ui::set_theme(mode);
-        oiv_install_ui::set_theme(mode);
+        theme_windows(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {
@@ -806,12 +793,12 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_history_window_changed(move |on| {
-        with_app(|a| a.cfg.history_window = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, history_window = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_own_windows_changed(move |on| {
-        with_app(|a| a.cfg.own_windows = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, own_windows = Some(on)));
         container_window::set_enabled(on);
         with_ui(&w, |ui| {
             save_settings(ui);
@@ -821,17 +808,17 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_preview_visible_changed(move |on| {
-        with_app(|a| a.cfg.preview_pane = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, preview_pane = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_x11_for_drops_changed(move |on| {
-        with_app(|a| a.cfg.x11_for_drops = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, x11_for_drops = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_drop_hint_dismiss(move || {
-        with_app(|a| a.cfg.drop_hint_off = Some(true));
+        with_app(|a| openrage_app::choose!(a.cfg, drop_hint_off = Some(true)));
         with_ui(&w, |ui| {
             ui.set_drop_hint(false);
             save_settings(ui);
@@ -839,13 +826,15 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_keep_originals_changed(move |on| {
-        with_app(|a| a.cfg.keep_originals = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, keep_originals = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
+    let w = ui.as_weak();
+    ui.on_discard_entry(move || with_ui(&w, history::discard_entry));
 }
 
 /// Settings → Log: the level, applied at once and kept for the next start.
@@ -857,7 +846,7 @@ fn wire_log_level(ui: &AppWindow) {
     ui.on_log_level_changed(move |i| {
         let Some((level, _)) = usize::try_from(i).ok().and_then(|i| crate::logging::LEVELS.get(i)) else { return };
         crate::logging::set_level(*level);
-        with_app(|a| a.cfg.log_level = Some(crate::logging::level_name(*level)));
+        with_app(|a| openrage_app::choose!(a.cfg, log_level = Some(crate::logging::level_name(*level))));
         with_ui(&w, save_settings);
     });
 }

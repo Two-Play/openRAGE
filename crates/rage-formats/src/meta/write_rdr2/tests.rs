@@ -266,7 +266,11 @@ fn the_file_is_laid_out_like_the_games() {
         assert_eq!(root(at) % 16, 0, "{at:#x}");
     }
     let pages = (root(PAGES) - Resource::ROOT) as usize;
-    assert_eq!(file.system[pages..pages + 16], [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+    // One page, and room for its address, which the game writes there while loading.
+    assert_eq!(
+        file.system[pages..pages + 24],
+        [0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    );
     let meta = parse(&file).unwrap();
     assert_eq!(meta.name, "");
     let names: Vec<u32> = meta.blocks.iter().map(|b| b.name).collect();
@@ -385,12 +389,14 @@ fn files_with_more_than_their_xml_shows_are_refused() {
 }
 
 #[test]
-fn a_long_array_has_a_block_of_its_own_type_and_two_pages() {
+fn a_long_array_has_a_block_of_its_own_type_and_stays_one_page() {
     let many: Vec<String> = (0..40_000).map(|i| i.to_string()).collect();
     let edited = FILLED.replace("0.1 2 -3.5", &many.join(" "));
     let new = from_xml(&filled(), &edited).unwrap();
     let pages = (new.system.as_slice().u64_at(PAGES).unwrap() - Resource::ROOT) as usize;
-    assert_eq!(new.system[pages + 8], 2);
+    // Above 64 KB: filled up to a multiple of it, one page, and room for its address.
+    assert_eq!(new.system[pages + 8], 1);
+    assert!(new.system.len().is_multiple_of(PAGE) && new.system[pages + 16..pages + 24] == [0; 8]);
     let meta = parse(&new).unwrap();
     assert_eq!(meta.blocks_of(u32::from(ty::FLOAT))[0].len(), 160_000);
     let too_many = FILLED.replace("0.1 2 -3.5", &"1 ".repeat(70_000));
@@ -510,4 +516,12 @@ fn a_file_made_anew_may_use_a_template_that_holds_more_than_its_xml_shows() {
     assert!(from_xml(&file, &xml).is_err());
     let new = new_from_xml(&file, &[], FILLED).unwrap();
     assert_eq!(whole_xml(&new).unwrap(), FILLED);
+}
+
+#[test]
+fn a_segment_above_64_kb_is_filled_up_to_one_page() {
+    assert_eq!(
+        [0, 1, 0x30, 0x1_0000, 0x1_0001, 0x2_FFF0, 0x3_0000].map(one_page),
+        [0, 16, 0x30, 0x1_0000, 0x2_0000, 0x3_0000, 0x3_0000]
+    );
 }

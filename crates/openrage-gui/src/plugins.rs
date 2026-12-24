@@ -457,7 +457,7 @@ pub fn is_enabled(id: &str) -> bool {
     state().is_some_and(|s| s.registry.get(id).is_some_and(Plugin::enabled))
 }
 
-/// Turns a plugin on (granting what it asks for) or off, and saves the choice.
+/// Turns a plugin on (granting what it asks for) or off. The caller saves the choice.
 pub fn set_enabled(cfg: &mut Config, id: &str, on: bool) -> anyhow::Result<()> {
     if on {
         let permissions = state()
@@ -467,7 +467,6 @@ pub fn set_enabled(cfg: &mut Config, id: &str, on: bool) -> anyhow::Result<()> {
     } else {
         openrage_app::plugins::disable(cfg, id);
     }
-    cfg.save()?;
     reload(cfg);
     Ok(())
 }
@@ -549,13 +548,11 @@ pub fn install(cfg: &Config, package: &openrage_plugins::package::Package) -> an
 }
 
 /// Removes a plugin from the user's plugin folder, forgets its permissions
-/// and reloads the plugins.
+/// and reloads the plugins. The caller saves the settings.
 pub fn uninstall(cfg: &mut Config, id: &str) -> anyhow::Result<()> {
     let root = user_folder().ok_or_else(|| anyhow::anyhow!("no per-user config folder"))?;
     openrage_plugins::package::uninstall(&root, id)?;
-    if openrage_app::plugins::disable(cfg, id) {
-        cfg.save()?;
-    }
+    openrage_app::plugins::disable(cfg, id);
     reload(cfg);
     Ok(())
 }

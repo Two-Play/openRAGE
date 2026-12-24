@@ -1318,6 +1318,18 @@ msgstr ""
 msgid "Undo newest"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard entry"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "Discard this history entry?"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/history.slint
+msgid "The newest change cannot be undone. Its entry is removed from the history and nothing in the game is changed."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/history.slint:201
 #: crates/openrage-ui/ui/windows/history.slint:201
 msgid "Uninstall “{}”?"
@@ -1346,10 +1358,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/history.slint:253
 msgid "Restore"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/launcher.slint:12
-msgid "OpenRAGE — Open a game"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/launcher.slint:48
@@ -1963,6 +1971,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2244
 msgid "Show log folder"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:2249
+msgid "Report a bug…"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2249
@@ -2655,6 +2667,10 @@ msgstr ""
 msgid "Third-party licenses"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "OpenRAGE is in beta and can still contain bugs. If something goes wrong, please report it."
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/main.slint:4506
 msgid "Open-source explorer and mod tool for RAGE engine games"
 msgstr ""
@@ -2720,6 +2736,16 @@ msgstr ""
 #: crates/openrage-ui/ui/windows/main.slint:4781
 #: crates/openrage-ui/ui/windows/main.slint:4781
 msgid "Install"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:4849
+msgid "Apply the plugin's changes?"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:4855
+msgid ""
+"These files will be changed. The changes go into the {} folder and can be "
+"undone in History."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:4789

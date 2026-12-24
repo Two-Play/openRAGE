@@ -131,7 +131,7 @@ fn dismiss(ui: &AppWindow) {
     if ui.get_update_state() == OFFERED
         && let Some((release, _)) = found()
     {
-        with_app(|a| a.cfg.update_skip = Some(release.tag));
+        with_app(|a| openrage_app::choose!(a.cfg, update_skip = Some(release.tag)));
         save_settings(ui);
     }
     ui.set_update_text(SharedString::new());
@@ -160,12 +160,12 @@ pub(crate) fn wire_update(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_update_check_changed(move |on| {
-        with_app(|a| a.cfg.update_check = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, update_check = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_update_prereleases_changed(move |on| {
-        with_app(|a| a.cfg.update_prereleases = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, update_prereleases = Some(on)));
         with_ui(&w, save_settings);
     });
 }

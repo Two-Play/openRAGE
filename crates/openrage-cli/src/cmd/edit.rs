@@ -186,8 +186,8 @@ pub(crate) fn cmd_edit_textures(
     let mut list = Vec::new();
     for s in edits.sets {
         let (name, file) = s.split_once('=').context("--set expects name=file")?;
-        let old = existing.as_ref().and_then(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)));
-        let texture = openrage_app::textures::texture_from_file(name, Path::new(file), &import, old)?;
+        let texture =
+            openrage_app::textures::texture_for_dictionary(existing.as_ref(), name, Path::new(file), &import)?;
         if !file.to_ascii_lowercase().ends_with(".dds") {
             outln!(
                 "{name}: {}×{} {} with {} mip levels ({})",
@@ -703,7 +703,16 @@ pub(crate) fn cmd_originals(game_dir: &Path, restore: Option<&str>, restore_all:
     Ok(())
 }
 
-pub(crate) fn cmd_undo(game_dir: &Path) -> Result<()> {
+pub(crate) fn cmd_undo(game_dir: &Path, discard_damaged: bool) -> Result<()> {
+    if discard_damaged {
+        match install::discard_newest(game_dir)? {
+            Some(e) => {
+                outln!("Discarded without undoing: {} ({}). Nothing in the game was changed.", e.description, e.archive)
+            }
+            None => outln!("Nothing to discard."),
+        }
+        return Ok(());
+    }
     match install::undo_last(game_dir)? {
         Some(e) => outln!("Undone: {} ({})", e.description, e.archive),
         None => outln!("Nothing to undo."),

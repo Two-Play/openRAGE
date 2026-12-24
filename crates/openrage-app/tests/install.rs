@@ -61,6 +61,7 @@ fn edits_go_to_mods_and_can_be_undone() {
             Kind::Created => "created",
             Kind::Edited { .. } => "edited",
             Kind::FileWritten { .. } => "file",
+            Kind::Damaged { .. } => "damaged",
         })
         .collect();
     assert_eq!(kinds, ["edited", "edited", "created"]);

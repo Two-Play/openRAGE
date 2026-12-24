@@ -12,9 +12,11 @@
 //! * an array is never split. A type has one block, or more where one would
 //!   pass 1 MB (pointers have 20 bits for the offset) or where each array has
 //!   a block of its own, as the grass of a map has;
-//! * the page counts (`+0x08` of the root points to them) are 1 for a system
-//!   segment below 64 KB or a multiple of it, otherwise 2. There is no
-//!   graphics segment.
+//! * the pages info (`+0x08` of the root points to it) is 16 bytes, byte 8 the
+//!   number of system pages, followed by 8 bytes for each page: the game
+//!   writes the page's address there while loading, and each of its files has
+//!   that room. A system segment above 64 KB is filled up to a multiple of it,
+//!   so it is always one page. There is no graphics segment.
 //!
 //! Root `+0x50` of a map points to the ids of its objects: their count
 //! (u32), then 16 bytes each, in an order of their own. The first 8 bytes are
@@ -68,6 +70,14 @@ const ENUM_ENTRY_SIZE: usize = 16;
 const OBJECT_ID_SIZE: usize = 16;
 /// Segments larger than this are made of pages of this size (the last may be smaller).
 const PAGE: usize = 0x1_0000;
+/// Bytes of the pages info before the room for the page addresses.
+const PAGES_INFO: usize = 16;
+
+/// The size a system segment of `len` bytes is filled up to: a multiple of 16, and above
+/// [`PAGE`] a multiple of it, so that it is one page.
+fn one_page(len: usize) -> usize {
+    if len > PAGE { len.next_multiple_of(PAGE) } else { len.next_multiple_of(16) }
+}
 
 /// The blocks of a file built from XML.
 struct Built {
@@ -255,13 +265,13 @@ impl Segment {
         infos
     }
 
-    /// Adds the page counts, as the last of the file.
+    /// Adds the pages info, as the last of the file: one system page, with room for its address.
     fn add_page_counts(&mut self) {
-        let mut pages = [0; 16];
-        let size = self.data.len().next_multiple_of(16) + pages.len();
-        pages[8] = if size < PAGE || size.is_multiple_of(PAGE) { 1 } else { 2 };
+        let mut pages = [0; PAGES_INFO + 8];
+        pages[8] = 1;
         let at = self.add(&pages);
         self.point(PAGES, at);
+        self.data.resize(one_page(self.data.len()), 0);
     }
 
     /// An info taken from another file, with its entries copied here.
