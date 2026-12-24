@@ -260,3 +260,42 @@ fn keeps_a_second_set_of_buffers_behind_the_sampler_numbers() {
     assert_eq!(b - second, a - first);
     assert_eq!(r.bytes(a, 32).unwrap(), r.bytes(b, 32).unwrap());
 }
+
+#[test]
+fn refuses_values_the_game_has_no_room_for() {
+    let base = one_level();
+    let constant = "buffer=\"0\" offset=\"16\" length=\"16\"";
+    let big = base.replace("<BufferSizes>32</BufferSizes>", "<BufferSizes>8192</BufferSizes>");
+    let cases = [
+        (base.replace(constant, "buffer=\"3\" offset=\"0\" length=\"0\""), "no constant buffer 3"),
+        (base.replace(constant, "buffer=\"0\" offset=\"4294967295\" length=\"16\""), "at most 4095"),
+        (big.replace(constant, "buffer=\"0\" offset=\"4096\" length=\"16\""), "at most 4095"),
+        (big.replace(constant, "buffer=\"0\" offset=\"0\" length=\"4096\""), "at most 4095"),
+        (base.replace("<BufferSizes>32</BufferSizes>", "<BufferSizes>4294967295</BufferSizes>"), "at most 65535"),
+        (
+            base.replace("<BufferSizes>32</BufferSizes>", &format!("<BufferSizes>{}</BufferSizes>", "32 ".repeat(65))),
+            "more than 64",
+        ),
+        (base.replace("name=\"bumptex\" index=\"1\"", "name=\"bumptex\" index=\"255\""), "above 254"),
+        (base.replace("name=\"bumptex\" index=\"1\"", "name=\"bumptex\" index=\"0\""), "two textures share slot 0"),
+        (base.replace("index=\"0\" sampler=\"2\"", "index=\"255\" sampler=\"2\""), "above 254"),
+        (base.replace("index=\"0\" sampler=\"2\"", "index=\"0\" sampler=\"256\""), "above 255"),
+        (
+            base.replace(
+                "sampler=\"2\" />",
+                "sampler=\"2\" /><Item type=\"Sampler\" name=\"s2\" index=\"0\" sampler=\"1\" />",
+            ),
+            "two samplers share slot 0",
+        ),
+        (
+            base.replace("<ShaderID value=\"0\" />", "<ShaderID value=\"0\" /><ColourSemantic value=\"200\" />"),
+            "neither 0 nor 1",
+        ),
+        (base.replacen("1 0 0\t", "NaN 0 0\t", 1), "not a finite number"),
+    ];
+    for (xml, message) in cases {
+        assert_ne!(xml, base, "{message}");
+        let error = build_ydr_rdr2(&parse_ydr_xml(&xml).unwrap()).err().expect(message).to_string();
+        assert!(error.contains(message), "{error} instead of {message}");
+    }
+}

@@ -23,7 +23,7 @@
 //!   `3 | buffer << 2 | offset << 8 | length × 16 << 16`;
 //! * the drawable's name is a string at `0xA8` of the root.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
@@ -40,6 +40,10 @@ const NO_LOD_DISTANCE: f32 = 10000.0;
 /// How often the game keeps the constants and texture slots of a shader.
 const COPIES: usize = 4;
 const MAX_VERTICES: usize = 0xFFFF;
+/// The buffer of a constant has 6 bits in the parameter table.
+const MAX_BUFFERS: usize = 64;
+/// Offset and length of a constant have 12 bits each.
+const MAX_CONSTANT: u32 = 0xFFF;
 
 fn bad(msg: impl Into<String>) -> ResourceError {
     ResourceError::Format(msg.into())
@@ -136,26 +140,77 @@ struct Counts {
 }
 
 fn counts(shader: &Shader) -> Result<Counts, ResourceError> {
-    let (mut textures, mut samplers) = (0, 0);
+    if shader.buffer_sizes.len() > MAX_BUFFERS {
+        return Err(bad(format!("{}: more than {MAX_BUFFERS} constant buffers", shader.name)));
+    }
+    let (mut textures, mut samplers) = (HashSet::new(), HashSet::new());
     for p in &shader.params {
-        match p {
-            Param::Texture { index, .. } => textures = textures.max(*index as usize + 1),
-            Param::Sampler { index, .. } => samplers = samplers.max(*index as usize + 1),
-            Param::Constant { buffer, offset, length, .. } => {
-                let size = shader.buffer_sizes.get(*buffer as usize).copied().unwrap_or(0);
-                if offset + length > size {
-                    return Err(bad(format!(
-                        "{}: constant of {length} bytes at {offset} is outside buffer {buffer} ({size} bytes)",
-                        shader.name
-                    )));
-                }
+        check_param(shader, p, &mut textures, &mut samplers)?;
+    }
+    let slots = |taken: &HashSet<u32>| taken.iter().max().map_or(0, |&i| i as usize + 1);
+    let c = Counts { textures: slots(&textures), samplers: slots(&samplers) };
+    check_parameter_size(shader, &c)?;
+    Ok(c)
+}
+
+fn check_param(
+    shader: &Shader,
+    param: &Param,
+    textures: &mut HashSet<u32>,
+    samplers: &mut HashSet<u32>,
+) -> Result<(), ResourceError> {
+    match param {
+        Param::Texture { index, .. } => take_slot(textures, shader, *index, "textures"),
+        Param::Sampler { index, sampler, .. } => {
+            if *sampler > u32::from(u8::MAX) {
+                return Err(bad(format!("{}: sampler number {sampler} is above 255", shader.name)));
             }
+            take_slot(samplers, shader, *index, "samplers")
         }
+        Param::Constant { buffer, offset, length, .. } => check_constant(shader, *buffer, *offset, *length),
     }
-    if shader.params.iter().filter(|p| matches!(p, Param::Texture { .. })).count() > textures {
-        return Err(bad(format!("{}: two textures share a slot", shader.name)));
+}
+
+/// Marks a texture or sampler slot as used; their number is kept in one byte.
+fn take_slot(taken: &mut HashSet<u32>, shader: &Shader, index: u32, kind: &str) -> Result<(), ResourceError> {
+    if index >= u32::from(u8::MAX) {
+        return Err(bad(format!("{}: slot {index} of the {kind} is above 254", shader.name)));
     }
-    Ok(Counts { textures, samplers })
+    if !taken.insert(index) {
+        return Err(bad(format!("{}: two {kind} share slot {index}", shader.name)));
+    }
+    Ok(())
+}
+
+/// A constant has to lie inside its buffer, with an offset and a length that
+/// fit the 12 bits each has in the parameter table.
+fn check_constant(shader: &Shader, buffer: u32, offset: u32, length: u32) -> Result<(), ResourceError> {
+    let Some(&size) = shader.buffer_sizes.get(buffer as usize) else {
+        return Err(bad(format!("{}: there is no constant buffer {buffer}", shader.name)));
+    };
+    if offset > MAX_CONSTANT || length > MAX_CONSTANT {
+        return Err(bad(format!(
+            "{}: offset {offset} and length {length} of a constant are at most {MAX_CONSTANT}",
+            shader.name
+        )));
+    }
+    if offset + length > size {
+        return Err(bad(format!(
+            "{}: constant of {length} bytes at {offset} is outside buffer {buffer} ({size} bytes)",
+            shader.name
+        )));
+    }
+    Ok(())
+}
+
+/// The size of the parameters is kept in 16 bits.
+fn check_parameter_size(shader: &Shader, c: &Counts) -> Result<(), ResourceError> {
+    let sum: u64 = shader.buffer_sizes.iter().map(|&s| u64::from(s)).sum();
+    let size = (COPIES * 8 * (shader.buffer_sizes.len() + c.textures) + c.samplers) as u64 + COPIES as u64 * sum;
+    if size > u64::from(u16::MAX) {
+        return Err(bad(format!("{}: the parameters take {size} bytes, at most 65535 fit", shader.name)));
+    }
+    Ok(())
 }
 
 /// The bytes of each constant buffer, with the values the parameters give.

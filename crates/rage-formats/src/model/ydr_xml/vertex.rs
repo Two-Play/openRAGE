@@ -63,9 +63,20 @@ fn pack(format: u8, values: &[f32], out: &mut Vec<u8>) {
     }
 }
 
+/// The game has no use for a position that is no number.
+fn check_position(element: VertexElement, values: &[f32]) -> Result<(), String> {
+    if element.letter == 'P' && values.iter().any(|v| !v.is_finite()) {
+        return Err("a vertex position is not a finite number".into());
+    }
+    Ok(())
+}
+
 /// The streams of `geometry`, in the order of their slots.
 pub fn streams(geometry: &Geometry) -> Result<Vec<Stream>, String> {
     let (stride, count) = (geometry.stride(), geometry.vertex_count());
+    if geometry.colour_semantic > 1 {
+        return Err(format!("the ColourSemantic {} is neither 0 nor 1", geometry.colour_semantic));
+    }
     let mut seen = [0usize; 256];
     let mut out = Vec::new();
     let mut at = 0;
@@ -76,6 +87,7 @@ pub fn streams(geometry: &Geometry) -> Result<Vec<Stream>, String> {
         let values = super::vertex_layout_values(*element);
         let mut data = Vec::with_capacity(count * usize::from(size));
         for vertex in geometry.values.chunks_exact(stride) {
+            check_position(*element, &vertex[at..at + values])?;
             pack(element.format, &vertex[at..at + values], &mut data);
         }
         out.push(Stream { slot: slot_of(*element, n, geometry.colour_semantic)?, size, dxgi, data });
