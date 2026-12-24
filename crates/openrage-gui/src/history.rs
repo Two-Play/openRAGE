@@ -92,7 +92,10 @@ pub(crate) fn discard_entry(ui: &AppWindow) {
 
 /// Reloads the entries and the main window's state (after every change).
 pub fn refresh(ui: &AppWindow) {
-    let entries = crate::journal_entries();
+    let (entries, unreadable) = match crate::journal_entries() {
+        Ok(entries) => (entries, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
     // Only the newest entry can be discarded, and only if it cannot be undone.
     let can_discard = entries.first().is_some_and(openrage_app::journal::Entry::discardable);
     ui.set_can_discard_entry(can_discard);
@@ -100,7 +103,7 @@ pub fn refresh(ui: &AppWindow) {
     win.set_can_discard_entry(can_discard);
     win.set_edit_mode(ui.get_edit_mode());
     win.set_busy(ui.get_busy());
-    win.set_status(ui.get_status());
+    win.set_status(unreadable.map_or_else(|| ui.get_status(), Into::into));
     win.set_overlay_folder(crate::overlay_name().into());
     win.set_write_in_game(crate::writes_in_game());
     win.set_originals(crate::kept_originals().len() as i32);
@@ -127,6 +130,16 @@ pub fn refresh(ui: &AppWindow) {
         win.set_selected(-1);
     }
     win.set_rows(ModelRc::new(VecModel::from(rows)));
+}
+
+/// Shows in the history window, if open, whether a task runs and its status, without reading the journal again.
+pub(crate) fn show_busy(ui: &AppWindow) {
+    WINDOW.with(|w| {
+        if let Some(win) = w.borrow().as_ref() {
+            win.set_busy(ui.get_busy());
+            win.set_status(ui.get_status());
+        }
+    });
 }
 
 /// The history window, if open (for debug snapshots).

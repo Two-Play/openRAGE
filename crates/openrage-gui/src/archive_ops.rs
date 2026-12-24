@@ -32,10 +32,8 @@ fn export_textures_into(
     out: PathBuf,
     png: bool,
 ) -> Option<std::thread::JoinHandle<()>> {
-    let weak = ui.as_weak();
     mods_ui::start_export(ui, mods_ui::main_only(), move || {
-        let msg = write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png);
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png)
     })
 }
 

@@ -561,7 +561,7 @@ fn write_scene(
             Err(e) => failed(format!("Cannot export {stem}: {e}")),
         };
         done(message.clone());
-        let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(message.into()));
+        message
     })
 }
 
@@ -618,7 +618,7 @@ fn write_model(
             Err(e) => failed(format!("Export failed: {e}")),
         };
         done(msg.clone());
-        let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        msg
     })
 }
 
@@ -704,7 +704,7 @@ pub(crate) fn write_picture(
             Err(e) => failed(format!("Saving failed: {e}")),
         };
         done(msg.clone());
-        let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        msg
     })
 }
 

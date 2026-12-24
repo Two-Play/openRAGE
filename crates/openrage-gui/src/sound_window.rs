@@ -427,7 +427,9 @@ fn export_into(
         mods_ui::also_in(win.clone(), SoundWindow::get_status, SoundWindow::set_status),
         move || {
             let msg = write_sounds(&awc, picked, &out, &stem);
-            let _ = win.upgrade_in_event_loop(move |win| win.set_status(msg.into()));
+            let shown = msg.clone();
+            let _ = win.upgrade_in_event_loop(move |win| win.set_status(shown.into()));
+            msg
         },
     )
 }

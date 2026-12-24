@@ -330,7 +330,9 @@ fn export_into(
         move || {
             let one = picked.map(|i| [i]);
             let msg = write_textures(&dict, one.as_ref().map(|i| i.as_slice()), &out, &stem, png);
-            let _ = win.upgrade_in_event_loop(move |win| win.set_status(msg.into()));
+            let shown = msg.clone();
+            let _ = win.upgrade_in_event_loop(move |win| win.set_status(shown.into()));
+            msg
         },
     )
 }

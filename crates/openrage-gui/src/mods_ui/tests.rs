@@ -10,17 +10,17 @@ fn journal(scratch: &Scratch) -> openrage_app::journal::Journal {
 #[test]
 fn without_a_game_there_is_no_journal() {
     install_app(None);
-    assert!(journal_entries().is_empty());
+    assert!(journal_entries().unwrap().is_empty());
 }
 
 #[test]
 fn the_journal_lists_the_newest_change_first() {
     let s = game_folder();
     install_app(Some(&game_path(&s)));
-    assert!(journal_entries().is_empty());
+    assert!(journal_entries().unwrap().is_empty());
     journal(&s).record_created("a.rpf", "Created a.rpf").unwrap();
     journal(&s).record_created("b.rpf", "Created b.rpf").unwrap();
-    let names: Vec<_> = journal_entries().into_iter().map(|e| e.description).collect();
+    let names: Vec<_> = journal_entries().unwrap().into_iter().map(|e| e.description).collect();
     assert_eq!(names, ["Created b.rpf", "Created a.rpf"]);
 }
 
@@ -188,4 +188,42 @@ fn a_failed_installation_releases_the_busy_state() {
     assert_eq!(stage(), 3);
     assert_eq!(ui.get_status(), "Could not install \"Pack\": disk full");
     assert!(!refuse_while_writing(&ui));
+}
+
+#[test]
+fn an_export_holds_the_busy_state_and_blocks_writers_and_other_exports() {
+    install_app(None);
+    let ui = headless();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let export = start_export(&ui, main_only(), move || {
+        let _ = wait.recv();
+        "Exported".into()
+    })
+    .expect("started");
+    assert!(ui.get_busy() && with_app(|a| a.busy) && !ui.get_cancellable());
+    assert_eq!(ui.get_status(), "Exporting…");
+    assert!(refuse_while_writing(&ui));
+    assert_eq!(ui.get_status(), WAIT_FOR_TASK);
+    assert!(start_export(&ui, main_only(), || unreachable!("another export runs")).is_none());
+    go.send(()).unwrap();
+    export.join().expect("exported");
+}
+
+#[test]
+fn an_export_that_panics_is_caught() {
+    install_app(None);
+    let ui = headless();
+    start_export(&ui, main_only(), || panic!("broken file")).expect("started").join().expect("caught");
+}
+
+#[test]
+fn a_journal_that_cannot_be_read_is_not_shown_as_an_empty_history() {
+    let s = game_folder();
+    let folder = game_path(&s).join("mods/.openrage");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("journal"), b"x").unwrap();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    show_history(&ui, true);
+    assert!(ui.get_search_summary().starts_with("The history cannot be read: "), "{}", ui.get_search_summary());
 }

@@ -229,5 +229,23 @@ fn nothing_is_discarded_while_a_task_writes() {
     crate::with_app(|a| a.busy = true);
     discard_entry(&ui);
     assert_eq!(ui.get_status(), crate::mods_ui::WAIT_FOR_TASK);
-    assert_eq!(crate::journal_entries().len(), 1);
+    assert_eq!(crate::journal_entries().unwrap().len(), 1);
+}
+
+#[test]
+fn the_window_says_when_the_journal_cannot_be_read_and_when_a_task_ends() {
+    let s = game_folder();
+    let folder = game_path(&s).join("mods/.openrage");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("journal"), b"x").unwrap();
+    install_app(Some(&game_path(&s)));
+    let ui = headless();
+    open(&ui);
+    let win = window();
+    assert!(win.get_status().starts_with("The history cannot be read: "), "{}", win.get_status());
+    crate::set_busy(&ui, true, "Exporting…".into());
+    assert!(win.get_busy());
+    crate::set_busy(&ui, false, "Exported".into());
+    assert!(!win.get_busy());
+    assert_eq!(win.get_status(), "Exported");
 }

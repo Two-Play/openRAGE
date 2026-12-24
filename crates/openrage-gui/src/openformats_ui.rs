@@ -77,13 +77,11 @@ pub(crate) fn export(ui: &AppWindow, vpath: String) {
 
 /// Writes the openFormats files into `dir` in the background, unless a writer runs.
 fn export_into(ui: &AppWindow, file: ToExport, name: String, dir: PathBuf) -> Option<std::thread::JoinHandle<()>> {
-    let weak = ui.as_weak();
     mods_ui::start_export(ui, mods_ui::main_only(), move || {
-        let msg = match file.files(&name).and_then(|files| Ok((ofs::write_files(&dir, &files)?, files.len()))) {
+        match file.files(&name).and_then(|files| Ok((ofs::write_files(&dir, &files)?, files.len()))) {
             Ok((main, n)) => format!("Exported {n} files; open {} in OpenIV or a text editor", main.display()),
             Err(e) => format!("Cannot export {name} as openFormats: {e:#}"),
-        };
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        }
     })
 }
 

@@ -266,13 +266,9 @@ pub(crate) fn save_wav(ui: &AppWindow) {
 
 /// Writes one sound to `path` in the background, unless a writer runs.
 fn save_wav_to(ui: &AppWindow, pcm: Arc<rage_formats::awc::Pcm>, path: PathBuf) -> Option<std::thread::JoinHandle<()>> {
-    let weak = ui.as_weak();
-    mods_ui::start_export(ui, mods_ui::main_only(), move || {
-        let msg = match std::fs::write(&path, pcm.to_wav()) {
-            Ok(()) => format!("Saved {}", path.display()),
-            Err(e) => failed(format!("Saving failed: {e}")),
-        };
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+    mods_ui::start_export(ui, mods_ui::main_only(), move || match std::fs::write(&path, pcm.to_wav()) {
+        Ok(()) => format!("Saved {}", path.display()),
+        Err(e) => failed(format!("Saving failed: {e}")),
     })
 }
 
@@ -303,11 +299,7 @@ fn export_sounds_into(
     name: String,
     out: PathBuf,
 ) -> Option<std::thread::JoinHandle<()>> {
-    let weak = ui.as_weak();
-    mods_ui::start_export(ui, mods_ui::main_only(), move || {
-        let msg = write_sounds(&awc, selected, &out, &name);
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    })
+    mods_ui::start_export(ui, mods_ui::main_only(), move || write_sounds(&awc, selected, &out, &name))
 }
 
 /// Writes the sounds of a container (or the one at `selected`) into `out` as WAV files and says how that went.
