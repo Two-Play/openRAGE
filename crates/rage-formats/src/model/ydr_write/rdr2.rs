@@ -137,11 +137,20 @@ impl Appender {
     }
 }
 
+/// The main drawable of a fragment, unless it is the fragment's cloth.
+fn writable_fragment_drawable(template: &Resource) -> Result<u64, ResourceError> {
+    let drawable = fragment_drawable_rdr2(template)?;
+    if is_cloth_drawable_rdr2(template, drawable)? {
+        return Err(bad("the main drawable of this fragment is its cloth, whose meshes cannot be replaced"));
+    }
+    Ok(drawable)
+}
+
 /// The address of the drawable of the template that `place` names.
 fn drawable_address(template: &Resource, place: Place) -> Result<u64, ResourceError> {
     match (template.version, place) {
         (VERSION_YDR_RDR2, Place::Main) => Ok(SYS),
-        (VERSION_YFT_RDR2, Place::Main) => fragment_drawable_rdr2(template),
+        (VERSION_YFT_RDR2, Place::Main) => writable_fragment_drawable(template),
         (VERSION_YDR_RDR2, Place::Entry(i)) => super::entries(template)?
             .get(i)
             .map(|&(_, d)| d)
@@ -797,9 +806,6 @@ pub fn replace_lods_rdr2(template: &Resource, lods: &[&[NewMesh]]) -> Result<Res
 /// (a flag, an awning) is refused, as the cloth's data belongs to its vertices.
 pub fn replace_lods_rdr2_at(template: &Resource, place: Place, lods: &[&[NewMesh]]) -> Result<Resource, ResourceError> {
     let drawable = drawable_address(template, place)?;
-    if template.version == VERSION_YFT_RDR2 && is_cloth_drawable_rdr2(template, drawable)? {
-        return Err(bad("the main drawable of this fragment is its cloth, whose meshes cannot be replaced"));
-    }
     let usable = usable_shaders_rdr2_at(template, place)?;
     let geometries = template_geometries(template, drawable)?;
     check_levels(lods, &usable)?;
