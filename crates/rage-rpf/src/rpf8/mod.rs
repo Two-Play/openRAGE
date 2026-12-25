@@ -896,28 +896,29 @@ fn inflate_pages(deflated: &[u8]) -> Option<Vec<u8>> {
     Some(pages)
 }
 
-/// A resource without a graphics segment (an error otherwise) as a file of its own, with the `RSC8` header. With
+/// A resource as a file of its own, with the `RSC8` header and the graphics pages after the system pages. With
 /// `deflate` the pages are compressed, as in a resource's `stream` folder; without, they are
 /// stored as they are (what [`parse_resource_file`] reads and an archive editor stores).
 pub fn stream_file(res: &rage_resource::Resource, deflate: bool) -> std::io::Result<Vec<u8>> {
-    if !res.graphics.is_empty() {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the resource has a graphics segment"));
-    }
     // Sizes are multiples of 16: the lowest four bits of the flags hold half of the version.
-    let mut system = res.system.clone();
-    system.resize(system.len().next_multiple_of(16), 0);
-    let flags = system.len() as u64 | (u64::from(res.version >> 4) & 0xF) | (u64::from(res.version & 0xF) << 32);
+    let mut pages = res.system.clone();
+    pages.resize(pages.len().next_multiple_of(16), 0);
+    let system = pages.len() as u64;
+    pages.extend_from_slice(&res.graphics);
+    pages.resize(pages.len().next_multiple_of(16), 0);
+    let graphics = pages.len() as u64 - system;
+    let flags = system | (u64::from(res.version >> 4) & 0xF) | ((graphics | u64::from(res.version & 0xF)) << 32);
     let info = if deflate { res.version } else { res.version | 0x1F << 8 };
-    let mut out = Vec::with_capacity(16 + system.len());
+    let mut out = Vec::with_capacity(16 + pages.len());
     out.extend(RSC8_MAGIC.to_le_bytes());
     out.extend(info.to_le_bytes());
     out.extend(flags.to_le_bytes());
     if !deflate {
-        out.extend(&system);
+        out.extend(&pages);
         return Ok(out);
     }
     let mut z = flate2::write::DeflateEncoder::new(out, flate2::Compression::default());
-    std::io::Write::write_all(&mut z, &system)?;
+    std::io::Write::write_all(&mut z, &pages)?;
     z.finish()
 }
 
@@ -953,8 +954,12 @@ mod tests {
         plain[6] = 0;
         let read = parse_stream_file(&plain).unwrap();
         assert!(read.version == 3 && read.system == system);
-        let with_graphics = rage_resource::Resource { graphics: vec![0; 16], ..res };
-        assert!(stream_file(&with_graphics, true).is_err());
+        let graphics: Vec<u8> = (0..4096u32).map(|i| (i % 5) as u8).collect();
+        let with_graphics = rage_resource::Resource { graphics: graphics.clone(), ..res };
+        for deflate in [false, true] {
+            let read = parse_stream_file(&stream_file(&with_graphics, deflate).unwrap()).unwrap();
+            assert!(read.version == 3 && read.system == system && read.graphics == graphics, "{deflate}");
+        }
     }
 
     /// An uncompressed `RSC8` file of `len` pages bytes (all virtual).

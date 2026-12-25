@@ -43,6 +43,22 @@ fn check_options(vpath: &str, xml: &Path, o: &ReplaceOptions) -> Result<()> {
     Ok(())
 }
 
+/// The DDS files of the textures a drawable embeds, in the folder named as
+/// the XML file without `.ydr.xml` / `.ydd.xml`.
+fn load_textures(xml: &Path, names: &[String]) -> Result<Vec<rage_formats::texture::Texture>> {
+    let file = xml.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let folder = xml.with_file_name(&file[..file.len().saturating_sub(".ydr.xml".len())]);
+    let load = |name: &String| {
+        if name.contains(['/', '\\', ':']) || name == ".." {
+            bail!("{name:?} is no name for a texture");
+        }
+        let path = folder.join(format!("{name}.dds"));
+        let data = fs::read(&path).with_context(|| format!("reading the embedded texture {}", path.display()))?;
+        rage_formats::dds::from_dds(name, &data).with_context(|| format!("reading {}", path.display()))
+    };
+    names.iter().map(load).collect()
+}
+
 /// Says what of the description is not written.
 fn warn_ignored(xml: &Path, drawable: &ydr_xml::Drawable) {
     if !drawable.ignored.is_empty() {
@@ -70,11 +86,15 @@ fn build_resource(xml: &Path, out: &Path) -> Result<rage_resource::Resource> {
     let invalid = |e: String| anyhow::anyhow!("{}: {e}", xml.display());
     let context = || format!("building {}", xml.display());
     if !is_dictionary(xml) {
-        let drawable = ydr_xml::parse_ydr_xml(&text).map_err(invalid)?;
+        let mut drawable = ydr_xml::parse_ydr_xml(&text).map_err(invalid)?;
+        drawable.textures = load_textures(xml, &drawable.embedded)?;
         warn_ignored(xml, &drawable);
         return ydr_xml::build_ydr_rdr2(&drawable).with_context(context);
     }
-    let entries = ydr_xml::parse_ydd_xml(&text).map_err(invalid)?;
+    let mut entries = ydr_xml::parse_ydd_xml(&text).map_err(invalid)?;
+    for e in &mut entries {
+        e.drawable.textures = load_textures(xml, &e.drawable.embedded)?;
+    }
     entries.iter().for_each(|e| warn_ignored(xml, &e.drawable));
     let stem = out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     if let [only] = entries.as_slice()
@@ -202,6 +222,35 @@ mod tests {
         assert_eq!((drawable.shaders.len(), drawable.meshes.len(), drawable.meshes[0].positions.len()), (1, 1, 3));
         assert_eq!(drawable.shaders[0].textures, vec!["cli_test_ab".to_string()]);
         let _ = (fs::remove_file(&xml), fs::remove_file(&out));
+    }
+
+    #[test]
+    fn embeds_the_dds_files_of_the_folder_named_like_the_xml() {
+        use rage_formats::texture::{Dimension, Format, Texture};
+        let (xml, out) = (scratch("c.ydr.xml"), scratch("c.ydr"));
+        let folder = scratch("c");
+        fs::create_dir_all(&folder).unwrap();
+        let listed = "<ShaderGroup><TextureDictionary><Textures><Item><Name>cli_test_ab</Name></Item></Textures></TextureDictionary>";
+        fs::write(&xml, XML.replace("<ShaderGroup>", listed)).unwrap();
+        let missing = replace_rdr2_drawable_from_xml(Path::new("."), "p.ydr", &xml, &options(Some(&out))).unwrap_err();
+        assert!(format!("{missing:#}").contains("cli_test_ab.dds"), "{missing:#}");
+        let texture = Texture {
+            name: "cli_test_ab".into(),
+            width: 4,
+            height: 4,
+            depth: 1,
+            levels: 1,
+            format: Format::BC1_UNORM,
+            dimension: Dimension::Texture2D,
+            usage: 0,
+            data: vec![0x33; 8],
+        };
+        fs::write(folder.join("cli_test_ab.dds"), rage_formats::dds::to_dds(&texture)).unwrap();
+        replace_rdr2_drawable_from_xml(Path::new("."), "p.ydr", &xml, &options(Some(&out))).unwrap();
+        let resource = rage_rpf::rpf8::parse_resource_file(&fs::read(&out).unwrap()).unwrap();
+        let drawable = rage_formats::drawable::parse_ydr_rdr2(&resource).unwrap();
+        assert_eq!(drawable.textures.unwrap().textures[0].data, texture.data);
+        let _ = (fs::remove_file(&xml), fs::remove_file(&out), fs::remove_dir_all(&folder));
     }
 
     #[test]

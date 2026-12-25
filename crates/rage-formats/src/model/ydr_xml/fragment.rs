@@ -32,6 +32,10 @@ pub fn parse_yft_xml(xml: &str) -> Result<Drawable, String> {
     let others = root.children().filter(|n| n.is_element()).map(|n| n.tag_name().name());
     let left_out = others.filter(|n| !["Name", "Drawable"].contains(n)).map(str::to_string);
     drawable.ignored.extend(left_out);
+    // The template's embedded textures stay.
+    if !drawable.embedded.is_empty() {
+        drawable.ignored.push("ShaderGroup/TextureDictionary".into());
+    }
     Ok(drawable)
 }
 
@@ -92,7 +96,7 @@ pub fn replace_yft_rdr2(template: &Resource, drawable: &Drawable) -> Result<Reso
     let drawable = Drawable { skeleton: None, ..drawable.clone() };
     let mut out = Out::after(template.system.clone());
     let textures = embedded_dictionary(template, at)?;
-    let new = write_drawable_for(&mut out, &drawable, bones, &textures)?;
+    let new = write_drawable_for(&mut out, &drawable, bones, Some(&textures))?;
     for range in REPLACED {
         let bytes = out.from(new)[range.clone()].to_vec();
         out.patch(at + range.start as u64, &bytes);

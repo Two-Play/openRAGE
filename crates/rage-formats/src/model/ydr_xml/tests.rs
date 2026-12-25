@@ -502,3 +502,70 @@ fn reads_the_very_low_level_under_both_names() {
         assert!(d.ignored.is_empty(), "{:?}", d.ignored);
     }
 }
+
+fn texture(name: &str) -> crate::texture::Texture {
+    crate::texture::Texture {
+        name: name.into(),
+        width: 4,
+        height: 4,
+        depth: 1,
+        levels: 1,
+        format: crate::texture::Format::BC1_UNORM,
+        dimension: crate::texture::Dimension::Texture2D,
+        usage: 0,
+        data: vec![0x5A; 8],
+    }
+}
+
+fn with_dictionary() -> String {
+    one_level().replace(
+        "<ShaderGroup><Shaders>",
+        "<ShaderGroup><TextureDictionary><Textures><Item><Name>MY_tex_ab</Name><Flags value=\"402685954\" /></Item></Textures></TextureDictionary><Shaders>",
+    )
+}
+
+#[test]
+fn embeds_the_textures_and_points_the_shaders_at_them() {
+    let mut d = parse_ydr_xml(&with_dictionary()).unwrap();
+    assert_eq!(d.embedded, ["MY_tex_ab"]);
+    assert!(d.ignored.is_empty(), "{:?}", d.ignored);
+    d.textures = vec![texture("MY_tex_ab")];
+    let r = build_ydr_rdr2(&d).unwrap();
+    assert!(!r.graphics.is_empty());
+    let read = parse_ydr_rdr2(&r).unwrap();
+    let dictionary = read.textures.expect("embedded dictionary");
+    assert_eq!(dictionary.textures, [texture("MY_tex_ab")]);
+    // Both shaders' first slot is the dictionary's structure, not a reference of their own.
+    let group = r.u64(Resource::ROOT + 0x10).unwrap();
+    let list = r.u64(r.u64(group + 0x08).unwrap() + 0x30).unwrap();
+    let structure = r.u64(list).unwrap();
+    let shaders = r.u64(group + 0x10).unwrap();
+    for i in 0..2 {
+        let slots = r.u64(r.u64(shaders + i * 8).unwrap() + 0x10).unwrap();
+        assert_eq!(r.u64(slots).unwrap(), structure);
+    }
+    // Root: one page of each segment.
+    let pages = r.u64(Resource::ROOT + 0x08).unwrap();
+    assert_eq!(r.bytes(pages + 8, 2).unwrap(), [1, 1]);
+}
+
+#[test]
+fn a_listed_texture_needs_its_pixels_and_a_name() {
+    let d = parse_ydr_xml(&with_dictionary()).unwrap();
+    let error = build_ydr_rdr2(&d).err().expect("no pixels").to_string();
+    assert!(error.contains("has no pixels"), "{error}");
+    assert!(parse_ydr_xml(&with_dictionary().replace("<Name>MY_tex_ab</Name>", "")).is_err());
+}
+
+#[test]
+fn a_dictionary_embeds_each_drawables_textures() {
+    let mut drawable = parse_ydr_xml(&with_dictionary()).unwrap();
+    drawable.textures = vec![texture("MY_tex_ab")];
+    let entries = [crate::ydr_xml::Entry { hash: 1, drawable }];
+    let r = crate::ydr_xml::build_ydd_rdr2(&entries).unwrap();
+    assert!(!r.graphics.is_empty());
+    let pages = r.u64(Resource::ROOT + 0x08).unwrap();
+    assert_eq!(r.bytes(pages + 8, 2).unwrap(), [1, 1]);
+    let read = crate::drawable::parse_ydd_rdr2(&r).unwrap();
+    assert_eq!(read[0].1.textures.as_ref().unwrap().textures, [texture("MY_tex_ab")]);
+}

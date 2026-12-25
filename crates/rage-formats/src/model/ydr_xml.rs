@@ -12,7 +12,9 @@
 //!  <BoundingSphereCenter x= y= z= /> <BoundingSphereRadius value= />
 //!  <BoundingBoxMin x= y= z= />       <BoundingBoxMax x= y= z= />
 //!  <LodDistHigh value= /> … <FlagsHigh value= />
-//!  <ShaderGroup><Shaders><Item>
+//!  <ShaderGroup>
+//!   <TextureDictionary><Textures><Item><Name>…</Name></Item></Textures></TextureDictionary>
+//!   <Shaders><Item>
 //!   <Name>standard</Name> <DrawBucket value= />
 //!   <Parameters><BufferSizes>192</BufferSizes><Items>
 //!    <Item type="Texture" name= index= texture= />
@@ -47,6 +49,8 @@ mod vertex;
 
 #[cfg(test)]
 use build::{Out, write_drawable};
+
+use crate::texture::Texture;
 
 pub use build::build_ydr_rdr2;
 pub use dictionary::{Entry, build_ydd_rdr2, parse_ydd_xml};
@@ -145,7 +149,11 @@ pub struct Drawable {
     /// The drawable's own bones (`<Skeleton>`); a ped part without one uses the ped's.
     pub skeleton: Option<Skeleton>,
     pub lods: [Vec<Model>; 4],
-    /// Elements of the XML the writer has no use for yet, e.g. `Bounds`, `ShaderGroup/TextureDictionary`.
+    /// Names of the textures the XML lists in the drawable's `TextureDictionary`.
+    pub embedded: Vec<String>,
+    /// The textures to embed: the XML has only their names, so the caller loads them.
+    pub textures: Vec<Texture>,
+    /// Elements of the XML the writer has no use for yet, e.g. `Bounds`.
     pub ignored: Vec<String>,
 }
 
