@@ -1,6 +1,7 @@
 //! `replace-model` with an `RDR2Drawable` or `RDR2DrawableDictionary` XML
 //! file: a Red Dead Redemption 2 drawable (`.ydr`) or drawable dictionary
 //! (`.ydd`) built from the description, not from an OBJ on an existing one.
+//! An `RDR2Fragment` XML file goes into a fragment (`.yft`) that exists.
 
 use crate::*;
 
@@ -8,10 +9,15 @@ use rage_formats::ydr_xml;
 
 use super::edit::ReplaceOptions;
 
-/// Whether `file` is a drawable or dictionary description (`*.ydr.xml`, `*.ydd.xml`).
+/// Whether `file` is a description (`*.ydr.xml`, `*.ydd.xml`, `*.yft.xml`).
 pub(super) fn is_drawable_xml(file: &Path) -> bool {
     let name = file.to_string_lossy().to_ascii_lowercase();
-    name.ends_with(".ydr.xml") || name.ends_with(".ydd.xml")
+    [".ydr.xml", ".ydd.xml", ".yft.xml"].iter().any(|end| name.ends_with(end))
+}
+
+/// Whether the description is of a fragment, which needs one to go into.
+fn is_fragment(xml: &Path) -> bool {
+    xml.to_string_lossy().to_ascii_lowercase().ends_with(".yft.xml")
 }
 
 /// Whether the description is of a dictionary.
@@ -20,7 +26,11 @@ fn is_dictionary(xml: &Path) -> bool {
 }
 
 fn check_options(vpath: &str, xml: &Path, o: &ReplaceOptions) -> Result<()> {
-    let extension = if is_dictionary(xml) { ".ydd" } else { ".ydr" };
+    let extension = match (is_dictionary(xml), is_fragment(xml)) {
+        (true, _) => ".ydd",
+        (_, true) => ".yft",
+        _ => ".ydr",
+    };
     if !vpath.to_ascii_lowercase().ends_with(extension) {
         bail!("{vpath}: a {extension}.xml description can only become a {extension}");
     }
@@ -75,10 +85,36 @@ fn build_resource(xml: &Path, out: &Path) -> Result<rage_resource::Resource> {
     ydr_xml::build_ydd_rdr2(&entries).with_context(context)
 }
 
-/// The file the XML describes, read back the way the game's files are read.
-fn build_file(xml: &Path, out: &Path) -> Result<Vec<u8>> {
-    let resource = build_resource(xml, out)?;
-    let bytes = rage_rpf::rpf8::stream_file(&resource, false).context("building the resource file")?;
+/// The template fragment (a loose resource file, else a path in the game): the file and its content.
+fn read_fragment(game_dir: &Path, template: &str) -> Result<(Vec<u8>, rage_resource::Resource)> {
+    let loose = Path::new(template);
+    if loose.is_file() {
+        let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
+        let resource = rage_rpf::rpf8::parse_stream_file(&file);
+        let resource = resource.with_context(|| format!("{template} is not a resource file"))?;
+        return Ok((file, resource));
+    }
+    let node = rage_mods::resolve(game_dir, template, None)?.0;
+    super::rdr2_model::read_template(node, template)
+}
+
+/// The template fragment's file with the drawable the XML describes, read back.
+fn build_fragment(game_dir: &Path, template: &str, xml: &Path) -> Result<Vec<u8>> {
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let drawable = ydr_xml::parse_yft_xml(&text).map_err(|e| anyhow::anyhow!("{}: {e}", xml.display()))?;
+    warn_ignored(xml, &drawable);
+    let (file, template) = read_fragment(game_dir, template)?;
+    let written =
+        ydr_xml::replace_yft_rdr2(&template, &drawable).with_context(|| format!("building {}", xml.display()))?;
+    let bytes = rage_rpf::rpf8::resource_file_with_pages(&file, &written).context("building the resource file")?;
+    let back = rage_rpf::rpf8::parse_resource_file(&bytes).context("the written file does not read back")?;
+    report(&rage_formats::drawable::parse_fragment_rdr2(&back)?.drawable);
+    Ok(bytes)
+}
+
+/// The resource as a file, read back the way the game's files are read.
+fn check_file(xml: &Path, resource: &rage_resource::Resource) -> Result<Vec<u8>> {
+    let bytes = rage_rpf::rpf8::stream_file(resource, false).context("building the resource file")?;
     let back = rage_rpf::rpf8::parse_resource_file(&bytes).context("the written file does not read back")?;
     if is_dictionary(xml) {
         rage_formats::drawable::parse_ydd_rdr2(&back)?.iter().for_each(|(_, d)| report(d));
@@ -88,10 +124,19 @@ fn build_file(xml: &Path, out: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-pub(crate) fn replace_rdr2_drawable_from_xml(vpath: &str, xml: &Path, o: &ReplaceOptions) -> Result<()> {
+pub(crate) fn replace_rdr2_drawable_from_xml(
+    game_dir: &Path,
+    vpath: &str,
+    xml: &Path,
+    o: &ReplaceOptions,
+) -> Result<()> {
     check_options(vpath, xml, o)?;
     let Some(out) = o.out else { bail!("--out is needed") };
-    let bytes = build_file(xml, out)?;
+    let bytes = if is_fragment(xml) {
+        build_fragment(game_dir, vpath, xml)?
+    } else {
+        check_file(xml, &build_resource(xml, out)?)?
+    };
     fs::write(out, &bytes).with_context(|| format!("writing {}", out.display()))?;
     outln!("Saved {} ({})", out.display(), human(bytes.len() as u64));
     Ok(())
@@ -150,7 +195,7 @@ mod tests {
     fn writes_a_drawable_from_xml_that_reads_back() {
         let (xml, out) = (scratch("a.ydr.xml"), scratch("a.ydr"));
         fs::write(&xml, XML).unwrap();
-        replace_rdr2_drawable_from_xml("new_prop.ydr", &xml, &options(Some(&out))).unwrap();
+        replace_rdr2_drawable_from_xml(Path::new("."), "new_prop.ydr", &xml, &options(Some(&out))).unwrap();
         let file = fs::read(&out).unwrap();
         let resource = rage_rpf::rpf8::parse_resource_file(&file).unwrap();
         let drawable = rage_formats::drawable::parse_ydr_rdr2(&resource).unwrap();
@@ -163,10 +208,10 @@ mod tests {
     fn refuses_what_does_not_apply() {
         let out = scratch("b.ydr");
         let xml = scratch("b.ydr.xml");
-        assert!(replace_rdr2_drawable_from_xml("p.ydd", &xml, &options(Some(&out))).is_err());
+        assert!(replace_rdr2_drawable_from_xml(Path::new("."), "p.ydd", &xml, &options(Some(&out))).is_err());
         let mods = ReplaceOptions { mods: true, ..options(None) };
-        assert!(replace_rdr2_drawable_from_xml("p.ydr", &xml, &mods).is_err());
-        assert!(replace_rdr2_drawable_from_xml("p.ydr", &xml, &options(None)).is_err());
+        assert!(replace_rdr2_drawable_from_xml(Path::new("."), "p.ydr", &xml, &mods).is_err());
+        assert!(replace_rdr2_drawable_from_xml(Path::new("."), "p.ydr", &xml, &options(None)).is_err());
         assert!(is_drawable_xml(Path::new("a/B.YDR.XML")) && !is_drawable_xml(Path::new("a/b.obj")));
     }
 
@@ -184,7 +229,7 @@ mod tests {
             format!("<RDR2DrawableDictionary><Drawables><Item>{item}</Item></Drawables></RDR2DrawableDictionary>");
         let (xml, out) = (scratch("c.ydd.xml"), scratch("cli_test.ydd"));
         fs::write(&xml, &dictionary).unwrap();
-        replace_rdr2_drawable_from_xml("cli_test.ydd", &xml, &options(Some(&out))).unwrap();
+        replace_rdr2_drawable_from_xml(Path::new("."), "cli_test.ydd", &xml, &options(Some(&out))).unwrap();
         let resource = rage_rpf::rpf8::parse_resource_file(&fs::read(&out).unwrap()).unwrap();
         let entries = rage_formats::drawable::parse_ydd_rdr2(&resource).unwrap();
         assert_eq!(entries.len(), 1);
@@ -196,9 +241,11 @@ mod tests {
         // A bone past the list, and a skin the model does not declare.
         for bad in [dictionary.replace("1 0 0 0\t", "2 0 0 0\t"), dictionary.replace("True", "False")] {
             fs::write(&xml, bad).unwrap();
-            assert!(replace_rdr2_drawable_from_xml("cli_test.ydd", &xml, &options(Some(&out))).is_err());
+            assert!(
+                replace_rdr2_drawable_from_xml(Path::new("."), "cli_test.ydd", &xml, &options(Some(&out))).is_err()
+            );
         }
-        assert!(replace_rdr2_drawable_from_xml("cli_test.ydr", &xml, &options(Some(&out))).is_err());
+        assert!(replace_rdr2_drawable_from_xml(Path::new("."), "cli_test.ydr", &xml, &options(Some(&out))).is_err());
 
         // Weights and indices that do not take four bytes each, and a second I without a second W.
         let wide = dictionary.replace("39562", "39442");
@@ -206,7 +253,8 @@ mod tests {
             dictionary.replace("PNWIT", "PNWIIT").replace("39562", "395662").replace("1 0 0 0\t", "1 0 0 0\t1 0 0 0\t");
         for (bad, message) in [(wide, "four bytes"), (unpaired, "as many")] {
             fs::write(&xml, bad).unwrap();
-            let error = replace_rdr2_drawable_from_xml("cli_test.ydd", &xml, &options(Some(&out))).unwrap_err();
+            let error =
+                replace_rdr2_drawable_from_xml(Path::new("."), "cli_test.ydd", &xml, &options(Some(&out))).unwrap_err();
             assert!(format!("{error:#}").contains(message), "{error:#}");
         }
         let _ = (fs::remove_file(&xml), fs::remove_file(&out));

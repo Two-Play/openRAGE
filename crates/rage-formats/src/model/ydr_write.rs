@@ -70,6 +70,7 @@ pub use rdr2::{
     VERSION_YDR_RDR2, VERSION_YFT_RDR2, entry_hashes_rdr2, is_skinned_rdr2, is_skinned_rdr2_at, rename_entry_rdr2,
     replace_lods_rdr2, replace_lods_rdr2_at, replace_meshes_rdr2, usable_shaders_rdr2, usable_shaders_rdr2_at,
 };
+pub(crate) use rdr2::{set_page_count, writable_fragment_drawable};
 use source::{Layout, TemplateGeometry, all_geometries, skinned_by_default, template_geometries};
 #[cfg(test)]
 use source::{format_size, read_layout};

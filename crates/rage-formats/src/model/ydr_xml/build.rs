@@ -77,11 +77,26 @@ impl Out {
         Out { system: Vec::new(), strings: HashMap::new() }
     }
 
-    /// The finished resource: the system segment filled up to one page.
-    pub(super) fn finish(mut self) -> Resource {
+    /// Writes on after the system segment of a resource that exists.
+    pub(super) fn after(system: Vec<u8>) -> Self {
+        Out { system, strings: HashMap::new() }
+    }
+
+    /// The system segment, filled up to one page.
+    pub(super) fn into_system(mut self) -> Vec<u8> {
         let len = one_page(self.system.len());
         self.system.resize(len, 0);
-        Resource { version: VERSION_YDR_RDR2, system: self.system, graphics: Vec::new() }
+        self.system
+    }
+
+    /// The 16 bytes and more from address `at` on, which [`Out::add`] gave.
+    pub(super) fn from(&self, at: u64) -> &[u8] {
+        &self.system[(at - SYS) as usize..]
+    }
+
+    /// The finished resource: the system segment filled up to one page.
+    pub(super) fn finish(self) -> Resource {
+        Resource { version: VERSION_YDR_RDR2, system: self.into_system(), graphics: Vec::new() }
     }
 
     /// Overwrites the bytes at address `at`, which [`Out::add`] gave.
@@ -591,14 +606,20 @@ pub fn build_ydr_rdr2(drawable: &Drawable) -> Result<Resource, ResourceError> {
 /// address of its root. The first drawable of an empty `out` is the root of a
 /// `.ydr`; a dictionary or a fragment writes several.
 pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, ResourceError> {
+    // Without a skeleton only the root is there, as in the game's files.
+    let bones = drawable.skeleton.as_ref().map_or(1, |s| s.bones.len());
+    write_drawable_for(out, drawable, bones)
+}
+
+/// Like [`write_drawable`] for a drawable whose models move with the `bones`
+/// bones of a skeleton, its own or one that is there already.
+pub(super) fn write_drawable_for(out: &mut Out, drawable: &Drawable, bones: usize) -> Result<u64, ResourceError> {
     if drawable.lods.iter().all(Vec::is_empty) {
         return Err(bad("the drawable has no model in any detail level"));
     }
     if drawable.shaders.is_empty() {
         return Err(bad("the drawable has no shaders"));
     }
-    // Without a skeleton only the root is there, as in the game's files.
-    let bones = drawable.skeleton.as_ref().map_or(1, |s| s.bones.len());
     if let Some(m) = drawable.lods.iter().flatten().find(|m| usize::from(m.bone) >= bones) {
         return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
     }

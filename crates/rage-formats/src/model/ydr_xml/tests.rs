@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawable::{Gen, parse_ydr_rdr2, read_drawable_gen};
+use crate::drawable::{Gen, parse_fragment_rdr2, parse_ydr_rdr2, read_drawable_gen};
 use rage_core::hash::joaat;
 use rage_resource::Resource;
 
@@ -400,4 +400,61 @@ fn the_inverse_bind_matrix_undoes_the_scale_of_the_parents() {
     // The tip sits at (1, 2, 3 + 2 × 1) and is twice as large as in its own space.
     assert_eq!([value(0x00), value(0x14), value(0x28)], [0.5; 3]);
     assert_eq!([value(0x30), value(0x34), value(0x38)], [-0.5, -1.0, -2.5]);
+}
+
+/// A `.yft` whose drawable is the one `xml` describes.
+fn fragment_template(xml: &str) -> Resource {
+    let mut out = Out::new();
+    let root = out.add(&[0u8; 0x100]);
+    let drawable = write_drawable(&mut out, &parse_ydr_xml(xml).unwrap()).unwrap();
+    let pages = out.add(&[0u8; 0x30]);
+    out.patch(root + 0x08, &pages.to_le_bytes());
+    out.patch(root + 0x20, &drawable.to_le_bytes());
+    let mut res = out.finish();
+    res.version = crate::ydr_write::VERSION_YFT_RDR2;
+    res
+}
+
+fn fragment_xml(drawable: &str) -> String {
+    let inner = drawable.split_once("<RDR2Drawable version=\"1\">").unwrap().1;
+    let inner = inner.strip_suffix("</RDR2Drawable>").unwrap();
+    format!("<RDR2Fragment version=\"0\"><Name>f</Name><Drawable>{inner}</Drawable><PhysicsLODGroup /></RDR2Fragment>")
+}
+
+#[test]
+fn puts_the_drawable_of_a_fragment_xml_into_a_template() {
+    let skeleton = |xml: String| xml.replace("</RDR2Drawable>", &format!("{BONES}</RDR2Drawable>"));
+    let template = fragment_template(&skeleton(one_level()));
+    let single = document(&level("LodHigh", &geometry(0, 5.0))).replace("test_prop", "other");
+    let d = parse_yft_xml(&fragment_xml(&single)).unwrap();
+    assert!(d.ignored.iter().any(|n| n == "PhysicsLODGroup"), "{:?}", d.ignored);
+
+    let res = replace_yft_rdr2(&template, &d).unwrap();
+    assert_eq!(res.version, 186);
+    let read = parse_fragment_rdr2(&res).unwrap().drawable;
+    assert_eq!((read.meshes.len(), read.meshes[0].positions[0]), (1, [0.0, 0.0, 5.0]));
+    assert_eq!(read.skeleton.unwrap().bones.len(), 2);
+    // The drawable stays where it was, with its own pages info and name.
+    let at = res.u64(Resource::ROOT + 0x20).unwrap();
+    let before = template.u64(Resource::ROOT + 0x20).unwrap();
+    assert_eq!(at, before);
+    for field in [0x08, 0x18, 0xA8] {
+        assert_eq!(res.u64(at + field).unwrap(), template.u64(at + field).unwrap(), "{field:#x}");
+    }
+}
+
+#[test]
+fn refuses_what_a_fragment_cannot_take() {
+    let template = fragment_template(&one_level());
+    let drawable = parse_ydr_xml(&one_level()).unwrap();
+    assert!(replace_yft_rdr2(&build_ydr_rdr2(&drawable).unwrap(), &drawable).is_err());
+    let mut skinned = drawable.clone();
+    skinned.lods[0][0].bones = vec![1];
+    assert!(replace_yft_rdr2(&template, &skinned).is_err());
+    let with_bones = parse_ydr_xml(&one_level().replace("</RDR2Drawable>", &format!("{BONES}</RDR2Drawable>")));
+    assert!(replace_yft_rdr2(&template, &with_bones.unwrap()).is_err());
+    let mut moved = drawable.clone();
+    moved.lods[0][0].bone = 1;
+    assert!(replace_yft_rdr2(&template, &moved).is_err());
+    assert!(parse_yft_xml(&one_level()).is_err());
 }

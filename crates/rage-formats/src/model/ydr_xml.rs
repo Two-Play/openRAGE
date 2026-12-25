@@ -40,6 +40,7 @@
 
 mod build;
 mod dictionary;
+mod fragment;
 mod parse;
 mod skeleton;
 mod vertex;
@@ -49,6 +50,7 @@ use build::{Out, write_drawable};
 
 pub use build::build_ydr_rdr2;
 pub use dictionary::{Entry, build_ydd_rdr2, parse_ydd_xml};
+pub use fragment::{parse_yft_xml, replace_yft_rdr2};
 pub use parse::{parse_ydr_xml, vertex_layout_values};
 pub use skeleton::{Bone, Skeleton};
 

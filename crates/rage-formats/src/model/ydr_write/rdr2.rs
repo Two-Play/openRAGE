@@ -138,7 +138,7 @@ impl Appender {
 }
 
 /// The main drawable of a fragment, unless it is the fragment's cloth.
-fn writable_fragment_drawable(template: &Resource) -> Result<u64, ResourceError> {
+pub(crate) fn writable_fragment_drawable(template: &Resource) -> Result<u64, ResourceError> {
     let drawable = fragment_drawable_rdr2(template)?;
     if is_cloth_drawable_rdr2(template, drawable)? {
         return Err(bad("the main drawable of this fragment is its cloth, whose meshes cannot be replaced"));
@@ -775,7 +775,7 @@ fn one_page(len: usize) -> usize {
 }
 
 /// Sets the system page count in the drawable's pages info (if it has one): one, see [`one_page`].
-fn set_page_count(system: &mut [u8]) {
+pub(crate) fn set_page_count(system: &mut [u8]) {
     let info = u64::from_le_bytes(system[8..16].try_into().unwrap_or_default());
     let at = info.wrapping_sub(SYS) as usize;
     if info >= SYS && at + 16 <= system.len() {
