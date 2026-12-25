@@ -89,6 +89,18 @@ pub struct Ypt {
     ptrs: BTreeMap<usize, usize>,
 }
 
+/// Sets the page counts in the pages info the root's second pointer leads to (if there is one): one system
+/// page and at most one graphics page. The game writes the address of each page behind that block.
+fn set_page_counts(system: &mut [u8], graphics: bool) {
+    let Some(pointer) = system.get(8..16).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes) else {
+        return;
+    };
+    let Some(at) = pointer.checked_sub(BASE).and_then(|at| usize::try_from(at).ok()) else { return };
+    if let Some(counts) = at.checked_add(8).and_then(|from| system.get_mut(from..from.checked_add(2)?)) {
+        counts.copy_from_slice(&[1, u8::from(graphics)]);
+    }
+}
+
 fn align(n: usize, to: usize) -> usize {
     n.div_ceil(to) * to
 }
@@ -104,12 +116,14 @@ impl Ypt {
     }
 
     /// The pages as a resource. The game refuses (a RAGE placement error) loose files whose virtual segment is
-    /// not a whole number of 0x10000 bytes once it is larger than 0x8000; the physical one is padded to 0x1000.
+    /// not a whole number of 0x10000 bytes once it is larger than 0x8000. The physical one is padded to 0x1000,
+    /// or to 0x10000 once it is larger than that, so that each segment is one page.
     pub fn to_resource(&self) -> Resource {
         let mut v = self.v.clone();
         let mut p = self.p.clone();
         v.resize(align(v.len(), if v.len() > 0x8000 { 0x10000 } else { 0x1000 }), 0);
-        p.resize(align(p.len(), 0x1000), 0);
+        p.resize(align(p.len(), if p.len() > 0x10000 { 0x10000 } else { 0x1000 }), 0);
+        set_page_counts(&mut v, !p.is_empty());
         Resource { version: 81, system: v, graphics: p }
     }
 

@@ -21,6 +21,17 @@ fn without_edits_the_pages_are_unchanged_but_padded() {
 }
 
 #[test]
+fn the_page_counts_follow_the_new_segments() {
+    let (mut y, _) = edited();
+    y.put_ptr(8, 0x1800);
+    y.put(0x1808, &[2, 2]);
+    assert_eq!(y.to_resource().system[0x1808..0x180A], [1, 0]);
+    y.p = vec![0; 0x10001];
+    let out = y.to_resource();
+    assert_eq!((out.graphics.len(), &out.system[0x1808..0x180A]), (0x20000, &[1, 1][..]));
+}
+
+#[test]
 fn a_colour_edit_changes_only_the_key_values() {
     let (mut y, res) = edited();
     let rule = y.find(Kind::Particles, "part").unwrap();

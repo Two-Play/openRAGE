@@ -33,7 +33,7 @@ files. That is not repeated in the table.
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
-| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |
+| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and rule names of loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
 
@@ -185,6 +185,9 @@ particle rules and the links between them. Not read:
 
 A dictionary that leads to more than 1,000,000 items (shared pointers count each
 time) is refused.
+
+`openrage ypt apply` changes values where they are and appends what grows to the
+end of its segment. The result has one page per segment (see below).
 
 ## Page counts of a resource
 
