@@ -456,6 +456,11 @@ pub(crate) enum Command {
     /// materials) or number, with room, procedural id, ped density and flags. The file
     /// that is replaced must have a composite as its collision. --donor lends the structures if
     /// it has no triangle mesh bound.
+    ///
+    /// Instead of an OBJ, a `.ydr.xml` file (the `RDR2Drawable` XML of Blender's Sollumz add-on)
+    /// builds a new drawable of its own: its shaders with their textures, samplers and values, up
+    /// to four detail levels, the vertex layouts. The path only names the file; nothing of the
+    /// original is used. Only written with --out.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.

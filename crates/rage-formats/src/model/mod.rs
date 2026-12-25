@@ -11,3 +11,4 @@ pub mod vertex6;
 pub mod wdr;
 pub mod wdr_write;
 pub mod ydr_write;
+pub mod ydr_xml;
