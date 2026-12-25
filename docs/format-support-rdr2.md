@@ -25,8 +25,8 @@ files. That is not repeated in the table.
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without skeleton, collision and embedded textures (CLI `replace-model … model.ydr.xml --out`) |
-| Models `.ydd` | yes: GUI, CLI; export glTF | no | no | from `.ydd.xml`, also with skinned models bound to the ped's own bones; a part's own skeleton is not written (CLI `replace-model … model.ydd.xml --out`) |
+| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without collision and embedded textures (CLI `replace-model … model.ydr.xml --out`) |
+| Models `.ydd` | yes: GUI, CLI; export glTF | no | no | from `.ydd.xml`, also with skinned models with a part's own skeleton (CLI `replace-model … model.ydd.xml --out`) |
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | no | no |
 | Textures inside models | shown on the model | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
@@ -50,7 +50,7 @@ All on a RedM test server, with the files streamed from a resource:
 | Textures `.ytd` | shown, but written by an earlier version of the writer; not repeated since |
 
 Not tried: `lml/replace` and single player, text tables, metadata edited in place,
-and skinned models whose bones move.
+skinned models whose bones move and skinned `.ydr` built from XML.
 
 ## Texture dictionaries
 

@@ -35,11 +35,13 @@
 //!
 //! A skinned model has `<HasSkin value="True" />` and `<BoneMapping>`, the tags
 //! of the bones it moves with; the `I` values of its vertices are places in that
-//! list. No skeleton is written: a ped part uses the ped's.
+//! list. A `<Skeleton>` is written as the drawable's own; a part without one
+//! uses the ped's bones.
 
 mod build;
 mod dictionary;
 mod parse;
+mod skeleton;
 mod vertex;
 
 #[cfg(test)]
@@ -48,6 +50,7 @@ use build::{Out, write_drawable};
 pub use build::build_ydr_rdr2;
 pub use dictionary::{Entry, build_ydd_rdr2, parse_ydd_xml};
 pub use parse::{parse_ydr_xml, vertex_layout_values};
+pub use skeleton::{Bone, Skeleton};
 
 /// A parameter of a shader, as the XML lists them.
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +126,8 @@ pub struct Model {
     pub geometries: Vec<Geometry>,
     /// The bone tags of a skinned model (`BoneMapping`), empty for a model that is not.
     pub bones: Vec<u16>,
+    /// The bone a model that is not skinned moves with (`BoneIndex`), 0 the root.
+    pub bone: u8,
 }
 
 /// The drawable the XML describes.
@@ -135,8 +140,10 @@ pub struct Drawable {
     pub distances: [Option<f32>; 4],
     pub flags: [Option<u32>; 4],
     pub shaders: Vec<Shader>,
+    /// The drawable's own bones (`<Skeleton>`); a ped part without one uses the ped's.
+    pub skeleton: Option<Skeleton>,
     pub lods: [Vec<Model>; 4],
-    /// Elements of the XML the writer has no use for yet, e.g. `Skeleton`, `Bounds`, `ShaderGroup/TextureDictionary`.
+    /// Elements of the XML the writer has no use for yet, e.g. `Bounds`, `ShaderGroup/TextureDictionary`.
     pub ignored: Vec<String>,
 }
 

@@ -2,6 +2,7 @@
 
 use roxmltree::{Document, Node};
 
+use super::skeleton::parse_skeleton;
 use super::{Drawable, Geometry, Model, Param, Shader, VertexElement};
 
 type Result<T> = std::result::Result<T, String>;
@@ -34,19 +35,19 @@ fn attr<'a>(node: Node<'a, '_>, name: &str) -> Result<&'a str> {
     node.attribute(name).ok_or_else(|| format!("<{}> has no {name}", node.tag_name().name()))
 }
 
-fn attr_number<T: std::str::FromStr>(node: Node, name: &str) -> Result<T> {
+pub(super) fn attr_number<T: std::str::FromStr>(node: Node, name: &str) -> Result<T> {
     number(attr(node, name)?, &format!("<{}> {name}", node.tag_name().name()))
 }
 
-fn float_attr(node: Node, name: &str) -> f32 {
+pub(super) fn float_attr(node: Node, name: &str) -> f32 {
     node.attribute(name).and_then(|v| v.trim().parse().ok()).unwrap_or(0.0)
 }
 
-fn vector(node: Option<Node>) -> [f32; 3] {
+pub(super) fn vector(node: Option<Node>) -> [f32; 3] {
     node.map_or([0.0; 3], |n| [float_attr(n, "x"), float_attr(n, "y"), float_attr(n, "z")])
 }
 
-fn value_of(node: Node, name: &str) -> Option<Result<f32>> {
+pub(super) fn value_of(node: Node, name: &str) -> Option<Result<f32>> {
     child(node, name).map(|n| attr_number(n, "value"))
 }
 
@@ -137,7 +138,8 @@ fn parse_model(item: Node) -> Result<Model> {
     if skinned && bones.is_empty() {
         return Err("a skinned model has no BoneMapping".into());
     }
-    Ok(Model { bounds: parse_bounds(item), geometries: geometries.transpose()?.unwrap_or_default(), bones })
+    let bone = child(item, "BoneIndex").map(|n| attr_number(n, "value")).transpose()?.unwrap_or(0);
+    Ok(Model { bounds: parse_bounds(item), geometries: geometries.transpose()?.unwrap_or_default(), bones, bone })
 }
 
 const LEVELS: [(&str, &str, &str); 4] = [
@@ -174,6 +176,7 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     drawable.shaders =
         shaders.map(|s| children(s, "Item").map(parse_shader).collect()).transpose()?.unwrap_or_default();
     drawable.ignored = ignored_elements(root);
+    drawable.skeleton = child(root, "Skeleton").map(parse_skeleton).transpose()?.flatten();
     for (k, (lod, distance, flags)) in LEVELS.into_iter().enumerate() {
         drawable.distances[k] = value_of(root, distance).transpose()?;
         drawable.flags[k] = value_of(root, flags).transpose()?.map(|f| f as u32);
@@ -184,7 +187,7 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     Ok(drawable)
 }
 
-const KNOWN: [&str; 19] = [
+const KNOWN: [&str; 20] = [
     "Name",
     "Hash",
     "BoundingSphereCenter",
@@ -200,13 +203,14 @@ const KNOWN: [&str; 19] = [
     "FlagsLow",
     "FlagsVlow",
     "ShaderGroup",
+    "Skeleton",
     "LodHigh",
     "LodMed",
     "LodLow",
     "LodVlow",
 ];
 
-/// The elements the writer has no use for yet (`Skeleton`, `Bounds`, the
+/// The elements the writer has no use for yet (`Bounds`, the
 /// embedded `TextureDictionary` …), by their path.
 fn ignored_elements(root: Node) -> Vec<String> {
     let mut ignored = Vec::new();
