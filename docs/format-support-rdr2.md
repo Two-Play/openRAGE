@@ -29,7 +29,7 @@ files. That is not repeated in the table.
 | Models `.yft`, `.ydd`, ped outfits | yes: GUI, CLI; export glTF | no | no | no |
 | Textures inside models | shown on the model | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | no | no | no |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |
@@ -45,6 +45,7 @@ All on a RedM test server, with the files streamed from a resource:
 | Models `.ydr` | new meshes, three detail levels, skinned models at rest and a model grown past 64 KB load and are shown |
 | Collisions `.ybn` | a slab of up to 3,200 triangles is hit where it should be by rays; walking and driving on it were not tried |
 | Metadata | an interior and a manifest from new XML, and a `.ymap` with 2,000 objects, load and are there |
+| Animations `.ycd` | new dictionaries load and play on peds, mover motion included; a single-animation clip was only loaded and timed on a ped |
 | Textures `.ytd` | shown, but written by an earlier version of the writer; not repeated since |
 
 Not tried: `lml/replace` and single player, text tables, metadata edited in place,
@@ -202,5 +203,4 @@ a system segment above 64 KB up to a multiple of it, which keeps it one page.
 
 1. Audio `.awc`.
 2. Textures inside models, then new meshes for `.yft` and `.ydd`.
-3. Animations `.ycd`.
-4. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.
+3. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.
