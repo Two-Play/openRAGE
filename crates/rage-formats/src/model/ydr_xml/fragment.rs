@@ -33,12 +33,9 @@ pub fn parse_yft_xml(xml: &str) -> Result<Drawable, String> {
     Ok(drawable)
 }
 
-/// `template`, a Red Dead Redemption 2 `.yft`, with `drawable` as the shaders
-/// and meshes of its main drawable. The skeleton, the physics and the
-/// collision stay the template's; textures embedded in it are no longer used.
-/// Refused are fragments whose other parts would lose their shaders (cloth,
-/// children with meshes) and skinned models.
-pub fn replace_yft_rdr2(template: &Resource, drawable: &Drawable) -> Result<Resource, ResourceError> {
+/// Where the template's main drawable is and how many bones it has, if
+/// `drawable` can take its place.
+fn check_template(template: &Resource, drawable: &Drawable) -> Result<(u64, usize), ResourceError> {
     if template.version != VERSION_YFT_RDR2 {
         return Err(bad(format!("the template has version {}, not {VERSION_YFT_RDR2} (a .yft)", template.version)));
     }
@@ -57,9 +54,19 @@ pub fn replace_yft_rdr2(template: &Resource, drawable: &Drawable) -> Result<Reso
     {
         return Err(bad("the skeleton of the XML is not the template's, which is the one that stays"));
     }
+    Ok((at, tags.len().max(1)))
+}
+
+/// `template`, a Red Dead Redemption 2 `.yft`, with `drawable` as the shaders
+/// and meshes of its main drawable. The skeleton, the physics and the
+/// collision stay the template's; textures embedded in it are no longer used.
+/// Refused are fragments whose other parts would lose their shaders (cloth,
+/// children with meshes) and skinned models.
+pub fn replace_yft_rdr2(template: &Resource, drawable: &Drawable) -> Result<Resource, ResourceError> {
+    let (at, bones) = check_template(template, drawable)?;
     let drawable = Drawable { skeleton: None, ..drawable.clone() };
     let mut out = Out::after(template.system.clone());
-    let new = write_drawable_for(&mut out, &drawable, tags.len().max(1))?;
+    let new = write_drawable_for(&mut out, &drawable, bones)?;
     for range in REPLACED {
         let bytes = out.from(new)[range.clone()].to_vec();
         out.patch(at + range.start as u64, &bytes);
