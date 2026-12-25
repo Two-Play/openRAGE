@@ -33,7 +33,7 @@ files. That is not repeated in the table.
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
-| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and rule names of loose files (CLI `ypt apply`) | as whole file | no |
+| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: GUI, CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values, names, behaviours and copies of rules and effects, on loose files (GUI, also as text; CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
 
