@@ -26,7 +26,7 @@ mod archetype_textures;
 mod field;
 pub mod lakes;
 pub mod sea;
-pub use archetype_textures::add_archetype_textures;
+pub use archetype_textures::{TextureStep, add_archetype_textures, texture_chain};
 mod shared;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 

@@ -290,3 +290,20 @@ fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &str) -> 
     eprintln!("{hits} matches in {total} entries ({:.1}s)", started.elapsed().as_secs_f32());
     Ok(())
 }
+
+pub(crate) fn cmd_archetype(game_dir: &Path, name: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    use openrage_app::world;
+    let world = world::load(game_dir, keys)?;
+    let files = world::files(game_dir)?;
+    let Some(chain) = world::texture_chain(&world, &files, name) else {
+        bail!("no archetype {name} with a texture dictionary in the game's .ytyp files");
+    };
+    for (i, step) in chain.iter().enumerate() {
+        let file = step.file.as_deref().unwrap_or("(no .ytd of this name in the game)");
+        outln!("{}{:<24} {file}", if i == 0 { "own    " } else { "parent " }, step.dictionary);
+    }
+    if chain.len() == 1 && world.parents.is_empty() {
+        eprintln!("note: this game's files list no dictionaries above another");
+    }
+    Ok(())
+}
