@@ -208,6 +208,24 @@ pub(crate) enum Command {
         #[arg(long)]
         stored: bool,
     },
+    /// RDR2: write a clip dictionary (.ycd) with new animations, for a resource's `stream`
+    /// folder. The XML (`RDR2ClipDictionary`, as animation exporters write it) gives the
+    /// dictionary's name, the clip's name and timing and the frames of the animations; everything
+    /// else comes from the template, whose animations must have the same names and track lists.
+    YcdWrite {
+        /// The XML file.
+        xml: PathBuf,
+        /// The original clip dictionary: a file on disk or a virtual path of the game.
+        #[arg(short, long)]
+        template: String,
+        /// Where to write the file; the game finds the dictionary by this file name.
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Store the pages as they are, as an archive editor wants them (default: deflated,
+        /// as in a resource's `stream` folder).
+        #[arg(long)]
+        stored: bool,
+    },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).
     Map {
@@ -347,13 +365,15 @@ pub(crate) enum Command {
         /// back as written (in memory only).
         /// With --collisions: check the hierarchy of every collision file and write it anew from its
         /// own triangles (those without primitives), then check that it reads back the same.
+        /// With --anims: write every animation anew from its own frames and check that it reads
+        /// back the same.
         #[arg(long, requires = "rebuildable", conflicts_with = "models")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta"])]
         audio: bool,
         /// Instead of only reading files, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
-        #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio"])]
         anims: bool,
         /// Instead of only reading files, read every collision file (.ybn); with --list, one line of counts per file.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims"])]
@@ -435,9 +455,16 @@ pub(crate) enum Command {
     /// Red Dead Redemption 2 collision (.ybn, written with --out): the OBJ becomes one bound. A
     /// collision XML (`<RDR2Bounds type="Composite">`, one bound per layer) instead of the OBJ
     /// gives each layer its own type and include flags (names like `CF_MAP_TYPE_MOVER`, or
-    /// numbers), and materials by name with room, procedural id, ped density and flags. The file
+    /// numbers), and materials by name (capitals matter: `ROCK` and `rock` are different
+    /// materials) or number, with room, procedural id, ped density and flags. The file
     /// that is replaced must have a composite as its collision. --donor lends the structures if
     /// it has no triangle mesh bound.
+    ///
+    /// Instead of an OBJ, a `.ydr.xml` file (the `RDR2Drawable` XML of Blender's Sollumz add-on)
+    /// builds a new drawable of its own: its shaders with their textures, samplers and values, up
+    /// to four detail levels, the vertex layouts. A `.ydd.xml` file builds a `.ydd` the same way,
+    /// also with skinned models (ped parts, clothing) and a skeleton of their own. The path only
+    /// names the file; nothing of the original is used. Only written with --out.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.

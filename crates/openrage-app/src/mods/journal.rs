@@ -323,11 +323,18 @@ impl Journal {
         Ok(())
     }
 
-    /// All entries, newest first. One that cannot be read is listed as [`Kind::Damaged`].
+    /// All entries, newest first. One that cannot be read is listed as [`Kind::Damaged`]; a journal
+    /// folder that cannot be listed is an error, as its changes are only out of sight, not gone.
     pub fn entries(&self) -> Result<Vec<Entry>> {
-        let Ok(rd) = fs::read_dir(&self.dir) else { return Ok(Vec::new()) };
+        let context = || format!("reading {}", self.dir.display());
+        let rd = match fs::read_dir(&self.dir) {
+            Ok(rd) => rd,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e).with_context(context),
+        };
         let mut out = Vec::new();
-        for f in rd.flatten() {
+        for f in rd {
+            let f = f.with_context(context)?;
             let name = f.file_name().to_string_lossy().into_owned();
             let Some(id) = name.strip_suffix(".txt").and_then(|n| n.parse::<u64>().ok()) else { continue };
             // Only the name entries are written under: `7.txt` must not stand in for `000007.txt`.
@@ -560,12 +567,25 @@ fn damaged_entry(id: u64, path: &Path, reason: String, locked: bool) -> Entry {
 }
 
 /// Whether a part of `rel` is OpenRAGE's own folder, in any spelling a file system may take for it
-/// (Windows ignores case and trailing dots and spaces).
+/// (Windows ignores case and trailing dots and spaces, and knows the folder by a short name too).
 pub(crate) fn is_bookkeeping(rel: &str) -> bool {
-    rel.split(['/', '\\']).any(|s| s.trim_end_matches(['.', ' ']).eq_ignore_ascii_case(OPENRAGE_FOLDER))
+    rel.split(['/', '\\'])
+        .map(|s| s.trim_end_matches(['.', ' ']))
+        .any(|s| s.eq_ignore_ascii_case(OPENRAGE_FOLDER) || is_short_name(s))
 }
 
-fn refuse_bookkeeping(rel: &str) -> Result<()> {
+/// Whether Windows may have given `name` to OpenRAGE's folder as its short (8.3) name: `OPENRA~1`, or
+/// `OP`, four hexadecimal digits and `~1` once several names of the folder start alike.
+fn is_short_name(name: &str) -> bool {
+    let Some((stem, number)) = name.split_once('~') else { return false };
+    let stem = stem.to_ascii_lowercase();
+    let hashed = |s: &str| s.len() == 4 && s.bytes().all(|b| b.is_ascii_hexdigit());
+    !number.is_empty()
+        && number.bytes().all(|b| b.is_ascii_digit())
+        && (stem.strip_prefix("openra").is_some_and(str::is_empty) || stem.strip_prefix("op").is_some_and(hashed))
+}
+
+pub(crate) fn refuse_bookkeeping(rel: &str) -> Result<()> {
     if is_bookkeeping(rel) {
         bail!("{rel}: the {OPENRAGE_FOLDER} folder belongs to OpenRAGE");
     }

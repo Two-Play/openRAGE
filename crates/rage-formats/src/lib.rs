@@ -22,11 +22,11 @@ pub mod world;
 
 // The modules were all at the top before they were grouped by kind; these
 // keep `rage_formats::drawable` and the like working.
-pub use anim::{clip, clip6, expression, motion6, wad, wad_write};
+pub use anim::{clip, clip6, expression, motion6, wad, wad_write, ycd_write};
 pub use audio::{awc, ivaud, oac, wav};
 pub use collision::{bn6, wbn, wbn_write, ybn, ybn_write};
 pub use meta::{names, psin, pso, rbf, xml};
-pub use model::{drawable, drawable6, geometry, gltf, model_textures, shaders, wdr, wdr_write, ydr_write};
+pub use model::{drawable, drawable6, geometry, gltf, model_textures, shaders, wdr, wdr_write, ydr_write, ydr_xml};
 pub use script::{sco, script6, ysc};
 pub use text::{gxt, gxt2, ldb, ldb_write};
 pub use texture::{alias, bc7, bcpack, dds, encode, td6, ttpf, wtd_write, ytd, ytd_rdr2, ytd_write};

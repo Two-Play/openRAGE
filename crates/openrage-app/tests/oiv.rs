@@ -185,6 +185,7 @@ fn refuses_writing_into_the_journal() {
         r#"<add source="x.txt">mods/mods/.openrage/journal/999999.txt</add>"#,
         r#"<add source="x.txt">.OpenRAGE\journal\999999.txt</add>"#,
         r#"<delete>mods/.openrage/journal/1.txt</delete>"#,
+        r#"<add source="x.txt">mods/OPENRA~1/journal/999999.txt</add>"#,
         r#"<archive path="mods/mods/.openrage/x.rpf" createIfNotExist="True" type="RPF7"><add source="x.txt">a.txt</add></archive>"#,
     ];
     for content in cases {

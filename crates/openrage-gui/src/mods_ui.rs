@@ -2,12 +2,12 @@
 
 use crate::*;
 
-/// The journal of the mods folder, newest first.
-pub(crate) fn journal_entries() -> Vec<openrage_app::journal::Entry> {
-    with_app(|a| a.game_dir.clone())
-        .and_then(|d| rage_mods::mods_dir(&d))
-        .and_then(|m| openrage_app::journal::Journal::new(&m).entries().ok())
-        .unwrap_or_default()
+/// The journal of the mods folder, newest first, or why it cannot be read.
+pub(crate) fn journal_entries() -> Result<Vec<openrage_app::journal::Entry>, String> {
+    let Some(mods) = with_app(|a| a.game_dir.clone()).and_then(|d| rage_mods::mods_dir(&d)) else {
+        return Ok(Vec::new());
+    };
+    openrage_app::journal::Journal::new(&mods).entries().map_err(|e| format!("The history cannot be read: {e:#}"))
 }
 
 /// Shows the history in the file list (the alternative to its own window).
@@ -16,7 +16,10 @@ pub(crate) fn show_history_in_list(ui: &AppWindow) {
 }
 
 pub(crate) fn show_history(ui: &AppWindow, record: bool) {
-    let entries = journal_entries();
+    let (entries, unreadable) = match journal_entries() {
+        Ok(entries) => (entries, None),
+        Err(e) => (Vec::new(), Some(e)),
+    };
     let items: Vec<Item> = entries
         .iter()
         .map(|e| {
@@ -39,7 +42,7 @@ pub(crate) fn show_history(ui: &AppWindow, record: bool) {
             }
         })
         .collect();
-    let summary = format!("{} recorded changes", items.len());
+    let summary = unreadable.unwrap_or_else(|| format!("{} recorded changes", items.len()));
     let vpath = browser::HISTORY_PATH.to_owned();
     with_app(|a| {
         if record {
@@ -123,16 +126,33 @@ pub(crate) fn also_in<W: ComponentHandle + 'static>(
     })
 }
 
-/// Runs an export in the background, unless a writer runs: it may be rewriting the files the export reads.
-/// Exports ask here after their file dialog, as a writer can start while that is open.
+/// Runs an export in the background, unless another task runs: a writer may be rewriting the files the export
+/// reads. It holds the busy state, so that no writer starts beside it either; what `job` returns is the main
+/// window's status afterwards. Exports ask here after their file dialog, as a writer can start while that is open.
 pub(crate) fn start_export(
     ui: &AppWindow,
     notice: Notice,
-    job: impl FnOnce() + Send + 'static,
+    job: impl FnOnce() -> String + Send + 'static,
 ) -> Option<std::thread::JoinHandle<()>> {
     let refused = refuse_while_writing(ui);
     notice(refused);
-    (!refused).then(|| std::thread::spawn(job))
+    if refused {
+        return None;
+    }
+    set_busy(ui, true, "Exporting…".into());
+    let weak = ui.as_weak();
+    Some(std::thread::spawn(move || {
+        // A panic must not leave the program busy for good.
+        let message = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job))
+            .unwrap_or_else(|_| failed("The export stopped unexpectedly (see the log).".into()));
+        let _ = slint::invoke_from_event_loop(move || {
+            // Released even when the window is gone.
+            with_app(|a| a.busy = false);
+            if let Some(ui) = weak.upgrade() {
+                set_busy(&ui, false, message);
+            }
+        });
+    }))
 }
 
 /// Reads a package, previews it and shows it in the install window.

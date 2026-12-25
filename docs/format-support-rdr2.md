@@ -25,11 +25,12 @@ files. That is not repeated in the table.
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | no |
-| Models `.yft`, `.ydd`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for one drawable of a `.ydd` or the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | no |
+| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without collision and embedded textures (CLI `replace-model … model.ydr.xml --out`) |
+| Models `.ydd` | yes: GUI, CLI; export glTF | no | new meshes from OBJ for one drawable (CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (CLI `replace-model … model.ydd.xml --out`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | no |
 | Textures inside models | shown on the model | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | no | no | no |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |
@@ -42,13 +43,14 @@ All on a RedM test server, with the files streamed from a resource:
 
 | What | Result |
 |---|---|
-| Models `.ydr` | new meshes, three detail levels, skinned models at rest and a model grown past 64 KB load and are shown |
+| Models `.ydr` | new meshes, three detail levels, skinned models at rest and a model grown past 64 KB load and are shown; so do drawables built from XML |
 | Collisions `.ybn` | a slab of up to 3,200 triangles is hit where it should be by rays; walking and driving on it were not tried |
 | Metadata | an interior and a manifest from new XML, and a `.ymap` with 2,000 objects, load and are there |
+| Animations `.ycd` | new dictionaries load and play on peds, mover motion included; a single-animation clip was only loaded and timed on a ped |
 | Textures `.ytd` | shown, but written by an earlier version of the writer; not repeated since |
 
 Not tried: `lml/replace` and single player, text tables, metadata edited in place,
-and skinned models whose bones move.
+skinned models whose bones move and skinned `.ydr` built from XML.
 
 ## Texture dictionaries
 
@@ -147,6 +149,15 @@ collision material, others get the original's first. A file without a triangle m
 another one to take the structure from (`--donor`). Faces are solid from one side only:
 the counter-clockwise one of the OBJ has to point outwards.
 
+A collision XML (`<RDR2Bounds type="Composite">`, as Sollumz writes it) in place of the OBJ
+writes a composite with one bound per layer. Each layer has its own type and include flags
+(names like `CF_MAP_TYPE_MOVER`, `0x…` or decimal numbers; other names are refused) and its
+own materials, by name or by number, with room, procedural id, ped density and flags. Material
+names are hashed as written, so `ROCK` and `rock` are different materials. `Vertices` are
+relative to the centre of the box and a line that is not three numbers is an error. `Box` and
+`Cap` lines are refused. The file that is replaced must already have a composite as its
+collision (or `--donor` lends one).
+
 Tapered capsules are shown as plain ones. Triangle, plane, ring, cloth and morph bounds are
 left out, and the materials have no names yet.
 
@@ -193,5 +204,4 @@ a system segment above 64 KB up to a multiple of it, which keeps it one page.
 
 1. Audio `.awc`.
 2. Textures inside models, then the cloth and the child meshes of `.yft`.
-3. Animations `.ycd`.
-4. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.
+3. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.

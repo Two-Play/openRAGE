@@ -31,7 +31,7 @@ def entries(path):
     result = {}
     entry = {}
     field = None
-    for line in path.read_text().splitlines() + [""]:
+    for line in path.read_text(encoding="utf-8").splitlines() + [""]:
         line = line.strip()
         if line.startswith("#"):
             if line.startswith("#,") and re.search(r"\bfuzzy\b", line):
@@ -54,7 +54,7 @@ def entries(path):
 def source_strings():
     sources = set()
     for path in (UI / "ui").rglob("*.slint"):
-        sources.update(ast.literal_eval(m) for m in re.findall(r'@tr\s*\(\s*(' + STRING + ')', path.read_text()))
+        sources.update(ast.literal_eval(m) for m in re.findall(r'@tr\s*\(\s*(' + STRING + ')', path.read_text(encoding="utf-8")))
     return sources
 
 

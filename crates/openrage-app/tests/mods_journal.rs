@@ -415,6 +415,10 @@ fn the_journal_folder_cannot_be_written_or_deleted_through_the_journal() {
         (false, ".openrage./journal/1.txt"),
         (true, "mods/.OpenRAGE/x"),
         (true, "mods\\.openrage \\journal\\1.txt"),
+        // The names Windows may know the folder by.
+        (false, "OPENRA~1/journal/1.txt"),
+        (true, "mods\\openra~2.\\journal\\1.txt"),
+        (false, "OP3F0A~1/journal/1.txt"),
     ] {
         let error = j.write_file(in_game, rel, b"evil", "planted").unwrap_err().to_string();
         assert!(error.ends_with("belongs to OpenRAGE"), "{rel}: {error}");
@@ -423,6 +427,28 @@ fn the_journal_folder_cannot_be_written_or_deleted_through_the_journal() {
     assert!(error.ends_with("belongs to OpenRAGE"), "{error}");
     assert_eq!(std::fs::read(kept).unwrap(), b"x");
     assert!(j.entries().unwrap().is_empty());
+}
+
+#[test]
+fn names_that_only_resemble_a_short_name_of_the_journal_folder_are_written() {
+    let s = Scratch::new("journal-short-names");
+    let j = journal(&s);
+    for rel in ["openra~a/x", "openra~/x", "openrage/x", "OPTION~1/x", "op3f0a/x", "xopenra~1/x"] {
+        j.write_file(false, rel, b"x", "written").unwrap();
+    }
+    assert_eq!(j.entries().unwrap().len(), 6);
+}
+
+#[test]
+fn a_journal_folder_that_cannot_be_listed_is_an_error_not_an_empty_history() {
+    let s = Scratch::new("journal-unreadable");
+    assert!(journal(&s).entries().unwrap().is_empty(), "no journal yet");
+    // A file in its place cannot be listed, whoever runs the test.
+    s.write("mods/.openrage/journal", b"x");
+    let j = journal(&s);
+    for error in [j.entries().unwrap_err(), j.undo_last().unwrap_err(), j.groups().unwrap_err()] {
+        assert!(error.to_string().starts_with("reading "), "{error}");
+    }
 }
 
 #[test]

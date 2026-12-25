@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 use rage_rpf::vfs;
 
 use super::{ensure_in_mods, mods_dir_or_create};
-use crate::journal::Journal;
+use crate::journal::{Journal, refuse_bookkeeping};
 
 /// Which folder a loose copy goes into.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,9 +44,7 @@ fn join(dir: &str, rel: &str) -> String {
 /// and (in the game folder) the game's archives.
 fn check_target(game_dir: &Path, root: LooseRoot, rel: &str) -> Result<()> {
     vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid path"))?;
-    if rel.split('/').any(|s| s.eq_ignore_ascii_case(rage_mods::overlay::OPENRAGE_FOLDER)) {
-        bail!("{rel}: the {} folder belongs to OpenRAGE", rage_mods::overlay::OPENRAGE_FOLDER);
-    }
+    refuse_bookkeeping(rel)?;
     let replaces_archive = root == LooseRoot::Game
         && is_archive_name(rel)
         && vfs::find_case_insensitive(game_dir, rel).is_some_and(|p| p.is_file());

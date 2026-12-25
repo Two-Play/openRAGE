@@ -221,6 +221,8 @@ fn sound_exports_wait_for_a_running_task() {
     assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
     set_busy(&ui, false, String::new());
     all(&ui).expect("started").join().expect("exported");
+    // Without an event loop the finished export cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     save_wav_to(&ui, pcm(1), one.clone()).expect("started").join().expect("saved");
     assert!(out.path().join("sounds_00000007.wav").is_file() && one.is_file());
 }
