@@ -41,6 +41,21 @@ fn read_cloths_rdr2(res: &Resource, body: &Drawable) -> Result<(Vec<u64>, Vec<Dr
     Ok((ptrs, out))
 }
 
+/// Whether the drawable at `drawable` is the one of a cloth of the fragment. In
+/// some fragments (flags, awnings, tents) that is the main drawable itself.
+pub(crate) fn is_cloth_drawable_rdr2(res: &Resource, drawable: u64) -> Result<bool, ResourceError> {
+    let list = res.u64(Resource::ROOT + 0x48)?;
+    if !in_system_block(list) {
+        return Ok(false);
+    }
+    for i in 0..res.u16(Resource::ROOT + 0x50)?.min(64) as u64 {
+        if cloth_drawable_pointer(res, list + i * 16)? == drawable {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether an address lies in the resource's system block.
 fn in_system_block(p: u64) -> bool {
     (0x5000_0000..0x6000_0000).contains(&p)
@@ -69,7 +84,7 @@ pub fn fragment_skeleton_rdr2(res: &Resource) -> Result<Option<Skeleton>, Resour
 
 /// The main drawable of an RDR2 fragment: at `0x20`, else the first of the
 /// root's pointers that looks like one.
-fn fragment_drawable_rdr2(res: &Resource) -> Result<u64, ResourceError> {
+pub(crate) fn fragment_drawable_rdr2(res: &Resource) -> Result<u64, ResourceError> {
     let root = Resource::ROOT;
     let looks_like_drawable = |p: u64| -> bool {
         let ok = |q: u64| (0x5000_0000..0x6000_0000).contains(&q);
