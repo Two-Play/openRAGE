@@ -432,7 +432,8 @@ pub(crate) enum Command {
     /// Red Dead Redemption 2 collision (.ybn, written with --out): the OBJ becomes one bound. A
     /// collision XML (`<RDR2Bounds type="Composite">`, one bound per layer) instead of the OBJ
     /// gives each layer its own type and include flags (names like `CF_MAP_TYPE_MOVER`, or
-    /// numbers), and materials by name with room, procedural id, ped density and flags. The file
+    /// numbers), and materials by name (capitals matter: `ROCK` and `rock` are different
+    /// materials) or number, with room, procedural id, ped density and flags. The file
     /// that is replaced must have a composite as its collision. --donor lends the structures if
     /// it has no triangle mesh bound.
     ReplaceModel {

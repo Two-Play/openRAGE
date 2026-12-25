@@ -77,6 +77,13 @@ fn vertices_are_moved_from_the_centre_of_the_box() {
 }
 
 #[test]
+fn a_vertex_word_that_is_not_a_number_is_an_error() {
+    let xml = TWO_LAYERS.replace("-1, -1, 0\n1, -1, 0", "-1, abc, -1, -1\n1, -1, 0");
+    let err = layers_from_xml(&xml).err().unwrap().to_string();
+    assert!(err.contains("vertex 0"), "{err}");
+}
+
+#[test]
 fn a_number_names_a_material_by_its_hash() {
     let xml = TWO_LAYERS.replace("<Name>ROCK</Name>", "<Name>29771</Name>");
     assert_eq!(layers_from_xml(&xml).unwrap()[0].materials[0].hash, 29771);

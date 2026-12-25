@@ -113,8 +113,10 @@ fn vertices(text: &str, centre: [f32; 3]) -> Result<Vec<[f32; 3]>, String> {
         .filter(|l| !l.is_empty())
         .enumerate()
         .map(|(i, l)| {
-            let v: Vec<f32> = l.split([',', ' ']).filter(|w| !w.is_empty()).filter_map(|w| w.parse().ok()).collect();
-            let [x, y, z] = v[..] else { return Err(format!("vertex {i} (`{l}`) is not three numbers")) };
+            let v: Option<Vec<f32>> = l.split([',', ' ']).filter(|w| !w.is_empty()).map(|w| w.parse().ok()).collect();
+            let Some([x, y, z]) = v.as_deref().and_then(|v| <[f32; 3]>::try_from(v).ok()) else {
+                return Err(format!("vertex {i} (`{l}`) is not three numbers"));
+            };
             Ok([x + centre[0], y + centre[1], z + centre[2]])
         })
         .collect()
