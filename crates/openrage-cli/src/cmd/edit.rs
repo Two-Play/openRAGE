@@ -132,6 +132,25 @@ pub(crate) fn cmd_textures(
     Ok(())
 }
 
+/// `openrage new-ytd`: writes a new RDR2 dictionary made from the pictures of `folder` to `out`.
+pub(crate) fn cmd_new_ytd(folder: &Path, out: &Path, pictures: &PictureOptions) -> Result<()> {
+    let made = openrage_app::textures::new_rdr2_dictionary(folder, &pictures.import_options()?)?;
+    for t in &made.textures {
+        outln!(
+            "{}: {}×{} {} with {} mip levels ({})",
+            t.name,
+            t.width,
+            t.height,
+            t.format.name(),
+            t.levels,
+            human(t.data.len() as u64)
+        );
+    }
+    fs::write(out, &made.file).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Saved {} ({}) with {} textures.", out.display(), human(made.file.len() as u64), made.textures.len());
+    Ok(())
+}
+
 /// The `--set` and `--remove` arguments of `openrage textures`.
 pub(crate) struct TextureEdits<'a> {
     pub(crate) sets: &'a [String],
