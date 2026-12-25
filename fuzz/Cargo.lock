@@ -607,11 +607,11 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rage-core"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "rage-crypto"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aes",
  "flate2",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "rage-formats"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "lewton",
@@ -639,7 +639,7 @@ dependencies = [
 
 [[package]]
 name = "rage-resource"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "thiserror",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "rage-rpf"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "memchr",
@@ -663,7 +663,7 @@ dependencies = [
 
 [[package]]
 name = "rage-tfit2"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "rayon"
