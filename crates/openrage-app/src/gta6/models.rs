@@ -199,14 +199,41 @@ const MAX_ANIMATION_MODELS: usize = 24;
 /// Models shown of one animal.
 const MAX_ANIMAL_PARTS: usize = 3;
 
-/// The models a GTA VI clip dictionary (`file`) can be played on. The game
-/// puts people and animals together from parts that share a base skeleton,
+/// The models the clips of a dictionary (`file`) are named after, in the
+/// folder it lies in: `am_garden_clip.#cd` has `prop_am_garden_sprinkler_01a`
+/// and the model of that name beside it. Their paths, in the clips' order.
+fn named_models(game: &Path, file: &str, dict: &rage_formats::clip::ClipDictionary) -> Vec<String> {
+    let Some((folder, _)) = file.rsplit_once('/') else { return Vec::new() };
+    let model = |clip: &str| {
+        let beside = |extension: &str| format!("{folder}/{clip}{extension}");
+        [".#ft", ".#dr"].map(beside).into_iter().find(|path| rage_mods::resolve(game, path, None).is_ok())
+    };
+    let named = |clip: &&rage_formats::clip::Clip| !clip.name.is_empty() && !clip.name.contains('/');
+    let mut out: Vec<String> = Vec::new();
+    for path in dict.clips.iter().filter(named).filter_map(|clip| model(&clip.name)) {
+        if !out.contains(&path) {
+            out.push(path);
+        }
+        if out.len() >= MAX_ANIMATION_MODELS {
+            break;
+        }
+    }
+    out
+}
+
+/// The models a GTA VI clip dictionary (`file`) can be played on: those its
+/// clips are named after ([`named_models`]), or else people and animals. The
+/// game puts people and animals together from parts that share a base skeleton,
 /// and that skeleton's own file has no body: these are parts with one, of
 /// the skeletons that have bones the animations move, the skeleton with the
 /// most of them first. An animal's are its body and head, a person's the
 /// clothes for the whole body. Their paths; the skeletons' own files if no
 /// part is found, none if no skeleton has such a bone.
 pub fn animation_models(game: &Path, file: &str, dict: &rage_formats::clip::ClipDictionary) -> Vec<String> {
+    let props = named_models(game, file, dict);
+    if !props.is_empty() {
+        return props;
+    }
     let skeletons = animation_skeletons(game, file, dict);
     let index = crate::index_path(game).filter(|p| p.exists()).and_then(|p| rage_index::Index::open(&p).ok());
     let mut out: Vec<String> = Vec::new();

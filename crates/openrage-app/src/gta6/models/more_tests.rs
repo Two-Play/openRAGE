@@ -27,6 +27,23 @@ fn drawables_are_named_after_themselves_or_their_number() {
 }
 
 #[test]
+fn clips_are_played_on_the_models_beside_them_they_are_named_after() {
+    let dir = std::env::temp_dir().join(format!("openrage-named-models-{}", std::process::id()));
+    let folder = dir.join("garden");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["sprinkler_01a.#ft", "sprinkler_02a.#dr", "sprinkler_02a_batchlod.#dr"] {
+        std::fs::write(folder.join(name), b"x").unwrap();
+    }
+    let clip = |name: &str| rage_formats::clip::Clip { name: name.into(), parts: Vec::new(), sequential: false };
+    let clips = ["sprinkler_02a", "walk", "", "a/b", "sprinkler_01a", "sprinkler_01a"].map(clip).to_vec();
+    let dict = rage_formats::clip::ClipDictionary { clips, ..Default::default() };
+    let found = named_models(&dir, "garden/garden_clip.#cd", &dict);
+    assert_eq!(found, ["garden/sprinkler_02a.#dr", "garden/sprinkler_01a.#ft"]);
+    assert!(named_models(&dir, "garden_clip.#cd", &dict).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn quaternions_multiply_like_rotations() {
     let identity = [0.0, 0.0, 0.0, 1.0];
     let (i, j) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]);

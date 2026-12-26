@@ -172,9 +172,12 @@ fn debug_open_dialogs(ui: &AppWindow) {
     if std::env::var("OPENRAGE_FAVOURITES").is_ok() {
         favourites_ui::open_window(ui);
     }
-    // `OPENRAGE_OPEN_WINDOW=<path>` opens a texture dictionary or audio container in its own window.
+    // `OPENRAGE_OPEN_WINDOW=<path>` opens a texture dictionary or audio container in its own window, a GTA VI
+    // clip dictionary on a model that fits.
     if let Ok(vpath) = std::env::var("OPENRAGE_OPEN_WINDOW") {
-        if browser::is_audio(&vpath) {
+        if model_ui::is_gta6_clips(&vpath.to_ascii_lowercase()) {
+            model_ui::open_clip_dictionary(ui, vpath);
+        } else if browser::is_audio(&vpath) {
             sound_window::open(ui, &vpath);
         } else {
             texture_window::open(ui, &vpath);
