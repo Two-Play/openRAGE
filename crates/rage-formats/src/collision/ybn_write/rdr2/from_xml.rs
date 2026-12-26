@@ -58,6 +58,12 @@ fn number(item: Node, name: &str, default: f32) -> Result<f32, String> {
     v.trim().parse::<f32>().ok().filter(|x| x.is_finite()).ok_or_else(|| format!("{name} {v} is no number"))
 }
 
+/// A [`number`] that is a length, so not below zero.
+fn length(item: Node, name: &str, default: f32) -> Result<f32, String> {
+    let v = number(item, name, default)?;
+    if v < 0.0 { Err(format!("{name} {v} is negative")) } else { Ok(v) }
+}
+
 /// The values every bound starts with, from its XML, into `out` (at least [`PLAIN_SIZE`] long).
 fn put_base(out: &mut [u8], item: Node) -> Result<(), String> {
     let (min, max) = (point(item, "BoxMin")?, point(item, "BoxMax")?);
@@ -69,7 +75,7 @@ fn put_base(out: &mut [u8], item: Node) -> Result<(), String> {
     put_vec3(out, 0x50, point(item, "SphereCenter").unwrap_or(middle));
     let half = (0..3).map(|k| (max[k] - min[k]) / 2.0);
     let around = half.map(|h| h * h).sum::<f32>().sqrt();
-    put_u32(out, 0x14, number(item, "SphereRadius", around)?.to_bits());
+    put_u32(out, 0x14, length(item, "SphereRadius", around)?.to_bits());
     put_u32(out, 0x2C, number(item, "Margin", 0.0)?.to_bits());
     put_vec3(out, 0x60, point(item, "Inertia").unwrap_or([1.0; 3]));
     put_u32(out, 0x6C, number(item, "Mass", 1.0)?.to_bits());
@@ -85,7 +91,7 @@ fn primitive(item: Node, kind: u8) -> Result<Vec<u8>, String> {
     out[0x10] = kind;
     put_base(&mut out, item)?;
     if size == ROUND_SIZE {
-        put_u32(&mut out, 0x70, number(item, "HalfHeight", 0.0)?.to_bits());
+        put_u32(&mut out, 0x70, length(item, "HalfHeight", 0.0)?.to_bits());
     }
     // A primitive's one material is written as elements of the bound itself.
     if item.children().any(|c| c.tag_name().name() == "MaterialName") {

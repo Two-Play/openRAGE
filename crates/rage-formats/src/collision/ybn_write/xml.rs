@@ -184,7 +184,7 @@ fn radius_of(kind: PrimitiveKind, words: &[&str]) -> Option<f32> {
     if kind == PrimitiveKind::Box {
         return Some(0.0);
     }
-    words.last()?.parse::<f32>().ok().filter(|r| r.is_finite())
+    words.last()?.parse::<f32>().ok().filter(|r| r.is_finite() && *r >= 0.0)
 }
 
 /// The numbers of a line of the right length (`None`: one is not a number).
@@ -214,7 +214,8 @@ fn polygon(line: &str, i: usize) -> Result<Polygon, String> {
     if words.len() != length {
         return Err(format!("polygon {i} (`{line}`) has {} words, not {length}", words.len()));
     }
-    numbers(&words, shape).ok_or_else(|| format!("polygon {i} (`{line}`) has a number that is not one"))
+    numbers(&words, shape)
+        .ok_or_else(|| format!("polygon {i} (`{line}`) has a number that is not one, or a negative radius"))
 }
 
 type Polygons = (Vec<u32>, Vec<Option<u8>>, Vec<Primitive>);

@@ -123,6 +123,7 @@ fn what_cannot_be_written_is_refused() {
     assert!(err("<Other/>").contains("RDR2Bounds"));
     assert!(err("<RDR2Bounds type=\"Composite\"><Bounds/></RDR2Bounds>").contains("no bounds"));
     assert!(err("not xml").contains("XML"));
+    assert!(err(&TWO_LAYERS.replace("Tri 1 0 2 3", "Sph 0 0 -5")).contains("negative radius"));
 }
 
 #[test]
