@@ -180,6 +180,11 @@ fn run() -> Result<()> {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
         return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), package);
     }
+    // A new dictionary needs no game.
+    if let Command::NewYtd { folder, out, format, size, mips, srgb, linear } = cli.command {
+        let pictures = PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
+        return cmd_new_ytd(&folder, &out, &pictures);
+    }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
     }
@@ -242,6 +247,7 @@ fn run() -> Result<()> {
         | Command::Gta6Names { .. }
         | Command::Update { .. }
         | Command::Archive(_)
+        | Command::NewYtd { .. }
         | Command::Licenses { .. } => {
             unreachable!()
         }

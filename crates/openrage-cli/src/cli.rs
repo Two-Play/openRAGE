@@ -661,6 +661,33 @@ pub(crate) enum Command {
         #[arg(long)]
         linear: bool,
     },
+    /// Make a new Red Dead Redemption 2 texture dictionary (.ytd) from a folder of pictures and DDS files.
+    ///
+    /// Each file becomes a texture named after it (`rock_ab.png` makes `rock_ab`). Pictures are resized, given mip
+    /// levels and compressed as for `textures --set`; a DDS file is used as it is. Names ending in `_nm`, `_n`,
+    /// `_ma` or `_mb` are stored as data (linear), all others as colour (sRGB). Needs no game.
+    NewYtd {
+        /// Folder with the pictures (PNG, JPEG, TGA, BMP, WebP) and DDS files; subfolders are not read.
+        folder: PathBuf,
+        /// The dictionary to write (a resource file, e.g. for a stream folder).
+        #[arg(short, long, value_name = "FILE")]
+        out: PathBuf,
+        /// How pictures are stored: auto (BC1, or BC3 with transparency), bc1, bc3 (dxt5), bc4, bc5, bc7 or rgba.
+        #[arg(long, value_name = "FORMAT")]
+        format: Option<String>,
+        /// Resize every picture to WIDTHxHEIGHT. Default: the picture's own size.
+        #[arg(long, value_name = "WxH")]
+        size: Option<String>,
+        /// Mip levels of pictures. Default: all, down to 4 pixels.
+        #[arg(long, value_name = "N")]
+        mips: Option<u32>,
+        /// Store every picture as colour (sRGB), whatever its name.
+        #[arg(long, conflicts_with = "linear")]
+        srgb: bool,
+        /// Store every picture as data (linear), whatever its name.
+        #[arg(long)]
+        linear: bool,
+    },
     /// Build or update the search index (only changed archives are re-read).
     Index,
     /// Search the index: names, hashes (`0xB779A091`, decimal) and file contents.

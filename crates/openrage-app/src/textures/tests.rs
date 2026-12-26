@@ -218,3 +218,73 @@ fn a_missing_picture_names_the_file() {
         texture_from_file("x", &PathBuf::from("no-such-picture.png"), &ImportOptions::default(), None).unwrap_err();
     assert!(err.to_string().starts_with("reading no-such-picture.png"), "{err}");
 }
+
+/// A folder of its own below the scratch pictures, empty.
+fn scratch_folder(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/test-pictures")
+        .join(std::process::id().to_string())
+        .join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn read_back(file: &[u8]) -> rage_formats::ytd::TextureDictionary {
+    let res = rage_rpf::rpf8::parse_resource_file(file).unwrap();
+    rage_formats::ytd::parse_rdr2(&res).unwrap()
+}
+
+#[test]
+fn a_folder_of_pictures_becomes_a_dictionary_that_reads_back() {
+    let dir = scratch_folder("new-dictionary");
+    for (name, w, h) in [("rock_ab.png", 20, 12), ("rock_nm.png", 16, 16)] {
+        std::fs::copy(picture_file(name, w, h), dir.join(name)).unwrap();
+    }
+    let flat = texture("flat", 8, 8, 1, Format::BC1_UNORM);
+    std::fs::write(dir.join("flat.DDS"), rage_formats::dds::to_dds(&flat)).unwrap();
+    // What is no picture, and what lies in a subfolder, is left out.
+    std::fs::write(dir.join("notes.txt"), b"not a picture").unwrap();
+    std::fs::create_dir_all(dir.join("more")).unwrap();
+    std::fs::copy(picture_file("deep.png", 8, 8), dir.join("more/deep.png")).unwrap();
+
+    let made = new_rdr2_dictionary(&dir, &ImportOptions::default()).unwrap();
+    let names: Vec<&str> = made.textures.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["flat", "rock_ab", "rock_nm"]);
+    // Colour by default, data for a normal map by its name; a DDS file as it is.
+    let formats: Vec<Format> = made.textures.iter().map(|t| t.format).collect();
+    assert_eq!(formats, [Format::BC1_UNORM, Format::BC1_UNORM_SRGB, Format::BC1_UNORM]);
+
+    let dict = read_back(&made.file);
+    assert!(dict.errors.is_empty(), "{:?}", dict.errors);
+    let mut read: Vec<_> =
+        dict.textures.iter().map(|t| (t.name.clone(), t.width, t.height, t.levels, t.format)).collect();
+    read.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut want: Vec<_> =
+        made.textures.iter().map(|t| (t.name.clone(), t.width, t.height, t.levels, t.format)).collect();
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    // BC1 is made of 4x4 blocks: 20x12 stays, 16x16 stays.
+    assert_eq!(read, want);
+    for t in &dict.textures {
+        let made = made.textures.iter().find(|m| m.name == t.name).unwrap();
+        assert!(t.data == made.data, "{}: other pixels", t.name);
+    }
+}
+
+#[test]
+fn a_folder_without_pictures_or_with_a_name_twice_makes_no_dictionary() {
+    let empty = scratch_folder("new-dictionary-empty");
+    std::fs::write(empty.join("readme.txt"), b"x").unwrap();
+    let err = new_rdr2_dictionary(&empty, &ImportOptions::default()).err().unwrap();
+    assert!(err.to_string().contains("holds no pictures"), "{err}");
+
+    let twice = scratch_folder("new-dictionary-twice");
+    std::fs::copy(picture_file("same.png", 8, 8), twice.join("same.png")).unwrap();
+    std::fs::write(twice.join("SAME.dds"), rage_formats::dds::to_dds(&texture("same", 8, 8, 1, Format::BC1_UNORM)))
+        .unwrap();
+    let err = new_rdr2_dictionary(&twice, &ImportOptions::default()).err().unwrap();
+    assert!(err.to_string().contains("already made from another file"), "{err}");
+
+    let err = new_rdr2_dictionary(&twice.join("missing"), &ImportOptions::default()).err().unwrap();
+    assert!(err.to_string().starts_with("reading "), "{err}");
+}
