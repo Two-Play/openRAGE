@@ -13,6 +13,7 @@ use roxmltree::Document;
 use super::Drawable;
 use super::build::{Out, bad, name_hash, put_u16, put_u64, write_drawable};
 use super::parse::{child, children, parse_drawable};
+use super::read::read_drawable;
 
 const ROOT_SIZE: usize = 0x40;
 
@@ -79,4 +80,19 @@ pub fn build_ydd_rdr2(entries: &[Entry]) -> Result<Resource, ResourceError> {
     }
     out.patch(root, &data);
     Ok(out.finish())
+}
+
+/// Where the drawables of a dictionary's resource are, in the order of [`read_dictionary`].
+pub fn dictionary_drawables(res: &Resource) -> Result<Vec<u64>, ResourceError> {
+    let pointers = res.u64(Resource::ROOT + 0x30)?;
+    (0..u64::from(res.u16(Resource::ROOT + 0x28)?)).map(|i| res.u64(pointers + i * 8)).collect()
+}
+
+/// The drawables of a dictionary's resource with their hashes.
+pub fn read_dictionary(res: &Resource) -> Result<Vec<Entry>, ResourceError> {
+    let hashes = res.u64(Resource::ROOT + 0x20)?;
+    (0u64..)
+        .zip(dictionary_drawables(res)?)
+        .map(|(i, at)| Ok(Entry { hash: res.u32(hashes + i * 4)?, drawable: read_drawable(res, at)? }))
+        .collect()
 }

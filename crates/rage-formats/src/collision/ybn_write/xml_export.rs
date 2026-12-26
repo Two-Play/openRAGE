@@ -53,7 +53,8 @@ fn base(out: &mut String, res: &Resource, at: u64) -> Result<(), ResourceError> 
     point(out, "SphereCenter", vec3(res, at + 0x50)?);
     value(out, "SphereRadius", float(res, at + 0x14)?);
     value(out, "Margin", float(res, at + 0x2C)?);
-    value(out, "Mass", float(res, at + 0x6C)?);
+    // A mass of zero is written too: without it the reader takes 1.
+    let _ = writeln!(out, "<Mass value=\"{}\" />", float(res, at + 0x6C)?);
     point(out, "Inertia", vec3(res, at + 0x60)?);
     value(out, "Unknown_11h", res.u8(at + 0x11)?);
     Ok(())

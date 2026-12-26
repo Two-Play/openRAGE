@@ -12,6 +12,7 @@ pub mod collect;
 pub mod install;
 pub mod metadata;
 pub mod metaped;
+pub mod model_xml;
 mod same_xml;
 pub mod textures;
 pub mod tint;

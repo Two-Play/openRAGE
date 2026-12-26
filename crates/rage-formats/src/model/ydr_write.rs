@@ -610,7 +610,7 @@ pub(super) fn tangents(m: &NewMesh, normals: &[[f32; 3]]) -> Vec<[f32; 4]> {
 
 /// The nearest 16-bit float (ties away from zero, like the values text
 /// files round to).
-fn f16_bits(v: f32) -> u16 {
+pub(crate) fn f16_bits(v: f32) -> u16 {
     let sign = ((v.to_bits() >> 16) & 0x8000) as u16;
     let a = v.abs();
     if v.is_nan() {

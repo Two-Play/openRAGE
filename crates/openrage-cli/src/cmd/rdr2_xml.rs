@@ -59,8 +59,11 @@ fn load_textures(xml: &Path, names: &[String]) -> Result<Vec<rage_formats::textu
     names.iter().map(load).collect()
 }
 
-/// Says what of the description is not written.
+/// Says what of the description is not written, and what looks like a mistake.
 fn warn_ignored(xml: &Path, drawable: &ydr_xml::Drawable) {
+    for warning in ydr_xml::skin_warnings(drawable) {
+        eprintln!("warning: {}: {warning}; it is written as it is", xml.display());
+    }
     if !drawable.ignored.is_empty() {
         eprintln!(
             "warning: {} has parts the writer does not use yet and leaves out: {}",
@@ -287,12 +290,12 @@ mod tests {
         assert_eq!(mesh.bone_tags, [100, 200]);
         assert_eq!((mesh.bone_indices[0], mesh.bone_weights[0]), ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
 
-        // A bone past the list, and a skin the model does not declare.
-        for bad in [dictionary.replace("1 0 0 0\t", "2 0 0 0\t"), dictionary.replace("True", "False")] {
-            fs::write(&xml, bad).unwrap();
-            assert!(
-                replace_rdr2_drawable_from_xml(Path::new("."), "cli_test.ydd", &xml, &options(Some(&out))).is_err()
-            );
+        // The game has bones past the list and skins without HasSkin: only warnings.
+        for odd in [dictionary.replace("1 0 0 0\t", "2 0 0 0\t"), dictionary.replace("True", "False")] {
+            let entries = ydr_xml::parse_ydd_xml(&odd).unwrap();
+            assert_eq!(ydr_xml::skin_warnings(&entries[0].drawable).len(), 1);
+            fs::write(&xml, odd).unwrap();
+            replace_rdr2_drawable_from_xml(Path::new("."), "cli_test.ydd", &xml, &options(Some(&out))).unwrap();
         }
         assert!(replace_rdr2_drawable_from_xml(Path::new("."), "cli_test.ydr", &xml, &options(Some(&out))).is_err());
 

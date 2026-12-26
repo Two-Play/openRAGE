@@ -55,18 +55,31 @@ fn number(item: Node, name: &str, default: f32) -> Result<f32, String> {
     v.trim().parse::<f32>().ok().filter(|x| x.is_finite()).ok_or_else(|| format!("{name} {v} is no number"))
 }
 
-/// The values every bound starts with, from its XML, into `out` (at least [`PLAIN_SIZE`] long).
-fn put_base(out: &mut [u8], item: Node) -> Result<(), String> {
+/// A bound's box and sphere as its XML says, into `out`. The game keeps centres and radii that are not those of
+/// the box, so they are taken from the XML and not worked out again.
+fn put_extent(out: &mut [u8], item: Node) -> Result<(), String> {
     let (min, max) = (point(item, "BoxMin")?, point(item, "BoxMax")?);
     let middle = centre(item)?;
     put_vec3(out, 0x20, max);
     put_vec3(out, 0x30, min);
-    put_u32(out, 0x3C, 1);
     put_vec3(out, 0x40, point(item, "BoxCenter").unwrap_or(middle));
     put_vec3(out, 0x50, point(item, "SphereCenter").unwrap_or(middle));
     let half = (0..3).map(|k| (max[k] - min[k]) / 2.0);
     let around = half.map(|h| h * h).sum::<f32>().sqrt();
     put_u32(out, 0x14, number(item, "SphereRadius", around)?.to_bits());
+    Ok(())
+}
+
+/// [`put_extent`] for a bound already appended at `at`, whose box and sphere were worked out from what it holds.
+fn keep_extent(out: &mut Appender, at: u64, item: Node) -> Result<(), String> {
+    let start = out.offset(at);
+    put_extent(&mut out.system[start..start + PLAIN_SIZE], item)
+}
+
+/// The values every bound starts with, from its XML, into `out` (at least [`PLAIN_SIZE`] long).
+fn put_base(out: &mut [u8], item: Node) -> Result<(), String> {
+    put_extent(out, item)?;
+    put_u32(out, 0x3C, 1);
     put_u32(out, 0x2C, number(item, "Margin", 0.0)?.to_bits());
     put_vec3(out, 0x60, point(item, "Inertia").unwrap_or([1.0; 3]));
     put_u32(out, 0x6C, number(item, "Mass", 1.0)?.to_bits());
@@ -121,7 +134,9 @@ fn moved(min: [f32; 3], max: [f32; 3], m: [[f32; 3]; 4]) -> ([f32; 3], [f32; 3])
 fn mesh_child(item: Node, out: &mut Appender) -> Result<Written, String> {
     let layer = layer(item)?;
     let written = write_layers(out, &[layer], &blank_structure()).map_err(|e| e.to_string())?;
-    written.into_iter().next().ok_or_else(|| "no bound was written".to_owned())
+    let written = written.into_iter().next().ok_or_else(|| "no bound was written".to_owned())?;
+    keep_extent(out, written.bound, item)?;
+    Ok(written)
 }
 
 /// Moves a written bound by `transform`.
@@ -173,13 +188,16 @@ fn composite(bounds: Node, out: &mut Appender) -> Result<u64, String> {
     root[0x10] = COMPOSITE;
     put_u32(&mut root, 0x3C, 1);
     let at = out.add(&root);
-    // The box and sphere are the children's; margin, mass and inertia the XML's.
+    // The box and sphere are the XML's (the children's without one); margin, mass and inertia the XML's.
     attach_layers(out, at, children, &blank_structure().bvh, flat).map_err(|e| e.to_string())?;
     let mass = number(bounds, "Mass", 1.0)?;
     let inertia = point(bounds, "Inertia").unwrap_or([1.0; 3]);
     let start = out.offset(at);
     put_u32(&mut out.system, start + 0x6C, mass.to_bits());
     put_vec3(&mut out.system, start + 0x60, inertia);
+    if bounds.children().any(|c| c.tag_name().name() == "BoxMin") {
+        keep_extent(out, at, bounds)?;
+    }
     Ok(at)
 }
 

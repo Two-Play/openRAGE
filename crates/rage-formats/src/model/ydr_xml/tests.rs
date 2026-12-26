@@ -80,7 +80,7 @@ fn parses_shaders_levels_and_vertices() {
             buffer: 0,
             offset: 16,
             length: 16,
-            values: [0.3, 0.4, 24.0, 25.0]
+            values: vec![0.3, 0.4, 24.0, 25.0]
         }
     );
     let g = &d.lods[0][0].geometries[1];
@@ -600,4 +600,103 @@ fn embeds_the_collision_of_the_bounds_element() {
     assert_eq!(without.u64(Resource::ROOT + 0xB8).unwrap(), 0);
     let bad = xml.replace("type=\"Box\"", "type=\"Disc\"");
     assert!(build_ydr_rdr2(&parse_ydr_xml(&bad).unwrap()).err().unwrap().to_string().contains("Disc"));
+}
+
+/// What the writer builds from `xml`, checked to survive the trip through XML.
+fn round_trip(xml: &str) -> Resource {
+    let built = build_ydr_rdr2(&parse_ydr_xml(xml).unwrap()).unwrap();
+    check_ydr_xml(&built).unwrap();
+    built
+}
+
+fn skinned(model: &str, index: u32) -> String {
+    let geometry = format!(
+        "<Item><ShaderID value=\"0\" /><VertexLayout><Semantics>PWI</Semantics><Formats>356</Formats></VertexLayout>\
+         <Vertices>\n0 0 0 255 0 0 0 {index} 0 0 0\n1 0 0 255 0 0 0 0 0 0 0\n0 1 0 255 0 0 0 0 0 0 0\n</Vertices>\
+         <Indices>0 1 2</Indices></Item>"
+    );
+    document(&format!(
+        "<LodHigh><Models><Item><HasSkin value=\"True\" />{model}<Geometries>{geometry}</Geometries></Item></Models></LodHigh>"
+    ))
+}
+
+#[test]
+fn a_drawable_and_a_dictionary_come_back_from_their_xml() {
+    round_trip(&one_level());
+    let drawable = parse_ydr_xml(&one_level()).unwrap();
+    let entry = Entry { hash: joaat("test_prop"), drawable };
+    check_ydd_xml(&build_ydd_rdr2(&[entry]).unwrap()).unwrap();
+}
+
+#[test]
+fn reads_the_second_colour_of_a_shader_that_starts_one_slot_later() {
+    let xml = one_level()
+        .replacen("<ShaderID value=\"0\" />", "<ShaderID value=\"0\" /><ColourSemantic value=\"1\" />", 1)
+        .replacen("PNXCT", "PNCCT", 1)
+        .replacen("39952", "39552", 1)
+        .replace("1 0 0 1\t255 128 0 255\t0 0", "1 2 3 4\t255 128 0 255\t0 0");
+    let xml = xml.replacen("1 0 0 1\t255 128 0 255\t1 0", "1 2 3 4\t255 128 0 255\t1 0", 1).replacen(
+        "1 0 0 1\t255 128 0 255\t0 1",
+        "1 2 3 4\t255 128 0 255\t0 1",
+        1,
+    );
+    let built = round_trip(&xml);
+    let read = read_drawable(&built, Resource::ROOT).unwrap();
+    assert_eq!(read.lods[0][0].geometries[0].colour_semantic, 1);
+}
+
+#[test]
+fn reads_the_sampler_numbers_of_a_shader_without_slots() {
+    let xml = one_level()
+        .replace("<Item type=\"Texture\" name=\"diffusetex\" index=\"0\" texture=\"my_tex_ab\" />", "")
+        .replace("<Item type=\"Texture\" name=\"bumptex\" index=\"1\" />", "");
+    let mut built = round_trip(&xml);
+    let shader = built.u64(built.u64(built.u64(Resource::ROOT + 0x10).unwrap() + 0x10).unwrap()).unwrap();
+    let at = (shader - Resource::ROOT) as usize;
+    // The game's own such shaders name no place for slots.
+    built.system[at + 0x10..at + 0x20].fill(0);
+    let read = read_drawable(&built, Resource::ROOT).unwrap();
+    assert_eq!(read.shaders[0].params, parse_ydr_xml(&xml).unwrap().shaders[0].params);
+}
+
+#[test]
+fn keeps_skinned_models_without_a_bone_list_and_the_index_of_no_bone() {
+    let built = round_trip(&skinned("<BonesCount value=\"14\" />", 9));
+    let model = &read_drawable(&built, Resource::ROOT).unwrap().lods[0][0];
+    assert_eq!((model.unlisted_bones, model.bones.len()), (14, 0));
+    round_trip(&skinned("<BoneMapping>5 6</BoneMapping>", 255));
+    // Game clothes have indices past their list too.
+    round_trip(&skinned("<BoneMapping>5 6</BoneMapping>", 53));
+}
+
+#[test]
+fn keeps_the_weights_of_a_model_that_is_not_skinned() {
+    // Game cloth has them.
+    let cloth = skinned("", 3).replace("<HasSkin value=\"True\" />", "");
+    let read = read_drawable(&round_trip(&cloth), Resource::ROOT).unwrap();
+    assert_eq!(read.lods[0][0].geometries[0].layout.len(), 3);
+}
+
+#[test]
+fn keeps_half_floats_binormals_and_a_third_colour() {
+    let vertex = |x: u8| format!("{x} 0 0\t0.5 -0.25 1 2\t1 0 0 1\t1 2 3 4\t5 6 7 8\t9 10 11 12\t0.75 -2\n");
+    let geometry = format!(
+        "<Item><ShaderID value=\"0\" /><VertexLayout><Semantics>PXBCCCT</Semantics><Formats>3845557</Formats></VertexLayout>\
+         <Vertices>\n{}{}{}</Vertices><Indices>0 1 2</Indices></Item>",
+        vertex(0),
+        vertex(1),
+        vertex(2),
+    );
+    let xml =
+        document(&format!("<LodHigh><Models><Item><Geometries>{geometry}</Geometries></Item></Models></LodHigh>"));
+    let original = parse_ydr_xml(&xml).unwrap();
+    let read = read_drawable(&round_trip(&xml), Resource::ROOT).unwrap();
+    assert_eq!(read.lods[0][0].geometries[0].values, original.lods[0][0].geometries[0].values);
+}
+
+#[test]
+fn a_name_loses_the_characters_xml_cannot_hold() {
+    let mut drawable = parse_ydr_xml(&one_level()).unwrap();
+    drawable.name = "a\u{1f}b".into();
+    assert_eq!(parse_ydr_xml(&ydr_xml(&drawable, &[])).unwrap().name, "ab");
 }

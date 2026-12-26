@@ -350,7 +350,7 @@ pub(crate) enum Command {
         #[arg(long, group = "rebuildable")]
         textures: bool,
         /// Instead of only reading files, parse every model (.ydr, .yft, .ydd).
-        #[arg(long)]
+        #[arg(long, group = "rebuildable")]
         models: bool,
         /// Instead of only reading files, read every text table (.yldb) and count its strings.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models"])]
@@ -368,7 +368,9 @@ pub(crate) enum Command {
         /// own triangles (those without primitives), then check that it reads back the same.
         /// With --anims: write every animation anew from its own frames and check that it reads
         /// back the same.
-        #[arg(long, requires = "rebuildable", conflicts_with = "models")]
+        /// With --models: export every drawable and dictionary (.ydr, .ydd) as XML, build it again
+        /// from that XML and check that it gives the same XML.
+        #[arg(long, requires = "rebuildable")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta"])]
