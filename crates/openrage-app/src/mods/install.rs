@@ -714,6 +714,11 @@ fn put_loose_in(game_dir: &Path, vpath: &str, data: &[u8], description: &str, jo
 /// Removes a loose file from the overlay folder (the game's own file is used
 /// again); recorded for undo.
 pub fn remove_loose(game_dir: &Path, vpath: &str, description: &str) -> Result<()> {
+    remove_loose_grouped(game_dir, vpath, description, None)
+}
+
+/// Like [`remove_loose`], recording the journal entry under `group`.
+pub fn remove_loose_grouped(game_dir: &Path, vpath: &str, description: &str, group: Option<&str>) -> Result<()> {
     let mods = rage_mods::mods_dir(game_dir).context("there is no overlay folder")?;
     let folder = rage_mods::overlay::folder_name(game_dir);
     let rel = vpath.trim_start_matches('/');
@@ -721,7 +726,7 @@ pub fn remove_loose(game_dir: &Path, vpath: &str, description: &str) -> Result<(
     if vfs::find_case_insensitive(&mods, rel).is_none_or(|p| !p.is_file()) {
         bail!("{vpath} is not in the {folder} folder; game files themselves are never deleted");
     }
-    Journal::new(&mods).delete_file(rel, description)
+    Journal::new(&mods).grouped(group).delete_file(rel, description)
 }
 
 /// Creates a new, empty top-level archive in the mods folder (e.g. a new DLC pack).

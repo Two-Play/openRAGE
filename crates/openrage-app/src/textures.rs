@@ -22,6 +22,9 @@ pub fn edit_textures(
     vpath: &str,
     edits: &[Edit],
 ) -> Result<(EditResult, PathBuf)> {
+    if crate::gta6::pool::pool_of(vpath).is_some() {
+        return crate::gta6::pool::edit(game_dir, vpath, edits);
+    }
     let result = edited(game_dir, keys.clone(), vpath, edits)?;
     let applied = apply_at(game_dir, keys, vpath, Op::Set(result.file.clone()), &describe(vpath, edits))?;
     Ok((result, applied.path))
@@ -40,6 +43,7 @@ fn edit_node(node: Node, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
         }
         Node::Gta4File(archive, id) => edit_gta4(archive, id, vpath, edits),
         Node::ArchiveFile(rpf, id) => edit_gta5(rpf, id, vpath, edits),
+        Node::Rpf9File(rpf, i) => crate::gta6::dictionary::edit(&rpf, i, vpath, edits),
         _ => bail!(not_in_archive(vpath)),
     }
 }
@@ -227,6 +231,9 @@ pub fn existing_texture(
     vpath: &str,
     name: &str,
 ) -> Option<rage_formats::texture::Texture> {
+    if crate::gta6::pool::pool_of(vpath).is_some() {
+        return crate::gta6::pool::texture(game_dir, vpath, name).ok();
+    }
     let (node, _) = rage_mods::resolve(game_dir, vpath, keys).ok()?;
     let dict = dictionary_of(node, vpath)?;
     dict.textures.into_iter().find(|t| t.name.eq_ignore_ascii_case(name))
@@ -240,6 +247,7 @@ fn dictionary_of(node: Node, vpath: &str) -> Option<rage_formats::ytd::TextureDi
             gta4_dictionary(&rage_resource::Resource::from_rsc5(&archive.read(id).ok()?).ok()?, vpath)
         }
         Node::ArchiveFile(rpf, id) => gta5_dictionary(&rpf.read_resource(id).ok()?, vpath),
+        Node::Rpf9File(rpf, i) => gta6_dictionary(&rpf, i).ok(),
         _ => None,
     }
 }

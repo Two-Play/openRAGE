@@ -189,12 +189,25 @@ fn list_pool(vpath: String, file: &Path, origin: Origin) -> Result<Listing, RpfE
     Ok(Listing { vpath, origin, location: Location::Disk(file.to_path_buf()), items })
 }
 
-/// A page of a texture pool as a texture dictionary (read-only). Textures
-/// that cannot be read are left out and counted in the dictionary's errors.
-fn list_pool_page(vpath: String, file: &Path, from: usize, origin: Origin) -> Result<Listing, RpfError> {
+/// A page of a texture pool as a texture dictionary, with the `changed`
+/// textures of the mods folder in place of the pool's. Textures that cannot
+/// be read are left out and counted in the dictionary's errors.
+fn list_pool_page(
+    vpath: String,
+    file: &Path,
+    from: usize,
+    (origin, changed): (Origin, &openrage_app::gta6::pool::Changed),
+) -> Result<Listing, RpfError> {
     let pool = rage_formats::ttpf::Pool::open(file).map_err(|e| pool_error(&vpath, e))?;
-    let (mut textures, mut errors) = (Vec::new(), Vec::new());
+    let (mut textures, mut errors, mut replaced) = (Vec::new(), Vec::new(), Vec::new());
     for index in (from..pool.len()).take(POOL_PAGE) {
+        let modded = pool.keys().get(index).and_then(|key| changed.get(key));
+        let modded = modded.and_then(|(file, _)| openrage_app::gta6::pool::shown(file, index).ok());
+        if let Some(texture) = modded {
+            replaced.push(texture.name.clone());
+            textures.push(texture);
+            continue;
+        }
         match pool.texture(index, None) {
             Ok(t) => textures.push(t),
             Err(e) => errors.push(format!("{index:06}: {e}")),
@@ -208,7 +221,11 @@ fn list_pool_page(vpath: String, file: &Path, from: usize, origin: Origin) -> Re
         root: Vec::new(),
         stored: Vec::new(),
     };
-    Ok(texture_listing(vpath, dict, origin, true))
+    let mut listing = texture_listing(vpath, dict, origin, false);
+    for item in listing.items.iter_mut().filter(|i| replaced.contains(&i.name)) {
+        item.mark = Some(Mark::Replaced);
+    }
+    Ok(listing)
 }
 
 /// Particle dictionaries open like texture dictionaries, read-only.
@@ -396,7 +413,8 @@ fn is_container_item(vpath: &str) -> bool {
 fn list_pool_page_path(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<String>), RpfError> {
     let (pool, from) = pool_page(&vpath).unwrap_or_default();
     let (Node::PlainFile(file), origin) = ctx.resolve(pool)? else { return Err(RpfError::NotFound(vpath)) };
-    Ok((list_pool_page(vpath.clone(), &file, from, origin)?, None))
+    let changed = if ctx.overlay { openrage_app::gta6::pool::changed(ctx.game_dir) } else { Default::default() };
+    Ok((list_pool_page(vpath.clone(), &file, from, (origin, &changed))?, None))
 }
 
 fn list_model_textures(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<String>), RpfError> {
@@ -505,7 +523,7 @@ fn list_rpf9_file(
     if is_texture_dict(&vpath) {
         let dict = openrage_app::textures::gta6_dictionary(&rpf, i)
             .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
-        Ok((texture_listing(vpath, dict, origin, true), None))
+        Ok((texture_listing(vpath, dict, origin, false), None))
     } else if is_audio(&vpath) {
         let awc = rage_formats::awc::Awc::parse(rpf.read_at(i)?, None)
             .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;

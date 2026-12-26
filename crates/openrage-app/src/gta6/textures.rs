@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::time::SystemTime;
 
 use rage_formats::drawable::Drawable;
 use rage_formats::drawable::param::{
@@ -20,6 +21,8 @@ use rage_formats::ttpf::Pool;
 use rage_formats::ytd::{Layout, TextureDictionary};
 use rage_rpf::Rpf9;
 
+use super::pool;
+
 /// Textures on a model are read at most this many pixels wide and high.
 const MAX_SIDE: u32 = 1024;
 /// A model gets at most this many textures.
@@ -32,6 +35,9 @@ pub struct Catalog {
     by_key: HashMap<u64, (usize, usize)>,
     /// Keys that stand for others; looked up before the pools.
     aliases: AliasTables,
+    game_dir: PathBuf,
+    /// Textures of the mods folder that take the place of the pools'.
+    changed: pool::Watched,
 }
 
 impl Catalog {
@@ -39,7 +45,8 @@ impl Catalog {
     fn build(game_dir: &Path) -> Catalog {
         let mut files = Vec::new();
         crate::detect::collect_archives(game_dir, &["ttpf"], &mut files);
-        let mut catalog = Catalog { aliases: read_aliases(game_dir), ..Catalog::default() };
+        let mut catalog =
+            Catalog { aliases: read_aliases(game_dir), game_dir: game_dir.to_path_buf(), ..Catalog::default() };
         for file in files {
             let Ok(pool) = Pool::open(&file) else { continue };
             for (number, key) in pool.keys().iter().enumerate().filter(|(_, key)| **key != 0) {
@@ -78,6 +85,11 @@ impl Catalog {
         Some((key, *self.by_key.get(&key)?))
     }
 
+    /// The changed texture in the place of a pool's, and when it was written.
+    fn changed(&self, key: u64) -> Option<(PathBuf, SystemTime)> {
+        self.changed.get(&self.game_dir).get(&key).cloned()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.by_key.is_empty()
     }
@@ -85,25 +97,31 @@ impl Catalog {
     /// The texture with this key, with mip levels, the same for all that use
     /// it at the time.
     pub fn shared(&self, key: u64, side: u32) -> Option<Arc<Texture>> {
-        type Known = HashMap<(u64, u32), Weak<Texture>>;
+        type Known = HashMap<(u64, u32, Option<SystemTime>), Weak<Texture>>;
         static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
         let lock = || KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(known) = lock().get(&(key, side)).and_then(Weak::upgrade) {
+        let (own, (pool, number)) = self.locate(key)?;
+        let changed = self.changed(own);
+        let known_as = (key, side, changed.as_ref().map(|(_, when)| *when));
+        if let Some(known) = lock().get(&known_as).and_then(Weak::upgrade) {
             return Some(known);
         }
-        let (_, (pool, number)) = self.locate(key)?;
-        let mut texture = self.pools[pool].1.texture_with_mips(number, Some(side)).ok()?;
+        let replaced = changed.and_then(|(file, _)| pool::read(&file, texture_name(key), Some(side)).ok());
+        let mut texture = match replaced {
+            Some(texture) => texture,
+            None => self.pools[pool].1.texture_with_mips(number, Some(side)).ok()?,
+        };
         texture.name = texture_name(key);
         let mut known = lock();
         // Another thread may have been quicker.
-        if let Some(theirs) = known.get(&(key, side)).and_then(Weak::upgrade) {
+        if let Some(theirs) = known.get(&known_as).and_then(Weak::upgrade) {
             return Some(theirs);
         }
         let texture = Arc::new(texture);
         if known.len().is_power_of_two() {
             known.retain(|_, t| t.strong_count() > 0);
         }
-        known.insert((key, side), Arc::downgrade(&texture));
+        known.insert(known_as, Arc::downgrade(&texture));
         Some(texture)
     }
 
@@ -111,14 +129,18 @@ impl Catalog {
     /// [`rage_formats::drawable::terrain_atlas_name`]), each `side / 2` wide
     /// and high, the same for all that use it at the time.
     pub fn atlas(&self, name: &str, side: u32) -> Option<Arc<Texture>> {
-        type Known = HashMap<(String, u32), Weak<Texture>>;
+        type Known = HashMap<(String, u32, Vec<Option<SystemTime>>), Weak<Texture>>;
         static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
         let lock = || KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-        let key = (name.to_owned(), side);
+        let layers = rage_formats::drawable::terrain_atlas_layers(name)?;
+        let written = |layer: &str| {
+            let (own, _) = self.locate(u64::from_str_radix(layer, 16).ok()?)?;
+            self.changed(own).map(|(_, when)| when)
+        };
+        let key = (name.to_owned(), side, layers.iter().map(|layer| written(layer)).collect());
         if let Some(known) = lock().get(&key).and_then(Weak::upgrade) {
             return Some(known);
         }
-        let layers = rage_formats::drawable::terrain_atlas_layers(name)?;
         let half = (side / 2).max(4);
         let mut textures = Vec::with_capacity(4);
         for layer in layers {
@@ -136,8 +158,13 @@ impl Catalog {
 
     /// The texture with this key, named by the key.
     pub fn texture(&self, key: u64) -> Option<rage_formats::texture::Texture> {
-        let (_, (pool, number)) = self.locate(key)?;
-        let mut texture = self.pools[pool].1.texture(number, Some(MAX_SIDE)).ok()?;
+        let (own, (pool, number)) = self.locate(key)?;
+        let replaced =
+            self.changed(own).and_then(|(file, _)| pool::read(&file, texture_name(key), Some(MAX_SIDE)).ok());
+        let mut texture = match replaced {
+            Some(texture) => texture,
+            None => self.pools[pool].1.texture(number, Some(MAX_SIDE)).ok()?,
+        };
         texture.name = texture_name(key);
         Some(texture)
     }
