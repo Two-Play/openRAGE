@@ -46,7 +46,7 @@ use rayon::prelude::*;
 use crate::RpfError;
 use crate::rpf9::index::{NativeEntry, Storage};
 use crate::rpf9::native::NativeArchive;
-pub use crate::rpf9::native::{add_names, set_name_list};
+pub use crate::rpf9::native::{PathStore, add_names, set_name_list, set_path_store};
 
 const MAGIC: u32 = 0x5250_4639;
 /// Length of the header in front of the table of contents.

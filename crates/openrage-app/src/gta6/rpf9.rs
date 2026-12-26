@@ -80,6 +80,64 @@ fn store_index_to(index: &Path, archive: &Path, entries: &[Entry]) -> Result<()>
     Ok(())
 }
 
+/// Start of a paths file; the digit changes with the format and with how the paths are found.
+const PATHS_MAGIC: &[u8; 8] = b"ORP9PTH1";
+
+/// Keeps the paths found in the game's executable and archives in the cache directory, in
+/// `rpf9-<hash of the executable's path>.paths`.
+struct PathCache;
+
+impl rpf9::PathStore for PathCache {
+    fn load(&self, sources: &[PathBuf]) -> Option<Vec<String>> {
+        load_paths_from(&crate::paths::game_cache(sources.first()?, "rpf9", "paths")?, sources)
+    }
+
+    fn store(&self, sources: &[PathBuf], paths: &[String]) {
+        let Some(file) = sources.first().and_then(|exe| crate::paths::game_cache(exe, "rpf9", "paths")) else { return };
+        if let Err(e) = store_paths_to(&file, sources, paths) {
+            eprintln!("warning: GTA VI paths not kept in {}: {e:#}", file.display());
+        }
+    }
+}
+
+/// Size and time of every file the paths come from, by its path; those not there count as such.
+fn sources_identity(sources: &[PathBuf]) -> Vec<u8> {
+    let mut id = Vec::new();
+    for source in sources {
+        id.extend_from_slice(source.as_os_str().as_encoded_bytes());
+        id.push(0);
+        id.extend_from_slice(&identity(source).unwrap_or_default());
+    }
+    id
+}
+
+fn load_paths_from(file: &Path, sources: &[PathBuf]) -> Option<Vec<String>> {
+    let data = fs::read(file).ok()?;
+    let id = sources_identity(sources);
+    let rest = data.strip_prefix(PATHS_MAGIC)?.strip_prefix(&(id.len() as u64).to_le_bytes())?.strip_prefix(&id[..])?;
+    let text = std::str::from_utf8(rest).ok()?;
+    Some(text.split_terminator('\0').map(str::to_owned).collect())
+}
+
+fn store_paths_to(file: &Path, sources: &[PathBuf], paths: &[String]) -> Result<()> {
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let id = sources_identity(sources);
+    let mut data = Vec::from(PATHS_MAGIC);
+    data.extend_from_slice(&(id.len() as u64).to_le_bytes());
+    data.extend_from_slice(&id);
+    for path in paths.iter().filter(|p| !p.contains('\0')) {
+        data.extend_from_slice(path.as_bytes());
+        data.push(0);
+    }
+    // Two programs may do this at once: each writes a file of its own and renames it.
+    let partial = file.with_extension(format!("paths.{}.part", std::process::id()));
+    fs::write(&partial, data)?;
+    fs::rename(&partial, file)?;
+    Ok(())
+}
+
 /// Start of a names file; the digit changes with the format.
 const NAMES_MAGIC: &[u8; 8] = b"ORP9NAM2";
 /// How much of a resource is read to find its name.
@@ -168,6 +226,7 @@ pub type Report = dyn Fn(Option<(&str, u64, u64)>) + Send + Sync;
 pub fn register(report: Arc<Report>) {
     let _ = REPORT.set(Arc::clone(&report));
     rpf9::set_indexer(Arc::new(move |rpf: &Rpf9| index(rpf, &AtomicBool::new(false), &*report)));
+    rpf9::set_path_store(Arc::new(PathCache));
     rpf9::set_namer(Arc::new(|rpf: &Rpf9| load_names(rpf.path())));
     if let Some(learned) = learned_path().and_then(|p| fs::read_to_string(p).ok()) {
         rpf9::add_names(learned.lines().map(str::to_owned));
@@ -465,6 +524,28 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn found_paths_are_kept_until_a_file_they_come_from_changes() {
+        let dir = temp("paths");
+        let sources = [dir.join("game.exe"), dir.join("common.rpf"), dir.join("not there.rpf")];
+        fs::write(&sources[0], b"exe").unwrap();
+        fs::write(&sources[1], b"one").unwrap();
+        let (file, paths) = (dir.join("cache/a.paths"), vec!["common:/a.meta".to_owned(), "x64/ü.rpf".to_owned()]);
+        assert_eq!(load_paths_from(&file, &sources), None);
+        store_paths_to(&file, &sources, &paths).unwrap();
+        assert_eq!(load_paths_from(&file, &sources).as_ref(), Some(&paths));
+        // Fewer archives, one that came, another size.
+        assert_eq!(load_paths_from(&file, &sources[..2]), None);
+        fs::write(&sources[2], b"").unwrap();
+        assert_eq!(load_paths_from(&file, &sources), None);
+        store_paths_to(&file, &sources, &paths).unwrap();
+        fs::write(&sources[1], b"other").unwrap();
+        assert_eq!(load_paths_from(&file, &sources), None);
+        // Nothing else is left beside it.
+        assert_eq!(fs::read_dir(dir.join("cache")).unwrap().count(), 1);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

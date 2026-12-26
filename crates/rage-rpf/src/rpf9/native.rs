@@ -1,6 +1,6 @@
 //! Executable-backed native RPF9 indexes. The executable is parsed as data.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -61,6 +61,21 @@ fn listed_name(hash64: u64, hash32: Option<u32>, type_id: u8) -> Option<String> 
 type OpenedKey = (PathBuf, u64, u64, Option<std::time::SystemTime>);
 static OPENED: Mutex<Vec<(OpenedKey, Arc<NativeArchive>)>> = Mutex::new(Vec::new());
 
+/// Keeps the paths that name archive entries between runs: finding them means reading the executable and
+/// archives of the game. `sources` are the files they come from, the executable first; what was kept for other
+/// sizes or times of these is out of date. Only paths are kept, never keys.
+pub trait PathStore: Send + Sync {
+    fn load(&self, sources: &[PathBuf]) -> Option<Vec<String>>;
+    fn store(&self, sources: &[PathBuf], paths: &[String]);
+}
+
+static PATH_STORE: RwLock<Option<Arc<dyn PathStore>>> = RwLock::new(None);
+
+/// Registers where found paths are kept.
+pub fn set_path_store(store: Arc<dyn PathStore>) {
+    *PATH_STORE.write().unwrap_or_else(|e| e.into_inner()) = Some(store);
+}
+
 /// Reuses runtime tables, never a checked-in or on-disk key cache.
 pub(crate) fn materials(path: &Path) -> Option<Arc<Materials>> {
     type Key = (PathBuf, u64, Option<std::time::SystemTime>);
@@ -82,28 +97,52 @@ pub(crate) fn materials(path: &Path) -> Option<Arc<Materials>> {
 fn load_materials(executable: &Path) -> Option<Materials> {
     let bytes = std::fs::read(executable).ok()?;
     let cipher = Cipher::from_exe(&bytes)?;
-    // Names: path strings of the executable and of the metadata in the two
-    // archives that list most of the game's files, and the paths in the
-    // mount manifests of the content packs.
-    let mut names = rpf9_names::Dictionary::default();
-    for candidate in rpf9_names::candidates(&bytes) {
-        names.add(&candidate);
-    }
-    drop(bytes);
-    let nameless = Arc::new(Materials { cipher, names: Default::default() });
-    let mut strings = Vec::new();
-    let read = || {
-        for archive in ["common.rpf", "data.rpf"].map(|name| executable.with_file_name(name)) {
-            strings.extend(NativeArchive::strings(&archive, &nameless).unwrap_or_default());
-        }
-        for archive in pack_archives(executable) {
-            strings.extend(NativeArchive::manifest_paths(&archive, &nameless).unwrap_or_default());
+    let listing = ["common.rpf", "data.rpf"].map(|name| executable.with_file_name(name));
+    let packs = pack_archives(executable);
+    let sources: Vec<PathBuf> =
+        std::iter::once(executable.to_path_buf()).chain(listing.iter().cloned()).chain(packs.iter().cloned()).collect();
+    let store = PATH_STORE.read().unwrap_or_else(|e| e.into_inner()).clone();
+    let kept = store.as_ref().and_then(|s| s.load(&sources));
+    let (cipher, paths) = match kept {
+        Some(paths) => (cipher, paths),
+        None => {
+            let (cipher, paths, complete) = find_paths(cipher, bytes, &listing, &packs)?;
+            if let Some(store) = store.filter(|_| complete) {
+                store.store(&sources, &paths);
+            }
+            (cipher, paths)
         }
     };
-    crate::in_own_threads(read);
-    strings.iter().for_each(|text| names.add(text));
-    let cipher = Arc::into_inner(nameless)?.cipher;
+    let mut names = rpf9_names::Dictionary::default();
+    paths.iter().for_each(|text| names.add(text));
     Some(Materials { cipher, names })
+}
+
+/// The paths that name archive entries: path strings of the executable (`bytes`) and of the metadata in the two
+/// archives that list most of the game's files (`listing`), and the paths in the mount manifests of the content
+/// `packs`. Each once, and whether every archive that is there could be read.
+fn find_paths(
+    cipher: Cipher,
+    bytes: Vec<u8>,
+    listing: &[PathBuf],
+    packs: &[PathBuf],
+) -> Option<(Cipher, Vec<String>, bool)> {
+    let mut paths = rpf9_names::candidates(&bytes);
+    drop(bytes);
+    let nameless = Arc::new(Materials { cipher, names: Default::default() });
+    let mut read = Vec::new();
+    crate::in_own_threads(|| {
+        read = listing.par_iter().map(|a| (a, NativeArchive::strings(a, &nameless))).collect();
+        read.par_extend(packs.par_iter().map(|a| (a, NativeArchive::manifest_paths(a, &nameless))));
+    });
+    let mut complete = true;
+    for (archive, found) in read {
+        complete &= found.is_ok() || !archive.exists();
+        paths.extend(found.unwrap_or_default());
+    }
+    let mut seen = HashSet::new();
+    paths.retain(|p| seen.insert(p.clone()));
+    Some((Arc::into_inner(nameless)?.cipher, paths, complete))
 }
 
 /// The archives of the content packs next to the executable:
