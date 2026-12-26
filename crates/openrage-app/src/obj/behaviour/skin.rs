@@ -54,18 +54,34 @@ fn joints_named_like_bones_keep_their_weights() {
 
 #[test]
 fn red_dead_redemption_2_bones_are_said_in_the_meshs_own_table() {
-    let slots = |bones: &[u16], by_tag, second_set| Some(BoneSlots { bones: bones.to_vec(), by_tag, second_set });
+    let slots = |bones: &[u16], by_tag| Some(BoneSlots { bones: bones.to_vec(), by_tag });
     let bones = |s| target(s).bind(&mesh(), &[true], 0).blend.iter().map(|b| b.bones[0]).collect::<Vec<_>>();
-    assert_eq!(bones(slots(&[0, 88, 77], true, false))[..2], [2, 1]);
-    assert_eq!(bones(slots(&[2, 1], false, false))[..2], [1, 0]);
+    assert_eq!(bones(slots(&[0, 88, 77], true))[..2], [2, 1]);
+    assert_eq!(bones(slots(&[2, 1], false))[..2], [1, 0]);
     // The mesh cannot be bound to the hand: its parent takes over.
-    assert_eq!(bones(slots(&[0, 77], true, false))[..2], [1, 1]);
-    // Four weights say less than the eight the original has.
-    assert!(!{
-        let mut t = target(slots(&[0, 77], true, true));
-        t.bind(&mesh(), &[true], 0);
-        t.uses_own_weights()
-    });
+    assert_eq!(bones(slots(&[0, 77], true))[..2], [1, 1]);
+}
+
+#[test]
+fn the_originals_weights_stay_unless_the_file_has_others() {
+    let mut t = target(Some(BoneSlots { bones: vec![0, 77, 88], by_tag: true }));
+    let mut m = mesh();
+    m.skin.vertices.truncate(2);
+    m.positions.truncate(2);
+    // The four strongest of the original's weights, which an export scales to a whole.
+    let at = |bones, weights| Blend { bones, weights };
+    t.rig.as_mut().unwrap().nearest = Weights::from_meshes(&[rage_formats::drawable::Mesh {
+        positions: vec![m.positions[0], m.positions[0], m.positions[1]],
+        bone_indices: vec![[0, 0, 0, 0], [2, 1, 0, 0], [2, 0, 0, 0]],
+        bone_weights: vec![[1.0, 0.0, 0.0, 0.0], [0.2, 0.6, 0.0, 0.0], [0.9, 0.0, 0.0, 0.0]],
+        ..Default::default()
+    }]);
+    assert!(t.bind(&m, &[true], 0).blend.is_empty());
+    assert!(!t.uses_own_weights());
+    m.skin.vertices[1] = at([0, 1, 0, 0], [0.2, 0.2, 0.0, 0.0]);
+    let blend = t.bind(&m, &[true], 0).blend;
+    assert_eq!((blend[1].bones[..2].to_vec(), blend[1].weights), (vec![1, 2], [0.5, 0.5, 0.0, 0.0]));
+    assert!(t.uses_own_weights());
 }
 
 #[test]

@@ -4,8 +4,8 @@
 use rage_resource::{Resource, ResourceError};
 
 use super::{
-    FORMAT_RGBA8_UINT, NewMesh, Place, SLOT_INDICES, SLOT_INDICES_2, SYS, TemplateGeometry, bad, drawable_address,
-    read_slots, template_geometries,
+    FORMAT_RGBA8_UINT, NewMesh, Place, SLOT_INDICES, SYS, TemplateGeometry, bad, drawable_address, read_slots,
+    template_geometries,
 };
 use crate::drawable::{Gen, read_drawable_gen};
 use crate::math;
@@ -79,8 +79,6 @@ pub struct BoneSlots {
     /// The bone of each index: its tag, or its number in the skeleton.
     pub bones: Vec<u16>,
     pub by_tag: bool,
-    /// The vertices are bound to up to eight bones, of which a mesh can only say four.
-    pub second_set: bool,
 }
 
 /// The bones meshes with `shader` at `place` can be bound to; `None` if they are not skinned.
@@ -90,17 +88,16 @@ pub fn bone_slots_rdr2_at(template: &Resource, place: Place, shader: u16) -> Res
     let slots = read_slots(template, template.u64(g.geometry + 0x08)?)?;
     let indices = slots.iter().find(|s| s.slot == SLOT_INDICES && s.format == FORMAT_RGBA8_UINT);
     let (Binding::Skinned(tags, table), Some(indices)) = (binding_of(template, g)?, indices) else { return Ok(None) };
-    let second_set = slots.iter().any(|s| s.slot == SLOT_INDICES_2);
     if (SYS..0x7000_0000).contains(&table) {
         // The table says nothing about its length: as many as the geometry uses.
         let used = u64::from(indices.stream.iter().copied().max().unwrap_or(0)) + 1;
         let bones = (0..used).map(|i| template.u16(table + i * 2)).collect::<Result<_, _>>()?;
-        return Ok(Some(BoneSlots { bones, by_tag: false, second_set }));
+        return Ok(Some(BoneSlots { bones, by_tag: false }));
     }
     if tags.is_empty() {
-        return Ok(Some(BoneSlots { bones: (0..256).collect(), by_tag: false, second_set }));
+        return Ok(Some(BoneSlots { bones: (0..256).collect(), by_tag: false }));
     }
-    Ok(Some(BoneSlots { bones: tags, by_tag: true, second_set }))
+    Ok(Some(BoneSlots { bones: tags, by_tag: true }))
 }
 
 /// The vertices of a level in model space: those on a bone are in the space of that bone.

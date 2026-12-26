@@ -9,6 +9,8 @@ use rage_formats::ybn_write;
 use rage_formats::ydr_write::{self as w, NewMesh, Place};
 use rage_resource::Resource;
 
+use crate::models::bone_of_tag;
+
 use super::{ImportOptions, ObjMesh, Target, Weights, find_name, parts_of, place, skin};
 
 /// Whether `vpath` names a model that can be written.
@@ -54,13 +56,19 @@ fn entry(hashes: &[u32], names: &[String], wanted: &str) -> Option<usize> {
     by_hash.or_else(|| find_name(names, wanted)).or_else(|| wanted.parse().ok().filter(|&i| i < hashes.len()))
 }
 
-/// The places parts can go to, and the one parts named after none go to.
-pub fn targets_of(template: &Resource, vpath: &str, drawable: Option<&str>) -> Result<(Vec<Target>, Option<usize>)> {
+/// The places parts can go to, and the one parts named after none go to. `worn`: the skeleton of the ped a part
+/// belongs to.
+pub fn targets_of(
+    template: &Resource,
+    vpath: &str,
+    drawable: Option<&str>,
+    worn: Option<&Skeleton>,
+) -> Result<(Vec<Target>, Option<usize>)> {
     if !vpath.to_ascii_lowercase().ends_with(".ydd") {
         if drawable.is_some() {
             bail!("only a drawable dictionary (.ydd) has several drawables to pick one from");
         }
-        let mut body = target(template, Place::Main, Vec::new())?;
+        let mut body = target(template, Place::Main, Vec::new(), worn)?;
         body.not_here = elsewhere(template);
         return Ok((vec![body], Some(0)));
     }
@@ -75,7 +83,7 @@ pub fn targets_of(template: &Resource, vpath: &str, drawable: Option<&str>) -> R
     let mut targets = Vec::new();
     for (i, name) in names.into_iter().enumerate() {
         let known = rage_formats::names::value(hashes[i]);
-        targets.push(target(template, Place::Entry(i), vec![name, known])?);
+        targets.push(target(template, Place::Entry(i), vec![name, known], worn)?);
     }
     Ok((targets, default))
 }
@@ -102,7 +110,7 @@ fn elsewhere(template: &Resource) -> Vec<String> {
     out
 }
 
-fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Target> {
+fn target(template: &Resource, place: Place, names: Vec<String>, worn: Option<&Skeleton>) -> Result<Target> {
     let usable = w::usable_shaders_rdr2_at(template, place)?;
     let original = read_at(template, place)?;
     let mut t = Target::new(place, names, usable.clone()).with_shaders(&original.shaders);
@@ -119,17 +127,26 @@ fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Targe
         }
     }
     if !slots.is_empty() {
+        let skeleton = worn.filter(|w| knows_more(w, &skeleton, slots.values())).cloned().unwrap_or(skeleton);
         let nearest = by_skeleton(original, &skeleton);
         t.rig = Some(skin::Rig { skeleton, nearest, slots: Some(slots) });
     }
     Ok(t)
 }
 
-/// The original's weights, as bones of `skeleton` (a ped's part names its bones by tag).
+/// Whether `worn` has bones the meshes are bound to that a part's `own` skeleton lacks: that may hold only the
+/// bones the part adds to the ped's (an animal's face). Bones said by number are always those of `own`.
+fn knows_more<'a>(worn: &Skeleton, own: &Skeleton, mut slots: impl Iterator<Item = &'a w::BoneSlots> + Clone) -> bool {
+    let has = |s: &Skeleton, tag: u16| s.find_tag(tag).is_some();
+    slots.clone().all(|s| s.by_tag) && slots.any(|s| s.bones.iter().any(|&t| !has(own, t) && has(worn, t)))
+}
+
+/// The original's weights, as bones of `skeleton` (a ped's part names its bones by tag) as an export has them.
 fn by_skeleton(mut original: Drawable, skeleton: &Skeleton) -> Option<Weights> {
+    let own = original.skeleton.take();
     original.meshes.retain(|m| m.bone_tags.is_empty() || !skeleton.bones.is_empty());
     for mesh in &mut original.meshes {
-        let bones: Vec<u16> = mesh.bone_tags.iter().map(|&t| skeleton.find_tag(t).map_or(0, |b| b as u16)).collect();
+        let bones: Vec<u16> = mesh.bone_tags.iter().map(|&t| bone_of_tag(skeleton, own.as_ref(), t)).collect();
         if !bones.is_empty() {
             for b in mesh.bone_indices.iter_mut().flatten() {
                 *b = bones.get(usize::from(*b)).copied().unwrap_or(0);
@@ -143,7 +160,7 @@ fn by_skeleton(mut original: Drawable, skeleton: &Skeleton) -> Option<Weights> {
 /// place ([`targets_of`]). The shaders and their pictures stay the template's.
 pub fn import(template: &Resource, vpath: &str, levels: Vec<Vec<ObjMesh>>, options: ImportOptions) -> Result<Imported> {
     let textures = HashMap::new();
-    let mut fitter = options.fitter(targets_of(template, vpath, options.drawable)?, &textures)?;
+    let mut fitter = options.fitter(targets_of(template, vpath, options.drawable, options.skeleton)?, &textures)?;
     let fitted: Vec<Vec<Vec<NewMesh>>> = levels.into_iter().map(|l| fitter.level(l)).collect();
     if !fitter.unusable.is_empty() {
         bail!("materials {}: no such shader can be used there", fitter.unusable.join(", "));

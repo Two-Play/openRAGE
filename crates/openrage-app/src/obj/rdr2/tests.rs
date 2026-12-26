@@ -37,3 +37,27 @@ fn a_drawable_named_like_its_file_follows_the_new_file_name() {
     assert!(!follow_file_name(&mut other, "vest_000", "hair_000").unwrap());
     assert_eq!(hashes(&other), [7]);
 }
+
+#[test]
+fn a_part_with_only_its_own_bones_is_bound_by_the_peds() {
+    let skeleton = |tags: &[u16]| Skeleton {
+        bones: tags.iter().map(|&tag| rage_formats::drawable::Bone { tag, ..bone() }).collect(),
+    };
+    let slots = |by_tag| [w::BoneSlots { bones: vec![5, 9], by_tag }];
+    let (ped, face) = (skeleton(&[0, 5, 9]), skeleton(&[9]));
+    assert!(knows_more(&ped, &face, slots(true).iter()));
+    assert!(!knows_more(&ped, &face, slots(false).iter()), "numbers are of its own skeleton");
+    assert!(!knows_more(&ped, &skeleton(&[5, 9]), slots(true).iter()));
+    assert!(!knows_more(&face, &ped, slots(true).iter()));
+}
+
+fn bone() -> rage_formats::drawable::Bone {
+    rage_formats::drawable::Bone {
+        name: String::new(),
+        parent: -1,
+        tag: 0,
+        translation: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale: [1.0; 3],
+    }
+}

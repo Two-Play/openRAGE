@@ -75,6 +75,21 @@ fn strongest(b: &Blend) -> usize {
     (0..4).max_by(|&x, &y| b.weights[x].total_cmp(&b.weights[y])).unwrap_or(0)
 }
 
+/// The weights scaled so that they add up to one.
+fn whole(mut b: Blend) -> Blend {
+    let sum: f32 = b.weights.iter().sum();
+    if sum > NO_WEIGHT {
+        b.weights.iter_mut().for_each(|w| *w /= sum);
+    }
+    b
+}
+
+/// Whether two vertices are bound alike, as exactly as the game stores it.
+fn alike(a: &Blend, b: &Blend) -> bool {
+    let weight = |of: &Blend, bone| -> f32 { (0..4).filter(|&k| of.bones[k] == bone).map(|k| of.weights[k]).sum() };
+    a.bones.iter().chain(&b.bones).all(|&bone| (weight(a, bone) - weight(b, bone)).abs() < 0.02)
+}
+
 /// The vertex's joints as bones of the skeleton; `None` if it is bound to none, or to one the skeleton lacks.
 fn on_skeleton(vertex: &Blend, bones: &[Option<u16>]) -> Option<Blend> {
     let mut out = Blend::default();
@@ -171,14 +186,23 @@ impl Target {
     /// Per vertex the bones of the skeleton the file binds it to, where it does.
     fn own_blends(&self, m: &ObjMesh, shader: u16) -> Vec<Option<Blend>> {
         let Some(rig) = &self.rig else { return Vec::new() };
-        // Four weights say less than the original's eight.
-        let more = rig.slots.as_ref().and_then(|s| s.get(&shader)).is_some_and(|s| s.second_set);
-        if m.skin.vertices.len() != m.positions.len() || rig.skeleton.bones.is_empty() || more {
+        if m.skin.vertices.len() != m.positions.len() || rig.skeleton.bones.is_empty() {
             return Vec::new();
         }
         let bones: Vec<Option<u16>> =
             m.skin.joints.iter().map(|j| find_bone(&rig.skeleton, j).map(|b| b as u16)).collect();
-        m.skin.vertices.iter().map(|v| on_skeleton(v, &bones)).collect()
+        let own: Vec<_> = m.skin.vertices.iter().map(|v| on_skeleton(v, &bones)).collect();
+        if rig.slots.as_ref().is_none_or(|s| !s.contains_key(&shader)) {
+            return own;
+        }
+        // RDR2: a file says four of up to eight weights, and has bones that only the part knows (of its hair) on
+        // the ped's nearest one: the original's stay unless the file has others.
+        let own: Vec<_> = own.into_iter().map(|b| b.map(whole)).collect();
+        let kept = |(b, p): (&Option<Blend>, &[f32; 3])| {
+            let original = |b| rig.nearest.as_ref().is_some_and(|w| w.at(*p).any(|o| alike(b, &whole(o))));
+            b.as_ref().is_none_or(original)
+        };
+        if own.iter().zip(&m.positions).all(kept) { Vec::new() } else { own }
     }
 
     /// Vehicles and models of rigid pieces: every vertex on the bone the file binds it to, else on the one its

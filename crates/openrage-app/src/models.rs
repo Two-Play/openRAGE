@@ -1503,6 +1503,15 @@ fn fit_to_skeleton(drawables: &mut [(String, Drawable)], skeleton: &drawable::Sk
     }
 }
 
+/// The bone of `skeleton` that shows what a part binds to `tag`; `own` is the part's skeleton.
+pub(crate) fn bone_of_tag(skeleton: &drawable::Skeleton, own: Option<&drawable::Skeleton>, tag: u16) -> u16 {
+    if let Some(b) = skeleton.find_tag(tag) {
+        return b as u16;
+    }
+    let known = own.and_then(|own| bones::known_ancestor(skeleton, own, own.find_tag(tag)));
+    known.unwrap_or_else(|| skeleton.find_name("SKEL_Head").unwrap_or(0) as u16)
+}
+
 /// RDR2 ped parts name their bones by tag ([`drawable::Mesh::bone_tags`]):
 /// each index becomes the skeleton bone with that tag. A tag the skeleton
 /// lacks (hair bones of the part's own skeleton) follows the part's own
@@ -1510,18 +1519,11 @@ fn fit_to_skeleton(drawables: &mut [(String, Drawable)], skeleton: &drawable::Sk
 fn bind_by_tags(d: &mut Drawable, skeleton: &drawable::Skeleton) {
     let head = skeleton.find_name("SKEL_Head").unwrap_or(0) as u16;
     let own = d.skeleton.clone();
-    let resolve = |tag: u16| -> u16 {
-        if let Some(b) = skeleton.find_tag(tag) {
-            return b as u16;
-        }
-        let Some(own) = &own else { return head };
-        bones::known_ancestor(skeleton, own, own.find_tag(tag)).unwrap_or(head)
-    };
     for mesh in &mut d.meshes {
         if mesh.bone_tags.is_empty() {
             continue;
         }
-        let map: Vec<u16> = mesh.bone_tags.iter().map(|&t| resolve(t)).collect();
+        let map: Vec<u16> = mesh.bone_tags.iter().map(|&t| bone_of_tag(skeleton, own.as_ref(), t)).collect();
         for b in &mut mesh.bone_indices {
             *b = b.map(|i| map.get(i as usize).copied().unwrap_or(head));
         }

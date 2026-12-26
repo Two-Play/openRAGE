@@ -138,8 +138,10 @@ of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
   after a shader (`name#2`, as an export writes them) go to it, others in order (`--shader`:
   all to one); the file's pictures are not used.
 - The vertices of a skinned drawable keep the weights of a glTF whose joints are named like
-  the bones; others take the bones and weights of the original's nearest vertex, as do all
-  where the original binds a vertex to more than four bones.
+  the bones; others take the bones and weights of the original's nearest vertex. A mesh
+  whose weights are those of the export keeps the original's, also where a glTF cannot say
+  them (more than four per vertex, bones only the part has, as in hair). If they were
+  changed, the whole mesh gets the file's four per vertex.
 - What the file does not say (second texture coordinates, tangents, masks) comes from the
   original's vertex at the same place, if there is one.
 - The old meshes stay in the file, unused. `--mods` always starts from the original in the

@@ -551,6 +551,19 @@ impl Weights {
         Some(w)
     }
 
+    /// The weights of every vertex at `p` (cloth over a body has several there), up to what an export rounds.
+    fn at(&self, p: [f32; 3]) -> impl Iterator<Item = Blend> {
+        const NEAR: f32 = 1e-4;
+        let (low, high) = (self.cell_of(p.map(|v| v - NEAR)), self.cell_of(p.map(|v| v + NEAR)));
+        let cells = (low[0]..=high[0])
+            .flat_map(move |x| (low[1]..=high[1]).flat_map(move |y| (low[2]..=high[2]).map(move |z| [x, y, z])));
+        let near = move |i: &u32| (0..3).all(|k| (self.points[*i as usize][k] - p[k]).abs() <= NEAR);
+        cells
+            .flat_map(|c| self.cells.get(&c).into_iter().flatten().copied())
+            .filter(near)
+            .map(|i| self.blends[i as usize])
+    }
+
     fn cell_of(&self, p: [f32; 3]) -> [i32; 3] {
         std::array::from_fn(|k| ((p[k] - self.min[k]) / self.cell).floor().clamp(-1e6, 1e6) as i32)
     }
