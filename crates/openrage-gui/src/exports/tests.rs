@@ -16,11 +16,13 @@ fn texture_dictionaries_export_to_pictures_and_gta_v_ones_to_openformats() {
 }
 
 #[test]
-fn models_export_to_gltf_and_gta_v_ones_to_openformats() {
+fn models_export_to_gltf_and_obj_and_gta_v_ones_to_openformats() {
     for name in ["adder.ydr", "adder.yft", "peds.ydd"] {
-        assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::OpenFormats], "{name}");
+        assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::Obj, Export::OpenFormats], "{name}");
     }
-    assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf]);
+    assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf, Export::Obj]);
+    assert_eq!(exports("car.wbn", ItemKind::Resource), [Export::Gltf, Export::Obj]);
+    assert_eq!(exports("car.#dr", ItemKind::Resource), [Export::Gltf], "GTA VI has no importer");
     assert_eq!(exports("player_zero", ItemKind::Ped), [Export::Gltf]);
 }
 

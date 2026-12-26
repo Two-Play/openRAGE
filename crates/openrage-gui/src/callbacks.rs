@@ -539,6 +539,7 @@ pub(crate) fn accent_windows() {
     search_ui::set_accent();
     legend::set_accent();
     dlc_pack_ui::set_accent();
+    replace_model_ui::set_accent();
     oiv_create_ui::set_accent();
     oiv_install_ui::set_accent();
 }
@@ -555,6 +556,7 @@ pub(crate) fn theme_windows(mode: i32) {
     search_ui::set_theme(mode);
     legend::set_theme(mode);
     dlc_pack_ui::set_theme(mode);
+    replace_model_ui::set_theme(mode);
     oiv_create_ui::set_theme(mode);
     oiv_install_ui::set_theme(mode);
 }
@@ -645,6 +647,7 @@ fn wire_settings(ui: &AppWindow) {
         editor::set_editable(on);
         asi_ui::set_edit_mode(on);
         dlc_pack_ui::set_edit_mode(on);
+        replace_model_ui::set_edit_mode(on);
         oiv_install_ui::set_edit_mode(on);
         if let Some(ui) = w.upgrade() {
             history::refresh(&ui);
@@ -984,9 +987,8 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
                 reveal_vpath(ui, &vpath, false);
             }
         }
-        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import" => {
-            row_view_action(ui, row, action)
-        }
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import"
+        | "replace-model" => row_view_action(ui, row, action),
         "xml-view" => {
             if let Some(vpath) = row_vpath(row) {
                 open_xml_view(ui, vpath);
@@ -1064,6 +1066,7 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
         "edit" | "system" => row_edit_action(ui, row, action),
         "extract" => ui.invoke_extract_selected(),
         "openformats-import" => openformats_ui::import(ui),
+        "replace-model" => replace_model_ui::open(ui),
         _ => {}
     }
 }
@@ -1084,6 +1087,7 @@ fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
     let Some(vpath) = row_vpath(row) else { return };
     match export {
         Export::Gltf => row_export_gltf(ui, row),
+        Export::Obj => replace_model_ui::export_obj(ui, vpath),
         Export::OpenFormats => openformats_ui::export(ui, vpath),
         Export::Xml => export_xml(ui, vpath),
         Export::Text => export_text_table(ui, vpath),

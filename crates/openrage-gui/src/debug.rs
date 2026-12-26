@@ -230,6 +230,15 @@ fn debug_select_file(ui: &AppWindow) {
     if let Ok(i) = std::env::var("OPENRAGE_PLUGIN_RUN") {
         row_action(ui, row, &format!("plugin:{i}"));
     }
+    // `OPENRAGE_REPLACE_MODEL=<file>` opens "Replace model from file" for it with that model file chosen;
+    // with `OPENRAGE_REPLACE_MODEL_GO=1` it is replaced (into the overlay folder).
+    if let Some(file) = std::env::var_os("OPENRAGE_REPLACE_MODEL") {
+        replace_model_ui::open(ui);
+        replace_model_ui::choose_file(PathBuf::from(file));
+        if std::env::var("OPENRAGE_REPLACE_MODEL_GO").is_ok() {
+            replace_model_ui::action(ui, "replace", 0);
+        }
+    }
 }
 
 /// Wait (up to a minute) until the models for a clip dictionary are found, then take the snapshot.

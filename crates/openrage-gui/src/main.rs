@@ -55,6 +55,7 @@ mod plugins;
 mod plugins_ui;
 mod preview;
 mod program_icons;
+mod replace_model_ui;
 mod scene;
 mod search;
 mod search_ui;
