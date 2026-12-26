@@ -19,6 +19,7 @@
 //! `Rpf8::open_with_keys`) and need not touch the registries.
 #![forbid(unsafe_code)]
 
+pub mod compact;
 mod error;
 pub mod gta4;
 pub mod rpf7;
@@ -53,6 +54,7 @@ pub(crate) fn word(b: &[u8], at: usize) -> u32 {
     b.u32_at(at).unwrap_or(0)
 }
 
+pub use compact::Compactor;
 pub use error::RpfError;
 pub use gta4::{Gta4Archive, Gta4Entry, Gta4EntryId, Gta4EntryKind, Gta4Format};
 pub use rpf7::editor::{ArchiveEditor, Backup, CommitStats};

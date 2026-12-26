@@ -430,6 +430,11 @@ impl Rpf7 {
         Ok(buf)
     }
 
+    /// The file on disk the archive is in ([`Self::file_span`] counts from its start).
+    pub(crate) fn disk_file(&self) -> &File {
+        &self.file
+    }
+
     fn keys(&self) -> Result<&GtaVKeys, RpfError> {
         self.keys.as_deref().ok_or_else(|| RpfError::KeysRequired(self.display_path.clone()))
     }

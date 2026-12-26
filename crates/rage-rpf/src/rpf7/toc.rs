@@ -22,7 +22,7 @@ const RESOURCE_FLAG: u32 = 0x80_0000;
 const MAX_NAMES: usize = 0xFFFF;
 
 /// What the table of contents needs to know about a file entry.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Meta {
     Binary { stored_len: u32, compressed: bool, size: u32, encrypted: bool },
     Resource { len: u32, system_flags: u32, graphics_flags: u32 },
