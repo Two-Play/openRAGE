@@ -150,7 +150,7 @@ fn vertex_slot(mesh: &Mesh, vertex: u32) -> Option<usize> {
 }
 
 /// A mesh with only the given triangles (indices into `mesh`'s vertices).
-fn with_triangles(mesh: &Mesh, triangles: &[u32]) -> Mesh {
+pub(super) fn with_triangles(mesh: &Mesh, triangles: &[u32]) -> Mesh {
     let n = mesh.positions.len();
     let mut out = Mesh {
         shader: mesh.shader,

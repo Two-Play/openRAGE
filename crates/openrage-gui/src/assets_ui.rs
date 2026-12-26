@@ -466,14 +466,15 @@ fn open_3d(ui: &AppWindow) {
 /// Opens a viewer on `preview`, dressed like the picture of `v`.
 fn show_in_3d(ui: &AppWindow, v: &Asset, preview: Arc<ModelPreview>) {
     if let Ok(mut look) = preview.look.write() {
-        paint::apply(&preview.loaded, &mut look, v.paint, None);
+        paint::apply(&preview.loaded, &mut look, v.paint, Some(pictures::KINDS));
     }
+    let view = thumbs::view_of(v.category, preview.loaded.skeleton.as_ref());
     let path = v.model_path.clone().unwrap_or_default();
     let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
     let (icon, tint) = crate::badges::icon(&name, ItemKind::Resource);
     let labels =
         crate::viewer::Labels { heading: name, path, icon: icon.into(), tint, rows: slint::ModelRc::default() };
-    crate::viewer::open_posed(ui, crate::viewer::Content::Model(preview), labels, None, None);
+    crate::viewer::open_like_picture(ui, crate::viewer::Content::Model(preview), labels, view);
     ui.set_status(slint::SharedString::new());
 }
 

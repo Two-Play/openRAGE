@@ -252,3 +252,16 @@ fn another_texture_variant_takes_the_place_of_the_worn_one() {
         assert!(model.materials[0].textured);
     }
 }
+
+#[test]
+fn a_dictionarys_model_is_found_by_its_hash_with_and_without_a_known_name() {
+    use crate::models::parts::hashed_label;
+    assert_eq!(hashed_label(0x17b7_9968, "val_02", 4), "val_02#17b79968");
+    assert_eq!(hashed_label(0, "val_02", 4), "val_02#4");
+    let one = |n: &str| (n.to_owned(), drawable(vec![shader(1, &["x"])], vec![triangle(0)]));
+    let model = LoadedModel::from_drawables(vec![one("val_02#17b79968"), one("Barn_LOD")]);
+    let found = |hash| model.member(hash).map(|m| m.drawables[0].0.clone());
+    assert_eq!(found(0x17b7_9968).as_deref(), Some("val_02#17b79968"));
+    assert_eq!(found(joaat("barn_lod")).as_deref(), Some("Barn_LOD"));
+    assert_eq!(found(1), None);
+}

@@ -40,6 +40,7 @@ pub(super) fn state(content: Content) -> SharedState {
         anim_timer: slint::Timer::default(),
         entries,
         view: View::default(),
+        home: View::default(),
         fly: None,
         timer: slint::Timer::default(),
         outfit_timer: slint::Timer::default(),
@@ -48,7 +49,6 @@ pub(super) fn state(content: Content) -> SharedState {
         lod: 0,
         fps: std::cell::Cell::new(0.0),
         collision: None,
-        rest: None,
     }))
 }
 

@@ -6,7 +6,8 @@ use super::*;
 /// `OPENRAGE_ASSET_SEARCH=<text>` searches the asset page; `OPENRAGE_ASSET=<n>`
 /// opens the details of that card; with it, `OPENRAGE_RENDER_AGAIN` renders
 /// the card's picture again (with its mod) and `OPENRAGE_ASSET_3D` opens it in
-/// the 3D view and captures that instead; `OPENRAGE_ASSET_CLICK=x,y` clicks
+/// the 3D view and captures that instead (`OPENRAGE_TAB` and `OPENRAGE_PAINT`
+/// choose the panel and the colour there); `OPENRAGE_ASSET_CLICK=x,y` clicks
 /// there once the details have slid in and captures the page a little later
 /// (then true: the snapshot is taken here).
 #[cfg(debug_assertions)]
@@ -39,6 +40,16 @@ pub(super) fn debug_assets(ui: &AppWindow, path: &str) -> bool {
     }
     ui.invoke_asset_open_3d();
     let path = path.to_owned();
+    slint::Timer::single_shot(Duration::from_secs(15), || {
+        if let Some(v) = viewer::newest() {
+            let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse().ok());
+            v.set_panel_tab(number("OPENRAGE_TAB").unwrap_or(0));
+            if let Some(n) = number("OPENRAGE_PAINT") {
+                v.set_paint_index(n);
+                v.invoke_paint_selected(n);
+            }
+        }
+    });
     slint::Timer::single_shot(Duration::from_secs(20), move || {
         save_snapshot_and_quit(viewer::newest().map(|v| v.window().take_snapshot()), &path);
     });

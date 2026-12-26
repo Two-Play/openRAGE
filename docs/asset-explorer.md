@@ -111,6 +111,15 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
 | Peds | 2714 in `…/data/metapeds.#mt`; 301 mit Namen, 360 mit Anzeigetext | `RelationshipGroup` | Definition | das Kit (`.#kit`), das der Lader zum Menschen oder Tier im ersten Outfit zusammensetzt |
 | Props | 23 894 Modelle unter `levels.rpf/levels/americas/props/` ohne grobe Fernversionen, alle mit Archetyp | Ordner (`roadside`, `signs` …) | Archetyp (Größe, Detailabstand) | `.#dr`/`.#ft` |
 
+- **Fahrzeuge** setzt `gta6/vehicles.rs` zusammen. Die Metadaten nennen das grobe Modell (`akane.#ft`); gezeigt wird
+  das feinste daneben (`akane_hi.#ft`). Es hat keine Räder: Das Spiel würfelt Felge und Reifen aus Listen. OpenRAGE
+  nimmt je Fahrzeugart feste aus `vehicles_wheels.rpf`, so groß wie die einfachen Räder des groben Modells. Welche
+  Felge im Bild ist, ist also nicht aus dem Spiel. Der Lack schon: Die Datei des Fahrzeugs in
+  `vehicle_metadata.rpf` listet seine Farben mit ihrer Häufigkeit (`assets/gta6/vehicles/colours.rs`). Das Bild
+  zeigt eine davon, nach dem Hash des Namens gewählt; die übrigen stehen im 3D-Fenster zur Wahl. Flugzeuge,
+  Anhänger und Feuerwehr haben keine Lackflächen im Modell; dort färbt OpenRAGE die Teile, die bei anderen
+  Fahrzeugen lackiert sind. Beschriftungen und Aufkleber fehlen noch. Die Ladefläche von Pickups und der
+  Aufbau von Lastwagen sind eigene Teile und fehlen noch.
 - **Namen:** Die Dateien nennen das meiste nur als Hash. Ein Name erscheint nur, wenn er als
   Text im Spiel steht (Dateinamen, Listen) oder in der Wortliste `assets/gta6/words.rs`
   und sein Hash passt. Sonst steht dort `hash_0E0E822D`.

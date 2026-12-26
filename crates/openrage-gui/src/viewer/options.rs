@@ -139,6 +139,15 @@ pub fn shading(index: i32) -> (bool, crate::gpu::Shading) {
     }
 }
 
+/// The shading a viewer opens with: the last picked one (`kept`); in place of the standard one studio light
+/// for a model that was seen in a `picture` made in it.
+pub fn first_shading(kept: Option<u32>, picture: bool) -> i32 {
+    match kept.and_then(|v| i32::try_from(v).ok()).unwrap_or(0) {
+        0 => i32::from(picture),
+        other => other,
+    }
+}
+
 /// The most triangles whose edges are drawn, and the most vertices drawn as points.
 const MAX_TRIANGLES: usize = 300_000;
 const MAX_POINTS: usize = 80_000;

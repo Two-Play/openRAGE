@@ -637,6 +637,41 @@ makes their render targets itself: one of 240 × 135 and three of
 is read from the call, not checked further). The terrain's textures on disk
 are the ones under *Map tiles*.
 
+## Vehicles
+
+Read from the files and checked on pictures of the finest models of all 327
+vehicles.
+
+- A vehicle has three models: `<name>.#ft` (coarse, with simple wheels),
+  `<name>_mid.#ft` and `<name>_hi.#ft` (without wheels). Rims and tyres are in
+  `vehicles_wheels.rpf`, their axle along X, rims with a radius of 0.5; they
+  belong on the bones `wheel_lf`, `wheel_rr`, `wheel_lm1`, `wheel_lr_inr`, …
+- Paint and plastic share a shader (`4AA38282`, `476AC73A`) and name a base
+  colour that is in no pool (`5d7a3a87cc19967d`), a flat grey
+  (`52962118499c09c2`) or a flat normal map (`791610a0630895eb`,
+  `ad54f974b44dd962`). None is a colour; only the wood of `fortune` and
+  `journey` is. The picture of the parameter `CC155F4B` tells them
+  apart: `eec71c7e36e5f055` for paint, another for the rest. Glass is the
+  shader `FA9CC069`, lights `389206D1`, rims `C5CDBDD2`. `BD71BDBF` lies where
+  the wipers clear the glass. `FC34F08B`, without any picture, is a closed
+  body that fills loading beds and the inside of boats; it is not to be seen.
+- The alpha of a vertex's shading is the number of the part it belongs to,
+  the same for all vehicles: 0 the body, 1 the bonnet, 4 the roof, 6 and 7
+  wheel arches and underside, 35 the wheels, 59 to 64 wings and doors, 124 the
+  trim, 255 glass and lights. It is no opacity.
+- Aircraft, trailers, fire engines and armour have no part whose material is
+  paint, although the game paints them. OpenRAGE then paints the parts that
+  are painted on other vehicles; that is a guess from the part numbers.
+- Body colours are in the vehicle's own file in `vehicle_metadata.rpf`, in
+  presets of the type `FC1C7000`: `colours` lists up to 400 of them, each as
+  often as it is likely. A preset without any names another in `7E8839F4`. Its
+  tags (`78BFFE24`) say what it is for: `7058DFE1` for the road, `Clean`,
+  `USED`, `POLICE`. A colour is linear, with red in the lowest byte. Only
+  `bus2_frag` has none.
+- Liveries are stickers laid over the paint, with a picture, three colours and
+  a layout (`ED9CF5DF`). OpenRAGE does not draw them. Rims and tyres are
+  rolled from lists that are not read either.
+
 ## Not looked at
 
 Who adds the searches (the

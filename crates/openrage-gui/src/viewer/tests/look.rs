@@ -235,3 +235,10 @@ fn choosing_a_livery_swaps_its_picture_and_keeps_the_look() {
     set_livery(&h.win.as_weak(), &h.state, 1);
     assert!(Arc::ptr_eq(&shown, h.state.borrow().model().unwrap()));
 }
+
+#[test]
+fn a_model_opened_from_its_picture_starts_in_studio_light_unless_another_shading_was_picked() {
+    use crate::viewer::options::first_shading;
+    assert_eq!([first_shading(None, true), first_shading(Some(0), true), first_shading(Some(4), true)], [1, 1, 4]);
+    assert_eq!([first_shading(None, false), first_shading(Some(4), false)], [0, 4]);
+}

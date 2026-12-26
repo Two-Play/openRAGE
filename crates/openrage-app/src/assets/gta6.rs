@@ -57,7 +57,17 @@ impl Source for Gta6 {
 
     fn load(&self, game_dir: &Path, _keys: Option<Arc<GtaVKeys>>, asset: &Asset) -> Result<LoadedModel> {
         let path = asset.model_path.as_ref().with_context(|| format!("{} has no model", asset.name))?;
-        crate::models::load(game_dir, None, path)
+        if asset.category != Category::Vehicles {
+            return crate::models::load(game_dir, None, path);
+        }
+        let (model, colours) = rayon::join(
+            || crate::gta6::vehicles::load(game_dir, path),
+            || vehicles::Colours::of_file(game_dir, &asset.meta_path, path),
+        );
+        let mut model = model?;
+        model.paint = colours.pick(asset.hash());
+        model.paints = colours.paints();
+        Ok(model)
     }
 
     /// Its content packs bring no assets of the four categories.

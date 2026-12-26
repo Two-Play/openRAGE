@@ -79,6 +79,8 @@ struct State {
     /// Rows of the parts list.
     entries: Vec<(String, i32, PartEntry)>,
     view: View,
+    /// The view it opened with, which resetting goes back to.
+    home: View,
     fly: Option<Fly>,
     timer: slint::Timer,
     /// Waits for an outfit loading in the background.
@@ -93,14 +95,12 @@ struct State {
     fps: std::cell::Cell<f32>,
     /// The collision model, once looked for (`Some(None)`: there is none).
     collision: Option<Option<Arc<ModelPreview>>>,
-    /// The pose without an animation (weapons: their parts sit at their bones).
-    rest: Option<Vec<Mat4>>,
 }
 
 impl State {
-    /// The pose of `m`: the animation's, else the rest pose, else none.
+    /// The pose of `m`: the animation's, else none.
     fn skin(&self, m: &ModelPreview) -> Option<Vec<Mat4>> {
-        self.anim.as_ref().and_then(|a| a.skin(m)).or_else(|| self.rest.clone())
+        self.anim.as_ref().and_then(|a| a.skin(m))
     }
 
     fn model(&self) -> Option<&Arc<ModelPreview>> {
@@ -182,17 +182,16 @@ pub struct Animation {
 
 /// Opens a viewer; with `animation` its best fitting clip plays.
 pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Option<Animation>) {
-    open_posed(ui, content, labels, animation, None);
+    open_seen(ui, content, labels, animation, None);
 }
 
-/// Like [`open_with`], with the model shown in `rest` when no animation plays.
-pub fn open_posed(
-    ui: &AppWindow,
-    content: Content,
-    labels: Labels,
-    animation: Option<Animation>,
-    rest: Option<Vec<Mat4>>,
-) {
+/// Opens a viewer that shows the model like its preview picture: from the same side (`view`) and in studio
+/// light, unless another shading than the standard one was picked.
+pub fn open_like_picture(ui: &AppWindow, content: Content, labels: Labels, view: View) {
+    open_seen(ui, content, labels, None, Some(view));
+}
+
+fn open_seen(ui: &AppWindow, content: Content, labels: Labels, animation: Option<Animation>, picture: Option<View>) {
     let Ok(win) = ViewerWindow::new() else { return };
     fill_window(ui, &win, labels, &content);
     let id = NEXT_ID.with(|n| {
@@ -224,7 +223,8 @@ pub fn open_posed(
         }
     });
     let (shading, background) = crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background));
-    win.set_shading(shading.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
+    win.set_shading(options::first_shading(shading, picture.is_some()));
+    let home = picture.unwrap_or_default();
     win.set_background_index(background.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
     let has_skeleton = matches!(&content, Content::Model(m) if m.loaded.skeleton.is_some());
     win.set_has_skeleton(has_skeleton);
@@ -237,7 +237,8 @@ pub fn open_posed(
         links_timer: slint::Timer::default(),
         anim_timer: slint::Timer::default(),
         entries,
-        view: View::default(),
+        view: home,
+        home,
         fly: None,
         timer: slint::Timer::default(),
         outfit_timer: slint::Timer::default(),
@@ -246,7 +247,6 @@ pub fn open_posed(
         lod: 0,
         fps: std::cell::Cell::new(0.0),
         collision: None,
-        rest,
     }));
 
     wire_orbit(&win, &state);
@@ -504,7 +504,7 @@ fn wire_parts(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     win.on_outfit_selected(move |n| change_outfit(&w, &s, n));
 }
 
-/// A GTA V vehicle's colour combinations for the colours list.
+/// A vehicle's colour combinations for the colours list.
 fn show_paints(win: &ViewerWindow, model: &openrage_app::models::LoadedModel) {
     let colour = |c: [u8; 3]| slint::Color::from_rgb_u8(c[0], c[1], c[2]);
     let choices: Vec<PaintChoice> = model
@@ -618,7 +618,7 @@ fn wire_reset_view(win: &ViewerWindow, state: &SharedState) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_reset_view(move || {
         let mut st = s.borrow_mut();
-        st.view = View::default();
+        st.view = st.home;
         st.fly = None;
         st.timer.stop();
         drop(st);
@@ -927,8 +927,11 @@ fn best_clip_index(win: &ViewerWindow, state: &SharedState) -> usize {
     let skeleton = st.model().and_then(|m| m.loaded.skeleton.as_ref());
     match (st.anim.as_ref(), skeleton) {
         (Some(a), Some(sk)) => {
-            let tags: std::collections::HashSet<u16> = sk.bones.iter().map(|b| b.tag).collect();
-            openrage_app::suggest::best_clip(&openrage_app::suggest::clip_tags(&a.dict), &tags, &win.get_path())
+            let model = win.get_path();
+            openrage_app::suggest::best_clip_by_hash(&a.dict, sk, &model).unwrap_or_else(|| {
+                let tags: std::collections::HashSet<u16> = sk.bones.iter().map(|b| b.tag).collect();
+                openrage_app::suggest::best_clip(&openrage_app::suggest::clip_tags(&a.dict), &tags, &model)
+            })
         }
         _ => 0,
     }
@@ -1294,8 +1297,9 @@ fn set_tint(state: &State, material: i32, rgb: Option<[f32; 3]>) {
         let i = material as usize;
         if let (Some(slot), Some(def)) = (look.materials.get_mut(i), default.materials.get(i)) {
             slot.tint = match rgb {
-                Some([r, g, b]) => [r, g, b, 1.0],
-                None => def.tint,
+                // The fourth value is what the surface is (paint, glass): it stays.
+                Some([r, g, b]) => [r, g, b, slot.tint[3]],
+                None => [def.tint[0], def.tint[1], def.tint[2], slot.tint[3]],
             };
         }
     });

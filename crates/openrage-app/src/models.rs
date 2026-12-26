@@ -108,7 +108,11 @@ pub struct MaterialSlot {
     pub textured: bool,
     /// Draws nothing of its own ([`rage_formats::drawable::Shader::only_changes_light`]).
     pub only_light: bool,
+    /// What a surface of a GTA VI vehicle is.
+    pub surface: Option<Surface>,
 }
+
+pub use crate::gta6::vehicles::Surface;
 
 /// How a model is shown: which parts, and per material whether it is shown
 /// and its colour (multiplied with the texture; the colour itself without one).
@@ -167,7 +171,9 @@ impl LoadedModel {
     /// name, as a model of its own with the dictionary's textures.
     pub fn member(&self, hash: u32) -> Option<LoadedModel> {
         let suffix = format!("#{hash:08x}");
-        let (name, drawable) = self.drawables.iter().find(|(n, _)| n.ends_with(&suffix))?;
+        // Those with a known name are listed by it.
+        let is_it = |n: &str| n.ends_with(&suffix) || rage_core::hash::joaat(n) == hash;
+        let (name, drawable) = self.drawables.iter().find(|(n, _)| is_it(n))?;
         let mut model = LoadedModel {
             drawables: vec![(name.clone(), drawable.clone())],
             parts: vec![whole_part(name)],
@@ -313,10 +319,10 @@ impl LoadedModel {
                 .iter()
                 .map(|m| MaterialLook {
                     visible: !m.only_light,
-                    tint: if m.textured {
-                        [1.0; 4]
-                    } else {
-                        rage_formats::shaders::color(m.name_hash).unwrap_or(PLAIN)
+                    tint: match m.surface {
+                        _ if m.textured => [1.0; 4],
+                        Some(surface) => surface.colour(),
+                        None => rage_formats::shaders::color(m.name_hash).unwrap_or(PLAIN),
                     },
                 })
                 .collect(),
@@ -378,6 +384,11 @@ impl LoadedModel {
         self.collect_materials();
     }
 
+    /// Sorts the materials again after its drawables were changed.
+    pub(crate) fn sort_materials(&mut self) {
+        self.collect_materials();
+    }
+
     /// Groups materials of all drawables by shader name.
     fn collect_materials(&mut self) {
         let mut materials: Vec<MaterialSlot> = Vec::new();
@@ -386,22 +397,32 @@ impl LoadedModel {
             let mut per_shader = Vec::new();
             for shader in &d.shaders {
                 let textured = shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
+                // GTA VI has one shader for paint, plastic and more: a material for each.
+                let surface = Surface::of(shader);
+                let paint = rage_formats::shaders::is_paint(shader.name_hash)
+                    || matches!(surface, Some(Surface::Paint | Surface::Rim));
                 // Paint on the wheels takes the rim colour: a material of its own.
-                let wheel = rage_formats::shaders::is_paint(shader.name_hash) && name.starts_with("wheel");
-                let index = match materials.iter().position(|m| m.name_hash == shader.name_hash && m.wheel == wheel) {
+                let wheel = paint && name.starts_with("wheel");
+                let same = |m: &MaterialSlot| (m.name_hash, m.wheel, m.surface) == (shader.name_hash, wheel, surface);
+                let index = match materials.iter().position(same) {
                     Some(i) => {
                         materials[i].textured |= textured;
                         i
                     }
                     None => {
-                        let label = rage_formats::shaders::label(shader.name_hash);
+                        let label = match surface {
+                            Some(surface) => surface.label().to_owned(),
+                            None => rage_formats::shaders::label(shader.name_hash),
+                        };
                         materials.push(MaterialSlot {
                             name_hash: shader.name_hash,
                             label: if wheel { format!("{label} (wheels)") } else { label },
-                            paint: rage_formats::shaders::is_paint(shader.name_hash),
+                            paint,
                             wheel,
                             textured,
-                            only_light: shader.only_changes_light(),
+                            only_light: shader.only_changes_light()
+                                || crate::gta6::vehicles::is_unseen(shader.name_hash),
+                            surface,
                         });
                         materials.len() - 1
                     }
@@ -1014,6 +1035,9 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     }
     let mut drawables = crate::gta6_models::load(rpf, i)?;
     crate::gta6_textures::bind_far_terrain(game_dir, &mut drawables);
+    if crate::gta6::vehicles::is_vehicle(vpath) {
+        crate::gta6::vehicles::settle(&mut drawables);
+    }
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
     // A gun is shown with the parts that are fixed to it.
     let gun = crate::gta6_models::gun_parts(game_dir, vpath, &drawables);
@@ -1733,9 +1757,15 @@ pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOpt
         &meshes,
         &nodes,
         &|d, t| model.texture(&model.drawables[d].1, t).filter(|_| options.textures),
-        &|d, s| model.tint(look, d, s as u16).filter(|_| options.colours),
+        &|d, s| model.tint(look, d, s as u16).filter(|_| options.colours).map(opaque),
         &|d| model.export_skeleton(d).filter(|_| options.skeleton),
     ))
+}
+
+/// A material's colour for a file: its fourth value tells the view what the surface is (paint, glass),
+/// which is no opacity.
+fn opaque([r, g, b, _]: [f32; 4]) -> [f32; 4] {
+    [r, g, b, 1.0]
 }
 
 impl LoadedModel {
@@ -1806,7 +1836,7 @@ pub fn scene_to_glb(name: &str, items: &[(&LoadedModel, &Look, &[Mat4])], center
         },
         &|d, sh| {
             let (m, k) = owner[d];
-            items[m].0.tint(items[m].1, k, sh as u16)
+            items[m].0.tint(items[m].1, k, sh as u16).map(opaque)
         },
     ))
 }
@@ -2172,6 +2202,16 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize) -> Result<LoadedModel> {
     }
     let skeleton = base.or_else(|| drawables.iter().find_map(|(_, d)| d.skeleton.clone()));
     Ok(assembled_model((drawables, parts), external, skeleton))
+}
+
+/// The files of Red Dead Redemption 2 whose models are read.
+const RDR2_MODELS: [&str; 4] = [".ydr", ".ydd", ".yft", ".ybn"];
+
+/// Whether a file is shown in 3D in other games but not read in Red Dead Redemption 2: navigation meshes and
+/// waypoints. Particles are not among them: what they are made of is listed.
+pub fn is_unread_in_rdr2(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    is_model(name) && !lower.ends_with(".ypt") && !RDR2_MODELS.iter().any(|ext| lower.ends_with(ext))
 }
 
 /// The drawables of an RDR2 model file by its kind (a fragment has none of its own).

@@ -10,5 +10,6 @@ pub mod rpf9;
 pub mod skins;
 pub(crate) mod surfaces;
 pub mod textures;
+pub mod vehicles;
 pub mod water;
 pub mod world;

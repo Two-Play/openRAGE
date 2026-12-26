@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use crate::models::{LoadedModel, Look};
+use crate::models::{LoadedModel, Look, Surface};
 
 /// The colours of a combination (RGB): paint, rims, interior trim and dashboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,14 +166,21 @@ fn shader_name(hash: u32) -> &'static str {
 pub fn apply(model: &LoadedModel, look: &mut Look, paint: Option<Paint>, kinds: Option<Kinds>) {
     for (slot, m) in model.materials.iter().zip(look.materials.iter_mut()) {
         let name = shader_name(slot.name_hash);
-        let colour = paint.as_ref().and_then(|p| if slot.wheel { p.wheels } else { colour_for(name, p) });
+        let painted = slot.surface == Some(Surface::Paint);
+        let colour = paint.as_ref().and_then(|p| match () {
+            _ if slot.wheel => p.wheels,
+            _ if painted => Some(p.primary),
+            _ => colour_for(name, p),
+        });
         if let Some(c) = colour {
             m.tint = unit(c, m.tint[3]);
         }
         let kind = kinds.and_then(|k| {
             if slot.paint || name.starts_with("gta_vehicle_paint") {
                 Some(k.paint)
-            } else if name.trim_start_matches("gta_").starts_with("vehicle_vehglass") {
+            } else if slot.surface == Some(Surface::Glass)
+                || name.trim_start_matches("gta_").starts_with("vehicle_vehglass")
+            {
                 Some(k.glass)
             } else {
                 None
