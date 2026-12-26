@@ -24,6 +24,7 @@ use rage_core::io::read_exact_at;
 use rage_crypto::Gta4Key;
 
 use super::commit::{corrupt, keeping_backup, open_for_edit, padded_len, read_backup, write_padded};
+use crate::compact::{Layout, Placer, Stored};
 use crate::word;
 use crate::{Backup, CommitStats, RpfError};
 
@@ -79,6 +80,16 @@ enum Kind {
 struct Node {
     name: String,
     kind: Kind,
+}
+
+impl Node {
+    /// Where the data of a stored file is: offset and length. `None` for folders.
+    fn span(&self) -> Option<(u64, u64)> {
+        match &self.kind {
+            Kind::File { data: Data::Archive { offset, stored }, .. } => Some((*offset, *stored)),
+            _ => None,
+        }
+    }
 }
 
 /// A package's table, read into a tree.
@@ -314,6 +325,59 @@ pub fn rebuild_toc(path: &Path, key: Option<&Gta4Key>) -> Result<(Vec<u8>, Vec<u
         .collect();
     let rebuilt = pkg.table(&order, &offsets, toc_len)?;
     Ok((original, rebuilt))
+}
+
+/// The package laid out without unreferenced space ([`crate::compact`]). The table is laid out as an edit
+/// lays it out, and data keeps its order.
+pub(crate) fn compact_layout(path: &Path, key: Option<&Gta4Key>) -> Result<Layout, RpfError> {
+    let file = File::open(path)?;
+    let mut pkg = read_package(&file, path, key)?;
+    pkg.sort();
+    let order = pkg.layout();
+    let toc_len = pkg.toc_len_for(&order);
+    let mut placer = Placer::new(TOC_OFFSET + toc_len as u64, BLOCK);
+    let mut by_place: Vec<(usize, u64, u64)> =
+        order.iter().enumerate().filter_map(|(i, (n, _))| n.span().map(|(o, l)| (i, o, l))).collect();
+    by_place.sort_by_key(|&(_, offset, _)| offset);
+    let mut offsets = vec![0; order.len()];
+    for (i, offset, len) in by_place {
+        offsets[i] = placer.place(offset, len, BLOCK);
+    }
+    let len = placer.end();
+    if len > MAX_PACKAGE_END {
+        return Err(RpfError::Edit("the package is larger than 2 GiB".into()));
+    }
+    let mut toc = pkg.table(&order, &offsets, toc_len)?;
+    if let Some(k) = &pkg.toc_key {
+        k.encrypt(&mut toc);
+    }
+    // The bytes between the header and the table stay as they are.
+    let mut head = vec![0u8; TOC_OFFSET as usize];
+    read_exact_at(&file, &mut head, 0)?;
+    head[..24].copy_from_slice(&counted_head(pkg.head, toc_len, order.len()));
+    head.extend(toc);
+    Ok(Layout { head, copies: placer.copies, tail: None, len })
+}
+
+/// The entries with their paths in table order, to compare two packages.
+pub(crate) fn listing(path: &Path, key: Option<&Gta4Key>) -> Result<Vec<Stored>, RpfError> {
+    fn list(node: &Node, parent: &str, out: &mut Vec<Stored>) {
+        let name = format!("{parent}/{}", node.name);
+        let what = match &node.kind {
+            Kind::Dir { children, w1, flags } => format!("{name}/ {} {w1:x} {flags:x}", children.len()),
+            Kind::File { w1, w3, kind_byte, .. } => format!("{name} {w1:x} {w3:x} {kind_byte:?}"),
+        };
+        let (offset, len) = node.span().unwrap_or_default();
+        out.push(Stored { what, offset, len });
+        if let Kind::Dir { children, .. } = &node.kind {
+            children.iter().for_each(|c| list(c, &name, out));
+        }
+    }
+    let mut pkg = read_package(&File::open(path)?, path, key)?;
+    pkg.sort();
+    let mut out = Vec::new();
+    list(&pkg.root, "", &mut out);
+    Ok(out)
 }
 
 /// A file's place after a commit: (offset if kept, bytes to write).

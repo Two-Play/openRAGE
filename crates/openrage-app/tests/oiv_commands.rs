@@ -225,10 +225,36 @@ fn new_archives_are_created_in_the_mods_folder_and_nested_ones_inside() {
 }
 
 #[test]
-fn defragmentation_is_skipped_with_a_note() {
+fn defragmentation_runs_last_and_is_uninstalled_with_the_package() {
     let game = fake_game("defrag");
-    let report = plan(&game, r#"<defragmentation archive="update\update.rpf"/>"#, &[]);
-    assert_eq!(report.warnings, ["defragmentation of update\\update.rpf skipped (only saves disk space)"]);
+    let command = r#"<defragmentation archive="update\update.rpf"/>"#;
+    let report = plan(&game, command, &[]);
+    assert_eq!(report.warnings, ["defragmentation of update\\update.rpf skipped (it is not in the mods folder)"]);
+    assert!(report.blockers.is_empty());
+
+    let mut x = 1u32;
+    let mut random = |_| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        (x >> 11) as u8
+    };
+    let noise: Vec<u8> = (0..40_000).map(&mut random).collect();
+    let add = |file: &str| format!(r#"{UPDATE}<add source="{file}">common\data\new.dat</add></archive>"#);
+    install(game.path(), None, &package(&add("big"), &[("big", &noise)])).unwrap();
+    let archive = game.join("mods/update/update.rpf");
+    let before = std::fs::read(&archive).unwrap();
+    // Named before the change, but done after it.
+    let content = format!("{command}{}", add("small"));
+    let mut second = package(&content, &[("small", b"small")]);
+    second.metadata.name = "Second".into();
+    assert_eq!(actions(&preview(game.path(), None, &second).unwrap()).last().unwrap(), "Defragment update/update.rpf");
+    let report = install(game.path(), None, &second).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(read(game.path(), "update/update.rpf/common/data/new.dat").unwrap(), b"small");
+    assert!(std::fs::metadata(&archive).unwrap().len() + 30_000 < before.len() as u64);
+    uninstall(game.path(), "Second 1.0").unwrap();
+    assert_eq!(std::fs::read(&archive).unwrap(), before);
 }
 
 #[test]

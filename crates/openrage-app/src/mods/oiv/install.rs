@@ -18,13 +18,14 @@ use rage_rpf::vfs::{self, Node};
 
 use super::package::{Command, Package, TextCmd, XmlCmd};
 use super::{text, xml};
+use crate::defragment;
 use crate::install::{self, Op};
 use crate::journal::{self, Entry, Journal};
 
 /// One planned (or performed) change.
 #[derive(Debug, Clone)]
 pub struct Step {
-    /// "Add", "Replace", "Delete", "Edit", "Create".
+    /// "Add", "Replace", "Delete", "Edit", "Create", "Defragment".
     pub action: &'static str,
     /// Virtual path as the game sees it.
     pub target: String,
@@ -185,6 +186,8 @@ struct Run<'a> {
     staged: HashMap<String, Option<Vec<u8>>>,
     /// Archives created by this package (dry run), by lowercase virtual path.
     created: HashSet<String>,
+    /// Archives to defragment at the end, as the package names them.
+    defragment: Vec<String>,
 }
 
 impl Run<'_> {
@@ -384,10 +387,40 @@ impl Run<'_> {
             Command::Xml { path, commands } => self.edit_xml(scope, path, commands),
             Command::Pso { path, commands } => self.edit_pso(scope, path, commands),
             Command::Defragment { archive } => {
-                self.report.warnings.push(format!("defragmentation of {archive} skipped (only saves disk space)"));
+                self.defragment.push(archive.clone());
                 Ok(())
             }
         }
+    }
+
+    /// Defragments the archives the package asked for, after its last change. That only saves disk space, so what
+    /// cannot be done is a warning.
+    fn defragment_all(&mut self) {
+        for archive in std::mem::take(&mut self.defragment) {
+            if let Err(e) = self.defragment_one(&archive) {
+                self.report.warnings.push(format!("defragmentation of {archive} skipped ({e:#})"));
+            }
+        }
+    }
+
+    fn defragment_one(&mut self, archive: &str) -> Result<()> {
+        if install::write_target(self.game_dir) == install::WriteTarget::Game {
+            bail!("the game's own archives are changed in place and left as they are");
+        }
+        let rel = top_level_path(archive, rage_mods::overlay::folder_name(self.game_dir));
+        // In a dry run, the copy this package's changes would make is not there yet.
+        let changed = format!("{}/", rel.to_ascii_lowercase());
+        let there = defragment::overlay_archive(self.game_dir, &rel).is_some()
+            || self.created.contains(&rel.to_ascii_lowercase())
+            || self.staged.keys().any(|k| k.starts_with(&changed));
+        if !there {
+            bail!("it is not in the mods folder");
+        }
+        if !self.dry {
+            defragment::defragment(self.game_dir, self.keys.clone(), &rel, Some(&self.group))?;
+        }
+        self.step("Defragment", &rel, "");
+        Ok(())
     }
 
     fn add(&mut self, scope: &Scope, source: &str, target: &str) -> Result<()> {
@@ -634,9 +667,11 @@ fn run(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, pkg: &Package, dry: bool) -
         pending: Vec::new(),
         staged: HashMap::new(),
         created: HashSet::new(),
+        defragment: Vec::new(),
     };
     r.walk(&pkg.commands, &Scope { archive: None, prefix: String::new() })?;
     r.flush()?;
+    r.defragment_all();
     Ok(r.report)
 }
 

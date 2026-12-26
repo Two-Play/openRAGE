@@ -124,6 +124,7 @@ fn change_kind(action: &str) -> i32 {
         "Delete" => 2,
         "Edit" => 3,
         "Create" => 4,
+        "Defragment" => 6,
         _ => 5,
     }
 }

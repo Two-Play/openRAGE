@@ -987,6 +987,12 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import" => {
             row_view_action(ui, row, action)
         }
+        "import-as" => row_import_as(ui, row),
+        "defragment" => {
+            if let Some(vpath) = row_vpath(row) {
+                defragment_ui::start(ui, vpath);
+            }
+        }
         "xml-view" => {
             if let Some(vpath) = row_vpath(row) {
                 open_xml_view(ui, vpath);
@@ -1086,9 +1092,20 @@ fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
         Export::Gltf => row_export_gltf(ui, row),
         Export::OpenFormats => openformats_ui::export(ui, vpath),
         Export::Xml => export_xml(ui, vpath),
-        Export::Text => export_text_table(ui, vpath),
+        Export::Text => export_text(ui, vpath),
         Export::Swf => export_swf(ui, vpath),
         Export::Png | Export::Dds | Export::Wav => batch_ui::extract_as(ui, export.batch().unwrap_or_default()),
+    }
+}
+
+/// "Import XML…" or "Import text…" on the file of `row`.
+fn row_import_as(ui: &AppWindow, row: usize) {
+    let how = with_app(|a| {
+        let listing = a.listing.as_ref()?;
+        import_as::of(listing, listing.items.get(*a.visible.get(row)?)?)
+    });
+    if let (Some(how), Some(vpath)) = (how, row_vpath(row)) {
+        import_as::import(ui, vpath, how);
     }
 }
 

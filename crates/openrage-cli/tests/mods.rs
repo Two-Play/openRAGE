@@ -436,3 +436,37 @@ fn textures_set_names_the_format_the_edition_stores_for_a_new_texture() {
         assert_eq!(gamma.split_whitespace().nth(2), Some(stored), "{gamma}");
     }
 }
+
+#[test]
+fn defragment_writes_the_mods_copy_anew_and_can_be_undone() {
+    let s = sandbox_with_files();
+    let mut x = 1u32;
+    let mut random = |_| {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        (x >> 11) as u8
+    };
+    write(&s.path("big.bin"), &(0..90_000).map(&mut random).collect::<Vec<_>>());
+    s.run(&["put", &path_str(&s.path("big.bin")), "common.rpf/data/new.txt"]).success();
+    s.run(&["put", &path_str(&s.path("new.txt")), "common.rpf/data/new.txt"]).success();
+    let archive = s.game.join("mods/common.rpf");
+    let before = std::fs::read(&archive).unwrap();
+    let out = s.run(&["defragment", "common.rpf"]).success();
+    assert!(out.stdout.starts_with("common.rpf: ") && out.stdout.contains(" instead of "), "{}", out.stdout);
+    assert!(std::fs::metadata(&archive).unwrap().len() + 80_000 < before.len() as u64);
+    assert_eq!(mods_archive(&s, "data/new.txt"), b"new file\n");
+    let again = s.run(&["defragment", "common.rpf"]).success();
+    assert!(again.stdout.contains("nothing to save"), "{}", again.stdout);
+    s.run(&["undo"]).success();
+    assert_eq!(std::fs::read(&archive).unwrap(), before);
+}
+
+#[test]
+fn defragment_leaves_the_games_own_archives_alone() {
+    let s = sandbox_with_files();
+    let before = std::fs::read(s.game.join("common.rpf")).unwrap();
+    let out = s.run(&["defragment", "common.rpf"]).failure();
+    assert!(out.stderr.contains("is not an archive in the mods folder"), "{}", out.stderr);
+    assert_eq!(std::fs::read(s.game.join("common.rpf")).unwrap(), before);
+}

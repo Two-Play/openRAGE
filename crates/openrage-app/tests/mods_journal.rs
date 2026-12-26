@@ -609,3 +609,12 @@ fn no_edits_keep_every_file() {
     assert_eq!(contents(&s, &out, "data/b.txt").unwrap(), b"bee");
     assert_eq!(contents(&s, &out, "dlc.rpf/deep/inner.txt").unwrap(), b"inner");
 }
+
+#[test]
+fn a_folder_that_lost_its_last_file_stays() {
+    let (s, rpf) = archive();
+    let out = repack(&rpf, &edits(&[("data/a.txt", Edit::Remove), ("data/b.txt", Edit::Remove)])).unwrap();
+    let rpf = Rpf7::open(&s.write("out.rpf", &out), None).unwrap();
+    let data = rpf.find_child(Rpf7::ROOT, "data").expect("the folder is still there");
+    assert!(rpf.entry(data).is_dir());
+}

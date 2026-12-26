@@ -171,14 +171,14 @@ fn exports_report_a_source_that_cannot_be_converted_before_asking_for_a_file() {
     assert_eq!(ui.get_status(), "Cannot convert bad.ymap: unknown metadata encoding");
     export_swf(&ui, "bad.gfx".into());
     assert!(ui.get_status().starts_with("Cannot convert bad.gfx: "), "{}", ui.get_status());
-    export_text_table(&ui, "bad.gxt2".into());
+    export_text(&ui, "bad.gxt2".into());
     assert!(ui.get_status().starts_with("Cannot convert bad.gxt2: "), "{}", ui.get_status());
 }
 
 #[test]
 fn exporting_a_file_that_is_no_text_table_does_nothing() {
     let ui = main_window();
-    export_text_table(&ui, "a.txt".into());
+    export_text(&ui, "a.txt".into());
     assert_eq!(ui.get_status(), "");
 }
 

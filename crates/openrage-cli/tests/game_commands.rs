@@ -45,8 +45,6 @@ fn a_flag_of_another_game_is_named() {
     let wav = s.path("a.wav");
     std::fs::write(&wav, b"RIFF").unwrap();
     let wav = wav.to_str().unwrap();
-    let out = s.run(&["audio", "x.awc", "--replace", wav]).failure();
-    assert_eq!(out.stderr, "error: --replace works for GTA IV's sounds\n");
     let out = s.run(&["xml", "x.ymap", "--set", wav]).failure();
     assert_eq!(out.stderr, "error: --set is for Red Dead Redemption 2 only so far\n");
 }
@@ -73,9 +71,9 @@ fn use_game_chooses_the_game_for_a_folder_of_two() {
     let wav = s.path("a.wav");
     std::fs::write(&wav, b"RIFF").unwrap();
     let wav = wav.to_str().unwrap();
-    // GTA V is chosen, so GTA IV's --replace is named as not working here.
+    // GTA V is chosen, so its archives are searched for the sound.
     let out = s.run(&["--use-game", "gta5", "audio", "x.awc", "--replace", wav]).failure();
-    assert_eq!(out.stderr, "error: --replace works for GTA IV's sounds\n");
+    assert_eq!(out.stderr, "error: path not found: x.awc\n");
     let out = s.run(&["--use-game", "gta5", "xml", "x.ymap", "--set", wav]).failure();
     assert_eq!(out.stderr, "error: --set is for Red Dead Redemption 2 only so far\n");
     // `keys` is no longer blocked: GTA V is chosen, and its folder has no real program to scan.

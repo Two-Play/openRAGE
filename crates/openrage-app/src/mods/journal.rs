@@ -149,6 +149,10 @@ impl Journal {
     }
 
     fn write(&self, kind: &Kind, path: &str, description: &str, data: Option<&[u8]>) -> Result<u64> {
+        self.write_kept(kind, path, description, data.map(Kept::Bytes))
+    }
+
+    fn write_kept(&self, kind: &Kind, path: &str, description: &str, data: Option<Kept>) -> Result<u64> {
         fs::create_dir_all(&self.dir).with_context(|| format!("creating {}", self.dir.display()))?;
         let time = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let mut text = format!("time={time}\narchive={path}\ndescription={}\n", description.replace('\n', " "));
@@ -171,7 +175,7 @@ impl Journal {
         }
         let mut id = self.next_id()?;
         for _ in 0..ID_ATTEMPTS {
-            match self.create_entry(id, &text, data) {
+            match self.create_entry(id, &text, data.as_ref()) {
                 Ok(()) => return Ok(id),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => id = id.saturating_add(1),
                 Err(e) => return Err(e).with_context(|| format!("writing entry {id} in {}", self.dir.display())),
@@ -181,10 +185,12 @@ impl Journal {
     }
 
     /// Creates the files of entry `id` without ever overwriting one; on failure none of them is left.
-    fn create_entry(&self, id: u64, text: &str, data: Option<&[u8]>) -> io::Result<()> {
+    fn create_entry(&self, id: u64, text: &str, data: Option<&Kept>) -> io::Result<()> {
         let bin = self.dir.join(format!("{id:06}.bin"));
-        if let Some(data) = data {
-            create_file(&bin, data)?;
+        match data {
+            Some(Kept::Bytes(data)) => create_file(&bin, data)?,
+            Some(Kept::File(path)) => link_or_copy(path, &bin)?,
+            None => {}
         }
         // The text file is written last: an entry only counts once it is complete.
         let written = create_file(&self.dir.join(format!("{id:06}.txt")), text.as_bytes());
@@ -286,6 +292,32 @@ impl Journal {
             return Err(self.take_back(id, &path, previous.as_deref(), e));
         }
         Ok(path)
+    }
+
+    /// Puts the complete file `written` in the place of `rel` in the mods folder, which must be on the same
+    /// disk. The old file is kept for undo as it is, without copying it: archives can be many gigabytes.
+    pub fn swap_file(&self, rel: &str, written: &Path, description: &str) -> Result<()> {
+        vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
+        refuse_bookkeeping(rel)?;
+        let path = vfs::find_case_insensitive(&self.mods, rel).filter(|p| p.is_file()).context("no such file")?;
+        let meta = fs::symlink_metadata(&path).with_context(|| format!("reading {}", path.display()))?;
+        if meta.is_symlink() {
+            bail!("{} is a link to another file, which is left as it is", path.display());
+        }
+        let permissions = meta.permissions();
+        fs::set_permissions(written, permissions).with_context(|| format!("writing {}", written.display()))?;
+        // Recorded as a file that was written: undo puts the old one back.
+        let kind = Kind::FileWritten { in_game: false, existed: true };
+        let id = self.write_kept(&kind, rel, description, Some(Kept::File(&path)))?;
+        if let Err(e) = fs::rename(written, &path) {
+            let error = anyhow!(e).context(format!("writing {}", path.display()));
+            // Nothing was changed, so the entry has nothing to undo.
+            return Err(match self.drop_entry(id) {
+                Ok(()) => error,
+                Err(e) => error.context(format!("the journal entry of the failed change stays ({e:#})")),
+            });
+        }
+        Ok(())
     }
 
     /// After a failed write: puts `path` back as it was and removes entry `id`. The entry stays if the
@@ -610,9 +642,55 @@ fn create_and_write(path: &Path, data: &[u8]) -> Result<()> {
     fs::write(path, data).with_context(|| format!("writing {}", path.display()))
 }
 
+/// What an entry keeps for undo.
+enum Kept<'a> {
+    Bytes(&'a [u8]),
+    /// This file as it is now. It must be replaced afterwards, never written into: it may be the same file.
+    File(&'a Path),
+}
+
+/// Gives the file `from` the second name `to`, or copies it where the file system has no such links.
+/// Fails with `AlreadyExists` instead of overwriting.
+fn link_or_copy(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::hard_link(from, to) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {}
+        done => return done,
+    }
+    let mut out = OpenOptions::new().write(true).create_new(true).open(to)?;
+    let copied = fs::File::open(from).and_then(|mut f| io::copy(&mut f, &mut out)).and_then(|_| out.sync_all());
+    if copied.is_err() {
+        drop(out);
+        let _ = fs::remove_file(to);
+    }
+    copied
+}
+
+/// Files from this size on are not read into memory to put them back.
+const LARGE: u64 = 64 << 20;
+
+/// Puts the large file `bin` in the place of `path` without reading it; whether that worked. `bin` stays, so
+/// that an undo cut short can be done again.
+fn relink(path: &Path, bin: &Path) -> bool {
+    // Through a link the file behind it is written, as for small files.
+    if fs::symlink_metadata(path).is_ok_and(|m| m.is_symlink()) {
+        return false;
+    }
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(".openrage-undo");
+    let beside = path.with_file_name(name);
+    let _ = fs::remove_file(&beside);
+    let done = fs::hard_link(bin, &beside).and_then(|()| fs::rename(&beside, path)).is_ok();
+    // Also left when both were the same file already: renaming does nothing then.
+    let _ = fs::remove_file(&beside);
+    done
+}
+
 /// Writes the content kept in `bin` to `path` if the file `existed`, else deletes `path`.
 fn restore_file(path: &Path, bin: &Path, existed: bool) -> Result<()> {
     if existed {
+        if fs::metadata(bin)?.len() >= LARGE && relink(path, bin) {
+            return Ok(());
+        }
         fs::write(path, fs::read(bin)?).with_context(|| format!("restoring {}", path.display()))?;
     } else if path.exists() {
         fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;

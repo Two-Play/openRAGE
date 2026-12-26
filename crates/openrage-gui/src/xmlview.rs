@@ -376,24 +376,24 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
     });
 }
 
-/// Whether the converted XML can be written back into its file: the metadata of
+/// Whether the converted XML can be written back into its file: the metadata of GTA V and
 /// Red Dead Redemption 2, when all of it could be read.
 fn can_write_back(xml: &Xml) -> bool {
     use openrage_app::metadata::Encoding;
-    matches!(xml.encoding, Encoding::Meta | Encoding::Pso)
-        && xml.errors.is_empty()
-        && crate::current_game(&["rdr2"]) == Some(openrage_app::batch::Game::Rdr2)
+    matches!(xml.encoding, Encoding::Meta | Encoding::Pso) && xml.errors.is_empty() && crate::metadata_game().is_some()
 }
 
 /// Converted XML as a document of the text editor, editable if it can be written back.
 pub(crate) fn as_document(vpath: String, xml: Xml) -> anyhow::Result<crate::editor::Document> {
     use crate::editor::Document;
     let format = xml.encoding.name();
-    if !can_write_back(&xml) {
-        return Ok(Document::converted(vpath, xml.text, format));
+    if can_write_back(&xml) {
+        let original = crate::read_metadata(&vpath)?;
+        if original.is_writable() {
+            return Ok(Document::metadata(vpath, xml.text, format, original));
+        }
     }
-    let original = crate::read_rdr2_file(&vpath)?;
-    Ok(Document::rdr2_metadata(vpath, xml.text, format, original))
+    Ok(Document::converted(vpath, xml.text, format))
 }
 
 /// Opens the XML as text: edited as the file itself if `plain`, else as a converted document.

@@ -568,7 +568,7 @@ pub(crate) enum Command {
         map: Option<f32>,
     },
     /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
-    /// optionally export them as WAV, give GTA IV's sounds new audio from WAV files,
+    /// optionally export them as WAV, give the sounds of GTA IV and GTA V new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
         /// Virtual path of the .awc or .rel file, or GTA IV sound file.
@@ -576,9 +576,10 @@ pub(crate) enum Command {
         /// Export every sound into this folder as .wav (not for .rel files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
-        /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
-        /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
-        /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
+        /// GTA IV and GTA V: give sounds the audio of this WAV file (repeatable). The sounds of a bank or
+        /// container are found by the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's
+        /// name). A streamed sound of GTA IV (radio, cutscenes) takes one file; the channels of a GTA V
+        /// stream are found by name too. GTA V's sounds need mono files.
         #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
         /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as
@@ -751,6 +752,14 @@ pub(crate) enum Command {
         /// Restore without asking (the changes leave the history).
         #[arg(short, long)]
         yes: bool,
+    },
+    /// Write archives in the overlay folder (mods, update or lml/replace) anew without the space that
+    /// replaced and removed files left behind. The old archive is kept for `openrage undo`, so its disk
+    /// space is only free once the history no longer has it.
+    Defragment {
+        /// Archives (virtual paths), e.g. `update/update.rpf`.
+        #[arg(required = true)]
+        archives: Vec<String>,
     },
     /// Rewrite an archive with replaced/added/removed entries, OpenIV style (experimental).
     #[command(hide = true)]

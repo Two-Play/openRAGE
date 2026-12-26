@@ -1440,6 +1440,18 @@ msgstr "Importieren…"
 msgid "Import openFormats…"
 msgstr "openFormats importieren…"
 
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Import XML…"
+msgstr "XML importieren…"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Import text…"
+msgstr "Text importieren…"
+
+#: crates/openrage-ui/ui/windows/main.slint
+msgid "Defragment"
+msgstr "Defragmentieren"
+
 #: crates/openrage-ui/ui/windows/main.slint:698
 msgid "Rename…"
 msgstr "Umbenennen…"

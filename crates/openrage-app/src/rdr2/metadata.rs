@@ -146,13 +146,13 @@ fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use rage_core::hash::joaat;
 
     use super::*;
 
     /// A PSO file as RDR2 has them: a structure with a number `radius`.
-    fn file(radius: f32) -> Vec<u8> {
+    pub(crate) fn file(radius: f32) -> Vec<u8> {
         let be = |values: &[u32]| values.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
         let word = |text: &[u8; 4]| u32::from_be_bytes(*text);
         let root = joaat("CSomething");

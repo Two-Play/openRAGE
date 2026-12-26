@@ -35,6 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::RpfError;
+use crate::compact::{Layout, Placer, Stored};
 use crate::rpf7::editor::{Backup, CommitStats};
 use crate::rpf8::names::NameIndex;
 use crate::rpf8::{
@@ -409,6 +410,56 @@ impl Rpf8Editor {
         table.resize(data_start as usize, 0);
         table
     }
+}
+
+/// The entries of a plain archive at `path`. An encrypted table is refused: it cannot be written again as it
+/// was, and only an edit, which leaves it plain, makes space no entry uses.
+fn plain_entries(path: &Path) -> Result<(Rpf8, Vec<Entry>), RpfError> {
+    let rpf = Rpf8::open(path)?;
+    if rpf.header().is_encrypted() {
+        return Err(RpfError::Edit(format!(
+            "{} is as the game's makers wrote it, without unused space",
+            path.display()
+        )));
+    }
+    let entries = rpf.entries().ok_or_else(|| err("the entry table cannot be read"))?.to_vec();
+    Ok((rpf, entries))
+}
+
+/// The archive laid out without unreferenced space ([`crate::compact`]). Data keeps its order, and the
+/// signature and the names are taken over byte for byte.
+pub(crate) fn compact_layout(path: &Path) -> Result<Layout, RpfError> {
+    let (rpf, mut entries) = plain_entries(path)?;
+    let table_end = HEADER_LEN + SIGNATURE_LEN + (entries.len() * ENTRY_LEN) as u64;
+    let mut placer = Placer::new(table_end, 16);
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by_key(|&i| entries[i].offset);
+    for i in order {
+        let e = &mut entries[i];
+        e.offset = if e.size_on_disk == 0 { 0 } else { placer.place(e.offset, e.size_on_disk, 0) };
+    }
+    let mut head = vec![0u8; (HEADER_LEN + SIGNATURE_LEN) as usize];
+    std::fs::File::open(path)?.read_exact(&mut head)?;
+    entries.iter().for_each(|e| head.extend(e.to_bytes()));
+    let names = if rpf.header().names_length == 0 { Vec::new() } else { rpf.read_name_table()? };
+    let names_at = (placer.end() + names.len() as u64).next_multiple_of(16) - names.len() as u64;
+    let len = names_at + names.len() as u64;
+    Ok(Layout { head, copies: placer.copies, tail: Some((names_at, names)), len })
+}
+
+/// The entries in table order and the names, to compare two archives.
+pub(crate) fn listing(path: &Path) -> Result<Vec<Stored>, RpfError> {
+    let (rpf, entries) = plain_entries(path)?;
+    let mut out: Vec<Stored> = entries
+        .into_iter()
+        .map(|e| {
+            let what = format!("{} {:02X?}", self_name(&e), Entry { offset: 0, ..e.clone() }.to_bytes());
+            Stored { what, offset: e.offset, len: e.size_on_disk }
+        })
+        .collect();
+    let names = u64::from(rpf.header().names_length);
+    out.push(Stored { what: "the names".into(), offset: rpf.size().saturating_sub(names), len: names });
+    Ok(out)
 }
 
 /// Data to write: (offset, bytes).

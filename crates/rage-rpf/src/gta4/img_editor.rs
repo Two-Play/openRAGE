@@ -18,6 +18,7 @@ use rage_core::io::read_exact_at;
 use rage_crypto::Gta4Key;
 
 use super::commit::{corrupt, keeping_backup, open_for_edit, padded_len, read_backup, write_padded};
+use crate::compact::{Layout, Placer, Stored};
 use crate::word;
 use crate::{Backup, CommitStats, RpfError};
 
@@ -59,6 +60,13 @@ struct Item {
     blocks: u16,
     pad: u16,
     data: Option<Vec<u8>>,
+}
+
+impl Item {
+    /// Where the data of a stored entry is: offset and length in whole blocks.
+    fn span(&self) -> (u64, u64) {
+        (u64::from(self.block.unwrap_or(0)) * BLOCK, u64::from(self.blocks) * BLOCK)
+    }
 }
 
 /// Reads the table of contents (decrypting it if needed).
@@ -194,6 +202,36 @@ fn place_items(
     read_backup(file, old_len, new_len, region_len)
 }
 
+/// The archive laid out without unreferenced space ([`crate::compact`]). Data keeps its order.
+pub(crate) fn compact_layout(path: &Path, key: Option<&Gta4Key>) -> Result<Layout, RpfError> {
+    let file = File::open(path)?;
+    let (mut items, _) = read_items(&file, path, key)?;
+    let start = HEADER + table(&items).len() as u64;
+    let mut placer = Placer::new(start, BLOCK);
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| items[i].block);
+    for i in order {
+        let (offset, len) = items[i].span();
+        let at = if len == 0 { 0 } else { placer.place(offset, len, BLOCK) };
+        items[i].block = Some((at / BLOCK) as u32);
+    }
+    let toc = table(&items);
+    let mut head = header(items.len(), toc.len());
+    head.extend(toc);
+    let len = placer.end();
+    Ok(Layout { head, copies: placer.copies, tail: None, len })
+}
+
+/// The entries in table order, to compare two archives.
+pub(crate) fn listing(path: &Path, key: Option<&Gta4Key>) -> Result<Vec<Stored>, RpfError> {
+    let (items, _) = read_items(&File::open(path)?, path, key)?;
+    let stored = |i: &Item| {
+        let (offset, len) = i.span();
+        Stored { what: format!("{} {:x} {:x} {} {:x}", i.name, i.size, i.kind, i.blocks, i.pad), offset, len }
+    };
+    Ok(items.iter().map(stored).collect())
+}
+
 fn find_item(items: &[Item], name: &str) -> Option<usize> {
     items.iter().position(|i| i.name.eq_ignore_ascii_case(name))
 }
@@ -260,18 +298,22 @@ fn write_new_data(file: &mut File, items: &mut [Item]) -> Result<u64, RpfError> 
     Ok(appended)
 }
 
-/// Writes the header and the table of contents, then cuts or extends the file to `new_len`.
-fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Result<(), RpfError> {
-    let toc = table(items);
+fn header(count: usize, toc_len: usize) -> Vec<u8> {
     let mut head = Vec::with_capacity(HEADER as usize);
     head.extend(MAGIC.to_le_bytes());
     head.extend(3u32.to_le_bytes());
-    head.extend((items.len() as u32).to_le_bytes());
-    head.extend((toc.len() as u32).to_le_bytes());
+    head.extend((count as u32).to_le_bytes());
+    head.extend((toc_len as u32).to_le_bytes());
     head.extend(16u16.to_le_bytes());
     head.extend(0xE9u16.to_le_bytes());
+    head
+}
+
+/// Writes the header and the table of contents, then cuts or extends the file to `new_len`.
+fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Result<(), RpfError> {
+    let toc = table(items);
     file.seek(SeekFrom::Start(0))?;
-    file.write_all(&head)?;
+    file.write_all(&header(items.len(), toc.len()))?;
     file.write_all(&toc)?;
     file.set_len(new_len)?;
     file.sync_all()?;

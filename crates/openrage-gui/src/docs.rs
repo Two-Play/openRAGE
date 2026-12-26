@@ -2,6 +2,7 @@
 
 use crate::*;
 use openrage_app::gta4::TextForm;
+use openrage_app::textfile::TextFile;
 
 /// Reads a file as the game sees it (mods included).
 pub(crate) fn read_file(ui: &AppWindow, vpath: &str) -> anyhow::Result<Vec<u8>> {
@@ -47,6 +48,27 @@ pub(crate) fn read_rdr2_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
     let game_dir = with_app(|a| a.game_dir.clone());
     let game_dir = game_dir.ok_or_else(|| anyhow::anyhow!("no game folder"))?;
     openrage_app::rdr2::metadata::file(&game_dir, vpath)
+}
+
+/// Whether the open game's binary metadata can be written from XML, and whether it is Red Dead Redemption 2.
+pub(crate) fn metadata_game() -> Option<bool> {
+    match current_game(&["rdr2", "gta5"])? {
+        Game::Rdr2 => Some(true),
+        Game::Gta5(_) => Some(false),
+        Game::Gta4 | Game::Gta6 => None,
+    }
+}
+
+/// Reads a metadata file as it is outside an archive, to put edited XML back into.
+pub(crate) fn read_metadata(vpath: &str) -> anyhow::Result<openrage_app::metadata::Original> {
+    let rdr2 = metadata_game().ok_or_else(|| anyhow::anyhow!("metadata of this game cannot be written"))?;
+    let data = if rdr2 {
+        read_rdr2_file(vpath)?
+    } else {
+        let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
+        read_vpath(&game_dir.ok_or_else(|| anyhow::anyhow!("no game folder"))?, vpath, keys)?
+    };
+    Ok(openrage_app::metadata::Original { data, rdr2 })
 }
 
 /// Opens a text file: XML in the XML window (tree, fields, colored text),
@@ -247,27 +269,31 @@ pub(crate) fn write_export(
     })
 }
 
-/// Asks for a file name and writes a text table as text (`.oxt` for `.gxt2`, like OpenIV).
-pub(crate) fn export_text_table(ui: &AppWindow, vpath: String) {
-    use openrage_app::texttable::{self, Kind};
-    let Some(kind) = Kind::of(&vpath) else { return };
+/// The text form of the file called `name` in the open game, if it has one.
+pub(crate) fn text_file(name: &str) -> Option<TextFile> {
+    // By the label: the app state is borrowed while the rows of the list are made.
+    TextFile::of(name, game_label() == "GTA IV")
+}
+
+/// Asks for a file name and writes a file with a text form as text (`.oxt` for `.gxt2`, like OpenIV).
+pub(crate) fn export_text(ui: &AppWindow, vpath: String) {
+    let Some(kind) = text_file(&vpath) else { return };
     // Also before the read: the file may be half rewritten.
     if mods_ui::refuse_while_writing(ui) {
         return;
     }
-    let text = match read_file(ui, &vpath).and_then(|d| texttable::to_text(kind, &d)) {
-        Ok((t, _)) => t,
+    let game = with_app(|a| a.game_dir.clone());
+    let text = match read_file(ui, &vpath).and_then(|d| kind.to_text(game.as_deref(), &d)) {
+        Ok(t) => t,
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
     };
-    let name = vpath.rsplit('/').next().unwrap_or(&vpath);
-    let stem = name.rsplit_once('.').map_or(name, |(s, _)| s).to_owned();
+    let name = kind.text_file_name(vpath.rsplit('/').next().unwrap_or(&vpath));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let ext = kind.text_extension();
         let Some(path) = rfd::FileDialog::new()
             .set_title("Export as text")
-            .set_file_name(format!("{stem}.{ext}"))
-            .add_filter(kind.name(), &[ext])
+            .set_file_name(name)
+            .add_filter(kind.name(), &[kind.text_extension()])
             .save_file()
         else {
             return;
