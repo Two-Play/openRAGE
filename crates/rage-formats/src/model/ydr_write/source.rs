@@ -189,6 +189,14 @@ pub(super) fn skinned_by_default(geometries: &[(u16, TemplateGeometry)]) -> bool
     geometries.iter().all(|(_, t)| t.bones.is_some())
 }
 
+/// Whether meshes of `shader` that do not say otherwise are skinned: as [`skinned_by_default`], but where the
+/// shader has geometries of the other kind only, those.
+pub(super) fn kind_for(geometries: &[(u16, TemplateGeometry)], shader: u16) -> bool {
+    let default = skinned_by_default(geometries);
+    let mut own = geometries.iter().filter(|(s, _)| *s == shader).map(|(_, t)| t.bones.is_some()).peekable();
+    if own.peek().is_none() || own.any(|k| k == default) { default } else { !default }
+}
+
 /// The template's geometries meshes go to by default ([`skinned_by_default`]),
 /// one per shader index (the first found).
 pub(super) fn template_geometries(res: &Resource, root: u64) -> Result<Vec<(u16, TemplateGeometry)>, ResourceError> {

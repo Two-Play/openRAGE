@@ -71,7 +71,7 @@ pub use rdr2::{
     is_skinned_rdr2, is_skinned_rdr2_at, rename_entry_rdr2, replace_lods_rdr2, replace_lods_rdr2_at,
     replace_meshes_rdr2, usable_shaders_rdr2, usable_shaders_rdr2_at,
 };
-use source::{Layout, TemplateGeometry, all_geometries, skinned_by_default, template_geometries};
+use source::{Layout, TemplateGeometry, all_geometries, kind_for, skinned_by_default, template_geometries};
 #[cfg(test)]
 use source::{format_size, read_layout};
 
@@ -366,8 +366,23 @@ pub fn usable_shaders(template: &Resource) -> Result<Vec<u16>, ResourceError> {
 pub fn usable_shaders_at(template: &Resource, place: Place) -> Result<Vec<u16>, ResourceError> {
     check_template(template)?;
     let mut s: Vec<u16> =
-        template_geometries(template, drawable_at(template, place)?)?.into_iter().map(|(s, _)| s).collect();
+        all_geometries(template, drawable_at(template, place)?)?.into_iter().map(|(s, _)| s).collect();
     s.sort_unstable();
+    s.dedup();
+    Ok(s)
+}
+
+/// The shaders whose meshes at `place` are skinned although others there are fixed (a sign that bends up close
+/// and stands still far away). Their vertices need bones as those of a skinned model do.
+pub fn skinned_among_fixed_at(template: &Resource, place: Place) -> Result<Vec<u16>, ResourceError> {
+    check_template(template)?;
+    let all = all_geometries(template, drawable_at(template, place)?)?;
+    if skinned_by_default(&all) {
+        return Ok(Vec::new());
+    }
+    let mut s: Vec<u16> = all.iter().map(|(s, _)| *s).filter(|s| kind_for(&all, *s)).collect();
+    s.sort_unstable();
+    s.dedup();
     Ok(s)
 }
 
@@ -516,11 +531,11 @@ pub fn fixed_bones_at(template: &Resource, place: Place) -> Result<Vec<u16>, Res
     source::fixed_bones(template, drawable_at(template, place)?)
 }
 
-/// Whether the drawable at `place` has skinned and fixed meshes. Those of the one kind cannot be told from
-/// the other in a model file, so an import writes fixed ones only.
+/// Whether the drawable at `place` has skinned and fixed meshes of the same shader. Those of the one kind
+/// cannot be told from the other in a model file, so an import writes fixed ones only.
 pub fn mixes_skinned_and_fixed(template: &Resource, place: Place) -> Result<bool, ResourceError> {
     let all = all_geometries(template, drawable_at(template, place)?)?;
-    Ok(all.iter().any(|(_, t)| t.bones.is_some()) && !skinned_by_default(&all))
+    Ok(all.iter().any(|(s, t)| t.bones.is_some() && !kind_for(&all, *s)))
 }
 
 /// Reads the drawable at `place` of a drawable resource (a fragment
@@ -952,8 +967,6 @@ struct Prepared<'a> {
     material_shaders: Vec<u16>,
     /// Keeps its levels as a fragment does (main drawable of a `.yft`, a child).
     fragment: bool,
-    /// Meshes without a model go to the skinned geometries.
-    skinned: bool,
 }
 
 impl Prepared<'_> {
@@ -966,8 +979,12 @@ impl Prepared<'_> {
     }
 
     fn template_of(&self, m: &NewMesh) -> &TemplateGeometry {
-        let skinned = m.model.map_or(self.skinned, |k| k.skinned);
-        choose_geometry(&self.geometries, m, self.source(m), skinned).expect("checked")
+        choose_geometry(&self.geometries, m, self.source(m), self.is_skinned(m)).expect("checked")
+    }
+
+    /// Whether the mesh is written as a skinned one.
+    fn is_skinned(&self, m: &NewMesh) -> bool {
+        m.model.map_or_else(|| kind_for(&self.geometries, self.source(m)), |k| k.skinned)
     }
 
     /// The shader index the mesh gets in the file.
@@ -1002,12 +1019,21 @@ fn check_materials(part: &Part, usable: &[u16]) -> Result<(), ResourceError> {
     Ok(())
 }
 
-/// A mesh must be drawn with a shader (its own, or its material's) the template has.
-fn check_mesh_shader(part: &Part, usable: &[u16], m: &NewMesh, what: &str) -> Result<(), ResourceError> {
+/// A mesh must be drawn with a shader (its own, or its material's) the template has for its kind.
+fn check_mesh_shader(
+    part: &Part,
+    geometries: &[(u16, TemplateGeometry)],
+    m: &NewMesh,
+    what: &str,
+) -> Result<(), ResourceError> {
     let source = match part.materials {
         Some(mats) => mats.get(m.shader as usize).map(|mat| mat.shader),
         None => Some(m.shader),
     };
+    let of_kind = |(_, t): &&(u16, TemplateGeometry)| m.model.is_none_or(|k| k.skinned == t.bones.is_some());
+    let mut usable: Vec<u16> = geometries.iter().filter(of_kind).map(|(s, _)| *s).collect();
+    usable.sort_unstable();
+    usable.dedup();
     match source {
         Some(s) if usable.contains(&s) => Ok(()),
         _ if part.materials.is_some() => Err(bad(format!("{what} uses material {}, which does not exist", m.shader))),
@@ -1043,15 +1069,10 @@ fn check_mesh_data(m: &NewMesh, what: &str) -> Result<(), ResourceError> {
 
 /// Checks every mesh of the detail levels of a part.
 fn check_levels(part: &Part, geometries: &[(u16, TemplateGeometry)]) -> Result<(), ResourceError> {
-    let usable = |skinned: bool| -> Vec<u16> {
-        geometries.iter().filter(|(_, t)| t.bones.is_some() == skinned).map(|(s, _)| *s).collect()
-    };
-    let (by_default, usable) = (skinned_by_default(geometries), [usable(false), usable(true)]);
     for (level, meshes) in part.lods.iter().enumerate() {
         for (i, m) in meshes.iter().enumerate() {
             let what = at_place(part.place, format!("level {level}, mesh {i}"));
-            let skinned = m.model.map_or(by_default, |k| k.skinned);
-            check_mesh_shader(part, &usable[usize::from(skinned)], m, &what)?;
+            check_mesh_shader(part, geometries, m, &what)?;
             check_mesh_data(m, &what)?;
         }
     }
@@ -1136,8 +1157,7 @@ fn prepare<'a>(
         material_shaders = add_group_materials(template, group, mats, groups)?;
     }
     let fragment = is_fragment(template) && !matches!(part.place, Place::Entry(_));
-    let skinned = skinned_by_default(&geometries);
-    Ok(Prepared { part, root, geometries, group, material_shaders, fragment, skinned })
+    Ok(Prepared { part, root, geometries, group, material_shaders, fragment })
 }
 
 /// Adds the materials that need a copy to those of shader group `group`; the
@@ -1451,7 +1471,7 @@ fn write_part(b: &mut Builder, sys: BlockId, template: &Resource, p: &Prepared) 
     let mut first_bones = vec![0u8; lods[0].len()];
     for (level, meshes) in lods.iter().enumerate() {
         let mut models = Vec::new();
-        for group in by_model(meshes) {
+        for group in by_model(meshes, |m| p.is_skinned(m)) {
             let group_meshes: Vec<&NewMesh> = group.iter().map(|&i| &meshes[i]).collect();
             let mut written = Vec::with_capacity(group.len());
             for m in &group_meshes {

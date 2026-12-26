@@ -39,11 +39,11 @@ pub(super) struct WrittenModel {
 }
 
 /// The meshes of a level by model, in the order of their numbers; those
-/// without a model are one of their own.
-pub(super) fn by_model(meshes: &[NewMesh]) -> Vec<Vec<usize>> {
-    let mut groups: Vec<(Option<u16>, Vec<usize>)> = Vec::new();
+/// without a model are one of their own, or two where only some of them are `skinned`.
+pub(super) fn by_model(meshes: &[NewMesh], skinned: impl Fn(&NewMesh) -> bool) -> Vec<Vec<usize>> {
+    let mut groups: Vec<((Option<u16>, bool), Vec<usize>)> = Vec::new();
     for (i, m) in meshes.iter().enumerate() {
-        let key = m.model.map(|k| k.index);
+        let key = (m.model.map(|k| k.index), m.model.is_none() && skinned(m));
         match groups.iter_mut().find(|(k, _)| *k == key) {
             Some((_, g)) => g.push(i),
             None => groups.push((key, vec![i])),

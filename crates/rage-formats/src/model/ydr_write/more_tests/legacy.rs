@@ -120,20 +120,16 @@ fn geometry(b: &mut Builder, flags: u32) -> BlockId {
     g
 }
 
-/// A drawable with one level of one model: a triangle per shader.
-fn template(flags: u32) -> Resource {
-    let mut b = Builder::new();
-    let root = b.add(Segment::System, vec![0u8; 0xD0]);
-    b.add_pages_info(root, 0x08);
-    let group = shader_group(&mut b);
-    b.pointer(root, 0x10, group, 0);
-    let geometries = [geometry(&mut b, flags), geometry(&mut b, flags)];
-    let geometries = pointer_list(&mut b, &geometries);
-    let shaders = b.add(Segment::System, [0u16, 1].iter().flat_map(|i| i.to_le_bytes()).collect());
-    let boxes = b.add(Segment::System, vec![0u8; 96]);
+/// A model with a triangle per shader.
+fn model(b: &mut Builder, flags: u32, shaders: &[u16]) -> BlockId {
+    let n = shaders.len();
+    let geometries: Vec<BlockId> = shaders.iter().map(|_| geometry(b, flags)).collect();
+    let geometries = pointer_list(b, &geometries);
+    let shaders = b.add(Segment::System, shaders.iter().flat_map(|i| i.to_le_bytes()).collect());
+    let boxes = b.add(Segment::System, vec![0u8; 32 * (n + 1)]);
     let mut model = vec![0u8; MODEL_SIZE];
     for at in [0x10, 0x12, 0x2E] {
-        put_u16(&mut model, at, 2);
+        put_u16(&mut model, at, n as u16);
     }
     model[0x28] = u8::from(flags == SKINNED) * 9;
     model[0x29] = u8::from(flags == SKINNED);
@@ -143,12 +139,28 @@ fn template(flags: u32) -> Resource {
     b.pointer(model, 0x08, geometries, 0);
     b.pointer(model, 0x18, boxes, 0);
     b.pointer(model, 0x20, shaders, 0);
-    let models = pointer_list(&mut b, &[model]);
+    model
+}
+
+/// A drawable with one level of one model: a triangle per shader.
+fn template(flags: u32) -> Resource {
+    template_of(&[(flags, &[0, 1])])
+}
+
+/// A drawable with one level of `models`: vertex components, shaders.
+fn template_of(models: &[(u32, &[u16])]) -> Resource {
+    let mut b = Builder::new();
+    let root = b.add(Segment::System, vec![0u8; 0xD0]);
+    b.add_pages_info(root, 0x08);
+    let group = shader_group(&mut b);
+    b.pointer(root, 0x10, group, 0);
+    let written: Vec<BlockId> = models.iter().map(|(flags, shaders)| model(&mut b, *flags, shaders)).collect();
+    let list_of = pointer_list(&mut b, &written);
     let mut list = vec![0u8; 16];
-    put_u16(&mut list, 8, 1);
-    put_u16(&mut list, 10, 1);
+    put_u16(&mut list, 8, models.len() as u16);
+    put_u16(&mut list, 10, models.len() as u16);
     let list = b.add(Segment::System, list);
-    b.pointer(list, 0, models, 0);
+    b.pointer(list, 0, list_of, 0);
     b.pointer(root, 0x50, list, 0);
     b.pointer(root, 0xA0, list, 0);
     let d = b.data_mut(root);
@@ -237,6 +249,34 @@ fn blend_indices_are_places_in_the_bone_table() {
     let mesh = NewMesh { blend: vec![blend(300, 7); 4], ..quad(0) };
     let d = read_back(&replace_meshes(&t, &[mesh]).unwrap()).unwrap();
     assert_eq!(d.meshes[0].bone_indices[0], [300, 7, 300, 300]);
+}
+
+#[test]
+fn a_shader_only_skinned_meshes_have_keeps_them_skinned_among_fixed_ones() {
+    let t = template_of(&[(FIXED, &[0]), (SKINNED, &[1])]);
+    assert_eq!(usable_shaders(&t).unwrap(), [0, 1]);
+    assert_eq!(skinned_among_fixed_at(&t, Place::Main).unwrap(), [1]);
+    assert!(!mixes_skinned_and_fixed(&t, Place::Main).unwrap());
+    assert!(!is_skinned_at(&t, Place::Main).unwrap());
+    let blend = Blend { bones: [4, 7, 4, 4], weights: [0.2, 0.8, 0.0, 0.0] };
+    let bent = NewMesh { blend: vec![blend; 4], ..quad(1) };
+    let file = replace_meshes(&t, &[bent, quad(0)]).unwrap();
+    let (res, d) = written(&file);
+    let skinned: Vec<bool> = d.lods[0].models.iter().map(|m| m.skinned).collect();
+    assert_eq!(skinned, [false, true]);
+    assert_eq!(res.u8(models(&res, 0)[1] + 0x28).unwrap(), 9, "the bones it moves with");
+    let read = read_back(&file).unwrap();
+    let bones: Vec<_> = read.meshes.iter().map(|m| (m.shader, m.bone_indices.first().copied())).collect();
+    assert_eq!(bones, [(0, None), (1, Some([4, 7, 4, 4]))]);
+}
+
+#[test]
+fn a_shader_of_both_kinds_goes_to_the_fixed_one() {
+    let t = template_of(&[(SKINNED, &[0, 1]), (FIXED, &[1])]);
+    assert_eq!(skinned_among_fixed_at(&t, Place::Main).unwrap(), [0]);
+    assert!(mixes_skinned_and_fixed(&t, Place::Main).unwrap());
+    let (_, d) = written(&replace_meshes(&t, &[quad(1)]).unwrap());
+    assert_eq!(d.lods[0].models.iter().map(|m| m.skinned).collect::<Vec<_>>(), [false]);
 }
 
 #[test]
