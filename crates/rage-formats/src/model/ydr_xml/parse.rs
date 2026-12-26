@@ -146,7 +146,7 @@ const LEVELS: [(&str, &str, &str); 4] = [
     ("LodHigh", "LodDistHigh", "FlagsHigh"),
     ("LodMed", "LodDistMed", "FlagsMed"),
     ("LodLow", "LodDistLow", "FlagsLow"),
-    ("LodVlow", "LodDistVlow", "FlagsVlow"),
+    ("LodVeryLow", "LodDistVlow", "FlagsVlow"),
 ];
 
 /// The drawable an `RDR2Drawable` document describes.
@@ -180,14 +180,16 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     for (k, (lod, distance, flags)) in LEVELS.into_iter().enumerate() {
         drawable.distances[k] = value_of(root, distance).transpose()?;
         drawable.flags[k] = value_of(root, flags).transpose()?.map(|f| f as u32);
-        let models = child(root, lod).and_then(|l| child(l, "Models"));
+        // The lowest level is also written `LodVlow`, like its distance and flags.
+        let level = child(root, lod).or_else(|| (k == 3).then(|| child(root, "LodVlow")).flatten());
+        let models = level.and_then(|l| child(l, "Models"));
         drawable.lods[k] =
             models.map(|m| children(m, "Item").map(parse_model).collect()).transpose()?.unwrap_or_default();
     }
     Ok(drawable)
 }
 
-const KNOWN: [&str; 20] = [
+const KNOWN: [&str; 21] = [
     "Name",
     "Hash",
     "BoundingSphereCenter",
@@ -208,6 +210,7 @@ const KNOWN: [&str; 20] = [
     "LodMed",
     "LodLow",
     "LodVlow",
+    "LodVeryLow",
 ];
 
 /// The elements the writer has no use for yet (`Bounds`, the

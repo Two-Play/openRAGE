@@ -492,3 +492,13 @@ fn refuses_what_a_fragment_cannot_take() {
     assert!(replace_yft_rdr2(&template, &moved).is_err());
     assert!(parse_yft_xml(&one_level()).is_err());
 }
+
+#[test]
+fn reads_the_very_low_level_under_both_names() {
+    for tag in ["LodVeryLow", "LodVlow"] {
+        let levels = level("LodHigh", &geometry(0, 0.0)) + &level(tag, &geometry(0, 3.0));
+        let d = parse_ydr_xml(&document(&levels)).unwrap();
+        assert_eq!(d.lods[3].len(), 1, "{tag}");
+        assert!(d.ignored.is_empty(), "{:?}", d.ignored);
+    }
+}
