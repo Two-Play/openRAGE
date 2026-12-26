@@ -36,8 +36,8 @@ const GRAPHICS: u64 = 0x6000_0000;
 const ROOT_SIZE: usize = 64;
 const TEXTURE_SIZE: usize = 0xB0;
 /// Segments larger than this are made of pages of this size (the last may be smaller).
-const PAGE: usize = 0x1_0000;
-const PIXEL_ALIGN: usize = 256;
+pub(crate) const PAGE: usize = 0x1_0000;
+pub(crate) const PIXEL_ALIGN: usize = 256;
 /// Bytes of the pages info before the room for the page addresses.
 const PAGES_INFO: usize = 16;
 /// Most bytes of a segment: its size shares a 32-bit word with flags.
@@ -180,7 +180,7 @@ fn check_dictionary(dict: &TextureDictionary) -> Result<(), ResourceError> {
 }
 
 /// Whether the game can take `t`: refused here instead of written wrong.
-fn check_texture(t: &Texture) -> Result<(), ResourceError> {
+pub(crate) fn check_texture(t: &Texture) -> Result<(), ResourceError> {
     let fail = |why: String| Err(bad(format!("{}: {why}", t.name)));
     if t.name.is_empty() || t.name.contains('\0') {
         return Err(bad(format!("{:?} is no name for a texture", t.name)));
@@ -258,7 +258,7 @@ fn put_u32(b: &mut [u8], at: usize, v: u32) {
     b[at..at + 4].copy_from_slice(&v.to_le_bytes());
 }
 
-fn put_u64(b: &mut [u8], at: usize, v: u64) {
+pub(crate) fn put_u64(b: &mut [u8], at: usize, v: u64) {
     b[at..at + 8].copy_from_slice(&v.to_le_bytes());
 }
 
@@ -275,7 +275,7 @@ impl Slot<'_> {
 }
 
 /// Writes size, format and kind of a texture into its structure.
-fn put_shape(s: &mut [u8], t: &Texture, reserved: usize) {
+pub(crate) fn put_shape(s: &mut [u8], t: &Texture, reserved: usize) {
     let block = t.format.block_or_pixel_bytes();
     put_u32(s, 0x08, (reserved / block as usize) as u32);
     put_u32(s, 0x0C, block);

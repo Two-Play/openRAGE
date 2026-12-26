@@ -7,6 +7,7 @@ pub mod alias;
 pub mod bc7;
 pub mod bcpack;
 pub mod dds;
+pub mod embed_rdr2;
 pub mod encode;
 pub mod td6;
 pub mod ttpf;

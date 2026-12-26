@@ -381,7 +381,7 @@ fn list_unresolved(ctx: &ListCtx, vpath: String, err: RpfError) -> Result<(Listi
     if parent(&vpath).is_some_and(|p| pool_page(&p).is_some()) {
         return ctx.list_parent_selecting(&vpath);
     }
-    // `…/model/textures`: the textures inside a model (GTA IV .wdr, GTA V .ydr/.yft/.ydd).
+    // `…/model/textures`: the textures inside a model (GTA IV .wdr, GTA V and RDR2 .ydr/.yft/.ydd).
     if not_found && model_of_textures(&vpath).is_some() {
         return list_model_textures(ctx, vpath);
     }
@@ -413,6 +413,17 @@ fn list_model_textures(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<
         (Node::PlainFile(file), origin) if is_loose_gta5(&file) => {
             let dict = openrage_app::textures::loose_dictionary(&file).map_err(|_| no_textures())?;
             return Ok((loose_listing(vpath, dict, origin), None));
+        }
+        (Node::Rpf8File(rpf, i), origin) => {
+            let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(no_textures)?;
+            let dict = openrage_app::textures::rdr2_textures(&rpf.read_resource(entry)?, model);
+            (dict.ok_or_else(no_textures)?, origin)
+        }
+        // A model replaced in lml/replace.
+        (Node::PlainFile(file), origin) if rage_mods::overlay::is_rdr2(ctx.game_dir) => {
+            let res = std::fs::read(&file).ok().and_then(|b| rage_rpf::rpf8::parse_resource_file(&b));
+            let dict = res.and_then(|r| openrage_app::textures::rdr2_textures(&r, model));
+            (dict.ok_or_else(no_textures)?, origin)
         }
         _ => return Err(RpfError::NotFound(vpath.clone())),
     };

@@ -40,7 +40,7 @@ pub(crate) fn load_ytd(
 ) -> Result<rage_formats::ytd::TextureDictionary> {
     match vfs::resolve(game_dir, path, keys)? {
         Node::ArchiveFile(rpf, id) => gta5_ytd(&rpf, id, path),
-        Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i),
+        Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i, path),
         Node::Gta4File(a, id) => gta4_ytd(&a, id, path),
         Node::PlainFile(p) if openrage_app::textures::is_loose_resource(&p) => {
             openrage_app::textures::loose_dictionary(&p)
@@ -52,15 +52,24 @@ pub(crate) fn load_ytd(
     }
 }
 
-fn rdr2_ytd(rpf: &rage_rpf::rpf8::Rpf8, i: usize) -> Result<rage_formats::ytd::TextureDictionary> {
+fn rdr2_ytd(rpf: &rage_rpf::rpf8::Rpf8, i: usize, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
     let entry = &rpf.entries().context("no entries")?[i];
-    Ok(rage_formats::ytd::parse_rdr2(&rpf.read_resource(entry)?)?)
+    rdr2_dictionary(&rpf.read_resource(entry)?, path)
+}
+
+/// A dictionary of Red Dead Redemption 2, or the textures of a model of its own.
+fn rdr2_dictionary(res: &rage_resource::Resource, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
+    if openrage_app::textures::gta5_model_ext(path).is_some() {
+        return openrage_app::textures::rdr2_textures(res, path)
+            .with_context(|| format!("{path} has no textures of its own"));
+    }
+    Ok(rage_formats::ytd::parse_rdr2(res)?)
 }
 
 fn rsc8_ytd(p: &Path, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
     let res = rage_rpf::rpf8::parse_resource_file(&std::fs::read(p)?)
         .with_context(|| format!("{path} is not a file inside an archive or an RSC8 resource"))?;
-    Ok(rage_formats::ytd::parse_rdr2(&res)?)
+    rdr2_dictionary(&res, path)
 }
 
 /// A `.ytd`, or the textures of a GTA V model of its own.

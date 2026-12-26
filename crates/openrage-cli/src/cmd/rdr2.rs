@@ -53,6 +53,10 @@ struct Tally {
     /// Fragment children with meshes (wheels) and cloths.
     parts: usize,
     cloths: usize,
+    /// Models whose own textures were written and read back, those textures, and models a larger one fitted into.
+    models_with_textures: usize,
+    model_textures: usize,
+    models_grown: usize,
     lines: Vec<String>,
 }
 /// Parses a texture dictionary and decodes all its textures; returns how many.
@@ -465,6 +469,9 @@ fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: 
     }
 }
 fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
+    if rebuild && e.is_resource && scan_model_textures(rpf, e, at, t) {
+        return;
+    }
     if !(e.ext_id == 5 && e.is_resource) {
         return;
     }
@@ -479,6 +486,26 @@ fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, 
         }
         Err(err) => t.fail(at, err),
     }
+}
+
+/// Checks the writer of the textures inside a model; `false` when the entry is no model.
+fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) -> bool {
+    let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
+    let Some(ext) = openrage_app::textures::gta5_model_ext(&name) else { return false };
+    let check = rpf
+        .read_resource(e)
+        .map_err(anyhow::Error::from)
+        .and_then(|res| openrage_app::rdr2::textures::check_model_writer(&res, ext));
+    match check {
+        Ok(Some(c)) => {
+            t.models_with_textures += 1;
+            t.model_textures += c.textures;
+            t.models_grown += usize::from(c.grown);
+        }
+        Ok(None) => {}
+        Err(err) => t.fail(at, format!("{err:#}")),
+    }
+    true
 }
 
 /// A metadata file: converted to XML, or with `rebuild` converted to XML and back.
@@ -606,6 +633,9 @@ struct Totals {
     unreadable: usize,
     parts: usize,
     cloths: usize,
+    models_with_textures: usize,
+    model_textures: usize,
+    models_grown: usize,
 }
 
 impl Totals {
@@ -625,6 +655,9 @@ impl Totals {
         self.unreadable += t.unreadable;
         self.parts += t.parts;
         self.cloths += t.cloths;
+        self.models_with_textures += t.models_with_textures;
+        self.model_textures += t.model_textures;
+        self.models_grown += t.models_grown;
     }
 }
 
@@ -638,6 +671,13 @@ fn print_check_summary(t: &Totals, checks: Checks) {
         outln!(
             "{identical} dictionaries written in place, anew, and with textures added, removed and resized, \
              each read back as written ({unreadable} in GTA V's layout not checked)"
+        );
+        outln!(
+            "{} models with {} textures of their own: written over themselves, with other pixels, smaller and \
+             (in {}) larger, all else unchanged",
+            t.models_with_textures,
+            t.model_textures,
+            t.models_grown
         );
     }
     if checks.models {

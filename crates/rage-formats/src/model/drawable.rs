@@ -1635,6 +1635,24 @@ pub fn embedded_texture_dicts(res: &Resource, ext: &str) -> Result<(bool, Vec<u6
     Ok((enhanced, dicts))
 }
 
+/// The texture dictionaries a Red Dead Redemption 2 model carries (`ext`: `ydr`, `ydd`, or `yft` with its
+/// cloth), each once.
+pub fn embedded_texture_dicts_rdr2(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+    let drawables = match ext {
+        "yft" => rdr2_fragment::drawables_with_shaders(res)?,
+        _ => model_drawables(res, ext)?,
+    };
+    let mut dicts = Vec::new();
+    for d in drawables {
+        if let Some(txd) = texture_dict_of(res, d)?
+            && !dicts.contains(&txd)
+        {
+            dicts.push(txd);
+        }
+    }
+    Ok(dicts)
+}
+
 /// A `.ydr` file.
 pub fn parse_ydr(res: &Resource) -> Result<Drawable, ResourceError> {
     read_drawable(res, Resource::ROOT, is_enhanced(res.version)?)
