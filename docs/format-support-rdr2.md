@@ -54,7 +54,7 @@ skinned models whose bones move and skinned `.ydr` built from XML.
 
 ## Drawables as XML
 
-`openrage extract <path> --as xml` writes a `.ydr`, `.ydd` or `.yft` as the
+`openrage xml <file or path> --out name.ydr.xml` and `openrage extract <path> --as xml` write a `.ydr`, `.ydd` or `.yft` as the
 `RDR2Drawable`, `RDR2DrawableDictionary` or `RDR2Fragment` XML of Blender's
 Sollumz add-on:
 shaders with their parameters, textures and samplers, detail levels, vertex

@@ -2,11 +2,14 @@
 //! with the textures they carry.
 
 use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rage_formats::texture::Texture;
 use rage_formats::ydr_xml::{self, dictionary_drawables, read_dictionary, read_drawable, read_fragment, read_textures};
 use rage_resource::Resource;
+use rage_rpf::vfs;
 
 /// A model as XML and what belongs to it.
 pub struct ModelXml {
@@ -17,6 +20,26 @@ pub struct ModelXml {
     pub problems: Vec<String>,
     /// The parts of the model that are not in the XML.
     pub left_out: Vec<String>,
+}
+
+impl ModelXml {
+    /// Writes the XML to `file` and the textures as DDS files into `folder`, made only for a model that has
+    /// any. Returns the textures that could not be read or written.
+    pub fn save(&self, file: &Path, folder: &Path) -> Result<Vec<String>> {
+        fs::write(file, &self.xml).with_context(|| format!("writing {}", file.display()))?;
+        let mut problems = self.problems.clone();
+        if !self.textures.is_empty() {
+            fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+            problems.extend(self.textures.iter().filter_map(|t| write_dds(folder, t).err()));
+        }
+        Ok(problems)
+    }
+}
+
+fn write_dds(folder: &Path, t: &Texture) -> Result<(), String> {
+    let name = vfs::safe_relative_path(&t.name).ok_or_else(|| format!("{}: unsafe name", t.name))?;
+    let path = folder.join(name).with_extension("dds");
+    fs::write(path, rage_formats::dds::to_dds(t)).map_err(|e| format!("{}: {e}", t.name))
 }
 
 #[derive(Default)]
