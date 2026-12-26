@@ -194,7 +194,7 @@ fn texts(node: Node, part: &Part) -> R<Vec<String>> {
 }
 
 /// The path of an element for messages.
-fn path(node: Node) -> String {
+pub(super) fn path(node: Node) -> String {
     let mut steps: Vec<String> = node
         .ancestors()
         .filter(Node::is_element)

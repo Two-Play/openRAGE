@@ -52,6 +52,14 @@ impl Trailer {
         parts(self.system_flags, self.graphics_flags)
     }
 
+    /// The record for a system part of `len` bytes; the bits of the flag word
+    /// that are not its size stay. `None` for a size it cannot hold.
+    pub fn with_system_len(self, len: usize) -> Option<Trailer> {
+        const SIZE: u32 = 0x7FFF_FFF0;
+        let size = u32::try_from(len).ok().filter(|size| size & !SIZE == 0)?;
+        Some(Trailer { system_flags: self.system_flags & !SIZE | size, ..self })
+    }
+
     pub fn data_len(&self) -> u64 {
         let (system, graphics) = self.parts();
         system + graphics
@@ -136,6 +144,13 @@ mod tests {
         assert_eq!(Trailer::decode(&b, 0x30 + 64), Some(t));
         assert_eq!(Trailer::decode(&b, 0x31 + 64), None);
         assert_eq!(Trailer::decode(&[0; TRAILER_LEN], 64), None);
+    }
+
+    #[test]
+    fn another_size_keeps_the_other_bits() {
+        assert_eq!(trailer().with_system_len(0x1_0000).unwrap().system_flags, 0x8001_0003);
+        assert_eq!(trailer().with_system_len(0x18), None);
+        assert_eq!(trailer().with_system_len(0x8000_0000), None);
     }
 
     #[test]

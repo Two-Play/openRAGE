@@ -26,6 +26,7 @@ pub mod rbf;
 pub mod xml;
 
 mod access;
+mod grow;
 mod node;
 mod write;
 pub mod write_rdr2;
@@ -39,6 +40,7 @@ use std::collections::HashMap;
 use rage_resource::{Resource, ResourceError};
 
 use edit::{Code, Part};
+use grow::Form;
 use node::Tag;
 use xml::Writer;
 
@@ -339,9 +341,12 @@ impl File {
 }
 
 /// The resource with the values of an edited XML of it (from [`Meta::to_xml`]),
-/// and what was changed. Only values can be changed, see [`edit`].
+/// and what was changed. In files of GTA VI lists and strings can get another
+/// length ([`grow`]), in others only values can be changed (see [`edit`]).
 pub fn edit_xml(res: Resource, xml: &str) -> Result<(Resource, Vec<edit::Change>), MetaError> {
-    let (file, changes) = edit::edit(&File::new(res)?, xml).map_err(MetaError::Invalid)?;
+    let file = File::new(res)?;
+    let edited = if file.meta.gta6 { grow::edit(&file, xml) } else { edit::edit(&file, xml) };
+    let (file, changes) = edited.map_err(MetaError::Invalid)?;
     Ok((file.res, changes))
 }
 
@@ -933,6 +938,7 @@ impl Meta {
     /// `0x80` plus the length (elsewhere it is padding, 0).
     fn char_pointer(&self, w: &mut Writer, site: &Site, ename: &str) -> Result<(), String> {
         let Site { level, data, at, .. } = *site;
+        w.hold(level, site.address(), Form::Chars);
         let last = data.get(at + 15).copied().unwrap_or_default();
         if last & 0x80 != 0 && usize::from(last & 0x7F) < 16 {
             let bytes = &data[at..at + usize::from(last & 0x7F)];
@@ -948,6 +954,7 @@ impl Meta {
     }
 
     fn string_pointer(&self, w: &mut Writer, site: &Site, ename: &str) -> Result<(), String> {
+        w.hold(site.level, site.address(), Form::ZeroEnded);
         let ptr = u64_at(site.data, site.at)?;
         let text = if ptr == 0 { String::new() } else { self.string(ptr, MAX_STRING)? };
         w.text(site.level, ename, &text);
@@ -955,6 +962,7 @@ impl Meta {
     }
 
     fn data_block_pointer(&self, w: &mut Writer, site: &Site, ename: &str) -> Result<(), String> {
+        w.hold(site.level, site.address(), Form::Fixed(8));
         let (id, _) = self.unpack(u64_at(site.data, site.at)?);
         let bytes: Vec<String> = match self.block(id) {
             Some(b) => {
@@ -996,6 +1004,7 @@ impl Meta {
             w.close(level, ename);
             return Ok(());
         }
+        w.hold(level, site.address(), Form::Fixed(8));
         let ptr = u64_at(data, at)?;
         let (id, off) = self.unpack(ptr);
         match self.block(id) {
@@ -1114,6 +1123,7 @@ impl Meta {
         let Site { level, data, at, depth, .. } = *site;
         let table = matches!(entry.kind, ty::HASH_TABLE | ty::SLOT_MAP);
         let header = map_header(data, at, table)?;
+        w.hold(level, site.address(), Form::Fixed(if table { 16 } else { 24 }));
         if header.count == 0 {
             w.empty(level, ename);
             return Ok(());
@@ -1241,6 +1251,10 @@ impl Meta {
         let (ptr, count) = array_header(data, at, kind)?;
         let loc = ArrayRef { ptr, count, level, depth };
         let (item, inner) = split_infos(infos);
+        // (The headers of arrays in arrays are read from a copy: their place is not known here.)
+        if site.block_id != 0 {
+            w.hold(level, site.address(), Form::Array { wide: kind == ty::ARRAY32, items: self.item_form(&item) });
+        }
         match item.kind {
             ty::STRUCTURE => self.structure_array(w, &loc, &item, ename),
             ty::STRUCTURE_POINTER => self.structure_pointer_array(w, &loc, ename),

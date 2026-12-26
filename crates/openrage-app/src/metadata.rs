@@ -161,11 +161,12 @@ pub fn can_edit(rpf: &rage_rpf::Rpf9, i: usize) -> Result<bool> {
 }
 
 /// A GTA VI metadata file as Extract saves it (see [`crate::rpf9::file`]) with
-/// the values of an edited XML of it, and what was changed. Only values can be
-/// changed, see [`rage_formats::meta::edit`].
+/// the values of an edited XML of it, and what was changed. What can be changed
+/// says [`rage_formats::meta::edit_xml`].
 pub fn edit_gta6(data: &[u8], xml: &str) -> Result<(Vec<u8>, Vec<Change>)> {
     if let Some((content, trailer)) = rage_rpf::rpf9::loose::split(data) {
         let (res, changes) = rage_formats::meta::edit_xml(gta6_meta(content, &trailer)?, xml)?;
+        let trailer = trailer.with_system_len(res.system.len()).context("the file got too large")?;
         return Ok(([&res.system, &res.graphics, &trailer.encode()[..]].concat(), changes));
     }
     if rage_formats::psin::is_psin(data) {

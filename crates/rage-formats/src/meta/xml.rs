@@ -3,6 +3,7 @@
 //! OpenRAGE can be imported by CodeWalker and compared with its exports.
 
 use super::edit::{Code, Part, Spot};
+use super::grow::{Container, Form};
 
 pub const HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
 
@@ -47,6 +48,9 @@ pub struct Writer {
     pub folded: Vec<Vec<u8>>,
     /// Where the values shown are stored, if asked for (see [`Writer::mark`]).
     pub(super) spots: Option<Vec<Spot>>,
+    /// With them, where the lists and strings kept outside their structure
+    /// have their pointers and counts (see [`Writer::hold`]).
+    pub(super) containers: Vec<Container>,
     /// RBF: the numbers of this file take 8 bytes.
     pub(super) wide: bool,
 }
@@ -94,6 +98,13 @@ impl Writer {
         let element = self.next_element(level);
         if let Some(spots) = &mut self.spots {
             spots.push(Spot { element, part, code, places: places() });
+        }
+    }
+
+    /// Notes where the element written next has its pointer and count.
+    pub(super) fn hold(&mut self, level: usize, header: u64, form: Form) {
+        if self.spots.is_some() {
+            self.containers.push(Container { element: self.next_element(level), header, form });
         }
     }
 
