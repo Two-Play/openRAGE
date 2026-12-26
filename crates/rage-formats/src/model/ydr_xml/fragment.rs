@@ -4,6 +4,8 @@
 //! in the game's file only. So the drawable the XML describes goes into a
 //! fragment that exists, the template, which keeps the rest and its skeleton.
 
+use std::collections::HashMap;
+
 use rage_resource::{Resource, ResourceError};
 use roxmltree::Document;
 
@@ -57,19 +59,25 @@ fn check_template(template: &Resource, drawable: &Drawable) -> Result<(u64, usiz
     Ok((at, tags.len().max(1)))
 }
 
+/// Where each texture of the dictionary at `dictionary` is, by its name in
+/// lower case.
+fn texture_addresses(template: &Resource, dictionary: u64) -> Result<HashMap<String, u64>, ResourceError> {
+    let list = template.u64(dictionary + 0x30)?;
+    let count = u64::from(template.u16(dictionary + 0x38)?);
+    (0..count)
+        .map(|i| {
+            let texture = template.u64(list + i * 8)?;
+            let name = template.string(template.u64(texture + 0x28)?)?;
+            Ok((name.to_lowercase(), texture))
+        })
+        .collect()
+}
+
 /// The textures embedded in the template's drawable at `at`, which stay.
 fn embedded_dictionary(template: &Resource, at: u64) -> Result<Dictionary, ResourceError> {
     let group = template.u64(at + 0x10)?;
     let dictionary = if group == 0 { 0 } else { template.u64(group + 0x08)? };
-    let mut textures = std::collections::HashMap::new();
-    if dictionary != 0 {
-        let list = template.u64(dictionary + 0x30)?;
-        for i in 0..u64::from(template.u16(dictionary + 0x38)?) {
-            let texture = template.u64(list + i * 8)?;
-            let name = template.string(template.u64(texture + 0x28)?)?;
-            textures.insert(name.to_lowercase(), texture);
-        }
-    }
+    let textures = if dictionary == 0 { HashMap::new() } else { texture_addresses(template, dictionary)? };
     Ok(Dictionary { at: dictionary, textures })
 }
 
