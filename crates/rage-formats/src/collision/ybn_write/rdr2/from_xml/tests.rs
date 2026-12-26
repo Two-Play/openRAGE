@@ -91,4 +91,5 @@ fn what_cannot_be_written_from_xml_is_refused() {
     };
     assert!(refused("type=\"Capsule\"", "type=\"Disc\"").contains("Disc"));
     assert!(refused("10 0 0 1", "10 0 0").contains("Transform"));
+    assert!(refused("<HalfHeight value=\"1\" />", "<HalfHeight value=\"-1\" />").contains("negative"));
 }

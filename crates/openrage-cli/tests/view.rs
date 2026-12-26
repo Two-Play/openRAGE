@@ -184,3 +184,13 @@ fn particles_of_a_plain_file_is_refused() {
     let out = s.run(&["particles", "common.rpf/data/hello.txt"]).failure();
     assert_eq!(out.stderr, "error: path not found: data/hello.txt is not a resource\n");
 }
+
+#[test]
+fn xml_refuses_the_collision_of_another_game() {
+    let s = Sandbox::with_game();
+    let mut w = rage_rpf::ArchiveWriter::new();
+    w.add_file("a.ybn", b"collision".to_vec()).unwrap();
+    write(&s.game.join("maps.rpf"), &w.build().unwrap());
+    let out = s.run(&["xml", "maps.rpf/a.ybn"]).failure();
+    assert_eq!(out.stderr, "error: maps.rpf/a.ybn: only Red Dead Redemption 2 collisions can be written as XML\n");
+}

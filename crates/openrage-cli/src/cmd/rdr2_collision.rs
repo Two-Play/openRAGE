@@ -290,6 +290,9 @@ pub(crate) fn cmd_collision_xml(
     } else {
         rage_mods::resolve(game_dir, path, keys)?.0
     };
+    if !matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
+        bail!("{path}: only Red Dead Redemption 2 collisions can be written as XML");
+    }
     let res = read_template(node, path)?.1;
     let bounds = ybn_write::bounds_xml_rdr2(&res, rage_resource::Resource::ROOT, "RDR2Bounds")?;
     let xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{bounds}");
