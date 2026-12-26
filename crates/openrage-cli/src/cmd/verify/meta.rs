@@ -113,6 +113,9 @@ check_stats! {
         unreadable: usize,
         meta_same: usize,
         meta_content: usize,
+        rbf: usize,
+        rbf_changed: usize,
+        rbf_refused: usize,
     }
 }
 
@@ -147,6 +150,34 @@ fn check_meta_resource(data: &[u8], p: &str, c: &mut PsoCounts) {
     }
 }
 
+/// Converts an RBF file to XML and back, which must give the same bytes, and once more with a changed value;
+/// true if it holds one that could be changed.
+fn rbf_round_trip(data: &[u8]) -> Result<bool> {
+    use rage_formats::rbf;
+    let (xml, ..) = rbf::to_xml(data)?;
+    if rbf::from_xml(data, &xml)? != data {
+        bail!("the unchanged XML gives other bytes");
+    }
+    let Some(at) = xml.find(" value=\"0x").map(|i| i + 10) else { return Ok(false) };
+    let digit = if &xml[at + 1..at + 2] == "7" { "8" } else { "7" };
+    let changed = format!("{}{digit}{}", &xml[..at + 1], &xml[at + 2..]);
+    if rbf::to_xml(&rbf::from_xml(data, &changed)?)?.0 != changed {
+        bail!("a changed number does not read back");
+    }
+    Ok(true)
+}
+
+fn check_rbf(data: &[u8], p: &str, c: &mut PsoCounts) {
+    match rbf_round_trip(data) {
+        Ok(changed) => {
+            c.rbf += 1;
+            c.rbf_changed += usize::from(changed);
+        }
+        Err(e) if matches!(e.downcast_ref(), Some(rage_formats::rbf::RbfError::NotWritable(_))) => c.rbf_refused += 1,
+        Err(e) => c.errors.push(format!("{p}: {e:#}")),
+    }
+}
+
 fn check_pso(a: &Rpf7, id: EntryId, p: &str, c: &mut PsoCounts) {
     let data = match a.read(id) {
         Ok(d) => d,
@@ -154,6 +185,9 @@ fn check_pso(a: &Rpf7, id: EntryId, p: &str, c: &mut PsoCounts) {
     };
     if data.starts_with(b"RSC7") {
         return check_meta_resource(&data, p, c);
+    }
+    if rage_formats::rbf::is_rbf(&data) {
+        return check_rbf(&data, p, c);
     }
     if !rage_formats::pso::is_pso(&data) {
         return;
@@ -180,6 +214,12 @@ pub(crate) fn cmd_verify_meta_rebuild(game_dir: &Path, within: &str, keys: Optio
         t.meta_same + t.meta_content,
         t.meta_same,
         t.meta_content
+    );
+    outln!(
+        "{} RBF files identical, {} of them also with a changed number; {} that XML cannot show in full are refused",
+        t.rbf,
+        t.rbf_changed,
+        t.rbf_refused
     );
     outln!(
         "{} PSO files: {} identical, {} with other bytes but the same XML, {} not fully readable \

@@ -165,8 +165,8 @@ pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
     if original.starts_with(b"RSC7") {
         return Ok(rage_formats::meta::from_xml(&Resource::from_rsc7(original)?, xml)?);
     }
-    if rage_formats::psin::is_psin(original) || rage_formats::rbf::is_rbf(original) {
-        bail!("files of this encoding can be read but not written yet");
+    if rage_formats::rbf::is_rbf(original) {
+        return Ok(rage_formats::rbf::from_xml(original, xml)?);
     }
     if rage_formats::pso::is_pso(original) {
         return pso_with_xml(original, xml);
@@ -238,7 +238,7 @@ mod tests {
     fn xml_goes_back_only_into_files_that_can_take_it() {
         assert_eq!(with_xml(b"<a/>", "<a><b/></a>").unwrap(), b"<a><b/></a>");
         assert!(with_xml(b"<a/>", "<a>").is_err(), "broken XML is refused");
-        assert!(with_xml(b"RBF0....", "<a/>").unwrap_err().to_string().contains("not written yet"));
+        assert!(with_xml(b"RBF0....", "<a/>").is_err(), "a damaged file is no template");
         assert!(with_xml(&ytd_file(), "<a/>").unwrap_err().to_string().contains("only GTA V's meta files"));
         assert!(with_xml(b"\x01\x02", "<a/>").is_err());
     }

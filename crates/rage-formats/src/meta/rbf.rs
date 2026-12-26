@@ -14,11 +14,20 @@
 
 use crate::xml::{self, Writer};
 
+mod write;
+
+pub use write::from_xml;
+
 pub const MAGIC: &[u8; 4] = b"RBF0";
+/// GTA VI: with these four bytes after the magic, numbers take 8 bytes.
+const WIDE: [u8; 4] = [0xFB, 0xFF, 0x01, 0x00];
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum RbfError {
+    /// A file that can be read but holds something its XML cannot give back.
+    #[error("this RBF file cannot be written: {0}")]
+    NotWritable(&'static str),
     #[error("invalid RBF file: {0}")]
     Invalid(String),
 }
@@ -43,6 +52,8 @@ pub struct Element {
     pub name: String,
     pub attributes: Vec<Value>,
     pub children: Vec<Value>,
+    /// Two numbers of its record whose meaning is not known.
+    words: [u16; 2],
     pending: usize,
 }
 
@@ -192,12 +203,12 @@ impl Parser<'_> {
     }
 
     fn open_element(&mut self, name: String) -> Result<(), RbfError> {
-        let _ = (self.r.u16()?, self.r.u16()?);
+        let words = [self.r.u16()?, self.r.u16()?];
         let pending = self.r.u16()? as usize;
         if self.stack.len() >= MAX_DEPTH {
             return Err(RbfError::Invalid(format!("elements nest more than {MAX_DEPTH} deep")));
         }
-        self.stack.push(Element { name, pending, ..Default::default() });
+        self.stack.push(Element { name, words, pending, ..Default::default() });
         Ok(())
     }
 
@@ -241,8 +252,7 @@ pub fn parse(data: &[u8]) -> Result<Element, RbfError> {
     if !is_rbf(data) {
         return Err(RbfError::Invalid("missing RBF0 header".into()));
     }
-    // GTA VI: with these four bytes, numbers take 8 bytes.
-    let wide = data.get(4..8) == Some(&[0xFB, 0xFF, 0x01, 0x00]);
+    let wide = data.get(4..8) == Some(&WIDE);
     let r = Reader { d: data, pos: if wide { 8 } else { 4 } };
     let mut p = Parser { r, wide, names: Vec::new(), stack: Vec::new() };
     while p.r.pos < data.len() {
