@@ -8,12 +8,12 @@ use super::{Drawable, Geometry, Model, Param, Shader, VertexElement};
 type Result<T> = std::result::Result<T, String>;
 
 /// The numbers one vertex has for an element of its layout: the digit of
-/// the format says how many floats (1–4) or that four values are packed
-/// (5 and up).
+/// the format says how many floats (1–4), 2 or 4 half floats (7 and 8), or
+/// that four values are packed (5, 6 and 9).
 pub fn vertex_layout_values(e: VertexElement) -> usize {
     match e.format {
         1 => 1,
-        2 => 2,
+        2 | 7 => 2,
         3 => 3,
         _ => 4,
     }
@@ -58,6 +58,7 @@ fn parse_param(item: Node) -> Result<Param> {
         "Sampler" => {
             Ok(Param::Sampler { name, index: attr_number(item, "index")?, sampler: attr_number(item, "sampler")? })
         }
+        "Unknown" => Ok(Param::Unknown { name, index: attr_number(item, "index")? }),
         "CBuffer" => parse_constant(item, name),
         other => Err(format!("shader parameter {name} has the unknown type {other}")),
     }
@@ -74,8 +75,18 @@ fn parse_constant(item: Node, name: String) -> Result<Param> {
         buffer: attr_number(item, "buffer")?,
         offset: attr_number(item, "offset")?,
         length: attr_number(item, "length")?,
-        values: ["x", "y", "z", "w"].map(|a| float_attr(item, a)),
+        values: constant_values(item),
     })
+}
+
+/// The numbers of a constant: the attributes `x` to `w`, or the `Item`s of an
+/// `Array` for one of more than 16 bytes.
+fn constant_values(item: Node) -> Vec<f32> {
+    let four = |node: Node| ["x", "y", "z", "w"].map(|a| float_attr(node, a));
+    match child(item, "Array") {
+        Some(array) => children(array, "Item").flat_map(four).collect(),
+        None => four(item).to_vec(),
+    }
 }
 
 fn parse_shader(item: Node) -> Result<Shader> {
@@ -85,7 +96,14 @@ fn parse_shader(item: Node) -> Result<Shader> {
     let sizes = child(parameters, "BufferSizes").and_then(|n| n.text()).unwrap_or("");
     let buffer_sizes = sizes.split_whitespace().map(|s| number(s, "BufferSizes")).collect::<Result<Vec<u32>>>()?;
     let items = child(parameters, "Items").map(|i| children(i, "Item").map(parse_param).collect());
-    Ok(Shader { name, draw_bucket, buffer_sizes, params: items.transpose()?.unwrap_or_default() })
+    let flag = child(item, "DrawBucketFlag").and_then(|n| n.attribute("value"));
+    Ok(Shader {
+        name,
+        draw_bucket,
+        draw_bucket_flag: flag.is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1"),
+        buffer_sizes,
+        params: items.transpose()?.unwrap_or_default(),
+    })
 }
 
 fn parse_layout(geometry: Node) -> Result<Vec<VertexElement>> {
@@ -130,16 +148,21 @@ fn parse_geometry(item: Node) -> Result<Geometry> {
     Ok(geometry)
 }
 
+/// The `BonesCount` of a skinned model that has no `BoneMapping`.
+fn value_of_count(model: Node) -> Result<u8> {
+    let count = child(model, "BonesCount").map(|n| attr_number(n, "value")).transpose()?.unwrap_or(0);
+    if count == 0 { Err("a skinned model has neither a BoneMapping nor a BonesCount".into()) } else { Ok(count) }
+}
+
 fn parse_model(item: Node) -> Result<Model> {
     let geometries = child(item, "Geometries").map(|g| children(g, "Item").map(parse_geometry).collect());
     let skinned =
         child(item, "HasSkin").and_then(|n| n.attribute("value")).is_some_and(|v| v.eq_ignore_ascii_case("true"));
     let bones: Vec<u16> = if skinned { parse_numbers(child(item, "BoneMapping"), "BoneMapping")? } else { Vec::new() };
-    if skinned && bones.is_empty() {
-        return Err("a skinned model has no BoneMapping".into());
-    }
+    let unlisted = if skinned && bones.is_empty() { value_of_count(item)? } else { 0 };
     let bone = child(item, "BoneIndex").map(|n| attr_number(n, "value")).transpose()?.unwrap_or(0);
-    Ok(Model { bounds: parse_bounds(item), geometries: geometries.transpose()?.unwrap_or_default(), bones, bone })
+    let geometries = geometries.transpose()?.unwrap_or_default();
+    Ok(Model { bounds: parse_bounds(item), geometries, bones, unlisted_bones: unlisted, bone })
 }
 
 const LEVELS: [(&str, &str, &str); 4] = [
@@ -182,8 +205,9 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     for (k, (lod, distance, flags)) in LEVELS.into_iter().enumerate() {
         drawable.distances[k] = value_of(root, distance).transpose()?;
         drawable.flags[k] = value_of(root, flags).transpose()?.map(|f| f as u32);
-        // The lowest level is also written `LodVlow`, like its distance and flags.
-        let level = child(root, lod).or_else(|| (k == 3).then(|| child(root, "LodVlow")).flatten());
+        // The lowest level is also written `LodVlow`, like its distance and flags, and `LodVeryLow` by Sollumz.
+        let other = || child(root, "LodVlow").or_else(|| child(root, "LodVeryLow"));
+        let level = child(root, lod).or_else(|| if k == 3 { other() } else { None });
         let models = level.and_then(|l| child(l, "Models"));
         drawable.lods[k] =
             models.map(|m| children(m, "Item").map(parse_model).collect()).transpose()?.unwrap_or_default();

@@ -57,6 +57,8 @@ pub enum Conversion {
     Textures(TextureFormat),
     Xml,
     Glb,
+    /// An RDR2 drawable or dictionary as XML, its textures as DDS files in a folder.
+    ModelXml,
     Wav,
     OpenFormats,
 }
@@ -98,6 +100,12 @@ pub fn has_openformats(name: &str) -> bool {
     crate::openformats::Kind::of_game_file(name).is_some() || crate::audio::is_audio(name)
 }
 
+/// Whether an RDR2 model of this name can be written as XML.
+fn has_model_xml(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [".ydr", ".ydd", ".yft"].iter().any(|e| lower.ends_with(e))
+}
+
 impl Conversions {
     /// The names `parse` understands, for help texts.
     pub const NAMES: &'static str = "raw, png, dds, xml, glb, wav, openformats, all";
@@ -136,7 +144,8 @@ impl Conversions {
         match Kind::of(name)? {
             Kind::Textures => self.textures.map(Conversion::Textures),
             Kind::Metadata => self.meta_xml.then_some(Conversion::Xml),
-            Kind::Model => self.models_glb.then_some(Conversion::Glb),
+            Kind::Model if self.models_glb => Some(Conversion::Glb),
+            Kind::Model => (self.meta_xml && has_model_xml(name)).then_some(Conversion::ModelXml),
             Kind::Audio => self.audio_wav.then_some(Conversion::Wav),
         }
     }
@@ -215,6 +224,8 @@ pub struct BatchSummary {
     /// `name → new name` of everything renamed because the name was taken.
     pub renamed: Vec<String>,
     pub failures: Vec<String>,
+    /// `file: what its converted form does not have`; not failures.
+    pub notes: Vec<String>,
     pub cancelled: bool,
 }
 
@@ -337,10 +348,15 @@ impl Run<'_> {
             }
             let rel = files::relative(stage, &path);
             let name = rel.rsplit('/').next().unwrap_or(&rel);
-            let outcome = self.conversions.for_file(name).map(|c| {
+            // The XML of models is Red Dead Redemption 2's; other games' models stay as they are.
+            let conversion =
+                self.conversions.for_file(name).filter(|c| *c != Conversion::ModelXml || self.game == Game::Rdr2);
+            let mut left_out = Vec::new();
+            let outcome = conversion.map(|c| {
                 let vpath = if parent.is_empty() { rel.clone() } else { format!("{parent}/{rel}") };
-                convert::convert(&ctx, c, &path, &vpath)
+                convert::convert(&ctx, c, &path, &vpath, &mut left_out)
             });
+            self.summary.notes.extend(left_out.into_iter().map(|n| format!("{rel}: {n}")));
             match outcome {
                 Some(Ok(problems)) => {
                     self.summary.converted += 1;

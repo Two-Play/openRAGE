@@ -1,12 +1,14 @@
 //! The vertex streams of a geometry written from XML.
 
 use super::{Geometry, VertexElement};
+use crate::ydr_write::f16_bits;
 
 /// Slots of a vertex declaration, see `ydr_write::rdr2`.
 const SLOTS: usize = 52;
 const SLOT_POSITION: usize = 0;
 const SLOT_NORMAL: usize = 4;
 const SLOT_TANGENT: usize = 8;
+const SLOT_BINORMAL: usize = 12;
 const SLOT_WEIGHTS: usize = 16;
 const SLOT_INDICES: usize = 20;
 const SLOT_COLOUR: usize = 24;
@@ -28,11 +30,13 @@ fn slot_of(element: VertexElement, n: usize, colour_semantic: u8) -> Result<usiz
         'P' => (SLOT_POSITION, 1),
         'N' => (SLOT_NORMAL, 1),
         'X' => (SLOT_TANGENT, 2),
+        'B' => (SLOT_BINORMAL, 2),
         'W' => (SLOT_WEIGHTS, 2),
         'I' => (SLOT_INDICES, 2),
-        'C' => (SLOT_COLOUR + usize::from(colour_semantic), 2),
+        // With ColourSemantic 0 the game also has a third colour stream.
+        'C' => (SLOT_COLOUR + usize::from(colour_semantic), 3 - usize::from(colour_semantic)),
         'T' => (SLOT_TEXTURE, 8),
-        other => return Err(format!("the vertex element {other:?} is not supported (P, N, X, W, I, C and T are)")),
+        other => return Err(format!("the vertex element {other:?} is not supported (P, N, X, B, W, I, C and T are)")),
     };
     if n >= count {
         return Err(format!("a vertex has more than {count} elements {:?}", element.letter));
@@ -48,8 +52,22 @@ fn stream_format(format: u8) -> Result<(u8, u8), String> {
         4 => Ok((16, 2)),
         5 => Ok((4, 28)),
         6 => Ok((4, 30)),
+        7 => Ok((4, 34)),
+        8 => Ok((8, 10)),
         9 => Ok((4, 24)),
-        other => Err(format!("the vertex format {other} is not supported (2, 3, 4, 5, 6 and 9 are)")),
+        other => Err(format!("the vertex format {other} is not supported (2 to 9 are)")),
+    }
+}
+
+/// The number a 16-bit float stands for.
+pub fn half_value(bits: u16) -> f32 {
+    let sign = if bits & 0x8000 == 0 { 1.0 } else { -1.0 };
+    let (exp, mantissa) = (i32::from((bits >> 10) & 0x1F), f32::from(bits & 0x3FF));
+    sign * match exp {
+        0 => mantissa * 2f32.powi(-24),
+        31 if mantissa == 0.0 => f32::INFINITY,
+        31 => f32::NAN,
+        _ => (1.0 + mantissa / 1024.0) * 2f32.powi(exp - 15),
     }
 }
 
@@ -63,6 +81,7 @@ fn pack_1010102(v: &[f32], w: f32) -> [u8; 4] {
 fn pack(format: u8, values: &[f32], out: &mut Vec<u8>) {
     match format {
         5 | 6 => out.extend(values.iter().map(|v| v.round().clamp(0.0, 255.0) as u8)),
+        7 | 8 => out.extend(values.iter().flat_map(|&v| f16_bits(v).to_le_bytes())),
         9 => out.extend(pack_1010102(values, values.get(3).copied().unwrap_or(0.0))),
         _ => out.extend(values.iter().flat_map(|v| v.to_le_bytes())),
     }

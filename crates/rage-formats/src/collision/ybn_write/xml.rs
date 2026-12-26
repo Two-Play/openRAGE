@@ -80,7 +80,7 @@ fn child_value(n: Node, name: &'static str) -> Result<u32, String> {
     v.trim().parse::<u32>().map_err(|_| format!("{name} {v} is not a number"))
 }
 
-pub(super) fn layer(item: Node) -> Result<Layer, String> {
+pub(crate) fn layer(item: Node) -> Result<Layer, String> {
     let kind = item.attribute("type").unwrap_or("GeometryBVH");
     if kind != "GeometryBVH" {
         return Err(format!("it is a {kind}; only meshes (GeometryBVH) can be written"));

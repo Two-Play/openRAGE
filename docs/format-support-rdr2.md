@@ -25,10 +25,10 @@ files. That is not repeated in the table.
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (CLI `replace-model … model.ydr.xml --out`) |
-| Models `.ydd` | yes: GUI, CLI; export glTF | no | new meshes from OBJ for one drawable (CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (CLI `replace-model … model.ydd.xml --out`) |
-| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (CLI `replace-model … model.yft.xml --out`) |
-| Textures inside models | shown on the model | no | no | no |
+| Models `.ydr` | yes: GUI, CLI; export glTF and XML | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (CLI `replace-model … model.ydr.xml --out`) |
+| Models `.ydd` | yes: GUI, CLI; export glTF and XML | no | new meshes from OBJ for one drawable (CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (CLI `replace-model … model.ydd.xml --out`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, and XML of a `.yft`'s main drawable | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (CLI `replace-model … model.yft.xml --out`) |
+| Textures inside models | shown on the model; exported as DDS with the XML | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
@@ -51,6 +51,32 @@ All on a RedM test server, with the files streamed from a resource:
 
 Not tried: `lml/replace` and single player, text tables, metadata edited in place,
 skinned models whose bones move and skinned `.ydr` built from XML.
+
+## Drawables as XML
+
+`openrage extract <path> --as xml` writes a `.ydr`, `.ydd` or `.yft` as the
+`RDR2Drawable`, `RDR2DrawableDictionary` or `RDR2Fragment` XML of Blender's
+Sollumz add-on:
+shaders with their parameters, textures and samplers, detail levels, vertex
+layouts, skeleton and skin weights. Textures the model carries go as DDS files
+into a folder of the same name, where the add-on looks for them. Shader and
+parameter names the files only hold as hashes come from the add-on's shader
+list; others are written as `unk_0x<hash>`. Embedded collision is written as
+`Bounds`. Of a fragment only the main drawable is written: its physics, the parts
+with meshes of their own and the cloth are left out, and the command says so.
+Clip dictionaries (`.ycd`) have no export.
+
+Values are written as the game has them. In `Formats`, `7` and `8` are two and
+four half floats. Some models have a binormal (`B` in `Semantics`), which the
+add-on cannot import. Some clothes have blend indices past their
+`BoneMapping`, and some cloth has weights without `HasSkin`: both are read back
+as they are, and `replace-model` only warns about them.
+
+Check it on your own game (in memory only, nothing is written):
+
+```bash
+openrage rpf8 "<game folder>" --models --rebuild
+```
 
 ## Texture dictionaries
 

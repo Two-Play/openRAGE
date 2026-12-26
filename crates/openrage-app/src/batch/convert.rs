@@ -12,6 +12,7 @@ use rage_rpf::vfs::{self, Node};
 use super::files::free_path;
 use super::{Conversion, Game, Source, TextureFormat};
 use crate::metadata::{self, Xml};
+use crate::rdr2::model_xml::ModelKind;
 
 pub(super) struct Context<'a> {
     pub(super) source: &'a Source,
@@ -20,12 +21,20 @@ pub(super) struct Context<'a> {
 
 /// Replaces the extracted file `path` (the game's `vpath`) by its converted
 /// form. Returns what could not be converted inside it (single textures).
-/// On an error the file is left as it is.
-pub(super) fn convert(ctx: &Context, conversion: Conversion, path: &Path, vpath: &str) -> Result<Vec<String>> {
+/// On an error the file is left as it is. `left_out` gets what the new form
+/// of the file does not have.
+pub(super) fn convert(
+    ctx: &Context,
+    conversion: Conversion,
+    path: &Path,
+    vpath: &str,
+    left_out: &mut Vec<String>,
+) -> Result<Vec<String>> {
     match conversion {
         Conversion::Xml => convert_xml(ctx, path, vpath).map(|()| Vec::new()),
         Conversion::Textures(format) => convert_textures(ctx, format, path, vpath),
         Conversion::Glb => convert_model(ctx, path, vpath).map(|()| Vec::new()),
+        Conversion::ModelXml => convert_model_xml(path, left_out),
         Conversion::Wav => convert_audio(ctx, path),
         Conversion::OpenFormats => convert_openformats(ctx, path).map(|()| Vec::new()),
     }
@@ -106,6 +115,33 @@ fn convert_model(ctx: &Context, path: &Path, vpath: &str) -> Result<()> {
     let target = free_path(path.with_extension("glb"));
     fs::write(&target, glb).with_context(|| format!("writing {}", target.display()))?;
     Ok(fs::remove_file(path)?)
+}
+
+/// `name.ydr` becomes `name.ydr.xml` and, for one with textures of its own, a folder `name` with them as DDS
+/// files, where the XML's importers look for them. Returns the textures that could not be read.
+fn convert_model_xml(path: &Path, left_out: &mut Vec<String>) -> Result<Vec<String>> {
+    let res =
+        rage_rpf::rpf8::parse_resource_file(&fs::read(path)?).context("not a resource of Red Dead Redemption 2")?;
+    let kind = if has_extension(path, "ydd") {
+        ModelKind::Dictionary
+    } else if has_extension(path, "yft") {
+        ModelKind::Fragment
+    } else {
+        ModelKind::Drawable
+    };
+    let export = crate::rdr2::model_xml::export(&res, kind)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let target = free_path(path.with_file_name(format!("{name}.xml")));
+    fs::write(&target, export.xml).with_context(|| format!("writing {}", target.display()))?;
+    let mut problems = export.problems;
+    if !export.textures.is_empty() {
+        let folder = path.with_extension("");
+        fs::create_dir_all(&folder)?;
+        problems.extend(export.textures.iter().filter_map(|t| write_texture(&folder, t, TextureFormat::Dds).err()));
+    }
+    fs::remove_file(path)?;
+    left_out.extend(export.left_out);
+    Ok(problems)
 }
 
 /// `name.ymap` becomes `name.ymap.xml`, as the XML export names it.

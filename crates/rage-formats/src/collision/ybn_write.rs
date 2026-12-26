@@ -51,6 +51,7 @@ pub use rdr2::{
     bvh_bounds_rdr2, can_donate_rdr2, layer_flags_rdr2, read_layers_rdr2, replace_collision_layers_rdr2,
     replace_collision_rdr2,
 };
+pub(crate) use xml::layer as layer_from_xml;
 pub use xml::layers_from_xml;
 pub use xml_export::bounds_xml_rdr2;
 

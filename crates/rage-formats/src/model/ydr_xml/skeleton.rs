@@ -1,7 +1,7 @@
 //! The `<Skeleton>` of a drawable: its bones as the XML lists them, and the
 //! tables the game keeps with them (parents, matrices and a lookup by tag).
 
-use rage_resource::ResourceError;
+use rage_resource::{Resource, ResourceError};
 use roxmltree::Node;
 
 use super::build::{Out, bad, name_hash, put_f32, put_u16, put_u32, put_u64};
@@ -39,7 +39,7 @@ const FLAGS: [&str; 18] = [
 /// The fourth column of a bone's bind matrix when the XML has no `TransformUnk`.
 const DEFAULT_COLUMN: [f32; 4] = [0.0, 4.0, -3.0, 0.0];
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Bone {
     pub name: String,
     pub tag: u16,
@@ -267,6 +267,83 @@ fn write_tags(out: &mut Out, bones: &[Bone]) -> (u64, usize) {
     }
     let table: Vec<u8> = buckets.iter().flat_map(|a| a.to_le_bytes()).collect();
     (out.add(&table), n)
+}
+
+fn read_floats<const N: usize>(res: &Resource, at: u64) -> std::result::Result<[f32; N], ResourceError> {
+    let mut out = [0.0; N];
+    for (k, v) in out.iter_mut().enumerate() {
+        *v = f32::from_bits(res.u32(at + k as u64 * 4)?);
+    }
+    Ok(out)
+}
+
+/// The values the inverse bind matrix at `matrix` has beside its rotation.
+fn read_column(res: &Resource, matrix: u64) -> std::result::Result<[f32; 4], ResourceError> {
+    let mut column = [0.0; 4];
+    for (r, v) in column.iter_mut().enumerate() {
+        *v = f32::from_bits(res.u32(matrix + r as u64 * 16 + 12)?);
+    }
+    Ok(column)
+}
+
+/// The parent, next and last sibling of the bone at `at`, and its own index.
+fn read_links(res: &Resource, at: u64) -> std::result::Result<[i16; 4], ResourceError> {
+    let mut links = [0; 4];
+    for (v, offset) in links.iter_mut().zip([0x48, 0x46, 0x44, 0x4E]) {
+        *v = res.u16(at + offset)? as i16;
+    }
+    Ok(links)
+}
+
+fn read_name(res: &Resource, at: u64) -> std::result::Result<String, ResourceError> {
+    let name = res.u64(at + 0x30)?;
+    if name == 0 { Ok(String::new()) } else { res.string(name) }
+}
+
+fn read_bone(res: &Resource, at: u64, matrix: u64) -> std::result::Result<Bone, ResourceError> {
+    let [index, parent, next_sibling, last_sibling] = read_links(res, at)?;
+    let mut bone = Bone { name: read_name(res, at)?, index, parent, next_sibling, last_sibling, ..Default::default() };
+    bone.tag = res.u16(at + 0x4A)?;
+    bone.flags = res.u32(at + 0x40)?;
+    bone.rotation = read_floats(res, at)?;
+    bone.position = read_floats(res, at + 0x10)?;
+    bone.scale = read_floats(res, at + 0x20)?;
+    bone.column = read_column(res, matrix)?;
+    Ok(bone)
+}
+
+fn read_all_bones(res: &Resource, at: u64, count: u32) -> std::result::Result<Vec<Bone>, ResourceError> {
+    if count > 2048 {
+        return Err(bad(format!("a skeleton of {count} bones")));
+    }
+    let (list, bind) = (res.u64(at + 0x28)?, res.u64(at + 0x38)?);
+    (0..u64::from(count)).map(|i| read_bone(res, list + i * BONE as u64, bind + i * MATRIX as u64)).collect()
+}
+
+/// What a skeleton has beside its bones.
+fn read_skeleton_fields(res: &Resource, at: u64, bones: Vec<Bone>) -> std::result::Result<Skeleton, ResourceError> {
+    Ok(Skeleton {
+        unknown_24: res.u32(at + 0x24)?,
+        hashes: [res.u32(at + 0x50)?, res.u32(at + 0x54)?, res.u32(at + 0x58)?],
+        unknown_60: res.u16(at + 0x60)?,
+        parent_bone_tag: res.u16(at + 0x62)?,
+        bones,
+    })
+}
+
+/// The skeleton at `at`, `None` for none or one without bones.
+pub(super) fn read_skeleton(res: &Resource, at: u64) -> std::result::Result<Option<Skeleton>, ResourceError> {
+    let count = if at == 0 { 0 } else { res.u32(at + 0x20)? };
+    if count == 0 {
+        return Ok(None);
+    }
+    read_skeleton_fields(res, at, read_all_bones(res, at, count)?).map(Some)
+}
+
+/// The names of the flags that are set, `None` for none.
+pub(super) fn flag_names(flags: u32) -> String {
+    let set: Vec<&str> = FLAGS.iter().enumerate().filter(|(k, _)| flags & 1 << k != 0).map(|(_, f)| *f).collect();
+    if set.is_empty() { "None".into() } else { set.join(", ") }
 }
 
 /// Writes the skeleton and returns its address.
