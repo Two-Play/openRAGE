@@ -25,7 +25,10 @@ use crate::names;
 use crate::xml::{self, Writer};
 
 mod node;
+mod schema;
 pub(super) mod write;
+
+pub use schema::with_schema_of;
 
 pub const MAGIC: &[u8; 4] = b"PSIN";
 const ARRAYINFO: u32 = 0x100;

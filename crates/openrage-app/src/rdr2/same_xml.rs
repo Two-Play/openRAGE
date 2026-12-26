@@ -14,6 +14,12 @@ pub(super) fn says_all(wanted: &str, read: &str) -> Result<(), String> {
     element(wanted.root_element(), read.root_element(), "")
 }
 
+/// The path of the first thing `read` has and `xml` leaves out, if that is how they differ.
+pub(super) fn first_left_out(xml: &str, read: &str) -> Option<String> {
+    let error = says_all(read, xml).err()?;
+    error.strip_suffix(": not found when read back").map(str::to_owned)
+}
+
 fn parse(xml: &str) -> Result<Document<'_>, String> {
     let options = roxmltree::ParsingOptions { nodes_limit: u32::MAX, ..Default::default() };
     Document::parse_with_options(xml, options).map_err(|e| e.to_string())
@@ -108,6 +114,13 @@ mod tests {
         assert_eq!(says_all(wanted, read), Ok(()));
         let name = format!("<A><c>hash_{:08X}</c></A>", joaat("room"));
         assert_eq!(says_all(&name, "<A><c>Room</c></A>"), Ok(()));
+    }
+
+    #[test]
+    fn a_field_the_xml_leaves_out_is_named() {
+        let read = "<A><b value=\"1\"/><c /></A>";
+        assert_eq!(first_left_out("<A><b value=\"1\"/></A>", read), Some("/A/c".to_owned()));
+        assert_eq!(first_left_out(read, read), None);
     }
 
     #[test]
