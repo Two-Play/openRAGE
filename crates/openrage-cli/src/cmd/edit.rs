@@ -33,6 +33,18 @@ pub(crate) fn cmd_repack(
     Ok(())
 }
 
+pub(crate) fn cmd_defragment(game_dir: &Path, archives: &[String], keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    for archive in archives {
+        let done = openrage_app::defragment::defragment(game_dir, keys.clone(), archive, None)?;
+        if done.saved() == 0 {
+            outln!("{}: nothing to save ({}).", done.rel, human(done.old_len));
+        } else {
+            outln!("{}: {} instead of {}.", done.rel, human(done.new_len), human(done.old_len));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn load_ytd(
     game_dir: &Path,
     path: &str,
@@ -731,16 +743,10 @@ pub(crate) fn cmd_import_text(
     out: Option<&Path>,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    use openrage_app::gta4::TextForm;
-    use openrage_app::texttable::{self, Kind};
-    let table = Kind::of(path);
-    let form = TextForm::of(path);
-    if table.is_none() && form.is_none() {
-        bail!(
-            "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
-             animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv)"
-        );
-    }
+    let kind = openrage_app::textfile::TextFile::of(path, true).context(
+        "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
+         animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv)",
+    )?;
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
@@ -748,18 +754,7 @@ pub(crate) fn cmd_import_text(
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     };
-    let changed = match (table, form) {
-        (Some(kind), _) => {
-            let data = texttable::from_text(kind, &text).with_context(|| format!("reading {}", file.display()))?;
-            // The original may be laid out differently: what counts is what it says.
-            let same = texttable::to_text(kind, &original)?.0 == texttable::to_text(kind, &data)?.0;
-            (!same).then_some(data)
-        }
-        (None, Some(form)) => {
-            form.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?
-        }
-        (None, None) => None,
-    };
+    let changed = kind.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?;
     let Some(data) = changed else {
         outln!("No changes.");
         return Ok(());

@@ -305,13 +305,7 @@ pub(crate) fn cmd_gta4_replace_sounds(
         bail!("--replace works for GTA IV's sounds");
     }
     let (data, name) = gta4_sound_file(game_dir, path)?;
-    let files = wavs
-        .iter()
-        .map(|w| {
-            let file = w.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            Ok((file, fs::read(w).with_context(|| format!("reading {}", w.display()))?))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let files = read_wavs(wavs)?;
     let new = openrage_app::gta4::sounds::replace(&name, &data, &files)?;
     new.changes.iter().for_each(|c| outln!("{c}"));
     new.notes.iter().for_each(|n| outln!("note: {n}"));
@@ -321,6 +315,46 @@ pub(crate) fn cmd_gta4_replace_sounds(
         return Ok(());
     }
     cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), None)
+}
+
+/// The files with their names, which say what sound each is for.
+fn read_wavs(wavs: &[PathBuf]) -> Result<Vec<(String, Vec<u8>)>> {
+    wavs.iter()
+        .map(|w| {
+            let file = w.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            Ok((file, fs::read(w).with_context(|| format!("reading {}", w.display()))?))
+        })
+        .collect()
+}
+
+/// GTA V: gives sounds of an audio container the audio of WAV files named after them.
+pub(crate) fn cmd_replace_sounds(
+    game_dir: &Path,
+    path: &str,
+    wavs: &[PathBuf],
+    save: Option<&Path>,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    use openrage_app::audio::replace::{WavsTo, replace_with_wavs};
+    if !openrage_app::audio::is_audio(path) {
+        bail!("{path} is not an audio container (.awc)");
+    }
+    let awc = openrage_app::audio::load(game_dir, keys.clone(), path)?;
+    let name = path.trim_end_matches('/').rsplit('/').next().unwrap_or(path);
+    let new = replace_with_wavs(&awc, name, &read_wavs(wavs)?, WavsTo::Named(None))?;
+    let back = openrage_app::audio::parse(new.data.clone(), keys.as_deref())
+        .context("the written container does not read back")?;
+    if back.sounds.len() != awc.sounds.len() {
+        bail!("the written container has {} sounds instead of {}", back.sounds.len(), awc.sounds.len());
+    }
+    new.changes.iter().for_each(|c| outln!("{}", c.describe()));
+    new.notes.iter().for_each(|n| outln!("note: {n}"));
+    if let Some(out) = save {
+        fs::write(out, &new.data)?;
+        outln!("Saved {}", out.display());
+        return Ok(());
+    }
+    cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), keys)
 }
 
 /// GTA V: gives channels of a multi-channel stream the audio of WAV files (`CHANNEL=FILE.wav`).
