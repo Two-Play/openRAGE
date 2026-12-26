@@ -28,16 +28,16 @@ undone.
 
 | Format | Files | Read | Edit | Import | Create | Where | Measured |
 |---|---|---|---|---|---|---|---|
-| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, PNG, DDS | – | look: window, `model`; textures: window; meshes: `replace-model` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
-| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdr` |
-| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ | – | look: window, `model`; meshes: `replace-model` | see `.wdr` |
+| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS | – | look: window, `model`; textures: window; meshes: window, `replace-model` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
+| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
 | `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove | ✅ PNG, DDS | – | window, `textures` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
 | `.ide`, `.ipl`, `.dat`, `.cut` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
-| `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | with the fixed things in `.wbd`: 3,184 collisions (25,939,767 triangles) written with their own triangles read back the same; 2 refused (`boat_house_nj.wbd`, too many triangles) |
-| `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | fixed things: see `.wbn`; things that move: see `.wft` |
-| collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, named parts | – | look: window, `model`; new: `replace-model --collision` | with the things that move in `.wbd`: 14,251 vehicle parts and things (243,355 triangles) written with their own triangles read back the same; 13,056 not compared (wheels, round shapes) |
+| `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ, glTF | – | look: window, `model`; new: window, `replace-model` | with the fixed things in `.wbd`: 3,184 collisions (25,939,767 triangles) written with their own triangles read back the same; 2 refused (`boat_house_nj.wbd`, too many triangles) |
+| `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ, glTF | – | look: window, `model`; new: window, `replace-model --drawable` | fixed things: see `.wbn`; things that move: see `.wft` |
+| collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, glTF, named parts | – | look: window, `model`; new: window, `replace-model --collision` | with the things that move in `.wbd`: 14,251 vehicle parts and things (243,355 triangles) written with their own triangles read back the same; 13,056 not compared (wheels, round shapes) |
 | `.wad` animations | 1,772 | ✅ | ✅ as text | ✅ text | – | look: window, `clips`; text: `text`, `text --import` | all 1,772 dictionaries (22,866 animations, 1,085,235 tracks, 1.8 billion values) written anew read back the same |
 | `.wpfl` effect lists | 5 | ◐ 3 of 5 | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: `text`, `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
@@ -52,11 +52,14 @@ undone.
 openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --mods
 ```
 
-- The model keeps its shaders. OBJ materials go to them in order (`--shader`
-  puts all on one); a material with a texture of its own gets a copy of its
+- In the window: **Replace model from file…** in the context menu of the file;
+  **Export to OBJ…** and **Export to glTF…** write files that can be read
+  again ([more](format-support-gta5.md#models-out-and-in-again)).
+- The model keeps its shaders. Materials named after one (`name#2`) go to it,
+  others in order (`--shader` puts all on one); a material with a texture of its own gets a copy of its
   shader that shows it.
-- What an OBJ file has no place for (vertex colours, bone weights, further
-  texture coordinates) comes from the nearest vertex of the original.
+- What the file does not say (an OBJ has no bone weights, no file has the
+  further texture coordinates) comes from the nearest vertex of the original.
 - Parts named after a bone move with it, as in GTA V. In a `.wdd`, parts named
   after a drawable replace it.
 - Textures of a `.wdr` are put into it. No `.wdd` or `.wft` of the game has
@@ -93,14 +96,16 @@ openrage replace-model pc/data/maps/east/bronx_e.img/bronx_e_1.wbn area.obj --mo
 openrage replace-model pc/data/maps/props/roadside/rubbish.img/rubbish.wbd box.obj --drawable NAME --mods
 ```
 
-- The OBJ becomes the whole collision of the `.wbn`, or the one of the `.wbd`
-  that `--drawable` names (model name, `0x` hash or index).
+- The OBJ becomes the whole collision of the `.wbn`. In a `.wbd`, objects named
+  after its collisions (as an export names them) replace theirs; others go to
+  the one that `--drawable` names (model name, `0x` hash or index).
 - OBJ materials named like one of `common/data/materials/materials.dat` get
   it. The others get the material of the original's nearest surface.
 - Map areas are written in pieces of up to 8,000 triangles, as the game does.
 - Things that move (the game has them in `.wbd` without a hierarchy): every
   OBJ object becomes a shape of its own, of up to 1,088 triangles. The game's
-  own are closed and nearly convex; model them like that.
+  own are closed and nearly convex; model them like that. An OBJ export has
+  one object per shape (`name`, `name#2` …), a GLB joins them.
 - Four-sided polygons become two triangles.
 
 A vehicle or another fragment gets its collision together with its model:

@@ -11,8 +11,7 @@ Lenny's Mod Loader in single player yet.**
 - **Import**: content of a common file type (DDS, XML, OBJ, WAV …) taken in.
 - **Create**: a new file of this format without one to start from.
 
-Edits go into Lenny's Mod Loader's `lml/replace` folder and can be undone, except
-new collisions: those are written to a file (`--out`) to put there yourself.
+Edits go into Lenny's Mod Loader's `lml/replace` folder and can be undone.
 Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
@@ -25,11 +24,11 @@ files. That is not repeated in the table.
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without collision and embedded textures (CLI `replace-model … model.ydr.xml --out`) |
-| Models `.ydd` | yes: GUI, CLI; export glTF | no | new meshes from OBJ for one drawable (CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (CLI `replace-model … model.ydd.xml --out`) |
-| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | no |
+| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without collision and embedded textures (GUI, CLI `replace-model … model.ydr.xml`) |
+| Models `.ydd` | yes: GUI, CLI; export glTF, OBJ | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`) | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | no |
 | Textures inside models | shown on the model | no | no | no |
-| Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
+| Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
@@ -129,21 +128,26 @@ unchanged and with strings changed, added and removed, and read back as written.
 
 ## Models
 
-`openrage replace-model <path>.ydr model.obj --mods` puts the meshes of an OBJ into a
-drawable of the game, in `lml/replace`; with `--out new.ydr` it writes a file instead.
+`openrage replace-model <path>.ydr model.obj --mods` puts the meshes of an OBJ or glTF file into a
+drawable of the game, in `lml/replace` (in the window: **Replace model from file…** in the
+context menu); with `--out new.ydr` it writes a file instead.
 `--lod` adds up to three further detail levels. The layout is in the module documentation
 of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
 
-- The drawable keeps its shaders, textures, skeleton and collision. OBJ materials go to
-  its shaders in order (`--shader`: all to one); textures the OBJ names are not used.
-- The new vertices of a skinned drawable take the bones and weights of the original's
-  nearest vertex.
+- The drawable keeps its shaders, textures, skeleton and collision. Materials named
+  after a shader (`name#2`, as an export writes them) go to it, others in order (`--shader`:
+  all to one); the file's pictures are not used.
+- The vertices of a skinned drawable keep the weights of a glTF whose joints are named like
+  the bones; others take the bones and weights of the original's nearest vertex, as do all
+  where the original binds a vertex to more than four bones.
+- What the file does not say (second texture coordinates, tangents, masks) comes from the
+  original's vertex at the same place, if there is one.
 - The old meshes stay in the file, unused. `--mods` always starts from the original in the
   game's archive, so running it again does not add to an earlier result.
 
 ## Collisions
 
-`openrage replace-model <path>.ybn model.obj --out new.ybn` replaces the whole collision
+`openrage replace-model <path>.ybn model.obj --mods` (or `--out new.ybn`) replaces the whole collision
 with one triangle mesh. An OBJ material named by a number (`12`) gives its triangles that
 collision material, others get the original's first. A file without a triangle mesh needs
 another one to take the structure from (`--donor`). Faces are solid from one side only:
