@@ -40,8 +40,8 @@ mod surface;
 
 pub use check::{Checked, check_bound, check_fragment, check_shapes, check_written};
 pub use shapes::{
-    FragmentPart, MAX_SHAPE_TRIANGLES, fragment_parts, has_shapes, read_fragment_part, replace_fragment_parts,
-    replace_shapes,
+    FragmentPart, MAX_SHAPE_TRIANGLES, fragment_parts, has_shapes, read_dictionary_shapes, read_fragment_part,
+    replace_fragment_parts, replace_shapes,
 };
 use surface::{Surfaces, Triangle, polygons};
 
