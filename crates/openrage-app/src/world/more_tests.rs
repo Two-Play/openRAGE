@@ -339,8 +339,8 @@ fn cache_lines_hold_space_separated_numbers() {
 
 #[test]
 fn the_cache_header_names_the_format_and_the_index_state() {
-    assert_eq!(cache_header(Some(1234)), "openrage-world 8\t1234");
-    assert_eq!(cache_header(None), "openrage-world 8\t0");
+    assert_eq!(cache_header(Some(1234)), "openrage-world 9\t1234");
+    assert_eq!(cache_header(None), "openrage-world 9\t0");
 }
 
 fn model_with_triangle() -> LoadedModel {
@@ -475,4 +475,14 @@ fn the_names_of_the_index_are_read_again_as_it_grows_even_when_others_are_known(
     register_names_from(&index);
     let hash = rage_core::hash::joaat("skins");
     assert_eq!(rage_formats::names::value(hash), "skins");
+}
+
+#[test]
+fn a_listed_manifest_names_the_dictionaries_above() {
+    let mut world = World::default();
+    let xml = "<CPackFileMetaData><txdRelationships><Item><parent>s_95_</parent>\
+        <child>s_95__bkt_3</child></Item></txdRelationships></CPackFileMetaData>";
+    world.add_listed("_manifest.ymf", "x.rpf/_manifest.ymf", xml);
+    assert_eq!(world.parents.get("s_95__bkt_3").map(String::as_str), Some("s_95_"));
+    assert!(world.archetypes.is_empty() && world.maps.is_empty());
 }

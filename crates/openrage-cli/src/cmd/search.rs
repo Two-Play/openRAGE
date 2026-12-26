@@ -291,6 +291,23 @@ fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &str) -> 
     Ok(())
 }
 
+pub(crate) fn cmd_archetype(game_dir: &Path, name: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    use openrage_app::world;
+    let world = world::load(game_dir, keys)?;
+    let files = world::files(game_dir)?;
+    let Some(chain) = world::texture_chain(&world, &files, name) else {
+        bail!("no archetype {name} with a texture dictionary in the game's .ytyp files");
+    };
+    for (i, step) in chain.iter().enumerate() {
+        let file = step.file.as_deref().unwrap_or("(no .ytd of this name in the game)");
+        outln!("{}{:<24} {file}", if i == 0 { "own    " } else { "parent " }, step.dictionary);
+    }
+    if chain.len() == 1 && world.parents.is_empty() {
+        eprintln!("note: this game's files list no dictionaries above another");
+    }
+    Ok(())
+}
+
 /// The folder name of the copy of a file at `vpath`: the archive it lies in (its path, with `__` between folders).
 fn copy_folder(vpath: &str, taken: &mut std::collections::HashSet<String>) -> String {
     let parent = vpath.rsplit_once('/').map_or("", |(parent, _)| parent);

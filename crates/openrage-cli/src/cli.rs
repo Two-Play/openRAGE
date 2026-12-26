@@ -767,6 +767,14 @@ pub(crate) enum Command {
         #[arg(long = "remove")]
         removes: Vec<String>,
     },
+    /// Show the texture dictionaries an archetype takes its textures from: the one its .ytyp names
+    /// and the ones above it, each with its file (builds the world cache on first use).
+    ///
+    /// Red Dead Redemption 2 manifests list them for terrain, LOD and area models: a prop's chain is the one dictionary.
+    Archetype {
+        /// Name of the archetype (a model's name, as a .ytyp lists it; `hash_XXXXXXXX` for one named by its hash).
+        name: String,
+    },
     /// Extract every copy of a file, from the base game and from each update or DLC pack, to one
     /// folder for each copy named after the archive it comes from (needs the search index).
     ///

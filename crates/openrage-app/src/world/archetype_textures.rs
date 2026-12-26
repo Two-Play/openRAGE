@@ -52,6 +52,34 @@ pub(super) fn archetype_dictionary<'a>(world: &'a World, name: &str) -> Option<&
     super::find_named(&world.archetypes, name).and_then(|(_, a)| a.textures.as_deref())
 }
 
+/// One texture dictionary of an archetype's [chain](texture_chain).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextureStep {
+    /// The dictionary as the archetype or the dictionary below it names it.
+    pub dictionary: String,
+    /// The path of its `.ytd` in the game (updates and DLC win), if there is one.
+    pub file: Option<String>,
+}
+
+/// The texture dictionaries archetype `name` takes its textures from: the one its `.ytyp` names, then
+/// the one above it, and so on (at most [`shared::DEEPEST`]). `None` for an archetype that is not
+/// known or names no dictionary.
+pub fn texture_chain(world: &World, files: &Files, name: &str) -> Option<Vec<TextureStep>> {
+    let mut next = Some(archetype_dictionary(world, name)?.to_owned());
+    let mut chain: Vec<TextureStep> = Vec::new();
+    while let Some(txd) = next.take().filter(|_| chain.len() < shared::DEEPEST) {
+        let found = files.texture_file(&txd);
+        // What the files call it, as the parents are listed by it.
+        let called = found.map_or(txd.as_str(), |(n, _)| n).to_owned();
+        if chain.iter().any(|s| s.dictionary.eq_ignore_ascii_case(&txd)) {
+            break;
+        }
+        next = super::find_named(&world.parents, &called).map(|(_, parent)| parent.clone());
+        chain.push(TextureStep { dictionary: txd, file: found.map(|(_, path)| path.to_owned()) });
+    }
+    Some(chain)
+}
+
 /// What a game's archetypes and texture files are, read once.
 struct Known {
     world: World,
@@ -100,6 +128,20 @@ mod tests {
         assert_eq!(archetype_dictionary(&world, "sf_mp_apa_y1_l2a"), Some("sf_mp_apa_yacht_light"));
         assert_eq!(archetype_dictionary(&world, "unknown"), None);
         assert_eq!(model_name("a/b.rpf/sf_mp_apa_y1_l2a.ydr"), "sf_mp_apa_y1_l2a");
+    }
+
+    #[test]
+    fn the_chain_follows_the_dictionaries_above_and_stops_at_a_loop() {
+        let mut world = World::default();
+        world.archetypes.insert("prop".into(), archetype("a"));
+        world.parents = HashMap::from([("a".to_owned(), "b".to_owned()), ("b".to_owned(), "a".to_owned())]);
+        let mut files = Files::default();
+        files.textures.insert("a".into(), "x.rpf/a.ytd".into());
+        let chain = texture_chain(&world, &files, "PROP").unwrap();
+        let steps: Vec<(&str, Option<&str>)> =
+            chain.iter().map(|s| (s.dictionary.as_str(), s.file.as_deref())).collect();
+        assert_eq!(steps, [("a", Some("x.rpf/a.ytd")), ("b", None)]);
+        assert_eq!(texture_chain(&world, &files, "unknown"), None);
     }
 
     #[test]

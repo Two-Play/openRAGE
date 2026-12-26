@@ -250,6 +250,7 @@ fn run() -> Result<()> {
         Command::Extract { paths, out, expand_archives, format } => {
             cmd_extract_paths(&game_dir, &paths, &out, expand_archives, &format, keys)
         }
+        Command::Archetype { name } => cmd_archetype(&game_dir, &name, keys),
         Command::Copies { name, out, format } => cmd_copies(&game_dir, &name, &out, &format, keys),
         Command::Find { pattern, r#in } => cmd_find(&game_dir, &r#in, &pattern, keys),
         Command::Verify {
