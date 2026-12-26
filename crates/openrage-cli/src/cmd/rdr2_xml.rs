@@ -228,6 +228,19 @@ mod tests {
     }
 
     #[test]
+    fn writes_the_xml_of_a_loose_model() {
+        use openrage_app::rdr2::model_xml::ModelKind;
+        let (xml, out, back) = (scratch("x.ydr.xml"), scratch("x.ydr"), scratch("y.ydr.xml"));
+        fs::write(&xml, XML).unwrap();
+        replace_rdr2_drawable_from_xml(Path::new("."), "p.ydr", &xml, &options(Some(&out))).unwrap();
+        let path = out.to_str().unwrap();
+        crate::cmd::rdr2_model_xml::cmd_model_xml(Path::new("."), path, ModelKind::Drawable, Some(&back), None)
+            .unwrap();
+        assert!(fs::read_to_string(&back).unwrap().contains("texture=\"cli_test_ab\""));
+        let _ = (fs::remove_file(&xml), fs::remove_file(&out), fs::remove_file(&back));
+    }
+
+    #[test]
     fn embeds_the_dds_files_of_the_folder_named_like_the_xml() {
         use rage_formats::texture::{Dimension, Format, Texture};
         let (xml, out) = (scratch("c.ydr.xml"), scratch("c.ydr"));

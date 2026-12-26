@@ -159,10 +159,10 @@ pub(crate) enum Command {
         #[arg(long, requires = "models")]
         openformats: bool,
     },
-    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) or a Red Dead Redemption 2
-    /// collision (.ybn, which `replace-model` reads back) to XML.
+    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), or a Red Dead Redemption 2
+    /// collision or model (.ybn, .ydr, .ydd, .yft, which `replace-model` reads back), to XML.
     Xml {
-        /// Virtual path of the file.
+        /// Virtual path of the file; for a Red Dead Redemption 2 collision or model also a file on disk.
         path: String,
         /// Write the XML to this file instead of printing it.
         #[arg(short, long)]

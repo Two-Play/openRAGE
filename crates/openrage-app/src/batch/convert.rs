@@ -132,13 +132,7 @@ fn convert_model_xml(path: &Path, left_out: &mut Vec<String>) -> Result<Vec<Stri
     let export = crate::rdr2::model_xml::export(&res, kind)?;
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let target = free_path(path.with_file_name(format!("{name}.xml")));
-    fs::write(&target, export.xml).with_context(|| format!("writing {}", target.display()))?;
-    let mut problems = export.problems;
-    if !export.textures.is_empty() {
-        let folder = path.with_extension("");
-        fs::create_dir_all(&folder)?;
-        problems.extend(export.textures.iter().filter_map(|t| write_texture(&folder, t, TextureFormat::Dds).err()));
-    }
+    let problems = export.save(&target, &path.with_extension(""))?;
     fs::remove_file(path)?;
     left_out.extend(export.left_out);
     Ok(problems)
