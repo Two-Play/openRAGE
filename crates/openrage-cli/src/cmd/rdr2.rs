@@ -128,8 +128,27 @@ fn check_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool) -> Result<u
     }
     Ok(rage_formats::ldb::parse(&res).map_err(|err| err.to_string())?.len())
 }
+/// Writes the container's plain sounds anew (which must give the same file), then new audio for its first sound
+/// (which must change nothing else; the writer reads its result again). Gives the number of plain sounds, and
+/// whether the file was the same to the byte.
+fn check_new_audio(awc: &rage_formats::awc::Awc) -> Result<(usize, bool), String> {
+    use rage_formats::awc::{NewSound, Pcm};
+    let Some(first) = awc.sounds.first() else { return Ok((0, true)) };
+    let plain = awc.check_rewrite_rdr2().map_err(|err| err.to_string())?;
+    let samples = (0..first.samples.min(48_000)).map(|i| ((i % 100) as i16 - 50) * 300).collect();
+    let pcm = Pcm { sample_rate: 24_000, channels: 1, samples };
+    awc.with_sounds_rdr2(&[NewSound::new(first.id, &pcm)]).map_err(|err| format!("new audio: {err}"))?;
+    Ok(plain)
+}
+/// What a check of an audio container found: its sounds and their seconds; with `--rebuild`, its plain sounds, and
+/// whether the file written with them is the same.
+struct AudioFound {
+    sounds: usize,
+    seconds: f32,
+    rebuilt: Option<(usize, bool)>,
+}
 /// Decodes every sound of an audio container; `None` when it is not one.
-fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<(usize, f32)>, String> {
+fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool) -> Result<Option<AudioFound>, String> {
     let data = rpf.read(e).map_err(|err| err.to_string())?;
     if !data.starts_with(b"ADAT") {
         return Ok(None);
@@ -137,13 +156,14 @@ fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<(usize, f
     let awc = rage_formats::awc::Awc::parse_rdr2(data).map_err(|err| err.to_string())?;
     if awc.stream_format.is_some() {
         let pcm = awc.decode_stream().map_err(|err| err.to_string())?;
-        return Ok(Some((1, pcm.duration_secs())));
+        return Ok(Some(AudioFound { sounds: 1, seconds: pcm.duration_secs(), rebuilt: None }));
     }
+    let rebuilt = if rebuild { Some(check_new_audio(&awc)?) } else { None };
     let mut secs = 0.0;
     for i in 0..awc.sounds.len() {
         secs += awc.decode_sound(i).map_err(|err| format!("sound {:08x}: {err}", awc.sounds[i].id))?.duration_secs();
     }
-    Ok(Some((awc.sounds.len(), secs)))
+    Ok(Some(AudioFound { sounds: awc.sounds.len(), seconds: secs, rebuilt }))
 }
 /// Indentation and name of the entry a message belongs to.
 struct At<'a> {
@@ -214,15 +234,20 @@ fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, reb
         Err(err) => t.fail(at, err),
     }
 }
-fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, at: &At, t: &mut Tally) {
     // Audio containers have no extension (their hash covers the path).
     if !(e.ext_id == 0xFF && !e.is_resource) {
         return;
     }
-    match check_audio(rpf, e) {
-        Ok(Some((sounds, secs))) => {
-            t.textures += sounds;
-            t.triangles += secs.round() as usize;
+    match check_audio(rpf, e, checks.rebuild) {
+        Ok(Some(found)) => {
+            t.textures += found.sounds;
+            t.triangles += found.seconds.round() as usize;
+            if let Some((plain, same)) = found.rebuilt {
+                t.resources += 1;
+                t.parts += plain;
+                t.identical += usize::from(same);
+            }
         }
         Ok(None) => {}
         Err(err) => t.fail(at, err),
@@ -524,7 +549,7 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool
     } else if checks.collisions {
         scan_collisions(rpf, e, at, t, (list, checks.rebuild));
     } else if checks.audio {
-        scan_audio(rpf, e, at, t);
+        scan_audio(rpf, e, checks, at, t);
     } else if checks.meta {
         scan_meta_file(rpf, e, checks.rebuild, at, t);
     } else if checks.models {
@@ -705,6 +730,13 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.audio {
         outln!("\n{textures} sounds decoded ({:.1} hours)", triangles as f64 / 3600.0);
+        if checks.rebuild {
+            outln!(
+                "{} containers written with their own {parts} plain sounds ({identical} the same to the byte, the \
+                 others but for the rounding of peak values), then with new audio for a sound, all else unchanged",
+                t.resources
+            );
+        }
     }
     if checks.collisions && checks.rebuild {
         outln!(

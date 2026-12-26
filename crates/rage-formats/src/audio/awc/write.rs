@@ -22,10 +22,10 @@ use super::*;
 pub const ADPCM_BLOCK_SAMPLES: usize = 4088;
 
 /// Samples per peak value.
-const PEAK_WINDOW: usize = 4096;
+pub(super) const PEAK_WINDOW: usize = 4096;
 
 /// Offsets and sizes of chunks have 28 bits.
-const MAX_CHUNK_END: usize = 1 << 28;
+pub(super) const MAX_CHUNK_END: usize = 1 << 28;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[non_exhaustive]
@@ -34,6 +34,8 @@ pub enum WriteError {
     Stream,
     #[error("only GTA V audio containers can be written")]
     NotGtaV,
+    #[error("the container has a layout OpenRAGE does not write")]
+    UnknownLayout,
     #[error("the container is no multi-channel stream")]
     NotStream,
     #[error("channel {channel} is stored as {codec}; only IMA ADPCM streams can be written")]
@@ -126,12 +128,12 @@ fn adpcm_nibble(sample: i32, predictor: &mut i32, index: &mut i32) -> u8 {
 }
 
 /// The peak of a window of samples as the game stores it: twice the largest magnitude.
-fn peak(samples: &[i16]) -> u16 {
+pub(super) fn peak(samples: &[i16]) -> u16 {
     samples.iter().map(|&s| (i32::from(s).unsigned_abs() * 2).min(65535) as u16).max().unwrap_or(0)
 }
 
 /// Peak values of the windows after the first (whose peak is in the format chunk).
-fn peak_chunk(samples: &[i16]) -> Vec<u8> {
+pub(super) fn peak_chunk(samples: &[i16]) -> Vec<u8> {
     let count = samples.len().saturating_sub(PEAK_WINDOW) / PEAK_WINDOW;
     (1..=count).flat_map(|n| peak(&samples[n * PEAK_WINDOW..(n + 1) * PEAK_WINDOW]).to_le_bytes()).collect()
 }
@@ -395,7 +397,7 @@ fn fresh_chunks(n: &NewSound, format_size: usize) -> Vec<(u8, Vec<u8>)> {
 }
 
 /// The samples as stored: 16-bit PCM, or IMA ADPCM padded to whole 32-bit words (as the game's are).
-fn data_chunk(samples: &[i16], codec: Codec) -> Vec<u8> {
+pub(super) fn data_chunk(samples: &[i16], codec: Codec) -> Vec<u8> {
     if codec == Codec::Pcm16 {
         return samples.iter().flat_map(|s| s.to_le_bytes()).collect();
     }
@@ -404,7 +406,7 @@ fn data_chunk(samples: &[i16], codec: Codec) -> Vec<u8> {
     out
 }
 
-fn check_new_sound(n: &NewSound) -> Result<(), WriteError> {
+pub(super) fn check_new_sound(n: &NewSound) -> Result<(), WriteError> {
     if n.pcm.channels != 1 {
         return Err(WriteError::Channels { id: n.id, channels: n.pcm.channels });
     }

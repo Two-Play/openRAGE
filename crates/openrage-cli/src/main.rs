@@ -392,7 +392,8 @@ fn run() -> Result<()> {
         }
         Command::Audio { path, replace, save, .. } if !replace.is_empty() => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
-            Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => bail!("--replace works for GTA IV's sounds"),
+            Game::Rdr2 => cmd_rdr2_replace_sounds(&game_dir, &path, &replace, save.as_deref()),
+            Game::Gta5(_) | Game::Gta6 => bail!("--replace works for the sounds of GTA IV and Red Dead Redemption 2"),
         },
         Command::Audio { path, export, entries, find, entry, .. } => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),

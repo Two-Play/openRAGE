@@ -362,13 +362,16 @@ fn a_locked_container_says_why_and_starts_nothing() {
 }
 
 #[test]
-fn only_gta_v_containers_can_be_changed() {
+fn what_can_be_changed_depends_on_the_game() {
     let s = game_folder();
     let awc = Awc::parse(awc_bytes(), None).expect("awc");
     assert_eq!(locked(&awc, Some(&game_path(&s))), None);
     s.write("rdr2/RDR2.exe", b"");
-    assert_eq!(locked(&awc, Some(&s.path().join("rdr2"))), Some(Locked::OtherGame));
+    let rdr2 = locked(&awc, Some(&s.path().join("rdr2")));
+    assert_eq!((rdr2, Locked::code(rdr2)), (Some(Locked::Rdr2), 4));
+    assert!(Locked::can_replace(rdr2), "but nothing is added or deleted");
     assert_eq!(Locked::code(Some(Locked::OtherGame)), 2);
+    assert!(!Locked::can_replace(Some(Locked::OtherGame)));
 }
 
 #[test]

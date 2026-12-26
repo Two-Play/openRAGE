@@ -2267,7 +2267,16 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2975
 #: crates/openrage-ui/ui/windows/sound.slint:193
-msgid "The sounds can be played and saved. Only those of GTA V can be changed."
+msgid "The sounds can be played and saved, but not changed."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:2975
+msgid "Unlock editing to replace a sound with a WAV file."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:2975
+#: crates/openrage-ui/ui/windows/sound.slint:193
+msgid "Select a sound and use Replace… with a WAV file. Sounds cannot be added or deleted."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/main.slint:2976

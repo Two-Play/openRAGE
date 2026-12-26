@@ -367,10 +367,12 @@ pub(crate) enum Command {
         /// own triangles (those without primitives), then check that it reads back the same.
         /// With --anims: write every animation anew from its own frames and check that it reads
         /// back the same.
+        /// With --audio (Red Dead Redemption 2): write the plain sounds of every container anew, which must give the
+        /// same file, and new audio for its first sound, which must change nothing else.
         #[arg(long, requires = "rebuildable", conflicts_with = "models")]
         rebuild: bool,
         /// Instead of only reading files, decode every sound of every audio container.
-        #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta"])]
+        #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta"])]
         audio: bool,
         /// Instead of only reading files, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio"])]
@@ -568,7 +570,8 @@ pub(crate) enum Command {
         map: Option<f32>,
     },
     /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
-    /// optionally export them as WAV, give GTA IV's sounds new audio from WAV files,
+    /// optionally export them as WAV, give sounds of GTA IV and
+    /// Red Dead Redemption 2 new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
         /// Virtual path of the .awc or .rel file, or GTA IV sound file.
@@ -579,6 +582,8 @@ pub(crate) enum Command {
         /// GTA IV: give sounds the audio of this WAV file (repeatable). A bank's sounds are found by
         /// the file's name (`doors_0a1b2c3d.wav`, as exported, or the sound's name); a streamed
         /// sound (radio, cutscenes) takes one file. The codec, loops and volumes stay.
+        /// Red Dead Redemption 2: the same for the sounds of an .awc (not streams), stored as PCM or
+        /// ADPCM, as some of the game's own are.
         #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
         /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as

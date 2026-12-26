@@ -304,6 +304,41 @@ pub fn replace_with_wavs(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], 
     Ok(Replaced { data, changes, notes })
 }
 
+/// [`replace_with_wavs`] for a container of Red Dead Redemption 2: only sounds it has get new audio. They are stored
+/// uncompressed or as ADPCM, as some of the game's own are, since nothing here can encode its Vorbis.
+pub fn replace_rdr2(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: WavsTo) -> Result<Replaced> {
+    if wavs.is_empty() {
+        bail!("no WAV files");
+    }
+    awc.writable_rdr2().with_context(|| format!("cannot write {awc_name}"))?;
+    let names: Vec<String> = wavs.iter().map(|(n, _)| n.clone()).collect();
+    // A WAV that names no sound cannot be added.
+    let to = if to == WavsTo::NamedOrNew { WavsTo::Named(None) } else { to };
+    let ids = assign(awc, awc_name, &names, to)?;
+    let mut notes = Vec::new();
+    let mut pcms = Vec::with_capacity(wavs.len());
+    for (name, data) in wavs {
+        let pcm = rage_formats::wav::read_wav(data).with_context(|| format!("cannot read {name}"))?;
+        if pcm.channels > 1 {
+            notes.push(format!("{name} has {} channels and is mixed down to mono", pcm.channels));
+        }
+        pcms.push(pcm.mixed_to_mono());
+    }
+    let new: Vec<NewSound> = ids.iter().zip(&pcms).map(|(&id, pcm)| NewSound::new(id, pcm)).collect();
+    let data = awc.with_sounds_rdr2(&new).with_context(|| format!("cannot write {awc_name}"))?;
+    let changes: Vec<SoundChange> =
+        new.iter().zip(&names).map(|(n, source)| change(awc, n, source, awc.codec_for_rdr2(n.id))).collect();
+    let was_vorbis = |id: &u32| awc.sounds.iter().any(|s| s.id == *id && s.codec == Codec::Vorbis);
+    if data != awc.data && ids.iter().any(was_vorbis) {
+        notes.push(
+            "The game's Vorbis cannot be encoded here: the new audio is stored in another format the game's own \
+             sounds use, and takes more room"
+                .to_owned(),
+        );
+    }
+    Ok(Replaced { data, changes, notes })
+}
+
 /// A path of the `.oac` (relative, slashes) inside `dir`; paths that leave it are refused.
 fn inside(dir: &Path, rel: &str) -> Result<std::path::PathBuf> {
     let rel = Path::new(rel);

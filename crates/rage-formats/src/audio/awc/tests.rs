@@ -7,3 +7,4 @@ mod stream_writing;
 mod streams;
 mod support;
 mod writing;
+mod writing_rdr2;

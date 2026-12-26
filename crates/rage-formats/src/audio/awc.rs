@@ -47,6 +47,7 @@ mod resample;
 mod stream;
 mod stream_write;
 mod write;
+mod write_rdr2;
 
 pub use write::{
     ADPCM_BLOCK_SAMPLES, AdpcmState, Anim, NewSound, Order, Playback, WriteError, codec_for, encode_adpcm,
@@ -426,7 +427,7 @@ impl Awc {
 }
 
 /// Decoded audio: 16-bit samples, interleaved if there are several channels.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pcm {
     pub sample_rate: u32,
     pub channels: u16,

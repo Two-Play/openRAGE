@@ -32,7 +32,7 @@ files. That is not repeated in the table.
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
-| Audio `.awc` | yes: GUI, CLI; export WAV | no | no | no |
+| Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scripts `.ysc`, navigation, vehicle records and the rest | as files only | no | no | no |
@@ -200,8 +200,17 @@ block, 8 bytes each. Many of the game's files have no room for more pages than t
 a model that grew to two pages stopped the game. So every writer leaves that room and fills
 a system segment above 64 KB up to a multiple of it, which keeps it one page.
 
+## Audio
+
+Nearly all sounds are Vorbis, which OpenRAGE cannot encode. A replaced sound is stored in a form some of the game's
+own sounds have: 16-bit PCM, or IMA ADPCM in the containers whose chunks are packed sound by sound. It takes more room
+than before. Its loop point (if it still lies in the sound) and headroom stay, as do chunks OpenRAGE does not know.
+Whether the game plays such a sound in a container that otherwise holds Vorbis was not tried. Most containers have no
+known name, without which Lenny's Mod Loader does not find a replacement: `audio --replace … --save FILE` writes the
+new container to a file.
+
 ## What is missing, by value for modding
 
-1. Audio `.awc`.
-2. Textures inside models, then the cloth and the child meshes of `.yft`.
+1. Streamed audio `.awc`.
+2. The cloth and the child meshes of `.yft`.
 3. Particles `.ypt`: what `ypt_model` leaves out, textures, models and a view of them.

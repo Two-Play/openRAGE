@@ -305,15 +305,39 @@ pub(crate) fn cmd_gta4_replace_sounds(
         bail!("--replace works for GTA IV's sounds");
     }
     let (data, name) = gta4_sound_file(game_dir, path)?;
-    let files = wavs
-        .iter()
+    let new = openrage_app::gta4::sounds::replace(&name, &data, &read_wavs(wavs)?)?;
+    new.changes.iter().for_each(|c| outln!("{c}"));
+    new.notes.iter().for_each(|n| outln!("note: {n}"));
+    if let Some(out) = save {
+        fs::write(out, &new.data)?;
+        outln!("Saved {}", out.display());
+        return Ok(());
+    }
+    cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), None)
+}
+
+/// The WAV files' names and contents.
+fn read_wavs(wavs: &[PathBuf]) -> Result<Vec<(String, Vec<u8>)>> {
+    wavs.iter()
         .map(|w| {
             let file = w.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             Ok((file, fs::read(w).with_context(|| format!("reading {}", w.display()))?))
         })
-        .collect::<Result<Vec<_>>>()?;
-    let new = openrage_app::gta4::sounds::replace(&name, &data, &files)?;
-    new.changes.iter().for_each(|c| outln!("{c}"));
+        .collect()
+}
+
+/// Red Dead Redemption 2: gives sounds of a container the audio of WAV files.
+pub(crate) fn cmd_rdr2_replace_sounds(
+    game_dir: &Path,
+    path: &str,
+    wavs: &[PathBuf],
+    save: Option<&Path>,
+) -> Result<()> {
+    use openrage_app::audio::replace;
+    let awc = openrage_app::audio::load(game_dir, None, path)?;
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let new = replace::replace_rdr2(&awc, name, &read_wavs(wavs)?, replace::WavsTo::Named(None))?;
+    new.changes.iter().for_each(|c| outln!("{}", c.describe()));
     new.notes.iter().for_each(|n| outln!("note: {n}"));
     if let Some(out) = save {
         fs::write(out, &new.data)?;
