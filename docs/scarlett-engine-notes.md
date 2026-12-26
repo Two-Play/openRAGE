@@ -668,9 +668,26 @@ vehicles.
   tags (`78BFFE24`) say what it is for: `7058DFE1` for the road, `Clean`,
   `USED`, `POLICE`. A colour is linear, with red in the lowest byte. Only
   `bus2_frag` has none.
-- Liveries are stickers laid over the paint, with a picture, three colours and
-  a layout (`ED9CF5DF`). OpenRAGE does not draw them. Rims and tyres are
-  rolled from lists that are not read either.
+- A livery is a set of stickers laid over the paint. A preset has slots
+  (`3AACE08D`) with mods to choose from (`6442E507`, with their odds); a mod
+  (`0CAEF606`) lists features, and those that are stickers (`86CDF3DF`) name a
+  design (`ED9CF5DF`: picture, three colours, layer) and a layout. They are in
+  the vehicle's own file or in the large one that all share, the layouts in
+  `data.rpf/data/sticker_layout_presets.#mt`. 279 of the 327 vehicles have a
+  preset with stickers.
+- A layout names the UV set, an offset, a turn in degrees, a scale and the
+  panels the sticker is on. Its place in the picture is `(uv − 0.5 + offset)`,
+  turned, `· scale + 0.5`. UV set 3 is the vertex slot 30, set 2 the slot 29;
+  the number of the panel is the alpha of the second vertex colour (slot 25).
+  Checked on 379 stickers of six vehicles: 375 lie on their panels.
+- The picture of a design in an sRGB format is shown as it is. In any other
+  its red, green and blue say how much there is of the design's three colours
+  (linear, red in the lowest byte); a colour of 0 is none, and with none of
+  them nothing is seen: such pictures are for wear and dirt.
+- Some tuning patterns (`44CC9D8C`, camouflage and the like) are laid over the
+  whole vehicle instead. Only four vehicles use them in a preset (`airgator`,
+  `chino`, `dorado`, `woodland`), and OpenRAGE does not draw them. Rims and
+  tyres are rolled from lists that are not read either.
 
 ## Not looked at
 

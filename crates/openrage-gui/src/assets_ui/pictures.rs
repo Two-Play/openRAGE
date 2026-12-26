@@ -93,7 +93,7 @@ pub(super) const KINDS: Kinds = Kinds { paint: crate::gpu::PAINT, glass: crate::
 /// light, cropped to the model; WebP.
 pub(super) fn render_picture(preview: Arc<ModelPreview>, v: &Asset) -> anyhow::Result<Vec<u8>> {
     let mut look = preview.loaded.default_look();
-    paint::apply(&preview.loaded, &mut look, v.paint, Some(KINDS));
+    paint::apply(&preview.loaded, &mut look, preview.loaded.default_paint().or(v.paint), Some(KINDS));
     let (lo, hi) = openrage_app::render::bounds(&preview.loaded, &look.parts).context("nothing to show")?;
     let camera =
         openrage_app::render::orbit_camera(lo, hi, thumbs::view_of(v.category, preview.loaded.skeleton.as_ref()));
