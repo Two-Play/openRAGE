@@ -121,7 +121,7 @@ pub(crate) fn select_row(ui: &AppWindow, row: usize) {
         start_hit_preview(ui, sel, info);
         return;
     }
-    if let Some(special) = special_preview(&sel.item) {
+    if let Some(special) = special_preview_of(&sel.item, sel.source.as_ref()) {
         show_special_preview(ui, special, sel.vpath, info, sel.generation);
         return;
     }
@@ -315,6 +315,15 @@ fn file_preview(name: &str) -> Option<SpecialPreview> {
     }
 }
 
+/// [`special_preview`], but not as a model for a file of RDR2 whose models are not read. Told by where the file
+/// is: a worker thread does not know the game on show.
+fn special_preview_of(item: &Item, source: Option<&PreviewSource>) -> Option<SpecialPreview> {
+    let unread = matches!(source, Some(PreviewSource::Rpf8(..)))
+        && item.kind == ItemKind::Resource
+        && openrage_app::models::is_unread_in_rdr2(&item.name);
+    special_preview(item).filter(|special| !(unread && matches!(special, SpecialPreview::Model)))
+}
+
 fn special_preview(item: &Item) -> Option<SpecialPreview> {
     let removed = item.mark == Some(Mark::Removed);
     if is_clip_dictionary(item) && !removed {
@@ -460,7 +469,7 @@ fn run_hit_job(job: PreviewJob, hit: HitJob) {
     let item = hit.panel_item(found.item);
     let info = selection_info(&item);
     let adopt = Adopt { item: item.clone(), vpath: job.vpath.clone() };
-    if let Some(special) = special_preview(&item) {
+    if let Some(special) = special_preview_of(&item, Some(&found.source)) {
         let PreviewJob { delivery, vpath, .. } = job;
         let generation = delivery.generation;
         delivery.post(move |ui| {
@@ -1008,7 +1017,7 @@ pub(crate) fn metadata_lines(xml: openrage_app::metadata::Xml) -> (Meta, String)
     (meta, text)
 }
 
-/// Facts about a file in an RDR2 archive, and its text when it is text.
+/// Facts about a file in an RDR2 archive, and its content: as text when it is text, else its bytes.
 pub(crate) fn rpf8_preview(rpf: &rage_rpf::Rpf8, i: usize) -> (Meta, String) {
     let Some(e) = rpf.entries().and_then(|es| es.get(i)) else { return (Meta::new(), String::new()) };
     // Type and size are already in the file's general info.
@@ -1021,10 +1030,20 @@ pub(crate) fn rpf8_preview(rpf: &rage_rpf::Rpf8, i: usize) -> (Meta, String) {
     if entry::rpf8_is_metadata(rpf, i, e) {
         return entry::rpf8_metadata(rpf, i, meta);
     }
-    if entry::rpf8_never_text(e) {
+    if entry::rpf8_not_shown(e) {
         return (meta, String::new());
     }
-    entry::rpf8_text(meta, rpf.read(e))
+    if e.is_resource {
+        return entry::rpf8_pages(meta, rpf.read_resource(e));
+    }
+    let data = rpf.read(e);
+    if openrage_app::media::is_media(&rpf.entry_name(i))
+        && let Ok(rows) = data.as_ref().map_err(|_| ()).and_then(|d| openrage_app::media::rows(d).map_err(|_| ()))
+    {
+        meta.extend(rows.into_iter().filter(|(_, v)| !v.is_empty()));
+        return (meta, String::new());
+    }
+    entry::rpf8_text(meta, data)
 }
 
 /// Format, encryption and counts of a GTA IV archive.

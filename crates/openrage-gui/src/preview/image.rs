@@ -86,6 +86,18 @@ fn dict_or_error(dict: Result<rage_formats::ytd::TextureDictionary, String>) -> 
     }
 }
 
+/// An RDR2 texture dictionary: what its archive says about it, then its textures.
+fn rpf8_dict_shown(
+    rpf: &rage_rpf::Rpf8,
+    i: usize,
+    dict: Result<rage_formats::ytd::TextureDictionary, String>,
+) -> Shown {
+    let mut meta = rpf.entries().and_then(|es| es.get(i)).map(super::entry::rpf8_facts).unwrap_or_default();
+    let (textures, text, image) = dict_or_error(dict);
+    meta.extend(textures);
+    (meta, text, image)
+}
+
 /// The preview of a texture dictionary in an archive; any other source is handed back.
 pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, PreviewSource> {
     match source {
@@ -97,6 +109,12 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
         }
         PreviewSource::Rpf9(rpf, i) if rpf9_has_extension(&rpf, i, ".#msk") => {
             Ok(mask_preview(rpf.read_at(i).map_err(|e| e.to_string())))
+        }
+        PreviewSource::Rpf8(rpf, i) if browser::is_texture_dict(&rpf.entry_name(i)) => {
+            let read = |e| rpf.read_resource(e).map_err(|e| e.to_string());
+            let res = rpf.entries().and_then(|es| es.get(i)).ok_or_else(|| "archive table not readable".to_owned());
+            let dict = res.and_then(read).and_then(|r| rage_formats::ytd::parse_rdr2(&r).map_err(|e| e.to_string()));
+            Ok(rpf8_dict_shown(&rpf, i, dict))
         }
         PreviewSource::Gta4(a, id) if browser::is_texture_dict(&a.entry(id).name) => Ok(dict_or_error(
             a.read_resource(id)
@@ -113,8 +131,22 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
         {
             Ok(dict_or_error(openrage_app::textures::loose_dictionary(&path).map_err(|e| format!("{e:#}"))))
         }
+        // An RDR2 dictionary that replaces the game's (`lml/replace`).
+        PreviewSource::DiskFile(path) if browser::is_texture_dict(&path.to_string_lossy()) && is_rsc8(&path) => {
+            let res = std::fs::read(&path).map_err(|e| e.to_string()).and_then(|d| {
+                rage_rpf::rpf8::parse_resource_file(&d).ok_or_else(|| "damaged RSC8 resource".to_owned())
+            });
+            Ok(dict_or_error(res.and_then(|r| rage_formats::ytd::parse_rdr2(&r).map_err(|e| e.to_string()))))
+        }
         other => Err(other),
     }
+}
+
+/// Whether a file on disk is an RDR2 resource, by its first bytes.
+fn is_rsc8(path: &Path) -> bool {
+    let mut start = [0; 4];
+    File::open(path).and_then(|mut f| f.read_exact(&mut start)).is_ok()
+        && u32::from_le_bytes(start) == rage_rpf::rpf8::RSC8_MAGIC
 }
 
 /// The name and the bytes of a file that may be a picture, a DDS texture or a program; any other source is
@@ -134,6 +166,14 @@ fn named_bytes(
         }
         PreviewSource::Entry(rpf, id) if wanted(&rpf.entry(id).name) => {
             Ok((rpf.entry(id).name.clone(), rpf.read(id).map_err(|e| e.to_string())))
+        }
+        PreviewSource::Rpf8(rpf, i) if wanted(&rpf.entry_name(i)) => {
+            let entry = rpf.entries().and_then(|es| es.get(i)).ok_or_else(|| "archive table not readable".to_owned());
+            let data = entry.and_then(|e| match e.size() > openrage_app::pictures::MAX_FILE {
+                true => Err("the file is too large to show".to_owned()),
+                false => rpf.read(e).map_err(|e| e.to_string()),
+            });
+            Ok((rpf.entry_name(i), data))
         }
         PreviewSource::Gta4(a, id) if wanted(&a.entry(id).name) => {
             Ok((a.entry(id).name.clone(), a.read(id).map_err(|e| e.to_string())))

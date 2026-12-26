@@ -120,9 +120,20 @@ pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf
     e.ext_id != 0 && openrage_app::metadata::is_metadata(&rpf.entry_name(i)) && e.size() <= 64 << 20
 }
 
-/// Whether an RDR2 entry is never shown as text: a nested archive, a resource or a large file.
-pub(super) fn rpf8_never_text(e: &rage_rpf::rpf8::Entry) -> bool {
-    e.ext_id == 0 || e.is_resource || e.size() > 4 << 20
+/// Whether only the facts of an RDR2 entry are shown: a nested archive, or a very large file.
+pub(super) fn rpf8_not_shown(e: &rage_rpf::rpf8::Entry) -> bool {
+    e.ext_id == 0 || e.size() > 64 << 20
+}
+
+/// The pages of an RDR2 resource without a view of its own, as a hex dump.
+pub(super) fn rpf8_pages(mut meta: Meta, res: Result<rage_resource::Resource, rage_rpf::RpfError>) -> (Meta, String) {
+    match res {
+        Ok(res) => (meta, preview::hex_dump(&res.system)),
+        Err(err) => {
+            meta.push(kv("Error", err));
+            (meta, String::new())
+        }
+    }
 }
 
 /// The entry's metadata converted to XML after its facts.
@@ -130,13 +141,17 @@ pub(super) fn rpf8_metadata(rpf: &rage_rpf::Rpf8, i: usize, meta: Meta) -> (Meta
     metadata_or_error(meta, openrage_app::metadata::from_rpf8(rpf, i))
 }
 
-/// The start of an RDR2 file as text when nearly all of it is printable.
+/// The start of an RDR2 file as text when nearly all of it is printable, else as a hex dump.
 pub(super) fn rpf8_text(mut meta: Meta, data: Result<Vec<u8>, rage_rpf::RpfError>) -> (Meta, String) {
     match data {
         Ok(data) => {
             let text = String::from_utf8_lossy(&data[..data.len().min(256 << 10)]).replace('\t', "    ");
             let printable = text.chars().filter(|c| !c.is_control() || c.is_whitespace()).count();
-            if printable * 100 >= text.chars().count().max(1) * 95 { (meta, text) } else { (meta, String::new()) }
+            if printable * 100 >= text.chars().count().max(1) * 95 {
+                (meta, text)
+            } else {
+                (meta, preview::hex_dump(&data))
+            }
         }
         Err(err) => {
             meta.push(kv("Error", err));

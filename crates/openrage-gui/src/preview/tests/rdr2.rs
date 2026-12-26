@@ -1,0 +1,99 @@
+//! Previews of files in Red Dead Redemption 2 archives.
+
+use rage_formats::texture::{Dimension, Format, Texture};
+use rage_rpf::rpf8::{RSC8_MAGIC, Rpf8};
+use rage_rpf::rpf8_editor::{Rpf8Editor, empty_archive};
+
+use super::support::{keys, value};
+use crate::preview::*;
+use crate::test_env::Scratch;
+
+fn texture(name: &str) -> Texture {
+    Texture {
+        name: name.into(),
+        width: 32,
+        height: 32,
+        depth: 1,
+        levels: 1,
+        format: Format::BC1_UNORM,
+        dimension: Dimension::Texture2D,
+        usage: 0,
+        data: vec![0; 32 * 32 / 2],
+    }
+}
+
+/// An `RSC8` file of version 2 with these textures.
+fn dictionary_file(names: &[&str]) -> Vec<u8> {
+    let textures: Vec<Texture> = names.iter().map(|n| texture(n)).collect();
+    let head = [RSC8_MAGIC, 0x1F02, 0, 2].map(u32::to_le_bytes).concat();
+    let pages = rage_formats::ytd_rdr2::create(&textures).expect("created");
+    openrage_app::rdr2::textures::with_pages(&head, &pages)
+}
+
+/// The preview of the only file of an archive.
+fn preview_of(dir: &Scratch, name: &str, data: Vec<u8>) -> (Meta, String, Option<Rgba>) {
+    let path = dir.write("a.rpf", &empty_archive());
+    let mut editor = Rpf8Editor::open(&path, None, None).expect("opens");
+    editor.set(name, data).expect("added");
+    editor.commit(&mut |_| Ok(())).expect("written");
+    let rpf = Arc::new(Rpf8::open_with_keys(&path, None).expect("opens"));
+    let i = rpf.find(name).expect("is there");
+    load_preview(PreviewSource::Rpf8(rpf, i), None)
+}
+
+#[test]
+fn a_texture_dictionary_shows_its_textures() {
+    let dir = Scratch::new("rdr2-ytd");
+    let (meta, body, image) = preview_of(&dir, "tex.ytd", dictionary_file(&["one", "two"]));
+    assert_eq!((value(&meta, "Textures"), body.as_str()), (Some("2"), ""));
+    assert!(keys(&meta).contains(&"Hash"), "the facts of the archive stay");
+    assert!(image.is_some());
+}
+
+#[test]
+fn a_replaced_dictionary_on_disk_shows_its_textures() {
+    let dir = Scratch::new("rdr2-loose-ytd");
+    let path = dir.write("lml/replace/tex.ytd", &dictionary_file(&["one"]));
+    let (meta, _, image) = load_preview(PreviewSource::DiskFile(path), None);
+    assert_eq!(value(&meta, "Textures"), Some("1"));
+    assert_eq!(image.map(|i| (i.0, i.1)), Some((32, 32)));
+    // One that is cut off says so.
+    let cut = dir.write("cut.ytd", &RSC8_MAGIC.to_le_bytes());
+    assert!(value(&load_preview(PreviewSource::DiskFile(cut), None).0, "Error").is_some());
+}
+
+#[test]
+fn a_picture_shows_itself() {
+    let dir = Scratch::new("rdr2-picture");
+    let png = rage_formats::png(2, 1, &[255, 0, 0, 255, 0, 255, 0, 255]).expect("a picture");
+    let (meta, _, image) = preview_of(&dir, "shot.png", png);
+    assert_eq!(value(&meta, "Format"), Some("PNG image"));
+    assert_eq!(image, Some((2, 1, vec![255, 0, 0, 255, 0, 255, 0, 255])));
+}
+
+#[test]
+fn text_is_shown_as_text_and_the_rest_as_bytes() {
+    let dir = Scratch::new("rdr2-bytes");
+    assert_eq!(preview_of(&dir, "a.dat", b"hello\tworld".to_vec()).1, "hello    world");
+    let body = preview_of(&dir, "b.dat", vec![1, 2, 3, 0xFF]).1;
+    assert!(body.starts_with("00000000  01 02 03 ff"), "{body}");
+    // A resource without a view of its own: its pages.
+    let resource = preview_of(&dir, "c.yld", dictionary_file(&["one"]));
+    assert!(resource.1.starts_with("00000000  ") && resource.2.is_none());
+}
+
+#[test]
+fn files_whose_models_are_not_read_are_not_shown_as_models() {
+    let dir = Scratch::new("rdr2-unread");
+    let path = dir.write("a.rpf", &empty_archive());
+    let rpf = Arc::new(Rpf8::open_with_keys(&path, None).expect("opens"));
+    let source = PreviewSource::Rpf8(rpf, 0);
+    let special = |name: &str, source| {
+        let it = Item { kind: ItemKind::Resource, ..browser::dir_item(name.into()) };
+        matches!(special_preview_of(&it, source), Some(SpecialPreview::Model))
+    };
+    for name in ["a.ynv", "a.ywr"] {
+        assert!(!special(name, Some(&source)) && special(name, None), "{name}");
+    }
+    assert!(special("a.ydr", Some(&source)) && special("a.ypt", Some(&source)));
+}

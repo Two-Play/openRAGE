@@ -405,7 +405,9 @@ pub(crate) fn mark_index(mark: Option<Mark>) -> i32 {
 }
 
 pub(crate) fn is_model_item(item: &Item) -> bool {
-    (item.kind == ItemKind::Ped || (item.kind == ItemKind::Resource && openrage_app::models::is_model(&item.name)))
+    let unread = |name: &str| openrage_app::models::is_unread_in_rdr2(name) && game_label() == "RDR2";
+    let model = |name: &str| openrage_app::models::is_model(name) && !unread(name);
+    (item.kind == ItemKind::Ped || (item.kind == ItemKind::Resource && model(&item.name)))
         && item.mark != Some(Mark::Removed)
 }
 
