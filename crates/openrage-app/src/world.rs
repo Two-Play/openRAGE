@@ -23,14 +23,16 @@ use rage_formats::math::{self, Mat4};
 use crate::detect::collect_rpfs;
 
 mod archetype_textures;
+mod colours;
 mod field;
 pub mod lakes;
 pub mod sea;
 pub use archetype_textures::add_archetype_textures;
 mod shared;
+pub use colours::model_and_colour;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 9";
+const CACHE_VERSION: &str = "openrage-world 10";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -67,6 +69,8 @@ pub struct World {
     pub with_interiors: Vec<String>,
     /// The map files the game loads only when a script asks for them: other states of a place.
     pub on_request: Vec<String>,
+    /// Whether its objects name the colours of their models (GTA V; [`colours`]).
+    pub tinted: bool,
 }
 
 /// A placed object: its archetype and where it stands in the world.
@@ -166,7 +170,8 @@ fn read_ytyp(xml: &str) -> Vec<(String, Archetype)> {
                 if never_in_view(e) {
                     continue;
                 }
-                a.interior.push(InteriorObject { archetype: arch, position: p, rotation: r });
+                let archetype = colours::coloured(arch, colours::row_of(e));
+                a.interior.push(InteriorObject { archetype, position: p, rotation: r });
             }
         }
         out.push((name, a));
@@ -243,7 +248,9 @@ fn build_listed(game_dir: &Path) -> Result<World> {
             part
         })
         .collect();
-    Ok(merged(parts))
+    let mut world = merged(parts);
+    colours::forget(&mut world);
+    Ok(world)
 }
 
 /// Adds what one listed map or archetype file holds.
@@ -397,6 +404,11 @@ fn read_cache_line(w: &mut World, line: &str) -> Option<()> {
 /// The world, from the cache or read from the game (and cached). The cache is
 /// rebuilt when the indexed archives changed.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
+    let tinted = archetype_textures::holds_gta5(game_dir);
+    Ok(World { tinted, ..load_or_read(game_dir, keys)? })
+}
+
+fn load_or_read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
     // The index as it was before reading: one that is built meanwhile does
     // not give the world read with fewer names its stamp.
     let before = index_state(game_dir);
@@ -755,6 +767,7 @@ fn push_entity(world: &World, e: roxmltree::Node, lod: &EntityLod, out: &mut Vec
     let scale = |name| child(e, name).and_then(|n| n.attribute("value")?.parse().ok()).unwrap_or(1.0);
     let (scale_xy, scale_z) = (scale("scaleXY"), scale("scaleZ"));
     let transform = math::from_trs(p, conjugate(r), [scale_xy, scale_xy, scale_z]);
+    let arch = if world.tinted { colours::coloured(arch, colours::row_of(e)) } else { arch };
     out.push(lod.entity(Placed { archetype: arch, transform }, false));
 }
 
@@ -798,8 +811,9 @@ pub fn load_map(
     let placed = scene_entities(world, &xml);
     let mut missing: HashMap<String, usize> = HashMap::new();
     for p in &placed {
-        if !files.models.contains_key(&p.archetype) {
-            *missing.entry(p.archetype.clone()).or_default() += 1;
+        let (name, _) = model_and_colour(&p.archetype);
+        if !files.models.contains_key(name) {
+            *missing.entry(name.to_owned()).or_default() += 1;
         }
     }
     let objects = placed.len();
@@ -858,9 +872,9 @@ fn spellings(name: &str) -> [String; 4] {
     [name.to_owned(), lower, format!("hash_{hash:08x}"), format!("hash_{hash:08X}")]
 }
 
-/// The entry of `map` for `name` in any of its [`spellings`].
+/// The entry of `map` for `name` in any of its [`spellings`], whatever its colour.
 pub(crate) fn find_named<'a, V>(map: &'a HashMap<String, V>, name: &str) -> Option<(&'a String, &'a V)> {
-    spellings(name).iter().find_map(|n| map.get_key_value(n))
+    spellings(model_and_colour(name).0).iter().find_map(|n| map.get_key_value(n))
 }
 
 /// The name map files call a file by: one whose name is not known (RDR2:
@@ -949,14 +963,20 @@ fn load_placed(
             let dictionary = if members { dictionary(vpath, load) } else { None };
             let mut file = if members { None } else { load() };
             let mut out = Vec::new();
+            let mut left = wanted.len();
             for (name, member, transforms) in wanted {
+                left -= 1;
                 let model = match member {
                     Some(hash) => dictionary.as_ref().and_then(|f| f.member(hash)),
+                    // The same model may be wanted in several colours.
+                    None if file.is_some() && left > 0 => file.clone(),
                     None => file.take().or_else(|| dictionary.as_deref().cloned()),
                 };
                 let Some(mut model) = model else { continue };
                 let own = archetype_textures::archetype_dictionary(world, name);
                 shared::add_textures(&mut model, own, &world.parents, &read);
+                crate::assets::tint::tint_props(&mut model);
+                crate::assets::tint::show_row(&mut model, model_and_colour(name).1);
                 out.push((name.to_owned(), model, transforms));
             }
             out
@@ -992,7 +1012,7 @@ fn model_file<'a>(world: &World, files: &'a Files, name: &str) -> Option<(&'a st
     }
     let dictionary = find_named(&world.archetypes, name)?.1.drawables.as_deref()?;
     let (_, vpath) = find_named(&files.models, dictionary)?;
-    let lower = name.to_ascii_lowercase();
+    let lower = model_and_colour(name).0.to_ascii_lowercase();
     let hash = hash_of(&lower).unwrap_or_else(|| rage_core::hash::joaat(&lower));
     Some((vpath, Some(hash)))
 }

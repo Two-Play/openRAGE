@@ -63,7 +63,7 @@
 
 use rage_core::bytes::LeRead;
 
-use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton};
+use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton, TintPalette};
 
 mod kind;
 
@@ -358,6 +358,7 @@ impl<'a> Reader<'a> {
             bounds_min: bounds(48)?,
             bounds_max: bounds(64)?,
             skeleton,
+            palettes: self.palettes(at),
         })
     }
 
@@ -501,6 +502,32 @@ impl<'a> Reader<'a> {
             .collect()
     }
 
+    /// The palettes in a drawable's shader group: at 48 it points to a list of textures that
+    /// ends with a 0. They are one-dimensional, of sRGB pixels. The lowest three bits of the
+    /// width say how long a row is, `2^(8 − bits)`; what is left after the last row is no colour.
+    fn palettes(&self, drawable: usize) -> Vec<TintPalette> {
+        const MOST: usize = 64;
+        let Some(list) = self.s(drawable + 16, 64).ok().and_then(|group| self.s(group + 48, 8).ok()) else {
+            return Vec::new();
+        };
+        let textures = (0..MOST).map_while(|i| self.s(list + i * 8, 80).ok());
+        textures.filter_map(|texture| self.palette(texture)).collect()
+    }
+
+    fn palette(&self, texture: usize) -> Option<TintPalette> {
+        const R8G8B8A8: [u8; 2] = [28, 29];
+        let (width, format) = (usize::from(self.sys.u16_at(texture + 56)?), *self.sys.get(texture + 63)?);
+        if !R8G8B8A8.contains(&format) {
+            return None;
+        }
+        let slots = 1 << (8 - (width & 7));
+        let asset = self.s(texture + 48, 16).ok()?;
+        let name = texture_name(self.sys.u64_at(asset + 8)?);
+        let pixels = self.g(texture + 24, width / slots * slots * 4).ok()?;
+        let colours = pixels.as_chunks::<4>().0.iter().map(|[r, g, b, _]| [*r, *g, *b]).collect();
+        Some(TintPalette { name, slots, colours })
+    }
+
     /// The triangle indices of a geometry with `vertices` vertices.
     fn indices(&self, geometry: usize, vertices: usize) -> Result<Vec<u32>, ModelError> {
         let descriptor = self.s(geometry + 64, 16)?;
@@ -525,6 +552,9 @@ impl<'a> Reader<'a> {
 
         let positions = vertex_data.positions()?;
         let (uvs, uvs1) = (vertex_data.coordinates(TEXCOORD), vertex_data.coordinates(TEXCOORD + 1));
+        let panels = vertex_data.panels();
+        let [uvs2, uvs3] =
+            [2, 3].map(|set| if panels.is_empty() { Vec::new() } else { vertex_data.coordinates(TEXCOORD + set) });
         let (bone_indices, bone_weights) = vertex_data.skinning(bones);
         let shading = vertex_data.shading();
         let layer_weights = vertex_data.layer_mix();
@@ -536,6 +566,9 @@ impl<'a> Reader<'a> {
             normals,
             uvs,
             uvs1,
+            uvs2,
+            uvs3,
+            panels,
             layer_weights,
             shading,
             indices,
@@ -681,6 +714,14 @@ impl<'a> VertexData<'a> {
 
     fn shading(&self) -> Vec<[u8; 4]> {
         self.bytes(COLOUR, 4, 28).map(|all| all.as_chunks::<4>().0.to_vec()).unwrap_or_default()
+    }
+
+    /// The panel for stickers each vertex is on: the alpha of the second vertex colour of vehicles,
+    /// which are the only models with a third UV set besides.
+    fn panels(&self) -> Vec<u8> {
+        let laid_out = self.part(TEXCOORD + 2).1 != 0;
+        let all = self.bytes(COLOUR + 1, 4, 28).filter(|_| laid_out).unwrap_or_default();
+        all.as_chunks::<4>().0.iter().map(|c| c[3]).collect()
     }
 
     /// How much of each layer of terrain shows, by the second vertex colour.

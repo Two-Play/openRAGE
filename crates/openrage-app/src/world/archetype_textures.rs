@@ -15,7 +15,7 @@ use super::{Files, World, shared};
 use crate::models::LoadedModel;
 
 /// Whether the folder holds a program of GTA V, whatever else it holds.
-fn holds_gta5(game_dir: &Path) -> bool {
+pub(super) fn holds_gta5(game_dir: &Path) -> bool {
     matches!(crate::detect::game_of(game_dir, &["gta5"]), Some(Game::Gta5(_)))
 }
 
@@ -28,6 +28,7 @@ pub fn add_archetype_textures(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpat
         return;
     }
     crate::models::add_folder_dictionary(game_dir, keys.clone(), vpath, model);
+    crate::assets::tint::tint_props(model);
     if !model.lacks_textures() {
         return;
     }
@@ -38,6 +39,8 @@ pub fn add_archetype_textures(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpat
         Some((name.to_owned(), shared::read(game_dir, keys.clone(), path)?))
     };
     shared::add_textures(model, Some(own), &known.world.parents, &read);
+    // A palette may be among them.
+    crate::assets::tint::tint_props(model);
 }
 
 /// The file name of a model without folder and extension.

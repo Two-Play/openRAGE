@@ -294,9 +294,26 @@ palette a vertex takes. Their colour texture is grey or a white stand-in of
 4 × 4 pixels. Their stand-ins from afar (`_lod`, `_slod`) have the colours
 baked in, so they look right where the close models stay pale.
 
-The palettes themselves were not found: no texture pool has these keys, the
-models only name them, and no file in the archives has such a name. Until
-they are, the viewer shows these models without their paint.
+The palettes are in the model itself: the shader group (drawable + 16) points at
+offset 48 to a list of pointers to texture records, ended by a 0. The key in the
+record's asset is the one the shader names. The textures are one-dimensional
+(shape 0) and hold sRGB pixels of 4 bytes. The width `w` also says how they are
+divided: with `k = w & 7`, a row has `2^(8 − k)` colours, there are
+`w >> (8 − k)` rows, and what is left behind the last row is no colour. A slot
+nobody filled is `ffbbff`. Examples: a T-shirt on a hanger has 128 rows of 64
+colours, the volleyball 4 of 16.
+
+The colour is that of the texture times that of the palette. Which row counts, an
+entity of a map says in `tintValue`; the first is the usual one. The instances of
+a list have a `Tint` of 32 bits, whose meaning is open.
+
+Vehicles have palettes too (rims, tyres), but only with loud stand-ins (red,
+yellow): their colours come from elsewhere (see "Vehicles"), so OpenRAGE leaves
+these palettes out.
+
+The letters of road signs are flat pieces with a distance map (`distancemap`,
+`0x0dbc5a4e`, and `0xcdab98a0`, name unknown): red is 0.5 on a letter's edge
+and more inside. What is below is not drawn; the palette gives the colour.
 
 The shader number `0x4344d2cc` of terrain holds two values, how often the
 layers repeat along each texture coordinate. Roads repeat a few times across
@@ -668,9 +685,26 @@ vehicles.
   tags (`78BFFE24`) say what it is for: `7058DFE1` for the road, `Clean`,
   `USED`, `POLICE`. A colour is linear, with red in the lowest byte. Only
   `bus2_frag` has none.
-- Liveries are stickers laid over the paint, with a picture, three colours and
-  a layout (`ED9CF5DF`). OpenRAGE does not draw them. Rims and tyres are
-  rolled from lists that are not read either.
+- A livery is a set of stickers laid over the paint. A preset has slots
+  (`3AACE08D`) with mods to choose from (`6442E507`, with their odds); a mod
+  (`0CAEF606`) lists features, and those that are stickers (`86CDF3DF`) name a
+  design (`ED9CF5DF`: picture, three colours, layer) and a layout. They are in
+  the vehicle's own file or in the large one that all share, the layouts in
+  `data.rpf/data/sticker_layout_presets.#mt`. 279 of the 327 vehicles have a
+  preset with stickers.
+- A layout names the UV set, an offset, a turn in degrees, a scale and the
+  panels the sticker is on. Its place in the picture is `(uv − 0.5 + offset)`,
+  turned, `· scale + 0.5`. UV set 3 is the vertex slot 30, set 2 the slot 29;
+  the number of the panel is the alpha of the second vertex colour (slot 25).
+  Checked on 379 stickers of six vehicles: 375 lie on their panels.
+- The picture of a design in an sRGB format is shown as it is. In any other
+  its red, green and blue say how much there is of the design's three colours
+  (linear, red in the lowest byte); a colour of 0 is none, and with none of
+  them nothing is seen: such pictures are for wear and dirt.
+- Some tuning patterns (`44CC9D8C`, camouflage and the like) are laid over the
+  whole vehicle instead. Only four vehicles use them in a preset (`airgator`,
+  `chino`, `dorado`, `woodland`), and OpenRAGE does not draw them. Rims and
+  tyres are rolled from lists that are not read either.
 
 ## Not looked at
 

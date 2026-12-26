@@ -13,15 +13,12 @@
 //! * Presets have tags. All that are for the road have `7058DFE1`; besides
 //!   that there are `Clean`, `USED`, `POLICE` and others without a known name.
 
-use std::path::Path;
-
 use roxmltree::{Document, Node};
 
-use super::super::{Folder, child, child_hash, items_of, list, value_hash};
-use super::METADATA;
-use crate::assets::paint::Paint;
+use super::super::{child, child_hash, items_of, list, value_hash};
+use crate::assets::paint::{Paint, encoded};
 
-const PRESET: u32 = 0xFC1C_7000;
+pub(super) const PRESET: u32 = 0xFC1C_7000;
 const TAGS: &str = "hash_78BFFE24";
 const COLOURS: &str = "colours";
 /// The field naming the preset that has the colours.
@@ -32,50 +29,35 @@ const SILVER: [u8; 3] = [164, 166, 170];
 
 /// A vehicle's body colours and how often each is listed, the most frequent first.
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(in super::super) struct Colours(Vec<([u8; 3], u32)>);
+pub(super) struct Colours(Vec<([u8; 3], u32)>);
 
 impl Colours {
-    /// Those of the vehicle whose metadata is at `meta_path` and whose model is at `model_path`.
-    pub(in super::super) fn of_file(game_dir: &Path, meta_path: &str, model_path: &str) -> Self {
-        let read = || {
-            let metadata = Folder::open(game_dir, METADATA)?;
-            let file = metadata.files().into_iter().find(|f| f.path == meta_path)?;
-            metadata.xml(&file)
-        };
-        let xml = read().unwrap_or_default();
-        Document::parse(&xml).map(|doc| Self::in_file(&doc, model_path)).unwrap_or_default()
+    /// Those of a preset of the file `doc`.
+    pub(super) fn of_preset(doc: &Document, preset: Node) -> Self {
+        let mut colours = colours_of(preset);
+        if colours.is_empty()
+            && let Some(other) = child_hash(preset, COLOURS_OF)
+        {
+            let named = items_of(doc, PRESET).find(|p| child_hash(*p, "name") == Some(other));
+            colours = named.map(colours_of).unwrap_or_default();
+        }
+        Self::counted(&colours)
     }
 
-    /// Those of the preset the vehicle is shown in: one for the road, that of the police for its
-    /// vehicles, a clean one before others.
-    pub(in super::super) fn in_file(doc: &Document, model_path: &str) -> Self {
-        let presets: Vec<Node> = items_of(doc, PRESET).collect();
+    /// How well a preset fits to show the vehicle in, the lowest best: one for the road, that of the
+    /// police for its vehicles, a clean one before others.
+    pub(super) fn rank(preset: Node, model_path: &str) -> [bool; 3] {
         let police = model_path.to_ascii_lowercase().contains("/vehicles_police.rpf/");
-        let mut found: Vec<((bool, bool, bool), Vec<u32>)> = Vec::new();
-        for preset in &presets {
-            let tags: Vec<u32> = list(*preset, TAGS).iter().filter_map(|t| t.text()).map(tag).collect();
-            let has = |name: u32| tags.contains(&name);
-            let mut colours = colours_of(*preset);
-            if colours.is_empty()
-                && let Some(other) = child_hash(*preset, COLOURS_OF)
-            {
-                let named = presets.iter().find(|p| child_hash(**p, "name") == Some(other));
-                colours = named.map(|p| colours_of(*p)).unwrap_or_default();
-            }
-            if !colours.is_empty() {
-                let rank = (!has(ON_THE_ROAD), has(tag("POLICE")) != police, !has(tag("Clean")));
-                found.push((rank, colours));
-            }
-        }
-        // The first of the best.
-        found.into_iter().min_by_key(|(rank, _)| *rank).map(|(_, colours)| Self::counted(&colours)).unwrap_or_default()
+        let tags: Vec<u32> = list(preset, TAGS).iter().filter_map(|t| t.text()).map(tag).collect();
+        let has = |name: u32| tags.contains(&name);
+        [!has(ON_THE_ROAD), has(tag("POLICE")) != police, !has(tag("Clean"))]
     }
 
     fn counted(numbers: &[u32]) -> Self {
         let mut counted: Vec<([u8; 3], u32)> = Vec::new();
         for number in numbers {
             let [r, g, b, _] = number.to_le_bytes();
-            let colour = [r, g, b].map(encoded);
+            let colour = [r, g, b].map(|v| encoded(f32::from(v) / 255.0));
             match counted.iter_mut().find(|(c, _)| *c == colour) {
                 Some((_, n)) => *n += 1,
                 None => counted.push((colour, 1)),
@@ -85,14 +67,14 @@ impl Colours {
         Self(counted)
     }
 
-    pub(in super::super) fn paints(&self) -> Vec<Paint> {
+    pub(super) fn paints(&self) -> Vec<Paint> {
         let paint =
             |primary| Paint { primary, secondary: primary, wheels: Some(SILVER), interior: None, dashboard: None };
         self.0.iter().map(|(colour, _)| paint(*colour)).collect()
     }
 
     /// Which of [`Self::paints`] the vehicle is shown in: rolled by `seed` with the game's odds.
-    pub(in super::super) fn pick(&self, seed: u32) -> Option<usize> {
+    pub(super) fn pick(&self, seed: u32) -> Option<usize> {
         let all = self.0.iter().map(|(_, n)| *n).sum::<u32>();
         let mut rolled = seed.checked_rem(all)?;
         self.0.iter().position(|(_, n)| {
@@ -113,13 +95,6 @@ fn colours_of(preset: Node) -> Vec<u32> {
     text.split_whitespace().filter_map(|n| n.parse().ok()).collect()
 }
 
-/// A linear value of a byte as the byte screens and pictures have.
-fn encoded(linear: u8) -> u8 {
-    let v = f32::from(linear) / 255.0;
-    let v = if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
-    (v * 255.0).round() as u8
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,7 +113,9 @@ mod tests {
 
     fn read(presets: &[String], path: &str) -> Vec<([u8; 3], u32)> {
         let xml = format!("<R><Data>{}</Data></R>", presets.concat());
-        Colours::in_file(&Document::parse(&xml).unwrap(), path).0
+        let doc = Document::parse(&xml).unwrap();
+        let known = items_of(&doc, PRESET).map(|p| (Colours::of_preset(&doc, p), Colours::rank(p, path)));
+        known.filter(|(c, _)| !c.0.is_empty()).min_by_key(|(_, rank)| *rank).map(|(c, _)| c.0).unwrap_or_default()
     }
 
     #[test]
@@ -160,9 +137,9 @@ mod tests {
             preset("clean", "Clean hash_7058DFE1", "4278190084", ""),
         ];
         let red = |path: &str| read(&presets, path)[0].0[0];
-        assert_eq!(red(CAR), encoded(4));
-        assert_eq!(red(POLICE), encoded(3));
-        assert_eq!(read(&presets[..1], CAR)[0].0[0], encoded(1), "better than none");
+        assert_eq!(red(CAR), encoded(4.0 / 255.0));
+        assert_eq!(red(POLICE), encoded(3.0 / 255.0));
+        assert_eq!(read(&presets[..1], CAR)[0].0[0], encoded(1.0 / 255.0), "better than none");
     }
 
     #[test]

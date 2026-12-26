@@ -191,10 +191,7 @@ fn ambulance() -> Arc<ModelPreview> {
     let mut loaded = openrage_app::models::LoadedModel::from_drawables(vec![("ambulance".into(), body)]);
     let pictures = [format!("{CLOTH}_tex"), "ambulance_sign_1".into(), "ambulance_sign_2".into()];
     loaded.set_shared(pictures.iter().map(|n| Arc::new(texture(n))).collect());
-    loaded.liveries = openrage_app::models::Liveries {
-        names: vec!["ambulance_sign_1".into(), "ambulance_sign_2".into()],
-        current: 0,
-    };
+    loaded.liveries.names = vec!["ambulance_sign_1".into(), "ambulance_sign_2".into()];
     Arc::new(crate::model_preview(loaded))
 }
 

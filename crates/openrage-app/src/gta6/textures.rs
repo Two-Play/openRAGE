@@ -14,11 +14,13 @@ use rage_formats::drawable::param::{
     TERRAIN_FAR,
 };
 use rage_formats::drawable6::texture_name;
-use rage_formats::texture::Texture;
 use rage_formats::texture::alias::{self, AliasTable, AliasTables};
+use rage_formats::texture::{Format, Texture};
 use rage_formats::ttpf::Pool;
 use rage_formats::ytd::{Layout, TextureDictionary};
 use rage_rpf::Rpf9;
+
+use super::signs;
 
 /// Textures on a model are read at most this many pixels wide and high.
 const MAX_SIDE: u32 = 1024;
@@ -111,27 +113,40 @@ impl Catalog {
     /// [`rage_formats::drawable::terrain_atlas_name`]), each `side / 2` wide
     /// and high, the same for all that use it at the time.
     pub fn atlas(&self, name: &str, side: u32) -> Option<Arc<Texture>> {
-        type Known = HashMap<(String, u32), Weak<Texture>>;
-        static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
-        let lock = || KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-        let key = (name.to_owned(), side);
-        if let Some(known) = lock().get(&key).and_then(Weak::upgrade) {
-            return Some(known);
+        kept(name, side, || {
+            let layers = rage_formats::drawable::terrain_atlas_layers(name)?;
+            let half = (side / 2).max(4);
+            let mut textures = Vec::with_capacity(4);
+            for layer in layers {
+                textures.push(self.shared(u64::from_str_radix(layer, 16).ok()?, half)?);
+            }
+            let [a, b, c, d] = [0, 1, 2, 3].map(|k| &*textures[k]);
+            crate::render::terrain_atlas(name, [a, b, c, d], side)
+        })
+    }
+
+    /// The texture a shader names: one of the pools, or the letters of a sign.
+    fn named(&self, name: &str, side: u32) -> Option<Arc<Texture>> {
+        match name.strip_prefix(signs::PREFIX) {
+            Some(key) => kept(name, side, || self.letters(key)),
+            None => self.shared(u64::from_str_radix(name, 16).ok()?, side),
         }
-        let layers = rage_formats::drawable::terrain_atlas_layers(name)?;
-        let half = (side / 2).max(4);
-        let mut textures = Vec::with_capacity(4);
-        for layer in layers {
-            textures.push(self.shared(u64::from_str_radix(layer, 16).ok()?, half)?);
-        }
-        let [a, b, c, d] = [0, 1, 2, 3].map(|k| &*textures[k]);
-        let atlas = Arc::new(crate::render::terrain_atlas(name, [a, b, c, d], side)?);
-        let mut known = lock();
-        if known.len().is_power_of_two() {
-            known.retain(|_, t| t.strong_count() > 0);
-        }
-        known.insert(key, Arc::downgrade(&atlas));
-        Some(atlas)
+    }
+
+    fn letters(&self, key: &str) -> Option<Texture> {
+        signs::letters(&self.texture(u64::from_str_radix(key, 16).ok()?)?)
+    }
+
+    /// Whether the texture with this key is large enough to hold letters.
+    fn holds_letters(&self, key: u64) -> bool {
+        let descriptor = self.locate(key).and_then(|(_, (pool, number))| self.pools[pool].1.descriptor(number));
+        descriptor.is_some_and(|d| d.width >= signs::LEAST && d.height >= signs::LEAST)
+    }
+
+    /// How the texture with this key is stored.
+    pub(crate) fn format(&self, key: u64) -> Option<Format> {
+        let (_, (pool, number)) = self.locate(key)?;
+        self.pools[pool].1.descriptor(number).map(|d| Format(d.format))
     }
 
     /// The texture with this key, named by the key.
@@ -141,6 +156,24 @@ impl Catalog {
         texture.name = texture_name(key);
         Some(texture)
     }
+}
+
+/// A made picture, the same for all that use it at the time.
+fn kept(name: &str, side: u32, make: impl FnOnce() -> Option<Texture>) -> Option<Arc<Texture>> {
+    type Known = HashMap<(String, u32), Weak<Texture>>;
+    static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
+    let lock = || KNOWN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
+    let key = (name.to_owned(), side);
+    if let Some(known) = lock().get(&key).and_then(Weak::upgrade) {
+        return Some(known);
+    }
+    let made = Arc::new(make()?);
+    let mut known = lock();
+    if known.len().is_power_of_two() {
+        known.retain(|_, t| t.strong_count() > 0);
+    }
+    known.insert(key, Arc::downgrade(&made));
+    Some(made)
 }
 
 /// Every alias table of the game: the entries with the tables' name hash in
@@ -234,7 +267,7 @@ pub fn shared_for(game_dir: &Path, drawables: &[(String, Drawable)], side: u32, 
         return Vec::new();
     }
     let catalog = catalog(game_dir);
-    let found = names.iter().filter_map(|n| catalog.shared(u64::from_str_radix(n, 16).ok()?, side));
+    let found = names.iter().filter_map(|n| catalog.named(n, side));
     // Not the white stand-ins for a colour the game computes.
     let stands_in = |t: &Texture| {
         t.width <= 8
@@ -258,9 +291,11 @@ pub fn for_drawables(game_dir: &Path, drawables: &[(String, Drawable)]) -> Optio
     let mut textures = Vec::new();
     for (i, name) in names.into_iter().enumerate() {
         crate::progress::set("Loading textures", i as u64, total as u64);
-        if let Some(texture) = u64::from_str_radix(name, 16).ok().and_then(|key| catalog.texture(key)) {
-            textures.push(texture);
-        }
+        let texture = match name.strip_prefix(signs::PREFIX) {
+            Some(key) => catalog.letters(key),
+            None => u64::from_str_radix(name, 16).ok().and_then(|key| catalog.texture(key)),
+        };
+        textures.extend(texture);
     }
     (!textures.is_empty()).then(|| dictionary(textures))
 }
@@ -286,6 +321,14 @@ fn far_terrain_colour(model: &str, normal: u64) -> Option<u64> {
     let stems = far_texture_stems(model);
     let stem = stems.iter().find(|stem| hash64(format!("{stem}_nm").as_bytes()) == normal)?;
     Some(hash64(format!("{stem}_ab").as_bytes()))
+}
+
+/// Lets the shaders of road signs show their letters.
+pub(crate) fn bind_letters(game_dir: &Path, drawables: &mut [(String, Drawable)]) {
+    if drawables.iter().any(|(_, d)| signs::has_map(d)) {
+        let catalog = catalog(game_dir);
+        drawables.iter_mut().for_each(|(_, d)| signs::bind(d, &|key| catalog.holds_letters(key)));
+    }
 }
 
 /// Gives the shaders of far terrain the colour of their ground. Some name

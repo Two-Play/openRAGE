@@ -171,6 +171,9 @@ pub(super) fn with_triangles(mesh: &Mesh, triangles: &[u32]) -> Mesh {
             copy(&mut out.normals, &mesh.normals, n, v);
             copy(&mut out.uvs, &mesh.uvs, n, v);
             copy(&mut out.uvs1, &mesh.uvs1, n, v);
+            copy(&mut out.uvs2, &mesh.uvs2, n, v);
+            copy(&mut out.uvs3, &mesh.uvs3, n, v);
+            copy(&mut out.panels, &mesh.panels, n, v);
             copy(&mut out.colors, &mesh.colors, n, v);
             copy(&mut out.layer_weights, &mesh.layer_weights, n, v);
             copy(&mut out.layer_blend, &mesh.layer_blend, n, v);
