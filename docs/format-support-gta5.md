@@ -47,7 +47,7 @@ holds the same.
 | Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
 | Expressions `.yed` | ◐ as used by animations | – | – | – | – |
 | Scripts `.ysc` | ◐ code listing | – | – | – | GUI, CLI (`script`) |
-| Scaleform `.gfx` | ◐ facts, as `.swf` | – | – | – | GUI, CLI (`media`) |
+| Scaleform `.gfx` | ◐ facts, as `.swf` | – | ✅ `.swf` with the Scaleform tags still in it | – | GUI (Replace… with the `.swf`), CLI (`media --import-swf`) |
 | Video `.bik` | ✅ | – | – | – | GUI, CLI (`media`) |
 | Cloth `.yld`, frame filters `.yfd`, move networks `.mrf`, shaders `.fxc` | – | – | – | – | – |
 
@@ -110,6 +110,21 @@ the template. Fields left out of the XML become zero. A file holding something
 its XML does not show is refused before anything is written. The encrypted list
 the game's files carry at the end of their header is left out when the data
 changes; CodeWalker's files do not have it either.
+
+**Particles.** Textures are replaced, added and removed; one the particles use cannot be removed. The file's memory
+pages can only grow as far as the game's page sizes allow, so a much larger texture may not fit (the message says how
+much room there is).
+
+**Traffic nodes and navigation meshes.** A `.ynd` is written anew from its XML, so nodes and links can be added and
+removed. In a `.ynv` only values change: flags, positions, portals. Moving a corner into another part of the file's
+search grid is refused.
+
+**Animations.** An animation takes new frames, more or fewer of them, for the tracks (bones) it has; a clip takes new
+start, end and speed. Animations have no name in the file and go by their hash. New clips, animations and tracks are
+refused. A clip's tags and properties are not in the XML; they stay as they are.
+
+**Flash.** An editor that drops the tags only Scaleform knows (from 1000 on) would break the movie; such a `.swf` is
+refused.
 
 **Sounds.** Only containers of single sounds. Streamed ones are refused.
 

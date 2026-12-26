@@ -445,12 +445,24 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
             });
             return;
         }
-        let result = std::fs::read(&file);
+        let _ = weak.upgrade_in_event_loop(move |ui| replace_with(&ui, vpath, name, file));
+    });
+}
+
+/// Writes `file` over the entry `vpath`, turned back into its format if it is an export of it (XML, SWF).
+fn replace_with(ui: &AppWindow, vpath: String, name: String, file: PathBuf) {
+    let (Some(game_dir), keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone())) else { return };
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let source = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let result = std::fs::read(&file)
+            .map_err(|e| anyhow::anyhow!("Could not read {}: {e}", file.display()))
+            .and_then(|data| openrage_app::reimport::content(&game_dir, keys, &vpath, &source, data));
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
             Ok(data) => {
                 run_archive_ops(&ui, vec![(vpath, OpTarget::Op(Op::Set(data)))], format!("Replaced {name}"), Some(name))
             }
-            Err(e) => show_error(&ui, format!("Could not read {}: {e}", file.display())),
+            Err(e) => show_error(&ui, format!("{name} was not replaced: {e:#}")),
         });
     });
 }

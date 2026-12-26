@@ -32,6 +32,7 @@ pub mod pictures;
 pub mod plugins;
 pub mod progress;
 pub mod rdr2;
+pub mod reimport;
 pub mod render;
 pub mod setup;
 pub mod suggest;

@@ -549,10 +549,10 @@ pub(crate) fn cmd_media(
     frames: Option<&Path>,
     every: usize,
     wav: Option<&Path>,
-    swf: Option<&Path>,
+    (swf, import_swf): (Option<&Path>, Option<&Path>),
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let data = print_media_rows(game_dir, path, keys)?;
+    let data = print_media_rows(game_dir, path, keys.clone())?;
     if let Some(dir) = frames {
         write_bink_frames(&data, dir, every)?;
     }
@@ -562,6 +562,16 @@ pub(crate) fn cmd_media(
     if let Some(out) = swf {
         fs::write(out, rage_formats::media::gfx_to_swf(&data)?)?;
         outln!("Wrote {}", out.display());
+    }
+    if let Some(file) = import_swf {
+        let new = fs::read(file).with_context(|| format!("reading {}", file.display()))?;
+        let movie = rage_formats::media::swf_to_gfx(&new, &data).with_context(|| format!("{}", file.display()))?;
+        if movie == data {
+            outln!("No changes.");
+            return Ok(());
+        }
+        let name = path.rsplit('/').next().unwrap_or(path);
+        cmd_edit(game_dir, path, Op::Set(movie), &format!("Replaced {name}"), keys)?;
     }
     Ok(())
 }

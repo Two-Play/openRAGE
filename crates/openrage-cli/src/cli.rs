@@ -398,6 +398,10 @@ pub(crate) enum Command {
         /// For a .gfx: write it as a Flash file (.swf) for Flash tools such as JPEXS or Ruffle.
         #[arg(long)]
         swf: Option<PathBuf>,
+        /// GTA V: write an edited Flash file (from --swf) back as the .gfx (mods folder; undo with
+        /// `openrage undo`). Refused if the tool that saved it dropped Scaleform's own tags.
+        #[arg(long, value_name = "SWF")]
+        import_swf: Option<PathBuf>,
     },
     /// Disassemble a script (.ysc): functions, jumps, strings and native calls.
     Script {
