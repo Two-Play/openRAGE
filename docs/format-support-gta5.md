@@ -117,6 +117,6 @@ changes; CodeWalker's files do not have it either.
 4. **Animations `.ycd`.**
 5. **Traffic and navigation** `.ynd`, `.ynv`: needed by every new road or interior.
 6. **Shader parameters** from openFormats, and models with shaders the template lacks.
-7. **Particles `.ypt`:** first the textures inside.
+7. **Particles `.ypt`:** the effects themselves.
 8. **Audio data `.rel`:** many types are still unknown fields.
 9. `.yvr`, `.ywr`, RBF, `.yld`, `.yed`: small demand.

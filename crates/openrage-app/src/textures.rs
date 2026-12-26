@@ -13,6 +13,8 @@ use rage_rpf::vfs::Node;
 use crate::install::{Op, apply_at};
 use crate::rdr2;
 
+pub mod particles;
+
 /// Applies texture edits to the `.ytd` (GTA IV: `.wtd`) at `vpath` (as the
 /// game sees it, i.e. including mods) and writes the result into the mods
 /// folder (GTA IV: the update folder or, when chosen, the game files).
@@ -72,6 +74,9 @@ pub(crate) fn loose_resource(path: &Path) -> Result<rage_resource::Resource> {
 pub fn loose_dictionary(path: &Path) -> Result<rage_formats::ytd::TextureDictionary> {
     let name = path.to_string_lossy();
     let res = loose_resource(path)?;
+    if is_particles(&name) {
+        return rage_formats::ypt::parse(&res)?.textures.with_context(|| format!("{name} has no textures"));
+    }
     if gta5_model_ext(&name).is_some() {
         return gta5_model_textures(&res, &name).with_context(|| format!("{name} has no textures of its own"));
     }
@@ -104,6 +109,9 @@ fn edit_gta5(rpf: Arc<rage_rpf::Rpf7>, id: rage_rpf::EntryId, vpath: &str, edits
         bail!("{vpath} is not a resource")
     };
     let res = rpf.read_resource(id)?;
+    if is_particles(vpath) {
+        return particles::edit(&res, vpath, (system_flags, graphics_flags), edits);
+    }
     let Some(ext) = gta5_model_ext(vpath) else {
         let dict = rage_formats::ytd::parse(&res).context("reading the texture dictionary")?;
         return Ok(ytd_write::apply(&res, system_flags, graphics_flags, &dict, edits)?);
@@ -114,6 +122,11 @@ fn edit_gta5(rpf: Arc<rage_rpf::Rpf7>, id: rage_rpf::EntryId, vpath: &str, edits
         bail!("{vpath} has no textures of its own");
     }
     Ok(rage_formats::model_textures::apply(&res, system_flags, graphics_flags, enhanced, &dicts, edits)?)
+}
+
+/// Whether `vpath` names a particle dictionary (`.ypt`).
+pub fn is_particles(vpath: &str) -> bool {
+    vpath.to_ascii_lowercase().ends_with(".ypt")
 }
 
 /// The textures of a GTA VI dictionary (`.#td`).
@@ -261,7 +274,13 @@ fn gta4_dictionary(res: &rage_resource::Resource, vpath: &str) -> Option<rage_fo
 }
 
 fn gta5_dictionary(res: &rage_resource::Resource, vpath: &str) -> Option<rage_formats::ytd::TextureDictionary> {
-    if gta5_model_ext(vpath).is_some() { gta5_model_textures(res, vpath) } else { rage_formats::ytd::parse(res).ok() }
+    if is_particles(vpath) {
+        rage_formats::ypt::parse(res).ok()?.textures
+    } else if gta5_model_ext(vpath).is_some() {
+        gta5_model_textures(res, vpath)
+    } else {
+        rage_formats::ytd::parse(res).ok()
+    }
 }
 
 /// Whether a new texture of this name holds colour (stored as sRGB): normal and material maps, which the
@@ -358,17 +377,17 @@ fn model_signature(res: &rage_resource::Resource, ext: &str) -> Result<Vec<Strin
         }
         _ => drawable::parse_ydd(res)?.into_iter().map(|(_, d)| d).collect(),
     };
-    Ok(drawables
-        .iter()
-        .map(|d| {
-            let meshes: Vec<String> =
-                d.meshes.iter().map(|m| format!("{}/{}/{}", m.positions.len(), m.indices.len(), m.shader)).collect();
-            let shaders: Vec<String> =
-                d.shaders.iter().map(|s| format!("{:08x}:{}", s.name_hash, s.textures.join(","))).collect();
-            let bones = d.skeleton.as_ref().map_or(0, |s| s.bones.len());
-            format!("{} | {} | {bones}", meshes.join(" "), shaders.join(" "))
-        })
-        .collect())
+    Ok(drawables.iter().map(signature_of).collect())
+}
+
+/// Meshes, shaders and bone count of one drawable, to compare it.
+fn signature_of(d: &rage_formats::drawable::Drawable) -> String {
+    let meshes: Vec<String> =
+        d.meshes.iter().map(|m| format!("{}/{}/{}", m.positions.len(), m.indices.len(), m.shader)).collect();
+    let shaders: Vec<String> =
+        d.shaders.iter().map(|s| format!("{:08x}:{}", s.name_hash, s.textures.join(","))).collect();
+    let bones = d.skeleton.as_ref().map_or(0, |s| s.bones.len());
+    format!("{} | {} | {bones}", meshes.join(" "), shaders.join(" "))
 }
 
 type TextureKey = (String, u32, u32, u32, u32, Vec<u8>);

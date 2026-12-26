@@ -211,7 +211,7 @@ fn list_pool_page(vpath: String, file: &Path, from: usize, origin: Origin) -> Re
     Ok(texture_listing(vpath, dict, origin, true))
 }
 
-/// Particle dictionaries open like texture dictionaries, read-only.
+/// Particle dictionaries open like texture dictionaries; those of Red Dead Redemption 2 read-only.
 pub fn is_particles(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".ypt")
 }
@@ -615,8 +615,7 @@ fn merge_mods_inner(game_dir: &Path, listing: &mut Listing) {
 fn list_textures(vpath: String, rpf: Arc<Rpf7>, id: EntryId, origin: Origin) -> Result<Listing, RpfError> {
     let res = rpf.read_resource(id)?;
     let bad = |reason: String| RpfError::BadResource { path: vpath.clone(), reason };
-    let read_only = is_particles(&rpf.entry(id).name);
-    let dict = if read_only {
+    let dict = if is_particles(&rpf.entry(id).name) {
         let ptfx = rage_formats::ypt::parse(&res).map_err(|e| bad(e.to_string()))?;
         ptfx.textures.unwrap_or_else(|| rage_formats::ytd::TextureDictionary {
             textures: Vec::new(),
@@ -643,7 +642,12 @@ fn list_textures(vpath: String, rpf: Arc<Rpf7>, id: EntryId, origin: Origin) -> 
             detail: None,
         })
         .collect();
-    Ok(Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only, loose: false }, items })
+    Ok(Listing {
+        vpath,
+        origin,
+        location: Location::Textures { dict: Arc::new(dict), read_only: false, loose: false },
+        items,
+    })
 }
 
 /// The textures of a loose GTA V file: read-only, and named as such.

@@ -65,6 +65,11 @@ fn rsc8_ytd(p: &Path, path: &str) -> Result<rage_formats::ytd::TextureDictionary
 
 /// A `.ytd`, or the textures of a GTA V model of its own.
 fn gta5_ytd(rpf: &Rpf7, id: EntryId, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
+    if openrage_app::textures::is_particles(path) {
+        return rage_formats::ypt::parse(&rpf.read_resource(id)?)?
+            .textures
+            .with_context(|| format!("{path} has no textures"));
+    }
     if openrage_app::textures::gta5_model_ext(path).is_some() {
         return openrage_app::textures::gta5_model_textures(&rpf.read_resource(id)?, path)
             .with_context(|| format!("{path} has no textures of its own"));
@@ -216,9 +221,9 @@ pub(crate) fn cmd_edit_textures(
         result.replaced + result.added,
         result.added,
         result.removed,
-        match (openrage_app::textures::gta5_model_ext(path).is_some(), result.in_place) {
-            (true, true) => "written where the model had it",
-            (true, false) => "written into pages added to the model",
+        match (keeps_layout(path), result.in_place) {
+            (true, true) => "written where the file had it",
+            (true, false) => "written into pages added to the file",
             (false, true) => "pixel data replaced in place",
             (false, false) => "dictionary rebuilt",
         }
@@ -229,6 +234,11 @@ pub(crate) fn cmd_edit_textures(
         outln!("Written to {} ({:.1}s)", written.display(), started.elapsed().as_secs_f32());
     }
     Ok(())
+}
+
+/// Whether the textures of this file are changed without laying the file out anew.
+fn keeps_layout(path: &str) -> bool {
+    openrage_app::textures::gta5_model_ext(path).is_some() || openrage_app::textures::is_particles(path)
 }
 
 pub(crate) fn report(applied: &install::Applied, started: Instant) {
