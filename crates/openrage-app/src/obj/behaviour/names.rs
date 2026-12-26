@@ -65,3 +65,10 @@ fn textures_stay_only_where_the_shader_takes_one() {
     let (kept, dropped) = fit_texture(&infos, 0, None);
     assert!(kept.is_none() && !dropped);
 }
+
+#[test]
+fn a_dot_in_a_name_is_no_copy_number() {
+    let names = ["Branch_1", "Branch_1.1", "Branch_1.2"];
+    let found = ["branch_1.2", "Branch_1.1.001", "Branch_1.001", "Branch_1"].map(|part| find_name(&names, part));
+    assert_eq!(found, [Some(2), Some(1), Some(0), Some(0)]);
+}

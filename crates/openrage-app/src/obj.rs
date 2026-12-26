@@ -397,8 +397,13 @@ fn name_candidates(part: &str) -> (String, Option<String>) {
 }
 
 /// The index of the name in `names` a part is named after (names that keep
-/// their number, such as `extra_1`, first).
+/// their number, such as `Branch_1.1` or `extra_1`, first).
 fn find_name<S: AsRef<str>>(names: &[S], part: &str) -> Option<usize> {
+    let whole = part.trim();
+    let exact = |n: &str| names.iter().position(|b| b.as_ref().eq_ignore_ascii_case(n));
+    if let Some(i) = exact(whole).or_else(|| exact(without_copy_number(whole))) {
+        return Some(i);
+    }
     let (base, numbered) = name_candidates(part);
     // OBJ export writes names with `_` for other characters (`ped#1a2b` → `ped_1a2b`).
     let safe = |n: &str| -> String {
