@@ -767,6 +767,20 @@ pub(crate) enum Command {
         #[arg(long = "remove")]
         removes: Vec<String>,
     },
+    /// Extract every copy of a file, from the base game and from each update or DLC pack, to one
+    /// folder for each copy named after the archive it comes from (needs the search index).
+    ///
+    /// NAME is the whole file name, as `ytyp` files and `.ytd` dictionaries are asked for (`p_barrel.ytd`):
+    /// not a part of it, not a path. What was extracted is listed with the archive of each copy.
+    Copies {
+        name: String,
+        /// Folder to extract into (one subfolder for each copy).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Convert as `extract --as` does (default: as they are).
+        #[arg(long = "as", default_value = "raw")]
+        format: String,
+    },
     /// Search all archives of the game for entries whose name contains PATTERN.
     Find {
         pattern: String,
