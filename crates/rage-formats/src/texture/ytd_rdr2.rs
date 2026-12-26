@@ -431,7 +431,30 @@ fn lay_out(
         .collect::<Result<Vec<u64>, ResourceError>>()?;
     let hashes: Vec<u8> = slots.iter().flat_map(|s| joaat(&s.name).to_le_bytes()).collect();
     let hashes = system.add(16, &hashes)?;
-    // Pixels, largest first.
+    write_structures(system, graphics, slots, structures, list, &names)?;
+    put_u64(&mut head, 0x08, pages);
+    for (at, address) in [(0x20, hashes), (0x30, list)] {
+        // The game's empty dictionaries have no lists.
+        put_u64(&mut head, at, if slots.is_empty() { 0 } else { address });
+        put_u32(&mut head, at + 8, (count << 16) | count);
+    }
+    system.put(dictionary, &head);
+    if own_file {
+        system.put(pages + 8, &[1, u8::from(!graphics.data.is_empty())]);
+    }
+    Ok(Written { root: dictionary, structures })
+}
+
+/// Writes the pixels of the textures, largest first, then their structures
+/// and the list that points to them.
+fn write_structures(
+    system: &mut Segment,
+    graphics: &mut Segment,
+    slots: &[Slot],
+    structures: u64,
+    list: u64,
+    names: &[u64],
+) -> Result<(), ResourceError> {
     let mut order = Vec::with_capacity(slots.len());
     for (i, s) in slots.iter().enumerate() {
         order.push((std::cmp::Reverse(s.reserved()?), i));
@@ -450,17 +473,7 @@ fn lay_out(
         system.put(at, &t);
         system.put(list + i as u64 * 8, &at.to_le_bytes());
     }
-    put_u64(&mut head, 0x08, pages);
-    for (at, address) in [(0x20, hashes), (0x30, list)] {
-        // The game's empty dictionaries have no lists.
-        put_u64(&mut head, at, if slots.is_empty() { 0 } else { address });
-        put_u32(&mut head, at + 8, (count << 16) | count);
-    }
-    system.put(dictionary, &head);
-    if own_file {
-        system.put(pages + 8, &[1, u8::from(!graphics.data.is_empty())]);
-    }
-    Ok(Written { root: dictionary, structures })
+    Ok(())
 }
 
 #[cfg(test)]
