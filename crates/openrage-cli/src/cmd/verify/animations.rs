@@ -142,6 +142,8 @@ check_stats! {
         anims: usize,
         mismatch: usize,
         bad: usize,
+        partly: usize,
+        joined: usize,
     }
 }
 
@@ -213,7 +215,11 @@ fn check_ycd_writer(a: &Rpf7, id: EntryId, p: &str, s: &mut AnimStats) {
         rage_formats::ycd_write::gta5::check(&r, (system_flags, graphics_flags)).map_err(|e| e.to_string())
     });
     match checked {
-        Ok(n) => s.anims += n,
+        Ok(c) => {
+            s.anims += c.animations;
+            s.partly += usize::from(!c.all);
+            s.joined += usize::from(c.joined);
+        }
         Err(e) => s.errors.push(format!("{p}: {e}")),
     }
 }
@@ -226,9 +232,12 @@ pub(crate) fn cmd_verify_animations_rebuild(game_dir: &Path, within: &str, keys:
     let (t, errors): (AnimStats, _) = check_entries(&starts, is_ycd, check_ycd_writer);
     print_failures(&errors, 40);
     outln!(
-        "{} clip dictionaries unchanged by their XML, {} animations written anew; {} errors ({:.1}s)",
+        "{} clip dictionaries unchanged by their XML, {} animations written anew (in {} files only the first, as not all \
+         fit at once; in {} the last pages were joined); {} errors ({:.1}s)",
         t.files - errors.len().min(t.files),
         t.anims,
+        t.partly,
+        t.joined,
         errors.len(),
         started.elapsed().as_secs_f32()
     );

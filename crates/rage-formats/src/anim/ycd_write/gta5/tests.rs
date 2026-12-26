@@ -112,7 +112,8 @@ fn its_own_xml_changes_nothing() {
     let xml = to_xml(&res).unwrap();
     assert!(xml.contains("<Name>hash_00000001</Name>") && xml.contains("<Name>wave</Name>"), "{xml}");
     assert!(write(&res, flags, &parse_xml(&xml).unwrap()).unwrap().is_none());
-    assert_eq!(check(&res, flags).unwrap(), 2);
+    let checked = check(&res, flags).unwrap();
+    assert_eq!((checked.animations, checked.all), (2, true));
 }
 
 #[test]
@@ -130,7 +131,8 @@ fn an_animation_takes_more_frames_and_the_other_stays() {
     let edit = Edit { animations: vec![short.clone()], ..Default::default() };
     let (res, flags) = read(&write(&res, flags, &edit).unwrap().unwrap());
     assert_eq!(difference(&short, &read_animation(&res, before[0].at).unwrap()), None);
-    assert_eq!(check(&res, flags).unwrap(), 2);
+    let checked = check(&res, flags).unwrap();
+    assert_eq!((checked.animations, checked.all), (2, true));
 }
 
 #[test]

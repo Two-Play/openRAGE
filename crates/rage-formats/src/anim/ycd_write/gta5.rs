@@ -19,6 +19,8 @@ use super::*;
 const ROOT: &str = "GTA5ClipDictionary";
 /// The resource version of GTA V's clip dictionaries.
 pub const VERSION: u32 = 46;
+/// The largest page a clip dictionary gets when its last pages are joined: the largest the game's own have.
+const LARGEST_PAGE: u64 = 0x4_0000;
 /// Size of an animation of a clip that has several.
 const ENTRY: u64 = 0x18;
 
@@ -239,7 +241,7 @@ fn place(out: &mut Resource, added: &mut Added, flags: (u32, u32)) -> Result<u32
         if info != 0 {
             sizes.push((16 + 8 * u64::from(guess), 16));
         }
-        let placed = pages::append_merging(flags.0, graphics, &sizes)?;
+        let placed = pages::append_merging(flags.0, graphics, &sizes, LARGEST_PAGE)?;
         let total = pages::Pages::from_flags(placed.flags).count() + graphics;
         // (Room for more pages than there are does no harm.)
         if info == 0 || total <= guess {
@@ -337,23 +339,39 @@ fn check_written(
     Ok(())
 }
 
-/// Checks the writer on one dictionary, in memory: its own XML changes nothing, and every animation written anew from
-/// its own frames, a second longer, reads back the same. Gives the number of animations.
-pub fn check(res: &Resource, flags: (u32, u32)) -> Result<usize, ResourceError> {
+/// What [`check`] found in one dictionary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Checked {
+    /// Animations written anew.
+    pub animations: usize,
+    /// Whether these are all it has; otherwise there was no room for all of them at once.
+    pub all: bool,
+    /// Whether its last pages were joined to a larger one.
+    pub joined: bool,
+}
+
+/// Checks the writer on one dictionary, in memory: its own XML changes nothing, and its animations written anew from
+/// their own frames, a second longer, read back the same. Where not all fit at once, only the first is written.
+pub fn check(res: &Resource, flags: (u32, u32)) -> Result<Checked, ResourceError> {
     let mut edit = parse_xml(&to_xml(res)?)?;
     if write(res, flags, &edit)?.is_some() {
         return Err(bad("the unchanged XML changes something"));
     }
     edit.animations.iter_mut().for_each(|a| a.duration += 1.0);
-    match write(res, flags, &edit) {
-        Ok(_) => Ok(edit.animations.len()),
-        Err(e) if e.to_string().contains("no room for") || e.to_string().contains("pages") => {
-            // All at once need not fit; the first alone should.
+    let total = edit.animations.len();
+    let file = match write(res, flags, &edit) {
+        Err(e) if e.to_string().contains("no room for") || e.to_string().contains("the resource already has") => {
             edit.animations.truncate(1);
-            write(res, flags, &edit).map(|_| 1)
+            write(res, flags, &edit)?
         }
-        Err(e) => Err(e),
-    }
+        other => other?,
+    };
+    let joined = file.is_some_and(|f| {
+        let new = pages::Pages::from_flags(u32::from_le_bytes([f[8], f[9], f[10], f[11]]));
+        let old = pages::Pages::from_flags(flags.0);
+        new.shift != old.shift || old.counts.iter().zip(new.counts).any(|(&old, new)| new < old)
+    });
+    Ok(Checked { animations: edit.animations.len(), all: edit.animations.len() == total, joined })
 }
 
 #[cfg(test)]

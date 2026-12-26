@@ -121,7 +121,8 @@ search grid is refused.
 
 **Animations.** An animation takes new frames, more or fewer of them, for the tracks (bones) it has; a clip takes new
 start, end and speed. Animations have no name in the file and go by their hash. New clips, animations and tracks are
-refused. A clip's tags and properties are not in the XML; they stay as they are.
+refused, and so is an animation that does not fit into the pages the file can still get. A clip's tags and
+properties are not in the XML; they stay as they are.
 
 **Flash.** An editor that drops the tags only Scaleform knows (from 1000 on) would break the movie; such a `.swf` is
 refused.
