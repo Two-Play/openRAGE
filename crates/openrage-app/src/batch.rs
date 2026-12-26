@@ -44,6 +44,9 @@ pub struct Conversions {
     pub meta_xml: bool,
     /// Models become glTF files (`.glb`) with their textures inside.
     pub models_glb: bool,
+    /// Models of GTA VI become OBJ files that can be read back (see [`crate::gta6::geometry`]).
+    /// Not part of `all`.
+    pub models_obj: bool,
     /// Audio containers (`.awc`) become WAV files.
     pub audio_wav: bool,
     /// GTA V models and texture dictionaries become OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`,
@@ -57,6 +60,7 @@ pub enum Conversion {
     Textures(TextureFormat),
     Xml,
     Glb,
+    Obj,
     Wav,
     OpenFormats,
 }
@@ -100,9 +104,9 @@ pub fn has_openformats(name: &str) -> bool {
 
 impl Conversions {
     /// The names `parse` understands, for help texts.
-    pub const NAMES: &'static str = "raw, png, dds, xml, glb, wav, openformats, all";
+    pub const NAMES: &'static str = "raw, png, dds, xml, glb, obj, wav, openformats, all";
 
-    /// `raw`, `png`, `dds`, `xml`, `glb`, `wav`, `openformats`, or `all` (PNG, XML, glTF and WAV).
+    /// `raw`, `png`, `dds`, `xml`, `glb`, `obj`, `wav`, `openformats`, or `all` (PNG, XML, glTF and WAV).
     pub fn parse(name: &str) -> Option<Self> {
         let none = Self::default();
         Some(match name {
@@ -111,12 +115,14 @@ impl Conversions {
             "dds" => Self { textures: Some(TextureFormat::Dds), ..none },
             "xml" => Self { meta_xml: true, ..none },
             "glb" => Self { models_glb: true, ..none },
+            "obj" => Self { models_obj: true, ..none },
             "wav" => Self { audio_wav: true, ..none },
             "openformats" => Self { openformats: true, ..none },
             "all" => Self {
                 textures: Some(TextureFormat::Png),
                 meta_xml: true,
                 models_glb: true,
+                models_obj: false,
                 audio_wav: true,
                 openformats: false,
             },
@@ -136,6 +142,7 @@ impl Conversions {
         match Kind::of(name)? {
             Kind::Textures => self.textures.map(Conversion::Textures),
             Kind::Metadata => self.meta_xml.then_some(Conversion::Xml),
+            Kind::Model if self.models_obj => Some(Conversion::Obj),
             Kind::Model => self.models_glb.then_some(Conversion::Glb),
             Kind::Audio => self.audio_wav.then_some(Conversion::Wav),
         }

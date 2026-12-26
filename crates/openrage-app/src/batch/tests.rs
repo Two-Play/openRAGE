@@ -121,6 +121,7 @@ fn conversion_names_are_parsed() {
     let glb = Conversions::parse("glb").expect("glb");
     assert!(glb.models_glb && glb.textures.is_none() && !glb.meta_xml);
     let all = Conversions {
+        models_obj: false,
         textures: Some(TextureFormat::Png),
         meta_xml: true,
         models_glb: true,

@@ -23,7 +23,8 @@ pub(crate) fn ask(ui: &AppWindow, action: &str) {
             _ => dialog.pick_folder(),
         };
         let Some(path) = path else { return };
-        let _ = weak.upgrade_in_event_loop(move |ui| if export { export_to(&ui, path, zip) } else { install(&ui, path) });
+        let _ =
+            weak.upgrade_in_event_loop(move |ui| if export { export_to(&ui, path, zip) } else { install(&ui, path) });
     });
 }
 

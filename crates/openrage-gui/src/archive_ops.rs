@@ -265,21 +265,24 @@ pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
     /// Put the content of this file at the path (read in the background).
+    /// For GTA VI, exported XML, OBJ and pictures become the format of the file there.
     Read(PathBuf),
 }
 
 /// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
-fn resolve_op(game_dir: &Path, op: OpTarget) -> anyhow::Result<Op> {
-    match op {
-        OpTarget::Op(op) => Ok(op),
+fn resolve_op(game_dir: &Path, vpath: String, op: OpTarget) -> anyhow::Result<(String, Op)> {
+    let op = match op {
+        OpTarget::Op(op) => op,
         OpTarget::Rename(to) => {
             let to = install::split(game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
-            Ok(Op::Rename(to.inner))
+            Op::Rename(to.inner)
         }
         OpTarget::Read(path) => {
-            std::fs::read(&path).map(Op::Set).map_err(|e| anyhow::anyhow!("could not read {}: {e}", path.display()))
+            let (vpath, data) = openrage_app::gta6::convert::read(game_dir, &vpath, &path)?;
+            return Ok((vpath, Op::Set(data)));
         }
-    }
+    };
+    Ok((vpath, op))
 }
 
 /// Applies operations (grouped per top-level archive) in the background, then refreshes the view.
@@ -346,8 +349,8 @@ fn apply_grouped(
 ) -> anyhow::Result<install::Applied> {
     let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
     for (vpath, op) in ops {
+        let (vpath, op) = resolve_op(game_dir, vpath, op)?;
         let t = install::split(game_dir, &vpath).ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
-        let op = resolve_op(game_dir, op)?;
         match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
             Some((_, list)) => list.push((t.inner, op)),
             None => grouped.push((t.archive, vec![(t.inner, op)])),
@@ -417,15 +420,16 @@ fn import_files(ui: &AppWindow, dir: String, files: Vec<PathBuf>) {
     if audio_replace_ui::dropped(ui, &drop_ui::collect(&files).files) {
         return;
     }
+    let Some(game_dir) = with_app(|a| a.game_dir.clone()) else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let mut ops = Vec::new();
         let mut problems = Vec::new();
         for f in files.iter().filter(|f| f.is_file()) {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            match std::fs::read(f) {
-                Ok(data) => ops.push((browser::join(&dir, &name), OpTarget::Op(Op::Set(data)))),
-                Err(e) => problems.push(format!("{name}: {e}")),
+            match openrage_app::gta6::convert::read(&game_dir, &browser::join(&dir, &name), f) {
+                Ok((vpath, data)) => ops.push((vpath, OpTarget::Op(Op::Set(data)))),
+                Err(e) => problems.push(format!("{name}: {e:#}")),
             }
         }
         let description = match ops.len() {
@@ -461,12 +465,8 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
             });
             return;
         }
-        let result = std::fs::read(&file);
-        let _ = weak.upgrade_in_event_loop(move |ui| match result {
-            Ok(data) => {
-                run_archive_ops(&ui, vec![(vpath, OpTarget::Op(Op::Set(data)))], format!("Replaced {name}"), Some(name))
-            }
-            Err(e) => show_error(&ui, format!("Could not read {}: {e}", file.display())),
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            run_archive_ops(&ui, vec![(vpath, OpTarget::Read(file))], format!("Replaced {name}"), Some(name));
         });
     });
 }

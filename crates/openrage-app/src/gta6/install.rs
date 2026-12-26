@@ -40,7 +40,7 @@ pub(crate) fn is_archive(game_dir: &Path, archive: &str) -> bool {
 }
 
 /// Refuses to change or copy an archive of GTA VI as a whole.
-pub(crate) fn refuse_archive(game_dir: &Path, archive: &str) -> Result<()> {
+pub fn refuse_archive(game_dir: &Path, archive: &str) -> Result<()> {
     if is_archive(game_dir, archive) {
         bail!("{archive}: {INSTEAD}");
     }
@@ -236,7 +236,13 @@ impl Target<'_> {
 
     /// `data` as a file the archive does not have: a resource gets the hashes of its new name.
     fn new_file(&self, data: &[u8]) -> Result<Vec<u8>> {
-        let Some((content, given)) = loose::split(data) else { return Ok(data.to_vec()) };
+        let Some((content, given)) = loose::split(data) else {
+            let converted = data.trim_ascii_start().starts_with(b"<?xml") && self.place.inner.contains(".#");
+            if converted {
+                bail!("{}: this is an XML text, and the game has no file there whose format it could get", self.vpath);
+            }
+            return Ok(data.to_vec());
+        };
         let hashes = names::path_hashes(&self.place.inner);
         if hashes.file_type != Some(given.type_id) {
             bail!("{}: the data is a {} file", self.vpath, names::type_extension(given.type_id));
@@ -288,6 +294,29 @@ impl Target<'_> {
         let write = Target { mods: self.mods, place: &place, vpath: &vpath }.set(&data)?;
         Ok(vec![write, Step::Delete(self.rel(entry.as_ref())?)])
     }
+}
+
+/// A number that changes with the map files in the mods folder, 0 without any:
+/// what is kept of the map must be read again then.
+pub(crate) fn changed_map_files(game_dir: &Path) -> i64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut files = Vec::new();
+    rage_mods::mods_dir(game_dir).iter().for_each(|mods| files_below(mods, &mut files));
+    let of_map = |f: &PathBuf| {
+        let name = f.to_string_lossy().to_ascii_lowercase();
+        [".#map", ".#typ", ".#dd"].iter().any(|ext| name.ends_with(ext))
+    };
+    files.retain(of_map);
+    files.sort();
+    if files.is_empty() {
+        return 0;
+    }
+    let mut hasher = DefaultHasher::new();
+    for file in files {
+        std::fs::metadata(&file).and_then(|m| m.modified()).ok().hash(&mut hasher);
+        file.hash(&mut hasher);
+    }
+    hasher.finish() as i64
 }
 
 fn is_rpf(path: &str) -> bool {

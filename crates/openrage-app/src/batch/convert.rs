@@ -26,6 +26,7 @@ pub(super) fn convert(ctx: &Context, conversion: Conversion, path: &Path, vpath:
         Conversion::Xml => convert_xml(ctx, path, vpath).map(|()| Vec::new()),
         Conversion::Textures(format) => convert_textures(ctx, format, path, vpath),
         Conversion::Glb => convert_model(ctx, path, vpath).map(|()| Vec::new()),
+        Conversion::Obj => convert_obj(ctx, path, vpath).map(|()| Vec::new()),
         Conversion::Wav => convert_audio(ctx, path),
         Conversion::OpenFormats => convert_openformats(ctx, path).map(|()| Vec::new()),
     }
@@ -105,6 +106,19 @@ fn convert_model(ctx: &Context, path: &Path, vpath: &str) -> Result<()> {
     let glb = crate::models::to_glb(&model, &stem, &model.default_look()).context("the model has nothing to export")?;
     let target = free_path(path.with_extension("glb"));
     fs::write(&target, glb).with_context(|| format!("writing {}", target.display()))?;
+    Ok(fs::remove_file(path)?)
+}
+
+/// `name.#dr` becomes `name.#dr.obj`, which can be changed and imported again.
+fn convert_obj(ctx: &Context, path: &Path, vpath: &str) -> Result<()> {
+    if ctx.game != Game::Gta6 {
+        bail!("OBJ files are written for GTA VI models only; glTF is written for all");
+    }
+    let rpf = rage_rpf::Rpf9::open_loose(path).with_context(|| format!("{vpath} cannot be read"))?;
+    let obj = crate::gta6::geometry::to_obj(&rpf, 0)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let target = free_path(path.with_file_name(format!("{name}.obj")));
+    fs::write(&target, obj).with_context(|| format!("writing {}", target.display()))?;
     Ok(fs::remove_file(path)?)
 }
 

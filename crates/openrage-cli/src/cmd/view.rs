@@ -22,6 +22,9 @@ pub(crate) fn cmd_model(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let ModelOutput { export, render, yaw, anim } = output;
+    if let Some(out) = export.filter(|out| out.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj"))) {
+        return super::gta6::cmd_export_obj(game_dir, path, out);
+    }
     let model = match outfit {
         Some(n) => {
             let name = path.rsplit('/').next().unwrap_or(path);

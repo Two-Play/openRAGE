@@ -369,6 +369,8 @@ component FileItem inherits Rectangle {
     // The rows are the sounds of an opened audio container.
     in property <bool> sound-mode;
     in property <bool> history-mode;
+    // Models can be written as OBJ files that are read back (GTA VI).
+    in property <bool> models-obj;
     // An edit action can be asked for (while editing is locked it asks to unlock first).
     in property <bool> can-change;
     // The selected row is a file or folder on disk that can be replaced / renamed.
@@ -658,6 +660,11 @@ component FileItem inherits Rectangle {
                     title: @tr("Models as glTF…");
                     icon: @image-url("../icons/menu/export.svg");
                     activated => { root.action("extract-as:glb"); }
+                }
+                if root.offer-models && root.models-obj: MenuItem {
+                    title: @tr("Models as OBJ, to change their shape…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    activated => { root.action("extract-as:obj"); }
                 }
                 if root.offer-audio: MenuItem {
                     title: @tr("Audio as WAV…");
@@ -1842,6 +1849,12 @@ export component AppWindow inherits Window {
                     icon: @image-url("../icons/menu/export.svg");
                     enabled: root.can-extract && !root.busy;
                     activated => { root.extract-as("glb"); }
+                }
+                if root.mods-packs: MenuItem {
+                    title: @tr("Models as OBJ, to change their shape…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("obj"); }
                 }
                 MenuItem {
                     title: @tr("Audio as WAV…");
@@ -3342,6 +3355,7 @@ export component AppWindow inherits Window {
                                             texture-mode: root.texture-mode;
                                             sound-mode: root.audio-mode-folder;
                                             history-mode: root.history-mode;
+                                            models-obj: root.mods-packs;
                                             can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                             disk-replace: root.disk-can-replace;
                                             disk-rename: root.disk-can-rename;
@@ -3404,6 +3418,7 @@ export component AppWindow inherits Window {
                                                     texture-mode: root.texture-mode;
                                                     sound-mode: root.audio-mode-folder;
                                                     history-mode: root.history-mode;
+                                                    models-obj: root.mods-packs;
                                                     can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                                     disk-replace: root.disk-can-replace;
                                                     disk-rename: root.disk-can-rename;

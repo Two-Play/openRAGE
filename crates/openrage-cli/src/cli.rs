@@ -183,8 +183,8 @@ pub(crate) enum Command {
     /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
     /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
     /// can be used; fields left out of the XML become zero.
-    /// GTA VI (#mt, #map, #typ, psin, rbf0, …): takes the values of the edited XML; entries cannot
-    /// be added or removed, and every other byte stays as it is.
+    /// GTA VI (#mt, #map, #typ, #ldbmt, psin, rbf0, …): takes the values of the edited XML, and in
+    /// files whose layout allows it longer texts, added and removed entries of lists.
     ImportXml {
         /// Virtual path of the file the XML belongs to.
         path: String,
@@ -477,6 +477,9 @@ pub(crate) enum Command {
     /// that is replaced must have a composite as its collision. --donor lends the structures if
     /// it has no triangle mesh bound.
     ///
+    /// GTA VI (.#dr, .#ft, .#dd): moves the vertices and texture coordinates to those of an OBJ that
+    /// `openrage model PATH -o x.obj` wrote; their number and the triangles must be the same.
+    ///
     /// Instead of an OBJ, a `.ydr.xml` file (the `RDR2Drawable` XML of Blender's Sollumz add-on)
     /// builds a new drawable of its own: its shaders with their textures, samplers and values, up
     /// to four detail levels, the vertex layouts. A `.ydd.xml` file builds a `.ydd` the same way,
@@ -543,11 +546,12 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         mods: bool,
     },
-    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd) and optionally export it as glTF (.glb).
+    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd; GTA VI .#dr, .#ft, .#dd) and optionally export it as glTF (.glb).
     Model {
         /// Virtual path of the model.
         path: String,
-        /// Write the model (the first drawable of a .ydd) as .glb.
+        /// Write the model (the first drawable of a .ydd) as .glb. GTA VI: a file ending in .obj gets the
+        /// vertices to move, for `replace-model`.
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
         /// Render a preview image (PNG).
@@ -651,6 +655,8 @@ pub(crate) enum Command {
         /// Replace or add a texture from a picture (PNG, JPEG, TGA, BMP, WebP) or a DDS file: `name=file` (repeatable).
         /// A picture is resized (--size), given mip levels and compressed (--format); a DDS file is used as it is.
         /// The changed dictionary is written into the mods folder, like OpenIV, unless --save is given.
+        /// GTA VI: only a texture of the same size, format and mip levels; the path can also be a texture
+        /// pool (`x.ttpf`, the name is then the texture's number or key).
         #[arg(long = "set", value_name = "NAME=FILE")]
         sets: Vec<String>,
         /// Remove a texture (repeatable); also written into the mods folder.
@@ -717,6 +723,9 @@ pub(crate) enum Command {
         install: Option<PathBuf>,
     },
     /// Put a local file into an archive (written into the mods folder, like OpenIV).
+    ///
+    /// GTA VI: kept as a single file in the mods folder. A file that OpenRAGE exported in another
+    /// form (`x.#mt.xml`, `x.#dr.obj`, a picture for a `.#td`) becomes the game's format again.
     Put {
         /// Local file.
         file: PathBuf,
