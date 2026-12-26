@@ -192,9 +192,9 @@ pub(crate) enum Command {
     },
     /// RDR2: write XML (as `xml` prints it, edited) as a file of its own, for a resource's
     /// `stream` folder: a .ymap or .ytyp, or a `_manifest.ymf`. The structures come from template
-    /// files, the game's own or yours (a .ytyp with rooms and portals, say): for a .ymap or .ytyp
-    /// the first is the base and the others add the structures it lacks; for a PSO file there is
-    /// one, a stock `_manifest.ymf` (names in it are written as hashes).
+    /// files, the game's own or yours (a .ytyp with rooms and portals, say): the first is the base and
+    /// the others add the structures it lacks. A PSO file takes PSO templates, such as stock
+    /// `_manifest.ymf` files (names in it are written as hashes).
     XmlWrite {
         /// The XML file.
         xml: PathBuf,
