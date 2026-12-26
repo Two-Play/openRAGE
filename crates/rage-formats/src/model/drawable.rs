@@ -206,6 +206,8 @@ pub mod param {
     /// RDR2 `TintPaletteTex`: palette colours, one column per palette slot
     /// (vertex colour blue), one row per tint.
     pub const TINT_PALETTE_TEX: u32 = 0x2c8d7182;
+    /// GTA V `TintPaletteSampler`: the same for its props (`normal_spec_tnt`, …).
+    pub const TINT_PALETTE_SAMPLER: u32 = 0xf648a067;
     /// RDR2 `vehTintPaletteTex`: vehicle colours, one row per colour
     /// (`carcols.ymt`), columns from dark to light.
     pub const VEH_TINT_PALETTE_TEX: u32 = 0x7b21acbf;
@@ -219,8 +221,9 @@ pub mod param {
     /// Parameters that hold the base colour, the first bound one wins.
     pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
     /// Parameters that never hold the base colour.
-    pub const NOT_BASE: [u32; 11] = [
+    pub const NOT_BASE: [u32; 12] = [
         TINT_PALETTE_TEX,
+        TINT_PALETTE_SAMPLER,
         VEH_TINT_PALETTE_TEX,
         DIFFUSE_TEX2,
         DIFFUSE_SAMPLER2,
@@ -284,7 +287,7 @@ pub struct Tint {
     pub colour: [u8; 3],
 }
 
-/// GTA VI: the colours of a model whose pictures are only shades. A vertex names a slot; the
+/// GTA V and GTA VI: the colours of a model whose pictures are only shades. A vertex names a slot; the
 /// game picks one of the rows for each object it places.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TintPalette {
@@ -665,7 +668,7 @@ pub struct Drawable {
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub skeleton: Option<Skeleton>,
-    /// GTA VI: the palettes its shaders name.
+    /// GTA V and GTA VI: the palettes its shaders name.
     pub palettes: Vec<TintPalette>,
 }
 

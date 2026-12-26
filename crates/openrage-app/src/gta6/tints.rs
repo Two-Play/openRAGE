@@ -3,6 +3,9 @@
 //! Such a model carries its palettes ([`TintPalette`]). The blue of a vertex's shading is the
 //! number of its slot; which row counts, a map says for each object (`tintValue`), and the first
 //! does where nothing says so.
+//!
+//! GTA V's props have such palettes as textures of their own (`…_pal`), and the slot is the blue of the
+//! vertex colour ([`crate::assets::tint::tint_props`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -19,13 +22,18 @@ fn palette_of(drawable: &Drawable, shader: u16) -> Option<usize> {
     drawable.palettes.iter().position(|p| p.name == name)
 }
 
-/// The slots of a mesh with their triangles; none when its vertices do not say.
-fn by_slot(mesh: &Mesh) -> BTreeMap<u8, Vec<u32>> {
+/// The slot of each vertex of a GTA VI model.
+fn shading_slots(mesh: &Mesh) -> Vec<u8> {
+    mesh.shading.iter().map(|shading| shading[2]).collect()
+}
+
+/// The slots of a mesh with their triangles, of those of its vertices; none when these do not say.
+fn by_slot(mesh: &Mesh, of_vertices: &[u8]) -> BTreeMap<u8, Vec<u32>> {
     let mut slots: BTreeMap<u8, Vec<u32>> = BTreeMap::new();
     let count = mesh.positions.len();
-    if mesh.shading.len() == count && mesh.indices.iter().all(|i| (*i as usize) < count) {
+    if of_vertices.len() == count && mesh.indices.iter().all(|i| (*i as usize) < count) {
         for triangle in mesh.indices.chunks(3) {
-            slots.entry(mesh.shading[triangle[0] as usize][2]).or_default().extend_from_slice(triangle);
+            slots.entry(of_vertices[triangle[0] as usize]).or_default().extend_from_slice(triangle);
         }
     }
     slots
@@ -37,10 +45,22 @@ pub(crate) fn split(mut drawable: Drawable) -> Drawable {
     if drawable.palettes.is_empty() {
         return drawable;
     }
+    let replaced = colour(&mut drawable, &palette_of, &shading_slots);
+    drop_unused(&mut drawable, replaced);
+    drawable
+}
+
+/// [`split`] with the number of a shader's palette from `palette_of` and the slots of a mesh's vertices from
+/// `slots_of`. The shaders that got others in their place stay; their numbers.
+pub(crate) fn colour(
+    drawable: &mut Drawable,
+    palette_of: &dyn Fn(&Drawable, u16) -> Option<usize>,
+    slots_of: &dyn Fn(&Mesh) -> Vec<u8>,
+) -> Vec<u16> {
     let mut own: HashMap<(u16, u8), u16> = HashMap::new();
     let mut meshes = Vec::with_capacity(drawable.meshes.len());
     for mesh in std::mem::take(&mut drawable.meshes) {
-        let slots = palette_of(&drawable, mesh.shader).map(|p| (p, by_slot(&mesh)));
+        let slots = palette_of(drawable, mesh.shader).map(|p| (p, by_slot(&mesh, &slots_of(&mesh))));
         let Some((palette, slots)) = slots.filter(|(_, slots)| !slots.is_empty()) else {
             meshes.push(mesh);
             continue;
@@ -59,8 +79,7 @@ pub(crate) fn split(mut drawable: Drawable) -> Drawable {
         }
     }
     drawable.meshes = meshes;
-    drop_unused(&mut drawable, own.keys().map(|(shader, _)| *shader).collect());
-    drawable
+    own.keys().map(|(shader, _)| *shader).collect()
 }
 
 /// A slot without a colour leaves the picture as it is.

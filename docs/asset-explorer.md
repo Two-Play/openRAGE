@@ -160,6 +160,11 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   `docs/scarlett-engine-notes.md`). Der Platz ist das Blau der Eck-Schattierung, die Zeile sagt die Karte je Objekt
   (`tintValue`). Vorschau und Export zeigen die erste Zeile; im 3D-Fenster stehen die anderen in der Liste der
   Lackierungen als „Colour 2“, „Colour 3“, … Zeilen, die gleich aussehen, kommen nur einmal vor.
+  In GTA V ist es bei Shadern mit `_tnt` im Namen genauso (Rampen, Röhren und Neonteile der Rennen, Mülltonnen, …):
+  Die Palette ist dort eine Textur (`…_pal`, Parameter `TintPaletteSampler`), der Platz das Blau der Eckfarbe
+  (`assets/tint.rs`). Bäume nehmen eine zweite Eckfarbe, die nicht gelesen wird; sie behalten ihr Bild.
+  Ist die erste Zeile ganz schwarz (Pfeile und Blöcke der Rennen), beginnt die Vorschau mit der ersten sichtbaren.
+  Die Karte zeigt jedes Objekt in der Zeile, die es nennt (`tintValue`, `world/colours.rs`).
 - **Handling:** Viele Einträge bauen auf einem anderen auf (Zeile `parent`). Gezeigt werden nur die
   Werte, die der Eintrag selbst hat.
 - **Aus für GTA VI:** Bilderpaket (Bilder entstehen lokal), Kleidung, Fahrzeug-Mods und das

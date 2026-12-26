@@ -122,7 +122,7 @@ pub struct Liveries {
 }
 
 impl Liveries {
-    /// The colours a model of GTA VI can be in; none when there is only one.
+    /// The colours a model with palettes (GTA V, GTA VI) can be in; none when there is only one.
     pub(crate) fn of_palettes(drawables: &[(String, Drawable)]) -> Self {
         let rows = crate::gta6::tints::rows(drawables);
         if rows.len() < 2 {

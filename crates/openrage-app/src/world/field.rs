@@ -526,7 +526,7 @@ impl NearField for Field {
     }
 
     fn is_ground(&self, name: &str) -> bool {
-        self.files.models.get(name).is_some_and(|path| path.contains("/terrain/"))
+        self.files.models.get(super::model_and_colour(name).0).is_some_and(|path| path.contains("/terrain/"))
     }
 
     fn most(&self) -> usize {
