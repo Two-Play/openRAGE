@@ -197,11 +197,7 @@ impl<'a> Reader<'a> {
         if let Some(a) = index(&attributes["TEXCOORD_0"])? {
             out.uvs = self.buffers.floats::<2>(a, count)?;
         }
-        // The game's own vertex colours, before those that are only for viewers.
-        let colour = index(&attributes[rage_formats::gltf::VERTEX_DATA])?.or(index(&attributes["COLOR_0"])?);
-        if let Some(a) = colour {
-            out.colors = self.buffers.colours(a, count)?;
-        }
+        out.colors = self.colours(attributes, count)?;
         if let Some(joints) = skin {
             out.skin = self.weights(attributes, count, joints.names.len())?;
         }
@@ -217,6 +213,24 @@ impl<'a> Reader<'a> {
             "a mesh has values that are not numbers"
         );
         Ok((!out.indices.is_empty()).then_some(out))
+    }
+
+    /// The game's own vertex colours, before those that are only for viewers. Blender writes the ones of an
+    /// OpenRAGE export as its second set, after a plain white one: the first set with a colour in it counts.
+    fn colours(&self, attributes: &Value, count: usize) -> Result<Vec<[f32; 4]>> {
+        if let Some(a) = index(&attributes[rage_formats::gltf::VERTEX_DATA])? {
+            return self.buffers.colours(a, count);
+        }
+        let mut first = Vec::new();
+        for set in 0..4 {
+            let Some(a) = index(&attributes[format!("COLOR_{set}")])? else { break };
+            let colours = self.buffers.colours(a, count)?;
+            if colours.iter().any(|c| *c != [1.0; 4]) {
+                return Ok(colours);
+            }
+            first = colours;
+        }
+        Ok(first)
     }
 
     /// The four strongest joints of every vertex.

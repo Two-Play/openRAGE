@@ -108,6 +108,23 @@ fn what_blender_writes_is_read() {
 }
 
 #[test]
+fn colours_behind_blenders_white_ones_are_found() {
+    let mut d = Data::default();
+    let p = d.floats(&TRIANGLE, "VEC3");
+    let white = d.floats(&[[1.0; 4]; 3], "VEC4");
+    let red = d.floats(&[[1.0, 0.0, 0.0, 1.0]; 3], "VEC4");
+    let of = |mut attributes: Value| {
+        attributes["POSITION"] = json!(p);
+        let file = d.doc(json!({"nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": attributes}]}]}));
+        meshes(&file).unwrap()[0].colors.clone()
+    };
+    assert_eq!(of(json!({"COLOR_0": white, "COLOR_1": red}))[0], [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(of(json!({"COLOR_0": red, "COLOR_1": white}))[0], [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(of(json!({"COLOR_0": white})), [[1.0; 4]; 3]);
+    assert_eq!(of(json!({"COLOR_0": red, "_RAGE_COLOR": white})), [[1.0; 4]; 3], "the game's own first");
+}
+
+#[test]
 fn a_mirrored_part_keeps_its_outside() {
     let flat = |m: &ObjMesh| {
         let t = [0, 1, 2].map(|k| m.positions[m.indices[k] as usize]);
