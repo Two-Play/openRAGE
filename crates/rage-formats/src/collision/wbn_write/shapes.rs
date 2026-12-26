@@ -247,6 +247,19 @@ pub fn fragment_parts(res: &Resource) -> Result<Vec<FragmentPart>, ResourceError
     fragment(res)?.parts.into_iter().map(part).collect()
 }
 
+/// The shape of part `i` as triangles in the model's space, as [`replace_fragment_parts`] takes it.
+pub fn read_fragment_part(res: &Resource, i: usize) -> Result<crate::drawable::Drawable, ResourceError> {
+    let f = fragment(res)?;
+    let Some((c, _)) = f.parts.get(i).filter(|(c, _)| c.bound != 0) else {
+        return Err(bad(format!("the fragment has no part {i}")));
+    };
+    let mut shape = crate::wbn::parse_bound(res, c.bound)?.0;
+    for p in shape.meshes.iter_mut().flat_map(|m| &mut m.positions) {
+        *p = c.out(res, *p)?;
+    }
+    Ok(shape)
+}
+
 /// A fragment with the shapes of some of its parts replaced (in the model's
 /// space, like its meshes). The other parts, and how heavy each one is and
 /// where its centre of gravity lies, stay.

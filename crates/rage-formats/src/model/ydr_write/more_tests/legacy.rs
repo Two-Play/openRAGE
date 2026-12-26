@@ -249,10 +249,10 @@ fn material_copies_point_at_their_embedded_textures() {
         NewMaterial { shader: 1, texture: texture("Brick", 200) },
     ];
     let (res, d) = written(&replace_with_materials(&t, &[quad(0), quad(1), quad(2)], &materials, None).unwrap());
-    assert_eq!(d.lods[0].models[0].geometries.iter().map(|g| g.shader).collect::<Vec<_>>(), [2, 3, 4]);
+    assert_eq!(d.lods[0].models[0].geometries.iter().map(|g| g.shader).collect::<Vec<_>>(), [2, 0, 3]);
     let read = read_at(&res, Place::Main).unwrap();
     let textures: Vec<&str> = read.shaders.iter().map(|s| s.textures[0].as_str()).collect();
-    assert_eq!(textures, ["old_tex", "shared_tex", "brick", "old_tex", "brick"]);
+    assert_eq!(textures, ["old_tex", "shared_tex", "brick", "brick"]);
     assert_eq!(d.textures.len(), 2, "materials of one texture share it");
     // The value of a copied shader lies in the copy.
     let list = res.u64(res.u64(SYS + 0x10).unwrap() + 0x10).unwrap();

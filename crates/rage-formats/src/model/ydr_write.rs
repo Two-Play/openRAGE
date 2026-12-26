@@ -41,10 +41,10 @@
 //! * embedded dictionary: like a `.ytd`'s root (0x40): `0x20` name hashes
 //!   (sorted), `0x30` texture pointers, counts at `0x28`/`0x2A`/`0x38`/`0x3A`.
 //!
-//! With [`NewMaterial`]s, every material gets its own copy of a template
-//! shader (so several materials can use the same kind of shader), and
-//! materials with a texture get it embedded and bound to the copy's colour
-//! slot.
+//! With [`NewMaterial`]s, every material with a texture gets its own copy of
+//! a template shader (so several materials can use the same kind of shader),
+//! and its texture embedded and bound to the copy's colour slot. One without
+//! a texture uses the template's shader itself.
 
 use rage_resource::builder::{BlockId, Builder, Segment};
 use rage_resource::{Resource, ResourceError};
@@ -67,8 +67,9 @@ pub use legacy::slot_of as vertex_slot;
 pub use levels::MeshModel;
 use levels::{WrittenModel, bucket_bits, by_model, choose_geometry, put_model};
 pub use rdr2::{
-    VERSION_YDR_RDR2, VERSION_YFT_RDR2, entry_hashes_rdr2, is_skinned_rdr2, is_skinned_rdr2_at, rename_entry_rdr2,
-    replace_lods_rdr2, replace_lods_rdr2_at, replace_meshes_rdr2, usable_shaders_rdr2, usable_shaders_rdr2_at,
+    BoneSlots, VERSION_YDR_RDR2, VERSION_YFT_RDR2, bone_slots_rdr2_at, entry_hashes_rdr2, fixed_bones_rdr2_at,
+    is_skinned_rdr2, is_skinned_rdr2_at, rename_entry_rdr2, replace_lods_rdr2, replace_lods_rdr2_at,
+    replace_meshes_rdr2, usable_shaders_rdr2, usable_shaders_rdr2_at,
 };
 use source::{Layout, TemplateGeometry, all_geometries, skinned_by_default, template_geometries};
 #[cfg(test)]
@@ -88,11 +89,11 @@ const DICTIONARY_ROOT_SIZE: usize = 0x40;
 /// Most vertices of one geometry (16-bit indices).
 pub const MAX_VERTICES: usize = 0xFFFF;
 
-/// A material of the new model: drawn with a copy of one of the template's
-/// shaders, optionally with a colour texture of its own.
+/// A material of the new model: drawn with one of the template's shaders, or
+/// with a copy of it that shows a colour texture of its own.
 #[derive(Debug, Clone)]
 pub struct NewMaterial {
-    /// The template shader to copy.
+    /// The template shader.
     pub shader: u16,
     /// Embedded and bound to the copy's colour slot ([`texture_from_rgba`]).
     pub texture: Option<Texture>,
@@ -505,6 +506,23 @@ pub fn vertex_layouts_at(template: &Resource, place: Place) -> Result<Vec<(u16, 
         .collect())
 }
 
+/// The skeleton bones the fixed models at `place` are attached to, over all detail levels. Their meshes
+/// are in the space of that bone, so each has to be written into a model on it ([`MeshModel::bone`]).
+/// Empty where the meshes are skinned or all stand in model space.
+pub fn fixed_bones_at(template: &Resource, place: Place) -> Result<Vec<u16>, ResourceError> {
+    if is_skinned_at(template, place)? {
+        return Ok(Vec::new());
+    }
+    source::fixed_bones(template, drawable_at(template, place)?)
+}
+
+/// Whether the drawable at `place` has skinned and fixed meshes. Those of the one kind cannot be told from
+/// the other in a model file, so an import writes fixed ones only.
+pub fn mixes_skinned_and_fixed(template: &Resource, place: Place) -> Result<bool, ResourceError> {
+    let all = all_geometries(template, drawable_at(template, place)?)?;
+    Ok(all.iter().any(|(_, t)| t.bones.is_some()) && !skinned_by_default(&all))
+}
+
 /// Reads the drawable at `place` of a drawable resource (a fragment
 /// child's meshes in the space of its bone, without shaders of its own).
 pub fn read_at(res: &Resource, place: Place) -> Result<crate::drawable::Drawable, ResourceError> {
@@ -548,7 +566,7 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// Face normals averaged per vertex.
-pub(super) fn smooth_normals(m: &NewMesh) -> Vec<[f32; 3]> {
+pub fn smooth_normals(m: &NewMesh) -> Vec<[f32; 3]> {
     let mut n = vec![[0.0f32; 3]; m.positions.len()];
     for t in m.indices.as_chunks::<3>().0 {
         let [a, b, c] = [t[0] as usize, t[1] as usize, t[2] as usize];
@@ -783,8 +801,8 @@ pub fn replace_meshes(template: &Resource, meshes: &[NewMesh]) -> Result<Vec<u8>
 }
 
 /// Like [`replace_meshes`], but every mesh's `shader` is an index into
-/// `materials`: each material gets its own copy of a template shader, with
-/// its texture embedded. Textures need a texture structure to copy: from the
+/// `materials`: each one with a texture gets its own copy of a template
+/// shader, with the texture embedded. Textures need a texture structure to copy: from the
 /// template's embedded dictionary, else from `donor` (a drawable with one, or
 /// a `.ytd`, of the same game version).
 pub fn replace_with_materials(
@@ -929,9 +947,9 @@ struct Prepared<'a> {
     part: &'a Part<'a>,
     root: u64,
     geometries: Vec<(u16, TemplateGeometry)>,
-    /// The shader group its meshes use, and where its material copies start in it.
+    /// The shader group its meshes use, and the shader in it each material is drawn with.
     group: u64,
-    first_material: u16,
+    material_shaders: Vec<u16>,
     /// Keeps its levels as a fragment does (main drawable of a `.yft`, a child).
     fragment: bool,
     /// Meshes without a model go to the skinned geometries.
@@ -954,7 +972,10 @@ impl Prepared<'_> {
 
     /// The shader index the mesh gets in the file.
     fn output_shader(&self, m: &NewMesh) -> u16 {
-        if self.part.materials.is_some() { self.first_material + m.shader } else { m.shader }
+        match self.part.materials {
+            Some(_) => self.material_shaders[m.shader as usize],
+            None => m.shader,
+        }
     }
 }
 
@@ -1082,7 +1103,7 @@ fn add_group_copies(
     groups: &[(u64, Vec<NewMaterial>)],
     donor: Option<&Resource>,
 ) -> Result<(), ResourceError> {
-    for (group, mats) in groups {
+    for (group, mats) in groups.iter().filter(|(_, mats)| !mats.is_empty()) {
         add_materials(b, sys, template, *group, mats, donor)?;
     }
     Ok(())
@@ -1110,23 +1131,23 @@ fn prepare<'a>(
 ) -> Result<Prepared<'a>, ResourceError> {
     let (root, geometries) = check_part(template, part)?;
     let group = group_at(template, part.place)?;
-    let mut first_material = 0;
+    let mut material_shaders = Vec::new();
     if let Some(mats) = part.materials {
-        first_material = add_group_materials(template, group, mats, groups)?;
+        material_shaders = add_group_materials(template, group, mats, groups)?;
     }
     let fragment = is_fragment(template) && !matches!(part.place, Place::Entry(_));
     let skinned = skinned_by_default(&geometries);
-    Ok(Prepared { part, root, geometries, group, first_material, fragment, skinned })
+    Ok(Prepared { part, root, geometries, group, material_shaders, fragment, skinned })
 }
 
-/// Adds materials to those copied into shader group `group`; the shader
-/// index the first of them gets.
+/// Adds the materials that need a copy to those of shader group `group`; the
+/// shader index each material gets.
 fn add_group_materials(
     template: &Resource,
     group: u64,
     mats: &[NewMaterial],
     groups: &mut Vec<(u64, Vec<NewMaterial>)>,
-) -> Result<u16, ResourceError> {
+) -> Result<Vec<u16>, ResourceError> {
     if group == 0 {
         return Err(bad("the template has no shader group"));
     }
@@ -1137,9 +1158,16 @@ fn add_group_materials(
             groups.len() - 1
         }
     };
-    let first_material = template.u16(group + 0x18)? + groups[k].1.len() as u16;
-    groups[k].1.extend_from_slice(mats);
-    Ok(first_material)
+    let own = template.u16(group + 0x18)?;
+    let copies = &mut groups[k].1;
+    let shader_of = |m: &NewMaterial| {
+        if m.texture.is_none() {
+            return m.shader;
+        }
+        copies.push(m.clone());
+        own + (copies.len() - 1) as u16
+    };
+    Ok(mats.iter().map(shader_of).collect())
 }
 
 /// A builder that starts with the template's memory, which stays where it
@@ -2055,11 +2083,10 @@ pub(crate) mod tests {
         let meshes = [quad(0, 0.0), quad(1, 1.0)];
         let file = replace_with_materials(&t, &meshes, &materials, None).unwrap();
         let d = drawable::parse_ydr(&Resource::from_rsc7(&file).unwrap()).unwrap();
-        assert_eq!(d.shaders.len(), 4, "two template shaders, two copies");
+        assert_eq!(d.shaders.len(), 3, "two template shaders, a copy");
         assert_eq!(d.shaders[2].textures, ["brick"]);
-        assert_eq!(d.shaders[3].textures, ["orig_tex"], "no texture: the copy keeps the template's");
         assert_eq!(d.shaders[0].textures, ["orig_tex"], "the template's shaders stay");
-        assert_eq!(d.meshes.iter().map(|m| m.shader).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!(d.meshes.iter().map(|m| m.shader).collect::<Vec<_>>(), [2, 1], "no texture: the template's shader");
         let dict = d.textures.expect("embedded dictionary");
         let names: Vec<&str> = dict.textures.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names.len(), 2);

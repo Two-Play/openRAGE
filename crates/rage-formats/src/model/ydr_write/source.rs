@@ -202,3 +202,26 @@ pub(super) fn template_geometries(res: &Resource, root: u64) -> Result<Vec<(u16,
     }
     Ok(out)
 }
+
+/// The bones the fixed models of the drawable at `root` are attached to; empty when that is bone 0 for all.
+pub(super) fn fixed_bones(res: &Resource, root: u64) -> Result<Vec<u16>, ResourceError> {
+    let mut out: Vec<u16> = Vec::new();
+    for lod in 0..4 {
+        let list = res.u64(root + 0x50 + lod * 8)?;
+        if list == 0 {
+            continue;
+        }
+        let models = res.u64(list)?;
+        for m in 0..u64::from(res.u16(list + 8)?) {
+            let model = res.u64(models + m * 8)?;
+            if model == 0 || read_model_header(res, model)?.skinned {
+                continue;
+            }
+            let bone = u16::from(res.u8(model + 0x2B)?);
+            if !out.contains(&bone) {
+                out.push(bone);
+            }
+        }
+    }
+    Ok(if out.iter().all(|&b| b == 0) { Vec::new() } else { out })
+}

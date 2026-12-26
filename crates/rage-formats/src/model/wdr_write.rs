@@ -233,6 +233,12 @@ pub fn rigid_pieces_at(template: &Resource, place: Place) -> Result<Vec<(u16, St
     Ok(sites.iter().map(|s| (s.bone as u16, name(s.bone))).collect())
 }
 
+/// The bone each mesh of detail level `level` at `place` sits on, in the order [`read_at`] gives them, for a
+/// model of rigid pieces ([`rigid_pieces_at`]).
+pub fn mesh_bones_at(template: &Resource, place: Place, level: usize) -> Result<Vec<u16>, ResourceError> {
+    Ok(originals_at(template, place)?.iter().filter(|o| o.level == level).map(|o| o.site.bone as u16).collect())
+}
+
 /// The shader indices meshes at `place` can use: those the template's meshes there use.
 pub fn usable_shaders_at(template: &Resource, place: Place) -> Result<Vec<u16>, ResourceError> {
     let mut out: Vec<u16> = originals_at(template, place)?.iter().map(|o| o.shader).collect();

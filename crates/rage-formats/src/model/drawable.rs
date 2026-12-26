@@ -315,6 +315,21 @@ impl Shader {
         }
     }
 
+    /// What an exported file calls the material of shader `index`: `<texture>#<index>` (`<shader>#<index>`
+    /// without a texture), so that an import finds the same shader again, also where two share a picture.
+    /// A collision's material is `<material>#<type>`.
+    pub fn material_name(&self, index: usize) -> String {
+        let types = [crate::ybn::MATERIAL_BASE, crate::wbn::MATERIAL_BASE];
+        let collision = types.iter().find_map(|base| self.name_hash.checked_sub(*base).filter(|n| *n <= 0xFFFF));
+        let label = match collision {
+            Some(_) => crate::shaders::label(self.name_hash),
+            None => self.base_texture().map_or_else(|| crate::shaders::label(self.name_hash), str::to_owned),
+        };
+        let safe: String =
+            label.chars().map(|c| if c.is_alphanumeric() || "_-+.()".contains(c) { c } else { '_' }).collect();
+        format!("{safe}#{}", collision.map_or(index, |n| n as usize))
+    }
+
     /// Whether what it binds as its colour only shifts the view through it
     /// ([`param::DISPLACEMENT`]).
     pub fn displaces_view(&self) -> bool {
