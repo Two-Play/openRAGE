@@ -259,7 +259,8 @@ fn ycd_template(game_dir: &Path, template: &str) -> Result<rage_resource::Resour
     let loose = Path::new(template);
     if loose.is_file() {
         let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
-        return rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{template} is not a resource file"));
+        return rage_rpf::rpf8::parse_resource_file(&file)
+            .with_context(|| format!("{template} is not a resource file"));
     }
     let node = rage_mods::resolve(game_dir, template, None)?.0;
     Ok(super::rdr2_model::read_template(node, template)?.1)
@@ -282,7 +283,7 @@ pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &P
     let (edit, stem) = ycd_edit(xml, out)?;
     let written = rage_formats::ycd_write::write_rdr2(&ycd_template(game_dir, template)?, &edit)?;
     let data = rage_rpf::rpf8::stream_file(&written, deflate)?;
-    let back = rage_rpf::rpf8::parse_stream_file(&data).context("the written file does not read back")?;
+    let back = rage_rpf::rpf8::parse_resource_file(&data).context("the written file does not read back")?;
     let dict = rage_formats::clip::parse_ycd(&back).context("the written file does not read back")?;
     fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
     outln!("Wrote {} ({}), dictionary {stem}", out.display(), human(data.len() as u64));

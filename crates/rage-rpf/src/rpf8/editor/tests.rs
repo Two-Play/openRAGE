@@ -242,3 +242,12 @@ fn archives_grow_from_nothing() {
     assert_eq!(read(&rpf, "x64/data/a.ymt"), b"a");
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn a_deflated_resource_file_is_stored_unpacked() {
+    let res = rage_resource::Resource { version: 162, system: vec![7; 4096], graphics: Vec::new() };
+    let (entry, data) = super::new_entry(crate::rpf8::stream_file(&res, true).unwrap()).unwrap();
+    assert!(entry.is_resource);
+    assert_eq!(data.len(), 16 + 4096);
+    assert_eq!(parse_resource_file(&data).unwrap().system, res.system);
+}

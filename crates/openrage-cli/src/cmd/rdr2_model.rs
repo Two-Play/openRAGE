@@ -16,7 +16,7 @@ pub(super) fn read_template(node: Node, vpath: &str) -> Result<(Vec<u8>, rage_re
         }
         Node::PlainFile(path) => {
             let file = fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-            let res = rage_rpf::rpf8::parse_stream_file(&file)
+            let res = rage_rpf::rpf8::parse_resource_file(&file)
                 .with_context(|| format!("{vpath} is not an RSC8 resource file"))?;
             Ok((file, res))
         }
