@@ -202,10 +202,18 @@ fn packs_constants_past_the_first_256_bytes() {
 }
 
 #[test]
+fn refuses_lights() {
+    let xml = |lights: &str| one_level().replace("</RDR2Drawable>", &format!("{lights}</RDR2Drawable>"));
+    let error = parse_ydr_xml(&xml("<Lights><Item /></Lights>")).unwrap_err();
+    assert!(error.contains("CExtensionDefLightEffect"), "{error}");
+    assert!(parse_ydr_xml(&xml("<Lights />")).unwrap().ignored.is_empty());
+}
+
+#[test]
 fn says_what_the_xml_has_that_is_not_written() {
-    let xml = one_level().replace("</RDR2Drawable>", "<Lights /><Joints /></RDR2Drawable>");
+    let xml = one_level().replace("</RDR2Drawable>", "<Joints /></RDR2Drawable>");
     let d = parse_ydr_xml(&xml).unwrap();
-    assert_eq!(d.ignored, ["Lights", "Joints"]);
+    assert_eq!(d.ignored, ["Joints"]);
     assert!(parse_ydr_xml(&one_level()).unwrap().ignored.is_empty());
 }
 

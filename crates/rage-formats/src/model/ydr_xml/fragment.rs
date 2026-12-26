@@ -11,7 +11,7 @@ use roxmltree::Document;
 
 use super::Drawable;
 use super::build::{Dictionary, Out, bad, write_drawable_for};
-use super::parse::{child, parse_drawable};
+use super::parse::{child, parse_drawable, refuse_lights};
 use crate::drawable::{fragment_skeleton_rdr2, parse_fragment_rdr2};
 use crate::ydr_write::{VERSION_YFT_RDR2, set_page_count, writable_fragment_drawable};
 
@@ -28,9 +28,10 @@ pub fn parse_yft_xml(xml: &str) -> Result<Drawable, String> {
     if !root.has_tag_name("RDR2Fragment") {
         return Err(format!("the root element is <{}>, not <RDR2Fragment>", root.tag_name().name()));
     }
+    refuse_lights(root)?;
     let mut drawable = parse_drawable(child(root, "Drawable").ok_or("the fragment has no <Drawable>")?)?;
     let others = root.children().filter(|n| n.is_element()).map(|n| n.tag_name().name());
-    let left_out = others.filter(|n| !["Name", "Drawable"].contains(n)).map(str::to_string);
+    let left_out = others.filter(|n| !["Name", "Drawable", "Lights"].contains(n)).map(str::to_string);
     drawable.ignored.extend(left_out);
     // The template's embedded textures stay.
     if !drawable.embedded.is_empty() {

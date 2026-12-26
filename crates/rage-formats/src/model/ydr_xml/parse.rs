@@ -186,6 +186,7 @@ pub fn parse_ydr_xml(xml: &str) -> Result<Drawable> {
 /// The drawable an element describes: the root of an `RDR2Drawable` document,
 /// or an `Item` of a dictionary.
 pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
+    refuse_lights(root)?;
     let mut drawable = Drawable {
         name: child(root, "Name").and_then(|n| n.text()).unwrap_or("").trim().to_string(),
         sphere: (
@@ -215,6 +216,18 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     Ok(drawable)
 }
 
+/// Lights are refused rather than left out: the model would be written and look
+/// right, only dark. An empty `<Lights />` asks for nothing.
+pub(crate) fn refuse_lights(element: Node) -> Result<()> {
+    if child(element, "Lights").is_some_and(|l| l.children().any(|n| n.is_element())) {
+        return Err("<Lights> cannot be written into a model. In the game a prop's lights are a \
+                    CExtensionDefLightEffect extension of its archetype in a .ytyp, which `openrage xml-write` \
+                    writes: move them there and remove the block"
+            .into());
+    }
+    Ok(())
+}
+
 /// The names of the textures the drawable carries (`ShaderGroup/TextureDictionary`).
 fn embedded_names(root: Node) -> Result<Vec<String>> {
     let textures =
@@ -230,7 +243,7 @@ fn embedded_names(root: Node) -> Result<Vec<String>> {
     children(textures, "Item").map(name).collect()
 }
 
-const KNOWN: [&str; 22] = [
+const KNOWN: [&str; 23] = [
     "Name",
     "Hash",
     "BoundingSphereCenter",
@@ -248,6 +261,7 @@ const KNOWN: [&str; 22] = [
     "ShaderGroup",
     "Skeleton",
     "Bounds",
+    "Lights",
     "LodHigh",
     "LodMed",
     "LodLow",
