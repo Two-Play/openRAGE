@@ -56,7 +56,7 @@ fn file() -> Vec<u8> {
     let vertices = words(&[0, 0, 0, 32768, 0, 0, 32768, 32768, 0, 0, 32768, 65535]);
     add_list(&mut b, root, 0x70, &vertices, VERTEX, 3);
     add_list(&mut b, root, 0x80, &words(&[0, 1, 2, 0, 2, 3]), 2, 4);
-    let edges: Vec<u8> = (0..12u32).flat_map(|i| (i % 2 | i << 5 | 5 << 19).to_le_bytes()).collect();
+    let edges: Vec<u8> = (0..12u32).flat_map(|i| ((i % 2) | (i << 5) | (5 << 19)).to_le_bytes()).collect();
     add_list(&mut b, root, 0x88, &edges, EDGE, 6);
     let mut polygons = vec![0; 2 * POLYGON];
     for i in 0..2 {

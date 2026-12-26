@@ -138,7 +138,8 @@ pub fn check_model_writer(res: &Resource, ext: &str) -> Result<Option<Checked>> 
 /// Whether `new` differs from `old` only in the texture `name` of the lists at `dicts` and the page count.
 fn only_texture_changed(old: &Resource, new: &Resource, dicts: &[u64], name: &str) -> Result<()> {
     let info = old.u64(Resource::ROOT + 8)?;
-    let mut allowed = vec![info + 9..info + 10];
+    let mut allowed = Vec::new();
+    allowed.push(info + 9..info + 10);
     for &at in dicts {
         let dict = rage_formats::ytd::parse_rdr2_at(old, at)?;
         for (i, t) in dict.textures.iter().enumerate().filter(|(_, t)| t.name.eq_ignore_ascii_case(name)) {

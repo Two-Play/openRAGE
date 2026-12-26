@@ -40,7 +40,7 @@ pub fn from_xml(original: &[u8], xml: &str) -> Result<Vec<u8>, RbfError> {
         let raw = Raw { names, root: root.clone() };
         write_file(&raw).is_ok_and(|file| file == original)
     });
-    let names = names.ok_or_else(|| RbfError::NotWritable("it holds something OpenRAGE does not know"))?;
+    let names = names.ok_or(RbfError::NotWritable("it holds something OpenRAGE does not know"))?;
     let template = Raw { names, root };
     let (own, problems, _) = to_xml(original)?;
     if !problems.is_empty() || with_data(&template, &own).ok().as_deref() != Some(original) {
