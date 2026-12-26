@@ -1,9 +1,11 @@
 use super::*;
 
-use crate::collision::ybn_write::{Layer, layers::BoundMaterial};
+use crate::collision::ybn_write::{
+    Layer, Primitive, PrimitiveKind, bounds_xml_rdr2, check_bvh_rdr2, layers::BoundMaterial, layers_from_xml,
+};
 
 fn layer(mesh: CollisionMesh, type_flags: u64, include_flags: u64) -> Layer {
-    Layer { type_flags, include_flags, mesh, materials: Vec::new() }
+    Layer { type_flags, include_flags, mesh, ..Default::default() }
 }
 
 /// A cube moved by `x`.
@@ -169,4 +171,37 @@ fn written_layers_are_read_back_as_layers() {
 #[test]
 fn a_file_that_is_no_composite_has_no_layers() {
     assert!(read_layers_rdr2(&template(0, false)).is_err());
+}
+
+#[test]
+fn primitives_are_written_read_back_and_written_again_from_xml() {
+    let mesh = quad();
+    let primitive = |kind, vertices, radius| Primitive { kind, vertices, radius, material: 0 };
+    let mixed = Layer {
+        primitives: vec![
+            primitive(PrimitiveKind::Sphere, [1, 0, 0, 0], 0.5),
+            primitive(PrimitiveKind::Capsule, [0, 2, 0, 0], 0.25),
+            primitive(PrimitiveKind::Box, [0, 1, 2, 3], 0.0),
+            primitive(PrimitiveKind::Cylinder, [1, 3, 0, 0], 2.0),
+        ],
+        margin: 0.65,
+        ..layer(mesh, 0x3C, 1 << 9)
+    };
+    let out = replace_collision_layers_rdr2(&template(0, true), &[mixed, two_layers().remove(0)], None).unwrap();
+    for b in bvh_bounds_rdr2(&out) {
+        check_bvh_rdr2(&out, b).unwrap();
+    }
+    let xml = bounds_xml_rdr2(&out, Resource::ROOT, "RDR2Bounds").unwrap();
+    for word in ["Sph 0 ", "Cap 0 ", "Box 0 ", "Cyl 0 ", "<Margin value=\"0.65\" />", "<Name>DEFAULT</Name>"] {
+        assert!(xml.contains(word), "{word}: {xml}");
+    }
+    let back = layers_from_xml(&xml).unwrap();
+    let again = replace_collision_layers_rdr2(&template(0, true), &back, None).unwrap();
+    let count = |ls: &[Layer]| {
+        let mut n: Vec<_> = ls.iter().map(|l| (l.mesh.indices.len(), l.primitives.len(), l.margin.to_bits())).collect();
+        n.sort_unstable();
+        n
+    };
+    assert_eq!(count(&read_layers_rdr2(&again).unwrap()), count(&back));
+    assert_eq!(count(&back)[0].1, 4);
 }

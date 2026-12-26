@@ -1,3 +1,4 @@
+use super::super::layers::PrimitiveKind;
 use super::*;
 
 const TWO_LAYERS: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -84,6 +85,22 @@ fn a_vertex_word_that_is_not_a_number_is_an_error() {
 }
 
 #[test]
+fn primitives_are_read_with_their_vertices_and_radius() {
+    let xml = TWO_LAYERS.replace("Tri 1 0 2 3", "Box 1 0 1 2 3\nSph 0 1 0.5\nCap 0 0 2 0.25\nCyl 1 1 3 2");
+    let p = &layers_from_xml(&xml).unwrap()[0].primitives;
+    let kinds: Vec<_> = p.iter().map(|p| (p.kind, p.points().to_vec(), p.radius, p.material)).collect();
+    assert_eq!(
+        kinds,
+        [
+            (PrimitiveKind::Box, vec![0, 1, 2, 3], 0.0, 1),
+            (PrimitiveKind::Sphere, vec![1], 0.5, 0),
+            (PrimitiveKind::Capsule, vec![0, 2], 0.25, 0),
+            (PrimitiveKind::Cylinder, vec![1, 3], 2.0, 1),
+        ]
+    );
+}
+
+#[test]
 fn a_number_names_a_material_by_its_hash() {
     let xml = TWO_LAYERS.replace("<Name>ROCK</Name>", "<Name>29771</Name>");
     assert_eq!(layers_from_xml(&xml).unwrap()[0].materials[0].hash, 29771);
@@ -92,7 +109,8 @@ fn a_number_names_a_material_by_its_hash() {
 #[test]
 fn what_cannot_be_written_is_refused() {
     let err = |xml: &str| layers_from_xml(xml).err().unwrap().to_string();
-    assert!(err(&TWO_LAYERS.replace("Tri 1 0 2 3", "Box 1 0 2 3")).contains("only triangles"));
+    assert!(err(&TWO_LAYERS.replace("Tri 1 0 2 3", "Box 1 0 2 3")).contains("words"));
+    assert!(err(&TWO_LAYERS.replace("Tri 1 0 2 3", "Plane 1 0 2 3")).contains("Plane"));
     assert!(err(&TWO_LAYERS.replace("Tri 1 0 2 3", "Tri 1 0 2 9")).contains("polygon 1"));
     assert!(err(&TWO_LAYERS.replace("Tri 1 0 2 3", "Tri 5 0 2 3")).contains("material"));
     assert!(err(&TWO_LAYERS.replace("CF_MAP_TYPE_CAMERA", "CF_MAP_TYPE_WHATEVER")).contains("CF_MAP_TYPE_WHATEVER"));

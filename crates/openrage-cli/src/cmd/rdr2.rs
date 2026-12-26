@@ -668,8 +668,8 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     }
     if checks.collisions && checks.rebuild {
         outln!(
-            "\n{textures} collision files checked: {identical} written anew from their own triangles and read back \
-             the same, {unreadable} skipped (no triangle mesh, primitives, or too many triangles or vertices)"
+            "\n{textures} collision files checked: every one went to XML and back; {identical} also written anew from their own \
+             triangles, {unreadable} of those skipped (no triangle mesh, primitives, or too many triangles or vertices)"
         );
     } else if checks.collisions {
         outln!("\n{textures} collision files read ({triangles} triangles, {parts} bounds, {cloths} primitives)");

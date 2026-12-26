@@ -3,12 +3,13 @@
 //!
 //! An item has its box (`BoxMin`, `BoxMax`), `TypeFlags` and `IncludeFlags`, `Materials` (a name, room, procedural
 //! id, ped density, flags per entry), `Vertices` (one `x, y, z` line each, relative to the centre of the box) and
-//! `Polygons` (one `Tri material a b c` line each).
+//! `Polygons` (one line each: `Tri material a b c`, `Sph material centre radius`, `Cap material a b radius`,
+//! `Cyl material a b radius`, `Box material a b c d`). `Margin` is kept too.
 
 use rage_resource::ResourceError;
 use roxmltree::{Document, Node};
 
-use super::layers::{BoundMaterial, FlagSet, Layer, material_hash, parse_flags};
+use super::layers::{BoundMaterial, FlagSet, Layer, Primitive, PrimitiveKind, material_hash, parse_flags};
 use super::{CollisionMesh, bad};
 
 /// The layers of a collision XML file.
@@ -52,10 +53,10 @@ fn child_value(n: Node, name: &'static str) -> Result<u32, String> {
     v.trim().parse::<u32>().map_err(|_| format!("{name} {v} is not a number"))
 }
 
-fn layer(item: Node) -> Result<Layer, String> {
+pub(super) fn layer(item: Node) -> Result<Layer, String> {
     let kind = item.attribute("type").unwrap_or("GeometryBVH");
     if kind != "GeometryBVH" {
-        return Err(format!("it is a {kind}; only triangle meshes (GeometryBVH) can be written"));
+        return Err(format!("it is a {kind}; only meshes (GeometryBVH) can be written"));
     }
     let type_flags = parse_flags(child_text(item, "TypeFlags"), FlagSet::Type)?;
     let include_flags = parse_flags(child_text(item, "IncludeFlags"), FlagSet::Include)?;
@@ -65,12 +66,17 @@ fn layer(item: Node) -> Result<Layer, String> {
         .collect::<Result<Vec<_>, _>>()?;
     let centre = centre(item)?;
     let positions = vertices(child_text(item, "Vertices"), centre)?;
-    let (indices, tri_materials) = polygons(child_text(item, "Polygons"), positions.len(), materials.len())?;
+    let (indices, tri_materials, primitives) =
+        polygons(child_text(item, "Polygons"), positions.len(), materials.len())?;
     let mesh = CollisionMesh { positions, indices, materials: tri_materials };
-    Ok(Layer { type_flags, include_flags, mesh, materials })
+    let margin = match children_named(item, "Margin").next().and_then(|c| c.attribute("value")) {
+        Some(v) => v.trim().parse::<f32>().ok().filter(|m| m.is_finite()).ok_or(format!("Margin {v} is no number"))?,
+        None => 0.0,
+    };
+    Ok(Layer { type_flags, include_flags, mesh, materials, primitives, margin })
 }
 
-fn point(n: Node, name: &'static str) -> Result<[f32; 3], String> {
+pub(super) fn point(n: Node, name: &'static str) -> Result<[f32; 3], String> {
     let c = children_named(n, name).next().ok_or_else(|| format!("no {name}"))?;
     let at =
         |a: &str| c.attribute(a).and_then(|v| v.trim().parse::<f32>().ok()).ok_or_else(|| format!("{name} has no {a}"));
@@ -78,12 +84,12 @@ fn point(n: Node, name: &'static str) -> Result<[f32; 3], String> {
 }
 
 /// The centre of the box: what the vertices are relative to.
-fn centre(item: Node) -> Result<[f32; 3], String> {
+pub(super) fn centre(item: Node) -> Result<[f32; 3], String> {
     let (min, max) = (point(item, "BoxMin")?, point(item, "BoxMax")?);
     Ok(std::array::from_fn(|k| (min[k] + max[k]) / 2.0))
 }
 
-fn material(m: Node) -> Result<BoundMaterial, String> {
+pub(super) fn material(m: Node) -> Result<BoundMaterial, String> {
     let name = child_text(m, "Name");
     // A name the tool could not resolve is written as its hash, a number.
     let hash = match name.parse::<u16>() {
@@ -122,34 +128,72 @@ fn vertices(text: &str, centre: [f32; 3]) -> Result<Vec<[f32; 3]>, String> {
         .collect()
 }
 
-/// The numbers of a `Tri material a b c` line, or what is wrong with it.
-fn triangle(line: &str, i: usize) -> Result<(u32, [u32; 3]), String> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    let ["Tri", m, a, b, c] = words[..] else {
-        let kind = words.first().copied().unwrap_or("");
-        return Err(format!(
-            "polygon {i} (`{line}`): only triangles (`Tri material a b c`) can be written, not {kind}"
-        ));
-    };
-    let num = |w: &str| w.parse::<u32>().map_err(|_| format!("polygon {i} (`{line}`) has a number that is not one"));
-    Ok((num(m)?, [num(a)?, num(b)?, num(c)?]))
+/// One line of `Polygons`: a triangle (its material and corners) or a primitive.
+enum Polygon {
+    Triangle(u32, [u32; 3]),
+    Primitive(Primitive),
 }
 
-/// The triangle corners and each triangle's material index.
-fn polygons(text: &str, vertices: usize, materials: usize) -> Result<(Vec<u32>, Vec<Option<u8>>), String> {
-    let (mut indices, mut mats) = (Vec::new(), Vec::new());
-    for (i, line) in text.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
-        let (m, corners) = triangle(line, i)?;
-        let in_range = corners.iter().all(|&v| (v as usize) < vertices)
-            && m <= 254
-            && (materials == 0 || (m as usize) < materials);
-        if !in_range {
-            return Err(format!("polygon {i} (`{line}`) points at a vertex or a material the bound does not have"));
-        }
-        indices.extend(corners);
-        mats.push(Some(m as u8));
+/// The numbers of a line of `Polygons`, or what is wrong with it.
+fn polygon(line: &str, i: usize) -> Result<Polygon, String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let kind = words.first().copied().unwrap_or("");
+    let shape = PrimitiveKind::ALL.into_iter().find(|k| k.word() == kind);
+    let length = match shape {
+        Some(PrimitiveKind::Box) => 6,
+        Some(PrimitiveKind::Sphere) => 4,
+        Some(_) => 5,
+        None if kind == "Tri" => 5,
+        None => return Err(format!("polygon {i} (`{line}`): {kind} is not Tri, Sph, Cap, Box or Cyl")),
+    };
+    if words.len() != length {
+        return Err(format!("polygon {i} (`{line}`) has {} words, not {length}", words.len()));
     }
-    Ok((indices, mats))
+    let wrong = || format!("polygon {i} (`{line}`) has a number that is not one");
+    let num = |w: &str| w.parse::<u32>().map_err(|_| wrong());
+    let material = num(words[1])?;
+    let Some(kind) = shape else {
+        return Ok(Polygon::Triangle(material, [num(words[2])?, num(words[3])?, num(words[4])?]));
+    };
+    let mut vertices = [0; 4];
+    for (v, w) in vertices.iter_mut().zip(&words[2..]).take(kind.vertex_count()) {
+        *v = num(w)?;
+    }
+    let radius = match kind {
+        PrimitiveKind::Box => 0.0,
+        _ => words[length - 1].parse::<f32>().ok().filter(|r| r.is_finite()).ok_or_else(wrong)?,
+    };
+    let material = u8::try_from(material).map_err(|_| wrong())?;
+    Ok(Polygon::Primitive(Primitive { kind, vertices, radius, material }))
+}
+
+type Polygons = (Vec<u32>, Vec<Option<u8>>, Vec<Primitive>);
+
+/// The triangle corners, each triangle's material index, and the primitives.
+fn polygons(text: &str, vertices: usize, materials: usize) -> Result<Polygons, String> {
+    let (mut indices, mut mats, mut primitives) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, line) in text.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
+        let outside = || format!("polygon {i} (`{line}`) points at a vertex or a material the bound does not have");
+        let known = |m: u32, corners: &[u32]| {
+            corners.iter().all(|&v| (v as usize) < vertices) && m <= 254 && (materials == 0 || (m as usize) < materials)
+        };
+        match polygon(line, i)? {
+            Polygon::Triangle(m, corners) => {
+                if !known(m, &corners) {
+                    return Err(outside());
+                }
+                indices.extend(corners);
+                mats.push(Some(m as u8));
+            }
+            Polygon::Primitive(p) => {
+                if !known(u32::from(p.material), p.points()) {
+                    return Err(outside());
+                }
+                primitives.push(p);
+            }
+        }
+    }
+    Ok((indices, mats, primitives))
 }
 
 #[cfg(test)]
