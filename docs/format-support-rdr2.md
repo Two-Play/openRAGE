@@ -171,6 +171,8 @@ An XML model with a filled `<Lights>` block is refused. A prop's lights are not 
 model: they are a `CExtensionDefLightEffect` extension of its archetype in a `.ytyp`. Put
 them there (`openrage xml` shows the game's own) and write it with `openrage xml-write`,
 with a `.ytyp` of the game that has a light as a template.
+A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
+`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair.
 
 ## Collisions
 
