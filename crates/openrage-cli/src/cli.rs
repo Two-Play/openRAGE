@@ -770,10 +770,24 @@ pub(crate) enum Command {
     /// Show the texture dictionaries an archetype takes its textures from: the one its .ytyp names
     /// and the ones above it, each with its file (builds the world cache on first use).
     ///
-    /// Red Dead Redemption 2 files list no dictionaries above another: its chain is the one dictionary.
+    /// Red Dead Redemption 2 manifests list them for terrain, LOD and area models: a prop's chain is the one dictionary.
     Archetype {
         /// Name of the archetype (a model's name, as a .ytyp lists it; `hash_XXXXXXXX` for one named by its hash).
         name: String,
+    },
+    /// Extract every copy of a file, from the base game and from each update or DLC pack, to one
+    /// folder for each copy named after the archive it comes from (needs the search index).
+    ///
+    /// NAME is the whole file name, as `ytyp` files and `.ytd` dictionaries are asked for (`p_barrel.ytd`):
+    /// not a part of it, not a path. What was extracted is listed with the archive of each copy.
+    Copies {
+        name: String,
+        /// Folder to extract into (one subfolder for each copy).
+        #[arg(short, long)]
+        out: PathBuf,
+        /// Convert as `extract --as` does (default: as they are).
+        #[arg(long = "as", default_value = "raw")]
+        format: String,
     },
     /// Search all archives of the game for entries whose name contains PATTERN.
     Find {

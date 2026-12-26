@@ -401,3 +401,13 @@ fn the_inverse_bind_matrix_undoes_the_scale_of_the_parents() {
     assert_eq!([value(0x00), value(0x14), value(0x28)], [0.5; 3]);
     assert_eq!([value(0x30), value(0x34), value(0x38)], [-0.5, -1.0, -2.5]);
 }
+
+#[test]
+fn reads_the_very_low_level_under_both_names() {
+    for tag in ["LodVeryLow", "LodVlow"] {
+        let levels = level("LodHigh", &geometry(0, 0.0)) + &level(tag, &geometry(0, 3.0));
+        let d = parse_ydr_xml(&document(&levels)).unwrap();
+        assert_eq!(d.lods[3].len(), 1, "{tag}");
+        assert!(d.ignored.is_empty(), "{:?}", d.ignored);
+    }
+}

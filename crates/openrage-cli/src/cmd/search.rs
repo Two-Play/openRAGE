@@ -307,3 +307,76 @@ pub(crate) fn cmd_archetype(game_dir: &Path, name: &str, keys: Option<Arc<GtaVKe
     }
     Ok(())
 }
+
+/// The folder name of the copy of a file at `vpath`: the archive it lies in (its path, with `__` between folders).
+fn copy_folder(vpath: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    let parent = vpath.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let base = if parent.is_empty() { "game".to_owned() } else { parent.replace('/', "__") };
+    let mut label = base.clone();
+    for n in 2.. {
+        if taken.insert(label.to_ascii_lowercase()) {
+            break;
+        }
+        label = format!("{base}.{n}");
+    }
+    label
+}
+
+/// Every copy of the file `name` that the search index knows, by the path it has in the game.
+fn copies_of(index: &rage_index::Index, name: &str) -> Result<Vec<String>> {
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let query = if ext.is_empty() { stem.to_owned() } else { format!("{stem} ext:{ext}") };
+    let results = index.search(&query, 1_000_000, None)?;
+    let mut found: Vec<String> = results
+        .hits
+        .into_iter()
+        .filter(|h| h.name.eq_ignore_ascii_case(name) && !h.kind.is_container())
+        .map(|h| h.vpath)
+        .collect();
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
+
+pub(crate) fn cmd_copies(
+    game_dir: &Path,
+    name: &str,
+    out: &Path,
+    format: &str,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    if name.contains('/') || name.contains('\\') {
+        bail!("{name:?} is a path: give the file name only (`openrage extract` takes a path)");
+    }
+    let index = searchable_index(game_dir, None)?;
+    let found = copies_of(&index, name)?;
+    if found.is_empty() {
+        bail!("no file named {name} in the search index");
+    }
+    let mut taken = std::collections::HashSet::new();
+    let mut failed = 0;
+    for vpath in &found {
+        let folder = out.join(copy_folder(vpath, &mut taken));
+        outln!("{}  <-  {vpath}", folder.display());
+        if let Err(e) = cmd_extract_paths(game_dir, std::slice::from_ref(vpath), &folder, false, format, keys.clone()) {
+            eprintln!("warning: {vpath}: {e:#}");
+            failed += 1;
+        }
+    }
+    outln!("{} copies of {name}, {failed} failed", found.len());
+    extraction_result(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_folder;
+
+    #[test]
+    fn a_copy_is_named_after_its_archive_and_two_of_one_archive_differ() {
+        let mut taken = std::collections::HashSet::new();
+        assert_eq!(copy_folder("a.rpf/b/c.rpf/x.ytd", &mut taken), "a.rpf__b__c.rpf");
+        assert_eq!(copy_folder("x/dlc.rpf/p.rpf/x.ytd", &mut taken), "x__dlc.rpf__p.rpf");
+        assert_eq!(copy_folder("A.rpf/b/C.rpf/x.ytd", &mut taken), "A.rpf__b__C.rpf.2");
+        assert_eq!(copy_folder("loose.ytd", &mut taken), "game");
+    }
+}
