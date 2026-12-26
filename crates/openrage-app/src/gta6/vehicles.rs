@@ -18,12 +18,16 @@
 //! The last value of a vertex's shading (its alpha) is the number of the
 //! vehicle's part it belongs to, the same for all vehicles: 0 the body, 1 the
 //! bonnet, 4 the roof, 35 the wheels, 255 glass and lights.
+//!
+//! **Liveries** are stickers laid on that surface: see [`stickers`].
 
 use std::path::Path;
 
 use anyhow::Result;
 use rage_formats::drawable::{Drawable, Mesh, Shader, Skeleton, param};
 use rage_formats::math::{self, Mat4};
+
+pub(crate) mod stickers;
 
 use super::surfaces::with_triangles;
 use crate::models::{LoadedModel, Part};

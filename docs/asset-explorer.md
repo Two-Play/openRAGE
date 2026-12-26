@@ -118,7 +118,10 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   `vehicle_metadata.rpf` listet seine Farben mit ihrer Häufigkeit (`assets/gta6/vehicles/colours.rs`). Das Bild
   zeigt eine davon, nach dem Hash des Namens gewählt; die übrigen stehen im 3D-Fenster zur Wahl. Flugzeuge,
   Anhänger und Feuerwehr haben keine Lackflächen im Modell; dort färbt OpenRAGE die Teile, die bei anderen
-  Fahrzeugen lackiert sind. Beschriftungen und Aufkleber fehlen noch. Die Ladefläche von Pickups und der
+  Fahrzeugen lackiert sind. **Liveries** sind Aufkleber mit Bild, Farben, Platz und Feldern der Karosserie;
+  `assets/gta6/vehicles/liveries.rs` liest sie aus den Vorlagen des Fahrzeugs, `gta6/vehicles/stickers.rs` schneidet
+  sie auf die Karosserie zu. Autos und Motorräder erscheinen ohne, alles andere mit der ersten Livery; die übrigen
+  stehen im 3D-Fenster zur Wahl, jede mit ihren Farben. Es fehlen Tarnmuster aus dem Tuning. Die Ladefläche von Pickups und der
   Aufbau von Lastwagen sind eigene Teile und fehlen noch.
 - **Namen:** Die Dateien nennen das meiste nur als Hash. Ein Name erscheint nur, wenn er als
   Text im Spiel steht (Dateinamen, Listen) oder in der Wortliste `assets/gta6/words.rs`
@@ -151,16 +154,20 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   Abnutzung, Glanz und die übrigen Ebenen fehlen; was sie bedeuten, sagen die Dateien nicht. Bauteile ohne
   Materialsatz erscheinen in der einen Farbe der groben Fernversion, die am Grundteil hängt und sonst ausgeblendet
   ist. Einen Anzeigenamen verknüpfen die Dateien nicht.
-- **Props ohne Farbe** (auch die Props unter den Waffen, etwa Volleyball und Mine): Wie in RDR2 ist ihr Farbbild nur
-  eine helle Schattierung; die Farbe kommt aus einer Palette (Parameter `2c8d7182`, Schlüssel = `hash64` von
-  `<modell>_pal`, etwa `prop_am_volleyball_01a_pal`), Zeile oder Platz = Blau der Eck-Schattierung (der Volleyball hat
-  sechs Werte für seine sechs Feldgruppen). Keine dieser Paletten ist in den Spieldateien: geprüft 823 verschiedene in
-  1.478 Props aus vier Archiven, in keinem Texturpool, keiner Alias-Tabelle und keinem Texturwörterbuch von
-  `textures.rpf`, und die Modelle verweisen nur darauf. Auch die Fernversion (`_batchlod`) nennt dieselbe Palette.
-  Diese Props erscheinen darum weiß-grau.
+- **Farben der Props** (auch der Props unter den Waffen, etwa Volleyball): Wie in RDR2 ist ihr Farbbild nur eine
+  helle Schattierung; die Farbe kommt aus einer Palette (Parameter `2c8d7182`, Schlüssel = `hash64` von
+  `<modell>_pal`). Sie steckt im Modell selbst, in der Liste der Shadergruppe (Aufbau in
+  `docs/scarlett-engine-notes.md`). Der Platz ist das Blau der Eck-Schattierung, die Zeile sagt die Karte je Objekt
+  (`tintValue`). Vorschau und Export zeigen die erste Zeile; im 3D-Fenster stehen die anderen in der Liste der
+  Lackierungen als „Colour 2“, „Colour 3“, … Zeilen, die gleich aussehen, kommen nur einmal vor.
+  In GTA V ist es bei Shadern mit `_tnt` im Namen genauso (Rampen, Röhren und Neonteile der Rennen, Mülltonnen, …):
+  Die Palette ist dort eine Textur (`…_pal`, Parameter `TintPaletteSampler`), der Platz das Blau der Eckfarbe
+  (`assets/tint.rs`). Bäume nehmen eine zweite Eckfarbe, die nicht gelesen wird; sie behalten ihr Bild.
+  Ist die erste Zeile ganz schwarz (Pfeile und Blöcke der Rennen), beginnt die Vorschau mit der ersten sichtbaren.
+  Die Karte zeigt jedes Objekt in der Zeile, die es nennt (`tintValue`, `world/colours.rs`).
 - **Handling:** Viele Einträge bauen auf einem anderen auf (Zeile `parent`). Gezeigt werden nur die
   Werte, die der Eintrag selbst hat.
-- **Aus für GTA VI:** Bilderpaket (Bilder entstehen lokal), Lack, Liveries, Kleidung, Fahrzeug-Mods und das
+- **Aus für GTA VI:** Bilderpaket (Bilder entstehen lokal), Kleidung, Fahrzeug-Mods und das
   Mod-Abzeichen (`Source::mods`).
 - **Nicht enthalten:** Modelle der Inhaltspakete (`pack/…`). Dort liegen vor allem Gelände und
   Schiffsteile; ihre Ordner haben keine Namen, an denen man Props erkennen könnte.
@@ -264,4 +271,4 @@ wird nichts gerendert.
 4. Vorschaubilder (`openrage-gui --thumbs`, Bilderpaket je Spiel) und Cache; Anzeige der Bilder.
 5. ModHub-Bereich mit den vorhandenen Mod-Funktionen.
 6. Weitere Kategorien (Waffen, Peds, Props) – GTA V, GTA IV und GTA VI erledigt; weitere Spiele offen.
-7. Später: Fahrzeug-Mods, Liveries, Ped-Komponenten; Mod Store.
+7. Später: Fahrzeug-Mods, Ped-Komponenten; Mod Store.

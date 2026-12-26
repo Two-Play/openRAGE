@@ -523,6 +523,7 @@ pub fn from_plugin_model(model: &Model, name: &str) -> crate::models::LoadedMode
                 bounds_min: min,
                 bounds_max: max,
                 skeleton: None,
+                palettes: Vec::new(),
             };
             (part, d)
         })
@@ -866,6 +867,7 @@ mod tests {
             bounds_min: [0.0; 3],
             bounds_max: [1.0; 3],
             skeleton: None,
+            palettes: Vec::new(),
         };
         // A wheel without shaders of its own uses the body's.
         let wheel = Drawable { name: "wheel".into(), meshes: vec![tri(1)], shaders: Vec::new(), ..body.clone() };

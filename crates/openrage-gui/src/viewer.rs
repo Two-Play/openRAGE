@@ -549,7 +549,11 @@ fn with_livery(m: &ModelPreview, index: i32) -> Option<ModelPreview> {
         return None;
     }
     let materials = m.materials.retextured(&loaded);
-    let look = m.look.read().ok()?.clone();
+    let mut look = m.look.read().ok()?.clone();
+    // A livery of GTA VI has colours of its own.
+    if loaded.paints != m.loaded.paints {
+        openrage_app::assets::paint::apply(&loaded, &mut look, loaded.default_paint(), None);
+    }
     Some(ModelPreview { loaded, look: std::sync::RwLock::new(look), materials, name: m.name.clone() })
 }
 
@@ -562,6 +566,7 @@ fn set_livery(w: &slint::Weak<ViewerWindow>, state: &SharedState, index: i32) {
     };
     let Some(preview) = preview.map(Arc::new) else { return };
     texture_list::show(&win, &preview);
+    show_paints(&win, &preview.loaded);
     let clip = {
         let mut st = state.borrow_mut();
         st.content = Content::Model(preview);

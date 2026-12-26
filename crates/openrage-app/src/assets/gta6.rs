@@ -60,13 +60,10 @@ impl Source for Gta6 {
         if asset.category != Category::Vehicles {
             return crate::models::load(game_dir, None, path);
         }
-        let (model, colours) = rayon::join(
-            || crate::gta6::vehicles::load(game_dir, path),
-            || vehicles::Colours::of_file(game_dir, &asset.meta_path, path),
-        );
+        let (model, liveries) =
+            rayon::join(|| crate::gta6::vehicles::load(game_dir, path), || vehicles::liveries(game_dir, asset, path));
         let mut model = model?;
-        model.paint = colours.pick(asset.hash());
-        model.paints = colours.paints();
+        crate::gta6::vehicles::stickers::offer(&mut model, liveries);
         Ok(model)
     }
 
@@ -300,6 +297,13 @@ impl Folder {
 
     pub(crate) fn xml(&self, file: &File) -> Option<String> {
         crate::metadata::from_rpf9(&self.rpf, file.index).ok().map(|xml| xml.text)
+    }
+
+    /// A file with its structures, for readers that know which they want.
+    fn meta(&self, file: &File) -> Option<rage_formats::meta::Meta> {
+        let (system, graphics) = crate::rpf9::resource(&self.rpf, file.index).ok()?;
+        let version = rage_formats::meta::VERSION_RDR2;
+        rage_formats::meta::parse(&rage_resource::Resource { version, system, graphics }).ok()
     }
 
     /// Whether a file mentions this hash: cheaper than converting it.
