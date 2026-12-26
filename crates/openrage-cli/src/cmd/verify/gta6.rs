@@ -98,7 +98,7 @@ fn check_meta(rpf: &Rpf9, i: usize, rebuild: bool, s: &mut Gta6Stats) -> Result<
         s.other += 1;
         return Ok(());
     }
-    let (data, changes) = openrage_app::metadata::edit_rpf9(rpf, i, &xml.text)?;
+    let (data, changes) = openrage_app::metadata::edit_gta6(&openrage_app::rpf9::file(rpf, i)?, &xml.text)?;
     let mut before = rpf.read(entry)?;
     before.extend(rpf.trailer(entry)?.iter().flat_map(Trailer::encode));
     if data != before || !changes.is_empty() {

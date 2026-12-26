@@ -34,6 +34,7 @@ pub mod index;
 pub mod loose;
 pub mod names;
 pub(crate) mod native;
+mod overlay;
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs::File;
@@ -49,6 +50,7 @@ use crate::rpf9::index::{NativeEntry, Storage};
 use crate::rpf9::loose::Trailer;
 use crate::rpf9::native::NativeArchive;
 pub use crate::rpf9::native::{PathStore, add_names, set_name_list, set_path_store};
+use crate::rpf9::overlay::Overlay;
 
 const MAGIC: u32 = 0x5250_4639;
 /// Length of the header in front of the table of contents.
@@ -106,6 +108,9 @@ pub enum Kind {
     Native { slot: u32 },
     /// The one resource of an extracted file (see [`loose`]).
     Loose,
+    /// A file of the mods folder, in place of the archive's or beside its own
+    /// (see [`Rpf9::with_overlay`]).
+    Modded { file: u32 },
 }
 
 /// One recovered file.
@@ -154,7 +159,7 @@ impl Entry {
         match self.kind {
             Kind::Bink2 => return "bk2".into(),
             Kind::Awc => return "awc".into(),
-            Kind::Zlib | Kind::Native { .. } | Kind::Loose => {}
+            Kind::Zlib | Kind::Native { .. } | Kind::Loose | Kind::Modded { .. } => {}
         }
         if self.is_resource() {
             return "res".into();
@@ -329,6 +334,8 @@ pub struct Rpf9 {
     names: Mutex<Option<Arc<Names>>>,
     /// This is no archive but an extracted resource, shown as its one entry.
     loose: Option<Trailer>,
+    /// The loose files shown in place of the archive's own.
+    overlay: Option<Overlay>,
 }
 
 impl Rpf9 {
@@ -367,6 +374,7 @@ impl Rpf9 {
             entries: Mutex::new(None),
             names: Mutex::new(None),
             loose: None,
+            overlay: None,
         })
     }
 
@@ -394,7 +402,42 @@ impl Rpf9 {
             entries: Mutex::new(Some(Arc::new(vec![loose::entry(&trailer)]))),
             names: Mutex::new(Some(Arc::default())),
             loose: Some(trailer),
+            overlay: None,
         })
+    }
+
+    /// Shows the loose files of `dir` in place of the archive's own, and those
+    /// it does not have beside them; archives inside do the same with their
+    /// folder in it. For an archive whose entries were not asked for yet.
+    pub fn with_overlay(mut self, dir: PathBuf) -> Rpf9 {
+        self.overlay = Some(Overlay::new(dir));
+        self
+    }
+
+    /// The loose file shown for an entry; `None` for the archive's own.
+    fn modded(&self, entry: &Entry) -> Option<&overlay::File> {
+        self.overlay.as_ref()?.file(entry)
+    }
+
+    /// The file of the mods folder that is shown for an entry, and whether it
+    /// stands for one the archive has.
+    pub fn modded_file(&self, entry: &Entry) -> Option<(&Path, bool)> {
+        self.modded(entry).map(|f| (f.path.as_path(), f.original.is_some()))
+    }
+
+    /// The entry as the archive has it; `None` for a file that only the mods folder has.
+    pub fn original(&self, entry: &Entry) -> Option<Entry> {
+        self.modded(entry).map_or_else(|| Some(entry.clone()), |f| f.original.clone())
+    }
+
+    /// Whether a loose file is shown for something in the folder `dir` or below
+    /// it, archives inside included.
+    pub fn has_modded(&self, dir: &str) -> bool {
+        fn any_file(dir: &Path) -> bool {
+            let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+            entries.map(|e| e.path()).any(|p| if p.is_dir() { any_file(&p) } else { true })
+        }
+        self.overlay.as_ref().and_then(|o| o.child(dir)).is_some_and(|d| any_file(&d))
     }
 
     /// Whether this is an extracted resource rather than an archive.
@@ -407,6 +450,9 @@ impl Rpf9 {
     pub fn trailer(&self, entry: &Entry) -> Result<Option<Trailer>, RpfError> {
         if self.loose.is_some() {
             return Ok(self.loose);
+        }
+        if let Some(file) = self.modded(entry) {
+            return Ok(file.trailer);
         }
         let Some((_, e)) = self.native_entry(entry) else { return Ok(None) };
         let Storage::Resource { system_flags, graphics_flags } = e.storage else { return Ok(None) };
@@ -454,6 +500,9 @@ impl Rpf9 {
         if let Some(trailer) = &self.loose {
             return Some(trailer.parts());
         }
+        if let Some(file) = self.modded(entry) {
+            return file.trailer.map(|t| t.parts());
+        }
         match self.native_entry(entry)?.1.storage {
             Storage::Resource { system_flags, graphics_flags } => Some(loose::parts(system_flags, graphics_flags)),
             _ => None,
@@ -463,6 +512,9 @@ impl Rpf9 {
     /// The 32-bit name hash of an entry whose name is not known, if the
     /// archive's own table has one: of its path without a known extension.
     pub fn unnamed_hash(&self, entry: &Entry) -> Option<u32> {
+        if let Some(original) = self.modded(entry).and_then(|f| f.original.as_ref()) {
+            return self.unnamed_hash(original);
+        }
         let (native, e) = self.native_entry(entry)?;
         e.name_hash32.filter(|_| native.is_unnamed(e))
     }
@@ -471,6 +523,12 @@ impl Rpf9 {
     /// extension, if the archive's own table has one. Files refer to others
     /// by it.
     pub fn name_hash64(&self, entry: &Entry) -> Option<u64> {
+        if let Some(file) = self.modded(entry) {
+            return match &file.original {
+                Some(original) => self.name_hash64(original),
+                None => Some(names::path_hashes(&file.name).hash64),
+            };
+        }
         self.native_entry(entry)?.1.name_hash64
     }
 
@@ -520,11 +578,19 @@ impl Rpf9 {
             entries: Mutex::new(None),
             names: Mutex::new(None),
             loose: None,
+            overlay: None,
         };
         if child.native().is_none() {
             return Err(RpfError::CorruptToc { archive: child.display, reason: "its table cannot be read".into() });
         }
-        Ok(child)
+        // The folder may have the name the archive was listed by before its own was known.
+        let stand_in = || self.native_entry(entry).map(|(native, e)| native.stand_in(e));
+        let dir =
+            self.overlay.as_ref().and_then(|o| o.child(&self.entry_name(entry)).or_else(|| o.child(&stand_in()?)));
+        Ok(match dir {
+            Some(dir) => child.with_overlay(dir),
+            None => child,
+        })
     }
 
     pub fn header(&self) -> Header {
@@ -572,11 +638,19 @@ impl Rpf9 {
             return Ok(Arc::clone(entries));
         }
         let load = indexer().read().ok().and_then(|l| l.clone());
-        let entries = Arc::new(match (self.native(), load) {
+        let mut entries: Vec<Entry> = match (self.native(), load) {
             (Some(native), _) => native.catalog.entries.iter().map(Entry::native).collect(),
             (None, Some(load)) => load(self)?,
             (None, None) => self.scan(&AtomicBool::new(false), &|_, _| {})?,
-        });
+        };
+        if let Some(overlay) = &self.overlay {
+            let own = entries.clone();
+            let find = |path: &str| self.find_own(&own, path);
+            let is_archive = |i: usize| own.get(i).is_some_and(|e| self.is_archive(e));
+            let files = overlay::apply(&overlay.dir, &mut entries, &find, &|e| self.entry_name(e), &is_archive);
+            let _ = overlay.files.set(Arc::new(files));
+        }
+        let entries = Arc::new(entries);
         *slot = Some(Arc::clone(&entries));
         Ok(entries)
     }
@@ -637,6 +711,9 @@ impl Rpf9 {
         if self.loose.is_some() {
             return self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         }
+        if let Some(file) = self.modded(entry) {
+            return file.name.clone();
+        }
         if let Some((native, e)) = self.native_entry(entry) {
             return native.paths[e.slot].clone();
         }
@@ -656,6 +733,14 @@ impl Rpf9 {
 
     /// The entry with this name (case-insensitive).
     pub fn find(&self, entries: &[Entry], path: &str) -> Option<usize> {
+        self.find_own(entries, path).or_else(|| {
+            let added = self.overlay.as_ref()?.files.get()?.find_added(path)?;
+            (added < entries.len()).then_some(added)
+        })
+    }
+
+    /// [`Rpf9::find`] without the files that only the mods folder has.
+    fn find_own(&self, entries: &[Entry], path: &str) -> Option<usize> {
         if let Some(native) = self.native() {
             // Entries are in the order of the slots.
             return native.find(path).filter(|slot| *slot < entries.len());
@@ -719,8 +804,9 @@ impl Rpf9 {
             });
         }
         let outside = || RpfError::OutOfBounds { archive: self.display.clone(), entry: name.clone() };
-        if self.loose.is_some() {
-            let copied = std::io::copy(&mut File::open(&self.path)?.take(entry.size), out)?;
+        let loose = self.modded(entry).map(|f| f.path.as_path()).or(self.loose.is_some().then_some(&self.path));
+        if let Some(file) = loose {
+            let copied = std::io::copy(&mut File::open(file)?.take(entry.size), out)?;
             return if copied == entry.size { Ok(copied) } else { Err(outside()) };
         }
         if !self.stored_in_bounds(entry) {
@@ -1118,7 +1204,7 @@ pub fn encode_index(entries: &[Entry]) -> Vec<u8> {
             Kind::Bink2 => 1,
             Kind::Awc => 2,
             // Read from the archive, never stored.
-            Kind::Native { .. } | Kind::Loose => u8::MAX,
+            Kind::Native { .. } | Kind::Loose | Kind::Modded { .. } => u8::MAX,
         });
         out.push(e.head_len.min(16));
         out.extend_from_slice(&e.head);

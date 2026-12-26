@@ -180,6 +180,13 @@ fn resolve_rpf8(mut archive: Arc<Rpf8>, rest: &[String], vpath: &str) -> Result<
     Ok(Node::Rpf8Dir(archive, dir))
 }
 
+/// What `inner` is in a GTA VI archive that is open already, for example with
+/// an overlay (see [`Rpf9::with_overlay`]). `vpath` is for messages.
+pub fn resolve_in_rpf9(archive: Rpf9, inner: &str, vpath: &str) -> Result<Node, RpfError> {
+    let rest: Vec<String> = inner.split(['/', '\\']).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    resolve_rpf9(Arc::new(archive), &rest, vpath)
+}
+
 /// Walks the rest of a path inside a GTA VI archive; nested archives are
 /// entered. The archive itself resolves without its entries; anything below
 /// needs them, which scans the archive if its own table cannot be read and no

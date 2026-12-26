@@ -255,13 +255,17 @@ fn rpf9_stored_as(e: &rage_rpf::rpf9::Entry) -> String {
         rage_rpf::rpf9::Kind::Zlib => "zlib stream".to_owned(),
         rage_rpf::rpf9::Kind::Native { slot } => format!("slot {slot}"),
         rage_rpf::rpf9::Kind::Loose => "extracted file".to_owned(),
+        rage_rpf::rpf9::Kind::Modded { .. } => "file of the mods folder".to_owned(),
     }
 }
 
 /// Where a recovered GTA VI file is, how it is stored, and its resource parts.
 pub(super) fn rpf9_facts(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry) -> Meta {
     let mut meta = vec![
-        kv("Offset", format!("0x{:x}", e.offset)),
+        match rpf.modded_file(e) {
+            Some((path, _)) => kv("Mods folder", path.display()),
+            None => kv("Offset", format!("0x{:x}", e.offset)),
+        },
         kv("Stored", openrage_app::extract::human_size(e.stored)),
         kv("Stored as", rpf9_stored_as(e)),
     ];

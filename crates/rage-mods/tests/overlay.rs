@@ -306,3 +306,53 @@ fn rdr2_paths_outside_archives_resolve_in_the_game_folder() {
     assert_eq!(origin, Origin::Base);
     assert!(matches!(node, Node::PlainFile(_)));
 }
+
+/// A made-up GTA VI archive whose files are listed by their places, as its table cannot be read.
+fn rpf9(files: &[&[u8]]) -> Vec<u8> {
+    let mut out = vec![0u8; 0x100];
+    out[..4].copy_from_slice(b"9FPR");
+    out[4..8].copy_from_slice(&0x100u32.to_le_bytes());
+    for data in files {
+        let (a, b) = data.iter().fold((1u32, 0u32), |(a, b), v| (a + u32::from(*v), b + a + u32::from(*v)));
+        let len = data.len() as u16;
+        out.extend([&[0x78, 1, 1][..], &len.to_le_bytes(), &(!len).to_le_bytes(), data].concat());
+        out.extend((b % 65521 << 16 | a % 65521).to_be_bytes());
+        out.resize(out.len().next_multiple_of(16), 0);
+    }
+    out
+}
+
+#[test]
+fn loose_files_take_the_place_of_those_in_gta6_archives() {
+    let game = Scratch::new();
+    game.write("data.rpf", &rpf9(&[b"the first text", b"the second one"]));
+    let read = |vpath: &str| {
+        let (node, origin) = resolve(game.path(), vpath, None).ok()?;
+        let Node::Rpf9File(rpf, i) = node else { return None };
+        Some((rpf.read_at(i).unwrap(), origin))
+    };
+    let first = "data.rpf/txt/000000000100.txt";
+    assert_eq!(read(first), Some((b"the first text".to_vec(), Origin::Base)));
+
+    game.write("mods/DATA.rpf/txt/000000000100.txt", b"changed");
+    game.write("mods/DATA.rpf/sub/new.txt", b"new");
+    assert_eq!(read(first), Some((b"changed".to_vec(), Origin::Mods)));
+    assert_eq!(read("data.rpf/sub/NEW.txt"), Some((b"new".to_vec(), Origin::Mods)));
+    assert_eq!(read("data.rpf/txt/other.txt"), None);
+    let origin = |vpath: &str| resolve(game.path(), vpath, None).unwrap().1;
+    assert_eq!([origin("data.rpf"), origin("data.rpf/sub")], [Origin::Merged; 2]);
+
+    // The archive lists them together; the one not changed is still its own.
+    let Node::Rpf9Dir(rpf, _) = resolve(game.path(), "data.rpf", None).unwrap().0 else { panic!("no archive") };
+    let entries = rpf.entries().unwrap();
+    let modded: Vec<Option<bool>> = entries.iter().map(|e| rpf.modded_file(e).map(|(_, replaces)| replaces)).collect();
+    assert_eq!(modded, [Some(true), None, Some(false)]);
+    assert_eq!(rpf.read(&entries[1]).unwrap(), b"the second one");
+    assert_eq!(rpf.list_dir(&entries, "").0, ["sub", "txt"]);
+
+    let scanned: Vec<_> = scan(game.path()).into_iter().map(|f| (f.rel.to_lowercase(), f.kind)).collect();
+    assert_eq!(
+        scanned,
+        [("data.rpf/sub/new.txt".to_owned(), ModFileKind::New), (first.to_owned(), ModFileKind::Replaces)]
+    );
+}

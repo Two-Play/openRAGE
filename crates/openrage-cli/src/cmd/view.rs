@@ -519,43 +519,6 @@ pub(crate) fn cmd_xml(
     Ok(())
 }
 
-/// `xml --import`: a GTA VI metadata file with the values of an edited XML.
-pub(crate) fn cmd_import_gta6_xml(
-    game_dir: &Path,
-    path: &str,
-    xml: &Path,
-    out: &Path,
-    keys: Option<Arc<GtaVKeys>>,
-) -> Result<()> {
-    if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
-        rage_formats::names::register(names);
-    }
-    let node = find_file(game_dir, path, keys)?;
-    // The game's own files are never written.
-    let folder = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let folder = folder.canonicalize().with_context(|| format!("{}: no such folder", folder.display()))?;
-    if game_dir.canonicalize().is_ok_and(|game| folder.starts_with(game)) {
-        bail!("{} is in the game folder; choose another place", out.display());
-    }
-    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
-    let (data, changes) = match node {
-        Node::Rpf9File(rpf, i) => openrage_app::metadata::edit_rpf9(&rpf, i, &text)?,
-        Node::PlainFile(file) => openrage_app::metadata::edit_bytes(&fs::read(file)?, &text)?,
-        _ => bail!("{path}: values can only be imported into GTA VI files"),
-    };
-    fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
-    for c in changes.iter().take(40) {
-        outln!("{}: {} -> {}", c.path, c.old, c.new);
-    }
-    outln!(
-        "Wrote {} ({}), {} values changed. Not tested in the game.",
-        out.display(),
-        human(data.len() as u64),
-        changes.len()
-    );
-    Ok(())
-}
-
 pub(crate) fn cmd_media(
     game_dir: &Path,
     path: &str,
@@ -878,7 +841,7 @@ fn read_metadata_file(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) 
     })
 }
 
-/// Writes a metadata file anew from its edited XML.
+/// Writes a metadata file anew from its edited XML (GTA VI: with the values of it).
 pub(crate) fn cmd_import_xml(
     game_dir: &Path,
     path: &str,
@@ -887,10 +850,16 @@ pub(crate) fn cmd_import_xml(
     mods: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let original = read_metadata_file(game_dir, path, keys.clone())?;
     let xml = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
-    let data = openrage_app::metadata::with_xml(&original, &xml)
-        .with_context(|| format!("{} does not fit {path}", file.display()))?;
+    let data = if openrage_app::gta6::install::is_gta6(game_dir) {
+        if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
+            rage_formats::names::register(names);
+        }
+        gta6_with_xml(&find_file(game_dir, path, keys.clone())?, &xml)
+    } else {
+        openrage_app::metadata::with_xml(&read_metadata_file(game_dir, path, keys.clone())?, &xml)
+    };
+    let data = data.with_context(|| format!("{} does not fit {path}", file.display()))?;
     if let Some(out) = out {
         fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
         outln!("Saved {} ({})", out.display(), human(data.len() as u64));
@@ -900,4 +869,19 @@ pub(crate) fn cmd_import_xml(
         cmd_edit(game_dir, path, Op::Set(data), &format!("Imported {name} into {path}"), keys)?;
     }
     Ok(())
+}
+
+/// A GTA VI metadata file with the values of an edited XML of it; lists what was changed.
+fn gta6_with_xml(node: &Node, xml: &str) -> Result<Vec<u8>> {
+    let original = match node {
+        Node::Rpf9File(rpf, i) => openrage_app::rpf9::file(rpf, *i)?,
+        Node::PlainFile(file) => fs::read(file)?,
+        _ => bail!("not a file"),
+    };
+    let (data, changes) = openrage_app::metadata::edit_gta6(&original, xml)?;
+    for c in changes.iter().take(40) {
+        outln!("{}: {} -> {}", c.path, c.old, c.new);
+    }
+    outln!("{} value(s) changed.", changes.len());
+    Ok(data)
 }

@@ -776,7 +776,10 @@ fn archive_rows(location: &Location) -> Meta {
                 kv("Archive", rpf.display_name().rsplit('/').next().unwrap_or_default()),
             ];
             meta.extend(crate::preview::rpf9_archive_info(rpf));
-            meta.push(note("Read-only. Extract… saves the files unpacked."));
+            meta.push(note(
+                "The archive is never changed. Imported and replaced files are kept in the mods folder and shown \
+                 here in place of the game's; no mod loader is known yet, so the game does not load them.",
+            ));
             meta
         }
         Location::Gta4(a, _) => {

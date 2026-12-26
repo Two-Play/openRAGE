@@ -832,6 +832,8 @@ fn wire_mods(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
+    ui.on_mods_pack(move |action| with_ui(&w, |ui| mods_pack_ui::ask(ui, &action)));
+    let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
     let w = ui.as_weak();
     ui.on_discard_entry(move || with_ui(&w, history::discard_entry));

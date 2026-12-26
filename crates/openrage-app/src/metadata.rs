@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
 pub use rage_formats::meta::edit::{Change, Checked};
 use rage_resource::Resource;
@@ -160,24 +160,14 @@ pub fn can_edit(rpf: &rage_rpf::Rpf9, i: usize) -> Result<bool> {
     Ok(rage_formats::psin::is_psin(&data) || rage_formats::rbf::is_rbf(&data))
 }
 
-/// A GTA VI metadata file with the values of an edited XML of it, as an
-/// extracted file would be (a resource with its trailer), and what was
-/// changed. Only values can be changed, see [`rage_formats::meta::edit`].
-pub fn edit_rpf9(rpf: &rage_rpf::Rpf9, i: usize, xml: &str) -> Result<(Vec<u8>, Vec<Change>)> {
-    let entries = rpf.entries()?;
-    let entry = entries.get(i).ok_or_else(|| anyhow::anyhow!("no such entry"))?;
-    if let Some(trailer) = rpf.trailer(entry)? {
-        let (res, changes) = rage_formats::meta::edit_xml(gta6_meta(rpf, i)?, xml)?;
-        let mut data = res.system;
-        data.extend(res.graphics);
-        data.extend(trailer.encode());
-        return Ok((data, changes));
+/// A GTA VI metadata file as Extract saves it (see [`crate::rpf9::file`]) with
+/// the values of an edited XML of it, and what was changed. Only values can be
+/// changed, see [`rage_formats::meta::edit`].
+pub fn edit_gta6(data: &[u8], xml: &str) -> Result<(Vec<u8>, Vec<Change>)> {
+    if let Some((content, trailer)) = rage_rpf::rpf9::loose::split(data) {
+        let (res, changes) = rage_formats::meta::edit_xml(gta6_meta(content, &trailer)?, xml)?;
+        return Ok(([&res.system, &res.graphics, &trailer.encode()[..]].concat(), changes));
     }
-    edit_bytes(&rpf.read(entry)?, xml)
-}
-
-/// Like [`edit_rpf9`] for the bytes of a PSIN or RBF file.
-pub fn edit_bytes(data: &[u8], xml: &str) -> Result<(Vec<u8>, Vec<Change>)> {
     if rage_formats::psin::is_psin(data) {
         return Ok(rage_formats::psin::edit_xml(data, xml)?);
     }
@@ -192,7 +182,8 @@ pub fn check_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Checked> {
     let entries = rpf.entries()?;
     let entry = entries.get(i).ok_or_else(|| anyhow::anyhow!("no such entry"))?;
     if rpf.resource_parts(entry).is_some() {
-        return Ok(rage_formats::meta::check_values(gta6_meta(rpf, i)?)?);
+        let (system, graphics) = crate::rpf9::resource(rpf, i)?;
+        return Ok(rage_formats::meta::check_values(gta6_resource(system, graphics)?)?);
     }
     let data = rpf.read(entry)?;
     if rage_formats::psin::is_psin(&data) {
@@ -201,8 +192,13 @@ pub fn check_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Checked> {
     Ok(rage_formats::rbf::check_values(&data)?)
 }
 
-fn gta6_meta(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Resource> {
-    let (system, graphics) = crate::rpf9::resource(rpf, i)?;
+fn gta6_meta(content: &[u8], trailer: &rage_rpf::rpf9::loose::Trailer) -> Result<Resource> {
+    let split = content.split_at_checked(trailer.parts().0 as usize);
+    let (system, graphics) = split.context("the file is cut off")?;
+    gta6_resource(system.to_vec(), graphics.to_vec())
+}
+
+fn gta6_resource(system: Vec<u8>, graphics: Vec<u8>) -> Result<Resource> {
     if !rage_formats::meta::is_gta6(&system) {
         bail!("not a meta file");
     }

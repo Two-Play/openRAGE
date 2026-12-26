@@ -89,6 +89,12 @@ impl Trailer {
     }
 }
 
+/// An extracted resource's data and its trailer; `None` for other files.
+pub fn split(file: &[u8]) -> Option<(&[u8], Trailer)> {
+    let (data, trailer) = file.split_last_chunk::<TRAILER_LEN>()?;
+    Some((data, Trailer::decode(trailer, file.len() as u64)?))
+}
+
 /// The trailer of a file on disk.
 pub(super) fn read_trailer(path: &Path) -> Option<Trailer> {
     let mut file = File::open(path).ok()?;

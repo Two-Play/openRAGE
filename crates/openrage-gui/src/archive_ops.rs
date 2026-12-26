@@ -132,6 +132,11 @@ pub(crate) fn picked_entries() -> Vec<(String, String)> {
     })
 }
 
+/// Whether this is a folder of an archive whose files can be changed, in the archive or beside it.
+pub(crate) fn is_archive_folder(location: &Location) -> bool {
+    matches!(location, Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..) | Location::Rpf9(..))
+}
+
 /// The virtual path of an item that can be changed inside an archive listing.
 fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
     match l.location {
@@ -142,6 +147,8 @@ fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
         Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
         // RDR2 archives: files and nested archives (folders are only paths).
         Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
+        // GTA VI archives: files, and folders that files of the mods folder are in.
+        Location::Rpf9(..) if item.kind != ItemKind::Dir || item.mark.is_some() => {}
         _ => return None,
     }
     Some(browser::join(&l.vpath, &item.name))
@@ -150,6 +157,11 @@ fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
 /// The overlay folder of the current game: `mods`, or `update` for GTA IV.
 pub(crate) fn overlay_name() -> &'static str {
     with_app(|a| a.game_dir.as_deref().map(rage_mods::overlay::folder_name)).unwrap_or("mods")
+}
+
+/// Whether the open game is GTA VI, whose archives and folder are never changed.
+pub(crate) fn is_gta6() -> bool {
+    with_app(|a| a.game_dir.clone()).is_some_and(|d| openrage_app::gta6::install::is_gta6(&d))
 }
 
 /// Whether changes go into the game's own files (GTA IV, when chosen).
@@ -162,10 +174,14 @@ pub(crate) fn write_folder() -> &'static str {
     if writes_in_game() { "game" } else { overlay_name() }
 }
 
-/// The FusionFix note, when changes go into the update folder without it.
+/// Why the game does not show the changes: GTA IV's update folder without FusionFix, or GTA VI, which has no
+/// loader.
 pub(crate) fn overlay_note() -> Option<&'static str> {
     if writes_in_game() {
         return None;
+    }
+    if is_gta6() {
+        return Some(openrage_app::gta6::install::NOT_LOADED);
     }
     with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::gta4::update_folder_note(&d))
 }
@@ -379,7 +395,7 @@ pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
     }
     let Some(dir) = with_app(|a| {
         let l = a.listing.as_ref()?;
-        matches!(l.location, Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..)).then(|| l.vpath.clone())
+        is_archive_folder(&l.location).then(|| l.vpath.clone())
     }) else {
         ui.set_status("Open a folder inside an archive to import files.".into());
         return;

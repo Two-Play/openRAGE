@@ -127,7 +127,7 @@ pub(crate) fn print_entry(out: &mut Rows, rpf: &Rpf7, id: EntryId, path: &str) {
 }
 
 pub(crate) fn cmd_ls(game_dir: &Path, path: &str, recursive: bool, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let node = vfs::resolve(game_dir, path, keys)?;
+    let node = shown(game_dir, path, keys)?;
     let mut out = Rows::start();
     match node {
         node @ (Node::Dir(..) | Node::PlainFile(..)) => ls_disk(&mut out, node)?,
@@ -297,7 +297,12 @@ pub(crate) fn print_rpf9_entry(out: &mut Rows, rpf: &rage_rpf::Rpf9, e: &rage_rp
     } else {
         "file"
     };
-    ls_row(out, kind, Some(e.size), "", name, archive);
+    let note = match rpf.modded_file(e) {
+        Some((_, true)) => "modded",
+        Some((_, false)) => "new",
+        None => "",
+    };
+    ls_row(out, kind, Some(e.size), note, name, archive);
 }
 
 /// Extraction goes on past single failures, but the command still fails then,
@@ -329,7 +334,7 @@ pub(crate) fn cmd_extract(
     expand: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let (rpf, id) = match vfs::resolve(game_dir, path, keys)? {
+    let (rpf, id) = match shown(game_dir, path, keys)? {
         Node::ArchiveFile(rpf, id) | Node::ArchiveDir(rpf, id) => (rpf, id),
         Node::Rpf8File(rpf, i) => return report_rpf8_extract(&rpf, "", Some(i), out),
         Node::Rpf8Dir(rpf, dir) => return report_rpf8_extract(&rpf, &dir, None, out),
@@ -421,7 +426,8 @@ pub(crate) fn cmd_extract_paths(
     if expand {
         bail!("--expand-archives works with one path and without --as");
     }
-    let source = Source { game_dir: game_dir.to_path_buf(), keys, overlay: false };
+    let source =
+        Source { game_dir: game_dir.to_path_buf(), overlay: openrage_app::gta6::install::is_gta6(game_dir), keys };
     let summary = extract_batch(&source, paths, out, conversions, &AtomicBool::new(false), &mut |_| {})?;
     for failure in &summary.failures {
         eprintln!("warning: {failure}");

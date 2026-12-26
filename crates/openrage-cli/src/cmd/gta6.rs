@@ -161,3 +161,18 @@ fn value(own: &Named, listed: Option<&Named>) -> serde_json::Value {
         "named_with_list": listed.map(|l| l.named),
     })
 }
+
+/// `mods --export`: the changed files of GTA VI as a folder or a ZIP file.
+pub(crate) fn cmd_export_gta6_mods(game_dir: &Path, out: &Path) -> Result<()> {
+    let files = openrage_app::gta6::pack::export(game_dir, out)?;
+    outln!("{files} file(s) written to {}.", out.display());
+    Ok(())
+}
+
+/// `mods --install`: the files of such a folder or ZIP file into the mods folder.
+pub(crate) fn cmd_install_gta6_mods(game_dir: &Path, pack: &Path) -> Result<()> {
+    let files = openrage_app::gta6::pack::install(game_dir, pack)?;
+    eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
+    outln!("{files} file(s) put into the mods folder. Undo with `openrage undo`.");
+    Ok(())
+}

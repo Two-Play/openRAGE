@@ -327,7 +327,7 @@ gta6       animations             Gta6Animations
 gta6       textures,animations    Gta6Rejected
 gta6       models,animations      Gta6Rejected
 gta6       audio,animations       Gta6Rejected
-gta6       meta                   Gta6Rejected
+gta6       meta                   Gta6Files
 gta6       textures,meta          Gta6Rejected
 gta6       models,meta            Gta6Rejected
 gta6       audio,meta             Gta6Rejected
@@ -395,12 +395,12 @@ gta6       collisions,cutscenes   Gta6Rejected
 gta6       paths,cutscenes        Gta6Rejected
 gta6       scripts,cutscenes      Gta6Rejected
 gta6       media,cutscenes        Gta6Rejected
-gta6       rebuild                Gta6Rejected
+gta6       rebuild                Gta6Files
 gta6       textures,rebuild       Gta6Rejected
 gta6       models,rebuild         Gta6Rejected
 gta6       audio,rebuild          Gta6Rejected
 gta6       animations,rebuild     Gta6Rejected
-gta6       meta,rebuild           Gta6Rejected
+gta6       meta,rebuild           Gta6Files
 gta6       text,rebuild           Gta6Rejected
 gta6       particles,rebuild      Gta6Rejected
 gta6       collisions,rebuild     Gta6Rejected

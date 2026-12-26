@@ -33,6 +33,7 @@ pub(crate) fn refresh_asi(ui: &AppWindow) {
     let game = gta5_dir();
     let available = game.is_some();
     ui.set_asi_available(available);
+    ui.set_mods_packs(is_gta6());
     ui.set_asi_hint(game.as_deref().and_then(proton_hint).unwrap_or_default().into());
     mod_loader_ui::refresh(ui);
     if let Some(win) = window() {

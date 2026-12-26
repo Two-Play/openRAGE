@@ -830,8 +830,14 @@ pub(crate) fn rpf8_item(rpf: &rage_rpf::Rpf8, i: usize) -> Option<Item> {
 fn list_rpf9(vpath: String, rpf: Arc<rage_rpf::Rpf9>, dir: String, origin: Origin) -> Result<Listing, RpfError> {
     let entries = rpf.entries()?;
     let (dirs, files) = rpf.list_dir(&entries, &dir);
-    let mut items: Vec<Item> = dirs.into_iter().map(dir_item).collect();
-    items.extend(files.into_iter().map(|i| rpf9_item(&rpf, &entries[i])));
+    let modded = |name: &str| rpf.has_modded(&join(&dir, name)).then_some(Mark::ContainsMods);
+    let mut items: Vec<Item> = Vec::with_capacity(dirs.len() + files.len());
+    items.extend(dirs.into_iter().map(|name| Item { mark: modded(&name), ..dir_item(name) }));
+    items.extend(files.into_iter().map(|i| {
+        let item = rpf9_item(&rpf, &entries[i]);
+        let mark = item.mark.or_else(|| modded(&item.name).filter(|_| item.kind == ItemKind::Archive));
+        Item { mark, ..item }
+    }));
     Ok(Listing { vpath, origin, location: Location::Rpf9(rpf, dir), items })
 }
 
@@ -853,7 +859,8 @@ pub(crate) fn rpf9_item(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry) -> Item
         ItemKind::File
     };
     let name = full.rsplit('/').next().unwrap_or(&full).to_owned();
-    Item { name, kind, size: e.size, info, entry: None, vpath: None, mark: None, detail: None }
+    let mark = rpf.modded_file(e).map(|(_, replaces)| if replaces { Mark::Replaced } else { Mark::New });
+    Item { name, kind, size: e.size, info, entry: None, vpath: None, mark, detail: None }
 }
 
 /// A folder of a GTA IV archive: its folders, files and resources.

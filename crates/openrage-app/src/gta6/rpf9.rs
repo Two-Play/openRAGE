@@ -393,6 +393,18 @@ pub fn coverage(rpf: &Rpf9, entries: &[Entry]) -> Coverage {
     }
 }
 
+/// The file with index `index` as [`extract`] saves it: a resource with its
+/// trailer, any other as it is.
+pub fn file(rpf: &Rpf9, index: usize) -> Result<Vec<u8>> {
+    let mut data = rpf.read_at(index)?;
+    let entries = rpf.entries()?;
+    let entry = entries.get(index).context("no such entry")?;
+    if let Some(trailer) = rpf.trailer(entry)? {
+        data.extend(trailer.encode());
+    }
+    Ok(data)
+}
+
 /// The system and graphics parts of a resource.
 pub fn resource(rpf: &Rpf9, index: usize) -> Result<(Vec<u8>, Vec<u8>)> {
     let entries = rpf.entries()?;

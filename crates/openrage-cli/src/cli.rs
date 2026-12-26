@@ -179,15 +179,12 @@ pub(crate) enum Command {
         /// file (.ymap, .ytyp, .ymt, .ymf; in lml/replace).
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
-        /// GTA VI: take the values of this edited XML and write the changed file to --out.
-        /// Values can be changed, entries not added or removed; everything else stays byte for
-        /// byte. The game's archives are not touched, and the result was not tested in the game.
-        #[arg(long, value_name = "XML", requires = "out", conflicts_with = "tree")]
-        import: Option<PathBuf>,
     },
     /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
     /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
     /// can be used; fields left out of the XML become zero.
+    /// GTA VI (#mt, #map, #typ, psin, rbf0, …): takes the values of the edited XML; entries cannot
+    /// be added or removed, and every other byte stays as it is.
     ImportXml {
         /// Virtual path of the file the XML belongs to.
         path: String,
@@ -712,6 +709,12 @@ pub(crate) enum Command {
         /// and the contents of entries up to 256 KiB).
         #[arg(long)]
         deep: bool,
+        /// GTA VI: write all changed files to this folder, or to this file if it ends with .zip.
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["changes", "deep"])]
+        export: Option<PathBuf>,
+        /// GTA VI: put the files of such a folder or .zip into the mods folder (one step to undo).
+        #[arg(long, value_name = "PATH", conflicts_with_all = ["changes", "deep", "export"])]
+        install: Option<PathBuf>,
     },
     /// Put a local file into an archive (written into the mods folder, like OpenIV).
     Put {

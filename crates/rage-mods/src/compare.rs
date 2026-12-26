@@ -547,7 +547,25 @@ impl ModsCompare<'_> {
             let kind = if f.kind == ModFileKind::New { ChangeKind::NewFile } else { ChangeKind::ReplacedFile };
             return Some(whole_file(f, kind));
         }
+        // GTA VI: a loose file stands for one inside an archive.
+        if crate::overlay::gta6_split(self.game_dir, &f.rel).is_some() {
+            return Some(self.gta6_change(f));
+        }
         (f.kind == ModFileKind::New).then(|| whole_file(f, ChangeKind::NewFile))
+    }
+
+    /// A loose file for a GTA VI archive: new, the same as the game's or another.
+    fn gta6_change(&self, f: &ModFile) -> Change {
+        if f.kind == ModFileKind::New {
+            return whole_file(f, ChangeKind::NewFile);
+        }
+        let read = |node: Result<vfs::Node, rage_rpf::RpfError>| match node {
+            Ok(vfs::Node::Rpf9File(rpf, i)) => rpf.read_at(i).ok(),
+            _ => None,
+        };
+        let now = read(crate::overlay::resolve(self.game_dir, &f.rel, None).map(|(node, _)| node));
+        let same = now.is_some() && now == read(vfs::resolve(self.game_dir, &f.rel, None));
+        whole_file(f, if same { ChangeKind::IdenticalCopy } else { ChangeKind::ReplacedFile })
     }
 
     /// GTA V archives entry by entry, anything else as a replaced file.

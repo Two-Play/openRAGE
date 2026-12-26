@@ -38,7 +38,7 @@ pub(crate) fn load_ytd(
     path: &str,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<rage_formats::ytd::TextureDictionary> {
-    match vfs::resolve(game_dir, path, keys)? {
+    match shown(game_dir, path, keys)? {
         Node::ArchiveFile(rpf, id) => gta5_ytd(&rpf, id, path),
         Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i),
         Node::Gta4File(a, id) => gta4_ytd(&a, id, path),
@@ -256,6 +256,10 @@ pub(crate) fn cmd_edit(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let started = Instant::now();
+    let gta6 = openrage_app::gta6::install::is_gta6(game_dir);
+    if gta6 {
+        eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
+    }
     let in_game = install::write_target(game_dir) == install::WriteTarget::Game;
     if in_game {
         eprintln!("note: writing into the game folder itself (`openrage write-target update` to change that).");
@@ -280,7 +284,11 @@ pub(crate) fn cmd_edit(
         }
     }
     let applied = install::apply_at(game_dir, keys, path, op, description)?;
-    report(&applied, started);
+    if gta6 {
+        outln!("{description}: {}. Undo with `openrage undo`.", applied.path.display());
+    } else {
+        report(&applied, started);
+    }
     Ok(())
 }
 
