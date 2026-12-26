@@ -813,7 +813,7 @@ fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wp
 
 pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     if let Some(form) = openrage_app::gta4::TextForm::of(path) {
-        let data = read_gta4_or_plain_file(game_dir, path, keys)?;
+        let data = read_text_source(game_dir, path, keys)?;
         let (text, count) = form.to_text(Some(game_dir), &data)?;
         return write_or_print(out, &text, count, form.counts());
     }
@@ -825,7 +825,7 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
     let yldb = texttable::is_rdr2_text_table(path)
         && openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(openrage_app::batch::Game::Rdr2);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
-    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)")?;
+    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv), GTA V path nodes (.ynd) or navigation meshes (.ynv)")?;
     if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
         rage_formats::names::register(names);
     }

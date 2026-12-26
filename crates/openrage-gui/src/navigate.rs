@@ -1,5 +1,7 @@
 //! Browsing: the folder tree, the file list, the address bar and the info panel.
 
+use openrage_app::gta4::TextForm;
+
 use crate::*;
 
 mod file_list;
@@ -454,6 +456,13 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
         && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item))
 }
 
+/// The text form of a resource of GTA V that opens as a model (path nodes, navigation meshes).
+pub(crate) fn text_form_of(item: &Item) -> Option<TextForm> {
+    let here = item.kind == ItemKind::Resource && item.mark != Some(Mark::Removed);
+    let gta5 = matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced");
+    TextForm::of(&item.name).filter(|f| here && gta5 && f.is_gta5())
+}
+
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
 /// binary metadata of the same extension.
 pub(crate) fn is_gta4_cutscene(item: &Item) -> bool {
@@ -523,7 +532,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         can_view: is_viewable(item),
         exports: ModelRc::default(),
         can_import_openformats: openformats.is_some(),
-        can_edit_text: is_text_file(item),
+        can_edit_text: is_text_file(item) || text_form_of(item).is_some_and(TextForm::in_window),
         is_meta: is_meta_file(item),
         can_duplicate: false,
         marked: false,

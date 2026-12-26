@@ -61,6 +61,8 @@ Every file of the kind in both games, written anew and read again:
 | Models (`.ydr`, `.yft`, `.ydd`) as openFormats and back onto themselves | 171,057 of 171,122 (65 refused with a message) | 168,714 of 168,779 (65 refused with a message) |
 | Maps, types and other RSC meta as XML and back | 27,651 of 27,651 (26,523 with the same blocks, the others with the same content) | 25,146 of 25,146 (24,246 with the same blocks) |
 | PSO as XML and back | 5,513 of 5,513 (4,618 byte for byte, the others with the same XML) | 4,943 of 4,943 (3,973 byte for byte) |
+| RBF as XML and back | 236 of 236 byte for byte | 190 of 191 byte for byte (one with a name XML cannot hold is refused) |
+| `.ynd` and `.ynv` as XML and back | 11,868 of 11,868 | 11,347 of 11,347 |
 | Collisions with triangles the writer takes | 28,696 of 28,699 | 26,606 of 26,607 |
 
 The refused models have a vertex on a bone their skeleton lacks (bone 255 in
@@ -82,7 +84,8 @@ Run it yourself (a path after the options checks one archive):
 openrage verify --models --openformats   # models as text and back, then written back
 openrage verify --collisions --rebuild
 openrage verify --meta --rebuild         # metadata to XML and back
-openrage verify --textures --rebuild
+openrage verify --textures --rebuild     # also in models and particle dictionaries
+openrage verify --paths                  # reads them, and .ynd and .ynv as XML and back
 ```
 
 ## Limits

@@ -1,11 +1,12 @@
-//! GTA IV files with a text form that turns back into the file: placement
-//! files (`.wpl`), animation dictionaries (`.wad`), effect lists
-//! (`.wpfl`), path nodes (`.nod`) and navigation meshes (`.wnv`).
+//! Files with a text form that turns back into the file. GTA IV: placement files (`.wpl`), animation
+//! dictionaries (`.wad`), effect lists (`.wpfl`), path nodes (`.nod`) and navigation meshes (`.wnv`). GTA V:
+//! path nodes (`.ynd`) and navigation meshes (`.ynv`), as XML.
 
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use rage_formats::{nod, wad_write, wnv, wpfl};
+use rage_core::bytes::LeRead;
+use rage_formats::{nod, wad_write, wnv, wpfl, ynd, ynv};
 use rage_resource::Resource;
 
 /// Kinds of files with a text form.
@@ -16,6 +17,10 @@ pub enum TextForm {
     Effects,
     Paths,
     NavMesh,
+    /// GTA V's path nodes.
+    PathsV,
+    /// GTA V's navigation meshes.
+    NavMeshV,
 }
 
 impl TextForm {
@@ -26,6 +31,8 @@ impl TextForm {
             "wpl" => Some(Self::Placements),
             "wpfl" => Some(Self::Effects),
             "nod" => Some(Self::Paths),
+            "ynd" => Some(Self::PathsV),
+            "ynv" => Some(Self::NavMeshV),
             "wnv" => Some(Self::NavMesh),
             "wad" => Some(Self::Animations),
             _ => None,
@@ -35,7 +42,18 @@ impl TextForm {
     /// Whether the window shows and edits the text. Those of the others are
     /// several megabytes long.
     pub fn in_window(self) -> bool {
-        matches!(self, Self::Placements | Self::Paths | Self::NavMesh)
+        matches!(self, Self::Placements | Self::Paths | Self::NavMesh | Self::PathsV)
+    }
+
+    /// Whether these are files of GTA V, which are resources and open as models too.
+    pub fn is_gta5(self) -> bool {
+        matches!(self, Self::PathsV | Self::NavMeshV)
+    }
+
+    /// The text of a file of GTA V, which is XML.
+    pub fn to_xml(self, data: &[u8]) -> Result<crate::metadata::Xml> {
+        let (text, _) = self.to_text(None, data)?;
+        Ok(crate::metadata::Xml { text, encoding: crate::metadata::Encoding::Meta, root: None, errors: Vec::new() })
     }
 
     /// The name of the format.
@@ -46,6 +64,8 @@ impl TextForm {
             Self::Effects => "GTA IV effect list",
             Self::Paths => "GTA IV path nodes",
             Self::NavMesh => "GTA IV navigation mesh",
+            Self::PathsV => "GTA V path nodes",
+            Self::NavMeshV => "GTA V navigation mesh",
         }
     }
 
@@ -55,8 +75,8 @@ impl TextForm {
             Self::Placements => "records",
             Self::Animations => "animations",
             Self::Effects => "effects and rules",
-            Self::Paths => "nodes",
-            Self::NavMesh => "polygons",
+            Self::Paths | Self::PathsV => "nodes",
+            Self::NavMesh | Self::NavMeshV => "polygons",
         }
     }
 
@@ -77,6 +97,11 @@ impl TextForm {
                 let mesh = wnv::parse(&Resource::from_rsc5(data)?)?;
                 Ok((mesh.to_text(), mesh.polygons.len()))
             }
+            Self::PathsV => {
+                let nodes = ynd::read(&Resource::from_rsc7(data)?)?;
+                Ok((nodes.to_xml(), nodes.len()))
+            }
+            Self::NavMeshV => Ok(ynv::to_xml(&Resource::from_rsc7(data)?)?),
         }
     }
 
@@ -112,6 +137,11 @@ impl TextForm {
             Self::NavMesh => {
                 let (_, flags) = rage_resource::rsc5_header(original).context("no RSC5 header")?;
                 Ok(wnv::from_text(&Resource::from_rsc5(original)?, flags, text)?)
+            }
+            Self::PathsV => Ok(ynd::from_xml(&Resource::from_rsc7(original)?, text)?),
+            Self::NavMeshV => {
+                let flags = original.u32_at(8).zip(original.u32_at(12)).context("no RSC7 header")?;
+                Ok(ynv::from_xml(&Resource::from_rsc7(original)?, flags, text)?)
             }
         }
     }

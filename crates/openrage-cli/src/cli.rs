@@ -121,7 +121,8 @@ pub(crate) enum Command {
         /// Instead of archives, read every collision file (.ybn) and build its meshes.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles"])]
         collisions: bool,
-        /// Instead of archives, read every path file (.ynd nodes, .yvr and .ywr recordings).
+        /// Instead of archives, read every path file (.ynd nodes, .yvr and .ywr recordings), and
+        /// write the path nodes and navigation meshes (.ynv) anew from their XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions"])]
         paths: bool,
         /// Instead of archives, disassemble every script (.ysc) and check every jump.
@@ -413,7 +414,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv).
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv), or GTA V path nodes (.ynd) or a navigation mesh (.ynv) as XML.
     Text {
         /// Virtual path of the file.
         path: String,

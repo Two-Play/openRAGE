@@ -188,7 +188,11 @@ pub(crate) fn read_xml(ui: &AppWindow, vpath: &str) -> anyhow::Result<openrage_a
     {
         return openrage_app::metadata::load(&dir, keys, vpath);
     }
-    openrage_app::metadata::from_bytes(&read_file(ui, vpath)?)
+    let data = read_file(ui, vpath)?;
+    if let Some(form) = TextForm::of(vpath).filter(|f| f.is_gta5()) {
+        return form.to_xml(&data);
+    }
+    openrage_app::metadata::from_bytes(&data)
 }
 
 /// Shows a metadata file as XML in a read-only editor window.

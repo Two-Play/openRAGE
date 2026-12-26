@@ -117,6 +117,7 @@ check_stats! {
         points: usize,
         duration: f32,
         skipped: usize,
+        written: usize,
     }
 }
 
@@ -140,6 +141,15 @@ fn check_path_file(a: &Rpf7, id: EntryId, p: &str, c: &mut PathCounts) {
     if out_of_the_map(&d) {
         c.errors.push(format!("{p}: positions out of the map"));
     }
+    let check: fn(&rage_resource::Resource) -> _ = match ext.as_str() {
+        "ynd" => rage_formats::ynd::check,
+        "ynv" => rage_formats::ynv::check,
+        _ => return,
+    };
+    match parse_resource(a, id, check) {
+        Ok(_) => c.written += 1,
+        Err(e) => c.errors.push(format!("{p}: writing: {e:#}")),
+    }
 }
 
 /// Whether a position of the meshes is not finite or far outside the map.
@@ -154,13 +164,14 @@ pub(crate) fn cmd_verify_paths(game_dir: &Path, within: &str, keys: Option<Arc<G
         check_entries(&starts, |e| rage_formats::paths::is_path_file(&e.name.to_ascii_lowercase()), check_path_file);
     print_failures(&errors, 30);
     outln!(
-        "{} path and nav mesh files, {} nodes and polygons, {} links, {} recorded points ({:.1} h of vehicle recordings, {} implausible points skipped); {} errors ({:.1}s)",
+        "{} path and nav mesh files, {} nodes and polygons, {} links, {} recorded points ({:.1} h of vehicle recordings, {} implausible points skipped); {} files converted to XML and back; {} errors ({:.1}s)",
         t.files,
         t.nodes,
         t.links,
         t.points,
         t.duration / 3600.0,
         t.skipped,
+        t.written,
         errors.len(),
         started.elapsed().as_secs_f32()
     );
