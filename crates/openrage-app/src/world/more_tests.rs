@@ -79,6 +79,26 @@ fn map_extents_need_both_corners_with_numbers() {
     assert!(ymap_extents("not xml").is_none());
 }
 
+#[test]
+fn map_files_that_only_scripts_ask_for_are_kept_apart_and_in_the_cache() {
+    let map = |flags: u32| {
+        format!(
+            "<CMapData><flags value=\"{flags}\" /><streamingExtentsMin x=\"0\" y=\"0\" z=\"0\" />\
+             <streamingExtentsMax x=\"1\" y=\"1\" z=\"1\" /></CMapData>"
+        )
+    };
+    let mut part = World::default();
+    for flags in 0..4 {
+        part.add_map(&format!("town_{flags}.ymap"), &map(flags));
+    }
+    let world = merged(vec![part]);
+    assert_eq!(world.maps.len(), 4);
+    assert_eq!(world.on_request, ["town_1.ymap", "town_3.ymap"]);
+    let read = read_cache(&cache_text(&world, None), Some(None)).unwrap();
+    assert_eq!(read.on_request, world.on_request);
+    assert!(!on_request("not xml"));
+}
+
 fn entity(extra: &str, name: &str, lod: &str) -> String {
     format!(
         "<Item type=\"CEntityDef\"><archetypeName>{name}</archetypeName><lodLevel>{lod}</lodLevel>\
@@ -339,8 +359,8 @@ fn cache_lines_hold_space_separated_numbers() {
 
 #[test]
 fn the_cache_header_names_the_format_and_the_index_state() {
-    assert_eq!(cache_header(Some(1234)), "openrage-world 8\t1234");
-    assert_eq!(cache_header(None), "openrage-world 8\t0");
+    assert_eq!(cache_header(Some(1234)), "openrage-world 9\t1234");
+    assert_eq!(cache_header(None), "openrage-world 9\t0");
 }
 
 fn model_with_triangle() -> LoadedModel {

@@ -59,9 +59,12 @@ pub(super) fn push_component(
     drawables.push((stem, d));
 }
 
-/// The name of a dictionary entry by its hash, `<stem>#<index>` when the hash
-/// is 0 or has no known name.
+/// The name of a dictionary entry by its hash, `<stem>#<hash>` when that has no
+/// known name (the map finds it by that), `<stem>#<index>` when the hash is 0.
 pub(super) fn hashed_label(hash: u32, stem: &str, index: usize) -> String {
+    if hash == 0 {
+        return format!("{stem}#{index}");
+    }
     let label = rage_formats::names::value(hash);
-    if hash == 0 || label.starts_with("hash_") { format!("{stem}#{index}") } else { label }
+    if label.starts_with("hash_") { format!("{stem}#{hash:08x}") } else { label }
 }

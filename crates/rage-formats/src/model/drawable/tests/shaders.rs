@@ -482,3 +482,18 @@ fn dirt_is_as_opaque_as_the_channels_its_mask_names() {
     assert_eq!(opacity([0.5, 0.0, 0.0], picture), 0.25, "fainter");
     assert_eq!(opacity([1.0, 0.0, 1.0], picture), 1.0, "no more than wholly");
 }
+
+#[test]
+fn cliffs_show_only_where_they_have_coordinates() {
+    let land = |hash: u32, uvs1: Vec<[f32; 2]>| {
+        let mesh = Mesh { positions: vec![[0.0; 3]; 3], uvs1, ..Mesh::default() };
+        let shader = Shader { name_hash: hash, ..Shader::default() };
+        let mut d = Drawable { meshes: vec![mesh], shaders: vec![shader], ..Drawable::default() };
+        keep_cliffs_to_the_steep(&mut d);
+        d.meshes.remove(0).shading.iter().map(|s| s[3]).collect::<Vec<_>>()
+    };
+    let uvs = vec![[0.0, 1.0], [0.4, 0.6], [0.0, 0.5]];
+    assert_eq!(land(0x3187_3a26, uvs.clone()), [0, 255, 255]);
+    assert!(land(0x3187_3a26, Vec::new()).is_empty());
+    assert!(land(1, uvs).is_empty(), "other shaders");
+}

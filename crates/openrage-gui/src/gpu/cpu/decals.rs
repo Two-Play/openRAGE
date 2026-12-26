@@ -85,3 +85,44 @@ fn the_marks_of_decals_are_told_from_those_of_ground() {
     assert_eq!(packed([1.0, 0.5, 0.0]), (255 * 65536 + 128 * 256) as f32);
     assert_eq!(packed([2.0, -1.0, 1.0]), (255 * 65536 + 255) as f32, "kept from 0 to 1");
 }
+
+#[test]
+fn a_backdrop_gives_way_to_what_is_little_behind_it() {
+    let square = |y: f32, shader: u16| Mesh {
+        positions: vec![[-20.0, y, -20.0], [20.0, y, -20.0], [20.0, y, 20.0], [-20.0, y, 20.0]],
+        normals: vec![[0.0, -1.0, 0.0]; 4],
+        uvs: vec![[0.5; 2]; 4],
+        indices: vec![0, 1, 2, 0, 2, 3],
+        shader,
+        ..Mesh::default()
+    };
+    let shader = |name: &str| Shader {
+        name_hash: rage_core::hash::joaat(name),
+        textures: vec![name.into()],
+        samplers: vec![(param::DIFFUSE_TEX, name.into())],
+        decal: None,
+    };
+    let behind = |wall: f32| {
+        let drawable = Drawable {
+            meshes: vec![square(10.0, 0), square(wall, 1)],
+            shaders: vec![shader("backdrop"), shader("wall")],
+            ..Drawable::default()
+        };
+        let mut loaded = LoadedModel::from_drawables(vec![("land".into(), drawable)]);
+        loaded.set_shared(vec![plain("backdrop", [0, 0, 200, 255]), plain("wall", WALL)]);
+        let mut look = loaded.default_look();
+        let backdrop = loaded.materials.iter().position(|m| m.name_hash == rage_core::hash::joaat("backdrop"));
+        look.materials[backdrop.unwrap()].tint[3] = BACKDROP;
+        let materials = Materials::new(&loaded);
+        let preview = Arc::new(ModelPreview {
+            loaded,
+            look: std::sync::RwLock::new(look.clone()),
+            materials,
+            name: "land".into(),
+        });
+        seen_as(&preview, &look)
+    };
+    let (Some(near), Some(far)) = (behind(12.0), behind(18.0)) else { return };
+    assert_eq!(near, [200; 3], "what is little farther away is seen");
+    assert_eq!(far, [0, 0, 200], "what is far behind is hidden");
+}

@@ -77,7 +77,8 @@ pub struct Mesh {
     /// The same for GTA VI: hashes of the bones' names.
     pub bone_hashes: Vec<u32>,
     /// GTA VI: what shades a vertex. Red: how much of the sky it sees; alpha:
-    /// how much of a decal, of dirt or of the second layer shows there.
+    /// how much of a decal, of dirt or of the second layer shows there. RDR2:
+    /// only for land seen from afar, how much of its cliffs shows (alpha).
     pub shading: Vec<[u8; 4]>,
 }
 
@@ -1451,7 +1452,24 @@ pub fn read_drawable_gen(res: &Resource, ptr: u64, layout_gen: Gen) -> Result<Dr
     }
     mix_terrain_layers(&mut d, layout_gen);
     spread_tree_cards(&mut d);
+    if layout_gen == Gen::Rdr2 {
+        keep_cliffs_to_the_steep(&mut d);
+    }
     Ok(d)
+}
+
+/// RDR2's land seen from some way off has one picture of its ground and one of
+/// its cliffs, the latter along the second texture coordinates. Where there is no
+/// cliff those are empty: written 0, 0, read as 0, 1. There the ground alone shows.
+fn keep_cliffs_to_the_steep(d: &mut Drawable) {
+    const LAND_AFAR: u32 = 0x3187_3a26;
+    for mesh in &mut d.meshes {
+        let afar = d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| s.name_hash == LAND_AFAR);
+        if afar && mesh.uvs1.len() == mesh.positions.len() {
+            let cliff = |uv: &[f32; 2]| if *uv == [0.0, 1.0] { 0 } else { 255 };
+            mesh.shading = mesh.uvs1.iter().map(|uv| [255, 255, 255, cliff(uv)]).collect();
+        }
+    }
 }
 
 /// A drawable with only its bounding box.

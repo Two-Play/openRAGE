@@ -77,6 +77,9 @@ const LAMP: f32 = 3.0;
 const WET: f32 = 4.0;
 const PAINT: f32 = 5.0;
 const GLASS: f32 = 6.0;
+const BACKDROP: f32 = 7.0;
+// How near a backdrop counts as what stands before others: as if it were farther away by this.
+const BACKDROP_DEPTH: f32 = 0.7;
 // How often the pattern of the ground repeats in a metre, and how far it shows (metres).
 const GROUND_REPEATS: f32 = 0.3;
 const GROUND_SHOWS: f32 = 140.0;
@@ -235,6 +238,10 @@ fn vs_main(v: VsIn) -> VsOut {
     let model = mat4x4<f32>(v.model_0, v.model_1, v.model_2, v.model_3);
     let world = model * pos;
     o.clip = globals.view_proj * world;
+    if (abs(v.tint.a - BACKDROP) < 0.5) {
+        // Depth goes from 1 near to 0 far.
+        o.clip.z = o.clip.z * BACKDROP_DEPTH;
+    }
     o.world = world.xyz;
     o.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     o.tint = v.tint.rgb;
@@ -795,6 +802,9 @@ pub const WET: f32 = 4.0;
 /// Car paint and glass: mirror the studio in preview pictures ([`Around::studio`]).
 pub const PAINT: f32 = 5.0;
 pub const GLASS: f32 = 6.0;
+/// Land that is only there to be seen from afar, and lies through what can be
+/// walked on: drawn where it is, but behind all that is about as far away.
+pub const BACKDROP: f32 = 7.0;
 
 /// The light at an hour.
 struct Daylight {

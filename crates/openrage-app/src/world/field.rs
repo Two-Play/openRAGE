@@ -118,6 +118,11 @@ pub const GTA5_EXTRAS: &[Extra] = &[
     Extra { label: "Aircraft carrier", starts: &["hei_carrier"], within: None },
 ];
 
+/// The number of the switch for RDR2's map files that its scripts ask for ([`World::on_request`]):
+/// a place before or after something happens in the story, camps, burnt houses. All of them lie
+/// where the place as it is by default lies.
+const STORY: usize = 31;
+
 impl Extra {
     /// Whether the map file at `vpath` between `lo` and `hi` belongs to it.
     fn has(&self, vpath: &str, lo: &[f32; 3], hi: &[f32; 3]) -> bool {
@@ -187,6 +192,9 @@ const LEAN: (u32, usize) = (1024, 8);
 const LEAN_UNNAMED: (u32, usize) = (512, 4);
 /// How many of RDR2's models are shown at most, so that a town does not fill the memory.
 const LEAN_MOST: usize = 2000;
+
+/// The middle of RDR2's town Valentine, on the ground.
+const VALENTINE: [f32; 3] = [-300.0, 790.0, 118.0];
 
 /// The side of the squares in which [`densest`] counts (metres).
 pub const CELL: f32 = 400.0;
@@ -285,6 +293,11 @@ impl Field {
         self.extras.iter().enumerate().filter_map(|(n, e)| Some((n, e.label, at(n)?))).collect()
     }
 
+    /// The number of the switch for what the game's scripts change on the map (RDR2), if there is such.
+    pub fn story(&self) -> Option<usize> {
+        self.extra_of.contains(&Some(STORY)).then_some(STORY)
+    }
+
     /// The groups of interiors that can be switched on, each with its number and the update
     /// it came with (the game itself: empty). One group for all where the map files do not tell.
     pub fn interiors(&self) -> Vec<(usize, String)> {
@@ -304,16 +317,27 @@ impl Field {
     pub fn with_unnamed(mut self) -> Self {
         self.unnamed = true;
         self.set_extras(&[]);
+        let scripted: HashSet<&String> = self.world.on_request.iter().collect();
+        let of = |(vpath, ..): &(String, [f32; 3], [f32; 3])| scripted.contains(vpath).then_some(STORY);
+        self.extra_of = self.world.maps.iter().map(of).collect();
         let (side, at_once) = LEAN_UNNAMED;
         let small = move |_| crate::models::keep_small_on_this_thread(side);
         self.few = rayon::ThreadPoolBuilder::new().num_threads(at_once).start_handler(small).build().ok();
         self
     }
 
-    /// Where a flight starts: amid the most map files.
+    /// Where a flight starts: amid the most map files, in RDR2 above Valentine.
     pub fn start(&self) -> Option<[f32; 3]> {
         let always = self.world.maps.iter().zip(&self.extra_of).filter(|(_, of)| of.is_none());
-        densest(always.map(|((_, lo, hi), _)| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0)), CELL)
+        // Files that place nothing themselves (hundreds in RDR2) have no extents: all at the origin, not a place.
+        let places = always.filter(|((_, lo, hi), _)| (0..2).all(|k| lo[k] < hi[k]));
+        let middles: Vec<[f32; 3]> =
+            places.map(|((_, lo, hi), _)| std::array::from_fn(|k| (lo[k] + hi[k]) / 2.0)).collect();
+        // Most of RDR2's map files lie together at a lake, where there is little to see.
+        if self.unnamed && amid(&middles, VALENTINE).is_some() {
+            return Some(VALENTINE);
+        }
+        densest(middles, CELL)
     }
 
     /// The map files whose extents reach within `radius` of `centre` (horizontally).
@@ -394,6 +418,16 @@ pub(super) fn seen_near(e: &MapEntity, stand_in: Option<&LodLink>, centre: [f32;
         Some(s) => handed_over(s, centre, radius),
         None => (t[12] - centre[0]).powi(2) + (t[13] - centre[1]).powi(2) <= reach(e, radius).powi(2),
     }
+}
+
+/// Whether a detailed object is too small to be seen from `centre`: farther away than the game
+/// draws it, with some room, as its best settings have. One that is drawn as far as its stand-in
+/// hands over goes by that instead, so that no hole opens.
+fn too_small(e: &MapEntity, stand_in: Option<&LodLink>, centre: [f32; 3]) -> bool {
+    const ROOM: f32 = 1.5;
+    let t = &e.placed.transform;
+    let with_stand_in = stand_in.is_some_and(|s| e.lod_dist >= s.child_lod_dist);
+    !with_stand_in && distance([t[12], t[13], t[14]], centre) > e.lod_dist * ROOM
 }
 
 /// Whether a stand-in has handed over to the finer ones it stands in for,
@@ -488,7 +522,7 @@ impl NearField for Field {
         let seen: HashSet<&str> = self.maps_near(centre, 0.0).into_iter().collect();
         let files: Vec<(&str, bool, bool)> =
             wanted.iter().map(|p| (p.as_str(), seen.contains(p.as_str()), self.shows_interiors(p))).collect();
-        sight(&self.read, &files, self.levels, centre, radius)
+        sight(&self.read, &files, self.levels, self.unnamed, centre, radius)
     }
 
     fn is_ground(&self, name: &str) -> bool {
@@ -575,11 +609,13 @@ type Place = (String, usize);
 /// The objects of the map files read (`read`, by path) that are seen from
 /// `centre`, with what they hand over from and to. `files`: the paths of
 /// those near, each with whether its stand-ins are seen from here (its
-/// extents hold the camera) and whether its interiors are shown.
+/// extents hold the camera) and whether its interiors are shown. `thin`:
+/// small things are left out from where the game does not show them ([`too_small`]).
 fn sight(
     read: &HashMap<String, Arc<ReadMap>>,
     files: &[(&str, bool, bool)],
     levels: Levels,
+    thin: bool,
     centre: [f32; 3],
     radius: f32,
 ) -> Sight {
@@ -591,6 +627,7 @@ fn sight(
     let mut sighting = Sighting {
         stand_ins,
         levels,
+        thin,
         linked: levels == Levels::Auto,
         centre,
         radius,
@@ -641,6 +678,7 @@ impl InFile<'_> {
 struct Sighting<'a> {
     stand_ins: HashMap<Place, &'a MapEntity>,
     levels: Levels,
+    thin: bool,
     linked: bool,
     centre: [f32; 3],
     radius: f32,
@@ -678,6 +716,9 @@ impl Sighting<'_> {
             let stand_in = link.and_then(|l| file.links.parent_of(l, file.parent)).filter(|_| self.linked);
             let key = link.and_then(|l| file.parent_key(l)).filter(|k| self.linked && self.stand_ins.contains_key(k));
             let (name, at) = (&e.placed.archetype, e.placed.transform);
+            if self.thin && too_small(e, stand_in, centre) {
+                continue;
+            }
             if seen_near(e, stand_in, centre, radius) {
                 let after = key.map(|k| self.stand_in(k));
                 self.out.objects.push(Seen { after, ..Seen::alone(name.clone(), at, None) });
@@ -786,12 +827,43 @@ mod tests {
     }
 
     #[test]
+    fn map_files_that_place_nothing_do_not_decide_where_a_flight_starts() {
+        let mut f = field(&[("town.ymap", 600.0, -1400.0)]);
+        // As in RDR2: hundreds of files without extents, all at the origin.
+        let empty = |n: usize| (format!("empty_{n}.ymap"), [0.0; 3], [0.0; 3]);
+        f.world.maps.extend((0..5).map(empty));
+        f.extra_of.resize(f.world.maps.len(), None);
+        assert_eq!(f.start(), Some([600.0, -1400.0, 4.5]));
+        // RDR2 starts above a town, if the map has it.
+        let mut rdr2 = field(&[("lake.ymap", 600.0, -1400.0)]).with_unnamed();
+        assert_eq!(rdr2.start(), Some([600.0, -1400.0, 4.5]));
+        rdr2.world.maps.push(("town.ymap".into(), [-400.0, 700.0, 90.0], [-200.0, 900.0, 150.0]));
+        rdr2.extra_of.push(None);
+        assert_eq!(rdr2.start(), Some(VALENTINE));
+        f.world.maps.remove(0);
+        f.extra_of.remove(0);
+        assert_eq!(f.start(), None);
+    }
+
+    #[test]
     fn the_parts_a_game_has_are_offered_with_where_they_lie() {
         // A club's poster of the island's update is in the town, not on the island.
         let f = field(&[("b/prologue03.ymap", 3300.0, -4900.0), ("c/h4_clubposter.ymap", 900.0, 100.0)]);
         assert_eq!(f.extras(), [(0, "North Yankton", [3300.0, -4900.0, 4.5])]);
         assert_eq!(f.maps_near([900.0, 100.0, 0.0], 100.0), ["c/h4_clubposter.ymap"]);
         assert!(field(&[("b/prologue03.ymap", 0.0, 0.0)]).with_unnamed().extras().is_empty());
+    }
+
+    #[test]
+    fn what_rdr2s_scripts_ask_for_is_shown_only_when_switched_on() {
+        let mut f = field(&[("town.ymap", 0.0, 0.0), ("town_burnt.ymap", 0.0, 0.0)]);
+        assert_eq!(f.story(), None);
+        f.world.on_request = vec!["town_burnt.ymap".into()];
+        let f = f.with_unnamed();
+        assert_eq!((f.story(), f.extras().len()), (Some(STORY), 0));
+        assert_eq!(f.maps_near([0.0; 3], 100.0), ["town.ymap"]);
+        f.switches().show_extra(STORY, true);
+        assert_eq!(f.maps_near([0.0; 3], 100.0), ["town.ymap", "town_burnt.ymap"]);
     }
 
     #[test]
@@ -821,6 +893,27 @@ mod tests {
         assert!(!f.shows_interiors("dlcpacks/mpheist/b.ymap"));
         f.switches().show_interiors(1, true);
         assert!(f.shows_interiors("dlcpacks/mpheist/b.ymap") && !f.shows_interiors("x64h.rpf/a.ymap"));
+    }
+
+    #[test]
+    fn small_things_are_left_out_from_afar_unless_their_stand_in_has_gone() {
+        let mut e = MapEntity {
+            placed: Placed { archetype: "bottle".into(), transform: IDENTITY },
+            high_detail: true,
+            in_interior: false,
+            lod_dist: 40.0,
+            child_lod_dist: 0.0,
+            stands_in_for_detail: false,
+            has_parent: false,
+            index: 0,
+        };
+        assert!(!too_small(&e, None, [59.0, 0.0, 0.0]) && too_small(&e, None, [61.0, 0.0, 0.0]));
+        let house = |child_lod_dist| LodLink { level: 1, position: [0.0; 3], child_lod_dist, parent: None };
+        assert!(too_small(&e, Some(&house(60.0)), [61.0, 0.0, 0.0]));
+        assert!(!too_small(&e, Some(&house(40.0)), [61.0, 0.0, 0.0]));
+        // Without a distance of its own.
+        e.lod_dist = f32::MAX;
+        assert!(!too_small(&e, None, [9000.0, 0.0, 0.0]));
     }
 
     #[test]
@@ -971,7 +1064,7 @@ mod tests {
 
     fn seen_from(read: &HashMap<String, Arc<ReadMap>>, x: f32, levels: Levels) -> Sight {
         let files = [("a/town.ymap", true, false), ("a/town_lod.ymap", true, false)];
-        sight(read, &files, levels, [x, 0.0, 0.0], 250.0)
+        sight(read, &files, levels, false, [x, 0.0, 0.0], 250.0)
     }
 
     fn names(sight: &Sight, indices: impl IntoIterator<Item = usize>) -> Vec<String> {

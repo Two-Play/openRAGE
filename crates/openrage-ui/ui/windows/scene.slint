@@ -17,6 +17,8 @@ export struct ViewExtra {
     all: bool,
     // The row belongs to a group with a heading.
     grouped: bool,
+    // Lies away from the map: switching it flies there and back.
+    away: bool,
 }
 
 // A card floating over the picture: a hint, a notice, what is loading.
@@ -238,7 +240,7 @@ export component SceneWindow inherits Window {
     changed tour-index => { root.tour-scroll(); }
 
     // What "Load as well" offers, as the tour tells it: places away from the map (first), the interiors (last).
-    property <bool> more-places: root.view-extras.length > 0 && !root.view-extras[0].grouped;
+    property <bool> more-places: root.view-extras.length > 0 && root.view-extras[0].away;
     property <bool> more-groups: root.view-extras.length > 0 && root.view-extras[root.view-extras.length - 1].grouped;
 
     // Scrolls the side panel to the section the tour points at.

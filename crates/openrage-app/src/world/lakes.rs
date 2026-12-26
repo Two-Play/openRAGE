@@ -1,5 +1,6 @@
 //! GTA V's inland waters: lakes, rivers and pools above the sea, which the
 //! game draws from the rectangles of `water.xml` rather than from models.
+//! RDR2's has the sea in the south-east (at 40.5 m); its other waters are models.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -11,8 +12,11 @@ use rage_rpf::vfs::Node;
 use crate::models::LoadedModel;
 
 /// Where the game keeps its waters (the update's copy wins).
-const WATER: [&str; 2] =
-    ["update/update.rpf/common/data/levels/gta5/water.xml", "common.rpf/data/levels/gta5/water.xml"];
+const WATER: [&str; 3] = [
+    "update/update.rpf/common/data/levels/gta5/water.xml",
+    "common.rpf/data/levels/gta5/water.xml",
+    "common_0.rpf/data/levels/rdr3/water.xml",
+];
 
 /// A rectangle of water: west, south, east, north, and its height.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,13 +99,15 @@ pub fn parse(xml: &str) -> Vec<Lake> {
     above.map(|q| Lake { area: q.area, height: q.height }).collect()
 }
 
-/// The game's `water.xml`, if it has one (GTA V).
+/// The game's `water.xml`, if it has one (GTA V, RDR2).
 pub fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Option<String> {
     WATER.iter().find_map(|vpath| {
-        let (Node::ArchiveFile(rpf, id), _) = rage_mods::resolve(game_dir, vpath, keys.clone()).ok()? else {
-            return None;
+        let data = match rage_mods::resolve(game_dir, vpath, keys.clone()).ok()?.0 {
+            Node::ArchiveFile(rpf, id) => rpf.read(id).ok()?,
+            Node::Rpf8File(rpf, i) => rpf.read(rpf.entries()?.get(i)?).ok()?,
+            _ => return None,
         };
-        String::from_utf8(rpf.read(id).ok()?).ok()
+        String::from_utf8(data).ok()
     })
 }
 

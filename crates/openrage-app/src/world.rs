@@ -30,7 +30,7 @@ pub use archetype_textures::add_archetype_textures;
 mod shared;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 8";
+const CACHE_VERSION: &str = "openrage-world 9";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -65,6 +65,8 @@ pub struct World {
     pub parents: HashMap<String, String>,
     /// The map files that place an interior.
     pub with_interiors: Vec<String>,
+    /// The map files the game loads only when a script asks for them: other states of a place.
+    pub on_request: Vec<String>,
 }
 
 /// A placed object: its archetype and where it stands in the world.
@@ -179,6 +181,12 @@ fn ymap_extents(xml: &str) -> Option<([f32; 3], [f32; 3])> {
     Some((child(root, "streamingExtentsMin").and_then(vec3)?, child(root, "streamingExtentsMax").and_then(vec3)?))
 }
 
+/// Whether the game loads a map file (as XML) only when a script asks for it.
+fn on_request(xml: &str) -> bool {
+    const ON_REQUEST: u32 = 1;
+    parse_doc(xml).is_some_and(|doc| flags(doc.root_element()) & ON_REQUEST != 0)
+}
+
 /// Reads every map placement and archetype file of the game.
 pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
     let mut rpfs = Vec::new();
@@ -256,6 +264,9 @@ impl World {
         if xml.contains("CMloInstanceDef") {
             self.with_interiors.push(vpath.to_owned());
         }
+        if on_request(xml) {
+            self.on_request.push(vpath.to_owned());
+        }
     }
 }
 
@@ -267,6 +278,7 @@ fn merged(parts: Vec<World>) -> World {
         world.archetypes.extend(p.archetypes);
         world.parents.extend(p.parents);
         world.with_interiors.extend(p.with_interiors);
+        world.on_request.extend(p.on_request);
     }
     // The same map file in several places (base game, updates, DLC): the update or DLC wins.
     let mut by_name: HashMap<String, usize> = HashMap::new();
@@ -323,6 +335,9 @@ fn cache_text(world: &World, index_changed: Option<i64>) -> String {
     for vpath in &world.with_interiors {
         s.push_str(&format!("I\t{vpath}\n"));
     }
+    for vpath in &world.on_request {
+        s.push_str(&format!("R\t{vpath}\n"));
+    }
     for (child, parent) in &world.parents {
         s.push_str(&format!("P\t{child}\t{parent}\n"));
     }
@@ -366,6 +381,7 @@ fn read_cache_line(w: &mut World, line: &str) -> Option<()> {
         }
         ["S", name] => w.archetypes.entry((*name).to_owned()).or_default().shadow_proxy = true,
         ["I", vpath] => w.with_interiors.push((*vpath).to_owned()),
+        ["R", vpath] => w.on_request.push((*vpath).to_owned()),
         ["P", child, parent] => {
             w.parents.insert((*child).to_owned(), (*parent).to_owned());
         }
