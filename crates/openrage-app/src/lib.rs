@@ -35,6 +35,7 @@ pub mod rdr2;
 pub mod render;
 pub mod setup;
 pub mod suggest;
+pub mod textfile;
 pub mod texttable;
 pub mod textures;
 pub mod trash;
