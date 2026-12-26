@@ -3,11 +3,16 @@
 //! texture (`…_Dpal`): one row per weapon tint, the first the game's own.
 //! Here the default tint is baked into the picture, so the renderer needs
 //! no palette of its own.
+//!
+//! Props (shaders `…_tnt`) are coloured by palettes too ([`tint_props`]), but there a vertex picks the
+//! colour, so each gets a shader of its own as in GTA VI.
 
+use rage_formats::drawable::{Drawable, Mesh, Shader, TintPalette, param};
 use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 
-use crate::models::LoadedModel;
+use crate::gta6::tints;
+use crate::models::{Liveries, LoadedModel};
 
 /// Base and palette texture names of every palette shader of the model.
 fn palette_pairs(model: &LoadedModel) -> Vec<(String, String)> {
@@ -81,4 +86,86 @@ pub fn bake_palettes(model: &mut LoadedModel) {
             }
         }
     }
+}
+
+/// The palette of a prop's shader. Trees take the slot from a second vertex colour, which is not read.
+fn prop_palette(shader: &Shader) -> Option<&str> {
+    let name = rage_formats::shaders::name(shader.name_hash)?;
+    let palette = shader.sampler(param::TINT_PALETTE_SAMPLER)?;
+    (name.contains("_tnt") && !name.starts_with("trees") && shader.tint.is_none()).then_some(palette)
+}
+
+fn prop_palette_of(drawable: &Drawable, shader: u16) -> Option<usize> {
+    let name = prop_palette(drawable.shaders.get(usize::from(shader))?)?;
+    drawable.palettes.iter().position(|p| p.name.eq_ignore_ascii_case(name))
+}
+
+/// The slot of each vertex: the blue of its colour.
+fn colour_slots(mesh: &Mesh) -> Vec<u8> {
+    mesh.colors.iter().map(|c| (c[2].clamp(0.0, 1.0) * 255.0).round() as u8).collect()
+}
+
+fn palette_from(texture: &Texture) -> Option<TintPalette> {
+    let (slots, rows) = (texture.width as usize, texture.height as usize);
+    let rgba = texture.to_rgba()?;
+    let colours: Vec<[u8; 3]> = rgba.as_chunks::<4>().0.iter().take(slots * rows).map(|c| [c[0], c[1], c[2]]).collect();
+    (slots > 0 && colours.len() == slots * rows).then(|| TintPalette { name: texture.name.clone(), slots, colours })
+}
+
+/// Colours GTA V's props with a row of their palettes, the first as far as it shows anything
+/// ([`start_visible`]), and offers the others like liveries. What has its colours already, or lacks the
+/// palette's texture, stays as it is; so it is called again after more textures came. The model's own
+/// shaders keep their numbers.
+pub fn tint_props(model: &mut LoadedModel) {
+    let mut changed = false;
+    for k in 0..model.drawables.len() {
+        let mut wanted: Vec<String> = Vec::new();
+        for name in model.drawables[k].1.shaders.iter().filter_map(prop_palette) {
+            if !wanted.iter().any(|w| w.eq_ignore_ascii_case(name)) {
+                wanted.push(name.to_owned());
+            }
+        }
+        for name in wanted {
+            let known = model.drawables[k].1.palettes.iter().any(|p| p.name.eq_ignore_ascii_case(&name));
+            if let Some(palette) = find(model, &name).filter(|_| !known).as_ref().and_then(palette_from) {
+                model.drawables[k].1.palettes.push(palette);
+            }
+        }
+        let drawable = &mut model.drawables[k].1;
+        if !drawable.palettes.is_empty() {
+            crate::palette::keep_numbers(drawable);
+            changed |= !tints::colour(drawable, &prop_palette_of, &colour_slots).is_empty();
+        }
+    }
+    if changed {
+        model.sort_materials();
+        if !model.liveries.has_choice() {
+            model.liveries = Liveries::of_palettes(&model.drawables);
+            start_visible(model);
+        }
+    }
+}
+
+/// Colours no brighter than this count as black.
+const BLACK: u8 = 32;
+
+/// The first row of the race blocks and arrows is black: maps name another one for each object
+/// (`tintValue`). A model on its own starts with the first row that is not all black.
+fn start_visible(model: &mut LoadedModel) {
+    let visible = |row: usize| {
+        model.drawables.iter().any(|(_, d)| {
+            let colours =
+                d.shaders.iter().filter_map(|s| s.tint).filter_map(|t| d.palettes.get(t.palette)?.colour(row, t.slot));
+            colours.into_iter().any(|c| c.iter().any(|part| *part > BLACK))
+        })
+    };
+    if let Some(first) = model.liveries.rows.iter().position(|row| visible(*row)) {
+        model.choose_livery(first);
+    }
+}
+
+/// Shows the row of its palettes a map names for an object.
+pub(crate) fn show_row(model: &mut LoadedModel, row: u16) {
+    let palettes = |d: &Drawable| !d.palettes.is_empty();
+    model.drawables.iter_mut().filter(|(_, d)| palettes(d)).for_each(|(_, d)| tints::show(d, usize::from(row)));
 }

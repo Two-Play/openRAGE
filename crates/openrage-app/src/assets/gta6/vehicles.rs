@@ -14,8 +14,9 @@ use super::super::{Asset, Category, Stat};
 use super::{Folder, Models, Names, Texts, child, child_hash, field, items_of, label, list, value_hash};
 
 mod colours;
+mod liveries;
 
-pub(super) use colours::Colours;
+pub(super) use liveries::of_vehicle as liveries;
 
 const METADATA: &str = "packs.rpf/packs/base/data/vehicles/vehicle_metadata.rpf";
 const HANDLING: &str = "data.rpf/data/vehiclehandling.#mt";
@@ -52,8 +53,7 @@ pub(super) fn catalogue(game_dir: &Path) -> Vec<Asset> {
             let xml = metadata.xml(file).unwrap_or_default();
             let Ok(doc) = Document::parse(&xml) else { return Vec::new() };
             let defined = parse_vehicles(&doc, &names).into_iter();
-            let vehicles = defined.filter_map(|f| vehicle(f, &file.path, &models, &texts, &handling));
-            vehicles.map(|asset| painted(asset, &doc)).collect()
+            defined.filter_map(|f| vehicle(f, &file.path, &models, &texts, &handling)).collect()
         })
         .collect();
     let mut seen = std::collections::HashSet::new();
@@ -63,15 +63,6 @@ pub(super) fn catalogue(game_dir: &Path) -> Vec<Asset> {
 /// The vehicles a file defines: their simple fields.
 fn parse_vehicles(doc: &Document, names: &Names) -> Vec<Fields> {
     items_of(doc, VEHICLE).map(|item| names.fields(item)).collect()
-}
-
-/// The vehicle in one of the colours its file gives it.
-fn painted(mut asset: Asset, doc: &Document) -> Asset {
-    if let Some(path) = &asset.model_path {
-        let colours = Colours::in_file(doc, path);
-        asset.paint = colours.pick(asset.hash()).and_then(|i| colours.paints().get(i).copied());
-    }
-    asset
 }
 
 /// The handling by the hash of its name: the simple fields the file gives it

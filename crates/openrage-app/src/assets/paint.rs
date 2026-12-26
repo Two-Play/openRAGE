@@ -116,6 +116,12 @@ pub struct Kinds {
     pub glass: f32,
 }
 
+/// A linear value (0 to 1) as the byte screens and pictures have.
+pub(crate) fn encoded(linear: f32) -> u8 {
+    let v = if linear <= 0.003_130_8 { linear * 12.92 } else { 1.055 * linear.powf(1.0 / 2.4) - 0.055 };
+    (v * 255.0).round() as u8
+}
+
 fn unit(c: [u8; 3], kind: f32) -> [f32; 4] {
     [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0, f32::from(c[2]) / 255.0, kind]
 }

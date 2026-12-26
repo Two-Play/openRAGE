@@ -209,6 +209,13 @@ fn submesh(mesh: &Mesh, indices: &[u32]) -> Mesh {
     out
 }
 
+/// Has the shaders, and the copies made of them, say which of the file they are.
+pub(crate) fn keep_numbers(d: &mut Drawable) {
+    for (i, s) in d.shaders.iter_mut().enumerate() {
+        s.origin.get_or_insert_with(|| Origin { number: i as u16, slots: Vec::new() });
+    }
+}
+
 /// The palette slot of a vertex.
 fn slot_of(mesh: &Mesh, v: u32) -> u8 {
     mesh.colors.get(v as usize).map_or(0, slot_in)
@@ -236,9 +243,7 @@ pub fn apply(
         if kinds.iter().all(Option::is_none) {
             continue;
         }
-        for (i, s) in d.shaders.iter_mut().enumerate() {
-            s.origin = Some(Origin { number: i as u16, slots: Vec::new() });
-        }
+        keep_numbers(d);
         // Split the meshes by slot.
         let mut meshes: Vec<(Mesh, Option<u8>)> = Vec::new();
         for mesh in std::mem::take(&mut d.meshes) {
