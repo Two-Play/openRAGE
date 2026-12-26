@@ -88,7 +88,7 @@ fn plan(game_dir: &Path, mods: &Path, archive: &str, ops: &[(String, Op)], need_
             .with_context(|| format!("{vpath}: an archive on the way cannot be read"))?;
         if need_names && !place.rpf.is_native() {
             bail!(
-                "{vpath}: the table of this archive cannot be read, so the names of its files are not known \
+                "{vpath}: the table of this GTA VI archive cannot be read, so the names of its files are not known \
                  (the game's executable is missing or of another version)"
             );
         }

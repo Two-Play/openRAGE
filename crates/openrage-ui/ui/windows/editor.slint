@@ -11,6 +11,8 @@ import { TourOverlay } from "../components/tour.slint";
 export component EditorWindow inherits Window {
     /// The folder changes go to: `mods`, or `update` for GTA IV.
     in property <string> overlay-folder: "mods";
+    /// GTA VI: the changed file is only kept beside the archives.
+    in property <bool> single-files;
     /// Changes go into the game's own files (GTA IV, when chosen).
     in property <bool> write-in-game;
     title: (root.modified ? "• " : "") + root.heading + " — OpenRAGE";
@@ -679,6 +681,7 @@ export component EditorWindow inherits Window {
 
     if root.unlock-visible: UnlockDialog {
         folder: root.overlay-folder;
+        single-files: root.single-files;
         in-game: root.write-in-game;
         width: root.width;
         height: root.height;

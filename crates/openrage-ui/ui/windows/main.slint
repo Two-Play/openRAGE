@@ -4817,6 +4817,7 @@ export component AppWindow inherits Window {
     // Edit mode warning
     if root.unlock-visible: UnlockDialog {
         folder: root.overlay-folder;
+        single-files: root.mods-packs;
         can-choose: root.can-write-in-game;
         in-game: root.write-in-game;
         choose(on) => { root.write-target-changed(on); }

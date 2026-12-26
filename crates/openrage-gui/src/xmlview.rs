@@ -398,12 +398,16 @@ fn gta6_can_edit(vpath: &str) -> bool {
 
 /// Converted XML as a document of the text editor, editable if it can be written back.
 pub(crate) fn as_document(vpath: String, xml: Xml) -> anyhow::Result<crate::editor::Document> {
-    use crate::editor::Document;
+    use crate::editor::{Document, Original};
     let format = xml.encoding.name();
     if !can_write_back(&vpath, &xml) {
         return Ok(Document::converted(vpath, xml.text, format));
     }
-    let original = if crate::is_gta6() { crate::read_gta6_file(&vpath)? } else { crate::read_rdr2_file(&vpath)? };
+    let original = if crate::is_gta6() {
+        Original::Gta6(crate::read_gta6_file(&vpath)?)
+    } else {
+        Original::Rdr2(crate::read_rdr2_file(&vpath)?)
+    };
     Ok(Document::metadata(vpath, xml.text, format, original))
 }
 

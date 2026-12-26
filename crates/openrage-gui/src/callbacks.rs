@@ -1090,7 +1090,9 @@ fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
         Export::Xml => export_xml(ui, vpath),
         Export::Text => export_text_table(ui, vpath),
         Export::Swf => export_swf(ui, vpath),
-        Export::Png | Export::Dds | Export::Wav => batch_ui::extract_as(ui, export.batch().unwrap_or_default()),
+        Export::Png | Export::Dds | Export::Wav | Export::Obj => {
+            batch_ui::extract_as(ui, export.batch().unwrap_or_default())
+        }
     }
 }
 

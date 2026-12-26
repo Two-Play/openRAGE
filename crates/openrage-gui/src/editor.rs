@@ -48,7 +48,7 @@ pub struct Document {
     /// Saving converts the text back; unchanged lines keep their bytes.
     pub text_form: Option<Vec<u8>>,
     /// Metadata of Red Dead Redemption 2 or GTA VI shown as XML: its original bytes.
-    pub metadata: Option<Vec<u8>>,
+    pub metadata: Option<Original>,
     /// Other ways to show the same file, (label, text), the first shown first;
     /// empty for one way only. The window offers a choice between them.
     pub views: Vec<(String, String)>,
@@ -191,7 +191,7 @@ impl Document {
 
     /// Metadata of Red Dead Redemption 2 or GTA VI as editable XML; saving
     /// puts it back into `original`, the file it came from.
-    pub fn metadata(vpath: String, text: String, format: &str, original: Vec<u8>) -> Self {
+    pub fn metadata(vpath: String, text: String, format: &str, original: Original) -> Self {
         Self { locked_reason: String::new(), metadata: Some(original), ..Self::converted(vpath, text, format) }
     }
 
@@ -255,10 +255,11 @@ impl Document {
         }
         if let Some(original) = &self.metadata {
             let xml = String::from_utf8_lossy(&bytes);
-            if crate::is_gta6() {
-                return openrage_app::metadata::edit_gta6(original, &xml).map(|(d, _)| d).map_err(|e| format!("{e:#}"));
-            }
-            return openrage_app::rdr2::metadata::from_xml(original, &xml).map_err(|e| format!("{e:#}"));
+            let new = match original {
+                Original::Rdr2(file) => openrage_app::rdr2::metadata::from_xml(file, &xml),
+                Original::Gta6(file) => openrage_app::metadata::edit_gta6(file, &xml).map(|(new, _)| new),
+            };
+            return new.map_err(|e| format!("{e:#}"));
         }
         match self.table {
             Some(kind) => texttable::from_text(kind, &String::from_utf8_lossy(&bytes)).map_err(|e| format!("{e:#}")),
@@ -280,6 +281,12 @@ impl Document {
         }
         out
     }
+}
+
+/// The metadata file that edited XML is put back into, by the game whose format it has.
+pub enum Original {
+    Rdr2(Vec<u8>),
+    Gta6(Vec<u8>),
 }
 
 thread_local! {
@@ -322,6 +329,7 @@ pub fn open(ui: &AppWindow, doc: Document) {
 /// Sets the initial look and content of a new editor window.
 fn fill_window(win: &EditorWindow, ui: &AppWindow, doc: &Document) {
     win.set_overlay_folder(crate::overlay_name().into());
+    win.set_single_files(crate::is_gta6());
     win.set_write_in_game(crate::writes_in_game());
     win.set_theme_mode(ui.get_theme_mode());
     crate::accent::apply(win);

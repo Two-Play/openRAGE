@@ -725,7 +725,7 @@ pub(crate) enum Command {
     /// Put a local file into an archive (written into the mods folder, like OpenIV).
     ///
     /// GTA VI: kept as a single file in the mods folder. A file that OpenRAGE exported in another
-    /// form (`x.#mt.xml`, `x.#dr.obj`, a picture for a `.#td`) becomes the game's format again.
+    /// form (`x.#mt.xml`, `x.#dr.obj`, `x.swf`, a picture for a `.#td`) becomes the game's format again.
     Put {
         /// Local file.
         file: PathBuf,

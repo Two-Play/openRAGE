@@ -1,8 +1,11 @@
-# GTA VI: what writing its formats would take
+# GTA VI: changing its files, and what more would take
 
-Status: steps 0 to 3 of the [recommended order](#4-recommended-order) are
-built, for the command line only; the rest is a study. GTA VI's archives stay
-read-only in OpenRAGE, and no edited file was ever tried in the game.
+GTA VI's archives stay read-only in OpenRAGE. Changed files are kept one by one
+in a mods folder and shown in place of the game's; see
+[Changing files](#changing-files). **No mod loader for the game is known, so the
+game does not load these files**, and no edited file was ever tried in it.
+
+The rest of this page is the study this was built from.
 It covers one build, the Xbox Series build 1.0.2.1 described in
 [rpf9-scarlett.md](rpf9-scarlett.md). No game content and no keys are included.
 
@@ -14,6 +17,133 @@ Each statement is marked:
   outside contribution, and not reproduced by us.
 - **[C] Conclusion** drawn from facts.
 - **[Q] Open question.**
+
+## Changing files
+
+### The mods folder
+
+A changed file is kept as a single file below `mods/` in the game folder, by its
+full path: `data.rpf/data/example.#mt` becomes `mods/data.rpf/data/example.#mt`,
+where `data.rpf` is a folder. Nothing else in the game folder is written. Export,
+replace, import, delete (of the changed copy; the game's own files are never
+removed), undo, history and the "Mods" view work on these files, in the window
+and with `put`, `rm`, `undo`, `history` and `mods`.
+
+Every way to change an archive itself is refused before anything is copied, for
+plugins and packages too.
+
+```bash
+openrage extract "data.rpf/data/example.#mt" -o out
+openrage put "out/example.#mt" "data.rpf/data/"
+openrage mods --changes
+openrage mods --export my-mod.zip     # or a folder
+openrage mods --install my-mod.zip    # one step to undo
+openrage undo
+```
+
+A file in the form OpenRAGE exports it is turned back into the game's format on
+the way in, with the file as it is now as the template: `x.#mt.xml`,
+`x.#dr.obj`, `x.swf` for `x.gfx`, and a picture or DDS file for a `.#td`. This is the same for Import,
+Replace and dropping files in the window, and for `put`.
+
+### What can be changed
+
+| Files | How | Changed | Refused |
+| --- | --- | --- | --- |
+| Metadata (`#mt`, `#map`, `#typ`, …) as resources | editor in the window, `xml` and `import-xml` | values, texts of any length, more or fewer entries in lists | see [Longer lists and texts](#longer-lists-and-texts) |
+| Metadata as PSIN or RBF | the same | values; RBF texts of any length | other entries |
+| Texts (`#ldbmt`) | the same | texts of any length | new labels |
+| Texture dictionaries (`#td`) | Replace in the texture list, `textures --set` | a texture by one of the same size, format and mip levels, from PNG, JPEG, TGA, BMP, WebP or DDS | other sizes, adding, removing; arrays of cube maps, volumes |
+| Texture pools (`.ttpf`) | the same | the same, as a single file beside the pool | textures whose largest level cannot be read |
+| Models (`#dr`, `#dd`, `#ft`) | "Export to OBJ" in the window, `model -o x.obj`, `replace-model` | positions and texture coordinates of the most detailed level | other vertices or triangles |
+| Scaleform movies (`.gfx`) | "Export as SWF", import the `.swf` | anything Flash tools keep | Flash files packed with LZMA |
+| All others (collisions, sounds, clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
+
+Pictures are compressed as the replaced texture is. Where the picture did not
+change, the texture's stored blocks are kept, so an exported and imported picture
+gives the same bytes.
+
+A changed pool texture is kept as `mods/pool_textures/<key>.dds`. Models name
+textures by the same key, so OpenRAGE shows it on each of them. The pool, up to
+several GB, is neither copied nor written: what its tables say about each texture
+is not fully known (see [Textures](#textures)). Thumbnails that were made before
+keep the old look.
+
+Moving the vertices of a model makes the boxes and spheres that enclose them
+larger by as much, and switches off culling clusters by the direction of their
+triangles where they moved. Normals and tangents, the other levels of detail, the
+collision and the shape for ray tracing (another file) stay as they were and no
+longer fit a strongly changed shape.
+
+### Longer lists and texts
+
+A list or text of another length has no room in its place. It is written as new
+data at the end of the file, and only its pointer and count change; nothing that
+was there moves or goes away. A new entry starts as a copy of its neighbour, so
+bytes that the XML does not show are those of an entry of the same kind.
+
+Refused are entries added to or removed from:
+
+- maps, which are sorted by their keys (the labels of text tables are one), and
+  lists inside lists;
+- files with a list of object ids, such as `#typ` and most `#map`: the file has
+  16 random bytes for each object, stored in no other place, so which object has
+  which is not known. Values and texts of these files can be changed;
+- PSIN and RBF files.
+
+[F] What the file says about itself is kept right. The system part is one memory
+page of any size up to 64 KB, or of a multiple of 64 KB; a grown file is one page.
+Root `+0x4E` is how many 4 KB pages must stay in memory after loading, which
+leaves out the description of the types at the end, or 0 for all: a grown file has
+0, as its new data is at the end. [Q] The record at root `+0x40` is not
+understood. It stays as it is and is neither computed nor removed, so the game
+may refuse a changed file.
+
+### Checked
+
+Read-only runs over the local copy, each file changed in memory only, samples
+spread evenly over all archives; counts only:
+
+| Files | Unchanged | Changed and read again |
+| --- | --- | --- |
+| Textures in `#td`: all 2,612 dictionaries, 6,618 textures | 6,617 | 6,617 changed and back; 1 array of cube maps refused; 120 volumes are not read |
+| Models `#dr` 5,088, `#dd` 1,519, `#ft` 1,542 | 5,087, all, all | moved and back: 5,087, 1,516, 1,542; the others refused |
+| Text tables `#ldbmt`: 3,621 | - | 27,128 texts longer or shorter, and back |
+| Metadata `#mt` of `data.rpf`: all 1,286 | - | 2,638 lists longer or shorter, and back |
+| Movies `.gfx`: all 87 | 87 as SWF and back | - |
+
+Then through the functions of the window, in a folder of links to the game with a
+mods folder of its own: extract, change, import, read back and compare, undo:
+
+- whole files: 54 types, up to 20 of each;
+- models as OBJ: 60 each of `#dr`, `#dd` and `#ft`, stretched;
+- metadata as XML: 150 each of `#as`, `#ascd`, `#cov`, `#kit`, `#ldbmt`, `#map`,
+  `#mt` and `#typ`, a value or text changed, and an entry added to a list where
+  that is allowed. `#fc` (150) and `#lfc` (80) were put back unchanged, and one of
+  each with a changed value;
+- textures: 200 dictionaries, and 6 textures of each pool (342), from DDS and PNG.
+  HDR textures take DDS only. 2 of the pools' were refused: only a smaller level
+  can be read.
+
+Everything else came back as it was wanted. All other files are only known to be read. **Nothing was tried in the
+game.**
+
+"Unchanged" means every byte is the same.
+
+### Exported, but not read back
+
+| Export | Why there is no way back |
+| --- | --- |
+| Models as glTF (`.glb`) | made for other programs: materials and textures are resolved, and the vertices are not in the file's order. Use OBJ |
+| Collisions, navigation meshes (in a glTF or picture of the map) | the search tree of `#bn` and most fields of `#nv` are not read |
+| Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values |
+| Sounds as WAV (`.awc`) | the file needs Opus data again, and two tables of the container are not understood |
+| Clips played on a model (`#cd`, `#ad`) | tags, properties and some blocks are not read |
+| Scripts as code (`#script`) | not all instructions and tables are known |
+| Lists of facts (`#pm`, `#pt`, `#rd`, `#fd`, …) | only a part of the file is read |
+| Videos as pictures and WAV (`.bk2`) | there is no Bink 2 encoder |
+
+All of these can be exchanged as a whole file, in the game's own format.
 
 ## Short answer
 
@@ -59,7 +189,6 @@ Ratings for a writer:
   as a template and keeps its schema. It is the model to follow, not code to
   call: GTA VI has other pointers (block in the low 20 bits, offset above),
   other array and map kinds and another section layout.
-- [F] There is no writer for RSC meta resources in `rage-formats`, for any game.
 - [F] Names are hashes. XML shows `hash_…` where the name is unknown, so a
   writer must accept that form and return the same hash.
 
@@ -68,15 +197,15 @@ Ratings for a writer:
 | Format | Files | Read today | Understood | Writer | What blocks or limits it |
 | --- | ---: | --- | --- | --- | --- |
 | `.ttpf` pools | 57 (62 GB) | 2D, arrays, cube maps | mostly | **B** for replacing a texture by one of the same size, format and mips; **C** for adding or resizing | see below |
-| `#td` dictionaries | 2,612 | largest level, no volumes | partly | **B** for the same shape | only the largest level is read; parts of the 80-byte record are not read |
+| `#td` dictionaries | 2,612 | all levels, no volumes | partly | done for the same shape | parts of the 80-byte record are not read |
 | `#tdup` alias tables | few | fully, as far as the engine reads | pairs fully | **A** | the large table has 687,056 bytes after its pairs; the engine's loader does not read them. Copy them |
 
 The pools are **loose files, outside the archives, and not encrypted** [F]. That
 makes them the best place for a visible change without touching RPF9. What a
 pool writer meets:
 
-- [F] Tiling must be applied in reverse. The patterns are known and public; only
-  the direction from tiles to rows exists today.
+- [F] Tiling must be applied in reverse. OpenRAGE does so for `#td`, whose
+  textures are tiled the same way.
 - [F] *Measured:* 918,223 of 1,026,833 chunks are zlib (49.7 GB), 108,605 use
   BCPack (12.5 GB) and 5 are stored. The reader knows both zlib and stored. [C] So a
   writer needs no BCPack encoder if the engine takes any codec for any chunk. [Q]
@@ -118,7 +247,7 @@ pool writer meets:
 | --- | ---: | --- | --- | --- | --- |
 | `awc` sounds | 71,676 | single sounds and streams (Opus) | well | **B** | an Opus encoder; seek tables; the two extra tables (flags `0x20`, `0x40`) are skipped; our AWC writer is for GTA V's single sounds only |
 | `bk2` videos | 797 | picture and sound | well for playing | swap whole file only | no Bink 2 encoder here |
-| `gfx` Scaleform | 87 | export as SWF | container | **B** | not looked at for this study |
+| `gfx` Scaleform | 87 | export as SWF | container | done as SWF | Flash tools can drop Scaleform's own tags |
 | `#cd`, `#ad` clips | 87,992 | playback | channels well | **B** | tags and properties of clips and dictionaries, data behind some blocks, hashes of movers; needs a channel encoder |
 | `#script` | 746 | listing | header and code partly | **C** | 545 opcodes, not all named; natives scrambled per script; several header tables unknown; stamps shared between scripts |
 | `#hdat` height tiles | 1,476 | fully | fully | **A** | nothing known |
@@ -208,10 +337,9 @@ now: no loader would use the copy, and the effect cannot be tested here.
 
 ### Write protection
 
-[F] `install.rs` refuses an RPF9 archive before anything is copied, and creates
-no archive in a GTA VI folder (`tests/gta6_read_only.rs`). Before step 0 the
-command line and plugins would have copied the whole archive into `mods/`
-(`levels.rpf`: 76 GB) and failed only then.
+[F] Every way to change files refuses an RPF9 archive before anything is copied
+and names the mods folder instead; no archive is created in a GTA VI folder
+(`gta6/install.rs`, `tests/gta6_read_only.rs`).
 
 ## 3. Testing
 
@@ -238,7 +366,9 @@ Rules for the steps below:
 
 ## 4. Recommended order
 
-Steps 0 to 3 are done, see [What steps 0 to 3 can do](#5-what-steps-0-to-3-can-do).
+Steps 0 to 5 are done as far as [Changing files](#changing-files) says, and of
+step 9 the part that needs no new triangles. In place of step 7, changed pool
+textures are kept beside the pools. Step 6 is open.
 
 Effort: S = one small pull request, M = several, L = a project of its own with
 research. Risk is the chance that the step fails or has to be redone.
@@ -263,8 +393,8 @@ reading, and the file form and comparison would serve a PC version too. Small
 formats (`#hdat`, `#msk`, `#fd`) fit beside step 3 if someone wants them. Sounds
 (Opus) and clips come after that, each M to L.
 
-For users the result of these steps is a set of edited single files. They cannot
-be put into the game with OpenRAGE. The window must say so before editing starts.
+For users the result of these steps is a set of edited single files, which the
+game does not load. The window says so.
 
 ### Depends on a released PC version
 
@@ -276,7 +406,7 @@ be put into the game with OpenRAGE. The window must say so before editing starts
 | Overlay folder and installing packages | an existing mod loader and its folder rules |
 | Writing archives | whether the PC build asks for signatures, and what its publisher and loaders allow. Not before that is clear |
 
-## 5. What steps 0 to 3 can do
+## 5. Extracted resources and values
 
 ### Extracted resources
 
@@ -291,9 +421,10 @@ the game's. Tools that read from the front are not disturbed. `info`, `xml`,
 
 ```bash
 openrage extract "data.rpf/data/example.#mt" -o out
-openrage xml "/full/path/out/example.#mt" -o example.xml
+openrage xml "data.rpf/data/example.#mt" -o example.xml
 # change values in example.xml
-openrage xml "/full/path/out/example.#mt" --import example.xml -o "changed.#mt"
+openrage import-xml "data.rpf/data/example.#mt" example.xml --out "changed.#mt"
+openrage import-xml "data.rpf/data/example.#mt" example.xml --mods
 openrage compare "/full/path/out/example.#mt" "/full/path/changed.#mt"
 openrage verify data.rpf --meta --rebuild
 openrage verify levels.rpf --rebuild --sample 1000
@@ -301,10 +432,10 @@ openrage verify levels.rpf --rebuild --sample 1000
 
 ### Changing values
 
-`--import` compares the XML with that of the file, encodes only the values that
+The import compares the XML with that of the file, encodes only the values that
 differ, writes them in their place and reads the result again. It refuses the
 change when the result does not show exactly the edited XML, or when any other
-value has other bytes. The output must lie outside the game folder.
+value has other bytes.
 
 Can be changed: numbers, booleans, vectors, hashes, enums, flags and texts
 stored inside their structure in meta resources, PSIN and RBF; texts in RBF may
@@ -312,9 +443,8 @@ get longer or shorter.
 
 Is refused:
 
-- adding or removing entries, map keys, names and types;
-- texts stored outside their structure (behind a pointer);
-- files in GTA V's PSO layout or plain XML text;
+- map keys, names and types;
+- files in GTA V's PSO layout;
 - files whose XML exceeds the output limit;
 - values whose text does not give the stored bytes again, such as texts with
   Windows line ends, which XML does not keep.
@@ -335,15 +465,6 @@ not in them: `levels.rpf` as a whole was not checked, as a full run takes hours.
 By hand, on one meta resource and one RBF file: extract, XML back unchanged
 gives the identical file; one changed value changes only its 2 or 4 bytes.
 Nothing was tried in the game.
-
-## 6. Decisions needed
-
-1. May edited files be offered in the window although no one can use them in the
-   game yet? Recommendation: yes, marked as not tested in the game.
-2. Invest in textures (6, 7) or models (8, 9) before a PC version?
-   Recommendation: only step 8, as it improves reading as well.
-3. Leave archives alone, in-place patching included? Recommendation: yes, until
-   a PC version and its loader exist.
 
 ## Method
 

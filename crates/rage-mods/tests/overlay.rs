@@ -316,7 +316,7 @@ fn rpf9(files: &[&[u8]]) -> Vec<u8> {
         let (a, b) = data.iter().fold((1u32, 0u32), |(a, b), v| (a + u32::from(*v), b + a + u32::from(*v)));
         let len = data.len() as u16;
         out.extend([&[0x78, 1, 1][..], &len.to_le_bytes(), &(!len).to_le_bytes(), data].concat());
-        out.extend((b % 65521 << 16 | a % 65521).to_be_bytes());
+        out.extend(((b % 65521) << 16 | (a % 65521)).to_be_bytes());
         out.resize(out.len().next_multiple_of(16), 0);
     }
     out

@@ -171,15 +171,27 @@ pub fn put(system: &mut [u8], graphics: &mut [u8], new: &[Geometry]) -> Result<u
     Ok(changed)
 }
 
+/// How exactly each axis of these positions can be stored: a step of the 16
+/// bits that the axis with the fewest has, over the width of the geometry.
+fn steps(positions: &[[f32; 3]]) -> [f32; 3] {
+    [0, 1, 2].map(|axis| {
+        let range = positions.iter().map(|p| p[axis]);
+        let (low, high) = (range.clone().fold(f32::MAX, f32::min), range.fold(f32::MIN, f32::max));
+        (high - low).max(0.0) / 65535.0
+    })
+}
+
 /// Reads the model again: its vertices must be where they were put.
 fn check(system: &[u8], graphics: &[u8], new: &[Geometry]) -> Result<(), ModelError> {
     let now = geometries(system, graphics)?;
     for wanted in new {
         let found = now.iter().find(|g| (g.drawable, g.number) == (wanted.drawable, wanted.number));
         let close = |a: f32, b: f32| (a - b).abs() <= (b.abs() * 1e-4).max(2e-3);
+        let steps = steps(&wanted.positions);
+        let there = |a: &[f32; 3], b: &[f32; 3]| (0..3).all(|k| close(a[k], b[k]) || (a[k] - b[k]).abs() <= steps[k]);
         let fits = found.is_some_and(|g| {
             g.indices == wanted.indices
-                && g.positions.as_flattened().iter().zip(wanted.positions.as_flattened()).all(|(a, b)| close(*a, *b))
+                && g.positions.iter().zip(&wanted.positions).all(|(a, b)| there(a, b))
                 && g.uvs.as_flattened().iter().zip(wanted.uvs.as_flattened()).all(|(a, b)| close(*a, *b))
         });
         if !fits {

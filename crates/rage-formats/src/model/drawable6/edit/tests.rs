@@ -83,6 +83,18 @@ fn fixed_point_positions_get_another_scale_when_they_must() {
 }
 
 #[test]
+fn a_very_wide_geometry_is_as_exact_as_its_numbers_can_be() {
+    let (mut s, mut g) = fixed_square();
+    let mut new = geometries(&s, &g).unwrap();
+    // Steps of 0.3 in the 16 bits of the height.
+    new[0].positions[1][2] = 20_000.0;
+    new[0].positions[2][2] = 0.1;
+    put(&mut s, &mut g, &new).unwrap();
+    let now = geometries(&s, &g).unwrap();
+    assert!((now[0].positions[2][2] - 0.1).abs() <= 0.31, "{:?}", now[0].positions);
+}
+
+#[test]
 fn packing_is_the_reverse_of_reading() {
     for q in [0, u64::MAX, 0x0123_4567_89AB_CDEF] {
         assert_eq!(packed(fixed(q)), q);

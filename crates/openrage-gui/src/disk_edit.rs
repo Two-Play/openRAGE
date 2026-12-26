@@ -152,11 +152,12 @@ pub(crate) fn replace_job(
     item: &Item,
     source: PathBuf,
     overlay: &str,
+    gta6: bool,
 ) -> Option<drop_ui::FolderJob> {
     let drop_ui::Place::Folder { rel, in_overlay } = drop_ui::place_of(listing, overlay).ok()? else { return None };
     let a_mod = matches!(item.mark, Some(Mark::New | Mark::Replaced));
     // GTA VI: the changed file is kept beside the game's own.
-    let root = if in_overlay || a_mod || is_gta6() { LooseRoot::Overlay } else { LooseRoot::Game };
+    let root = if in_overlay || a_mod || gta6 { LooseRoot::Overlay } else { LooseRoot::Game };
     let files = vec![LooseFile { rel: item.name.clone(), source }];
     Some(drop_ui::FolderJob { root, rel, files, description: format!("Replaced {}", item.name) })
 }
@@ -181,8 +182,8 @@ pub(crate) fn replace_with(ui: &AppWindow, item: &Item, source: PathBuf) {
         let reason = "audio can only be converted into an .awc inside an archive";
         return show_error(ui, format!("{} was not replaced: {reason}.", item.name));
     }
-    let overlay = overlay_name();
-    let job = with_app(|a| a.listing.as_ref().and_then(|l| replace_job(l, item, source, overlay)));
+    let (overlay, gta6) = (overlay_name(), is_gta6());
+    let job = with_app(|a| a.listing.as_ref().and_then(|l| replace_job(l, item, source, overlay, gta6)));
     let (Some(job), Some(game_dir)) = (job, game_dir()) else { return };
     let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
     set_busy(ui, true, format!("Replacing {}…", item.name));

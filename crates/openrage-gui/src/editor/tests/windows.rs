@@ -249,7 +249,7 @@ fn the_status_line_of_converted_documents_names_their_origin() {
     assert_eq!(status_of(Document::converted("a.ymap".into(), "<a/>\n<b/>".into(), "PSO")), "XML converted from PSO");
     assert_eq!(status_of(Document::script("a.ysc".into(), "x\n".into())), "script disassembly");
     assert_eq!(
-        status_of(Document::metadata("b.ymap".into(), "<a/>\n<b/>".into(), "PSO", Vec::new())),
+        status_of(Document::metadata("b.ymap".into(), "<a/>\n<b/>".into(), "PSO", Original::Rdr2(Vec::new()))),
         "XML of a PSO file, saved back in its own format"
     );
 }
