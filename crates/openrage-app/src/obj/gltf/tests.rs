@@ -190,7 +190,7 @@ fn own_model() -> Drawable {
     Drawable {
         meshes: vec![mesh(1, true), mesh(0, false)],
         shaders: vec![shader.clone(), shader],
-        skeleton: Some(Skeleton { bones: vec![bone("root", -1, 0.0), bone("arm", 0, 1.1)], ..Default::default() }),
+        skeleton: Some(Skeleton { bones: vec![bone("root", -1, 0.0), bone("arm", 0, 1.1)] }),
         ..Default::default()
     }
 }

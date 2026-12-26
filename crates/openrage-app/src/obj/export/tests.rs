@@ -68,7 +68,7 @@ fn its_materials_find_their_shaders_whatever_the_order() {
 #[test]
 fn the_parts_of_a_vehicle_are_named_after_their_bones() {
     let bone = |name: &str| Bone { name: name.to_owned(), parent: -1, ..Default::default() };
-    let skeleton = Skeleton { bones: vec![bone("chassis"), bone("bonnet")], ..Default::default() };
+    let skeleton = Skeleton { bones: vec![bone("chassis"), bone("bonnet")] };
     let read = obj::read(&text(Some(&skeleton))).unwrap();
     let part = |m: &obj::ObjMesh| m.part_names[usize::from(m.parts[0])].clone();
     assert_eq!(read.iter().map(part).collect::<Vec<_>>(), ["bonnet", "chassis"]);

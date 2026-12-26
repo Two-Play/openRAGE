@@ -14,12 +14,8 @@ fn skeleton() -> Skeleton {
         translation: [x, 0.0, 0.0],
         rotation: [0.0, 0.0, 0.0, 1.0],
         scale: [1.0; 3],
-        ..Default::default()
     };
-    Skeleton {
-        bones: vec![bone("root", -1, 0, 0.0), bone("arm", 0, 77, 2.0), bone("hand", 1, 88, 3.0)],
-        ..Default::default()
-    }
+    Skeleton { bones: vec![bone("root", -1, 0, 0.0), bone("arm", 0, 77, 2.0), bone("hand", 1, 88, 3.0)] }
 }
 
 /// Three vertices bound to the joints `arm.001` and `hand`; the last to a joint the skeleton lacks.
