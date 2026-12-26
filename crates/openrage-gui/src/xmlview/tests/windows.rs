@@ -191,8 +191,8 @@ fn opening_plain_xml_as_text_reads_the_file_itself() {
     assert_eq!(editor.get_text(), MAP);
 }
 
-/// A PSO file as Red Dead Redemption 2 has them: a structure with the number 2.5.
-fn rdr2_pso() -> Vec<u8> {
+/// A PSO file as GTA V and Red Dead Redemption 2 have them: a structure with the number 2.5.
+fn pso() -> Vec<u8> {
     let word = |text: &[u8; 4]| u32::from_be_bytes(*text);
     let fill = word(b"pppp");
     let data = [word(b"PSIN"), 32, fill, fill, 2.5f32.to_bits(), 0, 0, 0];
@@ -202,10 +202,14 @@ fn rdr2_pso() -> Vec<u8> {
 }
 
 #[test]
-fn rdr2_metadata_opens_as_text_that_can_be_saved() {
-    let dir = Scratch::new("xmlview-rdr2");
-    dir.write("RDR2.exe", b"");
-    dir.write("a.ymt", &rdr2_pso());
+fn metadata_opens_as_text_that_can_be_saved() {
+    ["RDR2.exe", "GTA5.exe", "GTA5_Enhanced.exe"].iter().for_each(|exe| check_saved_as_text(exe));
+}
+
+fn check_saved_as_text(exe: &str) {
+    let dir = Scratch::new("xmlview-metadata");
+    dir.write(exe, b"");
+    dir.write("a.ymt", &pso());
     let ui = main_window();
     with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
     let win = opened(&ui, "a.ymt", crate::read_xml(&ui, "a.ymt").unwrap());
@@ -221,4 +225,7 @@ fn rdr2_metadata_opens_as_text_that_can_be_saved() {
     let doc = as_document("a.ymt".into(), crate::read_xml(&ui, "a.ymt").unwrap()).unwrap();
     let saved = doc.save_bytes(&doc.text.replace("2.5", "7")).unwrap();
     assert_eq!(saved[16..20], 7f32.to_be_bytes());
+    // Text that marks a part as missing would lose it.
+    let lacking = doc.text.replacen("</", "<error>too long</error></", 1);
+    assert!(doc.save_bytes(&lacking).unwrap_err().contains("could not be exported"));
 }

@@ -43,6 +43,8 @@ pub(crate) fn listed_row(listing: &Listing, item: &Item) -> FileRow {
         on_disk: trash_ui::on_disk(listing),
         can_reveal: reveal_offered(listing, item),
         exports: exports::actions(listing, item),
+        can_defragment: defragment_ui::offered(listing, item),
+        import_as: import_as::of(listing, item).map(import_as::ImportAs::key).unwrap_or_default().into(),
         ..file_row(item)
     }
 }

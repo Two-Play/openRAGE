@@ -18,7 +18,7 @@ pub(crate) enum Export {
     OpenFormats,
     /// Binary metadata as XML.
     Xml,
-    /// A text table as text (`.oxt`, `.txt`).
+    /// A file with a text form as text: text tables (`.oxt`, `.txt`), and GTA IV's placements, animations, …
     Text,
     /// A Scaleform movie as `.swf`.
     Swf,
@@ -90,7 +90,7 @@ impl Export {
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
             Self::OpenFormats => has_openformats(listing, item),
             Self::Xml => is_meta_file(item),
-            Self::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
+            Self::Text => text_file(&item.name).is_some(),
             Self::Swf => item.name.to_ascii_lowercase().ends_with(".gfx"),
             Self::Wav => Kind::of(&item.name) == Some(Kind::Audio),
         }

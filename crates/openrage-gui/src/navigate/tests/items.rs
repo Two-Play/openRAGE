@@ -7,10 +7,6 @@ fn marked(name: &str, kind: ItemKind, mark: Mark) -> Item {
     Item { mark: Some(mark), ..item(name, kind) }
 }
 
-fn set_game(label: &str) {
-    GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
-}
-
 #[test]
 fn every_mark_has_an_index_the_ui_knows() {
     assert_eq!(mark_index(None), 0);
@@ -30,9 +26,9 @@ fn models_are_resources_with_a_model_name_and_peds() {
     // RDR2's navigation meshes and waypoints are not read.
     for name in ["a.ynv", "a.ywr"] {
         let it = item(name, ItemKind::Resource);
-        set_game("RDR2");
+        set_game_label("RDR2");
         assert!(!is_model_item(&it) && !is_viewable(&it), "{name}");
-        set_game("GTA V");
+        set_game_label("GTA V");
         assert!(is_model_item(&it) && is_viewable(&it), "{name}");
     }
     assert!(is_model_item(&item("anything", ItemKind::Ped)));
@@ -66,10 +62,10 @@ fn text_files_are_told_by_extension_and_kind() {
 #[test]
 fn a_cutscene_is_text_only_in_gta_four() {
     let cut = item("scene.cut", ItemKind::File);
-    set_game("GTA V");
+    set_game_label("GTA V");
     assert!(!is_gta4_cutscene(&cut) && !is_text_file(&cut));
     assert!(is_meta_file(&cut));
-    set_game("GTA IV");
+    set_game_label("GTA IV");
     assert!(is_gta4_cutscene(&cut) && is_text_file(&cut));
     assert!(!is_meta_file(&cut));
     assert!(!is_gta4_cutscene(&item("scene.xml", ItemKind::File)));
@@ -117,7 +113,7 @@ fn without_plugins_the_menu_has_no_extra_entries() {
 
 #[test]
 fn a_file_row_describes_a_plain_file() {
-    set_game("GTA V");
+    set_game_label("GTA V");
     let row = file_row(&Item { size: 2048, ..item("readme.txt", ItemKind::File) });
     assert_eq!(row.name, "readme.txt");
     assert_eq!(
@@ -169,7 +165,7 @@ fn a_search_hit_shows_where_it_is() {
 
 #[test]
 fn breadcrumbs_lead_from_the_game_to_the_folder() {
-    set_game("RDR2");
+    set_game_label("RDR2");
     let labels = |v: &str| crumbs(v).iter().map(|c| (c.label.to_string(), c.path.to_string())).collect::<Vec<_>>();
     assert_eq!(labels(""), [("RDR2".to_owned(), String::new())]);
     assert_eq!(
@@ -180,7 +176,7 @@ fn breadcrumbs_lead_from_the_game_to_the_folder() {
 
 #[test]
 fn special_places_have_one_breadcrumb() {
-    set_game("GTA V");
+    set_game_label("GTA V");
     let last = |v: &str| crumbs(v).last().map(|c| (c.label.to_string(), c.path.to_string())).unwrap();
     assert_eq!(last("?adder"), ("Search: adder".into(), "?adder".into()));
     assert_eq!(last("!mods"), ("Mod changes".into(), "!mods".into()));
@@ -190,7 +186,7 @@ fn special_places_have_one_breadcrumb() {
 
 #[test]
 fn deep_paths_keep_the_root_and_the_last_levels() {
-    set_game("GTA V");
+    set_game_label("GTA V");
     let c = crumbs("a/b/c/d/e/f/g/h");
     let labels: Vec<_> = c.iter().map(|c| c.label.to_string()).collect();
     assert_eq!(labels, ["GTA V", "…", "d", "e", "f", "g", "h"]);
@@ -201,7 +197,7 @@ fn deep_paths_keep_the_root_and_the_last_levels() {
 
 #[test]
 fn the_list_heading_is_the_folder_name_or_what_the_list_shows() {
-    set_game("GTA V Enhanced");
+    set_game_label("GTA V Enhanced");
     let title = |vpath: &str, location| location_title(&listing(vpath, location, Vec::new()));
     let disk = || Location::Disk(PathBuf::new());
     assert_eq!(title("", disk()), "GTA V Enhanced");
@@ -213,6 +209,6 @@ fn the_list_heading_is_the_folder_name_or_what_the_list_shows() {
 
 #[test]
 fn the_game_label_is_what_browsing_set() {
-    set_game("GTA VI");
+    set_game_label("GTA VI");
     assert_eq!(game_label(), "GTA VI");
 }

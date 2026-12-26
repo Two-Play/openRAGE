@@ -436,6 +436,9 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
         return audio_replace_ui::replace_selected(ui);
     }
     let Some((vpath, name)) = selected_entry() else { return };
+    if gta4_sounds_ui::replace(ui, &vpath, &name) {
+        return;
+    }
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(file) = rfd::FileDialog::new().set_title(format!("Replace {name}")).pick_file() else { return };

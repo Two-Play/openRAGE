@@ -6,6 +6,10 @@ use crate::editor::*;
 use crate::test_env::{Scratch, main_window};
 use crate::with_app;
 
+fn rdr2_file(data: Vec<u8>) -> Original {
+    Original { data, rdr2: true }
+}
+
 #[test]
 fn keeps_line_endings_and_bom() {
     let data = b"\xEF\xBB\xBF<a>\r\n  <b/>\t\r\n</a>\r\n";
@@ -91,7 +95,7 @@ fn a_converted_view_is_read_only_and_says_where_it_came_from() {
     assert_eq!(doc.converted.as_deref(), Some("PSO"));
     assert_eq!(
         doc.locked_reason,
-        "Converted from PSO for viewing; it cannot be saved back yet. Use Export XML… to keep a copy."
+        "Converted from PSO for viewing; it cannot be saved back. Use Export to XML… to keep a copy."
     );
     assert_eq!(doc.encode("<a/>"), b"<a/>");
 }
@@ -122,7 +126,7 @@ fn an_rdr2_text_table_is_saved_back_in_its_own_format() {
 
 #[test]
 fn rdr2_metadata_is_checked_before_it_is_saved() {
-    let doc = Document::rdr2_metadata("m/a.ymap".into(), "<a/>".into(), "PSO", b"damaged".to_vec());
+    let doc = Document::metadata("m/a.ymap".into(), "<a/>".into(), "PSO", rdr2_file(b"damaged".to_vec()));
     assert_eq!((doc.name.as_str(), doc.locked_reason.as_str()), ("a.ymap (XML)", ""));
     assert!(doc.save_bytes("<a/>").unwrap_err().starts_with("only PSO files and metadata resources"));
 }

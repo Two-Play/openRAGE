@@ -24,7 +24,7 @@ holds the same.
 
 | Format | Read | Edit | Import | Create | Where |
 |---|---|---|---|---|---|
-| Archives `.rpf` (RPF7, nested) | ✅ | ✅ | – | ✅ | GUI, CLI (`put`, `rm`, `mv`, `mkdir`, `archive`) |
+| Archives `.rpf` (RPF7, nested) | ✅ | ✅ | – | ✅ | GUI, CLI (`put`, `rm`, `mv`, `mkdir`, `archive`, `defragment`) |
 | DLC packs, `.oiv` packages | ✅ | – | – | ✅ | GUI, CLI (`dlc`, `oiv`) |
 | Textures `.ytd` | ✅ | ✅ | ✅ DDS, `.otd` | – | GUI, CLI (`textures --set/--remove`, `import-openformats`) |
 | Textures inside `.ydr`, `.yft`, `.ydd` | ✅ | ✅ | ✅ DDS | – | GUI, CLI (`textures`) |
@@ -32,12 +32,12 @@ holds the same.
 | Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, `.oft` | – | as `.ydr` |
 | Clothing and dictionaries `.ydd` | ✅ | textures | ✅ OBJ, `.odd` | – | as `.ydr` |
 | Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ | – | CLI (`replace-model`, `--collision`) |
-| Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | – | ✅ XML | – | reading GUI and CLI; import CLI (`import-xml`), `.oiv` packages |
-| `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | – | ✅ XML | – | as above |
+| Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | ✅ as XML | ✅ XML | – | GUI (XML window, Edit as text; Import XML…), CLI (`xml`, `import-xml`), `.oiv` packages |
+| `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | ✅ as XML | ✅ XML | – | as above |
 | `.ymt` and others in RBF | ✅ XML | – | – | – | GUI, CLI |
 | Text files (`.meta`, `.xml`, `.dat`, …) | ✅ | ✅ | – | ✅ | GUI editor, CLI (`put`) |
 | Game text `.gxt2`, `.nametable` | ✅ | ✅ | – | – | GUI editor; reading also CLI (`text`) |
-| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; export CLI |
+| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`) |
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | – | – | – | GUI, CLI (`audio`) |
 | Audio data `.rel` | ◐ fields of many types | – | – | – | GUI, CLI (`audio`) |
 | Animations `.ycd` | ✅ | – | – | – | GUI, CLI (`clips`) |
@@ -94,6 +94,14 @@ text formats can name other parameter values, but these are not taken over yet
 `.ydd` takes the drawables named in the import, the others stay; no drawable can
 be added. Meshes whose bones the skeleton does not have are refused.
 
+**Defragment.** Editing an archive appends and leaves the replaced data in the
+file. "Defragment" in the context menu of an archive in the `mods` folder, or
+`openrage defragment update/update.rpf`, writes it anew without that, also the archives
+inside it that were edited. `.oiv` packages can ask for it. Every entry
+is compared with the old archive before the new one takes its place. The old one
+is kept for undo, so its disk space is only free once that change is no longer in
+the history. The game's own archives are never written this way.
+
 **Collisions.** One mesh with at most 32,767 triangles. It replaces the whole
 collision, boxes, spheres and capsules included. The corners are rounded to a
 grid over the size of the whole collision, so triangles smaller than its step
@@ -101,7 +109,8 @@ vanish without a message.
 
 **Metadata.** Only structures the original file describes can be used: a
 `.ytyp` without interiors cannot get one. Use a file that has what you need as
-the template. Fields left out of the XML become zero. A file holding something
+the template. Fields left out of the XML become zero; XML with an `<error>` in it,
+which marks what could not be exported, is refused. A file holding something
 its XML does not show is refused before anything is written. The encrypted list
 the game's files carry at the end of their header is left out when the data
 changes; CodeWalker's files do not have it either.
@@ -110,13 +119,12 @@ changes; CodeWalker's files do not have it either.
 
 ## What is missing, by value for modding
 
-1. **Editing metadata in the explorer.** The writer is there, the explorer only shows the XML.
-2. **Creating `.ymap` and `.ytyp`** from nothing, with structures of our own
+1. **Creating `.ymap` and `.ytyp`** from nothing, with structures of our own
    (needed to add entities or interiors to a file that describes none).
-3. **Streamed audio** in `.awc` (radio, music).
-4. **Animations `.ycd`.**
-5. **Traffic and navigation** `.ynd`, `.ynv`: needed by every new road or interior.
-6. **Shader parameters** from openFormats, and models with shaders the template lacks.
-7. **Particles `.ypt`:** first the textures inside.
-8. **Audio data `.rel`:** many types are still unknown fields.
-9. `.yvr`, `.ywr`, RBF, `.yld`, `.yed`: small demand.
+2. **Streamed audio** in `.awc` (radio, music).
+3. **Animations `.ycd`.**
+4. **Traffic and navigation** `.ynd`, `.ynv`: needed by every new road or interior.
+5. **Shader parameters** from openFormats, and models with shaders the template lacks.
+6. **Particles `.ypt`:** first the textures inside.
+7. **Audio data `.rel`:** many types are still unknown fields.
+8. `.yvr`, `.ywr`, RBF, `.yld`, `.yed`: small demand.

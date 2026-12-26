@@ -209,7 +209,7 @@ export component OivInstallWindow inherits Window {
 
     function kind-name(kind: int) -> string {
         kind == 0 ? @tr("Add") : kind == 1 ? @tr("Replace") : kind == 2 ? @tr("Delete")
-            : kind == 3 ? @tr("Edit") : kind == 4 ? @tr("Create") : @tr("Other")
+            : kind == 3 ? @tr("Edit") : kind == 4 ? @tr("Create") : kind == 6 ? @tr("Defragment") : @tr("Other")
     }
 
     function kind-colour(kind: int) -> color {

@@ -21,8 +21,15 @@ undone.
 
 | Format | Read | Edit | Create | Where | Measured |
 |---|---|---|---|---|---|
-| `.img` (IMG3) | ✅ | ✅ | – | window, `put`, `rm`, `mv` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
-| `.rpf` (RPF2, RPF3) | ✅ | ✅ | – | window, `put`, `rm`, `mv` | all 49 tables rebuilt byte for byte |
+| `.img` (IMG3) | ✅ | ✅ | – | window, `put`, `rm`, `mv`, `defragment` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
+| `.rpf` (RPF2, RPF3) | ✅ | ✅ | – | window, `put`, `rm`, `mv`, `defragment` | all 49 tables rebuilt byte for byte |
+
+**Defragment.** Editing an archive appends and leaves the replaced data in the
+file. "Defragment" in the context menu of an archive in the `update` folder, or
+`openrage defragment pc/models/cdimages/vehicles.img`, writes it anew without that. Every entry
+is compared with the old archive before the new one takes its place. The old one
+is kept for undo, so its disk space is only free once that change is no longer in
+the history. The game's own archives are never written this way.
 
 ## Contents
 
@@ -38,10 +45,10 @@ undone.
 | `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ | – | look: window, `model`; new: `replace-model` | with the fixed things in `.wbd`: 3,184 collisions (25,939,767 triangles) written with their own triangles read back the same; 2 refused (`boat_house_nj.wbd`, too many triangles) |
 | `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ | – | look: window, `model`; new: `replace-model --drawable` | fixed things: see `.wbn`; things that move: see `.wft` |
 | collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, named parts | – | look: window, `model`; new: `replace-model --collision` | with the things that move in `.wbd`: 14,251 vehicle parts and things (243,355 triangles) written with their own triangles read back the same; 13,056 not compared (wheels, round shapes) |
-| `.wad` animations | 1,772 | ✅ | ✅ as text | ✅ text | – | look: window, `clips`; text: `text`, `text --import` | all 1,772 dictionaries (22,866 animations, 1,085,235 tracks, 1.8 billion values) written anew read back the same |
-| `.wpfl` effect lists | 5 | ◐ 3 of 5 | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: `text`, `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
+| `.wad` animations | 1,772 | ✅ | ✅ as text | ✅ text | – | look: window, `clips`; text: window (Export to text…, Import text…), `text --import` | all 1,772 dictionaries (22,866 animations, 1,085,235 tracks, 1.8 billion values) written anew read back the same |
+| `.wpfl` effect lists | 5 | ◐ 3 of 5 | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: window (Export to text…, Import text…), `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
-| sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
+| sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | window (Replace…), `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
 | `.wnv` navigation meshes | 10,839 | ✅ as text | ◐ vertices, flags, neighbours, links | ✅ text | – | window, `text --import` | all 10,839 meshes (5,650,934 polygons, 9,383,402 vertices) go to text and back unchanged; their boxes, centres and search trees are worked out as the game has them |
 | `.nod` path nodes | 192 | ✅ as text | ✅ as text | ✅ text | – | window, `text --import` | all 192 files (95,137 nodes) written anew byte for byte |
 | `.wbs`, `.rrr`, `.rbs`, `.whm` | 5,956 | ❌ | ❌ | ❌ | ❌ | – | |
@@ -130,7 +137,8 @@ openrage text pc/anim/anim.img/gun@ak47.wad --import ak47.txt
 With `--out FILE` next to `--import`, the new file goes there and the game
 stays as it is. A text that changes nothing writes nothing. The window's text
 editor opens `.nod` and `.wnv` the same way; the texts of the other two are
-too long for it. Every text starts
+too long for it. All of them can be taken out and put back in the window with
+"Export to text…" and "Import text…" in the context menu. Every text starts
 with a short description of its lines.
 
 - `.wad`: the values of every track and frame. Animations can be changed,
@@ -155,6 +163,7 @@ openrage audio pc/audio/sfx/resident.rpf/resident/weapons --export sounds
 openrage audio pc/audio/sfx/resident.rpf/resident/weapons --replace 1a2b3c4d.wav
 ```
 
+- In the window, "Replace…" on a sound file takes one or more WAV files.
 - A WAV file is named after the sound it replaces, by name or hash; the sounds
   of a bank are mono. A stream (music, speech) gets one WAV with one channel or
   as many as it has.

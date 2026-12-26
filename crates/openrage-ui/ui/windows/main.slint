@@ -157,6 +157,10 @@ export struct FileRow {
     exports: [string],
     // A GTA V model or texture dictionary that openFormats files can be imported onto (not drawable dictionaries).
     can-import-openformats: bool,
+    // What an edited export is imported from, back into the file: "xml", "text" or nothing.
+    import-as: string,
+    // An archive in the overlay folder: offers "Defragment".
+    can-defragment: bool,
     // A text file (opens in the text editor).
     can-edit-text: bool,
     // Binary metadata (.ymap, .ytyp, .ymt, …) shown as XML.
@@ -694,6 +698,12 @@ component FileItem inherits Rectangle {
                 enabled: root.can-change;
                 activated => { root.action("openformats-import"); }
             }
+            if item.import-as != "" && !root.multi: MenuItem {
+                title: item.import-as == "xml" ? @tr("Import XML…") : @tr("Import text…");
+                icon: @image-url("../icons/menu/import.svg");
+                enabled: root.can-change;
+                activated => { root.action("import-as"); }
+            }
             if root.archive-mode || root.disk-rename: MenuItem {
                 title: @tr("Rename…");
                 icon: @image-url("../icons/menu/rename.svg");
@@ -718,6 +728,12 @@ component FileItem inherits Rectangle {
                 icon: @image-url("../icons/menu/trash.svg");
                 enabled: root.can-change;
                 activated => { root.action("uninstall"); }
+            }
+            if item.can-defragment && !root.multi: MenuItem {
+                title: @tr("Defragment");
+                icon: @image-url("../icons/menu/archive.svg");
+                enabled: root.can-change;
+                activated => { root.action("defragment"); }
             }
             if item.can-duplicate && !root.archive-mode: MenuSeparator { }
             if item.can-duplicate: MenuItem {
@@ -1723,7 +1739,7 @@ export component AppWindow inherits Window {
 
     // An entry of a row's context menu: the ones that change something ask to unlock editing first.
     function row-menu-action(i: int, a: string) {
-        if ((a == "replace" || a == "import" || a == "openformats-import" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate") && !root.editing()) {
+        if ((a == "replace" || a == "import" || a == "openformats-import" || a == "import-as" || a == "defragment" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate") && !root.editing()) {
             return;
         }
         if (a == "uninstall") {
