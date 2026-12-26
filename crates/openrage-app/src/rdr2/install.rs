@@ -296,8 +296,8 @@ fn changed() -> CommitStats {
 fn check_kind(top: &Rpf8, path: &str, data: &[u8]) -> Result<()> {
     let Some(i) = top.find(path) else { return Ok(()) };
     let entry = &top.entries().context("entry table")?[i];
-    // Pages in Oodle blocks are usually shorter than the sizes in the header says.
-    let is_resource = rage_rpf::rpf8::resource_file_flags(data).is_some() || rage_rpf::rpf8::has_oodle_pages(data);
+    // Compressed pages are usually shorter than the sizes in the header says.
+    let is_resource = rage_rpf::rpf8::resource_file_flags(data).is_some() || rage_rpf::rpf8::has_packed_pages(data);
     if entry.is_resource && !is_resource {
         bail!("{path} is a resource: replace it with an RSC8 file (as Extract saves it)");
     }

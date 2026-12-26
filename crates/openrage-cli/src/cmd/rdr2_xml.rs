@@ -90,7 +90,7 @@ fn read_fragment(game_dir: &Path, template: &str) -> Result<(Vec<u8>, rage_resou
     let loose = Path::new(template);
     if loose.is_file() {
         let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
-        let resource = rage_rpf::rpf8::parse_stream_file(&file);
+        let resource = rage_rpf::rpf8::parse_resource_file(&file);
         let resource = resource.with_context(|| format!("{template} is not a resource file"))?;
         return Ok((file, resource));
     }

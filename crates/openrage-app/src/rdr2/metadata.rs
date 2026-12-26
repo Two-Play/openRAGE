@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use rage_formats::{meta, pso};
 use rage_resource::Resource;
-use rage_rpf::rpf8::{parse_resource_file, parse_stream_file, stream_file};
+use rage_rpf::rpf8::{parse_resource_file, stream_file};
 use rage_rpf::vfs::Node;
 
 use crate::install::{Applied, Op, apply_at};
@@ -83,7 +83,7 @@ pub fn template(game_dir: &Path, spec: &str) -> Result<Template> {
     } else {
         file(game_dir, spec)?
     };
-    if let Some(res) = parse_stream_file(&data) {
+    if let Some(res) = parse_resource_file(&data) {
         return Ok(Template::Resource(res));
     }
     if pso::is_pso(&data) {
@@ -113,7 +113,7 @@ fn write_resource(base: &Resource, others: &[Template], xml: &str, deflate: bool
     let new = meta::write_rdr2::new_from_xml(base, &lenders, xml)?;
     let file = stream_file(&new, deflate)?;
     // As for the others: a second pass must not change the file any more.
-    let read = parse_stream_file(&file).context("the written file is no resource")?;
+    let read = parse_resource_file(&file).context("the written file is no resource")?;
     let back = meta::write_rdr2::whole_xml(&read)?;
     if meta::write_rdr2::from_xml(&read, &back)?.system != read.system {
         bail!("the written file does not read back as written");
