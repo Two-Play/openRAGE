@@ -74,6 +74,9 @@ openrage replace-model <path> model.obj --mods
   `name_collision.obj`. The window picks them up with the file.
 - A `.glb` is the model as the viewer shows it, in its closest detail level.
 - Meshes with the same material become one mesh.
+- Of a streamed ped's `.yft` the viewer shows the body, which is in `.ydd` files:
+  replace those.
+- A `.ybn` can have 32,767 triangles, also in Red Dead Redemption 2.
 - glTF files may use separate buffers and pictures next to them, but no
   compressed geometry (Draco, meshopt); morph targets and animations are not read.
 

@@ -142,6 +142,8 @@ of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
   whose weights are those of the export keeps the original's, also where a glTF cannot say
   them (more than four per vertex, bones only the part has, as in hair). If they were
   changed, the whole mesh gets the file's four per vertex.
+- A glTF of a model coloured from a palette has a material for every colour. They go back
+  to their shader, and the vertices to the palette rows of the original's nearest ones.
 - What the file does not say (second texture coordinates, tangents, masks) comes from the
   original's vertex at the same place, if there is one.
 - The old meshes stay in the file, unused. `--mods` always starts from the original in the

@@ -266,6 +266,17 @@ pub struct Shader {
     /// GTA V's decals that draw something else than the colours of their
     /// picture. RDR2 has shaders of the same names, with colours.
     pub decal: Option<MaskDecal>,
+    /// For viewers that change a model's shaders: which one of the file it is.
+    pub origin: Option<Origin>,
+}
+
+/// The shader of a file that one a viewer made stands for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// Its number in the file.
+    pub number: u16,
+    /// The palette rows (RDR2, the blue of the vertex colours) whose colours are in the picture.
+    pub slots: Vec<u8>,
 }
 
 impl Shader {
@@ -317,7 +328,7 @@ impl Shader {
 
     /// What an exported file calls the material of shader `index`: `<texture>#<index>` (`<shader>#<index>`
     /// without a texture), so that an import finds the same shader again, also where two share a picture.
-    /// A collision's material is `<material>#<type>`.
+    /// A collision's material is `<material>#<type>`; a shader made for a viewer has the number of its [`Origin`].
     pub fn material_name(&self, index: usize) -> String {
         let types = [crate::ybn::MATERIAL_BASE, crate::wbn::MATERIAL_BASE];
         let collision = types.iter().find_map(|base| self.name_hash.checked_sub(*base).filter(|n| *n <= 0xFFFF));
@@ -327,6 +338,7 @@ impl Shader {
         };
         let safe: String =
             label.chars().map(|c| if c.is_alphanumeric() || "_-+.()".contains(c) { c } else { '_' }).collect();
+        let index = self.origin.as_ref().map_or(index, |o| usize::from(o.number));
         format!("{safe}#{}", collision.map_or(index, |n| n as usize))
     }
 

@@ -20,6 +20,7 @@ use super::{Bones, ImportOptions, Known, ObjMesh, Target, gta4, rdr2, texture_na
 use crate::install::{self, Op};
 use crate::models::{self, LoadedModel};
 
+mod guests;
 mod rdr2_xml;
 mod report;
 
@@ -241,7 +242,7 @@ impl Input {
 }
 
 /// Reads every detail level's file. `encode`: the pictures are wanted as textures of the game.
-fn read_input(r: &Request, encode: bool, out: &mut Replacement) -> Result<Input> {
+fn read_input(r: &Request, original: &Resource, encode: bool, out: &mut Replacement) -> Result<Input> {
     let loaded = models::load(r.game_dir, r.keys.clone(), r.vpath).ok();
     let placed = loaded.as_ref().map(|m| placed(m, r.vpath)).unwrap_or_default();
     let mut input = Input { levels: Vec::new(), textures: HashMap::new(), known: Known::default(), loaded };
@@ -257,6 +258,7 @@ fn read_input(r: &Request, encode: bool, out: &mut Replacement) -> Result<Input>
     let Some(model) = &input.loaded else {
         return encode_all(input, pictures, encode);
     };
+    guests::leave_out(&mut input.levels, model, original, r.vpath, out)?;
     for (name, d) in &model.drawables {
         let names = d.shaders.iter().enumerate().map(|(i, s)| s.material_name(i)).collect();
         input.known.shown.insert(name.clone(), names);
@@ -319,7 +321,7 @@ fn placed(model: &LoadedModel, vpath: &str) -> HashMap<String, Mat4> {
 
 fn gta5_model(r: &Request, source: &Source) -> Result<Replacement> {
     let mut out = Replacement::default();
-    let mut input = read_input(r, true, &mut out)?;
+    let mut input = read_input(r, &source.resource, true, &mut out)?;
     let levels = std::mem::take(&mut input.levels);
     let donor = || super::find_texture_donor(r.game_dir, r.vpath, r.keys.clone());
     let imported = super::import(&source.resource, r.vpath, levels, &input.textures, input.options(r), donor)?;
@@ -331,8 +333,8 @@ fn gta5_model(r: &Request, source: &Source) -> Result<Replacement> {
         out.closest_level(t, several, &w::read_at(&back, t.place)?);
         if w::mixes_skinned_and_fixed(&source.resource, t.place)? {
             out.warnings.push(
-                "the original has parts that bend with several bones and parts that stand on one: all of the new \
-                 ones stand on one"
+                "the original draws parts that bend with several bones and parts that stand on one with the same \
+                 material: the new ones with it stand on one"
                     .to_owned(),
             );
         }
@@ -378,7 +380,7 @@ fn with_collision(r: &Request, res: &Resource, ydr: bool, file: &Path, out: &mut
 
 fn gta4_model(r: &Request, source: &Source, flags: u32) -> Result<Replacement> {
     let mut out = Replacement::default();
-    let mut input = read_input(r, true, &mut out)?;
+    let mut input = read_input(r, &source.resource, true, &mut out)?;
     let levels = std::mem::take(&mut input.levels);
     let template = &source.resource;
     let mut imported = gta4::import((template, flags), r.vpath, levels, &input.textures, input.options(r))?;
@@ -444,12 +446,15 @@ fn rsc8_file(file: &[u8], written: &Resource) -> Result<(Vec<u8>, Resource)> {
 
 fn rdr2_model(r: &Request, source: &Source, file: &[u8]) -> Result<Replacement> {
     let mut out = Replacement::default();
-    let mut input = read_input(r, false, &mut out)?;
+    let mut input = read_input(r, &source.resource, false, &mut out)?;
     if !input.textures.is_empty() {
         let what = "the new pictures of the file's materials are not used: a Red Dead Redemption 2 model keeps its own";
         out.warnings.push(what.to_owned());
     }
-    let levels = std::mem::take(&mut input.levels);
+    let mut levels = std::mem::take(&mut input.levels);
+    if let Some(model) = &input.loaded {
+        super::palette::restore(&mut levels, &model.drawables, &source.resource, r.vpath)?;
+    }
     let mut imported = rdr2::import(&source.resource, r.vpath, levels, input.options(r))?;
     let several = imported.targets.len() > 1;
     out.imported(&imported.targets, &imported.unplaced, several);

@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use rage_formats::drawable::{Drawable, Mesh, Shader, param};
+use rage_formats::drawable::{Drawable, Mesh, Origin, Shader, param};
 #[cfg(test)]
 use rage_formats::texture::Format;
 use rage_formats::texture::Texture;
@@ -209,9 +209,14 @@ fn submesh(mesh: &Mesh, indices: &[u32]) -> Mesh {
     out
 }
 
-/// The palette slot of a vertex (vertex colour blue as a byte).
+/// The palette slot of a vertex.
 fn slot_of(mesh: &Mesh, v: u32) -> u8 {
-    mesh.colors.get(v as usize).map_or(0, |c| (c[2] * 255.0).round().clamp(0.0, 255.0) as u8)
+    mesh.colors.get(v as usize).map_or(0, slot_in)
+}
+
+/// The palette slot a vertex colour stands for (its blue as a byte).
+pub(crate) fn slot_in(colour: &[f32; 4]) -> u8 {
+    (colour[2] * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
 /// Colours the palette shaders of `drawables`: each (shader, slot) gets a
@@ -230,6 +235,9 @@ pub fn apply(
         let kinds: Vec<Option<Kind>> = d.shaders.iter().map(|s| kind(s, vehicle_slots.is_some())).collect();
         if kinds.iter().all(Option::is_none) {
             continue;
+        }
+        for (i, s) in d.shaders.iter_mut().enumerate() {
+            s.origin = Some(Origin { number: i as u16, slots: Vec::new() });
         }
         // Split the meshes by slot.
         let mut meshes: Vec<(Mesh, Option<u8>)> = Vec::new();
@@ -265,6 +273,10 @@ pub fn apply(
             };
             if let Some(i) = index {
                 mesh.shader = i;
+                let origin = d.shaders.get_mut(usize::from(i)).and_then(|s| s.origin.as_mut());
+                if let Some(o) = origin.filter(|o| !o.slots.contains(&slot)) {
+                    o.slots.push(slot);
+                }
                 // The vertex colour held the slot, not a colour; a decal
                 // fades by its alpha.
                 if d.shaders.get(usize::from(i)).is_some_and(|s| rage_formats::shaders::is_decal(s.name_hash)) {
@@ -347,7 +359,10 @@ fn baked_name(
 /// one, else a new copy of shader `shader` with it.
 fn shader_using(d: &mut Drawable, shader: u16, new_name: String) -> Option<u16> {
     // Slots with the same colours share one copy.
-    if let Some(i) = d.shaders.iter().position(|s| s.sampler(shade_param(s)) == Some(new_name.as_str())) {
+    let number = |s: &Shader| s.origin.as_ref().map(|o| o.number);
+    let source = d.shaders.get(usize::from(shader)).and_then(number);
+    let same = |s: &Shader| number(s) == source && s.sampler(shade_param(s)) == Some(new_name.as_str());
+    if let Some(i) = d.shaders.iter().position(same) {
         return u16::try_from(i).ok();
     }
     let mut copy = d.shaders.get(shader as usize)?.clone();
@@ -453,6 +468,11 @@ mod tests {
         };
         assert_eq!(colour(&d.meshes[0]), vec![255, 1, 1]);
         assert_eq!(colour(&d.meshes[1]), vec![1, 255, 1]);
+        // Exports name them after the shader of the file, whose number is another here.
+        let names: Vec<String> = d.shaders.iter().enumerate().map(|(i, s)| s.material_name(i)).collect();
+        assert_eq!(names, ["shade#1", "shade+thing_pal_0#0", "shade+thing_pal_1#0"]);
+        let slots: Vec<Vec<u8>> = d.shaders.iter().map(|s| s.origin.clone().unwrap().slots).collect();
+        assert_eq!(slots, [vec![], vec![0], vec![1]]);
         // The debug palette is left alone: its shade stays the colour.
         assert_eq!(d.shaders[0].sampler(param::TINT_PALETTE_TEX), Some(DEBUG_PALETTE));
         assert_eq!(d.shaders[0].base_texture(), Some("shade"));

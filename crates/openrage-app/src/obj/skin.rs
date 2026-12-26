@@ -38,6 +38,14 @@ pub(super) struct Rig {
     pub(super) slots: Option<HashMap<u16, BoneSlots>>,
 }
 
+/// The shaders of a place whose meshes bend with several bones, though its others are fixed.
+#[derive(Debug, Clone)]
+pub(super) struct Bending {
+    pub(super) shaders: Vec<u16>,
+    /// The original's weights, for vertices the file does not bind.
+    pub(super) nearest: Option<Weights>,
+}
+
 /// A bone a rigid piece of the model stands on.
 #[derive(Debug, Clone)]
 pub(super) struct Piece {
@@ -160,10 +168,31 @@ impl Target {
         self.own_weights
     }
 
+    /// Whether meshes of `shader` bend with bones, unlike the others here.
+    pub(super) fn bends(&self, shader: u16) -> bool {
+        self.bending.as_ref().is_some_and(|b| b.shaders.contains(&shader))
+    }
+
+    /// The bones of the vertices of `m`, which bend: the file's own, else the original's nearest ones.
+    fn bend(&self, m: &ObjMesh, own: &[Option<Blend>]) -> Bound {
+        let nearest = self.bending.as_ref().and_then(|b| b.nearest.as_ref());
+        let at = |i: usize, p: &[f32; 3]| own.get(i).copied().flatten().or_else(|| nearest.map(|w| w.nearest(*p)));
+        let blend: Option<Vec<Blend>> = m.positions.iter().enumerate().map(|(i, p)| at(i, p)).collect();
+        Bound { bones: Vec::new(), blend: blend.unwrap_or_default() }
+    }
+
     /// What the vertices of `m` move with. `here`: which of its parts have vertices.
     pub(super) fn bind(&mut self, m: &ObjMesh, here: &[bool], shader: u16) -> Bound {
         let own = self.own_blends(m, shader);
-        self.own_weights |= own.iter().any(Option::is_some);
+        let bends = self.bends(shader);
+        let fixed = self.bending.is_some() && self.bones.is_none() && !bends;
+        self.own_weights |= !fixed && own.iter().any(Option::is_some);
+        if bends {
+            return self.bend(m, &own);
+        }
+        if fixed {
+            return Bound::default();
+        }
         if self.bones.is_some() {
             return self.bind_to_bones(m, here, &own);
         }

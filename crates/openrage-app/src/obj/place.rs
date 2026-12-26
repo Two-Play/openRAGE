@@ -14,7 +14,7 @@ pub(super) fn target(template: &Resource, place: Place, names: Vec<String>) -> R
         .with_shader_info(w::shader_infos_at(template, place)?)
         .with_shaders(&shaders_at(template, place)?);
     if !w::is_skinned_at(template, place)? {
-        return on_pieces(t, template, place);
+        return on_pieces(bending(t, template, place)?, template, place);
     }
     skinned(t, template, place)
 }
@@ -23,6 +23,18 @@ pub(super) fn target(template: &Resource, place: Place, names: Vec<String>) -> R
 fn shaders_at(template: &Resource, place: Place) -> Result<Vec<Shader>> {
     let owner = if matches!(place, Place::Child(_)) { Place::Main } else { place };
     Ok(w::read_at(template, owner)?.shaders)
+}
+
+/// Tells the shaders whose meshes bend with bones among fixed ones, and how the original's do.
+fn bending(mut t: Target, template: &Resource, place: Place) -> Result<Target> {
+    let shaders = w::skinned_among_fixed_at(template, place)?;
+    if shaders.is_empty() {
+        return Ok(t);
+    }
+    let original = w::read_at(template, place)?;
+    t.bending = Some(skin::Bending { shaders, nearest: Weights::from_meshes(&original.meshes) });
+    t.rig = Some(skin::Rig { skeleton: original.skeleton.unwrap_or_default(), nearest: None, slots: None });
+    Ok(t)
 }
 
 /// A place whose fixed models stand on bones: every part goes to the bone it is named after.

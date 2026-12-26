@@ -19,6 +19,8 @@ pub mod export;
 pub mod files;
 pub mod gltf;
 pub mod gta4;
+mod near;
+mod palette;
 mod place;
 pub mod rdr2;
 pub mod replace;
@@ -505,109 +507,29 @@ impl Bones {
 /// file has no place for weights, so a new mesh moves as the original did
 /// where it lies.
 #[derive(Debug, Clone)]
-pub struct Weights {
-    points: Vec<[f32; 3]>,
-    blends: Vec<Blend>,
-    min: [f32; 3],
-    cell: f32,
-    cells: HashMap<[i32; 3], Vec<u32>>,
-}
+pub struct Weights(near::Near<Blend>);
 
 impl Weights {
     /// From the original meshes' vertices that carry bones; `None` if none do.
     pub fn from_meshes(meshes: &[rage_formats::drawable::Mesh]) -> Option<Self> {
-        let mut points = Vec::new();
-        let mut blends = Vec::new();
-        for m in meshes {
-            if m.bone_indices.len() != m.positions.len() || m.bone_weights.len() != m.positions.len() {
-                continue;
-            }
-            for i in 0..m.positions.len() {
-                if m.positions[i].iter().all(|v| v.is_finite()) {
-                    points.push(m.positions[i]);
-                    blends.push(Blend { bones: m.bone_indices[i], weights: m.bone_weights[i] });
-                }
-            }
-        }
-        if points.is_empty() {
-            return None;
-        }
-        let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for p in &points {
-            for k in 0..3 {
-                min[k] = min[k].min(p[k]);
-                max[k] = max[k].max(p[k]);
-            }
-        }
-        // About four points per cell.
-        let volume = (0..3).map(|k| (max[k] - min[k]).max(1e-3)).product::<f32>();
-        let cell = (volume / points.len() as f32 * 4.0).cbrt().max(1e-3);
-        let mut cells: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
-        let mut w = Self { points, blends, min, cell, cells: HashMap::new() };
-        for (i, p) in w.points.iter().enumerate() {
-            cells.entry(w.cell_of(*p)).or_default().push(i as u32);
-        }
-        w.cells = cells;
-        Some(w)
+        let bound = |m: &&rage_formats::drawable::Mesh| {
+            m.bone_indices.len() == m.positions.len() && m.bone_weights.len() == m.positions.len()
+        };
+        let vertices = meshes.iter().filter(bound).flat_map(|m| {
+            let blends = m.bone_indices.iter().zip(&m.bone_weights);
+            m.positions.iter().copied().zip(blends.map(|(&bones, &weights)| Blend { bones, weights }))
+        });
+        near::Near::new(vertices).map(Self)
     }
 
-    /// The weights of every vertex at `p` (cloth over a body has several there), up to what an export rounds.
+    /// The weights of every vertex at `p`, up to what an export rounds.
     fn at(&self, p: [f32; 3]) -> impl Iterator<Item = Blend> {
-        const NEAR: f32 = 1e-4;
-        let (low, high) = (self.cell_of(p.map(|v| v - NEAR)), self.cell_of(p.map(|v| v + NEAR)));
-        let cells = (low[0]..=high[0])
-            .flat_map(move |x| (low[1]..=high[1]).flat_map(move |y| (low[2]..=high[2]).map(move |z| [x, y, z])));
-        let near = move |i: &u32| (0..3).all(|k| (self.points[*i as usize][k] - p[k]).abs() <= NEAR);
-        cells
-            .flat_map(|c| self.cells.get(&c).into_iter().flatten().copied())
-            .filter(near)
-            .map(|i| self.blends[i as usize])
-    }
-
-    fn cell_of(&self, p: [f32; 3]) -> [i32; 3] {
-        std::array::from_fn(|k| ((p[k] - self.min[k]) / self.cell).floor().clamp(-1e6, 1e6) as i32)
+        self.0.at(p)
     }
 
     /// The bones and weights of the original vertex nearest to `p`.
     pub fn nearest(&self, p: [f32; 3]) -> Blend {
-        let c = self.cell_of(p);
-        let (mut best, mut best_d) = (0usize, f32::MAX);
-        let d2 = |q: [f32; 3]| (0..3).map(|k| (q[k] - p[k]) * (q[k] - p[k])).sum::<f32>();
-        // Rings of cells around p until no closer point can be in the next one.
-        for r in 0..=8i32 {
-            for x in -r..=r {
-                for y in -r..=r {
-                    for z in -r..=r {
-                        if x.abs().max(y.abs()).max(z.abs()) != r {
-                            continue;
-                        }
-                        if let Some(list) = self.cells.get(&[c[0] + x, c[1] + y, c[2] + z]) {
-                            for &i in list {
-                                let d = d2(self.points[i as usize]);
-                                if d < best_d {
-                                    (best, best_d) = (i as usize, d);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            let reach = r as f32 * self.cell;
-            if best_d < f32::MAX && best_d <= reach * reach {
-                break;
-            }
-        }
-        // Far from the original mesh: search everything.
-        let reach = 8.0 * self.cell;
-        if best_d > reach * reach {
-            for (i, q) in self.points.iter().enumerate() {
-                let d = d2(*q);
-                if d < best_d {
-                    (best, best_d) = (i, d);
-                }
-            }
-        }
-        self.blends[best]
+        self.0.nearest(p)
     }
 }
 
@@ -631,6 +553,8 @@ pub struct Target {
     weights: Option<Weights>,
     /// What the file's own bone weights are put on ([`skin::Rig`]).
     rig: Option<skin::Rig>,
+    /// The shaders whose meshes bend although the others are fixed.
+    bending: Option<skin::Bending>,
     /// The rigid pieces of a model whose pieces stand on bones, in the space of their bone.
     pieces: Vec<skin::Piece>,
     /// Parts named like one of these are no meshes of this place (cloth, a wheel that cannot be written): they
@@ -663,6 +587,7 @@ impl Target {
             bones: None,
             weights: None,
             rig: None,
+            bending: None,
             pieces: Vec::new(),
             not_here: Vec::new(),
             left_out: Vec::new(),
@@ -685,10 +610,11 @@ impl Target {
         self
     }
 
-    /// What exports call shader `n`, without the number.
+    /// What exports call shader `n`, without the number. A viewer may have several for one (one for every colour of
+    /// a palette).
     fn labels_of(&self, n: u16) -> impl Iterator<Item = &str> {
-        let lists = std::iter::once(&self.shader_names).chain(&self.shown_names);
-        lists.filter_map(move |l| l.get(usize::from(n))?.rsplit_once('#')).map(|(label, _)| label)
+        let names = std::iter::once(&self.shader_names).chain(&self.shown_names).flatten();
+        names.filter_map(|name| numbered_material(name)).filter(move |(_, of)| *of == n).map(|(label, _)| label)
     }
 
     /// The shader a material says it is on: `#n`, or the name an export gave shader `n`.
@@ -936,7 +862,8 @@ impl<'a> Fitter<'a> {
             }
         };
         let here = present(&m);
-        let bound = t.bind(&m, &here, t.materials[i].1.shader);
+        let shader = t.materials[i].1.shader;
+        let bound = t.bind(&m, &here, shader);
         let mesh = NewMesh {
             shader: i as u16,
             positions: m.positions,
@@ -948,7 +875,7 @@ impl<'a> Fitter<'a> {
             blend: bound.blend,
             ..Default::default()
         };
-        if t.pieces.is_empty() {
+        if t.pieces.is_empty() || t.bends(shader) {
             return split(mesh);
         }
         skin::on_pieces(mesh, &t.pieces).into_iter().flat_map(split).collect()
