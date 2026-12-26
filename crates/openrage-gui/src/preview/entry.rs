@@ -254,6 +254,7 @@ fn rpf9_stored_as(e: &rage_rpf::rpf9::Entry) -> String {
         rage_rpf::rpf9::Kind::Zlib if e.streams > 1 => format!("{} zlib streams", e.streams),
         rage_rpf::rpf9::Kind::Zlib => "zlib stream".to_owned(),
         rage_rpf::rpf9::Kind::Native { slot } => format!("slot {slot}"),
+        rage_rpf::rpf9::Kind::Loose => "extracted file".to_owned(),
     }
 }
 

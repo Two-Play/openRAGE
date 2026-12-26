@@ -92,6 +92,18 @@ pub(crate) fn mods_dir_or_create(game_dir: &Path) -> Result<PathBuf> {
     }
 }
 
+/// Refuses changes to GTA VI's archives before anything is created or copied:
+/// nothing here can write them, and a copy of the largest takes 76 GB.
+fn refuse_rpf9(game_dir: &Path, archive: &str) -> Result<()> {
+    let mods = rage_mods::mods_dir(game_dir);
+    let roots = [Some(game_dir), mods.as_deref()];
+    let mut files = roots.into_iter().flatten().filter_map(|root| vfs::find_case_insensitive(root, archive));
+    if files.any(|p| rage_rpf::Rpf9::file_is_rpf9(&p)) {
+        bail!("{archive}: GTA VI archives can only be read, not changed");
+    }
+    Ok(())
+}
+
 /// Makes sure `archive` exists in the mods folder (copying it from the game
 /// once). Returns its path and whether it was just created.
 fn ensure_in_mods(game_dir: &Path, mods: &Path, archive: &str, journal: &Journal) -> Result<(PathBuf, String, bool)> {
@@ -145,6 +157,7 @@ pub fn apply_to(
     description: &str,
     dest: Dest,
 ) -> Result<Applied> {
+    refuse_rpf9(game_dir, archive)?;
     let mods = mods_dir_or_create(game_dir)?;
     apply_on(game_dir, keys, archive, ops, description, &Journal::new(&mods), dest)
 }
@@ -158,6 +171,7 @@ pub fn apply_in(
     description: &str,
     journal: &Journal,
 ) -> Result<Applied> {
+    refuse_rpf9(game_dir, archive)?;
     mods_dir_or_create(game_dir)?;
     apply_on(game_dir, keys, archive, ops, description, journal, Dest::chosen(game_dir))
 }
@@ -184,6 +198,7 @@ pub(crate) fn apply_grouped_to(
     group: Option<&str>,
     dest: Dest,
 ) -> Result<Applied> {
+    refuse_rpf9(game_dir, archive)?;
     let mods = mods_dir_or_create(game_dir)?;
     let journal = Journal::new(&mods).grouped(group);
     apply_on(game_dir, keys, archive, ops, description, &journal, dest)
@@ -711,6 +726,9 @@ pub fn remove_loose(game_dir: &Path, vpath: &str, description: &str) -> Result<(
 pub fn create_archive(game_dir: &Path, archive: &str, description: &str, group: Option<&str>) -> Result<PathBuf> {
     if rage_mods::overlay::is_rdr2(game_dir) {
         bail!("{archive}: new top-level archives are not loaded for RDR2");
+    }
+    if Game::detect(game_dir) == Detection::Found(Game::Gta6) {
+        bail!("{archive}: GTA VI does not load archives of the format OpenRAGE writes");
     }
     let mods = mods_dir_or_create(game_dir)?;
     let safe = vfs::safe_relative_path(archive).with_context(|| format!("{archive}: not a valid path"))?;

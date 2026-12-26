@@ -102,7 +102,11 @@ fn disk_step(
         return disk_rpf(next, components, (vpath, keys));
     }
     match components.next() {
-        None => Ok(Step::Done(Node::PlainFile(next))),
+        // A GTA VI resource that was extracted reads like one in an archive.
+        None => Ok(Step::Done(match Rpf9::open_loose(&next) {
+            Some(rpf) => Node::Rpf9File(Arc::new(rpf), 0),
+            None => Node::PlainFile(next),
+        })),
         Some(_) => Err(RpfError::NotFound(vpath.to_owned())),
     }
 }

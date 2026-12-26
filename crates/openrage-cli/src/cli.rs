@@ -145,6 +145,8 @@ pub(crate) enum Command {
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
         /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
+        /// GTA VI: check that every resource survives extraction unchanged; with --meta also that
+        /// every value of the metadata files would be written the way it is stored.
         /// GTA IV without --textures: rebuild the table of every .rpf package in memory and
         /// check that it matches the stored one byte for byte (nothing is written).
         /// RDR2 without --textures: edit a temporary copy of every archive (top-level ones up to
@@ -152,6 +154,10 @@ pub(crate) enum Command {
         /// as it should, undo the edit and check that the copy is the original again.
         #[arg(long)]
         rebuild: bool,
+        /// GTA VI, with --rebuild or --meta: only check this many files, spread evenly over the
+        /// archives below the path.
+        #[arg(long, value_name = "FILES")]
+        sample: Option<usize>,
         /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
         /// OpenIV openFormats text and read it back, checking that nothing changes; models are
         /// also imported back onto themselves (meshes written anew) and must hold the same
@@ -173,6 +179,11 @@ pub(crate) enum Command {
         /// file (.ymap, .ytyp, .ymt, .ymf; in lml/replace).
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
+        /// GTA VI: take the values of this edited XML and write the changed file to --out.
+        /// Values can be changed, entries not added or removed; everything else stays byte for
+        /// byte. The game's archives are not touched, and the result was not tested in the game.
+        #[arg(long, value_name = "XML", requires = "out", conflicts_with = "tree")]
+        import: Option<PathBuf>,
     },
     /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
     /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
@@ -225,6 +236,15 @@ pub(crate) enum Command {
         /// as in a resource's `stream` folder).
         #[arg(long)]
         stored: bool,
+    },
+    /// Compare two files: their bytes, for GTA VI resources also their parts, flags and name, and
+    /// for metadata the lines of their XML. Each is a virtual path or a file on disk.
+    Compare {
+        a: String,
+        b: String,
+        /// Show at most this many differences of each kind.
+        #[arg(long, default_value_t = 20)]
+        max: usize,
     },
     /// Put a map file (.ymap) together: its objects with their models and textures
     /// (builds the world cache on first use).

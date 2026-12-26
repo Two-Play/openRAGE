@@ -43,6 +43,7 @@ mod animations;
 mod archives;
 mod collision;
 mod formats;
+mod gta6;
 mod meta;
 mod model_writer;
 mod parallel;
@@ -52,6 +53,7 @@ pub(crate) use animations::*;
 pub(crate) use archives::*;
 pub(crate) use collision::*;
 pub(crate) use formats::*;
+pub(crate) use gta6::*;
 pub(crate) use meta::*;
 pub(crate) use model_writer::*;
 pub(crate) use parallel::*;
@@ -170,8 +172,9 @@ pub(crate) fn run_verify(
     use verify_route::Route::*;
     match route {
         Gta6Rejected => bail!(
-            "GTA VI verification checks archive data, or clip dictionaries with --animations; use `verify <path>` without other format or rebuild flags"
+            "GTA VI verification checks archive data, clip dictionaries with --animations, metadata with --meta, or extracted files with --rebuild; use `verify <path>` without other format flags"
         ),
+        Gta6Files => cmd_verify_gta6_files(game_dir, path, (true, rebuild), None),
         Gta6Animations | Animations => cmd_verify_animations(game_dir, path, keys),
         Gta6Archives | Archives => cmd_verify(game_dir, path, keys),
         Gta4ModelsRebuild => cmd_verify_gta4_models_rebuild(game_dir, path),

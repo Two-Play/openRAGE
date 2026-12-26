@@ -154,11 +154,17 @@ fn info_rpf9_file(rpf: &rage_rpf::Rpf9, i: usize) -> Result<()> {
         rage_rpf::rpf9::Kind::Zlib => outln!("Stored as:   {} zlib stream(s)", e.streams),
         rage_rpf::rpf9::Kind::Bink2 => outln!("Stored as:   Bink 2 video"),
         rage_rpf::rpf9::Kind::Awc => outln!("Stored as:   audio container"),
-        rage_rpf::rpf9::Kind::Native { slot } => {
-            outln!("Slot:        {slot}");
-            if let Some((system, graphics)) = rpf.resource_parts(e) {
-                outln!("Parts:       {} system, {} graphics", human(system), human(graphics));
-            }
+        rage_rpf::rpf9::Kind::Native { slot } => outln!("Slot:        {slot}"),
+        rage_rpf::rpf9::Kind::Loose => outln!("Stored as:   extracted file"),
+    }
+    if let Some((system, graphics)) = rpf.resource_parts(e) {
+        outln!("Parts:       {} system, {} graphics", human(system), human(graphics));
+    }
+    if let Some(t) = rpf.trailer(e)? {
+        outln!("Type:        {}", t.type_id);
+        outln!("Flags:       {:#010x} system, {:#010x} graphics", t.system_flags, t.graphics_flags);
+        if let Some(hash) = t.name_hash64 {
+            outln!("Name hash:   {hash:#018x}");
         }
     }
     // What the file holds, for the GTA VI types that are shown as a list.

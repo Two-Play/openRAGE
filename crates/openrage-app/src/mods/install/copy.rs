@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use rage_rpf::vfs;
 
-use super::{ensure_in_mods, mods_dir_or_create};
+use super::{ensure_in_mods, mods_dir_or_create, refuse_rpf9};
 use crate::journal::{Journal, refuse_bookkeeping};
 
 /// Which folder a loose copy goes into.
@@ -102,6 +102,7 @@ pub fn duplicate_to_overlay(game_dir: &Path, rel: &str) -> Result<(PathBuf, bool
         bail!("{rel} is already in the {folder} folder");
     }
     vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid path"))?;
+    refuse_rpf9(game_dir, rel)?;
     let mods = mods_dir_or_create(game_dir)?;
     let (path, _, created) = ensure_in_mods(game_dir, &mods, rel, &Journal::new(&mods))?;
     Ok((path, created))
