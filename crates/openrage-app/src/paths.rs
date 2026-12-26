@@ -10,6 +10,18 @@ pub fn config_dir() -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("openrage"))
 }
 
+/// On Windows, `canonicalize` gives `\\?\C:\…`; the plain `C:\…` is what people
+/// know and what other paths of the game look like, so prefixes compare.
+pub(crate) fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(plain) = path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
+        && plain.as_bytes().get(1) == Some(&b':')
+    {
+        return PathBuf::from(plain);
+    }
+    path
+}
+
 /// `<cache dir>/openrage`: indexes that can be rebuilt from the game.
 pub fn cache_dir() -> Option<PathBuf> {
     Some(dirs::cache_dir()?.join("openrage"))

@@ -50,12 +50,23 @@ fn is_rpf(name: &str) -> bool {
 /// Resolves `vpath` relative to `root` (or as an absolute path).
 pub fn resolve(root: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<Node, RpfError> {
     let normalized = vpath.replace('\\', "/");
-    let full = if Path::new(&normalized).is_absolute() { PathBuf::from(&normalized) } else { root.join(&normalized) };
+    let relative = !Path::new(&normalized).is_absolute();
+    // The root folder is taken as it is given. Looking for it part by part fails
+    // for a Windows path such as `\\?\C:\Games`: `\\?\C:` alone is no folder.
+    let (mut phys, below) = if relative && root.is_dir() {
+        (root.to_path_buf(), PathBuf::from(&normalized))
+    } else if relative {
+        (PathBuf::new(), root.join(&normalized))
+    } else {
+        (PathBuf::new(), PathBuf::from(&normalized))
+    };
+    // An error for the root itself names the folder: an empty path says nothing.
+    let shown = if vpath.is_empty() { root.to_string_lossy() } else { vpath.into() };
+    let vpath = shown.as_ref();
 
     // Walk components on disk, matching case-insensitively (game files on
     // Linux keep their Windows casing), until we hit a file or run out.
-    let mut components = full.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
-    let mut phys = PathBuf::new();
+    let mut components = below.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
     let mut archive: Option<Arc<Rpf7>> = None;
     while let Some(comp) = components.next() {
         match disk_step(&phys, &comp, &mut components, (vpath, &keys))? {
