@@ -4,9 +4,6 @@
 //! A bound starts with no vtable (the game's files have zeroes there). The values in the fourth word of the
 //! vectors and the other constants are those of the game's files.
 
-// Its caller is the drawable XML writer, which lands after this.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use rage_resource::ResourceError;
 use roxmltree::Node;
 

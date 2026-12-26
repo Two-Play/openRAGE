@@ -36,6 +36,10 @@ pub fn parse_yft_xml(xml: &str) -> Result<Drawable, String> {
     if !drawable.embedded.is_empty() {
         drawable.ignored.push("ShaderGroup/TextureDictionary".into());
     }
+    // So does its collision.
+    if drawable.collision.take().is_some() {
+        drawable.ignored.push("Bounds".into());
+    }
     Ok(drawable)
 }
 
@@ -93,7 +97,7 @@ fn embedded_dictionary(template: &Resource, at: u64) -> Result<Dictionary, Resou
 /// children with meshes) and skinned models.
 pub fn replace_yft_rdr2(template: &Resource, drawable: &Drawable) -> Result<Resource, ResourceError> {
     let (at, bones) = check_template(template, drawable)?;
-    let drawable = Drawable { skeleton: None, ..drawable.clone() };
+    let drawable = Drawable { skeleton: None, collision: None, ..drawable.clone() };
     let mut out = Out::after(template.system.clone());
     let textures = embedded_dictionary(template, at)?;
     let new = write_drawable_for(&mut out, &drawable, bones, Some(&textures))?;

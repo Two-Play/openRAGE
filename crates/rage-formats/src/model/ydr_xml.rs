@@ -153,7 +153,9 @@ pub struct Drawable {
     pub embedded: Vec<String>,
     /// The textures to embed: the XML has only their names, so the caller loads them.
     pub textures: Vec<Texture>,
-    /// Elements of the XML the writer has no use for yet, e.g. `Bounds`.
+    /// The `<Bounds>` element of the embedded collision, as XML text.
+    pub collision: Option<String>,
+    /// Elements of the XML the writer has no use for yet.
     pub ignored: Vec<String>,
 }
 

@@ -203,9 +203,9 @@ fn packs_constants_past_the_first_256_bytes() {
 
 #[test]
 fn says_what_the_xml_has_that_is_not_written() {
-    let xml = one_level().replace("</RDR2Drawable>", "<Lights /><Bounds type=\"Box\" /></RDR2Drawable>");
+    let xml = one_level().replace("</RDR2Drawable>", "<Lights /><Joints /></RDR2Drawable>");
     let d = parse_ydr_xml(&xml).unwrap();
-    assert_eq!(d.ignored, ["Lights", "Bounds"]);
+    assert_eq!(d.ignored, ["Lights", "Joints"]);
     assert!(parse_ydr_xml(&one_level()).unwrap().ignored.is_empty());
 }
 
@@ -428,6 +428,18 @@ fn puts_the_drawable_of_a_fragment_xml_into_a_template() {
     let single = document(&level("LodHigh", &geometry(0, 5.0))).replace("test_prop", "other");
     let d = parse_yft_xml(&fragment_xml(&single)).unwrap();
     assert!(d.ignored.iter().any(|n| n == "PhysicsLODGroup"), "{:?}", d.ignored);
+    // What the template keeps is reported when the XML lists it.
+    let own = single.replace("</RDR2Drawable>", "<Bounds type=\"Composite\" /></RDR2Drawable>");
+    let own = own.replace("<ShaderGroup>", "<ShaderGroup><TextureDictionary />");
+    let listed = own.replace(
+        "<TextureDictionary />",
+        "<TextureDictionary><Textures><Item><Name>a</Name></Item></Textures></TextureDictionary>",
+    );
+    let own = parse_yft_xml(&fragment_xml(&listed)).unwrap();
+    assert!(own.collision.is_none());
+    for name in ["Bounds", "ShaderGroup/TextureDictionary"] {
+        assert!(own.ignored.iter().any(|n| n == name), "{name}: {:?}", own.ignored);
+    }
 
     let res = replace_yft_rdr2(&template, &d).unwrap();
     assert_eq!(res.version, 186);
@@ -568,4 +580,24 @@ fn a_dictionary_embeds_each_drawables_textures() {
     assert_eq!(r.bytes(pages + 8, 2).unwrap(), [1, 1]);
     let read = crate::drawable::parse_ydd_rdr2(&r).unwrap();
     assert_eq!(read[0].1.textures.as_ref().unwrap().textures, [texture("MY_tex_ab")]);
+}
+
+#[test]
+fn embeds_the_collision_of_the_bounds_element() {
+    let bounds = r#"<Bounds type="Composite"><Bounds><Item type="Box">
+<BoxMin x="-1" y="-1" z="0" /><BoxMax x="1" y="1" z="2" /><Margin value="0.02" />
+<TypeFlags>CF_MAP_TYPE_MOVER</TypeFlags></Item></Bounds></Bounds>"#;
+    let xml = one_level().replace("</RDR2Drawable>", &format!("{bounds}</RDR2Drawable>"));
+    let d = parse_ydr_xml(&xml).unwrap();
+    assert!(d.ignored.is_empty(), "{:?}", d.ignored);
+    let res = build_ydr_rdr2(&d).unwrap();
+    let composite = res.u64(Resource::ROOT + 0xB8).unwrap();
+    assert_eq!(res.u8(composite + 0x10).unwrap(), 6);
+    assert_eq!(res.u16(composite + 0x9A).unwrap(), 1);
+    let child = res.u64(res.u64(composite + 0x70).unwrap()).unwrap();
+    assert_eq!(res.u8(child + 0x10).unwrap(), 3);
+    let without = build_ydr_rdr2(&parse_ydr_xml(&one_level()).unwrap()).unwrap();
+    assert_eq!(without.u64(Resource::ROOT + 0xB8).unwrap(), 0);
+    let bad = xml.replace("type=\"Box\"", "type=\"Disc\"");
+    assert!(build_ydr_rdr2(&parse_ydr_xml(&bad).unwrap()).err().unwrap().to_string().contains("Disc"));
 }

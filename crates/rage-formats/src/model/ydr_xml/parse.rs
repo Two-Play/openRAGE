@@ -176,6 +176,7 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     drawable.shaders =
         shaders.map(|s| children(s, "Item").map(parse_shader).collect()).transpose()?.unwrap_or_default();
     drawable.embedded = embedded_names(root)?;
+    drawable.collision = child(root, "Bounds").map(|b| b.document().input_text()[b.range()].to_string());
     drawable.ignored = ignored_elements(root);
     drawable.skeleton = child(root, "Skeleton").map(parse_skeleton).transpose()?.flatten();
     for (k, (lod, distance, flags)) in LEVELS.into_iter().enumerate() {
@@ -205,7 +206,7 @@ fn embedded_names(root: Node) -> Result<Vec<String>> {
     children(textures, "Item").map(name).collect()
 }
 
-const KNOWN: [&str; 21] = [
+const KNOWN: [&str; 22] = [
     "Name",
     "Hash",
     "BoundingSphereCenter",
@@ -222,6 +223,7 @@ const KNOWN: [&str; 21] = [
     "FlagsVlow",
     "ShaderGroup",
     "Skeleton",
+    "Bounds",
     "LodHigh",
     "LodMed",
     "LodLow",
@@ -229,7 +231,7 @@ const KNOWN: [&str; 21] = [
     "LodVeryLow",
 ];
 
-/// The elements the writer has no use for yet (`Bounds` …), by their path.
+/// The elements the writer has no use for yet by their path.
 fn ignored_elements(root: Node) -> Vec<String> {
     let mut ignored = Vec::new();
     for e in root.children().filter(Node::is_element) {

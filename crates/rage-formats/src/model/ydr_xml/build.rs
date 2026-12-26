@@ -26,6 +26,8 @@
 //!   `3 | buffer << 2 | offset << 8 | length × 16 << 16`;
 //! * the drawable's name is a string at `0xA8` of the root.
 
+use crate::collision::ybn_write::{Appender, append_bounds_xml_rdr2};
+use roxmltree::Document;
 use std::collections::{HashMap, HashSet};
 
 use rage_core::hash::joaat;
@@ -141,6 +143,15 @@ impl Out {
         self.strings.insert(s.to_string(), at);
         at
     }
+}
+
+/// Appends the embedded collision, from its `<Bounds>` element.
+fn write_collision(out: &mut Out, xml: &str) -> Result<u64, ResourceError> {
+    let document = Document::parse(xml).map_err(|e| bad(format!("Bounds: {e}")))?;
+    let mut appender = Appender { system: std::mem::take(&mut out.system) };
+    let at = append_bounds_xml_rdr2(document.root_element(), &mut appender);
+    out.system = appender.system;
+    at
 }
 
 /// The hash of a parameter's name: names the game's tools have no word for are
@@ -682,6 +693,7 @@ pub(super) fn write_drawable_for(
     for (k, models) in drawable.lods.iter().enumerate().filter(|(_, m)| !m.is_empty()) {
         lists[k] = Some(write_level(out, models, drawable.shaders.len())?);
     }
+    let collision = drawable.collision.as_deref().map(|xml| write_collision(out, xml)).transpose()?;
     let mut pages = vec![0u8; 0x30];
     pages[8] = 1;
     pages[9] = out.graphics_pages();
@@ -690,6 +702,7 @@ pub(super) fn write_drawable_for(
     let name = out.string(&drawable.name);
     write_root(&mut root, drawable, &lists, (group, pages, name));
     put_u64(&mut root, 0x18, skeleton.unwrap_or(0));
+    put_u64(&mut root, 0xB8, collision.unwrap_or(0));
     out.patch(at, &root);
     Ok(at)
 }
