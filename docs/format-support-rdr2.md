@@ -167,6 +167,13 @@ of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
 - The old meshes stay in the file, unused. `--mods` always starts from the original in the
   game's archive, so running it again does not add to an earlier result.
 
+An XML model with a filled `<Lights>` block is refused. A prop's lights are not in the
+model: they are a `CExtensionDefLightEffect` extension of its archetype in a `.ytyp`. Put
+them there (`openrage xml` shows the game's own) and write it with `openrage xml-write`,
+with a `.ytyp` of the game that has a light as a template.
+A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
+`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair.
+
 ## Collisions
 
 `openrage replace-model <path>.ybn model.obj --out new.ybn` replaces the whole collision
