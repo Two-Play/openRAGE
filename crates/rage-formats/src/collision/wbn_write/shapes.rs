@@ -247,6 +247,38 @@ pub fn fragment_parts(res: &Resource) -> Result<Vec<FragmentPart>, ResourceError
     fragment(res)?.parts.into_iter().map(part).collect()
 }
 
+/// The shape of part `i` as triangles in the model's space, as [`replace_fragment_parts`] takes it.
+pub fn read_fragment_part(res: &Resource, i: usize) -> Result<crate::drawable::Drawable, ResourceError> {
+    let f = fragment(res)?;
+    let Some((c, _)) = f.parts.get(i).filter(|(c, _)| c.bound != 0) else {
+        return Err(bad(format!("the fragment has no part {i}")));
+    };
+    read_child(res, *c)
+}
+
+/// A shape as triangles in the space of what holds it.
+fn read_child(res: &Resource, c: Child) -> Result<crate::drawable::Drawable, ResourceError> {
+    let mut shape = crate::wbn::parse_bound(res, c.bound)?.0;
+    for p in shape.meshes.iter_mut().flat_map(|m| &mut m.positions) {
+        *p = c.out(res, *p)?;
+    }
+    Ok(shape)
+}
+
+/// The shapes of every bound of a `.wbd`, in the order of [`crate::wbn::parse_wbd`], as [`replace_shapes`] takes
+/// them: empty for one that is a whole of its own.
+pub fn read_dictionary_shapes(res: &Resource) -> Result<Vec<Vec<crate::drawable::Drawable>>, ResourceError> {
+    let mut out = Vec::new();
+    for i in 0..super::entry_hashes(res)?.len() {
+        if bound_at(res, Which::Entry(i)).is_err() {
+            continue;
+        }
+        let shapes = entry_shapes(res, i).ok().and_then(|(_, c)| c).filter(|c| c.len() > 1).unwrap_or_default();
+        out.push(shapes.into_iter().map(|c| read_child(res, c)).collect::<Result<_, _>>()?);
+    }
+    Ok(out)
+}
+
 /// A fragment with the shapes of some of its parts replaced (in the model's
 /// space, like its meshes). The other parts, and how heavy each one is and
 /// where its centre of gravity lies, stay.

@@ -63,7 +63,7 @@ fn textures_are_embedded_as_png_and_tints_become_base_colour_factors() {
     let json = json_of(&to_glb(&model, "x", &look).unwrap());
     assert_eq!(json["images"][0]["mimeType"], "image/png");
     let materials = json["materials"].as_array().unwrap();
-    assert_eq!(materials[0]["name"], "lens");
+    assert_eq!(materials[0]["name"], "lens#0");
     assert_eq!(materials[0]["pbrMetallicRoughness"]["baseColorTexture"]["index"], 0);
     assert!(materials[0]["pbrMetallicRoughness"].get("baseColorFactor").is_none());
     let factor: Vec<f64> = materials[1]["pbrMetallicRoughness"]["baseColorFactor"]

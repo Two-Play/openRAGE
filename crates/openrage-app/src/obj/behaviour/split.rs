@@ -80,6 +80,7 @@ fn dropping_a_part_keeps_the_other_triangles_renumbered() {
         indices: vec![0, 1, 2, 3, 4, 5],
         part_names: vec!["a".into(), "b".into()],
         parts: vec![0, 0, 0, 1, 1, 1],
+        ..Default::default()
     };
     let kept = without_triangles(m.clone(), |part| part == 0);
     assert_eq!(kept.indices, [0, 1, 2]);

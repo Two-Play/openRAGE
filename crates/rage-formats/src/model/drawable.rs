@@ -277,6 +277,8 @@ pub struct Shader {
     /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
     /// drawn with it, and that colour as it is now.
     pub tint: Option<Tint>,
+    /// For viewers that change a model's shaders: which one of the file it is.
+    pub origin: Option<Origin>,
 }
 
 /// A slot of a palette and its colour.
@@ -314,6 +316,15 @@ impl TintPalette {
         let colour = self.colours.get(row * self.slots + slot).filter(|_| slot < self.slots)?;
         (*colour != Self::NONE).then_some(*colour)
     }
+}
+
+/// The shader of a file that one a viewer made stands for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// Its number in the file.
+    pub number: u16,
+    /// The palette rows (RDR2, the blue of the vertex colours) whose colours are in the picture.
+    pub slots: Vec<u8>,
 }
 
 impl Shader {
@@ -361,6 +372,22 @@ impl Shader {
             let name = name.to_owned();
             self.samplers.push((param::DISPLACEMENT, name));
         }
+    }
+
+    /// What an exported file calls the material of shader `index`: `<texture>#<index>` (`<shader>#<index>`
+    /// without a texture), so that an import finds the same shader again, also where two share a picture.
+    /// A collision's material is `<material>#<type>`; a shader made for a viewer has the number of its [`Origin`].
+    pub fn material_name(&self, index: usize) -> String {
+        let types = [crate::ybn::MATERIAL_BASE, crate::wbn::MATERIAL_BASE];
+        let collision = types.iter().find_map(|base| self.name_hash.checked_sub(*base).filter(|n| *n <= 0xFFFF));
+        let label = match collision {
+            Some(_) => crate::shaders::label(self.name_hash),
+            None => self.base_texture().map_or_else(|| crate::shaders::label(self.name_hash), str::to_owned),
+        };
+        let safe: String =
+            label.chars().map(|c| if c.is_alphanumeric() || "_-+.()".contains(c) { c } else { '_' }).collect();
+        let index = self.origin.as_ref().map_or(index, |o| usize::from(o.number));
+        format!("{safe}#{}", collision.map_or(index, |n| n as usize))
     }
 
     /// Whether what it binds as its colour only shifts the view through it

@@ -51,17 +51,28 @@
 //! Blend weights (slots 16 and 17, four unsigned bytes each) and indices (slots
 //! 20 and 21, four bytes each: indices into the geometry's bone table) of a
 //! skinned template come from the vertex nearest to each new vertex, among
-//! those of the first geometry with the mesh's shader. A mesh with its own
+//! those of the geometries with the mesh's shader and the same bones. A mesh with its own
 //! [`NewMesh::blend`] for every vertex has it written as it is to slots 16 and
 //! 20, and zeros to the second set. Other slots a mesh has no data for (the
-//! second colour, a third set of texture coordinates) repeat the template's
-//! first vertex.
+//! second colour, a third set of texture coordinates) are the template's where
+//! it has the same vertex, else they repeat its first one.
+//!
+//! A fixed model (`0x30`: no skin flag) stands on the bone in the top byte of
+//! its binding, in that bone's space. A mesh says with [`NewMesh::model`] which
+//! one it is on; without, it goes to the model of the geometry it is made from.
 
 use rage_resource::{Resource, ResourceError};
 
 use crate::drawable::{fragment_drawable_rdr2, is_cloth_drawable_rdr2};
 
 use super::{NewMesh, Place, bad, bounds, dot, put_f32, put_u16, put_u32, smooth_normals, sub, tangents};
+
+mod bones;
+mod same;
+
+use bones::{Binding, binding_of};
+pub use bones::{BoneSlots, bone_slots_rdr2_at, fixed_bones_rdr2_at};
+use same::SameVertices;
 
 const SYS: u64 = Resource::ROOT;
 const GEOMETRY_SIZE: usize = 0x40;
@@ -363,6 +374,8 @@ struct Sources<'a> {
     /// Per vertex the template vertex nearest to it, when the template is
     /// skinned and the mesh has no blends of its own.
     nearest: Vec<usize>,
+    /// Per vertex the template vertex that is the same one, if there is one.
+    same: Vec<Option<usize>>,
 }
 
 /// The template's vertex positions, if its vertices are skinned.
@@ -378,11 +391,24 @@ impl<'a> Sources<'a> {
         let normals =
             if mesh.normals.len() == mesh.positions.len() { mesh.normals.clone() } else { smooth_normals(mesh) };
         let tangents = tangents(mesh, &normals);
+        let known = SameVertices::new(slots);
+        let same: Vec<Option<usize>> = (0..mesh.positions.len()).map(|i| known.of(mesh, i)).collect();
         let nearest = match skinned_positions(slots) {
-            Some(template) if mesh.blend.len() != mesh.positions.len() => nearest_points(&template, &mesh.positions),
+            Some(template) if mesh.blend.len() != mesh.positions.len() => {
+                let nearest = nearest_points(&template, &mesh.positions);
+                nearest.into_iter().zip(&same).map(|(n, same)| same.unwrap_or(n)).collect()
+            }
             _ => Vec::new(),
         };
-        Self { mesh, normals, tangents, nearest }
+        Self { mesh, normals, tangents, nearest, same }
+    }
+
+    /// The bytes of vertex `i` in stream `slot` of the template's same vertex, for what a mesh does not say:
+    /// all but its position, normal, first texture coordinates and blends. Colours it has are its own.
+    fn kept<'s>(&self, slot: &'s Slot, i: usize) -> Option<&'s [u8]> {
+        let own = matches!(slot.slot, 0 | 4 | 16..=23 | 28) || (slot.slot == 24 && !self.mesh.colors.is_empty());
+        let at = self.same[i].filter(|_| !own)? * slot.size;
+        slot.stream.get(at..at + slot.size)
     }
 
     /// The bytes of vertex `i` in stream `slot`, if the mesh has them.
@@ -515,6 +541,10 @@ fn vertex_streams(mesh: &NewMesh, slots: &[Slot]) -> (Vec<u8>, [u32; SLOTS]) {
     for slot in slots {
         offsets[slot.slot] = data.len() as u32;
         for i in 0..n {
+            if let Some(kept) = sources.kept(slot, i) {
+                data.extend_from_slice(kept);
+                continue;
+            }
             match sources.value(slot, i) {
                 Some(v) if v.len() == slot.size => data.extend(v),
                 _ => data.extend_from_slice(&slot.first),
@@ -522,6 +552,25 @@ fn vertex_streams(mesh: &NewMesh, slots: &[Slot]) -> (Vec<u8>, [u32; SLOTS]) {
         }
     }
     (data, offsets)
+}
+
+/// The streams of the source geometry, with the vertices of the template's other geometries of the same
+/// shader, layout and bones behind its own: new vertices look for theirs among all of them.
+fn slots_of_shader(
+    template: &Resource,
+    geometries: &[TemplateGeometry],
+    source: &TemplateGeometry,
+) -> Result<Vec<Slot>, ResourceError> {
+    let mut slots = read_slots(template, template.u64(source.geometry + 0x08)?)?;
+    let binding = binding_of(template, source)?;
+    let layout = |s: &[Slot]| s.iter().map(|s| (s.slot, s.size, s.format)).collect::<Vec<_>>();
+    for g in geometries.iter().filter(|g| g.shader == source.shader && g.geometry != source.geometry) {
+        let more = read_slots(template, template.u64(g.geometry + 0x08)?)?;
+        if layout(&more) == layout(&slots) && binding_of(template, g)? == binding {
+            slots.iter_mut().zip(more).for_each(|(s, m)| s.stream.extend(m.stream));
+        }
+    }
+    Ok(slots)
 }
 
 fn copy(template: &Resource, at: u64, len: usize) -> Result<Vec<u8>, ResourceError> {
@@ -596,12 +645,13 @@ fn write_index_buffer(
 fn write_geometry(
     out: &mut Appender,
     template: &Resource,
-    source: &TemplateGeometry,
+    geometries: &[TemplateGeometry],
     mesh: &NewMesh,
 ) -> Result<Written, ResourceError> {
+    let source = source_for(template, geometries, mesh)?;
     let vb = template.u64(source.geometry + 0x08)?;
     let ib = template.u64(source.geometry + 0x10)?;
-    let slots = read_slots(template, vb)?;
+    let slots = slots_of_shader(template, geometries, source)?;
     let stride = vertex_stride(template, vb, &slots)?;
     let (data, offsets) = vertex_streams(mesh, &slots);
     let n = mesh.positions.len();
@@ -627,13 +677,12 @@ fn put_box(d: &mut [u8], at: usize, (min, max): ([f32; 3], [f32; 3])) {
     put_f32(d, at + 28, max[0]);
 }
 
-/// The model holding `written`, from a copy of the template's `source`; gives
-/// the address of the model list that holds it.
+/// The model holding `written`, from a copy of the template's `source`; gives its address.
 fn write_model(
     out: &mut Appender,
     template: &Resource,
     source: u64,
-    meshes: &[NewMesh],
+    meshes: &[&NewMesh],
     written: &[Written],
 ) -> Result<u64, ResourceError> {
     let n = meshes.len();
@@ -661,12 +710,35 @@ fn write_model(
     put_u16(&mut model, 0x36, n as u16);
     put_u64(&mut model, 0x18, out.add(&boxes));
     put_u64(&mut model, 0x20, out.add(&shaders));
-    let mut models = vec![0u8; 16];
-    put_u64(&mut models, 0, out.add(&model));
+    Ok(out.add(&model))
+}
+
+/// One detail level: its meshes in one model for each way the template binds them to bones (all skinned
+/// alike: one). Gives the address of the model list.
+fn write_level(
+    out: &mut Appender,
+    template: &Resource,
+    geometries: &[TemplateGeometry],
+    meshes: &[NewMesh],
+) -> Result<u64, ResourceError> {
+    let mut groups: Vec<(Binding, u64, Vec<&NewMesh>)> = Vec::new();
+    for mesh in meshes {
+        let (binding, model) = bones::model_for(template, geometries, source_for(template, geometries, mesh)?, mesh)?;
+        match groups.iter_mut().find(|(b, _, _)| *b == binding) {
+            Some((_, _, group)) => group.push(mesh),
+            None => groups.push((binding, model, vec![mesh])),
+        }
+    }
+    let mut models = vec![0u8; (8 * groups.len()).next_multiple_of(16)];
+    for (i, (_, source, group)) in groups.iter().enumerate() {
+        let written =
+            group.iter().map(|m| write_geometry(out, template, geometries, m)).collect::<Result<Vec<_>, _>>()?;
+        put_u64(&mut models, i * 8, write_model(out, template, *source, group, &written)?);
+    }
     let mut list = vec![0u8; 16];
     put_u64(&mut list, 0, out.add(&models));
-    put_u16(&mut list, 8, 1);
-    put_u16(&mut list, 10, 1);
+    put_u16(&mut list, 8, groups.len() as u16);
+    put_u16(&mut list, 10, groups.len() as u16);
     Ok(out.add(&list))
 }
 
@@ -724,14 +796,10 @@ impl Levels {
 
 /// Points the drawable at the new model lists (one per detail level) and sets
 /// its bounds from the most detailed level.
-fn set_root(drawable: &mut [u8], lists: &[u64], meshes: &[NewMesh], levels: &Levels) {
-    let all = bounds(meshes.iter().flat_map(|m| &m.positions));
+fn set_root(drawable: &mut [u8], lists: &[u64], points: &[[f32; 3]], levels: &Levels) {
+    let all = bounds(points.iter());
     let centre = [(all.0[0] + all.1[0]) / 2.0, (all.0[1] + all.1[1]) / 2.0, (all.0[2] + all.1[2]) / 2.0];
-    let radius = meshes
-        .iter()
-        .flat_map(|m| &m.positions)
-        .map(|p| dot(sub(*p, centre), sub(*p, centre)).sqrt())
-        .fold(0.0f32, f32::max);
+    let radius = points.iter().map(|p| dot(sub(*p, centre), sub(*p, centre)).sqrt()).fold(0.0f32, f32::max);
     for (k, c) in centre.iter().enumerate() {
         put_f32(drawable, 0x20 + k * 4, *c);
         put_f32(drawable, 0x30 + k * 4, all.0[k]);
@@ -750,23 +818,17 @@ fn set_root(drawable: &mut [u8], lists: &[u64], meshes: &[NewMesh], levels: &Lev
     }
 }
 
-/// The template geometry that uses `shader`.
-fn source_for(geometries: &[TemplateGeometry], shader: u16) -> Result<&TemplateGeometry, ResourceError> {
-    geometries.iter().find(|g| g.shader == shader).ok_or_else(|| bad("shader not in the template"))
-}
-
-/// One geometry per mesh, each from a template geometry with the same shader.
-fn write_geometries(
-    out: &mut Appender,
+/// The template geometry `mesh` is made from: one with its shader, on its bone if there is one.
+fn source_for<'a>(
     template: &Resource,
-    geometries: &[TemplateGeometry],
-    meshes: &[NewMesh],
-) -> Result<Vec<Written>, ResourceError> {
-    let mut written = Vec::new();
-    for mesh in meshes {
-        written.push(write_geometry(out, template, source_for(geometries, mesh.shader)?, mesh)?);
-    }
-    Ok(written)
+    geometries: &'a [TemplateGeometry],
+    mesh: &NewMesh,
+) -> Result<&'a TemplateGeometry, ResourceError> {
+    let mut with_shader = geometries.iter().filter(|g| g.shader == mesh.shader);
+    let first = with_shader.clone().next().ok_or_else(|| bad("shader not in the template"))?;
+    let Some(wanted) = mesh.model.filter(|m| !m.skinned) else { return Ok(first) };
+    let on_bone = |g: &&TemplateGeometry| matches!(binding_of(template, g), Ok(Binding::Fixed(bone)) if bone == u16::from(wanted.bone));
+    Ok(with_shader.find(on_bone).unwrap_or(first))
 }
 
 /// The size to fill a system segment of `len` bytes up to, so that it is one page.
@@ -813,14 +875,11 @@ pub fn replace_lods_rdr2_at(template: &Resource, place: Place, lods: &[&[NewMesh
     let mut out = Appender { system: template.system.clone() };
     let lists = lods
         .iter()
-        .map(|meshes| {
-            let written = write_geometries(&mut out, template, &geometries, meshes)?;
-            let first = source_for(&geometries, meshes[0].shader)?;
-            write_model(&mut out, template, first.model, meshes, &written)
-        })
+        .map(|meshes| write_level(&mut out, template, &geometries, meshes))
         .collect::<Result<Vec<_>, ResourceError>>()?;
+    let points = bones::points_in_model_space(template, drawable, &geometries, lods[0])?;
     let root = drawable_bytes(&mut out.system, drawable)?;
-    set_root(root, &lists, lods[0], &levels);
+    set_root(root, &lists, &points, &levels);
     let mut system = out.system;
     system.resize(one_page(system.len()), 0);
     set_page_count(&mut system);

@@ -133,6 +133,7 @@ pub fn tint_props(model: &mut LoadedModel) {
         }
         let drawable = &mut model.drawables[k].1;
         if !drawable.palettes.is_empty() {
+            crate::palette::keep_numbers(drawable);
             changed |= !tints::colour(drawable, &prop_palette_of, &colour_slots).is_empty();
         }
     }

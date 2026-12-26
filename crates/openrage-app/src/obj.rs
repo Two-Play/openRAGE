@@ -4,7 +4,7 @@
 //! OBJ is usually Y-up with texture coordinates growing upwards; the game is
 //! Z-up with DirectX coordinates, so `(x, y, z) → (x, −z, y)` and `v → 1 − v`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,8 +15,18 @@ use rage_formats::ydr_write::{Blend, MAX_VERTICES, NewMaterial, NewMesh, Place, 
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
+pub mod export;
+pub mod files;
+pub mod gltf;
 pub mod gta4;
+mod near;
+mod palette;
 mod place;
+pub mod rdr2;
+pub mod replace;
+mod skin;
+
+pub use skin::Skin;
 
 /// Triangles of one material.
 #[derive(Debug, Clone, Default)]
@@ -25,7 +35,11 @@ pub struct ObjMesh {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+    /// RGBA 0–1 per vertex, or empty.
+    pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
+    /// The bones the vertices are bound to, if the file has any (glTF).
+    pub skin: Skin,
     /// The objects or groups (`o`, `g`) the triangles came from, and per
     /// vertex the index of its one in this list.
     pub part_names: Vec<String>,
@@ -35,6 +49,8 @@ pub struct ObjMesh {
 /// Reads an OBJ file: `v`, `vt`, `vn`, `f` (polygons fanned into triangles,
 /// negative indices from the end), `usemtl`, and `o`/`g` (the part each
 /// vertex belongs to). One mesh per material, in the order they first appear.
+/// Colours behind a position (`v x y z r g b`, and `a` as OpenRAGE writes it)
+/// are the vertex's.
 pub fn read(text: &str) -> Result<Vec<ObjMesh>> {
     let mut reader = ObjReader::new();
     for (n, raw) in text.lines().enumerate() {
@@ -50,6 +66,8 @@ type VertexKey = (usize, usize, usize, usize);
 /// What `read` has gathered so far.
 struct ObjReader {
     v: Vec<[f32; 3]>,
+    /// The colour behind each position.
+    colours: Vec<Option<[f32; 4]>>,
     vt: Vec<[f32; 2]>,
     vn: Vec<[f32; 3]>,
     meshes: Vec<ObjMesh>,
@@ -99,6 +117,12 @@ fn vec3(it: &mut std::str::SplitWhitespace, line: usize) -> Result<[f32; 3]> {
     Ok([x, -z, y])
 }
 
+/// The colour behind a position: three numbers, or four with the opacity. A single one is a weight.
+fn colour(it: std::str::SplitWhitespace) -> Option<[f32; 4]> {
+    let c: Vec<f32> = it.map_while(|s| s.parse().ok()).filter(|v: &f32| v.is_finite()).collect();
+    (c.len() >= 3).then(|| [c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.0)])
+}
+
 /// A texture coordinate, `v` flipped.
 fn uv(it: &mut std::str::SplitWhitespace, line: usize) -> Result<[f32; 2]> {
     let u = num(it.next(), line)?;
@@ -120,6 +144,7 @@ impl ObjReader {
     fn new() -> Self {
         ObjReader {
             v: Vec::new(),
+            colours: Vec::new(),
             vt: Vec::new(),
             vn: Vec::new(),
             meshes: Vec::new(),
@@ -145,7 +170,10 @@ impl ObjReader {
 
     fn declaration(&mut self, kind: &str, mut it: std::str::SplitWhitespace, line: usize) -> Result<()> {
         match kind {
-            "v" => self.v.push(vec3(&mut it, line)?),
+            "v" => {
+                self.v.push(vec3(&mut it, line)?);
+                self.colours.push(colour(it));
+            }
             "vt" => self.vt.push(uv(&mut it, line)?),
             "vn" => self.vn.push(vec3(&mut it, line)?),
             "o" | "g" => self.set_part(it.collect::<Vec<_>>().join(" ")),
@@ -211,6 +239,7 @@ impl ObjReader {
         let k = part_index(mesh, &self.names[self.part]);
         mesh.parts.push(k as u16);
         mesh.positions.push(self.v[p]);
+        mesh.colors.push(self.colours[p].unwrap_or([1.0; 4]));
         mesh.uvs.push(if t > 0 { self.vt[t - 1] } else { [0.0, 0.0] });
         mesh.normals.push(if nn > 0 { self.vn[nn - 1] } else { [0.0, 0.0, 0.0] });
         self.seen[self.current].insert(key, i);
@@ -222,7 +251,11 @@ impl ObjReader {
         if self.meshes.is_empty() {
             bail!("the OBJ file has no faces");
         }
+        let has_colours = self.colours.iter().any(Option::is_some);
         for m in &mut self.meshes {
+            if !has_colours {
+                m.colors.clear();
+            }
             if !self.has_uv {
                 m.uvs.clear();
             }
@@ -308,7 +341,22 @@ pub fn decode_png(data: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     Ok((info.width, info.height, rgba))
 }
 
-/// The template shader a material is named after: OpenRAGE's OBJ export
+/// A material's name without the number tools add to tell two of a name apart (`wood.001`).
+fn without_copy_number(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((base, n)) if n.len() == 3 && n.bytes().all(|c| c.is_ascii_digit()) => base,
+        _ => name,
+    }
+}
+
+/// The number behind the last `#` of a material's name, and what stands before it:
+/// [`rage_formats::drawable::Shader::material_name`]'s shader, or a collision's material type.
+fn numbered_material(name: &str) -> Option<(&str, u16)> {
+    let (base, n) = without_copy_number(name.trim()).rsplit_once('#')?;
+    Some((base, n.parse().ok()?))
+}
+
+/// The template shader a material is named after: the OBJ export plugin
 /// names materials `<shader kind>_<texture>` and their images after the
 /// texture, so exported models go back on the shaders they came from.
 pub fn shader_named(infos: &[ShaderInfo], material: &str, texture: Option<&str>) -> Option<u16> {
@@ -349,8 +397,13 @@ fn name_candidates(part: &str) -> (String, Option<String>) {
 }
 
 /// The index of the name in `names` a part is named after (names that keep
-/// their number, such as `extra_1`, first).
+/// their number, such as `Branch_1.1` or `extra_1`, first).
 fn find_name<S: AsRef<str>>(names: &[S], part: &str) -> Option<usize> {
+    let whole = part.trim();
+    let exact = |n: &str| names.iter().position(|b| b.as_ref().eq_ignore_ascii_case(n));
+    if let Some(i) = exact(whole).or_else(|| exact(without_copy_number(whole))) {
+        return Some(i);
+    }
     let (base, numbered) = name_candidates(part);
     // OBJ export writes names with `_` for other characters (`ped#1a2b` → `ped_1a2b`).
     let safe = |n: &str| -> String {
@@ -383,6 +436,20 @@ impl Bones {
         let find = |n: &str| names.iter().position(|b| b.eq_ignore_ascii_case(n));
         let body = find("bodyshell").or_else(|| find("chassis")).unwrap_or(0) as u16;
         Self { names, body, own_models: Vec::new(), matched: Vec::new(), unmatched: Vec::new(), left_out: Vec::new() }
+    }
+
+    /// The bones of a model's rigid pieces: parts go to the one they are named
+    /// after, the others to the first.
+    fn of_pieces(pieces: &[(u16, String)]) -> Self {
+        // Bones without a piece get a name no part has.
+        let last = pieces.iter().map(|(b, _)| usize::from(*b)).max().unwrap_or(0);
+        let mut names = vec!["\0".to_owned(); last + 1];
+        for (bone, name) in pieces {
+            names[usize::from(*bone)].clone_from(name);
+        }
+        let mut bones = Self::new(names);
+        bones.body = pieces.first().map_or(0, |(b, _)| *b);
+        bones
     }
 
     /// Whether the skeleton is a vehicle's (it has `chassis` or `bodyshell`):
@@ -445,96 +512,29 @@ impl Bones {
 /// file has no place for weights, so a new mesh moves as the original did
 /// where it lies.
 #[derive(Debug, Clone)]
-pub struct Weights {
-    points: Vec<[f32; 3]>,
-    blends: Vec<Blend>,
-    min: [f32; 3],
-    cell: f32,
-    cells: HashMap<[i32; 3], Vec<u32>>,
-}
+pub struct Weights(near::Near<Blend>);
 
 impl Weights {
     /// From the original meshes' vertices that carry bones; `None` if none do.
     pub fn from_meshes(meshes: &[rage_formats::drawable::Mesh]) -> Option<Self> {
-        let mut points = Vec::new();
-        let mut blends = Vec::new();
-        for m in meshes {
-            if m.bone_indices.len() != m.positions.len() || m.bone_weights.len() != m.positions.len() {
-                continue;
-            }
-            for i in 0..m.positions.len() {
-                if m.positions[i].iter().all(|v| v.is_finite()) {
-                    points.push(m.positions[i]);
-                    blends.push(Blend { bones: m.bone_indices[i], weights: m.bone_weights[i] });
-                }
-            }
-        }
-        if points.is_empty() {
-            return None;
-        }
-        let (mut min, mut max) = ([f32::MAX; 3], [f32::MIN; 3]);
-        for p in &points {
-            for k in 0..3 {
-                min[k] = min[k].min(p[k]);
-                max[k] = max[k].max(p[k]);
-            }
-        }
-        // About four points per cell.
-        let volume = (0..3).map(|k| (max[k] - min[k]).max(1e-3)).product::<f32>();
-        let cell = (volume / points.len() as f32 * 4.0).cbrt().max(1e-3);
-        let mut cells: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
-        let mut w = Self { points, blends, min, cell, cells: HashMap::new() };
-        for (i, p) in w.points.iter().enumerate() {
-            cells.entry(w.cell_of(*p)).or_default().push(i as u32);
-        }
-        w.cells = cells;
-        Some(w)
+        let bound = |m: &&rage_formats::drawable::Mesh| {
+            m.bone_indices.len() == m.positions.len() && m.bone_weights.len() == m.positions.len()
+        };
+        let vertices = meshes.iter().filter(bound).flat_map(|m| {
+            let blends = m.bone_indices.iter().zip(&m.bone_weights);
+            m.positions.iter().copied().zip(blends.map(|(&bones, &weights)| Blend { bones, weights }))
+        });
+        near::Near::new(vertices).map(Self)
     }
 
-    fn cell_of(&self, p: [f32; 3]) -> [i32; 3] {
-        std::array::from_fn(|k| ((p[k] - self.min[k]) / self.cell).floor().clamp(-1e6, 1e6) as i32)
+    /// The weights of every vertex at `p`, up to what an export rounds.
+    fn at(&self, p: [f32; 3]) -> impl Iterator<Item = Blend> {
+        self.0.at(p)
     }
 
     /// The bones and weights of the original vertex nearest to `p`.
     pub fn nearest(&self, p: [f32; 3]) -> Blend {
-        let c = self.cell_of(p);
-        let (mut best, mut best_d) = (0usize, f32::MAX);
-        let d2 = |q: [f32; 3]| (0..3).map(|k| (q[k] - p[k]) * (q[k] - p[k])).sum::<f32>();
-        // Rings of cells around p until no closer point can be in the next one.
-        for r in 0..=8i32 {
-            for x in -r..=r {
-                for y in -r..=r {
-                    for z in -r..=r {
-                        if x.abs().max(y.abs()).max(z.abs()) != r {
-                            continue;
-                        }
-                        if let Some(list) = self.cells.get(&[c[0] + x, c[1] + y, c[2] + z]) {
-                            for &i in list {
-                                let d = d2(self.points[i as usize]);
-                                if d < best_d {
-                                    (best, best_d) = (i as usize, d);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            let reach = r as f32 * self.cell;
-            if best_d < f32::MAX && best_d <= reach * reach {
-                break;
-            }
-        }
-        // Far from the original mesh: search everything.
-        let reach = 8.0 * self.cell;
-        if best_d > reach * reach {
-            for (i, q) in self.points.iter().enumerate() {
-                let d = d2(*q);
-                if d < best_d {
-                    (best, best_d) = (i, d);
-                }
-            }
-        }
-        self.blends[best]
+        self.0.nearest(p)
     }
 }
 
@@ -550,8 +550,25 @@ pub struct Target {
     to_local: Option<rage_formats::math::Mat4>,
     shaders: Vec<u16>,
     infos: Vec<ShaderInfo>,
+    /// What an export calls the material of each shader of the template.
+    shader_names: Vec<String>,
+    /// The same as the viewer shows them ([`Known::shown`]).
+    shown_names: Vec<Vec<String>>,
     bones: Option<Bones>,
     weights: Option<Weights>,
+    /// What the file's own bone weights are put on ([`skin::Rig`]).
+    rig: Option<skin::Rig>,
+    /// The shaders whose meshes bend although the others are fixed.
+    bending: Option<skin::Bending>,
+    /// The rigid pieces of a model whose pieces stand on bones, in the space of their bone.
+    pieces: Vec<skin::Piece>,
+    /// Parts named like one of these are no meshes of this place (cloth, a wheel that cannot be written): they
+    /// are left out.
+    pub not_here: Vec<String>,
+    /// The parts [`Self::not_here`] left out.
+    pub left_out: Vec<String>,
+    /// Whether vertices took the bones the file binds them to.
+    own_weights: bool,
     /// (OBJ material name, material)
     pub materials: Vec<(String, NewMaterial)>,
     /// Materials whose texture was not used: their shader takes none, so
@@ -570,8 +587,16 @@ impl Target {
             to_local: None,
             shaders,
             infos: Vec::new(),
+            shader_names: Vec::new(),
+            shown_names: Vec::new(),
             bones: None,
             weights: None,
+            rig: None,
+            bending: None,
+            pieces: Vec::new(),
+            not_here: Vec::new(),
+            left_out: Vec::new(),
+            own_weights: false,
             materials: Vec::new(),
             textures_kept: Vec::new(),
             parts: Vec::new(),
@@ -582,6 +607,26 @@ impl Target {
     pub fn with_shader_info(mut self, infos: Vec<ShaderInfo>) -> Self {
         self.infos = infos;
         self
+    }
+
+    /// The template's shaders: a material an export named after one goes back on it.
+    pub fn with_shaders(mut self, shaders: &[rage_formats::drawable::Shader]) -> Self {
+        self.shader_names = shaders.iter().enumerate().map(|(i, s)| s.material_name(i)).collect();
+        self
+    }
+
+    /// What exports call shader `n`, without the number. A viewer may have several for one (one for every colour of
+    /// a palette).
+    fn labels_of(&self, n: u16) -> impl Iterator<Item = &str> {
+        let names = std::iter::once(&self.shader_names).chain(&self.shown_names).flatten();
+        names.filter_map(|name| numbered_material(name)).filter(move |(_, of)| *of == n).map(|(label, _)| label)
+    }
+
+    /// The shader a material says it is on: `#n`, or the name an export gave shader `n`.
+    fn shader_said(&self, material: &str) -> Option<u16> {
+        let (base, n) = numbered_material(material)?;
+        let named = self.labels_of(n).any(|label| label.eq_ignore_ascii_case(base));
+        (base.is_empty() || named).then_some(n)
     }
 
     /// Meshes there are in the space of a bone placed at `transform` (model
@@ -611,6 +656,19 @@ impl Target {
     }
 }
 
+/// What is known of materials' pictures, by material name.
+#[derive(Debug, Clone, Default)]
+pub struct Known {
+    /// The picture is the one the game has already: a shader that shows it keeps it as it is.
+    pub unchanged: HashSet<String>,
+    /// There is only a colour. Programs write one for every material: one an export named after a shader
+    /// keeps that shader's looks.
+    pub colour_only: HashSet<String>,
+    /// What the viewer, and so an export, calls the materials of each part's shaders, where it shows another
+    /// picture than the file names (a palette's colours, a livery).
+    pub shown: HashMap<String, Vec<String>>,
+}
+
 /// Puts OBJ meshes of one or more detail levels on the places of a template
 /// ([`Target`]) and on materials: every OBJ material (by name, across levels)
 /// of a place becomes one [`NewMaterial`] on a template shader (in order, the
@@ -626,6 +684,7 @@ pub struct Fitter<'a> {
     pub unplaced: Vec<String>,
     /// Materials named `#n` whose shader `n` cannot be used where they are.
     pub unusable: Vec<String>,
+    known: Known,
 }
 
 impl<'a> Fitter<'a> {
@@ -653,7 +712,15 @@ impl<'a> Fitter<'a> {
         {
             bail!("shader {s} cannot be used; the template has {:?}", targets[0].shaders);
         }
-        Ok(Self { shader, textures, targets, default, unplaced: Vec::new(), unusable: Vec::new() })
+        Ok(Self {
+            shader,
+            textures,
+            targets,
+            default,
+            unplaced: Vec::new(),
+            unusable: Vec::new(),
+            known: Known::default(),
+        })
     }
 
     /// What the template's shaders look like ([`rage_formats::ydr_write::shader_infos`]):
@@ -667,6 +734,16 @@ impl<'a> Fitter<'a> {
     /// Puts the parts of the first place on these bones (templates with skinned meshes).
     pub fn with_bones(mut self, bones: Bones) -> Self {
         self.targets[0].bones = Some(bones);
+        self
+    }
+
+    /// What is known of the materials' pictures.
+    pub fn with_known(mut self, known: Known) -> Self {
+        for t in &mut self.targets {
+            let of = |(part, _): &(&String, &Vec<String>)| t.names.is_empty() || find_name(&t.names, part).is_some();
+            t.shown_names = known.shown.iter().filter(of).map(|(_, names)| names.clone()).collect();
+        }
+        self.known = known;
         self
     }
 
@@ -740,6 +817,19 @@ impl<'a> Fitter<'a> {
                 m = without_triangles(m, |part| out[part as usize]);
             }
         }
+        if !t.not_here.is_empty() {
+            let here = present(&m);
+            let out: Vec<bool> =
+                m.part_names.iter().zip(&here).map(|(p, &h)| h && find_name(&t.not_here, p).is_some()).collect();
+            for (part, _) in m.part_names.iter().zip(&out).filter(|(_, o)| **o) {
+                if !t.left_out.contains(part) {
+                    t.left_out.push(part.clone());
+                }
+            }
+            if out.contains(&true) {
+                m = without_triangles(m, |part| out[part as usize]);
+            }
+        }
         if m.indices.is_empty() {
             return Vec::new();
         }
@@ -753,7 +843,7 @@ impl<'a> Fitter<'a> {
                 let i = t.materials.len();
                 let texture = textures.get(&m.material).cloned();
                 let last = *t.shaders.last().expect("checked");
-                let explicit = m.material.strip_prefix('#').and_then(|n| n.parse::<u16>().ok());
+                let explicit = t.shader_said(&m.material);
                 if explicit.is_some_and(|s| !t.shaders.contains(&s)) && !unusable.contains(&m.material) {
                     unusable.push(m.material.clone());
                 }
@@ -763,6 +853,11 @@ impl<'a> Fitter<'a> {
                     .or_else(|| shader_named(&t.infos, &m.material, texture.as_ref().map(|t| t.name.as_str())))
                     .filter(|s| t.shaders.contains(s))
                     .unwrap_or_else(|| *t.shaders.get(i).unwrap_or(&last));
+                let known = &self.known;
+                let kept = (known.unchanged.contains(&m.material)
+                    && texture.as_ref().is_some_and(|x| t.shows(shader, &x.name)))
+                    || (known.colour_only.contains(&m.material) && explicit.is_some() && !m.material.starts_with('#'));
+                let texture = texture.filter(|_| !kept);
                 let (texture, kept) = fit_texture(&t.infos, shader, texture);
                 if kept {
                     t.textures_kept.push(m.material.clone());
@@ -771,30 +866,24 @@ impl<'a> Fitter<'a> {
                 i
             }
         };
-        let bones = match &mut t.bones {
-            Some(b) => {
-                let here = present(&m);
-                let of: Vec<u16> =
-                    m.part_names.iter().zip(&here).map(|(p, &h)| if h { b.bone_of(p) } else { 0 }).collect();
-                m.parts.iter().map(|&p| of[p as usize]).collect()
-            }
-            None => Vec::new(),
-        };
-        let blend = match &t.weights {
-            Some(w) => m.positions.iter().map(|p| w.nearest(*p)).collect(),
-            None => Vec::new(),
-        };
-        split(NewMesh {
+        let here = present(&m);
+        let shader = t.materials[i].1.shader;
+        let bound = t.bind(&m, &here, shader);
+        let mesh = NewMesh {
             shader: i as u16,
             positions: m.positions,
             normals: m.normals,
             uvs: m.uvs,
-            colors: Vec::new(),
+            colors: m.colors,
             indices: m.indices,
-            bones,
-            blend,
+            bones: bound.bones,
+            blend: bound.blend,
             ..Default::default()
-        })
+        };
+        if t.pieces.is_empty() || t.bends(shader) {
+            return split(mesh);
+        }
+        skin::on_pieces(mesh, &t.pieces).into_iter().flat_map(split).collect()
     }
 }
 
@@ -826,6 +915,25 @@ pub struct ImportOptions<'a> {
     pub shader: Option<u16>,
     /// `.ydd`: the drawable parts named after none go to (its name or index).
     pub drawable: Option<&'a str>,
+    /// The skeleton a model without one is worn on (a ped's part): the file's joints are named after its bones.
+    pub skeleton: Option<&'a rage_formats::drawable::Skeleton>,
+    /// What is known of the materials' pictures.
+    pub known: Option<&'a Known>,
+}
+
+impl ImportOptions<'_> {
+    /// A fitter for the targets with what the options say; the targets get the skeleton they are worn on.
+    fn fitter<'t>(
+        &self,
+        (mut targets, default): (Vec<Target>, Option<usize>),
+        textures: &'t HashMap<String, Texture>,
+    ) -> Result<Fitter<'t>> {
+        if let Some(skeleton) = self.skeleton {
+            targets.iter_mut().for_each(|t| t.wear(skeleton));
+        }
+        let known = self.known.cloned().unwrap_or_default();
+        Ok(Fitter::with_targets(targets, default, self.shader, textures)?.with_known(known))
+    }
 }
 
 /// A written model and where its parts went.
@@ -874,8 +982,7 @@ pub fn import(
     donor: impl FnOnce() -> Option<Resource>,
 ) -> Result<Imported> {
     use rage_formats::ydr_write as w;
-    let (targets, default) = targets_of(template, vpath, options.drawable)?;
-    let mut fitter = Fitter::with_targets(targets, default, options.shader, textures)?;
+    let mut fitter = options.fitter(targets_of(template, vpath, options.drawable)?, textures)?;
     let fitted: Vec<Vec<Vec<NewMesh>>> = levels.into_iter().map(|l| fitter.level(l)).collect();
     if !fitter.unusable.is_empty() {
         bail!("materials {}: no such shader can be used there", fitter.unusable.join(", "));
@@ -987,6 +1094,23 @@ pub fn find_texture_donor(
     })
 }
 
+/// The material type a collision's material says: `NAME#12` as an export writes it (some names are there
+/// twice), a name of `names`, or a bare number.
+fn collision_type(material: &str, names: &[String]) -> Option<usize> {
+    let safe = |n: &str| -> String {
+        n.trim().chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect()
+    };
+    let named = |n: &str| names.iter().position(|x| safe(x) == safe(n));
+    let material = without_copy_number(material.trim());
+    let in_range = |k: usize| k <= usize::from(u8::MAX) && (names.is_empty() || k < names.len());
+    if let Some((base, n)) = numbered_material(material) {
+        let n = usize::from(n);
+        let agrees = names.get(n).is_none_or(|x| safe(x) == safe(base)) || base.is_empty();
+        return if agrees && in_range(n) { Some(n) } else { named(base).or(Some(n).filter(|&n| in_range(n))) };
+    }
+    named(material).or_else(|| material.parse().ok().filter(|&n| in_range(n)))
+}
+
 /// An OBJ model as a collision: every triangle, with the material type
 /// its OBJ material is named after (`CONCRETE`, `metal_solid_medium`: a name
 /// of the game's `materials.dat`, ignoring case; others get the original's
@@ -998,9 +1122,9 @@ pub fn collision_mesh(
     let mut out = rage_formats::ybn_write::CollisionMesh::default();
     let mut matched = Vec::new();
     for m in meshes {
-        let k = names.iter().position(|n| n.eq_ignore_ascii_case(m.material.trim()));
+        let k = collision_type(&m.material, names);
         if !matched.iter().any(|(n, _): &(String, Option<String>)| *n == m.material) {
-            matched.push((m.material.clone(), k.map(|k| names[k].clone())));
+            matched.push((m.material.clone(), k.map(|k| names.get(k).cloned().unwrap_or_else(|| format!("type {k}")))));
         }
         let base = out.positions.len() as u32;
         out.positions.extend_from_slice(&m.positions);
@@ -1064,7 +1188,12 @@ const SHARED_TEXTURES: &str = "x64e.rpf/levels/gta5/vehicles.rpf/vehshare.ytd";
 /// The mesh without the triangles whose first corner belongs to a part
 /// `drop` names (by index into its part names); unused vertices go too.
 fn without_triangles(m: ObjMesh, drop: impl Fn(u16) -> bool) -> ObjMesh {
-    let mut out = ObjMesh { material: m.material, part_names: m.part_names, ..Default::default() };
+    let mut out = ObjMesh {
+        material: m.material,
+        part_names: m.part_names,
+        skin: m.skin.without_vertices(),
+        ..Default::default()
+    };
     let mut map: HashMap<u32, u32> = HashMap::new();
     for t in m.indices.as_chunks::<3>().0 {
         if drop(m.parts[t[0] as usize]) {
@@ -1081,6 +1210,10 @@ fn without_triangles(m: ObjMesh, drop: impl Fn(u16) -> bool) -> ObjMesh {
                 if !m.uvs.is_empty() {
                     out.uvs.push(m.uvs[i]);
                 }
+                if !m.colors.is_empty() {
+                    out.colors.push(m.colors[i]);
+                }
+                out.skin.copy_vertex(&m.skin, i);
                 out.positions.len() as u32 - 1
             });
             out.indices.push(k);

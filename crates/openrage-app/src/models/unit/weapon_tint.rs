@@ -73,6 +73,11 @@ fn a_prop_takes_the_colours_its_vertices_name() {
     assert_eq!(prop_colours(&m), [Some([90, 0, 0]), Some([0, 90, 0])]);
     // Its own shader is still the first: a changed model goes back by these numbers.
     assert_eq!((m.drawables[0].1.shaders.len(), m.drawables[0].1.shaders[0].tint), (3, None));
+    // So do the materials of the copies.
+    let names = |m: &LoadedModel| -> Vec<String> {
+        m.drawables[0].1.shaders.iter().enumerate().map(|(i, s)| s.material_name(i)).collect()
+    };
+    assert_eq!(names(&m), ["white#0"; 3]);
     assert!(m.liveries.has_choice() && m.choose_livery(1));
     assert_eq!(prop_colours(&m), [Some([0, 0, 90]), Some([90, 90, 0])]);
     // Called again, it changes nothing.

@@ -131,7 +131,7 @@ fn a_file_row_describes_a_plain_file() {
 #[test]
 fn a_file_row_of_a_model_can_be_viewed_and_exported() {
     let row = file_row(&Item { size: 10, ..item("adder.ydr", ItemKind::Resource) });
-    assert!(row.can_view && row.can_import_openformats);
+    assert!(row.can_view && row.can_import_openformats && row.can_replace_model);
     assert_eq!((row.icon.as_str(), row.kind.as_str(), row.size.as_str()), ("model", "Drawable", "10B"));
     let dict = file_row(&item("adder.ydd", ItemKind::Resource));
     assert!(dict.can_import_openformats);

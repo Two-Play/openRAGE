@@ -61,7 +61,7 @@ pub(super) fn push_component(
 
 /// The name of a dictionary entry by its hash, `<stem>#<hash>` when that has no
 /// known name (the map finds it by that), `<stem>#<index>` when the hash is 0.
-pub(super) fn hashed_label(hash: u32, stem: &str, index: usize) -> String {
+pub(crate) fn hashed_label(hash: u32, stem: &str, index: usize) -> String {
     if hash == 0 {
         return format!("{stem}#{index}");
     }

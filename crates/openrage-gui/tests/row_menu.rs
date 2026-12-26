@@ -100,3 +100,16 @@ fn textures_of_a_dictionary_export_to_png_and_dds_also_several_together() {
         assert!(shows(&ui, "Export to PNG…") && shows(&ui, "Export to DDS…"), "several: {marked}");
     }
 }
+
+#[test]
+fn models_offer_to_be_replaced_from_a_model_file() {
+    let model = FileRow { can_replace_model: true, ..row("a.ydr", false, false) };
+    let ui = window(vec![model, row("a.ytd", false, false)]);
+    ui.set_archive_mode(true);
+    right_click(&ui, "a.ydr");
+    assert!(shows(&ui, "Replace model from file…"));
+    let ui = window(vec![row("a.ytd", false, false)]);
+    ui.set_archive_mode(true);
+    right_click(&ui, "a.ytd");
+    assert!(!shows(&ui, "Replace model from file…"));
+}

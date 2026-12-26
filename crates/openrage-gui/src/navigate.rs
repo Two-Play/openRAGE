@@ -523,6 +523,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         can_view: is_viewable(item),
         exports: ModelRc::default(),
         can_import_openformats: openformats.is_some(),
+        can_replace_model: replace_model_ui::applies(item),
         can_edit_text: is_text_file(item),
         is_meta: is_meta_file(item),
         can_duplicate: false,

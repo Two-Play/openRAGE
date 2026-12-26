@@ -28,10 +28,10 @@ holds the same.
 | DLC packs, `.oiv` packages | ✅ | – | – | ✅ | GUI, CLI (`dlc`, `oiv`) |
 | Textures `.ytd` | ✅ | ✅ | ✅ DDS, `.otd` | – | GUI, CLI (`textures --set/--remove`, `import-openformats`) |
 | Textures inside `.ydr`, `.yft`, `.ydd` | ✅ | ✅ | ✅ DDS | – | GUI, CLI (`textures`) |
-| Props `.ydr` | ✅ | textures | ✅ OBJ, `.odr` | – | GUI (openFormats; OBJ with the OBJ tools plugin), CLI (`replace-model`, `import-openformats`) |
-| Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, `.oft` | – | as `.ydr` |
-| Clothing and dictionaries `.ydd` | ✅ | textures | ✅ OBJ, `.odd` | – | as `.ydr` |
-| Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ | – | CLI (`replace-model`, `--collision`) |
+| Props `.ydr` | ✅ | textures | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
+| Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
+| Clothing and dictionaries `.ydd` | ✅ | textures | ✅ OBJ, glTF, `.odd` | – | as `.ydr` |
+| Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ, glTF | – | GUI, CLI (`replace-model`, `--collision`) |
 | Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | – | ✅ XML | – | reading GUI and CLI; import CLI (`import-xml`), `.oiv` packages |
 | `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | – | ✅ XML | – | as above |
 | `.ymt` and others in RBF | ✅ XML | – | – | – | GUI, CLI |
@@ -51,6 +51,35 @@ holds the same.
 
 Any file can also be replaced as a whole with one made by another program
 (`openrage put`, or by dropping it on the explorer).
+
+## Models out and in again
+
+In the explorer: **Export to glTF…** or **Export to OBJ…**, change the model in
+Blender or another program, then **Replace model from file…** (all three in the
+context menu of the file). On the command line:
+
+```sh
+openrage model <path> -o model.obj          # or model.glb
+openrage replace-model <path> model.obj --mods
+```
+
+- Keep the names of the materials (`name#2` is shader 2 of the model) and of the
+  objects (bones, drawables of a dictionary); numbers programs add to a name
+  (`.001`) do not matter. What has no such name goes to the shaders in order.
+- glTF also carries bone weights: vertices keep them when the joints are named
+  like the model's bones. An OBJ has none; its vertices take those of the
+  original's nearest vertex. Vertex colours are in both.
+- An OBJ holds one detail level: the others are written beside it as
+  `name_lod1.obj` and so on, the collision of a `.ydr` or `.wft` as
+  `name_collision.obj`. The window picks them up with the file.
+- A `.glb` is the model as the viewer shows it, in its closest detail level.
+- Meshes with the same material become one mesh.
+- Of a streamed ped's `.yft` the viewer shows the body, which is in `.ydd` files:
+  replace those.
+- glTF files may use separate buffers and pictures next to them, but no
+  compressed geometry (Draco, meshopt); morph targets and animations are not read.
+
+This works for GTA V, GTA IV and Red Dead Redemption 2, not for GTA VI.
 
 ## Measured
 

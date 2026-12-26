@@ -1,0 +1,338 @@
+// "Replace model from file…" of a model's or collision's context menu: which file, with what, and what came of
+// it. The Rust side (replace_model_ui.rs) fills `ReplaceModelView`; this file only shows it.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { Palette, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AccentButton, Button, CheckBox, Dropdown, LineEdit, Spinner, UnlockDialog, WizardPage } from "../widgets.slint";
+
+export struct ReplaceModelView {
+    // The file in the game.
+    path: string,
+    // It is a collision, not a model.
+    is-collision: bool,
+    // The chosen model file ("" before one is chosen).
+    file: string,
+    // The files of further detail levels, closest first, and whether one more is possible.
+    levels: [string],
+    can-add-level: bool,
+    // Pictures of the file can become textures of the model.
+    can-textures: bool,
+    textures: bool,
+    // The drawables of a dictionary, for the parts of the file named after none.
+    drawables: [string],
+    drawable: int,
+    // The model can get a new collision with it, and from which file.
+    can-collision: bool,
+    collision: string,
+    // A collision to copy the structure from can be named (Red Dead Redemption 2).
+    can-donor: bool,
+    from-original: bool,
+    can-replace: bool,
+    running: bool,
+    // It has been done: what, and what to know about it.
+    done: bool,
+    result: string,
+    warnings: string,
+    error: string,
+}
+
+// One chosen file: its name, a button to choose it and one to leave it out again.
+component FileLine inherits VerticalLayout {
+    in property <string> label;
+    in property <string> path;
+    in property <string> none;
+    in property <bool> removable;
+    in property <bool> enabled: true;
+    callback choose();
+    callback remove();
+    spacing: Theme.space-xs;
+    Text {
+        text: root.label;
+        font-weight: 600;
+        color: Theme.text;
+    }
+    HorizontalLayout {
+        spacing: Theme.space-s;
+        Button {
+            text: @tr("Choose file…");
+            enabled: root.enabled;
+            clicked => { root.choose(); }
+        }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 60px;
+            vertical-alignment: center;
+            text: root.path != "" ? root.path : root.none;
+            overflow: elide;
+            color: root.path != "" ? Theme.text : Theme.text-faint;
+        }
+        if root.removable && root.path != "": Button {
+            text: @tr("Remove");
+            enabled: root.enabled;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+component Note inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-small;
+    color: Theme.text-muted;
+}
+
+// `action` reports what was clicked: `file`, `level` (add one), `level-remove` (its number), `textures` (0/1),
+// `drawable` (its number), `collision`, `collision-remove`, `original` (0/1), `replace` and `cancel`.
+export component ReplaceModelWindow inherits Window {
+    title: (root.view.is-collision ? @tr("Replace collision from file") : @tr("Replace model from file")) + " — OpenRAGE";
+    icon: @image-url("../logo.svg");
+    preferred-width: 680px;
+    preferred-height: 640px;
+    min-width: 520px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <ReplaceModelView> view;
+    in-out property <string> donor;
+    in property <string> overlay-folder: "mods";
+    in property <bool> edit-mode;
+    in-out property <bool> unlock-visible;
+    callback set-edit-mode(bool);
+    callback action(string, int);
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    WizardPage {
+        title: root.view.is-collision ? @tr("Replace collision from file") : @tr("Replace model from file");
+        subtitle: root.view.path;
+        closable: !root.view.running;
+        close => { root.action("cancel", 0); }
+
+        if !root.view.done: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-right: Theme.space-m;
+                spacing: Theme.space-m;
+                alignment: start;
+                Text {
+                    text: root.view.is-collision
+                        ? @tr("The meshes of the file become the collision. A material named like one of the game's collision materials (CONCRETE, for example) gets it.")
+                        : @tr("The meshes of the file replace those of the model; its shaders, skeleton and everything else stay. Export the model to glTF or OBJ first and keep the names of its materials and objects, then everything finds its place again.");
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                }
+                FileLine {
+                    label: root.view.is-collision ? @tr("Collision file (.glb, .gltf, .obj)") : @tr("Model file (.glb, .gltf, .obj)");
+                    none: @tr("No file chosen yet");
+                    path: root.view.file;
+                    enabled: !root.view.running;
+                    choose => { root.action("file", 0); }
+                }
+                if !root.view.is-collision: VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Text {
+                        text: @tr("Further detail levels");
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    for level[i] in root.view.levels: HorizontalLayout {
+                        spacing: Theme.space-s;
+                        Text {
+                            horizontal-stretch: 1;
+                            min-width: 60px;
+                            vertical-alignment: center;
+                            text: (i + 1) + ". " + level;
+                            overflow: elide;
+                            color: Theme.text;
+                        }
+                        Button {
+                            text: @tr("Remove");
+                            enabled: !root.view.running;
+                            clicked => { root.action("level-remove", i); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: @tr("Add level…");
+                            enabled: root.view.can-add-level && !root.view.running;
+                            clicked => { root.action("level", 0); }
+                        }
+                    }
+                    Note {
+                        text: @tr("Models shown from further away. Without any, the new model is used at every distance.");
+                    }
+                }
+                if root.view.drawables.length > 1: VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Text {
+                        text: root.view.is-collision ? @tr("Collision to replace") : @tr("Drawable to replace");
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    Dropdown {
+                        label: root.view.is-collision ? @tr("Collision to replace") : @tr("Drawable to replace");
+                        enabled: !root.view.running;
+                        model: root.view.drawables;
+                        current-index: root.view.drawable;
+                        selected(i) => { root.action("drawable", i); }
+                    }
+                    Note {
+                        text: @tr("Objects of the file that are named like one of them replace that one in any case.");
+                    }
+                }
+                if root.view.can-collision: VerticalLayout {
+                    spacing: Theme.space-xs;
+                    FileLine {
+                        label: @tr("New collision");
+                        none: @tr("The collision stays as it is");
+                        path: root.view.collision;
+                        removable: true;
+                        enabled: !root.view.running;
+                        choose => { root.action("collision", 0); }
+                        remove => { root.action("collision-remove", 0); }
+                    }
+                }
+                if root.view.can-donor: VerticalLayout {
+                    spacing: Theme.space-xs;
+                    Text {
+                        text: @tr("Copy the structure from");
+                        font-weight: 600;
+                        color: Theme.text;
+                    }
+                    LineEdit {
+                        text <=> root.donor;
+                        enabled: !root.view.running;
+                        accessible-label: @tr("Copy the structure from");
+                        placeholder-text: @tr("Path of another .ybn in the game");
+                    }
+                    Note {
+                        text: @tr("Only needed when the collision has no triangle mesh of its own.");
+                    }
+                }
+                if root.view.can-textures: CheckBox {
+                    text: @tr("Use the file's pictures as textures");
+                    enabled: !root.view.running;
+                    checked: root.view.textures;
+                    toggled => { root.action("textures", self.checked ? 1 : 0); }
+                }
+                CheckBox {
+                    text: @tr("Start from the game's original file, not from an already changed one");
+                    enabled: !root.view.running;
+                    checked: root.view.from-original;
+                    toggled => { root.action("original", self.checked ? 1 : 0); }
+                }
+            }
+        }
+
+        if root.view.done: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-right: Theme.space-m;
+                spacing: Theme.space-m;
+                alignment: start;
+                Text {
+                    text: @tr("Replaced. Undo (or History) brings the file back as it was.");
+                    wrap: word-wrap;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+                Text {
+                    text: root.view.result;
+                    wrap: word-wrap;
+                    color: Theme.text;
+                }
+            }
+        }
+
+        if root.view.warnings != "": Rectangle {
+            max-height: 160px;
+            border-radius: Theme.radius-m;
+            background: Theme.warning.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Theme.warning.with-alpha(0.5);
+            clip: true;
+            HorizontalLayout {
+                padding: Theme.space-s;
+                spacing: Theme.space-s;
+                VerticalLayout {
+                    alignment: start;
+                    Image {
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("../icons/warning.svg");
+                        colorize: Theme.warning;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.view.warnings;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    font-size: Theme.font-small;
+                    color: Theme.text;
+                }
+            }
+        }
+
+        if root.view.error != "": Text {
+            text: root.view.error;
+            wrap: word-wrap;
+            color: Theme.danger;
+        }
+
+        if !root.view.done && !root.edit-mode: HorizontalLayout {
+            spacing: Theme.space-s;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                color: Theme.text;
+                text: @tr("Changing files needs edit mode.");
+            }
+            Button {
+                text: @tr("Unlock editing…");
+                clicked => { root.unlock-visible = true; }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            if !root.view.done: Button {
+                text: @tr("Cancel");
+                enabled: !root.view.running;
+                clicked => { root.action("cancel", 0); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if root.view.running: Spinner {
+                width: 24px;
+                indeterminate: true;
+            }
+            AccentButton {
+                text: root.view.done ? @tr("Close") : @tr("Replace");
+                enabled: root.view.done || (root.view.can-replace && root.edit-mode);
+                clicked => { root.action(root.view.done ? "cancel" : "replace", 0); }
+            }
+        }
+    }
+
+    if root.unlock-visible: UnlockDialog {
+        folder: root.overlay-folder;
+        width: root.width;
+        height: root.height;
+        confirm => {
+            root.unlock-visible = false;
+            root.set-edit-mode(true);
+        }
+        cancel => { root.unlock-visible = false; }
+    }
+}

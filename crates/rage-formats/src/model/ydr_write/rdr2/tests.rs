@@ -502,3 +502,30 @@ fn the_second_set_comes_from_the_same_nearest_vertex() {
     mesh.blend.pop();
     assert!(replace_meshes_rdr2(&eight_bone_template(), &[mesh]).is_err());
 }
+
+#[test]
+fn unsaid_streams_come_from_the_same_vertex_of_the_template() {
+    // The template's own triangle, its corners in another order and rounded like a text file does.
+    let mesh = NewMesh {
+        positions: vec![[0.0, 1.00002, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]],
+        indices: vec![1, 2, 0],
+        ..quad(0)
+    };
+    let t = template(0);
+    let geometry = template_geometries(&t, SYS).unwrap()[0].geometry;
+    let same = SameVertices::new(&read_slots(&t, t.u64(geometry + 0x08).unwrap()).unwrap());
+    let uvless = NewMesh { uvs: Vec::new(), ..mesh };
+    assert_eq!([0, 1, 2].map(|i| same.of(&uvless, i)), [Some(2), Some(0), Some(1)]);
+    let elsewhere = NewMesh { positions: vec![[0.5, 0.5, 0.0]], uvs: Vec::new(), ..quad(0) };
+    assert_eq!(same.of(&elsewhere, 0), None);
+}
+
+#[test]
+fn a_fixed_model_names_no_bones_unless_it_stands_on_one() {
+    assert!(fixed_bones_rdr2_at(&template(0), Place::Main).unwrap().is_empty());
+    let mut t = template(0);
+    // The bone is the top byte of the binding.
+    put_u32(&mut t.system, 0x120 + 0x30, 3 << 24);
+    assert_eq!(fixed_bones_rdr2_at(&t, Place::Main).unwrap(), [3]);
+    assert_eq!(bone_slots_rdr2_at(&t, Place::Main, 0).unwrap(), None);
+}

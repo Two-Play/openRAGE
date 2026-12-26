@@ -312,6 +312,7 @@ pub fn plugin_meshes(
             indices: m.indices.clone(),
             part_names: vec![m.part.clone()],
             parts: vec![0; n],
+            ..Default::default()
         });
     }
     if levels[0].is_empty() {

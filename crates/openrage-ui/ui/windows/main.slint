@@ -157,6 +157,8 @@ export struct FileRow {
     exports: [string],
     // A GTA V model or texture dictionary that openFormats files can be imported onto (not drawable dictionaries).
     can-import-openformats: bool,
+    // A model or collision whose meshes a model file (OBJ, glTF) can replace.
+    can-replace-model: bool,
     // A text file (opens in the text editor).
     can-edit-text: bool,
     // Binary metadata (.ymap, .ytyp, .ymt, …) shown as XML.
@@ -687,6 +689,12 @@ component FileItem inherits Rectangle {
                 icon: @image-url("../icons/menu/import.svg");
                 enabled: root.can-change;
                 activated => { root.action("import"); }
+            }
+            if root.archive-mode && !root.multi && item.can-replace-model: MenuItem {
+                title: @tr("Replace model from file…");
+                icon: @image-url("../icons/menu/model.svg");
+                enabled: root.can-change;
+                activated => { root.action("replace-model"); }
             }
             if root.archive-mode && item.can-import-openformats: MenuItem {
                 title: @tr("Import openFormats…");
@@ -1723,7 +1731,7 @@ export component AppWindow inherits Window {
 
     // An entry of a row's context menu: the ones that change something ask to unlock editing first.
     function row-menu-action(i: int, a: string) {
-        if ((a == "replace" || a == "import" || a == "openformats-import" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate") && !root.editing()) {
+        if ((a == "replace" || a == "import" || a == "openformats-import" || a == "replace-model" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate") && !root.editing()) {
             return;
         }
         if (a == "uninstall") {

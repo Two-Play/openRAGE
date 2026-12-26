@@ -127,7 +127,7 @@ fn sign(material: &str) -> HashMap<String, Texture> {
     HashMap::from([(material.to_owned(), texture_from_rgba("sign", 8, 8, &[200; 256]).unwrap())])
 }
 
-const OPTIONS: ImportOptions = ImportOptions { shader: None, drawable: None };
+const OPTIONS: ImportOptions = ImportOptions { shader: None, drawable: None, skeleton: None, known: None };
 
 #[test]
 fn parts_named_after_a_drawable_replace_it() {
@@ -146,7 +146,7 @@ fn parts_named_after_a_drawable_replace_it() {
     assert_eq!((kept.triangle_count(), kept.shaders.len()), (1, 1));
 
     // `--drawable` takes what is named after none.
-    let options = ImportOptions { shader: None, drawable: Some("lamp_a") };
+    let options = ImportOptions { shader: None, drawable: Some("lamp_a"), ..OPTIONS };
     let levels = vec![parts(&["anything"])];
     let done = gta4::import((&res, flags), "pc/x.img/lamps.wdd", levels, &HashMap::new(), options).unwrap();
     let back = Resource::from_rsc5(&done.file).unwrap();
@@ -166,7 +166,7 @@ fn a_drawable_takes_every_part_and_its_textures() {
 
     let error = |r: anyhow::Result<gta4::Imported>| format!("{:#}", r.err().unwrap());
     assert!(error(import(vec![parts(&["a"]), parts(&["a"])], OPTIONS)).contains("the model has 1"));
-    let options = ImportOptions { shader: None, drawable: Some("a") };
+    let options = ImportOptions { shader: None, drawable: Some("a"), ..OPTIONS };
     assert!(error(import(vec![parts(&["a"])], options)).contains("--drawable"));
 }
 
