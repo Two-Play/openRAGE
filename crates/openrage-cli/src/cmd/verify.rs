@@ -173,6 +173,7 @@ pub(crate) fn run_verify(
             "GTA VI verification checks archive data, or clip dictionaries with --animations; use `verify <path>` without other format or rebuild flags"
         ),
         Gta6Animations | Animations => cmd_verify_animations(game_dir, path, keys),
+        AnimationsRebuild => cmd_verify_animations_rebuild(game_dir, path, keys),
         Gta6Archives | Archives => cmd_verify(game_dir, path, keys),
         Gta4ModelsRebuild => cmd_verify_gta4_models_rebuild(game_dir, path),
         Gta4Models => cmd_verify_gta4_models(game_dir, path),

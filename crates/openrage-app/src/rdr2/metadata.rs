@@ -132,6 +132,9 @@ fn lender(template: &Template) -> Result<Resource> {
 
 /// [`from_xml`] for an `RSC8` file with the resource `res`.
 fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u8>> {
+    if res.version == rage_formats::clip::RDR2_VERSION {
+        return clips_from_xml(original, res, xml);
+    }
     if !meta::is_meta(res.version) {
         bail!("the file is a resource, but not metadata (version {})", res.version);
     }
@@ -140,6 +143,24 @@ fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u
     // As for PSO files: a second pass must not change the file any more.
     let read = parse_resource_file(&file).context("the written file is no resource")?;
     if meta::write_rdr2::from_xml(&read, &meta::write_rdr2::whole_xml(&read)?)?.system != read.system {
+        bail!("the written file does not read back as written");
+    }
+    Ok(file)
+}
+
+/// The clip dictionary `res` with the timing and frames of `xml`.
+fn clips_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u8>> {
+    use rage_formats::ycd_write;
+    // The name is the file's, whatever the XML calls it.
+    let edit = ycd_write::Edit { name: None, ..ycd_write::parse_xml(xml)? };
+    let new = ycd_write::write_rdr2(res, &edit)?;
+    if new.system == res.system {
+        return Ok(original.to_vec());
+    }
+    let file = super::textures::with_pages(original, &new);
+    let read = parse_resource_file(&file).context("the written file is no resource")?;
+    rage_formats::clip::parse_ycd(&read).context("the written file does not read back")?;
+    if read.system != new.system {
         bail!("the written file does not read back as written");
     }
     Ok(file)

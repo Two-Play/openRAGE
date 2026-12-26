@@ -6,6 +6,8 @@ use super::super::clip::{BoneTrack, bad};
 
 /// Channel kinds of a sequence block.
 pub(super) const KINDS: usize = 10;
+/// GTA V has the first nine of them.
+pub(super) const KINDS_GTA5: usize = 9;
 const STATIC_QUATERNION: usize = 0;
 const STATIC_VECTOR3: usize = 1;
 pub(super) const STATIC_FLOAT: usize = 2;
@@ -13,7 +15,7 @@ pub(super) const QUANTIZE_FLOAT: usize = 4;
 const CACHED_QUATERNION: usize = 7;
 /// Track kinds of the mover's position and rotation.
 pub(super) const MOVER_POSITION: u8 = 5;
-const MOVER_ROTATION: u8 = 6;
+pub(super) const MOVER_ROTATION: u8 = 6;
 /// Values closer than this are one static value.
 const STATIC_TOLERANCE: f32 = 1e-5;
 /// The step quantized values get, unless their range needs a coarser one.
@@ -116,6 +118,7 @@ fn track_channels(out: &mut Vec<Channel>, track: usize, format: u8, values: &[[f
 pub(super) struct BlockId {
     pub(super) hash: u32,
     pub(super) unknown: u16,
+    /// The byte at `0x1E`: the number of channel kinds; GTA V: frames in a chunk of linear floats.
     pub(super) kinds: u8,
 }
 
@@ -144,11 +147,11 @@ fn frame_data(channels: &[Channel], places: &[Place], frames: usize, frame_len: 
 /// The count of each kind, then the items, each kind padded to four. The game
 /// works through the items four at a time, so the padding must name a track
 /// that is not there (the track count): padding with zero overwrites track 0.
-fn channel_list(channels: &[Channel], tracks: usize) -> Vec<u8> {
+fn channel_list(channels: &[Channel], tracks: usize, kinds: usize) -> Vec<u8> {
     let spare = ((tracks << 2) as u16).to_le_bytes();
     let count = |kind: usize| channels.iter().filter(|c| c.kind == kind).count();
-    let mut out: Vec<u8> = (0..KINDS).flat_map(|k| (count(k) as u16).to_le_bytes()).collect();
-    for kind in 0..KINDS {
+    let mut out: Vec<u8> = (0..kinds).flat_map(|k| (count(k) as u16).to_le_bytes()).collect();
+    for kind in 0..kinds {
         for c in channels.iter().filter(|c| c.kind == kind) {
             out.extend(((c.track << 2 | c.component) as u16).to_le_bytes());
         }
@@ -157,16 +160,19 @@ fn channel_list(channels: &[Channel], tracks: usize) -> Vec<u8> {
     out
 }
 
-/// The references to the channels of the mover's tracks of one kind.
-fn mover_refs(channels: &[Channel], places: &[Place], tracks: &[BoneTrack], kind: u8) -> Vec<[u8; 6]> {
+/// The references to the channels of the mover's tracks of one kind. GTA V's also name the derived component of
+/// a rotation, with the place where its data would be.
+fn mover_refs(channels: &[Channel], places: &[Place], tracks: &[BoneTrack], kind: u8, gta5: bool) -> Vec<[u8; 6]> {
+    let derived = |c: &Channel| c.kind == CACHED_QUATERNION;
     channels
         .iter()
         .zip(places)
-        .filter(|(c, _)| c.kind != CACHED_QUATERNION && tracks[c.track].track == kind)
+        .filter(|(c, _)| (gta5 || !derived(c)) && tracks[c.track].track == kind)
         .map(|(c, p)| {
             let mut r = [c.kind as u8, c.component as u8, 0, 0, 0, 0];
+            let bit = if c.bits > 0 || derived(c) { p.bit as u16 } else { 0 };
             r[2..4].copy_from_slice(&(p.param_word as u16).to_le_bytes());
-            r[4..6].copy_from_slice(&(if c.bits > 0 { p.bit as u16 } else { 0 }).to_le_bytes());
+            r[4..6].copy_from_slice(&bit.to_le_bytes());
             r
         })
         .collect()
@@ -212,12 +218,14 @@ pub(super) fn encode_block(
     single: &[usize],
     frames: usize,
     id: &BlockId,
+    kinds: usize,
 ) -> Result<Vec<u8>, ResourceError> {
     let channels = channels_of(tracks, values, single)?;
     let (params, places, bit) = layout(&channels);
     let frame_len = bit.div_ceil(32) * 4;
-    let positions = mover_refs(&channels, &places, tracks, MOVER_POSITION);
-    let rotations = mover_refs(&channels, &places, tracks, MOVER_ROTATION);
+    let gta5 = kinds == KINDS_GTA5;
+    let positions = mover_refs(&channels, &places, tracks, MOVER_POSITION, gta5);
+    let rotations = mover_refs(&channels, &places, tracks, MOVER_ROTATION, gta5);
     // Track numbers have 14 bits, offsets 16, each count of references 4.
     let limits = [
         (tracks.len(), 0x3FFF),
@@ -233,7 +241,7 @@ pub(super) fn encode_block(
     let mut data = params;
     let frame_offset = data.len();
     data.extend(frame_data(&channels, &places, frames, frame_len));
-    data.extend(channel_list(&channels, tracks.len()));
+    data.extend(channel_list(&channels, tracks.len(), kinds));
     let refs_offset = 32 + data.len();
     data.extend(positions.iter().chain(&rotations).flatten());
 

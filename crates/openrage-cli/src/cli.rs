@@ -141,8 +141,8 @@ pub(crate) enum Command {
         /// meshes and check that it reads back identically; GTA IV: every .wdr, .wdd and .wft.
         /// With --collisions: write every GTA V collision (.ybn, and those of .ydr) anew
         /// from its own triangles and check that it reads back the same; GTA IV: .wbn, .wbd and .wft.
-        /// With --animations: GTA IV: write every .wad anew, as it is and with every value stored
-        /// anew, and check that it reads back the same.
+        /// With --animations: write every GTA V .ycd anew from its XML, as it is and with every
+        /// animation stored anew, and check that it reads back the same; GTA IV: every .wad.
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
         /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
@@ -160,7 +160,7 @@ pub(crate) enum Command {
         #[arg(long, requires = "models")]
         openformats: bool,
     },
-    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) to XML.
+    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) or clip dictionary (.ycd) to XML.
     Xml {
         /// Virtual path of the file.
         path: String,
@@ -171,13 +171,14 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         tree: bool,
         /// RDR2: write this XML file, an edited copy of what `--out` gives, back into the metadata
-        /// file (.ymap, .ytyp, .ymt, .ymf; in lml/replace).
+        /// file or clip dictionary (.ymap, .ytyp, .ymt, .ymf, .ycd; in lml/replace).
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
     },
-    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) anew from its edited XML
-    /// (`openrage xml PATH -o FILE` gives the XML). Only structures the original file describes
-    /// can be used; fields left out of the XML become zero.
+    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) or clip dictionary (.ycd)
+    /// anew from its edited XML (`openrage xml PATH -o FILE` gives the XML). Only structures the
+    /// original file describes can be used; fields left out of the XML become zero. Of a clip
+    /// dictionary, the frames of animations and the timing of clips can change.
     ImportXml {
         /// Virtual path of the file the XML belongs to.
         path: String,

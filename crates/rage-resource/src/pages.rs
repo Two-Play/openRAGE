@@ -106,15 +106,60 @@ pub struct Appended {
 /// segment (both share [`MAX_PAGES`]). Fails when no allowed page is big
 /// enough or the page limits are reached.
 pub fn append(flags: u32, other_pages: u32, blocks: &[(u64, u64)]) -> Result<Appended, ResourceError> {
-    let mut pages = Pages::from_flags(flags);
-    let start = pages.len();
+    let pages = Pages::from_flags(flags);
     if blocks.is_empty() {
-        return Ok(Appended { flags, offsets: Vec::new(), len: start, added: 0 });
+        return Ok(Appended { flags, offsets: Vec::new(), len: pages.len(), added: 0 });
     }
+    append_after(pages, None, other_pages, blocks)
+}
+
+/// Like [`append`], but where the segment's page sizes leave no room, its last pages (as few as possible) become
+/// one larger page. Nothing moves, and nothing comes to lie across the end of a page: the data of the old pages
+/// is in one new page.
+pub fn append_merging(flags: u32, other_pages: u32, blocks: &[(u64, u64)]) -> Result<Appended, ResourceError> {
+    let full = match append(flags, other_pages, blocks) {
+        Ok(done) => return Ok(done),
+        Err(e) => e,
+    };
+    let old = Pages::from_flags(flags);
+    let largest = blocks.iter().map(|b| b.0).max().unwrap_or(0);
+    let mut kept = old;
+    while !kept.is_empty() {
+        kept.counts[kept.smallest_class()] -= 1;
+        let tail = old.len() - kept.len();
+        // The base size may only change when no page keeps its size.
+        let last_shift = if kept.is_empty() { 0xF } else { old.shift };
+        for shift in old.shift..=last_shift {
+            let kept = Pages { shift, ..kept };
+            let lowest = if kept.is_empty() { 0 } else { kept.smallest_class() };
+            let fits = |&c: &usize| kept.class_size(c) >= tail.max(largest) && kept.counts[c] < Pages::class_max(c);
+            for class in (lowest..9).rev().filter(fits) {
+                if let Ok(done) = append_after(kept, Some((class, tail)), other_pages, blocks) {
+                    return Ok(done);
+                }
+            }
+        }
+    }
+    Err(full)
+}
+
+/// Places `blocks` in pages behind `pages`; the first of them may be given with the bytes already in it.
+fn append_after(
+    mut pages: Pages,
+    first: Option<(usize, u64)>,
+    other_pages: u32,
+    blocks: &[(u64, u64)],
+) -> Result<Appended, ResourceError> {
+    let start = pages.len();
     // Pages may only get smaller from here on.
     let mut lowest = if pages.is_empty() { 0 } else { pages.smallest_class() };
     // New pages: (class, bytes used).
     let mut new_pages: Vec<(usize, u64)> = Vec::new();
+    if let Some((class, used)) = first {
+        pages.counts[class] += 1;
+        lowest = class;
+        new_pages.push((class, used));
+    }
     let mut placed = vec![(0usize, 0u64); blocks.len()];
     let mut order: Vec<usize> = (0..blocks.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(blocks[i].0));
@@ -247,6 +292,34 @@ mod tests {
     fn a_block_larger_than_every_allowed_page_is_an_error() {
         let err = append(1 << 27, 0, &[(0x1000, 16)]).unwrap_err();
         assert!(err.to_string().contains("no room for 4096 more bytes"), "{err}");
+    }
+
+    #[test]
+    fn the_last_pages_become_one_where_no_page_could_be_added() {
+        // Pages of 0x800 (x4), 0x400 (x2) and 0x200 (x1) bytes, each class full.
+        let flags = 1 << 25 | 1 << 26 | 1 << 27;
+        assert!(append(flags, 0, &[(0x300, 16)]).is_err());
+        let a = append_merging(flags, 0, &[(0x300, 16)]).unwrap();
+        // All three pages, of 0xE00 bytes, are in one of the next size (x8); the block gets one of 0x400.
+        assert_eq!((a.flags, a.len), (1 << 24 | 1 << 26, 0x1400));
+        assert!(a.offsets[0] >= 0xE00);
+        // Where there is room it is the same as `append`.
+        assert_eq!(
+            append_merging(1 << 4, 0, &[(100, 16)]).unwrap().flags,
+            append(1 << 4, 0, &[(100, 16)]).unwrap().flags
+        );
+        // The first pages keep their size while only the last ones are joined.
+        let a = append_merging(1 << 17 | 1 << 27, 0, &[(0x300, 16)]).unwrap();
+        assert_eq!((a.offsets[0] - 0x2000) % 16, 0);
+        assert_eq!(Pages::from_flags(a.flags).counts[4], 1);
+        assert!(a.offsets[0] >= 0x2200);
+    }
+
+    #[test]
+    fn a_much_larger_block_gets_a_larger_base_size() {
+        let a = append_merging(1 << 27, 0, &[(0x200 * 1000, 16)]).unwrap();
+        assert!(Pages::from_flags(a.flags).shift > 0);
+        assert!(a.offsets[0] >= 0x200 && a.offsets[0] + 0x200 * 1000 <= a.len);
     }
 
     #[test]

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Result, bail};
 use rage_crypto::GtaVKeys;
+use rage_formats::ycd_write;
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
@@ -114,6 +115,14 @@ fn is_xml_text(data: &[u8]) -> bool {
 
 /// Converts a resource that must be a meta resource.
 fn from_meta_resource(res: &Resource) -> Result<Xml> {
+    if res.version == rage_formats::clip::RDR2_VERSION {
+        let text = ycd_write::to_xml(res)?;
+        return Ok(Xml { text, encoding: Encoding::Meta, root: Some("RDR2ClipDictionary".into()), errors: Vec::new() });
+    }
+    if res.version == ycd_write::gta5::VERSION {
+        let text = ycd_write::gta5::to_xml(res)?;
+        return Ok(Xml { text, encoding: Encoding::Meta, root: Some("GTA5ClipDictionary".into()), errors: Vec::new() });
+    }
     if !rage_formats::meta::is_meta(res.version) {
         bail!("resource version {} is not a meta file", res.version);
     }
@@ -158,12 +167,26 @@ pub fn folded_from_rpf9(rpf: &rage_rpf::Rpf9, i: usize, names: &[&str]) -> Resul
     Ok((text, folded))
 }
 
+/// The page flags in the header of an RSC7 file that could be read.
+fn page_flags(file: &[u8]) -> (u32, u32) {
+    let at = |i: usize| u32::from_le_bytes([file[i], file[i + 1], file[i + 2], file[i + 3]]);
+    (at(8), at(12))
+}
+
 /// Writes a GTA V metadata file anew with the data of `xml`: the file's own
 /// XML ([`from_bytes`]) with changes. `original` gives the encoding and the
 /// structures; what cannot be written back without loss is refused.
 pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
     if original.starts_with(b"RSC7") {
-        return Ok(rage_formats::meta::from_xml(&Resource::from_rsc7(original)?, xml)?);
+        let res = Resource::from_rsc7(original)?;
+        if res.version == ycd_write::gta5::VERSION {
+            let new = ycd_write::gta5::write(&res, page_flags(original), &ycd_write::gta5::parse_xml(xml)?)?;
+            return Ok(new.unwrap_or_else(|| original.to_vec()));
+        }
+        return Ok(rage_formats::meta::from_xml(&res, xml)?);
+    }
+    if rage_formats::psin::is_psin(original) {
+        bail!("GTA VI's files of this encoding can be read but not written");
     }
     if rage_formats::rbf::is_rbf(original) {
         return Ok(rage_formats::rbf::from_xml(original, xml)?);

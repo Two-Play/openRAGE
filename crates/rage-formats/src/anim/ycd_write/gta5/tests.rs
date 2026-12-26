@@ -1,0 +1,180 @@
+use rage_resource::builder::{BlockId as Id, Builder, Segment};
+
+use super::*;
+
+const LIMIT: usize = 16;
+
+fn track(bone: u16, format: u8, track: u8) -> BoneTrack {
+    BoneTrack { bone, format, track, ..Default::default() }
+}
+
+/// A turning and a moving bone, a mover and a float that stays.
+fn animation(name: &str, frames: usize) -> NewAnimation {
+    let at = |f: usize| f as f32 / frames as f32;
+    let values = vec![
+        (0..frames).map(|f| canonical([at(f), 0.2, 0.0, 0.9])).collect(),
+        (0..frames).map(|f| [at(f), 2.0, -at(f), 0.0]).collect(),
+        (0..frames).map(|f| [at(f) * 5.0, 0.0, 0.0, 0.0]).collect(),
+        vec![[0.5, 0.0, 0.0, 0.0]; frames],
+    ];
+    let tracks = vec![track(10, 1, 1), track(10, 0, 0), track(0, 0, 5), track(20, 2, 33)];
+    NewAnimation { name: name.into(), duration: 1.5, tracks, values, single: Vec::new() }
+}
+
+/// An animation with its blocks; gives its address in the builder.
+fn add_animation(b: &mut Builder, a: &NewAnimation) -> Id {
+    let frames = a.values[0].len();
+    let mut head = vec![0u8; 0x60];
+    head[0x14..0x16].copy_from_slice(&(frames as u16).to_le_bytes());
+    head[0x16..0x18].copy_from_slice(&(LIMIT as u16).to_le_bytes());
+    head[0x18..0x1C].copy_from_slice(&a.duration.to_le_bytes());
+    let spans = spans(frames, LIMIT);
+    head[0x48] = spans.len() as u8;
+    head[0x4A] = spans.len() as u8;
+    head[0x58] = a.tracks.len() as u8;
+    let words = a.tracks.iter().flat_map(|t| [t.bone as u8, (t.bone >> 8) as u8, t.format, t.track]).collect();
+    let (head, tracks) = (b.add(Segment::System, head), b.add(Segment::System, words));
+    let list = b.add(Segment::System, vec![0; spans.len() * 8]);
+    b.pointer(head, 0x40, list, 0);
+    b.pointer(head, 0x50, tracks, 0);
+    for (i, (start, len)) in spans.into_iter().enumerate() {
+        let values: Vec<_> = a.values.iter().map(|v| v[start..start + len].to_vec()).collect();
+        let id = BlockId { hash: 7, unknown: 0, kinds: 0xFF };
+        let block = b.add(Segment::System, encode_block(&a.tracks, &values, &[], len, &id, KINDS_GTA5).unwrap());
+        b.pointer(list, i * 8, block, 0);
+    }
+    head
+}
+
+/// A map with one bucket: its entries (hash and object) in a chain.
+fn add_map(b: &mut Builder, from: Id, at: usize, entries: &[(u32, Id)]) {
+    let bucket = b.add(Segment::System, vec![0; 8]);
+    b.pointer(from, at, bucket, 0);
+    let mut last = (bucket, 0);
+    for (hash, object) in entries {
+        let mut data = vec![0u8; 0x18];
+        data[..4].copy_from_slice(&hash.to_le_bytes());
+        let entry = b.add(Segment::System, data);
+        b.pointer(entry, 8, *object, 0);
+        b.pointer(last.0, last.1, entry, 0);
+        last = (entry, 0x10);
+    }
+    b.data_mut(from)[at + 8] = 1;
+}
+
+fn add_clip(b: &mut Builder, kind: u8, name: &str) -> Id {
+    let mut clip = vec![0u8; 0x70];
+    clip[0x10] = kind;
+    let clip = b.add(Segment::System, clip);
+    let name = b.add(Segment::System, format!("pack:/{name}.clip\0").into_bytes());
+    b.pointer(clip, 0x18, name, 0);
+    clip
+}
+
+fn timing(values: [f32; 3]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+/// A dictionary with two animations, a clip of the first and a clip of both, and its page flags.
+fn dictionary() -> (Resource, (u32, u32)) {
+    let mut b = Builder::new();
+    let root = b.add(Segment::System, vec![0; 0x40]);
+    b.add_pages_info(root, 8);
+    let map = b.add(Segment::System, vec![0; 0x30]);
+    b.pointer(root, 0x18, map, 0);
+    let (one, two) = (add_animation(&mut b, &animation("", 40)), add_animation(&mut b, &animation("", 10)));
+    add_map(&mut b, map, 0x18, &[(1, one), (2, two)]);
+
+    let single = add_clip(&mut b, 1, "wave");
+    b.pointer(single, 0x50, one, 0);
+    b.data_mut(single)[0x58..0x64].copy_from_slice(&timing([0.0, 1.5, 1.0]));
+    let both = add_clip(&mut b, 2, "both");
+    let mut list = [timing([0.0, 1.5, 1.0]), vec![0; 12], timing([0.5, 1.5, 2.0]), vec![0; 12]].concat();
+    list.resize(0x30, 0);
+    let list = b.add(Segment::System, list);
+    b.pointer(both, 0x50, list, 0);
+    b.pointer(list, 0x10, one, 0);
+    b.pointer(list, 0x28, two, 0);
+    b.data_mut(both)[0x58] = 2;
+    b.data_mut(both)[0x60..0x64].copy_from_slice(&1.5f32.to_le_bytes());
+    add_map(&mut b, root, 0x28, &[(3, single), (4, both)]);
+    read(&b.build(VERSION).unwrap())
+}
+
+fn read(file: &[u8]) -> (Resource, (u32, u32)) {
+    let flag = |at: usize| u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
+    (Resource::from_rsc7(file).unwrap(), (flag(8), flag(12)))
+}
+
+#[test]
+fn its_own_xml_changes_nothing() {
+    let (res, flags) = dictionary();
+    let xml = to_xml(&res).unwrap();
+    assert!(xml.contains("<Name>hash_00000001</Name>") && xml.contains("<Name>wave</Name>"), "{xml}");
+    assert!(write(&res, flags, &parse_xml(&xml).unwrap()).unwrap().is_none());
+    assert_eq!(check(&res, flags).unwrap(), 2);
+}
+
+#[test]
+fn an_animation_takes_more_frames_and_the_other_stays() {
+    let (res, flags) = dictionary();
+    let new = animation("hash_00000002", 100);
+    let edit = Edit { animations: vec![new.clone()], ..Default::default() };
+    let (back, _) = read(&write(&res, flags, &edit).unwrap().unwrap());
+    let (before, after) = (animations(&res).unwrap(), animations(&back).unwrap());
+    assert_eq!(difference(&new, &read_animation(&back, after[1].at).unwrap()), None);
+    assert_eq!(read_animation(&back, after[1].at).unwrap().block_frames(), [17, 17, 17, 17, 17, 17, 4]);
+    assert!(is_unchanged(&frames(&res, &before[0]).unwrap(), &frames(&back, &after[0]).unwrap()));
+    // And again with fewer, in the list that is there.
+    let short = animation("hash_00000001", 5);
+    let edit = Edit { animations: vec![short.clone()], ..Default::default() };
+    let (res, flags) = read(&write(&res, flags, &edit).unwrap().unwrap());
+    assert_eq!(difference(&short, &read_animation(&res, before[0].at).unwrap()), None);
+    assert_eq!(check(&res, flags).unwrap(), 2);
+}
+
+#[test]
+fn the_mover_rotation_names_its_derived_component_too() {
+    let turning = vec![(0..4).map(|f| canonical([f as f32 * 0.1, 0.0, 0.0, 1.0])).collect::<Vec<_>>()];
+    let id = BlockId { hash: 7, unknown: 0, kinds: 0xFF };
+    let tracks = [track(0, 1, super::super::block::MOVER_ROTATION)];
+    let block = encode_block(&tracks, &turning, &[], 4, &id, KINDS_GTA5).unwrap();
+    assert_eq!(block[0x1F], 4, "three floats and the derived one");
+    let half = |at: usize| u16::from_le_bytes([block[at], block[at + 1]]);
+    let last = block.len() - 6;
+    assert_eq!(block[last..last + 2], [7, 3]);
+    // Behind all parameters and all bits of a frame.
+    assert_eq!(half(last + 2) * 4, half(0x0C));
+    assert_eq!(half(last + 4), half(0x1C));
+}
+
+#[test]
+fn a_last_frame_does_not_get_a_block_of_its_own() {
+    assert_eq!(spans(33, 16), [(0, 17), (16, 17)]);
+    assert_eq!(spans(34, 16), [(0, 17), (16, 17), (32, 2)]);
+    assert_eq!((spans(1, 16), spans(20, 0)), (vec![(0, 1)], vec![(0, 20)]));
+}
+
+#[test]
+fn the_timing_of_clips_is_written_in_place() {
+    let (res, flags) = dictionary();
+    let xml = to_xml(&res).unwrap();
+    let edit = parse_xml(&xml.replace("<StartTime value=\"0.5\" />", "<StartTime value=\"0.75\" />")).unwrap();
+    let (back, new_flags) = read(&write(&res, flags, &edit).unwrap().unwrap());
+    assert_eq!(new_flags, flags);
+    let differing = res.system.iter().zip(&back.system).filter(|(a, b)| a != b).count();
+    assert!((1..=4).contains(&differing), "one number: {differing}");
+    let both = parse_ycd(&back).unwrap().clips.into_iter().find(|c| c.name == "both").unwrap();
+    assert_eq!(both.parts[1].start, 0.75);
+}
+
+#[test]
+fn what_does_not_fit_the_file_is_refused() {
+    let (res, flags) = dictionary();
+    let refused = |xml: &str| write(&res, flags, &parse_xml(xml).unwrap()).unwrap_err().to_string();
+    let xml = to_xml(&res).unwrap();
+    assert!(refused(&xml.replace("<Name>wave</Name>", "<Name>other</Name>")).contains("no clip named other"));
+    assert!(refused(&xml.replace("hash_00000002", "hash_00000005")).contains("hash_00000005"));
+    assert!(refused(&xml.replacen("<TrackId value=\"33\" />", "<TrackId value=\"34\" />", 1)).contains("tracks"));
+    assert!(parse_xml("<RDR2ClipDictionary />").is_err());
+}

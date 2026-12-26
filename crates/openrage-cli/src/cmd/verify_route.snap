@@ -81,7 +81,7 @@ gta5       rebuild                RebuildNeedsTexturesOrModels
 gta5       textures,rebuild       Textures
 gta5       models,rebuild         ModelWriter
 gta5       audio,rebuild          Audio
-gta5       animations,rebuild     Animations
+gta5       animations,rebuild     AnimationsRebuild
 gta5       meta,rebuild           MetaRebuild
 gta5       text,rebuild           Text
 gta5       particles,rebuild      Particles
@@ -293,7 +293,7 @@ rdr2       rebuild                Rdr2Rebuild
 rdr2       textures,rebuild       Textures
 rdr2       models,rebuild         ModelWriter
 rdr2       audio,rebuild          Audio
-rdr2       animations,rebuild     Animations
+rdr2       animations,rebuild     AnimationsRebuild
 rdr2       meta,rebuild           MetaRebuild
 rdr2       text,rebuild           Text
 rdr2       particles,rebuild      Particles

@@ -30,7 +30,7 @@ files. That is not repeated in the table.
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | no |
 | Textures inside models | yes: GUI, CLI | replace, any size and format of the game; not add or remove (GUI; CLI `textures --set`) | pictures and DDS (GUI, CLI) | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
-| Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
+| Animations `.ycd` | yes: GUI, CLI; some motion approximated; export XML (GUI, CLI `xml`) | new frames and clip timing from that XML: GUI (Replace…), CLI `xml --set` | XML (GUI, CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: library only (`ypt_model`), [see below](#particle-dictionaries) | no | no | no |

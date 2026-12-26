@@ -205,6 +205,36 @@ pub(crate) fn cmd_verify_animations(game_dir: &Path, within: &str, keys: Option<
     fail_on_errors(&errors)
 }
 
+/// Writes a clip dictionary anew from its XML, in memory.
+fn check_ycd_writer(a: &Rpf7, id: EntryId, p: &str, s: &mut AnimStats) {
+    let rage_rpf::EntryKind::Resource { system_flags, graphics_flags, .. } = a.entry(id).kind else { return };
+    s.files += 1;
+    let checked = a.read_resource(id).map_err(|e| e.to_string()).and_then(|r| {
+        rage_formats::ycd_write::gta5::check(&r, (system_flags, graphics_flags)).map_err(|e| e.to_string())
+    });
+    match checked {
+        Ok(n) => s.anims += n,
+        Err(e) => s.errors.push(format!("{p}: {e}")),
+    }
+}
+
+/// `verify --animations --rebuild`: every GTA V clip dictionary through its XML.
+pub(crate) fn cmd_verify_animations_rebuild(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    let starts = archive_roots(game_dir, within, keys)?;
+    let started = Instant::now();
+    let is_ycd = |e: &rage_rpf::Entry| has_extension(&e.name, &[".ycd"]) && e.resource_version().is_some();
+    let (t, errors): (AnimStats, _) = check_entries(&starts, is_ycd, check_ycd_writer);
+    print_failures(&errors, 40);
+    outln!(
+        "{} clip dictionaries unchanged by their XML, {} animations written anew; {} errors ({:.1}s)",
+        t.files - errors.len().min(t.files),
+        t.anims,
+        errors.len(),
+        started.elapsed().as_secs_f32()
+    );
+    fail_on_errors(&errors)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

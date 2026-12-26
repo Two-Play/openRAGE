@@ -247,12 +247,12 @@ fn read_clip(node: XmlNode) -> Result<NewClip, ResourceError> {
     Ok(NewClip { name: short_name(text(node, "Name")?).to_owned(), parts })
 }
 
-/// The content of a clip dictionary's XML.
-pub fn parse_xml(xml: &str) -> Result<Edit, ResourceError> {
+/// The content of a clip dictionary's XML with the root element `tag`.
+pub(super) fn parse(xml: &str, tag: &str) -> Result<Edit, ResourceError> {
     let doc = Document::parse(xml).map_err(|e| bad(format!("XML: {e}")))?;
     let root = doc.root_element();
-    if !root.has_tag_name("RDR2ClipDictionary") {
-        return Err(bad("XML: not a Red Dead Redemption 2 clip dictionary (<RDR2ClipDictionary>)"));
+    if !root.has_tag_name(tag) {
+        return Err(bad(format!("XML: not a clip dictionary of this game (<{tag}>)")));
     }
     let clips = items(root, "Clips").map(read_clip).collect::<Result<_, _>>()?;
     let animations = child(root, "AnimDict")

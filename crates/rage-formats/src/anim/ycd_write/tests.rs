@@ -145,7 +145,8 @@ fn a_single_float_track_stays_one() {
     new.single = vec![0];
     new.values[0] = vec![[0.25, 0.0, 0.0, 0.0]; 8];
     let block =
-        encode_block(&new.tracks, &new.values, &new.single, 8, &BlockId { hash: 0, unknown: 1, kinds: 10 }).unwrap();
+        encode_block(&new.tracks, &new.values, &new.single, 8, &BlockId { hash: 0, unknown: 1, kinds: 10 }, KINDS)
+            .unwrap();
     let frame_offset = u32::from_le_bytes(block[0x0C..0x10].try_into().unwrap()) as usize;
     let frame_len = usize::from(u16::from_le_bytes(block[0x18..0x1A].try_into().unwrap()));
     let counts = 32 + frame_offset + frame_len * 8;
@@ -159,7 +160,7 @@ fn tracks_of_two_floats_keep_both() {
     let still = vec![[0.25, 0.5, 0.0, 0.0]; 4];
     let moving = (0..4).map(|f| [f as f32, -(f as f32), 0.0, 0.0]).collect();
     let id = BlockId { hash: 0, unknown: 1, kinds: 10 };
-    let block = encode_block(&tracks, &[still, moving], &[], 4, &id).unwrap();
+    let block = encode_block(&tracks, &[still, moving], &[], 4, &id, KINDS).unwrap();
     let frame_offset = u32::from_le_bytes(block[0x0C..0x10].try_into().unwrap()) as usize;
     let frame_len = usize::from(u16::from_le_bytes(block[0x18..0x1A].try_into().unwrap()));
     let counts = 32 + frame_offset + frame_len * 4;
@@ -311,4 +312,34 @@ fn a_quaternion_with_four_floats_ignores_the_cached_channel() {
         .replace(r#"<TypeId value="2" />"#, r#"<TypeId value="1" />"#)
         .replace(r#"<Item type="QuantizeFloat"><Values>0</Values></Item>"#, &channels);
     assert_eq!(parse_xml(&xml).unwrap().animations[0].values[0], [[0.0, 0.0, 0.6, 0.8]]);
+}
+
+/// A dictionary with frames in it.
+fn moving_dictionary() -> Resource {
+    let edit = Edit { animations: vec![moving(40)], ..Default::default() };
+    write_rdr2(&template(), &edit).unwrap()
+}
+
+#[test]
+fn the_xml_written_is_read_again_and_changes_nothing() {
+    let res = moving_dictionary();
+    let xml = to_xml(&res).unwrap();
+    assert!(xml.contains("<Name>body</Name>") && xml.contains("<Name>move</Name>"), "{xml}");
+    assert!(xml.contains("<Item type=\"StaticVector3\">") && xml.contains("<Item type=\"RawFloat\">"));
+    let same = write_rdr2(&res, &parse_xml(&xml).unwrap()).unwrap();
+    assert!(same.system == res.system);
+    assert_eq!(check_rewrite(&res).unwrap(), 1);
+}
+
+#[test]
+fn changed_xml_changes_the_frames() {
+    let res = moving_dictionary();
+    let position = animations_of(&res).unwrap()[0].values[1][0];
+    let value = |x: f32| format!("<Value x=\"{x}\" y=\"{}\" z=\"{}\" />", position[1], position[2]);
+    let xml = to_xml(&res).unwrap();
+    assert!(xml.contains(&value(position[0])), "{xml}");
+    let changed = xml.replacen(&value(position[0]), &value(7.5), 1);
+    let new = write_rdr2(&res, &parse_xml(&changed).unwrap()).unwrap();
+    let values = &animations_of(&new).unwrap()[0].values;
+    assert!(values[1].iter().all(|v| (v[0] - 7.5).abs() < 1e-3), "{:?}", values[1][0]);
 }

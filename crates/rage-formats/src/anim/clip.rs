@@ -702,7 +702,7 @@ fn normalize(q: [f32; 4]) -> [f32; 4] {
     if l > 1e-6 { q.map(|c| c / l) } else { [0.0, 0.0, 0.0, 1.0] }
 }
 
-fn read_animation(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
+pub(crate) fn read_animation(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
     let frames = res.u16(ptr + 0x14)? as usize;
     let frames_per_block = res.u16(ptr + 0x16)? as usize;
     let duration = f32::from_bits(res.u32(ptr + 0x18)?);

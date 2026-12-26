@@ -40,9 +40,11 @@ holds the same.
 | Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; export CLI |
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | – | – | – | GUI, CLI (`audio`) |
 | Audio data `.rel` | ◐ fields of many types | – | – | – | GUI, CLI (`audio`) |
-| Animations `.ycd` | ✅ | – | – | – | GUI, CLI (`clips`) |
-| Paths `.ynd`, `.ynv`, vehicle records, waypoints `.yvr`, `.ywr` | ✅ | – | – | – | GUI |
-| Particles `.ypt` | ◐ lists, textures, models | – | – | – | GUI, CLI (`particles`) |
+| Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Replace… with the XML), CLI (`clips`, `xml`, `import-xml`) |
+| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Replace… with the XML), CLI (`text`) |
+| Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Replace… with the XML), CLI (`text`) |
+| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | – | – | – | GUI |
+| Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
 | Expressions `.yed` | ◐ as used by animations | – | – | – | – |
 | Scripts `.ysc` | ◐ code listing | – | – | – | GUI, CLI (`script`) |
 | Scaleform `.gfx` | ◐ facts, as `.swf` | – | – | – | GUI, CLI (`media`) |
@@ -117,9 +119,9 @@ changes; CodeWalker's files do not have it either.
 2. **Creating `.ymap` and `.ytyp`** from nothing, with structures of our own
    (needed to add entities or interiors to a file that describes none).
 3. **Streamed audio** in `.awc` (radio, music).
-4. **Animations `.ycd`.**
-5. **Traffic and navigation** `.ynd`, `.ynv`: needed by every new road or interior.
+4. **Animations `.ycd`** with new clips and tracks.
+5. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
 6. **Shader parameters** from openFormats, and models with shaders the template lacks.
 7. **Particles `.ypt`:** the effects themselves.
 8. **Audio data `.rel`:** many types are still unknown fields.
-9. `.yvr`, `.ywr`, RBF, `.yld`, `.yed`: small demand.
+9. `.yvr`, `.ywr`, `.yld`, `.yed`: small demand.

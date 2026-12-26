@@ -89,12 +89,20 @@ impl Export {
             Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
             Self::OpenFormats => has_openformats(listing, item),
-            Self::Xml => is_meta_file(item),
+            Self::Xml => is_meta_file(item) || crate::navigate::text_form_of(item).is_some() || has_clip_xml(item),
             Self::Text => is_text_file(item) && openrage_app::texttable::is_text_table(&item.name),
             Self::Swf => item.name.to_ascii_lowercase().ends_with(".gfx"),
             Self::Wav => Kind::of(&item.name) == Some(Kind::Audio),
         }
     }
+}
+
+/// A clip dictionary of GTA V or Red Dead Redemption 2, whose XML can be put back.
+fn has_clip_xml(item: &Item) -> bool {
+    item.name.to_ascii_lowercase().ends_with(".ycd")
+        && item.kind == ItemKind::Resource
+        && item.mark != Some(Mark::Removed)
+        && matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced" | "RDR2")
 }
 
 /// A GTA V model, texture dictionary or audio container, which OpenIV's openFormats describe.

@@ -58,6 +58,7 @@ pub(crate) enum Route {
     CutscenesNotGta4,
     Gta4AnimationsRebuild,
     Gta4Animations,
+    AnimationsRebuild,
     Animations,
     Rdr2Rebuild,
     Gta4Tables,
@@ -176,7 +177,7 @@ const GENERAL: [Rule; 12] = [
     only(|f| f.text, Route::Text),
     or_rebuild(|f| f.meta, Route::Meta, Route::MetaRebuild),
     only(|f| f.cutscenes, Route::CutscenesNotGta4),
-    only(|f| f.animations, Route::Animations),
+    or_rebuild(|f| f.animations, Route::Animations, Route::AnimationsRebuild),
     only(|f| f.textures, Route::Textures),
 ];
 /// `--rebuild` with no format to rebuild: an error for GTA V, ...

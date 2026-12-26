@@ -29,11 +29,21 @@ use super::clip::{Animation, BoneTrack, RDR2_VERSION, bad, map_objects, parse_yc
 use crate::collision::ybn_write::{Appender, finish_pages};
 
 mod block;
+pub mod gta5;
 mod xml;
+mod xml_write;
 
 use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, canonical, encode_block};
 
-pub use xml::parse_xml;
+/// The content of a Red Dead Redemption 2 clip dictionary's XML.
+pub fn parse_xml(text: &str) -> Result<Edit, ResourceError> {
+    xml::parse(text, RDR2_ROOT)
+}
+
+/// The XML's root element.
+const RDR2_ROOT: &str = "RDR2ClipDictionary";
+
+pub use xml_write::to_xml;
 
 const SYS: u64 = Resource::ROOT;
 const MAX_FRAMES: usize = 0xFFF0;
@@ -67,20 +77,20 @@ pub struct NewAnimation {
 }
 
 /// New name and timing of one clip of the template.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewClip {
     /// Without `pack:/` and `.clip`.
     pub name: String,
     pub parts: Vec<NewPart>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewPart {
     pub duration: f32,
     pub layers: Vec<NewLayer>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct NewLayer {
     /// The animation the layer is meant for: checked against the template's
     /// layer in the same place, so that timing does not go to another one.
@@ -128,7 +138,12 @@ fn short_name(name: &str) -> &str {
 fn target_of(res: &Resource, at: u64, key: u64) -> Result<Target, ResourceError> {
     let pointer = res.u64(at + 0x30)?;
     let name = if pointer != 0 { res.string(pointer).unwrap_or_default() } else { String::new() };
-    Ok(Target { at, hash: key as u32, name: short_name(&name).to_owned() })
+    let name = match short_name(&name) {
+        // Without a name it goes by its hash.
+        "" => format!("hash_{:08X}", key as u32),
+        name => name.to_owned(),
+    };
+    Ok(Target { at, hash: key as u32, name })
 }
 
 /// Adds the animations of one dictionary not listed yet.
@@ -197,7 +212,7 @@ fn block_id(res: &Resource, at: u64, name: &str) -> Result<BlockId, ResourceErro
 fn write_animation(out: &mut Appender, res: &Resource, at: u64, new: &NewAnimation) -> Result<(), ResourceError> {
     let frames = check_animation(&super::clip::read_animation_rdr2(res, at)?, new)?;
     let id = block_id(res, at, &new.name)?;
-    let block = encode_block(&new.tracks, &new.values, &new.single, frames, &id)?;
+    let block = encode_block(&new.tracks, &new.values, &new.single, frames, &id, KINDS)?;
     let size = block.len() as u32;
     let address = out.add(&block);
     out.put_u64(res.u64(at + 0x50)?, address);
@@ -403,11 +418,53 @@ fn renamed(template: &Resource, name: Option<&str>) -> Result<Vec<u8>, ResourceE
     Ok(system)
 }
 
+/// Whether an animation has something to write.
+fn writable(a: &NewAnimation) -> bool {
+    !a.tracks.is_empty() && a.values.iter().all(|v| !v.is_empty())
+}
+
+/// Whether `new` has the frames the template has: writing it again would only store them less exactly.
+fn is_unchanged(template: &NewAnimation, new: &NewAnimation) -> bool {
+    let key = |t: &BoneTrack| (t.bone, t.format, t.track);
+    // The components a value does not have are not in the XML.
+    let bits = |a: &NewAnimation| -> Vec<Vec<[u32; 4]>> {
+        let track = |(t, values): (&BoneTrack, &Vec<[f32; 4]>)| {
+            let count = xml_write::components(t.format).unwrap_or(4);
+            values.iter().map(|v| std::array::from_fn(|i| if i < count { v[i].to_bits() } else { 0 })).collect()
+        };
+        a.tracks.iter().zip(&a.values).map(track).collect()
+    };
+    template.duration == new.duration
+        && template.tracks.iter().map(key).eq(new.tracks.iter().map(key))
+        && bits(template) == bits(new)
+}
+
+/// `edit` without the animations and clips that are the template's own.
+fn changes(template: &Resource, targets: &[Target], edit: &Edit) -> Result<Edit, ResourceError> {
+    let mut out = Edit { name: edit.name.clone(), ..Default::default() };
+    for new in &edit.animations {
+        if !is_unchanged(&frames_of(template, find_target(targets, &new.name)?)?, new) {
+            out.animations.push(new.clone());
+        }
+    }
+    let clips = map_objects(template, template.u64(SYS + 0x48)?, template.u16(SYS + 0x50)?.into())?;
+    for (clip, new) in match_clips(template, &clips, &edit.clips)? {
+        if xml_write::clip_of(template, clip, targets).ok().as_ref() != Some(new) {
+            out.clips.push(new.clone());
+        }
+    }
+    Ok(out)
+}
+
 /// The template (a Red Dead Redemption 2 `.ycd`) with the edit applied.
-/// Animations of the template the edit does not name stay as they are.
+/// Animations of the template the edit does not name stay as they are, as do those it does not change.
 pub fn write_rdr2(template: &Resource, edit: &Edit) -> Result<Resource, ResourceError> {
     let mut out = Appender { system: renamed(template, edit.name.as_deref())? };
     let targets = targets(template)?;
+    let edit = &changes(template, &targets, edit)?;
+    if edit.name.is_none() && edit.animations.is_empty() && edit.clips.is_empty() {
+        return Ok(template.clone());
+    }
     for new in &edit.animations {
         write_animation(&mut out, template, find_target(&targets, &new.name)?.at, new)?;
     }
@@ -418,12 +475,15 @@ pub fn write_rdr2(template: &Resource, edit: &Edit) -> Result<Resource, Resource
 
 /// The frames of one animation of the template.
 fn frames_of(res: &Resource, target: &Target) -> Result<NewAnimation, ResourceError> {
-    let a = super::clip::read_animation_rdr2(res, target.at)?;
+    Ok(frames_from(super::clip::read_animation_rdr2(res, target.at)?, &target.name))
+}
+
+/// The frames of an animation that was read.
+fn frames_from(a: Animation, name: &str) -> NewAnimation {
     let values = (0..a.tracks.len())
         .map(|k| (0..a.frames).map(|f| a.value(k, f as f32).unwrap_or_default()).collect())
         .collect();
-    let name = target.name.clone();
-    Ok(NewAnimation { name, duration: a.duration, tracks: a.tracks, values, single: Vec::new() })
+    NewAnimation { name: name.to_owned(), duration: a.duration, tracks: a.tracks, values, single: Vec::new() }
 }
 
 /// Every animation of a dictionary as frames, for writing it anew.
@@ -472,7 +532,7 @@ fn rewrite(res: &Resource) -> Result<(Resource, Vec<(u64, NewAnimation)>), Resou
     let mut animations = Vec::new();
     for target in targets(res)? {
         let new = frames_of(res, &target)?;
-        if !new.tracks.is_empty() && new.values.iter().all(|v| !v.is_empty()) {
+        if writable(&new) {
             write_animation(&mut out, res, target.at, &new)?;
             animations.push((target.at, new));
         }
@@ -481,9 +541,34 @@ fn rewrite(res: &Resource) -> Result<(Resource, Vec<(u64, NewAnimation)>), Resou
     Ok((Resource { version: res.version, system: out.system, graphics: Vec::new() }, animations))
 }
 
+/// Checks that the file's own XML changes nothing, and that a changed duration of the first animation is the only
+/// thing that reads differently.
+fn check_xml(res: &Resource) -> Result<(), ResourceError> {
+    let xml = to_xml(res)?;
+    let mut edit = parse_xml(&xml)?;
+    if write_rdr2(res, &edit)?.system != res.system {
+        return Err(bad("the unchanged XML changes something"));
+    }
+    let Some(first) = edit.animations.first_mut() else { return Ok(()) };
+    first.duration += 1.0;
+    let (name, duration) = (first.name.clone(), first.duration);
+    let written = write_rdr2(res, &edit)?;
+    let (before, after) = (animations_of(res)?, animations_of(&written)?);
+    let targets = targets(res)?;
+    let changed = find_target(&targets, &name)?.at;
+    for ((target, old), new) in targets.iter().zip(&before).zip(&after) {
+        let same = if target.at == changed { new.duration == duration } else { is_unchanged(old, new) };
+        if !same {
+            return Err(bad(format!("{}: reads differently after another animation was changed", target.name)));
+        }
+    }
+    Ok(())
+}
+
 /// Writes every animation of the file anew from its own frames and checks that
-/// it reads back the same; returns how many were written.
+/// it reads back the same, as does the file's XML; returns how many were written.
 pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
+    check_xml(res)?;
     let (written, animations) = rewrite(res)?;
     parse_ycd_rdr2(&written)?;
     for (at, new) in &animations {
