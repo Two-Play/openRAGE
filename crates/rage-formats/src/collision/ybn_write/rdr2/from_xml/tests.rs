@@ -2,7 +2,7 @@ use rage_resource::Resource;
 use roxmltree::Document;
 
 use super::*;
-use crate::collision::ybn_write::{bounds_xml_rdr2, check_bvh_rdr2};
+use crate::collision::ybn_write::{bounds_xml_rdr2, check_bvh_rdr2, layers_from_xml};
 
 const XML: &str = r#"<Bounds type="Composite">
 <Mass value="14" />
@@ -27,7 +27,14 @@ Tri 0 0 1 2
 <Margin value="1" />
 <HalfHeight value="1" />
 <IncludeFlags>CF_PED_TYPE</IncludeFlags>
-<Material><Item><Name>DEFAULT</Name><RoomID value="3" /></Item></Material>
+<MaterialName>DEFAULT</MaterialName>
+<RoomID value="3" />
+<Transform>
+ 0 1 0 0
+ -1 0 0 0
+ 0 0 1 0
+ 10 0 0 1
+</Transform>
 </Item>
 </Bounds>
 </Bounds>"#;
@@ -53,9 +60,26 @@ fn a_composite_is_written_from_its_xml_alone() {
     {
         assert!(back.contains(part), "{part}: {back}");
     }
+    // Turned a quarter about Z and moved along X, the capsule reaches from 2 to 6 there.
+    assert_eq!(f32::from_bits(res.u32(at + 0x20).unwrap()), 6.0);
+    assert!(back.contains("<Transform>\n0 1 0 0\n-1 0 0 0\n0 0 1 0\n10 0 0 1\n</Transform>"), "{back}");
     let again = Document::parse(&back).unwrap();
     let mut twice = Appender { system: vec![0; 16] };
     append_bounds_xml_rdr2(again.root_element(), &mut twice).unwrap();
+}
+
+#[test]
+fn a_collision_file_takes_no_moved_layers() {
+    let xml = XML.replace(
+        "<Item type=\"GeometryBVH\">",
+        "<Item type=\"GeometryBVH\"><Transform>1 0 0 0 0 1 0 0 0 0 1 0 5 0 0 1</Transform>",
+    );
+    let xml = xml.replace("Bounds type=\"Composite\"", "RDR2Bounds type=\"Composite\"").replacen(
+        "</Bounds>\n</Bounds>",
+        "</Bounds>\n</RDR2Bounds>",
+        1,
+    );
+    assert!(layers_from_xml(&xml).err().unwrap().to_string().contains("Transform"));
 }
 
 #[test]
@@ -66,5 +90,5 @@ fn what_cannot_be_written_from_xml_is_refused() {
         append_bounds_xml_rdr2(doc.root_element(), &mut Appender { system: vec![0; 16] }).err().unwrap().to_string()
     };
     assert!(refused("type=\"Capsule\"", "type=\"Disc\"").contains("Disc"));
-    assert!(refused("<HalfHeight value=\"1\" />", "<Transform>1</Transform>").contains("Transform"));
+    assert!(refused("10 0 0 1", "10 0 0").contains("Transform"));
 }

@@ -167,6 +167,7 @@ const TYPE_FLAGS: &[(&str, u32)] = &[
     ("COVER_TYPE", 4),
     ("MAP_TYPE_VEHICLE", 5),
     ("RIVER_TYPE", 27),
+    ("HORSE_AVOIDANCE", 34),
     ("MAP_TYPE_CAMERA", 35),
 ];
 
@@ -196,7 +197,10 @@ const MATERIAL_FLAGS: &[(&str, u32)] = &[
     ("NOT_CLIMBABLE", 1),
     ("SEE_THROUGH", 2),
     ("NOT_COVER", 4),
+    ("NO_CAM_COLLISION", 6),
     ("SHOOT_THROUGH_FX", 7),
+    ("NO_DECAL", 8),
+    ("NO_NAVMESH", 9),
     ("TOO_STEEP_FOR_PLAYER", 13),
     ("NO_NETWORK_SPAWN", 14),
 ];

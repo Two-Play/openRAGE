@@ -11,7 +11,8 @@ use rage_resource::ResourceError;
 use roxmltree::Node;
 
 use super::super::geometry::Built;
-use super::super::xml::{centre, layer, material, point};
+use super::super::layers::{FlagSet, parse_flags};
+use super::super::xml::{centre, layer, material, point, transform};
 use super::layers::{Written, attach_layers, write_layers};
 use super::{Appender, BOUND_SIZE, BVH_SIZE, COMPOSITE, Structure, bad, padded};
 use crate::collision::ybn_write::{put_u32, put_vec3};
@@ -86,10 +87,9 @@ fn primitive(item: Node, kind: u8) -> Result<Vec<u8>, String> {
     if size == ROUND_SIZE {
         put_u32(&mut out, 0x70, number(item, "HalfHeight", 0.0)?.to_bits());
     }
-    let of = item.children().find(|c| c.tag_name().name() == "Material");
-    if let Some(m) = of {
-        let entry = m.children().find(|c| c.tag_name().name() == "Item").unwrap_or(m);
-        let bytes = material(entry)?.to_bytes();
+    // A primitive's one material is written as elements of the bound itself.
+    if item.children().any(|c| c.tag_name().name() == "MaterialName") {
+        let bytes = material(item)?.to_bytes();
         out[0x4C..0x50].copy_from_slice(&bytes[..4]);
         out[0x5C..0x60].copy_from_slice(&bytes[4..]);
     }
@@ -108,33 +108,49 @@ fn kind_of(item: Node) -> Result<u8, String> {
     }
 }
 
-/// A bound that is a child of a composite: a transform would move it, which is not written yet.
-fn check_unmoved(item: Node) -> Result<(), String> {
-    let moved = item.children().any(|c| c.tag_name().name() == "Transform");
-    if moved { Err("a bound with a Transform cannot be written yet".into()) } else { Ok(()) }
+/// The box around `min..max` where the rows of `m` move it.
+fn moved(min: [f32; 3], max: [f32; 3], m: [[f32; 3]; 4]) -> ([f32; 3], [f32; 3]) {
+    let (mut lo, mut hi) = (m[3], m[3]);
+    for (row, (a, b)) in m.iter().zip(min.iter().zip(max)) {
+        for k in 0..3 {
+            lo[k] += (row[k] * a).min(row[k] * b);
+            hi[k] += (row[k] * a).max(row[k] * b);
+        }
+    }
+    (lo, hi)
 }
 
-/// One bound (no composite), appended.
+/// One bound (no composite), appended; its box is where its transform puts it.
 fn child(item: Node, out: &mut Appender) -> Result<Written, String> {
-    check_unmoved(item)?;
     let kind = kind_of(item)?;
-    if kind == BVH_BOUND {
+    let mut written = if kind == BVH_BOUND {
         let layer = layer(item)?;
         let written = write_layers(out, &[layer], &blank_structure()).map_err(|e| e.to_string())?;
-        return written.into_iter().next().ok_or_else(|| "no bound was written".into());
+        written.into_iter().next().ok_or("no bound was written")?
+    } else {
+        plain_child(item, kind, out)?
+    };
+    written.transform = transform(item)?;
+    if let Some(m) = written.transform {
+        (written.built.min, written.built.max) = moved(written.built.min, written.built.max, m);
     }
+    Ok(written)
+}
+
+/// A box, sphere, capsule or cylinder with its flags, appended.
+fn plain_child(item: Node, kind: u8, out: &mut Appender) -> Result<Written, String> {
     let bytes = primitive(item, kind)?;
     let (min, max) = (point(item, "BoxMin")?, point(item, "BoxMax")?);
     let flags = |name: &str, set| {
         let text = item.children().find(|c| c.tag_name().name() == name).and_then(|c| c.text());
-        super::super::layers::parse_flags(text.unwrap_or(""), set)
+        parse_flags(text.unwrap_or(""), set)
     };
-    use super::super::layers::FlagSet;
     Ok(Written {
         bound: out.add(&padded(bytes)),
         built: Built::envelope(min, max, Vec::new()),
         type_flags: flags("TypeFlags", FlagSet::Type)?,
         include_flags: flags("IncludeFlags", FlagSet::Include)?,
+        transform: None,
     })
 }
 
@@ -170,7 +186,10 @@ pub(crate) fn append_bounds_xml_rdr2(bounds: Node, out: &mut Appender) -> Result
     let result = if bounds.attribute("type") == Some("Composite") {
         composite(bounds, out)
     } else {
-        child(bounds, out).map(|w| w.bound)
+        child(bounds, out).and_then(|w| match w.transform {
+            None => Ok(w.bound),
+            Some(_) => Err("a bound outside a composite cannot have a Transform".into()),
+        })
     };
     result.map_err(bad)
 }

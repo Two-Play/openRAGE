@@ -35,7 +35,34 @@ pub fn layers_from_xml(text: &str) -> Result<Vec<Layer>, ResourceError> {
     if items.is_empty() {
         return Err(bad("the XML has no bounds"));
     }
-    items.into_iter().enumerate().map(|(i, item)| layer(item).map_err(|e| bad(format!("bound {i}: {e}")))).collect()
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| unmoved(item).and_then(layer).map_err(|e| bad(format!("bound {i}: {e}"))))
+        .collect()
+}
+
+/// The layers of a collision file are not moved: a transform would be lost.
+fn unmoved<'a, 'b>(item: Node<'a, 'b>) -> Result<Node<'a, 'b>, String> {
+    match transform(item)? {
+        None => Ok(item),
+        Some(_) => Err("a layer with a Transform cannot be written into a collision file".into()),
+    }
+}
+
+/// The `<Transform>` of a bound (four rows of four, the last the translation; the fourth column is not used),
+/// `None` without one or if it moves nothing.
+pub(super) fn transform(item: Node) -> Result<Option<[[f32; 3]; 4]>, String> {
+    if children_named(item, "Transform").next().is_none() {
+        return Ok(None);
+    }
+    let text = child_text(item, "Transform");
+    let values: Option<Vec<f32>> =
+        text.split_whitespace().map(|w| w.parse::<f32>().ok().filter(|v| v.is_finite())).collect();
+    let values = values.filter(|v| v.len() == 16).ok_or("Transform is not 16 numbers")?;
+    let rows: [[f32; 3]; 4] = std::array::from_fn(|r| std::array::from_fn(|k| values[r * 4 + k]));
+    let identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]];
+    Ok((rows != identity).then_some(rows))
 }
 
 fn children_named<'a, 'b>(n: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
@@ -89,8 +116,16 @@ pub(super) fn centre(item: Node) -> Result<[f32; 3], String> {
     Ok(std::array::from_fn(|k| (min[k] + max[k]) / 2.0))
 }
 
+/// A material: an item of a mesh's `Materials` (`Name`, `ProcID`…), or the elements of a primitive bound itself
+/// (`MaterialName`, `ProceduralID`…).
 pub(super) fn material(m: Node) -> Result<BoundMaterial, String> {
-    let name = child_text(m, "Name");
+    let own = children_named(m, "MaterialName").next().is_some();
+    let [name, procedural, flags, unknown] = if own {
+        ["MaterialName", "ProceduralID", "MaterialFlags", "MaterialUnk"]
+    } else {
+        ["Name", "ProcID", "Flags", "Unk"]
+    };
+    let name = child_text(m, name);
     // A name the tool could not resolve is written as its hash, a number.
     let hash = match name.parse::<u16>() {
         Ok(h) if !name.is_empty() => h,
@@ -103,12 +138,12 @@ pub(super) fn material(m: Node) -> Result<BoundMaterial, String> {
     };
     Ok(BoundMaterial {
         hash,
-        procedural: byte("ProcID", 255)?,
+        procedural: byte(procedural, 255)?,
         room: byte("RoomID", 31)?,
         ped_density: byte("PedDens", 7)?,
-        flags: u16::try_from(parse_flags(child_text(m, "Flags"), FlagSet::Material)?)
+        flags: u16::try_from(parse_flags(child_text(m, flags), FlagSet::Material)?)
             .map_err(|_| "Flags are more than 16 bits")?,
-        unknown: u16::try_from(child_value(m, "Unk")?).map_err(|_| "Unk is more than 16 bits")?,
+        unknown: u16::try_from(child_value(m, unknown)?).map_err(|_| "Unk is more than 16 bits")?,
     })
 }
 

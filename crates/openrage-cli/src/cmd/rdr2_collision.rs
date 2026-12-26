@@ -182,8 +182,9 @@ fn layer_key(l: &ybn_write::Layer, shapes: &[Shape]) -> LayerKey {
     (l.type_flags, l.include_flags, l.margin.to_bits(), shapes.iter().map(|s| s.0).collect())
 }
 
-fn near(a: &[[f32; 3]], b: &[[f32; 3]], tolerance: f32) -> bool {
-    a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() <= tolerance)
+/// How far apart two polygons of as many vertices are, coordinate by coordinate.
+fn apart(a: &[[f32; 3]], b: &[[f32; 3]]) -> f32 {
+    a.iter().flatten().zip(b.iter().flatten()).fold(0.0, |d, (x, y)| d.max((x - y).abs()))
 }
 
 /// Whether each polygon of `a` has one of `b` of its own in the same place (both sorted by [`shapes`]).
@@ -195,10 +196,14 @@ fn same_places(a: &[Shape], b: &[Shape], tolerance: f32) -> bool {
     a.iter().all(|x| {
         // The first of `b` with the same key that is not too far left.
         let from = b.partition_point(|y| y.0.cmp(&x.0).then(y.1[0][0].total_cmp(&(x.1[0][0] - tolerance))).is_lt());
+        // The nearest of them: small polygons lie within the tolerance of their neighbours too.
         let found = (from..b.len())
             .take_while(|&j| b[j].0 == x.0 && b[j].1[0][0] <= x.1[0][0] + tolerance)
-            .find(|&j| !taken[j] && near(&x.1, &b[j].1, tolerance));
-        found.inspect(|&j| taken[j] = true).is_some()
+            .filter(|&j| !taken[j])
+            .map(|j| (j, apart(&x.1, &b[j].1)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|c| c.1 <= tolerance);
+        found.inspect(|&(j, _)| taken[j] = true).is_some()
     })
 }
 

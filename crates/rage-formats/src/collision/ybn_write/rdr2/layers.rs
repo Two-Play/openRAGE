@@ -27,6 +27,8 @@ pub(super) struct Written {
     pub(super) built: Built,
     pub(super) type_flags: u64,
     pub(super) include_flags: u64,
+    /// Where the composite moves the bound: the rows of its matrix, the last one the translation (`None`: nowhere).
+    pub(super) transform: Option<[[f32; 3]; 4]>,
 }
 
 fn check_layers(layers: &[Layer]) -> Result<(), ResourceError> {
@@ -75,6 +77,20 @@ fn flag_entries(layers: &[Written]) -> Vec<u8> {
     layers.iter().flat_map(|w| w.type_flags.to_le_bytes().into_iter().chain(w.include_flags.to_le_bytes())).collect()
 }
 
+/// The children's transforms (the identity where there is none).
+fn transform_entries(layers: &[Written]) -> Vec<u8> {
+    let mut out = identity_transforms(layers.len());
+    for (entry, w) in out.as_chunks_mut::<64>().0.iter_mut().zip(layers) {
+        let Some(rows) = w.transform else { continue };
+        for (row, values) in entry.as_chunks_mut::<16>().0.iter_mut().zip(rows) {
+            for (at, v) in row.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+                *at = v.to_le_bytes();
+            }
+        }
+    }
+    out
+}
+
 /// The layers in the order of the composite's hierarchy, and its nodes (none for a single layer).
 fn order_layers(layers: Vec<Written>) -> Result<(Vec<Written>, Vec<Node>), ResourceError> {
     if layers.len() < 2 {
@@ -101,7 +117,7 @@ pub(super) fn attach_layers(
     let envelope = Built::envelope(min, max, nodes);
     let list: Vec<u8> = layers.iter().flat_map(|w| w.bound.to_le_bytes()).collect();
     let children = out.add(&padded(list));
-    let transforms = out.add(&identity_transforms(layers.len()));
+    let transforms = out.add(&transform_entries(&layers));
     let flags = out.add(&flag_entries(&layers));
     let bvh = if envelope.nodes.is_empty() {
         0
@@ -165,7 +181,8 @@ pub(super) fn write_layers(
         }
         let built = build_layer(layer, &structure)?;
         let bound = write_bound(out, &built, structure, Some(&table));
-        written.push(Written { bound, built, type_flags: layer.type_flags, include_flags: layer.include_flags });
+        let (type_flags, include_flags) = (layer.type_flags, layer.include_flags);
+        written.push(Written { bound, built, type_flags, include_flags, transform: None });
     }
     Ok(written)
 }

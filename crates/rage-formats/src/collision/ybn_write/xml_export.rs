@@ -11,6 +11,8 @@ use rage_resource::{Resource, ResourceError};
 use super::bad;
 use super::layers::{BoundMaterial, DEFAULT_MATERIAL, FlagSet, Layer, PrimitiveKind, flag_names};
 use super::rdr2::read_layer;
+use crate::math::{self, Mat4};
+use crate::ybn::child_transform;
 
 const SPHERE: u8 = 0;
 const CAPSULE: u8 = 1;
@@ -69,6 +71,17 @@ fn material(out: &mut String, m: &BoundMaterial) {
     out.push_str("</Item>\n");
 }
 
+/// A primitive bound's one material, as elements of the bound.
+fn own_material(out: &mut String, m: &BoundMaterial) {
+    let name = if m.hash == DEFAULT_MATERIAL { "DEFAULT".to_owned() } else { m.hash.to_string() };
+    let _ = writeln!(out, "<MaterialName>{name}</MaterialName>");
+    value(out, "ProceduralID", m.procedural);
+    value(out, "RoomID", m.room);
+    value(out, "PedDens", m.ped_density);
+    flags(out, "MaterialFlags", u64::from(m.flags), FlagSet::Material);
+    value(out, "MaterialUnk", m.unknown);
+}
+
 /// The vertices (from the centre of the box, as the reader adds it) and the polygons.
 fn geometry(out: &mut String, res: &Resource, at: u64, layer: &Layer) -> Result<(), ResourceError> {
     let (max, min) = (vec3(res, at + 0x20)?, vec3(res, at + 0x30)?);
@@ -97,7 +110,14 @@ fn geometry(out: &mut String, res: &Resource, at: u64, layer: &Layer) -> Result<
 }
 
 /// A bound that is no composite, as the element `tag`; `flags_of` are its type and include flags.
-fn child(out: &mut String, res: &Resource, at: u64, tag: &str, flags_of: (u64, u64)) -> Result<(), ResourceError> {
+fn child(
+    out: &mut String,
+    res: &Resource,
+    at: u64,
+    tag: &str,
+    flags_of: (u64, u64),
+    moved: Option<Mat4>,
+) -> Result<(), ResourceError> {
     let kind = res.u8(at + 0x10)?;
     let name = match kind {
         SPHERE => "Sphere",
@@ -109,6 +129,13 @@ fn child(out: &mut String, res: &Resource, at: u64, tag: &str, flags_of: (u64, u
     };
     let _ = writeln!(out, "<{tag} type=\"{name}\" version=\"2\">");
     base(out, res, at)?;
+    if let Some(m) = moved.filter(|m| *m != math::IDENTITY) {
+        out.push_str("<Transform>\n");
+        for row in m.as_chunks::<4>().0 {
+            let _ = writeln!(out, "{} {} {} {}", row[0], row[1], row[2], row[3]);
+        }
+        out.push_str("</Transform>\n");
+    }
     flags(out, "TypeFlags", flags_of.0, FlagSet::Type);
     flags(out, "IncludeFlags", flags_of.1, FlagSet::Include);
     if kind == BVH {
@@ -126,9 +153,7 @@ fn child(out: &mut String, res: &Resource, at: u64, tag: &str, flags_of: (u64, u
                 .try_into()
                 .unwrap_or_default(),
         );
-        out.push_str("<Material>\n");
-        material(out, &m);
-        out.push_str("</Material>\n");
+        own_material(out, &m);
     }
     let _ = writeln!(out, "</{tag}>");
     Ok(())
@@ -145,11 +170,8 @@ fn composite(out: &mut String, res: &Resource, at: u64, tag: &str) -> Result<(),
     for i in 0..n {
         let flags_of =
             if flag_list == 0 { (0, 0) } else { (res.u64(flag_list + i * 16)?, res.u64(flag_list + i * 16 + 8)?) };
-        let transforms = res.u64(at + 0x78)?;
-        if transforms != 0 && crate::ybn::child_transform(res, transforms, i)? != crate::math::IDENTITY {
-            return Err(bad("a bound of the collision is moved by a transform, which cannot be written as XML yet"));
-        }
-        child(out, res, res.u64(list + i * 8)?, "Item", flags_of)?;
+        let moved = child_transform(res, res.u64(at + 0x78)?, i)?;
+        child(out, res, res.u64(list + i * 8)?, "Item", flags_of, Some(moved))?;
     }
     let _ = writeln!(out, "</Bounds>\n</{tag}>");
     Ok(())
@@ -162,7 +184,7 @@ pub fn bounds_xml_rdr2(res: &Resource, at: u64, tag: &str) -> Result<String, Res
     if res.u8(at + 0x10)? == COMPOSITE {
         composite(&mut out, res, at, tag)?;
     } else {
-        child(&mut out, res, at, tag, (0, 0))?;
+        child(&mut out, res, at, tag, (0, 0), None)?;
     }
     Ok(out)
 }
