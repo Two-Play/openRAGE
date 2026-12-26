@@ -30,7 +30,7 @@ pub use archetype_textures::{TextureStep, add_archetype_textures, texture_chain}
 mod shared;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 8";
+const CACHE_VERSION: &str = "openrage-world 9";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -220,11 +220,12 @@ pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
     Ok(merged(parts))
 }
 
-/// Reads every map placement and archetype file the search index lists: for
-/// a game whose archives are not walked here (RDR2).
+/// Reads every map placement, archetype and manifest file the search index
+/// lists: for a game whose archives are not walked here (RDR2). The manifests
+/// (`_manifest.ymf`) name the texture dictionaries above others.
 fn build_listed(game_dir: &Path) -> Result<World> {
     let index = crate::index_path(game_dir).filter(|p| p.exists()).context("the search index is not built yet")?;
-    let list = rage_index::Index::open(&index)?.files_with_extensions(&[".ymap", ".ytyp"])?;
+    let list = rage_index::Index::open(&index)?.files_with_extensions(&[".ymap", ".ytyp", ".ymf"])?;
     let (done, total) = (std::sync::atomic::AtomicU64::new(0), list.len() as u64);
     let parts = list
         .par_iter()
@@ -238,17 +239,24 @@ fn build_listed(game_dir: &Path) -> Result<World> {
     Ok(merged(parts))
 }
 
-/// Adds what one listed map or archetype file holds.
+/// Adds what one listed map, archetype or manifest file holds.
 fn read_listed(game_dir: &Path, name: &str, vpath: &str, part: &mut World) {
     let Ok(xml) = crate::progress::quietly(|| crate::metadata::load(game_dir, None, vpath)) else { return };
-    if !name.ends_with(".ymap") {
-        part.archetypes.extend(read_ytyp(&xml.text));
-    } else {
-        part.add_map(vpath, &xml.text);
-    }
+    part.add_listed(name, vpath, &xml.text);
 }
 
 impl World {
+    /// Adds what a listed file (as XML) holds, by the kind its name says.
+    fn add_listed(&mut self, name: &str, vpath: &str, xml: &str) {
+        if name.ends_with(".ymap") {
+            self.add_map(vpath, xml);
+        } else if name.ends_with(".ymf") {
+            self.parents.extend(shared::parents(xml));
+        } else {
+            self.archetypes.extend(read_ytyp(xml));
+        }
+    }
+
     /// Adds the map file at `vpath` (as XML): where it reaches, and whether it places an interior.
     fn add_map(&mut self, vpath: &str, xml: &str) {
         let Some((lo, hi)) = ymap_extents(xml) else { return };
