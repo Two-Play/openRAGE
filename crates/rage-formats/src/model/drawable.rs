@@ -52,6 +52,11 @@ pub struct Mesh {
     /// Second UV set (vehicle liveries and signs, see [`param::DIFFUSE_TEX2`]);
     /// empty if the mesh has none.
     pub uvs1: Vec<[f32; 2]>,
+    /// GTA VI's vehicles: the third and fourth UV sets, which stickers are laid out on, and
+    /// the number of the panel for stickers a vertex is on; empty for all else.
+    pub uvs2: Vec<[f32; 2]>,
+    pub uvs3: Vec<[f32; 2]>,
+    pub panels: Vec<u8>,
     pub colors: Vec<[f32; 4]>,
     /// Terrain in four layers (GTA V and VI, see [`Shader::terrain`]): how
     /// much of each layer shows at each vertex, together one; empty for

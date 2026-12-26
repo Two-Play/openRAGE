@@ -525,6 +525,9 @@ impl<'a> Reader<'a> {
 
         let positions = vertex_data.positions()?;
         let (uvs, uvs1) = (vertex_data.coordinates(TEXCOORD), vertex_data.coordinates(TEXCOORD + 1));
+        let panels = vertex_data.panels();
+        let [uvs2, uvs3] =
+            [2, 3].map(|set| if panels.is_empty() { Vec::new() } else { vertex_data.coordinates(TEXCOORD + set) });
         let (bone_indices, bone_weights) = vertex_data.skinning(bones);
         let shading = vertex_data.shading();
         let layer_weights = vertex_data.layer_mix();
@@ -536,6 +539,9 @@ impl<'a> Reader<'a> {
             normals,
             uvs,
             uvs1,
+            uvs2,
+            uvs3,
+            panels,
             layer_weights,
             shading,
             indices,
@@ -681,6 +687,14 @@ impl<'a> VertexData<'a> {
 
     fn shading(&self) -> Vec<[u8; 4]> {
         self.bytes(COLOUR, 4, 28).map(|all| all.as_chunks::<4>().0.to_vec()).unwrap_or_default()
+    }
+
+    /// The panel for stickers each vertex is on: the alpha of the second vertex colour of vehicles,
+    /// which are the only models with a third UV set besides.
+    fn panels(&self) -> Vec<u8> {
+        let laid_out = self.part(TEXCOORD + 2).1 != 0;
+        let all = self.bytes(COLOUR + 1, 4, 28).filter(|_| laid_out).unwrap_or_default();
+        all.as_chunks::<4>().0.iter().map(|c| c[3]).collect()
     }
 
     /// How much of each layer of terrain shows, by the second vertex colour.

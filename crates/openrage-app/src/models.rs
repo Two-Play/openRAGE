@@ -283,6 +283,9 @@ impl LoadedModel {
     /// show the current one; `false` (and nothing changes) for one it lacks
     /// or the one shown already.
     pub fn choose_livery(&mut self, index: usize) -> bool {
+        if self.liveries.stickers.is_some() {
+            return crate::gta6::vehicles::stickers::change(self, index);
+        }
         let Some(to) = self.liveries.names.get(index).cloned() else { return false };
         let Some(from) = self.liveries.current_name().map(str::to_owned) else { return false };
         if index == self.liveries.current {
@@ -291,6 +294,11 @@ impl LoadedModel {
         livery::set_livery(&mut self.drawables, &[from], &to);
         self.liveries.current = index;
         true
+    }
+
+    /// The colour combination the default look shows.
+    pub fn default_paint(&self) -> Option<crate::assets::paint::Paint> {
+        self.paints.get(self.paint?).copied()
     }
 
     /// The default visibility of every part.
@@ -302,7 +310,7 @@ impl LoadedModel {
     /// its default colour combination.
     pub fn default_look(&self) -> Look {
         let mut look = self.plain_look();
-        let paint = self.paint.and_then(|i| self.paints.get(i)).copied();
+        let paint = self.default_paint();
         if paint.is_some() {
             crate::assets::paint::apply(self, &mut look, paint, None);
         }

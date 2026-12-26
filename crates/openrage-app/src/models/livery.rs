@@ -109,12 +109,14 @@ pub(super) fn put_first_livery(drawables: &mut [(String, Drawable)], external: &
 /// livery mod parts (`…_livery1`, `…_livery2`, …) or, where its livery is a
 /// sign of its own, the numbered signs next to it (`ambulance_sign_1`,
 /// `ambulance_sign_2`, …).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Liveries {
     /// Texture names, in the game's order.
     pub names: Vec<String>,
     /// The one shown, an index into `names`.
     pub current: usize,
+    /// GTA VI: what each of them puts on the vehicle.
+    pub(crate) stickers: Option<Arc<crate::gta6::vehicles::stickers::Wardrobe>>,
 }
 
 impl Liveries {
@@ -157,7 +159,7 @@ pub(super) fn find(drawables: &[(String, Drawable)], external: &[(String, Textur
 fn part_liveries(drawables: &[(String, Drawable)], shown: &[&str]) -> Option<Liveries> {
     let names: Vec<String> = livery_parts(drawables).into_iter().map(|(_, texture, _)| texture).collect();
     let current = names.iter().position(|p| shown.iter().any(|s| s.eq_ignore_ascii_case(p)))?;
-    Some(Liveries { names, current })
+    Some(Liveries { names, current, ..Liveries::default() })
 }
 
 /// The numbered signs in `dicts` next to `sign` (`ambulance_sign_1`), in
@@ -176,7 +178,7 @@ fn sign_liveries(sign: &str, dicts: &[&TextureDictionary]) -> Option<Liveries> {
     found.sort_by_key(|(number, _)| *number);
     let names: Vec<String> = found.into_iter().map(|(_, name)| name).collect();
     let current = names.iter().position(|n| n == sign)?;
-    Some(Liveries { names, current })
+    Some(Liveries { names, current, ..Liveries::default() })
 }
 
 /// Binds `texture` to the livery layers that name one of `empty`.

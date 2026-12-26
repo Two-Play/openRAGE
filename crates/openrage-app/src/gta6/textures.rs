@@ -14,8 +14,8 @@ use rage_formats::drawable::param::{
     TERRAIN_FAR,
 };
 use rage_formats::drawable6::texture_name;
-use rage_formats::texture::Texture;
 use rage_formats::texture::alias::{self, AliasTable, AliasTables};
+use rage_formats::texture::{Format, Texture};
 use rage_formats::ttpf::Pool;
 use rage_formats::ytd::{Layout, TextureDictionary};
 use rage_rpf::Rpf9;
@@ -132,6 +132,12 @@ impl Catalog {
         }
         known.insert(key, Arc::downgrade(&atlas));
         Some(atlas)
+    }
+
+    /// How the texture with this key is stored.
+    pub(crate) fn format(&self, key: u64) -> Option<Format> {
+        let (_, (pool, number)) = self.locate(key)?;
+        self.pools[pool].1.descriptor(number).map(|d| Format(d.format))
     }
 
     /// The texture with this key, named by the key.
