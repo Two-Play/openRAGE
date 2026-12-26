@@ -117,7 +117,7 @@ fn text_of_a_file_that_is_no_text_table_fails() {
     let out = s.run(&["text", "common.rpf/data/hello.txt"]).failure();
     assert_eq!(
         out.stderr,
-        "error: not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv)\n"
+        "error: not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod) or navigation meshes (.wnv), GTA V path nodes (.ynd) or navigation meshes (.ynv)\n"
     );
 }
 

@@ -19,8 +19,9 @@ use super::*;
 const ROOT: &str = "GTA5ClipDictionary";
 /// The resource version of GTA V's clip dictionaries.
 pub const VERSION: u32 = 46;
-/// The largest page a clip dictionary gets when its last pages are joined: the largest the game's own have.
-const LARGEST_PAGE: u64 = 0x4_0000;
+/// The largest page a clip dictionary gets when its last pages are joined. The game's own have pages of up to
+/// 256 KB; twice that is common in its other resources (some 12,000 files), and larger ones are rare there.
+const LARGEST_PAGE: u64 = 0x8_0000;
 /// Size of an animation of a clip that has several.
 const ENTRY: u64 = 0x18;
 
