@@ -412,6 +412,8 @@ impl MapReader<'_> {
         if line.starts_with("<lodLevel ") {
             let level = value(line).map_or(u8::MAX, |v| v as u8);
             self.map.entries.push(Entry { level, parent: None, reach: self.reach, object: self.now.clone() });
+            // An instance list has no such value, and must not take that of the object before it.
+            self.now.tint = 0;
         } else if line.starts_with("<hash_84799847 ")
             && let (Some(entry), Some(file)) = (self.map.entries.last_mut(), value(line))
             && self.parent_index >= 0.0
