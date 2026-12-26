@@ -109,6 +109,48 @@ fn geometry(out: &mut String, res: &Resource, at: u64, layer: &Layer) -> Result<
     Ok(())
 }
 
+/// The element's `type` for a bound of type `kind`.
+fn type_name(kind: u8) -> Result<&'static str, ResourceError> {
+    Ok(match kind {
+        SPHERE => "Sphere",
+        CAPSULE => "Capsule",
+        BOX => "Box",
+        BVH => "GeometryBVH",
+        CYLINDER => "Cylinder",
+        other => return Err(bad(format!("a bound of type {other} cannot be written as XML"))),
+    })
+}
+
+fn transform(out: &mut String, moved: Option<Mat4>) {
+    let Some(m) = moved.filter(|m| *m != math::IDENTITY) else { return };
+    out.push_str("<Transform>\n");
+    for row in m.as_chunks::<4>().0 {
+        let _ = writeln!(out, "{} {} {} {}", row[0], row[1], row[2], row[3]);
+    }
+    out.push_str("</Transform>\n");
+}
+
+/// What a BVH bound holds: its materials, vertices and polygons.
+fn mesh(out: &mut String, res: &Resource, at: u64, flags_of: (u64, u64)) -> Result<(), ResourceError> {
+    let layer = read_layer(res, at, flags_of)?;
+    out.push_str("<Materials>\n");
+    layer.materials.iter().for_each(|m| material(out, m));
+    out.push_str("</Materials>\n");
+    geometry(out, res, at, &layer)
+}
+
+/// What a primitive bound holds besides the values of every bound: its half height and its material.
+fn primitive(out: &mut String, res: &Resource, at: u64, kind: u8) -> Result<(), ResourceError> {
+    if kind == CAPSULE || kind == CYLINDER {
+        value(out, "HalfHeight", float(res, at + 0x70)?);
+    }
+    let mut bytes = [0; 8];
+    bytes[..4].copy_from_slice(res.bytes(at + 0x4C, 4)?);
+    bytes[4..].copy_from_slice(res.bytes(at + 0x5C, 4)?);
+    own_material(out, &BoundMaterial::from_bytes(bytes));
+    Ok(())
+}
+
 /// A bound that is no composite, as the element `tag`; `flags_of` are its type and include flags.
 fn child(
     out: &mut String,
@@ -119,61 +161,49 @@ fn child(
     moved: Option<Mat4>,
 ) -> Result<(), ResourceError> {
     let kind = res.u8(at + 0x10)?;
-    let name = match kind {
-        SPHERE => "Sphere",
-        CAPSULE => "Capsule",
-        BOX => "Box",
-        BVH => "GeometryBVH",
-        CYLINDER => "Cylinder",
-        other => return Err(bad(format!("a bound of type {other} cannot be written as XML"))),
-    };
-    let _ = writeln!(out, "<{tag} type=\"{name}\" version=\"2\">");
+    let _ = writeln!(out, "<{tag} type=\"{}\" version=\"2\">", type_name(kind)?);
     base(out, res, at)?;
-    if let Some(m) = moved.filter(|m| *m != math::IDENTITY) {
-        out.push_str("<Transform>\n");
-        for row in m.as_chunks::<4>().0 {
-            let _ = writeln!(out, "{} {} {} {}", row[0], row[1], row[2], row[3]);
-        }
-        out.push_str("</Transform>\n");
-    }
+    transform(out, moved);
     flags(out, "TypeFlags", flags_of.0, FlagSet::Type);
     flags(out, "IncludeFlags", flags_of.1, FlagSet::Include);
     if kind == BVH {
-        let layer = read_layer(res, at, flags_of)?;
-        out.push_str("<Materials>\n");
-        layer.materials.iter().for_each(|m| material(out, m));
-        out.push_str("</Materials>\n");
-        geometry(out, res, at, &layer)?;
+        mesh(out, res, at, flags_of)?;
     } else {
-        if kind == CAPSULE || kind == CYLINDER {
-            value(out, "HalfHeight", float(res, at + 0x70)?);
-        }
-        let m = BoundMaterial::from_bytes(
-            res.bytes(at + 0x4C, 4)?.iter().chain(res.bytes(at + 0x5C, 4)?).copied().collect::<Vec<_>>()[..]
-                .try_into()
-                .unwrap_or_default(),
-        );
-        own_material(out, &m);
+        primitive(out, res, at, kind)?;
     }
     let _ = writeln!(out, "</{tag}>");
     Ok(())
 }
 
+/// The type and include flags of the `i`-th child in the list at `list` (none: zero).
+fn child_flags(res: &Resource, list: u64, i: u64) -> Result<(u64, u64), ResourceError> {
+    if list == 0 {
+        return Ok((0, 0));
+    }
+    Ok((res.u64(list + i * 16)?, res.u64(list + i * 16 + 8)?))
+}
+
 fn composite(out: &mut String, res: &Resource, at: u64, tag: &str) -> Result<(), ResourceError> {
     let _ = writeln!(out, "<{tag} type=\"Composite\" version=\"2\">");
     base(out, res, at)?;
-    let (list, flag_list, n) = (res.u64(at + 0x70)?, res.u64(at + 0x88)?, u64::from(res.u16(at + 0x9A)?));
+    let n = u64::from(res.u16(at + 0x9A)?);
     if n > 1 && res.u64(at + 0xA0)? == 0 {
         out.push_str("<NoBVH value=\"true\" />\n");
     }
     out.push_str("<Bounds>\n");
+    children(out, res, at, n)?;
+    let _ = writeln!(out, "</Bounds>\n</{tag}>");
+    Ok(())
+}
+
+/// The `n` bounds of the composite at `at`, each with its flags and transform.
+fn children(out: &mut String, res: &Resource, at: u64, n: u64) -> Result<(), ResourceError> {
+    let (list, flag_list) = (res.u64(at + 0x70)?, res.u64(at + 0x88)?);
     for i in 0..n {
-        let flags_of =
-            if flag_list == 0 { (0, 0) } else { (res.u64(flag_list + i * 16)?, res.u64(flag_list + i * 16 + 8)?) };
+        let flags_of = child_flags(res, flag_list, i)?;
         let moved = child_transform(res, res.u64(at + 0x78)?, i)?;
         child(out, res, res.u64(list + i * 8)?, "Item", flags_of, Some(moved))?;
     }
-    let _ = writeln!(out, "</Bounds>\n</{tag}>");
     Ok(())
 }
 

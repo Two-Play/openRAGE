@@ -187,23 +187,48 @@ fn apart(a: &[[f32; 3]], b: &[[f32; 3]]) -> f32 {
     a.iter().flatten().zip(b.iter().flatten()).fold(0.0, |d, (x, y)| d.max((x - y).abs()))
 }
 
+/// The polygons of `b` in the same place as `x`, the nearest first.
+fn near(x: &Shape, b: &[Shape], tolerance: f32) -> Vec<usize> {
+    // The first of `b` with the same key that is not too far left.
+    let from = b.partition_point(|y| y.0.cmp(&x.0).then(y.1[0][0].total_cmp(&(x.1[0][0] - tolerance))).is_lt());
+    let mut found: Vec<(f32, usize)> = (from..b.len())
+        .take_while(|&j| b[j].0 == x.0 && b[j].1[0][0] <= x.1[0][0] + tolerance)
+        .map(|j| (apart(&x.1, &b[j].1), j))
+        .filter(|c| c.0 <= tolerance)
+        .collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|c| c.1).collect()
+}
+
+/// Gives `i` one of its `candidates`, moving others to another of theirs where that frees one.
+fn assign(i: usize, candidates: &[Vec<usize>], owner: &mut [Option<usize>], seen: &mut [bool]) -> bool {
+    if let Some(&free) = candidates[i].iter().find(|&&j| owner[j].is_none()) {
+        owner[free] = Some(i);
+        return true;
+    }
+    for &j in &candidates[i] {
+        if std::mem::replace(&mut seen[j], true) {
+            continue;
+        }
+        if owner[j].is_some_and(|other| assign(other, candidates, owner, seen)) {
+            owner[j] = Some(i);
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether each polygon of `a` has one of `b` of its own in the same place (both sorted by [`shapes`]).
+/// Small polygons lie within the tolerance of their neighbours too, so the pairs are found all together.
 fn same_places(a: &[Shape], b: &[Shape], tolerance: f32) -> bool {
     if a.len() != b.len() {
         return false;
     }
-    let mut taken = vec![false; b.len()];
-    a.iter().all(|x| {
-        // The first of `b` with the same key that is not too far left.
-        let from = b.partition_point(|y| y.0.cmp(&x.0).then(y.1[0][0].total_cmp(&(x.1[0][0] - tolerance))).is_lt());
-        // The nearest of them: small polygons lie within the tolerance of their neighbours too.
-        let found = (from..b.len())
-            .take_while(|&j| b[j].0 == x.0 && b[j].1[0][0] <= x.1[0][0] + tolerance)
-            .filter(|&j| !taken[j])
-            .map(|j| (j, apart(&x.1, &b[j].1)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .filter(|c| c.1 <= tolerance);
-        found.inspect(|&(j, _)| taken[j] = true).is_some()
+    let candidates: Vec<Vec<usize>> = a.iter().map(|x| near(x, b, tolerance)).collect();
+    let (mut owner, mut seen) = (vec![None; b.len()], vec![false; b.len()]);
+    (0..a.len()).all(|i| {
+        seen.fill(false);
+        assign(i, &candidates, &mut owner, &mut seen)
     })
 }
 

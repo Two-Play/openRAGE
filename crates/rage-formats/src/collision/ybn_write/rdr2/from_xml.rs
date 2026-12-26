@@ -120,20 +120,26 @@ fn moved(min: [f32; 3], max: [f32; 3], m: [[f32; 3]; 4]) -> ([f32; 3], [f32; 3])
     (lo, hi)
 }
 
+/// A BVH bound, appended.
+fn mesh_child(item: Node, out: &mut Appender) -> Result<Written, String> {
+    let layer = layer(item)?;
+    let written = write_layers(out, &[layer], &blank_structure()).map_err(|e| e.to_string())?;
+    written.into_iter().next().ok_or_else(|| "no bound was written".to_owned())
+}
+
+/// Moves a written bound by `transform`.
+fn place(written: &mut Written, transform: Option<[[f32; 3]; 4]>) {
+    written.transform = transform;
+    if let Some(m) = transform {
+        (written.built.min, written.built.max) = moved(written.built.min, written.built.max, m);
+    }
+}
+
 /// One bound (no composite), appended; its box is where its transform puts it.
 fn child(item: Node, out: &mut Appender) -> Result<Written, String> {
     let kind = kind_of(item)?;
-    let mut written = if kind == BVH_BOUND {
-        let layer = layer(item)?;
-        let written = write_layers(out, &[layer], &blank_structure()).map_err(|e| e.to_string())?;
-        written.into_iter().next().ok_or("no bound was written")?
-    } else {
-        plain_child(item, kind, out)?
-    };
-    written.transform = transform(item)?;
-    if let Some(m) = written.transform {
-        (written.built.min, written.built.max) = moved(written.built.min, written.built.max, m);
-    }
+    let mut written = if kind == BVH_BOUND { mesh_child(item, out)? } else { plain_child(item, kind, out)? };
+    place(&mut written, transform(item)?);
     Ok(written)
 }
 

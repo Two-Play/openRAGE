@@ -154,11 +154,14 @@ pub fn replace_collision_layers_rdr2(
     let structure = copy_structure(src, src_at)?;
     let mut out = Appender { system: template.system.clone() };
     let written = write_layers(&mut out, layers, &structure)?;
-    // Some of the game's composites of several bounds have no hierarchy: they stay without one.
-    let flat = template.u16(SYS + 0x9A)? > 1 && template.u64(SYS + 0xA0)? == 0;
-    attach_layers(&mut out, SYS, written, &structure.bvh, flat)?;
+    attach_layers(&mut out, SYS, written, &structure.bvh, is_flat(template)?)?;
     finish_pages(&mut out.system)?;
     Ok(Resource { version: template.version, system: out.system, graphics: template.graphics.clone() })
+}
+
+/// Some of the game's composites of several bounds have no hierarchy: they stay without one.
+fn is_flat(composite: &Resource) -> Result<bool, ResourceError> {
+    Ok(composite.u16(SYS + 0x9A)? > 1 && composite.u64(SYS + 0xA0)? == 0)
 }
 
 fn check_composite(res: &Resource, message: &str) -> Result<(), ResourceError> {

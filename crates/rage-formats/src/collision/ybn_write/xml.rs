@@ -116,6 +116,11 @@ pub(super) fn centre(item: Node) -> Result<[f32; 3], String> {
     Ok(std::array::from_fn(|k| (min[k] + max[k]) / 2.0))
 }
 
+/// A name the tool could not resolve is written as its hash, a number.
+fn named_hash(name: &str) -> u16 {
+    name.parse().unwrap_or_else(|_| material_hash(name))
+}
+
 /// A material: an item of a mesh's `Materials` (`Name`, `ProcID`…), or the elements of a primitive bound itself
 /// (`MaterialName`, `ProceduralID`…).
 pub(super) fn material(m: Node) -> Result<BoundMaterial, String> {
@@ -125,12 +130,7 @@ pub(super) fn material(m: Node) -> Result<BoundMaterial, String> {
     } else {
         ["Name", "ProcID", "Flags", "Unk"]
     };
-    let name = child_text(m, name);
-    // A name the tool could not resolve is written as its hash, a number.
-    let hash = match name.parse::<u16>() {
-        Ok(h) if !name.is_empty() => h,
-        _ => material_hash(name),
-    };
+    let hash = named_hash(child_text(m, name));
     let byte = |n: &'static str, max: u32| {
         child_value(m, n).and_then(|v| {
             u8::try_from(v).ok().filter(|&b| u32::from(b) <= max).ok_or(format!("{n} {v} is out of range"))
@@ -169,37 +169,52 @@ enum Polygon {
     Primitive(Primitive),
 }
 
-/// The numbers of a line of `Polygons`, or what is wrong with it.
-fn polygon(line: &str, i: usize) -> Result<Polygon, String> {
-    let words: Vec<&str> = line.split_whitespace().collect();
-    let kind = words.first().copied().unwrap_or("");
-    let shape = PrimitiveKind::ALL.into_iter().find(|k| k.word() == kind);
-    let length = match shape {
-        Some(PrimitiveKind::Box) => 6,
-        Some(PrimitiveKind::Sphere) => 4,
-        Some(_) => 5,
-        None if kind == "Tri" => 5,
-        None => return Err(format!("polygon {i} (`{line}`): {kind} is not Tri, Sph, Cap, Box or Cyl")),
-    };
-    if words.len() != length {
-        return Err(format!("polygon {i} (`{line}`) has {} words, not {length}", words.len()));
+/// How many words the line of a `kind` has (`None`: a word that names no polygon).
+fn words_of(kind: &str, shape: Option<PrimitiveKind>) -> Option<usize> {
+    match shape {
+        Some(PrimitiveKind::Box) => Some(6),
+        Some(PrimitiveKind::Sphere) => Some(4),
+        Some(_) => Some(5),
+        None => (kind == "Tri").then_some(5),
     }
-    let wrong = || format!("polygon {i} (`{line}`) has a number that is not one");
-    let num = |w: &str| w.parse::<u32>().map_err(|_| wrong());
+}
+
+/// The radius that ends the line, but for a box.
+fn radius_of(kind: PrimitiveKind, words: &[&str]) -> Option<f32> {
+    if kind == PrimitiveKind::Box {
+        return Some(0.0);
+    }
+    words.last()?.parse::<f32>().ok().filter(|r| r.is_finite())
+}
+
+/// The numbers of a line of the right length (`None`: one is not a number).
+fn numbers(words: &[&str], shape: Option<PrimitiveKind>) -> Option<Polygon> {
+    let num = |w: &str| w.parse::<u32>().ok();
     let material = num(words[1])?;
     let Some(kind) = shape else {
-        return Ok(Polygon::Triangle(material, [num(words[2])?, num(words[3])?, num(words[4])?]));
+        return Some(Polygon::Triangle(material, [num(words[2])?, num(words[3])?, num(words[4])?]));
     };
     let mut vertices = [0; 4];
     for (v, w) in vertices.iter_mut().zip(&words[2..]).take(kind.vertex_count()) {
         *v = num(w)?;
     }
-    let radius = match kind {
-        PrimitiveKind::Box => 0.0,
-        _ => words[length - 1].parse::<f32>().ok().filter(|r| r.is_finite()).ok_or_else(wrong)?,
+    let radius = radius_of(kind, words)?;
+    let material = u8::try_from(material).ok()?;
+    Some(Polygon::Primitive(Primitive { kind, vertices, radius, material }))
+}
+
+/// The numbers of a line of `Polygons`, or what is wrong with it.
+fn polygon(line: &str, i: usize) -> Result<Polygon, String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    let kind = words.first().copied().unwrap_or("");
+    let shape = PrimitiveKind::ALL.into_iter().find(|k| k.word() == kind);
+    let Some(length) = words_of(kind, shape) else {
+        return Err(format!("polygon {i} (`{line}`): {kind} is not Tri, Sph, Cap, Box or Cyl"));
     };
-    let material = u8::try_from(material).map_err(|_| wrong())?;
-    Ok(Polygon::Primitive(Primitive { kind, vertices, radius, material }))
+    if words.len() != length {
+        return Err(format!("polygon {i} (`{line}`) has {} words, not {length}", words.len()));
+    }
+    numbers(&words, shape).ok_or_else(|| format!("polygon {i} (`{line}`) has a number that is not one"))
 }
 
 type Polygons = (Vec<u32>, Vec<Option<u8>>, Vec<Primitive>);
