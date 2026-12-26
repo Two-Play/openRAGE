@@ -22,6 +22,13 @@ pub(crate) fn cmd_model(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let ModelOutput { export, render, yaw, anim } = output;
+    if let Some(out) = export.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj"))) {
+        export_obj(game_dir, path, out, keys.clone())?;
+        if render.is_none() {
+            return Ok(());
+        }
+    }
+    let export = export.filter(|p| !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj")));
     let model = match outfit {
         Some(n) => {
             let name = path.rsplit('/').next().unwrap_or(path);
@@ -45,6 +52,24 @@ pub(crate) fn cmd_model(
     if let Some(out) = render {
         render_model(game_dir, keys, &model, out, (yaw, anim))?;
     }
+    Ok(())
+}
+
+/// Writes the model or collision as OBJ, with its materials, pictures and further detail levels beside it.
+fn export_obj(game_dir: &Path, path: &str, out: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    let name = out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let done = openrage_app::obj::export::export(game_dir, keys, path, &name)?;
+    let folder = out.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let main = done.save(folder)?;
+    outln!(
+        "Wrote {} and {} files beside it: {} detail level(s), the closest with {} vertices, {} triangles",
+        main.display(),
+        done.files.len() - 1,
+        done.levels,
+        done.vertices,
+        done.triangles
+    );
+    done.notes.iter().for_each(|n| outln!("  note: {n}"));
     Ok(())
 }
 

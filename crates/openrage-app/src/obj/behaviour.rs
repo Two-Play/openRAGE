@@ -4,5 +4,6 @@ mod fitting;
 mod names;
 mod png;
 mod reader;
+mod skin;
 mod split;
 mod weights;

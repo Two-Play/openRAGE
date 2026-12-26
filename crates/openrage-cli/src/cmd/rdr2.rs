@@ -261,8 +261,7 @@ fn ycd_template(game_dir: &Path, template: &str) -> Result<rage_resource::Resour
         let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
         return rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{template} is not a resource file"));
     }
-    let node = rage_mods::resolve(game_dir, template, None)?.0;
-    Ok(super::rdr2_model::read_template(node, template)?.1)
+    Ok(openrage_app::obj::replace::source(game_dir, None, template, false)?.resource)
 }
 
 /// The XML's content, the dictionary named after the file it is written to.

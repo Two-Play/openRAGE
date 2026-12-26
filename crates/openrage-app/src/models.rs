@@ -24,6 +24,7 @@ mod kept;
 mod lean;
 mod livery;
 mod parts;
+pub(crate) use parts::hashed_label;
 mod used;
 
 pub use collision::{load_collision, load_lod};
@@ -925,7 +926,7 @@ fn ped_expressions(
 }
 
 /// The drawables of a model, with how they are laid out.
-type Assembled = (Vec<(String, Drawable)>, Vec<Part>);
+pub(crate) type Assembled = (Vec<(String, Drawable)>, Vec<Part>);
 
 /// A part showing the only drawable of a model, in place.
 fn whole_part(stem: &str) -> Part {
@@ -968,7 +969,7 @@ fn assembled_model(
 fn load_model(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<LoadedModel> {
     let (node, _) = rage_mods::resolve(game_dir, vpath, keys.clone())?;
     match node {
-        Node::Rpf8File(rpf, i) => load_rdr2(&rpf, i),
+        Node::Rpf8File(rpf, i) => load_rdr2(&rpf, i, None),
         Node::Gta4File(archive, id) => load_gta4(&archive, id),
         Node::Rpf9File(rpf, i) => load_gta6(game_dir, &rpf, i, vpath),
         Node::ArchiveFile(rpf, id) => {
@@ -979,8 +980,20 @@ fn load_model(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Resu
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             load_gta5(game_dir, keys, Place::Disk(path.parent().unwrap_or(Path::new(""))), &name, &res)
         }
+        Node::PlainFile(path) => load_replaced_rdr2(game_dir, vpath, &path),
         _ => bail!("{vpath} is not a file inside an archive"),
     }
+}
+
+/// A model of Red Dead Redemption 2 replaced by a loose file (`lml/replace`): shown with the textures and
+/// skeleton found around the game's own one.
+fn load_replaced_rdr2(game_dir: &Path, vpath: &str, path: &Path) -> Result<LoadedModel> {
+    let Ok(Node::Rpf8File(rpf, i)) = rage_rpf::vfs::resolve(game_dir, vpath, None) else {
+        bail!("{vpath} is not a file inside an archive")
+    };
+    let file = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let res = rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{vpath} is not an RSC8 file"))?;
+    load_rdr2(&rpf, i, Some(res))
 }
 
 fn gta6_collision(rpf: &rage_rpf::Rpf9, i: usize) -> Result<LoadedModel> {
@@ -1218,13 +1231,18 @@ fn path_body(f: &Gta5File) -> Result<Gta5Body> {
 
 fn collision_body(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, f: &Gta5File) -> Result<Gta5Body> {
     let (collision, stats) = rage_formats::ybn::parse(f.res)?;
+    register_gta5_materials(game_dir, keys, &stats);
+    Ok(Gta5Body::plain((vec![(f.stem.to_owned(), collision)], vec![whole_part(f.stem)])))
+}
+
+/// Makes the names and colours of a collision's materials known.
+pub(crate) fn register_gta5_materials(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, stats: &rage_formats::ybn::Stats) {
     let names = collision_material_names(game_dir, keys);
     for &m in &stats.materials {
         let label = names.get(m as usize).cloned().unwrap_or_else(|| format!("Material {m}"));
         let color = material_color(&label, m);
         rage_formats::shaders::register(rage_formats::ybn::MATERIAL_BASE + m as u32, label, color);
     }
-    Ok(Gta5Body::plain((vec![(f.stem.to_owned(), collision)], vec![whole_part(f.stem)])))
 }
 
 /// Particle models (debris, sparks, …) side by side, textured from the
@@ -2172,7 +2190,8 @@ pub fn load_gta4_members(game: &Path, vpath: &str, wanted: &[(String, u32)]) -> 
     Ok(out)
 }
 
-fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize) -> Result<LoadedModel> {
+/// The model of the entry `i`; `replaced`: what a mod put in its place.
+fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource::Resource>) -> Result<LoadedModel> {
     let entries = rpf.entries().context("archive table not readable")?;
     let entry = &entries[i];
     let full = rpf.entry_name(i);
@@ -2184,7 +2203,10 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize) -> Result<LoadedModel> {
         return load_rdr2_ped(&game, &stem, 0);
     }
     crate::progress::set("Reading the model", 0, 0);
-    let res = rpf.read_resource(entry)?;
+    let res = match replaced {
+        Some(res) => res,
+        None => rpf.read_resource(entry)?,
+    };
     let mut drawables = rdr2_drawables(&res, &name, &lower, &stem)?;
     // A ped's parts (".ydd" of a metaped) are bound to its base skeleton,
     // kept in a fragment of its own; they then stand on one spot.
@@ -2212,6 +2234,41 @@ const RDR2_MODELS: [&str; 4] = [".ydr", ".ydd", ".yft", ".ybn"];
 pub fn is_unread_in_rdr2(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     is_model(name) && !lower.ends_with(".ypt") && !RDR2_MODELS.iter().any(|ext| lower.ends_with(ext))
+}
+
+/// What a model file itself holds, under the names the viewer has for them: its drawables, and where they
+/// stand (those of a dictionary all at the origin). `ext` is the file's, in small letters.
+pub(crate) fn own_parts(res: &rage_resource::Resource, stem: &str, ext: &str) -> Result<Assembled> {
+    use rage_formats::ydr_write::{VERSION_YDR_RDR2, VERSION_YFT_RDR2};
+    let rdr2 = matches!((ext, res.version), ("ydr" | "ydd", VERSION_YDR_RDR2) | ("yft", VERSION_YFT_RDR2));
+    let single = |d| (vec![(stem.to_owned(), d)], vec![whole_part(stem)]);
+    let in_place = |drawables: Vec<(String, Drawable)>| {
+        let parts = parts::plain_parts(&drawables, &vec![math::IDENTITY; drawables.len()], usize::MAX);
+        (drawables, parts)
+    };
+    Ok(match ext {
+        "ydr" if rdr2 => single(drawable::parse_ydr_rdr2(res)?),
+        "ydr" => single(drawable::parse_ydr(res)?),
+        "wdr" => single(rage_formats::wdr::parse_wdr(res)?),
+        "yft" if rdr2 => fragment_parts(drawable::parse_fragment_rdr2(res)?, stem),
+        "yft" => fragment_parts(drawable::parse_fragment(res)?, stem),
+        "wft" => {
+            let fragment = rage_formats::wdr::parse_wft(res)?;
+            let damaged = rage_formats::wdr::parse_wft_damaged(res, &fragment.drawable).unwrap_or_default();
+            let skeleton = fragment.drawable.skeleton.clone().unwrap_or_default();
+            let (mut drawables, mut parts) = fragment_parts(fragment, stem);
+            add_damaged_parts(damaged, &skeleton, &mut drawables, &mut parts);
+            (drawables, parts)
+        }
+        "ydd" if rdr2 => in_place(rdr2_drawables(res, stem, ".ydd", stem)?),
+        "ydd" => {
+            let parsed = drawable::parse_ydd(res)?;
+            let hashes: Vec<u32> = parsed.iter().map(|(h, _)| *h).collect();
+            in_place(dictionary_names(stem, &hashes).into_iter().zip(parsed).map(|(n, (_, d))| (n, d)).collect())
+        }
+        "wdd" => in_place(gta4_dictionary_parts(res, stem)?.0),
+        other => bail!("a .{other} is no model"),
+    })
 }
 
 /// The drawables of an RDR2 model file by its kind (a fragment has none of its own).

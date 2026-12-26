@@ -425,19 +425,20 @@ pub(crate) enum Command {
         import: Option<PathBuf>,
     },
     /// Replace the meshes of a GTA V (or Red Dead Redemption 2) drawable (.ydr), fragment (.yft: vehicles, their
-    /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ model. The
-    /// model's shaders and textures stay; OBJ materials go to its shaders in order. Vehicles: OBJ
+    /// mod parts) or drawable dictionary (.ydd: peds, clothing) with a Wavefront OBJ or glTF (.glb,
+    /// .gltf) model. The model's shaders and textures stay; the file's materials go to the shaders they are named after
+    /// (`name#2`: shader 2, as `model --export` writes them), else in order. Vehicles: OBJ
     /// parts named like a bone (`door_dside_f`, `bonnet`) move with it, parts named after the
     /// wheel (`wheel_lf`) replace its model, other parts move with the body. Dictionaries: parts
     /// named after a drawable (`uppr_000_u`) replace it. Models blended between bones take the
-    /// weights of the original's nearest vertex. A collision file (.ybn) gets the OBJ as its
-    /// collision.
+    /// weights of a glTF whose joints are named like the bones, else those of the original's nearest
+    /// vertex. A collision file (.ybn) gets the OBJ as its collision.
     ///
     /// GTA IV: the same for drawables (.wdr), fragments (.wft) and drawable dictionaries (.wdd).
     /// What an OBJ has no place for (vertex colours, bone weights) comes from the original's
     /// nearest vertex. New textures go into a .wdr itself; those of a .wft or .wdd into the
-    /// texture dictionary (.wtd) the model uses. A collision file (.wbn, or one collision of a .wbd:
-    /// --drawable) gets the OBJ as its collision. --collision (.wft): parts of the collision named
+    /// texture dictionary (.wtd) the model uses. A collision file (.wbn, or a .wbd: objects named
+    /// after its collisions, others with --drawable) gets the OBJ as its collision. --collision (.wft): parts of the collision named
     /// like those of the original (`chassis`, `door_dside_f`) replace them. Not tried in the
     /// running game yet.
     ///
@@ -448,11 +449,12 @@ pub(crate) enum Command {
     /// output file. The OBJ's meshes replace the original's, OBJ materials go to its shaders in
     /// order (--shader: all on one), and --lod adds up to three further detail levels. The drawable
     /// keeps its own textures; those of the OBJ are not used. The new vertices of a skinned drawable
-    /// take the bones and weights of the original's nearest vertex; where several parts of it share
-    /// a shader (the two leaves of a door), all take those of the first part.
+    /// take the bones and weights of a glTF whose joints are named like the bones, else those of the
+    /// original's nearest vertex; where several parts of it share a shader (the two leaves of a
+    /// door), all take those of the first part.
     /// A .yft whose main drawable is its cloth (flags, awnings, tents) is refused.
     ///
-    /// Red Dead Redemption 2 collision (.ybn, written with --out): the OBJ becomes one bound. A
+    /// Red Dead Redemption 2 collision (.ybn): the OBJ becomes one bound. A
     /// collision XML (`<RDR2Bounds type="Composite">`, one bound per layer) instead of the OBJ
     /// gives each layer its own type and include flags (names like `CF_MAP_TYPE_MOVER`, or
     /// numbers), and materials by name (capitals matter: `ROCK` and `rock` are different
@@ -464,12 +466,12 @@ pub(crate) enum Command {
     /// builds a new drawable of its own: its shaders with their textures, samplers and values, up
     /// to four detail levels, the vertex layouts. A `.ydd.xml` file builds a `.ydd` the same way,
     /// also with skinned models (ped parts, clothing) and a skeleton of their own. The path only
-    /// names the file; nothing of the original is used. Only written with --out.
+    /// names the file; nothing of the original is used.
     ReplaceModel {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
         path: String,
-        /// The OBJ file.
+        /// The model file: .obj, .glb or .gltf (RDR2 also .xml).
         obj: PathBuf,
         /// Write the new drawable to this file.
         #[arg(short, long, required_unless_present = "mods")]
@@ -480,7 +482,7 @@ pub(crate) enum Command {
         /// Put every OBJ material on this shader of the drawable.
         #[arg(long)]
         shader: Option<u16>,
-        /// Further detail levels, from closest to furthest (up to three OBJ files).
+        /// Further detail levels, from closest to furthest (up to three model files).
         #[arg(long, num_args = 1)]
         lod: Vec<PathBuf>,
         /// Keep the drawable's textures instead of embedding the ones the OBJ's materials name.
@@ -526,11 +528,13 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with = "out")]
         mods: bool,
     },
-    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd) and optionally export it as glTF (.glb).
+    /// Show a model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd) and optionally export it as glTF (.glb)
+    /// or Wavefront OBJ (.obj), which `replace-model` reads again.
     Model {
         /// Virtual path of the model.
         path: String,
-        /// Write the model (the first drawable of a .ydd) as .glb.
+        /// Write the model as .glb (the first drawable of a .ydd) or, all of it with its detail levels and
+        /// pictures beside it, as .obj. Collisions too.
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
         /// Render a preview image (PNG).

@@ -10,7 +10,7 @@ use rage_formats::wdr_write::{self as w, Part};
 use rage_formats::ydr_write::{NewMesh, Place};
 use rage_resource::Resource;
 
-use super::{Bones, Fitter, ImportOptions, ObjMesh, Target, find_name, parts_of};
+use super::{Bones, ImportOptions, ObjMesh, Target, Weights, find_name, parts_of, skin};
 
 /// Whether `vpath` names a GTA IV model.
 pub fn is_model(vpath: &str) -> bool {
@@ -39,36 +39,32 @@ pub struct Imported {
 /// say, bones and weights come from the original's nearest vertex, as the
 /// writer takes everything else an OBJ file has no place for.
 fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Target> {
-    let t = Target::new(place, names, w::usable_shaders_at(template, place)?)
-        .with_shader_info(w::shader_infos_at(template, place)?);
+    let owner = if matches!(place, Place::Child(_)) { Place::Main } else { place };
+    let mut t = Target::new(place, names, w::usable_shaders_at(template, place)?)
+        .with_shader_info(w::shader_infos_at(template, place)?)
+        .with_shaders(&w::read_at(template, owner)?.shaders);
     let pieces = w::rigid_pieces_at(template, place)?;
     if !pieces.is_empty() {
-        return Ok(t.with_bones(bones_of_pieces(&pieces)));
+        let skeleton = w::read_at(template, place)?.skeleton.unwrap_or_default();
+        t.rig = Some(skin::Rig { skeleton, nearest: None, slots: None });
+        return Ok(t.with_bones(Bones::of_pieces(&pieces)));
     }
-    if place != Place::Main || !w::is_skinned_at(template, place)? {
+    if !w::is_skinned_at(template, place)? {
         return Ok(t);
     }
-    let skeleton = w::read_at(template, place)?.skeleton.unwrap_or_default();
+    let original = w::read_at(template, place)?;
+    let skeleton = original.skeleton.unwrap_or_default();
+    let nearest = Weights::from_meshes(&original.meshes);
+    t.rig = Some(skin::Rig { skeleton: skeleton.clone(), nearest, slots: None });
+    if place != Place::Main {
+        return Ok(t);
+    }
     let names: Vec<String> = skeleton.bones.iter().map(|b| b.name.clone()).collect();
     if !Bones::is_vehicle(&names) {
         return Ok(t);
     }
     let own = bones_with_own_models(template, &names);
     Ok(t.with_bones(Bones::new(names).with_own_models(own)))
-}
-
-/// The bones of a model's rigid pieces: parts go to the one they are named
-/// after, the others to the first.
-fn bones_of_pieces(pieces: &[(u16, String)]) -> Bones {
-    // Bones without a piece get a name no part has.
-    let last = pieces.iter().map(|(b, _)| usize::from(*b)).max().unwrap_or(0);
-    let mut names = vec!["\0".to_owned(); last + 1];
-    for (bone, name) in pieces {
-        names[usize::from(*bone)].clone_from(name);
-    }
-    let mut bones = Bones::new(names);
-    bones.body = pieces[0].0;
-    bones
 }
 
 /// The bones whose meshes the fragment's pieces have: the body must not draw
@@ -139,8 +135,10 @@ pub fn targets_of(template: &Resource, vpath: &str, drawable: Option<&str>) -> R
         let pieces = w::rigid_pieces_at(template, Place::Child(i)).unwrap_or_default();
         names.extend(pieces.into_iter().map(|(_, n)| n).filter(|n| !all.contains(n)));
         // Children the writer cannot fill keep their models.
-        if let Ok(t) = target(template, Place::Child(i), names) {
-            targets.push(t.in_bone_space(&child.transform));
+        match target(template, Place::Child(i), names.clone()) {
+            Ok(t) if !t.shaders.is_empty() => targets.push(t.in_bone_space(&child.transform)),
+            // Its meshes must not end up in the body either.
+            _ => targets[0].not_here.extend(names),
         }
     }
     // Some fragments only have pieces.
@@ -194,7 +192,7 @@ pub fn import(
     if is_dictionary(vpath) {
         name_by_hash(template, &mut targets, &levels)?;
     }
-    let mut fitter = Fitter::with_targets(targets, default, options.shader, textures)?;
+    let mut fitter = options.fitter((targets, default), textures)?;
     let fitted: Vec<Vec<Vec<NewMesh>>> = levels.into_iter().map(|l| fitter.level(l)).collect();
     if !fitter.unusable.is_empty() {
         bail!("materials {}: no such shader can be used there", fitter.unusable.join(", "));
@@ -261,48 +259,100 @@ pub struct ImportedCollision {
     pub triangles: usize,
 }
 
-/// Which bound of a `.wbd` is meant: by model name, hash (`0x…`) or index.
-/// Without one, the only bound.
-fn collision_entry(template: &Resource, bound: Option<&str>) -> Result<Which> {
-    let hashes = c::entry_hashes(template)?;
-    let Some(name) = bound else {
-        if hashes.len() == 1 {
-            return Ok(Which::Entry(0));
-        }
-        bail!("this dictionary has {} collisions: say which one with --drawable (model name or index)", hashes.len());
-    };
-    let hex = name.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok());
-    let hash = hex.unwrap_or_else(|| rage_core::hash::joaat(name));
-    let by_index = || name.parse::<usize>().ok().filter(|&i| i < hashes.len());
-    let found = hashes.iter().position(|h| *h == hash).or_else(by_index);
-    Ok(Which::Entry(found.with_context(|| format!("the dictionary has no collision {name:?}"))?))
+/// The place of the bound called `name`: its model's name or hash (`0x…`); the
+/// further shapes of one are `name#2`, `name#3` ….
+fn entry_named(hashes: &[u32], name: &str) -> Option<usize> {
+    let name = name.split('#').next().unwrap_or(name);
+    let hash = rage_core::hash::joaat(name);
+    // An export calls one whose name is not known by the eight digits of its hash.
+    let digits = name.strip_prefix("0x").or(Some(name).filter(|n| n.len() == 8));
+    let hex = digits.and_then(|h| u32::from_str_radix(h, 16).ok());
+    hashes.iter().position(|h| *h == hash).or_else(|| hashes.iter().position(|h| Some(*h) == hex))
 }
 
-/// Writes OBJ meshes as the collision of a `.wbn`, or as the one of a `.wbd`
-/// that `bound` names: for a thing that moves, one shape per OBJ object.
-/// `names` are the game's collision materials by type.
+/// Which bounds of a `.wbd` get which meshes: objects named after a bound, as
+/// an export has them, go to it, the others to `bound` (a name, hash or index)
+/// or to the only one.
+fn collision_entries(hashes: &[u32], meshes: &[ObjMesh], bound: Option<&str>) -> Result<Vec<(usize, Vec<ObjMesh>)>> {
+    let by_index = |name: &str| name.parse::<usize>().ok().filter(|&i| i < hashes.len());
+    let default = match bound {
+        Some(name) => {
+            let found = entry_named(hashes, name).or_else(|| by_index(name));
+            Some(found.with_context(|| format!("the dictionary has no collision {name:?}"))?)
+        }
+        None => (hashes.len() == 1).then_some(0),
+    };
+    let mut out: Vec<(usize, Vec<ObjMesh>)> = Vec::new();
+    for (name, object) in objects(meshes) {
+        let Some(i) = entry_named(hashes, &name).or(default) else {
+            bail!(
+                "this dictionary has {} collisions, and the object {name:?} is named after none of them: say which \
+                 one it is with --drawable (model name or index)",
+                hashes.len()
+            );
+        };
+        match out.iter_mut().find(|(entry, _)| *entry == i) {
+            Some((_, o)) => o.extend(object),
+            None => out.push((i, object)),
+        }
+    }
+    Ok(out)
+}
+
+/// Writes OBJ meshes as the collision of a `.wbn`, or as those of a `.wbd`
+/// that the objects are named after, or as the one that `bound` names: for a
+/// thing that moves, one shape per OBJ object. `names` are the game's
+/// collision materials by type.
 pub fn import_collision(
-    (template, flags): (&Resource, u32),
+    template: (&Resource, u32),
     vpath: &str,
     meshes: &[ObjMesh],
     names: &[String],
     bound: Option<&str>,
 ) -> Result<ImportedCollision> {
-    let which = match vpath.to_ascii_lowercase().ends_with(".wbd") {
-        true => collision_entry(template, bound)?,
-        false if bound.is_some() => bail!("--drawable is for dictionaries (.wbd, .wdd)"),
-        false => Which::File,
-    };
+    if vpath.to_ascii_lowercase().ends_with(".wbd") {
+        return import_entries(template, meshes, names, bound);
+    }
+    if bound.is_some() {
+        bail!("--drawable is for dictionaries (.wbd, .wdd)");
+    }
     let (mesh, materials) = super::collision_mesh(meshes, names);
-    let file = match which {
-        Which::Entry(i) if !c::can_replace(template, which) => {
-            let shapes: Vec<_> = objects(meshes).iter().map(|(_, o)| super::collision_mesh(o, names).0).collect();
-            c::replace_shapes(template, flags, i, &shapes)?
-        }
-        _ => c::replace_collision(template, flags, which, &mesh)?,
-    };
-    let written = c::check_written(&Resource::from_rsc5(&file)?, which).context("the written collision")?;
+    let file = c::replace_collision(template.0, template.1, Which::File, &mesh)?;
+    let written = c::check_written(&Resource::from_rsc5(&file)?, Which::File).context("the written collision")?;
     Ok(ImportedCollision { file, materials, bounds: written.bounds, triangles: written.triangles })
+}
+
+/// Replaces bounds of a `.wbd`, one after the other.
+fn import_entries(
+    (template, flags): (&Resource, u32),
+    meshes: &[ObjMesh],
+    names: &[String],
+    bound: Option<&str>,
+) -> Result<ImportedCollision> {
+    let entries = collision_entries(&c::entry_hashes(template)?, meshes, bound)?;
+    let mut out = ImportedCollision { file: Vec::new(), materials: Vec::new(), bounds: 0, triangles: 0 };
+    let mut last: Option<(Resource, u32)> = None;
+    for (i, meshes) in &entries {
+        let (template, flags) = last.as_ref().map_or((template, flags), |(res, flags)| (res, *flags));
+        let (mesh, materials) = super::collision_mesh(meshes, names);
+        out.file = if c::can_replace(template, Which::Entry(*i)) {
+            c::replace_collision(template, flags, Which::Entry(*i), &mesh)?
+        } else {
+            let shapes: Vec<_> = objects(meshes).iter().map(|(_, o)| super::collision_mesh(o, names).0).collect();
+            c::replace_shapes(template, flags, *i, &shapes)?
+        };
+        let new = materials.into_iter().filter(|m| !out.materials.contains(m)).collect::<Vec<_>>();
+        out.materials.extend(new);
+        let header = out.file.get(8..12).and_then(|b| b.try_into().ok()).context("the written file has no header")?;
+        last = Some((Resource::from_rsc5(&out.file)?, u32::from_le_bytes(header)));
+    }
+    let written = last.context("no collision was given")?.0;
+    for (i, _) in &entries {
+        let check = c::check_written(&written, Which::Entry(*i)).context("the written collision")?;
+        out.bounds += check.bounds;
+        out.triangles += check.triangles;
+    }
+    Ok(out)
 }
 
 /// The meshes of each OBJ object with its name, in the order they first appear.
@@ -380,6 +430,28 @@ pub fn import_fragment_collision(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exported_collisions_go_back_to_the_ones_they_are_named_after() {
+        let hashes = [rage_core::hash::joaat("bench"), 0x1234_5678, rage_core::hash::joaat("7")];
+        let read = |a: &str, b: &str| {
+            super::super::read(&format!(
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\no {a}\nusemtl A\nf 1 2 3\no {b}\nf 1 2 4\nf 2 3 4\n"
+            ))
+            .unwrap()
+        };
+        let of = |meshes: &[ObjMesh], bound| -> Result<Vec<(usize, usize)>> {
+            let count = |(i, o): (usize, Vec<ObjMesh>)| (i, o.iter().map(|m| m.indices.len() / 3).sum());
+            Ok(collision_entries(&hashes, meshes, bound)?.into_iter().map(count).collect())
+        };
+        let whole = read("Bench", "12345678#2");
+        assert_eq!(of(&whole, None).unwrap(), [(0, 1), (1, 2)]);
+        assert_eq!(of(&whole, Some("2")).unwrap(), [(0, 1), (1, 2)], "named ones keep to theirs");
+        let own = read("a", "b");
+        assert_eq!(of(&own, Some("bench")).unwrap(), [(0, 3)], "the others are the chosen one");
+        assert!(of(&own, None).unwrap_err().to_string().contains("--drawable"));
+        assert!(of(&own, Some("table")).is_err());
+    }
 
     #[test]
     fn objects_are_split_where_they_share_a_material() {

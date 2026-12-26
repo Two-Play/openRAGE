@@ -170,3 +170,12 @@ fn single_helpers_report_what_they_read() {
     assert_eq!(num(Some("1e2"), 1).unwrap(), 100.0);
     assert!(num(None, 7).unwrap_err().to_string().starts_with("line 7"));
 }
+
+#[test]
+fn colours_behind_positions_are_read() {
+    let text = "v 0 0 0 1 0.5 0.25\nv 1 0 0 0 0 0 0.5\nv 0 1 0 1 1 1\nusemtl a\nf 1 2 3\n";
+    let m = &read(text).unwrap()[0];
+    assert_eq!(m.colors, [[1.0, 0.5, 0.25, 1.0], [0.0, 0.0, 0.0, 0.5], [1.0; 4]]);
+    // A weight (`w`) is no colour.
+    assert!(read("v 0 0 0 1\nv 1 0 0 1\nv 0 1 0 1\nf 1 2 3\n").unwrap()[0].colors.is_empty());
+}

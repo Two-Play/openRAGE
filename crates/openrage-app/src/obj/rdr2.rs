@@ -1,0 +1,199 @@
+//! Models into Red Dead Redemption 2's drawables (`.ydr`), drawable dictionaries (`.ydd`: ped parts, clothing)
+//! and fragments (`.yft`), and collisions into its `.ybn`.
+
+use std::collections::HashMap;
+
+use anyhow::{Context, Result, bail};
+use rage_formats::drawable::{Drawable, Skeleton, parse_fragment_rdr2, parse_ydd_rdr2, parse_ydr_rdr2};
+use rage_formats::ybn_write;
+use rage_formats::ydr_write::{self as w, NewMesh, Place};
+use rage_resource::Resource;
+
+use super::{ImportOptions, ObjMesh, Target, Weights, find_name, parts_of, place, skin};
+
+/// Whether `vpath` names a model that can be written.
+pub fn is_model(vpath: &str) -> bool {
+    let lower = vpath.to_ascii_lowercase();
+    [".ydr", ".ydd", ".yft"].iter().any(|e| lower.ends_with(e))
+}
+
+/// A written model and where its parts went.
+pub struct Imported {
+    pub resource: Resource,
+    pub targets: Vec<Target>,
+    /// Parts named after none of a dictionary's drawables (left out).
+    pub unplaced: Vec<String>,
+    /// Detail levels of the first place written.
+    pub levels: usize,
+}
+
+/// The drawable at `place`.
+pub fn read_at(res: &Resource, place: Place) -> Result<Drawable> {
+    Ok(match place {
+        Place::Entry(i) => {
+            parse_ydd_rdr2(res)?.into_iter().nth(i).map(|(_, d)| d).with_context(|| format!("no drawable {i}"))?
+        }
+        _ if res.version == w::VERSION_YFT_RDR2 => parse_fragment_rdr2(res)?.drawable,
+        _ => parse_ydr_rdr2(res)?,
+    })
+}
+
+/// The names of a dictionary's drawables as the viewer and the exports have them.
+pub fn entry_names(template: &Resource, vpath: &str) -> Result<Vec<String>> {
+    let name = vpath.rsplit('/').next().unwrap_or(vpath);
+    let stem = name.split('.').next().unwrap_or(name);
+    let hashes = w::entry_hashes_rdr2(template)?;
+    Ok(hashes.iter().enumerate().map(|(i, &h)| crate::models::hashed_label(h, stem, i)).collect())
+}
+
+/// The drawable of a dictionary `wanted` names: by name, `0x` hash or index.
+fn entry(hashes: &[u32], names: &[String], wanted: &str) -> Option<usize> {
+    let hash = wanted.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok());
+    let hash = hash.unwrap_or_else(|| rage_core::hash::joaat(wanted));
+    let by_hash = hashes.iter().position(|&h| h == hash);
+    by_hash.or_else(|| find_name(names, wanted)).or_else(|| wanted.parse().ok().filter(|&i| i < hashes.len()))
+}
+
+/// The places parts can go to, and the one parts named after none go to.
+pub fn targets_of(template: &Resource, vpath: &str, drawable: Option<&str>) -> Result<(Vec<Target>, Option<usize>)> {
+    if !vpath.to_ascii_lowercase().ends_with(".ydd") {
+        if drawable.is_some() {
+            bail!("only a drawable dictionary (.ydd) has several drawables to pick one from");
+        }
+        let mut body = target(template, Place::Main, Vec::new())?;
+        body.not_here = elsewhere(template);
+        return Ok((vec![body], Some(0)));
+    }
+    let (hashes, names) = (w::entry_hashes_rdr2(template)?, entry_names(template, vpath)?);
+    let default = match drawable {
+        Some(d) => Some(
+            entry(&hashes, &names, d)
+                .with_context(|| format!("{vpath} has no drawable {d:?}; it has {}", names.join(", ")))?,
+        ),
+        None => (hashes.len() == 1).then_some(0),
+    };
+    let mut targets = Vec::new();
+    for (i, name) in names.into_iter().enumerate() {
+        let known = rage_formats::names::value(hashes[i]);
+        targets.push(target(template, Place::Entry(i), vec![name, known])?);
+    }
+    Ok((targets, default))
+}
+
+/// The meshes a fragment has outside its body (wheels, cloth), which cannot be written: an export has them as
+/// parts of their own.
+fn elsewhere(template: &Resource) -> Vec<String> {
+    let Some(f) = (template.version == w::VERSION_YFT_RDR2).then(|| parse_fragment_rdr2(template).ok()).flatten()
+    else {
+        return Vec::new();
+    };
+    let skeleton = f.drawable.skeleton.unwrap_or_default();
+    let name = |tag: u16| skeleton.find_tag(tag).map(|b| skeleton.bones[b].name.clone());
+    let mut out: Vec<String> =
+        f.children.iter().map(|c| name(c.bone_tag).unwrap_or_else(|| format!("part_{:04x}", c.bone_tag))).collect();
+    let is_wheel = |n: &str| n.to_ascii_lowercase().starts_with("wheel_");
+    if out.iter().any(|n| is_wheel(n)) {
+        // The viewer shows a wheel on every wheel bone.
+        out.extend(skeleton.bones.iter().map(|b| b.name.clone()).filter(|n| is_wheel(n)));
+    }
+    if !f.cloths.is_empty() {
+        out.push(place::CLOTH.to_owned());
+    }
+    out
+}
+
+fn target(template: &Resource, place: Place, names: Vec<String>) -> Result<Target> {
+    let usable = w::usable_shaders_rdr2_at(template, place)?;
+    let original = read_at(template, place)?;
+    let mut t = Target::new(place, names, usable.clone()).with_shaders(&original.shaders);
+    let skeleton = original.skeleton.clone().unwrap_or_default();
+    let fixed = w::fixed_bones_rdr2_at(template, place)?;
+    if !fixed.is_empty() {
+        t.stand_on(&fixed, skeleton);
+        return Ok(t);
+    }
+    let mut slots = HashMap::new();
+    for shader in usable {
+        if let Some(s) = w::bone_slots_rdr2_at(template, place, shader)? {
+            slots.insert(shader, s);
+        }
+    }
+    if !slots.is_empty() {
+        let nearest = by_skeleton(original, &skeleton);
+        t.rig = Some(skin::Rig { skeleton, nearest, slots: Some(slots) });
+    }
+    Ok(t)
+}
+
+/// The original's weights, as bones of `skeleton` (a ped's part names its bones by tag).
+fn by_skeleton(mut original: Drawable, skeleton: &Skeleton) -> Option<Weights> {
+    original.meshes.retain(|m| m.bone_tags.is_empty() || !skeleton.bones.is_empty());
+    for mesh in &mut original.meshes {
+        let bones: Vec<u16> = mesh.bone_tags.iter().map(|&t| skeleton.find_tag(t).map_or(0, |b| b as u16)).collect();
+        if !bones.is_empty() {
+            for b in mesh.bone_indices.iter_mut().flatten() {
+                *b = bones.get(usize::from(*b)).copied().unwrap_or(0);
+            }
+        }
+    }
+    Weights::from_meshes(&original.meshes)
+}
+
+/// Writes the meshes (one list per detail level) into the model `template` at `vpath`: every part to its
+/// place ([`targets_of`]). The shaders and their pictures stay the template's.
+pub fn import(template: &Resource, vpath: &str, levels: Vec<Vec<ObjMesh>>, options: ImportOptions) -> Result<Imported> {
+    let textures = HashMap::new();
+    let mut fitter = options.fitter(targets_of(template, vpath, options.drawable)?, &textures)?;
+    let fitted: Vec<Vec<Vec<NewMesh>>> = levels.into_iter().map(|l| fitter.level(l)).collect();
+    if !fitter.unusable.is_empty() {
+        bail!("materials {}: no such shader can be used there", fitter.unusable.join(", "));
+    }
+    if fitter.targets().iter().all(|t| t.materials.is_empty()) && !fitter.unplaced.is_empty() {
+        let names: Vec<&str> = fitter.targets().iter().filter_map(|t| t.names.first()).map(String::as_str).collect();
+        bail!(
+            "{vpath} has {} drawables: name the parts after them, or pick one (command line: --drawable): {}",
+            names.len(),
+            names.join(", ")
+        );
+    }
+    let parts = parts_of(&fitter, &fitted)?;
+    let mut resource = template.clone();
+    for (place, mut lods, materials) in parts.clone() {
+        lods.iter_mut().flatten().for_each(|m| m.shader = materials[usize::from(m.shader)].shader);
+        let lods: Vec<&[NewMesh]> = lods.iter().map(Vec::as_slice).collect();
+        resource = w::replace_lods_rdr2_at(&resource, place, &lods).with_context(|| format!("{place:?}"))?;
+    }
+    for (place, lods, _) in &parts {
+        let read = read_at(&resource, *place).with_context(|| format!("{place:?} does not read back"))?;
+        let triangles: usize = lods[0].iter().map(|m| m.indices.len() / 3).sum();
+        if read.triangle_count() != triangles {
+            bail!("{place:?} reads back with {} triangles instead of {triangles}", read.triangle_count());
+        }
+    }
+    let levels = parts.first().map_or(0, |(_, l, _)| l.len());
+    let unplaced = std::mem::take(&mut fitter.unplaced);
+    Ok(Imported { resource, targets: fitter.into_targets(), unplaced, levels })
+}
+
+/// A ped part is found by its file's name: a dictionary whose single drawable is named like the file `old`
+/// takes the name of the new file. Gives whether it did.
+pub fn follow_file_name(written: &mut Resource, old: &str, new: &str) -> Result<bool> {
+    let hashes = w::entry_hashes_rdr2(written)?;
+    if old == new || hashes != [rage_core::hash::joaat(old)] {
+        return Ok(false);
+    }
+    w::rename_entry_rdr2(written, rage_core::hash::joaat(new))?;
+    Ok(true)
+}
+
+/// A written collision, read back: its bounds checked as the game's own are.
+pub fn verify_collision(res: &Resource) -> Result<rage_formats::ybn::Stats> {
+    for b in ybn_write::bvh_bounds_rdr2(res) {
+        ybn_write::check_bvh_rdr2(res, b).context("the written collision")?;
+    }
+    let (_, stats) = rage_formats::ybn::parse_rdr2(res).context("the written collision does not read back")?;
+    Ok(stats)
+}
+
+#[cfg(test)]
+mod tests;

@@ -656,6 +656,43 @@ pub fn apply_at(
     apply(game_dir, keys, &target.archive, &[(target.inner, op)], description)
 }
 
+/// Applies changes to files in one or more archives as one step to undo; gives an [`Applied`] per archive.
+pub fn apply_step(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    changes: Vec<(String, Op)>,
+    description: &str,
+    dest: Dest,
+) -> Result<Vec<Applied>> {
+    let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
+    for (vpath, op) in changes {
+        let t = split(game_dir, &vpath).with_context(|| format!("{vpath} is not inside an archive"))?;
+        match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
+            Some((_, list)) => list.push((t.inner, op)),
+            None => grouped.push((t.archive, vec![(t.inner, op)])),
+        }
+    }
+    let mods = mods_dir_or_create(game_dir)?;
+    // A single archive needs no step of its own.
+    let several = grouped.len() > 1;
+    let journal = Journal::new(&mods);
+    let step = journal.step_name(description);
+    let journal = if several { journal.one_step(&step) } else { journal };
+    let mut done = Vec::new();
+    for (archive, ops) in grouped {
+        match apply_on(game_dir, keys.clone(), &archive, &ops, description, &journal, dest) {
+            Ok(applied) => done.push(applied),
+            // Half a step is worse than none.
+            Err(e) if !done.is_empty() => {
+                journal.undo_last().context("the changes made before the failed one could not be undone")?;
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(done)
+}
+
 /// Writes a loose file (not inside an archive) into the overlay folder
 /// (`mods`, GTA IV: `update`) at the same path, so the game loads it instead
 /// of its own; recorded for undo. Returns the written file.
