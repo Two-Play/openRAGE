@@ -42,8 +42,6 @@ mod rdr2;
 mod xml;
 mod xml_export;
 
-// Used by the drawable writer, which is on a branch of its own.
-#[allow(unused_imports)]
 pub(crate) use rdr2::{Appender, append_bounds_xml_rdr2, finish_pages};
 
 pub use layers::{

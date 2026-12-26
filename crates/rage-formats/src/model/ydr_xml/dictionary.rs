@@ -69,6 +69,7 @@ pub fn build_ydd_rdr2(entries: &[Entry]) -> Result<Resource, ResourceError> {
     }
     let mut pages = vec![0u8; 0x30];
     pages[8] = 1;
+    pages[9] = out.graphics_pages();
     let mut data = vec![0u8; ROOT_SIZE];
     put_u64(&mut data, 0x08, out.add(&pages));
     put_u64(&mut data, 0x20, out.add(&hashes));

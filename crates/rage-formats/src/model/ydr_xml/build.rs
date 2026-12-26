@@ -3,7 +3,10 @@
 //! Layout (measured on drawables that the game loads, see the module
 //! documentation of `ydr_write::rdr2` for the geometry): the root first, then
 //! every structure behind it, each 16-byte aligned. Shaders:
-//! * shader group (0x40): `0x10` shader pointers, `0x18` count and capacity;
+//! * shader group (0x40): `0x08` the embedded texture dictionary (laid out as
+//!   a `.ytd`, its pixels in the graphics segment), `0x10` shader pointers,
+//!   `0x18` count and capacity; a texture slot of a shader points straight at
+//!   the dictionary's structure of a texture it holds;
 //! * shader (0x40): `0x00` name hash, `0x04` the tag `meta`, `0x08` the
 //!   constant buffers, `0x10` the texture slots, `0x18` the samplers, `0x20`
 //!   the parameter table, `0x39` the draw bucket, `0x3A` (u16) the bytes the
@@ -23,6 +26,8 @@
 //!   `3 | buffer << 2 | offset << 8 | length × 16 << 16`;
 //! * the drawable's name is a string at `0xA8` of the root.
 
+use crate::collision::ybn_write::{Appender, append_bounds_xml_rdr2};
+use roxmltree::Document;
 use std::collections::{HashMap, HashSet};
 
 use rage_core::hash::joaat;
@@ -31,6 +36,7 @@ use rage_resource::{Resource, ResourceError};
 use super::skeleton::write_skeleton;
 use super::vertex::{Stream, declaration_fields, streams};
 use super::{Drawable, Geometry, Model, Param, Shader};
+use crate::texture::ytd_rdr2::{embed, pad_to_page};
 use crate::ydr_write::VERSION_YDR_RDR2;
 
 const SYS: u64 = Resource::ROOT;
@@ -69,17 +75,18 @@ pub(super) fn put_f32(d: &mut [u8], at: usize, v: f32) {
 /// Appends blocks to the system segment.
 pub(super) struct Out {
     system: Vec<u8>,
+    graphics: Vec<u8>,
     strings: HashMap<String, u64>,
 }
 
 impl Out {
     pub(super) fn new() -> Self {
-        Out { system: Vec::new(), strings: HashMap::new() }
+        Out { system: Vec::new(), graphics: Vec::new(), strings: HashMap::new() }
     }
 
     /// Writes on after the system segment of a resource that exists.
     pub(super) fn after(system: Vec<u8>) -> Self {
-        Out { system, strings: HashMap::new() }
+        Out { system, graphics: Vec::new(), strings: HashMap::new() }
     }
 
     /// The system segment, filled up to one page.
@@ -94,15 +101,22 @@ impl Out {
         &self.system[(at - SYS) as usize..]
     }
 
-    /// The finished resource: the system segment filled up to one page.
-    pub(super) fn finish(self) -> Resource {
-        Resource { version: VERSION_YDR_RDR2, system: self.into_system(), graphics: Vec::new() }
+    /// The finished resource: each segment filled up to one page.
+    pub(super) fn finish(mut self) -> Resource {
+        let mut graphics = std::mem::take(&mut self.graphics);
+        pad_to_page(&mut graphics);
+        Resource { version: VERSION_YDR_RDR2, system: self.into_system(), graphics }
     }
 
     /// Overwrites the bytes at address `at`, which [`Out::add`] gave.
     pub(super) fn patch(&mut self, at: u64, data: &[u8]) {
         let start = (at - SYS) as usize;
         self.system[start..start + data.len()].copy_from_slice(data);
+    }
+
+    /// The number of graphics pages, for the pages info.
+    pub(super) fn graphics_pages(&self) -> u8 {
+        u8::from(!self.graphics.is_empty())
     }
 
     pub(super) fn add(&mut self, data: &[u8]) -> u64 {
@@ -129,6 +143,15 @@ impl Out {
         self.strings.insert(s.to_string(), at);
         at
     }
+}
+
+/// Appends the embedded collision, from its `<Bounds>` element.
+fn write_collision(out: &mut Out, xml: &str) -> Result<u64, ResourceError> {
+    let document = Document::parse(xml).map_err(|e| bad(format!("Bounds: {e}")))?;
+    let mut appender = Appender { system: std::mem::take(&mut out.system) };
+    let at = append_bounds_xml_rdr2(document.root_element(), &mut appender);
+    out.system = appender.system;
+    at
 }
 
 /// The hash of a parameter's name: names the game's tools have no word for are
@@ -291,6 +314,20 @@ fn parameter_memory(out: &mut Out, shader: &Shader, c: &Counts, references: &[u6
 pub(super) struct Dictionary {
     pub(super) at: u64,
     pub(super) textures: HashMap<String, u64>,
+}
+
+/// Writes the drawable's own textures.
+fn write_textures(out: &mut Out, drawable: &Drawable) -> Result<Dictionary, ResourceError> {
+    let loaded = |name: &String| drawable.textures.iter().any(|t| t.name.eq_ignore_ascii_case(name));
+    if let Some(name) = drawable.embedded.iter().find(|n| !loaded(n)) {
+        return Err(bad(format!("{name} is in the drawable's TextureDictionary but has no pixels")));
+    }
+    if drawable.textures.is_empty() {
+        return Ok(Dictionary::default());
+    }
+    let written = embed(&drawable.textures, &mut out.system, &mut out.graphics)?;
+    let names = drawable.textures.iter().map(|t| t.name.to_lowercase());
+    Ok(Dictionary { at: written.root, textures: names.zip(written.textures).collect() })
 }
 
 /// What the shader's slots point at, 0 for a slot without texture: a texture of
@@ -619,17 +656,18 @@ pub fn build_ydr_rdr2(drawable: &Drawable) -> Result<Resource, ResourceError> {
 pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, ResourceError> {
     // Without a skeleton only the root is there, as in the game's files.
     let bones = drawable.skeleton.as_ref().map_or(1, |s| s.bones.len());
-    write_drawable_for(out, drawable, bones, &Dictionary::default())
+    write_drawable_for(out, drawable, bones, None)
 }
 
 /// Like [`write_drawable`] for a drawable whose models move with the `bones`
 /// bones of a skeleton, its own or one that is there already. Shader slots that
-/// name a texture of `dictionary` point at it.
+/// name a texture of `dictionary` point at it; without one the drawable's own
+/// textures are written and used.
 pub(super) fn write_drawable_for(
     out: &mut Out,
     drawable: &Drawable,
     bones: usize,
-    dictionary: &Dictionary,
+    dictionary: Option<&Dictionary>,
 ) -> Result<u64, ResourceError> {
     if drawable.lods.iter().all(Vec::is_empty) {
         return Err(bad("the drawable has no model in any detail level"));
@@ -641,19 +679,30 @@ pub(super) fn write_drawable_for(
         return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
     }
     let at = out.add(&[0u8; ROOT_SIZE]);
+    let own;
+    let dictionary = match dictionary {
+        Some(there) => there,
+        None => {
+            own = write_textures(out, drawable)?;
+            &own
+        }
+    };
     let group = write_shader_group(out, &drawable.shaders, dictionary)?;
     let skeleton = drawable.skeleton.as_ref().map(|s| write_skeleton(out, s)).transpose()?;
     let mut lists = [None; 4];
     for (k, models) in drawable.lods.iter().enumerate().filter(|(_, m)| !m.is_empty()) {
         lists[k] = Some(write_level(out, models, drawable.shaders.len())?);
     }
+    let collision = drawable.collision.as_deref().map(|xml| write_collision(out, xml)).transpose()?;
     let mut pages = vec![0u8; 0x30];
     pages[8] = 1;
+    pages[9] = out.graphics_pages();
     let pages = out.add(&pages);
     let mut root = vec![0u8; ROOT_SIZE];
     let name = out.string(&drawable.name);
     write_root(&mut root, drawable, &lists, (group, pages, name));
     put_u64(&mut root, 0x18, skeleton.unwrap_or(0));
+    put_u64(&mut root, 0xB8, collision.unwrap_or(0));
     out.patch(at, &root);
     Ok(at)
 }

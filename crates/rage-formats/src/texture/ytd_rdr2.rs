@@ -180,7 +180,7 @@ fn check_dictionary(dict: &TextureDictionary) -> Result<(), ResourceError> {
 }
 
 /// Whether the game can take `t`: refused here instead of written wrong.
-fn check_texture(t: &Texture) -> Result<(), ResourceError> {
+pub(crate) fn check_texture(t: &Texture) -> Result<(), ResourceError> {
     let fail = |why: String| Err(bad(format!("{}: {why}", t.name)));
     if t.name.is_empty() || t.name.contains('\0') {
         return Err(bad(format!("{:?} is no name for a texture", t.name)));
@@ -333,14 +333,61 @@ impl Segment {
 
     /// Ends the segment, at a size that makes it one page.
     fn finish(mut self) -> Vec<u8> {
-        let unit = if self.data.len() < PAGE { 16 } else { PAGE };
-        self.data.resize(self.data.len().next_multiple_of(unit), 0);
+        pad_to_page(&mut self.data);
         self.data
     }
 }
 
+/// Fills a segment up to a size that makes it one page.
+pub(crate) fn pad_to_page(data: &mut Vec<u8>) {
+    let unit = if data.len() < PAGE { 16 } else { PAGE };
+    data.resize(data.len().next_multiple_of(unit), 0);
+}
+
+/// A dictionary written into the segments of another file.
+pub(crate) struct Embedded {
+    /// The address of the dictionary.
+    pub(crate) root: u64,
+    /// The address of each texture's structure, in the order they were given.
+    pub(crate) textures: Vec<u64>,
+}
+
+/// Appends a dictionary with these textures to the segments of a drawable:
+/// the shaders there point straight at its structures.
+pub(crate) fn embed(
+    textures: &[Texture],
+    system: &mut Vec<u8>,
+    graphics: &mut Vec<u8>,
+) -> Result<Embedded, ResourceError> {
+    for t in textures {
+        check_texture(t)?;
+    }
+    let mut root = vec![0u8; ROOT_SIZE];
+    root[0x18] = 1;
+    let slots = sorted(textures.iter().map(new_slot).collect())?;
+    let mut s = Segment { data: std::mem::take(system), base: Resource::ROOT };
+    let mut g = Segment { data: std::mem::take(graphics), base: GRAPHICS };
+    let written = lay_out(&mut s, &mut g, &root, &slots, false);
+    (*system, *graphics) = (s.data, g.data);
+    let written = written?;
+    let address = |t: &Texture| {
+        let at = slots.iter().position(|s| std::ptr::eq(s.texture, t)).unwrap_or(0);
+        written.structures + (at * TEXTURE_SIZE) as u64
+    };
+    Ok(Embedded { root: written.root, textures: textures.iter().map(address).collect() })
+}
+
 /// The resource of a dictionary with these textures, in a fresh layout.
-fn write(root: &[u8], mut slots: Vec<Slot>) -> Result<Resource, ResourceError> {
+fn write(root: &[u8], slots: Vec<Slot>) -> Result<Resource, ResourceError> {
+    let slots = sorted(slots)?;
+    let mut graphics = Segment { data: Vec::new(), base: GRAPHICS };
+    let mut system = Segment { data: Vec::new(), base: Resource::ROOT };
+    lay_out(&mut system, &mut graphics, root, &slots, true)?;
+    Ok(Resource { version: VERSION_RDR2, system: system.finish(), graphics: graphics.finish() })
+}
+
+/// The textures in the order of a dictionary.
+fn sorted(mut slots: Vec<Slot>) -> Result<Vec<Slot>, ResourceError> {
     // The game looks textures up by binary search over the sorted hashes.
     slots.sort_by_key(|s| joaat(&s.name));
     if let Some(w) = slots.windows(2).find(|w| joaat(&w[0].name) == joaat(&w[1].name)) {
@@ -349,21 +396,55 @@ fn write(root: &[u8], mut slots: Vec<Slot>) -> Result<Resource, ResourceError> {
     if slots.len() > MAX_TEXTURES {
         return Err(bad(format!("{} textures; a dictionary holds at most {MAX_TEXTURES}", slots.len())));
     }
-    let count = slots.len() as u32;
-    let mut graphics = Segment { data: Vec::new(), base: GRAPHICS };
-    let mut system = Segment { data: Vec::new(), base: Resource::ROOT };
-    system.add(16, root)?;
+    Ok(slots)
+}
+
+/// Where [`lay_out`] put the dictionary and the first of its structures.
+struct Written {
+    root: u64,
+    structures: u64,
+}
+
+/// Appends the dictionary; `own_file` for one that is the root of its file,
+/// which has the pages info.
+fn lay_out(
+    system: &mut Segment,
+    graphics: &mut Segment,
+    root: &[u8],
+    slots: &[Slot],
+    own_file: bool,
+) -> Result<Written, ResourceError> {
+    let mut head = root.to_vec();
+    head.resize(ROOT_SIZE, 0);
+    let dictionary = system.add(16, &head)?;
     let structures = system.reserve(16, slots.len() * TEXTURE_SIZE)?;
     // The game writes the address of each page into the pages info while it loads: 8 bytes per page, after 16.
-    let pages = system.reserve(16, PAGES_INFO + 8 * (1 + usize::from(slots.iter().any(|s| !s.in_system))))?;
+    let pages = match own_file {
+        true => system.reserve(16, PAGES_INFO + 8 * (1 + usize::from(slots.iter().any(|s| !s.in_system))))?,
+        false => 0,
+    };
     let list = system.reserve(16, slots.len() * 8)?;
-    let names = slots
-        .iter()
-        .map(|s| system.add(16, &[s.name.as_bytes(), &[0]].concat()))
-        .collect::<Result<Vec<u64>, ResourceError>>()?;
-    let hashes: Vec<u8> = slots.iter().flat_map(|s| joaat(&s.name).to_le_bytes()).collect();
-    let hashes = system.add(16, &hashes)?;
-    // Pixels, largest first.
+    let (names, hashes) = write_names(system, slots)?;
+    write_structures(system, graphics, slots, structures, list, &names)?;
+    put_u64(&mut head, 0x08, pages);
+    put_lists(&mut head, slots.len() as u32, hashes, list);
+    system.put(dictionary, &head);
+    if own_file {
+        system.put(pages + 8, &[1, u8::from(!graphics.data.is_empty())]);
+    }
+    Ok(Written { root: dictionary, structures })
+}
+
+/// Writes the pixels of the textures, largest first, then their structures
+/// and the list that points to them.
+fn write_structures(
+    system: &mut Segment,
+    graphics: &mut Segment,
+    slots: &[Slot],
+    structures: u64,
+    list: u64,
+    names: &[u64],
+) -> Result<(), ResourceError> {
     let mut order = Vec::with_capacity(slots.len());
     for (i, s) in slots.iter().enumerate() {
         order.push((std::cmp::Reverse(s.reserved()?), i));
@@ -371,7 +452,8 @@ fn write(root: &[u8], mut slots: Vec<Slot>) -> Result<Resource, ResourceError> {
     order.sort();
     for (std::cmp::Reverse(reserved), i) in order {
         let s = &slots[i];
-        let pixels = if s.in_system { &mut system } else { &mut graphics }.add_pixels(s.texture, reserved)?;
+        let segment = if s.in_system { &mut *system } else { &mut *graphics };
+        let pixels = segment.add_pixels(s.texture, reserved)?;
         let at = structures + (i * TEXTURE_SIZE) as u64;
         let mut t = s.template.clone();
         put_shape(&mut t, s.texture, reserved);
@@ -381,17 +463,27 @@ fn write(root: &[u8], mut slots: Vec<Slot>) -> Result<Resource, ResourceError> {
         system.put(at, &t);
         system.put(list + i as u64 * 8, &at.to_le_bytes());
     }
-    let mut head = root.to_vec();
-    head.resize(ROOT_SIZE, 0);
-    put_u64(&mut head, 0x08, pages);
+    Ok(())
+}
+
+/// Writes the names and their hashes; gives the address of each name and of
+/// the hashes.
+fn write_names(system: &mut Segment, slots: &[Slot]) -> Result<(Vec<u64>, u64), ResourceError> {
+    let names = slots
+        .iter()
+        .map(|s| system.add(16, &[s.name.as_bytes(), &[0]].concat()))
+        .collect::<Result<Vec<u64>, ResourceError>>()?;
+    let hashes: Vec<u8> = slots.iter().flat_map(|s| joaat(&s.name).to_le_bytes()).collect();
+    Ok((names, system.add(16, &hashes)?))
+}
+
+/// Points the root at the hashes and at the list of textures.
+fn put_lists(head: &mut [u8], count: u32, hashes: u64, list: u64) {
     for (at, address) in [(0x20, hashes), (0x30, list)] {
         // The game's empty dictionaries have no lists.
-        put_u64(&mut head, at, if slots.is_empty() { 0 } else { address });
-        put_u32(&mut head, at + 8, (count << 16) | count);
+        put_u64(head, at, if count == 0 { 0 } else { address });
+        put_u32(head, at + 8, (count << 16) | count);
     }
-    system.put(Resource::ROOT, &head);
-    system.put(pages + 8, &[1, u8::from(!graphics.data.is_empty())]);
-    Ok(Resource { version: VERSION_RDR2, system: system.finish(), graphics: graphics.finish() })
 }
 
 #[cfg(test)]

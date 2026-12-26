@@ -175,6 +175,8 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     let shaders = child(root, "ShaderGroup").and_then(|g| child(g, "Shaders"));
     drawable.shaders =
         shaders.map(|s| children(s, "Item").map(parse_shader).collect()).transpose()?.unwrap_or_default();
+    drawable.embedded = embedded_names(root)?;
+    drawable.collision = child(root, "Bounds").map(|b| b.document().input_text()[b.range()].to_string());
     drawable.ignored = ignored_elements(root);
     drawable.skeleton = child(root, "Skeleton").map(parse_skeleton).transpose()?.flatten();
     for (k, (lod, distance, flags)) in LEVELS.into_iter().enumerate() {
@@ -189,7 +191,22 @@ pub(crate) fn parse_drawable(root: Node) -> Result<Drawable> {
     Ok(drawable)
 }
 
-const KNOWN: [&str; 21] = [
+/// The names of the textures the drawable carries (`ShaderGroup/TextureDictionary`).
+fn embedded_names(root: Node) -> Result<Vec<String>> {
+    let textures =
+        child(root, "ShaderGroup").and_then(|g| child(g, "TextureDictionary")).and_then(|d| child(d, "Textures"));
+    let Some(textures) = textures else { return Ok(Vec::new()) };
+    let name = |item: Node| {
+        let name = child(item, "Name").and_then(|n| n.text()).unwrap_or("").trim();
+        if name.is_empty() {
+            return Err("a texture of the TextureDictionary has no Name".to_string());
+        }
+        Ok(name.to_string())
+    };
+    children(textures, "Item").map(name).collect()
+}
+
+const KNOWN: [&str; 22] = [
     "Name",
     "Hash",
     "BoundingSphereCenter",
@@ -206,6 +223,7 @@ const KNOWN: [&str; 21] = [
     "FlagsVlow",
     "ShaderGroup",
     "Skeleton",
+    "Bounds",
     "LodHigh",
     "LodMed",
     "LodLow",
@@ -213,8 +231,7 @@ const KNOWN: [&str; 21] = [
     "LodVeryLow",
 ];
 
-/// The elements the writer has no use for yet (`Bounds`, the
-/// embedded `TextureDictionary` …), by their path.
+/// The elements the writer has no use for yet by their path.
 fn ignored_elements(root: Node) -> Vec<String> {
     let mut ignored = Vec::new();
     for e in root.children().filter(Node::is_element) {
@@ -222,7 +239,7 @@ fn ignored_elements(root: Node) -> Vec<String> {
         if name == "ShaderGroup" {
             ignored.extend(
                 e.children()
-                    .filter(|c| c.is_element() && !c.has_tag_name("Shaders"))
+                    .filter(|c| c.is_element() && !c.has_tag_name("Shaders") && !c.has_tag_name("TextureDictionary"))
                     .map(|c| format!("ShaderGroup/{}", c.tag_name().name())),
             );
         } else if !KNOWN.contains(&name) {
