@@ -324,7 +324,7 @@ pub(crate) fn cmd_replace_model(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     if super::rdr2_xml::is_drawable_xml(obj) {
-        return super::rdr2_xml::replace_rdr2_drawable_from_xml(vpath, obj, &o);
+        return super::rdr2_xml::replace_rdr2_drawable_from_xml(game_dir, vpath, obj, &o);
     }
     let node = rage_mods::resolve(game_dir, vpath, keys.clone())?.0;
     if vpath.to_ascii_lowercase().ends_with(".ybn") && matches!(node, Node::Rpf8File(..) | Node::PlainFile(_)) {
