@@ -268,32 +268,42 @@ fn cut(mesh: &Mesh, layout: &Layout, above: f32) -> Option<Mesh> {
     let mut out = Mesh { bone_tags: mesh.bone_tags.clone(), bone_hashes: mesh.bone_hashes.clone(), ..Mesh::default() };
     let mut whole: HashMap<u32, u32> = HashMap::new();
     for triangle in mesh.indices.as_chunks::<3>().0 {
-        let on = |i: &u32| mesh.panels.get(*i as usize).is_some_and(|p| layout.panels.contains(p));
-        if !triangle.iter().all(on) {
-            continue;
-        }
-        let at = triangle.map(|i| layout.place(uvs[i as usize]));
-        let outside = |k: usize| at.iter().all(|p| p[k] <= 0.0) || at.iter().all(|p| p[k] >= 1.0);
-        if outside(0) || outside(1) || at.iter().flatten().any(|v| !v.is_finite()) {
-            continue;
-        }
+        let Some(at) = on_picture(mesh, layout, uvs, triangle) else { continue };
         if at.iter().flatten().all(|v| (0.0..=1.0).contains(v)) {
             for (i, uv) in triangle.iter().zip(at) {
                 let new =
                     *whole.entry(*i).or_insert_with(|| add(&mut out, mesh, [*i; 3], ([1.0, 0.0, 0.0], uv), above));
                 out.indices.push(new);
             }
-            continue;
+        } else {
+            add_clipped(&mut out, mesh, *triangle, at, above);
         }
-        let corners = [0, 1, 2].map(|k| (at[k], std::array::from_fn(|j| if j == k { 1.0 } else { 0.0 })));
-        let cut = within(corners.to_vec());
-        let first = out.positions.len() as u32;
-        for (uv, parts) in &cut {
-            add(&mut out, mesh, *triangle, (*parts, *uv), above);
-        }
-        out.indices.extend((2..cut.len() as u32).flat_map(|k| [first, first + k - 1, first + k]));
     }
     (!out.indices.is_empty()).then_some(out)
+}
+
+/// Where the corners of a triangle are on the sticker's picture; `None` when it is on another panel or
+/// beside the picture.
+fn on_picture(mesh: &Mesh, layout: &Layout, uvs: &[[f32; 2]], triangle: &[u32; 3]) -> Option<[[f32; 2]; 3]> {
+    let on = |i: &u32| mesh.panels.get(*i as usize).is_some_and(|p| layout.panels.contains(p));
+    if !triangle.iter().all(on) {
+        return None;
+    }
+    let at = triangle.map(|i| layout.place(uvs[i as usize]));
+    let outside = |k: usize| at.iter().all(|p| p[k] <= 0.0) || at.iter().all(|p| p[k] >= 1.0);
+    let beside = outside(0) || outside(1) || at.iter().flatten().any(|v| !v.is_finite());
+    (!beside).then_some(at)
+}
+
+/// Adds what of a triangle is within the picture; `at`: where its corners are on it.
+fn add_clipped(out: &mut Mesh, mesh: &Mesh, triangle: [u32; 3], at: [[f32; 2]; 3], above: f32) {
+    let corners = [0, 1, 2].map(|k| (at[k], std::array::from_fn(|j| if j == k { 1.0 } else { 0.0 })));
+    let cut = within(corners.to_vec());
+    let first = out.positions.len() as u32;
+    for (uv, parts) in &cut {
+        add(out, mesh, triangle, (*parts, *uv), above);
+    }
+    out.indices.extend((2..cut.len() as u32).flat_map(|k| [first, first + k - 1, first + k]));
 }
 
 /// What of a polygon is within the picture.
