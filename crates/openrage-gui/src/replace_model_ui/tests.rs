@@ -51,3 +51,9 @@ fn a_file_that_cannot_be_read_changes_nothing() {
     assert!(c.run(&game, None, "").is_err());
     assert!(openrage_app::install::undo_last(&game).unwrap().is_none());
 }
+
+#[test]
+fn the_outcome_comes_before_what_went_where() {
+    let lines = ["material a     → shader 0", "part door   → bone door", "closest level: 2 meshes"].map(String::from);
+    assert_eq!(summary(&lines), "closest level: 2 meshes\nmaterial a → shader 0\npart door → bone door");
+}

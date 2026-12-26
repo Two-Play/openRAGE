@@ -204,10 +204,14 @@ fn debug_open_dialogs(ui: &AppWindow) {
     }
 }
 
-/// `OPENRAGE_SELECT=<name>` selects that file, then `OPENRAGE_PLAY` / `OPENRAGE_PLUGIN_RUN` act on it.
+/// `OPENRAGE_SELECT=<name>` selects that file (`<folder>/<name>` goes there first), then `OPENRAGE_PLAY` / `OPENRAGE_PLUGIN_RUN` act on it.
 #[cfg(debug_assertions)]
 fn debug_select_file(ui: &AppWindow) {
-    let Ok(name) = std::env::var("OPENRAGE_SELECT") else { return };
+    let Ok(mut name) = std::env::var("OPENRAGE_SELECT") else { return };
+    if let Some((folder, file)) = name.rsplit_once('/') {
+        navigate_now(ui, folder, true);
+        name = file.to_owned();
+    }
     let row = with_app(|a| {
         let l = a.listing.as_ref()?;
         a.visible.iter().position(|&i| l.items[i].name.eq_ignore_ascii_case(&name))
@@ -506,6 +510,7 @@ fn debug_final_snapshot(ui: &AppWindow, path: String) {
 fn front_window_snapshot(ui: &AppWindow) -> Result<slint::SharedPixelBuffer<slint::Rgba8Pixel>, slint::PlatformError> {
     match (viewer::newest(), editor::newest(), history::window()) {
         _ if let Some(l) = legend::window().filter(|l| l.window().is_visible()) => l.window().take_snapshot(),
+        _ if let Some(r) = replace_model_ui::window().filter(|r| r.window().is_visible()) => r.window().take_snapshot(),
         _ if let Some(s) = search_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(s) = settings_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => {

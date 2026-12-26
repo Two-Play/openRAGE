@@ -36,7 +36,7 @@ fn with_choice<R>(f: impl FnOnce(&mut Choice) -> R) -> Option<R> {
     CHOICE.with(|c| c.borrow_mut().as_mut().map(f))
 }
 
-fn window() -> Option<ReplaceModelWindow> {
+pub(crate) fn window() -> Option<ReplaceModelWindow> {
     WINDOW.with(|w| w.borrow().as_ref().map(ComponentHandle::clone_strong))
 }
 
@@ -96,7 +96,7 @@ impl Choice {
         };
         let made = replace::build(&request)?;
         let (_, copied) = made.install(game_dir, keys, &self.vpath, file)?;
-        Ok(Outcome { result: made.lines.join("\n"), warnings: made.warnings.join("\n"), copied })
+        Ok(Outcome { result: summary(&made.lines), warnings: made.warnings.join("\n"), copied })
     }
 }
 
@@ -108,8 +108,17 @@ struct Outcome {
     copied: bool,
 }
 
+/// The lines of a replacement for the window: what came of it, then what went where, without the padding
+/// that makes columns of it in a terminal.
+fn summary(lines: &[String]) -> String {
+    let (went, came): (Vec<&String>, Vec<&String>) = lines.iter().partition(|l| l.contains(" → "));
+    let plain = |l: &String| l.split_whitespace().collect::<Vec<_>>().join(" ");
+    came.into_iter().chain(went).map(plain).collect::<Vec<_>>().join("\n")
+}
+
+/// A chosen file by its name: a whole path would be cut off before it.
 fn text_of(path: &Path) -> SharedString {
-    path.display().to_string().into()
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into()
 }
 
 /// What the window shows of `c`.
