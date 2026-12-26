@@ -468,7 +468,7 @@ fn show_in_3d(ui: &AppWindow, v: &Asset, preview: Arc<ModelPreview>) {
     if let Ok(mut look) = preview.look.write() {
         paint::apply(&preview.loaded, &mut look, preview.loaded.default_paint().or(v.paint), Some(pictures::KINDS));
     }
-    let view = thumbs::view_of(v.category, preview.loaded.skeleton.as_ref());
+    let view = thumbs::view_for(v.category, &preview.loaded);
     let path = v.model_path.clone().unwrap_or_default();
     let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
     let (icon, tint) = crate::badges::icon(&name, ItemKind::Resource);

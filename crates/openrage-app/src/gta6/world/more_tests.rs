@@ -221,6 +221,17 @@ fn a_node_without_a_parent_is_stored_with_a_marker() {
 }
 
 #[test]
+fn an_object_in_other_colours_is_a_model_of_its_own_and_comes_back_from_the_cache() {
+    let assets = HashMap::from([(8, 9)]);
+    let mut tinted = node((1, 2), None, 3, 8);
+    tinted.object.tint = 4;
+    tinted.object = Map { assets, ..Map::default() }.settled(tinted.object);
+    assert_eq!(tints::of(tinted.object.model), (9, 4));
+    let map = Map { nodes: vec![tinted], ..Map::default() };
+    assert_eq!(decode(&encode(&map, 0), 0), Some(map));
+}
+
+#[test]
 fn distance_to_a_box_is_zero_inside_and_measured_to_the_nearest_point_outside() {
     let (lo, hi) = ([0.0; 3], [10.0, 10.0, 10.0]);
     assert_eq!(distance_to_box(&[5.0, 5.0, 5.0], &lo, &hi), 0.0);

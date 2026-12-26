@@ -271,6 +271,46 @@ pub struct Shader {
     /// GTA V's decals that draw something else than the colours of their
     /// picture. RDR2 has shaders of the same names, with colours.
     pub decal: Option<MaskDecal>,
+    /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
+    /// drawn with it, and that colour as it is now.
+    pub tint: Option<Tint>,
+}
+
+/// A slot of a palette and its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tint {
+    pub palette: usize,
+    pub slot: u8,
+    pub colour: [u8; 3],
+}
+
+/// GTA VI: the colours of a model whose pictures are only shades. A vertex names a slot; the
+/// game picks one of the rows for each object it places.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TintPalette {
+    /// What the shaders call it (see [`param::TINT_PALETTE_TEX`]).
+    pub name: String,
+    /// The colours of a row, one for each slot.
+    pub slots: usize,
+    /// The rows after each other.
+    pub colours: Vec<[u8; 3]>,
+}
+
+impl TintPalette {
+    /// What a slot is filled with that has no colour.
+    const NONE: [u8; 3] = [0xFF, 0xBB, 0xFF];
+
+    pub fn rows(&self) -> usize {
+        self.colours.len().checked_div(self.slots).unwrap_or(0)
+    }
+
+    /// The colour of a slot in a row, if it has one; rows beyond the last are the last.
+    pub fn colour(&self, row: usize, slot: u8) -> Option<[u8; 3]> {
+        let row = row.min(self.rows().checked_sub(1)?);
+        let slot = usize::from(slot);
+        let colour = self.colours.get(row * self.slots + slot).filter(|_| slot < self.slots)?;
+        (*colour != Self::NONE).then_some(*colour)
+    }
 }
 
 impl Shader {
@@ -625,6 +665,8 @@ pub struct Drawable {
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub skeleton: Option<Skeleton>,
+    /// GTA VI: the palettes its shaders name.
+    pub palettes: Vec<TintPalette>,
 }
 
 /// A child drawable of a fragment, attached to a bone of the main skeleton.

@@ -63,7 +63,7 @@
 
 use rage_core::bytes::LeRead;
 
-use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton};
+use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton, TintPalette};
 
 mod kind;
 
@@ -358,6 +358,7 @@ impl<'a> Reader<'a> {
             bounds_min: bounds(48)?,
             bounds_max: bounds(64)?,
             skeleton,
+            palettes: self.palettes(at),
         })
     }
 
@@ -499,6 +500,32 @@ impl<'a> Reader<'a> {
                 Ok(Shader { name_hash, textures, samplers, ..Default::default() })
             })
             .collect()
+    }
+
+    /// The palettes in a drawable's shader group: at 48 it points to a list of textures that
+    /// ends with a 0. They are one-dimensional, of sRGB pixels. The lowest three bits of the
+    /// width say how long a row is, `2^(8 − bits)`; what is left after the last row is no colour.
+    fn palettes(&self, drawable: usize) -> Vec<TintPalette> {
+        const MOST: usize = 64;
+        let Some(list) = self.s(drawable + 16, 64).ok().and_then(|group| self.s(group + 48, 8).ok()) else {
+            return Vec::new();
+        };
+        let textures = (0..MOST).map_while(|i| self.s(list + i * 8, 80).ok());
+        textures.filter_map(|texture| self.palette(texture)).collect()
+    }
+
+    fn palette(&self, texture: usize) -> Option<TintPalette> {
+        const R8G8B8A8: [u8; 2] = [28, 29];
+        let (width, format) = (usize::from(self.sys.u16_at(texture + 56)?), *self.sys.get(texture + 63)?);
+        if !R8G8B8A8.contains(&format) {
+            return None;
+        }
+        let slots = 1 << (8 - (width & 7));
+        let asset = self.s(texture + 48, 16).ok()?;
+        let name = texture_name(self.sys.u64_at(asset + 8)?);
+        let pixels = self.g(texture + 24, width / slots * slots * 4).ok()?;
+        let colours = pixels.as_chunks::<4>().0.iter().map(|[r, g, b, _]| [*r, *g, *b]).collect();
+        Some(TintPalette { name, slots, colours })
     }
 
     /// The triangle indices of a geometry with `vertices` vertices.

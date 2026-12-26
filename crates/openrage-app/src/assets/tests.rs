@@ -525,6 +525,28 @@ fn peds_of_gta4_are_seen_from_the_front_whichever_way_they_are_built() {
 }
 
 #[test]
+fn a_sign_is_seen_from_the_side_it_shows() {
+    use super::thumbs::{view, view_for};
+    use rage_formats::drawable::{Drawable, Mesh};
+    let sign = |normals: [f32; 2]| {
+        let meshes = normals.map(|y| Mesh {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0]],
+            normals: vec![[0.0, y, 0.0]; 3],
+            indices: vec![0, 1, 2],
+            ..Mesh::default()
+        });
+        let d = Drawable { meshes: meshes.into(), ..Drawable::default() };
+        crate::models::LoadedModel::from_drawables(vec![("sign".into(), d)])
+    };
+    let usual = view(Category::Props).yaw;
+    assert_eq!(view_for(Category::Props, &sign([1.0, 1.0])).yaw, usual);
+    assert_eq!(view_for(Category::Props, &sign([-1.0, -1.0])).yaw, -usual);
+    // With both sides it is seen as any other.
+    assert_eq!(view_for(Category::Props, &sign([1.0, -1.0])).yaw, usual);
+    assert_eq!(view_for(Category::Weapons, &sign([-1.0, -1.0])).yaw, view(Category::Weapons).yaw);
+}
+
+#[test]
 fn a_prop_takes_the_dictionary_its_archetype_names() {
     // The yacht's light rigs are not named like their dictionary.
     let xml = r#"<CMapTypes><archetypes>

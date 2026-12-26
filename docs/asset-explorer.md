@@ -154,13 +154,12 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   Abnutzung, Glanz und die übrigen Ebenen fehlen; was sie bedeuten, sagen die Dateien nicht. Bauteile ohne
   Materialsatz erscheinen in der einen Farbe der groben Fernversion, die am Grundteil hängt und sonst ausgeblendet
   ist. Einen Anzeigenamen verknüpfen die Dateien nicht.
-- **Props ohne Farbe** (auch die Props unter den Waffen, etwa Volleyball und Mine): Wie in RDR2 ist ihr Farbbild nur
-  eine helle Schattierung; die Farbe kommt aus einer Palette (Parameter `2c8d7182`, Schlüssel = `hash64` von
-  `<modell>_pal`, etwa `prop_am_volleyball_01a_pal`), Zeile oder Platz = Blau der Eck-Schattierung (der Volleyball hat
-  sechs Werte für seine sechs Feldgruppen). Keine dieser Paletten ist in den Spieldateien: geprüft 823 verschiedene in
-  1.478 Props aus vier Archiven, in keinem Texturpool, keiner Alias-Tabelle und keinem Texturwörterbuch von
-  `textures.rpf`, und die Modelle verweisen nur darauf. Auch die Fernversion (`_batchlod`) nennt dieselbe Palette.
-  Diese Props erscheinen darum weiß-grau.
+- **Farben der Props** (auch der Props unter den Waffen, etwa Volleyball): Wie in RDR2 ist ihr Farbbild nur eine
+  helle Schattierung; die Farbe kommt aus einer Palette (Parameter `2c8d7182`, Schlüssel = `hash64` von
+  `<modell>_pal`). Sie steckt im Modell selbst, in der Liste der Shadergruppe (Aufbau in
+  `docs/scarlett-engine-notes.md`). Der Platz ist das Blau der Eck-Schattierung, die Zeile sagt die Karte je Objekt
+  (`tintValue`). Vorschau und Export zeigen die erste Zeile; im 3D-Fenster stehen die anderen in der Liste der
+  Lackierungen als „Colour 2“, „Colour 3“, … Zeilen, die gleich aussehen, kommen nur einmal vor.
 - **Handling:** Viele Einträge bauen auf einem anderen auf (Zeile `parent`). Gezeigt werden nur die
   Werte, die der Eintrag selbst hat.
 - **Aus für GTA VI:** Bilderpaket (Bilder entstehen lokal), Kleidung, Fahrzeug-Mods und das

@@ -28,10 +28,11 @@ use rage_rpf::Rpf9;
 use rage_rpf::vfs::Node as Node9;
 use rayon::prelude::*;
 
+use super::tints;
 use crate::models::LoadedModel;
 use crate::world::MapScene;
 
-const MAGIC: &[u8; 8] = b"ORG6MAP3";
+const MAGIC: &[u8; 8] = b"ORG6MAP4";
 
 /// Levels of detail: the models seen close, and the ones that stand for whole
 /// neighbourhoods from afar.
@@ -84,8 +85,10 @@ impl Quality {
 /// Something a map file places.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Object {
-    /// Hash of the model's name.
+    /// Hash of the model's name; once settled, that of the model in its colours ([`tints::key`]).
     model: u32,
+    /// The row of the model's palettes that colours it.
+    tint: u16,
     position: [f32; 3],
     rotation: [f32; 4],
     scale: [f32; 2],
@@ -167,7 +170,7 @@ impl Map {
     /// An object as it is drawn: with its model's name and how far it is seen.
     fn settled(&self, mut object: Object) -> Object {
         object.far = self.far_of(&object);
-        object.model = self.assets.get(&object.model).copied().unwrap_or(object.model);
+        object.model = tints::key(self.assets.get(&object.model).copied().unwrap_or(object.model), object.tint);
         object
     }
 }
@@ -392,6 +395,8 @@ impl MapReader<'_> {
             self.now.scale[0] = value(line).unwrap_or(1.0);
         } else if line.starts_with("<scaleZ ") {
             self.now.scale[1] = value(line).unwrap_or(1.0);
+        } else if line.starts_with("<tintValue ") {
+            self.now.tint = value(line).unwrap_or(0.0) as u16;
         } else if line.starts_with("<parentIndex ") {
             self.parent_index = value(line).unwrap_or(-1.0);
         } else if line.starts_with("<childLodDist ") {
@@ -587,7 +592,8 @@ fn encode(map: &Map, stamp: i64) -> Vec<u8> {
     for n in &map.nodes {
         let parent = n.parent.unwrap_or((u32::MAX, u32::MAX));
         let level = u32::from(n.level) | u32::from(n.listed) << 8;
-        for v in [n.key.0, n.key.1, parent.0, parent.1, level, n.object.model] {
+        let (model, tint) = tints::of(n.object.model);
+        for v in [n.key.0, n.key.1, parent.0, parent.1, level, model, u32::from(tint)] {
             out.extend(v.to_le_bytes());
         }
         floats(&mut out, &[n.reach, n.object.far]);
@@ -667,9 +673,10 @@ impl Reader<'_> {
 
     fn read_node(&mut self) -> Option<Node> {
         let (key, parent) = (self.pair()?, self.pair()?);
-        let (level, model) = (self.number()?, self.number()?);
+        let (level, model, tint) = (self.number()?, self.number()?, self.number()? as u16);
         let [reach, far] = self.floats()?;
-        let mut object = self.read_object(model)?;
+        let mut object = self.read_object(tints::key(model, tint))?;
+        object.tint = tint;
         object.far = far;
         let parent = (parent.0 != u32::MAX).then_some(parent);
         Some(Node { key, parent, level: level as u8, reach, listed: level >> 8 == 1, object })
@@ -813,6 +820,7 @@ const OPENED_MOST: usize = 2048;
 
 impl Models<'_> {
     fn source(&self, model: u32) -> Option<Source> {
+        let (model, _) = tints::of(model);
         let file = self.files.get(&model).map(|file| Source::File(file.clone()));
         file.or_else(|| self.map.children.get(&model).map(|(file, k)| Source::Child(file.clone(), *k)))
     }
@@ -855,7 +863,8 @@ impl Models<'_> {
                 files.into_par_iter().filter_map(move |(file, model, source)| {
                     let loaded = opened.as_ref().and_then(|(rpf, entries)| {
                         let i = rpf.find(entries, &file)?;
-                        crate::progress::quietly(|| load_model(self.game, rpf, i, &source, quality)).ok()
+                        crate::progress::quietly(|| load_model(self.game, rpf, i, &source, tints::of(model).1, quality))
+                            .ok()
                     });
                     progress(count.fetch_add(1, Ordering::Relaxed) + 1, total);
                     loaded.map(|(name, loaded)| (model, name, loaded))
@@ -881,7 +890,7 @@ fn scene(
     }
     let (wanted, unknown): (Vec<u32>, Vec<u32>) = places.keys().partition(|m| models.source(**m).is_some());
     let mut missing: Vec<(String, usize)> =
-        unknown.into_iter().map(|m| (rage_formats::names::value(m), places[&m].len())).collect();
+        unknown.into_iter().map(|m| (rage_formats::names::value(tints::of(m).0), places[&m].len())).collect();
     missing.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     let loaded = models.load(&wanted, quality, progress);
     let models = loaded
@@ -891,15 +900,24 @@ fn scene(
     Ok(MapScene { models, objects: objects.len(), missing })
 }
 
-fn load_model(game: &Path, rpf: &Rpf9, i: usize, source: &Source, quality: Quality) -> Result<(String, LoadedModel)> {
+fn load_model(
+    game: &Path,
+    rpf: &Rpf9,
+    i: usize,
+    source: &Source,
+    tint: u16,
+    quality: Quality,
+) -> Result<(String, LoadedModel)> {
     let (Source::File(vpath) | Source::Child(vpath, _)) = source;
     let mut drawables: Vec<(String, Drawable)> = crate::gta6_models::load(rpf, i)?;
     crate::gta6_textures::bind_far_terrain(game, &mut drawables);
+    crate::gta6_textures::bind_letters(game, &mut drawables);
     if let Source::Child(_, k) = source {
         let k = usize::from(*k);
         anyhow::ensure!(k < drawables.len(), "no such model in the dictionary");
         drawables = vec![drawables.swap_remove(k)];
     }
+    drawables.iter_mut().for_each(|(_, d)| tints::show(d, usize::from(tint)));
     let name = match source {
         Source::File(_) => vpath.rsplit('/').next().unwrap_or(vpath).to_owned(),
         Source::Child(..) => drawables[0].0.clone(),
@@ -1054,6 +1072,7 @@ impl Lod {
 
     /// Whether the game has this model.
     pub fn has_model(&self, model: u32) -> bool {
+        let (model, _) = tints::of(model);
         self.files.contains_key(&model) || self.map.children.contains_key(&model)
     }
 
@@ -1295,6 +1314,7 @@ mod tests {
    <scaleZ value="3" />
    <parentIndex value="-1" />
    <childLodDist value="0" />
+   <tintValue value="6" />
    <lodLevel value="5" />
    <hash_84799847 value="-1" />
   </Item>
@@ -1321,6 +1341,7 @@ mod tests {
         let [a, b] = &map.entries[..] else { panic!("two entries") };
         assert_eq!((a.level, a.object.model, a.parent), (5, joaat("prop_a"), None));
         assert_eq!(a.object.scale, [2.0, 3.0]);
+        assert_eq!((a.object.tint, b.object.tint), (6, 0));
         assert_eq!(a.object.transform()[12..15], [10.0, 20.0, 30.0]);
         assert_eq!((b.level, b.object.model, b.parent, b.reach), (2, 0xABCD, Some((0x99, 4)), 60.0));
     }
