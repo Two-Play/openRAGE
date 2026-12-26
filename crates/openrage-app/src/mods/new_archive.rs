@@ -24,6 +24,7 @@ use rage_rpf::{ArchiveWriter, entry_for, vfs};
 use crate::batch::{Game, game_of};
 use crate::journal::Journal;
 use crate::mods::install::mods_dir_or_create;
+use crate::paths::without_verbatim_prefix;
 
 /// Files that file managers leave in folders; they never go into an archive.
 const SKIPPED: [&str; 3] = ["desktop.ini", "thumbs.db", ".ds_store"];
@@ -270,16 +271,4 @@ pub(crate) fn absolute(path: &Path) -> Result<PathBuf> {
             _ => return Ok(path),
         }
     }
-}
-
-/// On Windows, `canonicalize` gives `\\?\C:\…`; the plain `C:\…` is what people
-/// know and what other paths of the game look like, so prefixes compare.
-fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
-    if cfg!(windows)
-        && let Some(plain) = path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
-        && plain.as_bytes().get(1) == Some(&b':')
-    {
-        return PathBuf::from(plain);
-    }
-    path
 }

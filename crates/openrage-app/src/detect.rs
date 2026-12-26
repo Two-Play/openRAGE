@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use rage_core::game::{Detection, Game, prefer};
 
+use crate::paths::without_verbatim_prefix;
+
 /// Steam install folder names of supported games.
 /// GTA IV keeps its files in a `GTAIV` subfolder.
 const GAME_FOLDERS: [&str; 3] = ["Grand Theft Auto V Enhanced", "Grand Theft Auto V", "Grand Theft Auto IV/GTAIV"];
@@ -52,7 +54,8 @@ pub fn find_installs() -> Vec<PathBuf> {
         for folder in GAME_FOLDERS {
             let dir = lib.join("steamapps/common").join(folder);
             if game_of(&dir, &["gta5", "gta4"]).is_some() {
-                let canonical = dir.canonicalize().unwrap_or(dir);
+                // Saved as the game folder: without the `\\?\` Windows adds.
+                let canonical = dir.canonicalize().map(without_verbatim_prefix).unwrap_or(dir);
                 if !found.contains(&canonical) {
                     found.push(canonical);
                 }
