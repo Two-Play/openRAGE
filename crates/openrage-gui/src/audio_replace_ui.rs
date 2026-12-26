@@ -482,7 +482,8 @@ pub(crate) fn replaces_sounds(name: &str, file: &Path) -> bool {
 
 /// Replace… with a WAV or `.oac` file on an `.awc` entry (`vpath`, `name`) of the archive folder shown.
 pub(crate) fn replace_entry(ui: &AppWindow, vpath: &str, name: &str, file: PathBuf) {
-    let place = with_app(|a| a.listing.as_ref().map(|l| drop_ui::place_of(l, overlay_name())));
+    let overlay = overlay_name();
+    let place = with_app(|a| a.listing.as_ref().map(|l| drop_ui::place_of(l, overlay)));
     match place {
         Some(Ok(place)) => {
             let target = AwcTarget { vpath: vpath.to_owned(), name: name.to_owned(), place, to: WavsTo::Named(None) };

@@ -121,3 +121,42 @@ fn shared_textures_depend_on_the_kind_and_the_size_asked_for() {
     assert_eq!(shared_for(&game.root, &bump, 512, true).len(), 1);
     assert!(shared_for(&game.root, &[], 512, true).is_empty());
 }
+
+#[test]
+fn a_changed_pool_texture_is_kept_beside_the_pool_and_shown_in_its_place() {
+    use openrage_app::textures::{edit_textures, existing_texture};
+    use rage_formats::ytd_write::Edit;
+    let game = Game::new();
+    // What makes the folder one of GTA VI.
+    game.put("data.rpf", b"9FPR\0\0\0\0\0\0\0\0\0\0\0\0");
+    game.put("pools/a.ttpf", &pool_file());
+    let page = "pools/a.ttpf/000000-000063";
+    let red = |name: &str| {
+        let mut texture = existing_texture(&game.root, None, page, name).unwrap();
+        texture.data.as_chunks_mut::<4>().0.fill([255, 0, 0, 255]);
+        texture
+    };
+    let shown = || catalog(&game.root).shared(KEY, 256).unwrap().data[0];
+    assert_eq!((shown(), catalog(&game.root).texture(KEY).unwrap().data[0]), (0, 0));
+
+    let (_, path) = edit_textures(&game.root, None, page, &[Edit::Set(red("000000"))]).unwrap();
+    assert_eq!(path, game.root.join("mods/pool_textures/1122334455667788.dds"));
+    assert_eq!((shown(), catalog(&game.root).texture(KEY).unwrap().data[0]), (255, 255));
+    // The texture can be called by its key too, and is the changed one now.
+    assert_eq!(existing_texture(&game.root, None, "pools/a.ttpf", "1122334455667788").unwrap().data[0], 255);
+    assert_eq!(std::fs::read(game.root.join("pools/a.ttpf")).unwrap(), pool_file());
+
+    // Undo and removing the changed texture both bring the pool's back.
+    openrage_app::install::undo_last(&game.root).unwrap();
+    assert_eq!(shown(), 0);
+    edit_textures(&game.root, None, page, &[Edit::Set(red("000000"))]).unwrap();
+    edit_textures(&game.root, None, page, &[Edit::Remove("000000".into())]).unwrap();
+    assert_eq!(shown(), 0);
+
+    // Refused: one without data, one that is not there, the pool's own and the pool as a file.
+    let without_data = rage_formats::texture::Texture { name: "000001".into(), ..red("000000") };
+    for edit in [Edit::Remove("000000".into()), Edit::Set(without_data), Edit::Remove("000007".into())] {
+        assert!(edit_textures(&game.root, None, page, &[edit]).is_err());
+    }
+    assert!(openrage_app::install::put_loose(&game.root, "pools/a.ttpf", b"x", "").is_err());
+}

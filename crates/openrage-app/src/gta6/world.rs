@@ -746,7 +746,7 @@ impl Reader<'_> {
 pub fn load(game: &Path, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Arc<Map>> {
     static LOADED: Mutex<Option<(PathBuf, i64, Arc<Map>)>> = Mutex::new(None);
     let index = open_index(game)?;
-    let stamp = index.changed_at()?.unwrap_or(0);
+    let stamp = index.changed_at()?.unwrap_or(0) ^ super::install::changed_map_files(game);
     let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((of, at, map)) = &*loaded
         && of == game

@@ -6,6 +6,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use openrage_app::config::Config;
 use openrage_app::gta6::names::{self, Named};
+use rage_rpf::vfs::Node;
 
 use crate::{Rows, json};
 
@@ -160,4 +161,57 @@ fn value(own: &Named, listed: Option<&Named>) -> serde_json::Value {
         "unread": own.unread,
         "named_with_list": listed.map(|l| l.named),
     })
+}
+
+/// `mods --export`: the changed files of GTA VI as a folder or a ZIP file.
+pub(crate) fn cmd_export_gta6_mods(game_dir: &Path, out: &Path) -> Result<()> {
+    let files = openrage_app::gta6::pack::export(game_dir, out)?;
+    outln!("{files} file(s) written to {}.", out.display());
+    Ok(())
+}
+
+/// `mods --install`: the files of such a folder or ZIP file into the mods folder.
+pub(crate) fn cmd_install_gta6_mods(game_dir: &Path, pack: &Path) -> Result<()> {
+    let files = openrage_app::gta6::pack::install(game_dir, pack)?;
+    eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
+    outln!("{files} file(s) put into the mods folder. Undo with `openrage undo`.");
+    Ok(())
+}
+
+/// Writes the vertices and triangles of a model as an OBJ file that can be read back.
+pub(crate) fn cmd_export_obj(game_dir: &Path, vpath: &str, out: &Path) -> Result<()> {
+    let Node::Rpf9File(rpf, i) = crate::cmd::shown(game_dir, vpath, None)? else {
+        bail!("OBJ files are written for GTA VI models only; use a .glb file for others");
+    };
+    let obj = openrage_app::gta6::geometry::to_obj(&rpf, i).with_context(|| vpath.to_owned())?;
+    std::fs::write(out, &obj).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Wrote {} ({})", out.display(), crate::human(obj.len() as u64));
+    Ok(())
+}
+
+/// Moves the vertices of a model to where they are in an OBJ file.
+pub(crate) fn cmd_replace_vertices(
+    game_dir: &Path,
+    node: Node,
+    vpath: &str,
+    obj: &Path,
+    o: &crate::cmd::ReplaceOptions,
+) -> Result<()> {
+    let Node::Rpf9File(rpf, i) = node else { bail!("{vpath} is not a file inside an archive") };
+    if o.shader.is_some() || !o.lods.is_empty() || o.drawable.is_some() || o.collision.is_some() || o.donor.is_some() {
+        bail!("of a GTA VI model only the vertices can be moved: these options do not apply");
+    }
+    let text = std::fs::read_to_string(obj).with_context(|| format!("reading {}", obj.display()))?;
+    let file = openrage_app::rpf9::file(&rpf, i)?;
+    let (data, changed) = openrage_app::gta6::geometry::with_obj(&file, &text)?;
+    outln!("{changed} vertices changed. Normals, lower levels of detail, collision and ray tracing stay as they were.");
+    if let Some(out) = o.out {
+        std::fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+        outln!("Saved {}; the game was not changed.", out.display());
+    }
+    if o.mods {
+        let description = format!("Changed the shape of {vpath}");
+        crate::cmd::cmd_edit(game_dir, vpath, openrage_app::install::Op::Set(data), &description, None)?;
+    }
+    Ok(())
 }

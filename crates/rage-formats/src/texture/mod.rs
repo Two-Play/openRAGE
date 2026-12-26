@@ -139,7 +139,7 @@ impl Format {
     }
 
     /// The same pixel layout without the sRGB flag.
-    fn without_srgb(self) -> Self {
+    pub(crate) fn without_srgb(self) -> Self {
         match self {
             Self::R8G8B8A8_UNORM_SRGB => Self::R8G8B8A8_UNORM,
             Self::BC1_UNORM_SRGB => Self::BC1_UNORM,

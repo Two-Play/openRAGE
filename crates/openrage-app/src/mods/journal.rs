@@ -105,6 +105,11 @@ impl Journal {
         self
     }
 
+    /// Whether changes are recorded as part of a group already.
+    pub fn is_grouped(&self) -> bool {
+        self.group.is_some()
+    }
+
     /// Records following changes as one step named `name` (e.g. the files of
     /// one drop): undoing the newest of them undoes them all.
     pub fn one_step(mut self, name: &str) -> Self {
@@ -270,6 +275,9 @@ impl Journal {
         let safe = vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
         refuse_bookkeeping(rel)?;
         let root = self.root(in_game);
+        if in_game && crate::gta6::install::is_gta6(&root) {
+            bail!("{rel}: the game folder of GTA VI is never changed, only its mods folder");
+        }
         let path = vfs::find_case_insensitive(&root, rel).unwrap_or_else(|| root.join(safe));
         // Refused before anything is recorded: such an entry could never be undone.
         if path.is_dir() {

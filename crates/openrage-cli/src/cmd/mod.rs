@@ -3,6 +3,7 @@
 mod archive;
 mod asi;
 mod audiodata;
+mod compare;
 mod dlc;
 mod edit;
 mod gta6;
@@ -25,6 +26,7 @@ mod view;
 pub(crate) use archive::*;
 pub(crate) use asi::*;
 pub(crate) use audiodata::*;
+pub(crate) use compare::*;
 pub(crate) use dlc::*;
 pub(crate) use edit::*;
 pub(crate) use gta6::*;
@@ -39,3 +41,17 @@ pub(crate) use verify::*;
 pub(crate) use verify_gta4::*;
 pub(crate) use verify_rdr2::*;
 pub(crate) use view::*;
+
+/// What a path is for commands that read files. GTA VI's changed files are only seen in OpenRAGE, so they
+/// are read in place of the game's; for the other games these commands read the game's own files.
+pub(crate) fn shown(
+    game_dir: &std::path::Path,
+    path: &str,
+    keys: Option<std::sync::Arc<rage_crypto::GtaVKeys>>,
+) -> anyhow::Result<rage_rpf::vfs::Node> {
+    Ok(if openrage_app::gta6::install::is_gta6(game_dir) {
+        rage_mods::resolve(game_dir, path, keys)?.0
+    } else {
+        rage_rpf::vfs::resolve(game_dir, path, keys)?
+    })
+}

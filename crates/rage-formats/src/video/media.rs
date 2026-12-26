@@ -188,6 +188,23 @@ pub fn gfx_to_swf(data: &[u8]) -> Result<Vec<u8>, MediaError> {
     Ok(out)
 }
 
+/// The reverse of [`gfx_to_swf`]: a changed Flash file as a Scaleform movie.
+/// What Flash tools dropped of Scaleform's own tags is not brought back.
+pub fn swf_to_gfx(data: &[u8]) -> Result<Vec<u8>, MediaError> {
+    let mut out = data.to_vec();
+    match out.get(..3) {
+        Some(b"FWS") => out[..3].copy_from_slice(b"GFX"),
+        Some(b"CWS") => out[..3].copy_from_slice(b"CFX"),
+        Some(b"GFX" | b"CFX") => {}
+        Some(b"ZWS") => {
+            return Err(MediaError::Invalid("the Flash file is packed with LZMA: save it with zlib or without".into()));
+        }
+        _ => return Err(MediaError::Invalid("not a Flash file".into())),
+    }
+    gfx(&out)?;
+    Ok(out)
+}
+
 pub fn is_media(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     [".gfx", ".bik", ".bk2"].iter().any(|e| lower.ends_with(e))
@@ -382,6 +399,14 @@ mod tests {
         assert_eq!(pstr(&[4, b'a', b'b', 0, 0], &mut p), "ab");
         assert_eq!(p, 5);
         assert_eq!(pstr(&[9, b'a'], &mut 0), "");
+    }
+
+    #[test]
+    fn a_flash_file_becomes_a_movie_again() {
+        let movie = [&b"GFX\x08\x14\0\0\0"[..], &[0; 12]].concat();
+        assert_eq!(swf_to_gfx(&gfx_to_swf(&movie).unwrap()).unwrap(), movie);
+        assert!(swf_to_gfx(b"ZWS\x0drest").unwrap_err().to_string().contains("LZMA"));
+        assert!(swf_to_gfx(b"a text").is_err());
     }
 
     #[test]

@@ -25,6 +25,14 @@ fn models_export_to_gltf_and_gta_v_ones_to_openformats() {
 }
 
 #[test]
+fn only_gta_vi_models_export_to_obj() {
+    for name in ["door.#dr", "peds.#dd", "Car.#FT"] {
+        assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::Obj], "{name}");
+    }
+    assert_eq!(Export::Obj.batch(), Some("obj"));
+}
+
+#[test]
 fn metadata_text_tables_and_movies_have_their_format() {
     assert_eq!(exports("map.ymap", ItemKind::Resource), [Export::Xml]);
     assert_eq!(exports("global.gxt2", ItemKind::File), [Export::Text]);

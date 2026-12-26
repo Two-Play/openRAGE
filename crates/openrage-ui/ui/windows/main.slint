@@ -369,6 +369,8 @@ component FileItem inherits Rectangle {
     // The rows are the sounds of an opened audio container.
     in property <bool> sound-mode;
     in property <bool> history-mode;
+    // Models can be written as OBJ files that are read back (GTA VI).
+    in property <bool> models-obj;
     // An edit action can be asked for (while editing is locked it asks to unlock first).
     in property <bool> can-change;
     // The selected row is a file or folder on disk that can be replaced / renamed.
@@ -658,6 +660,11 @@ component FileItem inherits Rectangle {
                     title: @tr("Models as glTF…");
                     icon: @image-url("../icons/menu/export.svg");
                     activated => { root.action("extract-as:glb"); }
+                }
+                if root.offer-models && root.models-obj: MenuItem {
+                    title: @tr("Models as OBJ, to change their shape…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    activated => { root.action("extract-as:obj"); }
                 }
                 if root.offer-audio: MenuItem {
                     title: @tr("Audio as WAV…");
@@ -1037,6 +1044,10 @@ export component AppWindow inherits Window {
     in property <float> copy-progress;
     // The current archive or folder comes from the mods folder.
     in property <bool> in-mods;
+    // The open game's archives are never changed: single files are kept beside them (GTA VI).
+    in property <bool> single-files;
+    // The mods folder can be handed on as a folder or ZIP file (GTA VI).
+    in property <bool> mods-packs;
     in property <bool> entry-selected;
     // A folder on disk: the selected row stands for one file or folder (rename) / is a file (replace).
     in property <bool> disk-can-rename;
@@ -1216,6 +1227,8 @@ export component AppWindow inherits Window {
     in property <bool> tree-duplicate;
     callback undo();
     callback install-oiv();
+    // The mods folder of GTA VI: "export-zip", "export-folder", "install-zip" or "install-folder".
+    callback mods-pack(string);
     // Shows the game folder in the system's file manager.
     callback open-game-folder();
     callback show-history();
@@ -1523,7 +1536,7 @@ export component AppWindow inherits Window {
     property <bool> can-edit: root.edit-mode && !root.busy && !root.textures-locked;
     // The edit actions are offered while editing is locked too: they ask to unlock it first (see `editing`).
     property <bool> can-change: !root.busy && !root.textures-locked;
-    property <bool> can-new-folder: root.archive-mode || root.folder-on-disk;
+    property <bool> can-new-folder: (root.archive-mode && !root.single-files) || root.folder-on-disk;
     property <bool> can-import: root.archive-mode || root.texture-mode || root.can-edit-sounds || root.folder-on-disk;
     // The sounds of the opened audio container can be changed.
     property <bool> can-edit-sounds: root.audio-mode-folder && root.audio-locked == 0;
@@ -1836,6 +1849,12 @@ export component AppWindow inherits Window {
                     icon: @image-url("../icons/menu/export.svg");
                     enabled: root.can-extract && !root.busy;
                     activated => { root.extract-as("glb"); }
+                }
+                if root.mods-packs: MenuItem {
+                    title: @tr("Models as OBJ, to change their shape…");
+                    icon: @image-url("../icons/menu/export.svg");
+                    enabled: root.can-extract && !root.busy;
+                    activated => { root.extract-as("obj"); }
                 }
                 MenuItem {
                     title: @tr("Audio as WAV…");
@@ -2226,6 +2245,29 @@ export component AppWindow inherits Window {
                 icon: @image-url("../icons/menu/package.svg");
                 enabled: !root.busy;
                 activated => { root.oiv-create-new(); }
+            }
+            if root.mods-packs: Menu {
+                title: @tr("GTA VI mods folder");
+                MenuItem {
+                    title: @tr("Export as ZIP file…");
+                    enabled: !root.busy && root.mods-available;
+                    activated => { root.mods-pack("export-zip"); }
+                }
+                MenuItem {
+                    title: @tr("Export as folder…");
+                    enabled: !root.busy && root.mods-available;
+                    activated => { root.mods-pack("export-folder"); }
+                }
+                MenuItem {
+                    title: @tr("Install from ZIP file…");
+                    enabled: !root.busy;
+                    activated => { root.mods-pack("install-zip"); }
+                }
+                MenuItem {
+                    title: @tr("Install from folder…");
+                    enabled: !root.busy;
+                    activated => { root.mods-pack("install-folder"); }
+                }
             }
             MenuItem {
                 title: @tr("ASI mods…");
@@ -2975,7 +3017,8 @@ export component AppWindow inherits Window {
                     }
                     if root.archive-mode: ContextBar {
                         title: root.in-mods ? @tr("Archive in the {} folder", root.overlay-folder) : @tr("Original game archive");
-                        description: !root.edit-mode ? @tr("Read-only. Unlock editing to change it.")
+                        description: root.single-files && root.edit-mode ? @tr("Changed files are kept one by one in the {} folder and only shown in OpenRAGE: no mod loader for this game is known.", root.overlay-folder)
+                            : !root.edit-mode ? @tr("Read-only. Unlock editing to change it.")
                             : root.in-mods ? @tr("Changes apply to this copy and can be undone.")
                             : root.write-in-game ? @tr("Changes go into this game file; its original is kept and can be restored in History.")
                             : @tr("Changes are copied to the {} folder; the game file stays untouched.", root.overlay-folder);
@@ -3312,6 +3355,7 @@ export component AppWindow inherits Window {
                                             texture-mode: root.texture-mode;
                                             sound-mode: root.audio-mode-folder;
                                             history-mode: root.history-mode;
+                                            models-obj: root.mods-packs;
                                             can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                             disk-replace: root.disk-can-replace;
                                             disk-rename: root.disk-can-rename;
@@ -3374,6 +3418,7 @@ export component AppWindow inherits Window {
                                                     texture-mode: root.texture-mode;
                                                     sound-mode: root.audio-mode-folder;
                                                     history-mode: root.history-mode;
+                                                    models-obj: root.mods-packs;
                                                     can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                                     disk-replace: root.disk-can-replace;
                                                     disk-rename: root.disk-can-rename;
@@ -4772,6 +4817,7 @@ export component AppWindow inherits Window {
     // Edit mode warning
     if root.unlock-visible: UnlockDialog {
         folder: root.overlay-folder;
+        single-files: root.mods-packs;
         can-choose: root.can-write-in-game;
         in-game: root.write-in-game;
         choose(on) => { root.write-target-changed(on); }

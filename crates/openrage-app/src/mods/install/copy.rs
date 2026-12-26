@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use rage_rpf::vfs;
 
-use super::{ensure_in_mods, mods_dir_or_create};
+use super::{Op, apply_in, ensure_in_mods, mods_dir_or_create, mods_dir_path, put_loose_in, split};
 use crate::journal::{Journal, refuse_bookkeeping};
 
 /// Which folder a loose copy goes into.
@@ -74,6 +74,12 @@ pub fn copy_loose(
             bail!("{} is not a file", f.source.display());
         }
     }
+    if crate::gta6::install::is_gta6(game_dir) {
+        if root == LooseRoot::Game {
+            bail!("GTA VI: the game folder is never changed; copy the files into the mods folder");
+        }
+        return copy_gta6(game_dir, dir, files, description);
+    }
     let mods = mods_dir_or_create(game_dir)?;
     let journal = Journal::new(&mods);
     let journal = if files.len() > 1 {
@@ -89,6 +95,62 @@ pub fn copy_loose(
     Ok(files.len())
 }
 
+/// Copies files into GTA VI's mods folder, where a folder stands for an archive:
+/// each is checked like one put into the archive itself.
+fn copy_gta6(game_dir: &Path, dir: &str, files: &[LooseFile], description: &str) -> Result<usize> {
+    let mut written = Vec::new();
+    for f in files {
+        let data = fs::read(&f.source).with_context(|| format!("reading {}", f.source.display()))?;
+        written.push((join(dir, &f.rel), data));
+    }
+    write_gta6(game_dir, written, description, None)
+}
+
+/// Puts files into GTA VI's mods folder by their paths in the game, as one
+/// step, or as part of `group`. Returns how many.
+pub(crate) fn write_gta6(
+    game_dir: &Path,
+    files: Vec<(String, Vec<u8>)>,
+    description: &str,
+    group: Option<&str>,
+) -> Result<usize> {
+    let count = files.len();
+    let journal = Journal::new(&mods_dir_path(game_dir));
+    let journal = match group {
+        Some(group) => journal.grouped(Some(group)),
+        None if count > 1 => {
+            let name = journal.step_name(description);
+            journal.one_step(&name)
+        }
+        None => journal,
+    };
+    let mut archives: Vec<(String, Vec<(String, Op)>)> = Vec::new();
+    let mut loose = Vec::new();
+    for (path, data) in files {
+        match split(game_dir, &path) {
+            Some(t) => match archives.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
+                Some((_, ops)) => ops.push((t.inner, Op::Set(data))),
+                None => archives.push((t.archive, vec![(t.inner, Op::Set(data))])),
+            },
+            None if path.split('/').any(|s| s.to_ascii_lowercase().ends_with(".rpf")) => {
+                bail!("{path}: the game has no such archive")
+            }
+            None => loose.push((path, data)),
+        }
+    }
+    // Everything is checked before the first file is written.
+    for (archive, ops) in &archives {
+        crate::gta6::install::check(game_dir, archive, ops)?;
+    }
+    for (archive, ops) in &archives {
+        apply_in(game_dir, None, archive, ops, description, &journal)?;
+    }
+    for (path, data) in &loose {
+        put_loose_in(game_dir, path, data, description, &journal)?;
+    }
+    Ok(count)
+}
+
 /// Copies a game file — a loose file or a whole top-level archive — to the
 /// same path in the overlay folder, so the game loads the copy. Returns the
 /// copy and whether it was made now (false: the overlay folder has it already).
@@ -102,6 +164,7 @@ pub fn duplicate_to_overlay(game_dir: &Path, rel: &str) -> Result<(PathBuf, bool
         bail!("{rel} is already in the {folder} folder");
     }
     vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid path"))?;
+    crate::gta6::install::refuse_archive(game_dir, rel)?;
     let mods = mods_dir_or_create(game_dir)?;
     let (path, _, created) = ensure_in_mods(game_dir, &mods, rel, &Journal::new(&mods))?;
     Ok((path, created))

@@ -122,7 +122,7 @@ fn an_rdr2_text_table_is_saved_back_in_its_own_format() {
 
 #[test]
 fn rdr2_metadata_is_checked_before_it_is_saved() {
-    let doc = Document::rdr2_metadata("m/a.ymap".into(), "<a/>".into(), "PSO", b"damaged".to_vec());
+    let doc = Document::metadata("m/a.ymap".into(), "<a/>".into(), "PSO", Original::Rdr2(b"damaged".to_vec()));
     assert_eq!((doc.name.as_str(), doc.locked_reason.as_str()), ("a.ymap (XML)", ""));
     assert!(doc.save_bytes("<a/>").unwrap_err().starts_with("only PSO files and metadata resources"));
 }

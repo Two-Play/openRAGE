@@ -86,6 +86,8 @@ impl Pending {
     }
 }
 
+/// GTA VI: neither its archives nor its folder are changed.
+const GTA6_GAME: &str = "OpenRAGE never changes GTA VI's own files.";
 const RDR2_LOOSE: &str = "Red Dead Redemption 2 loads only files of its archives from lml/replace.";
 
 /// The overlay folder's own path below `vpath`, if `vpath` lies in it (`mods/x64/data` → `x64/data`).
@@ -107,9 +109,10 @@ pub(crate) fn place_of(listing: &Listing, overlay: &str) -> Result<Place, &'stat
         Location::Archive(..) | Location::Gta4(..) => {
             Ok(Place::Archive { vpath: rel, in_overlay: in_overlay || listing.origin != Origin::Base })
         }
-        // RDR2: a game archive with files in lml/replace is still the game's own.
-        Location::Rpf8(..) => Ok(Place::Archive { vpath: rel, in_overlay: listing.origin == Origin::Mods }),
-        Location::Rpf9(..) => Err("GTA VI archives are read-only."),
+        // RDR2: a game archive with files in lml/replace is still the game's own; GTA VI: always.
+        Location::Rpf8(..) | Location::Rpf9(..) => {
+            Ok(Place::Archive { vpath: rel, in_overlay: listing.origin == Origin::Mods })
+        }
         _ => Err("Drop files on a folder, or on a folder inside an archive."),
     }
 }
@@ -145,7 +148,11 @@ pub(crate) fn offer(game: &GameKind, place: &Place, mods_shown: &str) -> Offer {
 
 fn folder_offer(game: &GameKind, rel: &str, mods_shown: &str) -> Offer {
     let shown = if rel.is_empty() { "the game folder" } else { rel };
-    let here = ok(shown, Target::Folder { root: LooseRoot::Game, rel: rel.to_owned() });
+    let here = if game.game == openrage_app::batch::Game::Gta6 {
+        refused(shown, GTA6_GAME)
+    } else {
+        ok(shown, Target::Folder { root: LooseRoot::Game, rel: rel.to_owned() })
+    };
     let mods = if game.game == openrage_app::batch::Game::Rdr2 {
         refused(mods_shown, RDR2_LOOSE)
     } else {
@@ -163,7 +170,8 @@ fn archive_offer(game: &GameKind, vpath: &str, mods_shown: &str) -> Offer {
         );
         return Offer { here: ok(vpath, here), mods: refused(mods_shown, &reason) };
     }
-    Offer { here: ok(vpath, here), mods: ok(mods_shown, Target::Archive { vpath: vpath.to_owned(), in_game: false }) }
+    let here = if game.game == openrage_app::batch::Game::Gta6 { refused(vpath, GTA6_GAME) } else { ok(vpath, here) };
+    Offer { here, mods: ok(mods_shown, Target::Archive { vpath: vpath.to_owned(), in_game: false }) }
 }
 
 /// The counterpart of a place in the overlay folder, relative to the game folder (`mods/x64/data`,

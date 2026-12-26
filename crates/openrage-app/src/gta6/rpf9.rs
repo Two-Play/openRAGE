@@ -393,6 +393,18 @@ pub fn coverage(rpf: &Rpf9, entries: &[Entry]) -> Coverage {
     }
 }
 
+/// The file with index `index` as [`extract`] saves it: a resource with its
+/// trailer, any other as it is.
+pub fn file(rpf: &Rpf9, index: usize) -> Result<Vec<u8>> {
+    let mut data = rpf.read_at(index)?;
+    let entries = rpf.entries()?;
+    let entry = entries.get(index).context("no such entry")?;
+    if let Some(trailer) = rpf.trailer(entry)? {
+        data.extend(trailer.encode());
+    }
+    Ok(data)
+}
+
 /// The system and graphics parts of a resource.
 pub fn resource(rpf: &Rpf9, index: usize) -> Result<(Vec<u8>, Vec<u8>)> {
     let entries = rpf.entries()?;
@@ -409,7 +421,9 @@ pub fn resource(rpf: &Rpf9, index: usize) -> Result<(Vec<u8>, Vec<u8>)> {
 /// Extracts from a GTA VI archive into `out`: one file (`file`), or
 /// everything below folder `dir`. Files are written unpacked, straight to
 /// disk; with `expand`, archives inside become folders. Unreadable files are
-/// listed in `failures` and skipped.
+/// listed in `failures` and skipped. A resource gets a trailer that keeps its
+/// parts, flags and name hash (see [`rpf9::loose`]), so the file can be read
+/// on its own.
 pub fn extract(
     rpf: &Rpf9,
     dir: &str,
@@ -483,7 +497,15 @@ fn extract_entry(rpf: &Rpf9, entry: &Entry, rel: &str, out: &Path, run: &mut Ext
             return Ok(());
         }
     };
-    match rpf.copy_to(entry, &mut writer).and_then(|n| Ok(writer.flush().map(|()| n)?)) {
+    let copied = rpf.copy_to(entry, &mut writer).and_then(|n| {
+        // A resource keeps what only the archive knows about it.
+        if let Some(trailer) = rpf.trailer(entry)? {
+            writer.write_all(&trailer.encode())?;
+        }
+        writer.flush()?;
+        Ok(n)
+    });
+    match copied {
         Ok(bytes) => {
             run.summary.files += 1;
             run.summary.bytes += bytes;

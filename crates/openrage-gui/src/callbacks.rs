@@ -832,6 +832,8 @@ fn wire_mods(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
+    ui.on_mods_pack(move |action| with_ui(&w, |ui| mods_pack_ui::ask(ui, &action)));
+    let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
     let w = ui.as_weak();
     ui.on_discard_entry(move || with_ui(&w, history::discard_entry));
@@ -1088,7 +1090,9 @@ fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
         Export::Xml => export_xml(ui, vpath),
         Export::Text => export_text_table(ui, vpath),
         Export::Swf => export_swf(ui, vpath),
-        Export::Png | Export::Dds | Export::Wav => batch_ui::extract_as(ui, export.batch().unwrap_or_default()),
+        Export::Png | Export::Dds | Export::Wav | Export::Obj => {
+            batch_ui::extract_as(ui, export.batch().unwrap_or_default())
+        }
     }
 }
 

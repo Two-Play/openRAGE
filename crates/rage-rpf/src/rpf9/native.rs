@@ -347,14 +347,17 @@ impl NativeArchive {
                     Some(rpf9_names::with_type(shared.as_ref()?.get(&hash)?, entry.type_id))
                 })
                 .filter(|name| !self.by_path.contains_key(&name.to_ascii_lowercase()));
-            let path = name.unwrap_or_else(|| {
-                let sniffed = self.sniffed.get(&entry.slot).cloned();
-                let ext = sniffed.unwrap_or_else(|| rpf9_names::type_extension(entry.type_id));
-                format!("{UNNAMED}/{:06}_{:016x}.{ext}", entry.slot, entry.name_hash64.unwrap_or(0))
-            });
+            let path = name.unwrap_or_else(|| self.stand_in(entry));
             self.by_path.insert(path.to_ascii_lowercase(), entry.slot);
             self.paths.push(path);
         }
+    }
+
+    /// The path an entry is listed by as long as its name is not known.
+    pub fn stand_in(&self, entry: &NativeEntry) -> String {
+        let sniffed = self.sniffed.get(&entry.slot).cloned();
+        let ext = sniffed.unwrap_or_else(|| rpf9_names::type_extension(entry.type_id));
+        format!("{UNNAMED}/{:06}_{:016x}.{ext}", entry.slot, entry.name_hash64.unwrap_or(0))
     }
 
     fn unnamed(&self) -> impl Iterator<Item = &NativeEntry> {

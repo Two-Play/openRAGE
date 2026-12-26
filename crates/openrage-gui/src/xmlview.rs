@@ -212,7 +212,7 @@ pub(crate) fn open_with(ui: &AppWindow, vpath: String, xml: Xml, services: Servi
     });
     // XML stored as text is edited as the file itself; converted XML only where it can be written back.
     let plain = xml.encoding == openrage_app::metadata::Encoding::Text;
-    let writable = can_write_back(&xml);
+    let writable = can_write_back(&vpath, &xml);
     win.set_plain_text(plain || writable);
     let text = Rc::new(xml.text.clone());
     wire_copy_actions(&win, &state, &text);
@@ -377,23 +377,38 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
 }
 
 /// Whether the converted XML can be written back into its file: the metadata of
-/// Red Dead Redemption 2, when all of it could be read.
-fn can_write_back(xml: &Xml) -> bool {
+/// Red Dead Redemption 2, when all of it could be read, and GTA VI's, whose
+/// values are changed in place.
+fn can_write_back(vpath: &str, xml: &Xml) -> bool {
     use openrage_app::metadata::Encoding;
+    if crate::is_gta6() {
+        return xml.encoding != Encoding::Text && gta6_can_edit(vpath);
+    }
     matches!(xml.encoding, Encoding::Meta | Encoding::Pso)
         && xml.errors.is_empty()
         && crate::current_game(&["rdr2"]) == Some(openrage_app::batch::Game::Rdr2)
 }
 
+/// Whether the values of this GTA VI metadata file can be changed.
+fn gta6_can_edit(vpath: &str) -> bool {
+    let Some(dir) = crate::game_dir() else { return false };
+    let Ok((crate::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(&dir, vpath, None) else { return false };
+    openrage_app::metadata::can_edit(&rpf, i).unwrap_or(false)
+}
+
 /// Converted XML as a document of the text editor, editable if it can be written back.
 pub(crate) fn as_document(vpath: String, xml: Xml) -> anyhow::Result<crate::editor::Document> {
-    use crate::editor::Document;
+    use crate::editor::{Document, Original};
     let format = xml.encoding.name();
-    if !can_write_back(&xml) {
+    if !can_write_back(&vpath, &xml) {
         return Ok(Document::converted(vpath, xml.text, format));
     }
-    let original = crate::read_rdr2_file(&vpath)?;
-    Ok(Document::rdr2_metadata(vpath, xml.text, format, original))
+    let original = if crate::is_gta6() {
+        Original::Gta6(crate::read_gta6_file(&vpath)?)
+    } else {
+        Original::Rdr2(crate::read_rdr2_file(&vpath)?)
+    };
+    Ok(Document::metadata(vpath, xml.text, format, original))
 }
 
 /// Opens the XML as text: edited as the file itself if `plain`, else as a converted document.

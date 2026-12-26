@@ -61,10 +61,11 @@
 //! (<https://github.com/breadbbbb/rpf9-explorer>), whose decoder was read to
 //! learn it; this reader is written anew.
 
-use rage_core::bytes::LeRead;
+use rage_core::bytes::{LeRead, f16_to_f32};
 
 use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton, TintPalette};
 
+pub mod edit;
 mod kind;
 
 use kind::is_drawable;
@@ -919,17 +920,17 @@ impl Reader<'_> {
 mod tests {
     use super::*;
 
-    fn put(d: &mut [u8], at: usize, bytes: &[u8]) {
+    pub(super) fn put(d: &mut [u8], at: usize, bytes: &[u8]) {
         d[at..at + bytes.len()].copy_from_slice(bytes);
     }
 
-    fn pointer(d: &mut [u8], at: usize, base: u64, to: usize) {
+    pub(super) fn pointer(d: &mut [u8], at: usize, base: u64, to: usize) {
         put(d, at, &(base + to as u64).to_le_bytes());
     }
 
     /// A drawable with one model of one geometry: a square of two triangles
     /// in one cluster, positions as floats, texture coordinates as floats.
-    fn resource() -> (Vec<u8>, Vec<u8>) {
+    pub(super) fn resource() -> (Vec<u8>, Vec<u8>) {
         let mut s = vec![0u8; 0x800];
         let mut g = vec![0u8; 0x200];
         let (pages, group, lod, models, model, geometries, geometry) =

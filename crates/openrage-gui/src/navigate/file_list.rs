@@ -127,17 +127,18 @@ pub(super) fn show_history_mode(ui: &AppWindow) {
 /// Whether the list on show is in a modded copy rather than the game's own files.
 fn in_mods(a: &App) -> bool {
     // RDR2: a game archive with replaced files in lml/replace is still the
-    // game's own; only a nested archive copied there is a copy.
+    // game's own; only a nested archive copied there is a copy. GTA VI's
+    // archives are never copied.
     a.listing.as_ref().is_some_and(|l| match l.location {
-        Location::Rpf8(..) => l.origin == Origin::Mods,
+        Location::Rpf8(..) | Location::Rpf9(..) => l.origin == Origin::Mods,
         _ => l.origin != Origin::Base,
     })
 }
 
 /// What can be done inside an archive and in an audio folder.
 pub(super) fn show_archive_mode(ui: &AppWindow, selected_row: Option<usize>) {
-    let archive_mode =
-        with_app(|a| matches!(location(a), Some(Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..))));
+    let archive_mode = with_app(|a| location(a).is_some_and(archive_ops::is_archive_folder));
+    ui.set_single_files(with_app(|a| matches!(location(a), Some(Location::Rpf9(..)))));
     ui.set_audio_mode_folder(with_app(|a| matches!(location(a), Some(Location::Audio { .. }))));
     ui.set_audio_locked(audio_replace_ui::Locked::code(with_app(|a| audio_replace_ui::open_locked(a))));
     ui.set_in_mods(with_app(|a| in_mods(a)));

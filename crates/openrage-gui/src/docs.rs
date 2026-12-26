@@ -49,6 +49,16 @@ pub(crate) fn read_rdr2_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
     openrage_app::rdr2::metadata::file(&game_dir, vpath)
 }
 
+/// A file of GTA VI as Extract saves it, a resource with what says how to read it.
+pub(crate) fn read_gta6_file(vpath: &str) -> anyhow::Result<Vec<u8>> {
+    let game_dir = with_app(|a| a.game_dir.clone()).ok_or_else(|| anyhow::anyhow!("no game folder"))?;
+    match rage_mods::resolve(&game_dir, vpath, None)?.0 {
+        Node::Rpf9File(rpf, i) => openrage_app::rpf9::file(&rpf, i),
+        Node::PlainFile(path) => Ok(std::fs::read(path)?),
+        _ => anyhow::bail!("{vpath} is not a file"),
+    }
+}
+
 /// Opens a text file: XML in the XML window (tree, fields, colored text),
 /// anything else in the text editor.
 pub(crate) fn open_text_file(ui: &AppWindow, vpath: String) {

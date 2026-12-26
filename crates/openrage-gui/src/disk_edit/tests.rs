@@ -215,13 +215,15 @@ fn a_loose_audio_container_is_not_overwritten_with_an_oac() {
 fn replacing_a_mods_file_writes_into_the_overlay_folder() {
     let mut listing = listing("x64", Location::Disk(PathBuf::from("game/x64")), Vec::new());
     let mut item = item("a.meta", ItemKind::File);
-    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods").expect("a folder on disk");
+    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods", false).expect("a folder on disk");
     assert_eq!((job.root, job.rel.as_str()), (LooseRoot::Game, "x64"));
+    let gta6 = replace_job(&listing, &item, PathBuf::from("new"), "mods", true).unwrap();
+    assert_eq!((gta6.root, gta6.rel.as_str()), (LooseRoot::Overlay, "x64"));
     item.mark = Some(Mark::Replaced);
-    assert_eq!(replace_job(&listing, &item, PathBuf::from("new"), "mods").unwrap().root, LooseRoot::Overlay);
+    assert_eq!(replace_job(&listing, &item, PathBuf::from("new"), "mods", false).unwrap().root, LooseRoot::Overlay);
     listing.vpath = "mods/x64".into();
     item.mark = None;
-    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods").unwrap();
+    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods", false).unwrap();
     assert_eq!((job.root, job.rel.as_str()), (LooseRoot::Overlay, "x64"));
 }
 

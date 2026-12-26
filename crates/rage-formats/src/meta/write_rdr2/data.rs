@@ -93,7 +93,7 @@ impl<'a> Data<'a> {
             .copied()
             .filter(|b| !self.separate.contains(&name) && self.blocks[*b].data.len() + size <= MAX_BLOCK);
         let block = open.unwrap_or_else(|| {
-            self.blocks.push(Block { name, data: Vec::new() });
+            self.blocks.push(Block { name, at: 0, data: Vec::new() });
             self.open.insert(name, self.blocks.len() - 1);
             self.blocks.len() - 1
         });
@@ -238,7 +238,7 @@ impl<'a> Data<'a> {
             return Ok(());
         }
         let name = f.infos.last().map_or(ty::UBYTE, |i| i.kind);
-        self.blocks.push(Block { name: u32::from(name), data });
+        self.blocks.push(Block { name: u32::from(name), at: 0, data });
         self.fixes.push(Fix { from: f.at, to: Place { block: self.blocks.len() - 1, at: 0 } });
         Ok(())
     }

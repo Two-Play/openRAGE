@@ -184,6 +184,39 @@ impl Layout {
 
     /// Puts a level's elements, as stored in tiles, into rows.
     pub(super) fn untile(&self, level: &Level, stored: &[u8]) -> Option<Vec<u8>> {
+        self.untile_part(level, (level.across, level.down), stored)
+    }
+
+    /// The first `size` elements across and down of a level, in rows.
+    fn untile_part(&self, level: &Level, size: (usize, usize), stored: &[u8]) -> Option<Vec<u8>> {
+        let mut out = Vec::with_capacity(size.0 * size.1 * self.element);
+        self.visit(level, size, |at| {
+            out.extend_from_slice(stored.get(at..at + self.element)?);
+            Some(())
+        })?;
+        Some(out)
+    }
+
+    /// The reverse of [`Layout::untile_part`]: puts `rows` into the tiles.
+    /// Bytes of the tiles that hold no element of the level stay as they are.
+    fn tile_part(&self, level: &Level, size: (usize, usize), rows: &[u8], stored: &mut [u8]) -> Option<()> {
+        if rows.len() != size.0 * size.1 * self.element {
+            return None;
+        }
+        let mut elements = rows.chunks_exact(self.element);
+        self.visit(level, size, |at| {
+            stored.get_mut(at..at + self.element)?.copy_from_slice(elements.next()?);
+            Some(())
+        })
+    }
+
+    /// Calls `each` with the place in the tiles of every element, row by row.
+    fn visit(
+        &self,
+        level: &Level,
+        (across, down): (usize, usize),
+        mut each: impl FnMut(usize) -> Option<()>,
+    ) -> Option<()> {
         let log = self.element.trailing_zeros() as usize;
         let pattern: &[i8] = if self.tile == 4096 { &PATTERNS_4K[log] } else { &PATTERNS_64K[log] };
         // The offset inside a tile is the sum of a part from x and one from y.
@@ -194,23 +227,22 @@ impl Layout {
                 _ => acc,
             })
         };
-        let x_parts: Vec<usize> = (0..level.across).map(|x| part(x + level.tile_x, true)).collect();
+        let x_parts: Vec<usize> = (0..across).map(|x| part(x + level.tile_x, true)).collect();
         let tiles_across = level.stored_across / self.tile_across;
-        let mut out = Vec::with_capacity(level.across * level.down * self.element);
-        for y in 0..level.down {
+        for y in 0..down {
             let row = (y / self.tile_down) * tiles_across;
             let y_part = part(y + level.tile_y, false);
             for (x, x_part) in x_parts.iter().enumerate() {
-                let at = ((row + x / self.tile_across) * self.tile) | x_part | y_part;
-                out.extend_from_slice(stored.get(at..at + self.element)?);
+                each(((row + x / self.tile_across) * self.tile) | x_part | y_part)?;
             }
         }
-        Some(out)
+        Some(())
     }
 }
 
 /// How the data of a texture outside the pools is tiled.
-pub(crate) struct Tiling(Layout);
+/// With the pixels per element, across and down.
+pub(crate) struct Tiling(Layout, usize);
 
 impl Tiling {
     /// The layout that makes `slices` slices take `size` bytes.
@@ -219,15 +251,38 @@ impl Tiling {
         let block = if is_block_format(format) { 4 } else { 1 };
         [4096, 65536].into_iter().find_map(|tile| {
             let layout = Layout::new(width, height, mips, element, block, tile)?;
-            (layout.size.checked_mul(slices as usize)? == size).then_some(Tiling(layout))
+            (layout.size.checked_mul(slices as usize)? == size).then_some(Tiling(layout, block))
         })
     }
 
-    /// The largest level of a slice, in rows.
-    pub(crate) fn largest(&self, data: &[u8], slice: usize) -> Option<Vec<u8>> {
-        let level = self.0.levels.first()?;
-        let start = slice * self.0.size + level.offset;
-        self.0.untile(level, data.get(start..start + level.region)?)
+    /// All levels of a slice, largest first, each in rows of whole pixels or
+    /// blocks: the usual order of a DDS file.
+    pub(crate) fn levels(&self, data: &[u8], slice: usize) -> Option<Vec<u8>> {
+        let mut rows = Vec::new();
+        for level in &self.0.levels {
+            let start = slice * self.0.size + level.offset;
+            rows.extend(self.0.untile_part(level, self.used(level), data.get(start..start + level.region)?)?);
+        }
+        Some(rows)
+    }
+
+    /// The reverse of [`Tiling::levels`]. Padding keeps its bytes.
+    pub(crate) fn put_levels(&self, data: &mut [u8], slice: usize, mut rows: &[u8]) -> Option<()> {
+        for level in &self.0.levels {
+            let start = slice * self.0.size + level.offset;
+            let size = self.used(level);
+            let (own, rest) = rows.split_at_checked(size.0 * size.1 * self.0.element)?;
+            self.0.tile_part(level, size, own, data.get_mut(start..start + level.region)?)?;
+            rows = rest;
+        }
+        rows.is_empty().then_some(())
+    }
+
+    /// The elements of a level that hold pixels. Sizes are rounded up in the
+    /// layout and down for the pixels, so it can have one more.
+    fn used(&self, level: &Level) -> (usize, usize) {
+        let elements = |pixels: u32, most: usize| (pixels as usize).div_ceil(self.1).min(most);
+        (elements(level.pixels.0, level.across), elements(level.pixels.1, level.down))
     }
 }
 

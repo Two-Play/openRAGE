@@ -686,6 +686,8 @@ export component UnlockDialog inherits Dialog {
     in property <bool> can-choose;
     /// Changes go into the game's own files (originals kept).
     in property <bool> in-game;
+    /// GTA VI: changed files are kept one by one, archives are never copied.
+    in property <bool> single-files;
     property <bool> advanced;
     callback choose(bool);
     callback confirm();
@@ -745,7 +747,9 @@ export component UnlockDialog inherits Dialog {
                 Text {
                     wrap: word-wrap;
                     color: Theme.text-muted;
-                    text: root.in-game
+                    text: root.single-files
+                        ? "• " + @tr("Changed files are kept one by one in the {} folder and only shown in OpenRAGE: no mod loader for this game is known.", root.folder)
+                        : root.in-game
                         ? @tr("• Changes go into the game's own files. The original of each file is kept first and can be put back from History.")
                         : @tr("• Game archives stay untouched: an archive is copied to the {} folder before its first change. Files lying loose in the game folder are changed directly.", root.folder);
                 }

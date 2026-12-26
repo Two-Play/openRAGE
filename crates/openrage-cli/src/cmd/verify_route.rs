@@ -33,6 +33,8 @@ pub(crate) enum Route {
     Gta6Rejected,
     Gta6Animations,
     Gta6Archives,
+    /// Metadata as XML and back, or resources as extracted files.
+    Gta6Files,
     Gta4ModelsRebuild,
     Gta4Models,
     OpenFormats,
@@ -116,13 +118,12 @@ pub(crate) fn route(game: Game, f: Flags) -> Route {
     }
 }
 
-/// GTA VI: archive data, or clip dictionaries; every other flag is an error.
+/// GTA VI: archive data, clip dictionaries, or metadata and extracted files; every other flag is an error.
 fn gta6(f: &Flags) -> Route {
     let others = [
         f.textures,
         f.models,
         f.audio,
-        f.meta,
         f.text,
         f.particles,
         f.collisions,
@@ -130,11 +131,12 @@ fn gta6(f: &Flags) -> Route {
         f.scripts,
         f.media,
         f.cutscenes,
-        f.rebuild,
         f.openformats,
     ];
-    if others.contains(&true) {
+    if others.contains(&true) || (f.animations && (f.meta || f.rebuild)) {
         Route::Gta6Rejected
+    } else if f.meta || f.rebuild {
+        Route::Gta6Files
     } else if f.animations {
         Route::Gta6Animations
     } else {
@@ -265,7 +267,7 @@ mod tests {
     fn gta6_never_reaches_a_check_of_another_game() {
         for bits in 0u32..(1 << 14) {
             let r = route(Game::Gta6, flags(bits));
-            assert!(matches!(r, Route::Gta6Rejected | Route::Gta6Animations | Route::Gta6Archives), "{bits:#b}");
+            assert!(format!("{r:?}").starts_with("Gta6"), "{bits:#b}");
         }
     }
 

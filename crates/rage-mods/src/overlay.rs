@@ -1,13 +1,14 @@
 //! The effective file system: game directory overlaid with `mods`.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rage_core::game::{Game, prefer};
 use rage_crypto::GtaVKeys;
-use rage_rpf::RpfError;
 use rage_rpf::vfs::{self, Node};
+use rage_rpf::{Rpf9, RpfError};
 
 /// Name of OpenIV's mods folder inside the game directory.
 pub const MODS_FOLDER: &str = "mods";
@@ -126,10 +127,77 @@ pub struct ModFile {
     pub is_archive: bool,
 }
 
+/// GTA VI: where a path leads inside the game's archives.
+pub struct Gta6Place {
+    /// The innermost archive on the path.
+    pub rpf: Arc<Rpf9>,
+    /// That archive's own path, from the game folder (`levels.rpf/a/b.rpf`).
+    pub archive: String,
+    /// The rest of the path, inside that archive.
+    pub inner: String,
+    /// The number of the entry `inner` names, if it is one.
+    pub entry: Option<usize>,
+}
+
+/// GTA VI's archives, each opened once however many paths are looked up.
+#[derive(Default)]
+pub struct Gta6Archives {
+    /// With the mods folder's loose files shown in them (see [`Rpf9::with_overlay`]).
+    pub overlay: bool,
+    open: HashMap<String, Option<Arc<Rpf9>>>,
+}
+
+impl Gta6Archives {
+    pub fn new(overlay: bool) -> Self {
+        Gta6Archives { overlay, open: HashMap::new() }
+    }
+
+    fn top(&mut self, game_dir: &Path, archive: &str) -> Option<Arc<Rpf9>> {
+        let overlay = self.overlay;
+        let open = || {
+            let rpf = Rpf9::open(&game_dir.join(archive)).ok()?;
+            let dir = mods_dir(game_dir).filter(|_| overlay).and_then(|m| vfs::find_case_insensitive(&m, archive));
+            Some(Arc::new(match dir.filter(|d| d.is_dir()) {
+                Some(dir) => rpf.with_overlay(dir),
+                None => rpf,
+            }))
+        };
+        self.open.entry(archive.to_owned()).or_insert_with(open).clone()
+    }
+
+    /// Where `inner` leads in the game's archive `archive`; `None` when an
+    /// archive on the way cannot be read.
+    pub fn place(&mut self, game_dir: &Path, archive: &str, inner: &str) -> Option<Gta6Place> {
+        let (mut archive, mut rest) = (archive.to_owned(), inner.trim_matches('/'));
+        let mut rpf = self.top(game_dir, &archive)?;
+        loop {
+            let entries = rpf.entries().ok()?;
+            let nested = |end: usize| rpf.find(&entries, &rest[..end]).filter(|&i| rpf.is_archive(&entries[i]));
+            let lower = rest.to_ascii_lowercase();
+            let ends = lower.match_indices(".rpf/").map(|(at, _)| at + 4);
+            let Some((end, i)) = ends.into_iter().find_map(|end| Some((end, nested(end)?))) else {
+                let entry = rpf.find(&entries, rest);
+                return Some(Gta6Place { rpf, archive, inner: rest.to_owned(), entry });
+            };
+            archive = format!("{archive}/{}", rpf.entry_name(&entries[i]));
+            let child = || rpf.open_child(&entries[i]).ok().map(Arc::new);
+            let child = self.open.entry(archive.clone()).or_insert_with(child).clone()?;
+            rpf = child;
+            rest = &rest[end + 1..];
+        }
+    }
+
+    /// Whether the game's archive (or one inside it) has the file `inner`.
+    fn has(&mut self, game_dir: &Path, archive: &str, inner: &str) -> bool {
+        self.place(game_dir, archive, inner).is_some_and(|p| p.entry.is_some())
+    }
+}
+
 /// Lists every file in the mods folder and whether it replaces a game file.
 pub fn scan(game_dir: &Path) -> Vec<ModFile> {
     let Some(mods) = mods_dir(game_dir) else { return Vec::new() };
     let rdr2 = is_rdr2(game_dir);
+    let mut gta6 = Gta6Archives::default();
     let mut out = Vec::new();
     let mut stack = vec![(mods, String::new())];
     while let Some((dir, rel_dir)) = stack.pop() {
@@ -152,7 +220,10 @@ pub fn scan(game_dir: &Path) -> Vec<ModFile> {
                     None => (rel, false),
                 }
             } else {
-                let replaces = vfs::find_case_insensitive(game_dir, &rel).is_some_and(|p| p.is_file());
+                let replaces = match gta6_split(game_dir, &rel) {
+                    Some((archive, inner)) => gta6.has(game_dir, &archive, &inner),
+                    None => vfs::find_case_insensitive(game_dir, &rel).is_some_and(|p| p.is_file()),
+                };
                 (rel, replaces)
             };
             out.push(ModFile {
@@ -189,6 +260,9 @@ pub fn resolve(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Res
         return resolve_rdr2(game_dir, &mods, vpath, keys);
     }
     let segments: Vec<&str> = vpath.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    if let Some(found) = resolve_rpf9(game_dir, &mods, vpath, &segments) {
+        return found;
+    }
     if let Some((root, origin)) = top_level(game_dir, &mods, vpath, &segments)? {
         return Ok((vfs::resolve(root, vpath, keys)?, origin));
     }
@@ -257,6 +331,42 @@ fn level(game_dir: &Path, mods: &Path, prefix: &str) -> Level {
         (None, Some(_)) => Level::Mods,
         (None, None) => Level::Missing,
     }
+}
+
+/// A path split at the GTA VI archive of the game it leads into: the archive's
+/// path as the game folder spells it, and the path inside. `None` for other paths.
+pub fn gta6_split(game_dir: &Path, vpath: &str) -> Option<(String, String)> {
+    let segs: Vec<&str> = vpath.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    let n = segs.iter().position(|s| s.to_ascii_lowercase().ends_with(".rpf"))? + 1;
+    let archive = vfs::find_case_insensitive(game_dir, &segs[..n].join("/")).filter(|p| Rpf9::file_is_rpf9(p))?;
+    let archive = archive.strip_prefix(game_dir).ok()?.to_string_lossy().replace('\\', "/");
+    Some((archive, segs[n..].join("/")))
+}
+
+/// [`resolve`] inside a GTA VI archive: the folder with the archive's name in
+/// the mods folder holds loose files, which the opened archive shows in place
+/// of its own. `None` for other paths and archives without such a folder.
+fn resolve_rpf9(
+    game_dir: &Path,
+    mods: &Path,
+    vpath: &str,
+    segments: &[&str],
+) -> Option<Result<(Node, Origin), RpfError>> {
+    let (archive, inner) = gta6_split(game_dir, &segments.join("/"))?;
+    let dir = vfs::find_case_insensitive(mods, &archive).filter(|p| p.is_dir())?;
+    let open = || {
+        let rpf = Rpf9::open(&game_dir.join(&archive))?.with_overlay(dir);
+        let node = vfs::resolve_in_rpf9(rpf, &inner, vpath)?;
+        let origin = match &node {
+            Node::Rpf9File(rpf, i) if rpf.entries()?.get(*i).is_some_and(|e| rpf.modded_file(e).is_some()) => {
+                Origin::Mods
+            }
+            Node::Rpf9Dir(rpf, dir) if rpf.has_modded(dir) => Origin::Merged,
+            _ => Origin::Base,
+        };
+        Ok((node, origin))
+    };
+    Some(open())
 }
 
 /// [`resolve`] for RDR2: inside a game archive, the first file on the path

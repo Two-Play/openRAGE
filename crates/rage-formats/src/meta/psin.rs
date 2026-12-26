@@ -27,6 +27,7 @@ use std::collections::{HashMap, HashSet};
 
 use rage_core::bytes::LeRead;
 
+use super::edit::{self, Code, Part};
 use crate::xml::{self, Writer};
 
 #[derive(Debug, thiserror::Error)]
@@ -117,12 +118,15 @@ impl Psin<'_> {
     }
 
     pub fn to_xml(&self) -> (String, Vec<String>) {
-        let mut w = Writer::new();
+        self.write(Writer::new()).finish()
+    }
+
+    fn write(&self, mut w: Writer) -> Writer {
         let (kind, at, _) = self.blocks[self.root - 1];
         let name = hash_name(kind);
         let mut open = HashSet::new();
         self.members(&mut w, 0, &name, &name, kind, at, &mut open);
-        w.finish()
+        w
     }
 
     /// Size of a member's value in its struct, if its type is understood.
@@ -231,7 +235,12 @@ impl Psin<'_> {
     ) {
         if let Some(text) = self.number_text(m.kind, at) {
             return match text {
-                Some(v) => w.value(level, name, &v),
+                Some(v) => {
+                    if let Some(code) = number_code(m.kind) {
+                        w.mark_value(level, code, at as u64);
+                    }
+                    w.value(level, name, &v)
+                }
                 None => outside(w, level, name),
             };
         }
@@ -303,7 +312,10 @@ impl Psin<'_> {
             return self.vector_value(w, level, name, kind, at);
         }
         match self.floats(at, 16) {
-            Some(f) => w.raw_array(level, name, &f, 4),
+            Some(f) => {
+                w.mark(level, Part::Numbers, Code::Float, || (0..16).map(|i| (at + 4 * i) as u64).collect());
+                w.raw_array(level, name, &f, 4)
+            }
             None => outside(w, level, name),
         }
     }
@@ -318,6 +330,7 @@ impl Psin<'_> {
             Some(f) => {
                 let parts: Vec<String> =
                     f.iter().zip(["x", "y", "z", "w"]).map(|(v, axis)| format!("{axis}=\"{v}\"")).collect();
+                w.mark_axes(level, n, at as u64);
                 w.empty(level, &format!("{name} {}", parts.join(" ")));
             }
             None => outside(w, level, name),
@@ -370,6 +383,7 @@ impl Psin<'_> {
         let d = self.data;
         if kind == 0x44 && d.get(at + 15).is_some_and(|b| b & 0x80 != 0) {
             let len = usize::from(d[at + 15] & 0x7F).min(15);
+            w.mark(level, Part::Text, Code::ShortText, || vec![at as u64]);
             return w.string(level, name, &String::from_utf8_lossy(&d[at..at + len]));
         }
         match self.pointer(at) {
@@ -386,6 +400,7 @@ impl Psin<'_> {
         match self.data.get(at..at + m.reference as usize) {
             Some(bytes) => {
                 let len = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
+                w.mark(level, Part::Text, Code::FixedText(bytes.len()), || vec![at as u64]);
                 w.string(level, name, &String::from_utf8_lossy(&bytes[..len]));
             }
             None => outside(w, level, name),
@@ -403,6 +418,9 @@ impl Psin<'_> {
         };
         let Some(raw) = raw else { return w.error(level, format!("{name}: outside the file")) };
         let values = self.enums.get(&m.reference).map(Vec::as_slice).unwrap_or_default();
+        let (key, size) = (m.reference, self.size_of(m).unwrap_or(8));
+        let code = if m.kind == 0x65 { Code::Flags { key, size, all: true } } else { Code::Enum { key, size } };
+        w.mark_value(level, code, at as u64);
         // A set of flags: the names of the bits that are set.
         if m.kind == 0x65 {
             let flags: Vec<String> = (0..32)
@@ -626,12 +644,66 @@ impl Psin<'_> {
                 break;
             }
             w.open(level + 1, "Item");
+            // A key decides where its pair is, so it is shown but not to be changed.
+            let spots = w.spots.take();
             self.value(w, level + 2, "key", key, members, at, open);
+            w.spots = spots;
             self.value(w, level + 2, "value", value, members, at + value_at, open);
             w.close(level + 1, "Item");
         }
         w.close(level, name);
     }
+}
+
+/// How a scalar member is stored.
+fn number_code(kind: u8) -> Option<Code> {
+    let int = |size, signed| Some(Code::Int { size, signed });
+    match kind {
+        0x01 => Some(Code::Bool),
+        0x10 => int(1, true),
+        0x11 => int(1, false),
+        0x12 => int(2, true),
+        0x13 => int(2, false),
+        0x14 => int(4, true),
+        0x15 | 0x4A | 0x4B | 0x4D => int(4, false),
+        0x16 | 0x08 => int(8, true),
+        0x17 | 0x4F => int(8, false),
+        0x20 => Some(Code::Half),
+        0x21 => Some(Code::Float),
+        _ => None,
+    }
+}
+
+/// The bytes of a container, to change values in.
+struct File(Vec<u8>);
+
+impl edit::Source for File {
+    fn show(&self) -> Result<edit::Shown, String> {
+        let psin = parse(&self.0).map_err(|e| e.to_string())?;
+        let w = psin.write(Writer::marking());
+        let enums = psin.enums.iter().map(|(k, v)| (*k, v.iter().map(|(v, n)| (*n, *v)).collect())).collect();
+        edit::Shown::new(w, enums)
+    }
+
+    fn bytes(&self, at: u64, len: usize) -> Option<&[u8]> {
+        self.0.get(at as usize..(at as usize).checked_add(len)?)
+    }
+
+    fn patched(&self, patches: &[edit::Patch]) -> Result<Self, String> {
+        Ok(File(edit::splice(&self.0, patches)))
+    }
+}
+
+/// The file with the values of an edited XML of it (from [`Psin::to_xml`]),
+/// and what was changed. Only values can be changed, see [`crate::meta::edit`].
+pub fn edit_xml(data: &[u8], xml: &str) -> Result<(Vec<u8>, Vec<edit::Change>), PsinError> {
+    let (file, changes) = edit::edit(&File(data.to_vec()), xml).map_err(PsinError::Invalid)?;
+    Ok((file.0, changes))
+}
+
+/// Checks that every value would be written the way it is stored.
+pub fn check_values(data: &[u8]) -> Result<edit::Checked, PsinError> {
+    edit::check(&File(data.to_vec())).map_err(PsinError::Invalid)
 }
 
 /// Where the elements of an array are.
@@ -745,6 +817,38 @@ mod tests {
         out.extend(section(b"LGID", &[]));
         out.extend(section(b"LRSC", &lrsc));
         out
+    }
+
+    #[test]
+    fn changing_values_touches_only_their_bytes() {
+        let data = container();
+        let (xml, _) = parse(&data).unwrap().to_xml();
+        assert_eq!(edit_xml(&data, &xml).unwrap().0, data);
+        // The number, the float, the enum and three items; the string lies outside the struct.
+        let checked = check_values(&data).unwrap();
+        assert_eq!((checked.values, checked.fixed.len()), (6, 0));
+
+        let edited = xml
+            .replace("\"-5\"", "\"-6\"")
+            .replace("\"1.5\"", "\"2.5\"")
+            .replace("Item value=\"2\"", "Item value=\"700\"");
+        let (new, changes) = edit_xml(&data, &edited).unwrap();
+        let mut expected = data.clone();
+        for change in &changes {
+            let at = change.at as usize;
+            match change.new.as_str() {
+                "-6" => expected[at..at + 4].copy_from_slice(&(-6i32).to_le_bytes()),
+                "2.5" => expected[at..at + 4].copy_from_slice(&2.5f32.to_le_bytes()),
+                _ => expected[at..at + 2].copy_from_slice(&700u16.to_le_bytes()),
+            }
+        }
+        assert_eq!((changes.len(), &new), (3, &expected));
+        assert_eq!(changes[2].path, "hash_0000AA01/hash_00000055/Item[1]");
+        assert_eq!(parse(&new).unwrap().to_xml().0, edited);
+
+        for (from, to) in [("hello", "hullo"), ("\"-5\"", "\"x\""), ("\"hash_0000BEEF\"", "\"hash_0000BEE0\"")] {
+            assert!(edit_xml(&data, &xml.replace(from, to)).is_err(), "{to}");
+        }
     }
 
     #[test]

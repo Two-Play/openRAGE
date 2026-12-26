@@ -13,6 +13,9 @@ export global ExportNames {
         if (action == "export:gltf") {
             return @tr("Export to glTF…");
         }
+        if (action == "export:obj") {
+            return @tr("Export to OBJ…");
+        }
         if (action == "export:openformats") {
             return @tr("Export to openFormats…");
         }
@@ -35,7 +38,7 @@ export global ExportNames {
         if (action == "export:png" || action == "export:dds") {
             return @image-url("../icons/menu/image.svg");
         }
-        if (action == "export:gltf") {
+        if (action == "export:gltf" || action == "export:obj") {
             return @image-url("../icons/menu/model.svg");
         }
         if (action == "export:wav") {

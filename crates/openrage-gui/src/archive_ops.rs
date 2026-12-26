@@ -132,6 +132,11 @@ pub(crate) fn picked_entries() -> Vec<(String, String)> {
     })
 }
 
+/// Whether this is a folder of an archive whose files can be changed, in the archive or beside it.
+pub(crate) fn is_archive_folder(location: &Location) -> bool {
+    matches!(location, Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..) | Location::Rpf9(..))
+}
+
 /// The virtual path of an item that can be changed inside an archive listing.
 fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
     match l.location {
@@ -142,6 +147,8 @@ fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
         Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
         // RDR2 archives: files and nested archives (folders are only paths).
         Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
+        // GTA VI archives: files, and folders that files of the mods folder are in.
+        Location::Rpf9(..) if item.kind != ItemKind::Dir || item.mark.is_some() => {}
         _ => return None,
     }
     Some(browser::join(&l.vpath, &item.name))
@@ -150,6 +157,11 @@ fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
 /// The overlay folder of the current game: `mods`, or `update` for GTA IV.
 pub(crate) fn overlay_name() -> &'static str {
     with_app(|a| a.game_dir.as_deref().map(rage_mods::overlay::folder_name)).unwrap_or("mods")
+}
+
+/// Whether the open game is GTA VI, whose archives and folder are never changed.
+pub(crate) fn is_gta6() -> bool {
+    with_app(|a| a.game_dir.clone()).is_some_and(|d| openrage_app::gta6::install::is_gta6(&d))
 }
 
 /// Whether changes go into the game's own files (GTA IV, when chosen).
@@ -162,10 +174,14 @@ pub(crate) fn write_folder() -> &'static str {
     if writes_in_game() { "game" } else { overlay_name() }
 }
 
-/// The FusionFix note, when changes go into the update folder without it.
+/// Why the game does not show the changes: GTA IV's update folder without FusionFix, or GTA VI, which has no
+/// loader.
 pub(crate) fn overlay_note() -> Option<&'static str> {
     if writes_in_game() {
         return None;
+    }
+    if is_gta6() {
+        return Some(openrage_app::gta6::install::NOT_LOADED);
     }
     with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::gta4::update_folder_note(&d))
 }
@@ -249,21 +265,24 @@ pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
     /// Put the content of this file at the path (read in the background).
+    /// For GTA VI, exported XML, OBJ and pictures become the format of the file there.
     Read(PathBuf),
 }
 
 /// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
-fn resolve_op(game_dir: &Path, op: OpTarget) -> anyhow::Result<Op> {
-    match op {
-        OpTarget::Op(op) => Ok(op),
+fn resolve_op(game_dir: &Path, vpath: String, op: OpTarget) -> anyhow::Result<(String, Op)> {
+    let op = match op {
+        OpTarget::Op(op) => op,
         OpTarget::Rename(to) => {
             let to = install::split(game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
-            Ok(Op::Rename(to.inner))
+            Op::Rename(to.inner)
         }
         OpTarget::Read(path) => {
-            std::fs::read(&path).map(Op::Set).map_err(|e| anyhow::anyhow!("could not read {}: {e}", path.display()))
+            let (vpath, data) = openrage_app::gta6::convert::read(game_dir, &vpath, &path)?;
+            return Ok((vpath, Op::Set(data)));
         }
-    }
+    };
+    Ok((vpath, op))
 }
 
 /// Applies operations (grouped per top-level archive) in the background, then refreshes the view.
@@ -330,8 +349,8 @@ fn apply_grouped(
 ) -> anyhow::Result<install::Applied> {
     let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
     for (vpath, op) in ops {
+        let (vpath, op) = resolve_op(game_dir, vpath, op)?;
         let t = install::split(game_dir, &vpath).ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
-        let op = resolve_op(game_dir, op)?;
         match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
             Some((_, list)) => list.push((t.inner, op)),
             None => grouped.push((t.archive, vec![(t.inner, op)])),
@@ -379,7 +398,7 @@ pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
     }
     let Some(dir) = with_app(|a| {
         let l = a.listing.as_ref()?;
-        matches!(l.location, Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..)).then(|| l.vpath.clone())
+        is_archive_folder(&l.location).then(|| l.vpath.clone())
     }) else {
         ui.set_status("Open a folder inside an archive to import files.".into());
         return;
@@ -401,15 +420,16 @@ fn import_files(ui: &AppWindow, dir: String, files: Vec<PathBuf>) {
     if audio_replace_ui::dropped(ui, &drop_ui::collect(&files).files) {
         return;
     }
+    let Some(game_dir) = with_app(|a| a.game_dir.clone()) else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let mut ops = Vec::new();
         let mut problems = Vec::new();
         for f in files.iter().filter(|f| f.is_file()) {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            match std::fs::read(f) {
-                Ok(data) => ops.push((browser::join(&dir, &name), OpTarget::Op(Op::Set(data)))),
-                Err(e) => problems.push(format!("{name}: {e}")),
+            match openrage_app::gta6::convert::read(&game_dir, &browser::join(&dir, &name), f) {
+                Ok((vpath, data)) => ops.push((vpath, OpTarget::Op(Op::Set(data)))),
+                Err(e) => problems.push(format!("{name}: {e:#}")),
             }
         }
         let description = match ops.len() {
@@ -445,12 +465,8 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
             });
             return;
         }
-        let result = std::fs::read(&file);
-        let _ = weak.upgrade_in_event_loop(move |ui| match result {
-            Ok(data) => {
-                run_archive_ops(&ui, vec![(vpath, OpTarget::Op(Op::Set(data)))], format!("Replaced {name}"), Some(name))
-            }
-            Err(e) => show_error(&ui, format!("Could not read {}: {e}", file.display())),
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            run_archive_ops(&ui, vec![(vpath, OpTarget::Read(file))], format!("Replaced {name}"), Some(name));
         });
     });
 }

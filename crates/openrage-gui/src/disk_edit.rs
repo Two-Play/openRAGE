@@ -66,6 +66,14 @@ fn needs_edit_mode(ui: &AppWindow) -> bool {
     mods_ui::refuse_while_writing(ui)
 }
 
+/// Why something on disk is not to be changed: GTA VI's own files never are.
+pub(crate) fn locked(path: &Path) -> Option<String> {
+    let game = with_app(|a| a.game_dir.clone()).filter(|d| openrage_app::gta6::install::is_gta6(d))?;
+    let mods = rage_mods::mods_dir(&game);
+    let own = openrage_app::trash::touches_game(&[path.to_path_buf()], Some(&game), mods.as_deref());
+    own.then(|| "OpenRAGE never changes GTA VI's own files; changed copies go into its mods folder.".to_owned())
+}
+
 /// New folder…: asks for the name.
 pub(crate) fn ask_new_folder(ui: &AppWindow) {
     let Some(dir) = shown_folder() else { return };
@@ -84,7 +92,9 @@ pub(crate) fn create_folder(ui: &AppWindow, dir: &Path, name: &str) {
         return;
     }
     let path = dir.join(name);
-    let result = if vfs::find_case_insensitive(dir, name).is_some() {
+    let result = if let Some(reason) = locked(&path) {
+        Err(reason)
+    } else if vfs::find_case_insensitive(dir, name).is_some() {
         Err(format!("{name} is there already."))
     } else {
         fs::create_dir(&path).map_err(|e| format!("Could not create {name}: {e}"))
@@ -98,7 +108,9 @@ pub(crate) fn rename(ui: &AppWindow, path: &Path, name: &str) {
         return;
     }
     let old = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let result = rename_path(path, name).map(|()| (format!("Renamed {old} to {name}"), name.to_owned()));
+    let result = locked(path)
+        .map_or_else(|| rename_path(path, name), Err)
+        .map(|()| (format!("Renamed {old} to {name}"), name.to_owned()));
     finish(ui, result);
 }
 
@@ -140,10 +152,12 @@ pub(crate) fn replace_job(
     item: &Item,
     source: PathBuf,
     overlay: &str,
+    gta6: bool,
 ) -> Option<drop_ui::FolderJob> {
     let drop_ui::Place::Folder { rel, in_overlay } = drop_ui::place_of(listing, overlay).ok()? else { return None };
     let a_mod = matches!(item.mark, Some(Mark::New | Mark::Replaced));
-    let root = if in_overlay || a_mod { LooseRoot::Overlay } else { LooseRoot::Game };
+    // GTA VI: the changed file is kept beside the game's own.
+    let root = if in_overlay || a_mod || gta6 { LooseRoot::Overlay } else { LooseRoot::Game };
     let files = vec![LooseFile { rel: item.name.clone(), source }];
     Some(drop_ui::FolderJob { root, rel, files, description: format!("Replaced {}", item.name) })
 }
@@ -168,8 +182,8 @@ pub(crate) fn replace_with(ui: &AppWindow, item: &Item, source: PathBuf) {
         let reason = "audio can only be converted into an .awc inside an archive";
         return show_error(ui, format!("{} was not replaced: {reason}.", item.name));
     }
-    let overlay = overlay_name();
-    let job = with_app(|a| a.listing.as_ref().and_then(|l| replace_job(l, item, source, overlay)));
+    let (overlay, gta6) = (overlay_name(), is_gta6());
+    let job = with_app(|a| a.listing.as_ref().and_then(|l| replace_job(l, item, source, overlay, gta6)));
     let (Some(job), Some(game_dir)) = (job, game_dir()) else { return };
     let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
     set_busy(ui, true, format!("Replacing {}…", item.name));

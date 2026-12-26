@@ -78,7 +78,7 @@ impl<'a> Data<'a> {
 
     /// A new, empty block for items of type `name`.
     fn new_block(&mut self, name: u32) -> usize {
-        self.blocks.push(Block { name, data: Vec::new() });
+        self.blocks.push(Block { name, at: 0, data: Vec::new() });
         self.open.insert(name, self.blocks.len() - 1);
         self.blocks.len() - 1
     }
@@ -218,7 +218,7 @@ impl<'a> Data<'a> {
         if data.is_empty() {
             return Ok(());
         }
-        self.blocks.push(Block { name: u32::from(ty::UBYTE), data });
+        self.blocks.push(Block { name: u32::from(ty::UBYTE), at: 0, data });
         self.data_blocks.insert(self.blocks.len() - 1);
         self.fixes.push(Fix { block: at.0, at: at.1, target: (self.blocks.len() - 1, 0) });
         Ok(())

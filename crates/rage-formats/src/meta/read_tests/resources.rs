@@ -158,3 +158,53 @@ fn damaged_meta_resources_are_errors() {
     assert!(matches!(parse(&short), Err(MetaError::Resource(ResourceError::OutOfBounds { .. }))));
     assert_eq!(message(&image), "parsed");
 }
+
+#[test]
+fn values_of_a_resource_are_changed_in_place() {
+    for version in [VERSION, VERSION_RDR2] {
+        let mut image = Image::filled(version, false);
+        let (xml, _) = to_xml(&image.resource()).unwrap();
+        let (same, changes) = edit_xml(image.resource(), &xml).unwrap();
+        assert_eq!((same.system == image.system, changes.len()), (true, 0));
+        assert_eq!(check_values(image.resource()).unwrap().values, 2);
+
+        let edited = xml.replace("\"true\"", "\"false\"").replace("Two", "One");
+        let (new, changes) = edit_xml(image.resource(), &edited).unwrap();
+        image.put(0x500, &[0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(new.system, image.system);
+        assert_eq!((changes[0].path.as_str(), changes[0].at), ("TS/tb", Image::at(0x500)));
+        assert_eq!((changes[1].path.as_str(), changes[1].new.as_str()), ("TS/te", "One"));
+        assert!(edit_xml(image.resource(), &xml.replace("Two", "Three")).is_err());
+    }
+}
+
+/// Two arrays over the same items: a change must be made at both.
+#[test]
+fn a_value_shown_twice_must_be_changed_twice() {
+    let mut image = Image::filled(VERSION_RDR2, false);
+    image.put(0x11E, &4i16.to_le_bytes());
+    image.put(0x404, &0x28u32.to_le_bytes());
+    image.put(0x118, &0x20u32.to_le_bytes());
+    for (i, (name, offset, kind)) in
+        [(ARRAYINFO, 0, ty::USHORT), (nm("ta"), 0, ty::ARRAY), (ARRAYINFO, 0, ty::USHORT), (nm("tz"), 16, ty::ARRAY)]
+            .into_iter()
+            .enumerate()
+    {
+        image.put(0x200 + 16 * i, &name.to_le_bytes());
+        image.put(0x204 + 16 * i, &(offset as u32).to_le_bytes());
+        image.put(0x208 + 16 * i, &[kind, 0, 0, 0, 0, 0, 0, 0]);
+    }
+    for at in [0x500, 0x510] {
+        image.put(at, &(1u64 | 0x20 << 20).to_le_bytes());
+        image.put(at + 8, &[2, 0, 2, 0]);
+    }
+    image.put(0x520, &[5, 0, 6, 0]);
+    let (xml, errors) = to_xml(&image.resource()).unwrap();
+    assert!(errors.is_empty() && xml.contains("<ta>5 6</ta>\n <tz>5 6</tz>"), "{xml}");
+    let once = edit_xml(image.resource(), &xml.replace("<ta>5 6", "<ta>5 7")).err().unwrap();
+    assert!(once.to_string().contains("more than one place"), "{once}");
+    let (new, changes) = edit_xml(image.resource(), &xml.replace("5 6", "5 7")).unwrap();
+    image.put(0x522, &[7]);
+    assert_eq!((new.system == image.system, changes.len()), (true, 2));
+    assert_eq!(changes[0].path, "TS/ta[1]");
+}

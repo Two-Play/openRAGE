@@ -125,6 +125,10 @@ pub(super) fn edit_from_file(
     options: &ImportOptions,
 ) -> anyhow::Result<Edit> {
     let existing = openrage_app::textures::existing_texture(game_dir, keys, ytd, name);
+    if openrage_app::gta6::install::is_gta6(game_dir) {
+        let texture = openrage_app::gta6::dictionary::texture_from_file(existing.as_ref(), name, file, options)?;
+        return Ok(Edit::Set(texture));
+    }
     Ok(Edit::Set(openrage_app::textures::texture_from_file(name, file, options, existing.as_ref())?))
 }
 
