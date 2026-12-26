@@ -444,6 +444,40 @@ fn puts_the_drawable_of_a_fragment_xml_into_a_template() {
 }
 
 #[test]
+fn keeps_the_textures_embedded_in_a_fragment_template() {
+    let mut template = fragment_template(&one_level());
+    // A dictionary with one texture, as far as the writer reads it.
+    let at = template.u64(Resource::ROOT + 0x20).unwrap();
+    let group = template.u64(at + 0x10).unwrap();
+    let mut end = Resource::ROOT + template.system.len() as u64;
+    let mut add = |data: &[u8]| {
+        let at = end;
+        template.system.extend_from_slice(data);
+        template.system.resize(template.system.len().next_multiple_of(16), 0);
+        end = Resource::ROOT + template.system.len() as u64;
+        at
+    };
+    let name = add(b"My_Tex_AB\0");
+    let mut texture = [0u8; 0x40];
+    texture[0x28..0x30].copy_from_slice(&name.to_le_bytes());
+    let texture = add(&texture);
+    let list = add(&texture.to_le_bytes());
+    let mut dictionary = [0u8; 0x40];
+    dictionary[0x30..0x38].copy_from_slice(&list.to_le_bytes());
+    dictionary[0x38] = 1;
+    let dictionary = add(&dictionary);
+    let slot = (group + 0x08 - Resource::ROOT) as usize;
+    template.system[slot..slot + 8].copy_from_slice(&dictionary.to_le_bytes());
+
+    let res = replace_yft_rdr2(&template, &parse_ydr_xml(&one_level()).unwrap()).unwrap();
+    let group = res.u64(at + 0x10).unwrap();
+    assert_eq!(res.u64(group + 0x08).unwrap(), dictionary);
+    let shader = res.u64(res.u64(group + 0x10).unwrap()).unwrap();
+    let slots = res.u64(shader + 0x10).unwrap();
+    assert_eq!(res.u64(slots).unwrap(), texture);
+}
+
+#[test]
 fn refuses_what_a_fragment_cannot_take() {
     let template = fragment_template(&one_level());
     let drawable = parse_ydr_xml(&one_level()).unwrap();

@@ -8,7 +8,7 @@ use rage_resource::{Resource, ResourceError};
 use roxmltree::Document;
 
 use super::Drawable;
-use super::build::{Out, bad, write_drawable_for};
+use super::build::{Dictionary, Out, bad, write_drawable_for};
 use super::parse::{child, parse_drawable};
 use crate::drawable::{fragment_skeleton_rdr2, parse_fragment_rdr2};
 use crate::ydr_write::{VERSION_YFT_RDR2, set_page_count, writable_fragment_drawable};
@@ -57,16 +57,34 @@ fn check_template(template: &Resource, drawable: &Drawable) -> Result<(u64, usiz
     Ok((at, tags.len().max(1)))
 }
 
+/// The textures embedded in the template's drawable at `at`, which stay.
+fn embedded_dictionary(template: &Resource, at: u64) -> Result<Dictionary, ResourceError> {
+    let group = template.u64(at + 0x10)?;
+    let dictionary = if group == 0 { 0 } else { template.u64(group + 0x08)? };
+    let mut textures = std::collections::HashMap::new();
+    if dictionary != 0 {
+        let list = template.u64(dictionary + 0x30)?;
+        for i in 0..u64::from(template.u16(dictionary + 0x38)?) {
+            let texture = template.u64(list + i * 8)?;
+            let name = template.string(template.u64(texture + 0x28)?)?;
+            textures.insert(name.to_lowercase(), texture);
+        }
+    }
+    Ok(Dictionary { at: dictionary, textures })
+}
+
 /// `template`, a Red Dead Redemption 2 `.yft`, with `drawable` as the shaders
-/// and meshes of its main drawable. The skeleton, the physics and the
-/// collision stay the template's; textures embedded in it are no longer used.
+/// and meshes of its main drawable. The skeleton, the physics, the collision
+/// and the embedded textures stay the template's: a shader that names one of
+/// those textures uses it.
 /// Refused are fragments whose other parts would lose their shaders (cloth,
 /// children with meshes) and skinned models.
 pub fn replace_yft_rdr2(template: &Resource, drawable: &Drawable) -> Result<Resource, ResourceError> {
     let (at, bones) = check_template(template, drawable)?;
     let drawable = Drawable { skeleton: None, ..drawable.clone() };
     let mut out = Out::after(template.system.clone());
-    let new = write_drawable_for(&mut out, &drawable, bones)?;
+    let textures = embedded_dictionary(template, at)?;
+    let new = write_drawable_for(&mut out, &drawable, bones, &textures)?;
     for range in REPLACED {
         let bytes = out.from(new)[range.clone()].to_vec();
         out.patch(at + range.start as u64, &bytes);

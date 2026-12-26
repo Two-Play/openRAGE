@@ -27,7 +27,7 @@ files. That is not repeated in the table.
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
 | Models `.ydr` | yes: GUI, CLI; export glTF | no | new meshes from OBJ, up to four detail levels (CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name, detail levels; without collision and embedded textures (CLI `replace-model … model.ydr.xml --out`) |
 | Models `.ydd` | yes: GUI, CLI; export glTF | no | new meshes from OBJ for one drawable (CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (CLI `replace-model … model.ydd.xml --out`) |
-| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes (CLI `replace-model … model.yft.xml --out`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF | no | new meshes from OBJ for the main drawable of a `.yft`, not its cloth (CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (CLI `replace-model … model.yft.xml --out`) |
 | Textures inside models | shown on the model | no | no | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ (CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated | new frames from XML, CLI `ycd-write` | XML (CLI) | new files: CLI `ycd-write` (tracks, tags and clip layout of a template) |

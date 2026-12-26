@@ -285,12 +285,22 @@ fn parameter_memory(out: &mut Out, shader: &Shader, c: &Counts, references: &[u6
     [base, base + textures_at as u64, base + samplers_at as u64]
 }
 
-/// The texture references of the shader's slots, 0 for a slot without texture.
-fn texture_references(out: &mut Out, shader: &Shader, slots: usize) -> Vec<u64> {
+/// A texture dictionary the shaders can use: its address and where each of its
+/// textures is, by their name in lower case.
+#[derive(Default)]
+pub(super) struct Dictionary {
+    pub(super) at: u64,
+    pub(super) textures: HashMap<String, u64>,
+}
+
+/// What the shader's slots point at, 0 for a slot without texture: a texture of
+/// the dictionary, else a reference by name.
+fn texture_references(out: &mut Out, shader: &Shader, slots: usize, dictionary: &Dictionary) -> Vec<u64> {
     let mut references = vec![0u64; slots];
     for p in &shader.params {
         if let Param::Texture { index, texture: Some(texture), .. } = p {
-            references[*index as usize] = texture_reference(out, texture);
+            let own = dictionary.textures.get(&texture.to_lowercase()).copied();
+            references[*index as usize] = own.unwrap_or_else(|| texture_reference(out, texture));
         }
     }
     references
@@ -323,9 +333,9 @@ fn parameter_table(out: &mut Out, shader: &Shader, c: &Counts) -> u64 {
     out.add(&table)
 }
 
-fn write_shader(out: &mut Out, shader: &Shader) -> Result<u64, ResourceError> {
+fn write_shader(out: &mut Out, shader: &Shader, dictionary: &Dictionary) -> Result<u64, ResourceError> {
     let c = counts(shader)?;
-    let references = texture_references(out, shader, c.textures);
+    let references = texture_references(out, shader, c.textures, dictionary);
     let [buffers, textures, samplers] = parameter_memory(out, shader, &c, &references);
     let table = parameter_table(out, shader, &c);
     let mut data = vec![0u8; 0x40];
@@ -344,14 +354,15 @@ fn write_shader(out: &mut Out, shader: &Shader) -> Result<u64, ResourceError> {
     Ok(out.add(&data))
 }
 
-fn write_shader_group(out: &mut Out, shaders: &[Shader]) -> Result<u64, ResourceError> {
+fn write_shader_group(out: &mut Out, shaders: &[Shader], dictionary: &Dictionary) -> Result<u64, ResourceError> {
     let mut pointers = Vec::new();
     for shader in shaders {
-        pointers.push(write_shader(out, shader)?);
+        pointers.push(write_shader(out, shader, dictionary)?);
     }
     let mut list = vec![0u8; (pointers.len() * 8).next_multiple_of(16).max(16)];
     pointers.iter().enumerate().for_each(|(i, p)| put_u64(&mut list, i * 8, *p));
     let mut group = vec![0u8; 0x40];
+    put_u64(&mut group, 0x08, dictionary.at);
     put_u64(&mut group, 0x10, out.add(&list));
     put_u16(&mut group, 0x18, pointers.len() as u16);
     put_u16(&mut group, 0x1A, pointers.len() as u16);
@@ -608,12 +619,18 @@ pub fn build_ydr_rdr2(drawable: &Drawable) -> Result<Resource, ResourceError> {
 pub(super) fn write_drawable(out: &mut Out, drawable: &Drawable) -> Result<u64, ResourceError> {
     // Without a skeleton only the root is there, as in the game's files.
     let bones = drawable.skeleton.as_ref().map_or(1, |s| s.bones.len());
-    write_drawable_for(out, drawable, bones)
+    write_drawable_for(out, drawable, bones, &Dictionary::default())
 }
 
 /// Like [`write_drawable`] for a drawable whose models move with the `bones`
-/// bones of a skeleton, its own or one that is there already.
-pub(super) fn write_drawable_for(out: &mut Out, drawable: &Drawable, bones: usize) -> Result<u64, ResourceError> {
+/// bones of a skeleton, its own or one that is there already. Shader slots that
+/// name a texture of `dictionary` point at it.
+pub(super) fn write_drawable_for(
+    out: &mut Out,
+    drawable: &Drawable,
+    bones: usize,
+    dictionary: &Dictionary,
+) -> Result<u64, ResourceError> {
     if drawable.lods.iter().all(Vec::is_empty) {
         return Err(bad("the drawable has no model in any detail level"));
     }
@@ -624,7 +641,7 @@ pub(super) fn write_drawable_for(out: &mut Out, drawable: &Drawable, bones: usiz
         return Err(bad(format!("a model moves with bone {} (BoneIndex), the drawable has {bones}", m.bone)));
     }
     let at = out.add(&[0u8; ROOT_SIZE]);
-    let group = write_shader_group(out, &drawable.shaders)?;
+    let group = write_shader_group(out, &drawable.shaders, dictionary)?;
     let skeleton = drawable.skeleton.as_ref().map(|s| write_skeleton(out, s)).transpose()?;
     let mut lists = [None; 4];
     for (k, models) in drawable.lods.iter().enumerate().filter(|(_, m)| !m.is_empty()) {
