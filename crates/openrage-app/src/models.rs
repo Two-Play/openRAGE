@@ -286,6 +286,10 @@ impl LoadedModel {
         if self.liveries.stickers.is_some() {
             return crate::gta6::vehicles::stickers::change(self, index);
         }
+        if let Some(row) = self.liveries.rows.get(index) {
+            self.drawables.iter_mut().for_each(|(_, d)| crate::gta6::tints::show(d, *row));
+            return std::mem::replace(&mut self.liveries.current, index) != index;
+        }
         let Some(to) = self.liveries.names.get(index).cloned() else { return false };
         let Some(from) = self.liveries.current_name().map(str::to_owned) else { return false };
         if index == self.liveries.current {
@@ -344,11 +348,16 @@ impl LoadedModel {
 
     /// Colour of a drawable's shader under `look`, `None` if it is hidden.
     pub fn tint(&self, look: &Look, drawable: usize, shader: u16) -> Option<[f32; 4]> {
-        match self.material_index(drawable, shader).and_then(|m| look.materials.get(m)) {
-            Some(m) if !m.visible => None,
-            Some(m) => Some(m.tint),
-            None => Some([1.0; 4]),
+        let mut tint = match self.material_index(drawable, shader).and_then(|m| look.materials.get(m)) {
+            Some(m) if !m.visible => return None,
+            Some(m) => m.tint,
+            None => [1.0; 4],
+        };
+        let shader = self.drawables.get(drawable).and_then(|(_, d)| d.shaders.get(usize::from(shader)));
+        if let Some(own) = shader.and_then(|s| s.tint) {
+            tint.iter_mut().zip(own.colour).for_each(|(t, c)| *t *= f32::from(c) / 255.0);
         }
+        Some(tint)
     }
 
     /// Adds a texture dictionary the model uses (found elsewhere, e.g. through
@@ -404,7 +413,9 @@ impl LoadedModel {
         for (name, d) in &self.drawables {
             let mut per_shader = Vec::new();
             for shader in &d.shaders {
-                let textured = shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
+                // A colour from a palette is one even without a picture.
+                let textured =
+                    shader.tint.is_some() || shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
                 // GTA VI has one shader for paint, plastic and more: a material for each.
                 let surface = Surface::of(shader);
                 let paint = rage_formats::shaders::is_paint(shader.name_hash)
@@ -1041,9 +1052,12 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         }
         return Ok(model);
     }
-    let mut drawables = crate::gta6_models::load(rpf, i)?;
+    let vehicle = crate::gta6::vehicles::is_vehicle(vpath);
+    let read = if vehicle { crate::gta6_models::load_untinted } else { crate::gta6_models::load };
+    let mut drawables = read(rpf, i)?;
     crate::gta6_textures::bind_far_terrain(game_dir, &mut drawables);
-    if crate::gta6::vehicles::is_vehicle(vpath) {
+    crate::gta6_textures::bind_letters(game_dir, &mut drawables);
+    if vehicle {
         crate::gta6::vehicles::settle(&mut drawables);
     }
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
@@ -1071,6 +1085,7 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         (part.transform, part.bone) = (transform, Some(bone));
     }
     model.skeleton = skeleton;
+    model.liveries = Liveries::of_palettes(&model.drawables);
     if let Some(textures) = textures {
         model.add_textures("texture pools".to_owned(), textures);
     }
@@ -1186,6 +1201,7 @@ fn load_gta5(
     }
     // Weapons: their base picture's alpha picks a palette colour, it is no transparency.
     crate::assets::tint::bake_palettes(&mut model);
+    crate::assets::tint::tint_props(&mut model);
     if vehicle {
         model.paints = crate::vehicle_mods::colour_combinations(game_dir, keys, &stem);
         model.paint = crate::assets::paint::default_index(&model.paints, joaat(&stem.to_ascii_lowercase()));

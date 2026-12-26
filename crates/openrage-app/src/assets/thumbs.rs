@@ -7,8 +7,10 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use rage_formats::drawable::Skeleton;
+use rage_formats::math;
 
 use super::Category;
+use crate::models::LoadedModel;
 use crate::render::View;
 
 /// Width and height of a preview picture.
@@ -28,7 +30,26 @@ pub fn relative_path(game: &str, category: Category, name: &str) -> PathBuf {
 
 /// The folder of pictures made on this computer (after a game update).
 pub fn cache_root() -> Option<PathBuf> {
-    Some(crate::paths::cache_dir()?.join("thumbs"))
+    static CHECKED: std::sync::Once = std::sync::Once::new();
+    let root = crate::paths::cache_dir()?.join("thumbs");
+    CHECKED.call_once(|| drop_outdated(&root));
+    Some(root)
+}
+
+/// How GTA VI's models are drawn: counted up when they look different than before. Its pictures
+/// are all made on this computer, and those of an older version are made again.
+const GTA6_LOOK: &str = "2";
+
+/// Removes GTA VI's pictures that show the models as an older version drew them.
+fn drop_outdated(root: &Path) {
+    let pictures = root.join("gta6");
+    let mark = pictures.join("look");
+    if pictures.is_dir() && std::fs::read_to_string(&mark).ok().as_deref() != Some(GTA6_LOOK) {
+        for category in super::Category::ALL {
+            let _ = std::fs::remove_dir_all(pictures.join(category.key()));
+        }
+        let _ = std::fs::write(mark, GTA6_LOOK);
+    }
 }
 
 /// The folder of pictures rendered again for assets a mod changes; they are
@@ -56,6 +77,49 @@ pub fn view_of(category: Category, skeleton: Option<&Skeleton>) -> View {
         view.yaw += std::f32::consts::PI;
     }
     view
+}
+
+/// [`view_of`] for a model: a sign or poster that shows its back to that camera is seen from
+/// its other side.
+pub fn view_for(category: Category, model: &LoadedModel) -> View {
+    let mut view = view_of(category, model.skeleton.as_ref());
+    if category == Category::Props && shows_its_back(model, [view.yaw.cos(), view.yaw.sin()]) {
+        view.yaw = -view.yaw;
+    }
+    view
+}
+
+/// Whether most of a model's surface faces away from `towards` (a direction in the plane). The
+/// sides of a body cancel each other out: only what is open or flat can.
+fn shows_its_back(model: &LoadedModel, towards: [f32; 2]) -> bool {
+    const MOST: f32 = 0.4;
+    let (mut facing, mut whole) = (0.0, 0.0);
+    for (part, d) in model.shown(&model.default_visibility()) {
+        for mesh in d.meshes.iter().filter(|m| m.normals.len() == m.positions.len()) {
+            for triangle in mesh.indices.as_chunks::<3>().0 {
+                let Some(corners) = triangle_of(&mesh.positions, triangle) else { continue };
+                let size = size_of(&corners);
+                let normal = math::transform_dir(&part.transform, mesh.normals[triangle[0] as usize]);
+                if size.is_finite() {
+                    facing += size * (normal[0] * towards[0] + normal[1] * towards[1]);
+                    whole += size;
+                }
+            }
+        }
+    }
+    facing < -MOST * whole
+}
+
+fn triangle_of(positions: &[[f32; 3]], triangle: &[u32; 3]) -> Option<[[f32; 3]; 3]> {
+    let [a, b, c] = triangle.map(|i| positions.get(i as usize).copied());
+    Some([a?, b?, c?])
+}
+
+/// Twice the area of a triangle.
+fn size_of([a, b, c]: &[[f32; 3]; 3]) -> f32 {
+    let (u, v): ([f32; 3], [f32; 3]) = (std::array::from_fn(|k| b[k] - a[k]), std::array::from_fn(|k| c[k] - a[k]));
+    let cross = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    cross.iter().map(|x| x * x).sum::<f32>().sqrt()
 }
 
 /// Whether a GTA IV ped faces +Y: its toes lie that way from its foot.

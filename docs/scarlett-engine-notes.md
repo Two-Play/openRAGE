@@ -294,9 +294,26 @@ palette a vertex takes. Their colour texture is grey or a white stand-in of
 4 × 4 pixels. Their stand-ins from afar (`_lod`, `_slod`) have the colours
 baked in, so they look right where the close models stay pale.
 
-The palettes themselves were not found: no texture pool has these keys, the
-models only name them, and no file in the archives has such a name. Until
-they are, the viewer shows these models without their paint.
+The palettes are in the model itself: the shader group (drawable + 16) points at
+offset 48 to a list of pointers to texture records, ended by a 0. The key in the
+record's asset is the one the shader names. The textures are one-dimensional
+(shape 0) and hold sRGB pixels of 4 bytes. The width `w` also says how they are
+divided: with `k = w & 7`, a row has `2^(8 − k)` colours, there are
+`w >> (8 − k)` rows, and what is left behind the last row is no colour. A slot
+nobody filled is `ffbbff`. Examples: a T-shirt on a hanger has 128 rows of 64
+colours, the volleyball 4 of 16.
+
+The colour is that of the texture times that of the palette. Which row counts, an
+entity of a map says in `tintValue`; the first is the usual one. The instances of
+a list have a `Tint` of 32 bits, whose meaning is open.
+
+Vehicles have palettes too (rims, tyres), but only with loud stand-ins (red,
+yellow): their colours come from elsewhere (see "Vehicles"), so OpenRAGE leaves
+these palettes out.
+
+The letters of road signs are flat pieces with a distance map (`distancemap`,
+`0x0dbc5a4e`, and `0xcdab98a0`, name unknown): red is 0.5 on a letter's edge
+and more inside. What is below is not drawn; the palette gives the colour.
 
 The shader number `0x4344d2cc` of terrain holds two values, how often the
 layers repeat along each texture coordinate. Roads repeat a few times across

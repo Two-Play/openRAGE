@@ -117,9 +117,20 @@ pub struct Liveries {
     pub current: usize,
     /// GTA VI: what each of them puts on the vehicle.
     pub(crate) stickers: Option<Arc<crate::gta6::vehicles::stickers::Wardrobe>>,
+    /// GTA VI: the row of the model's palettes each of them is (see [`crate::gta6::tints`]).
+    pub(crate) rows: Vec<usize>,
 }
 
 impl Liveries {
+    /// The colours a model with palettes (GTA V, GTA VI) can be in; none when there is only one.
+    pub(crate) fn of_palettes(drawables: &[(String, Drawable)]) -> Self {
+        let rows = crate::gta6::tints::rows(drawables);
+        if rows.len() < 2 {
+            return Self::default();
+        }
+        Self { names: rows.iter().map(|row| format!("Colour {}", row + 1)).collect(), rows, ..Self::default() }
+    }
+
     /// Whether there is anything to choose: two liveries or more.
     pub fn has_choice(&self) -> bool {
         self.names.len() > 1

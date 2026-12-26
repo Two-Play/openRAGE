@@ -27,6 +27,7 @@ fn decal_on_a_wall(away: f32, decal: MaskDecal, picture: [u8; 4], colour: [f32; 
         textures: vec![name.into()],
         samplers: vec![(param::DIFFUSE_TEX, name.into())],
         decal,
+        ..Shader::default()
     };
     let drawable = Drawable {
         meshes: vec![square(away, 0), square(away * 0.99, 1)],
@@ -100,7 +101,7 @@ fn a_backdrop_gives_way_to_what_is_little_behind_it() {
         name_hash: rage_core::hash::joaat(name),
         textures: vec![name.into()],
         samplers: vec![(param::DIFFUSE_TEX, name.into())],
-        decal: None,
+        ..Shader::default()
     };
     let behind = |wall: f32| {
         let drawable = Drawable {

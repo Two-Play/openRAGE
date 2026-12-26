@@ -95,8 +95,7 @@ pub(super) fn render_picture(preview: Arc<ModelPreview>, v: &Asset) -> anyhow::R
     let mut look = preview.loaded.default_look();
     paint::apply(&preview.loaded, &mut look, preview.loaded.default_paint().or(v.paint), Some(KINDS));
     let (lo, hi) = openrage_app::render::bounds(&preview.loaded, &look.parts).context("nothing to show")?;
-    let camera =
-        openrage_app::render::orbit_camera(lo, hi, thumbs::view_of(v.category, preview.loaded.skeleton.as_ref()));
+    let camera = openrage_app::render::orbit_camera(lo, hi, thumbs::view_for(v.category, &preview.loaded));
     // Weapons lie in the air, seen from the side: no ground for a shadow.
     let shadow = v.category != Category::Weapons;
     let scene = crate::thumb_shadow::Scene { preview: &preview, look: &look, skin: None, bounds: (lo, hi) };

@@ -32,8 +32,15 @@ const MAX_SYSTEM: usize = 32 << 20;
 const MAX_RESOURCE: usize = 256 << 20;
 const MAX_ENTRIES: usize = 4096;
 
-/// Reads the model that starts at entry `index`: its drawables with their names.
+/// Reads the model that starts at entry `index`: its drawables with their names, in the colours of their palettes.
 pub fn load(rpf: &Rpf9, index: usize) -> Result<Vec<(String, Drawable)>> {
+    let drawables = load_untinted(rpf, index)?;
+    Ok(drawables.into_iter().map(|(name, drawable)| (name, super::tints::split(drawable))).collect())
+}
+
+/// [`load`] without the palettes: those of vehicles only hold loud stand-ins (red, yellow) for
+/// the colours the game gives them.
+pub(crate) fn load_untinted(rpf: &Rpf9, index: usize) -> Result<Vec<(String, Drawable)>> {
     let entries = rpf.entries()?;
     let first = entries.get(index).context("no such entry")?;
     let data = rpf.read(first)?;

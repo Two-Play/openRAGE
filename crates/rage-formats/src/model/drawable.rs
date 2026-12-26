@@ -206,6 +206,8 @@ pub mod param {
     /// RDR2 `TintPaletteTex`: palette colours, one column per palette slot
     /// (vertex colour blue), one row per tint.
     pub const TINT_PALETTE_TEX: u32 = 0x2c8d7182;
+    /// GTA V `TintPaletteSampler`: the same for its props (`normal_spec_tnt`, …).
+    pub const TINT_PALETTE_SAMPLER: u32 = 0xf648a067;
     /// RDR2 `vehTintPaletteTex`: vehicle colours, one row per colour
     /// (`carcols.ymt`), columns from dark to light.
     pub const VEH_TINT_PALETTE_TEX: u32 = 0x7b21acbf;
@@ -219,8 +221,9 @@ pub mod param {
     /// Parameters that hold the base colour, the first bound one wins.
     pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
     /// Parameters that never hold the base colour.
-    pub const NOT_BASE: [u32; 11] = [
+    pub const NOT_BASE: [u32; 12] = [
         TINT_PALETTE_TEX,
+        TINT_PALETTE_SAMPLER,
         VEH_TINT_PALETTE_TEX,
         DIFFUSE_TEX2,
         DIFFUSE_SAMPLER2,
@@ -271,6 +274,46 @@ pub struct Shader {
     /// GTA V's decals that draw something else than the colours of their
     /// picture. RDR2 has shaders of the same names, with colours.
     pub decal: Option<MaskDecal>,
+    /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
+    /// drawn with it, and that colour as it is now.
+    pub tint: Option<Tint>,
+}
+
+/// A slot of a palette and its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tint {
+    pub palette: usize,
+    pub slot: u8,
+    pub colour: [u8; 3],
+}
+
+/// GTA V and GTA VI: the colours of a model whose pictures are only shades. A vertex names a slot; the
+/// game picks one of the rows for each object it places.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TintPalette {
+    /// What the shaders call it (see [`param::TINT_PALETTE_TEX`]).
+    pub name: String,
+    /// The colours of a row, one for each slot.
+    pub slots: usize,
+    /// The rows after each other.
+    pub colours: Vec<[u8; 3]>,
+}
+
+impl TintPalette {
+    /// What a slot is filled with that has no colour.
+    const NONE: [u8; 3] = [0xFF, 0xBB, 0xFF];
+
+    pub fn rows(&self) -> usize {
+        self.colours.len().checked_div(self.slots).unwrap_or(0)
+    }
+
+    /// The colour of a slot in a row, if it has one; rows beyond the last are the last.
+    pub fn colour(&self, row: usize, slot: u8) -> Option<[u8; 3]> {
+        let row = row.min(self.rows().checked_sub(1)?);
+        let slot = usize::from(slot);
+        let colour = self.colours.get(row * self.slots + slot).filter(|_| slot < self.slots)?;
+        (*colour != Self::NONE).then_some(*colour)
+    }
 }
 
 impl Shader {
@@ -625,6 +668,8 @@ pub struct Drawable {
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub skeleton: Option<Skeleton>,
+    /// GTA V and GTA VI: the palettes its shaders name.
+    pub palettes: Vec<TintPalette>,
 }
 
 /// A child drawable of a fragment, attached to a bone of the main skeleton.
