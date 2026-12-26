@@ -414,7 +414,6 @@ fn lay_out(
     slots: &[Slot],
     own_file: bool,
 ) -> Result<Written, ResourceError> {
-    let count = slots.len() as u32;
     let mut head = root.to_vec();
     head.resize(ROOT_SIZE, 0);
     let dictionary = system.add(16, &head)?;
@@ -425,19 +424,10 @@ fn lay_out(
         false => 0,
     };
     let list = system.reserve(16, slots.len() * 8)?;
-    let names = slots
-        .iter()
-        .map(|s| system.add(16, &[s.name.as_bytes(), &[0]].concat()))
-        .collect::<Result<Vec<u64>, ResourceError>>()?;
-    let hashes: Vec<u8> = slots.iter().flat_map(|s| joaat(&s.name).to_le_bytes()).collect();
-    let hashes = system.add(16, &hashes)?;
+    let (names, hashes) = write_names(system, slots)?;
     write_structures(system, graphics, slots, structures, list, &names)?;
     put_u64(&mut head, 0x08, pages);
-    for (at, address) in [(0x20, hashes), (0x30, list)] {
-        // The game's empty dictionaries have no lists.
-        put_u64(&mut head, at, if slots.is_empty() { 0 } else { address });
-        put_u32(&mut head, at + 8, (count << 16) | count);
-    }
+    put_lists(&mut head, slots.len() as u32, hashes, list);
     system.put(dictionary, &head);
     if own_file {
         system.put(pages + 8, &[1, u8::from(!graphics.data.is_empty())]);
@@ -474,6 +464,26 @@ fn write_structures(
         system.put(list + i as u64 * 8, &at.to_le_bytes());
     }
     Ok(())
+}
+
+/// Writes the names and their hashes; gives the address of each name and of
+/// the hashes.
+fn write_names(system: &mut Segment, slots: &[Slot]) -> Result<(Vec<u64>, u64), ResourceError> {
+    let names = slots
+        .iter()
+        .map(|s| system.add(16, &[s.name.as_bytes(), &[0]].concat()))
+        .collect::<Result<Vec<u64>, ResourceError>>()?;
+    let hashes: Vec<u8> = slots.iter().flat_map(|s| joaat(&s.name).to_le_bytes()).collect();
+    Ok((names, system.add(16, &hashes)?))
+}
+
+/// Points the root at the hashes and at the list of textures.
+fn put_lists(head: &mut [u8], count: u32, hashes: u64, list: u64) {
+    for (at, address) in [(0x20, hashes), (0x30, list)] {
+        // The game's empty dictionaries have no lists.
+        put_u64(head, at, if count == 0 { 0 } else { address });
+        put_u32(head, at + 8, (count << 16) | count);
+    }
 }
 
 #[cfg(test)]
