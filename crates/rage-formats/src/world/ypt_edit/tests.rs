@@ -1,3 +1,4 @@
+use super::copy::fix_mod;
 use super::keys::*;
 use super::*;
 
@@ -94,4 +95,12 @@ fn a_curve_is_sampled_between_its_keys() {
     let keys = [Key { time: 0.0, value: [0.0; 4] }, Key { time: 1.0, value: [1.0, 2.0, 0.0, 0.0] }];
     assert_eq!(sample(&keys, 0.5), vec![0.5, 1.0, 0.0, 0.0]);
     assert_eq!(sample(&keys, 2.0), vec![1.0, 2.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_copy_keeps_the_alignment_of_the_original() {
+    // original at 0x1008 (8 mod 16), copies start at 0x2000: position 8 keeps 8 mod 16
+    assert_eq!(fix_mod(0, 0x1008, 0x2000), 8);
+    assert_eq!(fix_mod(8, 0x1008, 0x2000), 8);
+    assert_eq!(fix_mod(9, 0x1008, 0x2000), 24);
 }
