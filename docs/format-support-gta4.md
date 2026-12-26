@@ -21,7 +21,7 @@ undone.
 
 | Format | Read | Edit | Create | Where | Measured |
 |---|---|---|---|---|---|
-| `.img` (IMG3) | ✅ | ✅ | – | window, `put`, `rm`, `mv` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
+| `.img` (IMG3) | ✅ | ✅ | ✅ empty or from a folder; the game opens one that `common/data/images.txt` names | window, `put`, `rm`, `mv`, `archive` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
 | `.rpf` (RPF2, RPF3) | ✅ | ✅ | – | window, `put`, `rm`, `mv` | all 49 tables rebuilt byte for byte |
 
 ## Contents

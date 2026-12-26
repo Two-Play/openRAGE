@@ -896,7 +896,7 @@ pub(crate) enum AsiCommand {
 pub(crate) enum ArchiveCommand {
     /// Create an empty archive.
     New {
-        /// The new archive (a local path ending in .rpf).
+        /// The new archive (a local path ending in .rpf; GTA IV: .img).
         file: PathBuf,
         /// Replace an existing file outside the game folder.
         #[arg(short, long)]
@@ -904,6 +904,7 @@ pub(crate) enum ArchiveCommand {
     },
     /// Pack a folder into a new archive: subfolders become folders, subfolders
     /// named `*.rpf` nested archives, files starting with `RSC7` resources.
+    /// With an --out ending in .img: an image archive of GTA IV, which holds no folders.
     Pack {
         /// The folder to pack.
         dir: PathBuf,

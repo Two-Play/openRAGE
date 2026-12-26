@@ -4,20 +4,20 @@ use openrage_app::new_archive::Placement;
 
 #[test]
 fn a_packed_folder_is_named_after_it() {
-    assert_eq!(packed_name(Path::new("/tmp/my mod")), "my mod.rpf");
-    assert_eq!(packed_name(Path::new("/tmp/dlc.RPF")), "dlc.RPF");
-    assert_eq!(packed_name(Path::new("/tmp/x.ydr")), "x.ydr.rpf");
-    assert_eq!(packed_name(Path::new("/")), "new.rpf");
+    assert_eq!(packed_name(Path::new("/tmp/my mod"), "rpf"), "my mod.rpf");
+    assert_eq!(packed_name(Path::new("/tmp/dlc.RPF"), "rpf"), "dlc.RPF");
+    assert_eq!(packed_name(Path::new("/tmp/x.ydr"), "rpf"), "x.ydr.rpf");
+    assert_eq!(packed_name(Path::new("/"), "rpf"), "new.rpf");
 }
 
 #[test]
 fn a_name_without_extension_gets_rpf_unless_that_file_exists() {
     let s = Scratch::new("rpfext");
-    assert_eq!(with_rpf_extension(s.path().join("a.rpf")), s.path().join("a.rpf"));
-    assert_eq!(with_rpf_extension(s.path().join("a.txt")), s.path().join("a.txt"));
-    assert_eq!(with_rpf_extension(s.path().join("a")), s.path().join("a.rpf"));
+    assert_eq!(with_extension(s.path().join("a.rpf"), "rpf"), s.path().join("a.rpf"));
+    assert_eq!(with_extension(s.path().join("a.txt"), "rpf"), s.path().join("a.txt"));
+    assert_eq!(with_extension(s.path().join("a"), "rpf"), s.path().join("a.rpf"));
     s.write("b.rpf", b"");
-    assert_eq!(with_rpf_extension(s.path().join("b")), s.path().join("b"));
+    assert_eq!(with_extension(s.path().join("b"), "rpf"), s.path().join("b"));
 }
 
 #[test]

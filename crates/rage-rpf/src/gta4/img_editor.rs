@@ -260,19 +260,44 @@ fn write_new_data(file: &mut File, items: &mut [Item]) -> Result<u64, RpfError> 
     Ok(appended)
 }
 
-/// Writes the header and the table of contents, then cuts or extends the file to `new_len`.
-fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Result<(), RpfError> {
-    let toc = table(items);
+/// A new image archive holding `files` (names and contents), as bytes. Names have to differ, ignoring ASCII case.
+pub fn build_img(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, RpfError> {
+    let mut items: Vec<Item> = Vec::with_capacity(files.len());
+    for (name, data) in files {
+        if name.is_empty() || name.contains(['/', '\\', '\0']) || find_item(&items, name).is_some() {
+            return Err(RpfError::BadPath(format!("{name:?}: not a name an image archive can hold once more").into()));
+        }
+        items.push(item_for(name, data.clone())?);
+    }
+    let toc_end = HEADER + table(&items).len() as u64;
+    let end = place_new_data(&mut items, toc_end);
+    let mut out = header(&items);
+    out.extend(table(&items));
+    for data in items.iter().filter_map(|i| i.data.as_ref()) {
+        out.resize(out.len().next_multiple_of(BLOCK as usize), 0);
+        out.extend(data);
+    }
+    out.resize(end as usize, 0);
+    Ok(out)
+}
+
+/// The header in front of the (unencrypted) table of these entries.
+fn header(items: &[Item]) -> Vec<u8> {
     let mut head = Vec::with_capacity(HEADER as usize);
     head.extend(MAGIC.to_le_bytes());
     head.extend(3u32.to_le_bytes());
     head.extend((items.len() as u32).to_le_bytes());
-    head.extend((toc.len() as u32).to_le_bytes());
+    head.extend((table(items).len() as u32).to_le_bytes());
     head.extend(16u16.to_le_bytes());
     head.extend(0xE9u16.to_le_bytes());
+    head
+}
+
+/// Writes the header and the table of contents, then cuts or extends the file to `new_len`.
+fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Result<(), RpfError> {
     file.seek(SeekFrom::Start(0))?;
-    file.write_all(&head)?;
-    file.write_all(&toc)?;
+    file.write_all(&header(items))?;
+    file.write_all(&table(items))?;
     file.set_len(new_len)?;
     file.sync_all()?;
     Ok(())

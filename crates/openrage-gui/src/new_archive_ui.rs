@@ -1,5 +1,5 @@
 //! File → New archive… and Pack folder into archive…: an empty RPF archive, or
-//! one packed from a folder. In the GTA V folder it goes into the mods folder
+//! one packed from a folder; for GTA IV an image archive (`.img`). In the game's folder it goes into the mods folder
 //! (and can be undone); anywhere else it is written as a standalone file.
 
 use openrage_app::new_archive::{self, Created};
@@ -12,7 +12,10 @@ pub(crate) fn archive_new(ui: &AppWindow) {
     let start = start_dir_now();
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(dest) = save_dialog("New archive", start.as_deref(), "new.rpf") else { return };
+        let Some(dest) = save_dialog("New archive", start.as_deref(), &format!("new.{}", extension(game.as_deref())))
+        else {
+            return;
+        };
         let _ = weak.upgrade_in_event_loop(move |ui| create_empty(&ui, game, dest));
     });
 }
@@ -50,7 +53,11 @@ pub(crate) fn archive_pack_folder(ui: &AppWindow) {
         }
         let Some(source) = pick.pick_folder() else { return };
         let dir = source.parent().map(Path::to_path_buf).or(start);
-        let Some(dest) = save_dialog("Save the archive as", dir.as_deref(), &packed_name(&source)) else { return };
+        let Some(dest) =
+            save_dialog("Save the archive as", dir.as_deref(), &packed_name(&source, extension(game.as_deref())))
+        else {
+            return;
+        };
         let _ = weak.upgrade_in_event_loop(move |ui| pack(&ui, game, source, dest));
     });
 }
@@ -75,22 +82,32 @@ fn pack(ui: &AppWindow, game: Option<PathBuf>, source: PathBuf, dest: PathBuf) {
     });
 }
 
+/// The extension of the game's new archives.
+fn extension(game: Option<&Path>) -> &'static str {
+    match game.map(openrage_app::batch::game_of) {
+        Some(openrage_app::batch::Game::Gta4) => "img",
+        _ => "rpf",
+    }
+}
+
 /// The save dialog for an archive; `None` when cancelled.
 fn save_dialog(title: &str, dir: Option<&Path>, name: &str) -> Option<PathBuf> {
-    let mut dialog = rfd::FileDialog::new().set_title(title).add_filter("RPF archive", &["rpf"]).set_file_name(name);
+    let (kind, extension) =
+        if new_archive::is_img(Path::new(name)) { ("Image archive", "img") } else { ("RPF archive", "rpf") };
+    let mut dialog = rfd::FileDialog::new().set_title(title).add_filter(kind, &[extension]).set_file_name(name);
     if let Some(dir) = dir {
         dialog = dialog.set_directory(dir);
     }
-    dialog.save_file().map(with_rpf_extension)
+    dialog.save_file().map(|path| with_extension(path, extension))
 }
 
-/// `path` with `.rpf` added when the name has no extension (some dialogs do not add the filter's), unless
+/// `path` with `extension` added when the name has no extension (some dialogs do not add the filter's), unless
 /// that file exists: the dialog only asked about replacing the name as typed.
-pub(crate) fn with_rpf_extension(path: PathBuf) -> PathBuf {
+pub(crate) fn with_extension(path: PathBuf, extension: &str) -> PathBuf {
     if path.extension().is_some() {
         return path;
     }
-    let with = path.with_extension("rpf");
+    let with = path.with_extension(extension);
     if with.exists() { path } else { with }
 }
 
@@ -98,16 +115,16 @@ fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-/// The default name of an archive packed from `folder`: its name with `.rpf`,
-/// unless it already ends in `.rpf`.
-pub(crate) fn packed_name(folder: &Path) -> String {
+/// The default name of an archive packed from `folder`: its name with `extension`,
+/// unless it already ends in it.
+pub(crate) fn packed_name(folder: &Path, extension: &str) -> String {
     let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if name.is_empty() {
-        "new.rpf".to_owned()
-    } else if name.to_ascii_lowercase().ends_with(".rpf") {
+        format!("new.{extension}")
+    } else if name.to_ascii_lowercase().ends_with(&format!(".{extension}")) {
         name
     } else {
-        format!("{name}.rpf")
+        format!("{name}.{extension}")
     }
 }
 
@@ -173,6 +190,9 @@ pub(crate) fn created_message(created: &Created, started: Option<Instant>) -> St
         Some(_) => what,
         None => format!("{what} — outside the game folder, so it is not shown here"),
     };
+    if created.mods_path().is_some() && new_archive::is_img(&created.path) {
+        msg.push_str(". The game opens it once common/data/images.txt names it");
+    }
     if let Some(started) = started {
         msg.push_str(&format!(" — {:.2}s", started.elapsed().as_secs_f32()));
     }
