@@ -40,15 +40,21 @@ pub(super) mod geometry;
 mod layers;
 mod rdr2;
 mod xml;
+mod xml_export;
 
-pub(crate) use rdr2::{Appender, finish_pages};
+// Used by the drawable writer, which is on a branch of its own.
+#[allow(unused_imports)]
+pub(crate) use rdr2::{Appender, append_bounds_xml_rdr2, finish_pages};
 
-pub use layers::{BoundMaterial, DEFAULT_MATERIAL, FlagSet, Layer, flag_names, material_hash, parse_flags};
+pub use layers::{
+    BoundMaterial, DEFAULT_MATERIAL, FlagSet, Layer, Primitive, PrimitiveKind, flag_names, material_hash, parse_flags,
+};
 pub use rdr2::{
     bvh_bounds_rdr2, can_donate_rdr2, layer_flags_rdr2, read_layers_rdr2, replace_collision_layers_rdr2,
     replace_collision_rdr2,
 };
 pub use xml::layers_from_xml;
+pub use xml_export::bounds_xml_rdr2;
 
 use geometry::{Built, Node, build_geometry, sub};
 

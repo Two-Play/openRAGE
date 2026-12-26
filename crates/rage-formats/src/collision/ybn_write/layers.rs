@@ -76,7 +76,75 @@ impl BoundMaterial {
     }
 }
 
-/// One bound of a composite collision: a triangle mesh, its flags and its materials.
+/// What a polygon of a bound is besides a triangle; the number is the game's polygon type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PrimitiveKind {
+    Sphere = 1,
+    Capsule = 2,
+    Box = 3,
+    Cylinder = 4,
+}
+
+impl PrimitiveKind {
+    pub const ALL: [PrimitiveKind; 4] = [Self::Sphere, Self::Capsule, Self::Box, Self::Cylinder];
+
+    /// How many vertices it names: a sphere its centre, a capsule and a cylinder their two ends, a box four
+    /// alternating corners.
+    pub fn vertex_count(self) -> usize {
+        match self {
+            Self::Sphere => 1,
+            Self::Capsule | Self::Cylinder => 2,
+            Self::Box => 4,
+        }
+    }
+
+    /// The word a collision XML starts its line with.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Sphere => "Sph",
+            Self::Capsule => "Cap",
+            Self::Box => "Box",
+            Self::Cylinder => "Cyl",
+        }
+    }
+}
+
+/// A sphere, capsule, box or cylinder among the polygons of a bound.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Primitive {
+    pub kind: PrimitiveKind,
+    /// Indices into the positions of the layer's mesh; the first [`PrimitiveKind::vertex_count`] count.
+    pub vertices: [u32; 4],
+    /// Not used by a box.
+    pub radius: f32,
+    /// Index into [`Layer::materials`].
+    pub material: u8,
+}
+
+impl Primitive {
+    /// The vertices it names.
+    pub fn points(&self) -> &[u32] {
+        &self.vertices[..self.kind.vertex_count()]
+    }
+
+    /// The box around it (`positions` hold its vertices, each in range).
+    pub(in crate::collision) fn extent(&self, positions: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
+        let points = self.points().iter().map(|&v| positions[v as usize]);
+        if self.kind == PrimitiveKind::Box {
+            // The other four corners mirror these through the centre.
+            let centre: [f32; 3] = std::array::from_fn(|k| points.clone().map(|p| p[k]).sum::<f32>() / 4.0);
+            let half: [f32; 3] =
+                std::array::from_fn(|k| points.clone().fold(0.0, |h: f32, p| h.max((p[k] - centre[k]).abs())));
+            return (std::array::from_fn(|k| centre[k] - half[k]), std::array::from_fn(|k| centre[k] + half[k]));
+        }
+        let r = self.radius;
+        points.fold(([f32::MAX; 3], [f32::MIN; 3]), |(lo, hi), p| {
+            (std::array::from_fn(|k| lo[k].min(p[k] - r)), std::array::from_fn(|k| hi[k].max(p[k] + r)))
+        })
+    }
+}
+
+/// One bound of a composite collision: its polygons, its flags and its materials.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Layer {
     pub type_flags: u64,
@@ -85,6 +153,10 @@ pub struct Layer {
     pub mesh: CollisionMesh,
     /// At most 255; empty means one `DEFAULT` material.
     pub materials: Vec<BoundMaterial>,
+    /// The polygons that are no triangles; their vertices are among the mesh's.
+    pub primitives: Vec<Primitive>,
+    /// How far the game's tests reach beyond the polygons (0: as the file the layer is written into).
+    pub margin: f32,
 }
 
 /// Bit of each type flag of a layer by name (`CF_` omitted), as far as measured on the game's files.
@@ -95,6 +167,7 @@ const TYPE_FLAGS: &[(&str, u32)] = &[
     ("COVER_TYPE", 4),
     ("MAP_TYPE_VEHICLE", 5),
     ("RIVER_TYPE", 27),
+    ("HORSE_AVOIDANCE", 34),
     ("MAP_TYPE_CAMERA", 35),
 ];
 
@@ -124,7 +197,10 @@ const MATERIAL_FLAGS: &[(&str, u32)] = &[
     ("NOT_CLIMBABLE", 1),
     ("SEE_THROUGH", 2),
     ("NOT_COVER", 4),
+    ("NO_CAM_COLLISION", 6),
     ("SHOOT_THROUGH_FX", 7),
+    ("NO_DECAL", 8),
+    ("NO_NAVMESH", 9),
     ("TOO_STEEP_FOR_PLAYER", 13),
     ("NO_NETWORK_SPAWN", 14),
 ];

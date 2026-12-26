@@ -159,7 +159,8 @@ pub(crate) enum Command {
         #[arg(long, requires = "models")]
         openformats: bool,
     },
-    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) to XML.
+    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) or a Red Dead Redemption 2
+    /// collision (.ybn, which `replace-model` reads back) to XML.
     Xml {
         /// Virtual path of the file.
         path: String,

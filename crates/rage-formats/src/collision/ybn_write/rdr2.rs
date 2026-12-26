@@ -30,12 +30,15 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use super::geometry::{Built, build_geometry, sub};
-use super::layers::{BoundMaterial, Layer};
+use super::geometry::{Built, build_geometry, build_shapes, sub};
+use super::layers::{BoundMaterial, Layer, Primitive, PrimitiveKind};
 use super::{CollisionMesh, bad, check_mesh, node_bytes, put_bound_box, put_u16, put_u32, put_vec3};
 
+mod from_xml;
 mod layers;
 
+pub(crate) use from_xml::append_bounds_xml_rdr2;
+pub(super) use layers::read_layer;
 pub use layers::{layer_flags_rdr2, read_layers_rdr2, replace_collision_layers_rdr2};
 
 const SYS: u64 = Resource::ROOT;
@@ -127,8 +130,13 @@ impl Appender {
         at
     }
 
+    /// Where the address `at` is in the segment.
+    fn offset(&self, at: u64) -> usize {
+        (at - SYS) as usize
+    }
+
     pub(crate) fn put_u64(&mut self, at: u64, v: u64) {
-        let at = (at - SYS) as usize;
+        let at = self.offset(at);
         self.system[at..at + 8].copy_from_slice(&v.to_le_bytes());
     }
 }
@@ -180,6 +188,10 @@ fn polygon_bytes(g: &Built) -> Vec<u8> {
     let tris = triangles(g);
     let mut out = Vec::with_capacity(g.polygons.len() * 16);
     for (i, (corners, _, neighbours, _)) in g.polygons.iter().enumerate() {
+        if let Some(Some(primitive)) = g.primitives.get(i) {
+            out.extend_from_slice(&primitive_bytes(primitive));
+            continue;
+        }
         let mut p = [0u8; 16];
         for e in 0..3 {
             p[e] = edge_value(g, &tris, i, e);
@@ -187,6 +199,26 @@ fn polygon_bytes(g: &Built) -> Vec<u8> {
             p[10 + e * 2..12 + e * 2].copy_from_slice(&neighbours[e].to_le_bytes());
         }
         out.extend_from_slice(&p);
+    }
+    out
+}
+
+/// A polygon that is no triangle: the type in byte 3, the vertices where a triangle has its corners (a sphere's,
+/// capsule's and cylinder's first at 0 and second at 8), the radius at 4, the rest all ones.
+fn primitive_bytes(p: &Primitive) -> [u8; 16] {
+    let mut out = [0xFF; 16];
+    out[..4].copy_from_slice(&[0, 0, 0, p.kind as u8]);
+    let v = |k: usize| (p.vertices[k] as u16).to_le_bytes();
+    if p.kind == PrimitiveKind::Box {
+        for k in 0..4 {
+            out[4 + k * 2..6 + k * 2].copy_from_slice(&v(k));
+        }
+        return out;
+    }
+    out[..2].copy_from_slice(&v(0));
+    out[4..8].copy_from_slice(&p.radius.to_le_bytes());
+    if p.kind != PrimitiveKind::Sphere {
+        out[8..10].copy_from_slice(&v(1));
     }
     out
 }
@@ -243,15 +275,32 @@ fn material_bytes(g: &Built, template: &[u8], table: Option<&[BoundMaterial]>) -
 
 /// The geometry of a layer: its triangles, the boxes grown by the margin of the copied bound.
 fn build_layer(layer: &Layer, structure: &Structure) -> Result<Built, ResourceError> {
-    check_mesh(&layer.mesh)?;
-    let mut built = build_geometry(&layer.mesh, 0)?;
+    check_polygons(layer)?;
+    let mut built = build_shapes(&layer.mesh, &layer.primitives, 0)?;
     pad_boxes(&mut built, &structure.bound);
     Ok(built)
 }
 
-/// The composite's own box (`g`: the union of its children's).
-fn attach_composite_box(out: &mut Appender, g: &Built) {
-    put_bound_box(&mut out.system, 0, g);
+/// [`check_mesh`], for a layer that may have primitives only; those name vertices it has.
+fn check_polygons(layer: &Layer) -> Result<(), ResourceError> {
+    let n = layer.mesh.positions.len();
+    let named = |p: &Primitive| p.points().iter().all(|&v| (v as usize) < n) && p.radius.is_finite();
+    if !layer.primitives.iter().all(named) {
+        return Err(bad("the collision has primitives pointing at missing vertices"));
+    }
+    if !layer.mesh.indices.is_empty() || layer.primitives.is_empty() {
+        return check_mesh(&layer.mesh);
+    }
+    if layer.mesh.positions.iter().flatten().any(|v| !v.is_finite()) {
+        return Err(bad("the collision has positions that are not numbers"));
+    }
+    Ok(())
+}
+
+/// The box of the composite at `at` (`g`: the union of its children's).
+fn attach_composite_box(out: &mut Appender, at: u64, g: &Built) {
+    let at = out.offset(at);
+    put_bound_box(&mut out.system, at, g);
 }
 
 /// Appends the new bound with its tables (the polygons' materials from `table`, if any); gives its address.

@@ -7,8 +7,11 @@
 
 use rage_resource::{Resource, ResourceError};
 
+use crate::math;
+use crate::ybn::child_transform;
+
 use super::super::geometry::{Built, Node, children_hierarchy};
-use super::super::layers::{BoundMaterial, Layer};
+use super::super::layers::{BoundMaterial, Layer, Primitive, PrimitiveKind};
 use super::{
     Appender, BVH_BOUND, COMPOSITE, CollisionMesh, SYS, Structure, attach_composite_box, bad, build_layer,
     copy_structure, finish_pages, padded, structure_source, write_bound, write_hierarchy,
@@ -16,14 +19,16 @@ use super::{
 use crate::collision::ybn_write::{node_bytes, put_u16};
 
 /// Most layers (the count is 16 bits, and each is a bound of its own).
-const MAX_LAYERS: usize = 256;
+const MAX_LAYERS: usize = 4096;
 
 /// A layer as written: its bound and its box.
-struct Written {
-    bound: u64,
-    built: Built,
-    type_flags: u64,
-    include_flags: u64,
+pub(super) struct Written {
+    pub(super) bound: u64,
+    pub(super) built: Built,
+    pub(super) type_flags: u64,
+    pub(super) include_flags: u64,
+    /// Where the composite moves the bound: the rows of its matrix, the last one the translation (`None`: nowhere).
+    pub(super) transform: Option<[[f32; 3]; 4]>,
 }
 
 fn check_layers(layers: &[Layer]) -> Result<(), ResourceError> {
@@ -34,7 +39,9 @@ fn check_layers(layers: &[Layer]) -> Result<(), ResourceError> {
         if l.materials.len() > 255 {
             return Err(bad(format!("layer {i} has more than 255 materials")));
         }
-        let used = l.mesh.materials.iter().flatten().map(|&m| m as usize + 1).max().unwrap_or(0);
+        let of_primitives = l.primitives.iter().map(|p| p.material);
+        let used = l.mesh.materials.iter().flatten().copied().chain(of_primitives);
+        let used = used.map(|m| m as usize + 1).max().unwrap_or(0);
         if used > l.materials.len().max(1) {
             return Err(bad(format!(
                 "layer {i} has triangles of material {} but {} materials",
@@ -70,6 +77,20 @@ fn flag_entries(layers: &[Written]) -> Vec<u8> {
     layers.iter().flat_map(|w| w.type_flags.to_le_bytes().into_iter().chain(w.include_flags.to_le_bytes())).collect()
 }
 
+/// The children's transforms (the identity where there is none).
+fn transform_entries(layers: &[Written]) -> Vec<u8> {
+    let mut out = identity_transforms(layers.len());
+    for (entry, w) in out.as_chunks_mut::<64>().0.iter_mut().zip(layers) {
+        let Some(rows) = w.transform else { continue };
+        for (row, values) in entry.as_chunks_mut::<16>().0.iter_mut().zip(rows) {
+            for (at, v) in row.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+                *at = v.to_le_bytes();
+            }
+        }
+    }
+    out
+}
+
 /// The layers in the order of the composite's hierarchy, and its nodes (none for a single layer).
 fn order_layers(layers: Vec<Written>) -> Result<(Vec<Written>, Vec<Node>), ResourceError> {
     if layers.len() < 2 {
@@ -82,14 +103,21 @@ fn order_layers(layers: Vec<Written>) -> Result<(Vec<Written>, Vec<Node>), Resou
     Ok((ordered, nodes))
 }
 
-/// Makes the layers the children of the composite at the root (which stays where it is).
-fn attach_layers(out: &mut Appender, layers: Vec<Written>, bvh_template: &[u8]) -> Result<(), ResourceError> {
-    let (layers, nodes) = order_layers(layers)?;
+/// Makes the layers the children of the composite at `composite` (which stays where it is), with a hierarchy
+/// over them unless `flat`.
+pub(super) fn attach_layers(
+    out: &mut Appender,
+    composite: u64,
+    layers: Vec<Written>,
+    bvh_template: &[u8],
+    flat: bool,
+) -> Result<(), ResourceError> {
+    let (layers, nodes) = if flat { (layers, Vec::new()) } else { order_layers(layers)? };
     let (min, max) = union_box(&layers);
     let envelope = Built::envelope(min, max, nodes);
     let list: Vec<u8> = layers.iter().flat_map(|w| w.bound.to_le_bytes()).collect();
     let children = out.add(&padded(list));
-    let transforms = out.add(&identity_transforms(layers.len()));
+    let transforms = out.add(&transform_entries(&layers));
     let flags = out.add(&flag_entries(&layers));
     let bvh = if envelope.nodes.is_empty() {
         0
@@ -100,12 +128,13 @@ fn attach_layers(out: &mut Appender, layers: Vec<Written>, bvh_template: &[u8]) 
     for (at, to) in
         [(0x70, children), (0x78, transforms), (0x80, transforms), (0x88, flags), (0x90, flags), (0xA0, bvh)]
     {
-        out.put_u64(SYS + at, to);
+        out.put_u64(composite + at, to);
     }
     let count = layers.len() as u16;
-    put_u16(&mut out.system, 0x98, count);
-    put_u16(&mut out.system, 0x9A, count);
-    attach_composite_box(out, &envelope);
+    let start = out.offset(composite);
+    put_u16(&mut out.system, start + 0x98, count);
+    put_u16(&mut out.system, start + 0x9A, count);
+    attach_composite_box(out, composite, &envelope);
     Ok(())
 }
 
@@ -125,9 +154,14 @@ pub fn replace_collision_layers_rdr2(
     let structure = copy_structure(src, src_at)?;
     let mut out = Appender { system: template.system.clone() };
     let written = write_layers(&mut out, layers, &structure)?;
-    attach_layers(&mut out, written, &structure.bvh)?;
+    attach_layers(&mut out, SYS, written, &structure.bvh, is_flat(template)?)?;
     finish_pages(&mut out.system)?;
     Ok(Resource { version: template.version, system: out.system, graphics: template.graphics.clone() })
+}
+
+/// Some of the game's composites of several bounds have no hierarchy: they stay without one.
+fn is_flat(composite: &Resource) -> Result<bool, ResourceError> {
+    Ok(composite.u16(SYS + 0x9A)? > 1 && composite.u64(SYS + 0xA0)? == 0)
 }
 
 fn check_composite(res: &Resource, message: &str) -> Result<(), ResourceError> {
@@ -135,27 +169,41 @@ fn check_composite(res: &Resource, message: &str) -> Result<(), ResourceError> {
 }
 
 /// Each layer written as a bound of its own.
-fn write_layers(out: &mut Appender, layers: &[Layer], structure: &Structure) -> Result<Vec<Written>, ResourceError> {
+pub(super) fn write_layers(
+    out: &mut Appender,
+    layers: &[Layer],
+    structure: &Structure,
+) -> Result<Vec<Written>, ResourceError> {
     let mut written = Vec::with_capacity(layers.len());
     for layer in layers {
         let table: Vec<BoundMaterial> =
             if layer.materials.is_empty() { vec![BoundMaterial::default()] } else { layer.materials.clone() };
-        let built = build_layer(layer, structure)?;
-        let bound = write_bound(out, &built, structure.clone(), Some(&table));
-        written.push(Written { bound, built, type_flags: layer.type_flags, include_flags: layer.include_flags });
+        let mut structure = structure.clone();
+        if layer.margin > 0.0 {
+            structure.bound[0x2C..0x30].copy_from_slice(&layer.margin.to_le_bytes());
+        }
+        let built = build_layer(layer, &structure)?;
+        let bound = write_bound(out, &built, structure, Some(&table));
+        let (type_flags, include_flags) = (layer.type_flags, layer.include_flags);
+        written.push(Written { bound, built, type_flags, include_flags, transform: None });
     }
     Ok(written)
 }
 
-/// One child of a composite as a layer: its triangles, materials and flags.
-fn read_layer(res: &Resource, bound: u64, flags: (u64, u64)) -> Result<Layer, ResourceError> {
+/// A triangle mesh bound as a layer: its polygons, materials, margin and the given flags.
+pub(in crate::collision::ybn_write) fn read_layer(
+    res: &Resource,
+    bound: u64,
+    flags: (u64, u64),
+) -> Result<Layer, ResourceError> {
     if res.u8(bound + 0x10)? != BVH_BOUND {
         return Err(bad("a bound of the collision is not a triangle mesh"));
     }
     let mut mesh = read_positions(res, bound)?;
-    read_triangles(res, bound, &mut mesh)?;
+    let primitives = read_polygons(res, bound, &mut mesh)?;
     let materials = read_material_table(res, bound)?;
-    Ok(Layer { type_flags: flags.0, include_flags: flags.1, mesh, materials })
+    let margin = f32::from_bits(res.u32(bound + 0x2C)?);
+    Ok(Layer { type_flags: flags.0, include_flags: flags.1, mesh, materials, primitives, margin })
 }
 
 fn read_vec3(res: &Resource, at: u64) -> Result<[f32; 3], ResourceError> {
@@ -175,19 +223,37 @@ fn read_positions(res: &Resource, bound: u64) -> Result<CollisionMesh, ResourceE
     Ok(mesh)
 }
 
-/// The triangles of a bound (indices and the index of each one's material).
-fn read_triangles(res: &Resource, bound: u64, mesh: &mut CollisionMesh) -> Result<(), ResourceError> {
+/// The polygons of a bound: its triangles (indices and each one's material) go into `mesh`, the others are
+/// returned.
+fn read_polygons(res: &Resource, bound: u64, mesh: &mut CollisionMesh) -> Result<Vec<Primitive>, ResourceError> {
     let (polys, count) = (res.u64(bound + 0x88)?, res.u32(bound + 0xD4)? as u64);
     let materials_at = res.u64(bound + 0x118)?;
+    let mut primitives = Vec::new();
     for i in 0..count {
         let p = res.bytes(polys + i * 16, 16)?;
-        if p[3] != 0 {
-            return Err(bad("a bound of the collision has polygons that are not triangles"));
+        let material = res.u8(materials_at + i)?;
+        if p[3] == 0 {
+            mesh.indices.extend([4, 6, 8].map(|k| u32::from(u16::from_le_bytes([p[k], p[k + 1]]) & 0x7FFF)));
+            mesh.materials.push(Some(material));
+        } else {
+            primitives.push(read_primitive(p, material)?);
         }
-        mesh.indices.extend([4, 6, 8].map(|k| u32::from(u16::from_le_bytes([p[k], p[k + 1]]))));
-        mesh.materials.push(Some(res.u8(materials_at + i)?));
     }
-    Ok(())
+    Ok(primitives)
+}
+
+/// A polygon that is no triangle: see [`super::primitive_bytes`].
+fn read_primitive(p: &[u8], material: u8) -> Result<Primitive, ResourceError> {
+    let kind = PrimitiveKind::ALL.into_iter().find(|&k| k as u8 == p[3]);
+    let kind = kind.ok_or_else(|| bad(format!("the collision has polygons of an unknown type {}", p[3])))?;
+    let at = |o: usize| u32::from(u16::from_le_bytes([p[o], p[o + 1]]) & 0x7FFF);
+    let vertices = match kind {
+        PrimitiveKind::Box => [at(4), at(6), at(8), at(10)],
+        PrimitiveKind::Sphere => [at(0), 0, 0, 0],
+        _ => [at(0), at(8), 0, 0],
+    };
+    let radius = if kind == PrimitiveKind::Box { 0.0 } else { f32::from_le_bytes([p[4], p[5], p[6], p[7]]) };
+    Ok(Primitive { kind, vertices, radius, material })
 }
 
 fn read_material_table(res: &Resource, bound: u64) -> Result<Vec<BoundMaterial>, ResourceError> {
@@ -199,15 +265,15 @@ fn read_material_table(res: &Resource, bound: u64) -> Result<Vec<BoundMaterial>,
 
 /// A child's transform, if it is not the identity.
 fn check_unmoved(res: &Resource, transforms: u64, i: u64) -> Result<(), ResourceError> {
-    if transforms != 0 && res.bytes(transforms + i * 64, 64)? != identity_transforms(1) {
+    // The w of each row holds other data.
+    if transforms != 0 && child_transform(res, transforms, i)? != math::IDENTITY {
         return Err(bad("a bound of the collision is moved by a transform"));
     }
     Ok(())
 }
 
 /// The children of a collision file's composite as layers (so a file can be written anew with its own flags and
-/// materials). Fails for a file whose root is no composite, whose children are not triangle meshes (primitives
-/// cannot be written), or are moved.
+/// materials). Fails for a file whose root is no composite, whose children are not triangle meshes, or are moved.
 pub fn read_layers_rdr2(res: &Resource) -> Result<Vec<Layer>, ResourceError> {
     check_composite(res, "the collision file's root is not a composite")?;
     let (list, transforms) = (res.u64(SYS + 0x70)?, res.u64(SYS + 0x78)?);

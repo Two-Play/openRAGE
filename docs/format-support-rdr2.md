@@ -149,13 +149,17 @@ collision material, others get the original's first. A file without a triangle m
 another one to take the structure from (`--donor`). Faces are solid from one side only:
 the counter-clockwise one of the OBJ has to point outwards.
 
+`openrage xml <path>.ybn -o file.ybn.xml` writes a collision as this XML.
+
 A collision XML (`<RDR2Bounds type="Composite">`, as Sollumz writes it) in place of the OBJ
 writes a composite with one bound per layer. Each layer has its own type and include flags
 (names like `CF_MAP_TYPE_MOVER`, `0x…` or decimal numbers; other names are refused) and its
 own materials, by name or by number, with room, procedural id, ped density and flags. Material
 names are hashed as written, so `ROCK` and `rock` are different materials. `Vertices` are
-relative to the centre of the box and a line that is not three numbers is an error. `Box` and
-`Cap` lines are refused. The file that is replaced must already have a composite as its
+relative to the centre of the box and a line that is not three numbers is an error. `Polygons`
+holds triangles (`Tri material a b c`), spheres (`Sph material centre radius`), capsules and
+cylinders (`Cap`/`Cyl material a b radius`) and boxes (`Box material a b c d`, four alternating
+corners). The file that is replaced must already have a composite as its
 collision (or `--donor` lends one).
 
 Tapered capsules are shown as plain ones. Triangle, plane, ring, cloth and morph bounds are
