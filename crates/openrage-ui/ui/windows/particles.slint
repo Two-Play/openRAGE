@@ -327,6 +327,8 @@ export component ParticleWindow inherits Window {
                         vertical-alignment: center;
                     }
                     Button {
+                        width: self.preferred-width;
+                        height: self.preferred-height;
                         x: parent.width - self.width - 8px;
                         y: 8px;
                         text: @tr("Restart");
