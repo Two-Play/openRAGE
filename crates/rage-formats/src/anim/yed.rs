@@ -305,20 +305,7 @@ fn expression<'a>(res: &'a Resource, sheet: &mut Sheet<'a>, name: u32, at: u64) 
         .fixed("source", source)
         .fixed("signature", format!("0x{:08X}", res.u32(fields + 0x74)?));
     sheet.inside(|sheet| {
-        let (tracks, count) = list(res, fields + 0x30)?;
-        for track in res
-            .bytes(tracks, count as usize * 4)
-            .or_else(|e| if count == 0 { Ok(&[][..]) } else { Err(e) })?
-            .as_chunks::<4>()
-            .0
-        {
-            sheet
-                .item("Uses")
-                .fixed("bone", format!("0x{:04X}", track.u16_at(0).unwrap_or(0)))
-                .fixed("track", track[2])
-                .fixed("format", track[3] & 0x7F)
-                .fixed("flag", track[3] >> 7);
-        }
+        uses(sheet, res, fields + 0x30)?;
         let (springs, count) = list(res, fields + 0x40)?;
         if res.version == RDR2 {
             (0..count).try_for_each(|i| spring_rdr2(sheet, res, springs + i * SPRING))?;
@@ -336,6 +323,25 @@ fn expression<'a>(res: &'a Resource, sheet: &mut Sheet<'a>, name: u32, at: u64) 
         }
         Ok(steps)
     })
+}
+
+/// The tracks an expression reads or writes, by the list at `at`.
+fn uses(sheet: &mut Sheet, res: &Resource, at: u64) -> Result<(), ResourceError> {
+    let (tracks, count) = list(res, at)?;
+    for track in res
+        .bytes(tracks, count as usize * 4)
+        .or_else(|e| if count == 0 { Ok(&[][..]) } else { Err(e) })?
+        .as_chunks::<4>()
+        .0
+    {
+        sheet
+            .item("Uses")
+            .fixed("bone", format!("0x{:04X}", track.u16_at(0).unwrap_or(0)))
+            .fixed("track", track[2])
+            .fixed("format", track[3] & 0x7F)
+            .fixed("flag", track[3] >> 7);
+    }
+    Ok(())
 }
 
 /// A spring of Red Dead Redemption 2, which is in the list only.

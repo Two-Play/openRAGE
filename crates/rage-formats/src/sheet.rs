@@ -326,14 +326,8 @@ pub(crate) fn edit<T: Table>(res: &Resource, xml: &str) -> Result<Option<Resourc
     Ok((system != res.system).then(|| Resource { system, version: res.version, graphics: res.graphics.clone() }))
 }
 
-/// Checks a file: its own XML must change nothing, and the XML of the file with every number changed must give just
-/// that file, and back.
-pub(crate) fn check<T: Table>(res: &Resource) -> Result<usize, ResourceError> {
-    let (sheet, count) = sheet::<T>(res)?;
-    let xml = sheet.to_xml();
-    if sheet.edited(&xml)? != res.system {
-        return Err(bad("the unchanged XML changes something"));
-    }
+/// The resource of a sheet with every number changed.
+fn all_changed(sheet: &Sheet, res: &Resource) -> Resource {
     let mut other = res.clone();
     for (_, value) in sheet.items.iter().flat_map(|i| &i.values) {
         if let Value::Numbers { at, copy, count, kind } = value {
@@ -342,6 +336,18 @@ pub(crate) fn check<T: Table>(res: &Resource) -> Result<usize, ResourceError> {
             }
         }
     }
+    other
+}
+
+/// Checks a file: its own XML must change nothing, and the XML of the file with every number changed must give just
+/// that file, and back.
+pub(crate) fn check<T: Table>(res: &Resource) -> Result<usize, ResourceError> {
+    let (sheet, count) = sheet::<T>(res)?;
+    let xml = sheet.to_xml();
+    if sheet.edited(&xml)? != res.system {
+        return Err(bad("the unchanged XML changes something"));
+    }
+    let other = all_changed(&sheet, res);
     let there = edit::<T>(res, &show::<T>(&other)?.0)?.unwrap_or_else(|| res.clone());
     let back = edit::<T>(&there, &xml)?.unwrap_or_else(|| there.clone());
     if there.system != other.system || back.system != res.system {

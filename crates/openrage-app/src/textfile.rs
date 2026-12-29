@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(games("a.gxt"), [true, false, false, false]);
         assert_eq!(games("a.gxt2"), [false, true, false, false]);
         assert_eq!(games("a.yldb"), [false, false, true, false]);
-        assert_eq!(games("a.mrf"), [false, true, false, true]);
+        assert_eq!(games("a.mrf"), [false, true, true, true]);
         assert_eq!(TextFile::in_game(Game::Gta6, "a.mrf"), Some(TextFile::Gta6(Form6::List)));
         assert_eq!(games("a.#fd"), [false, false, false, true]);
     }

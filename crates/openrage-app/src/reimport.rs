@@ -223,6 +223,8 @@ mod tests {
             assert_eq!(back_of(game, "a.rpf/a.ywr", "a.ywr.xml"), form(TextForm::Resource(FormKind::Waypoints)));
             assert_eq!(back_of(game, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));
         }
+        let network = form(TextForm::Resource(FormKind::MoveNetwork));
+        assert_eq!(back_of(Game::Rdr2, "a.rpf/a.mrf", "a.mrf.xml"), network);
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yad", "x.yad.xml"), Some(Back::Clips));
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
         // Text that does not fit is refused when it is read, never written as it is.
@@ -236,7 +238,6 @@ mod tests {
             (Game::Gta4, "a.cut", "a.xml"),
             (GTA5, "a.ypmd", "a.ypmd.xml"),
             (Game::Rdr2, "a.ynd", "a.ynd.xml"),
-            (Game::Rdr2, "a.mrf", "a.mrf.xml"),
             (Game::Rdr2, "a.dat54.rel", "a.dat54.rel.xml"),
             (Game::Gta6, "a.dat54.rel", "a.dat54.rel.xml"),
         ] {
@@ -285,6 +286,21 @@ mod tests {
             let file = convert(game, route, &original, ROUTE.into()).unwrap();
             assert!(file != original && file[..4] == original[..4]);
             assert_eq!(convert(game, route, &file, ROUTE.into()).unwrap(), file, "nothing changed");
+        }
+    }
+
+    #[test]
+    fn a_text_table_comes_back_from_its_text() {
+        use crate::texttable::{from_text, to_text};
+        for (game, kind) in [(Game::Rdr2, Kind::Yldb), (GTA5, Kind::Gxt2)] {
+            let (old, new) = ("\t0x00000001 = a\n", "\t0x00000001 = a\n\t0x00000002 = b\n");
+            let back = Back::Text(TextFile::Table(kind));
+            let original = from_text(kind, old).unwrap();
+            let text = to_text(kind, &original).unwrap().0;
+            assert_eq!(convert(game, back, &original, text.into_bytes()).unwrap(), original);
+            let written = convert(game, back, &original, new.into()).unwrap();
+            assert_eq!(to_text(kind, &written).unwrap().1, 2);
+            assert!(convert(game, back, &original, vec![0xFF]).is_err());
         }
     }
 
