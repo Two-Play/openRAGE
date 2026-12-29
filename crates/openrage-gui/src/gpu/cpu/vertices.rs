@@ -22,12 +22,13 @@ fn vertex(x: f32, y: f32, z: f32) -> Vertex {
         joints: [0; 4],
         uv1: [0.0; 2],
         shading: [0; 4],
+        paint: [255; 4],
     }
 }
 
 #[test]
 fn the_buffers_have_the_layout_the_shader_reads() {
-    assert_eq!(size_of::<Vertex>(), 48);
+    assert_eq!(size_of::<Vertex>(), 52);
     assert_eq!(size_of::<SpriteVertex>(), 36);
     assert_eq!(size_of::<GpuLight>(), 48);
     assert_eq!(size_of::<Instance>(), 80);

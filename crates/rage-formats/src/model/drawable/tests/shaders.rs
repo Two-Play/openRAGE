@@ -497,3 +497,59 @@ fn cliffs_show_only_where_they_have_coordinates() {
     assert!(land(0x3187_3a26, Vec::new()).is_empty());
     assert!(land(1, uvs).is_empty(), "other shaders");
 }
+
+#[test]
+fn dirt_shows_as_much_as_the_vertices_say() {
+    let of = |params: &[u32]| {
+        let colors = vec![[1.0, 1.0, 0.5, 0.0], [1.0, 1.0, 0.5, 0.2], [1.0; 4]];
+        let mesh = Mesh { positions: vec![[0.0; 3]; 3], colors, ..Mesh::default() };
+        let mut shader = Shader::default();
+        params.iter().for_each(|p| shader.add_sampler(*p, "dirt".into()));
+        let mut d = Drawable { meshes: vec![mesh], shaders: vec![shader], ..Drawable::default() };
+        fade_dirt(&mut d);
+        d.meshes.remove(0).shading.iter().map(|s| s[3]).collect::<Vec<_>>()
+    };
+    assert_eq!(of(&[param::DIFFUSE_TEX2]), [0, 51, 255]);
+    assert!(of(&[param::DIFFUSE_TEX]).is_empty());
+}
+
+#[test]
+fn the_worn_layer_of_rdr2_is_kept_but_not_shown_over_the_first() {
+    let mut shader = Shader::default();
+    shader.add_sampler(param::LYR0_DIFFUSE_TEX, "wood".into());
+    shader.add_sampler(param::WORN_LAYER_TEX, "rot".into());
+    assert_eq!((shader.base_texture(), shader.overlay_texture()), (Some("wood"), None));
+    assert_eq!(shader.textures, ["wood", "rot"], "lists and exports still name it");
+    let mut alone = Shader::default();
+    alone.add_sampler(param::WORN_LAYER_TEX, "rot".into());
+    alone.add_sampler(param::MATERIAL_B[0], "rough_mb".into());
+    assert_eq!(alone.base_texture(), None);
+}
+
+#[test]
+fn a_worn_layer_and_the_dirt_of_vehicles_are_hidden_but_not_the_cliffs_far_off() {
+    let joaat = rage_core::hash::joaat;
+    let hides = |shader: &str, param| hides_layer(joaat(shader), param, false);
+    assert!(hides("standard_weapon_2lyr", param::LAYER_1_TEX) && hides("standard_vehicle", param::DIFFUSE_TEX2));
+    assert!(!hides("standard_dirt", param::DIFFUSE_TEX2) && !hides("standard_vehicle", param::DIFFUSE_TEX));
+    assert!(!hides("terrain_lod_2lyr_grass_wetness", param::LAYER_1_TEX));
+    assert!(!hides_layer(joaat("standard_2lyr"), param::LAYER_1_TEX, true), "one the vertices mix shows");
+    assert!(mixes_layers([param::LAYER_1_TEX, param::TINT_PALETTE_TEX].into_iter()));
+    assert!(!mixes_layers([param::LAYER_1_TEX, param::VEH_TINT_PALETTE_TEX].into_iter()), "not on vehicles");
+}
+
+#[test]
+fn the_second_vertex_colour_mixes_the_second_layer_in() {
+    let of = |softness, layer_weights: Vec<[f32; 4]>| {
+        let mesh = Mesh { positions: vec![[0.0; 3]; 3], layer_weights, ..Mesh::default() };
+        let shaders = vec![Shader { softness, ..Shader::default() }];
+        let mut d = Drawable { meshes: vec![mesh], shaders, ..Drawable::default() };
+        mix_second_layer(&mut d);
+        d.meshes.remove(0).shading.iter().map(|s| s[3]).collect::<Vec<_>>()
+    };
+    let red = || [0.0, 0.4, 1.0].map(|r| [r, 1.0, 1.0, 1.0]).to_vec();
+    assert_eq!(of(Some(1.0), red()), [0, 153, 255]);
+    assert_eq!(of(Some(0.5), red()), [0, 70, 255], "less soft, it starts later");
+    assert_eq!(of(Some(1.0), Vec::new()), [0; 3]);
+    assert!(of(None, red()).is_empty());
+}

@@ -81,7 +81,9 @@ pub(crate) fn read_metadata(vpath: &str) -> anyhow::Result<openrage_app::metadat
 /// anything else in the text editor.
 pub(crate) fn open_text_file(ui: &AppWindow, vpath: String) {
     let lower = vpath.to_ascii_lowercase();
-    if lower.ends_with(".ysc") || openrage_app::texttable::is_rdr2_text_table(&vpath) {
+    // Binary files that the editor shows in their text form (GTA IV's web pages, path nodes, …).
+    let form = matches!(text_file(&vpath), Some(TextFile::Form(form)) if form.in_window());
+    if form || lower.ends_with(".ysc") || openrage_app::texttable::is_rdr2_text_table(&vpath) {
         return open_editor(ui, vpath);
     }
     ui.set_status(format!("Opening {vpath} …").into());
@@ -127,6 +129,21 @@ pub(crate) fn open_text_data(ui: &AppWindow, vpath: String, data: &[u8]) {
     }
 }
 
+/// How a binary file that the editor shows as text is converted: GTA IV's placements, path nodes and navigation
+/// meshes, and the files of GTA VI whose text can be put back.
+pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
+    let gta6 = || text_file(vpath).filter(|kind| matches!(kind, TextFile::Gta6(_)) && kind.can_import());
+    TextForm::of(vpath).filter(|f| f.in_window()).map(TextFile::Form).or_else(gta6)
+}
+
+/// Such a file as a document, converted back on saving.
+pub(crate) fn form_document(ui: &AppWindow, kind: TextFile, vpath: String) -> anyhow::Result<editor::Document> {
+    let game = with_app(|a| a.game_dir.clone());
+    let data = read_text_original(ui, kind, &vpath)?;
+    let text = kind.to_text(game.as_deref(), &vpath, &data)?;
+    Ok(editor::Document::text_form(vpath, kind, text, data))
+}
+
 pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
     if vpath.to_ascii_lowercase().ends_with(".ysc") {
         return open_script_view(ui, vpath);
@@ -143,13 +160,10 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
         return;
     }
     ui.set_status(format!("Opening {vpath} …").into());
-    if let Some(form) = TextForm::of(&vpath).filter(|f| f.in_window()) {
-        // A GTA IV placement file, path nodes or navigation mesh: as text, converted back on saving.
-        let game = with_app(|a| a.game_dir.clone());
-        let read = read_file(ui, &vpath).and_then(|d| form.to_text(game.as_deref(), &d).map(|(text, _)| (text, d)));
-        match read {
-            Ok((text, data)) => {
-                editor::open(ui, editor::Document::text_form(vpath, text, data));
+    if let Some(kind) = editor_form(&vpath) {
+        match form_document(ui, kind, vpath.clone()) {
+            Ok(doc) => {
+                editor::open(ui, doc);
                 ui.set_status(SharedString::new());
             }
             Err(e) => show_error(ui, format!("Cannot open {vpath}: {e:#}")),
@@ -217,6 +231,9 @@ pub(crate) fn read_xml(ui: &AppWindow, vpath: &str) -> anyhow::Result<openrage_a
         return openrage_app::metadata::load(&dir, keys, vpath);
     }
     let data = read_file(ui, vpath)?;
+    if let Some((dir, keys)) = with_app(|a| a.game_dir.clone().map(|d| (d, a.keys.clone()))) {
+        openrage_app::audiodata::register_names(&dir, keys, vpath);
+    }
     if let Some(form) = TextForm::of(vpath).filter(|f| f.is_gta5()) {
         return form.to_xml(&data);
     }
@@ -283,12 +300,20 @@ pub(crate) fn write_export(
 pub(crate) fn text_file(name: &str) -> Option<TextFile> {
     // By the label: the app state is borrowed while the rows of the list are made.
     let game = game_label();
+    if game == "GTA VI" {
+        return openrage_app::gta6::forms::Form::of(name).map(TextFile::Gta6).or_else(|| TextFile::of(name, false));
+    }
     let forms = TextForm::of(name).is_some_and(|f| match game.as_str() {
         "GTA IV" => !f.is_gta5(),
         "GTA V" | "GTA V Enhanced" => f.is_gta5(),
         _ => false,
     });
     TextFile::of(name, forms)
+}
+
+/// Reads a file to turn it into text, or to put a text back into it.
+pub(crate) fn read_text_original(ui: &AppWindow, kind: TextFile, vpath: &str) -> anyhow::Result<Vec<u8>> {
+    if matches!(kind, TextFile::Gta6(_)) { read_gta6_file(vpath) } else { read_file(ui, vpath) }
 }
 
 /// Asks for a file name and writes a file with a text form as text (`.oxt` for `.gxt2`, like OpenIV).
@@ -299,7 +324,7 @@ pub(crate) fn export_text(ui: &AppWindow, vpath: String) {
         return;
     }
     let game = with_app(|a| a.game_dir.clone());
-    let text = match read_file(ui, &vpath).and_then(|d| kind.to_text(game.as_deref(), &d)) {
+    let text = match read_text_original(ui, kind, &vpath).and_then(|d| kind.to_text(game.as_deref(), &vpath, &d)) {
         Ok(t) => t,
         Err(e) => return show_error(ui, format!("Cannot convert {vpath}: {e:#}")),
     };

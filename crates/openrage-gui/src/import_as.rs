@@ -1,8 +1,8 @@
 //! "Import XML…" and "Import text…" of a file's context menu: the way back of "Export to XML…" and
 //! "Export to text…" ([`crate::exports`]).
 
+use crate::editor::Original;
 use anyhow::Context;
-use openrage_app::metadata::Original;
 use openrage_app::textfile::TextFile;
 
 use crate::*;
@@ -24,17 +24,21 @@ impl ImportAs {
     }
 }
 
+/// Why a file is not imported into.
+const ONLY_READ: &str = "files of this kind can be read but not written yet";
+
 /// What a file of the list can be imported from. The list goes by the name alone; whether this very file can be
 /// written is found out when it is read.
 pub(crate) fn of(listing: &Listing, item: &Item) -> Option<ImportAs> {
     use exports::Export;
     let exports = exports::of(listing, item);
     // The app state is borrowed while rows are made, so the game is told by its label.
-    let metadata = ["GTA V", "GTA V Enhanced", "RDR2"].contains(&game_label().as_str());
+    let metadata = ["GTA V", "GTA V Enhanced", "RDR2", "GTA VI"].contains(&game_label().as_str());
     if exports.contains(&Export::Xml) && metadata {
         return Some(ImportAs::Xml);
     }
-    exports.contains(&Export::Text).then_some(ImportAs::Text)
+    let text = exports.contains(&Export::Text) && text_file(&item.name).is_some_and(TextFile::can_import);
+    text.then_some(ImportAs::Text)
 }
 
 /// A file as it is now, with the way to put new content into it.
@@ -49,14 +53,18 @@ impl Target {
         match how {
             // GTA V's path nodes and navigation meshes: XML too, but no metadata.
             ImportAs::Xml if let Some(kind) = text_file(vpath) => Ok(Self::Text(kind, read_file(ui, vpath)?)),
+            ImportAs::Xml if is_gta6() => {
+                anyhow::ensure!(xmlview::gta6_can_edit(vpath), ONLY_READ);
+                Ok(Self::Xml(Original::Gta6(read_gta6_file(vpath)?)))
+            }
             ImportAs::Xml => {
                 let original = read_metadata(vpath)?;
-                anyhow::ensure!(original.is_writable(), "files of this kind can be read but not written yet");
-                Ok(Self::Xml(original))
+                anyhow::ensure!(original.is_writable(), ONLY_READ);
+                Ok(Self::Xml(Original::File(original)))
             }
             ImportAs::Text => {
                 let kind = text_file(vpath).ok_or_else(|| anyhow::anyhow!("it has no text form"))?;
-                Ok(Self::Text(kind, read_file(ui, vpath)?))
+                Ok(Self::Text(kind, read_text_original(ui, kind, vpath)?))
             }
         }
     }
@@ -67,7 +75,11 @@ impl Target {
         let text = std::str::from_utf8(source).map_err(|_| anyhow::anyhow!("it is not UTF-8 text"))?;
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         match self {
-            Self::Xml(original) => original.edited(text),
+            Self::Xml(Original::File(original)) => original.edited(text),
+            Self::Xml(Original::Gta6(original)) => {
+                let (data, changes) = openrage_app::metadata::edit_gta6(original, text)?;
+                Ok((!changes.is_empty()).then_some(data))
+            }
             Self::Text(kind, original) => kind.from_text(text, original),
         }
     }

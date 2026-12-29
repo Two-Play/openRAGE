@@ -2,11 +2,9 @@
 //! replacing a file and renaming a row. Archives have their own in `archive_ops`; these work in the game folder
 //! as well as in the mods folder.
 //!
-//! Importing and replacing copy files like a drop and are recorded in the journal (Undo takes them out again);
-//! a new folder and a rename change the folder directly, like moving to the trash.
+//! All of them are recorded in the journal, so Undo takes them back.
 
-use std::fs;
-
+use openrage_app::disk;
 use openrage_app::install::{LooseFile, LooseRoot, is_archive_name};
 
 use crate::*;
@@ -46,10 +44,15 @@ pub(crate) fn show_selection(ui: &AppWindow) {
 
 /// The folder on disk on show, if it can take new files and folders.
 fn shown_folder() -> Option<PathBuf> {
-    with_app(|a| match a.listing.as_ref().filter(|l| trash_ui::on_disk(l)).map(|l| &l.location) {
-        Some(Location::Disk(dir)) => Some(dir.clone()),
+    with_app(|a| a.listing.as_ref().and_then(shown_folder_of))
+}
+
+/// The folder on disk `listing` shows, if it can take new files and folders.
+pub(crate) fn shown_folder_of(listing: &Listing) -> Option<PathBuf> {
+    match &listing.location {
+        Location::Disk(dir) if trash_ui::on_disk(listing) => Some(dir.clone()),
         _ => None,
-    })
+    }
 }
 
 /// Whether the folder on show is on disk (the toolbar's actions go here instead of into an archive).
@@ -86,20 +89,15 @@ pub(crate) fn ask_rename(ui: &AppWindow) {
     archive_ops::open_prompt(ui, archive_ops::Prompt::DiskRename { path }, "Rename to", &item.name);
 }
 
-/// Creates the folder `name` in `dir`, then shows it selected.
+/// Creates the folder `name` in `dir`, which may be several levels (`a/b`), then shows the first one selected.
 pub(crate) fn create_folder(ui: &AppWindow, dir: &Path, name: &str) {
     if needs_edit_mode(ui) {
         return;
     }
-    let path = dir.join(name);
-    let result = if let Some(reason) = locked(&path) {
-        Err(reason)
-    } else if vfs::find_case_insensitive(dir, name).is_some() {
-        Err(format!("{name} is there already."))
-    } else {
-        fs::create_dir(&path).map_err(|e| format!("Could not create {name}: {e}"))
-    };
-    finish(ui, result.map(|()| (format!("Created folder {name}"), name.to_owned())));
+    let status = format!("Created folder {name}");
+    let result = change(&dir.join(name), |game| disk::create_folder(game, dir, name, &status));
+    let first = name.split('/').next().unwrap_or(name).to_owned();
+    finish(ui, result.map(|()| (status, first)));
 }
 
 /// Renames the file or folder at `path` to `name`, then shows it selected.
@@ -108,21 +106,18 @@ pub(crate) fn rename(ui: &AppWindow, path: &Path, name: &str) {
         return;
     }
     let old = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let result = locked(path)
-        .map_or_else(|| rename_path(path, name), Err)
-        .map(|()| (format!("Renamed {old} to {name}"), name.to_owned()));
-    finish(ui, result);
+    let status = format!("Renamed {old} to {name}");
+    let result = change(path, |game| disk::rename(game, path, name, &status));
+    finish(ui, result.map(|()| (status, name.to_owned())));
 }
 
-/// Renames `path` within its folder; refuses to replace another file (only the case of the name may change).
-pub(crate) fn rename_path(path: &Path, name: &str) -> Result<(), String> {
-    let Some(dir) = path.parent() else { return Err(format!("{} cannot be renamed.", path.display())) };
-    let to = dir.join(name);
-    let same = path.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name));
-    if !same && vfs::find_case_insensitive(dir, name).is_some() {
-        return Err(format!("{name} is there already."));
+/// Makes a change at `path` of the open game, unless it is locked; what went wrong as text.
+fn change(path: &Path, make: impl FnOnce(&Path) -> anyhow::Result<()>) -> Result<(), String> {
+    if let Some(reason) = locked(path) {
+        return Err(reason);
     }
-    fs::rename(path, &to).map_err(|e| format!("Could not rename to {name}: {e}"))
+    let game = game_dir().ok_or("Open a game first.")?;
+    make(&game).map_err(|e| format!("{e:#}."))
 }
 
 /// After a new folder or a rename: the tree and the folder again, the row selected; or what went wrong.

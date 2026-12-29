@@ -2,7 +2,7 @@
 
 use crate::*;
 
-mod texture_edit;
+pub(crate) mod texture_edit;
 
 /// Exports the selected textures, or all textures of the open dictionary, as DDS or PNG.
 pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
@@ -62,20 +62,16 @@ pub(crate) fn write_textures(
     }
     for i in picked {
         let Some(t) = dict.textures.get(i) else { continue };
-        let Some(name) = vfs::safe_relative_path(&t.name) else {
-            problems.push(format!("{}: unsafe name", t.name));
-            continue;
-        };
+        let target = out.join(openrage_app::textures::export_name(&t.name, if png { "png" } else { "dds" }));
         let result = if png {
             match t.to_rgba() {
                 Some(rgba) => rage_formats::png(t.width, t.height, &rgba)
                     .map_err(|e| e.to_string())
-                    .and_then(|b| std::fs::write(out.join(&name).with_extension("png"), b).map_err(|e| e.to_string())),
+                    .and_then(|b| std::fs::write(&target, b).map_err(|e| e.to_string())),
                 None => Err(format!("no PNG decoder for {}", t.format.name())),
             }
         } else {
-            std::fs::write(out.join(&name).with_extension("dds"), rage_formats::dds::to_dds(t))
-                .map_err(|e| e.to_string())
+            std::fs::write(&target, rage_formats::dds::to_dds(t)).map_err(|e| e.to_string())
         };
         match result {
             Ok(()) => written += 1,
@@ -98,6 +94,10 @@ pub(crate) enum Prompt {
         vpath: String,
     },
     NewFolder {
+        dir: String,
+    },
+    /// An empty archive in the open folder or archive `dir`.
+    NewArchive {
         dir: String,
     },
     /// A folder on disk: renaming the file or folder at `path`.
@@ -138,15 +138,15 @@ pub(crate) fn is_archive_folder(location: &Location) -> bool {
 }
 
 /// The virtual path of an item that can be changed inside an archive listing.
-fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
+pub(crate) fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
     match l.location {
         Location::Archive(..) => {
             item.entry?;
         }
         // GTA IV archives: every listed entry (removed ones are shown greyed out).
         Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
-        // RDR2 archives: files and nested archives (folders are only paths).
-        Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
+        // RDR2 archives: everything but the folder that stands for the files whose names are not known.
+        Location::Rpf8(..) if item.kind != ItemKind::Dir || !item.name.eq_ignore_ascii_case("hash") => {}
         // GTA VI archives: files, and folders that files of the mods folder are in.
         Location::Rpf9(..) if item.kind != ItemKind::Dir || item.mark.is_some() => {}
         _ => return None,
@@ -233,11 +233,20 @@ pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
 }
 
+/// The path of a new folder as typed, which may have several levels (`a\b\c` or `a/b/c`).
+fn folder_path(text: &str) -> Option<String> {
+    let parts: Vec<&str> = text.trim_end_matches(['/', '\\']).split(['/', '\\']).map(str::trim).collect();
+    parts.iter().all(|p| valid_name(p)).then(|| parts.join("/"))
+}
+
 pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
-    if !valid_name(text) {
+    let new_folder = with_app(|a| matches!(a.prompt, Some(Prompt::NewFolder { .. } | Prompt::DiskFolder { .. })));
+    let name = if new_folder { folder_path(text) } else { valid_name(text).then(|| text.to_owned()) };
+    let Some(name) = name else {
         ui.set_status(format!("\"{text}\" is not a valid name.").into());
         return;
-    }
+    };
+    let text = name.as_str();
     ui.set_prompt_visible(false);
     match with_app(|a| a.prompt.take()) {
         Some(Prompt::Rename { vpath }) => {
@@ -251,9 +260,10 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
                 ui,
                 vec![(path, OpTarget::Op(Op::CreateDir))],
                 format!("Created folder {text}"),
-                Some(text.to_owned()),
+                text.split('/').next().map(str::to_owned),
             );
         }
+        Some(Prompt::NewArchive { dir }) => new_archive_ui::create_here(ui, &dir, text),
         Some(Prompt::DiskRename { path }) => disk_edit::rename(ui, &path, text),
         Some(Prompt::DiskFolder { dir }) => disk_edit::create_folder(ui, &dir, text),
         None => {}
@@ -383,7 +393,7 @@ pub(crate) fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) 
 }
 
 /// The status line after a change: what was done, how long it took, and what to know about it.
-fn applied_message(description: &str, started: Instant, created: bool) -> String {
+pub(crate) fn applied_message(description: &str, started: Instant, created: bool) -> String {
     let mut msg = format!("{description} — {:.2}s", started.elapsed().as_secs_f32());
     if created {
         msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));
@@ -533,15 +543,7 @@ pub(crate) fn start_undo(ui: &AppWindow) {
             };
             rebuild_tree(&ui);
             // The current folder may no longer exist after undoing.
-            let mut target = current.clone();
-            loop {
-                navigate_now(&ui, &target, false);
-                let ok = with_app(|a| a.listing.as_ref().is_some_and(|l| l.vpath.eq_ignore_ascii_case(&target)));
-                match browser::parent(&target) {
-                    Some(p) if !ok => target = p,
-                    _ => break,
-                }
-            }
+            navigate_nearest(&ui, &current);
             refresh_undo(&ui);
             sound_window::reload();
             ui.set_status(msg.into());
@@ -560,14 +562,9 @@ pub(crate) enum TextureAction {
 /// result into the mods folder (in the background).
 pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
     if texture_edit::read_only_textures() {
-        let (loose, particles) = with_app(|a| {
-            let listing = a.listing.as_ref();
-            (listing.is_some_and(browser::is_loose_textures), listing.is_some_and(|l| browser::is_particles(&l.vpath)))
-        });
+        let particles = with_app(|a| a.listing.as_ref().is_some_and(|l| browser::is_particles(&l.vpath)));
         ui.set_status(
-            if loose {
-                "Textures of loose files can be viewed and extracted, not changed yet."
-            } else if particles {
+            if particles {
                 "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
             } else {
                 "These textures can be viewed and extracted, not changed yet."

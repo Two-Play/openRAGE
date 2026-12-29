@@ -84,3 +84,35 @@ fn what_the_model_cannot_take_is_refused() {
     full.bytes_mut(info + 9, 1).unwrap()[0] = 0;
     assert!(error(set(&full, texture("wood", 512, Format::BC1_UNORM, 1))).contains("no room"));
 }
+
+#[test]
+fn a_texture_of_a_model_gets_a_name_that_fits_where_the_old_one_was() {
+    let res = model();
+    let rename =
+        |from: &str, to: &str| apply(&res, &[Resource::ROOT], &[Edit::Rename { from: from.into(), to: to.into() }]);
+    let out = rename("WOOD", "oak").unwrap();
+    assert_eq!((out.resource.system.len(), &out.resource.graphics), (res.system.len(), &res.graphics));
+    let read = read_back(&out.resource);
+    assert_eq!(read.iter().map(|t| (t.0.as_str(), t.1)).collect::<Vec<_>>(), [("iron", 256), ("oak", 64)]);
+    let dict = read_dict(&out.resource);
+    let hashes = out.resource.u64(Resource::ROOT + 0x20).unwrap();
+    for (i, t) in dict.textures.iter().enumerate() {
+        assert_eq!(out.resource.u32(hashes + i as u64 * 4).unwrap(), name_hash(&t.name));
+    }
+    assert!(dict.textures.is_sorted_by_key(|t| name_hash(&t.name)));
+    for (from, to) in [("wood", "a longer name"), ("wood", "iron"), ("stone", "oak")] {
+        assert!(rename(from, to).is_err(), "{from} to {to}");
+    }
+    // A name something else points to is not overwritten.
+    let mut shared = model();
+    let first = shared.u64(shared.u64(Resource::ROOT + 0x30).unwrap()).unwrap();
+    let name = shared.u64(first + 0x28).unwrap();
+    let from = shared.string(name).unwrap();
+    shared.bytes_mut(Resource::ROOT + 0x10, 8).unwrap().copy_from_slice(&name.to_le_bytes());
+    let error = apply(&shared, &[Resource::ROOT], &[Edit::Rename { from, to: "oak".into() }]).map(|_| ()).unwrap_err();
+    assert!(error.to_string().contains("something else in the model"), "{error}");
+}
+
+fn read_dict(res: &Resource) -> crate::ytd::TextureDictionary {
+    read(res, Resource::ROOT).unwrap()
+}

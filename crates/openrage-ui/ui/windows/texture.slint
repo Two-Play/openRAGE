@@ -3,7 +3,7 @@
 
 import { ComboBox, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Button, CheckBox, CopyText, IconButton, LineEdit, Spinner } from "../widgets.slint";
+import { AccentButton, Button, CheckBox, CopyText, IconButton, LineEdit, Spinner, UnlockDialog } from "../widgets.slint";
 
 // A texture of a dictionary in the texture window.
 export struct TextureRow {
@@ -55,6 +55,33 @@ export component TextureWindow inherits Window {
     in property <bool> loading;
     in property <string> error;
     in property <string> status;
+    // Changing the textures: editing is unlocked (for all windows), and what this dictionary allows.
+    in property <bool> edit-mode;
+    in property <bool> busy;
+    in property <bool> can-change;
+    // Only the pixels of its textures can be changed (GTA VI).
+    in property <bool> replace-only;
+    // A file on disk that is not in the file list.
+    in property <bool> on-disk;
+    // The folder changes go to: `mods`, or `update` for GTA IV; or the game's own files.
+    in property <string> overlay-folder: "mods";
+    in property <bool> write-in-game;
+    in-out property <bool> unlock-visible;
+    // How pictures are stored.
+    in-out property <int> import-format;
+    in-out property <int> import-size;
+    in-out property <int> import-mips;
+    // The new name of the picked texture is being typed.
+    in-out property <bool> renaming;
+    in-out property <string> new-name;
+    callback set-edit-mode(bool);
+    callback import-files();
+    callback import-folder();
+    callback replace();
+    callback remove();
+    callback rename(string);
+    callback new-dictionary();
+    callback open-file();
     callback query-edited(string);
     callback pick(int);
     callback export-all();
@@ -65,6 +92,7 @@ export component TextureWindow inherits Window {
     property <int> grid-columns: 1;
 
     changed theme-mode => { root.apply-theme(); }
+    changed picked => { root.renaming = false; }
     init => { root.apply-theme(); }
 
     function apply-theme() {
@@ -108,13 +136,34 @@ export component TextureWindow inherits Window {
                         color: Theme.text-muted;
                         overflow: elide;
                     }
-                    CheckBox {
-                        text: @tr("Original size");
-                        checked <=> root.original-size;
+                    Button {
+                        text: @tr("New dictionary…");
+                        enabled: !root.busy;
+                        clicked => { root.new-dictionary(); }
                     }
-                    CheckBox {
-                        text: @tr("Alpha background");
-                        checked <=> root.alpha-background;
+                    Button {
+                        text: @tr("Open file…");
+                        clicked => { root.open-file(); }
+                    }
+                    if !root.edit-mode && root.can-change: Button {
+                        text: @tr("Unlock editing…");
+                        icon: @image-url("../icons/unlock.svg");
+                        colorize-icon: true;
+                        clicked => { root.unlock-visible = true; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        CheckBox {
+                            text: @tr("Original size");
+                            checked <=> root.original-size;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        CheckBox {
+                            text: @tr("Alpha background");
+                            checked <=> root.alpha-background;
+                        }
                     }
                     Text {
                         vertical-alignment: center;
@@ -135,6 +184,93 @@ export component TextureWindow inherits Window {
                         active: root.grid;
                         clicked => { root.grid = true; }
                     }
+                }
+            }
+            if root.edit-mode && root.can-change: HorizontalLayout {
+                padding: Theme.space-s;
+                padding-bottom: 0;
+                spacing: Theme.space-s;
+                Button {
+                    text: @tr("Import files…");
+                    enabled: !root.busy;
+                    clicked => { root.import-files(); }
+                }
+                Button {
+                    text: @tr("Import folder…");
+                    enabled: !root.busy;
+                    clicked => { root.import-folder(); }
+                }
+                Button {
+                    text: @tr("Replace…");
+                    enabled: root.picked >= 0 && !root.busy;
+                    clicked => { root.replace(); }
+                }
+                if !root.replace-only: Button {
+                    text: @tr("Rename…");
+                    enabled: root.picked >= 0 && !root.busy;
+                    clicked => {
+                        root.new-name = root.name;
+                        root.renaming = true;
+                    }
+                }
+                if !root.replace-only: Button {
+                    text: @tr("Remove texture");
+                    enabled: root.picked >= 0 && !root.busy;
+                    clicked => { root.remove(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.edit-mode && root.can-change && !root.replace-only: HorizontalLayout {
+                padding: Theme.space-s;
+                padding-bottom: 0;
+                spacing: Theme.space-s;
+                ComboBox {
+                    width: 200px;
+                    accessible-label: @tr("Format of imported pictures");
+                    model: [@tr("Same format"), @tr("Automatic"), "BC1 (DXT1)", "BC3 (DXT5)", "BC4", "BC5", "BC7", "RGBA"];
+                    current-index <=> root.import-format;
+                }
+                ComboBox {
+                    width: 200px;
+                    accessible-label: @tr("Size of imported pictures");
+                    model: [@tr("Picture size"), @tr("Same size"), "128×128", "256×256", "512×512", "1024×1024", "2048×2048"];
+                    current-index <=> root.import-size;
+                }
+                ComboBox {
+                    width: 200px;
+                    accessible-label: @tr("Mip maps of imported pictures");
+                    model: [@tr("All mip maps"), @tr("No mip maps"), "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+                    current-index <=> root.import-mips;
+                }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if root.renaming && root.edit-mode: VerticalLayout {
+                padding: Theme.space-s;
+                padding-bottom: 0;
+                spacing: Theme.space-xs;
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    LineEdit {
+                        horizontal-stretch: 1;
+                        text <=> root.new-name;
+                        accessible-label: @tr("Rename to");
+                        init => { self.focus(); }
+                        accepted(text) => { root.rename(text); }
+                    }
+                    AccentButton {
+                        text: @tr("Rename");
+                        enabled: root.new-name != "" && root.new-name != root.name && !root.busy;
+                        clicked => { root.rename(root.new-name); }
+                    }
+                    Button {
+                        text: @tr("Cancel");
+                        clicked => { root.renaming = false; }
+                    }
+                }
+                Text {
+                    text: @tr("Models refer to textures by name: those that use this texture still look for the old name, until they are changed too.");
+                    color: Theme.warning;
+                    wrap: word-wrap;
                 }
             }
             HorizontalLayout {
@@ -371,7 +507,7 @@ export component TextureWindow inherits Window {
                     }
                     Button {
                         text: @tr("Show in the file list");
-                        enabled: root.error == "";
+                        enabled: root.error == "" && !root.on-disk;
                         clicked => { root.show-in-list(); }
                     }
                     Button {
@@ -381,5 +517,16 @@ export component TextureWindow inherits Window {
                 }
             }
         }
+    }
+    if root.unlock-visible: UnlockDialog {
+        folder: root.overlay-folder;
+        in-game: root.write-in-game;
+        width: root.width;
+        height: root.height;
+        confirm => {
+            root.unlock-visible = false;
+            root.set-edit-mode(true);
+        }
+        cancel => { root.unlock-visible = false; }
     }
 }

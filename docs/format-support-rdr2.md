@@ -16,10 +16,18 @@ Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
 
+Files and folders can be copied and pasted in the file list (GUI), also out of
+and into nested archives. Cut works for what the game's archive does not have
+itself, and inside nested archives: the mod loader cannot hide a file of the
+game. The same goes for renaming and deleting folders. An empty folder can only be
+made beside the game's own files, not in a nested archive, whose folders are only
+parts of the files' names. Files whose name is not known (`hash/…`) are only pasted into folders on
+disk.
+
 | Format | Read | Edit | Import | Create |
 |---|---|---|---|---|
-| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | no |
-| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove (GUI; CLI `textures --set`, `--remove`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | from a folder of pictures: CLI `new-ytd` |
+| Archives `.rpf` (RPF8) | yes: GUI, CLI | yes: replace, add and remove files, nested archives too (GUI, CLI); nested archives in `lml/replace` can be defragmented (GUI, CLI `defragment`) | – | an empty one inside an archive (GUI); whether the mod loader hands a new one to the game is not tested |
+| Textures `.ytd` | yes: GUI, CLI | yes: any size and format of the game, add, remove, rename (GUI; CLI `textures --set`, `--set-all`, `--remove`, `--rename`) | pictures (PNG, JPEG, TGA, BMP, WebP) and DDS (GUI, CLI) | empty: GUI, CLI `new-ytd`; from a folder of pictures: CLI |
 | Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
@@ -27,7 +35,7 @@ files. That is not repeated in the table.
 | Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
 | Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
-| Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; not add or remove (GUI; CLI `textures --set`) | pictures and DDS (GUI, CLI) | no |
+| Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; rename if the new name is not longer; not add or remove (GUI; CLI `textures --set`, `--rename`) | pictures and DDS (GUI, CLI) | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated; export XML: clips, timing and frames (GUI, CLI `xml`) | new frames and clip timing from that XML: GUI (Import XML…, Replace…), CLI `xml --set` | XML (GUI, CLI) | new files: CLI `ycd-write` from the same XML (tracks, tags and clip layout of a template) |
 | Facial expressions `.yed` | used for peds | no | no | no |
@@ -76,6 +84,20 @@ Check it on your own game (in memory only, nothing is written):
 ```bash
 openrage rpf8 "<game folder>" --models --rebuild
 ```
+
+## Colours of models
+
+Many textures hold shades and masks instead of colours; the viewer computes what the game does with them.
+
+| What | From the game's files | Chosen by OpenRAGE |
+| --- | --- | --- |
+| Vehicles | paint and worn rows of each slot, liveries and their rows (`carvariations.ymt`); all variations can be chosen, the first is shown | vehicles without an entry look like the one named most alike; no dirt |
+| Props, houses, plants (`…_pal`) | the vertex says the place in the palette's row, whose colour the texture is multiplied with | the first row; the map's own row for an object is not used |
+| Second layers (`…_2lyr`) | how much each vertex shows, how soft the edge is | the control texture counts as half grey |
+| People and animals | palette and rows of each part (outfits) | a part opened on its own looks as most outfits wear it |
+| Weapons | the palette of the wood | its first row; bare metal is shown as steel |
+
+A texture that several dictionaries hold is taken from the newest patch or update.
 
 ## Texture dictionaries
 

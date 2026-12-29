@@ -292,6 +292,11 @@ pub(crate) fn debug_viewer(ui: &AppWindow) {
             v.set_paint_index(n);
             v.invoke_paint_selected(n);
         }
+        // `OPENRAGE_LIVERY=<n>`: a vehicle's livery (Red Dead Redemption 2: its colours).
+        if let Some(n) = std::env::var("OPENRAGE_LIVERY").ok().and_then(|n| n.parse().ok()) {
+            v.set_livery_index(n);
+            v.invoke_livery_selected(n);
+        }
         // `OPENRAGE_TEXTURE_VARIANT=<n>`: the n-th texture variant of a ped component or prop.
         if let Ok(n) = std::env::var("OPENRAGE_TEXTURE_VARIANT") {
             v.invoke_texture_variant_selected(n.parse().unwrap_or(0));

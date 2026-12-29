@@ -186,6 +186,11 @@ fn text_that_a_table_cannot_hold_is_refused_when_saving() {
     assert!(doc.save_bytes("this is not the oxt form").is_err());
 }
 
+/// How a file of GTA IV is converted.
+fn form(name: &str) -> TextFile {
+    TextFile::of(name, true).unwrap()
+}
+
 fn placement_bytes() -> Vec<u8> {
     let instance = Instance {
         position: [1.0, 2.0, 3.0],
@@ -203,14 +208,14 @@ fn a_placement_file_is_saved_back_from_its_text_with_unchanged_lines_keeping_the
     let original = placement_bytes();
     let (text, count) = openrage_app::gta4::wpl_to_text(None, &original).unwrap();
     assert_eq!(count, 1);
-    let doc = Document::text_form("p/x.wpl".into(), text.clone(), original.clone());
+    let doc = Document::text_form("p/x.wpl".into(), form("x.wpl"), text.clone(), original.clone());
     assert_eq!(doc.name, "x.wpl");
     assert_eq!(doc.save_bytes(&text).unwrap(), original);
 }
 
 #[test]
 fn a_placement_text_that_cannot_be_read_is_refused_when_saving() {
-    let doc = Document::text_form("p/x.wpl".into(), String::new(), placement_bytes());
+    let doc = Document::text_form("p/x.wpl".into(), form("x.wpl"), String::new(), placement_bytes());
     let error = doc.save_bytes("inst\nnot a record\nend\n").unwrap_err();
     assert!(!error.is_empty());
 }
@@ -224,7 +229,7 @@ fn path_nodes_are_saved_back_from_their_text() {
     let form = openrage_app::gta4::TextForm::of("nodes0.nod").unwrap();
     let (text, count) = form.to_text(None, &original).unwrap();
     assert_eq!(count, 1);
-    let doc = Document::text_form("p/nodes0.nod".into(), text.clone(), original.clone());
+    let doc = Document::text_form("p/nodes0.nod".into(), TextFile::Form(form), text.clone(), original.clone());
     assert_eq!(doc.save_bytes(&text).unwrap(), original);
     let moved = doc.save_bytes(&text.replace("vehicle 0 0 0 0", "vehicle 0 1 0 0")).unwrap();
     assert_eq!((moved[0x24], moved.len()), (8, original.len()));

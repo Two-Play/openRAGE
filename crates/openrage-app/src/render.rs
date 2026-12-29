@@ -5,6 +5,7 @@
 //! interactive previews of game models (tens of thousands of triangles).
 
 use rage_formats::drawable::{MaskDecal, param};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 
@@ -155,10 +156,27 @@ impl Decoder<'_> {
     fn decode(&mut self, d: &rage_formats::drawable::Drawable, name: Option<&str>, opaque: bool) -> Option<usize> {
         let name = name?;
         let key = format!("{}{}", name.to_ascii_lowercase(), if opaque { "#opaque" } else { "" });
+        self.known_or(key, |decoder| decoder.picture(d, name, opaque))
+    }
+
+    /// The picture of a livery or sign, which lies over the paint: where BC1 stores no colour, the paint shows
+    /// (GTA IV's empty `mule_sign_2`). On other layers such spots are mostly just black.
+    fn decode_sign(&mut self, d: &rage_formats::drawable::Drawable, name: Option<&str>) -> Option<usize> {
+        let (name, model) = (name?, self.model);
+        let Some(t) = model.texture(d, name).filter(|t| t.has_clear_blocks() && model.shared_texture(name).is_none())
+        else {
+            return self.decode(d, Some(name), false);
+        };
+        self.known_or(format!("{}#sign", name.to_ascii_lowercase()), |_| {
+            Some(Arc::new(Image::decoded(t.width.max(1) as usize, t.height.max(1) as usize, t.to_rgba_cut_out()?)))
+        })
+    }
+
+    fn known_or(&mut self, key: String, make: impl FnOnce(&Self) -> Option<Arc<Image>>) -> Option<usize> {
         if let Some(known) = self.by_name.get(&key) {
             return *known;
         }
-        let image = self.picture(d, name, opaque);
+        let image = make(self);
         let index = image.map(|image| {
             self.images.push(image);
             self.images.len() - 1
@@ -197,7 +215,7 @@ impl Decoder<'_> {
         let opaque = rage_formats::shaders::alpha_is_not_opacity(s.name_hash);
         Slots {
             base: self.decode(d, s.base_texture(), opaque),
-            overlay: self.decode(d, s.overlay_texture(), false),
+            overlay: self.decode_sign(d, s.overlay_texture()),
             detail: self.decode(d, s.ground_texture(), false),
             normal: self.decode(d, s.sampler(param::BUMP_TEX), false),
             specular: self.decode(d, s.sampler(param::SPECULAR_TEX), false),
@@ -333,14 +351,23 @@ fn norm(a: V3) -> V3 {
 /// Model-space bounds of the shown parts, `None` if there is nothing to show.
 pub fn bounds(model: &LoadedModel, visible: &[bool]) -> Option<([f32; 3], [f32; 3])> {
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
+    let mut add = |part: &crate::models::Part, p: [f32; 3]| {
+        let p = math::transform_point(&part.transform, p);
+        for i in 0..3 {
+            if p[i].is_finite() {
+                lo[i] = lo[i].min(p[i]);
+                hi[i] = hi[i].max(p[i]);
+            }
+        }
+    };
     for (part, d) in model.shown(visible) {
-        for p in d.meshes.iter().flat_map(|m| &m.positions) {
-            let p = math::transform_point(&part.transform, *p);
-            for i in 0..3 {
-                if p[i].is_finite() {
-                    lo[i] = lo[i].min(p[i]);
-                    hi[i] = hi[i].max(p[i]);
-                }
+        for mesh in &d.meshes {
+            // Of an extra only its own corners: its drawable is the whole body.
+            if model.is_extra(part) {
+                let corners = model.triangles(part, mesh);
+                corners.iter().filter_map(|&i| mesh.positions.get(i as usize)).for_each(|p| add(part, *p));
+            } else {
+                mesh.positions.iter().for_each(|p| add(part, *p));
             }
         }
     }
@@ -560,19 +587,30 @@ impl MeshShade<'_> {
                 base = [colour[0], colour[1], colour[2], 1.0];
             }
         }
-        for (b, t) in base.iter_mut().zip(self.tint).take(3) {
-            *b *= t;
+        let paint = self.paint(idx, q);
+        for ((b, t), p) in base.iter_mut().zip(self.tint).zip(paint).take(3) {
+            *b *= t * (1.0 + (p - 1.0) * (paint[3] * 2.0).min(1.0));
         }
         Some(base)
+    }
+
+    /// The mesh's own colour there and how much of it is the base's (see [`rage_formats::drawable::Mesh::tints`]).
+    #[inline]
+    fn paint(&self, idx: [usize; 3], q: [f32; 3]) -> [f32; 4] {
+        let [a, b, c] = idx.map(|i| self.mesh.tints.get(i).copied().unwrap_or([255; 4]).map(f32::from));
+        std::array::from_fn(|k| (q[0] * a[k] + q[1] * b[k] + q[2] * c[k]) / 255.0)
     }
 
     #[inline]
     fn blend_overlay(&self, img: Sampler, idx: [usize; 3], q: [f32; 3], base: &mut [f32; 4]) {
         let (u, v) = lerp_uv(&self.mesh.uvs1, idx, q);
         let t = img.0.sample(img.1, u, v);
-        let alpha = t[3] as f32 / 255.0;
+        let paint = self.paint(idx, q);
+        let [a, b, c] = idx.map(|i| self.mesh.shading.get(i).map_or(255.0, |s| f32::from(s[3])));
+        let alpha = t[3] as f32 / 255.0 * (q[0] * a + q[1] * b + q[2] * c) / 255.0;
         for k in 0..3 {
-            base[k] += (t[k] as f32 / 255.0 - base[k]) * alpha;
+            let over = t[k] as f32 / 255.0 * (paint[k] + (1.0 - paint[k]) * (paint[3] * 2.0 - 1.0).max(0.0));
+            base[k] += (over - base[k]) * alpha;
         }
     }
 
@@ -715,7 +753,7 @@ fn mesh_shade<'a>(
 pub struct PosedMesh<'a> {
     pub positions: Vec<[f32; 3]>,
     /// Triangle corners, indices into `positions`.
-    pub indices: &'a [u32],
+    pub indices: Cow<'a, [u32]>,
 }
 
 /// The meshes of the shown parts and visible materials with their vertices in the scene, for drawing edges
@@ -726,8 +764,20 @@ pub fn posed_meshes<'a>(model: &'a LoadedModel, look: &'a Look, skin: Option<&[m
     for (part, d) in model.shown(&look.parts) {
         for mesh in d.meshes.iter().filter(|m| model.tint(look, part.drawable, m.shader).is_some()) {
             let deform = Deform { part, mesh, placement: &placement, skin };
-            let positions = mesh.positions.iter().enumerate().map(|(i, p)| deform.vertex(i, *p, false)).collect();
-            out.push(PosedMesh { positions, indices: &mesh.indices });
+            let vertex = |i: usize, p: &[f32; 3]| deform.vertex(i, *p, false);
+            match model.triangles(part, mesh) {
+                Cow::Borrowed(all) => {
+                    let positions = mesh.positions.iter().enumerate().map(|(i, p)| vertex(i, p)).collect();
+                    out.push(PosedMesh { positions, indices: Cow::Borrowed(all) });
+                }
+                // A piece of the mesh: its own corners alone.
+                Cow::Owned(own) => {
+                    let corners = own.iter().filter_map(|&i| Some(vertex(i as usize, mesh.positions.get(i as usize)?)));
+                    let positions: Vec<_> = corners.collect();
+                    let indices = Cow::Owned((0..positions.len() as u32).collect());
+                    out.push(PosedMesh { positions, indices });
+                }
+            }
         }
     }
     out
@@ -749,7 +799,7 @@ pub fn render_scene(items: &[SceneItem], camera: &Camera, width: usize, height: 
         for (part, d) in item.model.shown(&item.look.parts) {
             for mesh in &d.meshes {
                 let Some(shade) = mesh_shade(item, part, mesh, &cam) else { continue };
-                for tri in mesh.indices.as_chunks::<3>().0 {
+                for tri in item.model.triangles(part, mesh).as_chunks::<3>().0 {
                     if let Some(tri) = shade.setup(tri, near, (target.w, target.h)) {
                         shade.draw_triangle(&tri, &mut target, forward);
                     }

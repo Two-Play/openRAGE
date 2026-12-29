@@ -15,7 +15,8 @@ again and read back, and the result compared with the original.
 Whatever the format, any file can be taken out, replaced, renamed, added and
 removed: in the window, or with `openrage put`, `rm`, `mv`. Changes go to the
 update folder, or to the game's files with the originals kept; both can be
-undone.
+undone. In the file list they can also be copied, cut and pasted, folders too
+(an `.img` has none).
 
 ## Archives
 
@@ -35,23 +36,37 @@ the history. The game's own archives are never written this way.
 
 | Format | Files | Read | Edit | Import | Create | Where | Measured |
 |---|---|---|---|---|---|---|---|
-| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS | – | look: window, `model`; textures: window; meshes: window, `replace-model` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
-| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
-| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
-| `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove | ✅ PNG, DDS | – | window, `textures` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
+| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS, `.odr` | – | look: window, `model`; textures: window; meshes: window, `replace-model`, `import-openformats` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
+| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF, `.odd` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF, `.oft` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | window, `textures`, `import-openformats`, `new-ytd --for gta4` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
-| `.ide`, `.ipl`, `.dat`, `.cut` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
+| `.ide`, `.ipl`, `.dat`, `.cut`, `.tune`, `.sps`, `.dcl`, `.cmb`, `.ped`, `.zon` and other plain text | | ✅ | ✅ | ✅ | ✅ | window | plain text, nothing is converted |
 | `.wbn` collisions of map areas | 732 | ✅ | ✅ | ✅ OBJ, glTF | – | look: window, `model`; new: window, `replace-model` | with the fixed things in `.wbd`: 3,184 collisions (25,939,767 triangles) written with their own triangles read back the same; 2 refused (`boat_house_nj.wbd`, too many triangles) |
 | `.wbd` collision dictionaries | 347 | ✅ | ✅ but not round shapes alone | ✅ OBJ, glTF | – | look: window, `model`; new: window, `replace-model --drawable` | fixed things: see `.wbn`; things that move: see `.wft` |
 | collisions inside `.wft` | 1,828 | ✅ | ◐ all parts but wheels | ◐ OBJ, glTF, named parts | – | look: window, `model`; new: window, `replace-model --collision` | with the things that move in `.wbd`: 14,251 vehicle parts and things (243,355 triangles) written with their own triangles read back the same; 13,056 not compared (wheels, round shapes) |
 | `.wad` animations | 1,772 | ✅ | ✅ as text | ✅ text | – | look: window, `clips`; text: window (Export to text…, Import text…), `text --import` | all 1,772 dictionaries (22,866 animations, 1,085,235 tracks, 1.8 billion values) written anew read back the same |
-| `.wpfl` effect lists | 5 | ◐ 3 of 5 | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: window (Export to text…, Import text…), `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
+| `.wpfl` effect lists | 5 | ✅ | ✅ values and curves, as text | ✅ text | – | `particles`, cutscenes; text: window (Export to text…, Import text…), `text --import` | 2,722 effects and rules with 274,756 values and 41,190 curves written anew read back the same |
 | `.sco` scripts | 941 | ✅ disassembly | ❌ | ❌ | ❌ | window, `script` | |
 | sounds (`audio/*.rpf`) | 3,286 | ✅ | ✅ replace | ✅ WAV | – | window (Replace…), `audio`, `audio --replace`; heard in cutscenes | 1,869 banks (140,254 sounds) and 1,360 of 1,417 streams written anew byte for byte; 57 streams (PCM, or channels that differ) are refused |
 | `.wnv` navigation meshes | 10,839 | ✅ as text | ◐ vertices, flags, neighbours, links | ✅ text | – | window, `text --import` | all 10,839 meshes (5,650,934 polygons, 9,383,402 vertices) go to text and back unchanged; their boxes, centres and search trees are worked out as the game has them |
 | `.nod` path nodes | 192 | ✅ as text | ✅ as text | ✅ text | – | window, `text --import` | all 192 files (95,137 nodes) written anew byte for byte |
-| `.wbs`, `.rrr`, `.rbs`, `.whm` | 5,956 | ❌ | ❌ | ❌ | ❌ | – | |
+| `.rrr` vehicle recordings | 5,338 | ✅ as text | ✅ as text | ✅ text | ✅ a text is a whole file | window, `text --import` | all files written anew byte for byte |
+| `.whm` web pages of the in-game internet | 726 | ✅ as HTML | ◐ texts, links, names of pictures, colours, sizes | ✅ HTML | – | window, `text --import` | all pages go to HTML and back unchanged; every one changed in each text, link and colour reads back the same |
+| `.wbs` facial shapes of cutscene heads | 88 | ✅ as text | ✅ offsets of vertices | ✅ text | – | window (Export to text…, Import text…), `text --import` | all files go to text and back unchanged; every one with more and with fewer vertices reads back the same |
+| `.rbs` vehicle scripts | 6 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | plain text padded with zeros; the padding is kept |
+| `.srl` streaming lists of cutscenes | 5 | ✅ as text | ✅ as text | ✅ text | ✅ a text is a whole file | window, `text --import` | all files written anew byte for byte |
+| `.dat11`, `.dat12`, `.dat15`, `.dat16` audio configuration | 16 | ◐ entries and names; values as bytes, of curves as numbers | ✅ as text | ✅ text | ✅ a text is a whole file | window (Export to text…, Import text…), `text --import` | all files (31,832 entries) written anew byte for byte |
+| `speech.dat` and other binary `.dat` of the audio | 5 | ❌ | ❌ | ❌ | ❌ | – | no header and no table that says where an entry starts |
+| `.fxc` compiled shaders | 612 | ❌ | ❌ | ❌ | ❌ | – | compiled programs for the graphics card; the file as a whole can be taken out and replaced |
+| `.art` ragdolls (NaturalMotion) | 2 | ❌ | ❌ | ❌ | ❌ | – | a format of NaturalMotion's own library, only two files |
+| `default0.cfg` to `default2.cfg` control maps | 3 | ✅ as text | ✅ as text | ✅ text | ✅ | window, `text --import` | which action a line stands for is only known to the program |
+| `.tag` pictures of clips recorded in the video editor | 3 | ✅ | ✅ | ✅ PNG | ✅ any picture | window ("Replace…") | a JPEG picture with a checksum, worked out anew |
+| `.cli` clips recorded in the video editor | 3 | ❌ | ❌ | ❌ | ❌ | – | a recording of the game's own memory, frame by frame, which only the game can play |
+| `.xls` tables | 4 | ❌ | ❌ | ❌ | ❌ | – | Excel workbooks: take the file out, change it with a spreadsheet program and replace it |
+| `.anim` (`ANI8`) | 4 | ❌ | ❌ | ❌ | ❌ | – | animations of one character in another form than `.wad`: length, tracks and still values can be read, but the moving values are bit streams whose coding is not known |
+| `title.rgl` | 1 | ❌ | ❌ | ❌ | ❌ | – | an encrypted file of Rockstar's start program |
 
 ## Replacing a model
 
@@ -96,6 +111,35 @@ hidden at first).
 Not changed: skeletons, collisions (unless given, see below) and how a
 fragment breaks.
 
+## openFormats
+
+```
+openrage export-openformats pc/data/maps/props/roadside/lamps.img/lamp.wdr --out lamp
+openrage import-openformats pc/data/maps/props/roadside/lamps.img/lamp.wdr lamp/lamp.odr --mods
+```
+
+`.wdr` ↔ `.odr`, `.wft` ↔ `.oft`, `.wdd` ↔ `.odd`, `.wtd` ↔ `.otd`, laid out as
+OpenIV writes them. `.odr` and `.oft` of props were compared with published
+exports; of `.odd`, `.otd` and skinned meshes none was found, their layout is
+from one public description. In the window it is "Export to openFormats…" in the
+export menu and "Import openFormats…".
+
+Taken over from the files: meshes and detail levels with their distances,
+the numbers of the shaders, embedded textures. Files that were not changed
+give no new file, and numbers the text rounded keep the game's exact value.
+
+Kept from the game file, with a note when the files differ: skeleton, lights,
+collision and the physics of a fragment. The files hold one vertex colour, up
+to six texture coordinates (two on skinned meshes); a second colour is taken
+from the nearest vertex of the original. Models, shaders and drawables the
+game file does not have cannot be added.
+
+Measured (`openrage verify --models --openformats`): all 33,111 models and
+texture dictionaries go to text and read back as the game has them. 26,632
+models were written anew from the text and are the same again (shaders,
+vertices, triangles, bones); the other 79 have normals or texture coordinates
+that are not numbers and are refused.
+
 ## Replacing a collision
 
 ```
@@ -130,7 +174,7 @@ openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --col
 Refused, because it cannot be written yet: wheels, and dictionaries that have
 nothing but spheres and capsules.
 
-## Changing animations, effects, paths and navigation meshes
+## Files with a text form
 
 These have a text form that is taken out, edited and put back:
 
@@ -141,8 +185,8 @@ openrage text pc/anim/anim.img/gun@ak47.wad --import ak47.txt
 
 With `--out FILE` next to `--import`, the new file goes there and the game
 stays as it is. A text that changes nothing writes nothing. The window's text
-editor opens `.nod` and `.wnv` the same way; the texts of the other two are
-too long for it. All of them can be taken out and put back in the window with
+editor opens most of them the same way; the texts of `.wad`, `.wpfl`, `.wbs` and
+the audio configuration are too long for it. All of them can be taken out and put back in the window with
 "Export to text…" and "Import text…" in the context menu. Every text starts
 with a short description of its lines.
 
@@ -150,8 +194,7 @@ with a short description of its lines.
   removed and added; a new one needs the tracks of one that is there. Changed
   tracks are stored without loss, so the file grows.
 - `.wpfl`: numbers, colours and curves of effects, emitters and particles.
-  What is left out of the text stays. `gta_entity.wpfl` and `gta_script.wpfl`
-  have another layout (resource type 27 instead of 36) and are not read.
+  What is left out of the text stays.
 - `.nod`: nodes and links can be changed and added. Other areas name nodes by
   number, so the numbers of existing nodes have to stay. Most flags have no
   known meaning and are shown as hexadecimal digits.
@@ -160,6 +203,24 @@ with a short description of its lines.
   added or removed: neighbouring meshes name them by number, so several files
   would have to change together. Cover points are kept but not shown. Where
   two meshes meet, their vertices have to be moved in both.
+
+- `.rrr`: a line per moment with time, position, velocity, direction and
+  controls. Moments can be added and removed. The unit of the velocity is
+  measured (about 270 for one metre per second), not known.
+- `.whm`: the page as HTML. Tags cannot be added, removed or moved. The style
+  every node has in the file is written like in a web page: only what differs
+  from the usual or from the node around it.
+- `.wbs`: how far every expression moves which vertices of the head, with
+  normals and tangents. Vertices can be added and removed, expressions not. The
+  unit of the offsets is not known.
+- `.srl`: what a cutscene loads and lets go of at each step.
+- `.dat11` to `.dat16`: entries can be changed, added and removed; the tables
+  of names and places are worked out. What most of their bytes mean is not known.
+- `default0.cfg` to `default2.cfg`: the key, button or axis of every action
+  before a player changes them. Lines cannot be added, removed or moved.
+
+An exported text put in with "Replace…" is turned back too, if it still has the
+name it was exported with (`carrec1.rrr.txt`, `index.whm.html`).
 
 ## Replacing sounds
 

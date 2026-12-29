@@ -29,7 +29,7 @@ use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
 use crate::texture::ytd::{Layout, TextureDictionary, VERSION_RDR2, rdr2_reserved_blocks};
-use crate::texture::ytd_write::{Edit, check_pixel_data, find_texture, overwrite_pixels, same_shape};
+use crate::texture::ytd_write::{Edit, check_pixel_data, check_rename, find_texture, overwrite_pixels, same_shape};
 use crate::texture::{Dimension, Format, Texture};
 
 const GRAPHICS: u64 = 0x6000_0000;
@@ -121,7 +121,7 @@ pub fn apply(res: &Resource, dict: &TextureDictionary, edits: &[Edit]) -> Result
     }
     let same = |e: &Edit| match e {
         Edit::Set(t) => find_texture(dict, &t.name).is_some_and(|i| same_shape(&dict.textures[i], t)),
-        Edit::Remove(_) => false,
+        Edit::Remove(_) | Edit::Rename { .. } => false,
     };
     if edits.iter().all(same) {
         let resource = overwrite_pixels(res, dict, edits)?;
@@ -135,6 +135,10 @@ pub fn apply(res: &Resource, dict: &TextureDictionary, edits: &[Edit]) -> Result
                 let i = find_slot(&slots, name).ok_or_else(|| bad(format!("{name}: no such texture")))?;
                 slots.remove(i);
                 removed += 1;
+            }
+            Edit::Rename { from, to } => {
+                let i = check_rename(slots.iter().map(|s| s.name.as_str()), from, to)?;
+                slots[i].name.clone_from(to);
             }
             Edit::Set(t) => match find_slot(&slots, &t.name) {
                 Some(i) => {

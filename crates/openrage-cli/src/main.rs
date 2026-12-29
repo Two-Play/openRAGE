@@ -186,9 +186,15 @@ fn run() -> Result<()> {
         return cmd_oiv_pack(game_dir.as_deref(), dir, out.as_deref(), package);
     }
     // A new dictionary needs no game.
-    if let Command::NewYtd { folder, out, format, size, mips, srgb, linear } = cli.command {
+    if let Command::NewYtd { folder, game_kind, out, format, size, mips, srgb, linear } = cli.command {
         let pictures = PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
-        return cmd_new_ytd(&folder, &out, &pictures);
+        return cmd_new_ytd(game_kind, folder.as_deref(), &out, &pictures);
+    }
+    // Neither does a file on disk.
+    if let Command::Textures { path, .. } = &cli.command
+        && is_disk_path(path)
+    {
+        return cmd_disk_textures(cli.command);
     }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
@@ -308,15 +314,15 @@ fn run() -> Result<()> {
         }
         Command::Cutscene { path, models, map } => cmd_gta4_cutscene(&game_dir, &path, models, map),
         Command::Rdr2Ped { name, outfit, check, load } => cmd_rdr2_ped(&game_dir, name.as_deref(), outfit, check, load),
-        Command::Textures { path, sets, removes, save, format, size, mips, srgb, linear, .. }
-            if !sets.is_empty() || !removes.is_empty() =>
+        Command::Textures { path, sets, set_all, renames, removes, save, format, size, mips, srgb, linear, .. }
+            if !(sets.is_empty() && set_all.is_empty() && renames.is_empty() && removes.is_empty()) =>
         {
             let pictures =
                 PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
             cmd_edit_textures(
                 &game_dir,
                 &path,
-                TextureEdits { sets: &sets, removes: &removes },
+                TextureEdits { sets: &sets, set_all: &set_all, renames: &renames, removes: &removes },
                 &pictures,
                 save.as_deref(),
                 keys,

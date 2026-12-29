@@ -154,7 +154,15 @@ fn models_are_offered_as_gltf() {
     );
     assert!(offers_openformats(&l, &item("adder.yft", ItemKind::Resource)));
     assert!(offers_openformats(&l, &item("boar_near.awc", ItemKind::File)));
-    assert!(!offers_openformats(&l, &item("car.wdr", ItemKind::Resource)), "GTA IV models have no openFormats here");
+    for other in ["RDR2", "GTA VI"] {
+        crate::navigate::set_game_label(other);
+        assert!(!offers_openformats(&l, &item("adder.yft", ItemKind::Resource)), "{other}");
+        assert!(!offers_openformats(&l, &item("d", ItemKind::Dir)), "{other}");
+    }
+    crate::navigate::set_game_label("GTA IV");
+    assert!(offers_openformats(&l, &item("car.wdr", ItemKind::Resource)));
+    assert!(offers_openformats(&l, &item("d", ItemKind::Dir)));
+    crate::navigate::set_game_label("GTA V");
     let removed = Item { mark: Some(Mark::Removed), ..item("adder.yft", ItemKind::Resource) };
     assert!(!offers_models(&l, &removed));
     let history = listing("?history", Location::History, Vec::new());

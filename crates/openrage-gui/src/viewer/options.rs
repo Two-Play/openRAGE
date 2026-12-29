@@ -405,13 +405,13 @@ mod tests {
     fn a_shared_edge_is_drawn_once() {
         let positions = vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]];
         let indices = [0u32, 1, 2, 2, 1, 3];
-        let lines = edge_lines(&[PosedMesh { positions, indices: &indices }]);
+        let lines = edge_lines(&[PosedMesh { positions, indices: std::borrow::Cow::Borrowed(&indices) }]);
         assert_eq!(lines.len(), 5 * 2);
     }
 
     #[test]
     fn a_point_is_three_short_lines() {
-        let mesh = PosedMesh { positions: vec![[1.0, 2.0, 3.0]], indices: &[] };
+        let mesh = PosedMesh { positions: vec![[1.0, 2.0, 3.0]], indices: std::borrow::Cow::Borrowed(&[]) };
         let marks = point_marks(&[mesh], 10.0);
         assert_eq!(marks.len(), 6);
         assert!(marks.iter().all(|v| v.pos.iter().zip([1.0, 2.0, 3.0]).all(|(a, b)| (a - b).abs() <= 0.1)));

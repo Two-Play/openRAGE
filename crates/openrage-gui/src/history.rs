@@ -111,12 +111,10 @@ pub fn refresh(ui: &AppWindow) {
     let rows: Vec<HistoryRow> = entries
         .into_iter()
         .map(|e| {
-            use openrage_app::journal::Kind;
-            let place = match e.kind {
-                Kind::FileWritten { in_game: true, .. } | Kind::Edited { in_game: true, .. } => {
-                    format!("game folder: {}", e.archive)
-                }
-                _ => format!("{}/{}", crate::overlay_name(), e.archive),
+            let place = if e.kind.in_game() {
+                format!("game folder: {}", e.archive)
+            } else {
+                format!("{}/{}", crate::overlay_name(), e.archive)
             };
             HistoryRow {
                 when: ago(now.saturating_sub(e.time)).into(),

@@ -756,7 +756,7 @@ export component UnlockDialog inherits Dialog {
                 Text {
                     wrap: word-wrap;
                     color: Theme.text-muted;
-                    text: @tr("• Changes to files are recorded in History and can be undone. Renaming, new folders and moving to the trash on disk are not.");
+                    text: @tr("• Changes to files are recorded in History and can be undone. Moving to the trash on disk is not.");
                 }
                 if root.can-choose && !root.in-game && !root.advanced: HorizontalLayout {
                     alignment: start;

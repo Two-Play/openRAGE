@@ -14,8 +14,11 @@ use crate::install::{Op, apply_at};
 use crate::rdr2;
 
 mod folder;
+pub mod loose;
 pub mod particles;
-pub use folder::{NewDictionary, PICTURE_EXTENSIONS, new_rdr2_dictionary};
+mod several;
+pub use folder::{NewDictionary, PICTURE_EXTENSIONS, dictionary_from_folder, new_dictionary};
+pub use several::{Several, edits_from_files, export_name, rename_note};
 
 /// Applies texture edits to the `.ytd` (GTA IV: `.wtd`) at `vpath` (as the
 /// game sees it, i.e. including mods) and writes the result into the mods
@@ -30,8 +33,22 @@ pub fn edit_textures(
         return crate::gta6::pool::edit(game_dir, vpath, edits);
     }
     let result = edited(game_dir, keys.clone(), vpath, edits)?;
+    if crate::install::split(game_dir, vpath).is_none() {
+        let path = write_loose(game_dir, vpath, &result.file, &describe(vpath, edits))?;
+        return Ok((result, path));
+    }
     let applied = apply_at(game_dir, keys, vpath, Op::Set(result.file.clone()), &describe(vpath, edits))?;
     Ok((result, applied.path))
+}
+
+/// Writes a file that lies loose in the game folder, like any other change of one ([`crate::install::put_loose`]).
+fn write_loose(game_dir: &Path, vpath: &str, file: &[u8], description: &str) -> Result<PathBuf> {
+    if !rage_mods::overlay::is_rdr2(game_dir) {
+        return crate::install::put_loose(game_dir, vpath, file, description);
+    }
+    // The game loads no loose files: whatever this one is for, it is changed where it is.
+    let mods = crate::install::mods_dir_path(game_dir);
+    crate::journal::Journal::new(&mods).write_file(true, vpath, file, description)
 }
 
 /// The dictionary (or model) at `vpath` with `edits`, without writing it.
@@ -42,11 +59,14 @@ pub fn edited(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, edits: 
 fn edit_node(node: Node, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
     match node {
         Node::Rpf8File(rpf, i) => rdr2::textures::edit_packed(rpf, i, vpath, edits),
-        Node::PlainFile(path) => {
-            rdr2::textures::edit_replaced(&path, vpath, edits).and_then(|r| r.with_context(|| not_in_archive(vpath)))
+        Node::PlainFile(path) => loose::edited(loose::bytes(&path)?, vpath, edits),
+        Node::Gta4File(archive, id) => edit_gta4(&archive.read(id)?, vpath, edits),
+        Node::ArchiveFile(rpf, id) => {
+            let EntryKind::Resource { system_flags, graphics_flags, .. } = rpf.entry(id).kind else {
+                bail!("{vpath} is not a resource")
+            };
+            edit_gta5(&rpf.read_resource(id)?, (system_flags, graphics_flags), vpath, edits)
         }
-        Node::Gta4File(archive, id) => edit_gta4(archive, id, vpath, edits),
-        Node::ArchiveFile(rpf, id) => edit_gta5(rpf, id, vpath, edits),
         Node::Rpf9File(rpf, i) => crate::gta6::dictionary::edit(&rpf, i, vpath, edits),
         _ => bail!(not_in_archive(vpath)),
     }
@@ -68,37 +88,18 @@ pub fn is_loose_resource(path: &Path) -> bool {
 
 /// Reads a loose GTA V resource. Pipes and devices, which may never end, are refused.
 pub(crate) fn loose_resource(path: &Path) -> Result<rage_resource::Resource> {
-    let meta = std::fs::metadata(path)?;
-    anyhow::ensure!(meta.is_file(), "{} is not a file", path.display());
-    anyhow::ensure!(meta.len() <= MAX_LOOSE_BYTES, "{} is too large", path.display());
-    let mut data = Vec::new();
-    std::fs::File::open(path)?.take(MAX_LOOSE_BYTES).read_to_end(&mut data)?;
-    Ok(rage_resource::Resource::from_rsc7(&data)?)
+    Ok(rage_resource::Resource::from_rsc7(&loose::bytes(path)?)?)
 }
 
-/// The textures of a loose GTA V `.ytd`, or those inside a loose model.
+/// The textures of a dictionary lying loose on disk, or those inside a loose model, of any game.
 pub fn loose_dictionary(path: &Path) -> Result<rage_formats::ytd::TextureDictionary> {
-    let name = path.to_string_lossy();
-    let res = loose_resource(path)?;
-    if is_particles(&name) {
-        return rage_formats::ypt::parse(&res)?.textures.with_context(|| format!("{name} has no textures"));
-    }
-    if gta5_model_ext(&name).is_some() {
-        return gta5_model_textures(&res, &name).with_context(|| format!("{name} has no textures of its own"));
-    }
-    Ok(rage_formats::ytd::parse(&res)?)
+    loose::read(&loose::bytes(path)?, &path.to_string_lossy())
 }
 
 /// GTA IV (.wtd): an RSC5 resource inside an image archive.
-fn edit_gta4(
-    archive: Arc<rage_rpf::Gta4Archive>,
-    id: rage_rpf::Gta4EntryId,
-    vpath: &str,
-    edits: &[Edit],
-) -> Result<EditResult> {
-    let raw = archive.read(id)?;
-    let (kind, flags) = rage_resource::rsc5_header(&raw).with_context(|| format!("{vpath} is not a resource"))?;
-    let res = rage_resource::Resource::from_rsc5(&raw)?;
+fn edit_gta4(raw: &[u8], vpath: &str, edits: &[Edit]) -> Result<EditResult> {
+    let (kind, flags) = rage_resource::rsc5_header(raw).with_context(|| format!("{vpath} is not a resource"))?;
+    let res = rage_resource::Resource::from_rsc5(raw)?;
     if !is_gta4_model(vpath) {
         let dict = rage_formats::ytd::parse_gta4(&res).context("reading the texture dictionary")?;
         return Ok(rage_formats::wtd_write::apply(&res, kind, flags, &dict, edits)?);
@@ -110,24 +111,25 @@ fn edit_gta4(
     Ok(rage_formats::wtd_write::apply_embedded(&res, kind, flags, embedded.root, &embedded.in_use, &dict, edits)?)
 }
 
-fn edit_gta5(rpf: Arc<rage_rpf::Rpf7>, id: rage_rpf::EntryId, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
-    let EntryKind::Resource { system_flags, graphics_flags, .. } = rpf.entry(id).kind else {
-        bail!("{vpath} is not a resource")
-    };
-    let res = rpf.read_resource(id)?;
+fn edit_gta5(
+    res: &rage_resource::Resource,
+    (system_flags, graphics_flags): (u32, u32),
+    vpath: &str,
+    edits: &[Edit],
+) -> Result<EditResult> {
     if is_particles(vpath) {
-        return particles::edit(&res, vpath, (system_flags, graphics_flags), edits);
+        return particles::edit(res, vpath, (system_flags, graphics_flags), edits);
     }
     let Some(ext) = gta5_model_ext(vpath) else {
-        let dict = rage_formats::ytd::parse(&res).context("reading the texture dictionary")?;
-        return Ok(ytd_write::apply(&res, system_flags, graphics_flags, &dict, edits)?);
+        let dict = rage_formats::ytd::parse(res).context("reading the texture dictionary")?;
+        return Ok(ytd_write::apply(res, system_flags, graphics_flags, &dict, edits)?);
     };
     // A model (.ydr, .yft, .ydd) with textures of its own.
-    let (enhanced, dicts) = rage_formats::drawable::embedded_texture_dicts(&res, ext)?;
+    let (enhanced, dicts) = rage_formats::drawable::embedded_texture_dicts(res, ext)?;
     if dicts.is_empty() {
         bail!("{vpath} has no textures of its own");
     }
-    Ok(rage_formats::model_textures::apply(&res, system_flags, graphics_flags, enhanced, &dicts, edits)?)
+    Ok(rage_formats::model_textures::apply(res, system_flags, graphics_flags, enhanced, &dicts, edits)?)
 }
 
 /// Whether `vpath` names a particle dictionary (`.ypt`).
@@ -207,6 +209,7 @@ fn describe(vpath: &str, edits: &[Edit]) -> String {
     match edits {
         [Edit::Set(t)] => format!("Put texture {} into {name}", t.name),
         [Edit::Remove(n)] => format!("Removed texture {n} from {name}"),
+        [Edit::Rename { from, to }] => format!("Renamed texture {from} of {name} to {to}"),
         _ => format!("Changed {} textures in {name}", edits.len()),
     }
 }
@@ -271,9 +274,7 @@ pub fn existing_texture(
 fn dictionary_of(node: Node, vpath: &str) -> Option<rage_formats::ytd::TextureDictionary> {
     match node {
         Node::Rpf8File(rpf, i) => rdr2_textures(&rpf.read_resource(rpf.entries()?.get(i)?).ok()?, vpath),
-        Node::PlainFile(path) => {
-            rdr2_textures(&rage_rpf::rpf8::parse_resource_file(&std::fs::read(path).ok()?)?, vpath)
-        }
+        Node::PlainFile(path) => loose::read(&loose::bytes(&path).ok()?, vpath).ok(),
         Node::Gta4File(archive, id) => {
             gta4_dictionary(&rage_resource::Resource::from_rsc5(&archive.read(id).ok()?).ok()?, vpath)
         }

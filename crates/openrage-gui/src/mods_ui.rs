@@ -23,12 +23,10 @@ pub(crate) fn show_history(ui: &AppWindow, record: bool) {
     let items: Vec<Item> = entries
         .iter()
         .map(|e| {
-            use openrage_app::journal::Kind;
-            let place = match e.kind {
-                Kind::FileWritten { in_game: true, .. } | Kind::Edited { in_game: true, .. } => {
-                    format!("game folder: {}", e.archive)
-                }
-                _ => format!("{}/{}", overlay_name(), e.archive),
+            let place = if e.kind.in_game() {
+                format!("game folder: {}", e.archive)
+            } else {
+                format!("{}/{}", overlay_name(), e.archive)
             };
             Item {
                 name: e.description.clone(),

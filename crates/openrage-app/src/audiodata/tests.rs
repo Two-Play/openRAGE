@@ -122,3 +122,31 @@ fn a_long_entry_is_cut_in_the_dump() {
     assert!(text.ends_with("…\n"));
     assert!(text.lines().count() < 300);
 }
+
+#[test]
+fn the_xml_is_that_of_metadata_files() {
+    use crate::metadata::{Encoding, from_bytes, is_metadata, is_writable, with_xml};
+
+    let file = sound_file();
+    assert!(is_metadata("sounds.dat54.rel") && is_writable(&file));
+    let xml = from_bytes(&file).unwrap();
+    assert_eq!((xml.encoding, xml.root.as_deref()), (Encoding::Audio, Some("AudioData")));
+    assert_eq!(with_xml(&file, &xml.text).unwrap(), file);
+    let changed = with_xml(&file, &xml.text.replace("<WaveSlot value=\"0\" />", "<WaveSlot value=\"7\" />")).unwrap();
+    assert!(entry_text(&Rel::parse(&changed).unwrap(), 0).contains("Wave slot     7"));
+}
+
+#[test]
+fn names_come_from_the_table_next_to_the_file() {
+    let dir = std::env::temp_dir().join(format!("openrage-audiodata-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // (Names stay known for the other tests: one that they do not use.)
+    let mut file = sound_file();
+    let at = file.windows(4).rposition(|w| w == joaat("zz_boom_envelope").to_le_bytes()).unwrap();
+    file[at..at + 4].copy_from_slice(&joaat("zz_named_beside").to_le_bytes());
+    std::fs::write(dir.join("sounds.dat54.rel"), file).unwrap();
+    std::fs::write(dir.join("sounds.dat54.nametable"), b"other\0zz_named_beside\0").unwrap();
+    let xml = crate::metadata::load(&dir, None, "sounds.dat54.rel").unwrap().text;
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(xml.contains("<Item name=\"zz_named_beside\" type=\"EnvelopeSound\">"), "{xml}");
+}

@@ -19,7 +19,7 @@ fn window() -> (AppWindow, TextureWindow, Shared) {
     open(&ui, "common.rpf/textures/test.ytd");
     let (id, win, state) =
         OPEN.with(|o| o.borrow().last().map(|(i, w, s)| (*i, w.clone_strong(), Rc::clone(s)))).expect("a window");
-    loaded(&win, id, Ok(dict));
+    loaded(&win, id, Ok((dict, false)));
     (ui, win, state)
 }
 
@@ -119,7 +119,7 @@ fn a_texture_named_on_opening_is_picked_in_any_case() {
     open_at(&ui, "common.rpf/textures/test.ytd", Some("BETA"));
     let (id, win, state) =
         OPEN.with(|o| o.borrow().last().map(|(i, w, s)| (*i, w.clone_strong(), Rc::clone(s)))).expect("a window");
-    loaded(&win, id, Ok(dict));
+    loaded(&win, id, Ok((dict, false)));
     assert_eq!((win.get_picked(), win.get_name().as_str()), (1, "beta"));
     // Opening it again picks another texture in the same window; an unknown name keeps the pick.
     open_at(&ui, "common.rpf/textures/test.ytd", Some("alpha"));

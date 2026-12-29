@@ -1,6 +1,7 @@
 //! File → New archive… and Pack folder into archive…: an empty RPF archive, or
 //! one packed from a folder; for GTA IV an image archive (`.img`). In the game's folder it goes into the mods folder
 //! (and can be undone); anywhere else it is written as a standalone file.
+//! New archive here… puts an empty one into the open folder or archive.
 
 use openrage_app::new_archive::{self, Created};
 
@@ -18,6 +19,49 @@ pub(crate) fn archive_new(ui: &AppWindow) {
         };
         let _ = weak.upgrade_in_event_loop(move |ui| create_empty(&ui, game, dest));
     });
+}
+
+/// New archive here…: asks for the name of an empty archive in the folder or archive that is open.
+pub(crate) fn ask_here(ui: &AppWindow) {
+    let open = with_app(|a| {
+        let l = a.listing.as_ref()?;
+        (disk_edit::shown_folder_of(l).is_some() || archive_ops::is_archive_folder(&l.location))
+            .then(|| l.vpath.clone())
+    });
+    let Some(dir) = open else {
+        return ui.set_status("Open a folder or an archive to create an archive in it.".into());
+    };
+    let name = format!("new.{}", extension(game_dir().as_deref()));
+    archive_ops::open_prompt(ui, archive_ops::Prompt::NewArchive { dir }, "New archive name", &name);
+}
+
+/// Creates the archive `name` (`.rpf`, for GTA IV `.img`, is added if missing) in the open folder `dir`.
+pub(crate) fn create_here(ui: &AppWindow, dir: &str, name: &str) {
+    if !ui.get_edit_mode() {
+        return ui.set_status("Unlock editing first.".into());
+    }
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
+    let is_archive = openrage_app::install::is_archive_name(name);
+    let name = if is_archive { name.to_owned() } else { format!("{name}.{}", extension(game_dir().as_deref())) };
+    let found = with_app(|a| {
+        let folder = disk_edit::shown_folder_of(a.listing.as_ref().filter(|l| l.vpath == dir)?);
+        Some((a.game_dir.clone()?, a.keys.clone(), folder))
+    });
+    let Some((game, keys, folder)) = found else { return };
+    let description = format!("Created archive {name}");
+    if let Some(folder) = folder {
+        return show_created(ui, new_archive::create_in_folder(&game, &folder, &name, &description), None);
+    }
+    let vpath = browser::join(dir, &name);
+    match new_archive::empty_inside(&game, &vpath, keys) {
+        Ok(bytes) => {
+            let ops = vec![(vpath, archive_ops::OpTarget::Op(Op::Set(bytes)))];
+            archive_ops::run_archive_ops(ui, ops, description, Some(name));
+        }
+        Err(e) => show_error(ui, format!("Creating the archive failed: {e:#}")),
+    }
 }
 
 /// Writes an empty archive at `dest` in the background.

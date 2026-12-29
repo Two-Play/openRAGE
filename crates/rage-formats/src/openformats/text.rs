@@ -130,6 +130,25 @@ pub(crate) struct Document {
 
 /// Splits a file into lines and blocks.
 pub(crate) fn parse(text: &str) -> Result<Document, ResourceError> {
+    let top = nodes(text)?;
+    let node = &top[0];
+    let root = Node { words: Vec::new(), children: node.children.clone(), line: node.line };
+    if root.children.is_none() {
+        return Err(bad("the Version line has no block"));
+    }
+    Ok(Document { root })
+}
+
+/// Like [`parse`] for GTA IV's files, most of which have no braces around
+/// what follows the version.
+pub(crate) fn parse_open(text: &str) -> Result<Node, ResourceError> {
+    let mut top = nodes(text)?;
+    let version = top.remove(0);
+    Ok(Node { words: Vec::new(), children: Some(version.children.unwrap_or(top)), line: version.line })
+}
+
+/// The top level of a file, its version line first.
+fn nodes(text: &str) -> Result<Vec<Node>, ResourceError> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // Stack of open blocks; the bottom one collects the top level.
     let mut stack: Vec<Vec<Node>> = vec![Vec::new()];
@@ -165,9 +184,5 @@ pub(crate) fn parse(text: &str) -> Result<Document, ResourceError> {
     let version = top.first().filter(|n| n.key().eq_ignore_ascii_case("Version"));
     let Some(node) = version else { return Err(bad("the file does not start with a Version line")) };
     node.arg(0)?.parse::<u32>().map_err(|_| bad(format!("line {}: bad Version line", node.line)))?;
-    let root = Node { words: Vec::new(), children: node.children.clone(), line: node.line };
-    if root.children.is_none() {
-        return Err(bad("the Version line has no block"));
-    }
-    Ok(Document { root })
+    Ok(top)
 }

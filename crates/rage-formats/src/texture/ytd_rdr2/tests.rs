@@ -256,3 +256,12 @@ fn extra_bytes_after_the_pixels_are_left_out() {
     assert_textures(&res, &[&small("a")]);
     assert!(!res.graphics.contains(&0xEE) || small("a").data.contains(&0xEE));
 }
+
+#[test]
+fn a_renamed_texture_keeps_its_pixels() {
+    let (a, b) = (small("a"), small("b"));
+    let res = create(&[a.clone(), b.clone()]).unwrap();
+    let out = apply(&res, &read(&res), &[Edit::Rename { from: "A".into(), to: "a longer name".into() }]).unwrap();
+    assert_textures(&out.resource, &[&Texture { name: "a longer name".into(), ..a }, &b]);
+    error(apply(&res, &read(&res), &[Edit::Rename { from: "a".into(), to: "B".into() }]));
+}

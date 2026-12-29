@@ -14,8 +14,19 @@ pub fn is_audio_data(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".rel")
 }
 
+/// Makes the names known that lie next to an audio data file (`game.dat151.nametable` for
+/// `game.dat151.rel`): only few of its entries have names in the file itself.
+pub fn register_names(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) {
+    let Some(end) = vpath.len().checked_sub(".rel".len()).filter(|_| is_audio_data(vpath)) else { return };
+    if let Ok(table) = crate::audio::read(game_dir, keys, &format!("{}.nametable", &vpath[..end])) {
+        let names = table.split(|b| *b == 0).filter_map(|n| std::str::from_utf8(n).ok());
+        rage_formats::names::register(names.filter(|n| !n.is_empty()));
+    }
+}
+
 /// Reads an audio data file of the game (mods included).
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Rel> {
+    register_names(game_dir, keys.clone(), vpath);
     Ok(Rel::parse(&crate::audio::read(game_dir, keys, vpath)?)?)
 }
 

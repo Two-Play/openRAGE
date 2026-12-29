@@ -253,13 +253,37 @@ impl Texture {
 
     /// Decodes the top mip level of the first slice to RGBA8.
     /// Returns `None` for formats without a decoder.
+    ///
+    /// The clear texels a BC1 block may have ([`Self::has_clear_blocks`]) come out black and opaque: encoders use
+    /// them for black in pictures whose alpha no shader reads.
     pub fn to_rgba(&self) -> Option<Vec<u8>> {
+        self.decoded(false)
+    }
+
+    /// Like [`Self::to_rgba`], with BC1's clear texels clear, for pictures laid over others.
+    pub fn to_rgba_cut_out(&self) -> Option<Vec<u8>> {
+        self.decoded(true)
+    }
+
+    /// Whether the top level is BC1 with texels that have no colour: in blocks whose first colour is not the
+    /// greater one, index 3 means clear.
+    pub fn has_clear_blocks(&self) -> bool {
+        let Some(top) = self.level_size(0).filter(|_| is_bc1(self.format.0)).and_then(|s| self.data.get(..s)) else {
+            return false;
+        };
+        top.as_chunks::<8>().0.iter().any(|&[a, b, c, d, ref indices @ ..]| {
+            u16::from_le_bytes([a, b]) <= u16::from_le_bytes([c, d])
+                && indices.iter().any(|row| (0..4).any(|x| row >> (2 * x) & 3 == 3))
+        })
+    }
+
+    fn decoded(&self, cut_out: bool) -> Option<Vec<u8>> {
         let (w, h) = (self.width.max(1) as usize, self.height.max(1) as usize);
         let size = self.level_size(0)?;
         let src = self.data.get(..size)?;
         let mut out = vec![0u8; w * h * 4];
         if self.format.block_bytes().is_some() {
-            decode_blocks(self.format.0, src, w, h, &mut out)?;
+            decode_blocks(self.format.0, cut_out, src, w, h, &mut out)?;
             return Some(out);
         }
         let (row, _) = self.format.pitch(self.width, self.height)?;
@@ -274,13 +298,18 @@ impl Texture {
     }
 }
 
+fn is_bc1(format: u32) -> bool {
+    matches!(format, 70..=72)
+}
+
 /// A `texture2ddecoder` block decoder: source blocks, width and height, packed BGRA output.
 type BlockDecoder = fn(&[u8], usize, usize, &mut [u32]) -> Result<(), &'static str>;
 
 /// The decoder for a block-compressed DXGI format.
-fn block_decoder(format: u32) -> Option<BlockDecoder> {
+fn block_decoder(format: u32, cut_out: bool) -> Option<BlockDecoder> {
     Some(match format {
-        70..=72 => texture2ddecoder::decode_bc1,
+        _ if is_bc1(format) && cut_out => texture2ddecoder::decode_bc1a,
+        _ if is_bc1(format) => texture2ddecoder::decode_bc1,
         73..=75 => texture2ddecoder::decode_bc2,
         76..=78 => texture2ddecoder::decode_bc3,
         79..=81 => texture2ddecoder::decode_bc4,
@@ -293,8 +322,8 @@ fn block_decoder(format: u32) -> Option<BlockDecoder> {
 }
 
 /// Decodes a block-compressed top level of `w` x `h` texels into RGBA8 `out`.
-fn decode_blocks(format: u32, src: &[u8], w: usize, h: usize, out: &mut [u8]) -> Option<()> {
-    let decode = block_decoder(format)?;
+fn decode_blocks(format: u32, cut_out: bool, src: &[u8], w: usize, h: usize, out: &mut [u8]) -> Option<()> {
+    let decode = block_decoder(format, cut_out)?;
     let mut pixels = vec![0u32; w * h];
     decode(src, w, h, &mut pixels).ok()?;
     for (o, p) in out.as_chunks_mut::<4>().0.iter_mut().zip(pixels) {
