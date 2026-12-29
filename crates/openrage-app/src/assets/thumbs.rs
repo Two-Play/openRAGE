@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use std::collections::HashMap;
+
 use anyhow::Result;
 
 use rage_formats::drawable::Skeleton;
@@ -38,7 +40,7 @@ pub fn cache_root() -> Option<PathBuf> {
 
 /// How GTA VI's models are drawn: counted up when they look different than before. Its pictures
 /// are all made on this computer, and those of an older version are made again.
-const GTA6_LOOK: &str = "3";
+const GTA6_LOOK: &str = "4";
 
 /// The same for GTA IV's vehicles and peds (2: vehicles with their signs and liveries; 3: with the
 /// extras of one vehicle, peds without a second pair of legs).
@@ -109,8 +111,116 @@ pub fn view_for(category: Category, model: &LoadedModel) -> View {
     let mut view = view_of(category, model.skeleton.as_ref());
     if category == Category::Props && shows_its_back(model, [view.yaw.cos(), view.yaw.sin()]) {
         view.yaw = -view.yaw;
+    } else if category == Category::Props
+        && let Some(axis) = plain_side(model, [view.yaw.cos(), view.yaw.sin()])
+    {
+        view.yaw = if axis == 0 { std::f32::consts::PI - view.yaw } else { -view.yaw };
     }
     view
+}
+
+/// The colours a side of a model shows: their number, sum and sum of squares, by brightness and by how
+/// warm they are.
+#[derive(Default, Clone, Copy)]
+struct Seen {
+    count: f32,
+    sums: [f32; 2],
+    squares: [f32; 2],
+}
+
+impl Seen {
+    fn add(&mut self, [r, g, b]: [f32; 3], weight: f32) {
+        self.count += weight;
+        for (k, value) in [(r + g + b) / 3.0, r - b].into_iter().enumerate() {
+            self.sums[k] += value * weight;
+            self.squares[k] += value * value * weight;
+        }
+    }
+
+    /// How far its colours are apart (0 to 1).
+    fn contrast(&self) -> f32 {
+        let of = |k: usize| self.squares[k] / self.count - (self.sums[k] / self.count).powi(2);
+        if self.count > 0.0 { of(0).max(of(1)).max(0.0).sqrt() / 255.0 } else { 0.0 }
+    }
+}
+
+/// GTA VI: the axis (0: X, 1: Y) along which a flat model turns a plain side to `towards` while the other one
+/// has a picture: a board whose back is as solid as its front.
+fn plain_side(model: &LoadedModel, towards: [f32; 2]) -> Option<usize> {
+    /// So much of the surface looks along the axis, at least.
+    const FLAT: f32 = 0.5;
+    /// It is at most so deep, of its width.
+    const THIN: f32 = 0.35;
+    /// How much more contrast a picture has than a plain side, and how much at least.
+    const MORE: f32 = 1.6;
+    const PICTURE: f32 = 0.08;
+    let mut pictures: HashMap<&str, Option<Pixels>> = HashMap::new();
+    let mut sides = [[Seen::default(); 2]; 2];
+    let mut extent = [[f32::MAX, f32::MIN]; 2];
+    let mut whole = 0.0;
+    for (part, d) in model.shown(&model.default_visibility()) {
+        for mesh in d.meshes.iter().filter(|m| m.normals.len() == m.positions.len() && m.uvs.len() == m.positions.len())
+        {
+            let shader = d.shaders.get(usize::from(mesh.shader));
+            let name = shader.and_then(|s| s.base_texture());
+            let Some(name) = name.filter(|name| rage_formats::drawable6::is_texture_name(name)) else { continue };
+            let picture = pictures.entry(name).or_insert_with(|| {
+                let texture = model.texture(d, name)?;
+                let (w, h) = (texture.width as usize, texture.height as usize);
+                texture.to_rgba().filter(|rgba| w * h > 0 && rgba.len() >= w * h * 4).map(|rgba| (w, h, rgba))
+            });
+            let tint = shader.and_then(|s| s.tint).map_or([255; 3], |tint| tint.colour);
+            for triangle in mesh.indices.as_chunks::<3>().0 {
+                let Some(corners) = triangle_of(&mesh.positions, triangle) else { continue };
+                let size = size_of(&corners);
+                if !size.is_finite() {
+                    continue;
+                }
+                whole += size;
+                for corner in corners.map(|corner| math::transform_point(&part.transform, corner)) {
+                    for (extent, at) in extent.iter_mut().zip(corner) {
+                        *extent = [extent[0].min(at), extent[1].max(at)];
+                    }
+                }
+                let normal = math::transform_dir(&part.transform, mesh.normals[triangle[0] as usize]);
+                let Some(axis) = [0, 1].into_iter().find(|axis| normal[*axis].abs() > 0.8) else { continue };
+                let side = &mut sides[axis][usize::from(normal[axis] * towards[axis] < 0.0)];
+                let uvs = triangle.map(|i| mesh.uvs[i as usize]);
+                for colour in picture.iter().flat_map(|picture| samples(picture, &uvs)) {
+                    let colour = std::array::from_fn(|k| f32::from(colour[k]) * f32::from(tint[k]) / 255.0);
+                    side.add(colour, size / SAMPLES as f32);
+                }
+            }
+        }
+    }
+    let share = |axis: usize| (sides[axis][0].count + sides[axis][1].count) / whole;
+    let axis = usize::from(share(1) > share(0));
+    let [near, far] = sides[axis].map(|side| side.contrast());
+    let [deep, wide] = [axis, 1 - axis].map(|axis| extent[axis][1] - extent[axis][0]);
+    let flat =
+        whole > 0.0 && share(axis) > FLAT && deep < wide * THIN && sides[axis].iter().all(|side| side.count > 0.0);
+    (flat && far > PICTURE && far > near * MORE).then_some(axis)
+}
+
+/// A picture: its width, height and pixels.
+type Pixels = (usize, usize, Vec<u8>);
+
+/// So many points of a triangle are looked at.
+const SAMPLES: usize = 300;
+
+/// The colours of a picture inside a triangle of texture coordinates; without what is cut out.
+fn samples<'a>((w, h, rgba): &'a Pixels, uvs: &'a [[f32; 2]; 3]) -> impl Iterator<Item = [u8; 3]> + 'a {
+    let (w, h) = (*w, *h);
+    (0..SAMPLES).filter_map(move |i| {
+        // Points spread evenly by two irrational steps; those beyond the diagonal are folded back.
+        let (a, b) = ((i as f32 * 0.754_877_7).fract(), (i as f32 * 0.569_840_3).fract());
+        let (a, b) = if a + b > 1.0 { (1.0 - a, 1.0 - b) } else { (a, b) };
+        let at = |k: usize| uvs[0][k] + a * (uvs[1][k] - uvs[0][k]) + b * (uvs[2][k] - uvs[0][k]);
+        let pixel = |v: f32, side: usize| ((v - v.floor()) * side as f32) as usize % side;
+        let i = (pixel(at(1), h) * w + pixel(at(0), w)) * 4;
+        let [r, g, b, a] = *rgba.get(i..i + 4)?.as_array()?;
+        (a >= 77).then_some([r, g, b])
+    })
 }
 
 /// Whether most of a model's surface faces away from `towards` (a direction in the plane). The

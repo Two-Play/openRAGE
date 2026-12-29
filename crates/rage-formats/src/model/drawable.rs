@@ -87,6 +87,12 @@ pub struct Mesh {
     /// how much of its cliffs shows on land seen from afar, and of the dirt
     /// or the second layer on all else (alpha).
     pub shading: Vec<[u8; 4]>,
+    /// GTA VI's coloured glass: which colour of its shader's palette a vertex has (see
+    /// [`param::GLASS_PALETTE`]); empty for all else.
+    pub glass: Vec<u8>,
+    /// GTA VI's bodies and clothes: the number of the segment a vertex is in. Other clothes say by
+    /// these numbers what they cover. Empty where a model has none.
+    pub segments: Vec<u8>,
     /// For viewers: a colour (sRGB) for each vertex that the picture is multiplied with, as RDR2 does with
     /// the colours of its tint palettes. The fourth number says what it colours: the base (255), the
     /// overlay (0) or both (128). Empty where nothing is tinted; files have none.
@@ -230,6 +236,8 @@ pub mod param {
     /// RDR2 `TintPaletteTex`: palette colours, one column per palette slot
     /// (vertex colour blue), one row per tint.
     pub const TINT_PALETTE_TEX: u32 = 0x2c8d7182;
+    /// GTA VI's glass: what light of each colour it takes away, a column for each kind of glass. The name is not known.
+    pub const GLASS_PALETTE: u32 = 0x2f46_46cf;
     /// GTA V `TintPaletteSampler`: the same for its props (`normal_spec_tnt`, …).
     pub const TINT_PALETTE_SAMPLER: u32 = 0xf648a067;
     /// RDR2 `vehTintPaletteTex`: vehicle colours, one row per colour
@@ -305,6 +313,11 @@ pub struct Shader {
     /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
     /// drawn with it, and that colour as it is now.
     pub tint: Option<Tint>,
+    /// GTA VI: glass that is drawn see-through in this colour (what a white light behind it would look like).
+    pub glass: Option<[u8; 3]>,
+    /// GTA VI's glass with a palette ([`param::GLASS_PALETTE`]): how much of what that says it takes, of red,
+    /// green and blue.
+    pub absorbs: Option<[f32; 3]>,
     /// For viewers that change a model's shaders: which one of the file it is.
     pub origin: Option<Origin>,
     /// RDR2: how the shader uses its tint palette.

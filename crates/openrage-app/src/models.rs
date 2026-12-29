@@ -372,8 +372,9 @@ impl LoadedModel {
             None => [1.0; 4],
         };
         let shader = self.drawables.get(drawable).and_then(|(_, d)| d.shaders.get(usize::from(shader)));
-        if let Some(own) = shader.and_then(|s| s.tint) {
-            tint.iter_mut().zip(own.colour).for_each(|(t, c)| *t *= f32::from(c) / 255.0);
+        let own = shader.map(|s| [s.tint.map(|own| own.colour), s.glass]).unwrap_or_default();
+        for own in own.into_iter().flatten() {
+            tint.iter_mut().zip(own).for_each(|(t, c)| *t *= f32::from(c) / 255.0);
         }
         Some(tint)
     }
@@ -432,8 +433,9 @@ impl LoadedModel {
             let mut per_shader = Vec::new();
             for shader in &d.shaders {
                 // A colour from a palette is one even without a picture.
-                let textured =
-                    shader.tint.is_some() || shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
+                let textured = shader.tint.is_some()
+                    || shader.glass.is_some()
+                    || shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
                 // GTA VI has one shader for paint, plastic and more: a material for each.
                 let surface = Surface::of(shader);
                 let paint = rage_formats::shaders::is_paint(shader.name_hash)
@@ -1126,11 +1128,14 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         }
         return Ok(model);
     }
-    let vehicle = crate::gta6::vehicles::is_vehicle(vpath);
-    let read = if vehicle { crate::gta6_models::load_untinted } else { crate::gta6_models::load };
-    let mut drawables = read(rpf, i)?;
+    let mut drawables = crate::gta6_models::load_untinted(rpf, i)?;
+    let vehicle = crate::gta6::vehicles::is_vehicle(vpath) || crate::gta6::vehicles::is_wreck(vpath, &drawables);
+    if !vehicle {
+        drawables = crate::gta6_models::tinted(drawables);
+    }
     crate::gta6_textures::bind_far_terrain(game_dir, &mut drawables);
     crate::gta6_textures::bind_letters(game_dir, &mut drawables);
+    crate::gta6::glass::colour(game_dir, &mut drawables);
     if vehicle {
         crate::gta6::vehicles::settle(&mut drawables);
     }

@@ -217,7 +217,7 @@ fn the_vehicle_gets_its_paint() {
     f.palette = parse_palette(CARCOLS);
     f.variations = parse_variations(VARIATIONS);
     assert_eq!(f.vehicles()[0].paint.map(|p| p.primary), Some([0xC0, 0x0E, 0x1A]));
-    let _ = Kinds { paint: 5.0, glass: 6.0 };
+    let _ = Kinds { paint: 5.0, glass: 6.0, lens: 8.0 };
 }
 
 #[test]
@@ -522,6 +522,58 @@ fn peds_of_gta4_are_seen_from_the_front_whichever_way_they_are_built() {
     assert!((yaw(Category::Peds, &facing(0.1)) - front - std::f32::consts::PI).abs() < 1e-6);
     assert_eq!(yaw(Category::Props, &facing(0.1)), view(Category::Props).yaw);
     assert_eq!(view_of(Category::Peds, None).yaw, front);
+}
+
+/// GTA VI's boards have a back as solid as the front, both in one picture.
+#[test]
+fn a_board_is_seen_from_the_side_with_the_picture() {
+    use super::thumbs::{view, view_for};
+    use rage_formats::drawable::{Drawable, Mesh, Shader, param};
+    use rage_formats::texture::{Dimension, Format, Texture};
+    // The left half is black and white, the right one grey.
+    let name = "00f00ba700f00ba7";
+    let data = (0..64).flat_map(|i| if i % 8 > 3 { [128, 128, 128, 255] } else { [[0, 0, 0, 255], [255; 4]][i % 2] });
+    let texture = Texture {
+        name: name.to_owned(),
+        width: 8,
+        height: 8,
+        depth: 1,
+        levels: 1,
+        format: Format::R8G8B8A8_UNORM,
+        dimension: Dimension::Texture2D,
+        usage: 0,
+        data: data.collect(),
+    };
+    // A side that looks along `axis`, in the left or the right half of the picture.
+    let side = |axis: usize, towards: f32, picture: bool| {
+        let from = if picture { 0.0 } else { 0.5 };
+        let mut normal = [0.0; 3];
+        normal[axis] = towards;
+        let mut positions = vec![[0.0; 3], [0.0; 3], [0.0, 0.0, 1.0]];
+        positions[1][1 - axis] = 1.0;
+        Mesh {
+            positions,
+            normals: vec![normal; 3],
+            uvs: vec![[from, 0.0], [from + 0.49, 0.0], [from, 0.99]],
+            indices: vec![0, 1, 2],
+            ..Mesh::default()
+        }
+    };
+    let board = |axis: usize, front: f32| {
+        let samplers = vec![(param::DIFFUSE_TEX, name.to_owned())];
+        let d = Drawable {
+            meshes: vec![side(axis, front, true), side(axis, -front, false)],
+            shaders: vec![Shader { samplers, textures: vec![name.to_owned()], ..Shader::default() }],
+            ..Drawable::default()
+        };
+        let mut model = crate::models::LoadedModel::from_drawables(vec![("board".into(), d)]);
+        model.add_textures("t".to_owned(), crate::gta6_textures::dictionary(vec![texture.clone()]));
+        view_for(Category::Props, &model).yaw
+    };
+    let usual = view(Category::Props).yaw;
+    let [x, y] = [usual.cos().signum(), usual.sin().signum()];
+    assert_eq!([board(0, x), board(1, y), board(1, -y)], [usual, usual, -usual]);
+    assert_eq!(board(0, -x), std::f32::consts::PI - usual);
 }
 
 #[test]

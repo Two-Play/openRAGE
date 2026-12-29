@@ -34,8 +34,12 @@ const MAX_ENTRIES: usize = 4096;
 
 /// Reads the model that starts at entry `index`: its drawables with their names, in the colours of their palettes.
 pub fn load(rpf: &Rpf9, index: usize) -> Result<Vec<(String, Drawable)>> {
-    let drawables = load_untinted(rpf, index)?;
-    Ok(drawables.into_iter().map(|(name, drawable)| (name, super::tints::split(drawable))).collect())
+    Ok(tinted(load_untinted(rpf, index)?))
+}
+
+/// These drawables in the colours of their palettes.
+pub(crate) fn tinted(drawables: Vec<(String, Drawable)>) -> Vec<(String, Drawable)> {
+    drawables.into_iter().map(|(name, drawable)| (name, super::tints::split(drawable))).collect()
 }
 
 /// [`load`] without the palettes: those of vehicles only hold loud stand-ins (red, yellow) for
@@ -442,8 +446,12 @@ fn dress(game: &Path, wardrobe: &super::kits::Wardrobe, dressed: &super::kits::D
     let looks = Looks { catalog: &catalog, coloured: &coloured, skin: &skin_of(game), garments: &garments };
     let mut drawables = Vec::new();
     let mut plain: Vec<Texture> = Vec::new();
-    for piece in &dressed.pieces {
+    for (i, piece) in dressed.pieces.iter().enumerate() {
         let Some((mut parts, used)) = wear_piece(wardrobe, piece, &looks) else { continue };
+        let covered = super::kits::covered(&dressed.pieces, i);
+        if !covered.is_empty() {
+            parts.iter_mut().for_each(|(_, drawable)| uncover(drawable, &covered));
+        }
         for texture in used {
             if plain.iter().all(|known| known.name != texture.name) {
                 plain.push(texture);
@@ -457,6 +465,20 @@ fn dress(game: &Path, wardrobe: &super::kits::Wardrobe, dressed: &super::kits::D
     let mut skeleton = own_skeleton(game, dressed.skeleton).context("the ped's skeleton was not found")?;
     bind_to(&mut skeleton, &mut drawables);
     Ok(Assembled { drawables, skeleton, stand_ins: plain })
+}
+
+/// Takes away the triangles in these segments: the skin under clothes, the waistband under a shirt. The game does
+/// not draw them, so nothing pokes through.
+fn uncover(drawable: &mut Drawable, covered: &super::kits::Segments) {
+    for mesh in &mut drawable.meshes {
+        let hidden = |i: &u32| mesh.segments.get(*i as usize).is_some_and(|segment| covered.has(*segment));
+        if mesh.indices.iter().any(hidden) {
+            let seen = mesh.indices.as_chunks::<3>().0.iter().filter(|t| !t.iter().all(hidden));
+            let seen: Vec<u32> = seen.flatten().copied().collect();
+            *mesh = super::surfaces::with_triangles(mesh, &seen);
+        }
+    }
+    drawable.meshes.retain(|mesh| !mesh.indices.is_empty());
 }
 
 /// Whether the picture of this key has colours, not a mask or black.
@@ -506,6 +528,9 @@ fn wear_piece(
         && let Some(slots) = garments.slots(piece.materials).filter(|slots| super::kits::fits(piece, slots))
     {
         made = super::surfaces::paint_slots(&picture, (piece.materials, slots), &mut parts);
+        if let Some(patterns) = garments.patterns(piece.materials) {
+            made.extend(super::patterns::lay(&picture, patterns, &mut parts));
+        }
     }
     let coloured = &|name: &str| made.iter().any(|texture| texture.name == name) || coloured(name);
     let used = match colouring {

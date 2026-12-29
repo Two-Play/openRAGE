@@ -159,7 +159,8 @@ fn wear(model: &mut LoadedModel, index: usize) -> bool {
 /// as well, but would hide them.
 fn body_of(drawable: &Drawable) -> impl Iterator<Item = &Mesh> {
     let is_body = |shader: &Shader| {
-        !super::is_unseen(shader.name_hash) && !matches!(Surface::of(shader), Some(Surface::Glass | Surface::Light))
+        !super::is_unseen(shader.name_hash)
+            && !matches!(Surface::of(shader), Some(Surface::Glass | Surface::Lens | Surface::Light))
     };
     drawable.meshes.iter().filter(move |m| drawable.shaders.get(usize::from(m.shader)).is_none_or(is_body))
 }

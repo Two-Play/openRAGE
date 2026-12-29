@@ -123,8 +123,11 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   sie auf die Karosserie zu. Autos und Motorräder erscheinen ohne, alles andere mit der ersten Livery; die übrigen
   stehen im 3D-Fenster zur Wahl, jede mit ihren Farben. Es fehlen Tarnmuster aus dem Tuning. **Anbauten:** Die
   Ladefläche von Pickups, der Aufbau von Lastwagen, Außenbordmotoren und einige Motorradlenker sind eigene Modelle.
-  Die Vorlagen des Fahrzeugs nennen sie mit Knochen und Häufigkeit (`assets/gta6/vehicles/fitted.rs`); gezeigt wird das
-  häufigste Teil. Andere Steckplätze (Scheinwerfereinsätze, Dächer, Geschütze, Antennen) bleiben leer.
+  Scheinwerfereinsätze, Dächer, Geschütze und Antennen auch. Die Vorlagen des Fahrzeugs nennen sie mit Knochen und
+  Häufigkeit (`assets/gta6/vehicles/fitted.rs`); gezeigt wird das häufigste Teil eines Steckplatzes, wenn das Spiel dort
+  öfter etwas anbringt als nichts. Nicht gezeigt werden Rost- und Schmutzschichten (`*_overlay`). **Leuchten:** Das Glas
+  hat eine Palette, die sagt, wie viel Licht es schluckt, die Ecke nennt die Spalte (`gta6/glass.rs`): klar vor dem
+  Scheinwerfer, rot und orange hinten. Lampen leuchten nicht.
 - **Namen:** Die Dateien nennen das meiste nur als Hash. Ein Name erscheint nur, wenn er als
   Text im Spiel steht (Dateinamen, Listen) oder in der Wortliste `assets/gta6/words.rs`
   und sein Hash passt. Sonst steht dort `hash_0E0E822D`.
@@ -139,7 +142,14 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   Spiel selbst aus Materialien: Das Stück nennt einen Materialsatz (`E13EBAF8`) in `data/pedgarmentpresets_v2.#mt`, der
   wie bei den Waffen acht Plätze färbt (`gta6/surfaces.rs`). Nennt das Kit auch eine Durchschnittsfarbe und liegt
   die Farbe des ersten Platzes weit daneben, gilt der Durchschnitt; die Grenze ist gewählt, nicht aus dem Spiel. Was
-  keins von beiden hat (19 Stücke in 2713 ersten Outfits), ist neutral grau. Muster und Aufdrucke fehlen.
+  keins von beiden hat (19 Stücke in 2713 ersten Outfits), ist neutral grau. **Muster** (Tarnung, Blumen, Streifen)
+  nennt der Satz oder sein Material als Bild, das sich über den Platz wiederholt (`gta6/patterns.rs`); Aufdrucke und
+  Abnutzung fehlen. Wie matt ein Stoff ist, steht nicht in seinem Bild; alle sind gleich matt, auch Leder. Der Wert
+  ist gewählt.
+- **Verdeckte Haut:** Körper und Kleidung sind in Segmente geteilt (Rot der dritten Eckfarbe). Ein Stück sagt je Art von
+  Modell, welche Segmente es verdeckt; die lässt der Lader weg, wie das Spiel. Oberteile haben selbst keine Segmente:
+  Ein Hemd unter einer Jacke kann durchstechen. Bei drei Peds ist das erste Outfit nur eine unsichtbare Fläche,
+  dann gilt das nächste; hat ein Ped nur diese Fläche, gibt es kein Bild, sondern eine Meldung.
 - **Keine Haare:** Haare, Brauen, Wimpern und Fell sind in den Modellen nur Platzhalter aus einem Dreieck. Sie
   werden weggelassen, Menschen sind darum kahl. Auch die Körpergröße je Outfit wird nicht angewendet.
 - **Waffen** setzt `gta6/guns.rs` zusammen. Jeder Steckplatz der üblichen Zusammenstellung nennt seine Bauteile mit

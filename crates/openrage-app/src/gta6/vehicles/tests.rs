@@ -34,7 +34,7 @@ fn surfaces(d: &Drawable) -> Vec<(Option<Surface>, Vec<u8>)> {
 fn surfaces_are_told_by_their_shader_and_its_finish() {
     assert_eq!(Surface::of(&shader(1, PAINTED)), Some(Surface::Paint));
     assert_eq!(Surface::of(&shader(1, PLAIN)), Some(Surface::Trim));
-    assert_eq!(Surface::of(&shader(LIGHTS, PAINTED)), Some(Surface::Light));
+    assert_eq!(Surface::of(&shader(rage_formats::shaders::GTA6_LIGHTS, PAINTED)), Some(Surface::Light));
     assert_eq!(Surface::of(&shader(RIM, PLAIN)), Some(Surface::Rim));
     assert_eq!(Surface::of(&shader(rage_formats::shaders::GTA6_VEHICLE_GLASS, PLAIN)), Some(Surface::Glass));
     let with_picture =
@@ -64,6 +64,17 @@ fn the_number_of_the_part_shades_nothing() {
     assert_eq!(d[0].1.meshes[0].shading, [[255, 0, 255, 0]; 3], "without shading: belongs to no part");
     assert!(is_vehicle("levels.rpf/levels/Americas/Vehicles/vehicles_vans.rpf/burrito.#ft"));
     assert!(!is_vehicle("levels.rpf/levels/americas/props/bin.#dr"));
+}
+
+#[test]
+fn a_wreck_is_told_from_a_ship_by_its_shaders() {
+    let model = |shaders| [("van".to_owned(), Drawable { shaders, ..Drawable::default() })];
+    let ship = || Shader { samplers: vec![(param::DIFFUSE_TEX, "planks".into())], ..Shader::default() };
+    let van = model(vec![shader(1, PAINTED), shader(1, PLAIN), ship()]);
+    assert!(is_wreck("levels.rpf/levels/americas/props/Vehicles_static/am_scrap.rpf/van.#ft", &van));
+    assert!(!is_wreck("levels.rpf/levels/americas/props/am_bins.rpf/van.#ft", &van));
+    let hull = model(vec![shader(1, PAINTED), ship(), ship()]);
+    assert!(!is_wreck("levels.rpf/levels/americas/props/vehicles_static/am_boats.rpf/hull.#dr", &hull));
 }
 
 #[test]
@@ -196,7 +207,7 @@ fn the_body_has_no_picture_of_a_colour_but_wood() {
     };
     let grey = named("52962118499c09c2");
     assert_eq!((grey.base_texture(), Surface::of(&grey)), (Some(NO_COLOUR), Some(Surface::Paint)));
-    assert_eq!(named(WOOD[0]).base_texture(), Some(WOOD[0]));
+    assert_eq!(named(PICTURES[0]).base_texture(), Some(PICTURES[0]));
 }
 
 #[test]

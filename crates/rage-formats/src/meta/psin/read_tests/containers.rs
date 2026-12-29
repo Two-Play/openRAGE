@@ -117,6 +117,12 @@ fn sizes_and_alignments_of_member_types() {
     assert_eq!(psin.align_of(&m(0x40, 3)), 1);
     assert_eq!(psin.align_of(&m(0x13, 0)), 2);
     assert_eq!(psin.align_of(&m(0x17, 0)), 8);
+    // More flags than a unit holds.
+    let flags = |kind, index| Member { index, ..m(kind, 0) };
+    for (kind, count, size, align) in [(0x65, 32, 4, 4), (0x65, 114, 16, 4), (0x64, 17, 4, 2), (0x63, 9, 2, 1)] {
+        assert_eq!((psin.size_of(&flags(kind, count)), psin.align_of(&flags(kind, count))), (Some(size), align));
+    }
+    assert_eq!(psin.map_layout(&m(0x15, 0), &flags(0x65, 256), 4, 32), (4, 36));
     assert_eq!(psin.map_layout(&m(0x15, 0), &m(0x17, 0), 4, 8), (8, 16));
     assert_eq!(psin.map_layout(&m(0x15, 0), &m(0x15, 0), 4, 4), (4, 8));
 }

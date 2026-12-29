@@ -78,6 +78,7 @@ const WET: f32 = 4.0;
 const PAINT: f32 = 5.0;
 const GLASS: f32 = 6.0;
 const BACKDROP: f32 = 7.0;
+const LENS: f32 = 8.0;
 // How near a backdrop counts as what stands before others: as if it were farther away by this.
 const BACKDROP_DEPTH: f32 = 0.7;
 // How often the pattern of the ground repeats in a metre, and how far it shows (metres).
@@ -449,6 +450,13 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
     if (glass) {
         mirror = min(fresnel * 0.8 + 0.06, 1.0);
     }
+    if (abs(i.kind - LENS) < 0.5) {
+        strength = 1.0;
+        gloss = 200.0;
+        mirror = min(fresnel * 0.5 + 0.04, 1.0);
+        // Clear glass has no colour in the light, only what it mirrors.
+        albedo = colour * (1.25 - min(min(i.tint.r, i.tint.g), i.tint.b));
+    }
     let surround = studio_surround(reflect(-v, n), key);
     let lit = albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec);
     // ACES-like curve: bright highlights without clipping the colour away.
@@ -652,6 +660,15 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
         let c = shade(i, vec4<f32>(base.rgb, 1.0));
         return vec4<f32>(c.rgb * alpha, alpha);
     }
+    if (globals.up.w > 0.5 && abs(i.kind - LENS) < 0.5) {
+        // Glass with a colour: the stronger that is, the less is seen of what lies behind.
+        let v = normalize(globals.eye.xyz - i.world);
+        let edge = pow(1.0 - abs(dot(normalize(i.normal), v)), 3.0);
+        let depth = 1.0 - min(min(i.tint.r, i.tint.g), i.tint.b);
+        let alpha = clamp(0.1 + base.a * 0.25 + depth * 0.5 + edge * 0.4, 0.0, 0.9);
+        let c = shade(i, vec4<f32>(base.rgb, 1.0));
+        return vec4<f32>(c.rgb * alpha, alpha);
+    }
     let c = shade(i, base);
     let alpha = base.a * i.shading.y;
     if (abs(i.kind - WET) < 0.5) {
@@ -811,6 +828,8 @@ pub const WET: f32 = 4.0;
 /// Car paint and glass: mirror the studio in preview pictures ([`Around::studio`]).
 pub const PAINT: f32 = 5.0;
 pub const GLASS: f32 = 6.0;
+/// Glass with a colour of its own: see-through, the less the stronger the colour.
+pub const LENS: f32 = 8.0;
 /// Land that is only there to be seen from afar, and lies through what can be
 /// walked on: drawn where it is, but behind all that is about as far away.
 pub const BACKDROP: f32 = 7.0;
@@ -1593,12 +1612,13 @@ impl Assembly<'_> {
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
             _ => Ground::No,
         };
-        // Vehicle glass is blended over what lies behind it, as decals are.
+        // Glass is blended over what lies behind it, as decals are.
         let mask = shader.and_then(|s| s.decal);
         let decal = shader.is_some_and(|s| {
             mask.is_some()
                 || rage_formats::shaders::is_decal(s.name_hash)
-                || rage_formats::shaders::is_vehicle_glass(s.name_hash)
+                || s.glass.is_some()
+                || rage_formats::shaders::is_glass(s.name_hash)
         });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {
