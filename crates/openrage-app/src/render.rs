@@ -4,7 +4,7 @@
 //! with alpha cut-out, and simple headlight shading. Fast enough for
 //! interactive previews of game models (tens of thousands of triangles).
 
-use rage_formats::drawable::{MaskDecal, param};
+use rage_formats::drawable::MaskDecal;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
@@ -67,23 +67,25 @@ impl Image {
         *self.source.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// The picture of a texture that several models share.
-    fn shared(texture: &Arc<Texture>) -> Arc<Image> {
-        type Known = HashMap<usize, (Weak<Texture>, Weak<Image>)>;
+    /// The picture of a texture that several models share. `solid`: without the holes its alpha would
+    /// make; it is then decoded, as the graphics card takes the game's own as it is.
+    fn shared(texture: &Arc<Texture>, solid: bool) -> Arc<Image> {
+        type Known = HashMap<(usize, bool), (Weak<Texture>, Weak<Image>)>;
         static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
         let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-        let key = Arc::as_ptr(texture) as usize;
+        let key = (Arc::as_ptr(texture) as usize, solid);
         if let Some((of, image)) = known.get(&key)
             && of.upgrade().is_some_and(|of| Arc::ptr_eq(&of, texture))
             && let Some(image) = image.upgrade()
         {
             return image;
         }
+        let filled = if solid { filled(texture) } else { None };
         let image = Arc::new(Image {
             w: texture.width.max(1) as usize,
             h: texture.height.max(1) as usize,
-            rgba: OnceLock::new(),
-            source: Mutex::new(Some(Arc::clone(texture))),
+            source: Mutex::new(filled.is_none().then(|| Arc::clone(texture))),
+            rgba: filled.map_or_else(OnceLock::new, |rgba| OnceLock::from(Some(rgba))),
         });
         if known.len().is_power_of_two() {
             known.retain(|_, (_, image)| image.strong_count() > 0);
@@ -98,6 +100,21 @@ impl Image {
         let i = (y * self.w + x) * 4;
         [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
     }
+}
+
+/// The pixels of a texture without its alpha; `None` where that alpha makes no holes: so with nearly
+/// all, which then stay small. A level of few pixels tells, as a map has thousands of textures.
+fn filled(texture: &Texture) -> Option<Vec<u8>> {
+    /// From here on a pixel is seen: models are cut out below 0.3.
+    const SEEN: u8 = 77;
+    const FEW: u32 = 64;
+    let few = crate::models::smaller(texture, FEW).to_rgba()?;
+    if few.as_chunks::<4>().0.iter().all(|p| p[3] >= SEEN) {
+        return None;
+    }
+    let mut rgba = texture.to_rgba()?;
+    rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+    Some(rgba)
 }
 
 /// The textures of a model, ready to be drawn.
@@ -152,7 +169,7 @@ struct Decoder<'a> {
 
 impl Decoder<'_> {
     /// The picture called `name` as an index into `images`; `opaque`: the
-    /// shader's alpha channel holds other data (skin shaders).
+    /// shader's alpha channel holds other data ([`rage_formats::drawable::Shader::is_solid`]).
     fn decode(&mut self, d: &rage_formats::drawable::Drawable, name: Option<&str>, opaque: bool) -> Option<usize> {
         let name = name?;
         let key = format!("{}{}", name.to_ascii_lowercase(), if opaque { "#opaque" } else { "" });
@@ -190,8 +207,8 @@ impl Decoder<'_> {
         let Some(t) = model.texture(d, name) else {
             return terrain_atlas_of(model, d, name).map(Arc::new);
         };
-        if let Some(shared) = model.shared_texture(name).filter(|s| !opaque && std::ptr::eq(&***s, t)) {
-            return Some(Image::shared(shared));
+        if let Some(shared) = model.shared_texture(name).filter(|s| std::ptr::eq(&***s, t)) {
+            return Some(Image::shared(shared, opaque));
         }
         let mut rgba = t.to_rgba()?;
         if opaque {
@@ -212,13 +229,13 @@ impl Decoder<'_> {
             let terrain = detail.is_some();
             return Slots { base, detail, terrain, mask, tinted, far, ..Slots::default() };
         }
-        let opaque = rage_formats::shaders::alpha_is_not_opacity(s.name_hash);
+        let opaque = s.is_solid();
         Slots {
             base: self.decode(d, s.base_texture(), opaque),
             overlay: self.decode_sign(d, s.overlay_texture()),
             detail: self.decode(d, s.ground_texture(), false),
-            normal: self.decode(d, s.sampler(param::BUMP_TEX), false),
-            specular: self.decode(d, s.sampler(param::SPECULAR_TEX), false),
+            normal: self.decode(d, s.normal_texture(), false),
+            specular: self.decode(d, s.specular_texture(), false),
             ..Slots::default()
         }
     }

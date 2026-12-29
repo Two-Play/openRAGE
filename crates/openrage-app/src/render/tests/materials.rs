@@ -1,4 +1,5 @@
 use super::support::*;
+use crate::models::LoadedModel;
 use crate::render::{Image, Materials};
 use rage_formats::drawable::{MaskDecal, Mesh, Shader, param};
 use std::sync::Arc;
@@ -165,6 +166,24 @@ fn a_texture_used_twice_is_decoded_once() {
     let model = model(vec![quad()], vec![sh], vec![four_colours()]);
     let pictures = Materials::new(&model).pictures(0, 0).map(|p| p.cloned());
     assert!(Arc::ptr_eq(pictures[0].as_ref().unwrap(), pictures[2].as_ref().unwrap()));
+}
+
+#[test]
+fn the_alpha_of_a_solid_shader_makes_no_holes() {
+    let glow = || texture("tex", 1, 1, &[[255, 0, 0, 0]]);
+    let mut solid = shader(7, &[(param::DIFFUSE_TEX, "tex")]);
+    solid.bucket = Some(rage_formats::drawable::Bucket::Opaque);
+    let mut cutout = solid.clone();
+    cutout.bucket = Some(rage_formats::drawable::Bucket::Cutout);
+    let pixels = |model: &LoadedModel| {
+        let materials = Materials::new(model);
+        [0, 1].map(|s| materials.pictures(0, s)[0].unwrap().rgba().unwrap().to_vec())
+    };
+    let own = model(vec![quad()], vec![solid.clone(), cutout.clone()], vec![glow()]);
+    assert_eq!(pixels(&own), [[255, 0, 0, 255], [255, 0, 0, 0]]);
+    let mut shared = model(vec![quad()], vec![solid, cutout], vec![]);
+    shared.set_shared(vec![Arc::new(glow())]);
+    assert_eq!(pixels(&shared), [[255, 0, 0, 255], [255, 0, 0, 0]]);
 }
 
 #[test]

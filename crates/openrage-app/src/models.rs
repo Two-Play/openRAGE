@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use anyhow::{Context, Result, bail};
 use rage_core::hash::joaat;
 use rage_crypto::GtaVKeys;
-use rage_formats::drawable::{self, Drawable};
+use rage_formats::drawable::{self, Drawable, PaintLayer};
 use rage_formats::math::{self, Mat4};
 use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
@@ -24,6 +24,7 @@ mod extras;
 mod gta4_peds;
 mod kept;
 mod lean;
+pub(crate) use lean::smaller;
 mod livery;
 mod loose;
 mod parts;
@@ -117,6 +118,25 @@ pub struct MaterialSlot {
     pub only_light: bool,
     /// What a surface of a GTA VI vehicle is.
     pub surface: Option<Surface>,
+    /// What a surface of a GTA V vehicle takes its colour from.
+    pub layer: Option<PaintLayer>,
+}
+
+/// Names what a material takes the colour `layer` for, where its own label says something else.
+fn layer_label(label: String, layer: Option<PaintLayer>) -> String {
+    let Some(PaintLayer::Vehicle(layer)) = layer else { return label };
+    let of_two = ["Primary paint", "Secondary paint"].contains(&label.as_str());
+    let name = match layer {
+        PaintLayer::PRIMARY if of_two => return "Primary paint".into(),
+        PaintLayer::SECONDARY if of_two => return "Secondary paint".into(),
+        PaintLayer::PRIMARY => "primary",
+        PaintLayer::SECONDARY => "secondary",
+        PaintLayer::WHEELS => "wheels",
+        PaintLayer::INTERIOR => "trim",
+        PaintLayer::DASHBOARD if label != "Dashboard" => "dashboard",
+        _ => return label,
+    };
+    format!("{label} ({name})")
 }
 
 pub use crate::gta6::vehicles::Surface;
@@ -350,6 +370,11 @@ impl LoadedModel {
                 .map(|m| MaterialLook {
                     visible: !m.only_light,
                     tint: match m.surface {
+                        _ if let Some(PaintLayer::Own(own)) = m.layer.filter(|l| *l != PaintLayer::Own([1.0; 3])) => {
+                            let [r, g, b] =
+                                own.map(|v| f32::from(crate::assets::paint::encoded(v.clamp(0.0, 1.0))) / 255.0);
+                            [r, g, b, 1.0]
+                        }
                         _ if m.textured => [1.0; 4],
                         Some(surface) => surface.colour(),
                         None => rage_formats::shaders::color(m.name_hash).unwrap_or(PLAIN),
@@ -440,7 +465,8 @@ impl LoadedModel {
                     || matches!(surface, Some(Surface::Paint | Surface::Rim));
                 // Paint on the wheels takes the rim colour: a material of its own.
                 let wheel = paint && name.starts_with("wheel");
-                let same = |m: &MaterialSlot| (m.name_hash, m.wheel, m.surface) == (shader.name_hash, wheel, surface);
+                let key = (shader.name_hash, wheel, surface, shader.paint);
+                let same = |m: &MaterialSlot| (m.name_hash, m.wheel, m.surface, m.layer) == key;
                 let index = match materials.iter().position(same) {
                     Some(i) => {
                         materials[i].textured |= textured;
@@ -451,6 +477,8 @@ impl LoadedModel {
                             Some(surface) => surface.label().to_owned(),
                             None => rage_formats::shaders::label(shader.name_hash),
                         };
+                        let of_wheels = shader.paint == Some(PaintLayer::Vehicle(PaintLayer::WHEELS));
+                        let label = layer_label(label, shader.paint.filter(|_| !(wheel && of_wheels)));
                         materials.push(MaterialSlot {
                             name_hash: shader.name_hash,
                             label: if wheel { format!("{label} (wheels)") } else { label },
@@ -460,6 +488,7 @@ impl LoadedModel {
                             only_light: shader.only_changes_light()
                                 || crate::gta6::vehicles::is_unseen(shader.name_hash),
                             surface,
+                            layer: shader.paint,
                         });
                         materials.len() - 1
                     }
@@ -573,6 +602,39 @@ fn default_visibility(names: &[String]) -> Vec<bool> {
 /// Component groups of a streamed ped worth showing by default (accessories,
 /// tasks and decals are left out).
 const STREAMED_GROUPS: &[&str] = &["head", "berd", "hair", "uppr", "lowr", "hand", "feet", "teef", "jbib"];
+
+impl LoadedModel {
+    /// A streamed ped of a patch, whose folder holds only what the patch changes, takes the rest from
+    /// the folder of the version before it. The first variant of a component counts, wherever it is.
+    pub fn add_older_components(&mut self, older: LoadedModel) {
+        for (name, drawable) in older.drawables {
+            let index = match self.drawables.iter().position(|(n, _)| component(n) == component(&name)) {
+                Some(i) if self.drawables[i].0 <= name => continue,
+                Some(i) => i,
+                None => {
+                    parts::push_component(&mut self.drawables, &mut self.parts, name, drawable);
+                    continue;
+                }
+            };
+            for part in self.parts.iter_mut().filter(|p| p.drawable == index) {
+                part.name.clone_from(&name);
+            }
+            self.drawables[index] = (name, drawable);
+        }
+        // Also where nothing was taken: a patch may bring a model without its picture.
+        self.add_dictionaries(older.external);
+    }
+
+    /// Whether it is a ped put together from a folder of components.
+    pub(crate) fn is_streamed_ped(&self) -> bool {
+        !self.drawables.is_empty() && self.drawables.iter().all(|(n, _)| STREAMED_GROUPS.contains(&component(n)))
+    }
+}
+
+/// The component a drawable is one of (`uppr` of `uppr_000_u`).
+fn component(name: &str) -> &str {
+    name.split('_').next().unwrap_or_default()
+}
 
 type StreamedPed = (Vec<(String, Drawable)>, Vec<Part>, Vec<(String, TextureDictionary)>);
 

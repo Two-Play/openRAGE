@@ -346,6 +346,23 @@ pub fn is_paint(hash: u32) -> bool {
     name(hash).is_some_and(|n| n.starts_with("vehicle_paint"))
 }
 
+/// Whether the shader is one of GTA V's vehicles that multiply their picture with a colour
+/// ([`crate::drawable::PaintLayer`]). The others have the parameter too, but do not use it.
+pub fn takes_vehicle_colour(hash: u32) -> bool {
+    const UNUSED: [&str; 8] = [
+        "badges",
+        "blurredrotor",
+        "cutout",
+        "decal",
+        "dash_emissive",
+        "emissive_alpha",
+        "licenseplate",
+        "blurredrotor_emissive",
+    ];
+    let Some(kind) = name(hash).and_then(|n| n.strip_prefix("vehicle_")) else { return false };
+    !UNUSED.contains(&kind) && !kind.starts_with("lights") && !kind.starts_with("vehglass")
+}
+
 /// GTA IV's vehicle paint: `gta_vehicle_paint1` to `…paint3` (with other textures, not other colours).
 pub fn is_gta4_paint(hash: u32) -> bool {
     static PAINT: OnceLock<[u32; 3]> = OnceLock::new();
