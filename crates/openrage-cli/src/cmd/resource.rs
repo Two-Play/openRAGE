@@ -47,20 +47,25 @@ fn word(meta: &serde_json::Value, key: &str) -> Result<u32> {
     value.with_context(|| format!("the header file has no 32-bit number \"{key}\""))
 }
 
+/// The header in the file `meta`, with no pages yet.
+fn header(meta: &Path) -> Result<LooseResource> {
+    let text = read(meta)?;
+    // some editors and shells start a text file with a byte order mark
+    let text = text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&text);
+    let json: serde_json::Value = serde_json::from_slice(text).with_context(|| format!("{}", meta.display()))?;
+    Ok(LooseResource {
+        info: word(&json, "version")?,
+        virtual_flags: word(&json, "virtualFlags")?,
+        physical_flags: word(&json, "physicalFlags")?,
+        pages: Vec::new(),
+    })
+}
+
 fn pack(raw: &Path, out: &Path, meta: Option<&Path>, no_oodle: bool) -> Result<()> {
     let meta = meta.map_or_else(|| meta_path(raw), Path::to_path_buf);
     refuse_input(raw, out)?;
     refuse_input(&meta, out)?;
-    let text = read(&meta)?;
-    // some editors and shells start a text file with a byte order mark
-    let text = text.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&text);
-    let json: serde_json::Value = serde_json::from_slice(text).with_context(|| format!("{}", meta.display()))?;
-    let res = LooseResource {
-        info: word(&json, "version")?,
-        virtual_flags: word(&json, "virtualFlags")?,
-        physical_flags: word(&json, "physicalFlags")?,
-        pages: read(raw)?,
-    };
+    let res = LooseResource { pages: read(raw)?, ..header(&meta)? };
     let file = res.write(!no_oodle).with_context(|| {
         format!("{} is {} bytes, the flags ask for {}", raw.display(), res.pages.len(), res.pages_len())
     })?;
