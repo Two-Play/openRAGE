@@ -49,7 +49,7 @@ const LOOKS: [(&str, &str, &[Category]); 3] = [
     ("gta6", "4", &Category::ALL),
 ];
 
-/// The same for RDR2, whose pictures are all made on this computer, too.
+/// The same for RDR2, whose pictures also depend on its indexes (see [`drop_outdated_rdr2`]).
 const RDR2_LOOK: &str = "1";
 
 /// Removes the pictures that show the models as an older version drew them.
