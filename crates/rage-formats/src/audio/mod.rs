@@ -2,6 +2,7 @@
 
 pub mod awc;
 pub mod ivaud;
+pub mod ivconf;
 pub mod oac;
 pub mod rel;
 pub mod wav;

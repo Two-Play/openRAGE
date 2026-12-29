@@ -180,6 +180,7 @@ pub(crate) fn run_verify(
         Gta6Archives | Archives => cmd_verify(game_dir, path, keys),
         Gta4ModelsRebuild => cmd_verify_gta4_models_rebuild(game_dir, path),
         Gta4Models => cmd_verify_gta4_models(game_dir, path),
+        Gta4OpenFormats => cmd_verify_gta4_openformats(game_dir, path),
         OpenFormats => cmd_verify_openformats(game_dir, path, keys),
         ModelWriter => cmd_verify_model_writer(game_dir, path, keys),
         Models => cmd_verify_models(game_dir, path, keys),

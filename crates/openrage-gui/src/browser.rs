@@ -105,10 +105,8 @@ pub enum Location {
     /// An opened texture dictionary (`.ytd`); items are its textures in order.
     Textures {
         dict: Arc<rage_formats::ytd::TextureDictionary>,
-        /// The textures of a particle dictionary (`.ypt`) or a loose file: shown and exported, not changed.
+        /// The textures of a particle dictionary of RDR2: shown and exported, not changed.
         read_only: bool,
-        /// The textures of a loose GTA V file (FiveM-style `stream` folder), which are never written.
-        loose: bool,
     },
     /// An opened audio container (`.awc`); items are its sounds (or its one
     /// multi-channel stream).
@@ -134,16 +132,11 @@ pub fn is_texture_dict(name: &str) -> bool {
     lower.ends_with(".ytd") || lower.ends_with(".ypt") || lower.ends_with(".wtd") || lower.ends_with(".#td")
 }
 
-/// Whether a file on disk is a loose GTA V model or texture dictionary (as in a FiveM `stream` folder).
-pub fn is_loose_gta5(path: &Path) -> bool {
+/// Whether a file on disk is a model or texture dictionary of its own (as in a FiveM `stream` folder).
+pub fn is_loose_resource(path: &Path) -> bool {
+    use openrage_app::textures::{gta5_model_ext, is_gta4_model, loose};
     let name = path.to_string_lossy();
-    (openrage_app::textures::gta5_model_ext(&name).is_some() || name.to_ascii_lowercase().ends_with(".ytd"))
-        && openrage_app::textures::is_loose_resource(path)
-}
-
-/// Whether `listing` shows the textures of a loose file, which cannot be changed.
-pub fn is_loose_textures(listing: &Listing) -> bool {
-    matches!(listing.location, Location::Textures { loose: true, .. })
+    (gta5_model_ext(&name).is_some() || is_gta4_model(&name) || is_texture_dict(&name)) && loose::is_resource(path)
 }
 
 /// GTA VI texture pools (`.ttpf`): they open as folders of [`POOL_PAGE`]
@@ -428,19 +421,13 @@ fn list_model_textures(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<
             openrage_app::textures::gta5_model_textures(&rpf.read_resource(i)?, model).ok_or_else(no_textures)?,
             origin,
         ),
-        (Node::PlainFile(file), origin) if is_loose_gta5(&file) => {
-            let dict = openrage_app::textures::loose_dictionary(&file).map_err(|_| no_textures())?;
-            return Ok((loose_listing(vpath, dict, origin), None));
+        // A loose model, or one replaced in lml/replace.
+        (Node::PlainFile(file), origin) => {
+            (openrage_app::textures::loose_dictionary(&file).map_err(|_| no_textures())?, origin)
         }
         (Node::Rpf8File(rpf, i), origin) => {
             let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(no_textures)?;
             let dict = openrage_app::textures::rdr2_textures(&rpf.read_resource(entry)?, model);
-            (dict.ok_or_else(no_textures)?, origin)
-        }
-        // A model replaced in lml/replace.
-        (Node::PlainFile(file), origin) if rage_mods::overlay::is_rdr2(ctx.game_dir) => {
-            let res = std::fs::read(&file).ok().and_then(|b| rage_rpf::rpf8::parse_resource_file(&b));
-            let dict = res.and_then(|r| openrage_app::textures::rdr2_textures(&r, model));
             (dict.ok_or_else(no_textures)?, origin)
         }
         _ => return Err(RpfError::NotFound(vpath.clone())),
@@ -553,23 +540,13 @@ fn list_plain_file(
     if is_texture_pool(&vpath) {
         return Ok((list_pool(vpath, &file, origin)?, None));
     }
-    // Read-only: texture edits are written into archives.
-    if is_texture_dict(&vpath) && is_loose_gta5(&file) {
-        let dict = openrage_app::textures::loose_dictionary(&file)
-            .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
-        return Ok((loose_listing(vpath, dict, origin), None));
-    }
-    // An RDR2 dictionary replaced in lml/replace: a loose RSC8 file.
-    if !(is_texture_dict(&vpath) && rage_mods::overlay::is_rdr2(ctx.game_dir)) {
+    let rdr2 = rage_mods::overlay::is_rdr2(ctx.game_dir);
+    if !is_texture_dict(&vpath) || !(rdr2 || is_loose_resource(&file)) {
         return ctx.list_parent_selecting(&vpath);
     }
-    let res = std::fs::read(&file)
-        .ok()
-        .and_then(|b| rage_rpf::rpf8::parse_resource_file(&b))
-        .ok_or_else(|| RpfError::BadResource { path: vpath.clone(), reason: "not an RSC8 resource".into() })?;
-    let dict = rage_formats::ytd::parse_rdr2(&res)
-        .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: e.to_string() })?;
-    let read_only = is_particles(&vpath);
+    let dict = openrage_app::textures::loose_dictionary(&file)
+        .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
+    let read_only = rdr2 && is_particles(&vpath);
     Ok((texture_listing(vpath, dict, origin, read_only), None))
 }
 
@@ -671,21 +648,7 @@ fn list_textures(vpath: String, rpf: Arc<Rpf7>, id: EntryId, origin: Origin) -> 
             detail: None,
         })
         .collect();
-    Ok(Listing {
-        vpath,
-        origin,
-        location: Location::Textures { dict: Arc::new(dict), read_only: false, loose: false },
-        items,
-    })
-}
-
-/// The textures of a loose GTA V file: read-only, and named as such.
-fn loose_listing(vpath: String, dict: rage_formats::ytd::TextureDictionary, origin: Origin) -> Listing {
-    let mut listing = texture_listing(vpath, dict, origin, true);
-    if let Location::Textures { loose, .. } = &mut listing.location {
-        *loose = true;
-    }
-    listing
+    Ok(Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only: false }, items })
 }
 
 /// The textures of a GTA IV or RDR2 dictionary, or of a model.
@@ -709,7 +672,7 @@ fn texture_listing(
             detail: None,
         })
         .collect();
-    Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only, loose: false }, items }
+    Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only }, items }
 }
 
 /// The textures of a Red Dead Redemption 2 texture dictionary (particle
@@ -801,7 +764,7 @@ pub(crate) fn disk_item(name: String, meta: &fs::Metadata, path: &Path) -> Item 
         || (lower.ends_with(".img") && rage_rpf::Gta4Archive::file_is_gta4(path))
     {
         ItemKind::Archive
-    } else if is_loose_gta5(path) {
+    } else if is_loose_resource(path) {
         ItemKind::Resource
     } else {
         ItemKind::File

@@ -8,12 +8,18 @@ thread_local! {
 }
 
 pub(crate) fn copy_to_clipboard(text: &str) -> Result<(), arboard::Error> {
+    with_clipboard(|c| c.set_text(text))?
+}
+
+/// Runs `f` with the system's clipboard, which is opened on first use.
+pub(crate) fn with_clipboard<R>(f: impl FnOnce(&mut arboard::Clipboard) -> R) -> Result<R, arboard::Error> {
     CLIPBOARD.with(|c| {
         let mut c = c.borrow_mut();
-        if c.is_none() {
-            *c = Some(arboard::Clipboard::new()?);
-        }
-        c.as_mut().map_or(Ok(()), |c| c.set_text(text))
+        let clipboard = match c.take() {
+            Some(clipboard) => clipboard,
+            None => arboard::Clipboard::new()?,
+        };
+        Ok(f(c.insert(clipboard)))
     })
 }
 

@@ -1,5 +1,6 @@
 mod bind;
 mod detail;
+mod extras;
 mod fragments;
 mod glb;
 mod gta4;

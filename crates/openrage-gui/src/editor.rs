@@ -2,7 +2,7 @@
 //! the main window it can be changed and saved, which writes it into the mods
 //! folder (with undo) like every other change.
 
-use openrage_app::gta4::TextForm;
+use openrage_app::textfile::TextFile;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -43,10 +43,10 @@ pub struct Document {
     pub converted: Option<String>,
     /// A binary text table shown as text; saving converts it back.
     pub table: Option<Kind>,
-    /// A GTA IV file with a text form ([`TextForm`]: placements, path nodes,
-    /// navigation meshes) shown as text: its original bytes.
-    /// Saving converts the text back; unchanged lines keep their bytes.
-    pub text_form: Option<Vec<u8>>,
+    /// A binary file with a text form (GTA IV's placements and path nodes, GTA VI's
+    /// animation filters, …) shown as text: its kind and its original bytes.
+    /// Saving converts the text back; what is unchanged keeps its bytes.
+    pub text_form: Option<(TextFile, Vec<u8>)>,
     /// Binary metadata shown as XML that can be put back: the file it came from.
     pub metadata: Option<Original>,
     /// Other ways to show the same file, (label, text), the first shown first;
@@ -225,8 +225,8 @@ impl Document {
         })
     }
 
-    /// A GTA IV file as editable text (see [`TextForm::to_text`]).
-    pub fn text_form(vpath: String, text: String, original: Vec<u8>) -> Self {
+    /// A file as the editable text of its `kind` (see [`TextFile::to_text`]).
+    pub fn text_form(vpath: String, kind: TextFile, text: String, original: Vec<u8>) -> Self {
         let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
         Self {
             vpath,
@@ -238,7 +238,7 @@ impl Document {
             locked_reason: String::new(),
             converted: None,
             table: None,
-            text_form: Some(original),
+            text_form: Some((kind, original)),
             metadata: None,
             views: Vec::new(),
         }
@@ -247,8 +247,8 @@ impl Document {
     /// What saving writes: the text, or for text tables, files with a text form and metadata the converted file.
     pub fn save_bytes(&self, text: &str) -> Result<Vec<u8>, String> {
         let bytes = self.encode(text);
-        if let (Some(original), Some(form)) = (&self.text_form, TextForm::of(&self.vpath)) {
-            let new = form.from_text(&String::from_utf8_lossy(&bytes), original).map_err(|e| format!("{e:#}"))?;
+        if let Some((kind, original)) = &self.text_form {
+            let new = kind.from_text(&String::from_utf8_lossy(&bytes), original).map_err(|e| format!("{e:#}"))?;
             return Ok(new.unwrap_or_else(|| original.clone()));
         }
         if let Some(original) = &self.metadata {
@@ -477,6 +477,8 @@ fn read_document(ui: &AppWindow, vpath: String, converted: Option<String>) -> an
     let converted = converted.is_some();
     if openrage_app::texttable::is_rdr2_text_table(&vpath) {
         Document::rdr2_text_table(&vpath).map(Some)
+    } else if let Some(kind) = crate::docs::editor_form(&vpath).filter(|_| !converted) {
+        crate::docs::form_document(ui, kind, vpath).map(Some)
     } else if converted
         && (vpath.to_ascii_lowercase().ends_with(".ysc") || vpath.to_ascii_lowercase().ends_with(".sco"))
     {

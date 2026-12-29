@@ -1,6 +1,7 @@
-//! Text tables: `.gxt`, `.gxt2` and `.ldb`.
+//! Text tables: `.gxt`, `.gxt2` and `.ldb`; web pages: `.whm`.
 
 pub mod gxt;
 pub mod gxt2;
 pub mod ldb;
 pub mod ldb_write;
+pub mod whm;

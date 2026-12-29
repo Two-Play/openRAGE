@@ -96,13 +96,19 @@ fn emitter_section(res: &Resource, at: u64) -> Result<Section, ResourceError> {
 
 /// The section of a sprite; models have none of the fields.
 fn particle_section(res: &Resource, at: u64) -> Result<Section, ResourceError> {
-    let name = string_at(res, at + 0x124)?;
+    let name = string_at(res, at + layout(res).particle_name)?;
     let mut fields = Vec::new();
     if kind_name(res, at)? == "ptxsprite" {
         fields.push(("blend_mode".to_owned(), Field::Numbers(at + 0x104, 1)));
-        fields.push(("frames".to_owned(), Field::Numbers(at + 0x174, 4)));
-        for k in 0..24 {
-            let p = at + 0x198 + k * 0x34;
+        let Layout { frames, sheet, properties: (first, count), .. } = layout(res);
+        if *sheet == frames + 8 {
+            fields.push(("frames".to_owned(), Field::Numbers(at + frames, 4)));
+        } else {
+            fields.push(("frames".to_owned(), Field::Numbers(at + frames, 2)));
+            fields.push(("sheet".to_owned(), Field::Numbers(at + sheet, 2)));
+        }
+        for k in 0..*count {
+            let p = at + first + k * 0x34;
             let id = res.u32(p + 0x28)?;
             let known = PROPERTIES.iter().find(|(i, _)| *i == id);
             let name = known.map_or_else(|| format!("property_{id}"), |(_, n)| (*n).to_owned());
@@ -115,7 +121,7 @@ fn particle_section(res: &Resource, at: u64) -> Result<Section, ResourceError> {
 /// The section of an effect with its emitter events; others are not shown.
 fn effect_section(res: &Resource, at: u64, rules: &HashMap<u64, String>) -> Result<Section, ResourceError> {
     let mut fields = Vec::new();
-    let (list, count) = (ptr(res, at + 0x130)?, u64::from(res.u16(at + 0x134)?));
+    let (list, count) = (ptr(res, at + layout(res).events)?, u64::from(res.u16(at + layout(res).events + 4)?));
     for i in 0..count {
         let event = ptr(res, list + i * 4)?;
         let rule = |offset: u64| ptr(res, event + offset).ok().and_then(|p| rules.get(&p));
@@ -126,7 +132,7 @@ fn effect_section(res: &Resource, at: u64, rules: &HashMap<u64, String>) -> Resu
         fields.push((format!("event_{i}_scale"), Field::Floats(event + 0x30, 2)));
         fields.push((format!("event_{i}_colour"), Field::Colours(event + 0x38, 2)));
     }
-    Ok(Section { kind: "effect", name: string_at(res, at + 0xF8)?, fields })
+    Ok(Section { kind: "effect", name: string_at(res, at + layout(res).effect_name)?, fields })
 }
 
 fn sections(res: &Resource) -> Result<Vec<Section>, ResourceError> {

@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, bail};
 use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 use rage_resource::Resource;
-use rage_rpf::vfs::{self, Node};
+use rage_rpf::vfs::Node;
 
 use super::files::free_path;
 use super::{Conversion, Game, Source, TextureFormat};
@@ -42,15 +42,18 @@ pub(super) fn convert(
 }
 
 /// `name.ydr` becomes `name.odr` and a folder `name` with its meshes and textures, as OpenIV exports it (the
-/// same for `.yft`, `.ydd` and `.ytd`); `name.awc` becomes `name.oac` and a folder with its sounds. Only GTA V's files have an openFormats form here.
+/// same for `.yft`, `.ydd` and `.ytd`, and for GTA IV's `.wdr`, `.wft`, `.wdd` and `.wtd`); `name.awc` becomes
+/// `name.oac` and a folder with its sounds.
 fn convert_openformats(ctx: &Context, path: &Path) -> Result<()> {
-    if !matches!(ctx.game, Game::Gta5(_)) {
-        bail!("openFormats are written for GTA V files only");
+    if !matches!(ctx.game, Game::Gta5(_) | Game::Gta4) {
+        bail!("openFormats are written for files of GTA V and GTA IV only");
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let data = fs::read(path)?;
     let files = if crate::audio::is_audio(&name) {
         crate::audio::export_oac(&crate::audio::parse(data, ctx.source.keys.as_deref())?, &name)?
+    } else if matches!(ctx.game, Game::Gta4) {
+        crate::openformats::export(&Resource::from_rsc5(&data)?, &name)?
     } else {
         crate::openformats::export(&Resource::from_rsc7(&data)?, &name)?
     };
@@ -166,6 +169,9 @@ fn convert_textures(ctx: &Context, format: TextureFormat, path: &Path, vpath: &s
     if has_extension(path, "dds") {
         return convert_dds(format, path).map(|()| Vec::new());
     }
+    if has_extension(path, "tag") {
+        return convert_thumbnail(format, path).map(|()| Vec::new());
+    }
     let dict = load_dictionary(ctx, path, vpath)?;
     fs::remove_file(path)?;
     let folder = free_path(path.with_extension(""));
@@ -186,6 +192,17 @@ fn convert_dds(format: TextureFormat, path: &Path) -> Result<()> {
     Ok(fs::remove_file(path)?)
 }
 
+/// The picture of a clip recorded in GTA IV becomes a `.png`; it has no DDS form and stays as it is then.
+fn convert_thumbnail(format: TextureFormat, path: &Path) -> Result<()> {
+    if format == TextureFormat::Dds {
+        return Ok(());
+    }
+    let picture = crate::pictures::decode("clip.tag", &fs::read(path)?)?;
+    let target = free_path(path.with_extension("png"));
+    fs::write(&target, rage_formats::png(picture.width, picture.height, &picture.rgba)?)?;
+    Ok(fs::remove_file(path)?)
+}
+
 fn has_extension(path: &Path, extension: &str) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension))
 }
@@ -196,7 +213,10 @@ fn load_xml(ctx: &Context, path: &Path, vpath: &str) -> Result<Xml> {
     match ctx.game {
         Game::Gta6 => metadata::load(&ctx.source.game_dir, ctx.source.keys.clone(), vpath),
         Game::Rdr2 => rdr2_xml(&fs::read(path)?),
-        _ => metadata::from_bytes(&fs::read(path)?),
+        _ => {
+            crate::audiodata::register_names(&ctx.source.game_dir, ctx.source.keys.clone(), vpath);
+            metadata::from_bytes(&fs::read(path)?)
+        }
     }
 }
 
@@ -251,11 +271,10 @@ fn png_of(t: &Texture) -> Result<Vec<u8>, String> {
 }
 
 /// Writes one texture into `folder`; the error names the texture.
-fn write_texture(folder: &Path, t: &Texture, format: TextureFormat) -> Result<(), String> {
-    let name = vfs::safe_relative_path(&t.name).ok_or_else(|| format!("{}: unsafe name", t.name))?;
+pub(super) fn write_texture(folder: &Path, t: &Texture, format: TextureFormat) -> Result<(), String> {
     let (ext, data) = match format {
         TextureFormat::Dds => ("dds", rage_formats::dds::to_dds(t)),
         TextureFormat::Png => ("png", png_of(t)?),
     };
-    fs::write(folder.join(name).with_extension(ext), data).map_err(|e| format!("{}: {e}", t.name))
+    fs::write(folder.join(crate::textures::export_name(&t.name, ext)), data).map_err(|e| format!("{}: {e}", t.name))
 }

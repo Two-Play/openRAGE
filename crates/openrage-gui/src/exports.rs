@@ -100,7 +100,11 @@ impl Export {
     /// Whether a file (one that can have exports) can be exported to this format.
     fn applies(self, listing: &Listing, item: &Item) -> bool {
         match self {
-            Self::Png | Self::Dds => Kind::of(&item.name) == Some(Kind::Textures),
+            Self::Png => Kind::of(&item.name) == Some(Kind::Textures),
+            // (The picture of a clip recorded in GTA IV is a JPEG.)
+            Self::Dds => {
+                Kind::of(&item.name) == Some(Kind::Textures) && !item.name.to_ascii_lowercase().ends_with(".tag")
+            }
             Self::Gltf => Kind::of(&item.name) == Some(Kind::Model) || is_model_item(item),
             Self::Obj => {
                 let resource = item.kind == ItemKind::Resource;
@@ -125,10 +129,10 @@ fn has_clip_xml(item: &Item) -> bool {
         && matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced" | "RDR2")
 }
 
-/// A GTA V model, texture dictionary or audio container, which OpenIV's openFormats describe.
+/// A model or texture dictionary of GTA V or GTA IV, or an audio container, which OpenIV's openFormats describe.
 fn has_openformats(listing: &Listing, item: &Item) -> bool {
-    (item.kind == ItemKind::Resource && openrage_app::openformats::Kind::of_game_file(&item.name).is_some())
-        || is_gta5_audio(listing, item)
+    let of_kind = || openrage_app::openformats::Kind::of_game_file(&item.name).is_some();
+    takes_openformats() && ((item.kind == ItemKind::Resource && of_kind()) || is_gta5_audio(listing, item))
 }
 
 /// An audio container of GTA V: RDR2's and GTA VI's have the same extension, but no openFormats form.

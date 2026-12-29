@@ -5,7 +5,7 @@ use rage_resource::ResourceError;
 use super::nearest::Nearest;
 use super::source::{COLOUR, INDICES, LAST_UV, Layout, NORMAL, Original, POSITION, TANGENT, UV, WEIGHTS};
 use super::{MAX_BONES, bad};
-use crate::ydr_write::{Blend, NewMesh, smooth_normals, tangents};
+use crate::ydr_write::{Blend, NewMesh, smooth_normals, tangents, vertex_slot};
 
 /// A geometry to write.
 pub(super) struct Piece {
@@ -83,9 +83,21 @@ fn write_vertices(m: &NewMesh, layout: &Layout, bases: &[(&Original, usize)], (s
             // The game's tangents have the other hand than GTA V's.
             layout.put_floats(&mut v, TANGENT, &[t[0], t[1], t[2], -t[3]]);
         }
+        put_components(&mut v, layout, m, i);
         out.extend_from_slice(&v);
     }
     out
+}
+
+/// The components the mesh names itself ([`NewMesh::components`], as the
+/// file has them), for the ones the vertices have.
+fn put_components(v: &mut [u8], layout: &Layout, m: &NewMesh, i: usize) {
+    for k in (UV..=LAST_UV).chain([TANGENT]) {
+        let values = m.components.iter().find(|(slot, _)| *slot == vertex_slot(k));
+        if let Some(value) = values.and_then(|(_, values)| values.get(i)) {
+            layout.put_floats(v, k, if k == TANGENT { value } else { &value[..2] });
+        }
+    }
 }
 
 /// The texture coordinates: the mesh's for the first set, and for the further

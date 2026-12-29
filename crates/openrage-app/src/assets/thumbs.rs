@@ -40,13 +40,14 @@ pub fn cache_root() -> Option<PathBuf> {
 /// are all made on this computer, and those of an older version are made again.
 const GTA6_LOOK: &str = "3";
 
-/// The same for GTA IV's vehicles (2: with their signs and liveries).
-const GTA4_LOOK: &str = "2";
+/// The same for GTA IV's vehicles and peds (2: vehicles with their signs and liveries; 3: with the
+/// extras of one vehicle, peds without a second pair of legs).
+const GTA4_LOOK: &str = "3";
 
 /// Removes the pictures that show the models as an older version drew them.
 fn drop_outdated(root: &Path) {
     drop_older(&root.join("gta6"), GTA6_LOOK, &Category::ALL);
-    drop_older(&root.join("gta4"), GTA4_LOOK, &[Category::Vehicles]);
+    drop_older(&root.join("gta4"), GTA4_LOOK, &[Category::Vehicles, Category::Peds]);
 }
 
 /// Removes the pictures of `categories` below a game's folder, unless they were made with `look`.
@@ -104,7 +105,7 @@ fn shows_its_back(model: &LoadedModel, towards: [f32; 2]) -> bool {
     let (mut facing, mut whole) = (0.0, 0.0);
     for (part, d) in model.shown(&model.default_visibility()) {
         for mesh in d.meshes.iter().filter(|m| m.normals.len() == m.positions.len()) {
-            for triangle in mesh.indices.as_chunks::<3>().0 {
+            for triangle in model.triangles(part, mesh).as_chunks::<3>().0 {
                 let Some(corners) = triangle_of(&mesh.positions, triangle) else { continue };
                 let size = size_of(&corners);
                 let normal = math::transform_dir(&part.transform, mesh.normals[triangle[0] as usize]);
@@ -225,13 +226,14 @@ mod tests {
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, b"webp").unwrap();
         };
-        for category in [Category::Vehicles, Category::Peds] {
+        for category in [Category::Vehicles, Category::Peds, Category::Props] {
             draw("gta4", category);
             draw("gta5", category);
         }
         drop_outdated(&root);
         assert!(!picture("gta4", Category::Vehicles).exists());
-        assert!(picture("gta4", Category::Peds).exists());
+        assert!(!picture("gta4", Category::Peds).exists());
+        assert!(picture("gta4", Category::Props).exists());
         assert!(picture("gta5", Category::Vehicles).exists());
         // Those made since stay.
         draw("gta4", Category::Vehicles);

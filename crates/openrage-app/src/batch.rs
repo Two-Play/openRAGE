@@ -49,7 +49,7 @@ pub struct Conversions {
     pub models_obj: bool,
     /// Audio containers (`.awc`) become WAV files.
     pub audio_wav: bool,
-    /// GTA V models and texture dictionaries become OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`,
+    /// Models and texture dictionaries of GTA V and GTA IV become OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`,
     /// `.otd`). Not part of `all`: it is the other form of the same files.
     pub openformats: bool,
 }
@@ -70,7 +70,7 @@ pub enum Conversion {
 /// The kinds of files that have a converter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A texture or particle dictionary, or a loose `.dds`.
+    /// A texture or particle dictionary, a loose `.dds`, or the picture of a clip recorded in GTA IV.
     Textures,
     Metadata,
     Model,
@@ -84,7 +84,7 @@ impl Kind {
     /// The kind of the file called `name`, if it has a converter.
     pub fn of(name: &str) -> Option<Self> {
         let lower = name.to_ascii_lowercase();
-        if [".ytd", ".wtd", ".#td", ".ypt", ".dds"].iter().any(|ext| lower.ends_with(ext)) {
+        if [".ytd", ".wtd", ".#td", ".ypt", ".dds", ".tag"].iter().any(|ext| lower.ends_with(ext)) {
             Some(Self::Textures)
         } else if crate::metadata::is_metadata(&lower) {
             Some(Self::Metadata)
@@ -98,7 +98,7 @@ impl Kind {
     }
 }
 
-/// Whether a GTA V file has an openFormats counterpart, by its name: models, texture dictionaries and audio
+/// Whether a file of GTA V or GTA IV has an openFormats counterpart, by its name: models, texture dictionaries and audio
 /// containers.
 pub fn has_openformats(name: &str) -> bool {
     crate::openformats::Kind::of_game_file(name).is_some() || crate::audio::is_audio(name)
@@ -178,7 +178,7 @@ pub struct Source {
 }
 
 impl Source {
-    fn resolve(&self, vpath: &str) -> Result<Node> {
+    pub(crate) fn resolve(&self, vpath: &str) -> Result<Node> {
         Ok(if self.overlay {
             rage_mods::resolve(&self.game_dir, vpath, self.keys.clone())?.0
         } else {
@@ -355,9 +355,12 @@ impl Run<'_> {
             }
             let rel = files::relative(stage, &path);
             let name = rel.rsplit('/').next().unwrap_or(&rel);
-            // The XML of models is Red Dead Redemption 2's; other games' models stay as they are.
-            let conversion =
-                self.conversions.for_file(name).filter(|c| *c != Conversion::ModelXml || self.game == Game::Rdr2);
+            // The XML of models is Red Dead Redemption 2's, that of audio data GTA V's; other games' stay as they are.
+            let conversion = self.conversions.for_file(name).filter(|c| match c {
+                Conversion::ModelXml => self.game == Game::Rdr2,
+                Conversion::Xml if crate::audiodata::is_audio_data(name) => matches!(self.game, Game::Gta5(_)),
+                _ => true,
+            });
             let mut left_out = Vec::new();
             let outcome = conversion.map(|c| {
                 let vpath = if parent.is_empty() { rel.clone() } else { format!("{parent}/{rel}") };

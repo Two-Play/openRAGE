@@ -20,9 +20,12 @@ mod bones;
 pub use archetype::add_folder_dictionary;
 mod collision;
 mod detail;
+mod extras;
+mod gta4_peds;
 mod kept;
 mod lean;
 mod livery;
+mod loose;
 mod parts;
 pub(crate) use parts::hashed_label;
 mod used;
@@ -84,6 +87,8 @@ pub struct LoadedModel {
     pub paint: Option<usize>,
     /// The pictures a vehicle's livery layer can show (GTA IV and V), and which it shows.
     pub liveries: Liveries,
+    /// The bones of the extras a GTA IV vehicle's body holds (see [`extras`]).
+    extras: Vec<usize>,
 }
 
 /// Which outfit of an RDR2 ped a model shows.
@@ -158,6 +163,7 @@ impl LoadedModel {
             paints: Vec::new(),
             paint: None,
             liveries: Liveries::default(),
+            extras: Vec::new(),
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -185,6 +191,7 @@ impl LoadedModel {
             paints: Vec::new(),
             paint: None,
             liveries: Liveries::default(),
+            extras: Vec::new(),
             skeleton: None,
             expressions: Vec::new(),
             ped: None,
@@ -286,6 +293,15 @@ impl LoadedModel {
     pub fn choose_livery(&mut self, index: usize) -> bool {
         if self.liveries.stickers.is_some() {
             return crate::gta6::vehicles::stickers::change(self, index);
+        }
+        if let Some(coats) = self.liveries.coats.clone() {
+            if index == self.liveries.current || index >= self.liveries.names.len() {
+                return false;
+            }
+            coats.wear(index, &mut self.drawables, &mut self.external);
+            self.liveries.current = index;
+            self.sort_materials();
+            return true;
         }
         if let Some(row) = self.liveries.rows.get(index) {
             self.drawables.iter_mut().for_each(|(_, d)| crate::gta6::tints::show(d, *row));
@@ -464,12 +480,19 @@ impl LoadedModel {
             .filter_map(|(p, _)| Some((p, &self.drawables.get(p.drawable)?.1)))
     }
 
+    /// The shown parts for a file: the body has its extras in it, shown or not.
+    pub fn shown_whole<'a>(&'a self, visible: &'a [bool]) -> impl Iterator<Item = (&'a Part, &'a Drawable)> + 'a {
+        self.shown(visible).filter(|(p, _)| !self.is_extra(p))
+    }
+
     pub fn triangle_count(&self, visible: &[bool]) -> usize {
-        self.shown(visible).map(|(_, d)| d.triangle_count()).sum()
+        let of_part =
+            |(p, d): (&Part, &Drawable)| d.meshes.iter().map(|m| self.triangles(p, m).len() / 3).sum::<usize>();
+        self.shown(visible).map(of_part).sum()
     }
 
     pub fn vertex_count(&self, visible: &[bool]) -> usize {
-        self.shown(visible).map(|(_, d)| d.vertex_count()).sum()
+        self.shown_whole(visible).map(|(_, d)| d.vertex_count()).sum()
     }
 }
 
@@ -497,7 +520,7 @@ fn is_component_variant(name: &str, component: &str, prefix_len: usize) -> bool 
         && ped_component_names().contains_key(&joaat(name))
 }
 
-fn ped_component_names() -> &'static HashMap<u32, String> {
+pub(crate) fn ped_component_names() -> &'static HashMap<u32, String> {
     static NAMES: OnceLock<HashMap<u32, String>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let mut map = HashMap::new();
@@ -975,6 +998,7 @@ fn assembled_model(
         paints: Vec::new(),
         paint: None,
         liveries: Liveries::default(),
+        extras: Vec::new(),
         skeleton,
         expressions: Vec::new(),
         ped: None,
@@ -1793,7 +1817,7 @@ pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOpt
     let look = &look;
     let meshes: Vec<(&str, &Drawable)> = model.drawables.iter().map(|(n, d)| (n.as_str(), d)).collect();
     let nodes: Vec<rage_formats::gltf::Node> = model
-        .shown(&look.parts)
+        .shown_whole(&look.parts)
         .map(|(p, _)| rage_formats::gltf::Node { name: p.name.clone(), mesh: p.drawable, transform: p.transform })
         .collect();
     if nodes.is_empty() {
@@ -1828,7 +1852,7 @@ impl LoadedModel {
     /// once, however often it is placed).
     pub fn rigid_meshes(&self, look: &Look) -> Vec<(rage_formats::gltf::Rigid, usize)> {
         use rage_formats::gltf::Rigid;
-        let mut shown: Vec<usize> = self.shown(&look.parts).map(|(p, _)| p.drawable).collect();
+        let mut shown: Vec<usize> = self.shown_whole(&look.parts).map(|(p, _)| p.drawable).collect();
         shown.sort_unstable();
         shown.dedup();
         let mut found: std::collections::BTreeMap<Rigid, usize> = Default::default();
@@ -1861,7 +1885,7 @@ pub fn scene_to_glb(name: &str, items: &[(&LoadedModel, &Look, &[Mat4])], center
         }
         for t in placements.iter() {
             let placed = math::mul(&recentre, t);
-            for (part, _) in model.shown(&look.parts) {
+            for (part, _) in model.shown_whole(&look.parts) {
                 nodes.push(rage_formats::gltf::Node {
                     name: part.name.clone(),
                     mesh: first + part.drawable,
@@ -1903,7 +1927,7 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
         let skeleton = wdr::parse_wft(&res)?.drawable.skeleton.context("the player has no skeleton")?;
         return gta4_player(archive, skeleton);
     }
-    let (mut drawables, parts) = gta4_parts(archive, &res, &name, &lower, &stem)?;
+    let (mut drawables, mut parts) = gta4_parts(archive, &res, &name, &lower, &stem)?;
     let external = gta4_textures(archive, &drawables, &lower, &stem);
     let skeleton = gta4_skeleton(archive, &drawables, &stem);
     if let Some(sk) = &skeleton
@@ -1912,11 +1936,16 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
         fit_to_skeleton(&mut drawables, sk);
     }
     if lower.ends_with(".wdd") {
+        gta4_peds::take_other_skins(&mut drawables, &external);
         gta4_mark_heads(&mut drawables, &external);
     }
     livery::put_first_sign(&mut drawables);
     let liveries = livery::find(&drawables, &external);
-    Ok(LoadedModel { liveries, ..assembled_model((drawables, parts), external, skeleton) })
+    let extras = match crate::gta4::vehicle_kind(archive.path(), &stem).filter(|_| lower.ends_with(".wft")) {
+        Some((kind, flags)) => extras::add_parts(&drawables, &mut parts, &kind, &flags),
+        None => Vec::new(),
+    };
+    Ok(LoadedModel { liveries, extras, ..assembled_model((drawables, parts), external, skeleton) })
 }
 
 fn gta4_textures(
@@ -2041,6 +2070,7 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
     let mut parts = parts::dictionary_parts(&drawables);
     let sizes: Vec<usize> = drawables.iter().map(|(_, d)| d.meshes.iter().map(|m| m.positions.len()).sum()).collect();
     show_whole_bodies(&mut parts, &sizes);
+    gta4_peds::hide_copies(&drawables, &mut parts);
     Ok((drawables, parts))
 }
 
@@ -2050,8 +2080,7 @@ fn gta4_dictionary_parts(res: &rage_resource::Resource, stem: &str) -> Result<As
 /// (glasses, hats) stays as it is: there the stand-in means none.
 fn show_whole_bodies(parts: &mut [Part], sizes: &[usize]) {
     const STAND_IN: usize = 40;
-    const BODY: [&str; 6] = ["head_", "hair_", "uppr_", "lowr_", "hand_", "feet_"];
-    for kind in BODY {
+    for kind in gta4_peds::BODY {
         let of_kind = |p: &Part| p.name.starts_with(kind);
         let Some(shown) = parts.iter().position(|p| of_kind(p) && p.visible) else { continue };
         if sizes[parts[shown].drawable] >= STAND_IN {
@@ -2209,6 +2238,7 @@ pub fn load_gta4_members(game: &Path, vpath: &str, wanted: &[(String, u32)]) -> 
             paints: Vec::new(),
             paint: None,
             liveries: Liveries::default(),
+            extras: Vec::new(),
             skeleton: d.skeleton.clone(),
             expressions: Vec::new(),
             ped: None,
@@ -2250,14 +2280,46 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource
     }
     let parts = rdr2_parts(&mut drawables, &res, &lower, &stem, base.is_some())?;
     let mut external = rdr2_folder_textures(rpf, entries, &full, &stem);
+    let mut coats = None;
     // The rest from shared dictionaries elsewhere, through the texture index.
     if let Some(game) = crate::rdr2::game_folder(rpf.path()) {
+        let index = crate::rdr2::texture_index(&game).filter(|_| lower.ends_with(".ydd"));
+        let mut replaced = Vec::new();
+        if let Some(index) = &index {
+            let outfits = crate::metaped::index_if_built(&game);
+            replaced = loose::use_variants(&mut drawables, &external, index, outfits.as_deref());
+        }
         rdr2_shared_textures(&game, &drawables, &mut external, 32);
+        if lower.ends_with(".ydd") {
+            loose::tint(&game, &mut drawables, &mut external, index.as_deref());
+            loose::keep_names(&mut drawables, &mut external, &replaced);
+        }
         // Palette shaders: colours from the palettes (vehicles: their first variation).
-        crate::palette::apply(&crate::palette::carvariations(&game), &stem, &mut drawables, &mut external);
+        let open = rdr2_livery_folder(rpf, &full);
+        let vehicles = crate::palette::carvariations(&game);
+        coats = crate::palette::apply(&vehicles, &stem, &mut drawables, &mut external, open);
     }
     let skeleton = base.or_else(|| drawables.iter().find_map(|(_, d)| d.skeleton.clone()));
-    Ok(assembled_model((drawables, parts), external, skeleton))
+    let mut model = assembled_model((drawables, parts), external, skeleton);
+    if let Some(coats) = coats {
+        model.liveries = Liveries::of_coats(coats);
+    }
+    Ok(model)
+}
+
+/// Opens the dictionaries of a vehicle's liveries, which are next to it; those only their hash is known of
+/// (`hash_0000002A`) are in the archive's folder of files without a name.
+fn rdr2_livery_folder(rpf: &Arc<rage_rpf::Rpf8>, full: &str) -> crate::palette::coats::Open {
+    let rpf = Arc::clone(rpf);
+    let folder = full.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
+    Arc::new(move |name| {
+        let (folder, name) = name.strip_prefix("hash_").map_or((folder.as_str(), name), |hash| ("hash", hash));
+        let (_, files) = rpf.list_dir(folder);
+        let file = format!("{name}.ytd");
+        let named = |k: &usize| rpf.entry_name(*k).rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(&file));
+        let entry = files.into_iter().find(named)?;
+        rage_formats::ytd::parse_rdr2(&rpf.read_resource(rpf.entries()?.get(entry)?).ok()?).ok()
+    })
 }
 
 /// The files of Red Dead Redemption 2 whose models are read.
@@ -2368,7 +2430,8 @@ fn rdr2_folder_textures(
             if !lb.ends_with(".ytd") {
                 return None;
             }
-            let rank = if lb == format!("{}.ytd", stem.to_ascii_lowercase()) {
+            // Vehicles share their palette.
+            let rank = if lb == format!("{}.ytd", stem.to_ascii_lowercase()) || lb == "vehshare.ytd" {
                 0
             } else if !prefix.is_empty() && lb.starts_with(&prefix.to_ascii_lowercase()) {
                 1
@@ -2472,7 +2535,8 @@ fn load_rdr2_ped_inner(game: &Path, ped: &str, outfit: usize) -> Result<LoadedMo
     let mut external = Vec::new();
     rdr2_shared_textures(game, &drawables, &mut external, 96);
     crate::progress::set("Colouring with tint palettes", 0, 0);
-    tint_parts(game, &mut drawables, &owners, &mut external, textures.as_deref());
+    let tinted = tinted_parts(game, &owners, textures.as_deref());
+    tint_parts(game, &mut drawables, tinted, &mut external);
     let skeleton = base.or_else(|| drawables.iter().find_map(|(_, d)| d.skeleton.clone()));
     let mut model = assembled_model((drawables, parts), external, skeleton);
     model.ped = Some(PedOutfit { name: ped.to_owned(), outfit: chosen, outfits: outfits.len() });
@@ -2498,11 +2562,15 @@ fn outfit_drawables<'a>(
         let Some((_, d)) = list.get(at.index as usize) else { continue };
         let mut d = d.clone();
         let name_of = |hash: u32| textures.and_then(|t| t.name_of(hash)).map(str::to_owned);
+        let own: Vec<String> =
+            d.textures.iter().flat_map(|t| &t.textures).map(|t| t.name.to_ascii_lowercase()).collect();
+        let there =
+            |name: &str| own.contains(&name.to_ascii_lowercase()) || textures.is_none_or(|t| t.find(name).is_some());
         if let Some(albedo) = name_of(a.albedo) {
-            replace_texture(&mut d, "_ab", &albedo);
+            replace_texture(&mut d, "_ab", &albedo, &there);
         }
         if let Some(normal) = name_of(a.normal) {
-            replace_texture(&mut d, "_nm", &normal);
+            replace_texture(&mut d, "_nm", &normal, &there);
         }
         drawables.push((outfit_part_label(a.drawable, at), d));
         owners.push(a);
@@ -2567,27 +2635,51 @@ fn ped_skeleton(
     base
 }
 
+/// A colour texture of a ped part that a palette colours.
+struct TintedPart {
+    /// Which of the drawables it is of.
+    at: usize,
+    /// The texture's name.
+    name: String,
+    /// The palette and its rows.
+    look: crate::metaped::Asset,
+}
+
+/// Those of an outfit's parts whose colour textures are to be tinted.
+fn tinted_parts(
+    game: &Path,
+    owners: &[&crate::metaped::Asset],
+    index: Option<&crate::rdr2::TextureIndex>,
+) -> Vec<TintedPart> {
+    let tinted = crate::metaped::tinted_albedos(game);
+    let Some(palettes) = crate::metaped::palette_dictionary(game) else { return Vec::new() };
+    let part = |(at, a): (usize, &&crate::metaped::Asset)| {
+        let (name, _) = tint_source(a, index, &tinted, &palettes)?;
+        Some(TintedPart { at, name: name.to_owned(), look: (*a).clone() })
+    };
+    owners.iter().enumerate().filter_map(part).collect()
+}
+
 /// Colours the tinted colour textures of ped parts with their palette rows
 /// ([`crate::tint`]): each becomes a new texture (named after the texture
 /// and its tints) that the part's shaders use instead.
 fn tint_parts(
     game: &Path,
     drawables: &mut [(String, Drawable)],
-    owners: &[&crate::metaped::Asset],
+    parts: Vec<TintedPart>,
     external: &mut Vec<(String, TextureDictionary)>,
-    index: Option<&crate::rdr2::TextureIndex>,
 ) {
-    let tinted = crate::metaped::tinted_albedos(game);
     let Some(palettes) = crate::metaped::palette_dictionary(game) else { return };
     let mut baked: Vec<Texture> = Vec::new();
-    for ((_, d), a) in drawables.iter_mut().zip(owners) {
-        let Some((name, palette)) = tint_source(a, index, &tinted, &palettes) else { continue };
+    for TintedPart { at, name, look: a } in parts {
+        let Some(palette) = palette_named(&palettes, a.palette) else { continue };
+        let d = &mut drawables[at].1;
         let new_name = format!("{name}+{}_{}_{}", a.tints[0], a.tints[1], a.tints[2]);
         if !baked.iter().any(|t| t.name == new_name) {
-            let Some(texture) = bake_tinted(d, external, name, palette, (&new_name, a.tints)) else { continue };
+            let Some(texture) = bake_tinted(d, external, &name, palette, (&new_name, a.tints)) else { continue };
             baked.push(texture);
         }
-        use_tinted(d, name, &new_name);
+        use_tinted(d, &name, &new_name);
     }
     if baked.is_empty() {
         return;
@@ -2611,8 +2703,11 @@ fn tint_source<'i, 'p>(
     if a.palette == 0 || !tinted.is_tinted(a.albedo, name) {
         return None;
     }
-    let palette = palettes.textures.iter().find(|t| joaat(&t.name.to_ascii_lowercase()) == a.palette)?;
-    Some((name?, palette))
+    Some((name?, palette_named(palettes, a.palette)?))
+}
+
+fn palette_named(palettes: &TextureDictionary, hash: u32) -> Option<&Texture> {
+    palettes.textures.iter().find(|t| joaat(&t.name.to_ascii_lowercase()) == hash)
 }
 
 /// The colour texture `name` of the drawable (or next to it) coloured with
@@ -2808,14 +2903,14 @@ fn texture_stem(name: &str) -> String {
 }
 
 /// Puts `texture` in place of the shader textures ending in `suffix` (`_ab`,
-/// `_nm`) that belong to the same piece (same name stem); when none does,
-/// in place of all of them.
-fn replace_texture(d: &mut Drawable, suffix: &str, texture: &str) {
+/// `_nm`) that belong to the same piece (same name stem) or, as those of the horses' tails, are not `there`;
+/// when none belongs to it, in place of all of them.
+fn replace_texture(d: &mut Drawable, suffix: &str, texture: &str, there: &dyn Fn(&str) -> bool) {
     let stem = texture_stem(texture);
     let ends = |n: &str| n.to_ascii_lowercase().ends_with(suffix);
     let same = d.shaders.iter().any(|s| s.textures.iter().any(|t| ends(t) && texture_stem(t) == stem));
     for shader in &mut d.shaders {
-        let fits = |t: &str| ends(t) && (!same || texture_stem(t) == stem);
+        let fits = |t: &str| ends(t) && (!same || texture_stem(t) == stem || !there(t));
         for t in shader.textures.iter_mut().filter(|t| fits(t)) {
             *t = texture.to_owned();
         }
@@ -2959,13 +3054,16 @@ mod tests {
             ..Default::default()
         };
         // Only the piece the texture belongs to changes.
-        replace_texture(&mut d, "_ab", "hand_mr1_001_c0_015_ab");
+        replace_texture(&mut d, "_ab", "hand_mr1_001_c0_015_ab", &|_| true);
         assert_eq!(d.shaders[0].textures[0], "hand_MR1_000_c0_000_ab");
         assert_eq!(d.shaders[1].textures[0], "hand_mr1_001_c0_015_ab");
         assert_eq!(d.shaders[1].samplers[0].1, "hand_mr1_001_c0_015_ab");
         // No piece of that name: every colour texture changes.
-        replace_texture(&mut d, "_nm", "other_c0_000_nm");
+        replace_texture(&mut d, "_nm", "other_c0_000_nm", &|_| true);
         assert!(d.shaders.iter().all(|s| s.textures[1] == "other_c0_000_nm"));
+        // Nor does one stay that the game does not have.
+        replace_texture(&mut d, "_ab", "hand_mr1_001_c0_016_ab", &|name| name != "hand_MR1_000_c0_000_ab");
+        assert!(d.shaders.iter().all(|s| s.textures[0] == "hand_mr1_001_c0_016_ab"));
     }
 
     #[test]

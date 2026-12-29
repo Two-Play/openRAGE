@@ -8,7 +8,9 @@
 //!   always one page (see [`ytd_rdr2`](crate::ytd_rdr2)). The pages info has room for that page, unless the
 //!   model had no graphics segment at all: that is refused.
 //!
-//! Only replacing is possible. A texture no shader points at would never be shown, and one that a shader
+//! * a new name takes the place of the old one, so it cannot be longer.
+//!
+//! Only replacing and renaming are possible. A texture no shader points at would never be shown, and one that a shader
 //! points at must not go away.
 
 use rage_resource::{Resource, ResourceError};
@@ -16,7 +18,7 @@ use rage_resource::{Resource, ResourceError};
 use crate::texture::Texture;
 use crate::texture::ytd::{TextureDictionary, parse_rdr2_at, rdr2_reserved_blocks};
 use crate::texture::ytd_rdr2::{Edited, PAGE, PIXEL_ALIGN, check_texture, put_shape, put_u64};
-use crate::texture::ytd_write::{Edit, find_texture};
+use crate::texture::ytd_write::{Edit, check_rename, find_texture, name_hash, pointers_into};
 
 const GRAPHICS: u64 = 0x6000_0000;
 const TEXTURE_SIZE: usize = 0xB0;
@@ -30,11 +32,15 @@ fn bad(msg: impl Into<String>) -> ResourceError {
 /// Replaces textures of the dictionaries at `dicts` (addresses inside the model `res`), in each that has one
 /// of that name.
 pub fn apply(res: &Resource, dicts: &[u64], edits: &[Edit]) -> Result<Edited, ResourceError> {
-    let parsed = dicts.iter().map(|&at| read(res, at)).collect::<Result<Vec<_>, _>>()?;
+    let mut parsed = dicts.iter().map(|&at| read(res, at)).collect::<Result<Vec<_>, _>>()?;
     let mut out = Edited { resource: res.clone(), in_place: true, replaced: 0, added: 0, removed: 0 };
     for edit in edits {
         let new = match edit {
             Edit::Set(t) => t,
+            Edit::Rename { from, to } => {
+                rename(&mut out, dicts, &mut parsed, from, to)?;
+                continue;
+            }
             Edit::Remove(name) => {
                 return Err(bad(format!("{name}: textures inside a model can be replaced, not removed")));
             }
@@ -56,6 +62,60 @@ pub fn apply(res: &Resource, dicts: &[u64], edits: &[Edit]) -> Result<Edited, Re
         out.replaced += 1;
     }
     Ok(out)
+}
+
+/// Renames the texture `from` in each dictionary that has it. `parsed` keeps the order of the original.
+fn rename(
+    out: &mut Edited,
+    dicts: &[u64],
+    parsed: &mut [TextureDictionary],
+    from: &str,
+    to: &str,
+) -> Result<(), ResourceError> {
+    let res = &mut out.resource;
+    let mut found = false;
+    for (&at, dict) in dicts.iter().zip(parsed) {
+        if find_texture(dict, from).is_none() {
+            continue;
+        }
+        let i = check_rename(dict.textures.iter().map(|t| t.name.as_str()), from, to)?;
+        let (hashes, list) = (res.u64(at + 0x20)?, res.u64(at + 0x30)?);
+        let count = dict.textures.len() as u64;
+        // The order in the file differs from that of `dict` after another rename.
+        let mut entries: Vec<(u32, u64)> = (0..count)
+            .map(|k| Ok((res.u32(hashes + k * 4)?, res.u64(list + k * 8)?)))
+            .collect::<Result<_, ResourceError>>()?;
+        let old = &dict.textures[i].name;
+        let entry = entries
+            .iter_mut()
+            .find(|(_, s)| res.u64(s + 0x28).and_then(|n| res.string(n)).is_ok_and(|n| n.eq_ignore_ascii_case(old)))
+            .ok_or_else(|| bad(format!("{from}: no such texture")))?;
+        let name = res.u64(entry.1 + 0x28)?;
+        if to.len() > old.len() {
+            return Err(bad(format!(
+                "{from}: names inside a model cannot grow; use one of at most {} characters",
+                old.len()
+            )));
+        }
+        if pointers_into(res, name, old.len() + 1) != 1 {
+            return Err(bad(format!("{from}: something else in the model uses this name too, it cannot be changed")));
+        }
+        let place = res.bytes_mut(name, old.len())?;
+        place.fill(0);
+        place[..to.len()].copy_from_slice(to.as_bytes());
+        entry.0 = name_hash(to);
+        entries.sort_by_key(|e| e.0);
+        for (k, (hash, structure)) in entries.iter().enumerate() {
+            res.bytes_mut(hashes + k as u64 * 4, 4)?.copy_from_slice(&hash.to_le_bytes());
+            res.bytes_mut(list + k as u64 * 8, 8)?.copy_from_slice(&structure.to_le_bytes());
+        }
+        dict.textures[i].name = to.to_owned();
+        found = true;
+    }
+    if !found {
+        return Err(bad(format!("the model has no texture {from}")));
+    }
+    Ok(())
 }
 
 fn read(res: &Resource, at: u64) -> Result<TextureDictionary, ResourceError> {

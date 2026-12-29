@@ -390,7 +390,14 @@ fn resolve_rdr2(
             }
         }
     }
-    let node = vfs::resolve(game_dir, vpath, keys)?;
     let merged = root.is_some_and(|r| vfs::find_case_insensitive(&r, &inner).is_some_and(|p| p.is_dir()));
+    let node = match vfs::resolve(game_dir, vpath, keys.clone()) {
+        // A folder only lml/replace has: empty in the game's archive.
+        Err(RpfError::NotFound(_)) if merged => match vfs::resolve(game_dir, &archive, keys)? {
+            Node::Rpf8Dir(rpf, _) => Node::Rpf8Dir(rpf, segs.join("/")),
+            _ => return Err(RpfError::NotFound(vpath.to_owned())),
+        },
+        other => other?,
+    };
     Ok((node, if merged { Origin::Merged } else { Origin::Base }))
 }

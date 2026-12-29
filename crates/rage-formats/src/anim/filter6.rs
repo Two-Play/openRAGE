@@ -5,7 +5,8 @@
 //! filters at `0x30` (pointers), each with its count twice in 16 bits behind
 //! it (`0x28`, `0x38`). It has no name of its own.
 //!
-//! * filter, `0x40` bytes: 1 at `0x08`, 14 at `0x10`, its path at `0x18` (a
+//! * filter, `0x40` bytes: 1 at `0x08`, a checksum of the entries at `0x0C`
+//!   (see [`from_text`]), 14 at `0x10`, its path at `0x18` (a
 //!   text, see [`crate::anim::matcher6`]), its entries at `0x28` (count
 //!   `0x30`, twice). Its hash in the dictionary is that of its path without
 //!   the mount and `.iff`;
@@ -17,14 +18,16 @@
 //!   the others have no text.
 //!
 //! Found by looking at the files. Not known: what mode 2 means (0 is the
-//! usual one), the number at `0x0C` of a filter (0 when it has no entries),
-//! what an entry of the name 0 stands for, and why some weights are above 1
+//! usual one), what an entry of the name 0 stands for, and why some weights are above 1
 //! (4, 6 and 1000 are seen; most are 0 or 1).
 
 use rage_resource::{Resource, ResourceError};
 
-use crate::anim::matcher6::text;
+use crate::anim::matcher6::text as read_name;
 use crate::clip::bad;
+
+mod text;
+pub use text::from_text;
 
 const FILTER_KIND: u32 = 14;
 const ENTRY_SIZE: u64 = 0x30;
@@ -67,7 +70,7 @@ fn read_entry(res: &Resource, at: u64) -> Result<FilterEntry, ResourceError> {
         return Err(bad("a weight that is no number"));
     }
     let has_text = res.bytes(at + 0x08, 16)?.iter().any(|b| *b != 0);
-    let pattern = if has_text { Some(text(res, at + 0x08)?) } else { None };
+    let pattern = if has_text { Some(read_name(res, at + 0x08)?) } else { None };
     Ok(FilterEntry { name: res.u32(at)?, pattern, kind: res.u32(at + 0x28)?, weight, mode: res.u32(at + 0x2C)? })
 }
 
@@ -75,7 +78,7 @@ fn read_filter(res: &Resource, at: u64, hash: u32) -> Result<Filter, ResourceErr
     if res.u32(at + 0x10)? != FILTER_KIND {
         return Err(bad("not a filter"));
     }
-    let path = text(res, at + 0x18)?;
+    let path = read_name(res, at + 0x18)?;
     let name = path.rsplit_once('/').map_or(path.as_str(), |(_, name)| name);
     let Some(name) = name.strip_suffix(".iff").filter(|n| !n.is_empty()) else {
         return Err(bad(format!("a filter without a name ({path:?})")));
@@ -95,14 +98,18 @@ fn filter_count(res: &Resource) -> Result<u16, ResourceError> {
     Ok(count)
 }
 
-/// Parses a filter dictionary.
-pub fn parse(res: &Resource) -> Result<FilterDictionary, ResourceError> {
+/// Where the filters are, and their hashes.
+fn places(res: &Resource) -> Result<Vec<(u64, u32)>, ResourceError> {
     let root = Resource::ROOT;
     let count = filter_count(res)?;
     let (hashes, pointers) = (res.u64(root + 0x20)?, res.u64(root + 0x30)?);
-    let mut filters = (0..u64::from(count))
-        .map(|i| read_filter(res, res.u64(pointers + i * 8)?, res.u32(hashes + i * 4)?))
-        .collect::<Result<Vec<_>, _>>()?;
+    (0..u64::from(count)).map(|i| Ok((res.u64(pointers + i * 8)?, res.u32(hashes + i * 4)?))).collect()
+}
+
+/// Parses a filter dictionary.
+pub fn parse(res: &Resource) -> Result<FilterDictionary, ResourceError> {
+    let filters = places(res)?.into_iter().map(|(at, hash)| read_filter(res, at, hash));
+    let mut filters = filters.collect::<Result<Vec<_>, _>>()?;
     filters.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(FilterDictionary { filters })
 }
@@ -125,7 +132,7 @@ mod tests {
     /// A dictionary of filters (path, number of entries). The entries of all
     /// follow each other from [`ENTRIES`]: of the name 5, the kind 6, half
     /// the weight.
-    fn dictionary(filters: &[(&str, u16)]) -> Resource {
+    pub(super) fn dictionary(filters: &[(&str, u16)]) -> Resource {
         let mut d = vec![0u8; 0x1000];
         d[0x18] = 1;
         ptr(&mut d, 0x20, 0x100);

@@ -56,11 +56,7 @@ pub(crate) fn load_ytd(
         Node::ArchiveFile(rpf, id) => gta5_ytd(&rpf, id, path),
         Node::Rpf8File(rpf, i) => rdr2_ytd(&rpf, i, path),
         Node::Gta4File(a, id) => gta4_ytd(&a, id, path),
-        Node::PlainFile(p) if openrage_app::textures::is_loose_resource(&p) => {
-            openrage_app::textures::loose_dictionary(&p)
-        }
-        // An RDR2 dictionary replaced in lml/replace (an RSC8 file).
-        Node::PlainFile(p) => rsc8_ytd(&p, path),
+        Node::PlainFile(p) => openrage_app::textures::loose_dictionary(&p),
         Node::Rpf9File(rpf, i) => openrage_app::textures::gta6_dictionary(&rpf, i),
         _ => bail!("{path} is not a file inside an archive"),
     }
@@ -78,12 +74,6 @@ fn rdr2_dictionary(res: &rage_resource::Resource, path: &str) -> Result<rage_for
             .with_context(|| format!("{path} has no textures of its own"));
     }
     Ok(rage_formats::ytd::parse_rdr2(res)?)
-}
-
-fn rsc8_ytd(p: &Path, path: &str) -> Result<rage_formats::ytd::TextureDictionary> {
-    let res = rage_rpf::rpf8::parse_resource_file(&std::fs::read(p)?)
-        .with_context(|| format!("{path} is not a file inside an archive or an RSC8 resource"))?;
-    rdr2_dictionary(&res, path)
 }
 
 /// A `.ytd`, or the textures of a GTA V model of its own.
@@ -120,7 +110,10 @@ pub(crate) fn cmd_textures(
     png: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let dict = load_ytd(game_dir, path, keys)?;
+    list_and_export(&load_ytd(game_dir, path, keys)?, export, png)
+}
+
+fn list_and_export(dict: &rage_formats::ytd::TextureDictionary, export: Option<&Path>, png: bool) -> Result<()> {
     for t in &dict.textures {
         outln!(
             "{:<32} {:>5}x{:<5} {:<14} mips {:>2}  {:>8}  {}",
@@ -140,19 +133,16 @@ pub(crate) fn cmd_textures(
     fs::create_dir_all(dir)?;
     let mut written = 0;
     for t in &dict.textures {
-        let Some(name) = vfs::safe_relative_path(&t.name) else {
-            eprintln!("warning: skipped unsafe texture name {:?}", t.name);
-            continue;
-        };
-        let (target, bytes) = if png {
+        let (extension, bytes) = if png {
             let Some(rgba) = t.to_rgba() else {
                 eprintln!("warning: {}: no PNG decoder for {}", t.name, t.format.name());
                 continue;
             };
-            (dir.join(name).with_extension("png"), rage_formats::png(t.width, t.height, &rgba)?)
+            ("png", rage_formats::png(t.width, t.height, &rgba)?)
         } else {
-            (dir.join(name).with_extension("dds"), rage_formats::dds::to_dds(t))
+            ("dds", rage_formats::dds::to_dds(t))
         };
+        let target = dir.join(openrage_app::textures::export_name(&t.name, extension));
         fs::write(&target, bytes).with_context(|| format!("writing {}", target.display()))?;
         written += 1;
     }
@@ -160,9 +150,26 @@ pub(crate) fn cmd_textures(
     Ok(())
 }
 
-/// `openrage new-ytd`: writes a new RDR2 dictionary made from the pictures of `folder` to `out`.
-pub(crate) fn cmd_new_ytd(folder: &Path, out: &Path, pictures: &PictureOptions) -> Result<()> {
-    let made = openrage_app::textures::new_rdr2_dictionary(folder, &pictures.import_options()?)?;
+/// `openrage new-ytd`: writes a new dictionary, empty or made from the pictures of `folder`, to `out`.
+pub(crate) fn cmd_new_ytd(
+    game: DictionaryChoice,
+    folder: Option<&Path>,
+    out: &Path,
+    pictures: &PictureOptions,
+) -> Result<()> {
+    use rage_formats::ytd::Layout;
+    let layout = match game {
+        DictionaryChoice::Gta4 => Layout::Gta4,
+        DictionaryChoice::Gta5 => Layout::Legacy,
+        DictionaryChoice::Gta5e => Layout::Enhanced,
+        DictionaryChoice::Rdr2 => Layout::Rdr2,
+    };
+    let Some(folder) = folder else {
+        openrage_app::textures::loose::write_new(out, &openrage_app::textures::new_dictionary(layout, &[])?)?;
+        outln!("Saved {}, an empty dictionary.", out.display());
+        return Ok(());
+    };
+    let made = openrage_app::textures::dictionary_from_folder(layout, folder, &pictures.import_options()?)?;
     for t in &made.textures {
         outln!(
             "{}: {}×{} {} with {} mip levels ({})",
@@ -179,9 +186,11 @@ pub(crate) fn cmd_new_ytd(folder: &Path, out: &Path, pictures: &PictureOptions) 
     Ok(())
 }
 
-/// The `--set` and `--remove` arguments of `openrage textures`.
+/// The arguments of `openrage textures` that change something.
 pub(crate) struct TextureEdits<'a> {
     pub(crate) sets: &'a [String],
+    pub(crate) set_all: &'a [PathBuf],
+    pub(crate) renames: &'a [String],
     pub(crate) removes: &'a [String],
 }
 
@@ -219,15 +228,14 @@ pub(crate) fn cmd_edit_textures(
     save: Option<&Path>,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    use rage_formats::ytd_write::Edit;
     let import = pictures.import_options()?;
     let gta6 = openrage_app::gta6::install::is_gta6(game_dir);
     if gta6 && save.is_none() {
         eprintln!("note: {}", openrage_app::gta6::install::NOT_LOADED);
     }
-    let existing = if edits.sets.is_empty() {
+    let existing = if edits.sets.is_empty() && edits.set_all.is_empty() {
         None
-    } else if openrage_app::gta6::pool::pool_of(path).is_some() {
+    } else if openrage_app::gta6::pool::pool_of(path).is_some() && edits.set_all.is_empty() {
         let names: Vec<&str> = edits.sets.iter().filter_map(|s| Some(s.split_once('=')?.0)).collect();
         Some(openrage_app::gta6::pool::dictionary(game_dir, path, &names)?)
     } else {
@@ -237,28 +245,7 @@ pub(crate) fn cmd_edit_textures(
             })
             .ok()
     };
-    let mut list = Vec::new();
-    for s in edits.sets {
-        let (name, file) = s.split_once('=').context("--set expects name=file")?;
-        let texture = if gta6 {
-            let old = existing.as_ref().and_then(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)));
-            openrage_app::gta6::dictionary::texture_from_file(old, name, Path::new(file), &import)?
-        } else {
-            openrage_app::textures::texture_for_dictionary(existing.as_ref(), name, Path::new(file), &import)?
-        };
-        if !file.to_ascii_lowercase().ends_with(".dds") {
-            outln!(
-                "{name}: {}×{} {} with {} mip levels ({})",
-                texture.width,
-                texture.height,
-                texture.format.name(),
-                texture.levels,
-                human(texture.data.len() as u64)
-            );
-        }
-        list.push(Edit::Set(texture));
-    }
-    list.extend(edits.removes.iter().map(|r| Edit::Remove(r.clone())));
+    let list = texture_edits(existing.as_ref(), &edits, &import, gta6)?;
     let started = Instant::now();
     let (result, written) = match save {
         Some(file) => {
@@ -288,6 +275,113 @@ pub(crate) fn cmd_edit_textures(
     } else {
         outln!("Written to {} ({:.1}s)", written.display(), started.elapsed().as_secs_f32());
     }
+    Ok(())
+}
+
+/// The edits the arguments ask for, in the order: renames, pictures, removals.
+fn texture_edits(
+    existing: Option<&rage_formats::ytd::TextureDictionary>,
+    edits: &TextureEdits<'_>,
+    import: &openrage_app::textures::ImportOptions,
+    gta6: bool,
+) -> Result<Vec<rage_formats::ytd_write::Edit>> {
+    use rage_formats::ytd_write::Edit;
+    let mut list = Vec::new();
+    for r in edits.renames {
+        let (from, to) = r.split_once('=').context("--rename expects old=new")?;
+        eprintln!("note: {}", openrage_app::textures::rename_note(from));
+        list.push(Edit::Rename { from: from.to_owned(), to: to.to_owned() });
+    }
+    for s in edits.sets {
+        let (name, file) = s.split_once('=').context("--set expects name=file")?;
+        let texture = if gta6 {
+            let old = existing.and_then(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)));
+            openrage_app::gta6::dictionary::texture_from_file(old, name, Path::new(file), import)?
+        } else {
+            openrage_app::textures::texture_for_dictionary(existing, name, Path::new(file), import)?
+        };
+        if !file.to_ascii_lowercase().ends_with(".dds") {
+            print_made(&texture);
+        }
+        list.push(Edit::Set(texture));
+    }
+    if !edits.set_all.is_empty() {
+        let several = openrage_app::textures::edits_from_files(existing, edits.set_all, import, gta6)?;
+        for e in &several.edits {
+            if let Edit::Set(texture) = e {
+                print_made(texture);
+            }
+        }
+        list.extend(several.edits);
+    }
+    list.extend(edits.removes.iter().map(|r| Edit::Remove(r.clone())));
+    Ok(list)
+}
+
+fn print_made(t: &rage_formats::texture::Texture) {
+    outln!(
+        "{}: {}×{} {} with {} mip levels ({})",
+        t.name,
+        t.width,
+        t.height,
+        t.format.name(),
+        t.levels,
+        human(t.data.len() as u64)
+    );
+}
+
+/// Whether the path given to `openrage textures` is one on disk, not one in the game.
+pub(crate) fn is_disk_path(path: &str) -> bool {
+    Path::new(path).is_absolute() || ["./", "../", ".\\", "..\\"].iter().any(|start| path.starts_with(start))
+}
+
+/// `openrage textures` on a file on disk that belongs to no game folder.
+pub(crate) fn cmd_disk_textures(command: Command) -> Result<()> {
+    use openrage_app::textures::{loose, loose_dictionary};
+    let Command::Textures {
+        path,
+        export,
+        png,
+        sets,
+        set_all,
+        renames,
+        removes,
+        save,
+        format,
+        size,
+        mips,
+        srgb,
+        linear,
+    } = command
+    else {
+        bail!("not the textures command");
+    };
+    let path = Path::new(&path);
+    let dict = loose_dictionary(path)?;
+    let edits = TextureEdits { sets: &sets, set_all: &set_all, renames: &renames, removes: &removes };
+    if sets.is_empty() && set_all.is_empty() && renames.is_empty() && removes.is_empty() {
+        return list_and_export(&dict, export.as_deref(), png);
+    }
+    let pictures = PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
+    let gta6 = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("#td"));
+    let list = texture_edits(Some(&dict), &edits, &pictures.import_options()?, gta6)?;
+    let (result, written) = match &save {
+        Some(file) => {
+            let result = loose::edited(fs::read(path)?, &path.to_string_lossy(), &list)?;
+            fs::write(file, &result.file).with_context(|| format!("writing {}", file.display()))?;
+            (result, file.as_path())
+        }
+        None => (loose::edit_on_disk(path, &list)?, path),
+    };
+    outln!(
+        "{} replaced, {} added, {} removed, {} renamed. Saved {} ({}).",
+        result.replaced,
+        result.added,
+        result.removed,
+        list.iter().filter(|e| matches!(e, rage_formats::ytd_write::Edit::Rename { .. })).count(),
+        written.display(),
+        human(result.file.len() as u64)
+    );
     Ok(())
 }
 
@@ -463,7 +557,6 @@ pub(crate) fn cmd_mv(game_dir: &Path, from: &str, to: &str, keys: Option<Arc<Gta
 }
 
 pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
-    use openrage_app::journal::Kind;
     let entries = match rage_mods::mods_dir(game_dir) {
         Some(mods) => openrage_app::journal::Journal::new(&mods).entries()?,
         None if json() => Vec::new(),
@@ -477,7 +570,7 @@ pub(crate) fn cmd_history(game_dir: &Path) -> Result<()> {
     }
     let mut out = Rows::start();
     for e in entries {
-        let in_game = matches!(e.kind, Kind::Edited { in_game: true, .. } | Kind::FileWritten { in_game: true, .. });
+        let in_game = e.kind.in_game();
         let place = if in_game { " (game folder)" } else { "" };
         out.row(
             || format!("#{:<4} {}{place}  {}", e.id, e.archive, e.description),
@@ -599,12 +692,17 @@ pub(crate) fn cmd_import_text(
     let kind = openrage_app::textfile::TextFile::of(path, true).context(
         "--import works for text tables (.gxt, .gxt2, .nametable), GTA IV placement files (.wpl), \
          animations (.wad), effect lists (.wpfl), path nodes (.nod) and navigation meshes (.wnv), \
-         GTA V path nodes (.ynd) and navigation meshes (.ynv)",
+         GTA V path nodes (.ynd) and navigation meshes (.ynv), and GTA VI height map and mask tiles (.#hdat, .#msk), \
+         animation filters (.#fd) and joint limits (.#jd)",
     )?;
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let original = match rage_mods::resolve(game_dir, path, keys.clone())?.0 {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::Gta4File(a, id) => a.read(id)?,
+        Node::Rpf9File(rpf, i) => {
+            super::view::register_names(game_dir);
+            openrage_app::rpf9::file(&rpf, i)?
+        }
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     };

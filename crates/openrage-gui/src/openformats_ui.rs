@@ -6,17 +6,11 @@ use rage_resource::Resource;
 
 use crate::*;
 
-/// A GTA V file inside an archive: its resource and page flags.
+/// A file of GTA V or GTA IV inside an archive: its resource and page flags.
 fn read_resource(vpath: &str) -> anyhow::Result<(Resource, (u32, u32))> {
     let (game_dir, keys) = with_app(|a| (a.game_dir.clone(), a.keys.clone()));
     let game_dir = game_dir.ok_or_else(|| anyhow::anyhow!("no game folder"))?;
-    let Node::ArchiveFile(rpf, id) = rage_mods::resolve(&game_dir, vpath, keys)?.0 else {
-        anyhow::bail!("openFormats are for GTA V files inside archives")
-    };
-    let rage_rpf::EntryKind::Resource { system_flags, graphics_flags, .. } = rpf.entry(id).kind else {
-        anyhow::bail!("{vpath} is not a resource")
-    };
-    Ok((rpf.read_resource(id)?, (system_flags, graphics_flags)))
+    ofs::read_game_file(&game_dir, vpath, keys)
 }
 
 /// A game file read for its export.
@@ -26,7 +20,7 @@ pub(crate) enum ToExport {
 }
 
 impl ToExport {
-    /// Reads a GTA V model, texture dictionary or audio container.
+    /// Reads a model, a texture dictionary or an audio container.
     pub(crate) fn read(vpath: &str) -> anyhow::Result<Self> {
         if !openrage_app::audio::is_audio(vpath) {
             return Ok(Self::Resource(read_resource(vpath)?.0));

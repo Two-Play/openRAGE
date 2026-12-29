@@ -11,7 +11,7 @@ use rage_crypto::GtaVKeys;
 use rage_rpf::RpfError;
 use rage_rpf::vfs::Node;
 
-use crate::gta4::TextForm;
+use crate::gta4::{TextForm, thumbnail};
 use crate::textfile::TextFile;
 use crate::texttable;
 
@@ -22,8 +22,10 @@ enum Back {
     Movie,
     /// A text table, from its text.
     Table(texttable::Kind),
-    /// Path nodes, a navigation mesh or another file with a text form, from that text or XML.
+    /// A file with a text form ([`TextForm`]), from that text.
     Text(TextForm),
+    /// The picture of a clip recorded in GTA IV, from any picture.
+    Thumbnail,
     /// Metadata, from its XML.
     Metadata,
     /// A clip dictionary, from its XML.
@@ -34,14 +36,11 @@ fn has_extension(name: &str, ext: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case(ext))
 }
 
-/// The same for a file `name` that is a text, but no XML.
-fn text_of(vpath: &str, name: &str) -> Option<Back> {
+/// The text table `vpath` is, if `name` is one exported as text.
+fn table_of(vpath: &str, name: &str) -> Option<Back> {
     let yldb = texttable::is_rdr2_text_table(vpath).then_some(texttable::Kind::Yldb);
-    let file = yldb.map(TextFile::Table).or_else(|| TextFile::of(vpath, true))?;
-    has_extension(name, file.text_extension()).then_some(match file {
-        TextFile::Table(kind) => Back::Table(kind),
-        TextFile::Form(form) => Back::Text(form),
-    })
+    let kind = yldb.or_else(|| texttable::Kind::of(vpath))?;
+    has_extension(name, kind.text_extension()).then_some(Back::Table(kind))
 }
 
 /// What the file `name` can be for the entry `vpath`, by their names.
@@ -49,14 +48,28 @@ fn back_of(vpath: &str, name: &str) -> Option<Back> {
     if has_extension(vpath, "gfx") && has_extension(name, "swf") {
         return Some(Back::Movie);
     }
+    if thumbnail::is_thumbnail(vpath) && !thumbnail::is_thumbnail(name) && crate::pictures::is_picture(name) {
+        return Some(Back::Thumbnail);
+    }
+    if let Some(form) = TextForm::of(vpath).filter(|f| !f.is_gta5() && is_text_of(*f, vpath, name)) {
+        return Some(Back::Text(form));
+    }
     if !has_extension(name, "xml") {
-        return text_of(vpath, name);
+        return table_of(vpath, name);
     }
     match TextForm::of(vpath).filter(|f| f.is_xml()) {
         Some(form) => Some(Back::Text(form)),
         None if has_extension(vpath, "ycd") || has_extension(vpath, "yad") => Some(Back::Clips),
         None => crate::metadata::is_metadata(vpath).then_some(Back::Metadata),
     }
+}
+
+/// Whether `name` is what the text of a file like `vpath` is exported as (`a.wad.txt`); a `.txt` alone says
+/// too little.
+fn is_text_of(form: TextForm, vpath: &str, name: &str) -> bool {
+    let extension = vpath.rsplit_once('.').map_or("", |(_, e)| e);
+    let end = TextFile::Form(form).text_file_name(&format!(".{extension}"));
+    name.len() > end.len() && name.to_ascii_lowercase().ends_with(&end.to_ascii_lowercase())
 }
 
 /// The bytes of a file as its archive has it (mods included; a resource of Red Dead Redemption 2 with its header);
@@ -149,6 +162,7 @@ fn convert(back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
     let text = |data: Vec<u8>| String::from_utf8(data).context(NO_TEXT);
     Ok(match back {
         Back::Movie => rage_formats::media::swf_to_gfx(&data, original)?,
+        Back::Thumbnail => thumbnail::from_picture(&data)?,
         Back::Table(kind) => table(kind, original, &text(data)?)?,
         Back::Text(form) => form.from_text(&text(data)?, original)?.unwrap_or_else(|| original.to_vec()),
         Back::Metadata | Back::Clips => crate::metadata::with_xml(original, &text(data)?)?,
@@ -167,9 +181,16 @@ mod tests {
         assert_eq!(back_of("a.rpf/nodes1.ynd", "nodes1.ynd.XML"), Some(Back::Text(TextForm::PathsV)));
         assert_eq!(back_of("a.rpf/a.ywr", "a.ywr.xml"), Some(Back::Text(TextForm::Resource(Kind::Waypoints))));
         assert_eq!(back_of("a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
+        assert_eq!(back_of("a.rpf/x.dat54.rel", "x.dat54.rel.xml"), Some(Back::Metadata));
         assert_eq!(back_of("a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
         assert_eq!(back_of("a.rpf/x.yad", "x.yad.xml"), Some(Back::Clips));
         assert_eq!(back_of("a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
+        assert_eq!(back_of("a.img/x.rrr", "Y.RRR.txt"), Some(Back::Text(TextForm::Recording)));
+        assert_eq!(back_of("pc/html/x.whm", "x.whm.html"), Some(Back::Text(TextForm::WebPage)));
+        assert_eq!(back_of("pc/data/x.tag", "y.PNG"), Some(Back::Thumbnail));
+        assert_eq!(back_of("pc/data/x.tag", "y.tag"), None);
+        assert_eq!(back_of("a.img/x.wad", "x.txt"), None, "it may be anything");
+        assert_eq!(back_of("a.img/x.wad", "x.wpl.txt"), None);
         for (vpath, name) in [("a.gfx", "b.gfx"), ("a.ynd", "a.ynd"), ("a.dat", "a.xml"), ("a.nod", "a.xml")] {
             assert_eq!(back_of(vpath, name), None, "{vpath} {name}");
         }

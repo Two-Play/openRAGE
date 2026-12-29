@@ -26,7 +26,7 @@ use rage_formats::ytd::TextureDictionary;
 use rage_rpf::Rpf8;
 use rage_rpf::rpf8::Rdr2Keys;
 
-const HEADER: &str = "openrage-rdr2-textures 1";
+const HEADER: &str = "openrage-rdr2-textures 2";
 
 /// Where a texture dictionary is: archive file (relative to the game folder)
 /// and the hashes of the entries leading to it (nested archives, then the dictionary).
@@ -111,6 +111,12 @@ impl TextureIndex {
         self.dictionaries.get(*self.textures.get(&texture.to_ascii_lowercase())?)
     }
 
+    /// The first (by name) of the textures whose names start and end so.
+    pub fn first_like(&self, start: &str, end: &str) -> Option<&str> {
+        let names = self.textures.keys().filter(|n| n.starts_with(start) && n.ends_with(end));
+        names.min().map(String::as_str)
+    }
+
     /// The dictionary that holds the texture whose name has this hash
     /// (metadata often stores texture names as hashes).
     pub fn find_hash(&self, hash: u32) -> Option<&Location> {
@@ -144,8 +150,31 @@ fn texture_names(res: &rage_resource::Resource) -> Vec<String> {
         .collect()
 }
 
+/// The archives of a game folder, the ones whose files the game prefers first: patch packs and updates (newest
+/// first), the game's own, then the DLC packs, which add to it.
+fn by_preference(game: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let rank = |file: &PathBuf| {
+        let path = file.strip_prefix(game).unwrap_or(file).to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        let pack = path.strip_prefix("x64/dlcpacks/");
+        match pack {
+            Some(pack) if pack.starts_with("patchpack") => 0,
+            Some(_) => 3,
+            None if path.starts_with("update_") => 1,
+            None => 2,
+        }
+    };
+    let mut files = files.to_vec();
+    files.sort();
+    files.reverse();
+    // Among the rest the order says nothing: it stays that of the names.
+    files.sort_by_key(|f| rank(f));
+    let patches = files.partition_point(|f| rank(f) < 2);
+    files[patches..].sort_by(|a, b| (rank(a), a).cmp(&(rank(b), b)));
+    files
+}
+
 /// Reads every texture dictionary in the game and records which holds which
-/// texture. Once `stop` is set it returns early, with what it found so far: the
+/// texture; of several that hold one of its name, the one the game prefers. Once `stop` is set it returns early, with what it found so far: the
 /// caller must not keep it.
 pub fn build_texture_index(
     game: &Path,
@@ -186,6 +215,7 @@ pub fn build_texture_index(
             }
         }
     }
+    let files = by_preference(game, files);
     let done = AtomicUsize::new(0);
     let found: Found = files
         .par_iter()

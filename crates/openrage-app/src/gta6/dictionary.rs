@@ -10,6 +10,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use rage_formats::texture::encode::{Codec, EncodeOptions, texture_from_pixels};
 use rage_formats::texture::{Dimension, Texture, mip_side};
+use rage_formats::ytd::TextureDictionary;
 use rage_formats::ytd_write::{Edit, EditResult};
 use rage_rpf::Rpf9;
 use rage_rpf::rpf9::loose;
@@ -18,7 +19,22 @@ use crate::textures::{ImportOptions, ImportSize};
 
 /// The dictionary at entry `index` with `edits`, in the form Extract saves it.
 pub(crate) fn edit(rpf: &Rpf9, index: usize, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
-    let mut file = super::rpf9::file(rpf, index)?;
+    edit_file(super::rpf9::file(rpf, index)?, vpath, edits)
+}
+
+/// The textures of a dictionary in the form Extract saves it.
+pub(crate) fn read(file: &[u8]) -> Result<TextureDictionary> {
+    let (system, graphics) = loose::split(file)
+        .and_then(|(_, facts)| {
+            let (system, graphics) = facts.parts();
+            file.split_at_checked(system as usize).and_then(|(s, rest)| Some((s, rest.get(..graphics as usize)?)))
+        })
+        .context("not a resource of GTA VI")?;
+    Ok(rage_formats::td6::parse(system, graphics)?)
+}
+
+/// The dictionary `file`, in that form, with `edits`.
+pub(crate) fn edit_file(mut file: Vec<u8>, vpath: &str, edits: &[Edit]) -> Result<EditResult> {
     let (_, facts) = loose::split(&file).with_context(|| format!("{vpath} is not a resource"))?;
     let (system_len, graphics_len) = (facts.parts().0 as usize, facts.parts().1 as usize);
     let (system, rest) = file.split_at_mut(system_len);
@@ -27,6 +43,9 @@ pub(crate) fn edit(rpf: &Rpf9, index: usize, vpath: &str, edits: &[Edit]) -> Res
         let texture = match edit {
             Edit::Set(texture) => texture,
             Edit::Remove(name) => bail!("{name}: textures of GTA VI dictionaries can be replaced, but not removed"),
+            Edit::Rename { from, .. } => {
+                bail!("{from}: textures of GTA VI dictionaries can be replaced, but not renamed")
+            }
         };
         rage_formats::td6::replace(system, graphics, texture).map_err(|e| anyhow::anyhow!("{}: {e}", texture.name))?;
         check_written(system, graphics, texture)?;

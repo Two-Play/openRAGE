@@ -688,6 +688,18 @@ component FileItem inherits Rectangle {
                     activated => { root.action("extract-as:all"); }
                 }
             }
+            if !root.history-mode && !root.texture-mode && !root.sound-mode: MenuSeparator { }
+            if root.archive-mode || (item.on-disk && !root.history-mode): MenuItem {
+                title: root.multi ? @tr("Cut {} items", root.marked-count) : @tr("Cut");
+                icon: @image-url("../icons/menu/cut.svg");
+                enabled: root.can-change;
+                activated => { root.action("cut"); }
+            }
+            if !root.history-mode && !root.texture-mode && !root.sound-mode: MenuItem {
+                title: root.multi ? @tr("Copy {} items", root.marked-count) : @tr("Copy");
+                icon: @image-url("../icons/menu/copy.svg");
+                activated => { root.action("copy"); }
+            }
             if root.archive-mode || root.texture-mode || root.sound-mode || root.disk-replace || root.disk-rename: MenuSeparator { }
             if root.archive-mode || root.texture-mode || root.sound-mode || root.disk-replace: MenuItem {
                 title: @tr("Replace…");
@@ -1239,6 +1251,8 @@ export component AppWindow inherits Window {
     // Files dropped on the file list: where to copy them ("Copy here" or to the overlay folder).
     in-out property <bool> drop-visible;
     in property <string> drop-title;
+    // The files are moved, not copied.
+    in property <bool> drop-moves;
     in property <string> drop-names;
     in property <string> drop-here-path;
     in property <string> drop-here-note;
@@ -1508,6 +1522,8 @@ export component AppWindow inherits Window {
     changed settings-game-dir => { root.plugin-writes-game-changed(); }
     // The configured game for the settings page: short name and folder.
     in property <string> settings-game;
+    // The open game's models, textures and audio have openFormats files (GTA V).
+    in property <bool> takes-openformats: true;
     in property <string> settings-game-dir;
     callback edit-mode-changed(bool);
     callback history-window-changed(bool);
@@ -1560,6 +1576,9 @@ export component AppWindow inherits Window {
     property <bool> can-edit: root.edit-mode && !root.busy && !root.textures-locked;
     // The edit actions are offered while editing is locked too: they ask to unlock it first (see `editing`).
     property <bool> can-change: !root.busy && !root.textures-locked;
+    // Files and folders of the open list can be copied and cut, and others pasted there.
+    property <bool> can-paste: root.archive-mode || root.folder-on-disk;
+    property <bool> can-copy: (root.can-paste || root.search-mode) && !root.history-mode && (root.file-selected >= 0 || root.marked-count > 0);
     property <bool> can-new-folder: (root.archive-mode && !root.single-files) || root.folder-on-disk;
     property <bool> can-import: root.archive-mode || root.texture-mode || root.can-edit-sounds || root.folder-on-disk;
     // The sounds of the opened audio container can be changed.
@@ -1575,7 +1594,6 @@ export component AppWindow inherits Window {
     // The open texture list belongs to a particle dictionary or a loose file and cannot be changed.
     in property <bool> textures-locked;
     // It belongs to a loose file.
-    in property <bool> textures-loose;
     // The open texture list is a Red Dead Redemption 2 dictionary (read-only).
     /// Game whose read-only textures are shown ("" for particle textures).
     in property <string> textures-game;
@@ -1747,6 +1765,30 @@ export component AppWindow inherits Window {
         }
     }
 
+    function new-archive-action() {
+        if (root.can-new-folder && root.editing()) {
+            root.folder-action("new-archive");
+        }
+    }
+
+    function copy-action() {
+        if (root.can-copy) {
+            root.folder-action("copy");
+        }
+    }
+
+    function cut-action() {
+        if (root.can-copy && root.can-paste && root.editing()) {
+            root.folder-action("cut");
+        }
+    }
+
+    function paste-action() {
+        if (root.can-paste && root.editing()) {
+            root.folder-action("paste");
+        }
+    }
+
     function import-action() {
         if (!root.can-import || !root.editing()) {
             return;
@@ -1760,7 +1802,7 @@ export component AppWindow inherits Window {
 
     // An entry of a row's context menu: the ones that change something ask to unlock editing first.
     function row-menu-action(i: int, a: string) {
-        if ((a == "replace" || a == "import" || a == "openformats-import" || a == "replace-model" || a == "import-as" || a == "defragment" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate") && !root.editing()) {
+        if ((a == "replace" || a == "import" || a == "openformats-import" || a == "replace-model" || a == "import-as" || a == "defragment" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate" || a == "cut") && !root.editing()) {
             return;
         }
         if (a == "uninstall") {
@@ -1886,7 +1928,7 @@ export component AppWindow inherits Window {
                     enabled: root.can-extract && !root.busy;
                     activated => { root.extract-as("wav"); }
                 }
-                MenuItem {
+                if root.takes-openformats: MenuItem {
                     title: @tr("Models, textures and audio as openFormats…");
                     icon: @image-url("../icons/menu/export.svg");
                     enabled: root.can-extract && !root.busy;
@@ -1956,6 +1998,26 @@ export component AppWindow inherits Window {
                 activated => { root.undo-action(); }
             }
             MenuSeparator { }
+            // Their shortcuts are the file list's own: in a text field the keys are for the text.
+            MenuItem {
+                title: @tr("Cut");
+                icon: @image-url("../icons/menu/cut.svg");
+                enabled: root.can-copy && root.can-paste && root.can-change;
+                activated => { root.cut-action(); }
+            }
+            MenuItem {
+                title: @tr("Copy");
+                icon: @image-url("../icons/menu/copy.svg");
+                enabled: root.can-copy;
+                activated => { root.copy-action(); }
+            }
+            MenuItem {
+                title: @tr("Paste");
+                icon: @image-url("../icons/menu/paste.svg");
+                enabled: root.can-paste && root.can-change;
+                activated => { root.paste-action(); }
+            }
+            MenuSeparator { }
             MenuItem {
                 title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
                 icon: @image-url("../icons/menu/import.svg");
@@ -1981,6 +2043,13 @@ export component AppWindow inherits Window {
                 shortcut: @keys(Control + Shift + N);
                 enabled: root.can-new-folder && root.can-change;
                 activated => { root.new-folder-action(); }
+            }
+            MenuItem {
+                title: @tr("New archive here…");
+                icon: @image-url("../icons/menu/archive.svg");
+                shortcut: @keys(Control + N);
+                enabled: root.can-new-folder && root.can-change;
+                activated => { root.new-archive-action(); }
             }
             MenuItem {
                 title: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash") : @tr("Delete");
@@ -3068,8 +3137,8 @@ export component AppWindow inherits Window {
                         }
                     }
                     if root.texture-mode && root.textures-locked: ContextBar {
-                        title: root.textures-loose ? @tr("Loose file, read-only") : root.textures-game != "" ? @tr("{} textures", root.textures-game) : @tr("Particle textures");
-                        description: root.textures-loose || root.textures-game != "" ? @tr("View and extract them as DDS or PNG (changing them is not supported yet).") : @tr("The textures inside a particle dictionary: view and extract them (changing them is not supported yet).");
+                        title: root.textures-game != "" ? @tr("{} textures", root.textures-game) : @tr("Particle textures");
+                        description: root.textures-game != "" ? @tr("View and extract them as DDS or PNG (changing them is not supported yet).") : @tr("The textures inside a particle dictionary: view and extract them (changing them is not supported yet).");
                         TextureExport {
                             enabled: !root.busy;
                             export(format) => { root.extract-as(format); }
@@ -3284,9 +3353,26 @@ export component AppWindow inherits Window {
                                     keys: @keys(Delete);
                                     activated => { root.delete-selected(); }
                                 }
+                                // The same: nothing is deleted for good.
+                                KeyBinding {
+                                    keys: @keys(Shift + Delete);
+                                    activated => { root.delete-selected(); }
+                                }
                                 KeyBinding {
                                     keys: @keys(Control + A);
                                     activated => { root.mark-all(); }
+                                }
+                                KeyBinding {
+                                    keys: @keys(Control + C);
+                                    activated => { root.copy-action(); }
+                                }
+                                KeyBinding {
+                                    keys: @keys(Control + X);
+                                    activated => { root.cut-action(); }
+                                }
+                                KeyBinding {
+                                    keys: @keys(Control + V);
+                                    activated => { root.paste-action(); }
                                 }
                                 list-box := Rectangle {
                                     // Any place: the drop dialog says what can be copied where.
@@ -3313,11 +3399,24 @@ export component AppWindow inherits Window {
                                             }
                                         }
                                         Menu {
+                                            if root.can-paste: MenuItem {
+                                                title: @tr("Paste");
+                                                icon: @image-url("../icons/menu/paste.svg");
+                                                enabled: root.can-change;
+                                                activated => { root.paste-action(); }
+                                            }
+                                            if root.can-paste: MenuSeparator { }
                                             if root.can-new-folder: MenuItem {
                                                 title: @tr("New folder…");
                                                 icon: @image-url("../icons/menu/new-folder.svg");
                                                 enabled: root.can-change;
                                                 activated => { root.new-folder-action(); }
+                                            }
+                                            if root.can-new-folder: MenuItem {
+                                                title: @tr("New archive here…");
+                                                icon: @image-url("../icons/menu/archive.svg");
+                                                enabled: root.can-change;
+                                                activated => { root.new-archive-action(); }
                                             }
                                             if root.can-import || root.audio-mode-folder: MenuItem {
                                                 title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");
@@ -4373,13 +4472,13 @@ export component AppWindow inherits Window {
                 clicked => { root.drop-visible = false; }
             }
             AccentButton {
-                text: @tr("Copy here");
+                text: root.drop-moves ? @tr("Move here") : @tr("Copy here");
                 primary: !root.drop-mods-ok;
                 enabled: root.drop-here-ok && root.can-edit;
                 clicked => { root.drop-copy(false); }
             }
             AccentButton {
-                text: @tr("Copy to the {} folder", root.overlay-folder);
+                text: root.drop-moves ? @tr("Move to the {} folder", root.overlay-folder) : @tr("Copy to the {} folder", root.overlay-folder);
                 primary: root.drop-mods-ok;
                 enabled: root.drop-mods-ok && root.can-edit;
                 clicked => { root.drop-copy(true); }
@@ -4456,7 +4555,7 @@ export component AppWindow inherits Window {
     }
 
     // Text prompt (rename, new folder)
-    if root.prompt-visible: Dialog {
+    if root.prompt-visible: prompt := Dialog {
         title: root.prompt-title;
         panel-width: 460px;
         panel-height: 190px;
@@ -4479,7 +4578,17 @@ export component AppWindow inherits Window {
                 clicked => { root.prompt-accepted(root.prompt-value); }
             }
         }
-        init => { prompt-edit.focus(); }
+        // Not in `init`, where the dialog takes the focus itself.
+        property <bool> focused;
+        Timer {
+            interval: 1ms;
+            running: !prompt.focused;
+            triggered => {
+                prompt.focused = true;
+                prompt-edit.focus();
+                prompt-edit.select-all();
+            }
+        }
     }
 
     // Add to favourites → Choose folder…
@@ -4589,7 +4698,7 @@ export component AppWindow inherits Window {
     // Keyboard shortcuts
     if root.shortcuts-visible: Dialog {
         title: @tr("Keyboard shortcuts");
-        panel-width: 520px;
+        panel-width: 640px;
         panel-height: 500px;
         close => { root.shortcuts-visible = false; }
         GridLayout {
@@ -4622,6 +4731,14 @@ export component AppWindow inherits Window {
             Row {
                 Text { text: "F2 · Delete"; color: Theme.text-muted; }
                 Text { text: @tr("Rename · delete (files on disk: to the trash)"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Ctrl+C · Ctrl+X · Ctrl+V"; color: Theme.text-muted; }
+                Text { text: @tr("Copy · cut · paste files and folders"); color: Theme.text; }
+            }
+            Row {
+                Text { text: "Ctrl+N · Ctrl+Shift+N"; color: Theme.text-muted; }
+                Text { text: @tr("New archive · new folder"); color: Theme.text; }
             }
             Row {
                 Text { text: "Ctrl+Z"; color: Theme.text-muted; }

@@ -27,7 +27,8 @@ full path: `data.rpf/data/example.#mt` becomes `mods/data.rpf/data/example.#mt`,
 where `data.rpf` is a folder. Nothing else in the game folder is written. Export,
 replace, import, delete (of the changed copy; the game's own files are never
 removed), undo, history and the "Mods" view work on these files, in the window
-and with `put`, `rm`, `undo`, `history` and `mods`.
+and with `put`, `rm`, `undo`, `history` and `mods`. In the file list files can be
+copied and pasted; only files that are not the game's own can be cut.
 
 Every way to change an archive itself is refused before anything is copied, for
 plugins and packages too.
@@ -43,20 +44,24 @@ openrage undo
 
 A file in the form OpenRAGE exports it is turned back into the game's format on
 the way in, with the file as it is now as the template: `x.#mt.xml`,
-`x.#dr.obj`, `x.swf` for `x.gfx`, and a picture or DDS file for a `.#td`. This is the same for Import,
+`x.#dr.obj`, `x.#fd.txt`, `x.swf` for `x.gfx`, and a picture or DDS file for a `.#td`. This is the same for Import,
 Replace and dropping files in the window, and for `put`.
 
 ### What can be changed
 
 | Files | How | Changed | Refused |
 | --- | --- | --- | --- |
-| Metadata (`#mt`, `#map`, `#typ`, …) as resources | editor in the window, `xml` and `import-xml` | values, texts of any length, more or fewer entries in lists | see [Longer lists and texts](#longer-lists-and-texts) |
+| Metadata (`#mt`, `#map`, `#typ`, …) as resources | editor in the window, "Export to XML…", "Import XML…", `xml` and `import-xml` | values, texts of any length, more or fewer entries in lists | see [Longer lists and texts](#longer-lists-and-texts) |
 | Metadata as PSIN or RBF | the same | values; RBF texts of any length | other entries |
 | Texts (`#ldbmt`) | the same | texts of any length | new labels |
-| Texture dictionaries (`#td`) | Replace in the texture list, `textures --set` | a texture by one of the same size, format and mip levels, from PNG, JPEG, TGA, BMP, WebP or DDS | other sizes, adding, removing; arrays of cube maps, volumes |
+| Texture dictionaries (`#td`) | Replace in the texture list, `textures --set` | a texture by one of the same size, format and mip levels, from PNG, JPEG, TGA, BMP, WebP or DDS | other sizes, adding, removing, renaming; arrays of cube maps, volumes |
 | Texture pools (`.ttpf`) | the same | the same, as a single file beside the pool | textures whose largest level cannot be read |
 | Models (`#dr`, `#dd`, `#ft`) | "Export to OBJ" in the window, `model -o x.obj`, `replace-model` | positions and texture coordinates of the most detailed level | other vertices or triangles |
 | Scaleform movies (`.gfx`) | "Export as SWF", import the `.swf` | anything Flash tools keep | Flash files packed with LZMA |
+| Height map tiles (`#hdat`) | editor in the window, "Export to text…", "Import text…", `text` and `text --import` | the heights and the two corners | holes in a row, other sizes |
+| Mask tiles (`#msk`) | the same | the values, 0 to 512, also of cells that had none | other sizes |
+| Animation filters (`#fd`) | the same | tracks and weights; more or fewer tracks | other filters |
+| Joint limits (`#jd`) | the same | the angles; 1 to 8 swings of a joint that has some | other sets and joints |
 | All others (collisions, sounds, clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
 
 Pictures are compressed as the replaced texture is. Where the picture did not
@@ -111,6 +116,10 @@ spread evenly over all archives; counts only:
 | Text tables `#ldbmt`: 3,621 | - | 27,128 texts longer or shorter, and back |
 | Metadata `#mt` of `data.rpf`: all 1,286 | - | 2,638 lists longer or shorter, and back |
 | Movies `.gfx`: all 87 | 87 as SWF and back | - |
+| Height tiles `#hdat`: all 1,476 | all | 2,223 changes, and back |
+| Mask tiles `#msk`: all 1,476 | all | 2,424 changes, and back |
+| Animation filters `#fd`: all 11 | all | 33 changes, and back |
+| Joint limits `#jd`: all 3 | all | changed and back |
 
 Then through the functions of the window, in a folder of links to the game with a
 mods folder of its own: extract, change, import, read back and compare, undo:
@@ -136,11 +145,12 @@ game.**
 | --- | --- |
 | Models as glTF (`.glb`) | made for other programs: materials and textures are resolved, and the vertices are not in the file's order. Use OBJ |
 | Collisions, navigation meshes (in a glTF or picture of the map) | the search tree of `#bn` and most fields of `#nv` are not read |
-| Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values |
+| Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values. Use the text |
+| The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
 | Sounds as WAV (`.awc`) | the file needs Opus data again, and two tables of the container are not understood |
 | Clips played on a model (`#cd`, `#ad`) | tags, properties and some blocks are not read |
 | Scripts as code (`#script`) | not all instructions and tables are known |
-| Lists of facts (`#pm`, `#pt`, `#rd`, `#fd`, …) | only a part of the file is read |
+| Lists of facts as text (`#pm`, `#pt`, `#rd`, `#sm`, …) | only a part of the file is read |
 | Videos as pictures and WAV (`.bk2`) | there is no Bink 2 encoder |
 
 All of these can be exchanged as a whole file, in the game's own format.
@@ -250,10 +260,13 @@ pool writer meets:
 | `gfx` Scaleform | 87 | export as SWF | container | done as SWF | Flash tools can drop Scaleform's own tags |
 | `#cd`, `#ad` clips | 87,992 | playback | channels well | **B** | tags and properties of clips and dictionaries, data behind some blocks, hashes of movers; needs a channel encoder |
 | `#script` | 746 | listing | header and code partly | **C** | 545 opcodes, not all named; natives scrambled per script; several header tables unknown; stamps shared between scripts |
-| `#hdat` height tiles | 1,476 | fully | fully | **A** | nothing known |
-| `#msk` terrain masks | 1,476 | values | nearly | **A** for values | meaning of values, four header bytes: keep |
+| `#hdat` height tiles | 1,476 | fully | fully | done as text | nothing known |
+| `#msk` terrain masks | 1,476 | values | nearly | done as text | meaning of values, four header bytes: keep |
+| `mhiu` height map of the interface | 2 | heights, as a picture | nearly | none | the last word of the header, which looks like a checksum |
 | `#pt` particles | 226 | names only | little | **C** | all of a rule but its name |
-| `#fd` filters | 11 | entries | well | **A** for weights | mode 2, one number: keep |
+| `#fd` filters | 11 | entries | well | done as text | meaning of mode 2. The number that was unknown is a CRC-32 over the entries and is worked out anew |
+| `#jd` joint limits | 3 | angles | well | done as text | a word per joint and a hash per set: keep |
+| `#asd`, `#pmd`, `#datb` | 4 | not | not | swap whole file only | one or two files each, all with a layout of their own: too few to tell a rule from chance |
 | `#pm`, `#mmd`, `#rd`, `#cps`, `#cg`, `#cgc`, `#fid`, `#sm`, `#smam`, `#sp`, `mrf` | 84,434 | a list of facts | little | **C** | the payload itself is unknown, see the header of each parser |
 
 [F] `text/ldb.rs` is RDR2's `.yldb`, not a GTA VI format. GTA VI's texts are
@@ -389,9 +402,8 @@ research. Risk is the chance that the step fails or has to be redone.
 | 9 | Replace geometry in `#dr`/`#bn` within existing buffers | edited models from glTF/OBJ | L | high: ray-tracing data goes stale | structure checks, then view both in OpenRAGE |
 
 Steps 0 to 3 were the recommended first package. They need no keys beyond today's
-reading, and the file form and comparison would serve a PC version too. Small
-formats (`#hdat`, `#msk`, `#fd`) fit beside step 3 if someone wants them. Sounds
-(Opus) and clips come after that, each M to L.
+reading, and the file form and comparison would serve a PC version too. The
+small formats (`#hdat`, `#msk`, `#fd`, `#jd`) are written too. Sounds (Opus) and clips come after that, each M to L.
 
 For users the result of these steps is a set of edited single files, which the
 game does not load. The window says so.

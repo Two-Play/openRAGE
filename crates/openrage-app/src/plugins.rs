@@ -345,7 +345,7 @@ pub fn to_plugin_model(model: &crate::models::LoadedModel) -> Model {
     // Child drawables of fragments (wheels, doors) have no shaders of their
     // own: they use the main drawable's, as the renderer does.
     let main_shaders = model.drawables.first().map(|(_, d)| d.shaders.as_slice()).unwrap_or_default();
-    for (part, d) in model.shown(&visible) {
+    for (part, d) in model.shown_whole(&visible) {
         let shaders = if d.shaders.is_empty() { main_shaders } else { d.shaders.as_slice() };
         let bone_names: Vec<&str> =
             d.skeleton.as_ref().map(|s| s.bones.iter().map(|b| b.name.as_str()).collect()).unwrap_or_default();

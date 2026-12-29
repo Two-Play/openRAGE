@@ -618,3 +618,75 @@ fn a_folder_that_lost_its_last_file_stays() {
     let data = rpf.find_child(Rpf7::ROOT, "data").expect("the folder is still there");
     assert!(rpf.entry(data).is_dir());
 }
+
+#[test]
+fn a_created_folder_is_undone_as_far_as_it_is_empty() {
+    let game = Scratch::new("journal-folder");
+    let mods = game.join("mods");
+    std::fs::create_dir_all(mods.join("There")).unwrap();
+    let journal = Journal::new(&mods);
+    journal.create_folder(false, "there/a/b/c", "Created folder a").unwrap();
+    assert!(mods.join("There/a/b/c").is_dir(), "in the folder that is there");
+    assert!(journal.create_folder(false, "there/a", "again").is_err());
+    assert!(journal.create_folder(false, ".openrage/x", "own").is_err());
+    journal.undo_last().unwrap().unwrap();
+    assert!(mods.join("There").is_dir() && !mods.join("There/a").exists());
+
+    journal.create_folder(true, "x64/new", "Created folder new").unwrap();
+    game.write("x64/other.txt", b"later");
+    let undone = journal.undo_last().unwrap().unwrap();
+    assert!(undone.kind.in_game());
+    assert!(!game.join("x64/new").exists() && game.join("x64/other.txt").is_file());
+    assert!(journal.entries().unwrap().is_empty());
+}
+
+#[test]
+fn a_move_is_undone_and_never_replaces_anything() {
+    let game = Scratch::new("journal-move");
+    game.write("mods/a/x.txt", b"x");
+    game.write("other.txt", b"other");
+    let journal = Journal::new(&game.join("mods"));
+    journal.move_path((false, "A/X.txt"), (false, "a/X.TXT"), "case").unwrap();
+    assert!(game.join("mods/a/X.TXT").is_file());
+    journal.move_path((false, "a/X.TXT"), (true, "x64/y.txt"), "Moved").unwrap();
+    assert_eq!(std::fs::read(game.join("x64/y.txt")).unwrap(), b"x");
+    assert!(journal.move_path((true, "x64/y.txt"), (true, "other.txt"), "over").is_err());
+    assert!(journal.move_path((true, "mods"), (true, "renamed"), "own").is_err());
+    assert_eq!(journal.entries().unwrap().len(), 2, "refused moves are not recorded");
+    journal.undo_last().unwrap().unwrap();
+    journal.undo_last().unwrap().unwrap();
+    assert!(game.join("mods/a/x.txt").is_file());
+    assert!(!game.join("x64/y.txt").exists());
+}
+
+#[test]
+fn a_deleted_folder_comes_back_with_its_empty_folders() {
+    let game = Scratch::new("journal-tree");
+    game.write("mods/a/b/x.txt", b"x");
+    std::fs::create_dir_all(game.join("mods/a/empty")).unwrap();
+    let mods = game.join("mods");
+    let journal = Journal::new(&mods).one_step("Deleted a");
+    assert_eq!(journal.delete_tree("a", "Deleted a").unwrap(), 1);
+    assert!(!mods.join("a").exists());
+    journal.undo_last().unwrap().unwrap();
+    assert_eq!(std::fs::read(mods.join("a/b/x.txt")).unwrap(), b"x");
+    assert!(mods.join("a/empty").is_dir());
+}
+
+#[test]
+fn a_move_that_names_a_path_outside_the_game_is_never_undone() {
+    let game = Scratch::new("journal-bad-move");
+    for (n, from) in ["../out.txt", ".openrage/journal/000001.txt"].into_iter().enumerate() {
+        let text = format!(
+            "time=1\narchive=a.txt\ndescription=x\nkind=moved\nfrom={from}\nfrom_in_game=false\nin_game=false\n"
+        );
+        game.write(&format!("mods/.openrage/journal/{:06}.txt", n + 1), text.as_bytes());
+    }
+    game.write("mods/a.txt", b"a");
+    let journal = Journal::new(&game.join("mods"));
+    for _ in 0..2 {
+        assert!(journal.undo_last().unwrap_err().to_string().contains("not a path inside the game"));
+        journal.discard_newest().unwrap().unwrap();
+    }
+    assert!(game.join("mods/a.txt").is_file());
+}

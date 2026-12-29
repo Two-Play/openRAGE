@@ -22,7 +22,12 @@ fn a_row_offers_the_way_back_of_its_export() {
     assert_eq!(file("a.wad"), Some(ImportAs::Text));
     assert_eq!(file("a.wpfl"), Some(ImportAs::Text));
     crate::navigate::set_game_label("GTA VI");
-    assert_eq!(file("a.ymt"), None, "its archives are read-only");
+    assert_eq!(file("a.#mt"), Some(ImportAs::Xml));
+    assert_eq!(file("tile_1_2.#hdat"), Some(ImportAs::Text));
+    assert_eq!(resource("Player.#fd"), Some(ImportAs::Text));
+    // Lists of contents can be exported, but not put back.
+    assert!(exports::of(&disk, &item("a.#sm", ItemKind::Resource)).contains(&exports::Export::Text));
+    assert_eq!(resource("a.#sm"), None);
 }
 
 #[test]

@@ -2,12 +2,14 @@
 //!
 //! The same extension can hold different encodings: RSC meta resources, PSO
 //! (`PSIN`), or plain XML text. All are shown as XML, like CodeWalker exports them.
+//! GTA V's audio data (`.rel`) has an XML of its own (see [`rage_formats::audio::rel`]).
 
 use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
+use rage_formats::audio::rel::Rel;
 use rage_formats::forms::Kind;
 pub use rage_formats::meta::edit::{Change, Checked};
 use rage_formats::ycd_write;
@@ -19,7 +21,7 @@ use crate::gta4::TextForm;
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
     "ymap", "ytyp", "ymt", "ymf", "cut", "pso", "psin", "rbf0", "#mt", "#map", "#typ", "#ldb", "#ldbmt", "#as",
-    "#ascd", "#cov", "#kit", "#fc", "#lfc", "yas", "ych",
+    "#ascd", "#cov", "#kit", "#fc", "#lfc", "rel", "yas", "ych",
 ];
 
 pub fn is_metadata(name: &str) -> bool {
@@ -36,6 +38,8 @@ pub enum Encoding {
     Pso,
     /// Binary XML (`RBF0`).
     Rbf,
+    /// Audio data (`.rel`).
+    Audio,
     /// Already XML text.
     Text,
 }
@@ -46,6 +50,7 @@ impl Encoding {
             Self::Meta => "RSC meta",
             Self::Pso => "PSO",
             Self::Rbf => "RBF",
+            Self::Audio => "audio data",
             Self::Text => "XML text",
         }
     }
@@ -94,6 +99,10 @@ fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
     if is_xml_text(data) {
         let text = String::from_utf8_lossy(data).into_owned();
         return Ok(Xml { text, encoding: Encoding::Text, root: None, errors: Vec::new() });
+    }
+    if let Ok(rel) = Rel::parse(data) {
+        let root = Some(rage_formats::audio::rel::ROOT.to_owned());
+        return Ok(Xml { text: rel.to_xml(), encoding: Encoding::Audio, root, errors: Vec::new() });
     }
     bail!("unknown metadata encoding")
 }
@@ -275,7 +284,10 @@ pub fn is_writable(original: &[u8]) -> bool {
     if rage_formats::psin::is_psin(original) {
         return false;
     }
-    rage_formats::pso::is_pso(original) || rage_formats::rbf::is_rbf(original) || is_xml_text(original)
+    rage_formats::pso::is_pso(original)
+        || rage_formats::rbf::is_rbf(original)
+        || is_xml_text(original)
+        || Rel::parse(original).is_ok()
 }
 
 /// Writes a GTA V metadata file anew with the data of `xml`: the file's own
@@ -306,6 +318,9 @@ pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
     } else if is_xml_text(original) {
         roxmltree::Document::parse(xml)?;
         return Ok(xml.as_bytes().to_vec());
+    } else if Rel::parse(original).is_ok() {
+        // (The writer reads its file again itself.)
+        return Ok(Rel::from_xml(original, xml)?);
     } else {
         bail!("unknown metadata encoding")
     };
@@ -421,6 +436,7 @@ pub fn load_loose(path: &Path) -> Result<Xml> {
 
 /// Reads a metadata file (mods included) and converts it to XML.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Xml> {
+    crate::audiodata::register_names(game_dir, keys.clone(), vpath);
     let (node, _) = rage_mods::resolve(game_dir, vpath, keys)?;
     let data = match node {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,

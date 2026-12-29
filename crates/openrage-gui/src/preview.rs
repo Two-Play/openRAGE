@@ -221,7 +221,8 @@ fn mark_selected(ui: &AppWindow, row: usize, item: &Item) {
     if with_app(|a| matches!(a.listing.as_ref().map(|l| &l.location), Some(Location::History))) {
         ui.set_history_group(item.info.clone().into());
     }
-    ui.set_entry_selected(item.entry.is_some());
+    let in_archive = with_app(|a| a.listing.as_ref().is_some_and(|l| archive_ops::entry_vpath(l, item).is_some()));
+    ui.set_entry_selected(in_archive);
     disk_edit::show_selection(ui);
 }
 
@@ -864,11 +865,21 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
             Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),
         };
     }
+    if let Some(form) = gta4_form(path) {
+        let data = std::fs::read(path).map_err(anyhow::Error::from);
+        return text_form_preview(form, data.and_then(|d| form.to_text(None, &d)));
+    }
     let mut data = Vec::new();
     match File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut data)) {
         Ok(_) => (Meta::new(), preview::render(&data)),
         Err(e) => (vec![kv("Error", e)], String::new()),
     }
+}
+
+/// The text form of a loose file in a folder of GTA IV.
+fn gta4_form(path: &Path) -> Option<TextForm> {
+    let form = TextForm::of(&path.to_string_lossy()).filter(|f| !f.is_gta5())?;
+    openrage_app::gta4::game_folder(path).map(|_| form)
 }
 
 fn disk_archive_preview(path: &Path, keys: Option<Arc<GtaVKeys>>) -> (Meta, String) {
@@ -993,6 +1004,17 @@ pub(crate) fn table_text_preview(format: &str, converted: anyhow::Result<(String
     }
 }
 
+/// A file of GTA IV with a text form, as that text. Long ones do not open in the editor.
+fn text_form_preview(form: TextForm, converted: anyhow::Result<(String, usize)>) -> (Meta, String) {
+    let (meta, text) = table_text_preview(form.name(), converted);
+    if form.in_window() || text.is_empty() {
+        return (meta, text);
+    }
+    let mut meta: Meta = meta.into_iter().filter(|(key, _)| !key.is_empty()).collect();
+    meta.push(note("Showing the start; Export to text… writes all of it."));
+    (meta, text)
+}
+
 /// Metadata shown as XML in the preview (the start of it for big files).
 pub(crate) fn metadata_preview(rpf: &Rpf7, id: EntryId) -> Option<(Meta, String)> {
     let xml = rpf.read(id).ok().and_then(|d| openrage_app::metadata::from_bytes(&d).ok())?;
@@ -1067,7 +1089,7 @@ pub(crate) fn gta4_archive_info(a: &rage_rpf::Gta4Archive) -> Meta {
 /// Details of a file in a GTA IV archive; plain text files are shown as text.
 pub(crate) fn gta4_preview(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let e = a.entry(i);
-    let form = TextForm::of(&e.name).filter(|f| f.in_window() && *f != TextForm::Placements);
+    let form = TextForm::of(&e.name).filter(|f| !f.is_gta5() && *f != TextForm::Placements);
     if let (Some(form), false) = (form, matches!(e.kind, rage_rpf::Gta4EntryKind::Dir { .. })) {
         return entry::gta4_text_form(a, i, form);
     }
@@ -1127,9 +1149,13 @@ pub(crate) fn rpf9_preview(rpf: &rage_rpf::Rpf9, i: usize) -> (Meta, String) {
         meta.extend(more);
         return (meta, text);
     }
-    if let Some(facts) = openrage_app::gta6::facts::listing(rpf, i, &rpf.entry_name(e).to_ascii_lowercase()) {
+    let name = rpf.entry_name(e).to_ascii_lowercase();
+    if let Some(facts) = openrage_app::gta6::facts::listing(rpf, i, &name) {
         meta.extend(facts);
-        return (meta, String::new());
+        return (meta, entry::rpf9_form(rpf, i, &name).unwrap_or_default());
+    }
+    if let Some(text) = entry::rpf9_form(rpf, i, &name) {
+        return (meta, text);
     }
     if entry::rpf9_never_text(rpf, e) {
         return (meta, String::new());

@@ -5,7 +5,7 @@ use slint::Model;
 use super::support::{item, listing};
 use crate::browser::{ItemKind, Location};
 use crate::preview::*;
-use crate::test_env::main_window;
+use crate::test_env::{Scratch, main_window};
 use crate::with_app;
 
 fn rows(ui: &crate::AppWindow) -> Vec<(String, String)> {
@@ -78,6 +78,24 @@ fn selecting_a_folder_shows_its_info_and_starts_no_preview() {
 }
 
 #[test]
+fn rows_of_an_rdr2_archive_can_be_renamed_and_deleted() {
+    let dir = Scratch::new("rdr2-rows");
+    let path = dir.write("a.rpf", &rage_rpf::rpf8_editor::empty_archive());
+    let rpf = std::sync::Arc::new(rage_rpf::Rpf8::open_with_keys(&path, None).expect("opens"));
+    let ui = main_window();
+    let items = vec![item("ui", ItemKind::Dir), item("a.ymt", ItemKind::File), item("hash", ItemKind::Dir)];
+    with_app(|a| {
+        a.listing = Some(listing("a.rpf", Location::Rpf8(rpf, String::new()), items));
+        a.visible = vec![0, 1, 2];
+    });
+    let selected = [0, 1, 2].map(|row| {
+        select_row(&ui, row);
+        ui.get_entry_selected()
+    });
+    assert_eq!(selected, [true, true, false], "the folder of the unnamed files is none");
+}
+
+#[test]
 fn selecting_a_row_that_does_not_exist_leaves_the_window_alone() {
     let ui = main_window();
     ui.set_file_selected(-1);
@@ -90,11 +108,7 @@ fn a_texture_row_is_marked_as_a_texture_and_viewable() {
     let ui = main_window();
     let dict = std::sync::Arc::new(super::loading::dictionary(&["a".into()]));
     with_app(|a| {
-        a.listing = Some(listing(
-            "",
-            Location::Textures { dict, read_only: true, loose: false },
-            vec![item("a", ItemKind::Texture)],
-        ));
+        a.listing = Some(listing("", Location::Textures { dict, read_only: true }, vec![item("a", ItemKind::Texture)]));
         a.visible = vec![0];
     });
     mark_selected(&ui, 0, &item("a", ItemKind::Texture));

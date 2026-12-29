@@ -47,17 +47,17 @@ pub const TYPE_FRAGMENT: u32 = 112;
 
 const MAX_GEOMETRIES: u64 = 4096;
 
-pub(super) fn ptr(res: &Resource, at: u64) -> Result<u64, ResourceError> {
+pub(crate) fn ptr(res: &Resource, at: u64) -> Result<u64, ResourceError> {
     res.u32(at).map(u64::from)
 }
 
 /// A non-null pointer that lies inside the resource.
-pub(super) fn valid(res: &Resource, p: u64) -> bool {
+pub(crate) fn valid(res: &Resource, p: u64) -> bool {
     p != 0 && res.bytes(p, 1).is_ok()
 }
 
 /// A pointer list header (`{pointer, u16 count}`) as addresses.
-pub(super) fn pointer_list(res: &Resource, header: u64) -> Result<Vec<u64>, ResourceError> {
+pub(crate) fn pointer_list(res: &Resource, header: u64) -> Result<Vec<u64>, ResourceError> {
     let list = ptr(res, header)?;
     let count = res.u16(header + 4)? as u64;
     if count > MAX_GEOMETRIES {

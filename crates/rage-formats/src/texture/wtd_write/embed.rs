@@ -1,4 +1,4 @@
-//! A texture dictionary for a model that has none.
+//! A texture dictionary for a model that has none, and new ones as files of their own.
 
 use super::*;
 
@@ -7,6 +7,29 @@ use super::*;
 /// depend on them; like the block pointers, it sets them when loading.
 const DICTIONARY_CLASS: u32 = 0x006A_08A0;
 const TEXTURE_CLASS: u32 = 0x006B_1D94;
+/// The RSC5 type of a texture dictionary.
+const KIND: u32 = 8;
+
+/// The header of the game's empty dictionaries: one system page of 4 KB.
+const EMPTY_FLAGS: u32 = 0xC000_0010;
+/// Where they have the block map, which the game fills in while it loads.
+const BLOCK_MAP: usize = 0x20;
+
+/// A new dictionary with these textures (or none), as a standalone RSC5 file.
+pub fn create(textures: &[Texture]) -> Result<Vec<u8>, ResourceError> {
+    let mut system = vec![0; 0x1000];
+    put_u32(&mut system, 0x00, DICTIONARY_CLASS);
+    put_u32(&mut system, 0x04, Resource::ROOT as u32 + BLOCK_MAP as u32);
+    put_u32(&mut system, 0x0C, 1);
+    let res = Resource { version: KIND, system, graphics: Vec::new() };
+    let empty = rage_resource::write_rsc5(KIND, EMPTY_FLAGS, &res.system, &[])?;
+    if textures.is_empty() {
+        return Ok(empty);
+    }
+    let edits: Vec<Edit> = textures.iter().cloned().map(Edit::Set).collect();
+    let dict = crate::ytd::parse_gta4(&res)?;
+    Ok(apply(&res, KIND, EMPTY_FLAGS, &dict, &edits)?.file)
+}
 
 /// Gives the model `res` a dictionary with `textures` and stores its address at `at`.
 pub fn add_embedded(res: &Resource, flags: u32, at: u64, textures: &[Texture]) -> Result<Vec<u8>, ResourceError> {
@@ -40,7 +63,7 @@ pub fn add_embedded(res: &Resource, flags: u32, at: u64, textures: &[Texture]) -
     out.build()
 }
 
-fn add_texture(out: &mut Rsc5Editor, tex: &Texture) -> Result<Block, ResourceError> {
+pub(super) fn add_texture(out: &mut Rsc5Editor, tex: &Texture) -> Result<Block, ResourceError> {
     let size = tex.expected_size().ok_or_else(|| bad(format!("{}: unsupported format", tex.name)))?;
     let mut t = vec![0; Layout::Gta4.texture_size()];
     put_u32(&mut t, 0x00, TEXTURE_CLASS);
@@ -50,7 +73,7 @@ fn add_texture(out: &mut Rsc5Editor, tex: &Texture) -> Result<Block, ResourceErr
     }
     put_shape(&mut t, tex);
     let t = out.add_system(t);
-    let name = out.add_system(format!("pack:/{}.dds\0", tex.name).into_bytes());
+    let name = out.add_system(stored_name(&tex.name));
     out.point(At::In(t, 0x14), name);
     let data = out.add_graphics(tex.data[..size].to_vec());
     out.point(At::In(t, 0x48), data);

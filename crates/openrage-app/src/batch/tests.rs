@@ -139,7 +139,7 @@ fn conversion_names_are_parsed() {
         (Some(Conversion::OpenFormats), Some(Conversion::OpenFormats))
     );
     assert_eq!(of.for_file("boar_near.awc"), Some(Conversion::OpenFormats));
-    assert_eq!((of.for_file("car.wdr"), of.for_file("map.ymap")), (None, None), "GTA V's files only");
+    assert_eq!((of.for_file("car.wdr"), of.for_file("map.ymap")), (Some(Conversion::OpenFormats), None));
     assert_eq!(Conversions::parse("all").expect("all").for_file("adder.yft"), Some(Conversion::Glb));
     let wav = Conversions::parse("wav").expect("wav");
     assert_eq!((wav.for_file("boar_near.AWC"), wav.for_file("a.ytd")), (Some(Conversion::Wav), None));
@@ -154,7 +154,7 @@ fn files_with_a_converter_are_known_by_their_extension() {
     for name in ["a.ytd", "A.YTD", "x.wtd", "x.#td", "core.ypt", "Logo.DDS"] {
         assert_eq!(Kind::of(name), Some(Kind::Textures), "{name}");
     }
-    for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt"] {
+    for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt", "e.dat54.REL"] {
         assert_eq!(Kind::of(name), Some(Kind::Metadata), "{name}");
     }
     for name in ["a.ydr", "B.YFT", "c.ydd", "d.wdr", "e.#ft"] {
@@ -303,6 +303,19 @@ fn a_texture_dictionary_becomes_a_folder_of_dds_images() {
     assert_eq!(s.written(), ["skin/alpha.dds", "skin/beta.dds"]);
     assert!(s.read("skin/beta.dds").starts_with(b"DDS "));
     assert_eq!(sum.converted, 1);
+}
+
+#[test]
+fn textures_named_with_a_dot_do_not_take_each_others_files() {
+    let s = game();
+    let texture = rage_formats::ydr_write::texture_from_rgba("face.1", 4, 4, &[9; 64]).expect("texture");
+    let other = Texture { name: "face.2".into(), ..texture.clone() };
+    let folder = s.0.join("out");
+    std::fs::create_dir_all(&folder).expect("folder");
+    for t in [&texture, &other] {
+        convert::write_texture(&folder, t, TextureFormat::Dds).expect("written");
+    }
+    assert_eq!(s.written(), ["face.1.dds", "face.2.dds"]);
 }
 
 /// An audio container (GTA V layout, unencrypted) with one PCM sound per id: 4 samples at 8 kHz each.
