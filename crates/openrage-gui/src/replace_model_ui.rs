@@ -291,8 +291,8 @@ fn close() {
 /// Asks for model files; `apply` gets them, at least one.
 fn pick(ui: &AppWindow, several: bool, apply: fn(Vec<PathBuf>)) {
     let weak = ui.as_weak();
-    // Red Dead Redemption 2 also takes descriptions in XML.
-    let xml = with_choice(|c| c.rdr2 && !several) == Some(true);
+    // Red Dead Redemption 2 also takes descriptions in XML, and so do GTA V's collisions.
+    let xml = with_choice(|c| !several && (c.rdr2 || c.ext() == "ybn")) == Some(true);
     let start = with_choice(|c| c.file.as_ref().and_then(|f| f.parent().map(Path::to_path_buf))).flatten();
     std::thread::spawn(move || {
         let mut kinds = vec!["glb", "gltf", "obj"];

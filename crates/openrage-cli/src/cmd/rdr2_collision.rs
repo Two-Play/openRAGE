@@ -1,4 +1,4 @@
-//! Red Dead Redemption 2 collision files as XML, and their rewrite check: `rpf8 --collisions --rebuild`.
+//! The rewrite check of Red Dead Redemption 2 collision files: `rpf8 --collisions --rebuild`.
 
 use crate::*;
 
@@ -148,26 +148,6 @@ fn check_xml(res: &rage_resource::Resource) -> Result<(), String> {
     let back = ybn_write::read_layers_rdr2(&written).map_err(text)?;
     if !same_layers(&original, &back) {
         return Err("the layers written from the XML are not the layers of the file".into());
-    }
-    Ok(())
-}
-
-/// The collision of a Red Dead Redemption 2 `.ybn` (a loose file, else a path in the game) as XML.
-pub(crate) fn cmd_collision_xml(
-    game_dir: &Path,
-    path: &str,
-    out: Option<&Path>,
-    keys: Option<Arc<GtaVKeys>>,
-) -> Result<()> {
-    let res = super::rdr2_model_xml::read(game_dir, path, keys)?;
-    let bounds = ybn_write::bounds_xml_rdr2(&res, rage_resource::Resource::ROOT, "RDR2Bounds")?;
-    let xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{bounds}");
-    match out {
-        Some(file) => {
-            fs::write(file, &xml).with_context(|| format!("writing {}", file.display()))?;
-            outln!("Wrote {} ({})", file.display(), human(xml.len() as u64));
-        }
-        None => outln!("{}", xml.trim_end()),
     }
     Ok(())
 }

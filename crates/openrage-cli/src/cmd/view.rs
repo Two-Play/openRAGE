@@ -609,7 +609,7 @@ pub(crate) fn cmd_xml(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     if is_collision(path, tree) {
-        return crate::cmd::rdr2_collision::cmd_collision_xml(game_dir, path, out, keys);
+        return crate::cmd::collision_xml::cmd_collision_xml(game_dir, path, out, keys);
     }
     if let Some(kind) = model_kind(path).filter(|_| !tree) {
         return crate::cmd::rdr2_model_xml::cmd_model_xml(game_dir, path, kind, out, keys);
