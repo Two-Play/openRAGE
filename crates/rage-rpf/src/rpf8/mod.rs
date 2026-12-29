@@ -17,7 +17,10 @@
 pub mod editor;
 pub mod exe;
 pub mod keys;
+mod loose;
 pub mod names;
+
+pub use loose::LooseResource;
 
 use std::borrow::Cow;
 use std::collections::HashMap;

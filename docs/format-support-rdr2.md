@@ -225,6 +225,14 @@ time) is refused.
 `openrage ypt apply` changes values where they are and appends what grows to the
 end of its segment. The result has one page per segment (see below).
 
+## Working on the pages with other tools
+
+`openrage resource unpack FILE --out RAW` writes the decompressed pages of a loose
+resource file (virtual, then physical) and `RAW.json` with its header words
+(`version`, `virtualFlags`, `physicalFlags`). `openrage resource pack RAW --out FILE`
+makes a resource file of them again, with the pages in Oodle "stored" blocks. A tool
+that changes the length of the pages has to set the flags and the page counts below.
+
 ## Page counts of a resource
 
 Worked out for the dictionaries, and the same in all 97,387 resources measured
