@@ -111,7 +111,6 @@ pub(super) fn show_texture_mode(ui: &AppWindow, selected_row: Option<usize>) {
     let texture_mode = with_app(|a| matches!(location(a), Some(Location::Textures { .. })));
     ui.set_texture_mode(texture_mode);
     ui.set_textures_locked(with_app(|a| matches!(location(a), Some(Location::Textures { read_only: true, .. }))));
-    ui.set_textures_loose(with_app(|a| a.listing.as_ref().is_some_and(browser::is_loose_textures)));
     ui.set_textures_game(with_app(|a| textures_game(a)).into());
     ui.set_texture_selected(texture_mode && selected_row.is_some());
 }
@@ -182,9 +181,9 @@ pub(super) fn row_info(item: &Item) -> String {
     }
 }
 
-/// The OpenFormats kind of a resource that is still there (not removed by a mod).
+/// The OpenFormats kind of a resource of GTA V that is still there (not removed by a mod).
 pub(super) fn openformats_kind(item: &Item) -> Option<openrage_app::openformats::Kind> {
-    if item.kind != ItemKind::Resource || item.mark == Some(Mark::Removed) {
+    if item.kind != ItemKind::Resource || item.mark == Some(Mark::Removed) || !takes_openformats() {
         return None;
     }
     openrage_app::openformats::Kind::of_game_file(&item.name)

@@ -42,7 +42,7 @@ fn join(dir: &str, rel: &str) -> String {
 
 /// Refuses paths OpenRAGE must not write: unsafe ones, its own journal folder,
 /// and (in the game folder) the game's archives.
-fn check_target(game_dir: &Path, root: LooseRoot, rel: &str) -> Result<()> {
+pub(crate) fn check_target(game_dir: &Path, root: LooseRoot, rel: &str) -> Result<()> {
     vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid path"))?;
     refuse_bookkeeping(rel)?;
     let replaces_archive = root == LooseRoot::Game

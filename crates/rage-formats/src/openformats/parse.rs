@@ -25,11 +25,11 @@ pub(crate) fn resolve(dir: &str, path: &str) -> String {
     parts.join("/")
 }
 
-fn dir_of(path: &str) -> &str {
+pub(crate) fn dir_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
-fn stem_of(path: &str) -> String {
+pub(crate) fn stem_of(path: &str) -> String {
     let name = path.rsplit_once('/').map_or(path, |(_, n)| n);
     name.rsplit_once('.').map_or(name, |(s, _)| s).to_owned()
 }
@@ -40,7 +40,7 @@ fn document(src: Source, path: &str) -> Result<text::Document, ResourceError> {
     text::parse(&text).map_err(|e| bad(format!("{path}: {e}")))
 }
 
-fn in_file<T>(path: &str, r: Result<T, ResourceError>) -> Result<T, ResourceError> {
+pub(crate) fn in_file<T>(path: &str, r: Result<T, ResourceError>) -> Result<T, ResourceError> {
     r.map_err(|e| match e {
         ResourceError::Format(m) if !m.starts_with(path) => bad(format!("{path}: {m}")),
         e => e,

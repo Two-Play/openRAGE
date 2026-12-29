@@ -44,7 +44,7 @@ impl TextTotals {
         use rage_formats::wpfl;
         let checked = (|| -> Result<_> {
             let (kind, flags) = rage_resource::rsc5_header(data).context("no RSC5 header")?;
-            if kind != wpfl::TYPE {
+            if !matches!(kind, wpfl::TYPE | wpfl::TYPE_OLD) {
                 return Ok(None);
             }
             Ok(Some(wpfl::text::check(&rage_resource::Resource::from_rsc5(data)?, flags)?))

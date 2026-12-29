@@ -5,6 +5,7 @@ pub mod effects;
 mod field;
 pub mod sounds;
 mod text;
+pub mod thumbnail;
 
 pub use field::Field;
 pub use text::TextForm;
@@ -748,6 +749,24 @@ fn load_placed(
     Ok(crate::world::MapScene { models, objects, missing })
 }
 
+/// Type (`car`) and flags (`big+ext_requi`) of the vehicle `name` in `vehicles.ide`: that of the episode
+/// `archive` belongs to, else the base game's.
+pub fn vehicle_kind(archive: &Path, name: &str) -> Option<(String, String)> {
+    let game = game_folder(archive)?;
+    let folder = archive.strip_prefix(&game).ok()?.components().next()?.as_os_str().to_string_lossy().into_owned();
+    [format!("{folder}/common"), "common".to_owned()].iter().find_map(|common| {
+        let path = vfs::find_case_insensitive(&game, &format!("{common}/data/vehicles.ide"))?;
+        kind_of_vehicle(&String::from_utf8_lossy(&fs::read(path).ok()?), name)
+    })
+}
+
+fn kind_of_vehicle(ide: &str, name: &str) -> Option<(String, String)> {
+    let rows = ide_records(ide, &["cars"]);
+    // The last of a name counts, as in the catalogue.
+    let (_, row) = rows.iter().rfind(|(_, row)| row.len() > 3 && row[0].eq_ignore_ascii_case(name))?;
+    Some((row[2].to_owned(), row[row.len() - 1].to_owned()))
+}
+
 /// The texts of `common/data/carcols.dat`: the base game's, then the
 /// episode's own, which adds to it.
 pub fn carcols(game: &Path, episode: &str) -> Vec<String> {
@@ -1173,6 +1192,17 @@ mod tests {
         let placed = expand_interiors(&index, std::iter::once(&wpl));
         let door = placed[1].1;
         assert!((door[12] + 1150.6).abs() < 0.1 && (door[13] - 414.2).abs() < 0.1 && (door[14] - 5.8).abs() < 0.1);
+    }
+
+    #[test]
+    fn reads_the_kind_of_a_vehicle() {
+        // The game's lines leave out commas; an episode's have other columns.
+        let ide = "cars\nbenson, benson, car, BENSON, 1.5 ,2, noboot+ext_requi\n\
+                   bullet, bullet, car, BULLET, 1.0, 0 sports\nBullet, bullet, boat, BULLET, 1.0, 0 ext_all\nend\n";
+        let kind = |name| kind_of_vehicle(ide, name).map(|(kind, flags)| format!("{kind} {flags}"));
+        assert_eq!(kind("Benson").as_deref(), Some("car noboot+ext_requi"));
+        assert_eq!(kind("bullet").as_deref(), Some("boat ext_all"));
+        assert_eq!(kind("mule"), None);
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! `openrage verify --meta`: metadata files read as XML, and PSO files converted back.
 
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+
+use rage_formats::audio::rel::{Entry, Kind, Rel};
 
 /// Per worker: files and bytes of XML by extension, errors, files with unreadable parts.
 #[derive(Default)]
@@ -116,6 +118,11 @@ check_stats! {
         rbf: usize,
         rbf_changed: usize,
         rbf_refused: usize,
+        audio: usize,
+        audio_items: usize,
+        audio_raw: usize,
+        speech: usize,
+        speech_raw: usize,
     }
 }
 
@@ -178,6 +185,83 @@ fn check_rbf(data: &[u8], p: &str, c: &mut PsoCounts) {
     }
 }
 
+/// How many entries of `new` are not in `old` with the same bytes and references, and how many of `old` are gone.
+fn audio_differences(old: &Rel, new: &Rel) -> (usize, usize) {
+    let entries = |rel: &Rel| {
+        let mut seen: HashMap<u32, usize> = HashMap::new();
+        let of = |e: &Entry| {
+            let references = rel.references(e).iter().map(|r| (r.offset, r.pack)).collect::<Vec<_>>();
+            (rel.bytes(e).to_vec(), references)
+        };
+        let mut key = |e: &Entry| {
+            let n = seen.entry(e.hash).or_default();
+            *n += 1;
+            (e.hash, *n)
+        };
+        rel.entries.iter().map(|e| (key(e), of(e))).collect::<HashMap<_, _>>()
+    };
+    let (old, new) = (entries(old), entries(new));
+    let other = new.iter().filter(|(k, v)| old.get(k) != Some(v)).count();
+    (other, old.keys().filter(|k| !new.contains_key(k)).count())
+}
+
+/// Converts an audio data file to XML and back, which must give the same bytes. Then once more with one digit
+/// changed, with a list one item longer and with an item added: only that item may be another.
+/// Gives how many items the file has, and how many of them only as bytes.
+fn audio_round_trip(data: &[u8]) -> Result<(Kind, usize, usize)> {
+    let rel = Rel::parse(data)?;
+    let xml = rel.to_xml();
+    if Rel::from_xml(data, &xml)? != data {
+        bail!("the unchanged XML gives other bytes");
+    }
+    let changed = |what: &str, changed: String| -> Result<()> {
+        let new = Rel::from_xml(data, &changed).with_context(|| format!("with {what}"))?;
+        match audio_differences(&rel, &Rel::parse(&new)?) {
+            (1, 0) => Ok(()),
+            (n, gone) => bail!("{what} changed {n} items, {gone} are gone"),
+        }
+    };
+    let middle = xml.floor_char_boundary(xml.len() / 2);
+    let find = |text: &str| xml[middle..].find(text).map(|i| i + middle).or_else(|| xml.find(text));
+    // The last digit of the flags of one in the middle, or of its bytes.
+    let digits = [" value=\"0x", "<Bytes>"].into_iter().filter_map(|t| Some(find(t)? + t.len())).min();
+    if let Some(at) = digits.and_then(|start| Some(start + xml[start..].find(['"', '<'])?.checked_sub(1)?)) {
+        let digit = if &xml[at..=at] == "7" { "8" } else { "7" };
+        changed("a changed digit", format!("{}{digit}{}", &xml[..at], &xml[at + 1..]))?;
+    }
+    let item = |(at, line): &(usize, &str)| !xml[at + line.len()..].starts_with('\n');
+    if let Some((at, _)) = xml.match_indices("\n    <Item>").find(item) {
+        let end = at + 1 + xml[at + 1..].find('\n').unwrap_or(0);
+        changed("a longer list", format!("{}{}{}", &xml[..end], &xml[at..end], &xml[end..]))?;
+    }
+    if let Some(at) = find("\n  <Item name=\"") {
+        let end = at + xml[at..].find("\n  </Item>").context("an item does not end")? + "\n  </Item>".len();
+        let item = &xml[at..end];
+        // (A copy of bytes with references would lose what they are.)
+        if !item.contains("<Bytes>") {
+            let after = item.splitn(3, '"').nth(2).context("an item has no name")?;
+            changed("a new item", format!("{}\n  <Item name=\"openrage_new\"{after}{}", &xml[..end], &xml[end..]))?;
+        }
+    }
+    Ok((rel.kind, rel.entries.len(), xml.matches("<Bytes>").count()))
+}
+
+fn check_audio(data: &[u8], p: &str, c: &mut PsoCounts) {
+    match audio_round_trip(data) {
+        Ok((kind, items, raw)) => {
+            c.audio += 1;
+            let speech = kind == Kind::Speech;
+            let (all, only_bytes) = match speech {
+                true => (&mut c.speech, &mut c.speech_raw),
+                false => (&mut c.audio_items, &mut c.audio_raw),
+            };
+            *all += items;
+            *only_bytes += raw;
+        }
+        Err(e) => c.errors.push(format!("{p}: {e:#}")),
+    }
+}
+
 fn check_pso(a: &Rpf7, id: EntryId, p: &str, c: &mut PsoCounts) {
     let data = match a.read(id) {
         Ok(d) => d,
@@ -188,6 +272,9 @@ fn check_pso(a: &Rpf7, id: EntryId, p: &str, c: &mut PsoCounts) {
     }
     if rage_formats::rbf::is_rbf(&data) {
         return check_rbf(&data, p, c);
+    }
+    if openrage_app::audiodata::is_audio_data(p) {
+        return check_audio(&data, p, c);
     }
     if !rage_formats::pso::is_pso(&data) {
         return;
@@ -220,6 +307,15 @@ pub(crate) fn cmd_verify_meta_rebuild(game_dir: &Path, within: &str, keys: Optio
         t.rbf,
         t.rbf_changed,
         t.rbf_refused
+    );
+    outln!(
+        "{} audio data files identical, each also with a changed item, a longer list and a new item where it has \
+         some; only as bytes: {} of {} items, and {} of {} lines of speech",
+        t.audio,
+        t.audio_raw,
+        t.audio_items,
+        t.speech_raw,
+        t.speech
     );
     outln!(
         "{} PSO files: {} identical, {} with other bytes but the same XML, {} not fully readable \

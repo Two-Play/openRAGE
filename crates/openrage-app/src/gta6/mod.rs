@@ -4,6 +4,7 @@ pub(crate) mod cache;
 pub mod convert;
 pub mod dictionary;
 pub mod facts;
+pub mod forms;
 pub mod geometry;
 pub(crate) mod guns;
 pub mod install;

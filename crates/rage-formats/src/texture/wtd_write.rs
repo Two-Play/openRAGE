@@ -26,11 +26,11 @@ use rage_resource::{Resource, ResourceError};
 
 use crate::texture::Texture;
 use crate::ytd::{Layout, TextureDictionary};
-use crate::ytd_write::{Edit, EditResult, check_pixel_data, find_texture, name_hash, overwrite_pixels};
+use crate::ytd_write::{Edit, EditResult, check_pixel_data, check_rename, find_texture, name_hash, overwrite_pixels};
 
 mod embed;
 
-pub use embed::add_embedded;
+pub use embed::{add_embedded, create};
 
 fn bad(msg: impl Into<String>) -> ResourceError {
     ResourceError::Format(msg.into())
@@ -132,7 +132,7 @@ fn write_in_place(
 ) -> Result<Option<EditResult>, ResourceError> {
     let in_place = edits.iter().all(|e| match e {
         Edit::Set(t) => find_texture(dict, &t.name).is_some_and(|i| same_shape(&dict.textures[i], t)),
-        Edit::Remove(_) => false,
+        Edit::Remove(_) | Edit::Rename { .. } => false,
     });
     if !in_place {
         return Ok(None);
@@ -155,6 +155,7 @@ struct Entry {
     original: Option<usize>,
     /// The pixel data changed.
     changed: bool,
+    renamed: bool,
 }
 
 /// The final list of textures and what was done to get there.
@@ -187,7 +188,7 @@ impl Merged {
         Ok(())
     }
 
-    fn set(&mut self, dict: &TextureDictionary, new: &Texture) -> Result<(), ResourceError> {
+    fn set(&mut self, new: &Texture) {
         match self.entries.iter_mut().find(|e| e.texture.name.eq_ignore_ascii_case(&new.name)) {
             Some(slot) => {
                 slot.texture = Texture { name: slot.texture.name.clone(), ..new.clone() };
@@ -195,14 +196,10 @@ impl Merged {
                 self.replaced += 1;
             }
             None => {
-                if dict.stored.is_empty() {
-                    return Err(bad("cannot add a texture to an empty dictionary (no template texture)"));
-                }
-                self.entries.push(Entry { texture: new.clone(), original: None, changed: true });
+                self.entries.push(Entry { texture: new.clone(), original: None, changed: true, renamed: false });
                 self.added += 1;
             }
         }
-        Ok(())
     }
 }
 
@@ -217,13 +214,18 @@ fn merge_edits(
         .iter()
         .cloned()
         .enumerate()
-        .map(|(i, texture)| Entry { texture, original: Some(i), changed: false })
+        .map(|(i, texture)| Entry { texture, original: Some(i), changed: false, renamed: false })
         .collect();
     let mut merged = Merged { entries, replaced: 0, added: 0, removed: 0 };
     for e in edits {
         match e {
             Edit::Remove(name) => merged.remove(dict, target, addresses, name)?,
-            Edit::Set(new) => merged.set(dict, new)?,
+            Edit::Set(new) => merged.set(new),
+            Edit::Rename { from, to } => {
+                let i = check_rename(merged.entries.iter().map(|e| e.texture.name.as_str()), from, to)?;
+                merged.entries[i].texture.name.clone_from(to);
+                merged.entries[i].renamed = true;
+            }
         }
     }
     // The game looks textures up by binary search over the sorted hash list.
@@ -255,7 +257,7 @@ impl Memory<'_> {
 
     /// The structure of an added texture: a copy of the template with its own name.
     fn add_structure(&mut self, tex: &Texture, template: &[u8], data_field: usize) -> Block {
-        let name = self.out.add_system(format!("pack:/{}.dds\0", tex.name).into_bytes());
+        let name = self.out.add_system(stored_name(&tex.name));
         let mut t = template.to_vec();
         t.resize(Layout::Gta4.texture_size(), 0);
         put_u32(&mut t, 0x18, 0);
@@ -274,15 +276,23 @@ impl Memory<'_> {
     fn write_entry(&mut self, e: &Entry) -> Result<(), ResourceError> {
         let tex = &e.texture;
         let size = tex.expected_size().ok_or_else(|| bad(format!("{}: unsupported format", tex.name)))?;
+        let Some(template) = self.dict.stored.get(e.original.unwrap_or(0)) else {
+            self.textures.push(Structure::Added(embed::add_texture(&mut self.out, tex)?));
+            return Ok(());
+        };
         let data = self.add_data(e, size);
-
-        let template = &self.dict.stored[e.original.unwrap_or(0)];
         // The data pointer sits at 0x48, or 0x44 in a few older dictionaries.
         let data_field = if get_u32(&template.template, 0x48)? as u64 == template.data_ptr { 0x48 } else { 0x44 };
         let (structure, data_at) = match e.original {
             Some(i) => {
                 let addr = self.addresses[i];
-                put_shape(self.out.resource.bytes_mut(addr as u64, Layout::Gta4.texture_size())?, tex);
+                if e.changed {
+                    put_shape(self.out.resource.bytes_mut(addr as u64, Layout::Gta4.texture_size())?, tex);
+                }
+                if e.renamed {
+                    let name = self.out.add_system(stored_name(&tex.name));
+                    self.out.point(At::Kept(addr as u64 + 0x14), name);
+                }
                 (Structure::Kept(addr), At::Kept(addr as u64 + data_field as u64))
             }
             None => {
@@ -332,6 +342,11 @@ impl Memory<'_> {
         self.out.point(At::Kept(at), block);
         Ok(At::In(block, 0))
     }
+}
+
+/// A texture's name as the game's files have it.
+fn stored_name(name: &str) -> Vec<u8> {
+    format!("pack:/{name}.dds\0").into_bytes()
 }
 
 /// Writes size, format, stride and levels into a texture structure.

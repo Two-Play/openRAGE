@@ -34,6 +34,9 @@
 
 use rage_core::bytes::LeRead;
 
+mod text;
+pub use text::from_text;
+
 const MAGIC: &[u8; 4] = &[1, 0, 1, 2];
 const HEADER: usize = 32;
 const LINE: usize = 16;
@@ -264,7 +267,7 @@ mod tests {
 
     /// A tile of 4 by 3 cells with lines 1 and 2: the first has cells 0 and 3,
     /// the second cells 1 and 2 (one run).
-    fn tile(flags: u32, weights: [f32; 2]) -> Vec<u8> {
+    pub(super) fn tile(flags: u32, weights: [f32; 2]) -> Vec<u8> {
         let mut d = MAGIC.to_vec();
         let (width, height) = if flags & 1 != 0 { (3u16, 4u16) } else { (4, 3) };
         for v in [width, height] {
@@ -286,7 +289,7 @@ mod tests {
         d
     }
 
-    const TENTH: f32 = 10.0 / 65535.0;
+    pub(super) const TENTH: f32 = 10.0 / 65535.0;
 
     #[test]
     fn a_tile_gives_its_cells_and_values() {

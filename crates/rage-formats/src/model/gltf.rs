@@ -507,7 +507,10 @@ fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned
         let colours: Vec<[f32; 4]> =
             (0..mesh.positions.len()).map(|i| mesh.colors.get(i).copied().unwrap_or([0.0, 0.0, 0.0, 1.0])).collect();
         attrs.push_str(&format!(",\"COLOR_0\":{}", b.floats(&colours, "VEC4", false)));
-    } else if mesh.colors.len() == mesh.positions.len() {
+    } else if let Some(tints) = linear_tints(mesh) {
+        attrs.push_str(&format!(",\"COLOR_0\":{}", b.floats(&tints, "VEC4", false)));
+    }
+    if !dirt && mesh.colors.len() == mesh.positions.len() {
         attrs.push_str(&format!(",\"{VERTEX_DATA}\":{}", b.floats(&mesh.colors, "VEC4", false)));
     }
     if skinned {
@@ -519,6 +522,16 @@ fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned
     let idx = b.indices(&mesh.indices);
     let material = material.map(|m| format!(",\"material\":{m}")).unwrap_or_default();
     format!("{{\"attributes\":{{{attrs}}},\"indices\":{idx}{material}}}")
+}
+
+/// The colours the base picture is multiplied with ([`Mesh::tints`]), as glTF has them: not sRGB.
+fn linear_tints(mesh: &Mesh) -> Option<Vec<[f32; 4]>> {
+    let linear = |v: u8| match f32::from(v) / 255.0 {
+        v if v <= 0.04045 => v / 12.92,
+        v => ((v + 0.055) / 1.055).powf(2.4),
+    };
+    let base = mesh.tints.len() == mesh.positions.len() && mesh.tints.first()?[3] > 0;
+    base.then(|| mesh.tints.iter().map(|[r, g, b, _]| [linear(*r), linear(*g), linear(*b), 1.0]).collect())
 }
 
 fn normalized_skin(mesh: &Mesh) -> (Vec<[u16; 4]>, Vec<[f32; 4]>) {

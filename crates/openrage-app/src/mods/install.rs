@@ -22,8 +22,8 @@ use crate::journal::Journal;
 
 mod copy;
 mod ops;
-pub(crate) use copy::write_gta6;
 pub use copy::{LooseFile, LooseRoot, copy_loose, duplicate_to_overlay, is_archive_name};
+pub(crate) use copy::{check_target, write_gta6};
 use ops::apply_ops;
 
 /// A virtual path split into its top-level archive and the path inside it.
@@ -193,7 +193,7 @@ pub(crate) fn apply_grouped_to(
 }
 
 /// Applies `ops` to `archive` at `dest`, by the archive's kind.
-fn apply_on(
+pub(crate) fn apply_on(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
     archive: &str,
@@ -433,7 +433,7 @@ pub fn can_write_in_game(game_dir: &Path) -> bool {
     Game::detect(game_dir) != Detection::Found(Game::Gta6)
 }
 
-fn same_game(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_game(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| {
         let p = crate::gta4::normalize_dir(p);
         p.canonicalize().unwrap_or(p)

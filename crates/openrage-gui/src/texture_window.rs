@@ -1,6 +1,6 @@
 //! A texture dictionary in a window of its own: its textures listed with their size and format, a search,
 //! the picked texture large (fitted or at its own size, over a checkerboard for its alpha), all of them side by
-//! side, and export.
+//! side, export, and changing them ([`edit`]).
 
 use std::rc::Rc;
 
@@ -8,6 +8,8 @@ use rage_formats::texture::Texture;
 use rage_formats::ytd::TextureDictionary;
 
 use crate::*;
+
+pub(crate) mod edit;
 
 type Shared = Rc<RefCell<State>>;
 
@@ -24,7 +26,10 @@ thread_local! {
 #[derive(Default)]
 struct State {
     id: u64,
+    /// Its place in the game, or the path of a file on disk that is not in the file list.
     vpath: String,
+    on_disk: bool,
+    read_only: bool,
     dict: Option<Arc<TextureDictionary>>,
     /// The textures the search lets through, as indices into the dictionary.
     shown: Vec<usize>,
@@ -101,6 +106,15 @@ pub(crate) fn open(ui: &AppWindow, vpath: &str) {
 
 /// [`open`], with the texture named `select` picked (when the dictionary has it).
 pub(crate) fn open_at(ui: &AppWindow, vpath: &str, select: Option<&str>) {
+    open_from(ui, vpath, select, false);
+}
+
+/// Opens a dictionary (or model) on disk, wherever it is.
+pub(crate) fn open_file(ui: &AppWindow, path: &Path) {
+    open_from(ui, &path.to_string_lossy(), None, true);
+}
+
+fn open_from(ui: &AppWindow, vpath: &str, select: Option<&str>, on_disk: bool) {
     let open = OPEN.with(|o| {
         o.borrow().iter().find(|(.., s)| s.borrow().vpath == vpath).map(|(_, w, s)| (w.clone_strong(), Rc::clone(s)))
     });
@@ -120,13 +134,12 @@ pub(crate) fn open_at(ui: &AppWindow, vpath: &str, select: Option<&str>) {
     win.set_original_size(original);
     win.set_alpha_background(alpha);
     win.set_grid(grid);
-    win.set_loading(true);
     let id = NEXT_ID.with(|n| {
         n.set(n.get() + 1);
         n.get()
     });
     let select = select.map(str::to_owned);
-    let state = Rc::new(RefCell::new(State { id, vpath: vpath.to_owned(), select, ..State::default() }));
+    let state = Rc::new(RefCell::new(State { id, vpath: vpath.to_owned(), on_disk, select, ..State::default() }));
     wire(ui, &win, &state);
     OPEN.with(|o| o.borrow_mut().push((id, win.clone_strong(), Rc::clone(&state))));
     if let Err(e) = win.show() {
@@ -134,15 +147,27 @@ pub(crate) fn open_at(ui: &AppWindow, vpath: &str, select: Option<&str>) {
         forget(id);
         return;
     }
+    read(ui, &win, id, vpath, on_disk);
+}
+
+/// Reads the dictionary at `vpath` into the window `id`, in the background.
+fn read(ui: &AppWindow, win: &TextureWindow, id: u64, vpath: &str, on_disk: bool) {
+    win.set_loading(true);
     let list = container_window::list(vpath);
+    let path = PathBuf::from(vpath);
     let loading = loading::file(ui, vpath);
     let weak = win.as_weak();
     std::thread::spawn(move || {
-        let dict = list().and_then(|listing| match listing.location {
-            Location::Textures { dict, .. } => Ok(dict),
-            _ => Err("This file is not a texture dictionary.".to_owned()),
-        });
-        let thumbs_of = dict.as_ref().ok().map(Arc::clone);
+        let dict = if on_disk {
+            let dict = openrage_app::textures::loose_dictionary(&path);
+            dict.map(|d| (Arc::new(d), false)).map_err(|e| format!("{e:#}"))
+        } else {
+            list().and_then(|listing| match listing.location {
+                Location::Textures { dict, read_only } => Ok((dict, read_only)),
+                _ => Err("This file is not a texture dictionary.".to_owned()),
+            })
+        };
+        let thumbs_of = dict.as_ref().ok().map(|(d, _)| Arc::clone(d));
         let _ = weak.upgrade_in_event_loop(move |win| {
             loaded(&win, id, dict);
             drop(loading);
@@ -152,7 +177,10 @@ pub(crate) fn open_at(ui: &AppWindow, vpath: &str, select: Option<&str>) {
         let thumbs: Vec<Option<Rgba>> =
             dict.textures.iter().map(|t| preview::texture_image(t).map(|p| shrink(p, THUMB))).collect();
         let _ = weak.upgrade_in_event_loop(move |win| {
-            if let Some(state) = state_of(id) {
+            // Not those of a dictionary that was changed meanwhile.
+            if let Some(state) = state_of(id)
+                && state.borrow().dict.as_ref().is_some_and(|d| Arc::ptr_eq(d, &dict))
+            {
                 state.borrow_mut().thumbs = thumbs.iter().map(|t| t.as_ref().map(image)).collect();
                 show_rows(&win, &state);
             }
@@ -166,22 +194,30 @@ fn state_of(id: u64) -> Option<Shared> {
 }
 
 /// The dictionary is read (or could not be).
-fn loaded(win: &TextureWindow, id: u64, dict: Result<Arc<TextureDictionary>, String>) {
+fn loaded(win: &TextureWindow, id: u64, dict: Result<(Arc<TextureDictionary>, bool), String>) {
     let Some(state) = state_of(id) else { return };
     win.set_loading(false);
     match dict {
-        Ok(dict) => {
+        Ok((dict, read_only)) => {
+            win.set_error(SharedString::new());
+            win.set_can_change(!read_only);
             win.set_total(dict.textures.len() as i32);
             {
                 let mut s = state.borrow_mut();
-                s.shown = (0..dict.textures.len()).collect();
+                s.shown = matching(&dict, &win.get_query());
+                s.thumbs.clear();
+                s.read_only = read_only;
                 s.dict = Some(dict);
             }
             show_rows(win, &state);
             let row = state.borrow().select.as_deref().and_then(|name| row_named(&state.borrow(), name));
-            pick(win, &state, row.unwrap_or(0));
+            let none = state.borrow().shown.is_empty();
+            pick(win, &state, if none { -1 } else { row.unwrap_or(0) });
         }
-        Err(e) => win.set_error(e.into()),
+        Err(e) => {
+            win.set_can_change(false);
+            win.set_error(e.into());
+        }
     }
 }
 
@@ -372,6 +408,7 @@ fn wire(ui: &AppWindow, win: &TextureWindow, state: &Shared) {
             navigate(ui, &vpath, true);
         });
     });
+    edit::wire(ui, win, state);
     let id = state.borrow().id;
     win.on_close_window(move || forget(id));
     win.window().on_close_requested(move || {

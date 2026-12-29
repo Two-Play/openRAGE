@@ -10,6 +10,8 @@
 //!   archives its `images.txt` names, so a new one needs a line there.
 //! - In the game folder of another game: refused. Red Dead Redemption 2 opens a fixed list of archives it knows by
 //!   their hashes, and the Lenny's Mod Loader takes single files: nothing would open a new archive.
+//! - Inside an archive of GTA V or Red Dead Redemption 2 ([`empty_inside`]): as a
+//!   nested archive in the format of that game, written like any other file there.
 //! - Anywhere else: written there as a standalone file, outside the journal.
 //!
 //! When a folder is packed, its subfolders become folders in the archive, also
@@ -19,8 +21,10 @@
 use std::fs;
 use std::io::{BufWriter, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use rage_crypto::GtaVKeys;
 use rage_rpf::gta4::img_editor::build_img;
 use rage_rpf::{ArchiveWriter, entry_for, vfs};
 
@@ -86,6 +90,42 @@ pub fn placement(game_dir: Option<&Path>, dest: &Path) -> Result<Placement> {
     let rel = mods_relative(rel, rage_mods::overlay::folder_name(game_dir))
         .with_context(|| format!("{}: not a valid path in the game folder", dest.display()))?;
     Ok(Placement::Mods(rel))
+}
+
+/// The bytes of a new empty archive to put at `vpath` inside an archive of the game: an RPF7 for GTA V, an
+/// RPF8 for Red Dead Redemption 2. Refused for other games, and when something is there already.
+pub fn empty_inside(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<Vec<u8>> {
+    check_archive_name(Path::new(vpath))?;
+    let img = is_img(Path::new(vpath));
+    let bytes = match game_of(game_dir) {
+        Game::Gta4 => bail!("GTA IV has no archives inside archives: open a folder on disk to create an .img there"),
+        Game::Gta5(_) | Game::Rdr2 if img => bail!("{vpath}: the name has to end in .rpf"),
+        Game::Gta5(_) => ArchiveWriter::new().build()?,
+        Game::Rdr2 => rage_rpf::rpf8_editor::empty_archive(),
+        other => {
+            bail!("new archives can only be created for GTA V and Red Dead Redemption 2, not for {}", other.name())
+        }
+    };
+    if rage_mods::resolve(game_dir, vpath, keys).is_ok() {
+        bail!("{vpath} is there already");
+    }
+    Ok(bytes)
+}
+
+/// Creates the empty archive `name` for the folder `dir` on disk, which goes into the mods folder: an RPF7 for
+/// GTA V, an image archive (`.img`) for GTA IV.
+/// Other than [`create`], it never takes the place of a file of the game.
+pub fn create_in_folder(game_dir: &Path, dir: &Path, name: &str, description: &str) -> Result<Created> {
+    if matches!(game_of(game_dir), Game::Rdr2) {
+        bail!(
+            "Red Dead Redemption 2 loads no archives of its folders beside its own; open a folder inside one of the \
+             game's archives to create one there"
+        );
+    }
+    if vfs::find_case_insensitive(dir, name).is_some() {
+        bail!("{name} is there already");
+    }
+    create(Some(game_dir), &dir.join(name), None, false, description)
 }
 
 fn check_archive_name(dest: &Path) -> Result<()> {

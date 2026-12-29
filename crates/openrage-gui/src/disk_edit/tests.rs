@@ -128,6 +128,19 @@ fn new_folder_creates_the_folder_on_disk_and_selects_it() {
 }
 
 #[test]
+fn a_new_folder_can_have_several_levels_and_one_undo_removes_them() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    press(&ui, NEW_FOLDER);
+    ui.invoke_prompt_accepted("a\\b/c".into());
+    assert!(game_path(&s).join("a/b/c").is_dir());
+    assert_eq!(selected_name().as_deref(), Some("a"));
+    ui.invoke_undo();
+    wait_until("undo", || !game_path(&s).join("a").exists());
+}
+
+#[test]
 fn a_new_folder_does_not_take_the_name_of_one_that_is_there() {
     let s = game_folder();
     let ui = window_at(&s, "");
@@ -155,6 +168,21 @@ fn rename_renames_the_file_on_disk_and_selects_it() {
     assert!(!game_path(&s).join("readme.txt").exists());
     assert_eq!(fs::read_to_string(game_path(&s).join("notes.txt")).unwrap(), "loose");
     assert_eq!(selected_name().as_deref(), Some("notes.txt"));
+    assert_eq!(ui.get_undo_label(), "Renamed readme.txt to notes.txt");
+    ui.invoke_undo();
+    wait_until("undo", || game_path(&s).join("readme.txt").is_file());
+}
+
+#[test]
+fn a_folder_that_is_gone_after_undo_gives_way_to_the_one_above() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    create_folder(&ui, &game_path(&s), "a/b");
+    navigate_now(&ui, "a/b", true);
+    openrage_app::install::undo_last(&game_path(&s)).unwrap().expect("a journal entry");
+    navigate_nearest(&ui, "a/b");
+    assert_eq!(with_app(|a| a.listing.as_ref().unwrap().vpath.clone()), "");
 }
 
 #[test]
@@ -173,7 +201,9 @@ fn rename_never_replaces_another_file() {
 fn a_rename_may_change_only_the_case() {
     let s = game_folder();
     let path = s.write("game/case.txt", b"x");
-    rename_path(&path, "CASE.txt").expect("renamed");
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    rename(&ui, &path, "CASE.txt");
     assert!(game_path(&s).join("CASE.txt").is_file());
 }
 

@@ -42,17 +42,18 @@ fn collect(rpf: &Arc<Rpf9>, dir: &str, out: &mut Vec<File6>, errors: &mut Vec<St
     }
 }
 
+/// Whether a file is metadata by its name; the audio data of this game is not read.
+fn is_metadata(name: &str) -> bool {
+    openrage_app::metadata::is_metadata(name) && !openrage_app::audiodata::is_audio_data(name)
+}
+
 /// Of the files that `meta` is about, `count` spread evenly, and how many there are.
 /// Metadata is told by its name here, so files without a known type are left out.
 fn spread(files: Vec<File6>, meta: bool, count: usize) -> (Vec<File6>, usize) {
     let wanted = |(rpf, i): &File6| {
         let Ok(entries) = rpf.entries() else { return false };
         let entry = &entries[*i];
-        if meta {
-            openrage_app::metadata::is_metadata(&rpf.entry_name(entry))
-        } else {
-            rpf.resource_parts(entry).is_some()
-        }
+        if meta { is_metadata(&rpf.entry_name(entry)) } else { rpf.resource_parts(entry).is_some() }
     };
     let files: Vec<File6> = files.into_iter().filter(wanted).collect();
     let all = files.len();
@@ -84,7 +85,7 @@ fn check_meta(rpf: &Rpf9, i: usize, rebuild: bool, s: &mut Gta6Stats) -> Result<
     let name = rpf.entry_name(entry);
     // Files without a known type are metadata by their magic.
     let magic = || rpf.read_start(entry, 4).is_ok_and(|b| b.starts_with(b"PSIN") || b.starts_with(b"RBF0"));
-    let wanted = openrage_app::metadata::is_metadata(&name) || (rpf.resource_parts(entry).is_none() && magic());
+    let wanted = is_metadata(&name) || (rpf.resource_parts(entry).is_none() && magic());
     if !wanted {
         return Ok(());
     }

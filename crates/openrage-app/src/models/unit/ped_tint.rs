@@ -26,7 +26,7 @@ fn a_part_without_a_known_name_is_labelled_by_its_file_and_index() {
 }
 
 fn index() -> TextureIndex {
-    let text = "openrage-rdr2-textures 1\nD\ta.rpf\t00000001\nT\tpant_c3_999_ab\t0\nT\tpant_c3_000_ab\t0\n";
+    let text = "openrage-rdr2-textures 2\nD\ta.rpf\t00000001\nT\tpant_c3_999_ab\t0\nT\tpant_c3_000_ab\t0\n";
     TextureIndex::from_text(text).unwrap()
 }
 

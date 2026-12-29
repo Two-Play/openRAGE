@@ -17,6 +17,9 @@ holds the same.
 - **Create:** make a file without a template.
 - **GUI** is the explorer, **CLI** the `openrage` command. Every change goes into
   the `mods` folder (or where you chose) and can be undone.
+- Files and folders of any format can be copied, cut and pasted in the file list
+  (GUI). Models and textures of Legacy and Enhanced differ, so those are refused
+  in the other edition, as are scripts.
 
 ## Matrix
 
@@ -26,7 +29,7 @@ holds the same.
 |---|---|---|---|---|---|
 | Archives `.rpf` (RPF7, nested) | ✅ | ✅ | – | ✅ | GUI, CLI (`put`, `rm`, `mv`, `mkdir`, `archive`, `defragment`) |
 | DLC packs, `.oiv` packages | ✅ | – | – | ✅ | GUI, CLI (`dlc`, `oiv`) |
-| Textures `.ytd` | ✅ | ✅ | ✅ DDS, `.otd` | – | GUI, CLI (`textures --set/--remove`, `import-openformats`) |
+| Textures `.ytd` | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | GUI, CLI (`textures`, `new-ytd --for gta5` or `gta5e`, `import-openformats`) |
 | Textures inside `.ydr`, `.yft`, `.ydd` | ✅ | ✅ | ✅ DDS | – | GUI, CLI (`textures`) |
 | Props `.ydr` | ✅ | textures | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
 | Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
@@ -39,7 +42,7 @@ holds the same.
 | Game text `.gxt2`, `.nametable` | ✅ | ✅ | – | – | GUI editor; reading also CLI (`text`) |
 | Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`) |
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | – | – | – | GUI, CLI (`audio`) |
-| Audio data `.rel` | ◐ fields of many types | – | – | – | GUI, CLI (`audio`) |
+| Audio data `.rel` (sounds, vehicles, radio, mixer, curves, …) | ✅ XML | ✅ as XML | ✅ XML, entries may be added | – | as `.ymap`; single entries also CLI (`audio`) |
 | Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
 | Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Import XML…), CLI (`text`) |
 | Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
@@ -100,6 +103,7 @@ Every file of the kind in both games, written anew and read again:
 | Maps, types and other RSC meta as XML and back | 27,651 of 27,651 (26,523 with the same blocks, the others with the same content) | 25,146 of 25,146 (24,246 with the same blocks) |
 | PSO as XML and back | 5,513 of 5,513 (4,618 byte for byte, the others with the same XML) | 4,943 of 4,943 (3,973 byte for byte) |
 | RBF as XML and back | 236 of 236 byte for byte | 190 of 191 byte for byte (one with a name XML cannot hold is refused) |
+| Audio data `.rel` as XML and back | 277 of 277 byte for byte; one changed item changes only itself | 275 of 275, likewise |
 | `.ynd` and `.ynv` as XML and back | 11,868 of 11,868 | 11,347 of 11,347 |
 | Collisions with triangles the writer takes | 28,696 of 28,699 | 26,606 of 26,607 |
 
@@ -186,5 +190,5 @@ refused.
 4. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
 6. **Particles `.ypt`:** the effects themselves.
-7. **Audio data `.rel`:** many types are still unknown fields.
+7. **Audio data `.rel`:** every entry can be changed, but many fields have no name yet (`Unnamed24`).
 8. `.yld`, `.yed`: small demand.

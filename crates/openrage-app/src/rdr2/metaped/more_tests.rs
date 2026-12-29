@@ -119,8 +119,8 @@ fn missing_values_of_a_part_are_zero_and_bad_expressions_are_dropped() {
 #[test]
 fn an_index_needs_its_header_and_skips_what_it_cannot_place() {
     assert!(AssetIndex::from_text("").is_none());
-    assert!(AssetIndex::from_text("openrage-rdr2-metapeds 2\n").is_none());
-    let text = "openrage-rdr2-metapeds 1\nL\tp.rpf\t0000000a/0000000b\nO\t00000001\t0\nO\t00000002\t5\nO\tzz\t0\n\
+    assert!(AssetIndex::from_text("openrage-rdr2-metapeds 1\n").is_none());
+    let text = "openrage-rdr2-metapeds 2\nL\tp.rpf\t0000000a/0000000b\nO\t00000001\t0\nO\t00000002\t5\nO\tzz\t0\n\
                 M\t00000003\t0\t4\nM\t00000003\t0\t70000\nM\t00000004\t9\t1\nM\t00000005\t0\tx\nL\tonly-two\n";
     let index = AssetIndex::from_text(text).unwrap();
     assert_eq!(index.counts(), (1, 1));
@@ -152,7 +152,7 @@ fn the_text_form_lists_each_place_once_before_its_uses() {
     index.drawables.insert(7, vec![DrawableAt { file: place, index: 3 }]);
     assert_eq!(
         index.to_text(),
-        "openrage-rdr2-metapeds 1\nL\tp.rpf\t000000ff\nO\t00000001\t0\nO\t00000002\t0\nM\t00000007\t0\t3\n"
+        "openrage-rdr2-metapeds 2\nL\tp.rpf\t000000ff\nO\t00000001\t0\nO\t00000002\t0\nM\t00000007\t0\t3\n"
     );
 }
 
@@ -179,4 +179,23 @@ fn a_texture_without_an_entry_is_tinted_when_its_variant_is_ninety_something() {
     assert!(!t.is_tinted(0, Some("hair_c0_99x_ab")));
     assert!(t.is_tinted(0, Some("999")), "a bare number is its own variant");
     assert!(!t.is_tinted(0, None));
+}
+
+#[test]
+fn a_part_looks_as_most_outfits_wear_it() {
+    let asset =
+        |drawable, palette, tint| Asset { drawable, albedo: 7, normal: 0, material: 0, palette, tints: [tint, 2, 255] };
+    let outfit = |assets| Outfit { assets, expressions: Vec::new() };
+    let outfits = [
+        outfit(vec![asset(1, 5, 9), asset(2, 0, 9), Asset { tints: [0; 3], ..asset(3, 5, 0) }]),
+        outfit(vec![asset(1, 5, 30)]),
+        outfit(vec![asset(1, 5, 30)]),
+    ];
+    let index = AssetIndex { looks: looks_of(&outfits), ..AssetIndex::default() };
+    assert_eq!(index.look(1), Some(&Look { albedo: 7, palette: 5, tints: [30, 2, 255] }));
+    let plain = Look { albedo: 7, palette: 0, tints: [0; 3] };
+    assert_eq!((index.look(2), index.look(3)), (Some(&plain), Some(&plain)), "no palette or rows: not tinted");
+    assert_eq!(index.look(4), None);
+    assert_eq!(AssetIndex::from_text(&index.to_text()).unwrap(), index);
+    assert_eq!(most_frequent([3, 1, 3, 1]), Some(1), "always the same of two as frequent");
 }

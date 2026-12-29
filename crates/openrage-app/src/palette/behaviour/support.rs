@@ -52,3 +52,12 @@ pub(super) fn mesh_with_slots(slots: &[u8]) -> Mesh {
 pub(super) fn drawable(meshes: Vec<Mesh>, shaders: Vec<Shader>, textures: Vec<Texture>) -> Drawable {
     Drawable { meshes, shaders, textures: Some(dictionary(textures)), ..Default::default() }
 }
+
+/// No livery can be opened.
+pub(super) fn closed() -> coats::Open {
+    Arc::new(|_| None)
+}
+
+pub(super) fn coat(slots: &[(u8, u8)]) -> Coat {
+    Coat { slots: slots.iter().map(|&(paint, worn)| VehicleSlot { paint, worn }).collect(), livery: None }
+}

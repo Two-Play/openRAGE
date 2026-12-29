@@ -131,6 +131,24 @@ fn an_invalid_name_keeps_the_prompt_open_and_says_so() {
 }
 
 #[test]
+fn a_new_folder_may_be_a_path_of_valid_names() {
+    assert_eq!(folder_path("a").as_deref(), Some("a"));
+    assert_eq!(folder_path(r"a\b/c\").as_deref(), Some("a/b/c"));
+    for bad in ["", "/", "/a", "a//b", "a/../b", r"C:\a", "a/ /b"] {
+        assert_eq!(folder_path(bad), None, "{bad}");
+    }
+}
+
+#[test]
+fn a_new_folder_of_several_levels_is_made_in_an_archive() {
+    let s = game_folder();
+    let ops = vec![("common.rpf/data/a/b/c".to_owned(), OpTarget::Op(Op::CreateDir))];
+    apply_grouped(&game_path(&s), None, ops, "New", install::Dest::Overlay).unwrap();
+    let (listing, _) = browser::list(&game_path(&s), "common.rpf/data/a/b", None, true).unwrap();
+    assert_eq!(listing.items.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["c"]);
+}
+
+#[test]
 fn an_accepted_name_closes_the_prompt_and_uses_it_up() {
     install_app(None);
     let ui = headless();
@@ -201,19 +219,10 @@ fn particle_textures_cannot_be_changed() {
         ui.get_status(),
         "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
     );
-    // Read-only, but neither particles nor a loose file: a GTA VI dictionary.
+    // Read-only, but not particles.
     with_app(|a| a.listing.as_mut().unwrap().vpath = "x64/a.rpf/props.ytd".into());
     edit_texture(&ui, TextureAction::Remove);
     assert_eq!(ui.get_status(), "These textures can be viewed and extracted, not changed yet.");
-    with_app(|a| {
-        let listing = a.listing.as_mut().unwrap();
-        listing.vpath = "stream/hat.ytd".into();
-        if let Location::Textures { loose, .. } = &mut listing.location {
-            *loose = true;
-        }
-    });
-    edit_texture(&ui, TextureAction::Remove);
-    assert_eq!(ui.get_status(), "Textures of loose files can be viewed and extracted, not changed yet.");
 }
 
 #[test]

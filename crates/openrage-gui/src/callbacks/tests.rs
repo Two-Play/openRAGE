@@ -347,3 +347,13 @@ fn both_texture_exports_work_on_all_textures_selected_in_a_dictionary() {
         assert!(!on_selection(&ui, export), "{export}");
     }
 }
+
+#[test]
+fn a_package_on_disk_opens_in_the_installer_but_no_other_file() {
+    let s = game_folder();
+    let package = s.write("game/mod.OIV", b"");
+    install_app(Some(&game_path(&s)));
+    open_listing(&game_path(&s), "");
+    assert_eq!(package_of_row(index_of("mod.OIV") as i32), Some(package));
+    assert_eq!(package_of_row(index_of("readme.txt") as i32), None);
+}

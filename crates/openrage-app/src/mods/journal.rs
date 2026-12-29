@@ -36,9 +36,30 @@ pub enum Kind {
     /// A loose file was written (in the game folder if `in_game`, else in mods);
     /// undo restores the previous content or deletes the file if it did not exist.
     FileWritten { in_game: bool, existed: bool },
+    /// A folder was created with the `levels - 1` folders above it that were missing, too;
+    /// undo removes them as far as they are empty.
+    FolderCreated { in_game: bool, levels: u64 },
+    /// An empty folder of the mods folder was removed; undo creates it again.
+    FolderRemoved,
+    /// A file or folder was renamed or moved from `from` to the entry's path; undo moves it back.
+    /// Each path is in the game folder or in the mods folder.
+    Moved { from: String, from_in_game: bool, in_game: bool },
     /// The entry's file cannot be read back, so what it changed is unknown. `locked`
     /// if reading it was denied: it may be fine once that is fixed, so it is kept.
     Damaged { reason: String, locked: bool },
+}
+
+impl Kind {
+    /// Whether the entry's path is in the game folder itself, not in the mods folder.
+    pub fn in_game(&self) -> bool {
+        match self {
+            Self::Edited { in_game, .. }
+            | Self::FileWritten { in_game, .. }
+            | Self::FolderCreated { in_game, .. }
+            | Self::Moved { in_game, .. } => *in_game,
+            Self::Created | Self::FolderRemoved | Self::Damaged { .. } => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -62,8 +83,37 @@ impl Entry {
     pub fn discardable(&self) -> bool {
         match self.kind {
             Kind::Damaged { locked, .. } => !locked,
-            _ => vfs::safe_relative_path(&self.archive).is_none(),
+            _ => self.unsafe_path().is_some(),
         }
+    }
+
+    /// The paths the change is about: the entry's own, and where a moved file came from.
+    fn paths(&self) -> impl Iterator<Item = &str> {
+        let from = match &self.kind {
+            Kind::Moved { from, .. } => Some(from.as_str()),
+            _ => None,
+        };
+        std::iter::once(self.archive.as_str()).chain(from)
+    }
+
+    /// The first path of the change that must not be joined to a folder. The paths come from a file on disk.
+    fn unsafe_path(&self) -> Option<&str> {
+        let of_folder = matches!(self.kind, Kind::FolderCreated { .. } | Kind::FolderRemoved | Kind::Moved { .. });
+        self.paths().find(|p| vfs::safe_relative_path(p).is_none() || (of_folder && is_bookkeeping(p)))
+    }
+
+    /// Whether both changes are about the same file, or one is about a folder the other's file is in.
+    fn overlaps(&self, other: &Entry) -> bool {
+        let below = |a: &str, b: &str| {
+            let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+            a == b || a.strip_prefix(&b).is_some_and(|rest| rest.starts_with('/'))
+        };
+        let moves = |e: &Entry| matches!(e.kind, Kind::Moved { .. });
+        self.paths().any(|a| {
+            other
+                .paths()
+                .any(|b| a.eq_ignore_ascii_case(b) || (moves(other) && below(a, b)) || (moves(self) && below(b, a)))
+        })
     }
 
     /// Why undo refuses this entry whatever the game's files look like, if it does.
@@ -77,12 +127,12 @@ impl Entry {
                     self.id
                 ))
             }
-            // The path comes from a file on disk: it must not lead outside the folder it is joined to.
-            _ if vfs::safe_relative_path(&self.archive).is_none() => Some(format!(
-                "change {} names \"{}\", which is not a path inside the game: not undone; {DISCARD}",
-                self.id, self.archive
-            )),
-            _ => None,
+            _ => self.unsafe_path().map(|path| {
+                format!(
+                    "change {} names \"{path}\", which is not a path inside the game: not undone; {DISCARD}",
+                    self.id
+                )
+            }),
         }
     }
 }
@@ -175,6 +225,13 @@ impl Journal {
             )),
             Kind::FileWritten { in_game, existed } => {
                 text.push_str(&format!("kind=file\nin_game={in_game}\nexisted={existed}\n"))
+            }
+            Kind::FolderCreated { in_game, levels } => {
+                text.push_str(&format!("kind=folder\nin_game={in_game}\nlevels={levels}\n"))
+            }
+            Kind::FolderRemoved => text.push_str("kind=folder-removed\n"),
+            Kind::Moved { from, from_in_game, in_game } => {
+                text.push_str(&format!("kind=moved\nfrom={from}\nfrom_in_game={from_in_game}\nin_game={in_game}\n"))
             }
             Kind::Damaged { .. } => unreachable!("only read back, never recorded"),
         }
@@ -363,6 +420,108 @@ impl Journal {
         Ok(())
     }
 
+    /// Copies the file `source` to `rel`, like [`Self::write_file`], but without reading it into memory when
+    /// there is no file there yet: archives can be many gigabytes.
+    pub fn copy_file(&self, in_game: bool, rel: &str, source: &Path, description: &str) -> Result<PathBuf> {
+        let root = self.root(in_game);
+        let read = || fs::read(source).with_context(|| format!("reading {}", source.display()));
+        if vfs::find_case_insensitive(&root, rel).is_some() {
+            return self.write_file(in_game, rel, &read()?, description);
+        }
+        // Checks the path, records the change and creates the file.
+        let path = self.write_file(in_game, rel, &[], description)?;
+        // Not `fs::copy`, which takes a read-only flag along.
+        let copied = fs::File::open(source).and_then(|mut from| {
+            let mut to = OpenOptions::new().write(true).truncate(true).open(&path)?;
+            io::copy(&mut from, &mut to)
+        });
+        copied.with_context(|| format!("copying {} to {}", source.display(), path.display()))?;
+        Ok(path)
+    }
+
+    /// Creates the folder `rel` and those above it that are missing, as one change. Fails if it is there.
+    pub fn create_folder(&self, in_game: bool, rel: &str, description: &str) -> Result<PathBuf> {
+        let rel = rel.trim_matches('/');
+        let safe = vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
+        refuse_bookkeeping(rel)?;
+        let root = self.root(in_game);
+        if in_game && crate::gta6::install::is_gta6(&root) {
+            bail!("{rel}: the game folder of GTA VI is never changed, only its mods folder");
+        }
+        // The folders that are there, as they are spelled on disk.
+        let mut path = root;
+        let mut missing = 0;
+        for part in safe.components() {
+            let part = part.as_os_str().to_string_lossy();
+            match vfs::match_case_insensitive(&path, &part).filter(|_| missing == 0) {
+                Some(there) if there.is_dir() => path = there,
+                Some(there) => bail!("{} is a file", there.display()),
+                None => {
+                    path.push(part.as_ref());
+                    missing += 1;
+                }
+            }
+        }
+        if missing == 0 {
+            bail!("{rel} is there already");
+        }
+        let id = self.write(&Kind::FolderCreated { in_game, levels: missing }, rel, description, None)?;
+        if let Err(e) = fs::create_dir_all(&path) {
+            let _ = self.drop_entry(id);
+            return Err(e).with_context(|| format!("creating {}", path.display()));
+        }
+        Ok(path)
+    }
+
+    /// Renames or moves a file or folder from one place (in the game folder or not, path) to another, where
+    /// nothing may be yet (apart from a change of the name's case).
+    pub fn move_path(&self, from: (bool, &str), to: (bool, &str), description: &str) -> Result<()> {
+        for (in_game, rel) in [from, to] {
+            vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
+            refuse_bookkeeping(rel)?;
+            if in_game && crate::gta6::install::is_gta6(&self.game_dir()) {
+                bail!("{rel}: the game folder of GTA VI is never changed, only its mods folder");
+            }
+        }
+        let (from_root, to_root) = (self.root(from.0), self.root(to.0));
+        // Undo gives it back the name it had, not the one asked for.
+        let source = vfs::find_case_insensitive(&from_root, from.1).with_context(|| format!("{} not found", from.1))?;
+        if self.mods.starts_with(&source) {
+            bail!("{}: the folder with OpenRAGE's own data cannot be moved", from.1);
+        }
+        let on_disk = relative_to(&from_root, &source).unwrap_or_else(|| from.1.to_owned());
+        let kind = Kind::Moved { from: on_disk.clone(), from_in_game: from.0, in_game: to.0 };
+        let id = self.write(&kind, to.1, description, None)?;
+        move_file((&from_root, &on_disk), (&to_root, to.1)).inspect_err(|_| {
+            // Nothing was moved, so the entry has nothing to undo.
+            let _ = self.drop_entry(id);
+        })
+    }
+
+    /// Deletes a file or a folder with everything in it from the mods folder, each file kept for undo.
+    pub fn delete_tree(&self, rel: &str, description: &str) -> Result<usize> {
+        let path = vfs::find_case_insensitive(&self.mods, rel).with_context(|| format!("{rel} not found"))?;
+        // A link to a folder is not followed.
+        if !fs::symlink_metadata(&path)?.is_dir() {
+            self.delete_file(rel, description)?;
+            return Ok(1);
+        }
+        vfs::safe_relative_path(rel).with_context(|| format!("{rel}: not a valid relative path"))?;
+        refuse_bookkeeping(rel)?;
+        let mut files = 0;
+        for entry in fs::read_dir(&path).with_context(|| format!("reading {}", path.display()))? {
+            let name = entry?.file_name().to_string_lossy().into_owned();
+            files += self.delete_tree(&format!("{}/{name}", rel.trim_end_matches('/')), description)?;
+        }
+        let on_disk = relative_to(&self.mods, &path).unwrap_or_else(|| rel.to_owned());
+        let id = self.write(&Kind::FolderRemoved, &on_disk, description, None)?;
+        if let Err(e) = fs::remove_dir(&path) {
+            let _ = self.drop_entry(id);
+            return Err(e).with_context(|| format!("removing {}", path.display()));
+        }
+        Ok(files)
+    }
+
     /// All entries, newest first. One that cannot be read is listed as [`Kind::Damaged`]; a journal
     /// folder that cannot be listed is an error, as its changes are only out of sight, not gone.
     pub fn entries(&self) -> Result<Vec<Entry>> {
@@ -409,6 +568,15 @@ impl Journal {
             Kind::Created => self.undo_created(entry)?,
             Kind::Edited { old_len, new_len, in_game } => self.undo_edit(entry, &bin, (old_len, new_len), in_game)?,
             Kind::FileWritten { in_game, existed } => self.undo_file_write(entry, &bin, in_game, existed)?,
+            Kind::FolderCreated { in_game, levels } => self.undo_folder_created(entry, in_game, levels)?,
+            Kind::FolderRemoved => {
+                let path = self.mods.join(&entry.archive);
+                fs::create_dir_all(&path).with_context(|| format!("creating {}", path.display()))?;
+            }
+            Kind::Moved { ref from, from_in_game, in_game } => {
+                move_file((&self.root(in_game), &entry.archive), (&self.root(from_in_game), from))
+                    .with_context(|| format!("cannot undo \"{}\"", entry.description))?
+            }
             Kind::Damaged { .. } => unreachable!("refused above"),
         }
         self.drop_entry(entry.id)
@@ -419,6 +587,21 @@ impl Journal {
         let path = vfs::find_case_insensitive(&self.mods, &entry.archive)
             .with_context(|| format!("{} no longer exists in the mods folder", entry.archive))?;
         fs::remove_file(&path).with_context(|| format!("removing {}", path.display()))?;
+        Ok(())
+    }
+
+    /// Removes the folders the change created, the innermost first, up to one that holds something by now.
+    fn undo_folder_created(&self, entry: &Entry, in_game: bool, levels: u64) -> Result<()> {
+        let root = self.root(in_game);
+        let mut path = vfs::find_case_insensitive(&root, &entry.archive);
+        for _ in 0..levels {
+            let Some(dir) = path.filter(|p| p.is_dir() && *p != root) else { break };
+            match fs::remove_dir(&dir) {
+                Ok(()) => path = dir.parent().map(Path::to_path_buf),
+                Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => break,
+                Err(e) => return Err(e).with_context(|| format!("removing {}", dir.display())),
+            }
+        }
         Ok(())
     }
 
@@ -502,9 +685,9 @@ impl Journal {
             bail!(why);
         }
         for m in &members {
-            if let Some(later) = entries.iter().find(|e| {
-                e.id > m.id && e.group.as_deref() != Some(group) && e.archive.eq_ignore_ascii_case(&m.archive)
-            }) {
+            if let Some(later) =
+                entries.iter().find(|e| e.id > m.id && e.group.as_deref() != Some(group) && e.overlaps(m))
+            {
                 bail!("\"{}\" changed {} later; undo that first", later.description, later.archive);
             }
         }
@@ -568,6 +751,13 @@ impl<'a> Fields<'a> {
                 old_len: self.number("old_len")?,
                 new_len: self.number("new_len")?,
                 in_game: self.in_game()?,
+            }),
+            "folder" => Ok(Kind::FolderCreated { in_game: self.in_game()?, levels: self.number("levels")? }),
+            "folder-removed" => Ok(Kind::FolderRemoved),
+            "moved" => Ok(Kind::Moved {
+                from: self.need("from")?.to_owned(),
+                from_in_game: self.flag("from_in_game")?,
+                in_game: self.flag("in_game")?,
             }),
             "file" => Ok(Kind::FileWritten { in_game: self.in_game()?, existed: self.flag("existed")? }),
             _ => Err("unknown kind of change".into()),
@@ -650,6 +840,25 @@ fn create_and_write(path: &Path, data: &[u8]) -> Result<()> {
     fs::write(path, data).with_context(|| format!("writing {}", path.display()))
 }
 
+/// `path` below `root`, with `/` between its parts.
+fn relative_to(root: &Path, path: &Path) -> Option<String> {
+    Some(path.strip_prefix(root).ok()?.to_string_lossy().replace('\\', "/"))
+}
+
+/// Moves a file or folder, given as folder and path in it, to a place where nothing is yet.
+fn move_file((from_root, from): (&Path, &str), (to_root, to): (&Path, &str)) -> Result<()> {
+    let source = vfs::find_case_insensitive(from_root, from).with_context(|| format!("{from} no longer exists"))?;
+    let there = vfs::find_case_insensitive(to_root, to);
+    if there.is_some_and(|p| p != source) {
+        bail!("{to} is there already");
+    }
+    // The folders on the way as they are spelled on disk, the name as asked for.
+    let (dir, name) = to.trim_matches('/').rsplit_once('/').unwrap_or(("", to));
+    let dir = vfs::find_case_insensitive(to_root, dir).unwrap_or_else(|| to_root.join(dir));
+    fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    fs::rename(&source, dir.join(name)).with_context(|| format!("moving {} to {}", source.display(), dir.display()))
+}
+
 /// What an entry keeps for undo.
 enum Kept<'a> {
     Bytes(&'a [u8]),
@@ -696,6 +905,10 @@ fn relink(path: &Path, bin: &Path) -> bool {
 /// Writes the content kept in `bin` to `path` if the file `existed`, else deletes `path`.
 fn restore_file(path: &Path, bin: &Path, existed: bool) -> Result<()> {
     if existed {
+        // The folder may have gone with the file.
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        }
         if fs::metadata(bin)?.len() >= LARGE && relink(path, bin) {
             return Ok(());
         }

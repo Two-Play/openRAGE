@@ -16,6 +16,7 @@ mod badges;
 mod batch_ui;
 mod browser;
 mod callbacks;
+mod clipboard_ui;
 mod container_window;
 mod copy_notice;
 mod debug;

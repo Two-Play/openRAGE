@@ -2,6 +2,7 @@
 
 pub mod asi;
 pub mod defragment;
+pub mod disk;
 pub mod dlc_pack;
 pub mod install;
 pub mod journal;
@@ -9,6 +10,7 @@ pub mod mod_loader;
 pub mod new_archive;
 pub mod oiv;
 pub mod repack;
+pub mod transfer;
 
 /// `error` as a message for people, with a hint when the system refused access to a file: the usual
 /// causes are a program holding it open and the file's permissions.
