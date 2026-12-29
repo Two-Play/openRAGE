@@ -39,6 +39,10 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
                 ui.set_index_status(text.into());
                 ui.set_index_running(false);
                 ui.set_index_stopped(stopped);
+                // The collection was stopped or failed: nobody is to wait for it.
+                if lacks_caches(&game_dir) {
+                    crate::assets_ui::game_opened(&ui);
+                }
             }
         });
     });
@@ -68,6 +72,8 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
                 rebuild_tree(&ui);
                 let shown = ui.get_address().to_string();
                 show_nearest(&ui, shown);
+                // The same goes for the catalogues.
+                crate::assets_ui::game_opened(&ui);
             }
         });
     }
@@ -82,6 +88,16 @@ fn show_nearest(ui: &AppWindow, path: String) {
     }
     let parent = path.rsplit_once('/').map_or(String::new(), |(p, _)| p.to_owned());
     navigate_or(ui, &path, false, |_| {}, move |ui, _| show_nearest(ui, parent));
+}
+
+/// Whether what RDR2's archives do not name is being collected for the game in `dir`.
+pub(crate) fn collects_names(dir: &Path) -> bool {
+    with_app(|a| a.index_running.as_ref().is_some_and(|(running, _)| running == dir)) && lacks_caches(dir)
+}
+
+fn lacks_caches(dir: &Path) -> bool {
+    openrage_app::assets::game_of(dir) == Some(Game::Rdr2)
+        && openrage_app::rdr2::collect::Caches::of(dir).is_some_and(|caches| caches.missing())
 }
 
 type IndexRun = (PathBuf, Option<Arc<GtaVKeys>>, Arc<AtomicBool>);

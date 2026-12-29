@@ -50,12 +50,18 @@ pub(super) fn make_all(
     progress: impl Fn(usize),
 ) {
     let _resources = crate::gpu::ThreadResources;
+    if let Some(source) = todo.first().map(Asset::source)
+        && let Err(e) = source.prepare(game_dir, stop)
+    {
+        log::warn!("Preview pictures: {e:#}");
+        return;
+    }
     let mut done = 0;
     for batch in todo.chunks(BATCH) {
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        let loaded: Vec<_> = batch.par_iter().map(|v| (v, load(game_dir, keys.clone(), v))).collect();
+        let loaded: Vec<_> = batch.par_iter().map(|v| (v, load_for_picture(game_dir, keys.clone(), v))).collect();
         for (v, model) in loaded {
             let written = model.and_then(|m| render_picture(m, v)).and_then(|webp| write(root, v, &webp));
             if let Err(e) = written {
@@ -69,6 +75,10 @@ pub(super) fn make_all(
 
 pub(super) fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, v: &Asset) -> anyhow::Result<Arc<ModelPreview>> {
     Ok(Arc::new(model_preview(assets::load(game_dir, keys, v)?)))
+}
+
+fn load_for_picture(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, v: &Asset) -> anyhow::Result<Arc<ModelPreview>> {
+    Ok(Arc::new(model_preview(v.source().load_for_picture(game_dir, keys, v)?)))
 }
 
 /// Writes the picture next to its place first and moves it there when complete:

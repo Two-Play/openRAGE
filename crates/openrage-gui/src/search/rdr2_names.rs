@@ -3,7 +3,7 @@
 
 use std::time::UNIX_EPOCH;
 
-use openrage_app::rdr2::collect::{Caches, Collected, Parts, Progress, collect};
+use openrage_app::rdr2::collect::{Caches, Collected, Parts, Progress, collect, collecting};
 use rage_rpf::rpf8::Rdr2Keys;
 
 use super::StatusFn;
@@ -25,9 +25,7 @@ pub(super) fn progress_text(progress: Progress) -> (String, f32) {
 /// caches is not (only what is missing). Runs on the index thread and ends
 /// early when `cancel` is set (keeping nothing half done); whether it collected.
 pub(super) fn collect_if_missing(game_dir: &Path, cancel: &AtomicBool, status: StatusFn) -> bool {
-    // Stopping and resuming must not read the game twice at once.
-    static COLLECTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _collecting = COLLECTING.lock().unwrap_or_else(|e| e.into_inner());
+    let _collecting = collecting();
     let Some(caches) = Caches::of(game_dir) else { return false };
     if !caches.missing() || rage_rpf::rpf8_keys::archives_under(game_dir).is_empty() {
         return false;

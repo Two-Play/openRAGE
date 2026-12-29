@@ -568,7 +568,7 @@ pub(crate) fn gun_parts(game: &Path, vpath: &str, drawables: &[(String, Drawable
         }
         colours.push(colour);
     }
-    let parts = super::guns::place(base, parts);
+    let parts = super::guns::place(base, parts, super::guns::PLACES);
     GunParts { instead: !parts.is_empty() && far.is_some(), parts, colours }
 }
 

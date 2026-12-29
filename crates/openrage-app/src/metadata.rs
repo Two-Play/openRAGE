@@ -203,6 +203,24 @@ fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result
     from_bytes_rdr2(&rpf.read(entry)?)
 }
 
+/// The whole of a metadata file in an RDR2 archive as XML. [`from_rpf8`] stops at a length that is enough to look at,
+/// and where that is depends on which names are known.
+pub(crate) fn whole_from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<String> {
+    let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
+    if entry.is_resource {
+        let res = rpf.read_resource(entry)?;
+        if rage_formats::meta::is_meta(res.version) {
+            return Ok(rage_formats::meta::parse(&res)?.to_xml_with_limit(MAX_XML).0);
+        }
+        bail!("resource version {} is not a meta file", res.version);
+    }
+    let data = rpf.read(entry)?;
+    if rage_formats::pso::is_pso(&data) {
+        return Ok(rage_formats::pso::parse_rdr2(&data)?.to_xml_with_limit(MAX_XML).0);
+    }
+    Ok(from_bytes_rdr2(&data)?.text)
+}
+
 /// Converts a metadata file in a GTA VI archive (resource or PSO) to XML.
 pub fn from_rpf9(rpf: &rage_rpf::Rpf9, i: usize) -> Result<Xml> {
     match crate::rpf9::resource(rpf, i) {

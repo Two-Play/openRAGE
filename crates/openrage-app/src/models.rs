@@ -33,6 +33,7 @@ mod used;
 pub use collision::{load_collision, load_lod};
 pub(crate) use kept::dictionary_at;
 pub use kept::keep_small_on_this_thread;
+pub(crate) use kept::with_small_textures;
 pub use livery::Liveries;
 pub use used::{Found, TextureOrigin, UsedTexture};
 
@@ -1012,7 +1013,7 @@ fn assembled_model(
 fn load_model(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<LoadedModel> {
     let (node, _) = rage_mods::resolve(game_dir, vpath, keys.clone())?;
     match node {
-        Node::Rpf8File(rpf, i) => load_rdr2(&rpf, i, None),
+        Node::Rpf8File(rpf, i) => load_rdr2(&rpf, i, None, None),
         Node::Gta4File(archive, id) => load_gta4(&archive, id),
         Node::Rpf9File(rpf, i) => load_gta6(game_dir, &rpf, i, vpath),
         Node::ArchiveFile(rpf, id) => {
@@ -1031,12 +1032,48 @@ fn load_model(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Resu
 /// A model of Red Dead Redemption 2 replaced by a loose file (`lml/replace`): shown with the textures and
 /// skeleton found around the game's own one.
 fn load_replaced_rdr2(game_dir: &Path, vpath: &str, path: &Path) -> Result<LoadedModel> {
+    let (rpf, i, res) = replaced_rdr2(game_dir, vpath, path)?;
+    load_rdr2(&rpf, i, Some(res), None)
+}
+
+/// The game's own file at `vpath`, and what the file at `path` puts in its place.
+fn replaced_rdr2(
+    game_dir: &Path,
+    vpath: &str,
+    path: &Path,
+) -> Result<(Arc<rage_rpf::Rpf8>, usize, rage_resource::Resource)> {
     let Ok(Node::Rpf8File(rpf, i)) = rage_rpf::vfs::resolve(game_dir, vpath, None) else {
         bail!("{vpath} is not a file inside an archive")
     };
     let file = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let res = rage_rpf::rpf8::parse_stream_file(&file).with_context(|| format!("{vpath} is not an RSC8 file"))?;
-    load_rdr2(&rpf, i, Some(res))
+    Ok((rpf, i, res))
+}
+
+/// A resource of Red Dead Redemption 2 as the game sees it (mods included).
+pub(crate) fn read_rdr2(game_dir: &Path, vpath: &str) -> Result<rage_resource::Resource> {
+    match rage_mods::resolve(game_dir, vpath, None)?.0 {
+        Node::Rpf8File(rpf, i) => {
+            let entry = rpf.entries().and_then(|e| e.get(i)).context("archive table not readable")?;
+            Ok(rpf.read_resource(entry)?)
+        }
+        Node::PlainFile(path) => Ok(replaced_rdr2(game_dir, vpath, &path)?.2),
+        _ => bail!("{vpath} is not a file inside an archive"),
+    }
+}
+
+/// A weapon of Red Dead Redemption 2 with the parts it comes with; `weapon`: the hash of its name. Several weapons
+/// share a model and differ in their parts.
+pub(crate) fn load_rdr2_weapon(game_dir: &Path, vpath: &str, weapon: u32) -> Result<LoadedModel> {
+    let result = match rage_mods::resolve(game_dir, vpath, None)?.0 {
+        Node::Rpf8File(rpf, i) => load_rdr2(&rpf, i, None, Some(weapon)),
+        Node::PlainFile(path) => {
+            replaced_rdr2(game_dir, vpath, &path).and_then(|(rpf, i, res)| load_rdr2(&rpf, i, Some(res), Some(weapon)))
+        }
+        _ => bail!("{vpath} is not a file inside an archive"),
+    };
+    crate::progress::clear();
+    result
 }
 
 fn gta6_collision(rpf: &rage_rpf::Rpf9, i: usize) -> Result<LoadedModel> {
@@ -2255,8 +2292,13 @@ pub fn load_gta4_members(game: &Path, vpath: &str, wanted: &[(String, u32)]) -> 
     Ok(out)
 }
 
-/// The model of the entry `i`; `replaced`: what a mod put in its place.
-fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource::Resource>) -> Result<LoadedModel> {
+/// The model of the entry `i`; `replaced`: what a mod put in its place; `weapon`: the weapon it is shown as.
+fn load_rdr2(
+    rpf: &Arc<rage_rpf::Rpf8>,
+    i: usize,
+    replaced: Option<rage_resource::Resource>,
+    weapon: Option<u32>,
+) -> Result<LoadedModel> {
     let entries = rpf.entries().context("archive table not readable")?;
     let entry = &entries[i];
     let full = rpf.entry_name(i);
@@ -2282,8 +2324,22 @@ fn load_rdr2(rpf: &Arc<rage_rpf::Rpf8>, i: usize, replaced: Option<rage_resource
     if let Some(sk) = &base {
         fit_to_skeleton(&mut drawables, sk);
     }
-    let parts = rdr2_parts(&mut drawables, &res, &lower, &stem, base.is_some())?;
-    let mut external = rdr2_folder_textures(rpf, entries, &full, &stem);
+    let mut parts = rdr2_parts(&mut drawables, &res, &lower, &stem, base.is_some())?;
+    // A gun is shown with the parts that are fixed to it.
+    if crate::rdr2::guns::is_weapon(rpf.display_name())
+        && let (Some(game), [(_, gun)]) = (crate::rdr2::game_folder(rpf.path()), drawables.as_slice())
+    {
+        for placed in crate::rdr2::guns::parts(&game, &stem, gun, weapon) {
+            parts.push(Part {
+                drawable: drawables.len(),
+                transform: placed.transform,
+                bone: Some(placed.bone),
+                ..whole_part(&placed.name)
+            });
+            drawables.push((placed.name, placed.drawable));
+        }
+    }
+    let mut external = rdr2_folder_textures(rpf, entries, &full, &stem, &drawables);
     let mut coats = None;
     // The rest from shared dictionaries elsewhere, through the texture index.
     if let Some(game) = crate::rdr2::game_folder(rpf.path()) {
@@ -2421,7 +2477,9 @@ fn rdr2_folder_textures(
     entries: &[rage_rpf::rpf8::Entry],
     full: &str,
     stem: &str,
+    drawables: &[(String, Drawable)],
 ) -> Vec<(String, TextureDictionary)> {
+    let used = used_textures(drawables);
     let dir = full.rsplit_once('/').map_or("", |(d, _)| d).to_owned();
     let (_, files) = rpf.list_dir(&dir);
     let prefix: String = stem.chars().take_while(|c| *c != '_').collect();
@@ -2449,10 +2507,12 @@ fn rdr2_folder_textures(
     let mut external = Vec::new();
     let folder: Vec<(i32, usize, String)> = ytds.into_iter().take(8).collect();
     let folder_count = folder.len() as u64;
-    for (n, (_, k, base)) in folder.into_iter().enumerate() {
+    for (n, (rank, k, base)) in folder.into_iter().enumerate() {
         crate::progress::set("Loading textures", n as u64, folder_count);
+        // The model's own may have liveries, which no material names.
+        let wanted = |name: &str| rank == 0 || used.contains(&name.to_ascii_lowercase());
         let read = || rage_formats::ytd::parse_rdr2(&rpf.read_resource(&entries[k]).ok()?).ok();
-        if let Some(dict) = kept::dictionary(&format!("{}|{}", rpf.path().display(), rpf.entry_name(k)), read) {
+        if let Some(dict) = kept::dictionary(&format!("{}|{}", rpf.path().display(), rpf.entry_name(k)), wanted, read) {
             external.push((base, dict));
         }
     }
@@ -2487,14 +2547,22 @@ fn rdr2_shared_textures(
         }
         needed.push((name, loc.clone()));
     }
+    let used = used_textures(drawables);
+    let wanted = |name: &str| used.contains(&name.to_ascii_lowercase());
     let total = needed.len() as u64;
     for (k, (name, loc)) in needed.into_iter().enumerate() {
         crate::progress::set("Loading shared textures", k as u64, total);
         let read = || crate::rdr2::open_dictionary(game, &loc);
-        if let Some(dict) = kept::dictionary(&format!("{}|{:?}", loc.archive, loc.chain), read) {
+        if let Some(dict) = kept::dictionary(&format!("{}|{:?}", loc.archive, loc.chain), wanted, read) {
             external.push((format!("{name} (shared)"), dict));
         }
     }
+}
+
+/// The names of the textures the materials use, in lower case.
+fn used_textures(drawables: &[(String, Drawable)]) -> std::collections::HashSet<String> {
+    let shaders = drawables.iter().flat_map(|(_, d)| &d.shaders);
+    shaders.flat_map(|s| &s.textures).map(|name| name.to_ascii_lowercase()).collect()
 }
 
 /// Whether an RDR2 file is a ped's outfit file: a `.ymt` in one of the
@@ -2589,7 +2657,7 @@ fn cached_dictionary<'a>(
     file: &crate::rdr2::Location,
 ) -> &'a [(u32, Drawable)] {
     if !dictionaries.contains_key(file) {
-        let read = crate::metaped::open_location(game, file)
+        let read = crate::metaped::open_location(game, file, "ydd")
             .and_then(|(rpf, i)| rpf.read_resource(rpf.entries()?.get(i)?).ok())
             .and_then(|res| drawable::parse_ydd_rdr2(&res).ok())
             .unwrap_or_default();
@@ -2647,6 +2715,8 @@ struct TintedPart {
     name: String,
     /// The palette and its rows.
     look: crate::metaped::Asset,
+    /// Only if the picture is a mask ([`crate::metaped::TintedAlbedos::is_doubtful`]).
+    doubtful: bool,
 }
 
 /// Those of an outfit's parts whose colour textures are to be tinted.
@@ -2656,10 +2726,11 @@ fn tinted_parts(
     index: Option<&crate::rdr2::TextureIndex>,
 ) -> Vec<TintedPart> {
     let tinted = crate::metaped::tinted_albedos(game);
-    let Some(palettes) = crate::metaped::palette_dictionary(game) else { return Vec::new() };
+    let palettes = crate::metaped::palettes_named(game, owners.iter().map(|a| a.palette));
     let part = |(at, a): (usize, &&crate::metaped::Asset)| {
         let (name, _) = tint_source(a, index, &tinted, &palettes)?;
-        Some(TintedPart { at, name: name.to_owned(), look: (*a).clone() })
+        let doubtful = tinted.is_doubtful(a.albedo, Some(name));
+        Some(TintedPart { at, name: name.to_owned(), look: (*a).clone(), doubtful })
     };
     owners.iter().enumerate().filter_map(part).collect()
 }
@@ -2673,13 +2744,18 @@ fn tint_parts(
     parts: Vec<TintedPart>,
     external: &mut Vec<(String, TextureDictionary)>,
 ) {
-    let Some(palettes) = crate::metaped::palette_dictionary(game) else { return };
+    let palettes = crate::metaped::palettes_named(game, parts.iter().map(|part| part.look.palette));
     let mut baked: Vec<Texture> = Vec::new();
-    for TintedPart { at, name, look: a } in parts {
+    for TintedPart { at, name, look: a, doubtful } in parts {
         let Some(palette) = palette_named(&palettes, a.palette) else { continue };
         let d = &mut drawables[at].1;
         let new_name = format!("{name}+{}_{}_{}", a.tints[0], a.tints[1], a.tints[2]);
         if !baked.iter().any(|t| t.name == new_name) {
+            if doubtful
+                && !albedo_of(d, external, &name).and_then(|t| t.to_rgba()).is_some_and(|p| crate::tint::is_mask(&p))
+            {
+                continue;
+            }
             let Some(texture) = bake_tinted(d, external, &name, palette, (&new_name, a.tints)) else { continue };
             baked.push(texture);
         }
@@ -2688,15 +2764,10 @@ fn tint_parts(
     if baked.is_empty() {
         return;
     }
-    // A dictionary of their own, shaped like the palettes' one.
-    let mut dict = (*palettes).clone();
-    dict.stored.clear();
-    dict.errors.clear();
-    dict.textures = baked;
-    external.push(("tinted (palettes)".to_owned(), dict));
+    external.push(("tinted (palettes)".to_owned(), crate::palette::dictionary(baked)));
 }
 
-/// The colour texture's name and the palette of a part that is to be tinted.
+/// The colour texture's name and the palette of a part that is to be tinted, or may be.
 fn tint_source<'i, 'p>(
     a: &crate::metaped::Asset,
     index: Option<&'i crate::rdr2::TextureIndex>,
@@ -2704,7 +2775,7 @@ fn tint_source<'i, 'p>(
     palettes: &'p TextureDictionary,
 ) -> Option<(&'i str, &'p Texture)> {
     let name = index.and_then(|i| i.name_of(a.albedo));
-    if a.palette == 0 || !tinted.is_tinted(a.albedo, name) {
+    if a.palette == 0 || !(tinted.is_tinted(a.albedo, name) || tinted.is_doubtful(a.albedo, name)) {
         return None;
     }
     Some((name?, palette_named(palettes, a.palette)?))
@@ -2723,8 +2794,7 @@ fn bake_tinted(
     palette: &Texture,
     (new_name, tints): (&str, [u8; 3]),
 ) -> Option<Texture> {
-    let find = |dict: &TextureDictionary| dict.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)).cloned();
-    let albedo = d.textures.as_ref().and_then(find).or_else(|| external.iter().find_map(|(_, x)| find(x)))?;
+    let albedo = albedo_of(d, external, name)?;
     let (Some(rgba), Some(pal)) = (albedo.to_rgba(), palette.to_rgba()) else { return None };
     let data = crate::tint::bake(&rgba, &pal, palette.width as usize, palette.height as usize, tints);
     Some(Texture {
@@ -2738,6 +2808,12 @@ fn bake_tinted(
         usage: albedo.usage,
         data,
     })
+}
+
+/// The texture `name` of the drawable, or next to it.
+fn albedo_of<'t>(d: &'t Drawable, external: &'t [(String, TextureDictionary)], name: &str) -> Option<&'t Texture> {
+    let find = |dict: &'t TextureDictionary| dict.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name));
+    d.textures.as_ref().and_then(find).or_else(|| external.iter().find_map(|(_, x)| find(x)))
 }
 
 /// Makes the drawable's shaders use the texture `new_name` instead of `name`.

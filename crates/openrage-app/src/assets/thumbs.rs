@@ -44,6 +44,9 @@ const GTA6_LOOK: &str = "3";
 /// extras of one vehicle, peds without a second pair of legs).
 const GTA4_LOOK: &str = "3";
 
+/// The same for RDR2, whose pictures are all made on this computer, too.
+const RDR2_LOOK: &str = "1";
+
 /// Removes the pictures that show the models as an older version drew them.
 fn drop_outdated(root: &Path) {
     drop_older(&root.join("gta6"), GTA6_LOOK, &Category::ALL);
@@ -58,6 +61,18 @@ fn drop_older(pictures: &Path, look: &str, categories: &[Category]) {
             let _ = std::fs::remove_dir_all(pictures.join(category.key()));
         }
         let _ = std::fs::write(mark, look);
+    }
+}
+
+/// Removes RDR2's pictures of an older version, and those made with another index: which textures a model has comes
+/// from there. While the indexes are not there, the pictures stay.
+pub(super) fn drop_outdated_rdr2(game_dir: &Path) {
+    let (Some(root), Some(stamp)) = (cache_root(), crate::rdr2::index_stamp(game_dir)) else { return };
+    let look = format!("{RDR2_LOOK} {stamp}");
+    for pictures in [root.join("rdr2"), root.join("modded").join("rdr2")] {
+        // The look is noted down before the first picture: they belong to this index.
+        let _ = std::fs::create_dir_all(&pictures);
+        drop_older(&pictures, &look, &Category::ALL);
     }
 }
 
