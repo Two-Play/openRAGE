@@ -49,9 +49,12 @@ fn base_texture_by_parameter() {
     let part = Shader { name_hash: rage_core::hash::joaat("vehicle_mesh"), ..part };
     assert_eq!(part.base_texture(), Some("pcj_detail"));
     // The camouflage of worn paint is its colour, not the worn mask.
-    let camo = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_worn_diff"), (param::CAMOUFLAGE, "tank_camo")]);
-    let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
-    assert_eq!(camo.base_texture(), Some("tank_camo"));
+    for [worn, camouflage] in [[param::DIFFUSE_SAMPLER, param::CAMOUFLAGE], [param::DIFFUSE_TEX, param::CAMOUFLAGE_TEX]]
+    {
+        let camo = s(&[(worn, "vehicle_generic_worn_diff"), (camouflage, "tank_camo")]);
+        let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
+        assert_eq!(camo.base_texture(), Some("tank_camo"));
+    }
     // Other paint: panel lines there, the placeholder in DiffuseSampler, no colour texture.
     let panels = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_smallspecmap"), (param::CAMOUFLAGE, "volatol_panels")]);
     let panels = Shader { name_hash: rage_core::hash::joaat("vehicle_paint8"), ..panels };

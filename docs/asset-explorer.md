@@ -100,6 +100,20 @@ Grundspiel.
 - Für GTA IV gibt es kein Bilderpaket. Es wird auch keins angeboten; die Kacheln zeigen das
   Kategoriesymbol, bis die Bilder lokal erzeugt sind („fehlende Bilder erzeugen“).
 
+### Aussehen in GTA V
+
+- **Alpha:** Jeder Shader nennt seinen Durchgang (`drawable::Bucket`). Im undurchsichtigen ist das Alpha des Farbbilds
+  keine Deckkraft, sondern etwa das Leuchten der Peds mit `ped_emissive`.
+- **Fahrzeuge:** `matDiffuseColor` (Enhanced `DiffuseColor`) ist eine eigene Farbe oder, als (2, n, n), ein Platz der
+  Lackierung: 1 Haupt-, 2 Zweitfarbe, 4 Räder, 5 keine, 6 Innenraum, 7 Armaturenbrett (`drawable::PaintLayer`).
+- **Waffen:** Ein Alpha von 32 bis 160 wählt die Spalte der Palette, sonst gilt das Bild selbst (`assets/tint.rs`). Dazu
+  kommt ein zweiter, breiter Glanz auf dem Metall; im Bild ist seine Stärke nach Augenmaß
+  begrenzt (`gpu.rs`), sonst bleichen bunte Waffen aus.
+- **Glanz:** Jede Art von Shader liest das Glanzbild anders und rechnet eigene Zahlen hinein (`drawable::Shine`). Bei
+  Peds und Waffen ist Rot die Stärke, Grün die Schärfe und Blau nur eine Kennung des Materials; bei Props wählt
+  `specMapIntMask` die Kanäle, und Alpha ist die Schärfe. `gpu.rs` rechnet damit wie die Shader des Spiels.
+- **Peds:** Der Ordner eines Patches enthält nur geänderte Körperteile; der Rest kommt aus der Version davor.
+
 ### Kategorien in GTA VI
 
 Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katalog nicht.
@@ -177,7 +191,8 @@ Alles kommt aus den Metadaten in den RPF9-Archiven; Schlüssel braucht der Katal
   (`tintValue`). Vorschau und Export zeigen die erste Zeile; im 3D-Fenster stehen die anderen in der Liste der
   Lackierungen als „Colour 2“, „Colour 3“, … Zeilen, die gleich aussehen, kommen nur einmal vor.
   In GTA V ist es bei Shadern mit `_tnt` im Namen genauso (Rampen, Röhren und Neonteile der Rennen, Mülltonnen, …):
-  Die Palette ist dort eine Textur (`…_pal`, Parameter `TintPaletteSampler`), der Platz das Blau der Eckfarbe
+  Die Palette ist dort eine Textur (`…_pal`, Parameter `TintPaletteSampler`,
+  in Enhanced `TintPaletteTex`), der Platz das Blau der Eckfarbe
   (`assets/tint.rs`). Bäume nehmen eine zweite Eckfarbe, die nicht gelesen wird; sie behalten ihr Bild.
   Ist die erste Zeile ganz schwarz (Pfeile und Blöcke der Rennen), beginnt die Vorschau mit der ersten sichtbaren.
   Die Karte zeigt jedes Objekt in der Zeile, die es nennt (`tintValue`, `world/colours.rs`).
