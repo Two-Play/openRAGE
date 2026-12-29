@@ -10,6 +10,7 @@
 
 pub mod collect;
 pub mod install;
+pub mod light_check;
 pub mod metadata;
 pub mod metaped;
 pub mod model_xml;
