@@ -248,6 +248,21 @@ fn attributes_are_written_when_a_mesh_has_them() {
 }
 
 #[test]
+fn a_palettes_colours_are_a_colour_a_viewer_multiplies_with() {
+    let mut mesh = triangle_mesh(0);
+    mesh.colors = vec![[0.0, 0.0, 1.0, 1.0]; 3];
+    mesh.tints = vec![[255, 0, 188, 255]; 3];
+    let (json, bin) = split(&write_glb(&single(vec![mesh.clone()], vec![shader(&[])]), "m", &|_| None));
+    assert!(json.contains("\"COLOR_0\"") && json.contains(VERTEX_DATA), "the file's own stay: {json}");
+    let [r, g, b, a] = std::array::from_fn(|i| f32::from_le_bytes(bin[36 + i * 4..40 + i * 4].try_into().unwrap()));
+    assert_eq!((r, g, a), (1.0, 0.0, 1.0));
+    assert!((b - 0.5).abs() < 0.01, "{b} is not sRGB");
+    mesh.tints = vec![[255, 0, 188, 0]; 3];
+    let (json, _) = split(&write_glb(&single(vec![mesh], vec![shader(&[])]), "m", &|_| None));
+    assert!(!json.contains("\"COLOR_0\""), "those of an overlay are not the picture's");
+}
+
+#[test]
 fn attributes_of_the_wrong_length_are_left_out() {
     let mut mesh = triangle_mesh(0);
     mesh.normals = vec![[0.0, 0.0, 1.0]; 2];

@@ -217,10 +217,7 @@ fn own_tags(data: &[u8]) -> Result<(Vec<u16>, bool), MediaError> {
 /// Flash tools may leave out the tags they do not know when they save. Scaleform's own ones name the pictures a
 /// movie loads from texture dictionaries, so a file that lost any of them is refused.
 pub fn swf_to_gfx(swf: &[u8], original: &[u8]) -> Result<Vec<u8>, MediaError> {
-    if swf.starts_with(b"ZWS") {
-        return Err(MediaError::Invalid("packed with LZMA, which the game cannot read: save it with zlib".into()));
-    }
-    let (tags, ended) = own_tags(swf)?;
+    let (tags, ended) = swf_tags(swf)?;
     let (before, whole) = own_tags(original)?;
     if whole && !ended {
         return Err(MediaError::Invalid("the Flash file ends too early".into()));
@@ -233,13 +230,39 @@ pub fn swf_to_gfx(swf: &[u8], original: &[u8]) -> Result<Vec<u8>, MediaError> {
             before.len()
         )));
     }
-    let mut out = swf.to_vec();
     // A movie that is a plain Flash file in the game stays one.
-    if matches!(original.get(..3), Some(b"GFX" | b"CFX")) {
-        let signature = if out[0] == b'C' { b"CFX" } else { b"GFX" };
-        out[..3].copy_from_slice(signature);
+    if matches!(original.get(..3), Some(b"GFX" | b"CFX")) { Ok(as_gfx(swf)) } else { Ok(swf.to_vec()) }
+}
+
+/// A Flash file as a Scaleform movie that replaces none: only one that came from a movie, which the tag of
+/// Scaleform's exporter (in every movie of GTA V) tells. Whether it lost others cannot be seen without the original.
+pub fn swf_to_new_gfx(swf: &[u8]) -> Result<Vec<u8>, MediaError> {
+    const EXPORTER_INFO: u16 = 1000;
+    let (tags, ended) = swf_tags(swf)?;
+    if !ended {
+        return Err(MediaError::Invalid("the Flash file ends too early".into()));
     }
-    Ok(out)
+    if !tags.contains(&EXPORTER_INFO) {
+        return Err(MediaError::Invalid(
+            "the Flash file has no Scaleform tags: it was not exported from a movie, or a tool dropped them".into(),
+        ));
+    }
+    Ok(as_gfx(swf))
+}
+
+/// [`own_tags`] of a Flash file, refusing one packed in a way the game cannot read.
+fn swf_tags(swf: &[u8]) -> Result<(Vec<u16>, bool), MediaError> {
+    if swf.starts_with(b"ZWS") {
+        return Err(MediaError::Invalid("packed with LZMA, which the game cannot read: save it with zlib".into()));
+    }
+    own_tags(swf)
+}
+
+/// The Flash file `swf`, whose signature was checked, with Scaleform's signature.
+fn as_gfx(swf: &[u8]) -> Vec<u8> {
+    let mut out = swf.to_vec();
+    out[..3].copy_from_slice(if swf[0] == b'C' { b"CFX" } else { b"GFX" });
+    out
 }
 
 pub fn is_media(name: &str) -> bool {
@@ -256,6 +279,19 @@ mod tests {
         assert_eq!(&gfx_to_swf(b"GFX\x08rest").unwrap()[..3], b"FWS");
         assert_eq!(&gfx_to_swf(b"CFX\x08rest").unwrap()[..3], b"CWS");
         assert!(gfx_to_swf(b"BIKi").is_err());
+    }
+
+    #[test]
+    fn a_new_movie_needs_the_tag_of_scaleforms_exporter() {
+        // An empty stage, no frames, a tag without content, and the one that ends the movie.
+        let movie = |signature: &[u8; 3], code: u16, end: &[u8]| {
+            let tag = (code << 6).to_le_bytes();
+            [&signature[..], &[8, 17, 0, 0, 0, 0, 0, 0, 0, 0], &tag, end].concat()
+        };
+        assert_eq!(swf_to_new_gfx(&movie(b"FWS", 1000, &[0, 0])).unwrap(), movie(b"GFX", 1000, &[0, 0]));
+        assert!(swf_to_new_gfx(&movie(b"FWS", 9, &[0, 0])).is_err(), "a Flash file of its own");
+        assert!(swf_to_new_gfx(&movie(b"FWS", 1000, &[])).is_err(), "cut off");
+        assert!(swf_to_new_gfx(b"ZWS").is_err());
     }
 
     #[test]

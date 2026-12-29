@@ -117,7 +117,9 @@ pub(super) fn rpf8_is_text_table(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::r
 
 /// Whether an RDR2 entry is metadata small enough to convert for the preview.
 pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf8::Entry) -> bool {
-    e.ext_id != 0 && openrage_app::metadata::is_metadata(&rpf.entry_name(i)) && e.size() <= 64 << 20
+    let name = rpf.entry_name(i);
+    let meta = openrage_app::metadata::in_game(Game::Rdr2, &name);
+    e.ext_id != 0 && meta && e.size() <= 64 << 20
 }
 
 /// Whether only the facts of an RDR2 entry are shown: a nested archive, or a very large file.
@@ -194,25 +196,14 @@ pub(super) fn gta4_wpl(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (
     (meta, text)
 }
 
-/// GTA IV path nodes or a navigation mesh as text.
+/// A file of GTA IV with a text form as that text.
 pub(super) fn gta4_text_form(
     a: &rage_rpf::Gta4Archive,
     i: rage_rpf::Gta4EntryId,
     form: openrage_app::gta4::TextForm,
 ) -> (Meta, String) {
     let converted = a.read(i).map_err(anyhow::Error::from).and_then(|d| form.to_text(None, &d));
-    table_text_preview(form.name(), converted)
-}
-
-/// A GTA IV effect list as text, if it is one of those that are read. It is not edited in the window.
-pub(super) fn gta4_effects(data: &[u8]) -> Option<(Meta, String)> {
-    let form = openrage_app::gta4::TextForm::Effects;
-    let (mut text, count) = form.to_text(None, data).ok()?;
-    let mut meta = vec![kv("Format", form.name()), kv("Entries", count)];
-    if cut_long_text(&mut text) {
-        meta.push(note("Showing the start."));
-    }
-    Some((meta, text))
+    super::text_form_preview(form, converted)
 }
 
 /// The facts of a Scaleform movie or a video.
@@ -305,7 +296,7 @@ pub(super) fn rpf9_metadata(
     i: usize,
     e: &rage_rpf::rpf9::Entry,
 ) -> Option<openrage_app::metadata::Xml> {
-    if openrage_app::metadata::is_metadata(&rpf.entry_name(e)) && e.size <= 64 << 20 {
+    if openrage_app::metadata::in_game(Game::Gta6, &rpf.entry_name(e)) && e.size <= 64 << 20 {
         return openrage_app::metadata::from_rpf9(rpf, i).ok();
     }
     None
@@ -330,6 +321,15 @@ pub(super) fn rpf9_start(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry, meta: 
         }
     }
     Some(start)
+}
+
+/// The start of the text of a GTA VI file that can be changed as text; `None` for other files.
+pub(super) fn rpf9_form(rpf: &rage_rpf::Rpf9, i: usize, name: &str) -> Option<String> {
+    let form = openrage_app::gta6::forms::Form::of(name).filter(|f| f.can_import())?;
+    let text = openrage_app::rpf9::file(rpf, i).and_then(|data| form.to_text(name, &data));
+    let mut text = text.unwrap_or_else(|e| format!("{e:#}"));
+    cut_long_text(&mut text);
+    Some(text)
 }
 
 /// The start of a GTA VI file as its strings, or as text or hex when it has none.

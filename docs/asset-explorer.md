@@ -255,6 +255,11 @@ wird nichts gerendert.
   `gta_vehicle_paint3`, zweiter UV-Satz) auf dem Lack. Gibt es mehrere (`mule_sign_1` bis
   `_4`), wählt das Spiel eines für das ganze Fahrzeug; gezeigt wird das erste, die übrigen
   stehen in der Livery-Auswahl des Viewers.
+- GTA IV: Anbauteile (`extra_1` bis `extra_10`: Firmentafeln, Dächer, Spoiler) liegen alle in
+  der Karosserie, oft mehrere an derselben Stelle. Welche das Spiel zusammen zeigt, sagen die
+  `ext_`-Angaben in `vehicles.ide`; gezeigt wird eine erlaubte Auswahl (`models::extras`, bei
+  Lieferwagen eine Firmentafel). Im Viewer lassen sich alle unter „Parts“ (Gruppe „Extras“)
+  schalten; ein Export enthält immer alle.
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
 - Gemoddete Assets: Beim Öffnen einer Asset-Seite vergleicht OpenRAGE im Hintergrund den

@@ -7,9 +7,9 @@ fn location(archive: &str, chain: &[u32]) -> Location {
 #[test]
 fn an_index_needs_its_header() {
     assert!(TextureIndex::from_text("").is_none());
-    assert!(TextureIndex::from_text("openrage-rdr2-textures 2\nD\ta\t1\n").is_none());
+    assert!(TextureIndex::from_text("openrage-rdr2-textures 1\nD\ta\t1\n").is_none());
     assert!(TextureIndex::from_text("D\ta.rpf\t1\n").is_none());
-    let empty = TextureIndex::from_text("openrage-rdr2-textures 1\n").unwrap();
+    let empty = TextureIndex::from_text("openrage-rdr2-textures 2\n").unwrap();
     assert!(empty.textures.is_empty() && empty.dictionaries.is_empty());
 }
 
@@ -22,13 +22,13 @@ fn the_text_form_lists_dictionaries_then_sorted_textures() {
     index.textures.insert("apple".into(), 0);
     assert_eq!(
         index.to_text(),
-        "openrage-rdr2-textures 1\nD\ttextures_0.rpf\t00001234/abcdef01\nD\tx64/dlc.rpf\t\nT\tapple\t0\nT\tzebra\t1\n"
+        "openrage-rdr2-textures 2\nD\ttextures_0.rpf\t00001234/abcdef01\nD\tx64/dlc.rpf\t\nT\tapple\t0\nT\tzebra\t1\n"
     );
 }
 
 #[test]
 fn damaged_lines_of_an_index_are_skipped() {
-    let text = "openrage-rdr2-textures 1\nD\ta.rpf\t00000001/zz/00000002\nD\tb.rpf\nT\tname\tnot-a-number\n\
+    let text = "openrage-rdr2-textures 2\nD\ta.rpf\t00000001/zz/00000002\nD\tb.rpf\nT\tname\tnot-a-number\n\
                 T\tgood\t0\nX\tunknown\t1\nT\tonly-two\n\n";
     let index = TextureIndex::from_text(text).unwrap();
     assert_eq!(index.dictionaries, [location("a.rpf", &[1, 2])]);
@@ -69,4 +69,22 @@ fn listed_words_name_hashes_in_metadata() {
     let field = rage_core::hash::jenkins_bytes(b"openrageEntityFlag2");
     assert_eq!(rage_formats::names::field(field), "openrageEntityFlag2");
     assert_eq!(rage_formats::names::value(rage_core::hash::joaat("openrage_prop_rock")), "openrage_prop_rock");
+}
+
+#[test]
+fn a_texture_comes_from_the_newest_patch_that_has_it() {
+    let game = Path::new("/game");
+    let files = [
+        "packs_0.rpf",
+        "textures_0.rpf",
+        "update_1.rpf",
+        "update_4.rpf",
+        "x64/dlcpacks/mp008/dlc.rpf",
+        "x64/dlcpacks/patchpack004/dlc.rpf",
+        "x64/dlcpacks/patchpack008/dlc.rpf",
+    ];
+    let files = files.map(|f| game.join(f));
+    let order: Vec<usize> =
+        by_preference(game, &files).iter().map(|f| files.iter().position(|g| g == f).unwrap()).collect();
+    assert_eq!(order, [6, 5, 3, 2, 0, 1, 4]);
 }

@@ -40,6 +40,12 @@ impl Builder {
         self
     }
 
+    /// Adds zeros that belong to no entry.
+    pub(crate) fn gap(mut self, len: usize) -> Self {
+        self.data.resize(self.data.len() + len, 0);
+        self
+    }
+
     /// Marks the last entry's bytes at `at` as the hash of another entry.
     pub(crate) fn hash_ref(mut self, at: u32) -> Self {
         self.hash_refs.push(self.index.last().map_or(0, |e| e.1) + at + 8);
@@ -114,7 +120,7 @@ pub(crate) fn simple_sound(wave: &str) -> Vec<u8> {
     plain_sound(12, &body)
 }
 
-/// A sound file: a simple sound, a wrapper around it and a sound of a type that is not decoded.
+/// A sound file: a simple sound, a wrapper around it and a sound that is a byte short for its type.
 pub(crate) fn sound_file() -> Vec<u8> {
     let mut wrapper = le(&[joaat("zz_boom"), 0, joaat("null_sound")]);
     wrapper.extend([0, 0, 0]);
@@ -125,7 +131,7 @@ pub(crate) fn sound_file() -> Vec<u8> {
         .entry("zz_boom_wrapper", &plain_sound(6, &wrapper))
         .hash_ref(5)
         .hash_ref(13)
-        .entry("zz_boom_envelope", &plain_sound(2, &[7; 76]))
+        .entry("zz_boom_envelope", &plain_sound(2, &[7; 75]))
         .build()
 }
 
@@ -185,7 +191,7 @@ fn decodes_a_wrapper_and_its_references() {
 }
 
 #[test]
-fn an_undecoded_type_keeps_its_header_only() {
+fn a_sound_that_is_not_decoded_keeps_its_header_only() {
     let rel = Rel::parse(&sound_file()).unwrap();
     let d = rel.describe(&rel.entries[2]);
     assert!(!d.complete);
@@ -246,14 +252,14 @@ fn decodes_lists_sets_and_random_sounds() {
     let rel = Rel::parse(&file).unwrap();
     let d = rel.describe(&rel.entries[0]);
     assert!(d.complete);
-    assert_eq!(value(&d, "History"), "FF FF");
+    assert_eq!(value(&d, "History"), "255 255");
     assert_eq!(value(&d, "Sound 1"), "null_sound (weight 1)");
     let d = rel.describe(&rel.entries[1]);
     assert!(d.complete);
-    assert_eq!(value(&d, &format!("hash_{:08X}", joaat("zz_fire"))), "null_sound");
+    assert_eq!(value(&d, "Sound 1"), format!("hash_{:08X} (sound null_sound)", joaat("zz_fire")));
     let d = rel.describe(&rel.entries[2]);
     assert!(d.complete);
-    assert_eq!(value(&d, "Duration"), "1500 ms");
+    assert_eq!(value(&d, "Duration"), "1500");
 }
 
 #[test]
@@ -283,6 +289,14 @@ fn speech_entries_have_no_type() {
     assert_eq!(rel.type_label(&rel.entries[0]), "");
     assert!(rel.type_counts().is_empty());
     assert_eq!(rel.entry_name(&rel.entries[0]), format!("hash_{:08X}", joaat("zz_line")));
+}
+
+#[test]
+fn a_speech_file_may_be_empty() {
+    let file = Builder::new(4).build();
+    let rel = Rel::parse(&file).unwrap();
+    assert_eq!((rel.kind, rel.entries.len()), (Kind::Speech, 0));
+    assert_eq!(Rel::from_xml(&file, &rel.to_xml()).unwrap(), file);
 }
 
 #[test]

@@ -10,9 +10,11 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
+use rage_rpf::RpfError;
 use rage_rpf::vfs::Node;
 
 use crate::formats::{self, Format};
+use crate::gta4::thumbnail;
 use crate::textfile::TextFile;
 
 /// What an exported file is turned back into.
@@ -22,6 +24,8 @@ enum Back {
     Movie,
     /// A text table, or another file with a text form, from its text.
     Text(TextFile),
+    /// The picture of a clip recorded in GTA IV, from any picture.
+    Thumbnail,
     /// Metadata, from its XML.
     Metadata,
     /// A clip dictionary, from its XML.
@@ -37,6 +41,10 @@ fn back_of(game: Game, vpath: &str, name: &str) -> Option<Back> {
     if has_extension(vpath, "gfx") && has_extension(name, "swf") {
         return Some(Back::Movie);
     }
+    if game == Game::Gta4 && thumbnail::is_thumbnail(vpath) {
+        let picture = !thumbnail::is_thumbnail(name) && crate::pictures::is_picture(name);
+        return picture.then_some(Back::Thumbnail);
+    }
     if let Some(form) = TextFile::in_game(game, vpath) {
         return has_extension(name, form.text_extension()).then_some(Back::Text(form));
     }
@@ -45,8 +53,7 @@ fn back_of(game: Game, vpath: &str, name: &str) -> Option<Back> {
     } else if has_extension(vpath, "ycd") {
         Some(Back::Clips)
     } else {
-        // (GTA IV has none; its cutscenes have an extension of GTA V's metadata.)
-        (game != Game::Gta4 && crate::metadata::is_metadata(vpath)).then_some(Back::Metadata)
+        crate::metadata::in_game(game, vpath).then_some(Back::Metadata)
     }
 }
 
@@ -55,6 +62,7 @@ pub fn takes(game: Game, vpath: &str, format: Format) -> bool {
     let extension = match format {
         Format::Xml => "xml",
         Format::Swf => "swf",
+        Format::Png => return back_of(game, vpath, "export.png").is_some(),
         Format::Text => match TextFile::in_game(game, vpath) {
             Some(form) if form.text_extension() != "xml" => form.text_extension(),
             _ => return false,
@@ -94,14 +102,19 @@ fn refuse_other_ways(game: Game, vpath: &str, name: &str) -> Result<()> {
     bail!("{name} cannot take the place of {entry} as it is: {way}")
 }
 
-/// The bytes of a file as it is outside an archive (mods included); `None` if there is no such file.
-fn read(game_dir: &Path, game: Game, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Option<Vec<u8>>> {
-    let Ok((node, _)) = rage_mods::resolve(game_dir, vpath, keys) else { return Ok(None) };
+/// The bytes of a file as it is outside an archive (mods included; a resource of Red Dead Redemption 2 with its
+/// header); `None` if there is no such file. One that is there but cannot be read is an error.
+fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Option<Vec<u8>>> {
+    let node = match rage_mods::resolve(game_dir, vpath, keys) {
+        Ok((node, _)) => node,
+        Err(RpfError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
     Ok(Some(match node {
-        _ if game == Game::Rdr2 => crate::rdr2::metadata::file(game_dir, vpath)?,
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::Gta4File(a, id) => a.read(id)?,
         Node::PlainFile(p) => std::fs::read(p)?,
+        Node::Rpf8File(..) => crate::rdr2::metadata::file(game_dir, vpath)?,
         _ => bail!("{vpath} is not a file that can be converted"),
     }))
 }
@@ -118,8 +131,11 @@ pub fn read_file(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, target: &str, fil
     Ok((target, data))
 }
 
-/// What replacing the entry `vpath` with the file `name` holding `data` writes: `data` turned back into the
-/// entry's format if the file is an export of it, else `data` as it is.
+/// What putting the file `name` holding `data` at `vpath` writes: `data` turned back into the entry's format if the
+/// file is an export of it, else `data` as it is.
+///
+/// An export is never written as it is under the name of a game file, which the game could not read: without an
+/// entry to take the rest from it is refused, except for a movie, which has everything in its Flash file.
 pub fn content(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
@@ -132,20 +148,31 @@ pub fn content(
         refuse_other_ways(game, vpath, name)?;
         return Ok(data);
     };
-    let Some(original) = read(game_dir, game, keys, vpath)? else {
-        // Metadata may be XML text in a new file.
-        if back == Back::Metadata {
-            return Ok(data);
-        }
-        bail!("there is no {vpath} yet, which {name} would be converted for");
+    let original = read(game_dir, keys, vpath)
+        .with_context(|| format!("{vpath} cannot be read, so {name} cannot be turned back into its format"))?;
+    let new = match original {
+        None => without_original(back, vpath, &data),
+        Some(original) => convert(game, back, &original, data),
     };
-    convert(game, back, &original, data).with_context(|| format!("{name} does not fit {vpath}"))
+    new.with_context(|| format!("{name} does not fit {vpath}"))
+}
+
+/// The file an export stands for where there is no entry yet.
+fn without_original(back: Back, vpath: &str, data: &[u8]) -> Result<Vec<u8>> {
+    if back == Back::Movie {
+        return Ok(rage_formats::media::swf_to_new_gfx(data)?);
+    }
+    bail!(
+        "there is no {vpath} yet, and an exported file needs the one it came from: it does not hold everything the \
+         game's format does. Put that file there first, then replace it with the export"
+    )
 }
 
 fn convert(game: Game, back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
     let text = |data: Vec<u8>| String::from_utf8(data).context("the file is not UTF-8 text");
     Ok(match back {
         Back::Movie => rage_formats::media::swf_to_gfx(&data, original)?,
+        Back::Thumbnail => thumbnail::from_picture(&data)?,
         Back::Text(form) => {
             let text = text(data)?;
             let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
@@ -158,7 +185,7 @@ fn convert(game: Game, back: Back, original: &[u8], data: Vec<u8>) -> Result<Vec
 
 /// Red Dead Redemption 2's metadata and clip dictionaries; a file that is text itself is written as it is.
 fn rdr2_metadata(original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
-    if rage_rpf::rpf8::parse_resource_file(original).is_none() && !rage_formats::pso::is_pso(original) {
+    if crate::metadata::is_xml_text(original) {
         return Ok(data);
     }
     let text = String::from_utf8(data).context("the file is not UTF-8 text")?;
@@ -182,10 +209,19 @@ mod tests {
         assert_eq!(back_of(GTA5, "a.rpf/hud.GFX", "hud.swf"), Some(Back::Movie));
         assert_eq!(back_of(GTA5, "a.rpf/nodes1.ynd", "nodes1.ynd.XML"), form(TextForm::PathsV));
         assert_eq!(back_of(GTA5, "a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
+        assert_eq!(back_of(GTA5, "a.rpf/x.dat54.rel", "x.dat54.rel.xml"), Some(Back::Metadata));
         assert_eq!(back_of(GTA5, "a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
         assert_eq!(back_of(GTA5, "a.rpf/x.gxt2", "x.oxt"), table(Kind::Gxt2));
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yldb", "x.oxt"), table(Kind::Yldb));
         assert_eq!(back_of(Game::Gta4, "a.img/x.nod", "x.nod.txt"), form(TextForm::Paths));
+        assert_eq!(back_of(Game::Gta4, "a.img/x.rrr", "Y.RRR.txt"), form(TextForm::Recording));
+        assert_eq!(back_of(Game::Gta4, "pc/html/x.whm", "x.whm.html"), form(TextForm::WebPage));
+        assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.PNG"), Some(Back::Thumbnail));
+        assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.tag"), None);
+        assert_eq!(back_of(GTA5, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));
+        assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
+        // Text that does not fit is refused when it is read, never written as it is.
+        assert_eq!(back_of(Game::Gta4, "a.img/x.wad", "x.txt"), form(TextForm::Animations));
         for (game, vpath, name) in [
             (GTA5, "a.gfx", "b.gfx"),
             (GTA5, "a.ynd", "a.ynd"),
@@ -193,7 +229,11 @@ mod tests {
             (GTA5, "a.nod", "a.nod.txt"),
             (Game::Gta4, "a.nod", "a.xml"),
             (Game::Gta4, "a.cut", "a.xml"),
-            (Game::Rdr2, "a.ynv", "a.ynv.xml"),
+            (GTA5, "a.ypmd", "a.ypmd.xml"),
+            (Game::Rdr2, "a.ynd", "a.ynd.xml"),
+            (Game::Rdr2, "a.mrf", "a.mrf.xml"),
+            (Game::Rdr2, "a.dat54.rel", "a.dat54.rel.xml"),
+            (Game::Gta6, "a.dat54.rel", "a.dat54.rel.xml"),
         ] {
             assert_eq!(back_of(game, vpath, name), None, "{vpath} {name}");
         }
@@ -214,6 +254,14 @@ mod tests {
     fn other_files_are_written_as_they_are() {
         let content = content(Path::new("/nowhere"), None, "a.rpf/b.ydr", "c.ydr", vec![1, 2]);
         assert_eq!(content.unwrap(), [1, 2]);
+    }
+
+    #[test]
+    fn metadata_of_red_dead_redemption_2_is_only_replaced_by_text_if_it_is_text() {
+        assert_eq!(rdr2_metadata(b"<a/>", b"<b/>".to_vec()).unwrap(), b"<b/>");
+        for original in [&b"RBF0\0\0"[..], b"RSC8", b"\x01\x02"] {
+            assert!(rdr2_metadata(original, b"<b/>".to_vec()).is_err(), "{original:?}");
+        }
     }
 
     #[test]

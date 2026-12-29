@@ -190,12 +190,83 @@ fn the_rebuilt_hash_list_is_sorted() {
     assert_eq!(d.textures.len(), 4);
 }
 
+fn rename(from: &str, to: &str) -> Edit {
+    Edit::Rename { from: from.into(), to: to.into() }
+}
+
 #[test]
-fn adding_to_an_empty_dictionary_needs_a_template() {
-    let dict = dictionary(Layout::Legacy, Vec::new(), true);
-    let res = Resource { version: 13, system: Vec::new(), graphics: Vec::new() };
-    let err = apply(&res, 0, 0, &dict, &[Edit::Set(texture("a", 4, Format::BC1_UNORM, 1))]).unwrap_err();
-    assert_eq!(err.to_string(), "cannot add a texture to an empty dictionary (no template texture)");
+fn a_new_dictionary_can_be_empty_and_then_gets_textures() {
+    for (layout, size) in [(Layout::Legacy, 0x90), (Layout::Enhanced, 0x80)] {
+        let file = create(layout, &[]).unwrap();
+        let res = Resource::from_rsc7(&file).unwrap();
+        let empty = parse(&res).unwrap();
+        assert!(empty.textures.is_empty() && empty.errors.is_empty());
+        // The game's empty dictionaries have no lists, a reference count of one and a pages-info block.
+        assert_eq!(empty.root[0x18..0x40], [&[1][..], &[0; 39]].concat());
+        assert!(res.bytes(res.u64(Resource::ROOT + 8).unwrap(), 16).is_ok());
+
+        let (f, g) = flags(&file);
+        let new = [texture("rock", 64, Format::BC1_UNORM, 1), texture("rock_n", 32, Format::B8G8R8A8_UNORM, 2)];
+        let r = apply(&res, f, g, &empty, &new.clone().map(Edit::Set)).unwrap();
+        assert_eq!((r.added, r.in_place), (2, false));
+        let dict = parse(&Resource::from_rsc7(&r.file).unwrap()).unwrap();
+        assert!(dict.errors.is_empty(), "{:?}", dict.errors);
+        for want in &new {
+            let got = find(&dict, &want.name);
+            assert_eq!((got.width, got.format, &got.data), (want.width, want.format, &want.data));
+        }
+        assert!(dict.stored.iter().all(|s| s.template.len() == size && s.template[..8] != [0; 8]));
+    }
+}
+
+#[test]
+fn the_structure_of_a_texture_without_a_template_is_that_of_the_games_own() {
+    // What the writer does not fill in, as the game's own dictionaries have it.
+    let t = texture("rock", 64, Format::BC1_UNORM, 1);
+    let legacy = new_structure(Layout::Legacy, &t);
+    assert_eq!(legacy[..8], 0x1_4061_7568u64.to_le_bytes());
+    assert_eq!((&legacy[0x30..0x34], &legacy[0x40..0x44]), (&[1, 0, 0x80, 0][..], &[0x40, 0xB0, 0, 0x20][..]));
+    let enhanced = new_structure(Layout::Enhanced, &t);
+    assert_eq!(enhanced[..8], 0x1_406B_7940u64.to_le_bytes());
+    assert_eq!(enhanced[0x10..0x14], 0x26_0208u32.to_le_bytes());
+    let plain = new_structure(Layout::Enhanced, &texture("rock", 64, Format::B8G8R8A8_UNORM, 1));
+    assert_eq!(plain[0x10..0x14], 0x26_0228u32.to_le_bytes());
+    assert_eq!((&enhanced[0x1E..0x21], enhanced[0x26], enhanced[0x44]), (&[1, 0, 0xFF][..], 1, 2));
+    assert_eq!(enhanced[0x58..0x60], 0x1_406B_77D8u64.to_le_bytes());
+    assert_eq!(enhanced[0x68..0x70], [0x41, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+}
+
+#[test]
+fn a_renamed_texture_keeps_everything_else_and_is_found_by_its_new_name() {
+    for layout in [Layout::Legacy, Layout::Enhanced] {
+        let (res, dict, (f, g)) = written(layout);
+        let r = apply(&res, f, g, &dict, &[rename("ALPHA", "a much longer name")]).unwrap();
+        assert!(!r.in_place);
+        let new = Resource::from_rsc7(&r.file).unwrap();
+        let after = parse(&new).unwrap();
+        let (was, is) = (find(&dict, "alpha"), find(&after, "a much longer name"));
+        assert_eq!((was.width, was.format, &was.data), (is.width, is.format, &is.data));
+        assert_eq!(find(&after, "beta").data, find(&dict, "beta").data);
+        assert_eq!(after.textures.len(), 2);
+        // The game searches the sorted hashes.
+        let hashes = new.u64(Resource::ROOT + 0x20).unwrap();
+        for (i, t) in after.textures.iter().enumerate() {
+            assert_eq!(new.u32(hashes + i as u64 * 4).unwrap(), name_hash(&t.name));
+        }
+        assert!(after.textures.is_sorted_by_key(|t| name_hash(&t.name)));
+    }
+}
+
+#[test]
+fn names_that_are_taken_missing_or_unusable_are_refused() {
+    let (res, dict, (f, g)) = written(Layout::Legacy);
+    let refused = |edit: Edit| apply(&res, f, g, &dict, &[edit]).unwrap_err().to_string();
+    assert!(refused(rename("alpha", "BETA")).to_lowercase().contains("beta"));
+    assert!(refused(rename("gamma", "delta")).contains("gamma"));
+    refused(rename("alpha", ""));
+    refused(rename("alpha", "a\nb"));
+    // Only the case differs: the same texture.
+    apply(&res, f, g, &dict, &[rename("alpha", "Alpha")]).unwrap();
 }
 
 #[test]

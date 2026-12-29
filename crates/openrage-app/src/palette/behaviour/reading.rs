@@ -27,33 +27,34 @@ fn a_model_gets_its_slots_in_order_under_a_lowercase_trimmed_name() {
     let xml = document(&[item("  CART07 ", &[("1", "2"), ("3", "4")])]);
     let found = parse_carvariations(&xml);
     assert_eq!(found.len(), 1);
-    assert_eq!(found["cart07"], [VehicleSlot { paint: 1, worn: 2 }, VehicleSlot { paint: 3, worn: 4 }]);
+    assert_eq!(found["cart07"].coats[0].slots, [VehicleSlot { paint: 1, worn: 2 }, VehicleSlot { paint: 3, worn: 4 }]);
 }
 
 #[test]
-fn only_the_first_variation_counts() {
+fn a_vehicle_has_all_its_variations() {
     let xml = "<Root><Item><modelName>a</modelName><hash_99C68B00>\
         <Item><hash_E0E9752E><Item><hash_A2039C71 value=\"1\"/><hash_41F13680 value=\"1\"/></Item></hash_E0E9752E></Item>\
         <Item><hash_E0E9752E><Item><hash_A2039C71 value=\"9\"/><hash_41F13680 value=\"9\"/></Item></hash_E0E9752E></Item>\
         </hash_99C68B00></Item></Root>";
-    assert_eq!(parse_carvariations(xml)["a"], [VehicleSlot { paint: 1, worn: 1 }]);
+    assert_eq!(parse_carvariations(xml)["a"].coats[0].slots, [VehicleSlot { paint: 1, worn: 1 }]);
+    assert_eq!(parse_carvariations(xml)["a"].coats[1].slots, [VehicleSlot { paint: 9, worn: 9 }]);
 }
 
 #[test]
 fn the_first_entry_of_a_model_wins() {
     let xml = document(&[item("a", &[("1", "1")]), item("A", &[("2", "2")])]);
-    assert_eq!(parse_carvariations(&xml)["a"], [VehicleSlot { paint: 1, worn: 1 }]);
+    assert_eq!(parse_carvariations(&xml)["a"].coats[0].slots, [VehicleSlot { paint: 1, worn: 1 }]);
 }
 
 #[test]
 fn missing_or_bad_numbers_are_zero_and_big_ones_stop_at_255() {
     let xml = document(&[item("a", &[("x", "300"), ("-1", "")])]);
     assert_eq!(
-        parse_carvariations(&xml)["a"],
+        parse_carvariations(&xml)["a"].coats[0].slots,
         [VehicleSlot { paint: 0, worn: 255 }, VehicleSlot { paint: 0, worn: 0 }]
     );
     let bare = "<Root><Item><modelName>b</modelName><hash_99C68B00><Item><hash_E0E9752E><Item/></hash_E0E9752E></Item></hash_99C68B00></Item></Root>";
-    assert_eq!(parse_carvariations(bare)["b"], [VehicleSlot { paint: 0, worn: 0 }]);
+    assert_eq!(parse_carvariations(bare)["b"].coats[0].slots, [VehicleSlot { paint: 0, worn: 0 }]);
 }
 
 #[test]
@@ -69,5 +70,35 @@ fn entries_without_a_name_or_without_slots_are_skipped() {
 #[test]
 fn a_model_with_an_empty_slot_list_has_no_slots() {
     let xml = document(&[item("a", &[])]);
-    assert_eq!(parse_carvariations(&xml)["a"], []);
+    assert_eq!(parse_carvariations(&xml)["a"].coats[0].slots, []);
+}
+
+#[test]
+fn a_variation_names_its_livery_and_that_its_picture_and_colours() {
+    let coat = |livery: &str| {
+        format!("<Item><hash_E0E9752E><Item/></hash_E0E9752E><hash_B8163A30>{livery}</hash_B8163A30></Item>")
+    };
+    let rows = "<Item><hash_EAD733FC value=\"5\"/></Item><Item><hash_EAD733FC value=\"99\"/></Item>";
+    let livery = format!(
+        "<Item><hash_4F09E17E>hash_0000002A</hash_4F09E17E><hash_7B05D3E5>signs</hash_7B05D3E5><hash_F0A1F490>{rows}</hash_F0A1F490></Item>"
+    );
+    let coats = [coat("0"), coat(""), coat("7")].concat();
+    let xml = format!(
+        "<R><Item><modelName>a</modelName><hash_99C68B00>{coats}</hash_99C68B00><liveries>{livery}</liveries></Item></R>"
+    );
+    let vehicle = &parse_carvariations(&xml)["a"];
+    assert_eq!(vehicle.liveries, [Livery { texture: 42, dictionary: "signs".into(), rows: vec![5, 99] }]);
+    let worn: Vec<Option<usize>> = vehicle.coats.iter().map(|c| c.livery).collect();
+    assert_eq!(worn, [Some(0), None, None], "one there is not is none");
+}
+
+#[test]
+fn a_vehicle_the_files_do_not_name_looks_like_the_one_named_most_alike() {
+    let all =
+        parse_carvariations(&document(&[item("stagecoach004x", &[("4", "4")]), item("stagecoach1", &[("1", "1")])]));
+    let paint = |model: &str| variations::vehicle(&all, model).coats[0].slots[0].paint;
+    assert_eq!(paint("Stagecoach1_hi"), 1, "the model seen from up close is the same vehicle");
+    assert_eq!(paint("stagecoach004_2x"), 4);
+    let other = variations::vehicle(&all, "rowboat");
+    assert_eq!((other.coats.len(), other.coats[0].slots.len()), (1, 32), "every slot has a colour");
 }

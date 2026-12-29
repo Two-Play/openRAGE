@@ -403,6 +403,11 @@ pub fn is_backdrop(hash: u32) -> bool {
     hash == 0x3614_acb6
 }
 
+/// RDR2's land seen from some way off (`terrain_lod_2lyr…`): its second layer is a picture of cliffs.
+pub fn is_land_afar(hash: u32) -> bool {
+    hash == joaat("terrain_lod_2lyr") || hash == joaat("terrain_lod_2lyr_grass_wetness")
+}
+
 /// Shaders that draw nothing of their own: RDR2's meshes that only cast
 /// shadows.
 pub fn is_unseen(hash: u32) -> bool {

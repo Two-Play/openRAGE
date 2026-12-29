@@ -51,11 +51,14 @@ mod nearest;
 mod rigid;
 mod shaders;
 mod source;
+mod stored;
 mod vertices;
 
 pub use check::{Checked, check_place};
 use shaders::{Bind, Group, colour_texture};
 use source::{Original, level_count, originals};
+pub(crate) use stored::places;
+pub use stored::{StoredGeometry, StoredModel, StoredVertex, UV_SETS, put_embedded, put_values, stored_at};
 use vertices::{Piece, pieces};
 
 /// Most bones one geometry moves with (the largest table of the game's files).

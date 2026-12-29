@@ -1,7 +1,6 @@
 //! Changing Red Dead Redemption 2's texture dictionaries (`.ytd`) and the textures inside its models (`.ydr`,
 //! `.yft`, `.ydd`), in an archive or already replaced in `lml/replace`.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
@@ -17,18 +16,8 @@ pub(crate) fn edit_packed(rpf: Arc<rage_rpf::Rpf8>, i: usize, vpath: &str, edits
     edit_file(&rpf.resource_file(&entry)?, vpath, edits)?.with_context(|| format!("{vpath} is not a resource"))
 }
 
-/// A dictionary already replaced in `lml/replace` (an `RSC8` file); `None`
-/// when there is no file at `path` or it is not one.
-pub(crate) fn edit_replaced(path: &Path, vpath: &str, edits: &[Edit]) -> Result<Option<EditResult>> {
-    match std::fs::read(path) {
-        Ok(file) => edit_file(&file, vpath, edits),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-    }
-}
-
 /// Changes the dictionary, or the textures of the model, in an `RSC8` file; `None` when `file` is not one.
-fn edit_file(file: &[u8], vpath: &str, edits: &[Edit]) -> Result<Option<EditResult>> {
+pub(crate) fn edit_file(file: &[u8], vpath: &str, edits: &[Edit]) -> Result<Option<EditResult>> {
     let Some(res) = rage_rpf::rpf8::parse_resource_file(file) else { return Ok(None) };
     let edited = match crate::textures::gta5_model_ext(vpath) {
         Some(ext) => edit_model(&res, ext, edits).with_context(|| vpath.to_owned())?,
@@ -61,19 +50,29 @@ fn check_model(old: &Resource, new: &Resource, dicts: &[u64], edits: &[Edit]) ->
         let before = rage_formats::ytd::parse_rdr2_at(old, at)?;
         let after = rage_formats::ytd::parse_rdr2_at(new, at)?;
         ensure!(after.errors.is_empty() && after.textures.len() == before.textures.len(), "a texture is gone");
-        for (was, is) in before.textures.iter().zip(&after.textures) {
-            // The last edit of a name counts.
-            let edit = edits.iter().rev().find_map(|e| match e {
-                Edit::Set(t) if t.name.eq_ignore_ascii_case(&was.name) => Some(t),
-                _ => None,
-            });
-            let want = edit.unwrap_or(was);
-            let shape = |t: &Texture| (t.width, t.height, t.levels, t.format);
-            let size = is.data.len();
+        let mut want = before.textures;
+        for edit in edits {
+            match edit {
+                Edit::Set(new) => {
+                    if let Some(t) = want.iter_mut().find(|t| t.name.eq_ignore_ascii_case(&new.name)) {
+                        *t = Texture { name: t.name.clone(), ..new.clone() };
+                    }
+                }
+                Edit::Rename { from, to } => {
+                    if let Some(t) = want.iter_mut().find(|t| t.name.eq_ignore_ascii_case(from)) {
+                        t.name.clone_from(to);
+                    }
+                }
+                Edit::Remove(_) => {}
+            }
+        }
+        let shape = |t: &Texture| (t.width, t.height, t.levels, t.format);
+        for want in &want {
+            let read = after.textures.iter().find(|t| t.name == want.name);
             ensure!(
-                is.name == was.name && shape(is) == shape(want) && want.data.get(..size) == Some(&is.data[..]),
+                read.is_some_and(|t| shape(t) == shape(want) && want.data.get(..t.data.len()) == Some(&t.data[..])),
                 "{} reads back wrong",
-                was.name
+                want.name
             );
         }
     }
@@ -250,13 +249,6 @@ mod tests {
     #[test]
     fn a_file_that_is_no_resource_is_told_apart_from_a_broken_dictionary() {
         assert!(edit_file(b"hello", "a.ytd", &[]).unwrap().is_none());
-        assert!(edit_replaced(Path::new("this-file-does-not-exist.ytd"), "a.ytd", &[]).unwrap().is_none());
-        // A file that is there but cannot be read is an error, not "no file".
-        // (Windows does not report reading a folder as such an error.)
-        if cfg!(unix) {
-            let err = edit_replaced(Path::new(env!("CARGO_MANIFEST_DIR")), "a.ytd", &[]).unwrap_err();
-            assert!(err.to_string().starts_with("reading "), "{err}");
-        }
         let broken = with_pages(
             &[RSC8_MAGIC, 0x1F02, 0, 2].map(u32::to_le_bytes).concat(),
             &Resource { version: 2, system: Vec::new(), graphics: Vec::new() },

@@ -21,7 +21,10 @@ fn text_and_metadata_are_edited_and_other_files_replaced() {
         assert_eq!(edited("GTA IV", name, Format::Text), Some(ImportAs::Text), "{name}");
     }
     assert_eq!(edited("RDR2", "a.ydr", Format::Xml), None, "a model has a window for that");
-    assert_eq!(edited("GTA VI", "a.#map", Format::Xml), None, "its archives are read-only");
+    assert_eq!(edited("GTA VI", "a.#map", Format::Xml), Some(ImportAs::Xml), "into the mods folder");
+    assert_eq!(edited("GTA VI", "tile_1_2.#hdat", Format::Text), Some(ImportAs::Text));
+    assert_eq!(edited("GTA VI", "Player.#fd", Format::Text), Some(ImportAs::Text));
+    assert_eq!(edited("GTA VI", "a.#sm", Format::Text), None, "a list of contents is only exported");
     crate::navigate::set_game_label("GTA V");
 }
 

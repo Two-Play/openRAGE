@@ -76,7 +76,7 @@ pub(crate) fn show_model_preview(ui: &AppWindow, m: ModelPreview, mut meta: Meta
     with_app(|a| a.model_textures_path = selected_wdr.filter(|_| own > 0));
     let (mut meshes, mut shaders, mut textured) = (0, 0, 0);
     let vis = l.default_visibility();
-    for (_, d) in l.shown(&vis) {
+    for (_, d) in l.shown_whole(&vis) {
         meshes += d.meshes.len();
         shaders += d.shaders.len();
         textured += d.shaders.iter().filter(|s| s.base_texture().is_some_and(|t| l.texture(d, t).is_some())).count();

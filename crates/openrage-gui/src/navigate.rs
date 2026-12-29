@@ -319,7 +319,6 @@ pub(crate) fn refresh_tree(ui: &AppWindow, selected: Option<usize>) {
     }
 }
 
-/// Rebuilds the file list; optionally selects the item named `select`.
 /// The list and the info panel name file types in the window's new language.
 pub(crate) fn language_changed(ui: &AppWindow) {
     if with_app(|a| a.listing.is_none()) {
@@ -332,6 +331,7 @@ pub(crate) fn language_changed(ui: &AppWindow) {
     }
 }
 
+/// Rebuilds the file list; optionally selects the item named `select`.
 pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     let dup = duplicate_ui::dup_game();
     let (rows, total, selected_row) = with_app(|a| file_list::list(a, select, dup));
@@ -450,8 +450,17 @@ pub(crate) fn is_viewable(item: &Item) -> bool {
 }
 
 /// Files a double-click opens in the text editor (binary contents are detected when opening).
+/// Those of GTA VI go another way: some of them open as pictures ([`has_gta6_text`]).
 pub(crate) fn is_text_file(item: &Item) -> bool {
-    item.kind == ItemKind::File && file_types::edit(item) == Edit::Text
+    item.kind == ItemKind::File && file_types::edit(item) == Edit::Text && !has_gta6_text(item)
+}
+
+/// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.
+pub(crate) fn has_gta6_text(item: &Item) -> bool {
+    matches!(item.kind, ItemKind::File | ItemKind::Resource)
+        && item.mark != Some(Mark::Removed)
+        && game_label() == "GTA VI"
+        && openrage_app::gta6::forms::Form::of(&item.name).is_some_and(|form| form.can_import())
 }
 
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's

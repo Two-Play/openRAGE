@@ -51,8 +51,8 @@ pub struct Conversions {
     pub models_obj: bool,
     /// Audio containers become WAV files.
     pub audio_wav: bool,
-    /// GTA V models, texture dictionaries and audio containers become OpenIV's openFormats text files (`.odr`,
-    /// `.oft`, `.odd`, `.otd`, `.oac`). Not part of `all`: it is the other form of the same files.
+    /// Models and texture dictionaries of GTA IV and GTA V, and GTA V's audio containers, become OpenIV's openFormats
+    /// text files (`.odr`, `.oft`, `.odd`, `.otd`, `.oac`). Not part of `all`: it is the other form of the same files.
     pub openformats: bool,
     /// Text tables and GTA IV's files with a text form become text.
     pub text: bool,
@@ -63,7 +63,7 @@ pub struct Conversions {
 /// The kinds of files that have a converter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A texture or particle dictionary, or a loose `.dds`.
+    /// A texture or particle dictionary, a loose `.dds`, or the picture of a clip recorded in GTA IV.
     Textures,
     Metadata,
     Model,

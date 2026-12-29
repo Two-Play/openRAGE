@@ -219,3 +219,40 @@ fn check_saved_as_text(exe: &str) {
     let lacking = doc.text.replacen("</", "<error>too long</error></", 1);
     assert!(doc.save_bytes(&lacking).unwrap_err().contains("could not be exported"));
 }
+
+/// GTA V's audio data with one simple sound, whose wave is called 0xB00B_0001.
+fn sounds() -> Vec<u8> {
+    let le = |values: &[u32]| values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut file = le(&[54, 18, 0x029B_86D9]);
+    file.extend([12, 0xAA, 0xAA, 0xAA, 0xAA]);
+    file.extend(le(&[0x1234_5678, 0xB00B_0001]));
+    file.push(0);
+    file.extend(le(&[4, 0, 1, 0x0BAD_CAFE, 4, 14, 0, 1, 8 + 4 + 5]));
+    file
+}
+
+#[test]
+fn audio_data_opens_as_text_that_can_be_saved_unless_it_is_too_long() {
+    let dir = Scratch::new("xmlview-audio");
+    dir.write("GTA5.exe", b"");
+    dir.write("a.dat54.rel", &sounds());
+    let ui = main_window();
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let read = || crate::read_xml(&ui, "a.dat54.rel").unwrap();
+    let doc = as_document("a.dat54.rel".into(), read()).unwrap();
+    assert_eq!(doc.locked_reason, "");
+    assert_eq!(doc.save_bytes(&doc.text).unwrap(), sounds());
+    let saved = doc.save_bytes(&doc.text.replace("hash_B00B0001", "hash_B00B0002")).unwrap();
+    let differ: Vec<usize> = (0..saved.len()).filter(|&i| saved[i] != sounds()[i]).collect();
+    assert_eq!(differ, [21]);
+
+    let mut long = read();
+    long.text.push_str(&" ".repeat(LONGEST_AUDIO_TEXT));
+    let win = opened(&ui, "a.dat54.rel", long);
+    win.invoke_open_text();
+    assert_eq!(win.get_status(), TOO_LONG);
+    assert!(crate::editor::newest().is_none());
+    let win = opened(&ui, "a.dat54.rel", read());
+    win.invoke_open_text();
+    assert!(crate::editor::newest().is_some());
+}

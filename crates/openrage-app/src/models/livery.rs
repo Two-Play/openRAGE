@@ -120,6 +120,8 @@ pub struct Liveries {
     pub(crate) stickers: Option<Arc<crate::gta6::vehicles::stickers::Wardrobe>>,
     /// GTA VI: the row of the model's palettes each of them is (see [`crate::gta6::tints`]).
     pub(crate) rows: Vec<usize>,
+    /// RDR2: the paint and livery each of them is.
+    pub(crate) coats: Option<Arc<crate::palette::Coats>>,
 }
 
 impl Liveries {
@@ -130,6 +132,11 @@ impl Liveries {
             return Self::default();
         }
         Self { names: rows.iter().map(|row| format!("Colour {}", row + 1)).collect(), rows, ..Self::default() }
+    }
+
+    /// The coats a vehicle of RDR2 can have on.
+    pub(crate) fn of_coats(coats: crate::palette::Coats) -> Self {
+        Self { names: coats.names(), coats: Some(Arc::new(coats)), ..Self::default() }
     }
 
     /// Whether there is anything to choose: two liveries or more.

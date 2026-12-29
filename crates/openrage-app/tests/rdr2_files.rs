@@ -58,7 +58,7 @@ fn an_index_that_cannot_be_read_is_an_error() {
 fn the_asset_index_is_saved_and_loaded_again() {
     let s = Scratch::new("rdr2-assets");
     let index = AssetIndex::from_text(
-        "openrage-rdr2-metapeds 1\nL\tpacks_0.rpf\t0000000a\nO\t00000001\t0\nM\t00000002\t0\t5\n",
+        "openrage-rdr2-metapeds 2\nL\tpacks_0.rpf\t0000000a\nO\t00000001\t0\nM\t00000002\t0\t5\n",
     )
     .unwrap();
     let path = s.join("cache/assets.tsv");

@@ -1,7 +1,7 @@
 //! Files that come back in the form they were exported in.
 //!
-//! OpenRAGE exports metadata as XML, textures as pictures, models as OBJ and
-//! Scaleform movies as Flash files.
+//! OpenRAGE exports metadata as XML, textures as pictures, models as OBJ,
+//! Scaleform movies as Flash files and some other kinds as text ([`Form`]).
 //! Put in the place of a file of GTA VI, such a file is turned into that
 //! file's own format, with the file as it is now as the template. Any other
 //! file, and every file for another game, is taken as it is.
@@ -13,6 +13,7 @@ use rage_formats::ytd_write::Edit;
 use rage_rpf::Rpf9;
 use rage_rpf::vfs::Node;
 
+use super::forms::Form;
 use super::{dictionary, geometry, install};
 use crate::textures::ImportOptions;
 
@@ -53,6 +54,10 @@ fn converted(rpf: &Rpf9, index: usize, vpath: &str, (file, extension): (&Path, &
         }
         // Metadata that is text in the game is exported as it is.
         "xml" if !lower.ends_with(".xml") && own()?.trim_ascii_start().starts_with(b"<") => Some(text()?.into_bytes()),
+        "txt" if let Some(form) = Form::of(&lower).filter(|f| f.can_import()) => {
+            let own = own()?;
+            Some(form.from_text(&text()?, &own)?.unwrap_or(own))
+        }
         "swf" if lower.ends_with(".gfx") => {
             let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
             Some(rage_formats::media::swf_to_gfx(&data, &own()?)?)

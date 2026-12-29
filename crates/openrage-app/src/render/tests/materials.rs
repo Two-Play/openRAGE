@@ -110,6 +110,23 @@ fn a_half_transparent_overlay_mixes_with_the_base() {
 }
 
 #[test]
+fn an_empty_sign_in_bc1_leaves_the_paint_and_black_in_a_base_picture_stays() {
+    // Both colours alike and every index 3: clear on a sign, black elsewhere.
+    let empty = |name: &str| rage_formats::texture::Texture {
+        format: rage_formats::texture::Format::BC1_UNORM,
+        data: vec![0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff],
+        ..texture(name, 4, 4, &[])
+    };
+    let mut mesh = quad();
+    mesh.uvs1 = vec![[0.5, 0.5]; 4];
+    let sh = shader(7, &[(param::DIFFUSE_TEX, "tex"), (param::DIFFUSE_TEX2, "over")]);
+    let signed = model(vec![mesh], vec![sh], vec![four_colours(), empty("over")]);
+    assert_eq!(pixel(&draw(&signed, &signed.default_look(), &view()), W, 8, 8), [LIT, 0, 0, 255]);
+    let black = model(vec![quad()], vec![shader(7, &[(param::DIFFUSE_TEX, "tex")])], vec![empty("tex")]);
+    assert_eq!(pixel(&draw(&black, &black.default_look(), &view()), W, 8, 8), [0, 0, 0, 255]);
+}
+
+#[test]
 fn an_overlay_needs_a_second_uv_set_for_every_vertex() {
     assert_eq!(pixel(&overlaid([0, 0, 255, 255], 3), W, 8, 8), [LIT, 0, 0, 255]);
     assert_eq!(pixel(&overlaid([0, 0, 255, 255], 0), W, 8, 8), [LIT, 0, 0, 255]);

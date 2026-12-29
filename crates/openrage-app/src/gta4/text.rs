@@ -1,12 +1,14 @@
 //! Files with a text form that turns back into the file. GTA IV: placement files (`.wpl`), animation
-//! dictionaries (`.wad`), effect lists (`.wpfl`), path nodes (`.nod`) and navigation meshes (`.wnv`). GTA V:
-//! path nodes (`.ynd`) and navigation meshes (`.ynv`), as XML.
+//! dictionaries (`.wad`), effect lists (`.wpfl`), path nodes (`.nod`), navigation meshes (`.wnv`), vehicle
+//! recordings (`.rrr`), web pages (`.whm`), vehicle scripts (`.rbs`), facial shapes (`.wbs`), streaming lists
+//! (`.srl`), audio configurations (`.dat11` to `.dat16`) and control maps (`default0.cfg`). GTA V: path nodes
+//! (`.ynd`) and navigation meshes (`.ynv`), as XML.
 
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use rage_core::bytes::LeRead;
-use rage_formats::{nod, wad_write, wnv, wpfl, ynd, ynv};
+use rage_formats::{carrec, controls, ivconf, nod, srl, wad_write, wbs, whm, wnv, wpfl, ynd, ynv};
 use rage_resource::Resource;
 
 /// Kinds of files with a text form.
@@ -17,6 +19,20 @@ pub enum TextForm {
     Effects,
     Paths,
     NavMesh,
+    /// Vehicle recordings.
+    Recording,
+    /// Pages of the in-game internet, as HTML.
+    WebPage,
+    /// What is done to vehicle models when they are loaded: text with zeros at its end.
+    VehicleScript,
+    /// How heads of cutscenes move for every expression.
+    Faces,
+    /// What cutscenes load and when.
+    Streaming,
+    /// Sounds, curves and other entries of the audio configuration.
+    AudioConfig,
+    /// What the game's actions are bound to.
+    Controls,
     /// GTA V's path nodes.
     PathsV,
     /// GTA V's navigation meshes.
@@ -35,6 +51,13 @@ impl TextForm {
             "ynv" => Some(Self::NavMeshV),
             "wnv" => Some(Self::NavMesh),
             "wad" => Some(Self::Animations),
+            "rrr" => Some(Self::Recording),
+            "whm" => Some(Self::WebPage),
+            "rbs" => Some(Self::VehicleScript),
+            "wbs" => Some(Self::Faces),
+            "srl" => Some(Self::Streaming),
+            "dat11" | "dat12" | "dat15" | "dat16" => Some(Self::AudioConfig),
+            "cfg" if is_control_map(&lower) => Some(Self::Controls),
             _ => None,
         }
     }
@@ -42,7 +65,7 @@ impl TextForm {
     /// Whether the window shows and edits the text. Those of the others are
     /// several megabytes long.
     pub fn in_window(self) -> bool {
-        matches!(self, Self::Placements | Self::Paths | Self::NavMesh | Self::PathsV)
+        !matches!(self, Self::Animations | Self::Effects | Self::Faces | Self::AudioConfig | Self::NavMeshV)
     }
 
     /// Whether these are files of GTA V, which are resources and open as models too.
@@ -64,6 +87,13 @@ impl TextForm {
             Self::Effects => "GTA IV effect list",
             Self::Paths => "GTA IV path nodes",
             Self::NavMesh => "GTA IV navigation mesh",
+            Self::Recording => "GTA IV vehicle recording",
+            Self::WebPage => "GTA IV web page",
+            Self::VehicleScript => "GTA IV vehicle script",
+            Self::Faces => "GTA IV facial shapes",
+            Self::Streaming => "GTA IV streaming list",
+            Self::AudioConfig => "GTA IV audio configuration",
+            Self::Controls => "GTA IV control maps",
             Self::PathsV => "GTA V path nodes",
             Self::NavMeshV => "GTA V navigation mesh",
         }
@@ -77,6 +107,13 @@ impl TextForm {
             Self::Effects => "effects and rules",
             Self::Paths | Self::PathsV => "nodes",
             Self::NavMesh | Self::NavMeshV => "polygons",
+            Self::Recording => "moments",
+            Self::WebPage => "nodes",
+            Self::VehicleScript => "lines",
+            Self::Faces => "expressions",
+            Self::Streaming => "steps",
+            Self::AudioConfig => "entries",
+            Self::Controls => "actions",
         }
     }
 
@@ -96,6 +133,37 @@ impl TextForm {
             Self::NavMesh => {
                 let mesh = wnv::parse(&Resource::from_rsc5(data)?)?;
                 Ok((mesh.to_text(), mesh.polygons.len()))
+            }
+            Self::Recording => {
+                let moments = carrec::parse(data)?;
+                Ok((carrec::to_text(&moments), moments.len()))
+            }
+            Self::WebPage => {
+                let page = whm::parse(&Resource::from_rsc5(data)?)?;
+                Ok((page.to_html(), page.len()))
+            }
+            Self::Faces => {
+                let faces = wbs::parse(&Resource::from_rsc5(data)?)?;
+                Ok((faces.to_text(), faces.expressions()))
+            }
+            Self::Streaming => {
+                let steps = srl::parse(data)?;
+                let index = game.map(super::texture_index);
+                let text = srl::to_text(&steps, |h| index.as_ref().and_then(|i| i.model_name(h)));
+                Ok((text, steps.len()))
+            }
+            Self::AudioConfig => {
+                let config = ivconf::parse(data)?;
+                Ok((config.to_text(), config.len()))
+            }
+            Self::Controls => {
+                let maps = controls::parse(data)?;
+                Ok((controls::to_text(&maps), maps.iter().map(Vec::len).sum()))
+            }
+            Self::VehicleScript => {
+                let text = padded_text(data)?.replace("\r\n", "\n");
+                let lines = text.lines().count();
+                Ok((text, lines))
             }
             Self::PathsV => {
                 let nodes = ynd::read(&Resource::from_rsc7(data)?)?;
@@ -138,11 +206,100 @@ impl TextForm {
                 let (_, flags) = rage_resource::rsc5_header(original).context("no RSC5 header")?;
                 Ok(wnv::from_text(&Resource::from_rsc5(original)?, flags, text)?)
             }
+            Self::Recording => {
+                let data = carrec::write(&carrec::from_text(text)?);
+                Ok((data != original).then_some(data))
+            }
+            Self::WebPage => {
+                let (_, flags) = rage_resource::rsc5_header(original).context("no RSC5 header")?;
+                Ok(whm::from_html(&Resource::from_rsc5(original)?, flags, text)?)
+            }
+            Self::Faces => {
+                let (_, flags) = rage_resource::rsc5_header(original).context("no RSC5 header")?;
+                Ok(wbs::from_text(&Resource::from_rsc5(original)?, flags, text)?)
+            }
+            Self::Streaming => {
+                let data = srl::write(&srl::from_text(text, rage_core::hash::joaat)?);
+                Ok((data != original).then_some(data))
+            }
+            Self::AudioConfig => {
+                let data = ivconf::from_text(text)?.write()?;
+                Ok((data != original).then_some(data))
+            }
+            Self::Controls => {
+                let data = controls::write(&controls::from_text(text, &controls::parse(original)?)?);
+                Ok((data != original).then_some(data))
+            }
+            Self::VehicleScript => {
+                let data = with_padding(text, original)?;
+                Ok((data != original).then_some(data))
+            }
             Self::PathsV => Ok(ynd::from_xml(&Resource::from_rsc7(original)?, text)?),
             Self::NavMeshV => {
                 let flags = original.u32_at(8).zip(original.u32_at(12)).context("no RSC7 header")?;
                 Ok(ynv::from_xml(&Resource::from_rsc7(original)?, flags, text)?)
             }
         }
+    }
+}
+
+/// `default0.cfg` and the like: other files with this extension are plain text.
+fn is_control_map(lower: &str) -> bool {
+    let name = lower.rsplit('/').next().unwrap_or(lower);
+    let number = name.strip_prefix("default").and_then(|n| n.strip_suffix(".cfg"));
+    number.is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())
+}
+
+/// Files in the game's older archives are padded with zeros to whole sectors.
+const SECTOR: usize = 2048;
+
+/// The text of a file padded with zeros.
+fn padded_text(data: &[u8]) -> Result<&str> {
+    let end = data.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
+    let text = std::str::from_utf8(&data[..end]).context("not a text")?;
+    anyhow::ensure!(!text.contains('\0'), "not a text");
+    Ok(text)
+}
+
+/// `text` with the line ends and the padding of `original`.
+fn with_padding(text: &str, original: &[u8]) -> Result<Vec<u8>> {
+    anyhow::ensure!(!text.contains('\0'), "a zero character cannot be in the text");
+    let mut text = text.replace("\r\n", "\n");
+    if padded_text(original)?.contains("\r\n") {
+        text = text.replace('\n', "\r\n");
+    }
+    let mut data = text.into_bytes();
+    if original.last() == Some(&0) {
+        data.resize(data.len().next_multiple_of(SECTOR), 0);
+    }
+    Ok(data)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn control_maps_go_by_their_whole_name() {
+        assert_eq!(TextForm::of("common/data/Controls/Default2.cfg"), Some(TextForm::Controls));
+        assert_eq!((TextForm::of("settings.cfg"), TextForm::of("default.cfg")), (None, None));
+        let file = b"CMAP\x01\0\0\0\x01\0\0\0\x06\0\0\0\0\x01\0\0\0\0\0\0";
+        let (text, actions) = TextForm::Controls.to_text(None, file).unwrap();
+        assert_eq!((actions, TextForm::Controls.from_text(&text, file).unwrap()), (1, None));
+        let changed = TextForm::Controls.from_text(&text.replace("0x100\n", "0x200\n"), file).unwrap().unwrap();
+        assert_eq!((changed[17], changed.len()), (2, file.len()));
+    }
+
+    #[test]
+    fn a_vehicle_script_keeps_its_padding() {
+        let mut file = b"first(0)\r\nsecond(1)\r\n".to_vec();
+        file.resize(SECTOR, 0);
+        let form = TextForm::of("vehicles.img/custom.RBS").unwrap();
+        let (text, lines) = form.to_text(None, &file).unwrap();
+        assert_eq!((text.as_str(), lines), ("first(0)\nsecond(1)\n", 2));
+        assert_eq!(form.from_text(&text, &file).unwrap(), None);
+        let changed = form.from_text("first(2)\n", &file).unwrap().unwrap();
+        assert_eq!((&changed[..11], changed.len()), (&b"first(2)\r\n\0"[..], SECTOR));
+        assert!(form.to_text(None, b"a\0b").is_err());
     }
 }

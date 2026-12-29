@@ -22,9 +22,13 @@
 //! An entry starts with its type byte, except in the speech files (type 4
 //! with a hash index), whose entries are bare data.
 //!
+//! The index is ordered by the lowest byte of the hashes, then by the hashes;
+//! speech files by the hashes alone, the configuration file not at all. The
+//! bytes between entries are zero and only align them.
+//!
 //! The container layout was read off the game's own files and checked against
-//! all of them; the names of the entry types follow the modding community's
-//! (CodeWalker's) naming.
+//! all of them; what the entries hold says `layouts.txt`. [`Rel::to_xml`] and
+//! [`Rel::from_xml`] show a file as XML and write it back.
 
 use std::collections::HashMap;
 
@@ -32,13 +36,16 @@ use rage_core::bytes::LeRead;
 use rage_core::hash::joaat;
 
 mod describe;
-mod sound;
-mod types;
+mod item;
+mod layout;
+mod write;
+mod xml;
 
 #[cfg(test)]
 mod tests;
 
 pub use describe::{Description, Field, Reference};
+pub use xml::ROOT;
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -122,6 +129,8 @@ pub struct Rel {
     /// The tag at the start of the data block.
     pub tag: u32,
     data: Vec<u8>,
+    /// The name table without its length.
+    name_table: Vec<u8>,
     /// The wave packs named by the file.
     pub pack_names: Vec<String>,
     pub entries: Vec<Entry>,
@@ -168,7 +177,7 @@ impl Rel {
     pub fn parse(file: &[u8]) -> Result<Rel, RelError> {
         let mut r = Reader { d: file, pos: 0 };
         let (type_number, data) = data_block(&mut r)?;
-        let pack_names = name_table(&mut r)?;
+        let (name_table, pack_names) = name_table(&mut r)?;
         let (entries, mut r) = index(r, type_number, pack_names.is_empty(), data.len())?;
         let named_index = entries.iter().any(|e| e.name.is_some());
         let hash_refs = ref_table(&mut r, data.len(), "table of entry references")?;
@@ -176,7 +185,7 @@ impl Rel {
         let kind = Kind::of(type_number, named_index).ok_or_else(|| err("unknown type number"))?;
         let names = known_names(&entries, &pack_names);
         let tag = data.u32_at(0).unwrap_or(0);
-        Ok(Rel { type_number, kind, tag, data, pack_names, entries, hash_refs, pack_refs, names })
+        Ok(Rel { type_number, kind, tag, data, name_table, pack_names, entries, hash_refs, pack_refs, names })
     }
 
     /// The bytes of an entry.
@@ -194,7 +203,7 @@ impl Rel {
 
     /// The name of an entry's type, where it is known.
     pub fn type_name(&self, entry: &Entry) -> Option<&'static str> {
-        types::name(self.kind, self.entry_type(entry)?)
+        type_name(self.kind, self.entry_type(entry)?)
     }
 
     /// An entry's type as text: its name, or `type N`; empty in speech files.
@@ -212,7 +221,7 @@ impl Rel {
         for t in self.entries.iter().filter_map(|e| self.entry_type(e)) {
             counts[t as usize] += 1;
         }
-        let named = |t: usize| (t as u8, types::name(self.kind, t as u8), counts[t]);
+        let named = |t: usize| (t as u8, type_name(self.kind, t as u8), counts[t]);
         (0..256).filter(|&t| counts[t] > 0).map(named).collect()
     }
 
@@ -233,6 +242,11 @@ impl Rel {
             None => self.name_of(entry.hash),
         }
     }
+}
+
+/// The name of the entry type `t` in a file of `kind`.
+fn type_name(kind: Kind, t: u8) -> Option<&'static str> {
+    layout::of(kind, t.into()).filter(|_| kind != Kind::Speech)?.name
 }
 
 /// The names the file itself gives: its named entries, its wave packs and the
@@ -264,11 +278,13 @@ fn data_block(r: &mut Reader) -> Result<(u32, Vec<u8>), RelError> {
     Ok((type_number, r.bytes(data_len, "data block")?.to_vec()))
 }
 
-fn name_table(r: &mut Reader) -> Result<Vec<String>, RelError> {
+/// The name table and the names in it.
+fn name_table(r: &mut Reader) -> Result<(Vec<u8>, Vec<String>), RelError> {
     let len = r.u32("name table")? as usize;
-    let mut table = Reader { d: r.bytes(len, "name table")?, pos: 0 };
+    let bytes = r.bytes(len, "name table")?;
+    let mut table = Reader { d: bytes, pos: 0 };
     if len < 4 {
-        return Ok(Vec::new());
+        return Ok((bytes.to_vec(), Vec::new()));
     }
     let count = table.count(4, "name table")?;
     let offsets = table.bytes(count * 4, "name table")?;
@@ -280,7 +296,7 @@ fn name_table(r: &mut Reader) -> Result<Vec<String>, RelError> {
         let end = rest.iter().position(|&b| b == 0).unwrap_or(rest.len());
         names.push(String::from_utf8_lossy(&rest[..end]).into_owned());
     }
-    Ok(names)
+    Ok((bytes.to_vec(), names))
 }
 
 /// The index and the reader behind it. Only the settings file has names in
@@ -293,7 +309,10 @@ fn index<'a>(
 ) -> Result<(Vec<Entry>, Reader<'a>), RelError> {
     if type_number == 4 && no_packs {
         let mut named = r;
-        if let Ok(entries) = named_index(&mut named, data_len) {
+        // (Some packs have a speech file without a line.)
+        if let Ok(entries) = named_index(&mut named, data_len)
+            && !entries.is_empty()
+        {
             return Ok((entries, named));
         }
     }

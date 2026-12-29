@@ -228,11 +228,15 @@ fn a_removal_applies_to_every_list() {
 }
 
 #[test]
-fn adding_to_an_empty_list_needs_a_template_texture() {
-    let (res, sf, gf) = model_of(Layout::Legacy, Vec::new());
-    let edits = [Edit::Set(texture("a", 8, Format::BC1_UNORM, 1))];
-    let msg = message(apply(&res, sf, gf, false, &ROOT, &edits));
-    assert_eq!(msg, "cannot add a texture to an empty texture list (no template texture)");
+fn an_empty_list_takes_a_texture() {
+    for layout in [Layout::Legacy, Layout::Enhanced] {
+        let (res, sf, gf) = model_of(layout, Vec::new());
+        let edits = [Edit::Set(texture("a", 8, Format::BC1_UNORM, 1))];
+        let r = apply(&res, sf, gf, layout == Layout::Enhanced, &ROOT, &edits).unwrap();
+        let after = read(&r.file, layout == Layout::Enhanced);
+        let found: Vec<_> = after.iter().map(|t| (t.name.as_str(), t.width, t.format, t.data[0])).collect();
+        assert_eq!(found, [("a", 8, Format::BC1_UNORM, 1)]);
+    }
 }
 
 /// A texture whose pixel data is larger than any page the model could still get.
@@ -274,4 +278,46 @@ fn an_added_texture_larger_than_any_new_page_says_what_would_fit() {
              {room} more bytes; use a smaller texture"
         )
     );
+}
+
+#[test]
+fn a_texture_of_a_model_can_be_renamed() {
+    for layout in [Layout::Legacy, Layout::Enhanced] {
+        let edit = Edit::Rename { from: "Alpha".into(), to: "a much longer name".into() };
+        let r = run(layout, &ROOT, &[edit]).unwrap();
+        let after = read(&r.file, layout == Layout::Enhanced);
+        let names: Vec<_> = after.iter().map(|t| (t.name.as_str(), t.width, t.data[0])).collect();
+        assert_eq!(names, [("a much longer name", 64, 1), ("beta", 16, 2)]);
+        let res = Resource::from_rsc7(&r.file).unwrap();
+        let hashes = res.u64(Resource::ROOT + 0x20).unwrap();
+        let mut want = ["a much longer name", "beta"].map(crate::ytd_write::name_hash);
+        want.sort_unstable();
+        assert_eq!([res.u32(hashes).unwrap(), res.u32(hashes + 4).unwrap()], want);
+        message(run(layout, &ROOT, &[Edit::Rename { from: "alpha".into(), to: "beta".into() }]));
+        // Names that fit where the old one was take no room: the model stays as large as it was.
+        let (model, ..) = model(layout);
+        let edits = [("alpha", "x"), ("x", "gamma")].map(|(a, b)| Edit::Rename { from: a.into(), to: b.into() });
+        let r = run(layout, &ROOT, &edits).unwrap();
+        let res = Resource::from_rsc7(&r.file).unwrap();
+        assert_eq!((res.system.len(), res.graphics.len()), (model.system.len(), model.graphics.len()));
+        let after = read(&r.file, layout == Layout::Enhanced);
+        assert_eq!(after.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["beta", "gamma"]);
+    }
+}
+
+#[test]
+fn a_name_something_else_points_to_is_not_overwritten() {
+    for layout in [Layout::Legacy, Layout::Enhanced] {
+        let (mut res, sf, gf) = model(layout);
+        let first = res.u64(res.u64(Resource::ROOT + 0x30).unwrap()).unwrap();
+        let name = res.u64(first + NAME_FIELD).unwrap();
+        let old = res.string(name).unwrap();
+        // A second pointer, as a shader has one to the name of a texture outside.
+        res.bytes_mut(Resource::ROOT + 0x10, 8).unwrap().copy_from_slice(&name.to_le_bytes());
+        let edit = Edit::Rename { from: old.clone(), to: "x".into() };
+        let r = apply(&res, sf, gf, layout == Layout::Enhanced, &ROOT, &[edit]).unwrap();
+        let after = Resource::from_rsc7(&r.file).unwrap();
+        assert_eq!(after.string(after.u64(Resource::ROOT + 0x10).unwrap()).unwrap(), old);
+        assert!(read(&r.file, layout == Layout::Enhanced).iter().any(|t| t.name == "x"));
+    }
 }

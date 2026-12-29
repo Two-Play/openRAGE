@@ -54,6 +54,9 @@ fn expected(before: &TextureDictionary, edits: &[Edit]) -> Vec<TextureKey> {
     for e in edits {
         match e {
             Edit::Remove(name) => list.retain(|t| !t.name.eq_ignore_ascii_case(name)),
+            Edit::Rename { from, to } => {
+                list.iter_mut().filter(|t| t.name.eq_ignore_ascii_case(from)).for_each(|t| t.name.clone_from(to));
+            }
             Edit::Set(new) => {
                 let mut new = new.clone();
                 new.format = before.layout.stored_format(new.format);

@@ -12,7 +12,7 @@ pub struct Missing {
     pub why: &'static str,
 }
 
-const OPEN_FORMATS: &str = "This format describes files of GTA V only.";
+const OPEN_FORMATS: &str = "This format describes files of GTA IV and GTA V only.";
 const MODEL_XML: &str = "Models and collisions have an XML form for Red Dead Redemption 2 only.";
 const PLAIN_TEXT: &str = "The file is text already: edit it, or extract it as it is.";
 const AS_TEXT: &str = "Files of this kind are written as text in this game.";
@@ -93,7 +93,7 @@ impl Row {
     fn why_no_import(&self, format: Format) -> &'static str {
         match format {
             Format::Png | Format::Dds | Format::Wav if self.edit == Edit::Parts => IN_OPENED,
-            Format::Wav => BY_REPLACING,
+            Format::Png | Format::Dds | Format::Wav => BY_REPLACING,
             _ if self.imports.contains(&format) => LOOSE,
             Format::Gltf => ORDER,
             _ => "",

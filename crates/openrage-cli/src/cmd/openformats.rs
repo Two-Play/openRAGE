@@ -10,17 +10,6 @@ use rage_resource::{Resource, ResourceError};
 
 use crate::*;
 
-/// A game file inside an archive: its resource and page flags.
-fn read_game_file(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<(Resource, (u32, u32))> {
-    let Node::ArchiveFile(rpf, id) = rage_mods::resolve(game_dir, vpath, keys)?.0 else {
-        bail!("{vpath} is not a file inside an archive")
-    };
-    let rage_rpf::EntryKind::Resource { system_flags, graphics_flags, .. } = rpf.entry(id).kind else {
-        bail!("{vpath} is not a resource")
-    };
-    Ok((rpf.read_resource(id)?, (system_flags, graphics_flags)))
-}
-
 fn file_name(vpath: &str) -> &str {
     vpath.rsplit('/').next().unwrap_or(vpath)
 }
@@ -34,7 +23,7 @@ pub(crate) fn cmd_export_openformats(
     let files = if openrage_app::audio::is_audio(vpath) {
         openrage_app::audio::export_oac(&openrage_app::audio::load(game_dir, keys, vpath)?, file_name(vpath))?
     } else {
-        ofs::export(&read_game_file(game_dir, vpath, keys)?.0, file_name(vpath))?
+        ofs::export(&ofs::read_game_file(game_dir, vpath, keys)?.0, file_name(vpath))?
     };
     let main = ofs::write_files(out, &files)?;
     let bytes: usize = files.iter().map(|f| f.data.len()).sum();
@@ -60,7 +49,7 @@ fn imported(
         let new = openrage_app::audio::replace::replace_with_oac(&awc, name, file)?;
         return Ok((Some(new.data), new.notes));
     }
-    let (res, flags) = read_game_file(game_dir, vpath, keys)?;
+    let (res, flags) = ofs::read_game_file(game_dir, vpath, keys)?;
     let new = ofs::import(&res, flags, name, file)?;
     Ok((new.file, new.notes))
 }

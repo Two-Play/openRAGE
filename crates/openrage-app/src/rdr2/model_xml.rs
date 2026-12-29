@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use rage_formats::texture::Texture;
 use rage_formats::ydr_xml::{self, dictionary_drawables, read_dictionary, read_drawable, read_fragment, read_textures};
 use rage_resource::Resource;
-use rage_rpf::vfs;
 
 /// A model as XML and what belongs to it.
 pub struct ModelXml {
@@ -37,8 +36,7 @@ impl ModelXml {
 }
 
 fn write_dds(folder: &Path, t: &Texture) -> Result<(), String> {
-    let name = vfs::safe_relative_path(&t.name).ok_or_else(|| format!("{}: unsafe name", t.name))?;
-    let path = folder.join(name).with_extension("dds");
+    let path = folder.join(crate::textures::export_name(&t.name, "dds"));
     fs::write(path, rage_formats::dds::to_dds(t)).map_err(|e| format!("{}: {e}", t.name))
 }
 

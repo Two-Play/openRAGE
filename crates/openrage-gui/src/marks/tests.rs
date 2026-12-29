@@ -146,13 +146,13 @@ fn export_to_offers_what_fits_the_item() {
 fn a_folder_offers_the_formats_of_its_game() {
     let l = listing("x.rpf", disk(), Vec::new());
     for (game, format, there) in [
-        ("GTA IV", Format::OpenFormats, false),
+        ("GTA IV", Format::OpenFormats, true),
         ("GTA IV", Format::Swf, false),
         ("GTA IV", Format::Text, true),
         ("RDR2", Format::OpenFormats, false),
         ("RDR2", Format::Obj, true),
         ("GTA VI", Format::OpenFormats, false),
-        ("GTA VI", Format::Text, false),
+        ("GTA VI", Format::Text, true),
         ("GTA VI", Format::Swf, true),
     ] {
         crate::navigate::set_game_label(game);

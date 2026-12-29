@@ -110,10 +110,11 @@ fn what_other_games_offer_for_such_a_file_is_explained() {
     navigate::set_game_label("GTA IV");
     let model = item("a.wdr", ItemKind::Resource);
     let told = not_offered(&model, &crate::exports::imports_in(true, &model));
-    let lines: Vec<&str> = told.lines().collect();
-    assert_eq!(lines.len(), 2, "{told}");
-    assert!(lines[0].starts_with("openFormats: ") && lines[0].contains("GTA V only"), "{told}");
-    assert!(lines[1].starts_with("XML: ") && lines[1].contains("Red Dead Redemption 2 only"), "{told}");
+    assert_eq!(told, "XML: Models and collisions have an XML form for Red Dead Redemption 2 only.");
+    navigate::set_game_label("RDR2");
+    let model = item("a.ydr", ItemKind::Resource);
+    let told = not_offered(&model, &crate::exports::imports_in(true, &model));
+    assert_eq!(told, "openFormats: This format describes files of GTA IV and GTA V only.");
     navigate::set_game_label("GTA V");
     let sounds = item("a.awc", ItemKind::File);
     let told = not_offered(&sounds, &crate::exports::imports_in(true, &sounds));

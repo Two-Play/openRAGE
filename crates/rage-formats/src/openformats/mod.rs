@@ -43,6 +43,7 @@
 //! numbers live in constant buffers that are not read yet).
 
 mod compare;
+pub mod gta4;
 mod parse;
 mod read;
 mod text;

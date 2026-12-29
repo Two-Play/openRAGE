@@ -17,7 +17,12 @@ fn census() -> Vec<(Game, &'static str)> {
 
 /// Every extension of every game in the table, with a file name that has it.
 fn all() -> Vec<(Game, String, &'static Row)> {
-    let name = |e: &str| if e.is_empty() { "file".to_owned() } else { format!("file.{e}") };
+    let name = |e: &str| match e {
+        "" => "file".to_owned(),
+        // (GTA IV's control maps are told by their whole name.)
+        "cfg" => "default0.cfg".to_owned(),
+        _ => format!("file.{e}"),
+    };
     let of_game = |game: Game| TABLE.iter().filter(move |r| r.games.has(game)).map(move |r| (game, r));
     GAMES
         .iter()
@@ -164,9 +169,16 @@ fn texts_and_xml_are_what_the_converters_read_and_write() {
         |_, r| r.exports.contains(&Format::Text),
         |game, name| text(game, name).is_some_and(|t| !is_xml(t)),
     );
+    agree(
+        "text import",
+        |_, r| r.imports.contains(&Format::Text),
+        |game, name| text(game, name).is_some_and(|t| !is_xml(t) && t.can_import()),
+    );
     let model_xml = |game, name: &str| game == Game::Rdr2 && (obj::rdr2::is_model(name) || extension(name) == "ybn");
     let xml = |game, name: &str| {
-        let metadata = game != Game::Gta4 && metadata::is_metadata(name);
+        // (Audio data of the other games is laid out in another way.)
+        let read = is_gta5(game) || extension(name) != "rel";
+        let metadata = game != Game::Gta4 && read && metadata::is_metadata(name);
         let clips = (is_gta5(game) || game == Game::Rdr2) && extension(name) == "ycd";
         metadata || clips || model_xml(game, name) || text(game, name).is_some_and(is_xml)
     };
@@ -181,7 +193,10 @@ fn every_import_is_taken_back() {
         for format in Format::ALL {
             let converted = reimport::takes(game, &name, format);
             let elsewhere = match format {
-                Format::Png | Format::Dds => crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures),
+                // (The picture of a recorded clip is replaced as a whole file.)
+                Format::Png | Format::Dds => {
+                    crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures) && extension(&name) != "tag"
+                }
                 Format::Gltf | Format::Obj => obj::replace::can_replace(&name),
                 Format::Xml => game == Game::Rdr2 && obj::replace::can_replace(&name),
                 Format::Wav => (game == Game::Gta4 && extension(&name).is_empty()) || audio::is_audio(&name),
@@ -197,7 +212,8 @@ fn every_import_is_taken_back() {
 }
 
 fn has_openformats(game: Game, name: &str) -> bool {
-    is_gta5(game) && (openformats::Kind::of_game_file(name).is_some() || audio::is_audio(name))
+    let model = openformats::Kind::of_game_file(name).is_some();
+    (is_gta5(game) && (model || audio::is_audio(name))) || (game == Game::Gta4 && model)
 }
 
 #[test]
@@ -214,11 +230,12 @@ fn openformats_and_sounds_are_what_the_converters_know() {
 fn previews_are_what_the_readers_know() {
     agree(
         "lists",
-        |game, r| game == Game::Gta6 && r.preview == Preview::Contents && r.exports.is_empty(),
-        |game, name| game == Game::Gta6 && gta6::facts::is_listed(name),
+        |game, r| game == Game::Gta6 && r.preview == Preview::Contents && r.exports == [Format::Text],
+        // (The interface's height map is drawn, too.)
+        |game, name| game == Game::Gta6 && gta6::facts::is_listed(name) && extension(name) != "mhiu",
     );
     // GTA VI's tiles are drawn, too, and of a program its icon is shown.
-    let tile = |name: &str| ["#hdat", "#msk", "dds"].contains(&extension(name).as_str());
+    let tile = |name: &str| ["#hdat", "#msk", "mhiu", "dds", "tag"].contains(&extension(name).as_str());
     agree(
         "pictures",
         |_, r| r.preview == Preview::Picture,
@@ -227,10 +244,11 @@ fn previews_are_what_the_readers_know() {
     // What can be edited in the window as text has one, and the other way round.
     agree(
         "text forms in the editor",
-        |game, r| game == Game::Gta4 && r.edit == Edit::Text && r.exports == [Format::Text],
-        |game, name| {
-            game == Game::Gta4
-                && (TextForm::of(name).is_some_and(|f| f.in_window() && !f.is_gta5()) || extension(name) == "gxt")
+        |game, r| matches!(game, Game::Gta4 | Game::Gta6) && r.edit == Edit::Text && r.exports == [Format::Text],
+        |game, name| match game {
+            Game::Gta4 => TextForm::of(name).is_some_and(|f| f.in_window() && !f.is_gta5()) || extension(name) == "gxt",
+            Game::Gta6 => gta6::forms::Form::of(name).is_some_and(gta6::forms::Form::can_import),
+            _ => false,
         },
     );
 }
@@ -294,9 +312,9 @@ fn the_reason_fits_the_file() {
     };
     use Format::{Dds, Gltf, Obj, OpenFormats, Wav, Xml};
     let gta5 = Game::Gta5(Gta5Edition::Legacy);
-    let gta5_only = Some((false, "This format describes files of GTA V only"));
-    assert_eq!(why(Game::Gta4, "a.wdr", &[Gltf, Obj], OpenFormats), gta5_only);
-    assert_eq!(why(Game::Rdr2, "a.ytd", &[], OpenFormats), gta5_only);
+    let not_here = Some((false, "This format describes files of GTA IV and GTA V only"));
+    assert_eq!(why(Game::Rdr2, "a.ytd", &[], OpenFormats), not_here);
+    assert_eq!(why(Game::Gta4, "a.wdr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
     assert_eq!(why(gta5, "a.ydr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
     let opened = Some((true, "Open the file and replace the picture or sound there"));
     assert_eq!((why(gta5, "a.awc", &[OpenFormats], Wav), why(gta5, "a.ytd", &[], Dds)), (opened, opened));
@@ -306,5 +324,5 @@ fn the_reason_fits_the_file() {
     assert_eq!(why(Game::Gta4, "a.ide", &[], Xml), Some((false, plain)));
     assert_eq!(why(gta5, "a.ydr", &[], Obj).map(|w| w.0), Some(true), "a model outside an archive");
     // The limit says that the file is not read; there is nothing to add for each format.
-    assert_eq!(of(Game::Rdr2, "a.yad").expect("a row").missing(&[]), []);
+    assert_eq!(of(Game::Rdr2, "a.ypm").expect("a row").missing(&[]), []);
 }
