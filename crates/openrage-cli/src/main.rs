@@ -188,6 +188,9 @@ fn run() -> Result<()> {
         let pictures = PictureOptions { format, size, mips, srgb: srgb.then_some(true).or(linear.then_some(false)) };
         return cmd_new_ytd(&folder, &out, &pictures);
     }
+    if let Command::Shaders { file, name, out } = &cli.command {
+        return cmd_shaders(file, name, out.as_deref());
+    }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
     }
@@ -249,6 +252,7 @@ fn run() -> Result<()> {
         | Command::Rdr2Names { .. }
         | Command::Gta6Names { .. }
         | Command::Update { .. }
+        | Command::Shaders { .. }
         | Command::Archive(_)
         | Command::NewYtd { .. }
         | Command::Ypt(_)
