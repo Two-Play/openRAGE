@@ -314,7 +314,9 @@ pub(super) fn rpf9_start(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry, meta: 
 
 /// The start of the text of a GTA VI file that can be changed as text; `None` for other files.
 pub(super) fn rpf9_form(rpf: &rage_rpf::Rpf9, i: usize, name: &str) -> Option<String> {
-    let form = openrage_app::gta6::forms::Form::of(name).filter(|f| f.can_import())?;
+    use openrage_app::gta6::forms::Form;
+    // (What has an XML is shown as a model.)
+    let form = Form::of(name).filter(|f| f.can_import() && f.extension() == "txt")?;
     let text = openrage_app::rpf9::file(rpf, i).and_then(|data| form.to_text(name, &data));
     let mut text = text.unwrap_or_else(|e| format!("{e:#}"));
     cut_long_text(&mut text);

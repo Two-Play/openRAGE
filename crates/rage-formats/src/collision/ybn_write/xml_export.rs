@@ -8,9 +8,9 @@ use std::fmt::Write;
 
 use rage_resource::{Resource, ResourceError};
 
-use super::bad;
 use super::layers::{BoundMaterial, DEFAULT_MATERIAL, FlagSet, Layer, PrimitiveKind, flag_names};
 use super::rdr2::read_layer;
+use super::{bad, gta6};
 use crate::math::{self, Mat4};
 use crate::ybn::child_transform;
 
@@ -39,9 +39,11 @@ fn value(out: &mut String, name: &str, v: impl std::fmt::Display + PartialEq + D
     }
 }
 
-fn flags(out: &mut String, name: &str, v: u64, set: FlagSet) {
+/// (Without a set the flags are a number: the names were only measured in Red Dead Redemption 2.)
+fn flags(out: &mut String, name: &str, v: u64, set: Option<FlagSet>) {
     if v != 0 {
-        let _ = writeln!(out, "<{name}>{}</{name}>", flag_names(v, set));
+        let text = set.map_or_else(|| format!("{v:#x}"), |set| flag_names(v, set));
+        let _ = writeln!(out, "<{name}>{text}</{name}>");
     }
 }
 
@@ -60,26 +62,26 @@ fn base(out: &mut String, res: &Resource, at: u64) -> Result<(), ResourceError> 
     Ok(())
 }
 
-fn material(out: &mut String, m: &BoundMaterial) {
+fn material(out: &mut String, m: &BoundMaterial, names: bool) {
     out.push_str("<Item>\n");
     let name = if m.hash == DEFAULT_MATERIAL { "DEFAULT".to_owned() } else { m.hash.to_string() };
     let _ = writeln!(out, "<Name>{name}</Name>");
     value(out, "ProcID", m.procedural);
     value(out, "RoomID", m.room);
     value(out, "PedDens", m.ped_density);
-    flags(out, "Flags", u64::from(m.flags), FlagSet::Material);
+    flags(out, "Flags", u64::from(m.flags), names.then_some(FlagSet::Material));
     value(out, "Unk", m.unknown);
     out.push_str("</Item>\n");
 }
 
 /// A primitive bound's one material, as elements of the bound.
-fn own_material(out: &mut String, m: &BoundMaterial) {
+fn own_material(out: &mut String, m: &BoundMaterial, names: bool) {
     let name = if m.hash == DEFAULT_MATERIAL { "DEFAULT".to_owned() } else { m.hash.to_string() };
     let _ = writeln!(out, "<MaterialName>{name}</MaterialName>");
     value(out, "ProceduralID", m.procedural);
     value(out, "RoomID", m.room);
     value(out, "PedDens", m.ped_density);
-    flags(out, "MaterialFlags", u64::from(m.flags), FlagSet::Material);
+    flags(out, "MaterialFlags", u64::from(m.flags), names.then_some(FlagSet::Material));
     value(out, "MaterialUnk", m.unknown);
 }
 
@@ -135,9 +137,10 @@ fn transform(out: &mut String, moved: Option<Mat4>) {
 fn mesh(out: &mut String, res: &Resource, at: u64, flags_of: (u64, u64)) -> Result<(), ResourceError> {
     let layer = read_layer(res, at, flags_of)?;
     out.push_str("<Materials>\n");
-    layer.materials.iter().for_each(|m| material(out, m));
+    layer.materials.iter().for_each(|m| material(out, m, !gta6::is_gta6(res)));
     out.push_str("</Materials>\n");
-    geometry(out, res, at, &layer)
+    geometry(out, res, at, &layer)?;
+    if gta6::is_gta6(res) { gta6::groups_xml(out, res, at) } else { Ok(()) }
 }
 
 /// What a primitive bound holds besides the values of every bound: its half height and its material.
@@ -148,7 +151,7 @@ fn primitive(out: &mut String, res: &Resource, at: u64, kind: u8) -> Result<(), 
     let mut bytes = [0; 8];
     bytes[..4].copy_from_slice(res.bytes(at + 0x4C, 4)?);
     bytes[4..].copy_from_slice(res.bytes(at + 0x5C, 4)?);
-    own_material(out, &BoundMaterial::from_bytes(bytes));
+    own_material(out, &BoundMaterial::from_bytes(bytes), !gta6::is_gta6(res));
     Ok(())
 }
 
@@ -165,8 +168,9 @@ fn child(
     let _ = writeln!(out, "<{tag} type=\"{}\" version=\"2\">", type_name(kind)?);
     base(out, res, at)?;
     transform(out, moved);
-    flags(out, "TypeFlags", flags_of.0, FlagSet::Type);
-    flags(out, "IncludeFlags", flags_of.1, FlagSet::Include);
+    let names = !gta6::is_gta6(res);
+    flags(out, "TypeFlags", flags_of.0, names.then_some(FlagSet::Type));
+    flags(out, "IncludeFlags", flags_of.1, names.then_some(FlagSet::Include));
     if kind == BVH {
         mesh(out, res, at, flags_of)?;
     } else {

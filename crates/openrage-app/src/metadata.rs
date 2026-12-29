@@ -15,6 +15,8 @@ use rage_formats::ycd_write;
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
+use crate::gta6::forms::Form;
+
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
     "ymap", "ytyp", "ymt", "ymf", "cut", "pso", "psin", "rbf0", "#mt", "#map", "#typ", "#ldb", "#ldbmt", "#as",
@@ -411,6 +413,11 @@ pub fn load_loose(path: &Path) -> Result<Xml> {
     from_bytes_for(&data, false, path.file_name().and_then(|n| n.to_str()))
 }
 
+/// A file of GTA VI that is no metadata but has an XML of its own.
+fn from_gta6_form(form: Form, name: &str, data: &[u8]) -> Result<Xml> {
+    Ok(Xml { text: form.to_text(name, data)?, encoding: Encoding::Meta, root: None, errors: Vec::new() })
+}
+
 /// Reads a metadata file (mods included) and converts it to XML.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Xml> {
     crate::audiodata::register_names(game_dir, keys.clone(), vpath);
@@ -422,7 +429,12 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
         }
         Node::PlainFile(p) => std::fs::read(p)?,
         Node::Rpf8File(rpf, i) => return from_rpf8_named(&rpf, i, Some(vpath)),
-        Node::Rpf9File(rpf, i) => return from_rpf9(&rpf, i),
+        Node::Rpf9File(rpf, i) => {
+            return match Form::xml_of(vpath) {
+                Some(form) => from_gta6_form(form, vpath, &crate::rpf9::file(&rpf, i)?),
+                None => from_rpf9(&rpf, i),
+            };
+        }
         _ => bail!("{vpath} is not a file"),
     };
     from_bytes(&data)

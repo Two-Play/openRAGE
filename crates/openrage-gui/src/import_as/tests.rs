@@ -25,6 +25,7 @@ fn a_row_offers_the_way_back_of_its_export() {
     assert_eq!(file("a.#mt"), Some(ImportAs::Xml));
     assert_eq!(file("tile_1_2.#hdat"), Some(ImportAs::Text));
     assert_eq!(resource("Player.#fd"), Some(ImportAs::Text));
+    assert_eq!(resource("n12_w14_31.#bn"), Some(ImportAs::Xml));
     // Lists of contents can be exported, but not put back.
     assert!(exports::of(&disk, &item("a.#sm", ItemKind::Resource)).contains(&exports::Export::Text));
     assert_eq!(resource("a.#sm"), None);

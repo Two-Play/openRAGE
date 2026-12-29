@@ -37,6 +37,7 @@ use rage_resource::{Resource, ResourceError};
 use crate::ybn::kind;
 
 pub(super) mod geometry;
+pub mod gta6;
 mod layers;
 mod rdr2;
 mod xml;

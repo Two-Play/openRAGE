@@ -48,16 +48,16 @@ fn converted(rpf: &Rpf9, index: usize, vpath: &str, (file, extension): (&Path, &
     let text = || std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()));
     Ok(match extension {
         "obj" if geometry::is_model(&lower) => Some(geometry::with_obj(&own()?, &text()?)?.0),
+        extension if let Some(form) = Form::of(&lower).filter(|f| f.can_import() && f.extension() == extension) => {
+            let own = own()?;
+            Some(form.from_text(&text()?, &own)?.unwrap_or(own))
+        }
         // (A file of the game can be XML itself.)
         "xml" if !lower.ends_with(".xml") && crate::metadata::can_edit(rpf, index)? => {
             Some(crate::metadata::edit_gta6(&own()?, &text()?)?.0)
         }
         // Metadata that is text in the game is exported as it is.
         "xml" if !lower.ends_with(".xml") && own()?.trim_ascii_start().starts_with(b"<") => Some(text()?.into_bytes()),
-        "txt" if let Some(form) = Form::of(&lower).filter(|f| f.can_import()) => {
-            let own = own()?;
-            Some(form.from_text(&text()?, &own)?.unwrap_or(own))
-        }
         "swf" if lower.ends_with(".gfx") => {
             let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
             Some(rage_formats::media::swf_to_gfx(&data, &own()?)?)

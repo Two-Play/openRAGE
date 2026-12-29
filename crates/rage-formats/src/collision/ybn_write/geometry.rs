@@ -21,6 +21,8 @@ pub(in crate::collision) struct Built {
     /// For each polygon that is no triangle, what it is (its vertices as indices into `vertices`); empty when
     /// all are triangles.
     pub(in crate::collision) primitives: Vec<Option<Primitive>>,
+    /// Which polygon each was: the triangles as they were given, then the primitives.
+    pub(in crate::collision) order: Vec<usize>,
     pub(in crate::collision) materials: Vec<u8>,
     pub(in crate::collision) nodes: Vec<Node>,
     pub(in crate::collision) subtrees: Vec<(usize, usize)>,
@@ -40,6 +42,7 @@ impl Built {
             vertices: Vec::new(),
             polygons: Vec::new(),
             primitives: Vec::new(),
+            order: Vec::new(),
             materials: Vec::new(),
             nodes,
             subtrees: Vec::new(),
@@ -120,6 +123,7 @@ pub(in crate::collision) fn build_shapes(
         vertices,
         polygons,
         primitives,
+        order,
         materials,
         nodes,
         subtrees,

@@ -112,7 +112,12 @@ impl Export {
                     || (resource && openrage_app::obj::export::can_export(&item.name))
             }
             Self::OpenFormats => has_openformats(listing, item),
-            Self::Xml => is_meta_file(item) || crate::navigate::text_form_of(item).is_some() || has_clip_xml(item),
+            Self::Xml => {
+                is_meta_file(item)
+                    || crate::navigate::text_form_of(item).is_some()
+                    || has_clip_xml(item)
+                    || has_gta6_xml(item)
+            }
             // (GTA V's path nodes and navigation meshes have XML as their text.)
             Self::Text => text_file(&item.name).is_some_and(|t| t.text_extension() != "xml"),
             Self::Swf => item.name.to_ascii_lowercase().ends_with(".gfx"),
@@ -127,6 +132,11 @@ fn has_clip_xml(item: &Item) -> bool {
         && item.kind == ItemKind::Resource
         && item.mark != Some(Mark::Removed)
         && matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced" | "RDR2")
+}
+
+/// A file of GTA VI with an XML of its own (collisions).
+fn has_gta6_xml(item: &Item) -> bool {
+    game_label() == "GTA VI" && openrage_app::gta6::forms::Form::xml_of(&item.name).is_some()
 }
 
 /// A model or texture dictionary of GTA V or GTA IV, or an audio container, which OpenIV's openFormats describe.

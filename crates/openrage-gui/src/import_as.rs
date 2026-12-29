@@ -51,8 +51,10 @@ impl Target {
     /// Reads the file, and refuses one that cannot be written before anyone picks a file for it.
     fn read(ui: &AppWindow, vpath: &str, how: ImportAs) -> anyhow::Result<Self> {
         match how {
-            // GTA V's path nodes and navigation meshes: XML too, but no metadata.
-            ImportAs::Xml if let Some(kind) = text_file(vpath) => Ok(Self::Text(kind, read_file(ui, vpath)?)),
+            // GTA V's path nodes and navigation meshes, GTA VI's collisions: XML too, but no metadata.
+            ImportAs::Xml if let Some(kind) = text_file(vpath) => {
+                Ok(Self::Text(kind, read_text_original(ui, kind, vpath)?))
+            }
             ImportAs::Xml if is_gta6() => {
                 anyhow::ensure!(xmlview::gta6_can_edit(vpath), ONLY_READ);
                 Ok(Self::Xml(Original::Gta6(read_gta6_file(vpath)?)))
