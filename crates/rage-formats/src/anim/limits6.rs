@@ -148,7 +148,7 @@ fn read_text(text: &str, old: &JointLimits) -> Result<JointLimits, String> {
             }
             ["joint", bone, _, _] if let Some(set) = set => {
                 let joints = &mut new.sets[set].joints;
-                let known = old.sets[set].joints.get(joints.len()).filter(|j| hash_text::show(j.bone) == bone);
+                let known = old.sets[set].joints.get(joints.len()).filter(|j| j.bone == hash_text::read(bone));
                 let known = known.ok_or_else(|| wrong(format!("joint {bone} is not the next one of the file")))?;
                 let [high, low, ..] = angles()[..] else { return Err(wrong("a joint has two angles".into())) };
                 if low > high {
@@ -283,6 +283,17 @@ mod tests {
         assert_eq!(after.system[last..], sample().system[last..]);
         assert_eq!(after.system[..JOINTS + 0x10], sample().system[..JOINTS + 0x10]);
         assert_eq!(from_text(&before, &after).unwrap().unwrap().system, sample().system);
+    }
+
+    #[test]
+    fn a_name_is_understood_also_where_it_is_not_known() {
+        let mut res = sample();
+        let hash = hash_text::read("limits6_bone_nobody_registered");
+        put(&mut res.system, JOINTS + 0x80, &hash.to_le_bytes());
+        let shown = text(&res);
+        let named = shown.replace(&format!("hash_{hash:08X}"), "limits6_bone_nobody_registered");
+        assert_ne!(named, shown);
+        assert!(from_text(&named, &res).unwrap().is_none());
     }
 
     #[test]

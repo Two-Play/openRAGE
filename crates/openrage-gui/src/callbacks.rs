@@ -270,6 +270,11 @@ fn open_document_row(ui: &AppWindow, i: i32) -> bool {
         open_script_view(ui, vpath);
         return true;
     }
+    // GTA VI files that can be changed as text. (Its map tiles open as pictures.)
+    if let Some(vpath) = row_vpath_if(i, |item| navigate::has_gta6_text(item) && !is_viewable(item)) {
+        open_editor(ui, vpath);
+        return true;
+    }
     // A file a plugin previews by its type: what the plugin makes of it, in a window.
     let previewed = row_vpath_if(i, |item| {
         matches!(item.kind, ItemKind::File | ItemKind::Resource) && item.mark != Some(Mark::Removed)

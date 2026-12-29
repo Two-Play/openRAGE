@@ -402,7 +402,7 @@ fn can_write_back(vpath: &str, xml: &Xml) -> bool {
 }
 
 /// Whether the values of this GTA VI metadata file can be changed.
-fn gta6_can_edit(vpath: &str) -> bool {
+pub(crate) fn gta6_can_edit(vpath: &str) -> bool {
     let Some(dir) = crate::game_dir() else { return false };
     let Ok((crate::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(&dir, vpath, None) else { return false };
     openrage_app::metadata::can_edit(&rpf, i).unwrap_or(false)

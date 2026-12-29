@@ -129,6 +129,24 @@ pub(crate) fn open_text_data(ui: &AppWindow, vpath: String, data: &[u8]) {
     }
 }
 
+/// How a binary file that the editor shows as text is converted: placements, path nodes, records and the like, and
+/// the files of GTA VI whose text can be put back.
+pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
+    text_file(vpath).filter(|kind| match kind {
+        TextFile::Form(form) => form.in_window(),
+        TextFile::Gta6(_) => kind.can_import(),
+        TextFile::Table(_) => false,
+    })
+}
+
+/// Such a file as a document, converted back on saving.
+pub(crate) fn form_document(ui: &AppWindow, kind: TextFile, vpath: String) -> anyhow::Result<editor::Document> {
+    let game = with_app(|a| a.game_dir.clone());
+    let data = read_text_original(ui, kind, &vpath)?;
+    let text = kind.to_text(game.as_deref(), &vpath, &data)?;
+    Ok(editor::Document::text_form(vpath, kind, text, data))
+}
+
 pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
     if vpath.to_ascii_lowercase().ends_with(".ysc") {
         return open_script_view(ui, vpath);
@@ -145,13 +163,10 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
         return;
     }
     ui.set_status(format!("Opening {vpath} …").into());
-    if let Some(TextFile::Form(form)) = text_file(&vpath).filter(|f| matches!(f, TextFile::Form(f) if f.in_window())) {
-        // Placements, path nodes, records and the like: as text, converted back on saving.
-        let game = with_app(|a| a.game_dir.clone());
-        let read = read_file(ui, &vpath).and_then(|d| form.to_text(game.as_deref(), &d).map(|(text, _)| (text, d)));
-        match read {
-            Ok((text, data)) => {
-                editor::open(ui, editor::Document::text_form(vpath, text, data));
+    if let Some(kind) = editor_form(&vpath) {
+        match form_document(ui, kind, vpath.clone()) {
+            Ok(doc) => {
+                editor::open(ui, doc);
                 ui.set_status(SharedString::new());
             }
             Err(e) => show_error(ui, format!("Cannot open {vpath}: {e:#}")),

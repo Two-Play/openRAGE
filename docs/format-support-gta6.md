@@ -53,14 +53,14 @@ Replace and dropping files in the window, and for `put`.
 
 | Files | How | Changed | Refused |
 | --- | --- | --- | --- |
-| Metadata (`#mt`, `#map`, `#typ`, …) as resources | editor in the window, `xml` and `import-xml` | values, texts of any length, more or fewer entries in lists | see [Longer lists and texts](#longer-lists-and-texts) |
+| Metadata (`#mt`, `#map`, `#typ`, …) as resources | editor in the window, "Export to XML…", "Import XML…", `xml` and `import-xml` | values, texts of any length, more or fewer entries in lists | see [Longer lists and texts](#longer-lists-and-texts) |
 | Metadata as PSIN or RBF | the same | values; RBF texts of any length | other entries |
 | Texts (`#ldbmt`) | the same | texts of any length | new labels |
 | Texture dictionaries (`#td`) | Replace in the texture list, `textures --set` | a texture by one of the same size, format and mip levels, from PNG, JPEG, TGA, BMP, WebP or DDS | other sizes, adding, removing, renaming; arrays of cube maps, volumes |
 | Texture pools (`.ttpf`) | the same | the same, as a single file beside the pool | textures whose largest level cannot be read |
 | Models (`#dr`, `#dd`, `#ft`) | "Export to OBJ" in the window, `model -o x.obj`, `replace-model` | positions and texture coordinates of the most detailed level | other vertices or triangles |
 | Scaleform movies (`.gfx`) | "Export to SWF…", import the `.swf` | anything Flash tools keep | Flash files packed with LZMA |
-| Height map tiles (`#hdat`) | "Export to text…", "Import text…", `text` and `text --import` | the heights and the two corners | holes in a row, other sizes |
+| Height map tiles (`#hdat`) | editor in the window, "Export to text…", "Import text…", `text` and `text --import` | the heights and the two corners | holes in a row, other sizes |
 | Mask tiles (`#msk`) | the same | the values, 0 to 512, also of cells that had none | other sizes |
 | Animation filters (`#fd`) | the same | tracks and weights; more or fewer tracks | other filters |
 | Joint limits (`#jd`) | the same | the angles; 1 to 8 swings of a joint that has some | other sets and joints |

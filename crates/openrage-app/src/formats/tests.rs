@@ -245,10 +245,11 @@ fn previews_are_what_the_readers_know() {
     // What can be edited in the window as text has one, and the other way round.
     agree(
         "text forms in the editor",
-        |game, r| game == Game::Gta4 && r.edit == Edit::Text && r.exports == [Format::Text],
-        |game, name| {
-            game == Game::Gta4
-                && (TextForm::of(name).is_some_and(|f| f.in_window() && !f.is_xml()) || extension(name) == "gxt")
+        |game, r| matches!(game, Game::Gta4 | Game::Gta6) && r.edit == Edit::Text && r.exports == [Format::Text],
+        |game, name| match game {
+            Game::Gta4 => TextForm::of(name).is_some_and(|f| f.in_window() && !f.is_xml()) || extension(name) == "gxt",
+            Game::Gta6 => gta6::forms::Form::of(name).is_some_and(gta6::forms::Form::can_import),
+            _ => false,
         },
     );
 }

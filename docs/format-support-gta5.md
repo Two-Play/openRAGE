@@ -194,4 +194,4 @@ channels can be replaced, and others are refused.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
 6. **Particles `.ypt`:** the effects themselves.
 7. **Audio data `.rel`:** every entry can be changed, but many fields have no name yet (`Unnamed24`).
-8. `.yld`, `.yed`: small demand.
+8. Expressions `.yed` with other steps, and cloth `.yld` with more or fewer vertices: small demand.

@@ -365,11 +365,13 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["#hdat"], &HEIGHTS)
         .shown(Preview::Picture)
         .export(&[Text])
+        .edit(Edit::Text)
         .import(&[Text])
         .limit("The heights and the two corners can be changed as text; holes in a row and other sizes are not possible."),
     row(GTA6, &["#msk"], &MASK)
         .shown(Preview::Picture)
         .export(&[Text])
+        .edit(Edit::Text)
         .import(&[Text])
         .limit("The values can be changed as text, but not the size; what they mean is not known."),
     row(GTA6, &["mhiu"], &INTERFACE_HEIGHTS).shown(Preview::Picture).export(&[Text]).limit("Shown as a picture and listed; it is not written, as a word in its header looks like a checksum and is not understood."),
@@ -418,6 +420,7 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["#fd"], &FILTERS)
         .shown(Preview::Contents)
         .export(&[Text])
+        .edit(Edit::Text)
         .import(&[Text])
         .limit("Tracks and weights can be changed as text, and tracks added and removed; filters cannot be added."),
     row(GTA5, &["mrf"], &MOVE_NETWORK).as_xml().limit("Weights, rates, conditions, curves and names of clips can be changed; nodes and transitions stay."),
@@ -427,6 +430,7 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["#jd"], &JOINT_LIMITS)
         .shown(Preview::Text)
         .export(&[Text])
+        .edit(Edit::Text)
         .import(&[Text])
         .limit("The angles can be changed as text; sets and joints cannot be added."),
     listed(&["#sm"], &SECONDARY),
