@@ -1,6 +1,6 @@
 //! The sequence block of an animation: its channels and their encoding.
 
-use rage_resource::ResourceError;
+use rage_resource::{Resource, ResourceError};
 
 use super::super::clip::{BoneTrack, bad};
 
@@ -12,7 +12,15 @@ const STATIC_QUATERNION: usize = 0;
 const STATIC_VECTOR3: usize = 1;
 pub(super) const STATIC_FLOAT: usize = 2;
 pub(super) const QUANTIZE_FLOAT: usize = 4;
+const RAW_FLOAT: usize = 3;
+const INDIRECT_FLOAT: usize = 5;
 const CACHED_QUATERNION: usize = 7;
+/// Marks a quaternion of which all four components are stored.
+const WHOLE_QUATERNION: usize = 8;
+/// GTA VI's floats packed over the frames.
+const PACKED_FLOAT: usize = 10;
+/// GTA VI has eleven kinds.
+pub(super) const KINDS_GTA6: usize = 11;
 /// Track kinds of the mover's position and rotation.
 pub(super) const MOVER_POSITION: u8 = 5;
 pub(super) const MOVER_ROTATION: u8 = 6;
@@ -22,8 +30,9 @@ const STATIC_TOLERANCE: f32 = 1e-5;
 pub(super) const PRECISION: f64 = 1e-4;
 pub(super) const MAX_VALUE_BITS: u32 = 24;
 /// One channel to write: its item, parameters and value per frame.
-struct Channel {
-    track: usize,
+#[derive(Clone)]
+pub(super) struct Channel {
+    pub(super) track: usize,
     component: usize,
     kind: usize,
     params: Vec<u8>,
@@ -106,7 +115,12 @@ fn components_of(format: u8) -> Result<usize, ResourceError> {
 }
 
 /// Adds the channels of one track.
-fn track_channels(out: &mut Vec<Channel>, track: usize, format: u8, values: &[[f32; 4]]) -> Result<(), ResourceError> {
+pub(super) fn track_channels(
+    out: &mut Vec<Channel>,
+    track: usize,
+    format: u8,
+    values: &[[f32; 4]],
+) -> Result<(), ResourceError> {
     match components_of(format)? {
         4 => quaternion_channels(out, track, values),
         components => float_channels(out, track, components, values),
@@ -160,14 +174,19 @@ fn channel_list(channels: &[Channel], tracks: usize, kinds: usize) -> Vec<u8> {
     out
 }
 
-/// The references to the channels of the mover's tracks of one kind. GTA V's also name the derived component of
+/// The references to the channels of the mover's tracks of one kind. Those of GTA V and GTA VI also name the derived component of
 /// a rotation, with the place where its data would be.
-fn mover_refs(channels: &[Channel], places: &[Place], tracks: &[BoneTrack], kind: u8, gta5: bool) -> Vec<[u8; 6]> {
-    let derived = |c: &Channel| c.kind == CACHED_QUATERNION;
+fn mover_refs(
+    channels: &[Channel],
+    places: &[Place],
+    is_of: impl Fn(usize) -> bool,
+    with_derived: bool,
+) -> Vec<[u8; 6]> {
+    let derived = |c: &Channel| matches!(c.kind, CACHED_QUATERNION | WHOLE_QUATERNION);
     channels
         .iter()
         .zip(places)
-        .filter(|(c, _)| (gta5 || !derived(c)) && tracks[c.track].track == kind)
+        .filter(|(c, _)| (with_derived || !derived(c)) && is_of(c.track))
         .map(|(c, p)| {
             let mut r = [c.kind as u8, c.component as u8, 0, 0, 0, 0];
             let bit = if c.bits > 0 || derived(c) { p.bit as u16 } else { 0 };
@@ -224,8 +243,8 @@ pub(super) fn encode_block(
     let (params, places, bit) = layout(&channels);
     let frame_len = bit.div_ceil(32) * 4;
     let gta5 = kinds == KINDS_GTA5;
-    let positions = mover_refs(&channels, &places, tracks, MOVER_POSITION, gta5);
-    let rotations = mover_refs(&channels, &places, tracks, MOVER_ROTATION, gta5);
+    let positions = mover_refs(&channels, &places, |t| tracks[t].track == MOVER_POSITION, gta5);
+    let rotations = mover_refs(&channels, &places, |t| tracks[t].track == MOVER_ROTATION, gta5);
     // Track numbers have 14 bits, offsets 16, each count of references 4.
     let limits = [
         (tracks.len(), 0x3FFF),
@@ -255,4 +274,114 @@ pub(super) fn encode_block(
     out.extend([id.kinds, (positions.len() << 4 | rotations.len()) as u8]);
     out.extend(data);
     Ok(out)
+}
+
+/// What the tracks of the mover's position and rotation animate, by hash. (Their names are not known: they are the
+/// two that the references of a block lead to, as in the other games.)
+pub(super) const MOVER_HASHES: [u32; 2] = [0x7E58_C0A0, 0x103C_A38A];
+
+/// A sequence block of GTA VI, taken apart: put together again it is the same to the byte.
+pub(super) struct Block6 {
+    hash: u32,
+    unknown: u16,
+    pub(super) frames: usize,
+    pub(super) channels: Vec<Channel>,
+}
+
+/// Reads what is at a place in the data of a block.
+fn word(data: &[u8], at: usize) -> Result<u32, ResourceError> {
+    let bytes = data.get(at..at + 4).and_then(|b| b.first_chunk::<4>());
+    bytes.map(|b| u32::from_le_bytes(*b)).ok_or_else(|| bad("a channel outside its block"))
+}
+
+fn get_bits(data: &[u8], at: usize, bits: u32) -> u32 {
+    (0..bits as usize).map(|i| u32::from(data[(at + i) / 8] >> ((at + i) % 8) & 1) << i).sum()
+}
+
+/// The size of the parameters at `at` of a channel of GTA VI, and its bits in each frame.
+fn sizes(kind: usize, data: &[u8], at: usize) -> Result<(usize, u32), ResourceError> {
+    Ok(match kind {
+        STATIC_QUATERNION | STATIC_VECTOR3 => (12, 0),
+        STATIC_FLOAT => (4, 0),
+        RAW_FLOAT => (0, 32),
+        QUANTIZE_FLOAT => (12, word(data, at)?),
+        INDIRECT_FLOAT => (20 + 4 * word(data, at + 8)? as usize, word(data, at)?),
+        CACHED_QUATERNION | WHOLE_QUATERNION => (0, 0),
+        PACKED_FLOAT => (4 * word(data, at)? as usize, 0),
+        _ => return Err(bad(format!("channels of kind {kind}, which are not known in GTA VI"))),
+    })
+}
+
+impl Block6 {
+    /// Takes the block at `at` apart, of an animation with `tracks` tracks.
+    pub(super) fn read(res: &Resource, at: u64, tracks: usize) -> Result<Self, ResourceError> {
+        let data = res.bytes(at + 0x20, res.u32(at + 4)? as usize)?;
+        let (frames_at, frames) = (res.u32(at + 0x0C)? as usize, usize::from(res.u16(at + 0x16)?));
+        let frame_len = usize::from(res.u16(at + 0x18)?);
+        let list = frames_at + frame_len * frames;
+        let half = |at: usize| {
+            let bytes = data.get(at..at + 2).and_then(|b| b.first_chunk::<2>());
+            bytes.map(|b| usize::from(u16::from_le_bytes(*b))).ok_or_else(|| bad("a channel outside its block"))
+        };
+        let (mut item, mut param, mut bit) = (list + KINDS_GTA6 * 2, 0, 0);
+        let mut channels = Vec::new();
+        for kind in 0..KINDS_GTA6 {
+            let count = half(list + kind * 2)?;
+            for i in 0..count {
+                let name = half(item + i * 2)?;
+                let (size, bits) = sizes(kind, data, param)?;
+                let params = data.get(param..param + size).ok_or_else(|| bad("a channel outside its block"))?.to_vec();
+                if bits > 32 || bit + bits as usize > frame_len * 8 || name >> 2 >= tracks {
+                    return Err(bad("a channel that does not fit its block"));
+                }
+                let read = |f: usize| get_bits(data, (frames_at + f * frame_len) * 8 + bit, bits);
+                let values = if bits == 0 { Vec::new() } else { (0..frames).map(read).collect() };
+                channels.push(Channel { track: name >> 2, component: name & 3, kind, params, bits, frames: values });
+                param += size;
+                bit += bits as usize;
+            }
+            item += count.next_multiple_of(4) * 2;
+        }
+        Ok(Self { hash: res.u32(at)?, unknown: res.u16(at + 0x14)?, frames, channels })
+    }
+
+    /// The block as it is stored.
+    pub(super) fn encode(&self, tracks: &[BoneTrack]) -> Result<Vec<u8>, ResourceError> {
+        let channels = &self.channels;
+        let (params, places, bit) = layout(channels);
+        let frame_len = bit.div_ceil(32) * 4;
+        let [positions, rotations] =
+            MOVER_HASHES.map(|hash| mover_refs(channels, &places, |t| tracks[t].kind_hash == hash, true));
+        let of_kind = |kind: usize| channels.iter().filter(move |c| c.kind == kind);
+        let table_words = of_kind(INDIRECT_FLOAT).map(|c| c.params.len() / 4).sum::<usize>();
+        let quantized_bits = of_kind(QUANTIZE_FLOAT).map(|c| c.bits as usize).sum::<usize>();
+        let limits = [
+            (tracks.len(), 0x3FFF),
+            (bit.max(params.len() / 4).max(self.frames), usize::from(u16::MAX)),
+            (positions.len().max(rotations.len()), 15),
+        ];
+        if limits.iter().any(|&(value, limit)| value > limit) {
+            return Err(bad("an animation too big for a sequence block"));
+        }
+        let frames_at = params.len();
+        let mut data = params;
+        data.extend(frame_data(channels, &places, self.frames, frame_len));
+        data.extend(channel_list(channels, tracks.len(), KINDS_GTA6));
+        let refs_at = 32 + data.len();
+        data.extend(positions.iter().chain(&rotations).flatten());
+
+        let words = [self.hash, data.len() as u32, 0, frames_at as u32, refs_at as u32];
+        let halves = [usize::from(self.unknown), self.frames, frame_len, table_words, quantized_bits];
+        let mut out: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+        out.extend(halves.into_iter().flat_map(|h| (h as u16).to_le_bytes()));
+        out.extend([KINDS_GTA6 as u8, (positions.len() << 4 | rotations.len()) as u8]);
+        out.extend(data);
+        Ok(out)
+    }
+
+    /// The same block with other frames and channels.
+    pub(super) fn with(&self, frames: usize, mut channels: Vec<Channel>) -> Self {
+        channels.sort_by_key(|c| (c.kind, c.track, c.component));
+        Self { frames, channels, ..*self }
+    }
 }

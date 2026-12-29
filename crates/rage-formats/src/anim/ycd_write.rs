@@ -36,6 +36,7 @@ use crate::collision::ybn_write::{Appender, finish_pages};
 mod block;
 mod export;
 pub mod gta5;
+pub mod gta6;
 mod xml;
 
 use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, canonical, encode_block};
@@ -190,10 +191,9 @@ fn put(out: &mut Appender, at: u64, bytes: &[u8]) -> Result<(), ResourceError> {
 }
 
 /// The frames of a new animation, after checking it against the template's tracks.
-fn check_animation(template: &Animation, new: &NewAnimation) -> Result<usize, ResourceError> {
-    let key = |t: &BoneTrack| (t.bone, t.format, t.track);
-    let same =
-        template.tracks.len() == new.tracks.len() && template.tracks.iter().map(key).eq(new.tracks.iter().map(key));
+fn check_animation(tracks: &[BoneTrack], new: &NewAnimation) -> Result<usize, ResourceError> {
+    let key = |t: &BoneTrack| (t.bone, t.format, t.track, t.bone_hash, t.kind_hash);
+    let same = tracks.iter().map(key).eq(new.tracks.iter().map(key));
     if !same || new.values.len() != new.tracks.len() {
         return Err(bad(format!(
             "{}: the tracks (bone, format, kind) must be the template's, in the same order",
@@ -226,7 +226,7 @@ fn block_id(res: &Resource, at: u64, name: &str) -> Result<BlockId, ResourceErro
 
 /// Appends the new sequence block of an animation and points the animation to it.
 fn write_animation(out: &mut Appender, res: &Resource, at: u64, new: &NewAnimation) -> Result<(), ResourceError> {
-    let frames = check_animation(&super::clip::read_animation_rdr2(res, at)?, new)?;
+    let frames = check_animation(&super::clip::read_animation_rdr2(res, at)?.tracks, new)?;
     let id = block_id(res, at, &new.name)?;
     let block = encode_block(&new.tracks, &new.values, &new.single, frames, &id, KINDS)?;
     let size = block.len() as u32;

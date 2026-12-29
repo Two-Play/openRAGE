@@ -66,7 +66,8 @@ Replace and dropping files in the window, and for `put`.
 | Joint limits (`#jd`) | the same | the angles; 1 to 8 swings of a joint that has some | other sets and joints |
 | Collisions (`#bn`) | "Export to XML", "Import XML…", `xml` and `import-xml` | polygons, materials, groups and flags of triangle meshes; faces can be added and removed | other bounds than there were, moved bounds, spheres, boxes and capsules that stand alone; see [Collisions](#collisions) |
 | Sounds (`.awc`) | the sounds window, `audio --replace` | single sounds, from WAV (65,559 of the 71,676 files) | streams, and files with a number for each sound that is not understood; see [Sounds](#sounds) |
-| All others (clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
+| Clip dictionaries (`#cd`), animation dictionaries (`#ad`) | "Export to XML", "Import XML…", `xml` and `import-xml` | the frames, length and duration of animations; start, end and speed of the layers of a clip | other tracks, clips or layers, names; see [Clips](#clips) |
+| All others (scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
 
 Pictures are compressed as the replaced texture is. Where the picture did not
 change, the texture's stored blocks are kept, so an exported and imported picture
@@ -104,6 +105,15 @@ and 19 uncompressed ones are all in files that cannot be written yet. Those are 
 streams (music, long speech) and 2,332 other files, some with stereo sounds: a table of
 theirs has a number for every sound whose meaning is not known and which may have to
 fit the audio. Four files are laid out in another way.
+
+<a id="clips"></a>
+**Clips.** The XML is that of the other games with the root `GTA6ClipDictionary`; bones
+and what a track moves are hashes of names. Of a changed animation only the tracks that
+changed are stored anew (in steps of 0.0001 or finer), the others keep their bytes, as do
+all other animations. A longer animation gets as many blocks of up to 128 KB as the old
+one had at the most, as each has a hash whose meaning is not known. Tags and properties
+of clips (sounds, footsteps, …) are not in the XML and stay as they were, also when the
+timing changes.
 
 Moving the vertices of a model makes the boxes and spheres that enclose them
 larger by as much, and switches off culling clusters by the direction of their
@@ -189,7 +199,6 @@ game.**
 | Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values. Use the text |
 | The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
 | Streams as WAV (`.awc`) | a table of their container has a value for each sound whose meaning is not known |
-| Clips played on a model (`#cd`, `#ad`) | tags, properties and some blocks are not read |
 | Scripts as code (`#script`) | not all instructions and tables are known |
 | Lists of facts as text (`#pm`, `#pt`, `#rd`, `#sm`, …) | only a part of the file is read |
 | Videos as pictures and WAV (`.bk2`) | there is no Bink 2 encoder |
@@ -299,7 +308,7 @@ pool writer meets:
 | `awc` sounds | 71,676 | single sounds and streams (Opus) | well | **A** for single sounds, **C** for streams | what the extra table of the streams and of 2,332 other files (flag `0x20`) has for each sound; the lip movement and markers of a sound stay those of the old one |
 | `bk2` videos | 797 | picture and sound | well for playing | swap whole file only | no Bink 2 encoder here |
 | `gfx` Scaleform | 87 | export as SWF | container | done as SWF | Flash tools can drop Scaleform's own tags |
-| `#cd`, `#ad` clips | 87,992 | playback | channels well | **B** | tags and properties of clips and dictionaries, data behind some blocks, hashes of movers; needs a channel encoder |
+| `#cd`, `#ad` clips | 87,992 | playback | channels well | **A** for frames and timing | tags and properties of clips and dictionaries |
 | `#script` | 746 | listing | header and code partly | **C** | 545 opcodes, not all named; natives scrambled per script; several header tables unknown; stamps shared between scripts |
 | `#hdat` height tiles | 1,476 | fully | fully | done as text | nothing known |
 | `#msk` terrain masks | 1,476 | values | nearly | done as text | meaning of values, four header bytes: keep |

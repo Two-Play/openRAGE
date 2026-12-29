@@ -198,7 +198,7 @@ fn write_animation(
     new: &NewAnimation,
 ) -> Result<(), ResourceError> {
     let at = target.at;
-    let frames = check_animation(&read_animation(out, at)?, new)?;
+    let frames = check_animation(&read_animation(out, at)?.tracks, new)?;
     let (list, old_count) = (out.u64(at + 0x40)?, usize::from(out.u16(at + 0x48)?));
     if old_count == 0 {
         return Err(bad(format!("{}: the animation has no sequence block", new.name)));
