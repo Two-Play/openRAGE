@@ -80,7 +80,9 @@ keep the old look.
 Flags are numbers in it, as what they mean was measured in the other game only.
 Each polygon belongs to a group whose name is a 64-bit hash; what the groups are for is
 not known, so a new face needs one of those there are, given in `PolygonGroups` in the
-order of `Polygons`. A changed mesh is written with a new search tree at the end of the
+order of `Polygons`. In a few files the groups are for a few more polygons than the
+mesh has: `PolygonGroups` then says `fits="false"`, and such a mesh is only changed when
+the XML gives it a list that fits. A changed mesh is written with a new search tree at the end of the
 file, and the boxes around it are fitted; every other bound stays the same to the byte.
 Before it is given out, the new tree is read again and must hold all its polygons.
 The ray-tracing files (`#bdr`, `#bdd`, `#bft`) are no collisions in this sense but

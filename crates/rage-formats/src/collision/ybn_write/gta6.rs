@@ -3,11 +3,13 @@
 //! The bounds are laid out as in Red Dead Redemption 2 (see [`super::rdr2`]), with one thing more: every polygon of a
 //! triangle mesh belongs to one of the bound's groups, which have a 64-bit hash as their name (of what is not known).
 //! `0x138` leads to the hashes, `0x140` is their count (u16), `0x144` the count of u16 at `0x148`: pairs of a group
-//! and how many polygons in a row are of it.
+//! and how many polygons in a row are of it. Some meshes have no groups. In a few files the pairs are for a few more
+//! polygons than there are, so it is not sure which polygon is of which group; such a mesh stays as it is unless the
+//! XML gives it groups that fit.
 //!
 //! The XML is the one of Red Dead Redemption 2 with the root `GTA6Bounds`, the flags as numbers (their names were
 //! only measured there), and in each mesh `Groups` (the hashes) and `PolygonGroups` (a group and a count per line, in
-//! the order of `Polygons`).
+//! the order of `Polygons`; the attribute `fits="false"` where they do not fit the polygons).
 //!
 //! A mesh that changed gets a new bound at the end of the file, with a hierarchy built anew over its polygons; the
 //! others and everything else in the file stay as they are, but for the boxes of the composite around them.
@@ -23,12 +25,13 @@ use super::rdr2::{
     write_bound, write_hierarchy,
 };
 use super::xml::{child_text, children_named, layer, transform};
-use super::{BVH_SIZE, Layer, SYS, bad, bounds_xml_rdr2, check_bvh_rdr2, node_bytes, put_bound_box, put_u16};
+use super::xml_export::bounds_xml_gta6;
+use super::{BVH_SIZE, Layer, SYS, bad, check_bvh_rdr2, node_bytes, put_bound_box, put_u16};
 use crate::math::{self, Mat4};
 use crate::ybn::child_transform;
 
 /// The root element of the XML.
-pub(super) const TAG: &str = "GTA6Bounds";
+const TAG: &str = "GTA6Bounds";
 
 /// Where a mesh keeps its groups.
 const NAMES: usize = 0x138;
@@ -40,13 +43,20 @@ const RUNS: usize = 0x148;
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Groups {
     names: Vec<u64>,
-    /// Of each polygon: its group.
+    /// Of each polygon: its group. Empty if there are no groups or they do not fit the polygons.
     of: Vec<u16>,
 }
 
-/// Whether the resource is GTA VI's: those have no version.
-pub(super) fn is_gta6(res: &Resource) -> bool {
-    res.version == 0
+impl Groups {
+    /// Whether it is known of which group each polygon is.
+    fn fit(&self) -> bool {
+        self.names.is_empty() || !self.of.is_empty()
+    }
+
+    /// The groups of the polygons in another order.
+    fn ordered(&self, order: &[usize]) -> Vec<u16> {
+        if self.of.is_empty() { Vec::new() } else { order.iter().map(|&i| self.of[i]).collect() }
+    }
 }
 
 /// Pairs of a group and how many in a row are of it.
@@ -71,17 +81,23 @@ fn read_groups(res: &Resource, at: u64) -> Result<Groups, ResourceError> {
     let mut of = Vec::new();
     for i in 0..u64::from(res.u16(at + RUN_WORDS as u64)? / 2) {
         let (group, length) = (res.u16(runs_at + i * 4)?, res.u16(runs_at + i * 4 + 2)?);
-        if u64::from(group) >= count || of.len() + usize::from(length) > polygons {
-            return Err(bad("the groups of the polygons do not fit them"));
+        if u64::from(group) >= count {
+            return Err(bad("a polygon is of a group that is not there"));
         }
         of.resize(of.len() + usize::from(length), group);
     }
-    if of.len() == polygons { Ok(Groups { names, of }) } else { Err(bad("not every polygon has a group")) }
+    if of.len() != polygons {
+        of.clear();
+    }
+    Ok(Groups { names, of })
 }
 
 /// The groups of the mesh at `at` as elements, for its polygons in the order of the XML: the triangles first.
 pub(super) fn groups_xml(out: &mut String, res: &Resource, at: u64) -> Result<(), ResourceError> {
     let groups = read_groups(res, at)?;
+    if groups.names.is_empty() {
+        return Ok(());
+    }
     let polygons = res.bytes(res.u64(at + 0x88)?, groups.of.len() * 16)?.as_chunks::<16>().0;
     let of_kind = |triangle: bool| {
         polygons.iter().zip(&groups.of).filter(move |(p, _)| (p[3] == 0) == triangle).map(|(_, group)| *group)
@@ -91,7 +107,12 @@ pub(super) fn groups_xml(out: &mut String, res: &Resource, at: u64) -> Result<()
     for name in &groups.names {
         let _ = writeln!(out, "<Item>{name:#018x}</Item>");
     }
-    out.push_str("</Groups>\n<PolygonGroups>\n");
+    out.push_str("</Groups>\n");
+    if !groups.fit() {
+        out.push_str("<PolygonGroups fits=\"false\" />\n");
+        return Ok(());
+    }
+    out.push_str("<PolygonGroups>\n");
     for (group, count) in runs(&of) {
         let _ = writeln!(out, "{group} {count}");
     }
@@ -109,6 +130,9 @@ fn groups_from_xml(item: XmlNode, polygons: usize) -> Result<Groups, String> {
         .flat_map(|g| children_named(g, "Item"))
         .map(|i| name(i.text().unwrap_or("")).ok_or_else(|| "a group is no hash (0x and 16 digits)".to_owned()))
         .collect::<Result<Vec<_>, _>>()?;
+    if names.is_empty() || children_named(item, "PolygonGroups").any(|g| g.attribute("fits") == Some("false")) {
+        return Ok(Groups { names, of: Vec::new() });
+    }
     let mut of = Vec::new();
     for line in child_text(item, "PolygonGroups").lines().filter(|l| !l.trim().is_empty()) {
         let wrong = || format!("PolygonGroups: `{}` is not a group and a number of polygons", line.trim());
@@ -185,7 +209,7 @@ fn items(text: &str) -> Result<(Vec<Item>, bool), ResourceError> {
 
 /// The collision as XML ([`from_xml`] reads it).
 pub fn to_xml(res: &Resource) -> Result<String, ResourceError> {
-    bounds_xml_rdr2(res, SYS, TAG)
+    bounds_xml_gta6(res, TAG)
 }
 
 /// The mesh written as a new bound at the end of the file, with the structure and the constants of the one at `old`;
@@ -204,12 +228,18 @@ fn write_mesh(
     if layer.margin <= 0.0 {
         layer.margin = f32::from_bits(res.u32(old + 0x2C)?);
     }
+    if !groups.fit() {
+        return Err(bad(
+            "the mesh counts more polygons in its groups than it has: PolygonGroups needs a list that fits",
+        ));
+    }
     let built = build_layer(&layer, &structure)?;
     let names: Vec<u8> = groups.names.iter().flat_map(|n| n.to_le_bytes()).collect();
-    let of: Vec<u16> = built.order.iter().map(|&i| groups.of[i]).collect();
-    let runs: Vec<u8> = runs(&of).iter().flat_map(|(g, n)| [*g, *n]).flat_map(u16::to_le_bytes).collect();
+    let runs: Vec<u8> =
+        runs(&groups.ordered(&built.order)).iter().flat_map(|(g, n)| [*g, *n]).flat_map(u16::to_le_bytes).collect();
     let run_words = u16::try_from(runs.len() / 2).map_err(|_| bad("the groups of the polygons change too often"))?;
-    let (names, runs) = (out.add(&padded(names)), out.add(&padded(runs)));
+    let mut add = |list: Vec<u8>| if list.is_empty() { 0 } else { out.add(&padded(list)) };
+    let (names, runs) = (add(names), add(runs));
     let bound = write_bound(out, &built, structure, Some(&layer.materials));
     out.put_u64(bound + NAMES as u64, names);
     out.put_u64(bound + RUNS as u64, runs);
@@ -345,6 +375,10 @@ pub fn from_xml(text: &str, res: &Resource) -> Result<Option<Resource>, Resource
                 "bound {i}: only polygons, materials, groups, margin and flags of triangle meshes can be changed"
             )));
         }
+        let has_groups = |item: &Item| item.mesh.as_ref().is_some_and(|(_, groups)| !groups.names.is_empty());
+        if has_groups(old) != has_groups(new) {
+            return Err(bad(format!("bound {i}: a mesh with groups needs some, and one without can have none")));
+        }
     }
     if old == new {
         return Ok(None);
@@ -423,6 +457,9 @@ pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
             return Err(bad("a mesh of another type"));
         }
         check_bvh_rdr2(res, at)?;
+        if !mesh.1.fit() {
+            continue;
+        }
         let bound = write_mesh(&mut out, res, at, mesh)?;
         match entry {
             Some(entry) => out.put_u64(entry, bound),

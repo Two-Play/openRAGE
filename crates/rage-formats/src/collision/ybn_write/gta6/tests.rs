@@ -39,7 +39,7 @@ fn collision(meshes: &[(Layer, Groups)], composite: bool, tree: bool) -> Resourc
     system[0x2E8] = 1;
     // A bound to copy the structure from.
     put(&mut system, 0x110, &[BVH_BOUND, 0x41]);
-    put(&mut system, 0x130 + 0x110, &(SYS + 0x280).to_le_bytes());
+    put(&mut system, 0x100 + 0x130, &(SYS + 0x280).to_le_bytes());
     let blank = Resource { version: 0, system, graphics: Vec::new() };
     let mut out = Appender { system: blank.system.clone() };
     let mut bounds = Vec::new();
@@ -90,7 +90,7 @@ fn a_collision_written_as_xml_reads_back_the_same() {
         let xml = to_xml(&res).unwrap();
         assert!(xml.starts_with("<GTA6Bounds type="), "{xml}");
         assert!(xml.contains("<Item>0x0a9b954c5a556a24</Item>") && xml.contains("<Flags>0x40</Flags>"), "{xml}");
-        assert_eq!(from_xml(&xml, &res).unwrap(), None);
+        assert!(from_xml(&xml, &res).unwrap().is_none());
         assert!(check_rewrite(&res).unwrap() > 0);
     }
 }
@@ -126,7 +126,7 @@ fn a_moved_corner_changes_its_mesh_and_the_boxes_only() {
                 [[0x01, 0x80]; 3].into_iter().chain([[0xFF, 0x7F]; 3]).flatten().collect::<Vec<u8>>()
             );
         }
-        assert_eq!(from_xml(&to_xml(&new).unwrap(), &new).unwrap(), None);
+        assert!(from_xml(&to_xml(&new).unwrap(), &new).unwrap().is_none());
     }
 }
 
@@ -136,7 +136,7 @@ fn polygons_keep_their_groups_when_faces_are_added_and_removed() {
     let xml = to_xml(&res).unwrap();
     let less = xml.replacen("Tri 0 0 2 3\n", "", 1);
     assert!(
-        from_xml(&less, &res).unwrap_err().to_string().contains("PolygonGroups is for 81 polygons, but there are 80")
+        from_xml(&less, &res).err().unwrap().to_string().contains("PolygonGroups is for 81 polygons, but there are 80")
     );
     let less = less.replacen("<PolygonGroups>\n0 4\n", "<PolygonGroups>\n0 3\n", 1);
     let new = from_xml(&less, &res).unwrap().unwrap();
@@ -154,6 +154,46 @@ fn polygons_keep_their_groups_when_faces_are_added_and_removed() {
     }
 }
 
+/// `xml` with the first vertex of the mesh somewhere else.
+fn with_moved_vertex(xml: &str) -> String {
+    let (head, vertices) = xml.split_once("<Vertices>\n").unwrap();
+    let (_, rest) = vertices.split_once('\n').unwrap();
+    format!("{head}<Vertices>\n0, 0.5, 0.125\n{rest}")
+}
+
+#[test]
+fn a_mesh_without_groups_stays_without() {
+    let (layer, _) = strip(6, 0.0);
+    let res = collision(&[(layer, Groups::default())], true, false);
+    let xml = to_xml(&res).unwrap();
+    assert!(!xml.contains("Groups"));
+    assert!(from_xml(&xml, &res).unwrap().is_none());
+    let new = from_xml(&with_moved_vertex(&xml), &res).unwrap().unwrap();
+    let at = new.u64(new.u64(SYS + 0x70).unwrap()).unwrap();
+    assert_eq!(read_groups(&new, at).unwrap(), Groups::default());
+    assert_eq!([NAMES, RUNS].map(|o| new.u64(at + o as u64).unwrap()), [0, 0]);
+    let grouped = xml.replacen("<Vertices>", "<Groups><Item>0x0a9b954c5a556a24</Item></Groups>\n<Vertices>", 1);
+    assert!(from_xml(&grouped, &res).err().unwrap().to_string().contains("one without can have none"));
+}
+
+#[test]
+fn groups_for_more_polygons_than_there_are_need_a_list_that_fits() {
+    let mut res = collision(&[strip(6, 0.0), strip(3, 10.0)], true, false);
+    let at = res.u64(res.u64(SYS + 0x70).unwrap()).unwrap();
+    let first_run = (res.u64(at + RUNS as u64).unwrap() - SYS) as usize;
+    res.system[first_run + 2] += 1;
+    let xml = to_xml(&res).unwrap();
+    assert!(xml.contains("<PolygonGroups fits=\"false\" />"));
+    assert!(from_xml(&xml, &res).unwrap().is_none());
+    assert_eq!(check_rewrite(&res).unwrap(), 1);
+    let moved = with_moved_vertex(&xml);
+    assert!(from_xml(&moved, &res).err().unwrap().to_string().contains("needs a list that fits"));
+    let listed = moved.replacen("<PolygonGroups fits=\"false\" />", "<PolygonGroups>\n1 13\n</PolygonGroups>", 1);
+    let new = from_xml(&listed, &res).unwrap().unwrap();
+    let at = new.u64(new.u64(SYS + 0x70).unwrap()).unwrap();
+    assert_eq!(read_groups(&new, at).unwrap().of, [1; 13]);
+}
+
 #[test]
 fn flags_change_in_place() {
     let res = two(false);
@@ -167,7 +207,7 @@ fn flags_change_in_place() {
 fn what_cannot_be_written_is_refused() {
     let res = two(false);
     let xml = to_xml(&res).unwrap();
-    let refused = |text: &str| from_xml(text, &res).unwrap_err().to_string();
+    let refused = |text: &str| from_xml(text, &res).err().unwrap().to_string();
     assert!(refused("<RDR2Bounds />").contains("not a <GTA6Bounds>"));
     let one = to_xml(&collision(&[strip(6, 0.0)], true, false)).unwrap();
     assert!(refused(&one).contains("cannot be added or removed: the collision has 2, not 1"));
@@ -178,9 +218,8 @@ fn what_cannot_be_written_is_refused() {
 }
 
 #[test]
-fn layers_without_groups_are_not_gta6s() {
-    let mut res = two(false);
-    res.version = 47;
-    let xml = bounds_xml_rdr2(&res, SYS, "RDR2Bounds").unwrap();
+fn the_xml_of_red_dead_redemption_2_has_no_groups() {
+    let res = two(false);
+    let xml = super::super::bounds_xml_rdr2(&res, SYS, "RDR2Bounds").unwrap();
     assert!(!xml.contains("Groups"));
 }
