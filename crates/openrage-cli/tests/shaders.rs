@@ -9,7 +9,7 @@ fn openrage(args: &[&std::ffi::OsStr]) -> (bool, String) {
 
 #[test]
 fn shaders_are_listed_and_written() {
-    let dir = std::env::temp_dir().join(format!("openrage-shaders-{}", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("shaders");
     std::fs::create_dir_all(&dir).unwrap();
     let db = dir.join("test.fxdb");
     let mut data = Vec::new();
