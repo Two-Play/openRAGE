@@ -563,6 +563,7 @@ pub(crate) fn accent_windows() {
     legend::set_accent();
     dlc_pack_ui::set_accent();
     replace_model_ui::set_accent();
+    materials_ui::set_accent();
     oiv_create_ui::set_accent();
     oiv_install_ui::set_accent();
 }
@@ -580,6 +581,7 @@ pub(crate) fn theme_windows(mode: i32) {
     legend::set_theme(mode);
     dlc_pack_ui::set_theme(mode);
     replace_model_ui::set_theme(mode);
+    materials_ui::set_theme(mode);
     oiv_create_ui::set_theme(mode);
     oiv_install_ui::set_theme(mode);
 }
@@ -672,6 +674,7 @@ fn wire_settings(ui: &AppWindow) {
         texture_window::edit::set_edit_mode(on);
         dlc_pack_ui::set_edit_mode(on);
         replace_model_ui::set_edit_mode(on);
+        materials_ui::set_edit_mode(on);
         oiv_install_ui::set_edit_mode(on);
         if let Some(ui) = w.upgrade() {
             history::refresh(&ui);

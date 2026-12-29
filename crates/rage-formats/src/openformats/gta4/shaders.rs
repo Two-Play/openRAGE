@@ -1,6 +1,9 @@
 //! The shader lines of GTA IV's openFormats: which parameters a preset
 //! writes, in which order.
 
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
@@ -258,4 +261,11 @@ fn numbers(res: &Resource, at: u64, rows: u8, vector: bool) -> Result<Value, Res
         values.extend((0..).zip(&v[..count]).map(|(k, &x)| (at + row * 16 + k * 4, x)));
     }
     Ok(Value::Numbers(values))
+}
+
+/// The name of a shader parameter from its hash.
+pub(crate) fn param_name(hash: u32) -> Option<&'static str> {
+    static TABLE: OnceLock<HashMap<u32, &'static str>> = OnceLock::new();
+    let names = || PRESETS.iter().flat_map(|(_, p)| p.split(' ')).map(|n| n.trim_end_matches('*'));
+    TABLE.get_or_init(|| names().map(|n| (joaat(n), n)).collect()).get(&hash).copied()
 }

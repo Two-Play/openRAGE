@@ -17,6 +17,7 @@ pub mod favourites;
 pub mod gta4;
 pub mod gta6;
 pub mod licenses;
+pub mod materials;
 pub mod media;
 pub mod metadata;
 pub mod model_anims;

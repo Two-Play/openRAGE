@@ -194,6 +194,15 @@ fn run() -> Result<()> {
     {
         return cmd_disk_textures(cli.command);
     }
+    // Only the presets of a model on disk need the game.
+    if let Command::Materials { path, drawable, sets, presets, buckets, save } = &cli.command
+        && is_disk_path(path)
+    {
+        let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
+        let edits = MaterialEdits { sets, presets, buckets };
+        let keys = openrage_app::load_keys().ok().flatten();
+        return cmd_materials(game_dir.as_deref(), path, *drawable, &edits, save.as_deref(), keys);
+    }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
     }
@@ -327,6 +336,10 @@ fn run() -> Result<()> {
             )
         }
         Command::Textures { path, export, png, .. } => cmd_textures(&game_dir, &path, export.as_deref(), png, keys),
+        Command::Materials { path, drawable, sets, presets, buckets, save } => {
+            let edits = MaterialEdits { sets: &sets, presets: &presets, buckets: &buckets };
+            cmd_materials(Some(&game_dir), &path, drawable, &edits, save.as_deref(), keys)
+        }
         Command::Index => cmd_index(&game_dir, keys),
         Command::Model { path, export, force, render, yaw, anim, outfit } => {
             let view =

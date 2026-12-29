@@ -32,7 +32,7 @@ disk.
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
+| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
 | Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
 | Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; rename if the new name is not longer; not add or remove (GUI; CLI `textures --set`, `--rename`) | pictures and DDS (GUI, CLI) | no |
@@ -206,6 +206,14 @@ them there (`openrage xml` shows the game's own) and write it with `openrage xml
 with a `.ytyp` of the game that has a light as a template.
 A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
 `hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair.
+
+### Materials
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders and when they are drawn. The models keep no preset.
+Some materials of a model share their parameters in the file; they change
+together, and the list and the window say which.
 
 ## Collisions
 

@@ -31,9 +31,9 @@ holds the same.
 | DLC packs, `.oiv` packages | ✅ | – | – | ✅ | GUI, CLI (`dlc`, `oiv`) |
 | Textures `.ytd` | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | GUI, CLI (`textures`, `new-ytd --for gta5` or `gta5e`, `import-openformats`) |
 | Textures inside `.ydr`, `.yft`, `.ydd` | ✅ | ✅ | ✅ DDS | – | GUI, CLI (`textures`) |
-| Props `.ydr` | ✅ | textures | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
-| Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
-| Clothing and dictionaries `.ydd` | ✅ | textures | ✅ OBJ, glTF, `.odd` | – | as `.ydr` |
+| Props `.ydr` | ✅ | textures, materials | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
+| Vehicles and fragments `.yft` | ✅ | textures, materials | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
+| Clothing and dictionaries `.ydd` | ✅ | textures, materials | ✅ OBJ, glTF, `.odd` | – | as `.ydr` |
 | Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ, glTF | – | GUI, CLI (`replace-model`, `--collision`) |
 | Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | ✅ as XML | ✅ XML | – | GUI (XML window, Edit as text; Import XML…), CLI (`xml`, `import-xml`), `.oiv` packages |
 | `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | ✅ as XML | ✅ XML | – | as above |
@@ -89,6 +89,17 @@ openrage replace-model <path> model.obj --mods
 
 This works for GTA V, GTA IV and Red Dead Redemption 2. Of GTA VI's models only the
 vertices can be moved ([more](format-support-gta6.md)).
+
+## Changing materials
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders and when they are drawn: `--set MATERIAL:PARAMETER=VALUE`,
+`--bucket`. GTA V Legacy also takes another preset of the same shader
+(`--preset`); the models of GTA V Enhanced keep none. What an Enhanced model
+has several copies of is changed in every one. New texture names need some
+room in the file's pages: small models may have none left, and say so. Longer
+names are not cut.
 
 ## Measured
 

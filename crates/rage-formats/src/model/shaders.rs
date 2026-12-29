@@ -263,6 +263,11 @@ const NAMES: &[&str] = &[
     "weapon_normal_spec_tnt",
 ];
 
+/// All names in the list.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    NAMES.iter().copied()
+}
+
 fn table() -> &'static HashMap<u32, &'static str> {
     static TABLE: OnceLock<HashMap<u32, &'static str>> = OnceLock::new();
     TABLE.get_or_init(|| NAMES.iter().map(|n| (joaat(n), *n)).collect())

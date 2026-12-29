@@ -43,6 +43,7 @@ mod legend;
 mod loading;
 mod logging;
 mod marks;
+mod materials_ui;
 mod mod_loader_ui;
 mod model_textures;
 mod model_ui;

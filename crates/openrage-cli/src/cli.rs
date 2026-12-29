@@ -737,6 +737,30 @@ pub(crate) enum Command {
         #[arg(long)]
         linear: bool,
     },
+    /// List the materials of a model (.ydr, .yft, .ydd, .wdr, .wft, .wdd, .#dr, .#ft, .#dd): its shaders with their
+    /// textures and numbers. Or change them.
+    Materials {
+        /// Virtual path of the model, or a file on disk: a full path, or one starting with `./` or `../`. A file
+        /// on disk is changed where it is; its first version stays beside it as `NAME.bak`.
+        path: String,
+        /// The drawable, for models that have several.
+        #[arg(long, value_name = "N")]
+        drawable: Option<usize>,
+        /// Give a parameter another value (repeatable). MATERIAL is its number in the list, or the name of its
+        /// shader for all that have it. VALUE is the name of a texture (`none`: no texture; GTA VI: its key), or
+        /// numbers with spaces or commas between them; those left out at the end stay.
+        #[arg(long = "set", value_name = "MATERIAL:PARAMETER=VALUE", allow_hyphen_values = true)]
+        sets: Vec<String>,
+        /// Give a material another preset of the same shader (GTA IV, GTA V Legacy; repeatable).
+        #[arg(long = "preset", value_name = "MATERIAL=PRESET")]
+        presets: Vec<String>,
+        /// When a material is drawn (repeatable): 0 to 7, or solid, see-through, decals, cutout.
+        #[arg(long = "bucket", value_name = "MATERIAL=BUCKET")]
+        buckets: Vec<String>,
+        /// Write the changed model to this file and leave the game and its mods folder alone.
+        #[arg(long, value_name = "FILE")]
+        save: Option<PathBuf>,
+    },
     /// Make a new texture dictionary: empty, or from a folder of pictures and DDS files.
     ///
     /// Each file becomes a texture named after it (`rock_ab.png` makes `rock_ab`). Pictures are resized, given mip
