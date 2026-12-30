@@ -6,12 +6,14 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::SystemTime;
 
 use rage_crypto::GtaVKeys;
 use rage_rpf::{Rpf7, vfs};
 use rayon::prelude::*;
 
 use crate::assets::paint::Paint;
+use crate::detect::mods_state;
 
 /// A mod part of a vehicle.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,18 +67,22 @@ struct Index {
     variations: HashMap<String, Vec<Vec<usize>>>,
 }
 
-fn indexes() -> &'static Mutex<HashMap<PathBuf, Arc<Index>>> {
-    static INDEXES: OnceLock<Mutex<HashMap<PathBuf, Arc<Index>>>> = OnceLock::new();
+/// The index of a game and the [`mods_state`] it was read with.
+type Known = (Vec<(PathBuf, u64, Option<SystemTime>)>, Arc<Index>);
+
+fn indexes() -> &'static Mutex<HashMap<PathBuf, Known>> {
+    static INDEXES: OnceLock<Mutex<HashMap<PathBuf, Known>>> = OnceLock::new();
     INDEXES.get_or_init(Default::default)
 }
 
 fn index(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Arc<Index> {
-    if let Some(i) = indexes().lock().ok().and_then(|m| m.get(game_dir).cloned()) {
+    let mods = mods_state(game_dir);
+    if let Some((_, i)) = indexes().lock().ok().and_then(|m| m.get(game_dir).cloned()).filter(|(of, _)| *of == mods) {
         return i;
     }
     let built = Arc::new(build(game_dir, keys));
     if let Ok(mut m) = indexes().lock() {
-        m.insert(game_dir.to_path_buf(), built.clone());
+        m.insert(game_dir.to_path_buf(), (mods, built.clone()));
     }
     built
 }

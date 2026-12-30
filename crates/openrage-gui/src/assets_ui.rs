@@ -176,6 +176,11 @@ pub(crate) fn game_opened(ui: &AppWindow) {
 /// The names of the open RDR2 are there (or nobody collects them any more): what was listed without them is read
 /// again. The page stays as it is meanwhile, and what the user searched, filtered and chose there stays as well.
 pub(crate) fn names_collected(ui: &AppWindow) {
+    read_again(ui);
+}
+
+/// Every list is out of date: the open one is read now, the others when they are opened.
+fn read_again(ui: &AppWindow) {
     with_state(|s| {
         for shelf in &mut s.shelves {
             (shelf.game, shelf.reading) = (None, false);

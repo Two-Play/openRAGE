@@ -23,9 +23,11 @@ fn signature(game_dir: &Path) -> Vec<(String, u64, Option<SystemTime>)> {
 /// What is known about the mods of the open game.
 #[derive(Default)]
 pub(super) struct ModState {
-    game: Option<PathBuf>,
+    pub(super) game: Option<PathBuf>,
     signature: Vec<(String, u64, Option<SystemTime>)>,
     reading: bool,
+    /// The folder was looked at before.
+    seen: bool,
     pub(super) mods: Option<Arc<Mods>>,
 }
 
@@ -54,24 +56,34 @@ pub(super) fn check_mods(ui: &AppWindow, dir: PathBuf) {
     });
 }
 
-fn mods_read(ui: &AppWindow, dir: &Path, signature: Vec<(String, u64, Option<SystemTime>)>, read: Option<Arc<Mods>>) {
-    let changed = with_state(|s| {
+pub(super) fn mods_read(
+    ui: &AppWindow,
+    dir: &Path,
+    signature: Vec<(String, u64, Option<SystemTime>)>,
+    read: Option<Arc<Mods>>,
+) {
+    let (changed, known) = with_state(|s| {
         let m = &mut s.mods;
         if m.game.as_deref() != Some(dir) {
-            return false;
+            return (false, false);
         }
         m.reading = false;
         m.signature = signature;
-        let Some(read) = read else { return false };
+        let known = std::mem::replace(&mut m.seen, true);
+        let Some(read) = read else { return (false, false) };
         log::info!(
             "Asset explorer: the mods folder changes {} model files",
             if read.is_empty() { "no" } else { "some" }
         );
         m.mods = Some(read);
-        true
+        (true, known)
     });
     if changed {
         refresh_cards(ui);
+    }
+    // The lists were read with the mods as they were before.
+    if known {
+        read_again(ui);
     }
 }
 
