@@ -435,6 +435,8 @@ export component AssetExplorer inherits Reveal {
     in property <bool> pictures-running;
     in property <int> pictures-done;
     in property <int> pictures-total;
+    // What the pictures or a model that is being opened wait for ("" = nothing to tell).
+    in property <string> step;
     callback chip-chosen(int);
     callback dlc-chosen(int);
     callback search-edited(string);
@@ -572,7 +574,7 @@ export component AssetExplorer inherits Reveal {
                         clicked => { root.render-changed(); }
                     }
                 }
-                if root.pictures-running: HorizontalLayout {
+                if root.pictures-running || root.step != "": HorizontalLayout {
                     spacing: Theme.space-s;
                     alignment: center;
                     Spinner {
@@ -582,11 +584,12 @@ export component AssetExplorer inherits Reveal {
                         indeterminate: true;
                     }
                     Text {
-                        text: @tr("Pictures: {} of {}", root.pictures-done, root.pictures-total);
+                        text: root.step != "" ? root.step : @tr("Pictures: {} of {}", root.pictures-done, root.pictures-total);
                         vertical-alignment: center;
                         color: Theme.text-muted;
+                        overflow: elide;
                     }
-                    IconButton {
+                    if root.pictures-running: IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/stop.svg");
                         label: @tr("Stop");

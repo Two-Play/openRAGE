@@ -41,7 +41,7 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
                 ui.set_index_stopped(stopped);
                 // The collection was stopped or failed: nobody is to wait for it.
                 if lacks_caches(&game_dir) {
-                    crate::assets_ui::game_opened(&ui);
+                    crate::assets_ui::names_collected(&ui);
                 }
             }
         });
@@ -73,7 +73,7 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
                 let shown = ui.get_address().to_string();
                 show_nearest(&ui, shown);
                 // The same goes for the catalogues.
-                crate::assets_ui::game_opened(&ui);
+                crate::assets_ui::names_collected(&ui);
             }
         });
     }

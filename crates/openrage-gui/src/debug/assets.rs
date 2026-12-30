@@ -40,6 +40,25 @@ pub(super) fn debug_assets(ui: &AppWindow, path: &str) -> bool {
     }
     ui.invoke_asset_open_3d();
     let path = path.to_owned();
+    when_open(std::time::Instant::now(), move || capture_3d(path));
+    true
+}
+
+/// Calls `then` once a viewer is open: the first model of a game may wait for its index, for minutes.
+#[cfg(debug_assertions)]
+fn when_open(asked: std::time::Instant, then: impl FnOnce() + 'static) {
+    slint::Timer::single_shot(Duration::from_millis(200), move || {
+        if viewer::newest().is_none() && asked.elapsed() < Duration::from_secs(1800) {
+            return when_open(asked, then);
+        }
+        log::info!("Debug: in the 3D view after {:.1} s", asked.elapsed().as_secs_f32());
+        then();
+    });
+}
+
+/// Sets up the newest viewer as the variables say and captures it.
+#[cfg(debug_assertions)]
+fn capture_3d(path: String) {
     slint::Timer::single_shot(Duration::from_secs(15), || {
         if let Some(v) = viewer::newest() {
             let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse().ok());
@@ -62,5 +81,4 @@ pub(super) fn debug_assets(ui: &AppWindow, path: &str) -> bool {
     slint::Timer::single_shot(Duration::from_secs(20), move || {
         save_snapshot_and_quit(viewer::newest().map(|v| v.window().take_snapshot()), &path);
     });
-    true
 }

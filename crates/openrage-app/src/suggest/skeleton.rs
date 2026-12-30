@@ -74,7 +74,8 @@ fn rdr2_skeleton(rpf: &rage_rpf::Rpf8, i: usize) -> Option<Skeleton> {
     let full = rpf.entry_name(i);
     let stem = model_stem(&full);
     if crate::models::is_rdr2_ped_file(&full, rpf.display_name()) {
-        return crate::models::rdr2_ped_skeleton(&crate::rdr2::game_folder(rpf.path())?, &stem);
+        let game = crate::rdr2::game_folder(rpf.path())?;
+        return crate::models::rdr2_ped_skeleton(&game, &crate::models::rdr2_ped_name(&game, &full, stem));
     }
     let res = rpf.read_resource(rpf.entries()?.get(i)?).ok()?;
     model_skeleton(&full.to_ascii_lowercase(), &res, &RDR2, || crate::models::rdr2_base_skeleton(rpf, &stem))

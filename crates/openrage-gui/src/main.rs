@@ -433,28 +433,40 @@ fn start_progress_timer(ui: &AppWindow) -> slint::Timer {
     let w = ui.as_weak();
     progress_timer.start(slint::TimerMode::Repeated, Duration::from_millis(150), move || {
         let Some(ui) = w.upgrade() else { return };
+        ui.set_asset_step(asset_step(&ui).into());
         if !ui.get_preview_loading() {
             return;
         }
-        match openrage_app::progress::get() {
-            Some((label, done, total)) if total > 0 => {
-                ui.set_preview_progress(done as f32 / total as f32);
-                let step = (done + 1).min(total);
-                ui.set_preview_progress_text(
-                    format!("{label} {step}/{total} · {} %", done.min(total) * 100 / total).into(),
-                );
-            }
-            Some((label, _, _)) => {
-                ui.set_preview_progress(-1.0);
-                ui.set_preview_progress_text(format!("{label}…").into());
-            }
-            None => {
-                ui.set_preview_progress(-1.0);
-                ui.set_preview_progress_text(SharedString::new());
-            }
-        }
+        let (text, part) = step_text(openrage_app::progress::get());
+        ui.set_preview_progress(part);
+        ui.set_preview_progress_text(text.into());
     });
     progress_timer
+}
+
+/// A step of a load as text, and the part done (negative: unknown).
+fn step_text(step: Option<(String, u64, u64)>) -> (String, f32) {
+    match step {
+        Some((label, done, total)) if total > 0 => {
+            let percent = done.min(total) * 100 / total;
+            (format!("{label} {}/{total} · {percent} %", (done + 1).min(total)), done as f32 / total as f32)
+        }
+        Some((label, _, _)) => (format!("{label}…"), -1.0),
+        None => (String::new(), -1.0),
+    }
+}
+
+/// What the asset page waits for while it lists assets, makes pictures or opens a model, e.g. the first index of a
+/// new game.
+fn asset_step(ui: &AppWindow) -> String {
+    let nothing = [assets_ui::STATE_READING, assets_ui::STATE_NO_MATCH].contains(&ui.get_asset_state());
+    if nothing && ui.get_index_running() && ui.get_asset_game() == "rdr2" {
+        return ui.get_index_status().into();
+    }
+    if !ui.get_asset_pictures_running() && !ui.get_loading() {
+        return String::new();
+    }
+    step_text(openrage_app::progress::get()).0
 }
 
 /// Several games and no default: a small start window asks first, then the

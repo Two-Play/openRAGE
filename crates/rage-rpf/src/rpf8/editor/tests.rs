@@ -182,6 +182,73 @@ fn oodle_pages_are_stored_unpacked() {
 }
 
 #[test]
+fn a_file_is_found_by_its_path_and_by_its_hash_with_or_without_its_name() {
+    let (hash, _) = path_hash("data/a.meta", 'y');
+    let unnamed = Entry::new_plain(hash, path_hash("data/a.meta", 'y').1, false, 0).display_name('y');
+    for names in [false, true] {
+        let (dir, path) = temp(&format!("by-hash-{names}"), &build(&[("data/a.meta", b"x")], false));
+        let mut rpf = Rpf8::open(&path).unwrap();
+        if names {
+            let mut index = crate::rpf8::names::NameIndex::default();
+            index.add_path("data/a.meta", 'y');
+            rpf.set_names(std::sync::Arc::new(index));
+        }
+        assert_eq!(rpf.entry_name(0) == unnamed, !names);
+        assert_eq!((rpf.find(&unnamed), rpf.find("hash/00000001.meta")), (Some(0), None), "{names}");
+        assert_eq!((rpf.find("Data/A.meta"), rpf.find("data/a.ymt"), rpf.find("a.meta")), (Some(0), None, None));
+        let now = format!("a.rpf/x/b.rpf/{}", rpf.entry_name(0));
+        for kept in [&unnamed, "data/a.meta"] {
+            assert_eq!(rpf.shown_path(&format!("a.rpf/x/b.rpf/{kept}"), 0), now, "{names}");
+        }
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+/// An archive whose file is followed by `stored`, and an entry for a resource with these pages in it.
+fn resource_behind(name: &str, stored: &[u8], compression: Compression, pages: (u64, u64)) -> (PathBuf, Rpf8, Entry) {
+    let (dir, path) = temp(name, &build(&[("a.txt", b"x")], false));
+    let mut file = std::fs::read(&path).unwrap();
+    let mut entry = Entry::new_plain(1, 5, true, pages.0 | 2 | pages.1 << 32);
+    (entry.offset, entry.size_on_disk, entry.compression) = (file.len() as u64, 16 + stored.len() as u64, compression);
+    file.extend([0xEE; 16]);
+    file.extend(stored);
+    std::fs::write(&path, file).unwrap();
+    (dir, Rpf8::open(&path).unwrap(), entry)
+}
+
+#[test]
+fn the_virtual_pages_are_read_without_the_physical_ones() {
+    use std::io::Write;
+    const PHYSICAL: u64 = 0x180000;
+    for (case, virt) in [0x30, 0x40000, 0x40030].into_iter().enumerate() {
+        let pages: Vec<u8> = (0..virt + PHYSICAL).map(|i| (i * i % 251) as u8).collect();
+        let mut deflated = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::none());
+        deflated.write_all(&pages).unwrap();
+        let oodle = pages.chunks(0x40000).flat_map(|block| [&[0xCC, 0x06], block].concat()).collect();
+        let packed = [
+            (Compression::None, pages.clone()),
+            (Compression::Deflate, deflated.finish().unwrap()),
+            (Compression::Oodle, oodle),
+        ];
+        for (compression, stored) in packed {
+            let name = format!("start-{case}-{compression:?}");
+            let (dir, rpf, entry) = resource_behind(&name, &stored, compression, (virt, PHYSICAL));
+            let whole = rpf.read_resource(&entry).unwrap();
+            assert_eq!([whole.system.as_slice(), &whole.graphics].concat(), pages, "{name}");
+            let start = rpf.read_system(&entry).unwrap();
+            assert_eq!((start.version, start.graphics.len()), (whole.version, 0), "{name}");
+            assert!(start.system == whole.system, "{name}");
+            // The end of the file is not there: only who reads it notices.
+            let file = std::fs::OpenOptions::new().write(true).open(rpf.path()).unwrap();
+            file.set_len(entry.offset + entry.size_on_disk - PHYSICAL / 2).unwrap();
+            assert!(rpf.read_resource(&entry).is_err(), "{name}");
+            assert!(rpf.read_system(&entry).unwrap().system == whole.system, "{name}");
+            std::fs::remove_dir_all(dir).ok();
+        }
+    }
+}
+
+#[test]
 fn unreadable_name_tables_are_kept() {
     let mut original = build(&[("a.txt", b"alpha"), ("b.txt", b"beta")], true);
     // Scramble the name table, as the game's encrypted ones look.
