@@ -14,6 +14,10 @@ Lenny's Mod Loader in single player yet.**
 - **Create**: a new file of this format without one to start from.
 
 Edits go into Lenny's Mod Loader's `lml/replace` folder and can be undone.
+The mod loader finds a file by its path, or by the path of the archive around it.
+Of the sounds (`.awc`), particles (`.ypt`) and most animation scenes (`.yas`, all but
+387 of 12,894) this path is not known: their changes only go into the game's own files
+(Settings, or `openrage write-target game`), whose originals are kept.
 Any file can also be extracted and replaced as a whole, whatever its format (GUI
 Import or drag and drop, `openrage extract` and `put`); resources must be `RSC8`
 files. That is not repeated in the table.
@@ -33,10 +37,10 @@ disk.
 | Metadata as `PSO` (`.ymt`, `.ymf`) | yes, as XML: GUI, CLI | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (schemas of template files, also several, e.g. stock `_manifest.ymf` files for new names) |
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
-| Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
+| Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | text (GUI Import text…, CLI) | library only (`ldb_write::write`) |
 | Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
-| Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
-| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
+| Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
+| Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
 | Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; rename if the new name is not longer; not add or remove (GUI; CLI `textures --set`, `--rename`) | pictures and DDS (GUI, CLI) | no |
 | Collisions `.ybn` | yes: GUI, CLI (`model`); a few rare shapes left out | no | new triangle mesh from OBJ or glTF, layers from XML (GUI, CLI `replace-model`) | no |
 | Animations `.ycd` | yes: GUI, CLI; some motion approximated; export XML: clips, timing and frames (GUI, CLI `xml`) | new frames and clip timing from that XML: GUI (Import XML…, Replace…), CLI `xml --set`; a changed value leaves the others as they are; refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored | XML (GUI, CLI) | new files: CLI `ycd-write` from the same XML (tracks, tags and clip layout of a template) |
@@ -47,13 +51,13 @@ disk.
 | Parametrised motions `.ypm` | as files only: a graph of calculation nodes of ten types, whose fields are not understood | no | the whole file | no |
 | Character cloth `.yld` | yes, as XML, without the bounds | vertices, weights, edges: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
 | Navigation meshes `.ynv` | yes, as XML: GUI, CLI (`text`, `xml`) | values: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
-| Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
-| Particles `.ypt` | effects, rules and keyframes: GUI, CLI `particles`, `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and copies of effects (GUI, also inside archives); also names and behaviours, on loose files (CLI `ypt apply`) | as whole file | no |
+| Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`); only in the game's own files, [see below](#audio) | WAV (GUI, CLI) | no |
+| Particles `.ypt` | effects, rules and keyframes: GUI, CLI `particles`, `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and copies of effects (GUI, also inside archives, there only in the game's own files); also names and behaviours, on loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scaleform movies `.gfx` | facts: GUI, CLI (`media`) | no | `.swf` (GUI Replace…, CLI `put`, `media --import-swf`) | no |
-| Animation scenes `.yas`, occlusion `.ych` (`PSO`) | yes, as XML: CLI `xml` | CLI `xml --set` | XML (CLI, Replace…) | no |
+| Animation scenes `.yas`, occlusion `.ych` (`PSO`) | yes, as XML: GUI, CLI `xml` | yes: GUI (Edit as XML), CLI `xml --set` | XML (GUI Import XML…, CLI) | no |
 | Vehicle records `.yvr`, waypoints `.ywr` | yes, as XML: GUI, CLI (`text`, `xml`) | yes: GUI (Edit as XML), CLI `xml --set`, points added and removed too | XML (GUI Import XML…, CLI) | no |
-| Scripts `.ysc`, navigation and the rest | as files only | no | no | no |
+| Scripts `.ysc` and the rest | as files only | no | no | no |
 
 ## Tried in the game
 

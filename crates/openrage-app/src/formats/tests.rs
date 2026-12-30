@@ -334,6 +334,18 @@ fn a_format_that_is_not_offered_has_a_reason() {
 }
 
 #[test]
+fn no_file_is_told_that_a_format_is_for_its_own_game() {
+    for (game, name, row) in all().into_iter().filter(|(game, ..)| *game == Game::Gta4 || is_gta5(*game)) {
+        for m in row.missing(row.imports) {
+            assert_ne!(m.why, "This format describes files of GTA IV and GTA V only.", "{} {name}", game.name());
+        }
+    }
+    let sounds = of(Game::Gta4, "sfx/radio.x/solo_06").expect("a row").missing(&[]);
+    let open = sounds.iter().find(|m| m.format == Format::OpenFormats).expect("not offered");
+    assert_eq!(open.why, "This format describes sounds of GTA V only.");
+}
+
+#[test]
 fn the_reason_fits_the_file() {
     let why = |game: Game, name: &str, imports: &[Format], format: Format| {
         let missing = of(game, name).expect("a row").missing(imports);
