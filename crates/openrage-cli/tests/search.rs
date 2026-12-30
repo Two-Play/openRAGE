@@ -19,7 +19,7 @@ fn index_reports_the_archives_and_entries_it_read() {
     assert!(out.lines()[0].starts_with("Indexed 1 archives, removed 0, unchanged 0 in "), "{}", out.stdout);
     assert!(out.lines()[0].ends_with("s (0 read errors)."), "{}", out.stdout);
     assert!(
-        out.lines()[1].starts_with("Index: 1 archives, 13 entries, 5 text documents, 15 dictionary strings, "),
+        out.lines()[1].starts_with("Index: 1 archives, 13 entries, 6 text documents, 22 dictionary strings, "),
         "{}",
         out.stdout
     );
