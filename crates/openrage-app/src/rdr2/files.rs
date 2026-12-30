@@ -26,6 +26,11 @@ impl File {
         crate::metadata::whole_from_rpf8(&self.rpf, self.entry).ok()
     }
 
+    /// Its bytes.
+    pub fn read(&self) -> Option<Vec<u8>> {
+        self.rpf.read(self.rpf.entries()?.get(self.entry)?).ok()
+    }
+
     pub fn resource(&self) -> Option<rage_resource::Resource> {
         self.rpf.read_resource(self.rpf.entries()?.get(self.entry)?).ok()
     }
