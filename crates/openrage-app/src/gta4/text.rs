@@ -2,12 +2,13 @@
 //! dictionaries (`.wad`), effect lists (`.wpfl`), path nodes (`.nod`), navigation meshes (`.wnv`), vehicle
 //! recordings (`.rrr`), web pages (`.whm`), vehicle scripts (`.rbs`), facial shapes (`.wbs`), streaming lists
 //! (`.srl`), audio configurations (`.dat11` to `.dat16`) and control maps (`default0.cfg`). GTA V: path nodes
-//! (`.ynd`) and navigation meshes (`.ynv`), as XML.
+//! (`.ynd`), as XML. GTA V and Red Dead Redemption 2: navigation meshes (`.ynv`) and the resources of
+//! [`rage_formats::forms`], as XML too.
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
-use rage_core::bytes::LeRead;
+use anyhow::{Context, Result, bail};
+use rage_formats::forms::{Kind, root_element};
 use rage_formats::{carrec, controls, ivconf, nod, srl, wad_write, wbs, whm, wnv, wpfl, ynd, ynv};
 use rage_resource::Resource;
 
@@ -35,8 +36,10 @@ pub enum TextForm {
     Controls,
     /// GTA V's path nodes.
     PathsV,
-    /// GTA V's navigation meshes.
+    /// Navigation meshes of GTA V and Red Dead Redemption 2.
     NavMeshV,
+    /// A resource of GTA V or Red Dead Redemption 2.
+    Resource(Kind),
 }
 
 impl TextForm {
@@ -58,7 +61,16 @@ impl TextForm {
             "srl" => Some(Self::Streaming),
             "dat11" | "dat12" | "dat15" | "dat16" => Some(Self::AudioConfig),
             "cfg" if is_control_map(&lower) => Some(Self::Controls),
-            _ => None,
+            _ => Kind::of(name).map(Self::Resource),
+        }
+    }
+
+    /// The kind an XML is of, by its root element.
+    pub fn of_xml(xml: &str) -> Option<Self> {
+        match root_element(xml)? {
+            "PathNodes" => Some(Self::PathsV),
+            "NavMesh" => Some(Self::NavMeshV),
+            _ => Kind::of_xml(xml).map(Self::Resource),
         }
     }
 
@@ -70,10 +82,20 @@ impl TextForm {
 
     /// Whether these are files of GTA V, which are resources and open as models too.
     pub fn is_gta5(self) -> bool {
-        matches!(self, Self::PathsV | Self::NavMeshV)
+        matches!(self, Self::PathsV | Self::NavMeshV | Self::Resource(_)) && self != Self::Resource(Kind::PoseMatchers)
     }
 
-    /// The text of a file of GTA V, which is XML.
+    /// Whether these are files of Red Dead Redemption 2.
+    pub fn is_rdr2(self) -> bool {
+        matches!(self, Self::NavMeshV | Self::Resource(_)) && self != Self::Resource(Kind::PoseMatcher)
+    }
+
+    /// Whether the text is XML, as for all but GTA IV's files.
+    pub fn is_xml(self) -> bool {
+        self.is_gta5() || self.is_rdr2()
+    }
+
+    /// The text of a file whose text [is XML](Self::is_xml).
     pub fn to_xml(self, data: &[u8]) -> Result<crate::metadata::Xml> {
         let (text, _) = self.to_text(None, data)?;
         Ok(crate::metadata::Xml { text, encoding: crate::metadata::Encoding::Meta, root: None, errors: Vec::new() })
@@ -95,7 +117,8 @@ impl TextForm {
             Self::AudioConfig => "GTA IV audio configuration",
             Self::Controls => "GTA IV control maps",
             Self::PathsV => "GTA V path nodes",
-            Self::NavMeshV => "GTA V navigation mesh",
+            Self::NavMeshV => "navigation mesh",
+            Self::Resource(kind) => kind.name(),
         }
     }
 
@@ -114,6 +137,7 @@ impl TextForm {
             Self::Streaming => "steps",
             Self::AudioConfig => "entries",
             Self::Controls => "actions",
+            Self::Resource(kind) => kind.counts(),
         }
     }
 
@@ -165,11 +189,21 @@ impl TextForm {
                 let lines = text.lines().count();
                 Ok((text, lines))
             }
+            Self::Resource(kind) => Ok(kind.to_xml(&crate::forms::resource_of(kind, data)?)?),
+            Self::PathsV | Self::NavMeshV => self.resource_to_xml(&crate::forms::resource(data)?),
+        }
+    }
+
+    /// A resource whose text [is XML](Self::is_xml), and how much it holds.
+    pub fn resource_to_xml(self, res: &Resource) -> Result<(String, usize)> {
+        match self {
             Self::PathsV => {
-                let nodes = ynd::read(&Resource::from_rsc7(data)?)?;
+                let nodes = ynd::read(res)?;
                 Ok((nodes.to_xml(), nodes.len()))
             }
-            Self::NavMeshV => Ok(ynv::to_xml(&Resource::from_rsc7(data)?)?),
+            Self::NavMeshV => Ok(ynv::to_xml(res)?),
+            Self::Resource(kind) => Ok(kind.to_xml(res)?),
+            _ => bail!("the text of a {} is no XML", self.name()),
         }
     }
 
@@ -235,10 +269,8 @@ impl TextForm {
                 Ok((data != original).then_some(data))
             }
             Self::PathsV => Ok(ynd::from_xml(&Resource::from_rsc7(original)?, text)?),
-            Self::NavMeshV => {
-                let flags = original.u32_at(8).zip(original.u32_at(12)).context("no RSC7 header")?;
-                Ok(ynv::from_xml(&Resource::from_rsc7(original)?, flags, text)?)
-            }
+            Self::NavMeshV => crate::forms::nav_mesh_from_xml(original, text),
+            Self::Resource(kind) => crate::forms::from_xml(kind, original, text),
         }
     }
 }

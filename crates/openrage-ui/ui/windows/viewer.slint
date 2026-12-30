@@ -300,6 +300,9 @@ export component ViewerWindow inherits Window {
     callback material-color(int, color);
     callback material-hex(int, string);
     callback material-reset(int);
+    // The model is a file whose materials can be changed; opens them in their own window.
+    in property <bool> can-edit-materials;
+    callback edit-materials();
     callback anim-search(string);
     callback anim-open(int);
     callback anim-select(int);
@@ -1001,6 +1004,10 @@ export component ViewerWindow inherits Window {
                                     wrap: word-wrap;
                                     font-size: Theme.font-small;
                                     color: Theme.text-muted;
+                                }
+                                if root.can-edit-materials: Button {
+                                    text: @tr("Change materials in the file…");
+                                    clicked => { root.edit-materials(); }
                                 }
                                 ListView {
                                     vertical-stretch: 1;

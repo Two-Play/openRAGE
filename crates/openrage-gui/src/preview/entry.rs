@@ -115,11 +115,13 @@ pub(super) fn rpf8_is_text_table(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::r
     e.is_resource && openrage_app::texttable::is_rdr2_text_table(&rpf.entry_name(i))
 }
 
-/// Whether an RDR2 entry is metadata small enough to convert for the preview.
+/// Whether an RDR2 entry has an XML form and is small enough to convert for the preview.
 pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf8::Entry) -> bool {
     let name = rpf.entry_name(i);
-    let meta = openrage_app::metadata::in_game(Game::Rdr2, &name);
-    e.ext_id != 0 && meta && e.size() <= 64 << 20
+    let form = openrage_app::gta4::TextForm::of(&name).is_some_and(|f| f.is_rdr2());
+    let xml =
+        form || openrage_app::metadata::in_game(Game::Rdr2, &name) || openrage_app::formats::extension(&name) == "yad";
+    e.ext_id != 0 && xml && e.size() <= 64 << 20
 }
 
 /// Whether only the facts of an RDR2 entry are shown: a nested archive, or a very large file.
@@ -140,7 +142,7 @@ pub(super) fn rpf8_pages(mut meta: Meta, res: Result<rage_resource::Resource, ra
 
 /// The entry's metadata converted to XML after its facts.
 pub(super) fn rpf8_metadata(rpf: &rage_rpf::Rpf8, i: usize, meta: Meta) -> (Meta, String) {
-    metadata_or_error(meta, openrage_app::metadata::from_rpf8(rpf, i))
+    metadata_or_error(meta, openrage_app::metadata::from_rpf8_entry(rpf, i))
 }
 
 /// The start of an RDR2 file as text when nearly all of it is printable, else as a hex dump.
@@ -325,7 +327,9 @@ pub(super) fn rpf9_start(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry, meta: 
 
 /// The start of the text of a GTA VI file that can be changed as text; `None` for other files.
 pub(super) fn rpf9_form(rpf: &rage_rpf::Rpf9, i: usize, name: &str) -> Option<String> {
-    let form = openrage_app::gta6::forms::Form::of(name).filter(|f| f.can_import())?;
+    use openrage_app::gta6::forms::Form;
+    // (What has an XML is shown as a model.)
+    let form = Form::of(name).filter(|f| f.can_import() && f.extension() == "txt")?;
     let text = openrage_app::rpf9::file(rpf, i).and_then(|data| form.to_text(name, &data));
     let mut text = text.unwrap_or_else(|e| format!("{e:#}"));
     cut_long_text(&mut text);

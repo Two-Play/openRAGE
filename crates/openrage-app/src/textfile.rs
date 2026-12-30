@@ -1,6 +1,6 @@
 //! Binary game files with a text form that turns back into the file: the text tables of all
-//! games ([`crate::texttable`]) and the files of GTA IV and GTA V that [`crate::gta4::TextForm`] lists.
-//! Exported and imported the same way.
+//! games ([`crate::texttable`]) and the files of GTA IV, GTA V and Red Dead Redemption 2 that
+//! [`crate::gta4::TextForm`] lists. Exported and imported the same way.
 
 use std::path::Path;
 
@@ -30,16 +30,16 @@ impl TextFile {
         Kind::of(name).map(Self::Table).or_else(form).or_else(gta6)
     }
 
-    /// The kind of the file called `name` in `game`: only of files that game has. Red Dead Redemption 2's text
-    /// tables are read as the files they are outside an archive, GTA VI's files as
-    /// [`crate::gta6::install::read_file`] gives them.
+    /// The kind of the file called `name` in `game`: only of files that game has. Red Dead Redemption 2's files are
+    /// read as they are outside an archive, GTA VI's as [`crate::gta6::install::read_file`] gives them.
     pub fn in_game(game: Game, name: &str) -> Option<Self> {
         let form = |has: fn(TextForm) -> bool| TextForm::of(name).filter(|f| has(*f)).map(Self::Form);
         let table = |has: fn(Kind) -> bool| Kind::of(name).filter(|k| has(*k)).map(Self::Table);
         match game {
-            Game::Gta4 => table(|k| k == Kind::Gxt).or_else(|| form(|f| !f.is_gta5())),
+            Game::Gta4 => table(|k| k == Kind::Gxt).or_else(|| form(|f| !f.is_xml())),
             Game::Gta5(_) => table(|k| k != Kind::Gxt).or_else(|| form(TextForm::is_gta5)),
-            Game::Rdr2 => texttable::is_rdr2_text_table(name).then_some(Self::Table(Kind::Yldb)),
+            Game::Rdr2 if texttable::is_rdr2_text_table(name) => Some(Self::Table(Kind::Yldb)),
+            Game::Rdr2 => form(TextForm::is_rdr2),
             Game::Gta6 => Form6::of(name).map(Self::Gta6),
         }
     }
@@ -62,9 +62,10 @@ impl TextFile {
     pub fn text_extension(self) -> &'static str {
         match self {
             Self::Table(kind) => kind.text_extension(),
-            Self::Form(form) if form.is_gta5() => "xml",
+            Self::Form(form) if form.is_xml() => "xml",
             Self::Form(TextForm::WebPage) => "html",
-            Self::Form(_) | Self::Gta6(_) => "txt",
+            Self::Form(_) => "txt",
+            Self::Gta6(form) => form.extension(),
         }
     }
 
@@ -126,6 +127,8 @@ pub fn without_filling<'a>(name: &str, data: &'a [u8]) -> &'a [u8] {
 
 #[cfg(test)]
 mod tests {
+    use rage_formats::forms::Kind as FormKind;
+
     use super::*;
 
     #[test]
@@ -151,8 +154,9 @@ mod tests {
         assert_eq!(TextFile::of("a.gxt2", false), Some(TextFile::Table(Kind::Gxt2)));
         assert_eq!(TextFile::of("a.txt", true), None);
         assert_eq!(TextFile::of("a.#fd", false), Some(TextFile::Gta6(Form6::Filters)));
-        // The other games have files of this extension too.
-        assert_eq!(TextFile::of("a.mrf", true), None);
+        // GTA VI has files of this extension too; without a game it is GTA V's.
+        assert_eq!(TextFile::of("a.mrf", true), Some(TextFile::Form(TextForm::Resource(FormKind::MoveNetwork))));
+        assert_eq!(TextFile::of("a.mrf", false), None);
         assert!(
             TextFile::of("a.#fd", false).unwrap().can_import() && !TextFile::of("a.#sm", false).unwrap().can_import()
         );
@@ -167,10 +171,13 @@ mod tests {
         assert_eq!(games("a.wad"), [true, false, false, false]);
         assert_eq!(games("a.srl"), [true, false, false, false], "GTA V's are laid out differently");
         assert_eq!(games("a.ynd"), [false, true, false, false]);
+        assert_eq!(games("a.ywr"), [false, true, true, false]);
         assert_eq!(games("a.gxt"), [true, false, false, false]);
         assert_eq!(games("a.gxt2"), [false, true, false, false]);
         assert_eq!(games("a.yldb"), [false, false, true, false]);
-        assert_eq!(games("a.mrf"), [false, false, false, true]);
+        assert_eq!(games("a.ypmd"), [false, false, true, false]);
+        assert_eq!(games("a.mrf"), [false, true, true, true]);
+        assert_eq!(TextFile::in_game(Game::Gta6, "a.mrf"), Some(TextFile::Gta6(Form6::List)));
         assert_eq!(games("a.#fd"), [false, false, false, true]);
     }
 

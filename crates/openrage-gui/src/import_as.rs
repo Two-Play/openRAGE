@@ -45,7 +45,7 @@ impl Target {
     /// Reads the file, and refuses one that cannot be written before anyone picks a file for it.
     fn read(ui: &AppWindow, vpath: &str, how: ImportAs) -> anyhow::Result<Self> {
         match how {
-            // Path nodes, navigation meshes, records and the like: XML too, but no metadata.
+            // Path nodes, navigation meshes, records, GTA VI's collisions and the like: XML too, but no metadata.
             ImportAs::Xml if let Some(kind) = text_file(vpath) => {
                 Ok(Self::Text(kind, read_text_original(ui, kind, vpath)?))
             }

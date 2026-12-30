@@ -1,6 +1,7 @@
 //! Copies of rules and effects.
 
 use super::*;
+use crate::world::ypt_model::{EVENT_EMITTER, EVENT_PARTICLE};
 
 /// Position in the new data for a block that was at `a` in the old data: keeps `a % 16` in the copy (the copy starts
 /// at `base` + position).
@@ -108,53 +109,19 @@ impl Ypt {
         (0..self.u16(effect + 0x40) as usize).filter_map(|i| self.ptr_at(arr + 8 * i)).collect()
     }
 
-    /// Points an event at other emitter / particle rules (addresses of rules of the dictionaries).
+    /// Points an event at other emitter / particle rules (addresses of rules of the dictionaries). Nothing else of
+    /// an effect leads to its rules, and events may lie side by side in one block.
     pub fn set_event_rules(&mut self, event: usize, emitter: Option<usize>, particle: Option<usize>) -> Result<()> {
-        let (a, b) = self.block(event);
-        let em: HashSet<usize> = self.dict_at(self.root_dict(Kind::Emitters)?).1.into_iter().collect();
-        let pa: HashSet<usize> = self.dict_at(self.root_dict(Kind::Particles)?).1.into_iter().collect();
-        for (s, t) in self.slots_in(a, b) {
-            for (want, group) in [(emitter, &em), (particle, &pa)] {
-                if let Some(w) = want
-                    && group.contains(&t)
-                {
-                    self.put_ptr(s, w);
-                }
+        for (kind, field, rule) in
+            [(Kind::Emitters, EVENT_EMITTER, emitter), (Kind::Particles, EVENT_PARTICLE, particle)]
+        {
+            let Some(rule) = rule else { continue };
+            let known = self.dict_at(self.root_dict(kind)?).1;
+            let at = event + field as usize;
+            if !self.ptr_at(at).is_some_and(|old| known.contains(&old)) {
+                return err(format!("the event has no {kind:?} rule to replace"));
             }
-        }
-        self.refresh();
-        Ok(())
-    }
-
-    /// In the copied blocks `spans` of an effect, moves the references that enter the rule the event pointed to
-    /// onto the new rule (same relative position).
-    pub(super) fn remap_interior(
-        &mut self,
-        spans: &[(usize, usize)],
-        event: usize,
-        emitter: Option<usize>,
-        particle: Option<usize>,
-    ) -> Result<()> {
-        let (a, b) = self.block(event);
-        let mut olds: HashMap<Kind, usize> = HashMap::new();
-        for kind in [Kind::Emitters, Kind::Particles] {
-            let set: HashSet<usize> = self.dict_at(self.root_dict(kind)?).1.into_iter().collect();
-            for (s, t) in self.slots_in(a, b) {
-                if set.contains(&t) {
-                    olds.insert(kind, t);
-                    let _ = s;
-                }
-            }
-        }
-        for (kind, new) in [(Kind::Emitters, emitter), (Kind::Particles, particle)] {
-            let (Some(new), Some(&old)) = (new, olds.get(&kind)) else { continue };
-            let end = old + kind.head();
-            let slots: Vec<(usize, usize)> = spans.iter().flat_map(|&(lo, hi)| self.slots_in(lo, hi)).collect();
-            for (s, t) in slots {
-                if (old..end).contains(&t) && !(a..b).contains(&s) {
-                    self.put_ptr(s, new + (t - old));
-                }
-            }
+            self.put_ptr(at, rule);
         }
         self.refresh();
         Ok(())
@@ -187,13 +154,11 @@ impl Ypt {
         repoint: &[(usize, Option<String>, Option<String>)],
     ) -> Result<usize> {
         let eff = self.clone_rule(Kind::Effects, src, new)?;
-        let spans = self.last_spans.clone();
         let events = self.events(eff);
         for (idx, em, pa) in repoint {
             let Some(&ev) = events.get(*idx) else { return err(format!("{new}: no event {idx}")) };
             let em = em.as_deref().map(|n| self.find(Kind::Emitters, n)).transpose()?;
             let pa = pa.as_deref().map(|n| self.find(Kind::Particles, n)).transpose()?;
-            self.remap_interior(&spans, ev, em, pa)?;
             self.set_event_rules(ev, em, pa)?;
         }
         Ok(eff)

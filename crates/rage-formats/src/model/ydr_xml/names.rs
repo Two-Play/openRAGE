@@ -19,6 +19,6 @@ pub(crate) fn known(hash: u32) -> Option<&'static str> {
 }
 
 /// The name of `hash`, or `unk_0x<hash>`, which reads back to the same hash.
-pub(super) fn name_of(hash: u32) -> String {
+pub(crate) fn name_of(hash: u32) -> String {
     known(hash).map_or_else(|| format!("unk_0x{hash:08X}"), str::to_owned)
 }

@@ -42,6 +42,9 @@ pub fn file(game_dir: &Path, vpath: &str) -> Result<Vec<u8>> {
 /// The file `original` with the content `xml` says instead of its own.
 /// Reading the result gives that content again, or it is an error.
 pub fn from_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+    if let Some(form) = crate::gta4::TextForm::of_xml(xml) {
+        return Ok(form.from_text(xml, original)?.unwrap_or_else(|| original.to_vec()));
+    }
     if let Some(res) = parse_resource_file(original) {
         return resource_from_xml(original, &res, xml);
     }
@@ -147,7 +150,7 @@ fn lender(template: &Template) -> Result<Resource> {
 
 /// [`from_xml`] for an `RSC8` file with the resource `res`.
 fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u8>> {
-    if res.version == rage_formats::clip::RDR2_VERSION {
+    if rage_formats::clip::is_rdr2_animation(res.version) {
         return clips_from_xml(original, res, xml);
     }
     if !meta::is_meta(res.version) {

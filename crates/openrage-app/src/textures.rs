@@ -42,7 +42,7 @@ pub fn edit_textures(
 }
 
 /// Writes a file that lies loose in the game folder, like any other change of one ([`crate::install::put_loose`]).
-fn write_loose(game_dir: &Path, vpath: &str, file: &[u8], description: &str) -> Result<PathBuf> {
+pub(crate) fn write_loose(game_dir: &Path, vpath: &str, file: &[u8], description: &str) -> Result<PathBuf> {
     if !rage_mods::overlay::is_rdr2(game_dir) {
         return crate::install::put_loose(game_dir, vpath, file, description);
     }

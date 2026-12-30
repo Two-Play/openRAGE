@@ -251,3 +251,29 @@ fn a_deflated_resource_file_is_stored_unpacked() {
     assert_eq!(data.len(), 16 + 4096);
     assert_eq!(parse_resource_file(&data).unwrap().system, res.system);
 }
+
+#[test]
+fn a_deflated_resource_file_with_graphics_is_written_unpacked() {
+    let (system, graphics) = (vec![7; 4096], vec![9; 8192]);
+    // `stream_file` writes no graphics segment: the header of version 162 and the deflated pages by hand.
+    let flags = (4096 | 0xA) as u64 | (8192u64 | 0x2) << 32;
+    let mut file = [&b"RSC8"[..], &162u32.to_le_bytes(), &flags.to_le_bytes()].concat();
+    let mut z = flate2::write::DeflateEncoder::new(&mut file, flate2::Compression::default());
+    std::io::Write::write_all(&mut z, &[&system[..], &graphics[..]].concat()).unwrap();
+    z.finish().unwrap();
+
+    let (dir, path) = temp("deflated-graphics", &empty_archive());
+    let mut ed = Rpf8Editor::open(&path, None, None).unwrap();
+    ed.set("x64/a.ytd", file).unwrap();
+    commit(ed);
+
+    let rpf = Rpf8::open(&path).unwrap();
+    let e = &rpf.entries().unwrap()[rpf.find("x64/a.ytd").unwrap()];
+    assert!(e.is_resource);
+    let stored = rpf.resource_file(e).unwrap();
+    assert_eq!(stored.len(), 16 + system.len() + graphics.len());
+    let res = parse_resource_file(&stored).unwrap();
+    assert_eq!(res.version, 162);
+    assert!(res.system == system && res.graphics == graphics);
+    std::fs::remove_dir_all(dir).ok();
+}

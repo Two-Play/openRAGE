@@ -231,7 +231,7 @@ fn paint_of(res: &Resource, colour: u64) -> u32 {
 }
 
 /// Where a shader's parameters are: data pointers, count, types, name hashes.
-fn shader_params(res: &Resource, s: u64) -> Result<(u64, u64, u64, u64), ResourceError> {
+pub(in crate::model) fn shader_params(res: &Resource, s: u64) -> Result<(u64, u64, u64, u64), ResourceError> {
     Ok((ptr(res, s + 0x14)?, res.u32(s + 0x1C)?.min(128) as u64, ptr(res, s + 0x24)?, ptr(res, s + 0x34)?))
 }
 

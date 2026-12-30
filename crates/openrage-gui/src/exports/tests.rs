@@ -38,6 +38,15 @@ fn metadata_text_tables_and_movies_have_their_format() {
 }
 
 #[test]
+fn collisions_have_xml_where_it_can_be_put_back() {
+    for (game, xml) in [("GTA V", true), ("GTA V Enhanced", true), ("RDR2", true), ("GTA IV", false)] {
+        crate::navigate::set_game_label(game);
+        assert_eq!(exports("wall.ybn", ItemKind::Resource).contains(&Format::Xml), xml, "{game}");
+    }
+    crate::navigate::set_game_label("GTA V");
+}
+
+#[test]
 fn audio_containers_export_to_openformats_and_wav() {
     assert_eq!(exports("boar_near.awc", ItemKind::File), [Format::Wav, Format::OpenFormats]);
 }
@@ -87,6 +96,7 @@ fn an_import_is_offered_where_it_can_be_written() {
     let archive = with_app(|a| a.listing.take()).expect("an archive");
     use ItemKind::{File, Resource};
     assert_eq!(imports("GTA V", &archive, "a.ydr", Resource), [Format::Gltf, Format::Obj, Format::OpenFormats]);
+    assert_eq!(imports("GTA V", &archive, "a.ybn", Resource), [Format::Gltf, Format::Obj, Format::Xml]);
     assert_eq!(imports("GTA V", &disk(), "a.ydr", Resource), [], "a model goes into an archive");
     assert_eq!(imports("GTA V", &archive, "a.gfx", File), [Format::Swf]);
     assert_eq!(imports("GTA V", &disk(), "a.ymt", File), [Format::Xml]);

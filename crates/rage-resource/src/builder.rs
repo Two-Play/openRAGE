@@ -181,6 +181,11 @@ impl Builder {
         BlockId(self.blocks.len() - 1)
     }
 
+    /// The bytes of the block, if there is only one: a file without pages or addresses.
+    pub fn into_only_block(self) -> Option<Vec<u8>> {
+        <[Block; 1]>::try_from(self.blocks).ok().map(|[block]| block.data)
+    }
+
     /// Mutable access to a block's bytes (e.g. to patch fields).
     pub fn data_mut(&mut self, id: BlockId) -> &mut Vec<u8> {
         &mut self.blocks[id.0].data
@@ -189,6 +194,39 @@ impl Builder {
     /// Records that `from[at..at+8]` points to `to` (+ `plus` bytes).
     pub fn pointer(&mut self, from: BlockId, at: usize, to: BlockId, plus: u64) {
         self.pointers.push(Pointer { from, at, to, plus });
+    }
+
+    /// Adds a list of items of `size` bytes, and writes its address, count and capacity (u16 both) at `from[at..]`.
+    /// An empty list has no block.
+    pub fn add_array(
+        &mut self,
+        from: BlockId,
+        at: usize,
+        items: Vec<u8>,
+        size: usize,
+    ) -> Result<Option<BlockId>, ResourceError> {
+        let count = u16::try_from(items.len() / size.max(1))
+            .map_err(|_| ResourceError::Format("a list of more than 65535 items".into()))?;
+        let counts = [count.to_le_bytes(), count.to_le_bytes()].concat();
+        self.data_mut(from)[at + 8..at + 12].copy_from_slice(&counts);
+        if count == 0 {
+            return Ok(None);
+        }
+        let block = self.add(Segment::System, items);
+        self.pointer(from, at, block, 0);
+        Ok(Some(block))
+    }
+
+    /// Adds a string, and writes its address and its length without and with the zero at its end (u16 both) at
+    /// `from[at..]`.
+    pub fn add_counted_string(&mut self, from: BlockId, at: usize, text: &str) -> Result<BlockId, ResourceError> {
+        let length = u16::try_from(text.len()).ok().filter(|l| *l < u16::MAX);
+        let length = length.ok_or_else(|| ResourceError::Format("a string that is too long".into()))?;
+        self.data_mut(from)[at + 8..at + 12]
+            .copy_from_slice(&(u32::from(length + 1) << 16 | u32::from(length)).to_le_bytes());
+        let block = self.add(Segment::System, [text.as_bytes(), b"\0"].concat());
+        self.pointer(from, at, block, 0);
+        Ok(block)
     }
 
     /// Adds a `pgBase` pages-info block and points `from[at]` to it. Its page
@@ -207,6 +245,36 @@ impl Builder {
         let sys_flags = sys.flags | ((version >> 4) & 0xF) << 28;
         let gfx_flags = gfx.flags | (version & 0xF) << 28;
         rsc7_file(version, (sys_flags, gfx_flags), &system, &graphics)
+    }
+
+    /// Lays out all blocks the way Red Dead Redemption 2 has small resources: one after the other in a single
+    /// system page, the pages info last. Its size is a multiple of 16, above 64 KiB of 64 KiB. Blocks in graphics
+    /// memory are not supported.
+    pub fn build_one_page(mut self, version: u32) -> Result<crate::Resource, ResourceError> {
+        const PAGE: usize = 0x1_0000;
+        if self.blocks.iter().any(|b| b.segment == Segment::Graphics) {
+            return Err(ResourceError::Format("graphics data does not go into a single system page".into()));
+        }
+        if let Some(pi) = self.pages_info {
+            let info = &mut self.blocks[pi.0].data;
+            info.resize(24, 0); // the counts, and room for one address
+            info[8] = 1;
+        }
+        let last = self.pages_info.map(|p| p.0);
+        let order = (0..self.blocks.len()).filter(|i| Some(*i) != last).chain(last);
+        let (mut positions, mut size) = (Vec::new(), 0);
+        for i in order {
+            positions.push((BlockId(i), size as u64));
+            size = (size + self.blocks[i].data.len()).next_multiple_of(ALIGN as usize);
+        }
+        if size > PAGE {
+            size = size.next_multiple_of(PAGE);
+        }
+        let system = Layout { flags: 0, size: size as u64, pages: 1, positions };
+        let graphics = Layout { flags: 0, size: 0, pages: 0, positions: Vec::new() };
+        let address = self.resolve_pointers(&system, &graphics);
+        let (system, graphics) = self.segments(&address, system.size, 0);
+        Ok(crate::Resource { version, system, graphics })
     }
 
     fn segment_blocks(&self, seg: Segment) -> Vec<(BlockId, u64)> {
@@ -317,6 +385,27 @@ mod tests {
         // Pages info carries the page counts.
         let pi = res.u64(Resource::ROOT + 8).unwrap();
         assert!(res.u8(pi + 8).unwrap() >= 1 && res.u8(pi + 9).unwrap() >= 1);
+    }
+
+    #[test]
+    fn a_single_page_has_the_blocks_in_order_and_the_pages_info_last() {
+        let build = |len: usize| {
+            let mut b = Builder::new();
+            let root = b.add(Segment::System, vec![0u8; 24]);
+            b.add_pages_info(root, 8);
+            let data = b.add(Segment::System, vec![7u8; len]);
+            b.pointer(root, 16, data, 0);
+            b.build_one_page(3).unwrap()
+        };
+        let res = build(20);
+        assert_eq!((res.version, res.system.len()), (3, 32 + 32 + 32));
+        assert_eq!(res.u64(Resource::ROOT + 16).unwrap(), Resource::ROOT + 32);
+        let info = res.u64(Resource::ROOT + 8).unwrap();
+        assert_eq!((info, res.u8(info + 8).unwrap()), (Resource::ROOT + 64, 1));
+        assert_eq!(build(0x1_0000).system.len(), 0x2_0000);
+        let mut b = Builder::new();
+        b.add(Segment::Graphics, vec![1]);
+        assert!(b.build_one_page(3).is_err());
     }
 
     #[test]

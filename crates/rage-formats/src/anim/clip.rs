@@ -807,6 +807,9 @@ pub fn parse_ycd(res: &Resource) -> Result<ClipDictionary, ResourceError> {
     if res.version == RDR2_VERSION {
         return parse_ycd_rdr2(res);
     }
+    if res.version == RDR2_ANIMATIONS {
+        return parse_yad_rdr2(res);
+    }
     let (animations, anim_ptrs) = read_animations(res)?;
     let mut clips = read_clips(res, &anim_ptrs)?;
     clips.sort_by(|a, b| a.name.cmp(&b.name));
@@ -950,6 +953,21 @@ pub fn parse_ycd_rdr2(res: &Resource) -> Result<ClipDictionary, ResourceError> {
     Ok(ClipDictionary { clips, animations })
 }
 
+/// Parses a Red Dead Redemption 2 `.yad` (version 35): an animation dictionary as clip dictionaries have them inside,
+/// with a clip that plays all of it for each animation.
+fn parse_yad_rdr2(res: &Resource) -> Result<ClipDictionary, ResourceError> {
+    let (mut animations, mut anim_ptrs) = (Vec::new(), Vec::new());
+    read_dict_animations(res, Resource::ROOT, &mut animations, &mut anim_ptrs)?;
+    let mut clips = Vec::with_capacity(animations.len());
+    for (i, (animation, at)) in animations.iter().zip(anim_ptrs).enumerate() {
+        let part = ClipPart { animation: i, start: 0.0, end: animation.duration, rate: 1.0 };
+        let name = clip_name(res, res.u64(at + 0x30)?).trim_end_matches(".anim").to_owned();
+        clips.push(Clip { name, parts: vec![part], sequential: false });
+    }
+    clips.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(ClipDictionary { clips, animations })
+}
+
 /// The animations of the embedded animation dictionaries, and their addresses.
 fn read_animations_rdr2(res: &Resource) -> Result<(Vec<Animation>, Vec<u64>), ResourceError> {
     let root = Resource::ROOT;
@@ -1025,6 +1043,14 @@ fn rdr2_layer(res: &Resource, anim_ptrs: &[u64], at: u64) -> Result<Option<ClipP
 
 /// Resource version of Red Dead Redemption 2's clip dictionaries.
 pub const RDR2_VERSION: u32 = 58;
+
+/// Resource version of Red Dead Redemption 2's animation dictionaries (`.yad`), which have no clips.
+pub const RDR2_ANIMATIONS: u32 = 35;
+
+/// Whether a resource of this version is a clip or animation dictionary of Red Dead Redemption 2.
+pub fn is_rdr2_animation(version: u32) -> bool {
+    matches!(version, RDR2_VERSION | RDR2_ANIMATIONS)
+}
 
 /// Kind (at `0x20` of a clip) of an RDR2 clip that plays one animation; the
 /// others (`2`) have a list of parts.
