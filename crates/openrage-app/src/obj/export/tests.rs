@@ -76,8 +76,48 @@ fn the_parts_of_a_vehicle_are_named_after_their_bones() {
 
 #[test]
 fn models_and_collisions_can_be_exported_and_nothing_else() {
-    assert!(can_export("a/B.YDR") && can_export("x.wbd") && can_export("x.ybn"));
+    assert!(can_export("a/B.YDR") && can_export("x.wbd") && can_export("x.ybn") && can_export("x.ybd"));
     assert!(!can_export("x.ytd") && !can_export("x.#dr") && !can_export("ydr"));
+}
+
+/// A collision dictionary of two boxes.
+fn dictionary() -> Vec<u8> {
+    use rage_resource::builder::{Builder, Segment};
+    let mut b = Builder::new();
+    let mut data = vec![0; 0x300];
+    (data[0x28], data[0x38]) = (2, 2);
+    for (i, at) in [0x100, 0x200].into_iter().enumerate() {
+        data[0x80 + i * 4] = 7 + i as u8;
+        data[at + 0x10] = 3;
+        for (k, v) in [1.0f32, 2.0, 3.0, 0.04, -1.0, -2.0, -3.0].iter().enumerate() {
+            data[at + 0x20 + k * 4..][..4].copy_from_slice(&v.to_le_bytes());
+        }
+    }
+    let root = b.add(Segment::System, data);
+    b.add_pages_info(root, 8);
+    for (at, to) in [(0x20, 0x80), (0x30, 0x90), (0x90, 0x100), (0x98, 0x200)] {
+        b.pointer(root, at, root, to);
+    }
+    b.build(rage_formats::ybd::VERSION).unwrap()
+}
+
+#[test]
+fn a_collision_dictionary_is_shown_exported_and_its_materials_changed() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../target/tmp/openrage-ybd")
+        .join(std::process::id().to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("props.ybd"), dictionary()).unwrap();
+    let model = models::load(&dir, None, "props.ybd").unwrap();
+    let exported = export(&dir, None, "props.ybd", "props").unwrap();
+    let xml = crate::metadata::load(&dir, None, "props.ybd").unwrap().text;
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(model.drawables.iter().map(|d| d.0.as_str()).collect::<Vec<_>>(), ["props#00000007", "props#00000008"]);
+    assert_ne!(model.parts[0].transform, model.parts[1].transform, "side by side");
+    assert_eq!((exported.triangles, exported.files.len()), (24, 2));
+    let file = crate::metadata::with_xml(&dictionary(), &xml.replacen("type=\"0\"", "type=\"5\"", 1)).unwrap();
+    let bounds = rage_formats::ybd::parse(&rage_resource::Resource::from_rsc7(&file).unwrap()).unwrap();
+    assert_eq!(bounds.iter().map(|b| b.2.materials[0]).collect::<Vec<_>>(), [5, 0]);
 }
 
 #[test]

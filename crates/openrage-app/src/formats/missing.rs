@@ -23,12 +23,13 @@ const SHAPE: &str = "The 3D shape of files of this kind is not exported for this
 const NOT_WRITTEN: &str = "The contents of files of this kind are not written as text or XML for this game yet.";
 const ONLY_BACK: &str = "This format is written only where it can be read back.";
 const ORDER: &str = "An import for GTA VI needs the vertices in the order of the file, which only OBJ keeps.";
+const NO_SHAPES: &str = "New shapes cannot be written into the collision dictionaries of this game.";
 const IN_OPENED: &str = "Open the file and replace the picture or sound there.";
 const BY_REPLACING: &str = "Replace… takes files of this format.";
 const LOOSE: &str = "A new model is only written into a file of an archive that is open in the list.";
 
 /// Every reason [`Row::missing`] can give.
-pub const REASONS: [&str; 14] = [
+pub const REASONS: [&str; 15] = [
     OPEN_FORMATS,
     MODEL_XML,
     COLLISION_XML,
@@ -40,6 +41,7 @@ pub const REASONS: [&str; 14] = [
     NOT_WRITTEN,
     ONLY_BACK,
     ORDER,
+    NO_SHAPES,
     IN_OPENED,
     BY_REPLACING,
     LOOSE,
@@ -98,6 +100,10 @@ impl Row {
             Format::Png | Format::Dds | Format::Wav if self.edit == Edit::Parts => IN_OPENED,
             Format::Png | Format::Dds | Format::Wav => BY_REPLACING,
             _ if self.imports.contains(&format) => LOOSE,
+            // (That of the other collisions is not edited in the window.)
+            Format::Gltf | Format::Obj if self.kind.category == Category::Collision && self.edit == Edit::Xml => {
+                NO_SHAPES
+            }
             Format::Gltf => ORDER,
             _ => "",
         }

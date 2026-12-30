@@ -27,7 +27,7 @@ pub mod world;
 // keep `rage_formats::drawable` and the like working.
 pub use anim::{clip, clip6, expression, motion6, wad, wad_write, wbs, ycd_write};
 pub use audio::{awc, ivaud, ivconf, oac, wav};
-pub use collision::{bn6, wbn, wbn_write, ybn, ybn_write};
+pub use collision::{bn6, wbn, wbn_write, ybd, ybn, ybn_write};
 pub use meta::{names, psin, pso, rbf, xml};
 pub use model::{
     drawable, drawable6, geometry, gltf, materials, model_textures, shaders, wdr, wdr_write, ydr_write, ydr_xml,

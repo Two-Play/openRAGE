@@ -103,9 +103,10 @@ pub fn description(vpath: &str, from: &Path) -> String {
     format!("Replaced the meshes of {vpath} with {name}")
 }
 
-/// Whether the model or collision at `vpath` can be replaced, by its name.
+/// Whether the model or collision at `vpath` can be replaced, by its name. GTA V's collision dictionaries are only
+/// exported.
 pub fn can_replace(vpath: &str) -> bool {
-    super::export::can_export(vpath)
+    super::export::can_export(vpath) && ext_of(vpath) != "ybd"
 }
 
 /// A file of the game, read.
@@ -213,6 +214,8 @@ fn check(r: &Request, source: &Source, collision: bool) -> Result<()> {
         if r.drawable.is_some() && ext != "wbd" {
             bail!("only a dictionary (.wbd) has several collisions to pick one from");
         }
+    } else if ext == "ybd" {
+        bail!("the shapes of a collision dictionary (.ybd) cannot be replaced; its materials can be changed as XML");
     } else if !matches!(ext.as_str(), "ydr" | "yft" | "ydd" | "wdr" | "wft" | "wdd") {
         bail!("{vpath} is not a model (.ydr, .yft, .ydd, .wdr, .wft, .wdd) or collision (.ybn, .wbn, .wbd)");
     }

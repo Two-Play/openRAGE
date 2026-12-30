@@ -1,7 +1,9 @@
 //! Finds installed RAGE games in Steam libraries.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use rage_core::game::{Detection, Game, prefer};
 
@@ -138,9 +140,22 @@ pub fn path_in_game(rel: &str) -> &str {
     }
 }
 
+/// The path in the game of a file in the mods folder's copy of an archive the game has too, which is read in the place
+/// of the game's. `None` for the game's own files and what only the mods folder has. `rel` is a path in the game folder.
+pub fn path_of_copy(game_dir: &Path, rel: &str) -> Option<String> {
+    let inner = path_in_game(rel);
+    if inner.len() == rel.len() {
+        return None;
+    }
+    let end = inner.to_ascii_lowercase().find(".rpf")? + 4;
+    let own = rage_rpf::vfs::find_case_insensitive(game_dir, &inner[..end]).filter(|p| p.is_file())?;
+    let own = own.strip_prefix(game_dir).ok()?.to_string_lossy().replace('\\', "/");
+    Some(own + &inner[end..])
+}
+
 /// Which of several GTA V files of one name the game takes: the one of the highest rank. 0: the base game, 1: updates
-/// and DLC packs, 2: updates and packs that only the mods folder has. The mods folder's copy of an archive has rank 0:
-/// it is read in the place of the game's. `rel` is a path in the game folder.
+/// and DLC packs, 2: updates and packs that only the mods folder has. `rel` is a path in the game folder; that of a
+/// copy (see [`path_of_copy`]) has to be the one in the game.
 pub fn reading_rank(game_dir: &Path, rel: &str) -> u8 {
     let inner = path_in_game(rel);
     if !inner.starts_with("update") {
@@ -150,18 +165,50 @@ pub fn reading_rank(game_dir: &Path, rel: &str) -> u8 {
         return 1;
     }
     let end = rel.to_ascii_lowercase().find(".rpf").map_or(rel.len(), |at| at + 4);
-    let there = |archive: &str| rage_rpf::vfs::find_case_insensitive(game_dir, archive).is_some();
-    if there(path_in_game(&rel[..end])) || !there(&rel[..end]) { 0 } else { 2 }
+    if rage_rpf::vfs::find_case_insensitive(game_dir, &rel[..end]).is_some() { 2 } else { 0 }
 }
 
-/// [`collect_rpfs`] of a GTA V game in the order of [`reading_rank`], then by path, each with its path in the game folder.
-pub fn rpfs_in_reading_order(game_dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut found = Vec::new();
-    collect_rpfs(game_dir, &mut found);
+/// The archives of a GTA V game by their path in the game folder, each with the file it is read from: the mods folder's
+/// copy if there is one, as [`rage_mods::resolve`] opens them.
+pub fn rpfs_as_read(game_dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut files = Vec::new();
+    collect_rpfs(game_dir, &mut files);
     let rel = |p: &PathBuf| p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
-    let mut found: Vec<(String, PathBuf)> = found.into_iter().map(|p| (rel(&p), p)).collect();
-    found.sort_by_cached_key(|(rel, path)| (reading_rank(game_dir, rel), path.clone()));
+    let mut copies = HashMap::new();
+    let mut found = Vec::new();
+    for path in files {
+        let rel = rel(&path);
+        match path_of_copy(game_dir, &rel) {
+            Some(own) => drop(copies.insert(own, path)),
+            None => found.push((rel, path)),
+        }
+    }
+    for (rel, path) in &mut found {
+        if let Some(copy) = copies.remove(rel) {
+            *path = copy;
+        }
+    }
     found
+}
+
+/// [`rpfs_as_read`] in the order of [`reading_rank`], then by path.
+pub fn rpfs_in_reading_order(game_dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = rpfs_as_read(game_dir);
+    found.sort_by_cached_key(|(rel, _)| (reading_rank(game_dir, rel), PathBuf::from(rel)));
+    found
+}
+
+/// The archives in the mods folder with their sizes and times: what was read from them is out of date once this differs.
+pub fn mods_state(game_dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
+    let mut files = Vec::new();
+    if let Some(mods) = rage_mods::mods_dir(game_dir) {
+        collect_rpfs(&mods, &mut files);
+    }
+    let state = |path: PathBuf| {
+        let meta = fs::metadata(&path).ok();
+        (path, meta.as_ref().map_or(0, |m| m.len()), meta.and_then(|m| m.modified().ok()))
+    };
+    files.into_iter().map(state).collect()
 }
 
 /// [`collect_archives`] for `.rpf` files.

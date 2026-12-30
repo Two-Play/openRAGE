@@ -462,7 +462,7 @@ fn run() -> Result<()> {
         Command::Audio { path, export, entries, find, entry, .. } => match single_game(&game_dir, chosen)? {
             Game::Gta4 => cmd_gta4_sounds(&game_dir, &path, export.as_deref()),
             Game::Gta5(_) | Game::Rdr2 | Game::Gta6 => {
-                if openrage_app::audiodata::is_audio_data(&path) {
+                if openrage_app::audiodata::in_gta5(&path) {
                     let show = AudioDataShow::new(entries, find, entry);
                     cmd_audio_data(&game_dir, &path, &show, keys)
                 } else {

@@ -1,4 +1,4 @@
-//! GTA V's audio data files (`*.rel`) as text: what the preview and the command line show.
+//! GTA V's audio data files (`*.rel`, `*.dat151` and the like) as text: what the preview and the command line show.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -9,15 +9,32 @@ use rage_core::hash::joaat;
 use rage_crypto::GtaVKeys;
 use rage_formats::audio::rel::{Description, Entry, Rel};
 
-/// Whether a file name is an audio data file.
+/// Extensions only GTA V's audio data has. (`x.dat54` and `x.dat54.rel` are of the same format.)
+const EXTENSIONS: &[&str] = &["rel", "dat4", "dat10", "dat54", "dat149", "dat150", "dat151"];
+
+/// Whether a file name is an audio data file, whatever the game. Of `.dat15` only the game tells, see [`in_gta5`].
 pub fn is_audio_data(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(".rel")
+    EXTENSIONS.contains(&crate::formats::extension(name).as_str())
+}
+
+/// Whether the file called `name` is audio data in GTA V. GTA IV has `.dat15` files too, of another format.
+pub fn in_gta5(name: &str) -> bool {
+    is_audio_data(name) || crate::formats::extension(name) == "dat15"
+}
+
+/// Whether a loose file is audio data, where the game it is from is not known.
+pub fn is_audio_file(path: &Path) -> bool {
+    let name = path.to_string_lossy();
+    is_audio_data(&name) || (in_gta5(&name) && std::fs::read(path).is_ok_and(|data| Rel::parse(&data).is_ok()))
 }
 
 /// Makes the names known that lie next to an audio data file (`game.dat151.nametable` for
-/// `game.dat151.rel`): only few of its entries have names in the file itself.
+/// `game.dat151.rel` and `game.dat151`): only few of its entries have names in the file itself.
 pub fn register_names(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) {
-    let Some(end) = vpath.len().checked_sub(".rel".len()).filter(|_| is_audio_data(vpath)) else { return };
+    if !in_gta5(vpath) {
+        return;
+    }
+    let end = vpath.len() - if crate::formats::extension(vpath) == "rel" { ".rel".len() } else { 0 };
     if let Ok(table) = crate::audio::read(game_dir, keys, &format!("{}.nametable", &vpath[..end])) {
         let names = table.split(|b| *b == 0).filter_map(|n| std::str::from_utf8(n).ok());
         rage_formats::names::register(names.filter(|n| !n.is_empty()));

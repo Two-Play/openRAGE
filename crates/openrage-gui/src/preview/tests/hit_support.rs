@@ -72,7 +72,7 @@ pub(super) fn in_folder(game: &Path, vpath: &str, overlay: bool) -> Shown {
         meta,
         body,
         image,
-        special: special_preview(it).map(|s| std::mem::discriminant(&s)),
+        special: special_preview(it, None).map(|s| std::mem::discriminant(&s)),
     }
 }
 
@@ -100,6 +100,6 @@ pub(super) fn as_hit(game: &Path, vpath: &str, overlay: bool, info: &str, query:
         meta,
         body,
         image,
-        special: special_preview(&shown).map(|s| std::mem::discriminant(&s)),
+        special: special_preview(&shown, None).map(|s| std::mem::discriminant(&s)),
     }
 }

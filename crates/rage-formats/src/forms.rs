@@ -3,7 +3,7 @@
 //! filters ([`yfd`]) and pose matchers ([`pose_matcher`]) of GTA V and Red Dead Redemption 2. Some are no
 //! resources ([`Kind::is_plain`]): their reader gets the file as the system part of one ([`plain_file`]).
 //!
-//! Expressions ([`yed`]) and cloth ([`yld`]) hold more than what is known, so in their XML only numbers can be changed (see
+//! Expressions ([`yed`]), cloth ([`yld`]) and GTA V's dictionaries of collisions ([`ybd`]) hold more than what is known, so in their XML only numbers can be changed (see
 //! [`Table`]).
 //!
 //! A [`Form`] says how one format is read, shown and laid out anew. [`Kind`] picks it by the extension of a
@@ -16,6 +16,7 @@ use rage_resource::{Resource, ResourceError};
 use roxmltree::{Document, Node, ParsingOptions};
 
 use crate::anim::{mrf, pose_matcher, yed, yfd};
+use crate::collision::ybd;
 use crate::model::yld;
 use crate::sheet::{self, Table};
 use crate::world::path_xml::bad;
@@ -130,6 +131,8 @@ pub enum Kind {
     Cloths,
     /// GTA V.
     MoveNetwork,
+    /// GTA V.
+    Collisions,
 }
 
 /// The name of an XML's root element. The rest of the XML, which can be long, is not looked at.
@@ -170,7 +173,7 @@ impl Format {
 }
 
 impl Kind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::VehicleRecord,
         Self::Waypoints,
         Self::FrameFilters,
@@ -179,6 +182,7 @@ impl Kind {
         Self::Expressions,
         Self::Cloths,
         Self::MoveNetwork,
+        Self::Collisions,
     ];
 
     const fn format(self) -> Format {
@@ -191,6 +195,7 @@ impl Kind {
             Self::Expressions => Format::table::<yed::Expressions>("yed", "expressions", "steps"),
             Self::Cloths => Format::table::<yld::Cloths>("yld", "character cloth", "numbers and vertices"),
             Self::MoveNetwork => Format::table::<mrf::MoveNetwork>("mrf", "move network", "nodes"),
+            Self::Collisions => Format::table::<ybd::Collisions>("ybd", "collision dictionary", "shapes"),
         }
     }
 

@@ -1,4 +1,4 @@
-//! `openrage audio` on a GTA V audio data file (`.rel`).
+//! `openrage audio` on a GTA V audio data file (`.rel`, `.dat54` and the like).
 
 use std::path::Path;
 use std::sync::Arc;
