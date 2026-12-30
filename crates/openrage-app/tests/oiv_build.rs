@@ -58,7 +58,7 @@ fn the_changes_of_the_mods_folder_install_the_same_elsewhere() {
     dlc_pack::create(Some(&a), None, &Spec::new("mycars", Kind::Empty), &Destination::Game).unwrap();
     s.write("a/mods/scripts/readme.txt", b"loose");
 
-    let changes = mod_changes(&a, None, &mut |_, _, _| {}).unwrap();
+    let changes = mod_changes(&a, None, &mut |_, _, _| true).unwrap();
     let mut b = PackageBuilder::new(info());
     let warnings = add_changes(&mut b, &a, None, &changes).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -131,7 +131,7 @@ fn a_large_file_overwritten_in_its_place_is_in_the_package() {
     s.write("a/x64/audio/sfx.rpf", &archive(0, b"1"));
     s.write("a/mods/x64/audio/sfx.rpf", &archive(1, b"2"));
     let mut found: Vec<String> =
-        mod_changes(&a, None, &mut |_, _, _| {}).unwrap().into_iter().map(|c| c.vpath).collect();
+        mod_changes(&a, None, &mut |_, _, _| true).unwrap().into_iter().map(|c| c.vpath).collect();
     found.sort();
     assert_eq!(found, ["x64/audio/sfx.rpf/sfx/long.awc", "x64/audio/sfx.rpf/sfx/note.txt"]);
 }

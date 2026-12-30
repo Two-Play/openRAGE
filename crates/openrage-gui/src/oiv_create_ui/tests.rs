@@ -169,6 +169,27 @@ fn the_window_stays_open_while_saving() {
 }
 
 #[test]
+fn what_a_closed_wizard_still_had_running_does_not_reach_the_next() {
+    let s = game_folder();
+    let mut closed = Wizard::new(Some(game_path(&s)));
+    let running = closed.still_open();
+    assert!(closed.next());
+    let (old, _) = closed.start_load().expect("a search starts");
+    assert!(running());
+    drop(closed);
+    assert!(!running(), "the search can stop");
+
+    let mut w = Wizard::new(Some(game_path(&s)));
+    assert!(w.next());
+    let (id, _) = w.start_load().expect("a search starts");
+    w.load_progress(old, 3, 10, "update/update.rpf".into());
+    w.load_done(old, Ok(sample_changes()));
+    assert!(matches!(w.changes, Changes::Loading { done: 0, .. }), "the changes of the closed wizard");
+    w.load_done(id, Ok(Vec::new()));
+    assert!(matches!(w.changes, Changes::Ready(_)));
+}
+
+#[test]
 fn the_changes_step_needs_a_chosen_change() {
     let s = game_folder();
     let game = game_path(&s);
@@ -308,7 +329,7 @@ fn modded_game(s: &Scratch) -> PathBuf {
 fn a_package_is_made_from_the_changes_of_the_mods_folder() {
     let s = game_folder();
     let game = modded_game(&s);
-    let changes = mod_changes(&game, None, &mut |_, _, _| {}).expect("changes");
+    let changes = mod_changes(&game, None, &mut |_, _, _| true).expect("changes");
     let mut w = with_changes(&game, changes);
     let rows = view(&w).rows;
     let labels: Vec<String> = rows.iter().map(|r| r.label.to_string()).collect();
@@ -357,7 +378,7 @@ fn the_wizard_saves_a_package_and_closes() {
     let v = shown();
     assert!(v.can_mods && v.source == 0 && v.can_next);
     // The search runs in the background; here its result is handed in directly.
-    let changes = mod_changes(&game, None, &mut |_, _, _| {}).expect("changes");
+    let changes = mod_changes(&game, None, &mut |_, _, _| true).expect("changes");
     with_wizard(|w| {
         w.next();
         let (id, _) = w.start_load().expect("started");
@@ -418,7 +439,7 @@ fn saving_waits_for_a_running_task_and_can_be_tried_again() {
     install_app(Some(&game));
     let ui = headless();
     open(&ui);
-    let changes = mod_changes(&game, None, &mut |_, _, _| {}).expect("changes");
+    let changes = mod_changes(&game, None, &mut |_, _, _| true).expect("changes");
     with_wizard(|w| {
         w.next();
         let (id, _) = w.start_load().expect("started");

@@ -2,6 +2,8 @@
 //! ([`Selection`]), putting the package together ([`prepare`]) and what the
 //! window shows ([`view`]): plain Rust, tested without a window.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use openrage_app::oiv::export::{add_changes, add_folder, folder_game, package_game};
 use openrage_app::oiv::{PackageBuilder, PackageFormat, PackageGame, PackageInfo};
 use rage_mods::Change;
@@ -251,6 +253,14 @@ pub(crate) struct Wizard {
     /// The package is being saved.
     pub(crate) running: bool,
     pub(crate) error: String,
+    /// Gone with the wizard: work for it can stop then.
+    open: Arc<()>,
+}
+
+/// A number that no other work of any wizard has: what a closed one still has running must not end up in the next.
+fn next_id() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl Wizard {
@@ -270,7 +280,14 @@ impl Wizard {
             prepare_id: 0,
             running: false,
             error: String::new(),
+            open: Arc::new(()),
         }
+    }
+
+    /// Whether the wizard is still open, for work in the background.
+    pub(crate) fn still_open(&self) -> impl Fn() -> bool + Send + use<> {
+        let open = Arc::downgrade(&self.open);
+        move || open.strong_count() > 0
     }
 
     /// Something that goes into the package changed: it is put together again.
@@ -363,7 +380,7 @@ impl Wizard {
         if !matches!(self.changes, Changes::None) {
             return None;
         }
-        self.load_id += 1;
+        self.load_id = next_id();
         self.changes = Changes::Loading { done: 0, total: 0, current: String::new() };
         Some((self.load_id, game))
     }
@@ -406,7 +423,7 @@ impl Wizard {
             return None;
         }
         let job = self.job()?;
-        self.prepare_id += 1;
+        self.prepare_id = next_id();
         self.prepared = PrepareState::Preparing;
         Some((self.prepare_id, self.details.package_info(), job))
     }

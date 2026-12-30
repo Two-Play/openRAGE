@@ -557,15 +557,31 @@ pub fn list_changes(
     mode: CompareMode,
     progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Vec<Change> {
-    let Some(mods) = mods_dir(game_dir) else { return Vec::new() };
+    let all = list_changes_while(game_dir, keys, mode, &mut |i, n, p| {
+        progress(i, n, p);
+        true
+    });
+    all.unwrap_or_default()
+}
+
+/// [`list_changes`] that ends before the next mod file, with `None`, once `progress` says `false`.
+pub fn list_changes_while(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    mode: CompareMode,
+    progress: &mut dyn FnMut(usize, usize, &str) -> bool,
+) -> Option<Vec<Change>> {
+    let Some(mods) = mods_dir(game_dir) else { return Some(Vec::new()) };
     let files: Vec<ModFile> = scan(game_dir);
     let ctx = ModsCompare { game_dir, mods: &mods, keys, mode };
     let mut out = Vec::new();
     for (i, f) in files.iter().enumerate() {
-        progress(i, files.len(), &f.rel);
+        if !progress(i, files.len(), &f.rel) {
+            return None;
+        }
         ctx.file_changes(f, &mut out);
     }
-    out
+    Some(out)
 }
 
 /// What [`list_changes`] compares: the game, its mods folder and how.

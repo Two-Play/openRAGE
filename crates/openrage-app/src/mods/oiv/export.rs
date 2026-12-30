@@ -43,16 +43,17 @@ pub fn folder_game(folder: &Path, game_dir: Option<&Path>) -> PackageGame {
 
 /// The changes of the mods folder that a package can carry, for choosing
 /// (redundant copies of game files are left out). Every entry is compared: a
-/// package must not leave out a change.
+/// package must not leave out a change. Ends with an error once `progress` says `false`.
 pub fn mod_changes(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
-    progress: &mut dyn FnMut(usize, usize, &str),
+    progress: &mut dyn FnMut(usize, usize, &str) -> bool,
 ) -> Result<Vec<Change>> {
     if package_game(game_dir).is_none() {
         bail!("packages can only be made for GTA V and GTA IV");
     }
-    let mut changes = rage_mods::list_changes(game_dir, keys, CompareMode::Deep, progress);
+    let mut changes = rage_mods::list_changes_while(game_dir, keys, CompareMode::Deep, progress)
+        .context("the comparison was stopped")?;
     changes.retain(|c| c.kind != ChangeKind::IdenticalCopy);
     Ok(changes)
 }
