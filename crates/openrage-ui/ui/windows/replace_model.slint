@@ -11,6 +11,8 @@ export struct ReplaceModelView {
     path: string,
     // It is a collision, not a model.
     is-collision: bool,
+    // It can be replaced with a description in XML, too.
+    takes-xml: bool,
     // The chosen model file ("" before one is chosen).
     file: string,
     // The files of further detail levels, closest first, and whether one more is possible.
@@ -128,8 +130,15 @@ export component ReplaceModelWindow inherits Window {
                     wrap: word-wrap;
                     color: Theme.text-muted;
                 }
+                if root.view.is-collision && root.view.takes-xml: Text {
+                    text: @tr("The XML of a collision describes all of it, with its boxes, spheres, capsules and cylinders. Export the collision to XML first and change that.");
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                }
                 FileLine {
-                    label: root.view.is-collision ? @tr("Collision file (.glb, .gltf, .obj)") : @tr("Model file (.glb, .gltf, .obj)");
+                    label: root.view.is-collision
+                        ? (root.view.takes-xml ? @tr("Collision file (.glb, .gltf, .obj, .xml)") : @tr("Collision file (.glb, .gltf, .obj)"))
+                        : (root.view.takes-xml ? @tr("Model file (.glb, .gltf, .obj, .xml)") : @tr("Model file (.glb, .gltf, .obj)"));
                     none: @tr("No file chosen yet");
                     path: root.view.file;
                     enabled: !root.view.running;

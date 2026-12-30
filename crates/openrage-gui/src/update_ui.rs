@@ -118,6 +118,9 @@ fn install(ui: &AppWindow) {
 
 fn restart(ui: &AppWindow) {
     let Some((_, install)) = found() else { return };
+    if !crate::materials_ui::may_close() {
+        return;
+    }
     match update::restart(&install) {
         Ok(()) => {
             let _ = slint::quit_event_loop();

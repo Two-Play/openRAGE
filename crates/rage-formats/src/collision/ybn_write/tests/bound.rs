@@ -110,13 +110,17 @@ fn the_composite_keeps_one_child_with_the_boxes_of_the_mesh() {
         assert_eq!(t[w..w + 4], [0xAB; 4], "the w of a column keeps the template's");
     }
     let aabb = res.bytes(res.u64(SYS + 0x88).unwrap(), 32).unwrap();
-    assert_eq!(&aabb[0..12], vec3_bytes([0.0, 0.0, 0.0]));
-    assert_eq!(&aabb[16..28], vec3_bytes([2.0, 2.0, 0.0]));
+    // The boxes have the margin around the mesh, as those of the game's files.
+    assert_eq!(&aabb[0..12], vec3_bytes([-0.005, -0.005, -0.005]));
+    assert_eq!(&aabb[16..28], vec3_bytes([2.005, 2.005, 0.005]));
     assert_eq!(&aabb[12..16], [0xCD; 4]);
     let flags = res.u64(SYS + 0x90).unwrap();
     assert_eq!(res.u64(SYS + 0x98).unwrap(), flags);
     assert_eq!(res.bytes(flags, 16).unwrap(), [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0]);
-    assert!(close([f32_of(&res, SYS + 0x20), f32_of(&res, SYS + 0x24), f32_of(&res, SYS + 0x28)], [2.0, 2.0, 0.0]));
+    assert!(close(
+        [f32_of(&res, SYS + 0x20), f32_of(&res, SYS + 0x24), f32_of(&res, SYS + 0x28)],
+        [2.005, 2.005, 0.005]
+    ));
 }
 
 #[test]
