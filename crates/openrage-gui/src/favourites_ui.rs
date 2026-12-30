@@ -52,6 +52,21 @@ fn mark(f: &Favourite, presence: Presence) {
 
 /// Whether the place of `f` is still in the game: lists it the way opening it would.
 pub(crate) fn presence(dir: &Path, keys: Option<Arc<GtaVKeys>>, overlay: bool, f: &Favourite) -> Presence {
+    let there = presence_as_saved(dir, keys.clone(), overlay, f);
+    if there == Presence::Here || f.file.is_empty() {
+        return there;
+    }
+    let file = Favourite { path: whole_path(f), file: String::new(), ..f.clone() };
+    if presence_as_saved(dir, keys, overlay, &file) == Presence::Here { Presence::Here } else { there }
+}
+
+/// The path of a favourite's file: in RDR2 it leads to the file also when that is shown elsewhere by now, because its
+/// name has become known (`hash/00C0FFE1.ymt`).
+fn whole_path(f: &Favourite) -> String {
+    format!("{}/{}", f.path, f.file)
+}
+
+fn presence_as_saved(dir: &Path, keys: Option<Arc<GtaVKeys>>, overlay: bool, f: &Favourite) -> Presence {
     match browser::list(dir, &f.path, keys, overlay) {
         Err(e) if is_not_found(&e) => Presence::Gone,
         // Cannot tell (no keys, a damaged archive): opening it says why.
@@ -623,15 +638,36 @@ pub(crate) fn open(ui: &AppWindow, index: i32) {
         if !favourite.file.is_empty() {
             refresh_files(ui, Some(&favourite.file));
             if ui.get_file_selected() < 0 {
-                return ask_missing(ui, &favourite, Presence::FileGone);
+                return open_file(ui, favourite, Presence::FileGone);
             }
         }
-        if missing(&favourite) {
-            mark(&favourite, Presence::Here);
-            show(ui);
-        }
+        found(ui, &favourite);
     };
-    navigate_or(ui, &path, true, shown, move |ui, _| ask_missing(ui, &gone, Presence::Gone));
+    navigate_or(ui, &path, true, shown, move |ui, _| open_file(ui, gone, Presence::Gone));
+}
+
+/// Opens the favourite's file by its whole path, as it is not where it was saved. If that does not lead to it either,
+/// asks what to do with the favourite (`presence`: what of it is missing).
+fn open_file(ui: &AppWindow, favourite: Favourite, presence: Presence) {
+    if favourite.file.is_empty() {
+        return ask_missing(ui, &favourite, presence);
+    }
+    let (path, gone) = (whole_path(&favourite), favourite.clone());
+    let shown = move |ui: &AppWindow| {
+        if ui.get_file_selected() < 0 {
+            return ask_missing(ui, &favourite, presence);
+        }
+        found(ui, &favourite);
+    };
+    navigate_or(ui, &path, true, shown, move |ui, _| ask_missing(ui, &gone, presence));
+}
+
+/// A favourite that was marked as missing is there.
+fn found(ui: &AppWindow, favourite: &Favourite) {
+    if missing(favourite) {
+        mark(favourite, Presence::Here);
+        show(ui);
+    }
 }
 
 /// Applies a change to the favourites; if it changed anything, saves and shows them.

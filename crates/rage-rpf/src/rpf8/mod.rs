@@ -457,6 +457,14 @@ impl Rpf8 {
         entries.iter().position(|e| e.hash == hash && e.ext_id == ext)
     }
 
+    /// The path of entry `i` as it is shown now, from one (`vpath`, through the archives) that led to it: a place
+    /// kept under its hash gets the name the file has by now, and the other way round.
+    pub fn shown_path(&self, vpath: &str, i: usize) -> String {
+        let starts = std::iter::once(0).chain(vpath.match_indices('/').map(|(at, _)| at + 1));
+        let inside = starts.into_iter().find(|&at| self.find(&vpath[at..]) == Some(i));
+        inside.map_or_else(|| vpath.to_owned(), |at| format!("{}{}", &vpath[..at], self.entry_name(i)))
+    }
+
     /// Whether `dir` is a folder: some entry's path starts with it. RPF8 has no
     /// directories of its own; they come from the entries' paths.
     pub fn is_dir(&self, dir: &str) -> bool {

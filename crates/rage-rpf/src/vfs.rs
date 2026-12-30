@@ -162,7 +162,7 @@ fn resolve_in_archive(mut archive: Arc<Rpf7>, rest: &[String], vpath: &str) -> R
 
 #[cfg(feature = "rdr2")]
 /// Walks the rest of a path inside an RDR2 archive: folders come from entry
-/// paths, nested archives are entered.
+/// paths, nested archives are entered. A file is found by its hash also where no name says that its folder is there.
 fn resolve_rpf8(mut archive: Arc<Rpf8>, rest: &[String], vpath: &str) -> Result<Node, RpfError> {
     if archive.entries().is_none() {
         return Err(RpfError::KeysRequired(archive.display_name().to_owned()));
@@ -182,11 +182,10 @@ fn resolve_rpf8(mut archive: Arc<Rpf8>, rest: &[String], vpath: &str) -> Result<
             }
             return Err(RpfError::NotFound(vpath.to_owned()));
         }
-        if archive.is_dir(&path) {
-            dir = path;
-        } else {
-            return Err(RpfError::NotFound(vpath.to_owned()));
-        }
+        dir = path;
+    }
+    if !archive.is_dir(&dir) {
+        return Err(RpfError::NotFound(vpath.to_owned()));
     }
     Ok(Node::Rpf8Dir(archive, dir))
 }

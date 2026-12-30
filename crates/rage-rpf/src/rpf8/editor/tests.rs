@@ -196,6 +196,10 @@ fn a_file_is_found_by_its_path_and_by_its_hash_with_or_without_its_name() {
         assert_eq!(rpf.entry_name(0) == unnamed, !names);
         assert_eq!((rpf.find(&unnamed), rpf.find("hash/00000001.meta")), (Some(0), None), "{names}");
         assert_eq!((rpf.find("Data/A.meta"), rpf.find("data/a.ymt"), rpf.find("a.meta")), (Some(0), None, None));
+        let now = format!("a.rpf/x/b.rpf/{}", rpf.entry_name(0));
+        for kept in [&unnamed, "data/a.meta"] {
+            assert_eq!(rpf.shown_path(&format!("a.rpf/x/b.rpf/{kept}"), 0), now, "{names}");
+        }
         std::fs::remove_dir_all(dir).ok();
     }
 }
