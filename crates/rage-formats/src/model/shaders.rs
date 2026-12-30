@@ -411,6 +411,10 @@ pub const GTA6_LIGHTS: u32 = 0x3892_06d1;
 /// does not say how rough they are but how much rougher (above the middle) or smoother than their materials.
 pub const GTA6_CLOTH: [u32; 2] = [0x39dd_b9ca, 0xd5ed_50f4];
 
+/// GTA VI's boards of road signs: bare metal under a reflecting foil, which are both grey; the palette colours both
+/// (on other shaders with two layers the second is often rust, which has its own colour).
+pub const GTA6_SIGNS: [u32; 2] = [0x7f04_a63a, 0xb9c1_59da];
+
 /// GTA VI's shaders of glass that is not a vehicle's, all that were found with a palette for glass: bottles, jars
 /// and windows (the first two), panes that break, counters, street lamps, drinks. Their pictures are plain, with
 /// an alpha of a quarter and less.
