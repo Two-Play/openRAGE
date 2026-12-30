@@ -209,7 +209,11 @@ model: they are a `CExtensionDefLightEffect` extension of its archetype in a `.y
 them there (`openrage xml` shows the game's own) and write it with `openrage xml-write`,
 with a `.ytyp` of the game that has a light as a template.
 A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
-`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair.
+`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair. For a light without a
+bone (`boneTag` 0) the game places it at `hash_30ECA388`, relative to the object; neither
+`posn` nor the extension's `offsetPosition` moves it. `xml-write` and `xml --set` warn
+about such a light. With a bone the two positions of the game's own lights often differ;
+which one the game reads then is not known.
 
 ## Collisions
 
@@ -263,6 +267,14 @@ time) is refused.
 `openrage ypt apply` changes values where they are and appends what grows to the
 end of its segment. The result has one page per segment (see below).
 
+## Working on the pages with other tools
+
+`openrage resource unpack FILE --out RAW` writes the decompressed pages of a loose
+resource file (virtual, then physical) and `RAW.json` with its header words
+(`version`, `virtualFlags`, `physicalFlags`). `openrage resource pack RAW --out FILE`
+makes a resource file of them again, with the pages in Oodle "stored" blocks. A tool
+that changes the length of the pages has to set the flags and the page counts below.
+
 ## Page counts of a resource
 
 Worked out for the dictionaries, and the same in all 97,387 resources measured
@@ -285,6 +297,14 @@ than before. Its loop point (if it still lies in the sound) and headroom stay, a
 Whether the game plays such a sound in a container that otherwise holds Vorbis was not tried. Most containers have no
 known name, without which Lenny's Mod Loader does not find a replacement: `audio --replace … --save FILE` writes the
 new container to a file.
+
+## Shader databases
+
+The game keeps its compiled shaders in `shaders_x64.rpf/shaders/fxdb/` (`.fxdb`). Extract one
+and `openrage shaders FILE` lists the shaders in it, `--name` picks some (a part of the name or
+the number in the list) and `--out DIR` writes their code: DXBC from the Direct3D 12 databases,
+SPIR-V from the Vulkan ones. Disassembling it is left to the usual tools (`D3DDisassemble`,
+`spirv-dis`). Reading only: a database cannot be changed.
 
 ## What is missing, by value for modding
 

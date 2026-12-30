@@ -1066,7 +1066,7 @@ fn particle_preview(mut meta: Meta, res: Result<rage_resource::Resource, String>
     match model {
         Ok(m) => {
             meta.push(kv("Effects", m.effects.len()));
-            meta.push(kv("Emitter rules", m.emitters.len()));
+            meta.push(kv("Emitters", m.emitters.len()));
             meta.push(kv("Particle rules", m.particles.len()));
             meta.push(note("Double-click to edit its effects, parts and values."));
             let text = m
