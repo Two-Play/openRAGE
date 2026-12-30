@@ -88,6 +88,14 @@ pub(crate) fn show_error(ui: &AppWindow, msg: String) {
     ui.set_status(msg);
 }
 
+/// Like [`show_error`], for what was done but is worth a look.
+pub(crate) fn show_warning(ui: &AppWindow, msg: String) {
+    log::warn!("{msg}");
+    let msg = SharedString::from(msg);
+    ui.set_status_warning(msg.clone());
+    ui.set_status(msg);
+}
+
 /// Shows the main window and brings it in front of the viewer and texture windows (a window that is already
 /// shown stays behind them otherwise).
 pub(crate) fn bring_to_front(ui: &AppWindow) {

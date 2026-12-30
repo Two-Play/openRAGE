@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use roxmltree::Node;
 
+use super::super::line;
 use super::*;
 
 fn invalid(msg: impl Into<String>) -> RbfError {
@@ -145,7 +146,11 @@ impl<'a> Known<'a> {
             let same_name = |c: &&Node| c.tag_name().name() == name;
             let place = children[..i].iter().filter(same_name).count();
             let total = children.iter().filter(same_name).count();
-            out.children.push(self.child(*child, like, (place, total), depth)?);
+            let value = self.child(*child, like, (place, total), depth).map_err(|e| match e {
+                RbfError::Invalid(e) => invalid(line::at(*child, None, &e)),
+                other => other,
+            })?;
+            out.children.push(value);
         }
         Ok(out)
     }

@@ -76,7 +76,10 @@ impl Meta {
             )));
         }
         let lost = |e: String| {
-            MetaError::Invalid(format!("the original holds data its XML does not show, so it cannot be written: {e}"))
+            MetaError::Invalid(format!(
+                "the original holds data its XML does not show, so it cannot be written: {}",
+                line::without(&e)
+            ))
         };
         let same = self.rebuilt(&own, separate).map_err(lost)?;
         match first_difference(content, &same.content()?) {
