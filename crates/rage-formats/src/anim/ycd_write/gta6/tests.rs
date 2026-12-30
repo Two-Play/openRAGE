@@ -184,8 +184,8 @@ fn a_changed_track_keeps_the_numbers_of_its_other_frames() {
         let finer = edited([1.0, value, 2.0, 2.5]);
         let read = finer[0].values(4).unwrap();
         assert_eq!([read[0], read[2], read[3]], [1.0, 2.0, 2.5]);
-        assert!((read[1] - value).abs() <= 0.04, "{value} is {}", read[1]);
-        assert!(finer[0].bits <= 8, "{} bits", finer[0].bits);
+        assert!((read[1] - value).abs() <= 6e-5, "{value} is {}", read[1]);
+        assert!(finer[0].bits <= 18, "{} bits", finer[0].bits);
     }
 }
 

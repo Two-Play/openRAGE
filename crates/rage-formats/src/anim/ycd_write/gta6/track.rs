@@ -30,6 +30,11 @@ fn same(a: f32, b: f32) -> bool {
     (a - b).abs() <= STEP.max(a.abs() * 2.0 * f32::EPSILON)
 }
 
+/// How far from `new` a value may be stored that was `old`: a small change needs finer steps.
+fn allowed(old: f32, new: f32) -> f32 {
+    ((new - old).abs() / 100.0).min(HALF_STEP).max(STEP) + new.abs() * 2.0 * f32::EPSILON
+}
+
 /// The steps values of a track of this format are stored in.
 fn step(format: u8) -> f64 {
     if format == ROTATION { ROTATION_STEP } else { f64::from(STEP) }
@@ -98,7 +103,9 @@ fn derived_in(channels: &[Channel], format: u8, count: usize) -> Option<Option<u
 }
 
 /// The most a channel's steps are divided: by two so many times.
-const MOST_HALVINGS: u32 = 12;
+const MOST_HALVINGS: u32 = 16;
+/// How far off a new value may be stored: half of the step the game uses for most.
+const HALF_STEP: f32 = 5e-5;
 
 /// The channel with new numbers for the frames that changed. When its steps are too coarse for them they are halved
 /// until they are not, which leaves the values of the other frames where they are, to the bit.
@@ -125,7 +132,7 @@ fn in_steps(old: &Channel, steps: (f32, f32), halvings: u32, before: &[f32], aft
     let offset = if low == 0 { offset } else { (f64::from(offset) + low as f64 * f64::from(quantum)) as f32 };
     let is_exact = |f: usize| {
         let off = ((numbers[f] - low) as f32 * quantum + offset - after[f]).abs();
-        same(before[f], after[f]) || off <= STEP.max((after[f] - before[f]).abs() / 100.0)
+        same(before[f], after[f]) || off <= allowed(before[f], after[f])
     };
     if !(0..numbers.len()).all(is_exact) {
         return None;
@@ -174,13 +181,14 @@ pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], ba
     let count = components(format).unwrap_or(4);
     let change = |to: [f32; 4]| was.map_or(0.0, |w| (0..count).map(|c| (to[c] - w[c]).abs()).fold(0.0, f32::max));
     if format != ROTATION {
-        let allowed = STEP.max(change(given) / 50.0) + size * 4.0 * f32::EPSILON;
+        let allowed = (change(given) / 50.0).min(2.0 * HALF_STEP).max(STEP) + size * 4.0 * f32::EPSILON;
         return (0..count).all(|c| (given[c] - back[c]).abs() <= allowed);
     }
     let (given, back) = (canonical(given), canonical(back));
     // A rotation and its negative are the same one.
     let sign = if (0..4).map(|c| given[c] * back[c]).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
-    let allowed = 2.0 * STEP + change(given).min(change(given.map(|c| -c))) * 0.06;
+    let change = change(given).min(change(given.map(|c| -c)));
+    let allowed = 2.0 * STEP + (change * 0.06).min(6.0 * HALF_STEP);
     // The derived component comes from the squares of the others: near zero only its square is exact.
     (0..4).all(|c| {
         let (a, b) = (given[c], sign * back[c]);

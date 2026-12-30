@@ -112,7 +112,7 @@ and what a track moves are hashes of names. In a changed animation all
 tracks without a change keep their bytes, and a changed one keeps the stored numbers of its
 other frames; where its steps are too coarse for the new value they are halved until they are
 not, and the few channels stored in another way get steps of a millionth. A new value is
-stored to a hundredth of its change or better. Refused are rotations whose squares do not add up to 1, more values than frames,
+stored to 0.00005 or a hundredth of its change, whichever is less. Refused are rotations whose squares do not add up to 1, more values than frames,
 and changes too small to be stored. With another number of frames everything is stored in
 those fine steps. A longer animation gets as many blocks of up to 96 KB as the old
 one had at the most, as each has a hash whose meaning is not known. Tags and properties
