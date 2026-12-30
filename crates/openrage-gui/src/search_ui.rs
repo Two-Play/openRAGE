@@ -19,6 +19,8 @@ thread_local! {
 
 /// How many text hits are looked into before what was found is put on their lines.
 const LOCATE_BATCH: usize = 16;
+/// And how many at most: each is a file to read.
+const LOCATE_MAX: usize = 1000;
 
 /// Counts the searches of the window, so that only the newest one is shown.
 static RUN: LazyLock<Arc<AtomicU64>> = LazyLock::new(|| Arc::new(AtomicU64::new(0)));
@@ -33,6 +35,9 @@ pub(crate) fn open(ui: &AppWindow, query: &str) {
     let Some(win) = window().or_else(|| create(ui)) else { return };
     win.set_theme_mode(ui.get_theme_mode());
     accent::apply(&win);
+    if let Some(folder) = shown_folder() {
+        win.set_folder(folder.into());
+    }
     let query = query.trim();
     if !query.is_empty() {
         win.set_query(query.into());
@@ -72,6 +77,32 @@ fn create(ui: &AppWindow) -> Option<SearchWindow> {
     Some(win)
 }
 
+/// The folder or archive shown in the main window ("" for the game folder); `None` where it shows a list from
+/// all over the game or no game at all.
+fn shown_folder() -> Option<String> {
+    let path = with_app(|a| Some(a.listing.as_ref()?.vpath.clone()))?;
+    (!path.starts_with(['?', '!'])).then(|| path.trim_matches('/').to_owned())
+}
+
+/// The main window shows another folder: the next search can be kept to it. One that is kept to a folder already
+/// stays there, so that looking at its hits does not change it.
+pub(crate) fn folder_shown() {
+    if let Some(win) = window().filter(|w| !w.get_only_folder())
+        && let Some(folder) = shown_folder()
+    {
+        win.set_folder(folder.into());
+    }
+}
+
+/// The operator that keeps a search below `folder`, and below its counterpart in the overlay folder, whose files
+/// the game has in the same place.
+fn below(folder: &str, overlay: Option<&str>) -> String {
+    let own = overlay.is_some_and(|o| folder.get(..o.len()).is_some_and(|start| start.eq_ignore_ascii_case(o)));
+    let mut places = vec![rage_index::quoted(&format!("/{folder}"))];
+    places.extend(overlay.filter(|_| !own).map(|o| rage_index::quoted(&format!("/{o}/{folder}"))));
+    format!("in:{}", places.join(","))
+}
+
 /// The query with the window's filters added as operators (`ext:ydr in:x64e.rpf …`), or what is wrong with them.
 fn with_filters(win: &SearchWindow, text: &str) -> Result<String, String> {
     let filters = Filters {
@@ -82,7 +113,13 @@ fn with_filters(win: &SearchWindow, text: &str) -> Result<String, String> {
         min_size: win.get_filter_min_size().into(),
         max_size: win.get_filter_max_size().into(),
     };
-    filters.query(text)
+    let mut query = filters.query(text)?;
+    let folder = win.get_folder();
+    if win.get_only_folder() && !folder.is_empty() {
+        let overlay = with_app(|a| a.overlay).then(overlay_name);
+        query = format!("{query} {}", below(&folder, overlay)).trim_start().to_owned();
+    }
+    Ok(query)
 }
 
 /// The filters of the window, as typed.
@@ -182,7 +219,13 @@ pub(crate) fn show(win: &SearchWindow, query: &str, found: search::Found, ms: u1
 /// The rows and paths of the hits found by their text.
 fn text_hits(items: &[Item]) -> Vec<(usize, String)> {
     let text = |i: &Item| i.info == legend::HIT_TEXT;
-    items.iter().enumerate().filter(|(_, i)| text(i)).filter_map(|(row, i)| Some((row, i.vpath.clone()?))).collect()
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| text(i))
+        .filter_map(|(row, i)| Some((row, i.vpath.clone()?)))
+        .take(LOCATE_MAX)
+        .collect()
 }
 
 /// Reads the text hits in the background and adds to each line where the text is: the index only knows that a

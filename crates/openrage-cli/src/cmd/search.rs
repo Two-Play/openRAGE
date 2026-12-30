@@ -59,7 +59,7 @@ pub(crate) fn cmd_search(
         print_search_json(game_dir, query, &results, &needle, keys);
         return Ok(());
     }
-    if !results.text.is_empty() {
+    if !results.text.is_empty() && !results.pattern {
         print_search_hash(&results.text, &results);
     }
     if !results.filter.is_empty() {
@@ -182,7 +182,7 @@ pub(crate) fn content_snippet(
 }
 
 pub(crate) fn cmd_find(game_dir: &Path, within: &str, pattern: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let needle = pattern.to_ascii_lowercase();
+    let needle = Needle::new(pattern);
     match vfs::resolve(game_dir, within, keys.clone())? {
         Node::Rpf9Dir(rpf, dir) => {
             let prefix = within.trim_end_matches('/');
@@ -221,9 +221,9 @@ pub(crate) fn cmd_find(game_dir: &Path, within: &str, pattern: &str, keys: Optio
                 *dir,
                 prefix,
                 true,
-                &mut |a, id, p| {
+                &mut |_, _, p| {
                     scanned += 1;
-                    if a.entry(id).name.to_ascii_lowercase().contains(&needle) {
+                    if needle.fits(p) {
                         hits.push(p.to_owned());
                     }
                 },
@@ -244,9 +244,28 @@ pub(crate) fn cmd_find(game_dir: &Path, within: &str, pattern: &str, keys: Optio
     Ok(())
 }
 
+/// What `find` looks for: a part of the name, or with `*` and `?` the whole name or the end of the path.
+enum Needle {
+    Part(String),
+    Pattern(rage_index::Pattern),
+}
+
+impl Needle {
+    fn new(text: &str) -> Self {
+        rage_index::Pattern::parse(text).map_or_else(|| Self::Part(text.to_ascii_lowercase()), Self::Pattern)
+    }
+
+    fn fits(&self, path: &str) -> bool {
+        match self {
+            Self::Part(part) => path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase().contains(part),
+            Self::Pattern(pattern) => pattern.matches(path),
+        }
+    }
+}
+
 /// `find` in GTA VI archives and those inside them, below a folder of each.
-fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &str) -> Result<()> {
-    fn walk(prefix: &str, rpf: &rage_rpf::Rpf9, dir: &str, needle: &str) -> (usize, usize) {
+fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &Needle) -> Result<()> {
+    fn walk(prefix: &str, rpf: &rage_rpf::Rpf9, dir: &str, needle: &Needle) -> (usize, usize) {
         let entries = match rpf.entries() {
             Ok(entries) => entries,
             Err(e) => {
@@ -263,9 +282,8 @@ fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &str) -> 
                     return (0, 0);
                 }
                 let path = format!("{prefix}/{name}");
-                let base = name.rsplit('/').next().unwrap_or(&name);
                 let mut found = (0, 1);
-                if base.to_ascii_lowercase().contains(needle) {
+                if needle.fits(&path) {
                     outln!("{path}");
                     found.0 = 1;
                 }
