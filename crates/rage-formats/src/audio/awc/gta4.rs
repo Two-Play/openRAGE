@@ -9,7 +9,7 @@ impl Awc {
         let file = SoundFile::parse(&data).map_err(|_| AwcError::NotAwc)?;
         let stream = file.is_stream();
         let sounds: Vec<Sound> = file.sounds.iter().enumerate().map(|(i, s)| sound(s, stream.then_some(i))).collect();
-        let stream_format = stream.then(|| StreamFormat { block_count: 0, block_size: 0, channels: sounds.len() });
+        let stream_format = stream.then_some(StreamFormat { block_count: 0, block_size: 0, channels: sounds.len() });
         Ok(Self {
             data,
             flags: 0,
