@@ -76,7 +76,7 @@ fn change<'a>(old: &'a NewAnimation, new: &NewAnimation, k: usize, block: &OldBl
     let changed: Vec<bool> = bits(old).iter().zip(bits(new)).map(|(a, b)| *a != b).collect();
     let rotation = new.tracks[k].format == 1 && !single;
     // (A rotation stored as four floats keeps the sign it is given.)
-    let given = block.channels.iter().any(|c| c.track == k && is_float(c) && c.component == 3);
+    let given = has_four(&block.channels.iter().filter(|c| c.track == k).collect::<Vec<_>>());
     let old = &old.values[k][range.clone()];
     let value = |(i, &v): (usize, &Value)| match changed[i] {
         true if rotation && !given => canonical(v),
@@ -179,16 +179,26 @@ fn stored_components(format: u8) -> usize {
     }
 }
 
-/// Whether a track is stored as one channel for each component. A rotation has a derived one too, or all four (with
-/// or without the mark of a derived one).
-fn has_components(channels: &[&StoredChannel], format: u8) -> bool {
+/// The components stored of a track, in order.
+fn floats(channels: &[&StoredChannel]) -> Vec<usize> {
     let mut floats: Vec<usize> = channels.iter().filter(|c| is_float(c)).map(|c| c.component).collect();
     floats.sort_unstable();
+    floats
+}
+
+/// Whether a rotation is stored as all four components: then nothing is derived. A mark of the first kind would take
+/// the place of the fourth.
+fn has_four(channels: &[&StoredChannel]) -> bool {
+    floats(channels) == [0, 1, 2, 3] && channels.iter().all(|c| c.kind != CACHED_QUATERNION)
+}
+
+/// Whether a track is stored as one channel for each component, for a rotation with a derived one or all four.
+fn has_components(channels: &[&StoredChannel], format: u8) -> bool {
+    let floats = floats(channels);
     let derived = channels.iter().filter(|c| is_derived(c)).count();
     let only_these = channels.len() == floats.len() + derived;
-    let count = stored_components(format);
-    let whole = floats.iter().copied().eq(0..count) && derived == usize::from(format == 1);
-    only_these && (whole || (format == 1 && derived <= 1 && floats.into_iter().eq(0..4)))
+    let whole = floats.into_iter().eq(0..stored_components(format)) && derived == usize::from(format == 1);
+    only_these && (whole || (format == 1 && derived <= 1 && has_four(channels)))
 }
 
 /// The channels of a track that cannot keep its own.
