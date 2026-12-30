@@ -172,6 +172,30 @@ fn records_in_an_rdr2_archive_are_shown_edited_exported_and_imported() {
 }
 
 #[test]
+fn a_text_table_in_an_rdr2_archive_is_exported_and_imported() {
+    use openrage_app::texttable::{Kind, from_text};
+    let table = from_text(Kind::Yldb, "Version 2 30\n{\n\t0x00000001 = One\n}\n").unwrap();
+    let s = rdr2_game(&[("a.yldb".to_owned(), table)]);
+    let ui = headless();
+    install_app(Some(&game_path(&s)));
+    crate::navigate::set_game_label("RDR2");
+    let (item, vpath) = listed(&game_path(&s), "a.rpf", "yldb");
+    assert_eq!(of(&item, Format::Text), Some(ImportAs::Text));
+    let kind = text_file(&vpath).unwrap();
+    // What "Export to text…" writes.
+    let text = || kind.to_text(None, &vpath, &read_text_original(&ui, kind, &vpath)?);
+    let exported = text().unwrap();
+    assert!(exported.contains("One"), "{exported}");
+
+    import_file(&ui, vpath.clone(), ImportAs::Text, s.write("same.oxt", exported.as_bytes()));
+    assert!(ui.get_status().contains("says the same"), "{}", ui.get_status());
+    let changed = exported.replace("One", "Two");
+    import_file(&ui, vpath.clone(), ImportAs::Text, s.write("changed.oxt", changed.as_bytes()));
+    wait_for("the import", || text().is_ok_and(|t| t == changed));
+    crate::navigate::set_game_label("GTA V");
+}
+
+#[test]
 fn records_and_paths_of_gta5_are_edited_as_xml_too() {
     let s = game_folder();
     let ui = headless();
