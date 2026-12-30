@@ -33,7 +33,7 @@ fn same(a: f32, b: f32) -> bool {
 
 /// How far from `new` a value may be stored that was `old`: a small change needs finer steps.
 fn allowed(old: f32, new: f32) -> f32 {
-    ((new - old).abs() / 100.0).min(HALF_STEP).max(STEP) + new.abs() * f32::EPSILON
+    ((new - old).abs() / 100.0).clamp(STEP, HALF_STEP) + new.abs() * f32::EPSILON
 }
 
 /// How far the stored components of the rotation `new` may be off, of which `derived` comes from the squares of the
@@ -217,14 +217,14 @@ pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], ba
     let count = components(format).unwrap_or(4);
     let change = |to: [f32; 4]| was.map_or(0.0, |w| (0..count).map(|c| (to[c] - w[c]).abs()).fold(0.0, f32::max));
     if format != ROTATION {
-        let allowed = (change(given) / 50.0).min(2.0 * HALF_STEP).max(STEP) + size * 2.0 * f32::EPSILON;
+        let allowed = (change(given) / 50.0).clamp(STEP, 2.0 * HALF_STEP) + size * 2.0 * f32::EPSILON;
         return (0..count).all(|c| (given[c] - back[c]).abs() <= allowed);
     }
     let (given, back) = (canonical(given), canonical(back));
     // A rotation and its negative are the same one.
     let sign = if (0..4).map(|c| given[c] * back[c]).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
     let change = change(given).min(change(given.map(|c| -c)));
-    let allowed = (change / 50.0).min(2.0 * HALF_STEP).max(2.0 * STEP);
+    let allowed = (change / 50.0).clamp(2.0 * STEP, 2.0 * HALF_STEP);
     // The derived component comes from the squares of the others: near zero only its square is exact.
     (0..4).all(|c| {
         let (a, b) = (given[c], sign * back[c]);
