@@ -16,6 +16,19 @@ const DEFINITIONS: &str = "/packs/base/data/metapeds.ymt";
 const OUTFITS: &str = "/packs/base/data/metapeds/metapeds";
 const SKELETONS: &str = "/packs/base/models/metaped_fragments.rpf";
 
+/// Where all of this lies in the archives, as far as it is known before the names of the game are collected.
+pub(crate) const PED_FILES: [&str; 9] = [
+    "packs/base/data/metapeds.ymt",
+    "packs/base/data/metapeds/metapeds.rpf",
+    "packs/base/data/metapeds/metapeds_asb.rpf",
+    "packs/base/data/metapeds/metapeds_rhd.rpf",
+    "packs/base/data/metapeds/metapeds_sd.rpf",
+    "packs/base/data/metapeds/metapeds_val.rpf",
+    "packs/base/models/metaped_fragments.rpf",
+    "data/lang/american_rel.rpf",
+    "global.yldb",
+];
+
 /// A ped's fields with the label of its name for the player and with the skeleton it is built on.
 const LABEL: &str = "hash_72595C32";
 const SKELETON: &str = "hash_93124EBD";
@@ -158,6 +171,25 @@ mod tests {
         assert!(unnamed.model_path.as_deref().unwrap().ends_with("hash/00c0ffe1.ymt"));
         assert_eq!((barber.title.as_str(), barber.class.as_str()), ("Zz Barber 01", "unique"));
         assert_eq!(barber.model_path, None);
+    }
+
+    #[test]
+    fn all_the_list_is_read_from_is_known_without_collected_names() {
+        let known = |path: &str| PED_FILES.contains(&path.trim_start_matches('/'));
+        let (archive, texts) = TEXTS.rsplit_once('/').unwrap();
+        assert!([DEFINITIONS, SKELETONS, LANGUAGE, archive, texts].into_iter().all(known));
+        // (The outfits lie in one archive for each part of the country.)
+        assert!(PED_FILES.iter().filter(|p| format!("/{p}").contains(OUTFITS)).count() > 1);
+        // A game nothing was collected for: its files have these names nevertheless.
+        let names = crate::rdr2::load_names(Path::new("/no/such/game"));
+        for path in PED_FILES {
+            // (Archives also start with `x64/`; the texts lie inside one.)
+            for path in [path.to_owned(), format!("x64/{path}")].into_iter().take(1 + usize::from(path.contains('/'))) {
+                let (hash, ext) = rage_rpf::rpf8::path_hash(&path, 'y');
+                let entry = rage_rpf::rpf8::Entry::new_plain(hash, ext, false, 0);
+                assert_eq!(names.name_for(&entry, 'y'), Some(path));
+            }
+        }
     }
 
     #[test]

@@ -2661,11 +2661,8 @@ pub fn load_rdr2_ped(game: &Path, ped: &str, outfit: usize) -> Result<LoadedMode
 
 fn load_rdr2_ped_inner(game: &Path, ped: &str, outfit: usize) -> Result<LoadedModel> {
     use crate::metaped;
-    crate::progress::set("Indexing the peds' models (once)", 0, 0);
-    let index = metaped::index(game, |done, total| {
-        crate::progress::set("Indexing the peds' models (once)", done as u64, total as u64)
-    })
-    .context("no RDR2 keys")?;
+    crate::rdr2::finish_indexes(game, &std::sync::atomic::AtomicBool::new(false))?;
+    let index = metaped::index(game, |_, _| {}).context("no RDR2 keys")?;
     let textures = crate::rdr2::texture_index(game);
     crate::progress::set("Reading the outfits", 0, 0);
     let outfits = metaped::load_outfits(game, &index, ped)?;

@@ -788,7 +788,7 @@ fn print_check_summary(t: &Totals, checks: Checks) {
 pub(crate) fn cmd_rpf8(path: &Path, list: bool, checks: Checks) -> Result<()> {
     let keys = openrage_app::rdr2::load_keys()?;
     let start = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-    let names = openrage_app::rdr2::game_folder(start).and_then(|g| openrage_app::rdr2::load_names(&g));
+    let names = openrage_app::rdr2::game_folder(start).map(|g| openrage_app::rdr2::load_names(&g));
     let mut files = Vec::new();
     if path.is_dir() {
         collect(path, &mut files)?;

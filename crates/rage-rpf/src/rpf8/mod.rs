@@ -33,6 +33,8 @@ use crate::RpfError;
 pub(crate) const MAGIC: u32 = 0x5250_4638;
 pub(crate) const HEADER_LEN: u64 = 16;
 pub(crate) const SIGNATURE_LEN: u64 = 256;
+/// How much of a file one Oodle block holds: each is packed by itself.
+const PACKED_BLOCK: u64 = 0x40000;
 pub(crate) const ENTRY_LEN: usize = 24;
 /// `RSC8`: the start of a resource as stored in an archive, and of a
 /// resource saved as a file of its own.
@@ -254,6 +256,11 @@ impl Entry {
         }
     }
 
+    /// Size of a resource's virtual pages, which come first.
+    pub fn virtual_len(&self) -> usize {
+        (self.size_or_flags & 0xFFFF_FFF0) as usize
+    }
+
     /// Resource version, from the low nibbles of the two flags.
     pub fn resource_version(&self) -> Option<u32> {
         self.is_resource.then_some(((self.size_or_flags as u32 & 0xF) << 4) | ((self.size_or_flags >> 32) as u32 & 0xF))
@@ -264,6 +271,11 @@ impl Entry {
         if let Some(p) = &self.path {
             return p.clone();
         }
+        self.unnamed(platform)
+    }
+
+    /// What it is called while its path is not known.
+    fn unnamed(&self, platform: char) -> String {
         match extension(self.ext_id, platform) {
             Some(ext) => format!("hash/{:08X}.{ext}", self.hash),
             None => format!("hash/{:08X}", self.hash),
@@ -384,12 +396,26 @@ impl Rpf8 {
             return Err(RpfError::NotFound(format!("{name} is not a resource")));
         };
         let mut pages = self.read(entry)?;
-        let virtual_len = (entry.size_or_flags & 0xFFFF_FFF0) as usize;
+        let virtual_len = entry.virtual_len();
         if pages.len() < virtual_len {
             return Err(RpfError::BadResource { path: name, reason: "shorter than its virtual pages".into() });
         }
         let graphics = pages.split_off(virtual_len);
         Ok(rage_resource::Resource { version, system: pages, graphics })
+    }
+
+    /// The virtual pages of a resource entry, without its physical pages (`graphics` stays empty): names, hashes and
+    /// lists. The pixels and vertices, most of the file, are neither read nor unpacked.
+    pub fn read_system(&self, entry: &Entry) -> Result<rage_resource::Resource, RpfError> {
+        let name = format!("{}/{}", self.display, entry.display_name(self.header.platform));
+        let Some(version) = entry.resource_version() else {
+            return Err(RpfError::NotFound(format!("{name} is not a resource")));
+        };
+        let system = self.read_start(entry, entry.virtual_len())?;
+        if system.len() < entry.virtual_len() {
+            return Err(RpfError::BadResource { path: name, reason: "shorter than its virtual pages".into() });
+        }
+        Ok(rage_resource::Resource { version, system, graphics: Vec::new() })
     }
 
     /// Whether a file starts with the RPF8 magic.
@@ -415,10 +441,13 @@ impl Rpf8 {
         path.contains("/x64/audio/")
     }
 
-    /// The entry at a path (case-insensitive).
+    /// The entry at a path (case-insensitive). One that was kept as `hash/…` still leads to its file when the name of
+    /// that has become known.
     pub fn find(&self, path: &str) -> Option<usize> {
         let entries = self.entries.as_ref()?;
-        (0..entries.len()).find(|&i| self.entry_name(i).eq_ignore_ascii_case(path))
+        let by_hash = || entries.iter().position(|e| e.unnamed(self.header.platform).eq_ignore_ascii_case(path));
+        let named = (0..entries.len()).find(|&i| self.entry_name(i).eq_ignore_ascii_case(path));
+        named.or_else(|| path.get(..5).filter(|p| p.eq_ignore_ascii_case("hash/")).and_then(|_| by_hash()))
     }
 
     /// Whether `dir` is a folder: some entry's path starts with it. RPF8 has no
@@ -604,9 +633,29 @@ impl Rpf8 {
     /// Resources come without their 16-byte on-disk prefix: virtual pages,
     /// then physical pages.
     pub fn read(&self, entry: &Entry) -> Result<Vec<u8>, RpfError> {
+        self.unpack(entry, u64::MAX, entry.size())
+    }
+
+    /// The first `len` bytes of what [`Rpf8::read`] gives (all of it, if it is shorter), read and unpacked without
+    /// most of the rest.
+    pub fn read_start(&self, entry: &Entry, len: usize) -> Result<Vec<u8>, RpfError> {
+        // Whole blocks: Oodle packs each by itself.
+        let unpacked = (len as u64).div_ceil(PACKED_BLOCK) * PACKED_BLOCK;
+        let mut data = if unpacked < entry.size() {
+            // Packed data is at most a few bytes a block longer than what it holds.
+            self.unpack(entry, unpacked + unpacked / 64, unpacked)?
+        } else {
+            self.read(entry)?
+        };
+        data.truncate(len);
+        Ok(data)
+    }
+
+    /// The first `expected` bytes of an entry's data, unpacked from the first `stored` bytes of it.
+    fn unpack(&self, entry: &Entry, stored: u64, expected: u64) -> Result<Vec<u8>, RpfError> {
         let name = entry.display_name(self.header.platform);
         let key = self.entry_key(entry, &name)?;
-        let mut data = self.read_decrypted(entry, key)?;
+        let mut data = self.read_decrypted(entry, key, stored)?;
         match entry.compression {
             Compression::None => {
                 if !entry.is_resource {
@@ -614,8 +663,8 @@ impl Rpf8 {
                 }
                 Ok(data)
             }
-            Compression::Deflate => self.inflate(entry, name, &data),
-            Compression::Oodle => self.oodle(entry, name, &data),
+            Compression::Deflate => self.inflate(expected, name, &data),
+            Compression::Oodle => self.oodle(expected, name, &data),
             Compression::Unknown(n) => {
                 Err(self.inflate_error(name, std::io::Error::other(format!("unknown compression {n}"))))
             }
@@ -640,39 +689,45 @@ impl Rpf8 {
         Ok(Some((k, key)))
     }
 
-    /// The entry's bytes as stored, decrypted but not decompressed (resources without their prefix).
-    fn read_decrypted(&self, entry: &Entry, key: Option<(&Rdr2Keys, &rage_tfit2::Key)>) -> Result<Vec<u8>, RpfError> {
-        let mut f = File::open(&self.path)?;
-        f.seek(SeekFrom::Start(self.base + entry.offset))?;
-        let mut data = vec![0u8; entry.size_on_disk as usize];
-        f.read_exact(&mut data)?;
+    /// The first `most` of the entry's bytes as stored, decrypted but not decompressed (resources without their
+    /// prefix).
+    fn read_decrypted(
+        &self,
+        entry: &Entry,
+        key: Option<(&Rdr2Keys, &rage_tfit2::Key)>,
+        most: u64,
+    ) -> Result<Vec<u8>, RpfError> {
+        let mut size = entry.size_on_disk;
         // Unverified on real data: Swage places the signature at the end.
-        if entry.signed && data.len() >= SIGNATURE_LEN as usize {
-            data.truncate(data.len() - SIGNATURE_LEN as usize);
+        if entry.signed && size >= SIGNATURE_LEN {
+            size -= SIGNATURE_LEN;
         }
-        if entry.is_resource && data.len() >= 16 {
-            data.drain(..16);
-        }
+        let prefix = if entry.is_resource { 16 } else { 0 };
+        let skipped = if size >= prefix { prefix } else { 0 };
+        size -= skipped;
+        let mut f = File::open(&self.path)?;
+        f.seek(SeekFrom::Start(self.base + entry.offset + skipped))?;
+        let mut data = vec![0u8; size.min(most) as usize];
+        f.read_exact(&mut data)?;
         if let Some((k, key)) = key {
             let compressed = entry.compression != Compression::None;
             let chunk = rage_tfit2::chunk_size(entry.is_resource, compressed, entry.size());
-            let prefix = if entry.is_resource { 16 } else { 0 };
-            rage_tfit2::decrypt_file(&k.context, key, k.iv, entry.encryption_config, chunk, prefix, &mut data);
+            let ranges = rage_tfit2::strided_ranges(entry.encryption_config, size, chunk, prefix);
+            rage_tfit2::decrypt_start(&k.context, key, k.iv, &ranges, &mut data);
         }
         Ok(data)
     }
 
-    fn inflate(&self, entry: &Entry, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
+    fn inflate(&self, expected: u64, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
         let mut out = Vec::new();
         flate2::read::DeflateDecoder::new(data)
-            .take(entry.size().min(crate::MAX_UNPACKED))
+            .take(expected.min(crate::MAX_UNPACKED))
             .read_to_end(&mut out)
             .map_err(|source| self.inflate_error(name, source))?;
         Ok(out)
     }
 
-    fn oodle(&self, entry: &Entry, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
-        let expected = entry.size();
+    fn oodle(&self, expected: u64, name: String, data: &[u8]) -> Result<Vec<u8>, RpfError> {
         if expected > crate::MAX_UNPACKED {
             let source = std::io::Error::other(format!("implausible unpacked size {expected}"));
             return Err(self.inflate_error(name, source));

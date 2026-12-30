@@ -284,7 +284,7 @@ impl AssetIndex {
                 let hashes = rpf
                     .entries()
                     .and_then(|e| e.get(*i))
-                    .and_then(|e| rpf.read_resource(e).ok())
+                    .and_then(|e| rpf.read_system(e).ok())
                     .map(|res| dictionary_hashes(&res))
                     .unwrap_or_default();
                 hashes
@@ -446,10 +446,7 @@ impl AssetIndex {
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, self.to_text())
+        rage_core::io::write_whole(path, self.to_text().as_bytes())
     }
 }
 
@@ -551,8 +548,15 @@ pub fn index(game: &Path, progress: impl Fn(usize, usize) + Sync) -> Option<Arc<
     if let Some(index) = index_if_built(game) {
         return Some(index);
     }
+    // One at a time: who comes second takes what the first has built.
+    static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _building = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(index) = index_if_built(game) {
+        return Some(index);
+    }
     let keys = rage_rpf::rpf8::default_keys()?;
-    let built = AssetIndex::build(game, &keys, progress);
+    // (Its own threads: those of the names are busy for minutes.)
+    let built = rage_rpf::in_own_threads(|| AssetIndex::build(game, &keys, &progress));
     if let Some(p) = AssetIndex::default_path(game) {
         let _ = built.save(&p);
     }

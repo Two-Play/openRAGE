@@ -23,6 +23,8 @@ pub mod weapons;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use peds::PED_FILES;
+
 /// The largest side of a texture for a preview picture, which is drawn at [`super::thumbs::RENDER`].
 const PICTURE_TEXTURES: u32 = 1024;
 
@@ -38,6 +40,7 @@ impl Source for Rdr2 {
     }
 
     fn open(&self, game_dir: &Path) -> Result<Option<Arc<GtaVKeys>>> {
+        crate::rdr2::collect_missing(game_dir)?;
         crate::rdr2::register(game_dir)?;
         self.prepare(game_dir, &AtomicBool::new(false))?;
         Ok(None)
