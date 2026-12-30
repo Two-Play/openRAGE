@@ -7,7 +7,7 @@ use super::super::clip::stored::{StoredChannel, stored_channels};
 use super::super::clip::{Layout, bad};
 use super::block::{
     BlockId, CACHED_QUATERNION, FINE_ROTATION, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column,
-    derived, is_static, normalize, quantized_in, single_float, track_channels,
+    derived, fit_signs, is_static, normalize, quantized_in, single_float, track_channels,
 };
 use super::{NewAnimation, block_at, track_bits};
 
@@ -107,7 +107,6 @@ fn change<'a>(old: &'a NewAnimation, new: &NewAnimation, k: usize, block: &OldBl
     let bits = |a: &NewAnimation| track_bits(a, k, single, range.clone());
     let changed: Vec<bool> = bits(old).iter().zip(bits(new)).map(|(a, b)| *a != b).collect();
     let rotation = new.tracks[k].format == 1 && !single;
-    // (A rotation stored as four floats keeps the sign it is given.)
     let channels: Vec<&StoredChannel> = block.channels.iter().filter(|c| c.track == k).collect();
     let given = has_four(&channels);
     let derived = derived_component(&channels, block.layout);
@@ -118,7 +117,10 @@ fn change<'a>(old: &'a NewAnimation, new: &NewAnimation, k: usize, block: &OldBl
         true => v,
         false => old[i],
     };
-    let new = new.values[k][range].iter().enumerate().map(value).collect();
+    let mut new: Vec<Value> = new.values[k][range].iter().enumerate().map(value).collect();
+    if rotation && given && !old.is_empty() {
+        fit_signs(&mut new, &changed, old[0]);
+    }
     Change { old, new, changed, derived }
 }
 
