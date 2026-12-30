@@ -77,7 +77,7 @@ fn a_changed_value_changes_its_block_only() {
     // Only the pointer to the block and the size of the largest one are others in what was there.
     let changed: Vec<usize> = (0..res.system.len()).filter(|&i| res.system[i] != new.system[i]).collect();
     assert!(changed.iter().all(|i| (0x480..0x488).contains(i) || (0x448..0x44C).contains(i)), "{changed:x?}");
-    assert_eq!(new.u64(SYS + 0x480).unwrap(), SYS + res.system.len() as u64);
+    assert_eq!(new.u64(SYS + 0x480).unwrap(), SYS + res.system.len().next_multiple_of(16) as u64);
 }
 
 #[test]
@@ -213,7 +213,11 @@ fn values_that_would_be_stored_as_others_are_refused() {
     };
     assert!(changed(&|a| a.values[0][3] = [0.0, 0.0, 0.6, 0.9]).contains("must add up to 1"));
     assert!(changed(&|a| a.values[0][3][1] += 3e-7).contains("would be lost"));
-    assert!(changed(&|a| a.single.push(0)).contains("each of its components"));
+    let one = |a: &mut NewAnimation| {
+        a.single.push(0);
+        a.values[0][0] = [0.5, 0.0, 0.0, 0.0];
+    };
+    assert!(changed(&one).contains("each of its components"));
     let more = xml(&res).replacen("</Values>", " 0.5</Values>", 1);
     assert!(from_xml(&more, &res, Kind::Clips).err().unwrap().to_string().contains("more values than 5 frames"));
 }

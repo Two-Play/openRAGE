@@ -131,9 +131,12 @@ pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, 
         })
         .collect();
     let channel = |c: &Channel| {
+        if is_marker(c) {
+            return c.clone();
+        }
         let component = c.component + usize::from(derived.is_some_and(|index| c.component >= index));
         let (was, new) = (column(before, component), column(&new, component));
-        if is_marker(c) || was.iter().zip(&new).all(|(a, b)| same(*a, *b)) {
+        if was.iter().zip(&new).all(|(a, b)| same(*a, *b)) {
             return c.clone();
         }
         patched(c, &was, &new).unwrap_or_else(|| {
