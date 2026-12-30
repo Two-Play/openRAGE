@@ -612,6 +612,11 @@ impl Rpf8 {
         Ok(data)
     }
 
+    /// A few of the bytes an entry has in the archive; equal ones do not prove that all are. `None` if they cannot be read.
+    pub fn stored_sample(&self, entry: &Entry) -> Option<Vec<u8>> {
+        crate::sample::of_file(&File::open(&self.path).ok()?, self.base + entry.offset, entry.size_on_disk)
+    }
+
     /// The archive's own name table (the last `names length` bytes) as stored.
     pub fn read_name_table(&self) -> Result<Vec<u8>, RpfError> {
         let len = u64::from(self.header.names_length);

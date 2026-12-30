@@ -7,6 +7,7 @@ use rage_mods::{
     Change, ChangeKind, CompareMode, Mark, compare_folders, compare_gta4_folders, list_changes, list_game_changes,
     originals_dir,
 };
+use rage_rpf::writer::RawEntry;
 use rage_rpf::{ArchiveWriter, Gta4Archive, Rpf7};
 
 fn changes(game: &Scratch, mode: CompareMode) -> Vec<(String, ChangeKind)> {
@@ -182,13 +183,72 @@ fn a_damaged_nested_archive_is_compared_as_a_file() {
     assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf/n.rpf".to_owned(), ChangeKind::Modified)]);
 }
 
+/// 300,000 bytes with one changed far from their start, middle and end.
+fn changed_in_one_place() -> Vec<u8> {
+    let mut data = pseudo_random(300_000, 1);
+    data[100_000] ^= 1;
+    data
+}
+
 #[test]
-fn quick_mode_trusts_large_entries_of_equal_size_and_deep_mode_does_not() {
+fn quick_mode_looks_at_a_few_bytes_of_a_large_entry_at_the_same_place() {
+    let game = Scratch::new();
+    let archive = |big: &[u8], text: &[u8]| rpf7(&[("big.bin", big), ("s.txt", text)]);
+    let (big, small) =
+        (("a.rpf/big.bin".to_owned(), ChangeKind::Modified), ("a.rpf/s.txt".to_owned(), ChangeKind::Modified));
+    game.write("a.rpf", &archive(&pseudo_random(300_000, 1), b"1"));
+    game.write("mods/a.rpf", &archive(&changed_in_one_place(), b"2"));
+    assert_eq!(changes(&game, CompareMode::Quick), std::slice::from_ref(&small), "what it cannot see");
+    assert_eq!(changes(&game, CompareMode::Deep), [big.clone(), small.clone()]);
+    game.write("mods/a.rpf", &archive(&pseudo_random(300_000, 2), b"2"));
+    assert_eq!(changes(&game, CompareMode::Quick), [big, small]);
+}
+
+#[test]
+fn a_copy_is_only_called_identical_after_comparing_every_entry() {
     let game = Scratch::new();
     game.write("a.rpf", &rpf7(&[("big.bin", &pseudo_random(300_000, 1))]));
-    game.write("mods/a.rpf", &rpf7(&[("big.bin", &pseudo_random(300_000, 2))]));
-    assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf".to_owned(), ChangeKind::IdenticalCopy)]);
-    assert_eq!(changes(&game, CompareMode::Deep), [("a.rpf/big.bin".to_owned(), ChangeKind::Modified)]);
+    game.write("mods/a.rpf", &rpf7(&[("big.bin", &changed_in_one_place())]));
+    assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf/big.bin".to_owned(), ChangeKind::Modified)]);
+}
+
+#[test]
+fn a_gta4_entry_overwritten_in_its_place_is_a_change() {
+    let game = Scratch::new();
+    let archive = |file: &[u8]| rpf2(&[("r.txt", file)], &[]);
+    game.write("GTAIV.exe", b"");
+    game.write("pc/a.rpf", &archive(&pseudo_random(300_000, 1)));
+    for changed in [pseudo_random(300_000, 2), changed_in_one_place()] {
+        game.write("update/pc/a.rpf", &archive(&changed));
+        assert_eq!(changes(&game, CompareMode::Quick), [("pc/a.rpf/r.txt".to_owned(), ChangeKind::Modified)]);
+    }
+}
+
+/// Changes `path` in the mod archive the way the window does.
+fn replace(game: &Scratch, path: &str, data: Vec<u8>) {
+    let mut editor = rage_rpf::ArchiveEditor::open(&game.path().join("mods/a.rpf"), None).unwrap();
+    let size = data.len() as u32;
+    editor.set(path, RawEntry::Binary { data, compressed: false, size, encrypted: false }).unwrap();
+    editor.commit(&mut |_| Ok(())).unwrap();
+}
+
+#[test]
+fn a_large_entry_replaced_by_one_of_the_same_size_is_found_in_quick_mode() {
+    let game = Scratch::new();
+    let nested = rpf7(&[("kept.bin", &pseudo_random(300_000, 3)), ("deep.bin", &pseudo_random(300_000, 4))]);
+    let own = rpf7(&[("big.bin", &pseudo_random(300_000, 1)), ("n.rpf", &nested), ("s.txt", b"1")]);
+    game.write("a.rpf", &own);
+    game.write("mods/a.rpf", &own);
+    replace(&game, "s.txt", b"2".to_vec());
+    replace(&game, "big.bin", pseudo_random(300_000, 5));
+    let changed = rpf7(&[("kept.bin", &pseudo_random(300_000, 3)), ("deep.bin", &pseudo_random(300_000, 6))]);
+    replace(&game, "n.rpf", changed);
+    let expected =
+        ["a.rpf/big.bin", "a.rpf/n.rpf/deep.bin", "a.rpf/s.txt"].map(|p| (p.to_owned(), ChangeKind::Modified));
+    assert_eq!(changes(&game, CompareMode::Quick), expected);
+    let (m, b) = open_pair(&game, "a.rpf");
+    let marks = compare_folders(&m, Rpf7::ROOT, &b, Rpf7::ROOT, CompareMode::Quick).marks;
+    assert_eq!(marks["big.bin"], Mark::Changed, "the mark in the file list");
 }
 
 #[test]
@@ -414,13 +474,13 @@ fn gta4_folders_are_compared_by_stored_place_and_size() {
     );
     let m = Gta4Archive::open(&game.path().join("m.rpf"), None).unwrap();
     let b = Gta4Archive::open(&game.path().join("a.rpf"), None).unwrap();
-    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT);
+    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT, CompareMode::Quick);
     assert_eq!(diff.marks["extra.txt"], Mark::Added);
     assert_eq!(diff.marks["data"], Mark::Unchanged, "folders carry no data of their own");
     assert!(diff.removed.is_empty());
 
     let (md, bd) = (m.find_child(Gta4Archive::ROOT, "data").unwrap(), b.find_child(Gta4Archive::ROOT, "data").unwrap());
-    let diff = compare_gta4_folders(&m, md, &b, bd);
+    let diff = compare_gta4_folders(&m, md, &b, bd, CompareMode::Quick);
     assert_eq!(diff.marks["b.txt"], Mark::Changed);
     assert_eq!(diff.marks.len(), 2);
 }
@@ -432,7 +492,7 @@ fn removed_gta4_entries_are_listed_with_their_size() {
     game.write("m.rpf", &rpf2(&[("r.txt", b"root")], &[]));
     let m = Gta4Archive::open(&game.path().join("m.rpf"), None).unwrap();
     let b = Gta4Archive::open(&game.path().join("a.rpf"), None).unwrap();
-    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT);
+    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT, CompareMode::Quick);
     assert_eq!(diff.removed.len(), 1);
     assert_eq!((diff.removed[0].name.as_str(), diff.removed[0].size, diff.removed[0].is_archive), ("zz.txt", 6, false));
 }
