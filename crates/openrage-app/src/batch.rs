@@ -329,7 +329,8 @@ impl Run<'_> {
         };
         let done = match node {
             Node::Dir(dir) => {
-                let contents = folder::contents(self.source, &job.vpath, &dir, out);
+                let written = [out, &out.join(&job.name), &out.join(STAGING)];
+                let contents = folder::contents(self.source, &job.vpath, &dir, &written);
                 folder::extract(contents, &job.name, stage, self.cancel, &mut step)?
             }
             node => extract_node(node, &job.name, stage, self.cancel, &mut step)?,

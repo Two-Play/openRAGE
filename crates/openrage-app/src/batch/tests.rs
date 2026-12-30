@@ -557,6 +557,13 @@ fn a_folder_on_disk_is_never_written_over_itself_nor_into_its_own_copy() {
         assert_eq!(run("levels", &inside).files, 3);
     }
     assert!(!inside.join("levels/copy").exists());
+    // Into the folder itself: only what was there before is copied.
+    let own = s.game().join("levels");
+    for _ in 0..2 {
+        assert!(run("levels", &own).files >= 3);
+    }
+    assert!(own.join("levels/Map").exists() && !own.join("levels/levels").exists());
+    assert!(!own.join("levels").join(STAGING).exists());
 }
 
 /// A loose `.dds` of the game folder, with two mipmaps and bytes after the texture that a rewrite would lose.

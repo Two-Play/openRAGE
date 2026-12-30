@@ -22,28 +22,28 @@ pub(super) struct Contents {
     left_out: Vec<String>,
 }
 
-/// What the folder `dir` at `vpath` holds. The folder `out` that is extracted into is left out, if it is in there.
-pub(super) fn contents(source: &Source, vpath: &str, dir: &Path, out: &Path) -> Contents {
+/// What the folder `dir` at `vpath` holds. Of the folders `written` that are extracted into, those in there are left
+/// out.
+pub(super) fn contents(source: &Source, vpath: &str, dir: &Path, written: &[&Path]) -> Contents {
     let mut found = Contents::default();
-    let out = fs::canonicalize(out).ok();
-    found.add(dir, "", out.as_deref());
+    let real = |path: &Path| fs::canonicalize(path).ok();
+    let own = real(dir);
+    let written: Vec<PathBuf> = written.iter().filter_map(|w| real(w)).filter(|w| Some(w) != own.as_ref()).collect();
+    found.add(dir, "", &written);
     // (Red Dead Redemption 2's lml/replace mirrors the insides of archives, not the game folder.)
     if source.overlay
         && !rage_mods::overlay::is_rdr2(&source.game_dir)
         && let Some(mods) = rage_mods::mods_dir(&source.game_dir)
         && let Some(changed) = vfs::find_case_insensitive(&mods, vpath).filter(|p| p.is_dir() && p != dir)
     {
-        found.add(&changed, "", out.as_deref());
+        found.add(&changed, "", &written);
     }
     found
 }
 
 impl Contents {
     /// Adds what is in `dir`, whose path in the folder is `parent`; a file added later takes the place of an earlier one.
-    fn add(&mut self, dir: &Path, parent: &str, out: Option<&Path>) {
-        if out.is_some_and(|out| fs::canonicalize(dir).is_ok_and(|dir| dir == out)) {
-            return;
-        }
+    fn add(&mut self, dir: &Path, parent: &str, written: &[PathBuf]) {
         let entries = match fs::read_dir(dir) {
             Ok(entries) => entries,
             Err(e) => return self.left_out.push(format!("{}: {e}", dir.display())),
@@ -56,6 +56,9 @@ impl Contents {
             let rel = if parent.is_empty() { name } else { format!("{parent}/{name}") };
             let known = self.items.get(&rel.to_lowercase());
             let folder = path.is_dir();
+            if folder && fs::canonicalize(&path).is_ok_and(|path| written.contains(&path)) {
+                continue;
+            }
             if folder && fs::symlink_metadata(&path).is_ok_and(|m| m.is_symlink()) {
                 // It may lead back to where it is.
                 self.left_out.push(format!("{rel}: a link to a folder is not followed"));
@@ -70,7 +73,7 @@ impl Contents {
             let shown = known.map_or_else(|| rel.clone(), |(shown, _)| shown.clone());
             self.items.insert(rel.to_lowercase(), (shown.clone(), (!folder).then(|| path.clone())));
             if folder {
-                self.add(&path, &shown, out);
+                self.add(&path, &shown, written);
             }
         }
     }
