@@ -203,7 +203,9 @@ of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.
 - A ped's part (`uppertorso_mr1_018.ydd`) is exported on the skeleton of the people it fits, which
   its name says. A file can also bind vertices to bones the part did not use before, up to 255 for
   one model: a whole character in place of a shirt, say (the ped's other parts are still worn over
-  it). Cloth the game simulates keeps the original's values. None of this was tried in the game.
+  it). Cloth the game simulates (coat tails, skirts, ponchos) follows the nearest body bones in the
+  viewer and in exports, as the simulation itself is not played; it keeps the original's values as
+  long as the file's weights are those of the export. None of this was tried in the game.
 - A glTF of a model coloured from a palette has a material for every colour. They go back
   to their shader, and the vertices to the palette rows of the original's nearest ones.
 - What the file does not say (second texture coordinates, tangents, masks) comes from the
