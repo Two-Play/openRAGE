@@ -65,12 +65,18 @@ pub(super) fn is_static(values: &[[f32; 4]], components: usize) -> bool {
 
 /// The quaternion of unit length with a positive w (which is not stored).
 pub(super) fn canonical(q: [f32; 4]) -> [f32; 4] {
+    let q = normalize(q);
+    if q[3] < 0.0 { q.map(|c| -c) } else { q }
+}
+
+pub(super) fn normalize(q: [f32; 4]) -> [f32; 4] {
     let length = q.iter().map(|c| c * c).sum::<f32>().sqrt();
-    if length < 1e-6 {
-        return [0.0, 0.0, 0.0, 1.0];
-    }
-    let sign = if q[3] < 0.0 { -1.0 } else { 1.0 };
-    q.map(|c| sign * c / length)
+    if length < 1e-6 { [0.0, 0.0, 0.0, 1.0] } else { q.map(|c| c / length) }
+}
+
+/// The mark of a rotation whose w is derived from the other three.
+pub(super) fn derived(track: usize) -> Channel {
+    Channel { component: 3, ..fixed(track, CACHED_QUATERNION, &[]) }
 }
 
 pub(super) fn column(values: &[[f32; 4]], c: usize) -> Vec<f32> {
@@ -85,8 +91,7 @@ fn quaternion_channels(out: &mut Vec<Channel>, track: usize, values: &[[f32; 4]]
         return;
     }
     out.extend((0..3).map(|c| quantized(track, c, &column(&q, c))));
-    let cached = fixed(track, CACHED_QUATERNION, &[]);
-    out.push(Channel { component: 3, ..cached });
+    out.push(derived(track));
 }
 
 /// A track of one, two or three floats.
@@ -234,10 +239,9 @@ pub(super) fn encode_block(
     assemble(tracks, &channels_of(tracks, values, single)?, frames, id, kinds)
 }
 
-/// The words of the tables of the channels that look their values up in one.
+/// The words of the parameters of the channels that look their values up in a table.
 fn table_words(channels: &[Channel]) -> usize {
-    let tables = channels.iter().filter(|c| c.kind == INDIRECT_FLOAT);
-    tables.map(|c| (c.params.len() / 4).saturating_sub(5)).sum()
+    channels.iter().filter(|c| c.kind == INDIRECT_FLOAT).map(|c| c.params.len() / 4).sum()
 }
 
 /// A sequence block of these channels, which are in the order of their kinds.

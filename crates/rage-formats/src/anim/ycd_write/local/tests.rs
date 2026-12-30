@@ -114,6 +114,31 @@ fn a_rotation_changes_in_its_frame_only() {
 }
 
 #[test]
+fn a_rotation_stored_as_four_floats_keeps_its_signs() {
+    let mut res = dictionary(&[100]);
+    let mut own = channels(100);
+    own.push(StoredChannel { track: 0, component: 3, ..steps(0, 3, 100, -0.9) });
+    own.sort_by_key(|c| c.kind);
+    let id = block_id(&res, SYS + 0x300, "body").unwrap();
+    let block = assemble(&moving(2).tracks, &own, 100, &id, KINDS).unwrap();
+    let mut out = Appender { system: res.system };
+    let address = out.add(&block);
+    let list = u64::from_le_bytes(out.system[0x350..0x358].try_into().unwrap());
+    out.put_u64(list, address);
+    finish_pages(&mut out.system).unwrap();
+    res.system = out.system;
+
+    let old = body(&res);
+    assert!(old.values[0].iter().all(|v| v[3] < 0.0));
+    let mut turned = old.values[0][5];
+    turned[0] += 0.01;
+    let turned = normalize(turned);
+    let new = body(&edited(&res, |a| a.values[0][5] = turned).unwrap());
+    assert!(differing(&old, &new).iter().all(|&(k, f, _)| (k, f) == (0, 5)));
+    assert!((0..4).all(|c| (new.values[0][5][c] - turned[c]).abs() < 1e-3), "{:?}", new.values[0][5]);
+}
+
+#[test]
 fn a_changed_duration_leaves_the_blocks_alone() {
     let res = dictionary(&[60, 50]);
     let new = edited(&res, |a| a.duration = 3.5).unwrap();
@@ -185,4 +210,19 @@ fn more_values_than_frames_are_refused() {
     assert!(shorter != xml);
     let text = parse_xml(&shorter).unwrap_err().to_string();
     assert!(text.contains("more values than 99 frames"), "{text}");
+}
+
+#[test]
+fn a_block_with_a_table_of_values_is_rebuilt() {
+    let table = [2u32, 16, 1, 0.5f32.to_bits(), 1.0f32.to_bits(), 3 << 16 | 1].iter().flat_map(|v| v.to_le_bytes());
+    let frames = (0..10).map(|f| f % 2).collect();
+    let indirect = StoredChannel { track: 3, component: 0, kind: 5, params: table.collect(), bits: 2, frames };
+    let id = block_id(&template(), SYS + 0x300, "body").unwrap();
+    let block = assemble(&moving(2).tracks, std::slice::from_ref(&indirect), 10, &id, KINDS).unwrap();
+    // (Its parameters, all six words, are counted in the header.)
+    assert_eq!((block[0x1A], block[0x1C]), (6, 0));
+    let mut out = Appender { system: template().system };
+    let at = out.add(&block);
+    let res = Resource { version: 58, system: out.system, graphics: Vec::new() };
+    assert_eq!(stored_channels(&res, at).unwrap(), [indirect]);
 }
