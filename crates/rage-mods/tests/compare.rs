@@ -80,6 +80,21 @@ fn the_progress_callback_sees_every_mod_file() {
 }
 
 #[test]
+fn the_comparison_ends_when_the_callback_says_so() {
+    let game = Scratch::new();
+    game.write("mods/a.txt", b"1");
+    game.write("mods/b.txt", b"22");
+    let mut seen = Vec::new();
+    let mut only_one = |_: usize, _: usize, rel: &str| {
+        seen.push(rel.to_owned());
+        seen.len() < 2
+    };
+    let found = rage_mods::list_changes_while(game.path(), None, CompareMode::Quick, &mut only_one);
+    assert!(found.is_none(), "half a list must not look like a whole one");
+    assert_eq!(seen, ["a.txt", "b.txt"]);
+}
+
+#[test]
 fn plain_files_are_new_replaced_or_identical() {
     let game = Scratch::new();
     game.write("same.txt", b"abc");

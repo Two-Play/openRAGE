@@ -173,8 +173,10 @@ fn oiv_export(
 ) -> Result<()> {
     use openrage_app::oiv::{PackageBuilder, PackageGame, export};
     let started = Instant::now();
-    let changes =
-        export::mod_changes(game_dir, keys.clone(), &mut |i, n, p| eprintln!("  [{}/{n}] comparing {p}", i + 1))?;
+    let changes = export::mod_changes(game_dir, keys.clone(), &mut |i, n, p| {
+        eprintln!("  [{}/{n}] comparing {p}", i + 1);
+        true
+    })?;
     let changes = select_changes(changes, only, rage_mods::overlay::folder_name(game_dir))?;
     for c in &changes {
         let slash = if c.is_dir { "/" } else { "" };

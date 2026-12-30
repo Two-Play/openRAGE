@@ -196,6 +196,7 @@ fn next(ui: &AppWindow, _: i32) {
 /// Looks for the changes of the mods folder in the background.
 fn start_load(ui: &AppWindow) {
     let Some((id, game)) = with_wizard(Wizard::start_load).flatten() else { return };
+    let Some(still_open) = with_wizard(|w| w.still_open()) else { return };
     let keys = with_app(|a| a.keys.clone());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -210,6 +211,7 @@ fn start_load(ui: &AppWindow) {
                     refresh();
                 });
             }
+            still_open()
         })
         .map_err(|e| format!("{e:#}"));
         let _ = weak.upgrade_in_event_loop(move |_| {

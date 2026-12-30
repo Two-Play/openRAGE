@@ -237,7 +237,7 @@ fn changes_become_a_package_in_both_formats() {
            <archive path="common\new.rpf" createIfNotExist="True" type="RPF2"><add source="a.dat">deep\x.dat</add></archive>"#,
     );
     install(source.path(), None, &pkg).unwrap();
-    let changes = mod_changes(source.path(), None, &mut |_, _, _| {}).unwrap();
+    let changes = mod_changes(source.path(), None, &mut |_, _, _| true).unwrap();
     for format in [PackageFormat::New, PackageFormat::Old] {
         let mut b = PackageBuilder::for_game(info(), PackageGame::Iv, format);
         let warnings = add_changes(&mut b, source.path(), None, &changes).unwrap();
