@@ -92,7 +92,7 @@ impl Content {
 
     /// The name of the game it is for.
     pub fn game_name(&self) -> &str {
-        PackageGame::from_id(&self.game).map_or(self.game.as_str(), PackageGame::name)
+        PackageGame::from_id(&self.game).map_or(self.game.as_str(), |game| game.name())
     }
 
     /// The choice as `EFLC: Install`, as the games of a package tend to use the same names.
