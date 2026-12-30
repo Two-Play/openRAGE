@@ -461,7 +461,7 @@ pub static TABLE: &[Row] = &[
         .export(&[Wav])
         .import(&[Wav])
         .edit(Edit::Parts)
-        .limit("Single sounds can be replaced, not added; streams (music, long speech) and a few other containers are only played."),
+        .limit("Sounds can be replaced, not added or deleted; streamed audio and containers with a table that is not understood (one in twelve) are only played."),
     row(GTA5, &["wav"], &WAVE).limit(ORDINARY),
     row(GTA5, &["oac"], &OPEN_AUDIO).text(),
     row(GTA5, &["rel"], &AUDIO_DATA)

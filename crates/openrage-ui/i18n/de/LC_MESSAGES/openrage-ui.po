@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 08:09+0000\n"
+"POT-Creation-Date: 2026-12-30 08:40+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -6739,11 +6739,12 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:282
 msgid ""
-"Single sounds can be replaced, not added; streams (music, long speech) and a "
-"few other containers are only played."
+"Sounds can be replaced, not added or deleted; streamed audio and containers "
+"with a table that is not understood (one in twelve) are only played."
 msgstr ""
-"Einzelne Klänge lassen sich ersetzen, aber nicht hinzufügen; Streams (Musik, "
-"lange Sprache) und einige andere Container werden nur abgespielt."
+"Klänge lassen sich ersetzen, aber nicht hinzufügen oder löschen; gestreamtes "
+"Audio und Container mit einer nicht verstandenen Tabelle (jeder zwölfte) "
+"werden nur abgespielt."
 
 #. Why a format is not offered.
 #: crates/openrage-ui/ui/components/file_texts.slint:284
