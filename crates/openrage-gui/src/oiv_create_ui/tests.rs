@@ -1,6 +1,6 @@
 use super::*;
 use crate::util::test_support::*;
-use openrage_app::oiv::PackageBuilder;
+use openrage_app::oiv::{PackageBuilder, PackageFormat};
 use rage_mods::{Change, ChangeKind};
 use slint::Model as _;
 
@@ -318,7 +318,7 @@ fn a_package_is_made_from_the_changes_of_the_mods_folder() {
     w.edit_details("author", "Tester");
     w.next();
     let (_, info, job) = w.start_prepare().expect("ready");
-    let prepared = prepare(info, &job, None).expect("put together");
+    let prepared = prepare(info, PackageFormat::New, &job, None).expect("put together");
     assert_eq!(prepared.count, 2);
     let out = s.path().join("hello.oiv");
     let bytes = prepared.builder.write(&out).expect("written");
@@ -338,12 +338,12 @@ fn a_package_is_made_from_a_folder() {
     w.next();
     let (_, info, job) = w.start_prepare().expect("ready");
     assert_eq!(info.name, "src");
-    let prepared = prepare(info.clone(), &job, None).expect("put together");
+    let prepared = prepare(info.clone(), PackageFormat::New, &job, None).expect("put together");
     assert_eq!(prepared.count, 1);
     assert!(prepared.builder.assembly().expect("script").contains("new.txt"));
     std::fs::create_dir_all(s.path().join("empty")).expect("folder");
     let empty = Job::Folder { folder: s.path().join("empty"), game: None };
-    assert!(prepare(info, &empty, None).is_err());
+    assert!(prepare(info, PackageFormat::New, &empty, None).is_err());
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn the_wizard_saves_a_package_and_closes() {
     // Next starts putting the package together in the background; done here directly.
     with_wizard(|w| assert!(w.next()));
     let (id, info, job) = with_wizard(Wizard::start_prepare).flatten().expect("ready");
-    let prepared = prepare(info, &job, None).map_err(|e| e.to_string());
+    let prepared = prepare(info, PackageFormat::New, &job, None).map_err(|e| e.to_string());
     with_wizard(|w| w.prepare_done(id, prepared));
     refresh();
     let v = shown();
@@ -429,7 +429,7 @@ fn saving_waits_for_a_running_task_and_can_be_tried_again() {
     details_edited("author", "Tester");
     with_wizard(|w| assert!(w.next()));
     let (id, info, job) = with_wizard(Wizard::start_prepare).flatten().expect("ready");
-    let prepared = prepare(info, &job, None).map_err(|e| e.to_string());
+    let prepared = prepare(info, PackageFormat::New, &job, None).map_err(|e| e.to_string());
     with_wizard(|w| w.prepare_done(id, prepared));
     let out = s.path().join("hello.oiv");
     set_busy(&ui, true, "Installing…".into());
@@ -439,4 +439,29 @@ fn saving_waits_for_a_running_task_and_can_be_tried_again() {
     assert_eq!(state, (false, mods_ui::WAIT_FOR_TASK.to_owned()));
     assert!(shown().can_next, "the button stays usable");
     assert!(!out.exists());
+}
+
+#[test]
+fn the_old_format_is_offered_for_gta_iv_only() {
+    let s = Scratch::new("oiv-create-gta4");
+    s.write("game/GTAIV.exe", b"exe");
+    s.write("src/pc/data/cdimages/scripts.img/new.sco", b"new");
+    let mut w = Wizard::new(Some(s.path().join("game")));
+    assert_eq!(w.source, Source::Mods, "the update folder can be the source");
+    let v = view(&w);
+    assert_eq!((v.game.as_str(), v.old_format_offered, v.old_format), ("GTA IV", true, false));
+    w.set_old_format(true);
+    w.choose_folder(s.path().join("src"));
+    w.next();
+    w.edit_details("author", "Tester");
+    w.next();
+    let (_, info, job) = w.start_prepare().expect("ready");
+    let script = prepare(info, w.format(), &job, None).expect("put together").builder.assembly().expect("script");
+    assert!(script.contains("<package version=\"1.1\">") && script.contains("archive:open"), "{script}");
+    // The folders tell the game by themselves; GTA V has no old format even when it was asked for.
+    let mut w = Wizard::new(None);
+    w.set_old_format(true);
+    assert_eq!((view(&w).old_format_offered, w.format()), (false, PackageFormat::New));
+    w.choose_folder(s.path().join("src"));
+    assert_eq!((view(&w).old_format_offered, w.format()), (true, PackageFormat::Old));
 }

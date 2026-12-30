@@ -27,12 +27,14 @@ fn gta5_dir() -> Option<PathBuf> {
     with_app(|a| a.game_dir.clone()).filter(|d| matches!(detect::game_of(d, &["gta5"]), Some(Game::Gta5(_))))
 }
 
-/// Enables Mods → ASI mods… for GTA V, shows or hides the hint above the
+/// Enables Mods → ASI mods… for GTA V and the package installer for the games it knows, shows or hides the hint above the
 /// file list, and refreshes an open ASI window (after the game changed).
 pub(crate) fn refresh_asi(ui: &AppWindow) {
     let game = gta5_dir();
     let available = game.is_some();
     ui.set_asi_available(available);
+    let packages = with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::oiv::export::package_game(&d));
+    ui.set_oiv_available(packages.is_some());
     ui.set_mods_packs(is_gta6());
     ui.set_asi_hint(game.as_deref().and_then(proton_hint).unwrap_or_default().into());
     mod_loader_ui::refresh(ui);
