@@ -52,36 +52,71 @@ fn problems_are_told_before_anything_is_written() {
     assert!(ui.get_status().starts_with("Cannot import broken.xml into good.ymt: "), "{}", ui.get_status());
 }
 
-/// An empty file of Red Dead Redemption 2 whose root has `size` bytes.
-fn empty_rdr2(size: usize) -> Vec<u8> {
+/// An empty resource whose root is `root`.
+fn empty(root: Vec<u8>) -> rage_resource::builder::Builder {
     use rage_resource::builder::{Builder, Segment};
     let mut b = Builder::new();
-    let root = b.add(Segment::System, vec![0; size]);
+    let root = b.add(Segment::System, root);
     b.add_pages_info(root, 8);
-    rage_rpf::rpf8::stream_file(&b.build_one_page(1).unwrap(), true).unwrap()
+    b
 }
 
-/// Names, files and what is added to the XML of each.
-fn rdr2_files() -> Vec<(&'static str, Vec<u8>, &'static str)> {
-    let point = "<Point x=\"1.5\" y=\"-2\" z=\"30.25\" heading=\"90.4\" speed=\"128\" flags=\"0\" \
-                 sides=\"95 95\" extra=\"0\" />";
-    let moment = "<Point time=\"160\" x=\"1.5\" y=\"-2\" z=\"30.25\" velocity=\"0 0 0\" right=\"1 0 0\" \
-                  forward=\"0 1 0\" steering=\"0\" accelerator=\"100\" brake=\"0\" handbrake=\"0\" />";
-    vec![("way.ywr", empty_rdr2(0x30), point), ("car.yvr", empty_rdr2(0x20), moment)]
-}
+const POINT: &str = "<Point x=\"1.5\" y=\"-2\" z=\"30.25\" heading=\"90.4\" speed=\"128\" flags=\"0\" \
+                     sides=\"95 95\" extra=\"0\" />";
+const MOMENT: &str = "<Point time=\"160\" x=\"1.5\" y=\"-2\" z=\"30.25\" velocity=\"0.000 0.000 0.000\" \
+                      right=\"1.000 0.000 0.000\" forward=\"0.000 1.000 0.000\" steering=\"0\" \
+                      accelerator=\"100\" brake=\"0\" handbrake=\"0\" />";
 
-/// `game/a.rpf` with these files.
-fn rdr2_game(files: &[(&'static str, Vec<u8>, &'static str)]) -> Scratch {
+/// Path nodes with one node.
+const NODES: &str = r#"<PathNodes area="7"><VehicleNodes><Node x="1" y="2.5" z="1" street="0x00000001" flags="0 0 0 0 0 0" /></VehicleNodes><PedestrianNodes /><Junctions /><JunctionNodes /></PathNodes>"#;
+
+/// Extension, size of the root and what is added to the XML of each kind of record.
+const RECORDS: [(&str, usize, &str); 2] = [("ywr", 0x30, POINT), ("yvr", 0x20, MOMENT)];
+
+/// `game/a.rpf` of Red Dead Redemption 2 with a file of each kind.
+fn rdr2_game(files: &[(String, Vec<u8>)]) -> Scratch {
     use rage_rpf::rpf8_editor::{Rpf8Editor, empty_archive};
     let s = Scratch::new("rdr2-forms");
     s.write("game/RDR2.exe", b"");
     let path = s.write("game/a.rpf", &empty_archive());
     let mut editor = Rpf8Editor::open(&path, None, None).unwrap();
-    for (name, data, _) in files {
+    for (name, data) in files {
         editor.set(name, data.clone()).unwrap();
     }
     editor.commit(&mut |_| Ok(())).unwrap();
     s
+}
+
+/// The file with this extension in the folder or archive `vpath`, with its place. (Archives of Red Dead
+/// Redemption 2 have hashes in place of names.)
+fn listed(game: &Path, vpath: &str, extension: &str) -> (Item, String) {
+    open_listing(game, vpath);
+    let found = |i: &&Item| i.name.ends_with(&format!(".{extension}"));
+    let item = with_app(|a| a.listing.as_ref()?.items.iter().find(found).cloned());
+    let item = item.unwrap_or_else(|| panic!("no .{extension} in {vpath}"));
+    let place = browser::join(vpath, &item.name);
+    (item, place)
+}
+
+/// The menu offers "Edit as XML", Export and Import, whatever the game.
+fn offers_xml(item: &Item) {
+    let row = crate::navigate::file_row(item);
+    assert!(row.is_meta && row.can_edit_xml && !row.can_edit_text, "{}", item.name);
+    assert!(file_types::exports(item).contains(&Format::Xml), "{}", item.name);
+    assert_eq!(of(item, Format::Xml), Some(ImportAs::Xml), "{}", item.name);
+}
+
+/// Opens the XML as the editor does, saves it as it is and with `added` in it; the changed text and file.
+fn edit_xml(ui: &AppWindow, vpath: &str, original: &[u8], added: &str) -> (String, Vec<u8>) {
+    let xml = read_xml(ui, vpath).unwrap();
+    let end = xml.text.rfind("</").unwrap();
+    let changed = format!("{} {added}\n{}", &xml.text[..end], &xml.text[end..]);
+    let doc = xmlview::as_document(vpath.to_owned(), xml.clone()).unwrap();
+    assert_eq!(doc.locked_reason, "", "{vpath}");
+    assert!(doc.save_bytes(&xml.text).unwrap() == original, "{vpath}: nothing changed");
+    let new = doc.save_bytes(&changed).unwrap();
+    assert!(new != original && new[..4] == original[..4], "{vpath}");
+    (changed, new)
 }
 
 /// The preview of a file of the open game.
@@ -103,43 +138,57 @@ fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
 }
 
 #[test]
-fn files_in_an_rdr2_archive_are_shown_edited_exported_and_imported() {
-    let files = rdr2_files();
+fn records_in_an_rdr2_archive_are_shown_edited_exported_and_imported() {
+    let file = |size| rage_rpf::rpf8::stream_file(&empty(vec![0; size]).build_one_page(1).unwrap(), true).unwrap();
+    let files = RECORDS.map(|(extension, size, _)| (format!("a.{extension}"), file(size)));
     let s = rdr2_game(&files);
     let ui = headless();
     install_app(Some(&game_path(&s)));
     crate::navigate::set_game_label("RDR2");
-    for (name, original, added) in &files {
-        open_listing(&game_path(&s), "a.rpf");
-        let extension = name.rsplit('.').next().unwrap();
-        // (The archive has hashes in place of names.)
-        let item = with_app(|a| a.listing.as_ref()?.items.iter().find(|i| i.name.ends_with(extension)).cloned());
-        let item = item.unwrap_or_else(|| panic!("{name} is not listed"));
-        let row = crate::navigate::file_row(&item);
-        assert!(row.is_meta && row.can_edit_xml, "{name}: \"Edit as XML\"");
-        assert!(file_types::exports(&item).contains(&Format::Xml), "{name}");
-        assert_eq!(of(&item, Format::Xml), Some(ImportAs::Xml), "{name}");
+    for ((extension, _, added), (_, original)) in RECORDS.iter().zip(&files) {
+        let (item, vpath) = listed(&game_path(&s), "a.rpf", extension);
+        offers_xml(&item);
+        let text = read_xml(&ui, &vpath).unwrap().text;
+        assert_eq!(preview_text(&vpath), text);
+        let (changed, new) = edit_xml(&ui, &vpath, original, added);
 
-        let vpath = format!("a.rpf/{}", item.name);
-        let xml = read_xml(&ui, &vpath).unwrap();
-        assert_eq!(preview_text(&vpath), xml.text, "{name}");
-        // What the editor saves, unchanged and changed.
-        let end = xml.text.rfind("</").unwrap();
-        let changed = format!("{} {added}\n{}", &xml.text[..end], &xml.text[end..]);
-        let doc = xmlview::as_document(vpath.clone(), xml.clone()).unwrap();
-        assert_eq!(doc.locked_reason, "", "{name}");
-        assert!(doc.save_bytes(&xml.text).unwrap() == *original, "{name}");
-        let new = doc.save_bytes(&changed).unwrap();
-        assert!(new != *original && new.starts_with(b"RSC8"), "{name}");
-
-        import_file(&ui, vpath.clone(), ImportAs::Xml, s.write("export.xml", xml.text.as_bytes()));
+        import_file(&ui, vpath.clone(), ImportAs::Xml, s.write("export.xml", text.as_bytes()));
         assert!(ui.get_status().contains("says the same"), "{}", ui.get_status());
         import_file(&ui, vpath.clone(), ImportAs::Xml, s.write("changed.xml", changed.as_bytes()));
         wait_for("the import", || read_rdr2_file(&vpath).is_ok_and(|now| now == new));
-        assert!(preview_text(&vpath).contains(added), "{name}: {}", preview_text(&vpath));
-        assert!(read_xml(&ui, &vpath).unwrap().text.contains(added), "{name}");
+        assert!(preview_text(&vpath).contains(added), "{}", preview_text(&vpath));
+        assert!(read_xml(&ui, &vpath).unwrap().text.contains(added));
         // (Nothing takes the busy state back without an event loop.)
         set_busy(&ui, false, String::new());
     }
     crate::navigate::set_game_label("GTA V");
+}
+
+#[test]
+fn records_and_paths_of_gta5_are_edited_as_xml_too() {
+    let s = game_folder();
+    let ui = headless();
+    install_app(Some(&game_path(&s)));
+    crate::navigate::set_game_label("GTA V");
+    for (extension, size, added) in RECORDS {
+        let original = empty(vec![0; size]).build(1).unwrap();
+        s.write(&format!("game/a.{extension}"), &original);
+        let (item, vpath) = listed(&game_path(&s), "", extension);
+        offers_xml(&item);
+        edit_xml(&ui, &vpath, &original, added);
+    }
+    // Path nodes: their area is a value of the root.
+    let mut root = vec![0; 0x70];
+    root[0x48] = 1;
+    let template = rage_resource::Resource::from_rsc7(&empty(root).build(1).unwrap()).unwrap();
+    let nodes = rage_formats::ynd::PathNodes::from_xml(NODES).unwrap().build(&template).unwrap();
+    s.write("game/nodes7.ynd", &nodes);
+    let (item, vpath) = listed(&game_path(&s), "", "ynd");
+    offers_xml(&item);
+    let xml = read_xml(&ui, &vpath).unwrap();
+    let doc = xmlview::as_document(vpath, xml.clone()).unwrap();
+    assert!(doc.locked_reason.is_empty() && doc.save_bytes(&xml.text).unwrap() == nodes);
+    assert!(xml.text.contains("street=\"0x00000001\""), "{}", xml.text);
+    let new = doc.save_bytes(&xml.text.replace("street=\"0x00000001\"", "street=\"0x00000002\"")).unwrap();
+    assert!(new != nodes && new.starts_with(b"RSC7"));
 }

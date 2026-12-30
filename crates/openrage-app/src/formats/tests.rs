@@ -254,6 +254,22 @@ fn previews_are_what_the_readers_know() {
 }
 
 #[test]
+fn how_a_file_is_edited_follows_its_form_and_not_the_game() {
+    for (game, name, row) in all() {
+        let Some(TextFile::Form(form)) = TextFile::in_game(game, &name) else { continue };
+        let other = if form.is_xml() { Edit::Text } else { Edit::Xml };
+        assert_ne!(row.edit, other, "{} {name}", game.name());
+    }
+    let gta5 = Game::Gta5(Gta5Edition::Legacy);
+    let edit = |game, name: &str| of(game, name).map(|r| r.edit);
+    for name in ["a.yvr", "a.ywr", "a.ymap"] {
+        assert_eq!(edit(gta5, name), Some(Edit::Xml), "{name}");
+        assert_eq!(edit(Game::Rdr2, name), Some(Edit::Xml), "{name}");
+    }
+    assert_eq!((edit(gta5, "a.ynd"), edit(Game::Gta4, "a.nod")), (Some(Edit::Xml), Some(Edit::Text)));
+}
+
+#[test]
 fn an_export_gets_the_converter_of_its_game() {
     use crate::batch::Conversions;
     let of = |key: &str, game, name: &str| Conversions::parse(key).expect("a format").for_file(game, name);

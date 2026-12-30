@@ -109,6 +109,16 @@ fn show<F: Form>(res: &Resource) -> Result<(String, usize), ResourceError> {
     Ok((to_xml(&form), form.count()))
 }
 
+/// The name of an XML's root element. The rest of the XML, which can be long, is not looked at.
+pub fn root_element(xml: &str) -> Option<&str> {
+    let mut rest = xml.trim_start_matches('\u{FEFF}').trim_start();
+    while rest.starts_with("<?") || rest.starts_with("<!--") {
+        let end = if rest.starts_with("<?") { "?>" } else { "-->" };
+        rest = rest.split_once(end)?.1.trim_start();
+    }
+    rest.strip_prefix('<')?.split(|c: char| c.is_whitespace() || matches!(c, '>' | '/')).next()
+}
+
 impl Kind {
     pub const ALL: [Self; 2] = [Self::VehicleRecord, Self::Waypoints];
 
@@ -120,13 +130,7 @@ impl Kind {
 
     /// The kind an XML is of, by its root element.
     pub fn of_xml(xml: &str) -> Option<Self> {
-        // Metadata can be long: only what comes before the root element is looked at.
-        let mut rest = xml.trim_start_matches('\u{FEFF}').trim_start();
-        while rest.starts_with("<?") || rest.starts_with("<!--") {
-            let end = if rest.starts_with("<?") { "?>" } else { "-->" };
-            rest = rest.split_once(end)?.1.trim_start();
-        }
-        let name = rest.strip_prefix('<')?.split(|c: char| c.is_whitespace() || matches!(c, '>' | '/')).next()?;
+        let name = root_element(xml)?;
         Self::ALL.into_iter().find(|k| k.element() == name)
     }
 

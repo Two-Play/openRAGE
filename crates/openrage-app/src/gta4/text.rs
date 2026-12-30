@@ -9,7 +9,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use rage_core::bytes::LeRead;
-use rage_formats::forms::Kind;
+use rage_formats::forms::{Kind, root_element};
 use rage_formats::{carrec, controls, ivconf, nod, srl, wad_write, wbs, whm, wnv, wpfl, ynd, ynv};
 use rage_resource::Resource;
 
@@ -63,6 +63,15 @@ impl TextForm {
             "dat11" | "dat12" | "dat15" | "dat16" => Some(Self::AudioConfig),
             "cfg" if is_control_map(&lower) => Some(Self::Controls),
             _ => Kind::of(name).map(Self::Resource),
+        }
+    }
+
+    /// The kind an XML is of, by its root element.
+    pub fn of_xml(xml: &str) -> Option<Self> {
+        match root_element(xml)? {
+            "PathNodes" => Some(Self::PathsV),
+            "NavMesh" => Some(Self::NavMeshV),
+            _ => Kind::of_xml(xml).map(Self::Resource),
         }
     }
 

@@ -16,6 +16,8 @@ use rage_formats::ycd_write;
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
+use crate::gta4::TextForm;
+
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
     "ymap", "ytyp", "ymt", "ymf", "cut", "pso", "psin", "rbf0", "#mt", "#map", "#typ", "#ldb", "#ldbmt", "#as",
@@ -322,8 +324,8 @@ pub fn is_writable(original: &[u8]) -> bool {
 /// structures; what cannot be written back without loss is refused. Reading the
 /// result says what `xml` says, or it is an error.
 pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
-    if let Some(kind) = Kind::of_xml(xml).filter(|_| !is_xml_text(original)) {
-        return Ok(crate::forms::from_xml(kind, original, xml)?.unwrap_or_else(|| original.to_vec()));
+    if let Some(form) = TextForm::of_xml(xml).filter(|_| !is_xml_text(original)) {
+        return Ok(form.from_text(xml, original)?.unwrap_or_else(|| original.to_vec()));
     }
     let written = if original.starts_with(b"RSC7") {
         refuse_marked(xml)?;
@@ -434,7 +436,7 @@ impl Original {
     /// The file with the content `xml` says instead of its own, checked by reading it again.
     pub fn with_xml(&self, xml: &str) -> Result<Vec<u8>> {
         // The encoding of the text does not depend on the game.
-        if !self.rdr2 || is_xml_text(&self.data) || Kind::of_xml(xml).is_some() {
+        if !self.rdr2 || is_xml_text(&self.data) || TextForm::of_xml(xml).is_some() {
             return with_xml(&self.data, xml);
         }
         refuse_marked(xml)?;
@@ -445,7 +447,7 @@ impl Original {
     /// differ then (the game's tools lay some out in another way): what counts is what they say.
     pub fn edited(&self, xml: &str) -> Result<Option<Vec<u8>>> {
         let new = self.with_xml(xml)?;
-        if Kind::of_xml(xml).is_some() {
+        if TextForm::of_xml(xml).is_some() {
             return Ok((new != self.data).then_some(new));
         }
         let text = |data: &[u8]| from_bytes_for(data, self.rdr2, None).map(|x| x.text);

@@ -46,7 +46,7 @@ disk.
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scaleform movies `.gfx` | facts: GUI, CLI (`media`) | no | `.swf` (GUI Replace…, CLI `put`, `media --import-swf`) | no |
 | Animation scenes `.yas`, occlusion `.ych` (`PSO`) | yes, as XML: CLI `xml` | CLI `xml --set` | XML (CLI, Replace…) | no |
-| Vehicle records `.yvr`, waypoints `.ywr` | yes, as XML: CLI (`text`, `xml`) | yes: CLI `xml --set`, points added and removed too | XML (CLI) | no |
+| Vehicle records `.yvr`, waypoints `.ywr` | yes, as XML: GUI, CLI (`text`, `xml`) | yes: GUI (Edit as XML), CLI `xml --set`, points added and removed too | XML (GUI Import XML…, CLI) | no |
 | Scripts `.ysc`, navigation and the rest | as files only | no | no | no |
 
 ## Tried in the game
@@ -132,7 +132,7 @@ of uncompressed textures, and some arrays.
 
 ## Metadata
 
-In the GUI: open the file, then Edit as text. On the command line:
+In the GUI: Edit as XML in the file's menu, then Edit as text in the window that opens. On the command line:
 `openrage xml <path> --out file.xml`, edit the file, then
 `openrage xml <path> --set file.xml`. Fields and types come from the original
 file; XML that does not fit them is refused, and so are files OpenRAGE can read
