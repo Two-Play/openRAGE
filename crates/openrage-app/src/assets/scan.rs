@@ -15,15 +15,12 @@ pub(super) type Visit<T> = dyn Fn(&Rpf7, EntryId, &str, &mut T) + Sync;
 /// What every archive of the game holds, one finding per archive, in the
 /// order the game reads them.
 pub(super) fn archives<T: Default + Send>(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, visit: &Visit<T>) -> Vec<T> {
-    let mut rpfs = Vec::new();
-    crate::detect::collect_rpfs(game_dir, &mut rpfs);
-    rpfs.sort_by_key(|p| (p.strip_prefix(game_dir).is_ok_and(|r| r.starts_with("update")), p.clone()));
-    rpfs.par_iter()
-        .map(|path| {
-            let rel = path.strip_prefix(game_dir).unwrap_or(path).to_string_lossy().replace('\\', "/");
+    crate::detect::rpfs_in_reading_order(game_dir)
+        .par_iter()
+        .map(|(rel, path)| {
             let mut found = T::default();
             if let Ok(rpf) = Rpf7::open(path, keys.clone()) {
-                vfs::walk(&rpf, Rpf7::ROOT, &rel, true, &mut |a, id, p| visit(a, id, p, &mut found), &mut |_| {});
+                vfs::walk(&rpf, Rpf7::ROOT, rel, true, &mut |a, id, p| visit(a, id, p, &mut found), &mut |_| {});
             }
             found
         })

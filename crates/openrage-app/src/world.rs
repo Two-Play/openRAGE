@@ -20,7 +20,7 @@ use rayon::prelude::*;
 
 use rage_formats::math::{self, Mat4};
 
-use crate::detect::collect_rpfs;
+use crate::detect::{collect_rpfs, reading_rank};
 
 mod archetype_textures;
 mod colours;
@@ -32,7 +32,7 @@ mod shared;
 pub use colours::model_and_colour;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 11";
+const CACHE_VERSION: &str = "openrage-world 12";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -196,6 +196,9 @@ fn on_request(xml: &str) -> bool {
 pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
     let mut rpfs = Vec::new();
     collect_rpfs(game_dir, &mut rpfs);
+    let rank = |rel: &str| reading_rank(game_dir, rel);
+    // The packs only the mods folder has last: their archetypes win.
+    rpfs.sort_by_cached_key(|p| rank(&p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/")) == 2);
     let parts: Vec<World> = rpfs
         .par_iter()
         .filter_map(|p| {
@@ -230,7 +233,7 @@ pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
             Some(part)
         })
         .collect();
-    Ok(merged(parts))
+    Ok(merged(parts, rank))
 }
 
 /// Reads every map placement, archetype and manifest file the search index
@@ -249,7 +252,7 @@ fn build_listed(game_dir: &Path) -> Result<World> {
             part
         })
         .collect();
-    let mut world = merged(parts);
+    let mut world = merged(parts, |rel| reading_rank(game_dir, rel));
     colours::forget(&mut world);
     Ok(world)
 }
@@ -285,8 +288,8 @@ impl World {
     }
 }
 
-/// The parts read side by side as one world.
-fn merged(parts: Vec<World>) -> World {
+/// The parts read side by side as one world. `rank`: the [`reading_rank`] of a map file.
+fn merged(parts: Vec<World>, rank: impl Fn(&str) -> u8) -> World {
     let mut world = World::default();
     for p in parts {
         world.maps.extend(p.maps);
@@ -296,15 +299,20 @@ fn merged(parts: Vec<World>) -> World {
         world.on_request.extend(p.on_request);
     }
     // The same map file in several places (base game, updates, DLC): the update or DLC wins.
-    let mut by_name: HashMap<String, usize> = HashMap::new();
+    let mut by_name: HashMap<String, (usize, u8)> = HashMap::new();
     let mut maps = Vec::new();
     for m in world.maps {
         let name = m.0.rsplit('/').next().unwrap_or(&m.0).to_owned();
         match by_name.get(&name) {
-            Some(_) if !m.0.starts_with("update") => {}
-            Some(&i) => maps[i] = m,
+            Some(&(i, before)) => {
+                let now = rank(&m.0);
+                if now > 0 && now >= before {
+                    maps[i] = m;
+                    by_name.insert(name, (i, now));
+                }
+            }
             None => {
-                by_name.insert(name, maps.len());
+                by_name.insert(name, (maps.len(), rank(&m.0)));
                 maps.push(m);
             }
         }
@@ -895,18 +903,36 @@ fn named(stem: &str, vpath: &str) -> String {
 pub fn files(game_dir: &Path) -> Result<Files> {
     let index = crate::index_path(game_dir).filter(|p| p.exists()).context("the search index is not built yet")?;
     let list = rage_index::Index::open(&index)?.files_with_extensions(&[".ydr", ".yft", ".ydd", ".ytd"])?;
+    Ok(files_of(game_dir, list))
+}
+
+/// The model and texture files among these (name, path).
+fn files_of(game_dir: &Path, list: Vec<(String, String)>) -> Files {
     let mut out = Files::default();
+    // The ranks of the archives in the mods folder, which are looked up on the disk.
+    let mut known: HashMap<String, u8> = HashMap::new();
+    let mut rank = |vpath: &str| {
+        if crate::detect::path_in_game(vpath).len() == vpath.len() {
+            return reading_rank(game_dir, vpath);
+        }
+        let archive = vpath.find(".rpf").map_or(vpath, |at| &vpath[..at + 4]);
+        known.get(archive).copied().unwrap_or_else(|| {
+            let rank = reading_rank(game_dir, vpath);
+            known.insert(archive.to_owned(), rank);
+            rank
+        })
+    };
     for (name, vpath) in list {
         let Some((stem, ext)) = name.rsplit_once('.') else { continue };
         let stem = &named(stem, &vpath);
         let map = if ext == "ytd" { &mut out.textures } else { &mut out.models };
         // `_hi` models are the high-detail copies of vehicles; the plain name is used.
-        let keep = map.get(stem).is_none_or(|old: &String| !old.starts_with("update") || vpath.starts_with("update"));
+        let keep = map.get(stem).is_none_or(|old: &String| rank(old) <= rank(&vpath));
         if keep {
             map.insert(stem.clone(), vpath);
         }
     }
-    Ok(out)
+    out
 }
 
 /// Loads every archetype of `placed` once, with its texture dictionary, and

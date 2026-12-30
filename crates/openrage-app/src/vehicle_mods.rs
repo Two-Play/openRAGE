@@ -140,24 +140,14 @@ pub fn kind_label(kind: &str) -> String {
 
 fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Index {
     crate::progress::set("Finding the vehicle mod parts", 0, 0);
-    let mut rpfs = Vec::new();
-    crate::detect::collect_rpfs(game_dir, &mut rpfs);
     // Updates last, so their parts and placements win.
-    rpfs.sort_by_key(|p| p.strip_prefix(game_dir).is_ok_and(|r| r.starts_with("update")));
+    let rpfs = crate::detect::rpfs_in_reading_order(game_dir);
     let found: Vec<Found> = rpfs
         .par_iter()
-        .map(|p| {
-            let rel = p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+        .map(|(rel, p)| {
             let mut found = Found::default();
             let Ok(rpf) = Rpf7::open(p, keys.clone()) else { return found };
-            vfs::walk(
-                &rpf,
-                Rpf7::ROOT,
-                &rel,
-                true,
-                &mut |a, id, path| read_entry(a, id, path, &mut found),
-                &mut |_| {},
-            );
+            vfs::walk(&rpf, Rpf7::ROOT, rel, true, &mut |a, id, path| read_entry(a, id, path, &mut found), &mut |_| {});
             found
         })
         .collect();
