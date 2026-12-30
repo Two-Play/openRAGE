@@ -1845,7 +1845,7 @@ impl Default for GlbOptions {
 }
 
 /// Exports the model as shown by `look` as `.glb` (one node per part,
-/// material colours as base colour factors, hidden materials left out).
+/// material colours as base colour factors, hidden materials left out). `None` if nothing of it is shown.
 pub fn to_glb(model: &LoadedModel, name: &str, look: &Look) -> Option<Vec<u8>> {
     to_glb_with(model, name, look, GlbOptions::default())
 }
@@ -1862,7 +1862,11 @@ pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOpt
         .shown_whole(&look.parts)
         .map(|(p, _)| rage_formats::gltf::Node { name: p.name.clone(), mesh: p.drawable, transform: p.transform })
         .collect();
-    if nodes.is_empty() {
+    // (A mirror's glass alone is a model of which nothing is drawn.)
+    let drawn = |n: &rage_formats::gltf::Node| {
+        meshes[n.mesh].1.meshes.iter().any(|m| model.tint(look, n.mesh, m.shader).is_some())
+    };
+    if !nodes.iter().any(drawn) {
         return None;
     }
     Some(rage_formats::gltf::write_glb_scene_with_skins(

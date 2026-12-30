@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use anyhow::Result;
+use rage_core::game::Game;
 
 use crate::gta4::TextForm;
 use crate::gta6::forms::Form as Form6;
@@ -27,6 +28,20 @@ impl TextFile {
         // (Only GTA VI's extensions start with a #.)
         let gta6 = || Form6::of(name).filter(|_| name.contains(".#")).map(Self::Gta6);
         Kind::of(name).map(Self::Table).or_else(form).or_else(gta6)
+    }
+
+    /// The kind of the file called `name` in `game`: only of files that game has. Red Dead Redemption 2's text
+    /// tables are read as the files they are outside an archive, GTA VI's files as
+    /// [`crate::gta6::install::read_file`] gives them.
+    pub fn in_game(game: Game, name: &str) -> Option<Self> {
+        let form = |has: fn(TextForm) -> bool| TextForm::of(name).filter(|f| has(*f)).map(Self::Form);
+        let table = |has: fn(Kind) -> bool| Kind::of(name).filter(|k| has(*k)).map(Self::Table);
+        match game {
+            Game::Gta4 => table(|k| k == Kind::Gxt).or_else(|| form(|f| !f.is_gta5())),
+            Game::Gta5(_) => table(|k| k != Kind::Gxt).or_else(|| form(TextForm::is_gta5)),
+            Game::Rdr2 => texttable::is_rdr2_text_table(name).then_some(Self::Table(Kind::Yldb)),
+            Game::Gta6 => Form6::of(name).map(Self::Gta6),
+        }
     }
 
     /// What such a file is called, for messages and file dialogs.
@@ -89,9 +104,45 @@ impl TextFile {
     }
 }
 
+/// The text of a file that GTA IV's image archives (`.img`) hold in whole sectors: without the zeros it is filled
+/// up with, and of a cutscene (`.cut`) without the leftovers of memory behind its last section. `data` as it is
+/// if it is no such text.
+pub fn without_filling<'a>(name: &str, data: &'a [u8]) -> &'a [u8] {
+    const SECTOR: usize = 2048;
+    const LAST: &[u8] = b"[SECTION_END]";
+    if data.is_empty() || !data.len().is_multiple_of(SECTOR) {
+        return data;
+    }
+    let mut end = data.iter().rposition(|b| *b != 0).map_or(0, |last| last + 1);
+    if crate::formats::extension(name) == "cut"
+        && let Some(section) = data.windows(LAST.len()).rposition(|w| w == LAST)
+    {
+        let rest = &data[section + LAST.len()..end];
+        end = section + LAST.len() + rest.iter().take_while(|b| b.is_ascii_whitespace()).count();
+    }
+    let text = std::str::from_utf8(&data[..end]).is_ok_and(|t| !t.is_empty() && !t.contains('\0'));
+    if text { &data[..end] } else { data }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_fills_a_sector_is_no_part_of_the_text() {
+        let sector = |text: &[u8]| {
+            let mut data = text.to_vec();
+            data.resize(2048, 0);
+            data
+        };
+        assert_eq!(without_filling("a.ide", &sector(b"objs\r\nend\r\n")), b"objs\r\nend\r\n");
+        let cut = sector(b"[SECTION_START]\r\n[SECTION_END]\r\n\xCD\xCD\xDE\x24\r\n");
+        assert_eq!(without_filling("b_5.CUT", &cut), b"[SECTION_START]\r\n[SECTION_END]\r\n");
+        // Not text, not whole sectors, or UTF-16, whose last byte may be zero: as it is.
+        for data in [sector(b"a\0b"), sector(b"\xCD\xCD"), sector(b""), b"abc\0\0".to_vec()] {
+            assert_eq!(without_filling("a.dat", &data), data);
+        }
+    }
 
     #[test]
     fn kinds_of_one_game_are_only_known_there() {
@@ -105,6 +156,22 @@ mod tests {
         assert!(
             TextFile::of("a.#fd", false).unwrap().can_import() && !TextFile::of("a.#sm", false).unwrap().can_import()
         );
+    }
+
+    #[test]
+    fn a_file_has_only_the_forms_of_its_game() {
+        use rage_core::game::Gta5Edition;
+        let gta5 = Game::Gta5(Gta5Edition::Enhanced);
+        let games =
+            |name: &str| [Game::Gta4, gta5, Game::Rdr2, Game::Gta6].map(|game| TextFile::in_game(game, name).is_some());
+        assert_eq!(games("a.wad"), [true, false, false, false]);
+        assert_eq!(games("a.srl"), [true, false, false, false], "GTA V's are laid out differently");
+        assert_eq!(games("a.ynd"), [false, true, false, false]);
+        assert_eq!(games("a.gxt"), [true, false, false, false]);
+        assert_eq!(games("a.gxt2"), [false, true, false, false]);
+        assert_eq!(games("a.yldb"), [false, false, true, false]);
+        assert_eq!(games("a.mrf"), [false, false, false, true]);
+        assert_eq!(games("a.#fd"), [false, false, false, true]);
     }
 
     #[test]

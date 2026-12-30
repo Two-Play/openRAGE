@@ -235,3 +235,11 @@ fn path_nodes_are_saved_back_from_their_text() {
     assert_eq!((moved[0x24], moved.len()), (8, original.len()));
     assert!(doc.save_bytes("ped").is_err());
 }
+
+#[test]
+fn a_cutscene_that_fills_its_sector_can_be_edited() {
+    let mut data = b"[SECTION_START]\r\n[SECTION_END]\r\n\xCD\xCD\xDE".to_vec();
+    data.resize(2048, 0);
+    let doc = Document::from_file("cuts.img/b_5.cut".into(), &data).unwrap();
+    assert_eq!((doc.text.as_str(), doc.locked_reason.as_str()), ("[SECTION_START]\n[SECTION_END]\n", ""));
+}

@@ -148,7 +148,8 @@ fn models_are_offered_as_gltf() {
     assert!(offers_models(&l, &item("d", ItemKind::Dir)), "a folder may hold models");
     assert!(offers_models(&l, &item("e.rpf", ItemKind::Archive)));
     assert!(!offers_models(&l, &item("a.ytd", ItemKind::Resource)));
-    assert!(!offers_models(&l, &item("a.ybn", ItemKind::Resource)), "collisions are not exported as models");
+    assert!(offers_models(&l, &item("a.ybn", ItemKind::Resource)), "the shape of a collision is a model too");
+    assert!(!offers_models(&l, &item("b.ymap", ItemKind::Resource)));
     assert!(
         offers_audio(&l, &item("boar_near.awc", ItemKind::File)) && !offers_audio(&l, &item("a.ytd", ItemKind::File))
     );

@@ -18,12 +18,19 @@ use rage_rpf::vfs::Node;
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
     "ymap", "ytyp", "ymt", "ymf", "cut", "pso", "psin", "rbf0", "#mt", "#map", "#typ", "#ldb", "#ldbmt", "#as",
-    "#ascd", "#cov", "#kit", "#fc", "#lfc", "rel",
+    "#ascd", "#cov", "#kit", "#fc", "#lfc", "yas", "ych", "rel",
 ];
 
 pub fn is_metadata(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.rsplit_once('.').is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
+}
+
+/// Whether the file called `name` is metadata in `game`. GTA IV has none (its cutscenes have an extension of GTA V's
+/// metadata), and the other games' audio data (`.rel`) is laid out in another way than GTA V's.
+pub fn in_game(game: rage_core::game::Game, name: &str) -> bool {
+    use rage_core::game::Game;
+    game != Game::Gta4 && is_metadata(name) && (matches!(game, Game::Gta5(_)) || !crate::audiodata::is_audio_data(name))
 }
 
 /// How a metadata file is stored.
@@ -72,6 +79,11 @@ pub fn from_bytes(data: &[u8]) -> Result<Xml> {
 /// Like [`from_bytes`] for a file from Red Dead Redemption 2 (its PSO pointers differ).
 pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
     from_bytes_for(data, true, None)
+}
+
+/// Converts the file `name` of `game`, as it is outside an archive, to XML.
+pub fn from_file(game: rage_core::game::Game, name: &str, data: &[u8]) -> Result<Xml> {
+    from_bytes_for(data, game == rage_core::game::Game::Rdr2, Some(name))
 }
 
 /// `name` is the file's, for formats whose XML says it.
