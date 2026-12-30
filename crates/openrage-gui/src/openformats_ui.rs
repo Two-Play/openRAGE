@@ -56,13 +56,10 @@ pub(crate) fn export(ui: &AppWindow, vpath: String) {
     {
         return show_error(ui, format!("{name}: {}", rage_formats::oac::OacError::StreamExport));
     }
+    let title = export_title(Format::OpenFormats);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(dir) =
-            rfd::FileDialog::new().set_title(format!("Export {name} as openFormats to folder")).pick_folder()
-        else {
-            return;
-        };
+        let Some(dir) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             export_into(&ui, file, name, dir);
         });
@@ -90,13 +87,12 @@ pub(crate) fn import(ui: &AppWindow) {
         Ok(t) => t,
         Err(e) => return show_error(ui, format!("Cannot read {name}: {e:#}")),
     };
+    let title = text_with("Import into {}", &name);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let ext = kind.open_ext();
-        let Some(file) = rfd::FileDialog::new()
-            .set_title(format!("Import openFormats onto {name}"))
-            .add_filter(format!("openFormats (.{ext})"), &[ext])
-            .pick_file()
+        let Some(file) =
+            rfd::FileDialog::new().set_title(title).add_filter(format!("openFormats (.{ext})"), &[ext]).pick_file()
         else {
             return;
         };

@@ -181,7 +181,7 @@ unchanged and with strings changed, added and removed, and read back as written.
 ## Models
 
 `openrage replace-model <path>.ydr model.obj --mods` puts the meshes of an OBJ or glTF file into a
-drawable of the game, in `lml/replace` (in the window: **Replace model from file…** in the
+drawable of the game, in `lml/replace` (in the window: **Import glTF…** or **Import OBJ…** in the
 context menu); with `--out new.ydr` it writes a file instead.
 `--lod` adds up to three further detail levels. The layout is in the module documentation
 of `crates/rage-formats/src/model/ydr_write/rdr2.rs`.

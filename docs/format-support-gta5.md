@@ -62,7 +62,7 @@ Any file can also be replaced as a whole with one made by another program
 ## Models out and in again
 
 In the explorer: **Export to glTF…** or **Export to OBJ…**, change the model in
-Blender or another program, then **Replace model from file…** (all three in the
+Blender or another program, then **Import glTF…** or **Import OBJ…** (all in the
 context menu of the file). On the command line:
 
 ```sh

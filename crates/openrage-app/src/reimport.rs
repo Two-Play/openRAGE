@@ -93,8 +93,8 @@ fn refuse_other_ways(game: Game, vpath: &str, name: &str) -> Result<()> {
         return Ok(());
     };
     let way = match format {
-        Format::Obj | Format::Gltf | Format::Xml => "use \"Replace model from file…\" or `openrage replace-model`",
-        Format::OpenFormats => "use the openFormats import, in the window or with `openrage import-openformats`",
+        Format::Obj | Format::Gltf | Format::Xml => "use \"Import …\" in its context menu or `openrage replace-model`",
+        Format::OpenFormats => "use \"Import openFormats…\" in its context menu or `openrage import-openformats`",
         Format::Wav => "open it and replace its sounds, or use `openrage audio --replace`",
         _ => "open it and replace its textures, or use `openrage textures --set`",
     };
