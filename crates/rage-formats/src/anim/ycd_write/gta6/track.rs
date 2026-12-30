@@ -7,7 +7,7 @@ use super::super::super::clip::bad;
 use super::super::super::clip::stored::{Numbers, StoredChannel as Channel};
 use super::super::block::{
     CACHED_QUATERNION, FINE_ROTATION, MAX_VALUE_BITS, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3,
-    canonical, column, fixed, quantized_in,
+    canonical, column, fit_signs, fixed, quantized_in,
 };
 use super::super::export::components;
 use super::super::is_close_rotation;
@@ -178,16 +178,18 @@ pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, 
     let Some(derived) = derived_in(old, format, components(format)?) else {
         return whole(track, format, after);
     };
-    let new: Vec<[f32; 4]> = before
+    let mut new: Vec<[f32; 4]> = before
         .iter()
         .zip(after)
         .map(|(was, new)| match derived {
             Some(index) if was != new => turned(*new, index),
-            // All four are stored: with the other sign the curve would jump between its frames.
-            None if format == ROTATION && (0..4).map(|c| was[c] * new[c]).sum::<f32>() < 0.0 => new.map(|c| -c),
             _ => *new,
         })
         .collect();
+    if format == ROTATION && derived.is_none() {
+        let changed: Vec<bool> = before.iter().zip(after).map(|(was, new)| was != new).collect();
+        fit_signs(&mut new, &changed, before[0]);
+    }
     let channel = |c: &Channel| -> Result<Channel, ResourceError> {
         if is_derived(c) {
             return Ok(c.clone());
