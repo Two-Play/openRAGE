@@ -94,13 +94,27 @@ pub(crate) fn folder_shown() {
     }
 }
 
-/// The operator that keeps a search below `folder`, and below its counterpart in the overlay folder, whose files
-/// the game has in the same place.
-fn below(folder: &str, overlay: Option<&str>) -> String {
-    let own = overlay.is_some_and(|o| folder.get(..o.len()).is_some_and(|start| start.eq_ignore_ascii_case(o)));
+/// The operator that keeps a search below `folder`; with the game folder also below the counterpart of `folder` in
+/// its overlay folder, whose files the game has in the same place.
+fn below(folder: &str, overlay_of: Option<&Path>) -> String {
     let mut places = vec![rage_index::quoted(&format!("/{folder}"))];
-    places.extend(overlay.filter(|_| !own).map(|o| rage_index::quoted(&format!("/{o}/{folder}"))));
+    places.extend(overlay_of.and_then(|game| counterpart(game, folder)).map(|c| rage_index::quoted(&format!("/{c}"))));
     format!("in:{}", places.join(","))
+}
+
+/// Where the overlay folder keeps the files of `folder`, from the game folder on; `None` for the overlay folder and
+/// what is in it. RDR2's `lml/replace` has a folder for each archive, without `.rpf`: a folder with archives in it
+/// has its counterpart under its own name.
+fn counterpart(game: &Path, folder: &str) -> Option<String> {
+    let overlay = rage_mods::overlay::folder_name(game);
+    let in_overlay = folder
+        .split_at_checked(overlay.len())
+        .is_some_and(|(start, rest)| start.eq_ignore_ascii_case(overlay) && (rest.is_empty() || rest.starts_with('/')));
+    if in_overlay {
+        return None;
+    }
+    let Some(path) = rage_mods::overlay_path(game, folder) else { return Some(format!("{overlay}/{folder}")) };
+    Some(path.strip_prefix(game).ok()?.to_string_lossy().replace('\\', "/"))
 }
 
 /// The query with the window's filters added as operators (`ext:ydr in:x64e.rpf …`), or what is wrong with them.
@@ -116,8 +130,8 @@ fn with_filters(win: &SearchWindow, text: &str) -> Result<String, String> {
     let mut query = filters.query(text)?;
     let folder = win.get_folder();
     if win.get_only_folder() && !folder.is_empty() {
-        let overlay = with_app(|a| a.overlay).then(overlay_name);
-        query = format!("{query} {}", below(&folder, overlay)).trim_start().to_owned();
+        let overlay_of = with_app(|a| a.game_dir.clone().filter(|_| a.overlay));
+        query = format!("{query} {}", below(&folder, overlay_of.as_deref())).trim_start().to_owned();
     }
     Ok(query)
 }
