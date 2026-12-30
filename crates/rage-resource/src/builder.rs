@@ -209,6 +209,36 @@ impl Builder {
         rsc7_file(version, (sys_flags, gfx_flags), &system, &graphics)
     }
 
+    /// Lays out all blocks the way Red Dead Redemption 2 has small resources: one after the other in a single
+    /// system page, the pages info last. Its size is a multiple of 16, above 64 KiB of 64 KiB. Blocks in graphics
+    /// memory are not supported.
+    pub fn build_one_page(mut self, version: u32) -> Result<crate::Resource, ResourceError> {
+        const PAGE: usize = 0x1_0000;
+        if self.blocks.iter().any(|b| b.segment == Segment::Graphics) {
+            return Err(ResourceError::Format("graphics data does not go into a single system page".into()));
+        }
+        if let Some(pi) = self.pages_info {
+            let info = &mut self.blocks[pi.0].data;
+            info.resize(24, 0); // the counts, and room for one address
+            info[8] = 1;
+        }
+        let last = self.pages_info.map(|p| p.0);
+        let order = (0..self.blocks.len()).filter(|i| Some(*i) != last).chain(last);
+        let (mut positions, mut size) = (Vec::new(), 0);
+        for i in order {
+            positions.push((BlockId(i), size as u64));
+            size = (size + self.blocks[i].data.len()).next_multiple_of(ALIGN as usize);
+        }
+        if size > PAGE {
+            size = size.next_multiple_of(PAGE);
+        }
+        let system = Layout { flags: 0, size: size as u64, pages: 1, positions };
+        let graphics = Layout { flags: 0, size: 0, pages: 0, positions: Vec::new() };
+        let address = self.resolve_pointers(&system, &graphics);
+        let (system, graphics) = self.segments(&address, system.size, 0);
+        Ok(crate::Resource { version, system, graphics })
+    }
+
     fn segment_blocks(&self, seg: Segment) -> Vec<(BlockId, u64)> {
         self.blocks
             .iter()
@@ -317,6 +347,27 @@ mod tests {
         // Pages info carries the page counts.
         let pi = res.u64(Resource::ROOT + 8).unwrap();
         assert!(res.u8(pi + 8).unwrap() >= 1 && res.u8(pi + 9).unwrap() >= 1);
+    }
+
+    #[test]
+    fn a_single_page_has_the_blocks_in_order_and_the_pages_info_last() {
+        let build = |len: usize| {
+            let mut b = Builder::new();
+            let root = b.add(Segment::System, vec![0u8; 24]);
+            b.add_pages_info(root, 8);
+            let data = b.add(Segment::System, vec![7u8; len]);
+            b.pointer(root, 16, data, 0);
+            b.build_one_page(3).unwrap()
+        };
+        let res = build(20);
+        assert_eq!((res.version, res.system.len()), (3, 32 + 32 + 32));
+        assert_eq!(res.u64(Resource::ROOT + 16).unwrap(), Resource::ROOT + 32);
+        let info = res.u64(Resource::ROOT + 8).unwrap();
+        assert_eq!((info, res.u8(info + 8).unwrap()), (Resource::ROOT + 64, 1));
+        assert_eq!(build(0x1_0000).system.len(), 0x2_0000);
+        let mut b = Builder::new();
+        b.add(Segment::Graphics, vec![1]);
+        assert!(b.build_one_page(3).is_err());
     }
 
     #[test]

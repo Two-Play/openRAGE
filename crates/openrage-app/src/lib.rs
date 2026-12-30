@@ -15,6 +15,7 @@ pub mod expr;
 pub mod extract;
 pub mod favourites;
 pub mod formats;
+pub mod forms;
 pub mod gta4;
 pub mod gta6;
 pub mod licenses;
