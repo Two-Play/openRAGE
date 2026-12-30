@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 use rage_formats::awc::Awc;
 use rage_rpf::vfs::Node;
@@ -12,6 +13,11 @@ pub mod replace;
 
 pub fn is_audio(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".awc")
+}
+
+/// Whether the file `name` of `game` is an audio container: GTA IV's sound files have no extension.
+pub fn is_container(game: Game, name: &str) -> bool {
+    if game == Game::Gta4 { crate::formats::extension(name).is_empty() } else { is_audio(name) }
 }
 
 /// Reads a file of the game as it sees it (mods included).
@@ -25,15 +31,19 @@ pub fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
             rpf.read(entry)?
         }
         Node::Rpf9File(rpf, i) => rpf.read_at(i)?,
+        Node::Gta4File(a, i) => a.read(i)?,
         _ => bail!("{vpath} is not a file"),
     })
 }
 
-/// Reads and decrypts an `.awc` (mods included).
+/// Reads and decrypts an `.awc`, or a sound file of GTA IV (mods included).
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Awc> {
     let data = read(game_dir, keys.clone(), vpath)?;
     if rage_mods::overlay::is_rdr2(game_dir) {
         return Ok(Awc::parse_rdr2(data)?);
+    }
+    if crate::detect::game_of(game_dir, &["gta4"]) == Some(Game::Gta4) {
+        return Ok(Awc::from_gta4(data)?);
     }
     parse(data, keys.as_deref())
 }

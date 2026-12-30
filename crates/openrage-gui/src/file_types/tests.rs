@@ -120,10 +120,12 @@ fn what_other_games_offer_for_such_a_file_is_explained() {
     assert_eq!(told, "openFormats: This format describes files of GTA IV and GTA V only.");
     navigate::set_game_label("GTA V");
     let sounds = item("a.awc", ItemKind::File);
-    let told = not_offered(&sounds, &crate::exports::imports_in(true, &sounds));
-    assert_eq!(told, "Import WAV: Open the file and replace the picture or sound there.");
+    assert_eq!(not_offered(&sounds, &crate::exports::imports_in(true, &sounds)), "");
+    let told = not_offered(&sounds, &crate::exports::imports_in(false, &sounds));
+    let loose = "This is only written into a file of an archive that is open in the list.";
+    assert_eq!(told, format!("Import openFormats, Import WAV: {loose}"));
     let textures = item("a.ytd", ItemKind::Resource);
     let told = not_offered(&textures, &crate::exports::imports_in(true, &textures));
-    assert_eq!(told, "Import PNG, Import DDS: Open the file and replace the picture or sound there.");
+    assert_eq!(told, "Import PNG, Import DDS: Open the file and replace the picture there.");
     assert_eq!(not_offered(&item("a.ytd", ItemKind::Dir), &[]), "");
 }

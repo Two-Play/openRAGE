@@ -439,14 +439,14 @@ fn export_into(
 /// where to write and shows how it went, so it comes to the front.
 fn edit(ui: &AppWindow, win: &SoundWindow, state: &Shared, action: &str) {
     let s = state.borrow();
-    // 3: a stream, whose channels can be replaced.
+    // 3, 5: a stream, 4: sounds, which can only be replaced.
     let locked = win.get_locked();
-    let Some(origin) = s.origin.filter(|_| locked == 0 || (locked == 3 && action == "replace")) else { return };
+    let Some(origin) = s.origin.filter(|_| locked == 0 || (locked >= 3 && action == "replace")) else { return };
     let opened = audio_replace_ui::Opened { vpath: s.vpath.clone(), origin };
     let picked = usize::try_from(win.get_picked()).ok().and_then(|i| s.tracks.get(i)).map(|t| t.id);
     match (action, picked) {
         // The player shows a stream as one track: its WAV gives all channels, one each.
-        ("replace", Some(_)) if locked == 3 => audio_replace_ui::pick_stream_replacement(ui, opened),
+        ("replace", Some(_)) if locked == 3 || locked == 5 => audio_replace_ui::pick_stream_replacement(ui, opened),
         ("import", _) => audio_replace_ui::pick_import(ui, opened),
         ("replace", Some(id)) => audio_replace_ui::pick_replacement(ui, opened, id),
         ("delete", Some(id)) => delete(ui, win, &opened, id),

@@ -208,10 +208,11 @@ pub(crate) fn hashes_of_name(file: &str) -> (Option<u32>, u32) {
 /// The sound of `awc` a file is named after.
 fn named_id(awc: &Awc, file: &str) -> Option<u32> {
     let (by_hex, by_name) = ids_of_name(file);
-    // The channels of a stream keep all bits of their id, as they are listed.
-    let (full_hex, _) = hashes_of_name(file);
+    // The channels of a stream and GTA IV's sounds keep all bits of their id, as they are listed.
+    let (full_hex, full_name) = hashes_of_name(file);
     let has = |id: &u32| awc.sounds.iter().any(|s| s.id == *id);
-    full_hex.filter(has).or_else(|| by_hex.filter(has)).or_else(|| Some(by_name).filter(has))
+    let names = [by_name, full_name];
+    full_hex.filter(has).or_else(|| by_hex.filter(has)).or_else(|| names.into_iter().find(has))
 }
 
 /// Where a WAV that is named after no sound goes; `single`: it is the only file.
@@ -238,7 +239,7 @@ fn chosen(awc: &Awc, awc_name: &str, files: &[String], id: u32) -> Result<Vec<u3
 }
 
 /// The sound each WAV goes to.
-fn assign(awc: &Awc, awc_name: &str, files: &[String], to: WavsTo) -> Result<Vec<u32>> {
+pub(crate) fn assign(awc: &Awc, awc_name: &str, files: &[String], to: WavsTo) -> Result<Vec<u32>> {
     if let WavsTo::Sound(id) = to {
         return chosen(awc, awc_name, files, id);
     }

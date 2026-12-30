@@ -78,3 +78,17 @@ pub(crate) fn pso() -> Vec<u8> {
     let schema = [word(b"PSCH"), 44, 1, 0x1234_5678, 20, 1, 16, 0, 0x2345_6789, 0x0700_0000, 0];
     [&data[..], &map, &schema].concat().iter().flat_map(|v| v.to_be_bytes()).collect()
 }
+
+/// A sound file of GTA IV with one sound, 0xAB (16-bit PCM).
+pub(crate) fn gta4_bank() -> Vec<u8> {
+    let mut d = vec![0u8; 0x1000];
+    let mut put = |at: usize, v: u32| d[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    for (at, v) in [(0x00, 0x1C), (0x08, 0x2C + 0x20), (0x10, 1), (0x18, 0x800), (0x24, 0xAB), (0x28, 0x20)] {
+        put(at, v);
+    }
+    for (k, v) in [0, 0, 0xAB, 8, 4, u32::MAX, 16_000, 1].into_iter().enumerate() {
+        put(0x2C + k * 4, v);
+    }
+    d[0x800..0x808].copy_from_slice(&[1, 0, 2, 0, 3, 0, 4, 0]);
+    d
+}

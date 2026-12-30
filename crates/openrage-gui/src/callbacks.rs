@@ -1156,6 +1156,7 @@ fn row_import(ui: &AppWindow, row: usize, format: Format) {
         return import_as::import(ui, vpath, how);
     }
     match format {
+        Format::Wav => audio_replace_ui::pick_wavs(ui, vpath, item.name),
         Format::Gltf | Format::Obj | Format::Xml if replace_model_ui::applies(&item) => replace_model_ui::open(ui),
         Format::OpenFormats if item.kind == ItemKind::Resource => openformats_ui::import(ui),
         _ => archive_ops::import_export(ui, vpath, item.name, format),

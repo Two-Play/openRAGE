@@ -372,12 +372,13 @@ pub(crate) fn cmd_gta4_replace_sounds(
     wavs: &[PathBuf],
     save: Option<&Path>,
 ) -> Result<()> {
+    use openrage_app::audio::replace::WavsTo;
     if !(openrage_app::detect::game_of(game_dir, &["gta4"]) == Some(openrage_app::batch::Game::Gta4)) {
         bail!("--replace works for GTA IV's sounds");
     }
     let (data, name) = gta4_sound_file(game_dir, path)?;
-    let new = openrage_app::gta4::sounds::replace(&name, &data, &read_wavs(wavs)?)?;
-    new.changes.iter().for_each(|c| outln!("{c}"));
+    let new = openrage_app::gta4::sounds::replace(&name, &data, &read_wavs(wavs)?, WavsTo::Named(None))?;
+    new.changes.iter().for_each(|c| outln!("{}", c.describe()));
     new.notes.iter().for_each(|n| outln!("note: {n}"));
     if let Some(out) = save {
         fs::write(out, &new.data)?;

@@ -6,9 +6,13 @@ use crate::*;
 /// A container with only one sound is played like a sound.
 pub(crate) fn show_audio_container(ui: &AppWindow, vpath: String, mut info: Meta, generation: u64) {
     let keys = with_app(|a| a.keys.clone());
-    let rdr2 = current_game(&["rdr2"]) == Some(Game::Rdr2);
+    let game = current_game(&["rdr2", "gta4"]);
     let parse = |d: Vec<u8>| -> anyhow::Result<rage_formats::awc::Awc> {
-        if rdr2 { Ok(rage_formats::awc::Awc::parse_rdr2(d)?) } else { openrage_app::audio::parse(d, keys.as_deref()) }
+        match game {
+            Some(Game::Rdr2) => Ok(rage_formats::awc::Awc::parse_rdr2(d)?),
+            Some(Game::Gta4) => Ok(rage_formats::awc::Awc::from_gta4(d)?),
+            _ => openrage_app::audio::parse(d, keys.as_deref()),
+        }
     };
     match read_file(ui, &vpath).and_then(parse) {
         Ok(awc) if awc.stream_format.is_some() || awc.sounds.len() == 1 => {

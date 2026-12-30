@@ -72,6 +72,11 @@ impl Sound {
         }
     }
 
+    /// How many bytes its audio takes in the file.
+    pub fn stored_len(&self) -> usize {
+        self.data.len()
+    }
+
     /// Decodes the sound.
     pub fn decode(&self) -> Result<Vec<i16>, IvaudError> {
         match self.codec {

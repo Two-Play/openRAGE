@@ -2,7 +2,6 @@
 //! its place as they are, which the game could not play.
 
 use openrage_app::audio::replace::is_wav;
-use openrage_app::gta4::sounds::{self, NewSounds};
 use rage_formats::ivaud::SoundFile;
 
 use crate::*;
@@ -27,50 +26,31 @@ pub(crate) fn replace(ui: &AppWindow, vpath: &str, name: &str) -> bool {
     true
 }
 
-/// Converts the WAV files into the sound file and writes it, or puts the one other file in its place.
+/// Shows the dialog for the WAV files as new sounds, or puts the one other file in the place of the sound file.
 fn replace_with(ui: &AppWindow, vpath: String, name: String, files: Vec<PathBuf>) {
     // Also before the read: the file may be half rewritten.
     if mods_ui::refuse_while_writing(ui) {
         return;
     }
-    match read_file(ui, &vpath).and_then(|original| converted(&name, &original, &files)) {
-        Ok((data, description)) => {
-            run_archive_ops(ui, vec![(vpath, OpTarget::Op(Op::Set(data)))], description, Some(name))
+    match other_file(&files) {
+        Ok(None) => audio_replace_ui::offer_entry(ui, &vpath, &name, audio_replace_ui::Source::Wavs(files)),
+        Ok(Some(data)) => {
+            let ops = vec![(vpath, OpTarget::Op(Op::Set(data)))];
+            run_archive_ops(ui, ops, format!("Replaced {name}"), Some(name))
         }
         Err(e) => show_error(ui, format!("Cannot replace sounds of {name}: {e:#}")),
     }
 }
 
-/// The new content of the sound file `name` and what the change is called.
-fn converted(name: &str, original: &[u8], files: &[PathBuf]) -> anyhow::Result<(Vec<u8>, String)> {
-    let mut read = Vec::with_capacity(files.len());
-    for path in files {
-        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let data = std::fs::read(path).map_err(|e| anyhow::anyhow!("cannot read {file}: {e}"))?;
-        read.push((file, data));
-    }
-    if let [(file, data)] = read.as_slice()
-        && !is_wav(file)
-    {
-        anyhow::ensure!(SoundFile::parse(data).is_ok(), "{file} is neither a WAV file nor a GTA IV sound file");
-        return Ok((data.clone(), format!("Replaced {name}")));
-    }
-    if let Some((file, _)) = read.iter().find(|(f, _)| !is_wav(f)) {
-        anyhow::bail!("{file} is not a WAV file");
-    }
-    let new = sounds::replace(name, original, &read)?;
-    let description = describe(name, &new);
-    Ok((new.data, description))
-}
-
-/// What changed, and what to know about it, for the status line and the history.
-fn describe(name: &str, new: &NewSounds) -> String {
-    let changes = match new.changes.as_slice() {
-        [one] => one.clone(),
-        many => format!("{} sounds", many.len()),
-    };
-    let notes: String = new.notes.iter().map(|n| format!(" — {n}")).collect();
-    format!("New audio for {name}: {changes}{notes}")
+/// The one file that takes the place of a sound file as it is; `None` if all are WAV files.
+fn other_file(files: &[PathBuf]) -> anyhow::Result<Option<Vec<u8>>> {
+    let name = |path: &Path| path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let Some(other) = files.iter().find(|f| !is_wav(&name(f))) else { return Ok(None) };
+    let file = name(other);
+    anyhow::ensure!(files.len() == 1, "{file} is not a WAV file");
+    let data = std::fs::read(other).map_err(|e| anyhow::anyhow!("cannot read {file}: {e}"))?;
+    anyhow::ensure!(SoundFile::parse(&data).is_ok(), "{file} is neither a WAV file nor a GTA IV sound file");
+    Ok(Some(data))
 }
 
 #[cfg(test)]

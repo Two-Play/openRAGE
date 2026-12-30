@@ -465,9 +465,11 @@ pub static TABLE: &[Row] = &[
     row(GTA4, &["art"], &EUPHORIA).limit("NaturalMotion's own library format, which is not read; only the bytes are shown."),
     // Sound.
     row(GTA4, &[""], &AUDIO)
+        .shown(Preview::Sounds)
         .export(&[Wav])
         .import(&[Wav])
-        .limit("Its sounds are exported, and Replace… takes WAV files named after them; the window neither lists nor plays them."),
+        .edit(Edit::Parts)
+        .limit("Sounds can be replaced, not added or deleted."),
     row(GTA5, &["awc"], &AUDIO)
         .shown(Preview::Sounds)
         .export(&[Wav, OpenFormats])

@@ -23,8 +23,8 @@ pub(crate) fn of(listing: &Listing, item: &Item) -> Vec<Format> {
     }
 }
 
-/// What a file's contents can be imported from. Textures and sounds are replaced one by one in the opened file, as
-/// a picture or a sound does not say which it is for.
+/// What a file's contents can be imported from. Textures are replaced one by one in the opened file, as a picture does
+/// not say which it is for; WAV files are named after the sounds they are for.
 pub(crate) fn imports_of(listing: &Listing, item: &Item) -> Vec<Format> {
     if matches!(listing.location, Location::Textures { .. } | Location::Audio { .. } | Location::History) {
         return Vec::new();
@@ -35,7 +35,8 @@ pub(crate) fn imports_of(listing: &Listing, item: &Item) -> Vec<Format> {
 /// What a file's contents can be imported from where it is: a new model is written into an archive.
 pub(crate) fn imports_in(archive: bool, item: &Item) -> Vec<Format> {
     let offered = |f: &Format| match f {
-        Format::Png | Format::Dds | Format::Wav => false,
+        Format::Png | Format::Dds => false,
+        Format::Wav => archive,
         _ => archive || import_as::of(item, *f).is_some(),
     };
     file_types::imports(item).iter().copied().filter(offered).collect()
