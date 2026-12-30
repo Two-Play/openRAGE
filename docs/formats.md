@@ -93,7 +93,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.pdf` | PDF document | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.rgl` | Launcher licence | – | – | – | – | bytes only | An encrypted file of Rockstar's launcher, which only that program reads. |
-| `.oiv` | Mod package | – | – | – | – | bytes only | Installed from the window or with `openrage oiv`. |
+| `.oiv` | Mod package | – | – | – | – | bytes only | Installed, and made from changes, in the window or with `openrage oiv`. |
 | `.orp` | OpenRAGE plugin | – | – | – | – | bytes only | Installed from the window or with `openrage plugin`. |
 | `.zip` `.7z` `.rar` | Compressed folder | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 
@@ -162,7 +162,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.rgl` | Launcher licence | – | – | – | – | bytes only | An encrypted file of Rockstar's launcher, which only that program reads. |
 | `.cache` `.sys` | Cache | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
-| `.oiv` | Mod package | – | – | – | – | bytes only | Installed from the window or with `openrage oiv`. |
+| `.oiv` | Mod package | – | – | – | – | bytes only | Installed, and made from changes, in the window or with `openrage oiv`. |
 | `.orp` | OpenRAGE plugin | – | – | – | – | bytes only | Installed from the window or with `openrage plugin`. |
 | `.zip` `.7z` `.rar` | Compressed folder | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 
@@ -231,7 +231,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.rgl` | Launcher licence | – | – | – | – | bytes only | An encrypted file of Rockstar's launcher, which only that program reads. |
 | `.cache` `.sys` | Cache | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
-| `.oiv` | Mod package | – | – | – | – | bytes only | Installed from the window or with `openrage oiv`. |
+| `.oiv` | Mod package | – | – | – | – | bytes only | Installed, and made from changes, in the window or with `openrage oiv`. |
 | `.orp` | OpenRAGE plugin | – | – | – | – | bytes only | Installed from the window or with `openrage plugin`. |
 | `.zip` `.7z` `.rar` | Compressed folder | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 
@@ -289,7 +289,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.rgl` | Launcher licence | – | – | – | – | bytes only | An encrypted file of Rockstar's launcher, which only that program reads. |
 | `.clip` | XML | text | – | as text | – | full |  |
 | `.rphs` | Unnamed data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
-| `.oiv` | Mod package | – | – | – | – | bytes only | Installed from the window or with `openrage oiv`. |
+| `.oiv` | Mod package | – | – | – | – | bytes only | The format has no packages for this game. |
 | `.orp` | OpenRAGE plugin | – | – | – | – | bytes only | Installed from the window or with `openrage plugin`. |
 | `.zip` `.7z` `.rar` | Compressed folder | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 
@@ -361,6 +361,6 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.asi` | ASI mod | – | – | – | – | bytes only | Program code is neither shown nor changed. |
 | `.xvd` | Console disk image | – | – | – | – | bytes only | Belongs to the console's system, not to the game's data. |
 | `.pri` | App resource index | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
-| `.oiv` | Mod package | – | – | – | – | bytes only | Installed from the window or with `openrage oiv`. |
+| `.oiv` | Mod package | – | – | – | – | bytes only | The format has no packages for this game. |
 | `.orp` | OpenRAGE plugin | – | – | – | – | bytes only | Installed from the window or with `openrage plugin`. |
 | `.zip` `.7z` `.rar` | Compressed folder | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
