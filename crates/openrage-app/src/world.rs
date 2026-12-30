@@ -20,7 +20,7 @@ use rayon::prelude::*;
 
 use rage_formats::math::{self, Mat4};
 
-use crate::detect::{collect_rpfs, reading_rank};
+use crate::detect::{path_of_copy, reading_rank, rpfs_as_read};
 
 mod archetype_textures;
 mod colours;
@@ -32,7 +32,7 @@ mod shared;
 pub use colours::model_and_colour;
 pub use field::{CELL, Field, Levels, NearField, Seen, Sight, Switches, densest};
 
-const CACHE_VERSION: &str = "openrage-world 12";
+const CACHE_VERSION: &str = "openrage-world 13";
 
 /// An object inside an interior, relative to the interior.
 #[derive(Debug, Clone)]
@@ -194,21 +194,19 @@ fn on_request(xml: &str) -> bool {
 
 /// Reads every map placement and archetype file of the game.
 pub fn build(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<World> {
-    let mut rpfs = Vec::new();
-    collect_rpfs(game_dir, &mut rpfs);
+    let mut rpfs = rpfs_as_read(game_dir);
     let rank = |rel: &str| reading_rank(game_dir, rel);
     // The packs only the mods folder has last: their archetypes win.
-    rpfs.sort_by_cached_key(|p| rank(&p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/")) == 2);
+    rpfs.sort_by_cached_key(|(rel, _)| rank(rel) == 2);
     let parts: Vec<World> = rpfs
         .par_iter()
-        .filter_map(|p| {
-            let rel = p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+        .filter_map(|(rel, p)| {
             let rpf = Rpf7::open(p, keys.clone()).ok()?;
             let mut part = World::default();
             vfs::walk(
                 &rpf,
                 Rpf7::ROOT,
-                &rel,
+                rel,
                 true,
                 &mut |a, id, path| {
                     let name = a.entry(id).name.to_ascii_lowercase();
@@ -909,26 +907,31 @@ pub fn files(game_dir: &Path) -> Result<Files> {
 /// The model and texture files among these (name, path).
 fn files_of(game_dir: &Path, list: Vec<(String, String)>) -> Files {
     let mut out = Files::default();
-    // The ranks of the archives in the mods folder, which are looked up on the disk.
-    let mut known: HashMap<String, u8> = HashMap::new();
-    let mut rank = |vpath: &str| {
-        if crate::detect::path_in_game(vpath).len() == vpath.len() {
-            return reading_rank(game_dir, vpath);
+    // The archives in the mods folder, which are looked up on the disk: the path in the game of copies, and the rank.
+    let mut known: HashMap<String, (Option<String>, u8)> = HashMap::new();
+    let mut place = |vpath: String| {
+        if crate::detect::path_in_game(&vpath).len() == vpath.len() {
+            let rank = reading_rank(game_dir, &vpath);
+            return (vpath, rank);
         }
-        let archive = vpath.find(".rpf").map_or(vpath, |at| &vpath[..at + 4]);
-        known.get(archive).copied().unwrap_or_else(|| {
-            let rank = reading_rank(game_dir, vpath);
-            known.insert(archive.to_owned(), rank);
-            rank
-        })
+        let end = vpath.to_ascii_lowercase().find(".rpf").map_or(vpath.len(), |at| at + 4);
+        let (own, rank) = known.entry(vpath[..end].to_owned()).or_insert_with_key(|archive| {
+            let own = path_of_copy(game_dir, archive);
+            let rank = reading_rank(game_dir, own.as_deref().unwrap_or(archive));
+            (own, rank)
+        });
+        (own.as_ref().map_or_else(|| vpath.clone(), |own| format!("{own}{}", &vpath[end..])), *rank)
     };
+    let mut ranks: HashMap<(bool, String), u8> = HashMap::new();
     for (name, vpath) in list {
         let Some((stem, ext)) = name.rsplit_once('.') else { continue };
         let stem = &named(stem, &vpath);
         let map = if ext == "ytd" { &mut out.textures } else { &mut out.models };
         // `_hi` models are the high-detail copies of vehicles; the plain name is used.
-        let keep = map.get(stem).is_none_or(|old: &String| rank(old) <= rank(&vpath));
-        if keep {
+        let (vpath, rank) = place(vpath);
+        let before = ranks.entry((ext == "ytd", stem.clone())).or_insert(rank);
+        if *before <= rank {
+            *before = rank;
             map.insert(stem.clone(), vpath);
         }
     }

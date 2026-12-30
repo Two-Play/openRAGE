@@ -102,3 +102,82 @@ fn the_vehicles_of_a_pack_only_the_mods_folder_has_are_marked() {
     let list = assets::catalogue(Category::Vehicles, &game.root, None);
     assert!(list.len() == 2 && list.iter().all(|a| a.dlc().is_none() && mods.changed(a).is_none()));
 }
+
+/// Two vehicles in the game's `archive`; its copy in the mods folder has other values and one vehicle more.
+fn game_with_a_copy_of(archive: &str) -> Game {
+    let game = Game::new();
+    game.put("GTA5.exe", b"");
+    let fill = |cars: &[&str], class: &str, mass: &str, bone: &str| {
+        let items: String = cars
+            .iter()
+            .map(|n| {
+                format!(
+                    "<Item><modelName>{n}</modelName><handlingId>ZZ</handlingId><vehicleClass>{class}</vehicleClass></Item>"
+                )
+            })
+            .collect();
+        let vehicles = format!(
+            "<CVehicleModelInfo__InitDataList><InitDatas>{items}</InitDatas></CVehicleModelInfo__InitDataList>"
+        );
+        let handling = format!(
+            "<CHandlingDataMgr><HandlingData><Item type=\"CHandlingData\"><handlingName>ZZ</handlingName>\
+             <fMass value=\"{mass}\" /></Item></HandlingData></CHandlingDataMgr>"
+        );
+        let carcols = CARCOLS.replace(">bonnet<", &format!(">{bone}<"));
+        let models: Vec<String> = cars.iter().map(|n| format!("{n}.yft")).collect();
+        let models: Vec<(&str, &[u8])> = models.iter().map(|n| (n.as_str(), class.as_bytes())).collect();
+        build(
+            &[
+                ("vehicles.meta", vehicles.as_bytes()),
+                ("handling.meta", handling.as_bytes()),
+                ("carcols.meta", carcols.as_bytes()),
+            ],
+            &[("vehicles.rpf", build(&models, &[])), ("sultan_mods.rpf", mods_archive(&["sultan_hood_1.yft"]))],
+        )
+    };
+    game.put(archive, &fill(&["zz_a", "zz_b"], "VC_OWN", "1000.0", "bonnet"));
+    game.put(&format!("mods/{archive}"), &fill(&["zz_a", "zz_b", "zz_c"], "VC_MODDED", "2000.0", "boot"));
+    game
+}
+
+#[test]
+fn a_copy_in_the_mods_folder_is_read_in_the_place_of_the_games_archive() {
+    for archive in ["update/update.rpf", "x64e.rpf", "common.rpf"] {
+        let game = game_with_a_copy_of(archive);
+        let read = || {
+            let list = assets::catalogue(Category::Vehicles, &game.root, None);
+            let cars: Vec<(String, String)> = list
+                .iter()
+                .map(|a| (a.name.clone(), format!("{:?}", a.stats.iter().find(|s| s.0 == "mass"))))
+                .collect();
+            let bone = mod_parts(&game.root, None, "sultan")[0].bone.clone().unwrap();
+            (list, cars, bone)
+        };
+        let (list, cars, bone) = read();
+        assert_eq!(cars.len(), 3);
+        assert!(cars.iter().all(|c| c.1.contains("2000")), "{archive}: {cars:?}");
+        assert_eq!(bone, "boot");
+
+        // The model opened from the list is the mod's, and marked as changed.
+        let mods = assets::modded::Mods::read(&game.root, None);
+        for asset in &list {
+            let path = format!("{archive}/vehicles.rpf/{}.yft", asset.name);
+            assert_eq!(asset.model_path, Some(path), "listed by its path in the game");
+            assert!(asset.older_models.is_empty() && !asset.meta_path.contains("mods/"));
+            let node = rage_mods::resolve(&game.root, asset.model_path.as_deref().unwrap(), None).unwrap();
+            assert_eq!(node.1, rage_mods::Origin::Mods);
+            let rage_rpf::vfs::Node::ArchiveFile(rpf, id) = node.0 else { panic!("no file") };
+            assert_eq!(rpf.read(id).unwrap(), b"VC_MODDED");
+            assert!(mods.changed(asset).is_some(), "{}", asset.name);
+        }
+
+        let part = &mod_parts(&game.root, None, "sultan")[0];
+        assert_eq!(part.vpath, format!("{archive}/sultan_mods.rpf/sultan_hood_1.yft"));
+
+        // Without the mod the game's own values are back, in the same run of the program.
+        std::fs::remove_dir_all(game.root.join("mods")).unwrap();
+        let (_, cars, bone) = read();
+        assert!(cars.len() == 2 && cars.iter().all(|c| c.1.contains("1000")), "{archive}: {cars:?}");
+        assert_eq!(bone, "bonnet");
+    }
+}

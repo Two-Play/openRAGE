@@ -359,8 +359,8 @@ fn cache_lines_hold_space_separated_numbers() {
 
 #[test]
 fn the_cache_header_names_the_format_and_the_index_state() {
-    assert_eq!(cache_header(Some(1234)), "openrage-world 12\t1234");
-    assert_eq!(cache_header(None), "openrage-world 12\t0");
+    assert_eq!(cache_header(Some(1234)), "openrage-world 13\t1234");
+    assert_eq!(cache_header(None), "openrage-world 13\t0");
 }
 
 fn model_with_triangle() -> LoadedModel {
@@ -527,6 +527,12 @@ fn models_of_a_pack_only_the_mods_folder_has_win() {
     }
     // A copy of the game's archive is read in its place.
     assert_eq!(of(&["update/update.rpf/bin.ydr", "mods/update/update.rpf/bin.ydr"]), "update/update.rpf/bin.ydr");
+    // Also what only the copy has: it is part of the update.
+    for list in
+        [["mods/update/update.rpf/bin.ydr", "x64a.rpf/bin.ydr"], ["x64a.rpf/bin.ydr", "mods/update/update.rpf/bin.ydr"]]
+    {
+        assert_eq!(of(&list), "update/update.rpf/bin.ydr");
+    }
     // The index still lists a pack that is gone.
     std::fs::remove_dir_all(dir.join("mods")).unwrap();
     assert_eq!(of(&["update/update.rpf/bin.ydr", pack]), "update/update.rpf/bin.ydr");

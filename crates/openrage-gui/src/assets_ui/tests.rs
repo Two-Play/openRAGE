@@ -308,6 +308,29 @@ fn the_names_come_into_the_open_list_and_leave_the_search_and_the_choice() {
     assert_eq!((ui.get_asset_search().as_str(), ui.get_asset_cards().row_count()), ("zz_bear", 1));
 }
 
+#[test]
+fn the_lists_are_read_again_once_the_mods_changed() {
+    let game = game_with("assets-mods-changed", "GTA5.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let dir = game.path().join("game");
+    with_state(|s| s.current = Category::Weapons);
+    catalogue_read(&ui, Category::Weapons, dir.clone(), vec![asset("w_zz", "", "pistol")]);
+    let fresh = || with_shelf(|s| s.game.is_some());
+    let read = |changed: bool| {
+        with_state(|s| s.mods.game = Some(dir.clone()));
+        modded::mods_read(&ui, &dir, Vec::new(), changed.then(Default::default));
+    };
+    read(false);
+    assert!(fresh(), "the first look finds no mods");
+    read(true);
+    assert!(!fresh(), "the first change");
+    catalogue_read(&ui, Category::Weapons, dir.clone(), vec![asset("w_zz", "", "pistol")]);
+    read(false);
+    assert!(fresh(), "nothing changed");
+    read(true);
+    assert!(!fresh());
+}
+
 /// A folder with no game of a catalogue.
 const NO_GAME: &str = "Other.exe";
 
