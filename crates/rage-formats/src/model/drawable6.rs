@@ -162,6 +162,10 @@ const TERRAIN_REPEATS: u32 = 0x4344_d2cc;
 const GLASS_ABSORBS: u32 = 0x2054_b735;
 const GLASS_DEPTH: u32 = 0x0f2e_7960;
 
+/// The parameters of what glows: the colour of its light, and what that is multiplied with (1 to 2.4).
+const GLOW_COLOUR: u32 = 0x7ab0_fd74;
+const GLOW_STRENGTH: u32 = 0x5fcb_8723;
+
 /// How much of each of its four layers terrain shows by a second vertex
 /// colour: red, green and blue the first three, the rest the fourth; together one.
 fn layer_weights(colour: &[u8; 4]) -> [f32; 4] {
@@ -481,6 +485,12 @@ impl<'a> Reader<'a> {
         Some(out)
     }
 
+    /// The colour of the light a shader gives off, if it can.
+    fn emits(&self, shader: usize) -> Option<[u8; 3]> {
+        let (colour, strength) = (self.number(shader, GLOW_COLOUR)?, self.number(shader, GLOW_STRENGTH)?);
+        Some(std::array::from_fn(|c| (colour[c] * strength[c] * 255.0).clamp(0.0, 255.0).round() as u8))
+    }
+
     /// Terrain in four layers repeats them along the first UV set times two
     /// numbers of its shader, one for each direction: the meshes get their
     /// first UV set multiplied by them, so the layers repeat along it as it is.
@@ -538,7 +548,9 @@ impl<'a> Reader<'a> {
                     || if light { 1.0 } else { self.number(shader, GLASS_DEPTH).map_or(1.0, |[depth, ..]| depth) };
                 let absorbs = glass.then(|| self.number(shader, GLASS_ABSORBS)).flatten();
                 let absorbs = absorbs.map(|[r, g, b, _]| [r, g, b].map(|by| by * depth()));
-                Ok(Shader { name_hash, textures, samplers, absorbs, ..Default::default() })
+                let emits =
+                    self.emits(shader).filter(|_| bound.iter().any(|b| b.0 == crate::drawable::param::GLOW_TEX));
+                Ok(Shader { name_hash, textures, samplers, absorbs, emits, ..Default::default() })
             })
             .collect()
     }
