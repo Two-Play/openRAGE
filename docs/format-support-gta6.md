@@ -112,13 +112,15 @@ and what a track moves are hashes of names. In a changed animation all tracks wi
 change keep their bytes, and a changed one keeps the stored numbers of its other frames;
 where its steps are too coarse for the new value they are halved until they are not. A
 curve that is packed is stored unpacked with the same steps, which takes more room. A
-new value is stored to 0.00005 or a hundredth of its change, whichever is less. Refused
-are rotations whose squares do not add up to 1, more values than frames, and changes too
-small to be stored. With another number of frames everything is stored anew in steps of
-a millionth. A longer animation gets as many blocks of up to 96 KB as the old one had at
-the most, as each has a hash whose meaning is not known; one that would need more room
-is refused. Tags and properties of clips (sounds, footsteps, …) are not in the XML and
-stay as they were, also when the timing changes.
+new value is stored to 0.00005 or a hundredth of its change, whichever is less, a
+rotation finer the closer its derived component is to zero (it reads back within 0.06
+degrees in all files). Refused are rotations whose squares do not add up to 1, more
+values than frames, and changes too small to be stored. With another number of frames
+everything is stored anew in steps of a millionth. A longer animation gets as many
+blocks of up to 96 KB as the old one had at the most, as each has a hash whose meaning
+is not known; one that would need more room is refused. Tags and properties of clips
+(sounds, footsteps, …) are not in the XML and stay as they were, also when the timing
+changes.
 
 Moving the vertices of a model makes the boxes and spheres that enclose them
 larger by as much, and switches off culling clusters by the direction of their
@@ -177,7 +179,7 @@ spread evenly over all archives; counts only:
 | Animation filters `#fd`: all 11 | all | 33 changes, and back |
 | Joint limits `#jd`: all 3 | all | changed and back |
 | Collisions `#bn`: all 92,199 | all | a vertex moved in 1,844: 1,843, 1 refused as its groups do not fit |
-| Clips `#cd`, `#ad`: all 87,992 with 290,677 animations | all, and each of the 413,291 blocks taken apart and put together | every animation stored anew |
+| Clips `#cd`, `#ad`: all 87,992 with 290,787 animations | all, and each of the 413,548 blocks taken apart and put together | every animation stored anew, and 922,402 single changed values; 2,769 more, in 1,105 files, refused because the block would get larger than 96 KB |
 
 Then through the functions of the window, in a folder of links to the game with a
 mods folder of its own: extract, change, import, read back and compare, undo:
