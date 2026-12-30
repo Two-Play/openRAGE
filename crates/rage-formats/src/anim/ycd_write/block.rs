@@ -176,14 +176,14 @@ fn channel_list(channels: &[Channel], tracks: usize, kinds: usize) -> Vec<u8> {
     out
 }
 
-/// The references to the channels of the mover's tracks of one kind. GTA V's also name the derived component of
-/// a rotation, with the place where its data would be.
-fn mover_refs(channels: &[Channel], places: &[Place], tracks: &[BoneTrack], kind: u8, gta5: bool) -> Vec<[u8; 6]> {
+/// The references to the channels of the mover's tracks of one kind. They also name the derived component of a
+/// rotation, with the place where its data would be.
+fn mover_refs(channels: &[Channel], places: &[Place], tracks: &[BoneTrack], kind: u8) -> Vec<[u8; 6]> {
     let derived = |c: &Channel| matches!(c.kind, CACHED_QUATERNION | 8);
     channels
         .iter()
         .zip(places)
-        .filter(|(c, _)| (gta5 || !derived(c)) && tracks[c.track].track == kind)
+        .filter(|(c, _)| tracks.get(c.track).is_some_and(|t| t.track == kind))
         .map(|(c, p)| {
             let mut r = [c.kind as u8, c.component as u8, 0, 0, 0, 0];
             let bit = if c.bits > 0 || derived(c) { p.bit as u16 } else { 0 };
@@ -254,9 +254,8 @@ pub(super) fn assemble(
 ) -> Result<Vec<u8>, ResourceError> {
     let (params, places, bit) = layout(channels);
     let frame_len = bit.div_ceil(32) * 4;
-    let gta5 = kinds == KINDS_GTA5;
-    let positions = mover_refs(channels, &places, tracks, MOVER_POSITION, gta5);
-    let rotations = mover_refs(channels, &places, tracks, MOVER_ROTATION, gta5);
+    let positions = mover_refs(channels, &places, tracks, MOVER_POSITION);
+    let rotations = mover_refs(channels, &places, tracks, MOVER_ROTATION);
     // Track numbers have 14 bits, offsets 16, each count of references 4.
     let limits = [
         (tracks.len(), 0x3FFF),

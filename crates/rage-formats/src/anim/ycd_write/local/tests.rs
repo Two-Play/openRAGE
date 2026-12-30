@@ -241,3 +241,17 @@ fn a_block_with_a_table_of_values_is_rebuilt() {
     let res = Resource { version: 58, system: out.system, graphics: Vec::new() };
     assert_eq!(stored_channels(&res, at).unwrap(), [indirect]);
 }
+
+#[test]
+fn the_mover_rotation_names_its_derived_component() {
+    let mut new = moving(40);
+    new.tracks[2] = BoneTrack { bone: 0, format: 1, track: 6, ..Default::default() };
+    new.values[2] = new.values[0].clone();
+    let id = block_id(&template(), SYS + 0x300, "body").unwrap();
+    let block = encode_block(&new.tracks, &new.values, &[], 40, &id, KINDS).unwrap();
+    // (No position, four references: x, y, z and the derived one, whose data would start behind theirs.)
+    assert_eq!(block[0x1F], 4);
+    let last = &block[block.len() - 6..];
+    assert_eq!(last[..2], [CACHED_QUATERNION as u8, 3]);
+    assert!(u16::from_le_bytes([last[4], last[5]]) > 0);
+}
