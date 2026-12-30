@@ -213,6 +213,20 @@ fn a_small_change_of_a_large_value_is_kept() {
 }
 
 #[test]
+fn a_channel_with_a_table_keeps_its_values_when_one_changes() {
+    // The table has the values 1 and 2 (steps of 0.5 from 0.5 on) in one word of eight bits each.
+    let words = [2, 8, 1, 0.5f32.to_bits(), 0.5f32.to_bits(), 0x0301];
+    let params: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+    let table = Channel { track: 0, component: 0, kind: 5, params, bits: 2, frames: vec![0, 1, 1, 0] };
+    assert_eq!(table.values(4).unwrap(), [1.0, 2.0, 2.0, 1.0]);
+    let block = Block6::read(&sample(), SYS + 0x490, 1).unwrap().with(4, vec![table]);
+    let (old, new) = (float_animation([1.0, 2.0, 2.0, 1.0]), float_animation([1.0, 2.0, 4.0, 1.0]));
+    let channels = edited_block(&block, &old, &new, (0, 4), &[false]).unwrap().channels;
+    assert_eq!((channels[0].kind, channels[0].bits), (4, 3));
+    assert_eq!(channels[0].values(4).unwrap(), [1.0, 2.0, 4.0, 1.0]);
+}
+
+#[test]
 fn a_rotation_derives_the_component_that_is_furthest_from_zero() {
     let turn = |f: usize| [(f as f32 * 0.1).cos(), 0.0, 0.0, (f as f32 * 0.1).sin()];
     let values: Vec<[f32; 4]> = (0..5).map(turn).collect();

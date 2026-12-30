@@ -4,7 +4,7 @@
 use rage_resource::ResourceError;
 
 use super::super::super::clip::bad;
-use super::super::super::clip::stored::StoredChannel as Channel;
+use super::super::super::clip::stored::{Numbers, StoredChannel as Channel};
 use super::super::block::{
     CACHED_QUATERNION, MAX_VALUE_BITS, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3, canonical,
     column, fixed, quantized_in,
@@ -116,25 +116,27 @@ const MOST_HALVINGS: u32 = 16;
 const HALF_STEP: f32 = 5e-5;
 
 /// The channel with new numbers for the frames that changed. When its steps are too coarse for them they are halved
-/// until they are not, which leaves the values of the other frames where they are, to the bit.
+/// until they are not, which leaves the values of the other frames where they are, to the bit. (A channel that is
+/// packed or has a table becomes a plain one with the same steps.)
 fn patched(old: &Channel, before: &[f32], after: &[f32]) -> Option<Channel> {
-    let steps = old.steps().filter(|&(quantum, _)| old.kind == QUANTIZE_FLOAT && quantum > 0.0)?;
-    (0..=MOST_HALVINGS).find_map(|halvings| in_steps(old, steps, halvings, before, after))
+    let stored = old.numbers(before.len()).filter(|s| s.quantum > 0.0 && s.numbers.len() == before.len())?;
+    (0..=MOST_HALVINGS).find_map(|halvings| in_steps(old, &stored, halvings, before, after))
 }
 
 /// [`patched`] with the steps halved so many times; `None` if they are too coarse then, or the numbers too large.
-fn in_steps(old: &Channel, steps: (f32, f32), halvings: u32, before: &[f32], after: &[f32]) -> Option<Channel> {
-    let (quantum, offset) = (steps.0 / (1u32 << halvings) as f32, steps.1);
+fn in_steps(old: &Channel, stored: &Numbers, halvings: u32, before: &[f32], after: &[f32]) -> Option<Channel> {
+    let (quantum, offset) = (stored.quantum / (1u32 << halvings) as f32, stored.offset);
     let number = |f: usize| match same(before[f], after[f]) {
-        true => i64::from(old.frames[f]) << halvings,
+        true => stored.numbers[f] << halvings,
         false => ((f64::from(after[f]) - f64::from(offset)) / f64::from(quantum)).round() as i64,
     };
-    let numbers: Vec<i64> = (0..old.frames.len()).map(number).collect();
+    let numbers: Vec<i64> = (0..stored.numbers.len()).map(number).collect();
     // A value below all others moves the start of the steps, by whole steps.
     let low = numbers.iter().copied().min()?.min(0);
     let most = numbers.iter().copied().max()?.checked_sub(low)?;
-    let bits = (i64::BITS - most.leading_zeros()).max(old.bits);
-    if bits > MAX_VALUE_BITS.max(old.bits) {
+    let own_bits = if old.kind == QUANTIZE_FLOAT { old.bits } else { 1 };
+    let bits = (i64::BITS - most.leading_zeros()).max(own_bits);
+    if bits > MAX_VALUE_BITS.max(own_bits) {
         return None;
     }
     let offset = if low == 0 { offset } else { (f64::from(offset) + low as f64 * f64::from(quantum)) as f32 };
@@ -147,7 +149,8 @@ fn in_steps(old: &Channel, steps: (f32, f32), halvings: u32, before: &[f32], aft
     }
     let mut params = bits.to_le_bytes().to_vec();
     params.extend([quantum, offset].iter().flat_map(|v| v.to_le_bytes()));
-    Some(Channel { params, bits, frames: numbers.iter().map(|n| (n - low) as u32).collect(), ..old.clone() })
+    let frames = numbers.iter().map(|n| (n - low) as u32).collect();
+    Some(Channel { kind: QUANTIZE_FLOAT, params, bits, frames, ..*old })
 }
 
 /// The channels of a changed track, which are `old` in the file.
