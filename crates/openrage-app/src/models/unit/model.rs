@@ -5,7 +5,7 @@ use rage_formats::drawable::{MaskDecal, Shader};
 use rage_formats::shaders;
 
 use super::support::{dictionary, drawable, shader, texture, triangle};
-use crate::models::{LoadedModel, MaterialLook, PLAIN};
+use crate::models::{LoadedModel, MaterialLook, PLAIN, to_glb};
 
 fn painted() -> LoadedModel {
     let paint = joaat("vehicle_paint1");
@@ -118,6 +118,19 @@ fn what_only_bends_normals_or_reflects_is_not_drawn_over_what_it_lies_on() {
     let materials = crate::render::Materials::new(&model);
     let coloured: Vec<bool> = (0..4).map(|s| materials.pictures(0, s)[0].is_some()).collect();
     assert_eq!(coloured, [true, false, false, false]);
+}
+
+#[test]
+fn a_model_of_which_nothing_is_drawn_gives_no_gltf_file() {
+    let glb = |name: &str| {
+        let model = LoadedModel::from_drawables(vec![(
+            "m".into(),
+            drawable(vec![shader(joaat(name), &["tiles"])], vec![triangle(0)]),
+        )]);
+        to_glb(&model, "m", &model.default_look())
+    };
+    assert!(glb("mirror_decal").is_none());
+    assert!(glb("normal_spec").is_some());
 }
 
 #[test]

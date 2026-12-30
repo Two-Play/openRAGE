@@ -68,6 +68,44 @@ const COLOUR: &str = "hash_46D26D93";
 const LOOK: &str = "hash_E7CB9E1B";
 const LOOK_MODEL: &str = "hash_41ACF8EB";
 const LOOK_ALBEDO: &str = "hash_EAD733FC";
+/// Bodies and clothes are cut into numbered segments, the numbers of each kind (body, shirts, trousers …) in a
+/// space of their own: that of the state's model, and for each space the segments nobody sees under it.
+const SPACE: &str = "hash_1D52BC91";
+const COVERS: &str = "hash_35FF19D7";
+
+/// A set of segments: bit `n` is the segment `n + 1`. Segment 0 is what nothing covers.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Segments([u64; 4]);
+
+impl Segments {
+    /// From the numbers of the bits (`bit0 bit17`).
+    pub(super) fn read(text: &str) -> Self {
+        let mut set = Self::default();
+        for bit in text.split_whitespace().filter_map(|t| t.strip_prefix("bit")?.parse::<u8>().ok()) {
+            set.0[usize::from(bit / 64)] |= 1 << (bit % 64);
+        }
+        set
+    }
+
+    pub fn has(&self, segment: u8) -> bool {
+        segment.checked_sub(1).is_some_and(|bit| self.0[usize::from(bit / 64)] >> (bit % 64) & 1 != 0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0 == [0; 4]
+    }
+}
+
+/// The segments of the piece `of` that the others cover.
+pub(crate) fn covered(pieces: &[Piece], of: usize) -> Segments {
+    let space = pieces[of].space;
+    let others = pieces.iter().enumerate().filter(|(i, _)| *i != of && space != 0).flat_map(|(_, piece)| &piece.covers);
+    let mut all = Segments::default();
+    for (_, set) in others.filter(|(theirs, _)| *theirs == space) {
+        all.0.iter_mut().zip(set.0).for_each(|(all, set)| *all |= set);
+    }
+    all
+}
 
 /// Assemblies lie at most this deep in each other, and so do parents.
 const MAX_DEPTH: usize = 8;
@@ -82,6 +120,9 @@ struct State {
     /// The model and the colour picture, by the hash of their names (0: none).
     model: u64,
     albedo: u64,
+    /// What the segments of its model are numbered in, and which of the others' it covers.
+    space: u32,
+    covers: Vec<(u32, Segments)>,
 }
 
 #[derive(Debug, Default)]
@@ -119,6 +160,9 @@ pub(crate) struct Piece {
     pub materials: u32,
     /// The colours picked from the palette; `None` without one.
     pub palette: Option<[Option<[u8; 3]>; 3]>,
+    /// What the segments of its model are numbered in (0: it has none), and those of other pieces it covers.
+    pub space: u32,
+    pub covers: Vec<(u32, Segments)>,
 }
 
 fn number64(node: Xml, name: &str) -> u64 {
@@ -203,6 +247,8 @@ impl Kit {
             picked: first,
             materials: line.iter().map(|item| item.materials).find(|m| *m != 0).unwrap_or(0),
             palette,
+            space: states.iter().map(|s| s.space).find(|s| *s != 0).unwrap_or(0),
+            covers: states.iter().map(|s| &s.covers).find(|c| !c.is_empty()).cloned().unwrap_or_default(),
         })
     }
 }
@@ -231,7 +277,15 @@ impl State {
             let [_, r, g, b] = c.to_be_bytes();
             [r, g, b]
         });
+        let set = |item: Xml| {
+            let segments =
+                Segments::read(&item.descendants().filter(Xml::is_element).find_map(simple_value).unwrap_or_default());
+            let space = value_hash(item.attribute("key")?);
+            (!segments.is_empty()).then_some((space, segments))
+        };
         State {
+            space: child_hash(state, SPACE).unwrap_or_default(),
+            covers: list(state, COVERS).into_iter().filter_map(set).collect(),
             name: child_hash(state, STATE).unwrap_or_default(),
             colour,
             model: key(LOOK_MODEL),
@@ -374,8 +428,10 @@ impl Wardrobe {
             let (kits, known) = self.kits.as_ref().context("the game's kits cannot be read")?;
             let index = *known.get(&ped.kit).context("the ped's kit was not found")?;
             let kit = Kit::parse(&crate::metadata::from_rpf9(kits, index)?.text).context("this is not a kit")?;
-            let outfit = self.outfits.get(&ped.name).and_then(|o| o.first()).context("the ped has no outfit")?;
-            Ok(Dressed { skeleton: ped.skeleton, pieces: kit.pieces(*outfit, &self.palettes) })
+            let outfits = self.outfits.get(&ped.name).filter(|o| !o.is_empty()).context("the ped has no outfit")?;
+            let pieces = first_seen(outfits.iter().map(|outfit| kit.pieces(*outfit, &self.palettes)))
+                .context("the game shows nobody here: the ped's kit has only a hidden plane")?;
+            Ok(Dressed { skeleton: ped.skeleton, pieces })
         };
         Some(dress())
     }
@@ -391,6 +447,15 @@ impl Wardrobe {
         let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_owned();
         Some((stem, rpf, i))
     }
+}
+
+/// The model of peds that are only there for the game's scripts: a plane nobody sees.
+const HIDDEN: &str = "scextrahiddenpoly_fr1_001_regular_ws00_full";
+
+/// What is worn in the first outfit that is more than a hidden plane.
+fn first_seen(mut outfits: impl Iterator<Item = Vec<Piece>>) -> Option<Vec<Piece>> {
+    let hidden = hash64(HIDDEN.as_bytes());
+    outfits.find(|pieces| pieces.is_empty() || pieces.iter().any(|piece| piece.model != hidden))
 }
 
 /// The ped that the skeleton `stem` was made for: the one of the same name,
@@ -443,7 +508,7 @@ fn picture(rgba: &[u8], mask: usize) -> Picture {
 }
 
 /// The pixels of a texture's largest level.
-fn pixels(texture: &Texture) -> Option<Vec<u8>> {
+pub(super) fn pixels(texture: &Texture) -> Option<Vec<u8>> {
     let mut rgba = texture.to_rgba()?;
     rgba.truncate(texture.width as usize * texture.height as usize * 4);
     Some(rgba)

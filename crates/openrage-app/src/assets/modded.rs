@@ -69,8 +69,8 @@ impl Mods {
             ChangeKind::Added | ChangeKind::Modified => {}
         }
         let mut segments: Vec<&str> = path.split('/').collect();
-        let Some(file) = segments.pop() else { return };
-        if let Some(stem) = model_stem(file) {
+        segments.pop();
+        if let Some(stem) = model_stem(&path) {
             keep_newest(&mut self.stems, stem, time);
         }
         if let Some(folder) = segments.last() {
@@ -89,8 +89,7 @@ impl Mods {
             return None;
         }
         let model = asset.model_path.as_deref()?.to_ascii_lowercase();
-        let file = model.rsplit('/').next().unwrap_or(&model);
-        let stem = model_stem(file)?;
+        let stem = model_stem(&model)?;
         let mut found: Vec<SystemTime> = Vec::new();
         found.extend(self.stems.get(&stem));
         found.extend(self.folders.get(&stem));
@@ -106,11 +105,15 @@ fn keep_newest(map: &mut HashMap<String, SystemTime>, key: String, time: SystemT
     *slot = (*slot).max(time);
 }
 
-/// The asset name a model or texture file belongs to: `adder_hi.yft` →
+/// The files that say what the peds of Red Dead Redemption 2 wear, which are their models here.
+const OUTFITS_RDR2: &str = "/data/metapeds/";
+
+/// The asset name a model or texture file (its lower-case path) belongs to: `adder_hi.yft` →
 /// `adder`; `None` for other files.
-fn model_stem(file: &str) -> Option<String> {
+fn model_stem(path: &str) -> Option<String> {
+    let file = path.rsplit('/').next().unwrap_or(path);
     let (stem, ext) = file.rsplit_once('.')?;
-    if !MODEL_FILES.contains(&ext) {
+    if !MODEL_FILES.contains(&ext) && !(ext == "ymt" && path.contains(OUTFITS_RDR2)) {
         return None;
     }
     let stem = stem.strip_suffix("_hi").or_else(|| stem.strip_suffix("+hi")).unwrap_or(stem);
@@ -133,6 +136,15 @@ mod tests {
     }
 
     const VEHICLES: &str = "update/x64/dlcpacks/mpsecurity/dlc.rpf/x64/levels/gta5/vehicles/mpsecurity.rpf";
+
+    #[test]
+    fn a_changed_outfit_file_marks_its_ped() {
+        let ped = "packs_0.rpf/packs/base/data/metapeds/metapeds_zz.rpf/zz_ped.ymt";
+        let other = "update/x64/zz_ped.rpf/zz_ped.ymt";
+        let of = |path: &str| Mods::from_changes(&[change(path, ChangeKind::Modified, false)], |_| None);
+        assert!(of(ped).changed(&asset(ped)).is_some());
+        assert!(of(other).stems.is_empty(), "other games' files of that kind are no models");
+    }
 
     #[test]
     fn a_changed_model_or_texture_marks_its_asset() {

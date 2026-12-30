@@ -1,5 +1,7 @@
 # GTA IV: what OpenRAGE can do with each format
 
+Every file type of all games in one table: [formats.md](formats.md).
+
 Taken from the code, with file counts of the Complete Edition (its `.img` and
 `.rpf` archives).
 

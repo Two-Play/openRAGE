@@ -555,12 +555,29 @@ fn same_hash(hash: u32, text: &str) -> bool {
     names::parse(text) == hash
 }
 
+/// The bits set in a field of flags: the name of each, or `bit` and its number.
+pub(super) fn bit_names(bytes: &[u8], name: impl Fn(usize) -> Option<String>) -> String {
+    let set = (0..bytes.len() * 8).filter(|bit| bytes[bit / 8] >> (bit % 8) & 1 != 0);
+    set.map(|bit| name(bit).unwrap_or_else(|| format!("bit{bit}"))).collect::<Vec<_>>().join(" ")
+}
+
 fn flags(values: Option<&Vec<(u32, i64)>>, (size, all): (usize, bool), old: &[u8], text: &str) -> R<Vec<u8>> {
     if values.is_none() && !all {
         return integer(text, size, true, true);
     }
     let bits = 8 * size as i64;
     let listed = || values.into_iter().flatten().filter(|(_, bit)| (0..bits).contains(bit));
+    if size > 8 {
+        let mut out = vec![0; size];
+        for name in text.split_whitespace() {
+            let numbered =
+                name.strip_prefix("bit").and_then(|n| n.parse::<i64>().ok()).filter(|b| (0..bits).contains(b));
+            let named = listed().find(|(n, _)| names::field(*n) == name || same_hash(*n, name)).map(|(_, b)| *b);
+            let bit = named.or(numbered).ok_or_else(|| format!("\"{name}\" is not a flag of this field"))?;
+            out[bit as usize / 8] |= 1 << (bit % 8);
+        }
+        return Ok(out);
+    }
     let mut raw = [0; 8];
     raw[..size].copy_from_slice(old);
     let before = u64::from_le_bytes(raw);
