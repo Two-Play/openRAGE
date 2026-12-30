@@ -248,6 +248,75 @@ fn a_name_without_the_extension_of_its_entry_gets_it() {
     assert_eq!((rpf.entry_name(i).as_str(), rpf.find("x/_manifest")), ("x/_manifest.ymf", Some(i)));
     // A name that says no type is what the file is called.
     assert_eq!(rpf.entry_name(rpf.find("x/readme").unwrap()), "x/readme");
+    // Changed, renamed and removed under the name it is shown with, it is the same entry.
+    let edit = |change: &dyn Fn(&mut Rpf8Editor)| {
+        let mut ed = Rpf8Editor::open(&path, None, None).unwrap();
+        change(&mut ed);
+        commit(ed);
+        let rpf = Rpf8::open(&path).unwrap();
+        let mut names: Vec<String> = (0..rpf.entries().unwrap().len()).map(|i| rpf.entry_name(i)).collect();
+        names.sort();
+        names
+    };
+    let set = edit(&|ed| ed.set("x/_manifest.ymf", b"PSIN2".to_vec()).unwrap());
+    assert_eq!(set, ["x/_manifest.ymf", "x/readme"]);
+    assert_eq!(read(&Rpf8::open(&path).unwrap(), "x/_manifest"), b"PSIN2");
+    let renamed = edit(&|ed| ed.rename("x/_manifest.ymf", "x/other.ymf").unwrap());
+    assert_eq!(renamed, ["x/other.ymf", "x/readme"]);
+    assert_eq!(edit(&|ed| assert_eq!(ed.remove("x/other.ymf"), 1)), ["x/readme"]);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn an_unnamed_file_keeps_its_entry_and_leaves_others_alone() {
+    // `ymt` is an extension that archives store, but the first entry has none; the second one has another.
+    let (dir, path) = temp("shown-as", &build(&[("a", b"PSIN\x01"), ("b.ytd", b"x")], false));
+    let hash = |name: &str| format!("hash/{:08X}", path_hash(name, 'y').0);
+    let shown = hash("a") + ".ymt";
+    let rpf = Rpf8::open(&path).unwrap();
+    assert_eq!(rpf.find(&shown).map(|i| rpf.entry_name(i)).as_ref(), Some(&shown));
+    let mut ed = Rpf8Editor::open(&path, None, None).unwrap();
+    ed.set(&shown, b"PSIN\x02".to_vec()).unwrap();
+    let other = hash("b") + ".ymt";
+    assert!(!ed.exists(&other), "a dictionary is no metadata");
+    ed.set(&other, b"PSIN\x03".to_vec()).unwrap();
+    commit(ed);
+    let rpf = Rpf8::open(&path).unwrap();
+    assert_eq!(rpf.entries().unwrap().len(), 3);
+    assert_eq!((read(&rpf, &shown), read(&rpf, "b.ytd")), (b"PSIN\x02".to_vec(), b"x".to_vec()));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_shader_preset_is_named_after_its_shader_if_its_hash_proves_it() {
+    let real = "common/shaders/db/glass_pv.sps";
+    let files: [(&str, &[u8]); 2] =
+        [(real, b"shader Glass_PV\r\n"), ("common/shaders/db/other.sps", b"shader glass\r\n")];
+    let (dir, path) = temp("presets", &build(&files, false));
+    let mut rpf = Rpf8::open(&path).unwrap();
+    rpf.set_names(Default::default());
+    let other = format!("hash/{:08X}.sps", path_hash("common/shaders/db/other.sps", 'y').0);
+    let shown = |path: &str| rpf.entry_name(rpf.find(path).unwrap());
+    assert_eq!([shown(real), shown("common/shaders/db/other.sps")], [real.to_owned(), other]);
+    assert_eq!(shown(&format!("hash/{:08X}.sps", path_hash(real, 'y').0)), real, "as it was called before");
+    assert!(rpf.is_dir("common/shaders"));
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn a_sound_archive_takes_no_chance_names_but_given_ones() {
+    let (dir, _) = temp("sounds", b"");
+    let path = dir.join("x64/audio/t.rpf");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, build(&[("alpha.sps", b"ADAT"), ("own.bin", b"ADAT")], false)).unwrap();
+    let mut index = crate::rpf8::names::NameIndex::default();
+    index.add_found("alpha.sps");
+    index.add_path("own.bin", 'y');
+    let mut rpf = Rpf8::open(&path).unwrap();
+    rpf.set_names(std::sync::Arc::new(index));
+    let shown = |path: &str| rpf.entry_name(rpf.find(path).unwrap());
+    assert_eq!(shown("alpha.sps"), format!("hash/{:08X}.awc", path_hash("alpha.sps", 'y').0));
+    assert_eq!(shown("own.bin"), "own.bin");
     std::fs::remove_dir_all(dir).ok();
 }
 

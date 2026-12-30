@@ -387,9 +387,20 @@ pub struct Rpf8 {
 /// An entry of an archive as it was at a time: the file and when it was written, and the offset and size of its data.
 type Place = (PathBuf, Option<SystemTime>, u64, u64);
 
-/// The extensions that the contents of entries gave them. An archive is opened anew for nearly everything.
-fn known_types() -> &'static Mutex<HashMap<Place, Option<&'static str>>> {
-    static KNOWN: OnceLock<Mutex<HashMap<Place, Option<&'static str>>>> = OnceLock::new();
+/// What the contents of an entry say about it.
+#[derive(Clone, Default)]
+struct Told {
+    extension: Option<&'static str>,
+    /// Its path, if its hash proves it.
+    path: Option<String>,
+}
+
+/// Where the game keeps the presets of its shaders, each named after its shader.
+const PRESETS: &str = "common/shaders/db/";
+
+/// What the contents of entries said. An archive is opened anew for nearly everything.
+fn known_contents() -> &'static Mutex<HashMap<Place, Told>> {
+    static KNOWN: OnceLock<Mutex<HashMap<Place, Told>>> = OnceLock::new();
     KNOWN.get_or_init(Default::default)
 }
 
@@ -457,7 +468,7 @@ impl Rpf8 {
         // The audio archives' files have no extension of their own (their
         // hash covers the whole path): they are audio containers.
         if e.is_of_unknown_type() {
-            let extension = if self.is_audio_archive() { Some("awc") } else { self.type_by_content(e) };
+            let extension = if self.is_audio_archive() { Some("awc") } else { self.told_by_content(e).extension };
             if let Some(extension) = extension {
                 return format!("hash/{:08X}.{extension}", e.hash);
             }
@@ -465,18 +476,20 @@ impl Rpf8 {
         e.display_name(self.header.platform)
     }
 
-    /// The extension that the start of an entry's data gives it.
-    fn type_by_content(&self, e: &Entry) -> Option<&'static str> {
+    /// What the start of an entry's data says about it.
+    fn told_by_content(&self, e: &Entry) -> Told {
         let place = (self.path.clone(), self.written, self.base + e.offset, e.size_on_disk);
-        let known = || known_types().lock().unwrap_or_else(PoisonError::into_inner);
+        let known = || known_contents().lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(found) = known().get(&place) {
-            return *found;
+            return found.clone();
         }
         // (An error may be gone the next time: keys can be set up later.)
-        let start = self.read_start(e, content::LOOKED_AT).ok()?;
+        let Ok(start) = self.read_start(e, content::LOOKED_AT) else { return Told::default() };
         // Archives have an extension of their own; the reader goes by that.
-        let found = content::extension(&start).filter(|extension| *extension != "rpf");
-        known().insert(place, found);
+        let extension = content::extension(&start).filter(|extension| *extension != "rpf");
+        let path = content::preset_shader(&start).map(|shader| format!("{PRESETS}{}.sps", shader.to_ascii_lowercase()));
+        let found = Told { extension, path: path.filter(|path| joaat(path) == e.hash) };
+        known().insert(place, found.clone());
         found
     }
 
@@ -589,14 +602,27 @@ impl Rpf8 {
     }
 
     /// Names entries that the archive's own name table left unnamed; nested
-    /// archives opened afterwards get the names too.
+    /// archives opened afterwards get the names too. A shader preset has its
+    /// name in its contents.
     pub fn set_names(&mut self, names: Arc<crate::rpf8::names::NameIndex>) {
         let platform = self.header.platform;
         let audio = self.is_audio_archive();
         if let Some(entries) = &mut self.entries {
             for e in entries.iter_mut().filter(|e| e.path.is_none()) {
                 // (A name of something else than the audio containers there are is a chance match.)
-                e.path = names.name_for(e, platform).filter(|n| !audio || e.ext_id != 0xFF || n.ends_with(".awc"));
+                let fits = |n: &String| !audio || e.ext_id != 0xFF || n.ends_with(".awc") || names.is_given(e.hash);
+                e.path = names.name_for(e, platform).filter(fits);
+            }
+        }
+        if !audio {
+            let entries = self.entries.as_deref().unwrap_or_default().par_iter().enumerate();
+            let unknown = entries.filter(|(_, e)| e.is_of_unknown_type());
+            let told: Vec<(usize, String)> =
+                unknown.filter_map(|(i, e)| Some((i, self.told_by_content(e).path?))).collect();
+            for (i, path) in told {
+                if let Some(e) = self.entries.as_mut().and_then(|entries| entries.get_mut(i)) {
+                    e.path = Some(path);
+                }
             }
         }
         self.names = Some(names);

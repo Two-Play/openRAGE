@@ -409,7 +409,7 @@ pub fn load_names(game_dir: &Path) -> Arc<rage_rpf::rpf8_names::NameIndex> {
     use rage_rpf::rpf8_names::NameIndex;
     let collected = crate::paths::rdr2_names(game_dir).and_then(|p| NameIndex::load(&p).ok().flatten());
     let mut index = collected.unwrap_or_else(known_names);
-    index.add_x64_forms();
+    index.add_update_forms();
     // Names OpenRAGE gave entries it created or renamed (in lml/replace).
     let own = rage_mods::mods_dir(game_dir)
         .and_then(|m| std::fs::read_to_string(crate::rdr2_install::names_file(&m)).ok())

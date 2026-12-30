@@ -329,3 +329,21 @@ fn the_text_of_string_tables_is_searchable_by_label_hash() {
     assert_eq!(vpaths(&index, "sports car"), ["text.rpf/global.gxt2"]);
     assert_eq!(vpaths(&index, "0xB779A091"), ["text.rpf/global.gxt2"]);
 }
+
+#[test]
+fn a_text_of_rdr2_without_a_name_is_found_by_what_it_says() {
+    use rage_rpf::rpf8_editor::{Rpf8Editor, empty_archive};
+    let s = Scratch::new();
+    s.write("a.rpf", &empty_archive());
+    let mut editor = Rpf8Editor::open(&s.game().join("a.rpf"), None, None).unwrap();
+    editor.set("hash/0004C7B9", b"<Item>grizzly_handling</Item>".to_vec()).unwrap();
+    editor.set("hash/0004C7BA", b"\x01\x02grizzly_handling\0".to_vec()).unwrap();
+    editor.commit(&mut |_| Ok(())).unwrap();
+    let mut index = s.open();
+    let stats = update(&mut index, &s.game());
+    assert_eq!((stats.archives_indexed, stats.read_errors), (1, 0));
+    assert_eq!(vpaths(&index, "0004C7B9.xml"), ["a.rpf/hash/0004C7B9.xml"]);
+    assert_eq!(index.stats().unwrap().text_documents, 1, "of no known type: not searched");
+    let found = index.search("grizzly_handling", 10, None).unwrap();
+    assert_eq!(found.hits.iter().map(|hit| hit.vpath.as_str()).collect::<Vec<_>>(), ["a.rpf/hash/0004C7B9.xml"]);
+}
