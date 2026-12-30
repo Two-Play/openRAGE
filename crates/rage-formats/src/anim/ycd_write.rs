@@ -33,7 +33,7 @@ use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
 use super::clip::{
-    Animation, BoneTrack, RDR2_ANIMATIONS, bad, is_rdr2_animation, map_objects, parse_ycd, single_float_tracks,
+    Animation, BoneTrack, Layout, RDR2_ANIMATIONS, bad, is_rdr2_animation, map_objects, parse_ycd, single_float_tracks,
 };
 use crate::collision::ybn_write::{Appender, finish_pages};
 
@@ -44,7 +44,7 @@ pub mod gta6;
 mod local;
 mod xml;
 
-use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, canonical, encode_block};
+use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, encode_block};
 
 /// The content of a Red Dead Redemption 2 clip dictionary's XML.
 pub fn parse_xml(text: &str) -> Result<Edit, ResourceError> {
@@ -252,13 +252,13 @@ fn block_id(res: &Resource, at: u64, name: &str) -> Result<BlockId, ResourceErro
     if res.u16(at + 0x58)? == 0 {
         return Err(bad(format!("{name}: the template animation has no sequence block")));
     }
-    block_at(res, res.u64(res.u64(at + 0x50)?)?)
+    block_at(res, res.u64(res.u64(at + 0x50)?)?, Layout::Rdr2)
 }
 
 /// What a new block keeps of the block at `old`.
-fn block_at(res: &Resource, old: u64) -> Result<BlockId, ResourceError> {
+fn block_at(res: &Resource, old: u64, layout: Layout) -> Result<BlockId, ResourceError> {
     let id = BlockId { hash: res.u32(old)?, unknown: res.u16(old + 0x14)?, kinds: res.u8(old + 0x1E)? };
-    if usize::from(id.kinds) != KINDS {
+    if layout == Layout::Rdr2 && usize::from(id.kinds) != KINDS {
         return Err(bad("a sequence block with an unknown number of channel kinds"));
     }
     Ok(id)
@@ -272,7 +272,7 @@ fn write_changes(out: &mut Appender, res: &Resource, target: &Target, new: &NewA
     if has_same_frames(&old, new) {
         return put(out, at + 0x28, &new.duration.to_le_bytes());
     }
-    let Some(blocks) = local::changed_blocks(res, at, &old, new)? else {
+    let Some(blocks) = local::changed_blocks(res, at, &old, new, Layout::Rdr2)? else {
         return write_animation(out, res, at, new);
     };
     let mut longest = res.u32(at + 0x48)?;
@@ -621,18 +621,31 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
     targets(res)?.iter().map(|t| frames_of(res, t)).collect()
 }
 
-/// Whether a component of a rotation reads back as written. The derived one comes from the squares of the others, so
-/// near zero it can only be as exact as its square.
-fn close_in_rotation(a: f32, b: f32) -> bool {
-    let step = PRECISION as f32;
-    (a - b).abs() <= 2.0 * step || (a * a - b * b).abs() <= 4.0 * step
+/// How far a rotation may read back from what was written: in degrees, and in each component.
+const MAX_ANGLE: f64 = 0.1;
+const MAX_COMPONENT: f64 = 1e-3;
+
+/// The angle between two rotations in degrees, and the most a component differs. (With all signs turned a rotation is
+/// the same.)
+fn rotation_error(a: [f32; 4], b: [f32; 4]) -> (f64, f64) {
+    let (a, b) = (a.map(f64::from), b.map(f64::from));
+    let turned = a.iter().zip(&b).map(|(a, b)| a * b).sum::<f64>() < 0.0;
+    let apart: [f64; 4] = std::array::from_fn(|i| if turned { a[i] + b[i] } else { a[i] - b[i] });
+    let chord = apart.iter().map(|d| d * d).sum::<f64>().sqrt();
+    let angle = 4.0 * (chord / 2.0).min(1.0).asin();
+    (angle.to_degrees(), apart.iter().fold(0.0, |far, d| d.abs().max(far)))
+}
+
+/// Whether a rotation reads back as the one written.
+fn is_close_rotation(a: [f32; 4], b: [f32; 4]) -> bool {
+    let (angle, component) = rotation_error(block::normalize(a), block::normalize(b));
+    angle <= MAX_ANGLE && component <= MAX_COMPONENT
 }
 
 /// Whether a value reads back as written, within the quantization step.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
-        let (a, b) = (canonical(a), canonical(b));
-        return (0..4).all(|i| close_in_rotation(a[i], b[i]));
+        return is_close_rotation(a, b);
     }
     let components = match format {
         0 => 3,

@@ -511,7 +511,7 @@ struct ChannelScan {
 
 impl Layout {
     /// Number of channel kinds.
-    fn kinds(self) -> usize {
+    pub(crate) fn kinds(self) -> usize {
         match self {
             Layout::GtaV => 9,
             Layout::Rdr2 => 10,

@@ -6,16 +6,15 @@ use rage_resource::ResourceError;
 use super::super::super::clip::bad;
 use super::super::super::clip::stored::{Numbers, StoredChannel as Channel};
 use super::super::block::{
-    CACHED_QUATERNION, MAX_VALUE_BITS, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3, canonical,
-    column, fixed, quantized_in,
+    CACHED_QUATERNION, FINE_ROTATION, MAX_VALUE_BITS, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3,
+    canonical, column, fixed, quantized_in,
 };
 use super::super::export::components;
+use super::super::is_close_rotation;
 use super::super::local::is_derived;
 
 /// Changes up to this size are not stored.
 pub(super) const STEP: f32 = 1e-6;
-/// The steps of a rotation's floats: the derived one is less exact than they are.
-const ROTATION_STEP: f64 = 1e-7;
 const ROTATION: u8 = 1;
 
 /// A track in a block: its number and format, and its values before and after the change.
@@ -47,7 +46,7 @@ fn allowed_in_rotation(old: [f32; 4], new: [f32; 4], derived: Option<usize>) -> 
 
 /// The steps values of a track of this format are stored in.
 fn step(format: u8) -> f64 {
-    if format == ROTATION { ROTATION_STEP } else { f64::from(STEP) }
+    if format == ROTATION { FINE_ROTATION } else { f64::from(STEP) }
 }
 
 fn float(track: usize, component: usize, values: &[f32], step: f64) -> Channel {
@@ -229,8 +228,9 @@ pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], ba
     let change = change(given).min(change(given.map(|c| -c)));
     let allowed = (change / 50.0).clamp(2.0 * STEP, 2.0 * HALF_STEP);
     // The derived component comes from the squares of the others: near zero only its square is exact.
-    (0..4).all(|c| {
-        let (a, b) = (given[c], sign * back[c]);
-        (a - b).abs() <= allowed || (a * a - b * b).abs() <= SQUARE
-    })
+    is_close_rotation(given, back)
+        && (0..4).all(|c| {
+            let (a, b) = (given[c], sign * back[c]);
+            (a - b).abs() <= allowed || (a * a - b * b).abs() <= SQUARE
+        })
 }

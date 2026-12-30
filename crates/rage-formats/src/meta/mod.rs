@@ -28,6 +28,7 @@ pub mod xml;
 mod access;
 mod grow;
 mod line;
+pub mod new;
 mod node;
 mod write;
 pub mod write_rdr2;

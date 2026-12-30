@@ -367,6 +367,8 @@ pub(crate) fn folder_action(ui: &AppWindow, action: &str) {
         "copy" | "cut" => clipboard_ui::take(ui, action == "cut"),
         "paste" => clipboard_ui::paste(ui),
         "new-archive" => new_archive_ui::ask_here(ui),
+        "new-ymap" => new_map_ui::ask(ui, "ymap"),
+        "new-ytyp" => new_map_ui::ask(ui, "ytyp"),
         _ => log::warn!("Unknown folder action {action:?}"),
     }
 }

@@ -29,6 +29,9 @@ pub(super) const MOVER_ROTATION: u8 = 6;
 const STATIC_TOLERANCE: f32 = 1e-5;
 /// The step quantized values get, unless their range needs a coarser one.
 pub(super) const PRECISION: f64 = 1e-4;
+/// The steps of a rotation whose derived component gets small. That one is the root of what the squares of the others
+/// leave of 1, so there it is off by far more than they are.
+pub(super) const FINE_ROTATION: f64 = 1e-7;
 pub(super) const MAX_VALUE_BITS: u32 = 24;
 
 fn params_of(values: &[f32]) -> Vec<u8> {
@@ -97,7 +100,8 @@ fn quaternion_channels(out: &mut Vec<Channel>, track: usize, values: &[[f32; 4]]
         out.push(fixed(track, STATIC_QUATERNION, &q[0][..3]));
         return;
     }
-    out.extend((0..3).map(|c| quantized(track, c, &column(&q, c))));
+    let precision = if q.iter().any(|q| q[3] < 0.5) { FINE_ROTATION } else { PRECISION };
+    out.extend((0..3).map(|c| quantized_in(track, c, &column(&q, c), precision)));
     out.push(derived(track));
 }
 

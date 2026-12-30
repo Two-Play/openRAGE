@@ -459,8 +459,10 @@ pub struct Checked {
     /// Changes refused because the block would get too large: ordinary ones, and those to a rotation whose derived
     /// component is almost zero.
     pub too_large: [usize; 2],
-    /// The farthest a component of a changed rotation reads back from the one given, in millionths.
-    pub worst_rotation: u32,
+    /// The farthest a changed rotation reads back from the one given: in millionths of a degree, and in millionths
+    /// for each component.
+    pub worst_angle: u32,
+    pub worst_component: u32,
 }
 
 /// Checks a dictionary of the game: every sequence block, taken apart and put together again, is the same to the
@@ -556,7 +558,9 @@ fn check_typed(
     found.typed += 1;
     found.typed_off += usize::from(off > 1e-4);
     if old.tracks[k].format == 1 {
-        found.worst_rotation = found.worst_rotation.max((off * 1e6) as u32);
+        let (angle, component) = rotation_error(value, read);
+        found.worst_angle = found.worst_angle.max((angle * 1e6) as u32);
+        found.worst_component = found.worst_component.max((component * 1e6) as u32);
     }
     for t in 0..old.tracks.len() {
         let others = old.values[t].iter().zip(&back.values[t]).enumerate().filter(|(i, _)| (t, *i) != (k, f));
