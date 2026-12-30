@@ -129,10 +129,17 @@ check_stats! {
 fn check_path_file(a: &Rpf7, id: EntryId, p: &str, c: &mut PathCounts) {
     use rage_formats::paths;
     let name = a.entry(id).name.to_ascii_lowercase();
-    if !paths::is_path_file(&name) {
+    if !has_xml_form(&name) {
         return;
     }
     c.files += 1;
+    match check_xml_form(a, id, &name) {
+        Ok(_) => c.written += 1,
+        Err(e) => c.errors.push(format!("{p}: writing: {e:#}")),
+    }
+    if !paths::is_path_file(&name) {
+        return;
+    }
     let ext = name.rsplit('.').next().unwrap_or_default().to_owned();
     let (d, s) = match parse_resource(a, id, |r| paths::parse(r, &ext)) {
         Ok(parsed) => parsed,
@@ -146,14 +153,21 @@ fn check_path_file(a: &Rpf7, id: EntryId, p: &str, c: &mut PathCounts) {
     if out_of_the_map(&d) {
         c.errors.push(format!("{p}: positions out of the map"));
     }
-    let check = |res: &rage_resource::Resource| match (ext.as_str(), rage_formats::forms::Kind::of(&name)) {
-        (_, Some(kind)) => kind.check(res, openrage_app::forms::GTA5),
-        ("ynd", _) => rage_formats::ynd::check(res),
-        _ => rage_formats::ynv::check(res),
-    };
-    match parse_resource(a, id, check) {
-        Ok(_) => c.written += 1,
-        Err(e) => c.errors.push(format!("{p}: writing: {e:#}")),
+}
+
+/// Whether the file called `name` turns into XML and back: paths, and the resources of [`rage_formats::forms`].
+fn has_xml_form(name: &str) -> bool {
+    rage_formats::paths::is_path_file(name) || rage_formats::forms::Kind::of(name).is_some()
+}
+
+/// Writes a file anew from its XML, unchanged and edited; gives how much it holds.
+fn check_xml_form(a: &Rpf7, id: EntryId, name: &str) -> Result<usize> {
+    use openrage_app::forms;
+    match rage_formats::forms::Kind::of(name) {
+        Some(kind) if kind.is_plain() => forms::check(kind, &rage_formats::forms::plain_file(&a.read(id)?), false),
+        Some(kind) => forms::check(kind, &a.read_resource(id)?, false),
+        None if name.ends_with(".ynd") => parse_resource(a, id, rage_formats::ynd::check),
+        None => parse_resource(a, id, rage_formats::ynv::check),
     }
 }
 
@@ -165,8 +179,7 @@ fn out_of_the_map(d: &rage_formats::drawable::Drawable) -> bool {
 pub(crate) fn cmd_verify_paths(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let starts = archive_roots(game_dir, within, keys)?;
     let started = Instant::now();
-    let (t, errors) =
-        check_entries(&starts, |e| rage_formats::paths::is_path_file(&e.name.to_ascii_lowercase()), check_path_file);
+    let (t, errors) = check_entries(&starts, |e| has_xml_form(&e.name.to_ascii_lowercase()), check_path_file);
     print_failures(&errors, 30);
     outln!(
         "{} path and nav mesh files, {} nodes and polygons, {} links, {} recorded points ({:.1} h of vehicle recordings, {} implausible points skipped); {} files converted to XML and back; {} errors ({:.1}s)",
