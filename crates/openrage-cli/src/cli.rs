@@ -182,13 +182,13 @@ pub(crate) enum Command {
         #[arg(long, requires = "models")]
         openformats: bool,
     },
-    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), a clip dictionary (.ycd), or a Red Dead
-    /// Redemption 2 collision or model (.ybn, .ydr, .ydd, .yft) to XML.
+    /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), a clip dictionary (.ycd), a GTA V
+    /// or Red Dead Redemption 2 collision (.ybn), or a Red Dead Redemption 2 model (.ydr, .ydd, .yft) to XML.
     ///
     /// What reads the XML back: `replace-model` for collisions and models; for the others `import-xml` (GTA V) and
     /// `--set` (Red Dead Redemption 2), or `ycd-write` for a clip dictionary as a file of its own.
     Xml {
-        /// Virtual path of the file; for a clip dictionary, or a Red Dead Redemption 2 collision or model, also a file on disk.
+        /// Virtual path of the file; for a clip dictionary, a collision or a Red Dead Redemption 2 model, also a file on disk.
         path: String,
         /// Write the XML to this file instead of printing it.
         #[arg(short, long)]
@@ -495,7 +495,8 @@ pub(crate) enum Command {
     /// wheel (`wheel_lf`) replace its model, other parts move with the body. Dictionaries: parts
     /// named after a drawable (`uppr_000_u`) replace it. Models blended between bones take the
     /// weights of a glTF whose joints are named like the bones, else those of the original's nearest
-    /// vertex. A collision file (.ybn) gets the OBJ as its collision.
+    /// vertex. A collision file (.ybn) gets the OBJ as its collision, or the bounds of a `.ybn.xml` (as `xml`
+    /// writes it) with their boxes, spheres, capsules, cylinders, materials, flags and colours.
     ///
     /// GTA IV: the same for drawables (.wdr), fragments (.wft) and drawable dictionaries (.wdd).
     /// What an OBJ has no place for (vertex colours, bone weights) comes from the original's
@@ -542,7 +543,7 @@ pub(crate) enum Command {
         /// The model in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr` or
         /// `x64e.rpf/levels/gta5/vehicles.rpf/adder.yft`.
         path: String,
-        /// The model file: .obj, .glb or .gltf (RDR2 also .xml).
+        /// The model file: .obj, .glb or .gltf (RDR2 and GTA V collisions also .xml).
         obj: PathBuf,
         /// Write the new drawable to this file.
         #[arg(short, long, required_unless_present = "mods")]

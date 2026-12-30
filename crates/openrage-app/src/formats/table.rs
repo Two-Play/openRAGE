@@ -324,7 +324,10 @@ pub static TABLE: &[Row] = &[
     // Collisions.
     row(GTA4, &["wbn"], &COLLISION).model(MESHES).import(MESHES).limit(COLLISION_LIMIT),
     row(GTA4, &["wbd"], &COLLISIONS).model(MESHES).import(MESHES).limit(COLLISION_LIMIT),
-    row(GTA5, &["ybn"], &COLLISION).model(MESHES).import(MESHES).limit(COLLISION_LIMIT),
+    row(GTA5, &["ybn"], &COLLISION)
+        .model(&[Gltf, Obj, Xml])
+        .import(&[Gltf, Obj, Xml])
+        .limit("An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders."),
     row(RDR2, &["ybn"], &COLLISION)
         .model(&[Gltf, Obj, Xml])
         .import(&[Gltf, Obj, Xml])
