@@ -1,4 +1,4 @@
-use rage_formats::drawable::Shader;
+use rage_formats::drawable::{Channels, Gloss, Shader, Shine, Surface};
 use rage_formats::texture::Format;
 
 use super::*;
@@ -71,7 +71,7 @@ fn texture(name: &str, width: u32, pixels: &[[u8; 4]]) -> Texture {
         depth: 1,
         levels: 1,
         format: Format::R8G8B8A8_UNORM,
-        dimension: Default::default(),
+        dimension: rage_formats::texture::Dimension::Texture2D,
         usage: Default::default(),
         data: pixels.concat(),
     };
@@ -81,6 +81,7 @@ fn texture(name: &str, width: u32, pixels: &[[u8; 4]]) -> Texture {
 /// Two triangles of the frame, one of the grip and one of a part without a section, all with one shader.
 fn gun() -> Drawable {
     let sections = [0u8, 0, 1, 40];
+    let surface = Surface { channels: Channels::Other, cavity: 1.0, fresnel: 0.0, by_colour: 0.0 };
     let shader = Shader {
         samplers: vec![
             (param::LYR0_DIFFUSE_TEX, "zz_ab".into()),
@@ -89,6 +90,7 @@ fn gun() -> Drawable {
             (param::ALBEDO_PALETTE_TEX, "zz_woods".into()),
         ],
         textures: vec!["zz_ab".into(), "zz_ma".into(), "zz_eg".into(), "zz_woods".into()],
+        shine: Some(Shine { gloss: Gloss::Rough(surface), ..Shine::DULL }),
         ..Shader::default()
     };
     let mesh = Mesh {
