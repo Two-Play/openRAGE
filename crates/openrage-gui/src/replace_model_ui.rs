@@ -360,10 +360,7 @@ fn finish(ui: &AppWindow, choice: &Choice, result: anyhow::Result<Outcome>) {
             if done.copied {
                 said.push_str(&format!(" (archive copied into the {} folder first)", write_folder()));
             }
-            if let Some(note) = overlay_note() {
-                said.push_str(&format!(" — {note}"));
-            }
-            ui.set_status(said.into());
+            ui.set_status(noted(said).into());
             with_choice(|c| {
                 c.running = false;
                 c.done = Some((done.result, done.warnings));

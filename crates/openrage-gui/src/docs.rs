@@ -444,7 +444,7 @@ pub(crate) fn save_file(
             if result.is_ok() {
                 after_mods_change(&ui, &current);
             }
-            done(result.map_err(|e| format!("{e:#}")));
+            done(result.map(noted).map_err(|e| format!("{e:#}")));
         });
     });
 }

@@ -66,7 +66,8 @@ pub(crate) fn after_mods_change(ui: &AppWindow, current: &str) {
     ui.set_mods_available(true);
     ui.set_mods_overlay(true);
     rebuild_tree(ui);
-    navigate(ui, current, false);
+    // At once: a folder that is shown later clears the message of what was done.
+    navigate_nearest(ui, current);
     refresh_undo(ui);
 }
 
