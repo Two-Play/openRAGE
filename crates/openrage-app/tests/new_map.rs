@@ -22,7 +22,7 @@ fn original(game: &Path, vpath: &str) -> Original {
     match rage_mods::resolve(game, vpath, None).unwrap().0 {
         Node::Rpf8File(rpf, i) => Original { data: rpf.read(&rpf.entries().unwrap()[i]).unwrap(), rdr2: true },
         Node::ArchiveFile(archive, i) => Original { data: archive.read(i).unwrap(), rdr2: false },
-        Node::PlainFile(path) => Original { data: fs::read(path).unwrap(), rdr2: false },
+        Node::PlainFile(path) => Original { data: fs::read(path).unwrap(), rdr2: rage_mods::overlay::is_rdr2(game) },
         _ => panic!("{vpath} is no file"),
     }
 }
