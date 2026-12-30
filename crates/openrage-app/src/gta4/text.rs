@@ -1,8 +1,9 @@
 //! Files with a text form that turns back into the file. GTA IV: placement files (`.wpl`), animation
 //! dictionaries (`.wad`), effect lists (`.wpfl`), path nodes (`.nod`), navigation meshes (`.wnv`), vehicle
 //! recordings (`.rrr`), web pages (`.whm`), vehicle scripts (`.rbs`), facial shapes (`.wbs`), streaming lists
-//! (`.srl`), audio configurations (`.dat11` to `.dat16`) and control maps (`default0.cfg`). GTA V: path nodes (`.ynd`), as XML. GTA V and Red
-//! Dead Redemption 2: navigation meshes (`.ynv`) and the resources of [`rage_formats::forms`], as XML too.
+//! (`.srl`), audio configurations (`.dat11` to `.dat16`) and control maps (`default0.cfg`). GTA V: path nodes
+//! (`.ynd`), as XML. GTA V and Red Dead Redemption 2: navigation meshes (`.ynv`) and the resources of
+//! [`rage_formats::forms`], as XML too.
 
 use std::path::Path;
 

@@ -29,8 +29,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA IV | 30 | 18 | 12 | 14 |
 | GTA V | 33 | 14 | 12 | 23 |
 | GTA V Enhanced | 33 | 14 | 12 | 23 |
-| RDR2 | 25 | 13 | 12 | 14 |
-| GTA VI | 12 | 23 | 35 | 15 |
+| RDR2 | 25 | 14 | 12 | 13 |
+| GTA VI | 12 | 24 | 34 | 15 |
 
 ## GTA IV
 
@@ -262,12 +262,12 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.json` | JSON | text | – | as text | – | full |  |
 | `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
 | `.yad` | Animation dictionary | XML | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
-| `.ypm` | Motion dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.ypm` | Motion dictionary | – | – | – | – | bytes only | A graph of calculation nodes whose fields are not understood, so only the bytes are shown. |
 | `.ypmd` | Pose matcher | XML | XML | as XML | XML | partial | Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate. |
 | `.yas` | Animation scene | XML | XML | as XML | XML | full |  |
 | `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. |
 | `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
-| `.mrf` | Animation network | – | – | – | – | bytes only | It has other nodes and transitions than GTA V's, which are not read yet. |
+| `.mrf` | Animation network | XML | XML | as XML | XML | partial | Weights, rates, durations, conditions and names of clips can be changed; nodes and links stay, and the few files that are not fully understood are refused. |
 | `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added; streamed audio (music, long speech) is only played. |
 | `.sps` | Audio container | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
@@ -275,7 +275,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yldb` | Text table | text | text | as text | text | full |  |
 | `.fxdb` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
-| (no extension) | Unnamed data | – | – | – | – | bytes only | The name says no type; metadata and text are recognised by their contents and shown. |
+| (no extension) | Unnamed data | – | – | – | – | bytes only | The name says no type; metadata, text, Scaleform movies and videos are recognised by their contents and shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
 | `.txt` | Text | text | – | as text | – | full |  |
 | `.log` | Log | text | – | as text | – | full |  |
@@ -316,8 +316,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#cov` | Cover points | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#map` | Map placement | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#typ` | Object types | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
-| `.#hdat` | Height data | picture | text | – | text | partial | The heights and the two corners can be changed as text; holes in a row and other sizes are not possible. |
-| `.#msk` | Mask tile | picture | text | – | text | partial | The values can be changed as text, but not the size; what they mean is not known. |
+| `.#hdat` | Height data | picture | text | as text | text | partial | The heights and the two corners can be changed as text; holes in a row and other sizes are not possible. |
+| `.#msk` | Mask tile | picture | text | as text | text | partial | The values can be changed as text, but not the size; what they mean is not known. |
 | `.mhiu` | Height map | picture | text | – | – | view only | Shown as a picture and listed; it is not written, as a word in its header looks like a checksum and is not understood. |
 | `.#mt` `.#fc` `.#lfc` `.psin` | Metadata | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.meta` | Game settings (XML) | text | – | as text | – | full |  |
@@ -330,16 +330,16 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#pmd` | Pose matcher | – | – | – | – | bytes only | The game has only one or two files of this type, too few to work out how they are laid out. |
 | `.#as` | Animation scene | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#ascd` | Animation scene data | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
-| `.#fd` | Animation filters | list of contents | text | – | text | partial | Tracks and weights can be changed as text, and tracks added and removed; filters cannot be added. |
+| `.#fd` | Animation filters | list of contents | text | as text | text | partial | Tracks and weights can be changed as text, and tracks added and removed; filters cannot be added. |
 | `.mrf` | Animation network | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#rd` | Rigs | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
-| `.#jd` | Joint limits | text | text | – | text | partial | The angles can be changed as text; sets and joints cannot be added. |
+| `.#jd` | Joint limits | text | text | as text | text | partial | The angles can be changed as text; sets and joints cannot be added. |
 | `.#sm` | Secondary motion | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#smam` | Secondary motion list | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#fid` | Facial identity | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#cps` | Compute scheme | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#cg` `.#cgc` | Compute graph | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
-| `.awc` | Audio container | sounds | WAV | – | – | view only | Sounds are played and saved; containers of this game are not written. |
+| `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added or deleted; streamed audio and containers with a table that is not understood (one in twelve) are only played. |
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
 | `.#script` | Script | list of contents | text | – | – | view only | Its sizes and texts are listed; the instructions are not understood. |
