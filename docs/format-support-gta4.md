@@ -25,7 +25,7 @@ undone. In the file list they can also be copied, cut and pasted, folders too
 | Format | Read | Edit | Create | Where | Measured |
 |---|---|---|---|---|---|
 | `.img` (IMG3) | ✅ | ✅ | ✅ empty or from a folder; the game opens one that `common/data/images.txt` names | window, `put`, `rm`, `mv`, `defragment`, `archive` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
-| `.rpf` (RPF2, RPF3) | ✅ | ✅ | – | window, `put`, `rm`, `mv`, `defragment` | all 49 tables rebuilt byte for byte |
+| `.rpf` (RPF2, RPF3) | ✅ | ✅ | ◐ empty RPF2, when a package asks for one | window, `put`, `rm`, `mv`, `defragment` | all 49 tables rebuilt byte for byte |
 
 **Defragment.** Editing an archive appends and leaves the replaced data in the
 file. "Defragment" in the context menu of an archive in the `update` folder, or
@@ -33,6 +33,14 @@ file. "Defragment" in the context menu of an archive in the `update` folder, or
 is compared with the old archive before the new one takes its place. The old one
 is kept for undo, so its disk space is only free once that change is no longer in
 the history. The game's own archives are never written this way.
+
+**OpenIV packages.** `.oiv` packages for GTA IV and Episodes from Liberty City
+(formats 1.x and 2.x) are installed into the `update` folder and undone as a
+whole, in the window or with `openrage oiv install`. A 1.x package can hold
+several contents to choose from (`--content`). `openrage oiv export` and `pack`,
+and the window, make packages in format 2.2 or 1.1 (`--package-format`). One that
+only changes `TLAD` and `TBoGT` is marked as made for the episodes. Not
+possible: new RPF3 sound archives, archives inside archives, folders inside an `.img`.
 
 ## Contents
 

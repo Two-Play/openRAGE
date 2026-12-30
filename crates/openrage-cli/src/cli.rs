@@ -862,7 +862,8 @@ pub(crate) enum Command {
     /// added to dlclist.xml so the game loads it.
     #[command(subcommand)]
     Dlc(DlcCommand),
-    /// OpenIV packages (.oiv): show, install into the mods folder, uninstall.
+    /// OpenIV packages (.oiv, formats 1.x and 2.x) for GTA V, GTA IV and its episodes: show, install into the
+    /// mods folder (GTA IV: update), uninstall, make.
     #[command(subcommand)]
     Oiv(OivCommand),
     /// GTA V: ASI mods (story mode only), their loader, and on Linux the Proton
@@ -1127,10 +1128,18 @@ pub(crate) enum DlcCommand {
 #[derive(Subcommand)]
 pub(crate) enum OivCommand {
     /// Show a package and what installing it would change (nothing is written).
-    Info { file: PathBuf },
-    /// Install a package into the mods folder.
+    Info {
+        file: PathBuf,
+        /// Which of several contents to look at: its number or name (`2`, `IV: Install`).
+        #[arg(long, value_name = "NAME")]
+        content: Option<String>,
+    },
+    /// Install a package into the mods folder (GTA IV: update).
     Install {
         file: PathBuf,
+        /// Which of several contents to install: its number or name, as `info` lists them.
+        #[arg(long, value_name = "NAME")]
+        content: Option<String>,
         /// Install without asking.
         #[arg(short, long)]
         yes: bool,
@@ -1144,7 +1153,7 @@ pub(crate) enum OivCommand {
         #[arg(short, long)]
         yes: bool,
     },
-    /// Make a package of the changes in the mods folder (as `openrage mods
+    /// Make a package of the changes in the mods folder (GTA IV: update; as `openrage mods
     /// --changes` lists them); new entries of dlclist.xml become XML additions.
     Export {
         /// The package to write.
@@ -1156,19 +1165,45 @@ pub(crate) enum OivCommand {
         /// Only list the changes that would go in; nothing is written.
         #[arg(long)]
         list: bool,
+        /// The package format; 1.1 (GTA IV only) is for versions of OpenIV from before GTA V.
+        #[arg(long, value_enum, default_value_t)]
+        package_format: PackageFormatArg,
         #[command(flatten)]
         package: PackageArgs,
     },
     /// Make a package of a folder laid out like the game: `update/update.rpf/
-    /// common/data/x.meta` goes into that archive; folders named `*.rpf` are archives.
+    /// common/data/x.meta` goes into that archive; folders named `*.rpf` (GTA IV: also `*.img`) are archives.
     Pack {
         dir: PathBuf,
+        /// The game the package is for (default: GTA IV if DIR has its folders pc, TLAD or TBoGT, else the open game).
+        #[arg(long, value_enum)]
+        target: Option<PackageTargetArg>,
+        /// The package format; 1.1 (GTA IV only) is for versions of OpenIV from before GTA V.
+        #[arg(long, value_enum, default_value_t)]
+        package_format: PackageFormatArg,
         /// The package to write (default: the folder's name with .oiv, next to it).
         #[arg(short, long)]
         out: Option<PathBuf>,
         #[command(flatten)]
         package: PackageArgs,
     },
+}
+
+/// The format of a new package.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
+pub(crate) enum PackageFormatArg {
+    #[default]
+    #[value(name = "2.2")]
+    New,
+    #[value(name = "1.1")]
+    Old,
+}
+
+/// The game a new package is for. One that only changes the episodes says so by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum PackageTargetArg {
+    Gta5,
+    Gta4,
 }
 
 /// What a new package says about itself.
