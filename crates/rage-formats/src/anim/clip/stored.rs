@@ -45,25 +45,6 @@ impl StoredChannel {
     }
 }
 
-impl StoredChannel {
-    /// Its own value at each of so many frames; `None` for a channel that is not one float. (Those of a rotation can be
-    /// a little longer or shorter than the rotation that is read from them, which has unit length.)
-    pub(crate) fn values(&self, frames: usize) -> Option<Vec<f32>> {
-        let channel = read_channel(self.kind as u16, &mut Cursor { data: &self.params, pos: 0 }, frames).ok()?;
-        let stored = |value: &dyn Fn(u32) -> f32| self.frames.iter().map(|&raw| value(raw)).collect();
-        Some(match channel {
-            Channel::StaticFloat(v) => vec![v; frames],
-            Channel::RawFloat { .. } => stored(&f32::from_bits),
-            Channel::QuantizeFloat { quantum, offset, .. } => stored(&|raw| raw as f32 * quantum + offset),
-            Channel::IndirectQuantizeFloat { table, .. } => {
-                stored(&|raw| table.get(raw as usize).copied().unwrap_or(0.0))
-            }
-            Channel::LinearFloat(values) => values,
-            _ => return None,
-        })
-    }
-}
-
 /// The track and component of the channel item at `at`.
 fn item(data: &[u8], at: usize) -> Result<(usize, usize), ResourceError> {
     let raw = data.get(at..at + 2).ok_or_else(|| bad("channel item outside the block"))?;
