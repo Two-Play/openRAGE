@@ -92,6 +92,16 @@ pub fn read_game_file(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>)
     }
 }
 
+/// A file of GTA IV or GTA V as it is stored outside an archive: its resource and page flags.
+pub fn stored_file(raw: &[u8], name: &str) -> Result<(Resource, (u32, u32))> {
+    if is_gta4(name) {
+        return gta4_file(raw, name);
+    }
+    let resource = Resource::from_rsc7(raw).with_context(|| format!("{name} is not a resource"))?;
+    let flags = |at: usize| u32::from_le_bytes(raw[at..at + 4].try_into().expect("4 bytes of the header"));
+    Ok((resource, (flags(8), flags(12))))
+}
+
 /// A file of GTA IV as it is stored.
 pub fn gta4_file(raw: &[u8], name: &str) -> Result<(Resource, (u32, u32))> {
     let (_, flags) = rage_resource::rsc5_header(raw).with_context(|| format!("{name} is not a resource"))?;
@@ -174,7 +184,9 @@ pub fn import_with(
     let kind = Kind::of_game_file(name).with_context(|| format!("{name} has no openFormats counterpart"))?;
     let ext = main.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     if ext != kind.open_ext() {
-        bail!("a .{} file goes onto a .{}, not onto {name}", ext, game_ext(&ext).unwrap_or("?"));
+        let goes = game_ext(&ext).unwrap_or("?");
+        let goes = if is_gta4(name) { goes.replacen('y', "w", 1) } else { goes.to_owned() };
+        bail!("a .{ext} file goes onto a .{goes}, not onto {name}");
     }
     if is_gta4(name) {
         return gta4::import((template, flags.0), kind, src, main, options);

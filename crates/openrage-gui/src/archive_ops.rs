@@ -271,7 +271,7 @@ pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
     /// Put the content of this file at the path (read in the background).
-    /// Exported XML and Flash files (GTA VI: OBJ and pictures too) become the format of the file there.
+    /// Exported text, XML and Flash files (GTA VI: OBJ and pictures too) become the format of the file there.
     Read(PathBuf),
 }
 
@@ -431,14 +431,14 @@ fn import_files(ui: &AppWindow, dir: String, files: Vec<PathBuf>) {
     if audio_replace_ui::dropped(ui, &drop_ui::collect(&files).files) {
         return;
     }
-    let Some(game_dir) = with_app(|a| a.game_dir.clone()) else { return };
+    let Some((game_dir, keys)) = with_app(|a| Some((a.game_dir.clone()?, a.keys.clone()))) else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let mut ops = Vec::new();
         let mut problems = Vec::new();
         for f in files.iter().filter(|f| f.is_file()) {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            match openrage_app::gta6::convert::read(&game_dir, &browser::join(&dir, &name), f) {
+            match openrage_app::reimport::read_file(&game_dir, keys.clone(), &browser::join(&dir, &name), f) {
                 Ok((vpath, data)) => ops.push((vpath, OpTarget::Op(Op::Set(data)))),
                 Err(e) => problems.push(format!("{name}: {e:#}")),
             }

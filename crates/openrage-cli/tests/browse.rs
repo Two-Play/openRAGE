@@ -292,11 +292,14 @@ fn extract_of_a_missing_entry_fails() {
 }
 
 #[test]
-fn extract_of_a_disk_folder_is_refused() {
+fn extract_takes_a_disk_folder_as_it_does_one_in_an_archive() {
     let s = Sandbox::with_game();
-    write(&s.game.join("loose/a.txt"), b"a");
-    let out = s.run(&["extract", "loose", "-o", &path_str(&s.path("out"))]).failure();
-    assert_eq!(out.stderr, "error: loose is not inside an archive\n");
+    write(&s.game.join("loose/sub/a.txt"), b"a");
+    let out = path_str(&s.path("out"));
+    s.run(&["extract", "loose", "-o", &out]).success();
+    assert_eq!(std::fs::read(s.path("out").join("loose/sub/a.txt")).unwrap(), b"a");
+    let refused = s.run(&["extract", "loose", "-o", &out, "--expand-archives"]).failure();
+    assert!(refused.stderr.contains("loose is not inside an archive"), "{}", refused.stderr);
 }
 
 #[test]

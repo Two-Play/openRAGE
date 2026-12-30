@@ -255,18 +255,17 @@ fn writes_several_drawables_into_one_resource() {
 }
 
 #[test]
-fn keeps_a_second_set_of_buffers_behind_the_sampler_numbers() {
+fn a_shaders_block_ends_with_its_sampler_numbers() {
     let r = build_ydr_rdr2(&parse_ydr_xml(&one_level()).unwrap()).unwrap();
     let group = r.u64(Resource::ROOT + 0x10).unwrap();
     let shader = r.u64(r.u64(group + 0x10).unwrap()).unwrap();
     let first = r.u64(shader + 0x08).unwrap();
     let samplers = r.u64(shader + 0x18).unwrap();
     let count = u64::from(r.bytes(r.u64(shader + 0x20).unwrap() + 3, 1).unwrap()[0]);
-    let second = (samplers + count).next_multiple_of(16);
-    // The same buffer, reached through either table of pointers.
-    let (a, b) = (r.u64(first).unwrap(), r.u64(second).unwrap());
-    assert_eq!(b - second, a - first);
-    assert_eq!(r.bytes(a, 32).unwrap(), r.bytes(b, 32).unwrap());
+    let size = u64::from(u16::from_le_bytes(r.bytes(shader + 0x3A, 2).unwrap().try_into().unwrap()));
+    assert_eq!(first + size, samplers + count);
+    // The parameter table comes next, with no second set of the buffers in between, as the game's files have none.
+    assert_eq!(r.u64(shader + 0x20).unwrap(), (samplers + count).next_multiple_of(16));
 }
 
 #[test]
