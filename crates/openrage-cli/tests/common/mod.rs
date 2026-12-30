@@ -64,6 +64,7 @@ impl Sandbox {
             .env("XDG_DATA_HOME", &data)
             .env("APPDATA", &config)
             .env("LOCALAPPDATA", &cache)
+            .env("OPENRAGE_CONFIG_DIR", self.app_config())
             .env("LANG", "C")
             .current_dir(&self.root);
         c
