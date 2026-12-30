@@ -258,3 +258,29 @@ fn the_mover_rotation_names_its_derived_component() {
     assert_eq!(last[..2], [CACHED_QUATERNION as u8, 3]);
     assert!(u16::from_le_bytes([last[4], last[5]]) > 0);
 }
+
+#[test]
+fn a_channel_encoded_anew_keeps_the_proportions_of_a_rotation() {
+    // Four floats that are longer than 1, one of them in steps too coarse to keep.
+    let coarse = StoredChannel {
+        params: [10u32.to_le_bytes(), 1e-3f32.to_le_bytes(), 0f32.to_le_bytes()].concat(),
+        ..steps(0, 0, 100, 0.0)
+    };
+    let mut own = vec![coarse, steps(0, 1, 100, 0.5), steps(0, 2, 100, 0.5), steps(0, 3, 100, 0.9)];
+    own.push(StoredChannel { kind: 8, ..still(0, 2, &[]) });
+    let id = block_id(&template(), SYS + 0x300, "body").unwrap();
+    let block = OldBlock { slot: 0, start: 0, frames: 100, channels: own, id, known: true };
+    let read = |channels: &[StoredChannel], f: usize| {
+        let of = |c: usize| channels.iter().find(|s| s.component == c && s.kind != 8).unwrap().values(100).unwrap()[f];
+        normalize([of(0), of(1), of(2), of(3)])
+    };
+    let mut old = moving(100);
+    old.values[0] = (0..100).map(|f| read(&block.channels, f)).collect();
+    let mut new = old.clone();
+    new.values[0][5] = normalize([0.31, 0.5, 0.5, 0.9]);
+    let written = track(0, &new, &block, &change(&old, &new, 0, &block)).unwrap();
+    for f in (0..100).filter(|f| *f != 5) {
+        let (a, b) = (read(&written, f), old.values[0][f]);
+        assert!((0..4).all(|c| (a[c] - b[c]).abs() < 3e-6), "frame {f}: {a:?} {b:?}");
+    }
+}
