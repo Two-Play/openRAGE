@@ -89,6 +89,12 @@ pub struct Mesh {
     /// how much of its cliffs shows on land seen from afar, and of the dirt
     /// or the second layer on all else (alpha).
     pub shading: Vec<[u8; 4]>,
+    /// GTA VI's coloured glass: which colour of its shader's palette a vertex has (see
+    /// [`param::GLASS_PALETTE`]); empty for all else.
+    pub glass: Vec<u8>,
+    /// GTA VI's bodies and clothes: the number of the segment a vertex is in. Other clothes say by
+    /// these numbers what they cover. Empty where a model has none.
+    pub segments: Vec<u8>,
     /// For viewers: a colour (sRGB) for each vertex that the picture is multiplied with, as RDR2 does with
     /// the colours of its tint palettes. The fourth number says what it colours: the base (255), the
     /// overlay (0) or both (128). Empty where nothing is tinted; files have none.
@@ -250,6 +256,8 @@ pub mod param {
     /// RDR2 `TintPaletteTex`: palette colours, one column per palette slot
     /// (vertex colour blue), one row per tint.
     pub const TINT_PALETTE_TEX: u32 = 0x2c8d7182;
+    /// GTA VI's glass: what light of each colour it takes away, a column for each kind of glass. The name is not known.
+    pub const GLASS_PALETTE: u32 = 0x2f46_46cf;
     /// GTA V `TintPaletteSampler`: the same for its props (`normal_spec_tnt`, …).
     pub const TINT_PALETTE_SAMPLER: u32 = 0xf648a067;
     /// RDR2 `vehTintPaletteTex`: vehicle colours, one row per colour
@@ -391,6 +399,11 @@ pub struct Shader {
     /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
     /// drawn with it, and that colour as it is now.
     pub tint: Option<Tint>,
+    /// GTA VI: glass that is drawn see-through in this colour (what a white light behind it would look like).
+    pub glass: Option<[u8; 3]>,
+    /// GTA VI's glass with a palette ([`param::GLASS_PALETTE`]): how much of what that says it takes, of red,
+    /// green and blue.
+    pub absorbs: Option<[f32; 3]>,
     /// For viewers that change a model's shaders: which one of the file it is.
     pub origin: Option<Origin>,
     /// RDR2: how the shader uses its tint palette.
@@ -919,7 +932,7 @@ fn f32_at(d: &[u8], o: usize) -> f32 {
 }
 
 /// `N` consecutive floats from `at`.
-pub(crate) fn floats<const N: usize>(res: &Resource, at: u64) -> Result<[f32; N], ResourceError> {
+pub fn floats<const N: usize>(res: &Resource, at: u64) -> Result<[f32; N], ResourceError> {
     let mut out = [0.0; N];
     for (k, v) in out.iter_mut().enumerate() {
         *v = f32::from_bits(res.u32(at + k as u64 * 4)?);
@@ -1482,16 +1495,17 @@ fn sga_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, Res
 
 /// `N` numbers of the Enhanced shader at `s` (see [`sga_vector`]).
 fn sga_numbers<const N: usize>(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; N]>, ResourceError> {
-    let Some(slot) = sga_number_slot(res, s, name, N as u32)? else {
+    let Some(slot) = sga_parameter(res, s, name, N as u32 * 4)? else {
         return Ok(None);
     };
     let buffer = res.u64(res.u64(s + 0x08)? + u64::from(slot >> 2 & 0x3F) * 8)?;
     floats(res, buffer + u64::from(slot >> 8 & 0xFFF)).map(Some)
 }
 
-/// The first number of parameter `name` of the shader at `s` (RDR2).
+/// The first number of parameter `name` of the shader at `s` (see [`sga_vector`]).
 fn sga_number(res: &Resource, s: u64, name: u32) -> Option<f32> {
-    sga_numbers::<1>(res, s, name).ok()?.map(|[v]| v).filter(|v| v.is_finite())
+    let [value] = sga_numbers(res, s, name).ok()??;
+    Some(value).filter(|v| v.is_finite())
 }
 
 /// How the shader of RDR2 at `s` uses its tint palette.
@@ -1503,15 +1517,15 @@ fn read_tinting(res: &Resource, s: u64) -> Tinting {
     }
 }
 
-/// The slot of the shader at `s` (Enhanced, RDR2) that holds `name` as at least `count` numbers.
-fn sga_number_slot(res: &Resource, s: u64, name: u32, count: u32) -> Result<Option<u32>, ResourceError> {
+/// The slot of the shader at `s` that holds the numbers `name`, at least `bytes` long.
+fn sga_parameter(res: &Resource, s: u64, name: u32, bytes: u32) -> Result<Option<u32>, ResourceError> {
     let infos = res.u64(s + 0x20)?;
     if infos == 0 {
         return Ok(None);
     }
     for k in 0..u64::from(res.u8(infos + 4)?).min(MAX_SHADER_PARAMETERS) {
         let slot = res.u32(infos + 12 + k * 8)?;
-        if slot & 3 == 3 && slot >> 20 >= count * 4 && res.u32(infos + 8 + k * 8)? == name {
+        if slot & 3 == 3 && slot >> 20 >= bytes && res.u32(infos + 8 + k * 8)? == name {
             return Ok(Some(slot));
         }
     }

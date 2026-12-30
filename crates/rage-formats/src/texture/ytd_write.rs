@@ -11,7 +11,7 @@ use rage_resource::builder::{BlockId, Builder, Segment};
 use rage_resource::{Resource, ResourceError};
 
 use crate::texture::Texture;
-use crate::ytd::{Layout, TextureDictionary};
+use crate::ytd::{Layout, TextureDictionary, VERSION_ENHANCED, VERSION_LEGACY};
 
 #[derive(Debug, Clone)]
 pub enum Edit {
@@ -19,6 +19,8 @@ pub enum Edit {
     Set(Texture),
     /// Remove the texture with this name.
     Remove(String),
+    /// Give the texture `from` the name `to`; everything else about it stays.
+    Rename { from: String, to: String },
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +85,57 @@ pub fn rebuild(dict: &TextureDictionary) -> Result<Vec<u8>, ResourceError> {
     Ok(apply_inner(&res, 0, 0, dict, &[], true)?.file)
 }
 
+/// A new dictionary with these textures (or none) for GTA V Legacy or Enhanced, as a standalone RSC7 file.
+pub fn create(layout: Layout, textures: &[Texture]) -> Result<Vec<u8>, ResourceError> {
+    let version = match layout {
+        Layout::Legacy => VERSION_LEGACY,
+        Layout::Enhanced => VERSION_ENHANCED,
+        Layout::Rdr2 | Layout::Gta4 => return Err(bad("not a layout of GTA V")),
+    };
+    let mut root = vec![0; 64];
+    root[..8].copy_from_slice(&layout_class(layout, CLASS_DICTIONARY).to_le_bytes());
+    // There is a pages-info block.
+    root[0x08] = 1;
+    root[0x18] = 1;
+    let dict =
+        TextureDictionary { textures: Vec::new(), errors: Vec::new(), layout, version, root, stored: Vec::new() };
+    let res = Resource { version, system: Vec::new(), graphics: Vec::new() };
+    let edits: Vec<Edit> = textures.iter().cloned().map(Edit::Set).collect();
+    Ok(apply_inner(&res, 0, 0, &dict, &edits, true)?.file)
+}
+
+/// The first eight bytes of the game's structures, for Legacy and Enhanced: all of its files have the same.
+const CLASS_DICTIONARY: [u64; 2] = [0x1_4057_1500, 0x1_4068_C308];
+const CLASS_TEXTURE: [u64; 2] = [0x1_4061_7568, 0x1_406B_7940];
+const CLASS_VIEW: u64 = 0x1_406B_77D8;
+
+fn layout_class(layout: Layout, [legacy, enhanced]: [u64; 2]) -> u64 {
+    if layout == Layout::Enhanced { enhanced } else { legacy }
+}
+
+/// A texture's structure for a dictionary that has none to copy: what [`write_fields`] leaves alone, as most of
+/// the game's textures have it.
+pub(crate) fn new_structure(layout: Layout, tex: &Texture) -> Vec<u8> {
+    let mut t = vec![0; layout.texture_size()];
+    let mut put = |at: usize, bytes: &[u8]| t[at..at + bytes.len()].copy_from_slice(bytes);
+    put(0x00, &layout_class(layout, CLASS_TEXTURE).to_le_bytes());
+    if layout == Layout::Enhanced {
+        let compressed = tex.format.block_bytes().is_some();
+        put(0x10, &if compressed { 0x26_0208u32 } else { 0x26_0228 }.to_le_bytes());
+        put(0x1E, &[1, 0, 0xFF]);
+        put(0x26, &[1]);
+        put(0x40, &0x0080_0240u32.to_le_bytes());
+        put(0x44, &[2]);
+        // The view of it that the game's shaders get.
+        put(0x58, &CLASS_VIEW.to_le_bytes());
+        put(0x68, &[0x41, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+    } else {
+        put(0x30, &0x0080_0001u32.to_le_bytes());
+        put(0x40, &0x2000_B040u32.to_le_bytes());
+    }
+    t
+}
+
 fn apply_inner(
     res: &Resource,
     system_flags: u32,
@@ -125,6 +178,32 @@ pub(crate) fn check_pixel_data(t: &Texture) -> Result<(), ResourceError> {
     Ok(())
 }
 
+/// How many pointers of a resource lead to the `len` bytes at `at`.
+pub(crate) fn pointers_into(res: &Resource, at: u64, len: usize) -> usize {
+    let to = at..at + len as u64;
+    res.system.as_chunks::<8>().0.iter().filter(|b| to.contains(&u64::from_le_bytes(**b))).count()
+}
+
+/// The place of the texture `from` among the textures called `names`, when it can take the name `to`.
+pub(crate) fn check_rename<'a>(
+    names: impl Iterator<Item = &'a str>,
+    from: &str,
+    to: &str,
+) -> Result<usize, ResourceError> {
+    if to.trim().is_empty() || to.chars().any(char::is_control) {
+        return Err(bad(format!("{to:?} is no name for a texture")));
+    }
+    let mut found = None;
+    for (i, name) in names.enumerate() {
+        if name.eq_ignore_ascii_case(from) {
+            found.get_or_insert(i);
+        } else if name_hash(name) == name_hash(to) {
+            return Err(bad(format!("there is a texture {name} already")));
+        }
+    }
+    found.ok_or_else(|| bad(format!("{from}: no such texture")))
+}
+
 fn check_edits(edits: &[Edit]) -> Result<(), ResourceError> {
     for e in edits {
         if let Edit::Set(t) = e {
@@ -137,7 +216,7 @@ fn check_edits(edits: &[Edit]) -> Result<(), ResourceError> {
 fn is_in_place(dict: &TextureDictionary, edits: &[Edit]) -> bool {
     edits.iter().all(|e| match e {
         Edit::Set(t) => find_texture(dict, &t.name).is_some_and(|i| same_shape(&dict.textures[i], t)),
-        Edit::Remove(_) => false,
+        Edit::Remove(_) | Edit::Rename { .. } => false,
     })
 }
 
@@ -182,7 +261,15 @@ impl Merged {
     fn apply(&mut self, dict: &TextureDictionary, e: &Edit) -> Result<(), ResourceError> {
         match e {
             Edit::Remove(name) => self.remove(name),
-            Edit::Set(new) => self.set(dict, new),
+            Edit::Set(new) => {
+                self.set(dict, new);
+                Ok(())
+            }
+            Edit::Rename { from, to } => {
+                let i = check_rename(self.list.iter().map(|(t, _, _)| t.name.as_str()), from, to)?;
+                self.list[i].0.name.clone_from(to);
+                Ok(())
+            }
         }
     }
 
@@ -196,22 +283,17 @@ impl Merged {
         Ok(())
     }
 
-    fn set(&mut self, dict: &TextureDictionary, new: &Texture) -> Result<(), ResourceError> {
+    fn set(&mut self, dict: &TextureDictionary, new: &Texture) {
         if let Some(slot) = self.list.iter_mut().find(|(t, _, _)| t.name.eq_ignore_ascii_case(&new.name)) {
             let usage = if new.usage == 0 { slot.0.usage } else { new.usage };
             slot.0 = Texture { usage, name: slot.0.name.clone(), ..new.clone() };
             self.replaced += 1;
-            return Ok(());
+            return;
         }
-        let template = dict
-            .stored
-            .first()
-            .map(|s| s.template.clone())
-            .ok_or_else(|| bad("cannot add a texture to an empty dictionary (no template texture)"))?;
+        let template = dict.stored.first().map_or_else(|| new_structure(dict.layout, new), |s| s.template.clone());
         let usage = if new.usage == 0 { guess_usage(&new.name) } else { new.usage };
         self.list.push((Texture { usage, ..new.clone() }, template, true));
         self.added += 1;
-        Ok(())
     }
 }
 
@@ -225,6 +307,13 @@ fn build_dictionary(dict: &TextureDictionary, list: &[(Texture, Vec<u8>, bool)])
         b.add_pages_info(root, 0x08);
     }
     let count = list.len() as u16;
+    if list.is_empty() {
+        // The game's empty dictionaries have no lists.
+        for at in [0x20, 0x28, 0x30, 0x38] {
+            b.data_mut(root)[at..at + 8].fill(0);
+        }
+        return b.build(dict.version);
+    }
     let hashes: Vec<u8> = list.iter().flat_map(|(t, _, _)| name_hash(&t.name).to_le_bytes()).collect();
     let hash_block = b.add(Segment::System, hashes);
     let ptr_block = b.add(Segment::System, vec![0u8; list.len() * 8]);

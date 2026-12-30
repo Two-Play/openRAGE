@@ -215,13 +215,14 @@ fn plan(game_dir: &Path, vpath: &str, edits: &[Edit]) -> Result<Plan> {
     let changed = changed(game_dir);
     let mut plan = Vec::new();
     for edit in edits {
-        let (Edit::Set(Texture { name, .. }) | Edit::Remove(name)) = edit;
+        let (Edit::Set(Texture { name, .. }) | Edit::Remove(name) | Edit::Rename { from: name, .. }) = edit;
         let (number, key) = find(&pool, name).with_context(|| {
             format!("{vpath} has no texture {name}: textures of pools can be replaced, but not added")
         })?;
         plan.push((
             key,
             match edit {
+                Edit::Rename { .. } => bail!("{name}: textures of pools are found by their key and have no name"),
                 Edit::Remove(_) if changed.contains_key(&key) => None,
                 Edit::Remove(_) => {
                     bail!("{name}: the pool's own textures are never removed, and there is no changed one")

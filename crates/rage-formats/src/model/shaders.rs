@@ -399,10 +399,23 @@ pub fn is_decal(hash: u32) -> bool {
 /// GTA VI's shader of vehicle glass, whose name is not known.
 pub const GTA6_VEHICLE_GLASS: u32 = 0xfa9c_c069;
 
-/// Vehicle glass (windows, lights' covers inside): drawn see-through, over
+/// GTA VI's shader of head, rear and other lights, their covers of glass among them.
+pub const GTA6_LIGHTS: u32 = 0x3892_06d1;
+
+/// GTA VI's shaders of clothes, which get their colours from a set of materials. Their picture of the material
+/// does not say how rough they are but how much rougher (above the middle) or smoother than their materials.
+pub const GTA6_CLOTH: [u32; 2] = [0x39dd_b9ca, 0xd5ed_50f4];
+
+/// GTA VI's shaders of the glass of props: bottles, jars, panes. Their pictures are plain, with an
+/// alpha of a quarter and less.
+pub const GTA6_PROP_GLASS: [u32; 2] = [0xe3ba_3129, 0x8f48_13d5];
+
+/// Glass (of vehicles, their lights' covers inside, and of GTA VI's props): drawn see-through, over
 /// what lies behind it, like decals.
-pub fn is_vehicle_glass(hash: u32) -> bool {
-    hash == GTA6_VEHICLE_GLASS || name(hash).is_some_and(|n| n.starts_with("vehicle_vehglass"))
+pub fn is_glass(hash: u32) -> bool {
+    hash == GTA6_VEHICLE_GLASS
+        || GTA6_PROP_GLASS.contains(&hash)
+        || name(hash).is_some_and(|n| n.starts_with("vehicle_vehglass"))
 }
 
 /// RDR2's decal of wet mud in wheel tracks: its colour texture is white,
@@ -457,8 +470,8 @@ mod tests {
         assert!(is_decal(0x7074_6df0) && is_decal(0x5ee4_53cc), "GTA VI's ground dirt");
         assert!(is_backdrop(0x3614_acb6) && !is_backdrop(joaat("terrain_cb_4lyr")));
         assert!(is_unseen(0xe5d7_af85) && !is_unseen(joaat("default")));
-        assert!(is_vehicle_glass(joaat("vehicle_vehglass")) && is_vehicle_glass(joaat("vehicle_vehglass_inner")));
-        assert!(!is_vehicle_glass(joaat("vehicle_paint1")) && is_vehicle_glass(GTA6_VEHICLE_GLASS));
+        assert!(is_glass(joaat("vehicle_vehglass")) && is_glass(joaat("vehicle_vehglass_inner")));
+        assert!(!is_glass(joaat("vehicle_paint1")) && is_glass(GTA6_VEHICLE_GLASS));
         assert!(is_wetness(0xec8e_6107) && is_decal(0xec8e_6107) && !is_wetness(0xe0b4_c573));
     }
 

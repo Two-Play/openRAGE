@@ -97,7 +97,7 @@ pub(super) fn write(root: &Path, v: &Asset, data: &[u8]) -> anyhow::Result<()> {
 }
 
 /// What paint and glass are for the GPU's studio light.
-pub(super) const KINDS: Kinds = Kinds { paint: crate::gpu::PAINT, glass: crate::gpu::GLASS };
+pub(super) const KINDS: Kinds = Kinds { paint: crate::gpu::PAINT, glass: crate::gpu::GLASS, lens: crate::gpu::LENS };
 
 /// The preview picture of `v` from its model: its paint (vehicles), studio
 /// light, cropped to the model; WebP.

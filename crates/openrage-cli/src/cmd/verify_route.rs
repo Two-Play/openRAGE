@@ -37,6 +37,7 @@ pub(crate) enum Route {
     Gta6Files,
     Gta4ModelsRebuild,
     Gta4Models,
+    Gta4OpenFormats,
     OpenFormats,
     ModelWriter,
     Models,
@@ -147,7 +148,12 @@ fn gta6(f: &Flags) -> Route {
 
 /// GTA IV: its own check for most flags; `--rebuild` without `--textures` rebuilds the tables.
 const GTA4: [Rule; 12] = [
-    or_rebuild(|f| f.models, Route::Gta4Models, Route::Gta4ModelsRebuild),
+    Rule {
+        when: |f| f.models,
+        first: Some((|f| f.openformats, Route::Gta4OpenFormats)),
+        plain: Route::Gta4Models,
+        rebuild: Some(Route::Gta4ModelsRebuild),
+    },
     only(|f| f.audio, Route::Gta4Sounds),
     only(|f| f.media, Route::Media),
     only(|f| f.scripts, Route::Gta4Scripts),

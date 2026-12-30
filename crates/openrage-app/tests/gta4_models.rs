@@ -216,3 +216,75 @@ fn a_collision_dictionary_needs_to_be_told_which_one() {
     }
     assert!(gta4::is_collision("a/b.WBN") && !gta4::is_collision("a/b.wdr"));
 }
+
+mod openformats {
+    use super::*;
+    use openrage_app::openformats::{ImportOptions, Imported, export, import_with};
+    use rage_resource::ResourceError;
+
+    type Files = HashMap<String, Vec<u8>>;
+
+    fn exported(res: &Resource, name: &str) -> (Files, String) {
+        let files = export(res, name).unwrap();
+        let main = files.last().unwrap().path.clone();
+        (files.into_iter().map(|f| (f.path, f.data)).collect(), main)
+    }
+
+    fn import((res, flags): &(Resource, u32), name: &str, (files, main): &(Files, String)) -> Imported {
+        let src = |p: &str| files.get(p).cloned().ok_or_else(|| ResourceError::Format(format!("no {p}")));
+        import_with(res, (*flags, 0), name, &src, main, ImportOptions::default()).unwrap()
+    }
+
+    fn change(files: &mut Files, path: &str, from: &str, to: &str) {
+        let text = String::from_utf8(files[path].clone()).unwrap();
+        assert!(text.contains(from), "{text}");
+        files.insert(path.to_owned(), text.replacen(from, to, 1).into_bytes());
+    }
+
+    #[test]
+    fn an_exported_drawable_changes_nothing_until_it_is_edited() {
+        let game = model(None);
+        let mut files = exported(&game.0, "Lamp.wdr");
+        assert_eq!(files.1, "lamp.odr");
+        let odr = String::from_utf8(files.0["lamp.odr"].clone()).unwrap();
+        assert!(odr.starts_with("Version 110 12\r\nshadinggroup\r\n{\r\n\tShaders 1\r\n"), "{odr}");
+        assert!(odr.contains("\t\tgta_default.sps wood\r\n"), "{odr}");
+        assert!(odr.contains("\thigh 1 lamp\\lamp_high.mesh 0 9999.00000000\r\n\tmed none 9999.00000000\r\n"), "{odr}");
+        assert!(import(&game, "Lamp.wdr", &files).file.is_none());
+
+        change(&mut files.0, "lamp/lamp_high.mesh", "1.00000000 0.00000000 0.00000000 /", "3.5 0.0 0.0 /");
+        change(&mut files.0, "lamp.odr", "9999.00000000", "50.00000000");
+        let file = import(&game, "Lamp.wdr", &files).file.expect("a new file");
+        let back = Resource::from_rsc5(&file).unwrap();
+        let read = w::read_at(&back, Place::Main).unwrap();
+        assert_eq!(read.bounds_max, [3.5, 1.0, 0.0]);
+        assert_eq!(back.u32(ROOT + 0x50).unwrap(), 50f32.to_bits());
+    }
+
+    #[test]
+    fn a_shader_takes_a_texture_the_files_bring() {
+        let game = model(None);
+        let mut files = exported(&game.0, "lamp.wdr");
+        change(&mut files.0, "lamp.odr", "gta_default.sps wood", "gta_default.sps lamp\\sign.dds");
+        files.0.insert("lamp/sign.dds".into(), rage_formats::dds::to_dds(&sign("x")["x"]));
+        let file = import(&game, "lamp.wdr", &files).file.expect("a new file");
+        let read = w::read_at(&Resource::from_rsc5(&file).unwrap(), Place::Main).unwrap();
+        assert_eq!(read.textures.unwrap().textures[0].name, "sign");
+        assert_eq!(read.shaders[usize::from(read.meshes[0].shader)].base_texture(), Some("sign"));
+    }
+
+    #[test]
+    fn a_dictionary_gets_the_drawable_that_changed() {
+        let game = model(Some(["lamp_a", "lamp_b"]));
+        let mut files = exported(&game.0, "lamps.wdd");
+        assert!(import(&game, "lamps.wdd", &files).file.is_none());
+        let mesh = format!("lamps/0x{:08X}_high.mesh", joaat("lamp_b"));
+        change(&mut files.0, &mesh, "0.00000000 1.00000000 0.00000000 /", "0.0 7.0 0.0 /");
+        // A name stands for its hash.
+        change(&mut files.0, "lamps.odd", &format!("gtaDrawable 0x{:08X}", joaat("lamp_b")), "gtaDrawable Lamp_B");
+        let file = import(&game, "lamps.wdd", &files).file.expect("a new file");
+        let back = Resource::from_rsc5(&file).unwrap();
+        assert_eq!(w::read_at(&back, Place::Entry(1)).unwrap().bounds_max[1], 7.0);
+        assert_eq!(w::read_at(&back, Place::Entry(0)).unwrap().bounds_max, [0.0; 3], "as it was");
+    }
+}

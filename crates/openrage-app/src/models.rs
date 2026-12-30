@@ -397,8 +397,9 @@ impl LoadedModel {
             None => [1.0; 4],
         };
         let shader = self.drawables.get(drawable).and_then(|(_, d)| d.shaders.get(usize::from(shader)));
-        if let Some(own) = shader.and_then(|s| s.tint) {
-            tint.iter_mut().zip(own.colour).for_each(|(t, c)| *t *= f32::from(c) / 255.0);
+        let own = shader.map(|s| [s.tint.map(|own| own.colour), s.glass]).unwrap_or_default();
+        for own in own.into_iter().flatten() {
+            tint.iter_mut().zip(own).for_each(|(t, c)| *t *= f32::from(c) / 255.0);
         }
         Some(tint)
     }
@@ -457,8 +458,9 @@ impl LoadedModel {
             let mut per_shader = Vec::new();
             for shader in &d.shaders {
                 // A colour from a palette is one even without a picture.
-                let textured =
-                    shader.tint.is_some() || shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
+                let textured = shader.tint.is_some()
+                    || shader.glass.is_some()
+                    || shader.base_texture().is_some_and(|t| self.texture(d, t).is_some());
                 // GTA VI has one shader for paint, plastic and more: a material for each.
                 let surface = Surface::of(shader);
                 let paint = rage_formats::shaders::is_paint(shader.name_hash)
@@ -550,7 +552,7 @@ fn is_component_variant(name: &str, component: &str, prefix_len: usize) -> bool 
         && ped_component_names().contains_key(&joaat(name))
 }
 
-fn ped_component_names() -> &'static HashMap<u32, String> {
+pub(crate) fn ped_component_names() -> &'static HashMap<u32, String> {
     static NAMES: OnceLock<HashMap<u32, String>> = OnceLock::new();
     NAMES.get_or_init(|| {
         let mut map = HashMap::new();
@@ -1188,11 +1190,14 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
         }
         return Ok(model);
     }
-    let vehicle = crate::gta6::vehicles::is_vehicle(vpath);
-    let read = if vehicle { crate::gta6_models::load_untinted } else { crate::gta6_models::load };
-    let mut drawables = read(rpf, i)?;
+    let mut drawables = crate::gta6_models::load_untinted(rpf, i)?;
+    let vehicle = crate::gta6::vehicles::is_vehicle(vpath) || crate::gta6::vehicles::is_wreck(vpath, &drawables);
+    if !vehicle {
+        drawables = crate::gta6_models::tinted(drawables);
+    }
     crate::gta6_textures::bind_far_terrain(game_dir, &mut drawables);
     crate::gta6_textures::bind_letters(game_dir, &mut drawables);
+    crate::gta6::glass::colour(game_dir, &mut drawables);
     if vehicle {
         crate::gta6::vehicles::settle(&mut drawables);
     }
@@ -1902,7 +1907,7 @@ impl Default for GlbOptions {
 }
 
 /// Exports the model as shown by `look` as `.glb` (one node per part,
-/// material colours as base colour factors, hidden materials left out).
+/// material colours as base colour factors, hidden materials left out). `None` if nothing of it is shown.
 pub fn to_glb(model: &LoadedModel, name: &str, look: &Look) -> Option<Vec<u8>> {
     to_glb_with(model, name, look, GlbOptions::default())
 }
@@ -1919,7 +1924,11 @@ pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOpt
         .shown_whole(&look.parts)
         .map(|(p, _)| rage_formats::gltf::Node { name: p.name.clone(), mesh: p.drawable, transform: p.transform })
         .collect();
-    if nodes.is_empty() {
+    // (A mirror's glass alone is a model of which nothing is drawn.)
+    let drawn = |n: &rage_formats::gltf::Node| {
+        meshes[n.mesh].1.meshes.iter().any(|m| model.tint(look, n.mesh, m.shader).is_some())
+    };
+    if !nodes.iter().any(drawn) {
         return None;
     }
     Some(rage_formats::gltf::write_glb_scene_with_skins(

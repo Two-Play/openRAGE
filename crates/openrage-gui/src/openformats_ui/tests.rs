@@ -53,7 +53,7 @@ fn only_files_inside_archives_have_openformats() {
     main_window();
     with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
     let error = read_resource("loose.ydr").err().expect("an error");
-    assert_eq!(error.to_string(), "openFormats are for GTA V files inside archives");
+    assert_eq!(error.to_string(), "loose.ydr is not a file of GTA V or GTA IV inside an archive");
 }
 
 #[test]

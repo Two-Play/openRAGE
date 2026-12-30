@@ -11,6 +11,19 @@ pub(crate) enum GameChoice {
     Gta6,
 }
 
+/// The games `new-ytd` makes dictionaries for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum DictionaryChoice {
+    /// GTA IV (.wtd).
+    Gta4,
+    /// GTA V Legacy.
+    Gta5,
+    /// GTA V Enhanced.
+    Gta5e,
+    /// Red Dead Redemption 2.
+    Rdr2,
+}
+
 impl GameChoice {
     /// The `rage_core::game::Game::key` of the game.
     pub(crate) fn key(self) -> &'static str {
@@ -85,9 +98,11 @@ pub(crate) enum Command {
         #[arg(long)]
         expand_archives: bool,
         /// Convert while extracting: `png` or `dds` (texture dictionaries become a folder of
-        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `wav` (audio
-        /// containers as WAV files), `openformats` (GTA V models, texture dictionaries and audio as OpenIV's text
-        /// files), `all` (png, xml, glb and wav). Other files are written as they are.
+        /// images), `xml` (metadata), `glb` (models as glTF with their textures), `obj` (models and collisions that
+        /// can be read back), `wav` (audio containers as WAV files), `text` (text tables and GTA IV's files with a
+        /// text form), `swf` (Scaleform movies), `openformats` (models and texture dictionaries of GTA IV and GTA V, and
+        /// GTA V's audio, as OpenIV's text files), `all` (png, xml, glb, wav, text and swf). Other files are written as they are;
+        /// `openrage formats` lists what each type can become.
         #[arg(long = "as", value_name = "FORMAT", default_value = "raw")]
         format: String,
     },
@@ -108,7 +123,7 @@ pub(crate) enum Command {
         /// Instead of archives, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio"])]
         animations: bool,
-        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso) to XML.
+        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso, .rel) to XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations"])]
         meta: bool,
         /// Instead of archives, convert every text table (.gxt2, .nametable) to text and back,
@@ -144,7 +159,7 @@ pub(crate) enum Command {
         /// With --animations: write every GTA V .ycd anew from its XML, as it is and with every
         /// animation stored anew, and check that it reads back the same; GTA IV: every .wad.
         /// With --audio: GTA IV: write every sound file anew and compare the bytes.
-        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) to XML
+        /// With --meta: convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, .rel, …) to XML
         /// and back, and check that it comes out the same or at least holds the same data.
         /// GTA VI: check that every resource survives extraction unchanged; with --meta also that
         /// every value of the metadata files would be written the way it is stored.
@@ -159,7 +174,7 @@ pub(crate) enum Command {
         /// archives below the path.
         #[arg(long, value_name = "FILES")]
         sample: Option<usize>,
-        /// With --models: write every model (.ydr, .yft, .ydd) and texture dictionary (.ytd) as
+        /// With --models: write every model (.ydr, .yft, .ydd; GTA IV .wdr, .wft, .wdd) and texture dictionary as
         /// OpenIV openFormats text and read it back, checking that nothing changes; models are
         /// also imported back onto themselves (meshes written anew) and must hold the same
         /// detail levels, models and vertices as the original.
@@ -185,7 +200,7 @@ pub(crate) enum Command {
         #[arg(long, value_name = "XML", conflicts_with_all = ["out", "tree"])]
         set: Option<PathBuf>,
     },
-    /// Write a GTA V metadata file (.ymap, .ytyp, .ymt, .ymf, .pso, …) or clip dictionary (.ycd)
+    /// Write a GTA V metadata or audio data file (.ymap, .ytyp, .ymt, .ymf, .pso, .rel, …) or clip dictionary (.ycd)
     /// anew from its edited XML (`openrage xml PATH -o FILE` gives the XML). Only structures the
     /// original file describes can be used; fields left out of the XML become zero. Of a clip
     /// dictionary, the frames of animations and the timing of clips can change.
@@ -291,6 +306,17 @@ pub(crate) enum Command {
         /// Offer pre-releases too (default: the `update_prereleases` setting).
         #[arg(long)]
         pre: bool,
+    },
+    /// List every file type of the games: what it is, how it is shown, exported, edited and imported, and what is
+    /// not possible and why.
+    Formats {
+        /// Only this game: gta4, gta5, gta5e (Enhanced), rdr2 or gta6.
+        // (Not `game`: that is the folder every command takes.)
+        #[arg(value_name = "GAME")]
+        only: Option<String>,
+        /// Print the page docs/formats.md.
+        #[arg(long)]
+        markdown: bool,
     },
     /// Show OpenRAGE's licence, its credits and the licences of all third-party crates it contains.
     Licenses {
@@ -442,7 +468,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod) or navigation mesh (.wnv), or GTA V path nodes (.ynd) or a navigation mesh (.ynv) as XML.
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
     Text {
         /// Virtual path of the file.
         path: String,
@@ -541,10 +567,10 @@ pub(crate) enum Command {
         #[arg(long, value_name = "PATH")]
         donor: Option<String>,
     },
-    /// Export a model, texture dictionary or GTA V audio container as OpenIV openFormats text
-    /// files: .ydr → .odr, .yft → .oft, .ydd → .odd, .ytd → .otd, .awc → .oac, with meshes
-    /// (.mesh), skeletons (.skel), textures (.otx + .dds) or sounds (.wav, .yclip) in a folder
-    /// named after the file.
+    /// Export a model or texture dictionary of GTA V or GTA IV, or a GTA V audio container, as OpenIV
+    /// openFormats text files: .ydr and .wdr → .odr, .yft and .wft → .oft, .ydd and .wdd → .odd,
+    /// .ytd and .wtd → .otd, .awc → .oac, with meshes (.mesh), skeletons (.skel), textures (.dds) or
+    /// sounds (.wav, .yclip) in a folder named after the file.
     ExportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,
@@ -552,9 +578,10 @@ pub(crate) enum Command {
         #[arg(short, long, default_value = ".")]
         out: PathBuf,
     },
-    /// Import openFormats files (.odr, .oft, .odd, .otd) onto the game file they belong to: its
+    /// Import openFormats files (.odr, .oft, .odd, .otd, .oac) onto the game file they belong to: its
     /// meshes, detail levels and embedded textures (dictionaries: textures) are replaced, its
-    /// shaders, skeleton and physics stay. GTA V Legacy and Enhanced.
+    /// shaders, skeleton and physics stay. Of an audio container, sounds are replaced and added. GTA V Legacy and
+    /// Enhanced, and GTA IV, where the numbers of the shaders are taken over too.
     ImportOpenformats {
         /// The file in the game, e.g. `x64i.rpf/levels/gta5/props/…/prop_x.ydr`.
         path: String,
@@ -672,9 +699,10 @@ pub(crate) enum Command {
         #[arg(long)]
         max_side: Option<u32>,
     },
-    /// List the textures of a texture dictionary (.ytd) and optionally export them.
+    /// List the textures of a texture dictionary (.ytd, .wtd, .#td) or a model, export or change them.
     Textures {
-        /// Virtual path of the .ytd file.
+        /// Virtual path of the file, or a file on disk: a full path, or one starting with `./` or `../`. A file
+        /// on disk is changed where it is; its first version stays beside it as `NAME.bak`. That needs no game.
         path: String,
         /// Export all textures into this folder (DDS, like OpenIV).
         #[arg(short = 'o', long, visible_alias = "out")]
@@ -689,6 +717,14 @@ pub(crate) enum Command {
         /// pool (`x.ttpf`, the name is then the texture's number or key).
         #[arg(long = "set", value_name = "NAME=FILE")]
         sets: Vec<String>,
+        /// Many at once: a picture or DDS file, or a folder of them (repeatable). Each replaces the texture named
+        /// like the file, or is added under that name. A folder written by --export goes back in this way.
+        #[arg(long = "set-all", value_name = "PATH")]
+        set_all: Vec<PathBuf>,
+        /// Give a texture another name: `old=new` (repeatable). Models refer to textures by name: those that use
+        /// it look for the old name until they are changed too.
+        #[arg(long = "rename", value_name = "OLD=NEW")]
+        renames: Vec<String>,
         /// Remove a texture (repeatable); also written into the mods folder.
         #[arg(long = "remove", value_name = "NAME")]
         removes: Vec<String>,
@@ -714,14 +750,18 @@ pub(crate) enum Command {
         #[arg(long)]
         linear: bool,
     },
-    /// Make a new Red Dead Redemption 2 texture dictionary (.ytd) from a folder of pictures and DDS files.
+    /// Make a new texture dictionary: empty, or from a folder of pictures and DDS files.
     ///
     /// Each file becomes a texture named after it (`rock_ab.png` makes `rock_ab`). Pictures are resized, given mip
     /// levels and compressed as for `textures --set`; a DDS file is used as it is. Names ending in `_nm`, `_n`,
     /// `_ma` or `_mb` are stored as data (linear), all others as colour (sRGB). Needs no game.
     NewYtd {
-        /// Folder with the pictures (PNG, JPEG, TGA, BMP, WebP) and DDS files; subfolders are not read.
-        folder: PathBuf,
+        /// Folder with the pictures (PNG, JPEG, TGA, BMP, WebP) and DDS files; subfolders are not read. Without
+        /// it the dictionary is empty: `textures --set` adds to it.
+        folder: Option<PathBuf>,
+        /// The game it is for.
+        #[arg(long = "for", value_name = "GAME", default_value = "rdr2")]
+        game_kind: DictionaryChoice,
         /// The dictionary to write (a resource file, e.g. for a stream folder).
         #[arg(short, long, value_name = "FILE")]
         out: PathBuf,

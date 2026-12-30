@@ -5,6 +5,7 @@ pub mod effects;
 mod field;
 pub mod sounds;
 mod text;
+pub mod thumbnail;
 
 pub use field::Field;
 pub use text::TextForm;

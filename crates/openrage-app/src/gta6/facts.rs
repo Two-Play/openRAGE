@@ -32,14 +32,25 @@ fn grouped(n: usize) -> String {
 
 /// Whether a file (by its lower-case name) is shown as such a list.
 pub fn is_listed(lower: &str) -> bool {
-    lower.rsplit_once('.').is_some_and(|(_, extension)| extension == MOVE || reader_of(extension).is_some())
+    lower
+        .rsplit_once('.')
+        .is_some_and(|(_, extension)| plain_reader(extension).is_some() || reader_of(extension).is_some())
 }
 
 /// What reads a resource into its rows.
 type Reader = fn(&rage_resource::Resource, bool) -> Result<Meta, String>;
 
-/// MoVE networks are plain files, not resources.
-const MOVE: &str = "mrf";
+/// What reads a plain file into its rows.
+type PlainReader = fn(&[u8]) -> Result<Meta, String>;
+
+/// The reader of a kind that is a plain file, not a resource.
+fn plain_reader(extension: &str) -> Option<PlainReader> {
+    match extension {
+        "mrf" => Some(move_facts),
+        "mhiu" => Some(map_facts),
+        _ => None,
+    }
+}
 
 /// The resources shown as a list: their extensions and what reads them.
 const READERS: &[(&str, Reader)] = &[
@@ -72,20 +83,34 @@ pub fn listing(rpf: &rage_rpf::Rpf9, i: usize, lower: &str) -> Option<Meta> {
 
 /// The same as text, a row a line, with every list in full; `None` for other files.
 pub fn report(rpf: &rage_rpf::Rpf9, i: usize, lower: &str) -> Option<String> {
-    let mut text = String::new();
-    for (name, value) in facts(rpf, i, lower, true)? {
-        match name.as_str() {
-            "" => text.push_str(&format!("  {value}\n")),
-            _ => text.push_str(&format!("{name}: {value}\n")),
-        }
-    }
-    Some(text)
+    Some(text_of(facts(rpf, i, lower, true)?))
+}
+
+/// Rows as text, a line each.
+fn text_of(rows: Meta) -> String {
+    let line = |(name, value): (String, String)| match name.as_str() {
+        "" => format!("  {value}\n"),
+        _ => format!("{name}: {value}\n"),
+    };
+    rows.into_iter().map(line).collect()
+}
+
+/// The list of a file on its own, as Extract saves it, with every item. `lower` is its lower-case name.
+pub(super) fn list_text(lower: &str, data: &[u8]) -> anyhow::Result<String> {
+    let extension = lower.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
+    let rows = match (plain_reader(extension), reader_of(extension)) {
+        (Some(read), _) => read(data),
+        (None, Some(read)) => read(&super::forms::resource(data)?.0, true),
+        (None, None) => Err("files of this kind have no list".to_owned()),
+    };
+    Ok(text_of(rows.map_err(anyhow::Error::msg)?))
 }
 
 fn facts(rpf: &rage_rpf::Rpf9, i: usize, lower: &str, full: bool) -> Option<Meta> {
     let extension = lower.rsplit_once('.')?.1;
-    if extension == MOVE {
-        return Some(move_facts(rpf.read_at(i).map_err(|e| e.to_string())));
+    if let Some(read) = plain_reader(extension) {
+        let rows = rpf.read_at(i).map_err(|e| e.to_string()).and_then(|data| read(&data));
+        return Some(rows.unwrap_or_else(|e| vec![kv("Error", e)]));
     }
     Some(rpf9_listed(rpf, i, reader_of(extension)?, full))
 }
@@ -228,19 +253,33 @@ fn graph_data_facts(res: &rage_resource::Resource, _full: bool) -> Result<Meta, 
 }
 
 /// A GTA VI MoVE network (`.mrf`): its version and the names it lists.
-fn move_facts(data: Result<Vec<u8>, String>) -> Meta {
-    let network = data.and_then(|d| rage_formats::anim::move6::parse(&d).map_err(|e| e.to_string()));
-    match network {
-        Ok(n) => vec![
-            kv("Format", "MoVE network (GTA VI)"),
-            kv("Version", n.version),
-            kv("Name", rage_formats::names::value(n.name_hash)),
-            kv("Names listed", format!("{}, {} and {}", n.first.len(), n.second.len(), n.third.len())),
-            kv("First node", format!("kind {}", n.root_kind)),
-            note("Only the start of the network is read; its nodes are not understood yet."),
-        ],
-        Err(e) => vec![kv("Error", e)],
+fn move_facts(data: &[u8]) -> Result<Meta, String> {
+    let n = rage_formats::anim::move6::parse(data).map_err(|e| e.to_string())?;
+    Ok(vec![
+        kv("Format", "MoVE network (GTA VI)"),
+        kv("Version", n.version),
+        kv("Name", rage_formats::names::value(n.name_hash)),
+        kv("Names listed", format!("{}, {} and {}", n.first.len(), n.second.len(), n.third.len())),
+        kv("First node", format!("kind {}", n.root_kind)),
+        note("Only the start of the network is read; its nodes are not understood yet."),
+    ])
+}
+
+/// The height map of the world for the game's interface (`.mhiu`).
+pub fn map_facts(data: &[u8]) -> Result<Meta, String> {
+    let map = rage_formats::world::uimap::parse(data).map_err(|e| e.to_string())?;
+    let mut meta = vec![
+        kv("Format", "Height map of the world for the interface (GTA VI)"),
+        kv("Cells", format!("{} × {}", map.width, map.height)),
+        kv("Cells with a height", grouped(map.cells.iter().flatten().count())),
+        kv("From", format!("{}, {}", map.min[0], map.min[1])),
+        kv("To", format!("{}, {}", map.max[0], map.max[1])),
+    ];
+    if let Some((low, high)) = map.range() {
+        meta.push(kv("Heights", format!("{low:.1} to {high:.1}")));
     }
+    meta.push(note("It cannot be written: a word in its header, which looks like a checksum, is not understood."));
+    Ok(meta)
 }
 
 /// A GTA VI secondary motion asset map (`.#smam`): its assets and the files they name.

@@ -102,6 +102,10 @@ const WEIGHTS: [usize; 2] = [16, 17];
 const BONES: [usize; 2] = [20, 21];
 const TEXCOORD: usize = 28;
 const COLOUR: usize = 24;
+/// Of glass with a palette: its red says which column.
+const GLASS: usize = 25;
+/// Of bodies and clothes: its red is the number of the segment.
+const SEGMENT: usize = 26;
 /// Terrain: how much of its first three layers shows, the rest the fourth (see [`Mesh::layer_weights`]).
 const LAYER_MIX: usize = 25;
 /// Most bones a skeleton has.
@@ -146,6 +150,12 @@ fn terrain_atlas(bound: &[(u32, u64)]) -> Option<(u32, String)> {
 /// along the first UV set (its first value; the name is not known).
 const TERRAIN_REPEATS: u32 = 0x4344_d2cc;
 
+/// The parameters of glass that say how much of the light its palette names it takes, and over what depth: 500 in
+/// 2 mm for a bottle, 0.1 in 1 cm for a table (the names are not known). For the lights of vehicles the
+/// first alone is it: it is always 1, whatever the depth.
+const GLASS_ABSORBS: u32 = 0x2054_b735;
+const GLASS_DEPTH: u32 = 0x0f2e_7960;
+
 /// How much of each of its four layers terrain shows by a second vertex
 /// colour: red, green and blue the first three, the rest the fourth; together one.
 fn layer_weights(colour: &[u8; 4]) -> [f32; 4] {
@@ -156,9 +166,13 @@ fn layer_weights(colour: &[u8; 4]) -> [f32; 4] {
 }
 
 /// Only terrain mixes layers by its vertex colours; other meshes' second
-/// colours mean something else and are left out.
+/// colours mean something else and are left out, but for those of glass.
 fn keep_layer_mix(shaders: &[Shader], meshes: &mut [Mesh]) {
     for mesh in meshes {
+        let palette = |s: &Shader| s.sampler(crate::drawable::param::GLASS_PALETTE).is_some();
+        if !shaders.get(usize::from(mesh.shader)).is_some_and(palette) {
+            mesh.glass = Vec::new();
+        }
         if shaders.get(usize::from(mesh.shader)).is_none_or(|s| s.terrain().is_none()) {
             mesh.layer_weights = Vec::new();
         }
@@ -168,6 +182,11 @@ fn keep_layer_mix(shaders: &[Shader], meshes: &mut [Mesh]) {
 /// The name a texture of the pools goes by in a model: its key.
 pub fn texture_name(key: u64) -> String {
     format!("{key:016x}")
+}
+
+/// Whether a texture goes by its key, as only those of GTA VI do.
+pub fn is_texture_name(name: &str) -> bool {
+    name.len() == 16 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// What a resource starts with.
@@ -498,7 +517,13 @@ impl<'a> Reader<'a> {
                 samplers.extend(others.map(|(name, key)| (*name, texture_name(*key))));
                 samplers.extend(terrain_atlas(&bound));
                 let textures = base.map(|(_, key)| texture_name(*key)).into_iter().collect();
-                Ok(Shader { name_hash, textures, samplers, ..Default::default() })
+                let glass = samplers.iter().any(|(name, _)| *name == crate::drawable::param::GLASS_PALETTE);
+                let light = name_hash == crate::shaders::GTA6_LIGHTS;
+                let depth =
+                    || if light { 1.0 } else { self.number(shader, GLASS_DEPTH).map_or(1.0, |[depth, ..]| depth) };
+                let absorbs = glass.then(|| self.number(shader, GLASS_ABSORBS)).flatten();
+                let absorbs = absorbs.map(|[r, g, b, _]| [r, g, b].map(|by| by * depth()));
+                Ok(Shader { name_hash, textures, samplers, absorbs, ..Default::default() })
             })
             .collect()
     }
@@ -559,6 +584,7 @@ impl<'a> Reader<'a> {
         let (bone_indices, bone_weights) = vertex_data.skinning(bones);
         let shading = vertex_data.shading();
         let layer_weights = vertex_data.layer_mix();
+        let (glass, segments) = (vertex_data.reds(GLASS), vertex_data.reds(SEGMENT));
 
         let indices = self.indices(geometry, vertices)?;
         let normals = smooth_normals(&positions, &indices);
@@ -572,6 +598,8 @@ impl<'a> Reader<'a> {
             panels,
             layer_weights,
             shading,
+            glass,
+            segments,
             indices,
             bone_indices,
             bone_weights,
@@ -715,6 +743,11 @@ impl<'a> VertexData<'a> {
 
     fn shading(&self) -> Vec<[u8; 4]> {
         self.bytes(COLOUR, 4, 28).map(|all| all.as_chunks::<4>().0.to_vec()).unwrap_or_default()
+    }
+
+    /// The red of the vertex colours in a slot.
+    fn reds(&self, slot: usize) -> Vec<u8> {
+        self.bytes(slot, 4, 28).unwrap_or_default().as_chunks::<4>().0.iter().map(|c| c[0]).collect()
     }
 
     /// The panel for stickers each vertex is on: the alpha of the second vertex colour of vehicles,

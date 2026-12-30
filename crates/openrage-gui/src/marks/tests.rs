@@ -148,18 +148,21 @@ fn models_are_offered_as_gltf() {
     assert!(offers_models(&l, &item("d", ItemKind::Dir)), "a folder may hold models");
     assert!(offers_models(&l, &item("e.rpf", ItemKind::Archive)));
     assert!(!offers_models(&l, &item("a.ytd", ItemKind::Resource)));
-    assert!(!offers_models(&l, &item("a.ybn", ItemKind::Resource)), "collisions are not exported as models");
+    assert!(offers_models(&l, &item("a.ybn", ItemKind::Resource)), "the shape of a collision is a model too");
+    assert!(!offers_models(&l, &item("b.ymap", ItemKind::Resource)));
     assert!(
         offers_audio(&l, &item("boar_near.awc", ItemKind::File)) && !offers_audio(&l, &item("a.ytd", ItemKind::File))
     );
     assert!(offers_openformats(&l, &item("adder.yft", ItemKind::Resource)));
     assert!(offers_openformats(&l, &item("boar_near.awc", ItemKind::File)));
-    assert!(!offers_openformats(&l, &item("car.wdr", ItemKind::Resource)), "GTA IV models have no openFormats here");
-    for other in ["GTA IV", "RDR2", "GTA VI"] {
+    for other in ["RDR2", "GTA VI"] {
         crate::navigate::set_game_label(other);
         assert!(!offers_openformats(&l, &item("adder.yft", ItemKind::Resource)), "{other}");
         assert!(!offers_openformats(&l, &item("d", ItemKind::Dir)), "{other}");
     }
+    crate::navigate::set_game_label("GTA IV");
+    assert!(offers_openformats(&l, &item("car.wdr", ItemKind::Resource)));
+    assert!(offers_openformats(&l, &item("d", ItemKind::Dir)));
     crate::navigate::set_game_label("GTA V");
     let removed = Item { mark: Some(Mark::Removed), ..item("adder.yft", ItemKind::Resource) };
     assert!(!offers_models(&l, &removed));

@@ -160,6 +160,44 @@ fn the_pictures_of_a_shader_are_its_four_textures() {
     assert!(materials.pictures(3, 0).iter().all(Option::is_none));
 }
 
+/// GTA VI has a picture of the material in its place: green is how rough it is.
+#[test]
+fn what_is_smooth_shines_in_gta_vi() {
+    let key = "00f00ba700f00ba7";
+    let sh = shader(7, &[(param::DIFFUSE_TEX, key), (param::SPECULAR_TEX, key)]);
+    let rough = [255, 250, 255, 255];
+    let model = model(vec![quad()], vec![sh], vec![texture(key, 2, 1, &[rough, [0, 5, 128, 255]])]);
+    let materials = Materials::new(&model);
+    let [colour, .., shine] = materials.pictures(0, 0);
+    assert_eq!(colour.unwrap().rgba().map(|p| p[..4].to_vec()), Some(rough.to_vec()));
+    assert_eq!(shine.unwrap().rgba(), Some(&[5, 5, 5, 255, 250, 250, 250, 255][..]));
+    // Finer than is seen.
+    let large = texture(key, 1024, 2, &[rough; 2048]);
+    assert_eq!(super::super::shine_of(&large, false).map(|image| image.size()), Some((256, 1)));
+    // Of clothes it only says what is rougher or smoother than the cloth.
+    let cloth = texture(key, 3, 1, &[[0, 128, 0, 255], [0, 108, 0, 255], [0, 255, 0, 255]]);
+    let shine = super::super::shine_of(&cloth, true).unwrap();
+    assert_eq!(shine.rgba().map(|p| [p[0], p[4], p[8]]), Some([26, 46, 0]));
+}
+
+#[test]
+fn a_solid_surface_of_gta_vi_is_not_cut_out_as_a_whole() {
+    let (faint, name) = ([200, 200, 200, 64], "00f00ba700f00ba7");
+    let alpha = |hash, name: &str| {
+        let model = model(
+            vec![quad()],
+            vec![shader(hash, &[(param::DIFFUSE_TEX, name)])],
+            vec![texture(name, 2, 1, &[faint; 2])],
+        );
+        let materials = Materials::new(&model);
+        let [colour, ..] = materials.pictures(0, 0);
+        colour.unwrap().rgba().unwrap()[3]
+    };
+    assert_eq!(alpha(7, name), 255);
+    assert_eq!(alpha(rage_formats::shaders::GTA6_PROP_GLASS[0], name), 64);
+    assert_eq!(alpha(7, "fence"), 64);
+}
+
 #[test]
 fn a_texture_used_twice_is_decoded_once() {
     let sh = shader(7, &[(param::DIFFUSE_TEX, "tex"), (param::BUMP_TEX, "TEX")]);

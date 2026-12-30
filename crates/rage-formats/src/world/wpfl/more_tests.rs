@@ -124,11 +124,11 @@ fn the_duration_is_the_longest_emitter_plus_its_particles_life() {
 }
 
 #[test]
-fn an_unsupported_resource_type_names_both_types() {
-    let res = Resource { version: 27, system: vec![0; 0x40], graphics: vec![] };
+fn another_resource_is_not_an_effect_list() {
+    let res = Resource { version: 28, system: vec![0; 0x40], graphics: vec![] };
     match parse(&res) {
         Err(ResourceError::Format(m)) => {
-            assert_eq!(m, "effect lists of resource type 27 are not supported (only 36, the one cutscenes use)")
+            assert_eq!(m, "a resource of type 28 is not an effect list")
         }
         other => panic!("{other:?}"),
     }
@@ -353,4 +353,40 @@ fn events_with_emitter_and_particle_become_effect_events() {
     let ev = &list.effects[0].events[0];
     assert_eq!(*ev, EffectEvent { emitter: 0, particle: 0, playback_rate: [0.5, 2.0], zoom: [3.0, 4.0] });
     assert_eq!(list.other_events, 0);
+}
+
+#[test]
+fn the_other_two_lists_have_their_fields_elsewhere() {
+    let mut m = Mem::new();
+    m.dict(0x100, 0x120, &[PARTICLE]);
+    m.ptr(0x0C, 0x100);
+    m.dict(0x140, 0x160, &[EMITTER]);
+    m.ptr(0x14, 0x140);
+    m.dict(0x180, 0x1A0, &[EFFECT]);
+    m.ptr(0x18, 0x180);
+    m.text(0x3000, b"sparks\0");
+    m.ptr(PARTICLE + 0x120, 0x3000);
+    m.text(PARTICLE + 0x124, b"ptxsprite\0");
+    m.u32(PARTICLE + 0x154, 3);
+    m.u32(PARTICLE + 0x5E8, 2);
+    m.u32(PARTICLE + 0x5EC, 4);
+    m.curve(PARTICLE + 0x170 + 21 * 0x34, 0x3400, &[(0.0, 5.0)]);
+    m.u32(PARTICLE + 0x170 + 21 * 0x34 + 0x28, prop::FRAME_RATE);
+    m.ptr(EFFECT + 0x08, 0x3000);
+    m.ptr(EFFECT + 0x104, 0x2600);
+    m.u32(EFFECT + 0x108, 1);
+    m.ptr(0x2600, 0x2700);
+    m.ptr(0x2700 + 0x48, EMITTER);
+    m.ptr(0x2700 + 0x4C, PARTICLE);
+    let mut res = m.res();
+    res.version = TYPE_OLD;
+    let list = parse(&res).unwrap();
+    assert!(list.errors.is_empty(), "{:?}", list.errors);
+    let (particle, effect) = (&list.particles[0], &list.effects[0]);
+    assert_eq!((particle.name.as_str(), effect.name.as_str(), effect.events.len()), ("sparks", "sparks", 1));
+    assert_eq!(particle.frames, Frames { start_max: 3, last: 0, columns: 2, rows: 4 });
+    assert_eq!((particle.properties.len(), particle.property(prop::FRAME_RATE).at(0.0)[0]), (22, 5.0));
+    let (text, sections) = text::to_text(&res).unwrap();
+    assert_eq!(sections, 3);
+    assert!(text.contains("  frames 3 0\n  sheet 2 4\n"), "{text}");
 }

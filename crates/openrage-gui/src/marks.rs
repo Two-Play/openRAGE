@@ -114,7 +114,7 @@ pub(crate) fn offers_audio(listing: &Listing, item: &Item) -> bool {
     offers_kind(listing, item, Kind::Audio)
 }
 
-/// Whether "Export to" offers openFormats for an item: GTA V models, texture dictionaries and audio containers,
+/// Whether "Export to" offers openFormats for an item: models and texture dictionaries of GTA V and GTA IV, audio containers,
 /// and folders and archives that may hold some.
 pub(crate) fn offers_openformats(listing: &Listing, item: &Item) -> bool {
     convertible(listing, item)

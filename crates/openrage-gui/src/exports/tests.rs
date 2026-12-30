@@ -10,17 +10,17 @@ fn exports(name: &str, kind: ItemKind) -> Vec<Export> {
 }
 
 #[test]
-fn texture_dictionaries_export_to_pictures_and_gta_v_ones_to_openformats() {
+fn texture_dictionaries_export_to_pictures_and_openformats() {
     assert_eq!(exports("props.ytd", ItemKind::Resource), [Export::Png, Export::Dds, Export::OpenFormats]);
-    assert_eq!(exports("props.wtd", ItemKind::Resource), [Export::Png, Export::Dds]);
+    assert_eq!(exports("props.wtd", ItemKind::Resource), [Export::Png, Export::Dds, Export::OpenFormats]);
 }
 
 #[test]
-fn models_export_to_gltf_and_obj_and_gta_v_ones_to_openformats() {
+fn models_export_to_gltf_obj_and_openformats() {
     for name in ["adder.ydr", "adder.yft", "peds.ydd"] {
         assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::Obj, Export::OpenFormats], "{name}");
     }
-    assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf, Export::Obj]);
+    assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf, Export::Obj, Export::OpenFormats]);
     assert_eq!(exports("car.wbn", ItemKind::Resource), [Export::Gltf, Export::Obj]);
     assert_eq!(exports("player_zero", ItemKind::Ped), [Export::Gltf]);
 }
@@ -94,14 +94,18 @@ fn a_texture_of_an_opened_dictionary_exports_to_png_and_dds() {
 }
 
 #[test]
-fn only_gta5_files_are_exported_to_openformats() {
-    for other in ["GTA IV", "RDR2", "GTA VI"] {
+fn only_files_of_gta4_and_gta5_are_exported_to_openformats() {
+    for other in ["RDR2", "GTA VI"] {
         crate::navigate::set_game_label(other);
         for (name, kind) in [("a.ydr", ItemKind::Resource), ("a.ytd", ItemKind::Resource), ("a.awc", ItemKind::File)] {
             assert!(!exports(name, kind).contains(&Export::OpenFormats), "{other}: {name}");
         }
         assert!(!crate::navigate::file_row(&item("a.ydr", ItemKind::Resource)).can_import_openformats, "{other}");
     }
+    for (game, name) in [("GTA IV", "a.wdr"), ("GTA V", "a.ydr")] {
+        crate::navigate::set_game_label(game);
+        assert!(exports(name, ItemKind::Resource).contains(&Export::OpenFormats), "{game}");
+        assert!(crate::navigate::file_row(&item(name, ItemKind::Resource)).can_import_openformats, "{game}");
+    }
     crate::navigate::set_game_label("GTA V");
-    assert!(crate::navigate::file_row(&item("a.ydr", ItemKind::Resource)).can_import_openformats);
 }

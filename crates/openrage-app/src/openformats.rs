@@ -12,16 +12,20 @@
 //! files differ from the game file there.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
+use rage_crypto::GtaVKeys;
 use rage_formats::drawable::{Bone, Skeleton};
 use rage_formats::math;
 use rage_formats::openformats::{self as of, ExportedFile, OfDrawable, OfGeometry, Source, component};
 use rage_formats::texture::Texture;
 use rage_formats::ydr_write::{self, MeshModel, NewMesh, Place};
 use rage_resource::{Resource, ResourceError};
+use rage_rpf::vfs::Node;
 
 mod dictionary;
+pub mod gta4;
 mod meshes;
 
 use dictionary::import_dictionary;
@@ -34,13 +38,13 @@ use meshes::{PlaceMeshes, place_meshes, same_levels, write_places};
 /// The kinds of game files with an openFormats counterpart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// `.ydr` ↔ `.odr`
+    /// `.ydr`, `.wdr` ↔ `.odr`
     Drawable,
-    /// `.yft` ↔ `.oft`
+    /// `.yft`, `.wft` ↔ `.oft`
     Fragment,
-    /// `.ydd` ↔ `.odd`
+    /// `.ydd`, `.wdd` ↔ `.odd`
     Dictionary,
-    /// `.ytd` ↔ `.otd`
+    /// `.ytd`, `.wtd` ↔ `.otd`
     Textures,
 }
 
@@ -49,10 +53,10 @@ impl Kind {
     pub fn of_game_file(name: &str) -> Option<Self> {
         let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
         Some(match ext.as_str() {
-            "ydr" => Self::Drawable,
-            "yft" => Self::Fragment,
-            "ydd" => Self::Dictionary,
-            "ytd" => Self::Textures,
+            "ydr" | "wdr" => Self::Drawable,
+            "yft" | "wft" => Self::Fragment,
+            "ydd" | "wdd" => Self::Dictionary,
+            "ytd" | "wtd" => Self::Textures,
             _ => return None,
         })
     }
@@ -68,6 +72,32 @@ impl Kind {
     }
 }
 
+/// Whether a file is one of GTA IV's, by its name (`.wdr`, `.wft`, `.wdd`, `.wtd`).
+fn is_gta4(name: &str) -> bool {
+    name.rsplit_once('.').is_some_and(|(_, ext)| ext.starts_with(['w', 'W']))
+}
+
+/// A game file inside an archive, or a loose one: its resource and page
+/// flags (GTA IV's has one number of them).
+pub fn read_game_file(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<(Resource, (u32, u32))> {
+    match rage_mods::resolve(game_dir, vpath, keys)?.0 {
+        Node::Gta4File(archive, id) => gta4_file(&archive.read(id)?, vpath),
+        Node::ArchiveFile(rpf, id) => {
+            let rage_rpf::EntryKind::Resource { system_flags, graphics_flags, .. } = rpf.entry(id).kind else {
+                bail!("{vpath} is not a resource")
+            };
+            Ok((rpf.read_resource(id)?, (system_flags, graphics_flags)))
+        }
+        _ => bail!("{vpath} is not a file of GTA V or GTA IV inside an archive"),
+    }
+}
+
+/// A file of GTA IV as it is stored.
+pub fn gta4_file(raw: &[u8], name: &str) -> Result<(Resource, (u32, u32))> {
+    let (_, flags) = rage_resource::rsc5_header(raw).with_context(|| format!("{name} is not a resource"))?;
+    Ok((Resource::from_rsc5(raw)?, (flags, 0)))
+}
+
 fn stem(name: &str) -> &str {
     let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
     name.rsplit_once('.').map_or(name, |(s, _)| s)
@@ -76,6 +106,9 @@ fn stem(name: &str) -> &str {
 /// The openFormats files of a game file (`name`: its file name).
 pub fn export(res: &Resource, name: &str) -> Result<Vec<ExportedFile>> {
     let kind = Kind::of_game_file(name).with_context(|| format!("{name} has no openFormats counterpart"))?;
+    if is_gta4(name) {
+        return gta4::export(res, kind, name);
+    }
     let stem = stem(name);
     Ok(match kind {
         Kind::Drawable => of::export_odr(&of::read_ydr(res, stem)?),
@@ -103,7 +136,7 @@ pub fn write_files(dir: &Path, files: &[ExportedFile]) -> Result<PathBuf> {
 /// A game file made from openFormats files.
 #[derive(Debug)]
 pub struct Imported {
-    /// The new game file (RSC7); `None` when the files are the game file's.
+    /// The new game file (RSC7, GTA IV: RSC5); `None` when the files are the game file's.
     pub file: Option<Vec<u8>>,
     /// What was taken over and what was kept, for people.
     pub notes: Vec<String>,
@@ -142,6 +175,9 @@ pub fn import_with(
     let ext = main.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     if ext != kind.open_ext() {
         bail!("a .{} file goes onto a .{}, not onto {name}", ext, game_ext(&ext).unwrap_or("?"));
+    }
+    if is_gta4(name) {
+        return gta4::import((template, flags.0), kind, src, main, options);
     }
     match kind {
         Kind::Drawable => {

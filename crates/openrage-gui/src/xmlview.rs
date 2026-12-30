@@ -215,8 +215,9 @@ pub(crate) fn open_with(ui: &AppWindow, vpath: String, xml: Xml, services: Servi
     let writable = can_write_back(&vpath, &xml);
     win.set_plain_text(plain || writable);
     let text = Rc::new(xml.text.clone());
+    let too_long = too_long_for_text(&xml);
     wire_copy_actions(&win, &state, &text);
-    wire_open_text(&win, ui, vpath, text, (plain, writable, xml.encoding.name()));
+    wire_open_text(&win, ui, vpath, text, (plain, writable, xml.encoding.name()), too_long);
     show_window(win);
 }
 
@@ -376,7 +377,18 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
     });
 }
 
-/// Whether the converted XML can be written back into its file: the metadata of GTA V and
+/// The longest XML of audio data the text editor opens. It lays out the whole text at once:
+/// 6 MB take about 20 seconds, and the 22 MB of GTA V's sounds a minute and 4 GB of memory.
+const LONGEST_AUDIO_TEXT: usize = 4 << 20;
+
+const TOO_LONG: &str = "Too long for the text editor: export it as XML, change that file and use Import XML…";
+
+/// Whether the XML is too long for the text editor; this window shows it line by line.
+fn too_long_for_text(xml: &Xml) -> bool {
+    xml.encoding == openrage_app::metadata::Encoding::Audio && xml.text.len() > LONGEST_AUDIO_TEXT
+}
+
+/// Whether the converted XML can be written back into its file: the metadata and audio data of GTA V, that of
 /// Red Dead Redemption 2, when all of it could be read, and GTA VI's, whose values are
 /// changed in place.
 fn can_write_back(vpath: &str, xml: &Xml) -> bool {
@@ -384,11 +396,13 @@ fn can_write_back(vpath: &str, xml: &Xml) -> bool {
     if crate::is_gta6() {
         return xml.encoding != Encoding::Text && gta6_can_edit(vpath);
     }
-    matches!(xml.encoding, Encoding::Meta | Encoding::Pso) && xml.errors.is_empty() && crate::metadata_game().is_some()
+    matches!(xml.encoding, Encoding::Meta | Encoding::Pso | Encoding::Audio)
+        && xml.errors.is_empty()
+        && crate::metadata_game().is_some()
 }
 
 /// Whether the values of this GTA VI metadata file can be changed.
-fn gta6_can_edit(vpath: &str) -> bool {
+pub(crate) fn gta6_can_edit(vpath: &str) -> bool {
     let Some(dir) = crate::game_dir() else { return false };
     let Ok((crate::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(&dir, vpath, None) else { return false };
     openrage_app::metadata::can_edit(&rpf, i).unwrap_or(false)
@@ -420,11 +434,14 @@ fn wire_open_text(
     vpath: String,
     text: Rc<String>,
     (plain, writable, format): (bool, bool, &'static str),
+    too_long: bool,
 ) {
-    let main = ui.as_weak();
+    let (main, own) = (ui.as_weak(), win.as_weak());
     win.on_open_text(move || {
-        if let Some(ui) = main.upgrade() {
-            if plain {
+        if let (Some(ui), Some(win)) = (main.upgrade(), own.upgrade()) {
+            if too_long {
+                win.set_status(TOO_LONG.into());
+            } else if plain {
                 crate::open_editor(&ui, vpath.clone());
             } else if writable {
                 match crate::read_xml(&ui, &vpath).and_then(|xml| as_document(vpath.clone(), xml)) {

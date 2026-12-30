@@ -198,7 +198,7 @@ gta4       media,rebuild          Media
 gta4       cutscenes,rebuild      Gta4Cutscenes
 gta4       openformats            Gta4Archives
 gta4       textures,openformats   Gta4Textures
-gta4       models,openformats     Gta4Models
+gta4       models,openformats     Gta4OpenFormats
 gta4       audio,openformats      Gta4Sounds
 gta4       animations,openformats Gta4Animations
 gta4       meta,openformats       Meta

@@ -6,7 +6,7 @@
 
 mod common;
 
-use common::Sandbox;
+use common::{Sandbox, path_str, write};
 
 /// A sandbox whose game folder holds the programs of GTA IV and GTA V.
 fn two_games() -> Sandbox {
@@ -79,4 +79,24 @@ fn use_game_chooses_the_game_for_a_folder_of_two() {
     // `keys` is no longer blocked: GTA V is chosen, and its folder has no real program to scan.
     let out = s.run(&["--use-game", "gta5", "keys"]).failure();
     assert!(!out.stderr.contains("not clear which game"), "{}", out.stderr);
+}
+
+/// A sound changed in the exported openFormats files is in the container written from them.
+#[test]
+fn sounds_go_out_and_in_as_openformats() {
+    use rage_formats::awc::{Awc, NewSound, Order, Pcm};
+    let s = Sandbox::with_game();
+    let empty = [b"ADAT".as_slice(), &[1, 0, 0, 0xFF], &[0; 4], &[16, 0, 0, 0]].concat();
+    let pcm = |samples: &[i16]| Pcm { sample_rate: 8000, channels: 1, samples: samples.to_vec() };
+    let sound = pcm(&[1, 2, 3]);
+    let awc = Awc::parse(empty, None).unwrap().with_sounds(&[NewSound::new(0x51, &sound)], Order::Given).unwrap();
+    write(&s.path("game/x.awc"), &awc);
+
+    let out = path_str(&s.path("open"));
+    s.run(&["export-openformats", "x.awc", "--out", &out]).success();
+    write(&s.path("open/x/0x00000051.wav"), &pcm(&[7, 8, 9, 10]).to_wav());
+    let (oac, new) = (path_str(&s.path("open/x.oac")), path_str(&s.path("new.awc")));
+    s.run(&["import-openformats", "x.awc", &oac, "--out", &new]).success();
+    let back = Awc::parse(std::fs::read(&new).unwrap(), None).unwrap();
+    assert_eq!(back.decode_sound(0).unwrap().samples, [7, 8, 9, 10]);
 }

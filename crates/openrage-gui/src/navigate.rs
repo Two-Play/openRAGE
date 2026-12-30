@@ -466,14 +466,28 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
     let ext = item.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     matches!(item.kind, ItemKind::File)
         && item.mark != Some(Mark::Removed)
-        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item))
+        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item) || is_gta4_text(&ext))
+}
+
+/// Extensions of text files only GTA IV has: settings of breakable objects, shaders, decisions of peds and zones,
+/// and binary files shown as text ([`TextForm`]).
+fn is_gta4_text(ext: &str) -> bool {
+    const TEXT: [&str; 10] = ["tune", "sps", "dcl", "cmb", "ped", "zon", "rrr", "whm", "rbs", "srl"];
+    TEXT.contains(&ext) && GAME_LABEL.with(|l| l.borrow().as_str() == "GTA IV")
 }
 
 /// The text form of a resource of GTA V that opens as a model (path nodes, navigation meshes).
 pub(crate) fn text_form_of(item: &Item) -> Option<TextForm> {
     let here = item.kind == ItemKind::Resource && item.mark != Some(Mark::Removed);
-    let gta5 = matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced");
-    TextForm::of(&item.name).filter(|f| here && gta5 && f.is_gta5())
+    TextForm::of(&item.name).filter(|f| here && is_gta5() && f.is_gta5())
+}
+
+/// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.
+pub(crate) fn has_gta6_text(item: &Item) -> bool {
+    matches!(item.kind, ItemKind::File | ItemKind::Resource)
+        && item.mark != Some(Mark::Removed)
+        && game_label() == "GTA VI"
+        && openrage_app::gta6::forms::Form::of(&item.name).is_some_and(|form| form.can_import())
 }
 
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
@@ -488,6 +502,11 @@ pub(crate) fn is_meta_file(item: &Item) -> bool {
         && item.mark != Some(Mark::Removed)
         && openrage_app::metadata::is_metadata(&item.name)
         && !is_gta4_cutscene(item)
+        && (!openrage_app::audiodata::is_audio_data(&item.name) || is_gta5())
+}
+
+fn is_gta5() -> bool {
+    matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced")
 }
 
 /// Double-click navigates into it (or, for search hits and changes, to it).
@@ -548,7 +567,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         can_replace_model: replace_model_ui::applies(item),
         import_as: SharedString::new(),
         can_defragment: false,
-        can_edit_text: is_text_file(item) || text_form_of(item).is_some_and(TextForm::in_window),
+        can_edit_text: is_text_file(item) || text_form_of(item).is_some_and(TextForm::in_window) || has_gta6_text(item),
         is_meta: is_meta_file(item),
         can_duplicate: false,
         marked: false,
@@ -650,9 +669,10 @@ pub(crate) fn game_label() -> String {
     GAME_LABEL.with(|l| l.borrow().clone())
 }
 
-/// Whether the open game's files can be openFormats: other games have models and textures of the same names.
+/// Whether the open game's files (GTA IV's and GTA V's) can be openFormats: other games have models and textures of
+/// the same names.
 pub(crate) fn takes_openformats() -> bool {
-    !matches!(game_label().as_str(), "GTA IV" | "RDR2" | "GTA VI")
+    !matches!(game_label().as_str(), "RDR2" | "GTA VI")
 }
 
 /// Fills the info panel header and metadata table.

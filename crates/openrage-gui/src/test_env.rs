@@ -68,3 +68,13 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+/// A PSO file as GTA V and Red Dead Redemption 2 have them: a structure with the number 2.5.
+pub(crate) fn pso() -> Vec<u8> {
+    let word = |text: &[u8; 4]| u32::from_be_bytes(*text);
+    let fill = word(b"pppp");
+    let data = [word(b"PSIN"), 32, fill, fill, 2.5f32.to_bits(), 0, 0, 0];
+    let map = [word(b"PMAP"), 40, 1, 0, 0x0001_7070, fill, 0x1234_5678, 16, 0, 16];
+    let schema = [word(b"PSCH"), 44, 1, 0x1234_5678, 20, 1, 16, 0, 0x2345_6789, 0x0700_0000, 0];
+    [&data[..], &map, &schema].concat().iter().flat_map(|v| v.to_be_bytes()).collect()
+}

@@ -116,6 +116,8 @@ pub fn pick(combos: &[Vec<usize>], palette: &[[u8; 3]], seed: u32) -> Option<Pai
 pub struct Kinds {
     pub paint: f32,
     pub glass: f32,
+    /// Glass with a colour of its own.
+    pub lens: f32,
 }
 
 /// A linear value (0 to 1) as the byte screens and pictures have.
@@ -199,6 +201,8 @@ pub fn apply(model: &LoadedModel, look: &mut Look, paint: Option<Paint>, kinds: 
         let kind = kinds.and_then(|k| {
             if slot.paint || name.starts_with("gta_vehicle_paint") {
                 Some(k.paint)
+            } else if slot.surface == Some(Surface::Lens) {
+                Some(k.lens)
             } else if slot.surface == Some(Surface::Glass)
                 || name.trim_start_matches("gta_").starts_with("vehicle_vehglass")
             {

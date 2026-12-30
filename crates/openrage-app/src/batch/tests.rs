@@ -1,6 +1,6 @@
 use std::sync::atomic::AtomicUsize;
 
-use rage_formats::texture::{Dimension, Format, Texture};
+use rage_formats::texture::{Dimension, Format as Pixels, Texture};
 use rage_formats::ytd::{Layout, Stored, TextureDictionary};
 use rage_rpf::ArchiveWriter;
 
@@ -67,7 +67,7 @@ fn ytd_bytes() -> Vec<u8> {
             height: 4,
             depth: 1,
             levels: 1,
-            format: Format::B8G8R8A8_UNORM,
+            format: Pixels::B8G8R8A8_UNORM,
             dimension: Dimension::Texture2D,
             usage: 20,
             data: Vec::new(),
@@ -112,41 +112,26 @@ fn paths(list: &[&str]) -> Vec<String> {
     list.iter().map(|v| (*v).to_owned()).collect()
 }
 
+/// What `conversion` makes of `name` in GTA V.
+fn in_gta5(conversion: &str, name: &str) -> Option<Format> {
+    let game = Game::Gta5(rage_core::game::Gta5Edition::Legacy);
+    Conversions::parse(conversion).expect("conversion name").for_file(game, name)
+}
+
 #[test]
 fn conversion_names_are_parsed() {
     assert!(Conversions::parse("raw").expect("raw").is_raw());
-    assert_eq!(Conversions::parse("png").expect("png").textures, Some(TextureFormat::Png));
-    assert_eq!(Conversions::parse("dds").expect("dds").textures, Some(TextureFormat::Dds));
-    assert!(Conversions::parse("xml").expect("xml").meta_xml);
-    let glb = Conversions::parse("glb").expect("glb");
-    assert!(glb.models_glb && glb.textures.is_none() && !glb.meta_xml);
-    let all = Conversions {
-        models_obj: false,
-        textures: Some(TextureFormat::Png),
-        meta_xml: true,
-        models_glb: true,
-        audio_wav: true,
-        openformats: false,
-    };
-    assert_eq!(Conversions::parse("all"), Some(all));
-    assert_eq!(glb.for_file("adder.YFT"), Some(Conversion::Glb));
-    assert_eq!(glb.for_file("prop.ydr"), Some(Conversion::Glb));
-    assert_eq!(glb.for_file("a.ybn"), None, "collisions are not exported as models");
-    assert_eq!(Conversions::parse("png").expect("png").for_file("adder.yft"), None);
-    let of = Conversions::parse("openformats").expect("openformats");
-    assert_eq!(
-        (of.for_file("adder.yft"), of.for_file("skin.YTD")),
-        (Some(Conversion::OpenFormats), Some(Conversion::OpenFormats))
-    );
-    assert_eq!(of.for_file("boar_near.awc"), Some(Conversion::OpenFormats));
-    assert_eq!((of.for_file("car.wdr"), of.for_file("map.ymap")), (None, None), "GTA V's files only");
-    assert_eq!(Conversions::parse("all").expect("all").for_file("adder.yft"), Some(Conversion::Glb));
-    let wav = Conversions::parse("wav").expect("wav");
-    assert_eq!((wav.for_file("boar_near.AWC"), wav.for_file("a.ytd")), (Some(Conversion::Wav), None));
     assert_eq!(Conversions::parse("jpeg"), None);
     for name in Conversions::NAMES.split(", ") {
         assert!(Conversions::parse(name).is_some(), "{name}");
     }
+    for format in Format::ALL {
+        assert!(Conversions::parse(format.key()).is_some_and(|c| c.wants(format)), "{}", format.name());
+    }
+    // The two other forms of what `all` converts already are not part of it.
+    let all = Conversions::parse("all").expect("all");
+    let left: Vec<Format> = Format::ALL.into_iter().filter(|f| !all.wants(*f)).collect();
+    assert_eq!(left, [Format::Dds, Format::Obj, Format::OpenFormats]);
 }
 
 #[test]
@@ -154,31 +139,31 @@ fn files_with_a_converter_are_known_by_their_extension() {
     for name in ["a.ytd", "A.YTD", "x.wtd", "x.#td", "core.ypt", "Logo.DDS"] {
         assert_eq!(Kind::of(name), Some(Kind::Textures), "{name}");
     }
-    for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt"] {
+    for name in ["a.ymap", "b.YTYP", "c.ymt", "d.#mt", "e.ynd", "e.dat54.REL"] {
         assert_eq!(Kind::of(name), Some(Kind::Metadata), "{name}");
     }
-    for name in ["a.ydr", "B.YFT", "c.ydd", "d.wdr", "e.#ft"] {
+    for name in ["a.ydr", "B.YFT", "c.ydd", "d.wdr", "e.#ft", "f.ybn"] {
         assert_eq!(Kind::of(name), Some(Kind::Model), "{name}");
     }
     assert_eq!(Kind::of("boar_near.awc"), Some(Kind::Audio));
-    for name in ["a.ybn", "b.txt", "ytd", "c.rpf", ""] {
+    for name in ["b.txt", "ytd", "c.rpf", ""] {
         assert_eq!(Kind::of(name), None, "{name}");
     }
 }
 
 #[test]
 fn a_conversion_applies_only_to_files_of_its_kind() {
-    let all = Conversions::parse("all").expect("all");
-    assert_eq!(all.for_file("a.ytd"), Some(Conversion::Textures(TextureFormat::Png)));
-    assert_eq!(all.for_file("a.ymap"), Some(Conversion::Xml));
-    assert_eq!(all.for_file("a.ydr"), Some(Conversion::Glb));
-    assert_eq!(all.for_file("a.ybn"), None);
-    let dds = Conversions::parse("dds").expect("dds");
-    assert_eq!(dds.for_file("a.ytd"), Some(Conversion::Textures(TextureFormat::Dds)));
-    assert_eq!(dds.for_file("a.ymap"), None);
-    let xml = Conversions::parse("xml").expect("xml");
-    assert_eq!(xml.for_file("a.ytd"), None);
-    assert_eq!(Conversions::default().for_file("a.ymap"), None);
+    assert_eq!(in_gta5("all", "a.ytd"), Some(Format::Png));
+    assert_eq!(in_gta5("all", "a.ymap"), Some(Format::Xml));
+    assert_eq!(in_gta5("all", "a.YDR"), Some(Format::Gltf));
+    assert_eq!(in_gta5("all", "nodes1.ynd"), Some(Format::Xml), "the form that goes back");
+    assert_eq!((in_gta5("dds", "a.ytd"), in_gta5("dds", "a.ymap")), (Some(Format::Dds), None));
+    assert_eq!((in_gta5("xml", "a.ytd"), in_gta5("raw", "a.ymap")), (None, None));
+    assert_eq!(
+        (in_gta5("openformats", "skin.YTD"), in_gta5("openformats", "map.ymap")),
+        (Some(Format::OpenFormats), None)
+    );
+    assert_eq!(in_gta5("glb", "car.wdr"), None, "a file of another game");
 }
 
 #[test]
@@ -305,6 +290,19 @@ fn a_texture_dictionary_becomes_a_folder_of_dds_images() {
     assert_eq!(sum.converted, 1);
 }
 
+#[test]
+fn textures_named_with_a_dot_do_not_take_each_others_files() {
+    let s = game();
+    let texture = rage_formats::ydr_write::texture_from_rgba("face.1", 4, 4, &[9; 64]).expect("texture");
+    let other = Texture { name: "face.2".into(), ..texture.clone() };
+    let folder = s.0.join("out");
+    std::fs::create_dir_all(&folder).expect("folder");
+    for t in [&texture, &other] {
+        convert::write_texture(&folder, t, TextureFormat::Dds).expect("written");
+    }
+    assert_eq!(s.written(), ["face.1.dds", "face.2.dds"]);
+}
+
 /// An audio container (GTA V layout, unencrypted) with one PCM sound per id: 4 samples at 8 kHz each.
 fn awc_bytes(ids: &[u32]) -> Vec<u8> {
     let mut format = vec![0u8; 24];
@@ -374,6 +372,28 @@ fn a_texture_dictionary_becomes_openformats_as_openiv_writes_them() {
     let otd = String::from_utf8(s.read("skin.otd")).expect("text");
     assert!(otd.contains("alpha") && otd.contains("beta"), "{otd}");
     assert_eq!((sum.converted, sum.unconverted), (1, 1));
+}
+
+#[test]
+fn text_tables_and_movies_become_files_that_go_back() {
+    let s = Scratch::new("text");
+    let table = crate::texttable::from_text(crate::texttable::Kind::Gxt2, "0x00000001 = Hello\n").expect("table");
+    // An empty stage, no frames, and the tag that ends the movie.
+    let movie = [&b"GFX"[..], &[8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]].concat();
+    let mut w = ArchiveWriter::new();
+    w.add_file("d/global.gxt2", table.clone()).expect("table");
+    w.add_file("d/hud.gfx", movie.clone()).expect("movie");
+    fs::write(s.game().join("p.rpf"), w.build().expect("archive")).expect("archive file");
+    s.run(&["p.rpf/d"], "text");
+    assert_eq!(s.written(), ["d/global.oxt", "d/hud.gfx"]);
+    s.run(&["p.rpf/d/hud.gfx"], "swf");
+    let back = |entry: &str, file: &str| {
+        crate::reimport::content(&s.game(), None, &format!("p.rpf/d/{entry}"), file, s.read(file)).expect(file)
+    };
+    fs::copy(s.out().join("d/global.oxt"), s.out().join("global.oxt")).expect("copy");
+    assert_eq!(back("global.gxt2", "global.oxt"), table);
+    assert!(s.read("hud.swf").starts_with(b"FWS"));
+    assert_eq!(back("hud.gfx", "hud.swf"), movie);
 }
 
 #[test]
@@ -464,7 +484,7 @@ fn loose_dds(s: &Scratch, name: &str) -> Vec<u8> {
         height: 4,
         depth: 1,
         levels: 2,
-        format: Format::B8G8R8A8_UNORM,
+        format: Pixels::B8G8R8A8_UNORM,
         dimension: Dimension::Texture2D,
         usage: 0,
         data: Vec::new(),
@@ -501,4 +521,11 @@ fn textures_that_cannot_be_read_stay_as_they_are() {
         assert_eq!(s.written(), ["bad.dds", "bad.ypt"], "{format}");
         assert_eq!((sum.converted, sum.unconverted, sum.failures.len()), (0, 2, 2), "{format}");
     }
+}
+
+#[test]
+fn a_file_found_by_another_name_is_still_the_file_asked_for() {
+    assert_eq!(staged_from("a.rpf/Kamal.#ldbmt", "000244_e4.#ldbmt"), "a.rpf/Kamal.#ldbmt");
+    assert_eq!(staged_from("a.rpf/b", "b/c.ytd"), "a.rpf/b/c.ytd");
+    assert_eq!(staged_from("a.rpf", "a.rpf/b/c.ytd"), "a.rpf/b/c.ytd");
 }

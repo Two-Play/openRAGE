@@ -2,7 +2,7 @@
 
 use crate::*;
 
-mod texture_edit;
+pub(crate) mod texture_edit;
 
 /// Exports the selected textures, or all textures of the open dictionary, as DDS or PNG.
 pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
@@ -62,20 +62,16 @@ pub(crate) fn write_textures(
     }
     for i in picked {
         let Some(t) = dict.textures.get(i) else { continue };
-        let Some(name) = vfs::safe_relative_path(&t.name) else {
-            problems.push(format!("{}: unsafe name", t.name));
-            continue;
-        };
+        let target = out.join(openrage_app::textures::export_name(&t.name, if png { "png" } else { "dds" }));
         let result = if png {
             match t.to_rgba() {
                 Some(rgba) => rage_formats::png(t.width, t.height, &rgba)
                     .map_err(|e| e.to_string())
-                    .and_then(|b| std::fs::write(out.join(&name).with_extension("png"), b).map_err(|e| e.to_string())),
+                    .and_then(|b| std::fs::write(&target, b).map_err(|e| e.to_string())),
                 None => Err(format!("no PNG decoder for {}", t.format.name())),
             }
         } else {
-            std::fs::write(out.join(&name).with_extension("dds"), rage_formats::dds::to_dds(t))
-                .map_err(|e| e.to_string())
+            std::fs::write(&target, rage_formats::dds::to_dds(t)).map_err(|e| e.to_string())
         };
         match result {
             Ok(()) => written += 1,
@@ -566,14 +562,9 @@ pub(crate) enum TextureAction {
 /// result into the mods folder (in the background).
 pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
     if texture_edit::read_only_textures() {
-        let (loose, particles) = with_app(|a| {
-            let listing = a.listing.as_ref();
-            (listing.is_some_and(browser::is_loose_textures), listing.is_some_and(|l| browser::is_particles(&l.vpath)))
-        });
+        let particles = with_app(|a| a.listing.as_ref().is_some_and(|l| browser::is_particles(&l.vpath)));
         ui.set_status(
-            if loose {
-                "Textures of loose files can be viewed and extracted, not changed yet."
-            } else if particles {
+            if particles {
                 "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
             } else {
                 "These textures can be viewed and extracted, not changed yet."
