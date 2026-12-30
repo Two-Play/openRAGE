@@ -183,3 +183,15 @@ fn what_does_not_fit_the_file_is_refused() {
     assert!(refused(&xml.replacen("<TrackId value=\"33\" />", "<TrackId value=\"34\" />", 1)).contains("tracks"));
     assert!(parse_xml("<RDR2ClipDictionary />").is_err());
 }
+
+#[test]
+fn values_that_would_be_stored_differently_are_refused() {
+    let (res, flags) = dictionary();
+    let refused = |change: fn(&mut NewAnimation)| {
+        let mut edit = parse_xml(&to_xml(&res).unwrap()).unwrap();
+        change(&mut edit.animations[0]);
+        write(&res, flags, &edit).unwrap_err().to_string()
+    };
+    assert!(refused(|a| a.values[0][1][0] = 0.9).contains("must add up to 1"));
+    assert!(refused(|a| a.values[1][1][0] += 1e-6).contains("smaller than the steps"));
+}

@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 13:23+0000\n"
+"POT-Creation-Date: 2026-12-30 13:53+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -6712,8 +6712,10 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:223
 msgid ""
-"Frames and timing can be changed as XML; tags and tracks are those of the "
-"file in the game."
+"Frames and timing can be changed as XML; tags and tracks stay those of the "
+"file. Refused are single values and another number of frames where a curve "
+"can only be read at every 64th frame, rotations whose squares do not add up "
+"to 1, and changes too small to be stored."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:224

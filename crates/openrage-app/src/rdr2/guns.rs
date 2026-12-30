@@ -1,7 +1,7 @@
 //! The parts a gun is put together from. The weapon's definition (`weapons.ymt`) has a list of components for each
 //! place of the gun and says which of them it comes with; the item of that name in the game's catalogue of items has
-//! the component's model. Weapons only the online game has are not defined in a file that is read here: theirs are
-//! found by the names of the models, which count the choices for a place (`…_grip1`, `…_grip2`).
+//! the component's model. Weapons only the online game has are defined in files that only say here what they are
+//! made of ([`finish`]): their components are found by the names of the models, which count the choices for a place (`…_grip1`, `…_grip2`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -9,9 +9,12 @@ use std::sync::Arc;
 
 use rage_core::hash::joaat;
 use rage_formats::drawable::{Drawable, Skeleton};
+use rage_formats::ytd::TextureDictionary;
+use rayon::prelude::*;
 use roxmltree::Node as Xml;
 
 use super::files;
+use super::finish::{self, Looks};
 use crate::assets::gta6::{child, child_hash, list, value_hash};
 use crate::gta6::cache::PerGame;
 use crate::gta6::guns::{Placed, place};
@@ -47,6 +50,8 @@ pub(crate) struct Weapons {
     pub weapons: Vec<u32>,
     /// The components each weapon comes with and the bones they sit on.
     defaults: HashMap<u32, Vec<(u32, u32)>>,
+    /// What each is made of.
+    looks: Looks,
     /// The files of the weapon models by the hash of their name, in the order the game reads them.
     pub models: HashMap<u32, Vec<String>>,
 }
@@ -60,15 +65,34 @@ pub(crate) fn weapons(game: &Path) -> Arc<Weapons> {
 impl Weapons {
     fn read(game: &Path) -> Self {
         let inside = |path: &str| path.ends_with(MODELS) || path.ends_with("/catalog_sp.rpf") || path.ends_with(ONLINE);
-        let wanted =
-            |path: &str| path.ends_with(DEFINITIONS) || ITEMS.iter().any(|end| path.ends_with(end)) || is_model(path);
+        let is_materials = |path: &str| finish::MATERIALS.iter().any(|end| path.ends_with(end));
+        let wanted = |path: &str| {
+            finish::may_have_looks(path)
+                || path.ends_with(DEFINITIONS)
+                || ITEMS.iter().any(|end| path.ends_with(end))
+                || is_materials(path)
+                || is_model(path)
+        };
         let mut out = Self::default();
-        for file in files::find(game, &inside, &wanted) {
+        let found = files::find(game, &inside, &wanted);
+        let look: Vec<bool> = found.par_iter().map(finish::has_looks).collect();
+        for (file, has_looks) in found.into_iter().zip(look) {
             let lower = file.path.to_ascii_lowercase();
-            if is_model(&lower) {
+            if has_looks {
+                file.xml().into_iter().for_each(|xml| out.add_looks(&xml));
+            } else if finish::may_have_looks(&lower) && !is_materials(&lower) {
+                // One of the many files only a hash is known of.
+                continue;
+            } else if is_model(&lower) {
                 out.models.entry(hash_of(&lower)).or_default().push(file.path);
             } else if let Some(xml) = file.xml() {
-                if lower.ends_with(DEFINITIONS) { out.add_defaults(&xml) } else { out.add_items(&xml) }
+                if lower.ends_with(DEFINITIONS) {
+                    out.add_defaults(&xml);
+                } else if is_materials(&lower) {
+                    out.looks.add_materials(&xml);
+                } else {
+                    out.add_items(&xml);
+                }
             }
         }
         out.find_other_models(game);
@@ -113,8 +137,15 @@ impl Weapons {
         }
     }
 
+    fn add_looks(&mut self, xml: &str) {
+        if let Ok(doc) = roxmltree::Document::parse(xml) {
+            self.looks.add_looks(&doc, definitions(&doc));
+        }
+    }
+
     fn add_defaults(&mut self, xml: &str) {
         let Ok(doc) = roxmltree::Document::parse(xml) else { return };
+        self.looks.add_looks(&doc, definitions(&doc));
         for weapon in definitions(&doc) {
             if let Some(name) = child_hash(weapon, "Name") {
                 self.defaults.insert(
@@ -172,6 +203,23 @@ impl Weapons {
         };
         let parts = parts.iter().filter(|(part, _)| *part != model);
         parts.filter_map(|(part, bone)| Some((self.models.get(part)?.last()?, *bone))).collect()
+    }
+}
+
+/// Gives a gun and its parts the materials they are made of: those of `weapon` (the hash of its name), or of the
+/// first weapon with this model.
+pub(crate) fn dress(
+    game: &Path,
+    model: &str,
+    weapon: Option<u32>,
+    drawables: &mut [(String, Drawable)],
+    external: &mut Vec<(String, TextureDictionary)>,
+) {
+    let known = weapons(game);
+    let model = joaat(&model.to_ascii_lowercase());
+    let of_model = known.weapons.iter().filter(|weapon| known.items.get(weapon) == Some(&model));
+    if let Some(sections) = weapon.iter().chain(of_model).find_map(|weapon| known.looks.of(*weapon)) {
+        finish::dress(&known.looks, sections, drawables, external);
     }
 }
 

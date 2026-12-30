@@ -33,7 +33,7 @@ fn tracks() -> Vec<BoneTrack> {
 
 /// A dictionary of one animation (`body`) and one clip (`move`) with one
 /// part of one layer that has a time remapping.
-fn template() -> Resource {
+pub(super) fn template() -> Resource {
     let mut m = Memory(vec![0; 0x800]);
     // Root: pages info, clip map (3 buckets), name hash, animation dictionaries.
     m.pointer(0x08, 0x90);
@@ -85,7 +85,7 @@ fn template() -> Resource {
 }
 
 /// Frames that move the bone and the mover; the float stays.
-fn moving(frames: usize) -> NewAnimation {
+pub(super) fn moving(frames: usize) -> NewAnimation {
     let at = |f: usize| f as f32 / frames as f32;
     let rotation = (0..frames).map(|f| canonical([at(f), 0.2, 0.0, 0.9])).collect();
     let position = (0..frames).map(|_| [1.0, 2.0, 3.0, 0.0]).collect();

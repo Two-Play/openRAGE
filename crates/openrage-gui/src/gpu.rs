@@ -16,7 +16,7 @@ use openrage_app::models::Look;
 use openrage_app::render::{Camera, Image as Picture};
 
 use crate::grid::LineVertex;
-use rage_formats::drawable::{Gloss, MaskDecal, Shine, param};
+use rage_formats::drawable::{Channels, Gloss, MaskDecal, Shine, Surface, param};
 use rage_formats::math;
 use rayon::prelude::*;
 
@@ -68,12 +68,13 @@ struct Globals {
 // Flat and black when there is none.
 @group(1) @binding(3) var normal_map: texture_2d<f32>;
 @group(1) @binding(4) var specular_map: texture_2d<f32>;
-// How a material of GTA V reads its specular map (`ShineNumbers`); all zero for others.
+// How a material of GTA V or RDR2 reads its specular map (`ShineNumbers`); all zero for others.
 struct Shine {
-    // rgb: how much red and green (squared) and blue count, w: gloss.
+    // rgb: how much red and green (squared) and blue count, w: gloss. RDR2: 1 if it is no ped's, how dark hollows
+    // are, how much more it mirrors, how much smoother dark colours are.
     strength: vec4<f32>,
     // x: fresnel, below zero for one less the blue; y: the sheen of weapons;
-    // z: 1 if there is a map; w: 1 if gloss is by green, 2 if by alpha.
+    // z: 1 if there is a map; w: 1 if gloss is by green, 2 if by alpha, 3 for RDR2.
     more: vec4<f32>,
 };
 @group(1) @binding(5) var<uniform> material: Shine;
@@ -433,7 +434,68 @@ struct Finish {
 
 // Whether the material says how its map is read.
 fn has_finish() -> bool {
-    return material.more.w > 0.5;
+    return material.more.w > 0.5 && material.more.w < 2.5;
+}
+
+// What a surface of RDR2 is made of at a pixel, as the game's shaders have it.
+struct Made {
+    metal: f32,
+    rough: f32,
+    cloth: f32,
+    // How much light its hollows get.
+    open: f32,
+    // Its colour, and what it mirrors seen from the front, in linear light.
+    colour: vec3<f32>,
+    front: vec3<f32>,
+};
+
+fn is_made() -> bool {
+    return material.more.w > 2.5;
+}
+
+fn made(map: vec4<f32>, colour: vec3<f32>) -> Made {
+    let numbers = material.strength;
+    let ped = numbers.x < 0.5;
+    var m: Made;
+    m.metal = map.r;
+    m.cloth = select(1.0 - map.a, map.b, ped);
+    m.open = select(clamp(select(map.b, map.a, ped) / max(numbers.y, 0.001), 0.0, 1.0), 1.0, numbers.y <= 0.0);
+    m.colour = colour * colour;
+    m.rough = clamp(map.g * mix(1.0, dot(m.colour, vec3<f32>(0.3, 0.59, 0.11)), numbers.w), 0.0, 1.0);
+    m.front = mix(vec3<f32>(0.04 * (1.0 + numbers.z) * m.open), m.colour, m.metal);
+    return m;
+}
+
+// Black mirrors nothing, not even seen from the side.
+fn edge(m: Made) -> f32 {
+    return clamp(50.0 * dot(m.front, vec3<f32>(0.33)), 0.0, 1.0);
+}
+
+// How much of the light from `towards` it sends to the viewer besides its colour: the game's highlight, which cloth
+// has at its edges instead. Light that a white wall shows as one.
+fn gleam_of(m: Made, n: vec3<f32>, v: vec3<f32>, towards: vec3<f32>) -> vec3<f32> {
+    let h = normalize(towards + v);
+    let nl = max(dot(n, towards), 0.0);
+    let nv = max(dot(n, v), 0.0);
+    let nh = clamp(dot(n, h), 0.0, 1.0);
+    let side = pow(1.0 - clamp(dot(towards, h), 0.0, 1.0), 5.0);
+    let a = max(m.rough * m.rough, 0.0002);
+    let spread = 1.0 + (a * a - 1.0) * nh * nh;
+    let k = a * 0.5;
+    let hard = a * a / (spread * spread) * 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+    let sin2 = max(1.0 - nh * nh, 0.0001);
+    let fibres = (1.0 + 4.0 * exp(-(nh * nh / sin2) / (a * a)) / (sin2 * sin2)) / (1.0 + 4.0 * a * a);
+    let soft = fibres * 0.25 / max(nl + nv - nl * nv, 0.001);
+    let bright = max(max(m.colour.r, m.colour.g), max(m.colour.b, 0.001));
+    let fuzz = m.colour / bright * m.cloth * m.cloth * side * (1.0 - m.metal);
+    return ((m.front + (vec3<f32>(1.0) - m.front) * edge(m) * side) * mix(hard, soft, m.cloth) + fuzz) * nl * m.open;
+}
+
+// How much of what is around it mirrors: an approximation of the table the game looks it up in.
+fn mirrors(m: Made, facing: f32) -> vec3<f32> {
+    let r = m.rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a = min(r.x * r.x, exp2(-9.28 * facing)) * r.x + r.y;
+    return (m.front * (r.z - 1.04 * a) + vec3<f32>((r.w + 1.04 * a) * edge(m))) * m.open;
 }
 
 fn finish(map: vec4<f32>) -> Finish {
@@ -514,6 +576,18 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>, alph
         albedo = pow(min(pow(albedo, vec3<f32>(2.2)) + sheen, vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
     }
     let surround = studio_surround(reflect(-v, n), key);
+    if (is_made() && !paint && !glass) {
+        let m = made(shine, albedo);
+        let flat = albedo * diffuse;
+        // The rougher, the more it mirrors what lights it from all around, which is half the sky here. What is no
+        // metal has its colour from that light too, so what it mirrors on top is held to the same half.
+        let around = mix(surround * mix(0.5, 1.0, m.metal), sky * 0.5, m.rough);
+        let light = flat * flat * (1.0 - m.metal) * m.open + around * around * mirrors(m, max(dot(n, v), 0.0))
+            + vec3<f32>(1.21, 1.14, 1.02) * gleam_of(m, n, v, key)
+            + vec3<f32>(0.04, 0.05, 0.06) * gleam_of(m, n, v, fill)
+            + vec3<f32>(0.07) * gleam_of(m, n, v, rim);
+        return filmic(sqrt(light));
+    }
     if (has_finish() && !paint && !glass) {
         // The game adds up light in linear values, whose root is what is shown.
         let f = finish(shine);
@@ -588,6 +662,19 @@ fn outdoor_gloss(i: VsOut, normal: vec3<f32>, lit: vec3<f32>, shine: vec4<f32>) 
 fn outdoor_sky(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     let r = reflect(-v, n);
     return sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
+}
+
+// The same for a surface of RDR2 with this colour.
+fn outdoor_made(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, lit: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+    let v = normalize(globals.eye.xyz - i.world);
+    let n = select(-normal, normal, dot(normal, v) >= 0.0);
+    let m = made(shine, colour);
+    let r = reflect(-v, n);
+    let sky = sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
+    let sun = globals.sun_colour.rgb * globals.sun_colour.rgb;
+    let light = lit * lit * (1.0 - m.metal) * m.open + sky * sky * mirrors(m, max(dot(n, v), 0.0))
+        + sun * min(gleam_of(m, n, v, normalize(globals.sun.xyz)), vec3<f32>(4.0));
+    return sqrt(light);
 }
 
 // The viewer's other ways of showing a model (`Shading`): the colour alone,
@@ -706,13 +793,21 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     }
     // What shines towards the viewer.
     // Terrain's fourth picture is no specular map (see `terrain_colour`).
-    let gleam = select(max(max(shine.r, shine.g), shine.b), finish(shine).strength, has_finish());
+    var gleam = select(max(max(shine.r, shine.g), shine.b), finish(shine).strength, has_finish());
+    if (is_made()) {
+        let m = made(shine, colour);
+        gleam = (1.0 - m.rough) * (1.0 - m.rough) * mix(0.3, 1.0, m.metal) * (1.0 - m.cloth);
+    }
     let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * gleam * 0.25, 0.0, terrain);
     var lit = colour * light + vec3<f32>(glint);
     if (globals.right.w > 0.5) {
         lit = colour * light;
         if (globals.up.w > 0.5 && !terrain) {
-            lit = outdoor_gloss(i, n, lit, shine);
+            if (is_made() && i.kind < 1.5) {
+                lit = outdoor_made(i, n, colour, lit, shine);
+            } else {
+                lit = outdoor_gloss(i, n, lit, shine);
+            }
         }
         if (abs(i.kind - WATER) < 0.5) {
             lit = water_colour(i.world);
@@ -1605,8 +1700,17 @@ impl ShineNumbers {
         let (gloss, by) = match gloss {
             Gloss::Green(v) => (v, 1.0),
             Gloss::Alpha(v) => (v, 2.0),
+            Gloss::Rough(Surface { channels, cavity, fresnel, by_colour }) => {
+                let other = f32::from(u8::from(channels == Channels::Other));
+                return Self([other, cavity, fresnel, by_colour, 0.0, 0.0, 1.0, 3.0].map(f32::to_bits));
+            }
         };
         Self([r, g, b, gloss, fresnel.unwrap_or(-1.0), sheen, f32::from(u8::from(mapped)), by].map(f32::to_bits))
+    }
+
+    /// For a material whose picture is not there: nothing says what a surface of RDR2 is made of then.
+    fn without_picture(self) -> Self {
+        if self.0[7] == 3f32.to_bits() { Self::default() } else { self }
     }
 }
 
@@ -2006,6 +2110,7 @@ fn push_texture_group(
     shine: ShineNumbers,
 ) -> usize {
     let [base, overlay, normal, specular] = pictures.map(|p| p.and_then(|p| picture_view(gpu, p)));
+    let shine = if specular.is_none() { shine.without_picture() } else { shine };
     textures.push(texture_bind_group(
         gpu,
         base.as_ref().unwrap_or(if plain { &gpu.grey } else { &gpu.white }),
@@ -2960,6 +3065,21 @@ mod tests {
         // The shader takes the last for "known", and a fresnel below zero for "by the picture".
         assert_eq!(numbers(Some(Shine::DULL)), [0.0, 0.0, 0.0, 0.0, 0.98, 0.0, 0.0, 2.0]);
         assert_eq!(numbers(Some(Shine { mapped: true, fresnel: None, ..Shine::DULL }))[4..7], [-1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_surface_of_rdr2_is_told_from_the_shine_of_gta5() {
+        use rage_formats::drawable::{Channels, Gloss, Shine, Surface};
+        let numbers = |channels| {
+            let surface = Surface { channels, cavity: 0.05, fresnel: 0.5, by_colour: 1.0 };
+            super::ShineNumbers::of(Some(Shine { gloss: Gloss::Rough(surface), ..Shine::DULL }))
+        };
+        assert!(numbers(Channels::Ped).without_picture() == super::ShineNumbers::default());
+        let dull = super::ShineNumbers::of(Some(Shine::DULL));
+        assert!(dull.without_picture() == dull);
+        let numbers = |channels| numbers(channels).0.map(f32::from_bits);
+        assert_eq!(numbers(Channels::Ped), [0.0, 0.05, 0.5, 1.0, 0.0, 0.0, 1.0, 3.0]);
+        assert_eq!(numbers(Channels::Other)[0], 1.0);
     }
 
     #[test]
