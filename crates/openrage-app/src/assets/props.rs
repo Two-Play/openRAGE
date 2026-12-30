@@ -13,8 +13,14 @@ use rage_rpf::{EntryId, Rpf7};
 use super::vehicles::{Fields, item_fields, value};
 use super::{Asset, Category, Stat, scan};
 
-/// Where the game keeps its props.
+/// Where the game keeps its props, and where Red Dead Redemption 2 does.
 const PROPS: &str = "/levels/gta5/props/";
+pub(super) const PROPS_RDR2: &str = "/levels/rdr3/props/";
+
+/// What is before and below the folder of props in a lower-case path.
+fn around_props(path: &str) -> Option<(&str, &str)> {
+    path.split_once(PROPS).or_else(|| path.split_once(PROPS_RDR2))
+}
 
 /// The archetypes of a `.ytyp` (as XML) with their fields, by the hash of
 /// their name (the files name most of them by hash only).
@@ -48,9 +54,7 @@ pub fn name_hash(name: &str) -> u32 {
 /// A prop model: a `.ydr` or `.yft` in the prop archives (not the
 /// high-detail and low-detail versions). Name and whether it is a fragment.
 pub fn model_file(path: &str) -> Option<(String, bool)> {
-    if !path.to_ascii_lowercase().contains(PROPS) {
-        return None;
-    }
+    around_props(&path.to_ascii_lowercase())?;
     let (file, _) = scan::file_and_parent(path);
     let (stem, ext) = file.rsplit_once('.')?;
     let fragment = match ext {
@@ -66,7 +70,7 @@ pub fn model_file(path: &str) -> Option<(String, bool)> {
 /// `lev des`); for the DLC packs' own archives the pack (`mpheist4`).
 pub fn class(path: &str) -> String {
     let lower = path.to_ascii_lowercase();
-    let Some((before, rest)) = lower.split_once(PROPS) else { return "other".to_owned() };
+    let Some((before, rest)) = around_props(&lower) else { return "other".to_owned() };
     let first = rest.split('/').next().unwrap_or_default();
     if !first.ends_with(".rpf") {
         return first.replace('_', " ");

@@ -42,6 +42,14 @@ fn metadata_text_tables_and_movies_have_their_format() {
 }
 
 #[test]
+fn collisions_have_xml_where_it_can_be_put_back() {
+    for (game, xml) in [("GTA V", true), ("GTA V Enhanced", true), ("RDR2", true), ("GTA IV", false)] {
+        crate::navigate::set_game_label(game);
+        assert_eq!(exports("wall.ybn", ItemKind::Resource).contains(&Export::Xml), xml, "{game}");
+    }
+}
+
+#[test]
 fn audio_containers_export_to_openformats_and_wav() {
     assert_eq!(exports("boar_near.awc", ItemKind::File), [Export::OpenFormats, Export::Wav]);
     assert_eq!(Export::Wav.batch(), Some("wav"));

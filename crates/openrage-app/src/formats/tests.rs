@@ -1,0 +1,282 @@
+use super::*;
+use crate::gta4::TextForm;
+use crate::textfile::TextFile;
+use crate::{audio, gta6, metadata, models, obj, openformats, pictures, reimport};
+
+/// `(game, extension)` of every file type found in the real games.
+fn census() -> Vec<(Game, &'static str)> {
+    let lines = include_str!("census.txt").lines().filter(|l| !l.starts_with('#'));
+    lines
+        .flat_map(|line| {
+            let (id, extensions) = line.split_once(": ").expect("game: extensions");
+            let game = game(id).expect("a known game");
+            extensions.split(' ').map(move |e| (game, if e == "-" { "" } else { e }))
+        })
+        .collect()
+}
+
+/// Every extension of every game in the table, with a file name that has it.
+fn all() -> Vec<(Game, String, &'static Row)> {
+    let name = |e: &str| match e {
+        "" => "file".to_owned(),
+        // (GTA IV's control maps are told by their whole name.)
+        "cfg" => "default0.cfg".to_owned(),
+        _ => format!("file.{e}"),
+    };
+    let of_game = |game: Game| TABLE.iter().filter(move |r| r.games.has(game)).map(move |r| (game, r));
+    GAMES
+        .iter()
+        .flat_map(|(_, game)| of_game(*game))
+        .flat_map(|(game, row)| row.extensions.iter().map(move |e| (game, name(e), row)))
+        .collect()
+}
+
+fn is_gta5(game: Game) -> bool {
+    matches!(game, Game::Gta5(_))
+}
+
+/// Fails with every name for which the table says something else than the code does.
+#[track_caller]
+fn agree(what: &str, table: impl Fn(Game, &Row) -> bool, code: impl Fn(Game, &str) -> bool) {
+    let wrong: Vec<String> = all()
+        .into_iter()
+        .filter(|(game, name, row)| table(*game, row) != code(*game, name))
+        .map(|(game, name, row)| format!("{} {name}: the table says {}", game.name(), table(game, row)))
+        .collect();
+    assert!(wrong.is_empty(), "{what}:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_file_type_of_the_games_has_a_row() {
+    let census = census();
+    assert!(census.len() > 280, "the list is complete");
+    let missing: Vec<String> = census
+        .into_iter()
+        .filter(|(game, e)| of(*game, format!("x.{e}").trim_end_matches('.')).is_none())
+        .map(|(game, e)| format!("{} .{e}", game.name()))
+        .collect();
+    assert!(missing.is_empty(), "no row: {}", missing.join(", "));
+}
+
+#[test]
+fn an_extension_has_one_row_in_a_game() {
+    for (game, name, row) in all() {
+        assert!(std::ptr::eq(of(game, &name).expect("a row"), row), "{} {name} has two rows", game.name());
+        assert_eq!(name, name.to_ascii_lowercase());
+    }
+}
+
+#[test]
+fn names_are_looked_up_as_the_games_write_them() {
+    let gta5 = Game::Gta5(Gta5Edition::Legacy);
+    assert_eq!(of(gta5, "x64/a.b/ADDER.YFT").map(|r| r.kind.name), Some("Fragment"));
+    assert_eq!(of(Game::Gta4, "sfx/radio.x/solo_06").map(|r| r.kind.name), Some("Audio container"));
+    // The same letters stand for different layouts: a file is only what it is in its own game.
+    assert_eq!(of(Game::Rdr2, "a.yad").map(|r| r.preview), Some(Preview::Bytes));
+    assert_eq!(of(Game::Gta6, "a.#ad").map(|r| r.preview), Some(Preview::Animations));
+    assert!(of(Game::Gta6, "a.yad").is_none() && of(gta5, "a.#dr").is_none());
+}
+
+/// A model is a "Model" in every game, and so on.
+#[test]
+fn one_kind_has_one_name_in_every_game() {
+    for group in [
+        &["wdr", "ydr", "#dr"][..],
+        &["wdd", "ydd", "#dd"],
+        &["wft", "yft", "#ft"],
+        &["wtd", "ytd", "#td"],
+        &["wbn", "ybn", "#bn"],
+        &["wnv", "ynv", "#nv"],
+        &["wpl", "ymap", "#map"],
+        &["ide", "ytyp", "#typ"],
+        &["ymt", "#mt"],
+        &["ycd", "#cd"],
+        &["wad", "yad", "#ad"],
+        &["gxt", "gxt2", "yldb", "#ldb"],
+        &["sco", "ysc", "#script"],
+        &["wpfl", "ypt", "#pt"],
+        &["bik", "bk2"],
+        &["", "awc"],
+        &["yas", "#as"],
+        &["ypm", "#pm"],
+        &["nod", "ynd"],
+        &["rrr", "yvr"],
+    ] {
+        let rows = all().into_iter().filter(|(game, name, _)| {
+            let extension = extension(name);
+            // (Names without an extension are sounds in GTA IV only.)
+            group.contains(&extension.as_str()) && (!extension.is_empty() || *game == Game::Gta4)
+        });
+        let names: std::collections::BTreeSet<&str> = rows.map(|(.., row)| row.kind.name).collect();
+        assert_eq!(names.len(), 1, "{group:?}: {names:?}");
+    }
+    let kinds: Vec<&Kind> = TABLE.iter().map(|r| r.kind).collect();
+    for (a, b) in kinds.iter().zip(kinds.iter().skip(1)) {
+        assert!(a.name != b.name || std::ptr::eq(*a, *b), "two kinds are called {}", a.name);
+    }
+}
+
+#[test]
+fn what_is_not_possible_has_its_reason() {
+    for (game, name, row) in all() {
+        let place = format!("{} {name}", game.name());
+        assert!(!row.kind.name.is_empty() && !row.kind.meaning.is_empty(), "{place}");
+        if !row.can_change() || row.preview == Preview::Bytes {
+            assert!(row.limit.ends_with('.'), "{place}: says neither how it is changed nor why it is not");
+        }
+        if !row.exports.is_empty() && row.imports.is_empty() {
+            assert!(!row.limit.is_empty(), "{place}: exported, but no word on the way back");
+        }
+        assert!(row.imports.iter().all(|f| row.exports.contains(f)), "{place}: an import nothing can be made for");
+    }
+}
+
+#[test]
+fn models_are_exported_and_replaced_where_the_converters_say() {
+    let gta6_model = |game, name: &str| game == Game::Gta6 && gta6::geometry::is_model(name);
+    agree(
+        "OBJ export",
+        |_, r| r.exports.contains(&Format::Obj),
+        |game, name| gta6_model(game, name) || obj::export::can_export(name),
+    );
+    agree(
+        "OBJ import",
+        |_, r| r.imports.contains(&Format::Obj),
+        |game, name| gta6_model(game, name) || obj::replace::can_replace(name),
+    );
+    agree("glTF import", |_, r| r.imports.contains(&Format::Gltf), |_, name| obj::replace::can_replace(name));
+    let shown = |game, name: &str| models::is_model(name) && !(game == Game::Rdr2 && models::is_unread_in_rdr2(name));
+    // (Red Dead Redemption 2's particles are listed, not drawn.)
+    let listed = |game, name: &str| game == Game::Rdr2 && textures_only(name);
+    agree("3D view", |_, r| r.preview == Preview::Model, |game, name| shown(game, name) && !listed(game, name));
+    agree(
+        "glTF export",
+        |_, r| r.exports.contains(&Format::Gltf),
+        |game, name| shown(game, name) && !listed(game, name) && models::gta6_bvh_model(name).is_none(),
+    );
+}
+
+fn textures_only(name: &str) -> bool {
+    crate::textures::is_particles(name)
+}
+
+#[test]
+fn texts_and_xml_are_what_the_converters_read_and_write() {
+    let text = |game, name: &str| TextFile::in_game(game, name);
+    let is_xml = |t: TextFile| t.text_extension() == "xml";
+    agree(
+        "text export",
+        |_, r| r.exports.contains(&Format::Text),
+        |game, name| text(game, name).is_some_and(|t| !is_xml(t)),
+    );
+    agree(
+        "text import",
+        |_, r| r.imports.contains(&Format::Text),
+        |game, name| text(game, name).is_some_and(|t| !is_xml(t) && t.can_import()),
+    );
+    let collision = |game, name: &str| (is_gta5(game) || game == Game::Rdr2) && extension(name) == "ybn";
+    let model_xml = |game, name: &str| (game == Game::Rdr2 && obj::rdr2::is_model(name)) || collision(game, name);
+    let xml = |game, name: &str| {
+        // (Audio data of the other games is laid out in another way.)
+        let read = is_gta5(game) || extension(name) != "rel";
+        let metadata = game != Game::Gta4 && read && metadata::is_metadata(name);
+        let clips = (is_gta5(game) || game == Game::Rdr2) && extension(name) == "ycd";
+        metadata || clips || model_xml(game, name) || text(game, name).is_some_and(is_xml)
+    };
+    agree("XML export", |_, r| r.exports.contains(&Format::Xml), xml);
+    agree("XML import", |_, r| r.imports.contains(&Format::Xml), xml);
+}
+
+/// "Replace" with an export: either it is converted, or it is refused with the way it goes.
+#[test]
+fn every_import_is_taken_back() {
+    for (game, name, row) in all().into_iter().filter(|(game, ..)| *game != Game::Gta6) {
+        for format in Format::ALL {
+            let converted = reimport::takes(game, &name, format);
+            let elsewhere = match format {
+                // (The picture of a recorded clip is replaced as a whole file.)
+                Format::Png | Format::Dds => {
+                    crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures) && extension(&name) != "tag"
+                }
+                Format::Gltf | Format::Obj => obj::replace::can_replace(&name),
+                Format::Xml => {
+                    (game == Game::Rdr2 && obj::replace::can_replace(&name))
+                        || (is_gta5(game) && extension(&name) == "ybn")
+                }
+                Format::Wav => (game == Game::Gta4 && extension(&name).is_empty()) || audio::is_audio(&name),
+                Format::OpenFormats => has_openformats(game, &name),
+                Format::Text | Format::Swf => false,
+            };
+            // Particles and single textures are exported only.
+            let one_way = row.imports.is_empty();
+            let claimed = row.imports.contains(&format);
+            assert_eq!(claimed, (converted || elsewhere) && !one_way, "{} {name} from {}", game.name(), format.name());
+        }
+    }
+}
+
+fn has_openformats(game: Game, name: &str) -> bool {
+    let model = openformats::Kind::of_game_file(name).is_some();
+    (is_gta5(game) && (model || audio::is_audio(name))) || (game == Game::Gta4 && model)
+}
+
+#[test]
+fn openformats_and_sounds_are_what_the_converters_know() {
+    agree("openFormats", |_, r| r.exports.contains(&Format::OpenFormats), has_openformats);
+    agree(
+        "WAV",
+        |_, r| r.exports.contains(&Format::Wav),
+        |game, name| audio::is_audio(name) || (game == Game::Gta4 && extension(name).is_empty()),
+    );
+}
+
+#[test]
+fn previews_are_what_the_readers_know() {
+    agree(
+        "lists",
+        |game, r| game == Game::Gta6 && r.preview == Preview::Contents && r.exports == [Format::Text],
+        // (The interface's height map is drawn, too.)
+        |game, name| game == Game::Gta6 && gta6::facts::is_listed(name) && extension(name) != "mhiu",
+    );
+    // GTA VI's tiles are drawn, too, and of a program its icon is shown.
+    let tile = |name: &str| ["#hdat", "#msk", "mhiu", "dds", "tag"].contains(&extension(name).as_str());
+    agree(
+        "pictures",
+        |_, r| r.preview == Preview::Picture,
+        |_, name| tile(name) || pictures::is_picture(name) || pictures::is_program(name),
+    );
+    // What can be edited in the window as text has one, and the other way round.
+    agree(
+        "text forms in the editor",
+        |game, r| matches!(game, Game::Gta4 | Game::Gta6) && r.edit == Edit::Text && r.exports == [Format::Text],
+        |game, name| match game {
+            Game::Gta4 => TextForm::of(name).is_some_and(|f| f.in_window() && !f.is_gta5()) || extension(name) == "gxt",
+            Game::Gta6 => gta6::forms::Form::of(name).is_some_and(gta6::forms::Form::can_import),
+            _ => false,
+        },
+    );
+}
+
+#[test]
+fn an_export_gets_the_converter_of_its_game() {
+    use crate::batch::Conversions;
+    let of = |key: &str, game, name: &str| Conversions::parse(key).expect("a format").for_file(game, name);
+    let gta5 = Game::Gta5(Gta5Edition::Enhanced);
+    assert_eq!(of("png", gta5, "core.ypt"), Some(Format::Png));
+    assert_eq!(of("png", Game::Rdr2, "core.ypt"), None, "its textures are not read");
+    assert_eq!((of("xml", Game::Gta4, "a.cut"), of("xml", gta5, "a.cut")), (None, Some(Format::Xml)));
+    assert_eq!((of("xml", Game::Rdr2, "a.ydr"), of("xml", gta5, "a.ydr")), (Some(Format::Xml), None));
+    // Every format of every row is asked for by the name the command line has for it.
+    for (game, name, row) in all() {
+        for format in row.exports {
+            assert_eq!(of(format.key(), game, &name), Some(*format), "{} {name}", game.name());
+        }
+    }
+}
+
+#[test]
+fn the_page_in_docs_is_up_to_date() {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/formats.md");
+    let page = std::fs::read_to_string(&file).expect("docs/formats.md").replace("\r\n", "\n");
+    assert!(page == markdown(), "docs/formats.md is out of date: run `openrage formats --markdown > docs/formats.md`");
+}

@@ -1,0 +1,7 @@
+# Every extension found in the real games (their archives and folders), a line for each game.
+# "-" stands for names without an extension. Made from the search index; names only, no content.
+gta4: - anim art bik cfg cli cmb csv cut dat dat11 dat12 dat15 dat16 dcl dll exe fxc gxt ide img ini ipl list nod pdf ped png rbs rgl rpf rrr sc sco sps srl tag tune txt vdf wad wbd wbn wbs wdd wdr wft whm wnv wpfl wpl wtd xls xml zon
+gta5: - asi awc bik bmp cfg cut dat dat10 dat149 dat15 dat150 dat151 dat4 dat54 dds dll exe fxc gfx gxt2 ide ini ipl jpg json list meta mrf nametable oac patch png pso rel rgl rpf sps srl txt ugc vdf wav xml ybd ybn ycd ydd ydr yed yfd yft yld ymap ymf ymt ynd ynv ypdb ypl ypt ysc ytd ytyp yvr ywr
+gta5e: - asi awc bik bmp cache cfg cut dat dat10 dat149 dat15 dat150 dat151 dat4 dat54 dds dll exe gfx gxt2 ide ini ipl jpg json list log meta mrf nametable patch png pso rel rgl rpf sps srl sys txt ugc vdf xml ybd ybn ycd ydd ydr yed yfd yft yld ymap ymf ymt ynd ynv ypdb ypt ysc ytd ytyp yvr ywr
+rdr2: - asi awc clip dat dll exe fxdb gfx ini jpg log meta mrf rgl rpf rphs sps txt vdf xml yad yas ybn ycd ych ydd ydr yed yfd yft yld yldb ymap ymf ymt ynv ypm ypmd ypt ytd ytyp yvr ywr
+gta6: #ad #as #ascd #asd #bdd #bdr #bft #bn #cd #cg #cgc #cov #cps #datb #dd #dr #fc #fd #fid #ft #hdat #jd #kit #ldbmt #lfc #map #mmd #msk #mt #nv #pm #pmd #pt #rd #script #sm #smam #sp #td #tsl #typ #vert awc bin bk2 config dat dll exe gfx ini meta mhiu mrf png pri psin rpf sps1 ttpf txt xml xvd

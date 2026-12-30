@@ -1122,10 +1122,10 @@ fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
         Export::Gltf => row_export_gltf(ui, row),
         Export::Obj if !openrage_app::gta6::geometry::is_model(&vpath) => replace_model_ui::export_obj(ui, vpath),
         Export::OpenFormats => openformats_ui::export(ui, vpath),
-        Export::Xml => export_xml(ui, vpath),
+        Export::Xml if !vpath.to_ascii_lowercase().ends_with(".ybn") => export_xml(ui, vpath),
         Export::Text => export_text(ui, vpath),
         Export::Swf => export_swf(ui, vpath),
-        Export::Png | Export::Dds | Export::Wav | Export::Obj => {
+        Export::Png | Export::Dds | Export::Wav | Export::Obj | Export::Xml => {
             batch_ui::extract_as(ui, export.batch().unwrap_or_default())
         }
     }

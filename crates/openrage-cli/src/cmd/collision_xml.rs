@@ -15,10 +15,7 @@ pub(crate) fn cmd_collision_xml(
 ) -> Result<()> {
     let found = openrage_app::obj::replace::source_or_loose(game_dir, keys, path, false)?;
     let xml = match found.rsc8 {
-        Some(_) => {
-            let bounds = ybn_write::bounds_xml_rdr2(&found.resource, Resource::ROOT, "RDR2Bounds")?;
-            format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{bounds}")
-        }
+        Some(_) => openrage_app::obj::rdr2::collision_xml(&found.resource)?,
         None => ybn_write::bounds_xml(&found.resource).with_context(|| format!("writing {path} as XML"))?,
     };
     match out {
