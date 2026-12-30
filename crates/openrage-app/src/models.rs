@@ -89,7 +89,7 @@ pub struct LoadedModel {
     pub paint: Option<usize>,
     /// The pictures a vehicle's livery layer can show (GTA IV and V), and which it shows.
     pub liveries: Liveries,
-    /// The bones of the extras a GTA IV vehicle's body holds (see [`extras`]).
+    /// The bones of the extras a GTA IV or V vehicle's body holds (see [`extras`]).
     extras: Vec<usize>,
 }
 
@@ -512,7 +512,7 @@ impl LoadedModel {
             .filter_map(|(p, _)| Some((p, &self.drawables.get(p.drawable)?.1)))
     }
 
-    /// The shown parts for a file: the body has its extras in it, shown or not.
+    /// The shown parts with the body as it is in the game's file: its extras are in it, shown or not.
     pub fn shown_whole<'a>(&'a self, visible: &'a [bool]) -> impl Iterator<Item = (&'a Part, &'a Drawable)> + 'a {
         self.shown(visible).filter(|(p, _)| !self.is_extra(p))
     }
@@ -1344,6 +1344,8 @@ fn load_gta5(
     crate::assets::tint::bake_palettes(&mut model);
     crate::assets::tint::tint_props(&mut model);
     if vehicle {
+        // Which of them the game draws together its files do not say: all are shown.
+        model.extras = extras::add_parts(&model.drawables, &mut model.parts, "", "");
         model.paints = crate::vehicle_mods::colour_combinations(game_dir, keys, &stem);
         model.paint = crate::assets::paint::default_index(&model.paints, joaat(&stem.to_ascii_lowercase()));
     }
@@ -1907,7 +1909,8 @@ impl Default for GlbOptions {
 }
 
 /// Exports the model as shown by `look` as `.glb` (one node per part,
-/// material colours as base colour factors, hidden materials left out). `None` if nothing of it is shown.
+/// material colours as base colour factors, hidden materials left out). Shown extras of a vehicle are nodes
+/// with meshes of their own, hidden ones are not in the file. `None` if nothing of it is shown.
 pub fn to_glb(model: &LoadedModel, name: &str, look: &Look) -> Option<Vec<u8>> {
     to_glb_with(model, name, look, GlbOptions::default())
 }
@@ -1919,14 +1922,15 @@ pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOpt
         look.parts.iter_mut().for_each(|p| *p = true);
     }
     let look = &look;
-    let meshes: Vec<(&str, &Drawable)> = model.drawables.iter().map(|(n, d)| (n.as_str(), d)).collect();
-    let nodes: Vec<rage_formats::gltf::Node> = model
-        .shown_whole(&look.parts)
-        .map(|(p, _)| rage_formats::gltf::Node { name: p.name.clone(), mesh: p.drawable, transform: p.transform })
+    let (placed, parts) = model.placed(&look.parts);
+    let meshes: Vec<(&str, &Drawable)> = placed.iter().map(|p| (p.name, &*p.drawable)).collect();
+    let nodes: Vec<rage_formats::gltf::Node> = parts
+        .into_iter()
+        .map(|(p, mesh)| rage_formats::gltf::Node { name: p.name.clone(), mesh, transform: p.transform })
         .collect();
     // (A mirror's glass alone is a model of which nothing is drawn.)
     let drawn = |n: &rage_formats::gltf::Node| {
-        meshes[n.mesh].1.meshes.iter().any(|m| model.tint(look, n.mesh, m.shader).is_some())
+        meshes[n.mesh].1.meshes.iter().any(|m| model.tint(look, placed[n.mesh].of, m.shader).is_some())
     };
     if !nodes.iter().any(drawn) {
         return None;
@@ -1935,9 +1939,9 @@ pub fn to_glb_with(model: &LoadedModel, name: &str, look: &Look, options: GlbOpt
         name,
         &meshes,
         &nodes,
-        &|d, t| model.texture(&model.drawables[d].1, t).filter(|_| options.textures),
-        &|d, s| model.tint(look, d, s as u16).filter(|_| options.colours).map(opaque),
-        &|d| model.export_skeleton(d).filter(|_| options.skeleton),
+        &|d, t| model.texture(&model.drawables[placed[d].of].1, t).filter(|_| options.textures),
+        &|d, s| model.tint(look, placed[d].of, s as u16).filter(|_| options.colours).map(opaque),
+        &|d| model.export_skeleton(placed[d].of).filter(|_| options.skeleton),
     ))
 }
 
@@ -1980,23 +1984,24 @@ impl LoadedModel {
 /// scene's centre is at the origin; `center` says where that was. These map
 /// objects intentionally remain rigid rather than exporting model skeletons.
 pub fn scene_to_glb(name: &str, items: &[(&LoadedModel, &Look, &[Mat4])], center: [f32; 3]) -> Option<Vec<u8>> {
+    let placed: Vec<_> = items.iter().map(|(model, look, _)| model.placed(&look.parts)).collect();
     let mut meshes: Vec<(&str, &Drawable)> = Vec::new();
     // For every scene drawable: its model and its index there.
     let mut owner: Vec<(usize, usize)> = Vec::new();
     let mut nodes = Vec::new();
     let recentre = math::from_trs([-center[0], -center[1], -center[2]], [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
-    for (m, (model, look, placements)) in items.iter().enumerate() {
+    for (m, ((_, _, placements), (drawables, parts))) in items.iter().zip(&placed).enumerate() {
         let first = meshes.len();
-        for (k, (n, d)) in model.drawables.iter().enumerate() {
-            meshes.push((n.as_str(), d));
-            owner.push((m, k));
+        for d in drawables {
+            meshes.push((d.name, &d.drawable));
+            owner.push((m, d.of));
         }
         for t in placements.iter() {
             let placed = math::mul(&recentre, t);
-            for (part, _) in model.shown_whole(&look.parts) {
+            for (part, mesh) in parts {
                 nodes.push(rage_formats::gltf::Node {
                     name: part.name.clone(),
-                    mesh: first + part.drawable,
+                    mesh: first + mesh,
                     transform: math::mul(&placed, &part.transform),
                 });
             }
@@ -2049,9 +2054,12 @@ fn load_gta4(archive: &Arc<rage_rpf::Gta4Archive>, id: rage_rpf::Gta4EntryId) ->
     }
     livery::put_first_sign(&mut drawables);
     let liveries = livery::find(&drawables, &external);
-    let extras = match crate::gta4::vehicle_kind(archive.path(), &stem).filter(|_| lower.ends_with(".wft")) {
-        Some((kind, flags)) => extras::add_parts(&drawables, &mut parts, &kind, &flags),
-        None => Vec::new(),
+    let extras = if lower.ends_with(".wft") {
+        // One `vehicles.ide` does not know (added by a mod) has them all shown.
+        let (kind, flags) = crate::gta4::vehicle_kind(archive.path(), &stem).unwrap_or_default();
+        extras::add_parts(&drawables, &mut parts, &kind, &flags)
+    } else {
+        Vec::new()
     };
     Ok(LoadedModel { liveries, extras, ..assembled_model((drawables, parts), external, skeleton) })
 }
