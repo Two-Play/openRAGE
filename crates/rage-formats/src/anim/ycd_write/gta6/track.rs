@@ -28,12 +28,12 @@ pub(super) struct Change<'a> {
 
 /// Whether two values are the same as far as they are stored.
 fn same(a: f32, b: f32) -> bool {
-    (a - b).abs() <= STEP.max(a.abs() * 2.0 * f32::EPSILON)
+    (a - b).abs() <= STEP.max(a.abs() * f32::EPSILON)
 }
 
 /// How far from `new` a value may be stored that was `old`: a small change needs finer steps.
 fn allowed(old: f32, new: f32) -> f32 {
-    ((new - old).abs() / 100.0).min(HALF_STEP).max(STEP) + new.abs() * 2.0 * f32::EPSILON
+    ((new - old).abs() / 100.0).min(HALF_STEP).max(STEP) + new.abs() * f32::EPSILON
 }
 
 /// The steps values of a track of this format are stored in.
@@ -189,7 +189,7 @@ pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], ba
     let count = components(format).unwrap_or(4);
     let change = |to: [f32; 4]| was.map_or(0.0, |w| (0..count).map(|c| (to[c] - w[c]).abs()).fold(0.0, f32::max));
     if format != ROTATION {
-        let allowed = (change(given) / 50.0).min(2.0 * HALF_STEP).max(STEP) + size * 4.0 * f32::EPSILON;
+        let allowed = (change(given) / 50.0).min(2.0 * HALF_STEP).max(STEP) + size * 2.0 * f32::EPSILON;
         return (0..count).all(|c| (given[c] - back[c]).abs() <= allowed);
     }
     let (given, back) = (canonical(given), canonical(back));

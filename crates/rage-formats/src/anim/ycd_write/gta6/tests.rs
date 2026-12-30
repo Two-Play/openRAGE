@@ -200,6 +200,19 @@ fn a_still_channel_with_one_new_value_needs_one_bit() {
 }
 
 #[test]
+fn a_small_change_of_a_large_value_is_kept() {
+    // (Numbers of this size are 0.004 apart.)
+    let old = [53_134.18, 54_375.44, 56_487.47, 54_375.44];
+    let block = Block6::read(&sample(), SYS + 0x490, 1).unwrap();
+    let block = new_block(&block, &float_animation(old), (0, 4)).unwrap();
+    let new = float_animation([old[0], old[1] + 0.013, old[2], old[3]]);
+    let channels = edited_block(&block, &float_animation(old), &new, (0, 4), &[false]).unwrap().channels;
+    let read = channels[0].values(4).unwrap();
+    assert!((read[1] - new.values[0][1][0]).abs() < 0.0066, "{read:?}");
+    assert!(read[1] > block.channels[0].values(4).unwrap()[1]);
+}
+
+#[test]
 fn a_rotation_derives_the_component_that_is_furthest_from_zero() {
     let turn = |f: usize| [(f as f32 * 0.1).cos(), 0.0, 0.0, (f as f32 * 0.1).sin()];
     let values: Vec<[f32; 4]> = (0..5).map(turn).collect();
