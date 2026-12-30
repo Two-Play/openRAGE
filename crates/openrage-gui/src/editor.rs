@@ -597,7 +597,7 @@ fn status_line(doc: &Document) -> String {
             return format!("{LISTING}, read-only");
         }
         if doc.metadata.is_some() {
-            return format!("XML of a {format} file, saved back in its own format");
+            return format!("{format} as XML, saved back in its own format");
         }
         return format!("XML converted from {format}");
     }

@@ -121,7 +121,7 @@ fn metadata_that_is_no_xml_is_not_saved() {
     type_text(&win, "<a>\n<b>\n</a>");
     assert_eq!(win.get_status(), "Not saved: the text is not valid XML.");
     type_text(&win, "<a>\n<b/>\n</a>");
-    assert!(win.get_status().starts_with("XML of a "), "{}", win.get_status());
+    assert!(win.get_status().starts_with("PSO as XML"), "{}", win.get_status());
 }
 
 #[test]

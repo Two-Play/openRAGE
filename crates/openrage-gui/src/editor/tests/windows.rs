@@ -254,7 +254,7 @@ fn the_status_line_of_converted_documents_names_their_origin() {
     assert_eq!(status_of(Document::script("a.ysc".into(), "x\n".into())), "script disassembly");
     assert_eq!(
         status_of(Document::metadata("b.ymap".into(), "<a/>\n<b/>".into(), "PSO", rdr2_file(Vec::new()))),
-        "XML of a PSO file, saved back in its own format"
+        "PSO as XML, saved back in its own format"
     );
 }
 
