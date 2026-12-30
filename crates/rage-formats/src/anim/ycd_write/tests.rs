@@ -413,10 +413,3 @@ fn an_animation_dictionary_takes_frames_but_no_clips_or_name() {
     let clip = NewClip { name: "a".into(), parts: Vec::new() };
     assert!(write_rdr2(&res, &Edit { clips: vec![clip], ..Default::default() }).is_err());
 }
-
-#[test]
-fn a_track_with_large_values_is_as_exact_as_their_size() {
-    let (written, read) = ([0.034_859_55, 0.0, 0.0, 0.0], [0.034_179_69, 0.0, 0.0, 0.0]);
-    assert!(!close(0, written, read, (-1.0, 1.0)));
-    assert!(close(0, written, read, (-8200.0, 4000.0)));
-}

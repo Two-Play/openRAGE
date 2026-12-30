@@ -529,10 +529,8 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
 const MIN_ROTATION_DOT: f32 = 0.999_914;
 
 /// Whether a value reads back as written: within the quantization step for
-/// vectors and floats, within an angle for quaternions. `low` and `high` are
-/// the least and the largest value of the track: a channel stores steps from
-/// its least value, so near zero it is only as exact as a number of that size.
-fn close(format: u8, a: [f32; 4], b: [f32; 4], (low, high): (f32, f32)) -> bool {
+/// vectors and floats, within an angle for quaternions.
+fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
         let (a, b) = (canonical(a), canonical(b));
         return (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs() >= MIN_ROTATION_DOT;
@@ -542,9 +540,8 @@ fn close(format: u8, a: [f32; 4], b: [f32; 4], (low, high): (f32, f32)) -> bool 
         3 => 2,
         _ => 1,
     };
-    let step = (PRECISION as f32).max((high - low) / ((1u32 << MAX_VALUE_BITS) - 1) as f32);
-    let rounding = low.abs().max(high.abs()) * 2.0 * f32::EPSILON;
-    (0..components).all(|c| (a[c] - b[c]).abs() <= step + rounding + a[c].abs() * 1e-6)
+    let step = (PRECISION as f32).max(range / ((1u32 << MAX_VALUE_BITS) - 1) as f32);
+    (0..components).all(|c| (a[c] - b[c]).abs() <= step + a[c].abs() * 1e-6)
 }
 
 /// The first difference between the frames written and those read back.
@@ -554,7 +551,7 @@ fn difference(written: &NewAnimation, read: &Animation) -> Option<String> {
         values.iter().flat_map(|v| &v[..3]).for_each(|&v| (low, high) = (low.min(v), high.max(v)));
         for (f, &value) in values.iter().enumerate() {
             let back = read.value(k, f as f32).unwrap_or_default();
-            if !close(track.format, value, back, (low, high)) {
+            if !close(track.format, value, back, high - low) {
                 return Some(format!("{} track {k} frame {f}: {value:?} read back as {back:?}", written.name));
             }
         }

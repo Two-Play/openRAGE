@@ -2,8 +2,9 @@
 //! an existing dictionary. (How they are laid out is described in [`clip6`].)
 //!
 //! As in the other games the file's memory stays as it is, at the same addresses. Of a changed animation, each
-//! sequence block with a change is put behind everything else (the old one stays in the file, unused). In it only the
-//! channels of the changed tracks are new, the others are copied as they are. Tags, properties and everything else
+//! sequence block with a change is put behind everything else (the old one stays in the file, unused). In it the
+//! channels of the other tracks are copied as they are, and a changed one keeps the numbers of its other frames where
+//! it can ([`track`]). Tags, properties and everything else
 //! the XML does not have stay too.
 //!
 //! A sequence block is one of Red Dead Redemption 2 with eleven kinds of channels: `0x1A` counts the words of the
@@ -16,8 +17,12 @@ use rage_resource::{Resource, ResourceError};
 
 use super::super::clip::{BoneTrack, bad, map_objects};
 use super::super::clip6::{self, CLIP_PARTS, CLIP_SINGLE, float, text_at};
-use super::block::{Block6, Channel, track_channels};
+use super::block::{Block6, Channel};
 use super::*;
+
+mod track;
+
+use track::Change;
 
 /// The root element of the XML.
 const ROOT: &str = "GTA6ClipDictionary";
@@ -184,16 +189,30 @@ fn blocks_of(res: &Resource, at: u64, tracks: usize) -> Result<Vec<Block6>, Reso
     (0..count).map(|i| Block6::read(res, res.u64(list + i * 8)?, tracks)).collect()
 }
 
-/// `block` with the frames of `new` from `start` on. `keep` says of which tracks the channels stay.
-fn new_block(
+/// `block` with the frames of `new` from `start` on, all of them encoded anew.
+fn new_block(block: &Block6, new: &NewAnimation, (start, count): (usize, usize)) -> Result<Block6, ResourceError> {
+    let mut channels = Vec::new();
+    for (k, track) in new.tracks.iter().enumerate() {
+        channels.extend(track::whole(k, track.format, &new.values[k][start..start + count])?);
+    }
+    Ok(block.with(count, channels))
+}
+
+/// `block` with what is another value in `new` than in `old`; `same` says which tracks have none.
+fn edited_block(
     block: &Block6,
+    old: &NewAnimation,
     new: &NewAnimation,
     (start, count): (usize, usize),
-    keep: impl Fn(usize) -> bool,
+    same: &[bool],
 ) -> Result<Block6, ResourceError> {
-    let mut channels: Vec<Channel> = block.channels.iter().filter(|c| keep(c.track)).cloned().collect();
-    for (k, track) in new.tracks.iter().enumerate().filter(|(k, _)| !keep(*k)) {
-        track_channels(&mut channels, k, track.format, &new.values[k][start..start + count])?;
+    let (mut channels, changed): (Vec<Channel>, Vec<Channel>) =
+        block.channels.iter().cloned().partition(|c| same[c.track]);
+    for k in (0..same.len()).filter(|&k| !same[k]) {
+        let of_track: Vec<Channel> = changed.iter().filter(|c| c.track == k).cloned().collect();
+        let span = start..start + count;
+        let (before, after) = (&old.values[k][span.clone()], &new.values[k][span]);
+        channels.extend(track::changed(&of_track, &Change { track: k, format: new.tracks[k].format, before, after })?);
     }
     Ok(block.with(count, channels))
 }
@@ -217,7 +236,7 @@ fn changed_blocks(
             if same.iter().all(|s| *s) {
                 return Ok(None);
             }
-            new_block(block, new, span, |k| same[k])?.encode(&new.tracks).map(Some)
+            edited_block(block, old, new, span, &same)?.encode(&new.tracks).map(Some)
         })
         .collect()
 }
@@ -230,8 +249,7 @@ fn empty() -> NewAnimation {
 fn recut_blocks(blocks: &[Block6], new: &NewAnimation, frames: usize) -> Result<(Vec<Vec<u8>>, usize), ResourceError> {
     for count in 1..=blocks.len() {
         let (spans, step) = cut(frames, count);
-        let encoded =
-            spans.iter().zip(blocks).map(|(span, b)| new_block(b, new, *span, |_| false)?.encode(&new.tracks));
+        let encoded = spans.iter().zip(blocks).map(|(span, b)| new_block(b, new, *span)?.encode(&new.tracks));
         match encoded.collect::<Result<Vec<_>, _>>() {
             Ok(encoded) if encoded.iter().all(|b| b.len() <= MAX_BLOCK) => return Ok((encoded, step)),
             Err(e) if count == blocks.len() => return Err(e),
@@ -245,6 +263,31 @@ fn too_long(name: &str) -> ResourceError {
     bad(format!("{name}: the animation gets too large for the {MAX_BLOCK} bytes a sequence block can have"))
 }
 
+/// How far the length of a rotation may be from 1: what rounding makes of it.
+const LENGTH_TOLERANCE: f32 = 1e-3;
+
+/// Refuses values that could only be stored as other ones.
+fn check_values(old: &NewAnimation, new: &NewAnimation) -> Result<(), ResourceError> {
+    for (k, track) in new.tracks.iter().enumerate() {
+        let wrong = |what: String| bad(format!("{}: track {k} (bone 0x{:08X}){what}", new.name, track.bone_hash));
+        if new.single.contains(&k) && track.format != 2 {
+            return Err(wrong(" needs a value for each of its components".into()));
+        }
+        let length = |v: &[f32; 4]| v.iter().map(|c| c * c).sum::<f32>().sqrt();
+        let is_wrong = |(f, v): &(usize, &[f32; 4])| {
+            (length(v) - 1.0).abs() > LENGTH_TOLERANCE && old.values[k].get(*f) != Some(*v)
+        };
+        let rotations = new.values[k].iter().enumerate().filter(|_| track.format == 1);
+        if let Some((f, v)) = rotations.into_iter().find(is_wrong) {
+            let sum = length(v) * length(v);
+            return Err(wrong(format!(
+                ", frame {f}: the squares of x, y, z and w of a rotation must add up to 1, not {sum}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Writes the frames and the duration of the animation at `at`.
 fn write_frames(
     out: &mut Appender,
@@ -254,6 +297,7 @@ fn write_frames(
     new: &NewAnimation,
 ) -> Result<(), ResourceError> {
     let frames = check_animation(&old.tracks, new)?;
+    check_values(old, new)?;
     let (list, blocks) = (res.u64(at + 0x50)?, blocks_of(res, at, new.tracks.len())?);
     let same_length = old.values.first().is_none_or(|v| v.len() == frames);
     let written = if same_length {
@@ -330,7 +374,8 @@ fn write(res: &Resource, kind: Kind, edit: &Edit) -> Result<Option<Resource>, Re
     let targets = animations(res, kind)?.into_iter().map(|t| (t.name.clone(), t)).collect();
     for (target, new) in matched(targets, &edit.animations, |a| &a.name, "animation")? {
         let old = frames_of(res, &target)?;
-        if !is_unchanged(&old, new) {
+        let bones = |a: &NewAnimation| a.tracks.iter().map(|t| t.bone_hash).collect::<Vec<_>>();
+        if !is_unchanged(&old, new) || bones(&old) != bones(new) {
             write_frames(&mut out, res, target.at, &old, new)?;
         }
     }
@@ -338,8 +383,10 @@ fn write(res: &Resource, kind: Kind, edit: &Edit) -> Result<Option<Resource>, Re
         .into_iter()
         .map(|clip| Ok((short_name(&clip6::clip_name(res, clip + 0x28)?).to_owned(), clip)))
         .collect::<Result<_, ResourceError>>()?;
+    let mut timing = false;
     for (clip, new) in matched(clips, &edit.clips, |c| &c.name, "clip")? {
         if clip_of(res, clip)?.0 != *new {
+            timing = true;
             write_timing(&mut out, res, clip, new)?;
         }
     }
@@ -350,19 +397,44 @@ fn write(res: &Resource, kind: Kind, edit: &Edit) -> Result<Option<Resource>, Re
         finish_pages(&mut out.system)?;
     }
     let written = Resource { version: res.version, system: out.system, graphics: res.graphics.clone() };
-    check_written(&written, kind, edit)?;
+    if check_written(res, &written, kind, edit)? && !timing {
+        return Err(bad("the change is smaller than the steps the values are stored in, so it would be lost"));
+    }
     Ok(Some(written))
 }
 
-/// Reads the written dictionary again and compares it with what was asked for.
-fn check_written(res: &Resource, kind: Kind, edit: &Edit) -> Result<(), ResourceError> {
+/// Reads the `written` dictionary again and compares it with what was asked for. Whether all animations are those
+/// of `res`.
+fn check_written(res: &Resource, written: &Resource, kind: Kind, edit: &Edit) -> Result<bool, ResourceError> {
     let targets = animations(res, kind)?.into_iter().map(|t| (t.name.clone(), t)).collect();
+    let mut same = true;
     for (target, new) in matched(targets, &edit.animations, |a| &a.name, "animation")? {
-        if let Some(difference) = difference(new, &clip6::read_animation(res, target.at)?) {
-            return Err(bad(difference));
+        let (old, back) = (frames_of(res, &target)?, frames_of(written, &target)?);
+        if let Some(difference) = altered(&old, new, &back) {
+            return Err(bad(format!("this cannot be stored as given: {difference}")));
+        }
+        same &= is_unchanged(&old, &back);
+    }
+    Ok(same)
+}
+
+/// The first value of `new` that is another one in `back`, which was written.
+fn altered(old: &NewAnimation, new: &NewAnimation, back: &NewAnimation) -> Option<String> {
+    let frames = |a: &NewAnimation| a.values.first().map_or(0, Vec::len);
+    if frames(new) != frames(back) {
+        return Some(format!("{}: {} frames instead of {}", new.name, frames(back), frames(new)));
+    }
+    let kept = frames(old) == frames(new);
+    for (k, (track, values)) in new.tracks.iter().zip(&new.values).enumerate() {
+        let range = values.iter().flatten().fold(0.0f32, |most, v| most.max(v.abs()));
+        for (f, (&given, &read)) in values.iter().zip(&back.values[k]).enumerate() {
+            let was = kept.then(|| old.values[k][f]);
+            if !track::is_as_given(track.format, was, given, read, range) {
+                return Some(format!("{} track {k} frame {f}: {given:?} would become {read:?}", new.name));
+            }
         }
     }
-    Ok(())
+    None
 }
 
 /// The dictionary an edited XML of `res` stands for; `None` if it changes nothing.
@@ -378,6 +450,8 @@ pub struct Checked {
     pub blocks: usize,
     /// The size of the largest sequence block.
     pub largest: usize,
+    /// Values that are not the same to the bit after another one of their track was changed.
+    pub moved: usize,
 }
 
 /// Checks a dictionary of the game: every sequence block, taken apart and put together again, is the same to the
@@ -408,8 +482,42 @@ pub fn check(res: &Resource, kind: Kind) -> Result<Checked, ResourceError> {
         }
     }
     edit.clips.clear();
-    check_written(&Resource { version: res.version, system: out.system, graphics: Vec::new() }, kind, &edit)?;
+    let anew = Resource { version: res.version, system: out.system, graphics: Vec::new() };
+    check_written(res, &anew, kind, &edit)?;
+    for target in &targets {
+        found.moved += check_one_change(res, kind, target)?;
+    }
     Ok(found)
+}
+
+/// Changes one value in the middle of each track that moves, one after the other for the first few, and counts the
+/// other values that are not the same to the bit then. More than a step they may not move.
+fn check_one_change(res: &Resource, kind: Kind, target: &Target) -> Result<usize, ResourceError> {
+    let old = frames_of(res, target)?;
+    let mut moved = 0;
+    let moving = (0..old.tracks.len()).filter(|&k| old.values[k].windows(2).any(|w| w[0] != w[1]));
+    for k in moving.take(2) {
+        let mut new = old.clone();
+        let f = new.values[k].len() / 2;
+        let v = &mut new.values[k][f];
+        *v = if old.tracks[k].format == 1 {
+            canonical([v[0] + 0.02, v[1] - 0.01, v[2], v[3]])
+        } else {
+            [v[0] + 0.013, v[1], v[2], v[3]]
+        };
+        let edit = Edit { animations: vec![new], ..Default::default() };
+        let written = write(res, kind, &edit)?.ok_or_else(|| bad("a changed value changes nothing"))?;
+        let back = frames_of(&written, target)?;
+        for t in 0..old.tracks.len() {
+            let others = old.values[t].iter().zip(&back.values[t]).enumerate().filter(|(i, _)| (t, *i) != (k, f));
+            let count = others.filter(|(_, (a, b))| a.map(f32::to_bits) != b.map(f32::to_bits)).count();
+            if count > 0 && t != k {
+                return Err(bad(format!("{}: track {t} moves with a change of track {k}", target.name)));
+            }
+            moved += count;
+        }
+    }
+    Ok(moved)
 }
 
 /// Writes all channels of all blocks of an animation anew.
@@ -422,7 +530,7 @@ fn rewrite(
 ) -> Result<(), ResourceError> {
     let counts: Vec<usize> = blocks.iter().map(|b| b.frames).collect();
     for (i, (block, span)) in blocks.iter().zip(spans(&counts)).enumerate() {
-        let bytes = new_block(block, old, span, |_| false)?.encode(&old.tracks)?;
+        let bytes = new_block(block, old, span)?.encode(&old.tracks)?;
         let address = out.add(&bytes);
         out.put_u64(res.u64(target.at + 0x50)? + i as u64 * 8, address);
     }

@@ -8,15 +8,15 @@ use super::super::clip::{BoneTrack, bad};
 pub(super) const KINDS: usize = 10;
 /// GTA V has the first nine of them.
 pub(super) const KINDS_GTA5: usize = 9;
-const STATIC_QUATERNION: usize = 0;
-const STATIC_VECTOR3: usize = 1;
+pub(super) const STATIC_QUATERNION: usize = 0;
+pub(super) const STATIC_VECTOR3: usize = 1;
 pub(super) const STATIC_FLOAT: usize = 2;
 pub(super) const QUANTIZE_FLOAT: usize = 4;
 const RAW_FLOAT: usize = 3;
 const INDIRECT_FLOAT: usize = 5;
-const CACHED_QUATERNION: usize = 7;
+pub(super) const CACHED_QUATERNION: usize = 7;
 /// Marks a quaternion of which all four components are stored.
-const WHOLE_QUATERNION: usize = 8;
+pub(super) const WHOLE_QUATERNION: usize = 8;
 /// GTA VI's floats packed over the frames.
 const PACKED_FLOAT: usize = 10;
 /// GTA VI has eleven kinds.
@@ -33,27 +33,32 @@ pub(super) const MAX_VALUE_BITS: u32 = 24;
 #[derive(Clone)]
 pub(super) struct Channel {
     pub(super) track: usize,
-    component: usize,
-    kind: usize,
-    params: Vec<u8>,
-    bits: u32,
-    frames: Vec<u32>,
+    pub(super) component: usize,
+    pub(super) kind: usize,
+    pub(super) params: Vec<u8>,
+    pub(super) bits: u32,
+    pub(super) frames: Vec<u32>,
 }
 
 fn params_of(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
-fn fixed(track: usize, kind: usize, values: &[f32]) -> Channel {
+pub(super) fn fixed(track: usize, kind: usize, values: &[f32]) -> Channel {
     Channel { track, component: 0, kind, params: params_of(values), bits: 0, frames: Vec::new() }
 }
 
 /// A float channel with the values as steps above their minimum.
 fn quantized(track: usize, component: usize, values: &[f32]) -> Channel {
+    quantized_in(track, component, values, PRECISION)
+}
+
+/// [`quantized`] in steps of `precision`, or coarser ones if the range needs them.
+pub(super) fn quantized_in(track: usize, component: usize, values: &[f32], precision: f64) -> Channel {
     let min = values.iter().copied().fold(f32::INFINITY, f32::min);
     let max = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let range = f64::from(max) - f64::from(min);
-    let bits = if range <= 0.0 { 1 } else { ((range / PRECISION + 1.0).log2().ceil() as u32).clamp(1, MAX_VALUE_BITS) };
+    let bits = if range <= 0.0 { 1 } else { ((range / precision + 1.0).log2().ceil() as u32).clamp(1, MAX_VALUE_BITS) };
     let top = (1u32 << bits) - 1;
     let quantum = if range <= 0.0 { PRECISION as f32 } else { (range / f64::from(top)) as f32 };
     let frames = values.iter().map(|v| (((v - min) / quantum).round().max(0.0) as u32).min(top)).collect();
@@ -76,7 +81,7 @@ pub(super) fn canonical(q: [f32; 4]) -> [f32; 4] {
     q.map(|c| sign * c / length)
 }
 
-fn column(values: &[[f32; 4]], c: usize) -> Vec<f32> {
+pub(super) fn column(values: &[[f32; 4]], c: usize) -> Vec<f32> {
     values.iter().map(|v| v[c]).collect()
 }
 

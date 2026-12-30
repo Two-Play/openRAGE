@@ -1,0 +1,159 @@
+//! The channels of a changed track. What did not change keeps the numbers it is stored with; a channel is only
+//! encoded anew when it cannot hold the new values, and then in steps so fine that the other frames stay in place.
+
+use rage_resource::ResourceError;
+
+use super::super::block::{
+    CACHED_QUATERNION, Channel, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3, WHOLE_QUATERNION,
+    canonical, column, fixed, quantized_in,
+};
+use super::super::export::components;
+
+/// Changes up to this size are not stored.
+pub(super) const STEP: f32 = 1e-6;
+/// The steps of a rotation's floats: the derived one is less exact than they are.
+const ROTATION_STEP: f64 = 1e-7;
+const ROTATION: u8 = 1;
+
+/// A track in a block: its number and format, and its values before and after the change.
+pub(super) struct Change<'a> {
+    pub(super) track: usize,
+    pub(super) format: u8,
+    pub(super) before: &'a [[f32; 4]],
+    pub(super) after: &'a [[f32; 4]],
+}
+
+/// Whether two values are the same as far as they are stored.
+fn same(a: f32, b: f32) -> bool {
+    (a - b).abs() <= STEP.max(a.abs() * 2.0 * f32::EPSILON)
+}
+
+/// The steps values of a track of this format are stored in.
+fn step(format: u8) -> f64 {
+    if format == ROTATION { ROTATION_STEP } else { f64::from(STEP) }
+}
+
+fn float(track: usize, component: usize, values: &[f32], step: f64) -> Channel {
+    if values.iter().all(|v| v.to_bits() == values[0].to_bits()) {
+        return Channel { component, ..fixed(track, STATIC_FLOAT, &values[..1]) };
+    }
+    quantized_in(track, component, values, step)
+}
+
+/// The rotation with the derived component `index` positive, as it is read.
+fn turned(q: [f32; 4], index: usize) -> [f32; 4] {
+    let q = canonical(q);
+    if q[index] < 0.0 { q.map(|c| -c) } else { q }
+}
+
+/// The component to derive: the one that stays the furthest from zero, as it is the most exact.
+fn derived_of(values: &[[f32; 4]]) -> usize {
+    let least = |c: usize| values.iter().map(|v| v[c].abs()).fold(f32::INFINITY, f32::min);
+    (0..4).max_by(|&a, &b| least(a).total_cmp(&least(b))).unwrap_or(3)
+}
+
+/// All channels of a track anew.
+pub(super) fn whole(track: usize, format: u8, values: &[[f32; 4]]) -> Result<Vec<Channel>, ResourceError> {
+    let count = components(format)?;
+    let constant = values.iter().all(|v| v[..count] == values[0][..count]);
+    if format != ROTATION {
+        if constant && count == 3 {
+            return Ok(vec![fixed(track, STATIC_VECTOR3, &values[0][..3])]);
+        }
+        return Ok((0..count).map(|c| float(track, c, &column(values, c), step(format))).collect());
+    }
+    if constant {
+        return Ok(vec![fixed(track, STATIC_QUATERNION, &canonical(values[0])[..3])]);
+    }
+    let values: Vec<_> = values.iter().map(|&v| canonical(v)).collect();
+    let index = derived_of(&values);
+    let values: Vec<_> = values.iter().map(|&v| turned(v, index)).collect();
+    let stored = (0..4).filter(|&c| c != index).enumerate();
+    let mut out: Vec<Channel> = stored.map(|(slot, c)| float(track, slot, &column(&values, c), step(format))).collect();
+    out.push(Channel { component: index, ..fixed(track, CACHED_QUATERNION, &[]) });
+    Ok(out)
+}
+
+fn is_marker(c: &Channel) -> bool {
+    matches!(c.kind, CACHED_QUATERNION | WHOLE_QUATERNION)
+}
+
+/// The component of a rotation that is derived, if any; `None` when the channels are not one float per stored
+/// component.
+fn derived_in(channels: &[Channel], format: u8, count: usize) -> Option<Option<usize>> {
+    let marker = channels.iter().find(|c| is_marker(c));
+    let floats: Vec<&Channel> = channels.iter().filter(|c| !is_marker(c)).collect();
+    let single = floats.iter().all(|c| !matches!(c.kind, STATIC_QUATERNION | STATIC_VECTOR3));
+    let each_once = (0..floats.len()).all(|slot| floats.iter().any(|c| c.component == slot));
+    if !single || !each_once {
+        return None;
+    }
+    match marker {
+        Some(m) if format == ROTATION && floats.len() == 3 => Some(Some(m.component)),
+        Some(m) if m.kind == CACHED_QUATERNION => None,
+        _ => (floats.len() == count).then_some(None),
+    }
+}
+
+/// The channel with new numbers only for the frames that changed, if its steps are fine enough for them.
+fn patched(old: &Channel, before: &[f32], after: &[f32]) -> Option<Channel> {
+    if old.kind != QUANTIZE_FLOAT {
+        return None;
+    }
+    let param = |at: usize| old.params.get(at..at + 4)?.first_chunk::<4>().map(|b| f32::from_le_bytes(*b));
+    let (quantum, offset) = (param(4)?, param(8)?);
+    let most = ((1u64 << old.bits) - 1) as f64;
+    let number = |(&stored, (&was, &new)): (&u32, (&f32, &f32))| {
+        if same(was, new) {
+            return Some(stored);
+        }
+        let n = ((f64::from(new) - f64::from(offset)) / f64::from(quantum)).round();
+        let off = (n as u32 as f32 * quantum + offset - new).abs();
+        ((0.0..=most).contains(&n) && off <= STEP.max((new - was).abs() / 100.0)).then_some(n as u32)
+    };
+    let frames = old.frames.iter().zip(before.iter().zip(after)).map(number).collect::<Option<_>>()?;
+    Some(Channel { frames, ..old.clone() })
+}
+
+/// The channels of a changed track, which are `old` in the file.
+pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, ResourceError> {
+    let &Change { track, format, before, after } = change;
+    let Some(derived) = derived_in(old, format, components(format)?) else {
+        return whole(track, format, after);
+    };
+    let new: Vec<[f32; 4]> = before
+        .iter()
+        .zip(after)
+        .map(|(was, new)| match derived {
+            Some(index) if was != new => turned(*new, index),
+            _ => *new,
+        })
+        .collect();
+    let channel = |c: &Channel| {
+        let component = c.component + usize::from(derived.is_some_and(|index| c.component >= index));
+        let (was, new) = (column(before, component), column(&new, component));
+        if is_marker(c) || was.iter().zip(&new).all(|(a, b)| same(*a, *b)) {
+            return c.clone();
+        }
+        patched(c, &was, &new).unwrap_or_else(|| {
+            let values: Vec<f32> = was.iter().zip(&new).map(|(a, b)| if same(*a, *b) { *a } else { *b }).collect();
+            float(track, c.component, &values, step(format))
+        })
+    };
+    Ok(old.iter().map(channel).collect())
+}
+
+/// How far a value read back is from the one given, and how far it may be.
+pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], back: [f32; 4], range: f32) -> bool {
+    let count = components(format).unwrap_or(4);
+    let far = |a: [f32; 4], b: [f32; 4]| (0..count).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max);
+    let (off, change, allowed) = if format == ROTATION {
+        // A rotation and its negative are the same one; the derived component is the least exact.
+        let far = |a: [f32; 4], b: [f32; 4]| far(a, b).min(far(a, b.map(|c| -c)));
+        (far(canonical(given), canonical(back)), was.map_or(0.0, |w| far(w, given)), 1e-3)
+    } else {
+        // (A value is stored as steps from the least one of the track, so it is as exact as the largest.)
+        (far(given, back), was.map_or(0.0, |w| far(w, given)), STEP + range * 4.0 * f32::EPSILON)
+    };
+    off <= allowed.max(change / 50.0)
+}
