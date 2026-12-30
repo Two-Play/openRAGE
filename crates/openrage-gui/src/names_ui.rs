@@ -27,7 +27,10 @@ pub(crate) fn show(ui: &AppWindow, added: Option<usize>) {
 }
 
 fn choose(ui: &AppWindow) {
-    let Some(path) = rfd::FileDialog::new().set_title("GTA VI name list").add_filter("Text", &["txt"]).pick_file()
+    let Some(path) = rfd::FileDialog::new()
+        .set_title(crate::file_types::text("GTA VI name list"))
+        .add_filter("Text", &["txt"])
+        .pick_file()
     else {
         return;
     };

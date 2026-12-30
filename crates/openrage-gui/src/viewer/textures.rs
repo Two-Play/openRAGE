@@ -52,7 +52,7 @@ fn single(texture: Texture) -> TextureDictionary {
 /// Opens the file dialog and adds what was picked to the viewer's model.
 pub fn pick_and_add(w: &slint::Weak<ViewerWindow>, state: &SharedState) {
     let Some(path) = rfd::FileDialog::new()
-        .set_title("Add textures to the model")
+        .set_title(crate::file_types::text("Add textures to the model"))
         .add_filter("Textures", &["ytd", "dds"])
         .pick_file()
     else {

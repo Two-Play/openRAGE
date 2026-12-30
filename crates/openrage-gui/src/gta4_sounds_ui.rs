@@ -17,9 +17,9 @@ pub(crate) fn replace(ui: &AppWindow, vpath: &str, name: &str) -> bool {
         return false;
     }
     let (weak, vpath, name) = (ui.as_weak(), vpath.to_owned(), name.to_owned());
+    let title = crate::file_types::text_with("Replace {}", &name);
     std::thread::spawn(move || {
         // All files: a sound file exported before can be put back as it is.
-        let title = format!("Replace sounds of {name} (WAV files named after its sounds)");
         let Some(files) = rfd::FileDialog::new().set_title(title).pick_files() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| replace_with(&ui, vpath, name, files));
     });

@@ -83,7 +83,7 @@ pub(crate) fn game_dir() -> Option<std::path::PathBuf> {
 /// The status bar forgets it with the next status, so it is logged too.
 pub(crate) fn show_error(ui: &AppWindow, msg: String) {
     log::error!("{msg}");
-    let msg = SharedString::from(msg);
+    let msg = SharedString::from(told(&msg));
     ui.set_status_error(msg.clone());
     ui.set_status(msg);
 }
@@ -255,7 +255,7 @@ pub(crate) fn set_busy(ui: &AppWindow, busy: bool, status: String) {
         copy_notice::hide(ui);
     }
     ui.set_cancellable(false);
-    ui.set_status(status.into());
+    ui.set_status(told(&status).into());
     history::show_busy(ui);
 }
 

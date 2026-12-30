@@ -532,7 +532,9 @@ fn copy_into_folder(ui: &AppWindow, job: FolderJob, select: Option<String>) {
             match result {
                 Ok(_) => {
                     show_copied(&ui, job.root == LooseRoot::Overlay, &current, select.as_deref());
-                    ui.set_status(format!("{} — {:.2}s", job.description, started.elapsed().as_secs_f32()).into());
+                    ui.set_status(
+                        format!("{} — {:.2}s", told(&job.description), started.elapsed().as_secs_f32()).into(),
+                    );
                 }
                 Err(e) => show_error(&ui, format!("Copying failed: {e:#}")),
             }

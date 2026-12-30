@@ -449,7 +449,7 @@ fn wire_open_text(
     win.on_open_text(move || {
         if let (Some(ui), Some(win)) = (main.upgrade(), own.upgrade()) {
             if too_long {
-                win.set_status(TOO_LONG.into());
+                win.set_status(crate::told(TOO_LONG).into());
             } else if plain {
                 crate::open_editor(&ui, vpath.clone());
             } else if writable {

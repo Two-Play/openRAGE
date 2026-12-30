@@ -420,13 +420,13 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, ch
             Ok(b) => b,
             Err(e) => {
                 log::error!("Cannot save: {e}");
-                win.set_status(format!("Cannot save: {e}").into());
+                win.set_status(crate::told(&format!("Cannot save: {e}")).into());
                 check.refused(&win, &e);
                 return;
             }
         };
         win.set_saving(true);
-        win.set_status(format!("Saving into the {} folder…", crate::write_folder()).into());
+        win.set_status(crate::told(&format!("Saving {}…", doc.name)).into());
         let w2 = w.clone();
         let lights = check.lights(&text);
         crate::save_file(&ui, doc.vpath.clone(), bytes, format!("Edited {}", doc.name), move |result| {
@@ -443,7 +443,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, ch
                 }
                 Err(e) => {
                     log::error!("Saving failed: {e}");
-                    win.set_status(format!("Saving failed: {e}").into());
+                    win.set_status(crate::told(&format!("Saving failed: {e}")).into());
                 }
             }
         });

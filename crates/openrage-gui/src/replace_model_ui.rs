@@ -299,12 +299,13 @@ fn pick(ui: &AppWindow, several: bool, apply: fn(Vec<PathBuf>)) {
     let weak = ui.as_weak();
     let xml = with_choice(|c| !several && c.takes_xml()) == Some(true);
     let start = with_choice(|c| c.file.as_ref().and_then(|f| f.parent().map(Path::to_path_buf))).flatten();
+    let title = crate::file_types::text("Model file");
     std::thread::spawn(move || {
         let mut kinds = vec!["glb", "gltf", "obj"];
         if xml {
             kinds.push("xml");
         }
-        let mut dialog = rfd::FileDialog::new().set_title("Model file").add_filter("Models", &kinds);
+        let mut dialog = rfd::FileDialog::new().set_title(title).add_filter("Models", &kinds);
         if let Some(dir) = start {
             dialog = dialog.set_directory(dir);
         }
@@ -356,9 +357,9 @@ fn finish(ui: &AppWindow, choice: &Choice, result: anyhow::Result<Outcome>) {
             // Only where the file is shown; the user may have gone elsewhere.
             let here = current.eq_ignore_ascii_case(&folder);
             show_applied(ui, &current, here.then_some(name.as_str()));
-            let mut said = format!("Replaced the meshes of {name}");
+            let mut said = told(&format!("Replaced the meshes of {name}"));
             if done.copied {
-                said.push_str(&format!(" (archive copied into the {} folder first)", write_folder()));
+                said.push_str(&text_with(" (archive copied into the {} folder first)", overlay_name()));
             }
             ui.set_status(noted(said).into());
             with_choice(|c| {

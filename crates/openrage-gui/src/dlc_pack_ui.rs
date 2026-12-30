@@ -218,7 +218,7 @@ pub(crate) fn details_edited(field: &str, value: &str) {
 }
 
 /// A folder dialog in the background; `apply` gets the chosen folder on the UI thread.
-pub(crate) fn pick_folder(ui: &AppWindow, title: &'static str, start: Option<PathBuf>, apply: fn(&AppWindow, PathBuf)) {
+pub(crate) fn pick_folder(ui: &AppWindow, title: String, start: Option<PathBuf>, apply: fn(&AppWindow, PathBuf)) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let mut dialog = rfd::FileDialog::new().set_title(title);
@@ -233,7 +233,7 @@ pub(crate) fn pick_folder(ui: &AppWindow, title: &'static str, start: Option<Pat
 
 fn pick_source(ui: &AppWindow) {
     let start = with_wizard(|w| w.source.clone()).flatten().or_else(game_dir);
-    pick_folder(ui, "Folder with the pack's files", start, |ui, dir| {
+    pick_folder(ui, crate::file_types::text("Folder with the pack's files"), start, |ui, dir| {
         with_wizard(|w| w.set_source(dir));
         start_plan(ui);
         refresh();
@@ -242,7 +242,7 @@ fn pick_source(ui: &AppWindow) {
 
 fn pick_destination(ui: &AppWindow) {
     let start = with_wizard(|w| w.folder.clone()).flatten();
-    pick_folder(ui, "Folder to save the DLC pack in", start, |_, dir| {
+    pick_folder(ui, crate::file_types::text("Folder to save the DLC pack in"), start, |_, dir| {
         with_wizard(|w| w.choose_folder(dir));
         refresh();
     });

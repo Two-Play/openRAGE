@@ -591,8 +591,9 @@ fn openiv_start_dir(bases: &[PathBuf], game: Option<&str>, exists: impl Fn(&Path
 
 /// Favourites → Import from OpenIV: asks for its `Favorites.xml` and saves the places in it.
 pub(crate) fn import(ui: &AppWindow) {
-    let mut dialog =
-        rfd::FileDialog::new().set_title("Import OpenIV's Favorites.xml").add_filter("Favorites", &["xml"]);
+    let mut dialog = rfd::FileDialog::new()
+        .set_title(crate::file_types::text("Import OpenIV's Favorites.xml"))
+        .add_filter("Favorites", &["xml"]);
     // Where OpenIV keeps the favourites of the open game, or of all its games if it is none OpenIV knows.
     let game = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name));
     let bases: Vec<PathBuf> =

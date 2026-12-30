@@ -25,9 +25,9 @@ pub(super) fn read_plugins(ui: &AppWindow) {
 
 /// Asks for a plugin package (in the background) and offers to install it.
 pub(super) fn pick_plugin_package(w: Weak<AppWindow>) {
+    let title = crate::file_types::text("Install a plugin");
     std::thread::spawn(move || {
-        let Some(path) =
-            rfd::FileDialog::new().set_title("Install a plugin").add_filter("OpenRAGE plugin", &["orp"]).pick_file()
+        let Some(path) = rfd::FileDialog::new().set_title(title).add_filter("OpenRAGE plugin", &["orp"]).pick_file()
         else {
             return;
         };

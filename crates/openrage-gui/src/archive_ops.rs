@@ -190,8 +190,8 @@ pub(crate) fn overlay_note() -> Option<&'static str> {
 /// `message` about a change, with what keeps the game from showing it.
 pub(crate) fn noted(message: String) -> String {
     match overlay_note() {
-        Some(note) => format!("{message} — {note}"),
-        None => message,
+        Some(note) => format!("{} — {}", told(&message), told(note)),
+        None => told(&message),
     }
 }
 
@@ -412,19 +412,19 @@ pub(crate) fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) 
     ui.set_mods_available(true);
     ui.set_mods_overlay(true);
     rebuild_tree(ui);
-    let target = select.map_or_else(|| current.to_owned(), |name| browser::join(current, name));
-    navigate_now(ui, &target, false);
-    if select.is_some() && with_app(|a| a.selected.is_none()) {
-        navigate_now(ui, current, false);
+    // (Not by its path: that opens an archive or a container of sounds or textures.)
+    navigate_now(ui, current, false);
+    if select.is_some() {
+        refresh_files(ui, select);
     }
     refresh_undo(ui);
 }
 
 /// The status line after a change: what was done, how long it took, and what to know about it.
 pub(crate) fn applied_message(description: &str, started: Instant, created: bool) -> String {
-    let mut msg = format!("{description} — {:.2}s", started.elapsed().as_secs_f32());
+    let mut msg = format!("{} — {:.2}s", told(description), started.elapsed().as_secs_f32());
     if created {
-        msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));
+        msg.push_str(&text_with(" (archive copied into the {} folder first)", overlay_name()));
     }
     noted(msg)
 }
@@ -447,8 +447,9 @@ pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
         return import_files(ui, dir, files);
     }
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Import files into the archive");
     std::thread::spawn(move || {
-        let picked = rfd::FileDialog::new().set_title("Import files into the archive").pick_files();
+        let picked = rfd::FileDialog::new().set_title(title).pick_files();
         let Some(files) = picked else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| import_files(&ui, dir, files));
     });
@@ -563,7 +564,7 @@ pub(crate) fn refresh_undo(ui: &AppWindow) {
         .and_then(|m| openrage_app::journal::Journal::new(&m).entries().ok())
         .and_then(|e| e.into_iter().next());
     ui.set_can_undo(newest.is_some());
-    ui.set_undo_label(newest.map(|e| e.description).unwrap_or_default().into());
+    ui.set_undo_label(newest.map(|e| told(&e.description)).unwrap_or_default().into());
 }
 
 pub(crate) fn start_undo(ui: &AppWindow) {
@@ -590,10 +591,10 @@ pub(crate) fn start_undo(ui: &AppWindow) {
             };
             rebuild_tree(&ui);
             // The current folder may no longer exist after undoing.
-            navigate_nearest(&ui, &current);
+            show_again(&ui, &current);
             refresh_undo(&ui);
             sound_window::reload();
-            ui.set_status(msg.into());
+            ui.set_status(told(&msg).into());
         });
     });
 }
@@ -632,8 +633,13 @@ pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
     }
     let weak = ui.as_weak();
     let options = texture_edit::import_options(ui);
+    let title = if action == TextureAction::Replace {
+        crate::file_types::text("Replace texture")
+    } else {
+        crate::file_types::text("Add texture")
+    };
     std::thread::spawn(move || {
-        let Some(picked) = texture_edit::pick(action, &open) else { return };
+        let Some(picked) = texture_edit::pick(action, title, &open) else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::write(&ui, open, picked, options));
     });
 }

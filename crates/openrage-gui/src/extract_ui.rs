@@ -107,8 +107,9 @@ pub(crate) fn begin_cancellable(ui: &AppWindow, status: String) -> Option<Arc<At
 /// Asks for a folder and extracts one archive entry there in the background.
 fn extract_archive_entry(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId) {
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Extract to folder");
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             extract_entry_into(&ui, rpf, id, out);
         });
@@ -144,8 +145,9 @@ pub(crate) fn spawn_extract(
     + 'static,
 ) {
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Extract to folder");
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             extract_into(&ui, out, job);
         });

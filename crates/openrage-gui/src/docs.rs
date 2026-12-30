@@ -418,24 +418,16 @@ pub(crate) fn save_file(
     set_busy(ui, true, format!("Saving {}…", vpath.rsplit('/').next().unwrap_or_default()));
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let result = (|| -> anyhow::Result<String> {
+        let result = (|| -> anyhow::Result<(String, bool)> {
             match install::split(&game_dir, &vpath) {
                 Some(t) => {
                     let applied =
                         install::apply(&game_dir, keys, &t.archive, &[(t.inner, Op::Set(data))], &description)?;
-                    Ok(if applied.created {
-                        format!(
-                            "Saved into {}/{} (archive copied there first)",
-                            rage_mods::overlay::folder_name(&game_dir),
-                            t.archive
-                        )
-                    } else {
-                        format!("Saved into {}", applied.path.display())
-                    })
+                    Ok((format!("Saved into {}", applied.path.display()), applied.created))
                 }
                 None => {
                     let path = install::put_loose(&game_dir, &vpath, &data, &description)?;
-                    Ok(format!("Saved {}", path.display()))
+                    Ok((format!("Saved {}", path.display()), false))
                 }
             }
         })();
@@ -449,9 +441,16 @@ pub(crate) fn save_file(
             if result.is_ok() {
                 after_mods_change(&ui, &current);
             }
-            done(result.map(noted).map_err(|e| format!("{e:#}")));
+            done(result.map(saved_message).map_err(|e| format!("{e:#}")));
         });
     });
+}
+
+/// What is said after a save; `copied` if the archive was copied into the mods folder for it.
+fn saved_message((message, copied): (String, bool)) -> String {
+    let note =
+        if copied { text_with(" (archive copied into the {} folder first)", overlay_name()) } else { String::new() };
+    noted(told(&message) + &note)
 }
 
 /// Opens a read-only copy of a file with the system's default application.

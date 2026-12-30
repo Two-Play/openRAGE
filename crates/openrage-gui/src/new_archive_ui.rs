@@ -12,9 +12,9 @@ pub(crate) fn archive_new(ui: &AppWindow) {
     let game = game_dir();
     let start = start_dir_now();
     let weak = ui.as_weak();
+    let title = crate::file_types::text("New archive");
     std::thread::spawn(move || {
-        let Some(dest) = save_dialog("New archive", start.as_deref(), &format!("new.{}", extension(game.as_deref())))
-        else {
+        let Some(dest) = save_dialog(title, start.as_deref(), &format!("new.{}", extension(game.as_deref()))) else {
             return;
         };
         let _ = weak.upgrade_in_event_loop(move |ui| create_empty(&ui, game, dest));
@@ -90,15 +90,16 @@ pub(crate) fn archive_pack_folder(ui: &AppWindow) {
     let game = game_dir();
     let start = start_dir_now();
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Folder to pack into an archive");
+    let save_title = crate::file_types::text("Save the archive as");
     std::thread::spawn(move || {
-        let mut pick = rfd::FileDialog::new().set_title("Folder to pack into an archive");
+        let mut pick = rfd::FileDialog::new().set_title(title);
         if let Some(dir) = &start {
             pick = pick.set_directory(dir);
         }
         let Some(source) = pick.pick_folder() else { return };
         let dir = source.parent().map(Path::to_path_buf).or(start);
-        let Some(dest) =
-            save_dialog("Save the archive as", dir.as_deref(), &packed_name(&source, extension(game.as_deref())))
+        let Some(dest) = save_dialog(save_title, dir.as_deref(), &packed_name(&source, extension(game.as_deref())))
         else {
             return;
         };
@@ -135,7 +136,7 @@ fn extension(game: Option<&Path>) -> &'static str {
 }
 
 /// The save dialog for an archive; `None` when cancelled.
-fn save_dialog(title: &str, dir: Option<&Path>, name: &str) -> Option<PathBuf> {
+fn save_dialog(title: String, dir: Option<&Path>, name: &str) -> Option<PathBuf> {
     let (kind, extension) =
         if new_archive::is_img(Path::new(name)) { ("Image archive", "img") } else { ("RPF archive", "rpf") };
     let mut dialog = rfd::FileDialog::new().set_title(title).add_filter(kind, &[extension]).set_file_name(name);

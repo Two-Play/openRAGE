@@ -238,7 +238,7 @@ fn start_prepare(ui: &AppWindow) {
 
 fn pick_source_folder(ui: &AppWindow) {
     let start = with_wizard(|w| w.folder.clone()).flatten();
-    dlc_pack_ui::pick_folder(ui, "Folder laid out like the game", start, |_, dir| {
+    dlc_pack_ui::pick_folder(ui, crate::file_types::text("Folder laid out like the game"), start, |_, dir| {
         with_wizard(|w| w.choose_folder(dir));
         refresh();
     });
@@ -247,10 +247,9 @@ fn pick_source_folder(ui: &AppWindow) {
 /// A PNG file dialog in the background; `apply` gets the file's name and bytes on the UI thread.
 pub(crate) fn pick_icon(ui: &AppWindow, apply: fn(&AppWindow, String, Vec<u8>)) {
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Icon of the package");
     std::thread::spawn(move || {
-        let Some(file) =
-            rfd::FileDialog::new().set_title("Icon of the package").add_filter("PNG image", &["png"]).pick_file()
-        else {
+        let Some(file) = rfd::FileDialog::new().set_title(title).add_filter("PNG image", &["png"]).pick_file() else {
             return;
         };
         let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -265,9 +264,10 @@ pub(crate) fn pick_icon(ui: &AppWindow, apply: fn(&AppWindow, String, Vec<u8>)) 
 /// A save dialog for a package in the background; `apply` gets the chosen path on the UI thread.
 pub(crate) fn pick_package_path(ui: &AppWindow, file_name: String, apply: fn(&AppWindow, PathBuf)) {
     let weak = ui.as_weak();
+    let title = crate::file_types::text("Save OpenIV package");
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Save OpenIV package")
+            .set_title(title)
             .set_file_name(file_name)
             .add_filter("OpenIV package", &["oiv"])
             .save_file()
