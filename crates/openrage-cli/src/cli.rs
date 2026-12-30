@@ -904,8 +904,8 @@ pub(crate) enum Command {
     /// added to dlclist.xml so the game loads it.
     #[command(subcommand)]
     Dlc(DlcCommand),
-    /// OpenIV packages (.oiv, formats 1.x and 2.x) for GTA V, GTA IV and its episodes: show, install into the
-    /// mods folder (GTA IV: update), uninstall, make.
+    /// OpenIV packages (.oiv) for GTA V, GTA IV and its episodes, in the formats 1.x and 2.x: show, install into
+    /// the mods folder (GTA IV: update), uninstall, make.
     #[command(subcommand)]
     Oiv(OivCommand),
     /// GTA V: ASI mods (story mode only), their loader, and on Linux the Proton

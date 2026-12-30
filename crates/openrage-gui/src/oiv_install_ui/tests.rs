@@ -30,6 +30,7 @@ fn report() -> Report {
 fn a_target_is_split_at_its_top_level_archive() {
     assert_eq!(split_target("x64e.rpf/levels/a.ymap"), ("x64e.rpf".into(), "levels/a.ymap".into()));
     assert_eq!(split_target("update\\update.rpf/common/x.meta"), ("update/update.rpf".into(), "common/x.meta".into()));
+    assert_eq!(split_target("pc/a.img/b.wdr"), ("pc/a.img".into(), "b.wdr".into()));
     assert_eq!(split_target("readme.txt"), (String::new(), "readme.txt".into()));
     assert_eq!(split_target("x64e.rpf"), ("x64e.rpf".into(), String::new()));
 }
@@ -49,6 +50,11 @@ fn what_the_tool_complains_about_is_sorted_into_cases() {
     assert_eq!(kind("defragmentation of x64e.rpf skipped (only saves disk space)", false).0, 10);
     assert_eq!(kind("a.rpf/b does not exist; nothing to delete", false), (11, "a.rpf/b".into(), false));
     assert_eq!(kind("x.dll: game files are never deleted; skipped", false), (12, "x.dll".into(), false));
+    let gta4 = "the package is for Episodes from Liberty City, not for GTA IV";
+    assert_eq!(kind(gta4, true), (8, "Episodes from Liberty City".into(), true));
+    assert_eq!(kind("a.img/b/c.wdr: image archives have no folders", true), (13, "a.img/b/c.wdr".into(), true));
+    assert_eq!(kind("a.rpf/b.rpf: GTA IV has no archives inside archives", true), (14, "a.rpf/b.rpf".into(), true));
+    assert_eq!(kind("FusionFix is not installed: the game only loads", false).0, 15);
     let other = classify("something new", true);
     assert_eq!((other.kind, other.technical.as_str()), (0, "something new"));
 }
