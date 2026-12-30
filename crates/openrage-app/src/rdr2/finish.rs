@@ -302,7 +302,7 @@ pub(crate) fn dress(
         let mut meshes = Vec::with_capacity(d.meshes.len());
         for mesh in std::mem::take(&mut d.meshes) {
             let mut by_section: Vec<(u8, Vec<u32>)> = Vec::new();
-            for triangle in mesh.indices.chunks_exact(3) {
+            for triangle in mesh.indices.as_chunks::<3>().0 {
                 let number = section_of(&mesh, triangle);
                 match by_section.iter_mut().find(|(n, _)| *n == number) {
                     Some((_, indices)) => indices.extend_from_slice(triangle),

@@ -262,6 +262,8 @@ pub mod param {
     pub const MATERIAL: [u32; 2] = [SPECULAR_TEX, 0x2bb2_ede8];
     /// RDR2 `lyr0NormalTex`: the normal map of layered shaders.
     pub const LYR0_NORMAL_TEX: u32 = 0x84c6_9350;
+    /// The same as [`MATERIAL`] of the second layer, which shows where a surface is worn (`Lyr1MaterialATex`).
+    pub const LYR1_MATERIAL: u32 = 0x4d56_d7fe;
     /// Numbers of the same: `pbrCavityRange` or `lyr0Cavity`, `lyr0Fresnel` (others have [`FRESNEL`]) and
     /// `roughnessBasedOnAlbedo`.
     pub const CAVITY: [u32; 2] = [0x48a8_92c5, 0x579c_da6b];

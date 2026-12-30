@@ -17,6 +17,8 @@ pub struct Surface {
     pub fresnel: f32,
     /// How much smoother dark colours are than light ones, 0 to 1.
     pub by_colour: f32,
+    /// Clear glass: what it mirrors shows even where its picture is see-through, which it nearly is everywhere.
+    pub clear: bool,
 }
 
 /// What red, green, blue and alpha hold.
@@ -33,17 +35,16 @@ pub(super) fn read(res: &Resource, s: u64, shader: &Shader, layout_gen: Gen) -> 
     if layout_gen != Gen::Rdr2 || !param::MATERIAL.iter().any(|p| shader.sampler(*p).is_some()) {
         return None;
     }
+    let name = crate::ydr_xml::names::known(shader.name_hash).unwrap_or_default();
+    let of_ped = name.starts_with("ped_") || name.starts_with("horse_");
     let number = |names: [u32; 2]| names.into_iter().find_map(|name| sga_number(res, s, name));
     // All shaders that work like this have that number.
     let cavity = number(param::CAVITY)?;
     Some(Surface {
-        channels: if is_of_ped(shader.name_hash) { Channels::Ped } else { Channels::Other },
+        channels: if of_ped { Channels::Ped } else { Channels::Other },
         cavity: cavity.max(0.0),
         fresnel: number([param::FRESNEL, param::LYR0_FRESNEL]).unwrap_or(0.0).max(-1.0),
         by_colour: sga_number(res, s, param::ROUGHNESS_BY_COLOUR).unwrap_or(0.0).clamp(0.0, 1.0),
+        clear: name.contains("glass"),
     })
-}
-
-fn is_of_ped(shader: u32) -> bool {
-    crate::ydr_xml::names::known(shader).is_some_and(|name| name.starts_with("ped_") || name.starts_with("horse_"))
 }

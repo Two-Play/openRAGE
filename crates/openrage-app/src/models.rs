@@ -2435,7 +2435,13 @@ fn load_rdr2(
         // Palette shaders: colours from the palettes (vehicles: their first variation).
         let open = rdr2_livery_folder(rpf, &full);
         let vehicles = crate::palette::carvariations(&game);
-        coats = crate::palette::apply(&vehicles, &stem, &mut drawables, &mut external, open);
+        coats = crate::palette::apply(
+            (&vehicles, &crate::palette::finishes(&game)),
+            &stem,
+            &mut drawables,
+            &mut external,
+            open,
+        );
     }
     let skeleton = base.or_else(|| drawables.iter().find_map(|(_, d)| d.skeleton.clone()));
     let mut model = assembled_model((drawables, parts), external, skeleton);

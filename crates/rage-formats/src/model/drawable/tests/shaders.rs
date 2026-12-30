@@ -699,16 +699,19 @@ fn rdr2s_shaders_say_how_the_picture_of_their_surface_is_read() {
         &[(of_all, 0.05), (param::FRESNEL, 0.5), (param::ROUGHNESS_BY_COLOUR, 1.0)],
         0,
     );
-    let expected = Surface { channels: Channels::Ped, cavity: 0.05, fresnel: 0.5, by_colour: 1.0 };
+    let expected = Surface { channels: Channels::Ped, cavity: 0.05, fresnel: 0.5, by_colour: 1.0, clear: false };
     assert_eq!((ped.shine, ped.specular_texture()), (Some(Shine::of(expected)), Some("surface")));
     // Weapons have the picture under another name, and their hollows are as dark as it says.
     let gun = rdr2_shader("standard_weapon_2lyr", param::MATERIAL[1], &[(of_layers, 1.0)], 0);
-    let expected = Surface { channels: Channels::Other, cavity: 1.0, fresnel: 0.0, by_colour: 0.0 };
+    let expected = Surface { channels: Channels::Other, cavity: 1.0, fresnel: 0.0, by_colour: 0.0, clear: false };
     assert_eq!((gun.shine, gun.specular_texture()), (Some(Shine::of(expected)), Some("surface")));
     // Horses' are laid out like peds'; skin mirrors less than the rest, and without a cavity number no hollow is dark.
     let horse = rdr2_shader("horse_standard", param::SPECULAR_TEX, &[(of_all, 0.0), (param::FRESNEL, -0.25)], 0);
-    let expected = Surface { channels: Channels::Ped, cavity: 0.0, fresnel: -0.25, by_colour: 0.0 };
+    let expected = Surface { channels: Channels::Ped, cavity: 0.0, fresnel: -0.25, by_colour: 0.0, clear: false };
     assert_eq!(horse.shine, Some(Shine::of(expected)));
+    let glass = rdr2_shader("standard_glass", param::SPECULAR_TEX, &[(of_all, 0.0)], 1);
+    let expected = Surface { channels: Channels::Other, cavity: 0.0, fresnel: 0.0, by_colour: 0.0, clear: true };
+    assert_eq!(glass.shine, Some(Shine::of(expected)));
     // An older shader, and one without a picture.
     assert_eq!(rdr2_shader("normal_spec", param::SPECULAR_TEX, &[], 0).shine, None);
     assert_eq!(rdr2_shader("standard", param::DIFFUSE_TEX, &[(of_all, 0.05)], 0).shine, None);

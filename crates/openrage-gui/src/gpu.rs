@@ -453,6 +453,10 @@ fn is_made() -> bool {
     return material.more.w > 2.5;
 }
 
+fn is_clear() -> bool {
+    return is_made() && material.more.x > 0.5;
+}
+
 fn made(map: vec4<f32>, colour: vec3<f32>) -> Made {
     let numbers = material.strength;
     let ped = numbers.x < 0.5;
@@ -858,6 +862,12 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
     let alpha = base.a * i.shading.y;
     if (abs(i.kind - WET) < 0.5) {
         return vec4<f32>(0.0, 0.0, 0.0, alpha * 0.45);
+    }
+    if (is_clear()) {
+        // What the glass mirrors lies on top of what is seen through it: all that is left of a black one.
+        let mirrored = shade(i, vec4<f32>(0.0, 0.0, 0.0, 1.0)).rgb * (1.0 - alpha);
+        let hides = max(max(mirrored.r, mirrored.g), mirrored.b);
+        return vec4<f32>(c.rgb * alpha + mirrored, alpha + hides);
     }
     return vec4<f32>(c.rgb * alpha, alpha);
 }
@@ -1685,9 +1695,10 @@ impl ShineNumbers {
         let (gloss, by) = match gloss {
             Gloss::Green(v) => (v, 1.0),
             Gloss::Alpha(v) => (v, 2.0),
-            Gloss::Rough(Surface { channels, cavity, fresnel, by_colour }) => {
+            Gloss::Rough(Surface { channels, cavity, fresnel, by_colour, clear }) => {
                 let other = f32::from(u8::from(channels == Channels::Other));
-                return Self([other, cavity, fresnel, by_colour, 0.0, 0.0, 1.0, 3.0].map(f32::to_bits));
+                let clear = f32::from(u8::from(clear));
+                return Self([other, cavity, fresnel, by_colour, clear, 0.0, 1.0, 3.0].map(f32::to_bits));
             }
         };
         Self([r, g, b, gloss, fresnel.unwrap_or(-1.0), sheen, f32::from(u8::from(mapped)), by].map(f32::to_bits))
@@ -3040,7 +3051,8 @@ mod tests {
     fn a_surface_of_rdr2_is_told_from_the_shine_of_gta5() {
         use rage_formats::drawable::{Channels, Gloss, Shine, Surface};
         let numbers = |channels| {
-            let surface = Surface { channels, cavity: 0.05, fresnel: 0.5, by_colour: 1.0 };
+            let surface =
+                Surface { channels, cavity: 0.05, fresnel: 0.5, by_colour: 1.0, clear: channels == Channels::Other };
             super::ShineNumbers::of(Some(Shine { gloss: Gloss::Rough(surface), ..Shine::DULL }))
         };
         assert!(numbers(Channels::Ped).without_picture() == super::ShineNumbers::default());
@@ -3048,7 +3060,7 @@ mod tests {
         assert!(dull.without_picture() == dull);
         let numbers = |channels| numbers(channels).0.map(f32::from_bits);
         assert_eq!(numbers(Channels::Ped), [0.0, 0.05, 0.5, 1.0, 0.0, 0.0, 1.0, 3.0]);
-        assert_eq!(numbers(Channels::Other)[0], 1.0);
+        assert_eq!(numbers(Channels::Other), [1.0, 0.05, 0.5, 1.0, 1.0, 0.0, 1.0, 3.0]);
     }
 
     #[test]
