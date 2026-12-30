@@ -1,0 +1,712 @@
+# The structures and enums of Red Dead Redemption 2's maps (.ymap) and object types (.ytyp), as every such file
+# of the game describes those it uses.
+# struct NAME KEY FLAGS SIZE, then its entries: NAME OFFSET TYPE(hex) FLAGS INDEX REFERENCE (`-`: describes the
+# items of the array that follows); enum NAME KEY, then its values: NAME VALUE.
+struct CMapData 83122C87 400 608
+ name 8 4A 0 0 0
+ parent 12 4A 0 0 0
+ flags 16 15 0 0 0
+ contentFlags 20 15 0 0 0
+ streamingExtentsMin 32 33 0 0 0
+ streamingExtentsMax 48 33 0 0 0
+ entitiesExtentsMin 64 33 0 0 0
+ entitiesExtentsMax 80 33 0 0 0
+ - 0 07 0 0 0
+ entities 96 52 0 8 0
+ - 0 05 0 0 rage__fwContainerLodDef
+ containerLods 112 52 0 10 0
+ - 0 05 0 0 BoxOccluder
+ boxOccluders 128 52 4 12 0
+ - 0 05 0 0 OccludeModel
+ occludeModels 144 52 4 14 0
+ - 0 4A 0 0 0
+ physicsDictionaries 160 52 0 16 0
+ instancedData 176 05 0 0 rage__fwInstancedMapData
+ - 0 05 0 0 CTimeCycleModifier
+ timeCycleModifiers 224 52 0 19 0
+ - 0 05 0 0 hash_3BC4AC19
+ hash_8471928B 240 52 0 21 0
+ - 0 05 0 0 hash_7BEF699E
+ hash_4D4A0635 256 52 0 23 0
+ - 0 05 0 0 CCarGen
+ carGenerators 272 52 0 25 0
+ LODLightsSOA 288 05 0 0 CLODLight
+ DistantLODLightsSOA 440 05 0 0 CDistantLODLight
+ block 536 05 0 0 CBlockDesc
+struct CMapTypes 0EE4F93D 300 96
+ - 0 07 0 0 0
+ extensions 8 52 0 0 0
+ - 0 07 0 0 0
+ archetypes 24 52 0 2 0
+ - 0 07 0 0 0
+ txdRelationships 40 52 0 4 0
+ name 56 4A 0 0 0
+ - 0 4A 0 0 0
+ dependencies 64 52 0 7 0
+ - 0 05 0 0 CCompositeEntityType
+ compositeEntityTypes 80 52 0 9 0
+struct BoxOccluder 8768E1F8 400 32
+ hash_CC2290C3 0 34 0 0 0
+ hash_614B958A 16 34 0 0 0
+struct CBaseArchetypeDef 6DBC483F 400 160
+ hash_C067A638 8 17 0 0 0
+ lodDist 16 21 0 0 0
+ flags 20 15 0 0 0
+ hash_8F215E15 24 15 0 0 0
+ specialAttribute 28 15 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ bsCentre 64 33 0 0 0
+ bsRadius 80 21 0 0 0
+ hdTextureDist 84 21 0 0 0
+ name 88 4A 0 0 0
+ textureDictionary 92 4A 0 0 0
+ clipDictionary 96 4A 0 0 0
+ drawableDictionary 100 4A 0 0 0
+ physicsDictionary 104 4A 0 0 0
+ assetType 108 62 0 0 rage__fwArchetypeDef__eAssetType
+ assetName 112 4A 0 0 0
+ - 0 07 0 0 0
+ extensions 120 52 0 17 0
+ guid 136 17 0 0 0
+ hash_07D164A8 144 62 0 0 hash_079525DA
+struct CBlockDesc 2F602DD8 300 72
+ version 0 15 0 0 0
+ flags 4 15 0 0 0
+ name 8 44 0 0 0
+ exportedBy 24 44 0 0 0
+ owner 40 44 0 0 0
+ time 56 44 0 0 0
+struct CCompEntityAnims 5BD8A447 300 216
+ AnimDict 0 40 0 0 64
+ AnimName 64 40 0 0 64
+ AnimatedModel 128 40 0 0 64
+ punchInPhase 192 21 0 0 0
+ punchOutPhase 196 21 0 0 0
+ - 0 05 0 0 CCompEntityEffectsData
+ effectsData 200 52 0 5 0
+struct CCompEntityEffectsData 0F3AAEEA 400 160
+ fxType 0 15 0 0 0
+ fxOffsetPos 16 33 0 0 0
+ fxOffsetRot 32 34 0 0 0
+ boneTag 48 15 0 0 0
+ startPhase 52 21 0 0 0
+ endPhase 56 21 0 0 0
+ ptFxIsTriggered 60 01 0 0 0
+ ptFxTag 61 40 0 0 64
+ ptFxScale 128 21 0 0 0
+ ptFxProbability 132 21 0 0 0
+ ptFxHasTint 136 01 0 0 0
+ ptFxTintR 137 11 0 0 0
+ ptFxTintG 138 11 0 0 0
+ ptFxTintB 139 11 0 0 0
+ ptFxSize 144 33 0 0 0
+struct CCompositeEntityType 7A8E7B60 400 368
+ Name 0 40 0 0 64
+ lodDist 64 21 0 0 0
+ flags 68 15 0 0 0
+ specialAttribute 72 15 0 0 0
+ bbMin 80 33 0 0 0
+ bbMax 96 33 0 0 0
+ bsCentre 112 33 0 0 0
+ bsRadius 128 21 0 0 0
+ StartModel 136 40 0 0 64
+ EndModel 200 40 0 0 64
+ Audio 264 40 0 0 64
+ StartImapFile 328 4A 0 0 0
+ EndImapFile 332 4A 0 0 0
+ PtFxAssetName 336 4A 0 0 0
+ - 0 05 0 0 CCompEntityAnims
+ Animations 344 52 0 14 0
+struct CDistantLODLight 4D53C728 300 96
+ - 0 05 0 0 FloatXYZ
+ position 8 52 0 0 0
+ - 0 15 0 0 0
+ hash_94720DEC 24 52 0 2 0
+ - 0 21 0 0 0
+ intensity 40 52 0 4 0
+ numStreetLights 56 13 0 0 0
+ category 58 13 0 0 0
+ - 0 15 0 0 0
+ hash_FFEC781A 64 52 0 8 0
+ - 0 15 0 0 0
+ hash 80 52 0 10 0
+struct CEntityDef 248073B7 400 144
+ archetypeName 8 4A 0 0 0
+ flags 12 15 0 0 0
+ id 16 08 0 0 0
+ position 32 33 0 0 0
+ rotation 48 34 0 0 0
+ scaleXY 64 21 0 0 0
+ scaleZ 68 21 0 0 0
+ parentIndex 72 14 0 0 0
+ lodDist 76 21 0 0 0
+ childLodDist 80 21 0 0 0
+ lodLevel 84 62 0 0 rage__eLodType
+ numChildren 88 15 0 0 0
+ priorityLevel 92 62 0 0 rage__ePriorityLevel
+ - 0 07 0 0 0
+ extensions 96 52 0 13 0
+ hash_FFEC781A 112 15 0 0 0
+ tintValue 128 15 0 0 0
+ hash_0DC5F270 132 11 0 0 0
+ hash_540CA436 133 11 0 0 0
+struct CExtensionDefAudioCollisionSettings D60A818B 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ settings 32 4A 0 0 0
+struct CExtensionDefAudioEmitter 8718E8F1 400 64
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ effectHash 48 15 0 0 0
+struct CExtensionDefBuoyancy 3E7971AB 400 32
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+struct CExtensionDefDoor 84115C06 400 96
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ hash_DAF8214E 32 01 0 0 0
+ enableLimitAngle 33 01 0 0 0
+ hash_091A42D0 34 01 0 0 0
+ startsLocked 35 01 0 0 0
+ canBreak 36 01 0 0 0
+ hash_A37CAB71 37 01 0 0 0
+ hash_CFE37BDB 40 21 0 0 0
+ hash_A0CF3C8D 44 21 0 0 0
+ hash_9C555ECF 48 21 0 0 0
+ hash_BCA0289E 52 21 0 0 0
+ doorTargetRatio 56 21 0 0 0
+ audioHash 60 4A 0 0 0
+ - 0 4A 0 0 0
+ hash_5907D538 64 53 0 14 4
+struct CExtensionDefExplosionEffect 1EEBD183 400 80
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ explosionName 48 4A 0 0 0
+ boneTag 52 14 0 0 0
+ explosionTag 56 14 0 0 0
+ explosionType 60 14 0 0 0
+ flags 64 15 0 0 0
+struct CExtensionDefExpression AE764416 400 64
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ expressionDictionaryName 32 4A 0 0 0
+ expressionName 36 4A 0 0 0
+ creatureMetadataName 40 4A 0 0 0
+ initialiseOnCollision 44 01 0 0 0
+ hash_F3F4D068 48 4A 0 0 0
+struct CExtensionDefLadder 332D31C1 400 96
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ bottom 32 33 0 0 0
+ top 48 33 0 0 0
+ normal 64 33 0 0 0
+ materialType 80 62 0 0 CExtensionDefLadderMaterialType
+ template 84 4A 0 0 0
+ canGetOffAtTop 88 01 0 0 0
+ canGetOffAtBottom 89 01 0 0 0
+struct CExtensionDefLightEffect EBE5ACD7 400 64
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ - 0 05 0 0 CLightAttrDef
+ instances 32 52 0 2 0
+ - 0 05 0 0 CLightAttrDef
+ hash_C4E96A00 48 52 0 4 0
+struct CExtensionDefLightShaft 09AE667F 400 176
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ cornerA 32 33 0 0 0
+ cornerB 48 33 0 0 0
+ cornerC 64 33 0 0 0
+ cornerD 80 33 0 0 0
+ direction 96 33 0 0 0
+ directionAmount 112 21 0 0 0
+ length 116 21 0 0 0
+ fadeInTimeStart 120 21 0 0 0
+ fadeInTimeEnd 124 21 0 0 0
+ fadeOutTimeStart 128 21 0 0 0
+ fadeOutTimeEnd 132 21 0 0 0
+ fadeDistanceStart 136 21 0 0 0
+ fadeDistanceEnd 140 21 0 0 0
+ color 144 15 0 0 0
+ intensity 148 21 0 0 0
+ flashiness 152 11 0 0 0
+ flags 156 15 0 0 0
+ densityType 160 62 0 0 CExtensionDefLightShaftDensityType
+ volumeType 164 62 0 0 CExtensionDefLightShaftVolumeType
+ softness 168 21 0 0 0
+ scaleBySunIntensity 172 01 0 0 0
+struct CExtensionDefParticleEffect AF34AAFD 400 96
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ fxName 48 4A 0 0 0
+ fxType 52 14 0 0 0
+ boneTag 56 14 0 0 0
+ scale 60 21 0 0 0
+ probability 64 14 0 0 0
+ flags 68 14 0 0 0
+ color 72 15 0 0 0
+ guid 76 4A 0 0 0
+ hash_6BBCEB55 80 4A 0 0 0
+struct CExtensionDefSwayableEffect C574BD4B 400 64
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ boneTag 32 14 0 0 0
+ lowWindSpeed 36 21 0 0 0
+ lowWindAmplitude 40 21 0 0 0
+ highWindSpeed 44 21 0 0 0
+ highWindAmplitude 48 21 0 0 0
+ hash_D2BC3460 52 21 0 0 0
+ hash_A22393A2 56 21 0 0 0
+struct CLODLight 55B8FACE 300 152
+ - 0 05 0 0 FloatXYZ
+ direction 8 52 0 0 0
+ - 0 21 0 0 0
+ falloff 24 52 0 2 0
+ - 0 21 0 0 0
+ falloffExponent 40 52 0 4 0
+ - 0 15 0 0 0
+ timeAndStateFlags 56 52 0 6 0
+ - 0 15 0 0 0
+ hash 72 52 0 8 0
+ - 0 11 0 0 0
+ coneInnerAngle 88 52 0 10 0
+ - 0 11 0 0 0
+ coneOuterAngleOrCapExt 104 52 0 12 0
+ - 0 11 0 0 0
+ coronaIntensity 120 52 0 14 0
+ - 0 15 0 0 0
+ hash_FFD167D6 136 52 0 16 0
+struct CLightAttrDef 10219F71 400 352
+ - 0 21 0 0 0
+ posn 8 50 0 0 3
+ - 0 11 0 0 0
+ colour 20 50 0 2 3
+ flashiness 23 11 0 0 0
+ intensity 24 21 0 0 0
+ flags 28 15 0 0 0
+ boneTag 32 12 0 0 0
+ lightType 34 11 0 0 0
+ groupId 35 11 0 0 0
+ timeFlags 36 15 0 0 0
+ falloff 40 21 0 0 0
+ falloffExponent 44 21 0 0 0
+ - 0 21 0 0 0
+ cullingPlane 48 50 0 13 4
+ - 0 21 0 0 0
+ hash_F48DB3A6 64 50 0 15 4
+ shadowBlur 80 11 0 0 0
+ hash_ED7C0C96 81 11 0 0 0
+ padding2 82 12 0 0 0
+ hash_4BAA50C5 84 21 0 0 0
+ volIntensity 88 21 0 0 0
+ volSizeScale 92 21 0 0 0
+ - 0 11 0 0 0
+ volOuterColour 96 50 0 23 3
+ lightHash 99 11 0 0 0
+ volOuterIntensity 100 21 0 0 0
+ hash_6ACDA1EF 104 01 0 0 0
+ coronaSize 108 21 0 0 0
+ volOuterExponent 112 21 0 0 0
+ lightFadeDistance 116 11 0 0 0
+ shadowFadeDistance 117 11 0 0 0
+ specularFadeDistance 118 11 0 0 0
+ volumetricFadeDistance 119 11 0 0 0
+ shadowNearClip 120 21 0 0 0
+ hash_4855CDE5 124 20 0 0 0
+ hash_0DA3D86E 126 20 0 0 0
+ coronaIntensity 128 21 0 0 0
+ coronaZBias 132 21 0 0 0
+ hash_93C52D2C 136 4A 0 0 0
+ hash_52A89335 144 33 0 0 0
+ hash_48FB2B93 160 21 0 0 0
+ hash_85E38C38 164 21 0 0 0
+ hash_3DDB9FA8 168 21 0 0 0
+ - 0 21 0 0 0
+ direction 172 50 0 44 3
+ - 0 21 0 0 0
+ tangent 184 50 0 46 3
+ coneInnerAngle 196 21 0 0 0
+ coneOuterAngle 200 21 0 0 0
+ hash_D0E057ED 204 21 0 0 0
+ - 0 21 0 0 0
+ extents 208 50 0 51 3
+ projectedTextureKey 220 15 0 0 0
+ hash_E23B9F08 224 21 0 0 0
+ hash_684C08C5 228 15 0 0 0
+ hash_345D14AD 232 21 0 0 0
+ hash_3F4C1BB0 236 21 0 0 0
+ hash_9C23D4E9 240 21 0 0 0
+ hash_383857EA 244 21 0 0 0
+ hash_8ABD8E7E 248 21 0 0 0
+ hash_5B239A55 252 21 0 0 0
+ hash_A968034C 256 21 0 0 0
+ hash_5148E7B3 260 11 0 0 0
+ hash_83161CBE 261 01 0 0 0
+ hash_C11AF51B 264 21 0 0 0
+ hash_53A339C3 268 21 0 0 0
+ hash_0F06E05A 272 21 0 0 0
+ hash_724AE3FF 276 21 0 0 0
+ hash_73D8B6CB 280 21 0 0 0
+ hash_2EBE653A 284 21 0 0 0
+ hash_208D587D 288 21 0 0 0
+ hash_2E0E4E3C 292 21 0 0 0
+ hash_B4B05CF2 296 21 0 0 0
+ hash_0963B563 300 21 0 0 0
+ hash_575E428D 304 21 0 0 0
+ hash_66657D69 308 15 0 0 0
+ hash_D08D1113 312 21 0 0 0
+ offset 316 21 0 0 0
+ hash_30ECA388 320 33 0 0 0
+ hash_CED22A4C 336 15 0 0 0
+struct CMloArchetypeDef BA5FAB19 400 352
+ hash_C067A638 8 17 0 0 0
+ lodDist 16 21 0 0 0
+ flags 20 15 0 0 0
+ hash_8F215E15 24 15 0 0 0
+ specialAttribute 28 15 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ bsCentre 64 33 0 0 0
+ bsRadius 80 21 0 0 0
+ hdTextureDist 84 21 0 0 0
+ name 88 4A 0 0 0
+ textureDictionary 92 4A 0 0 0
+ clipDictionary 96 4A 0 0 0
+ drawableDictionary 100 4A 0 0 0
+ physicsDictionary 104 4A 0 0 0
+ assetType 108 62 0 0 rage__fwArchetypeDef__eAssetType
+ assetName 112 4A 0 0 0
+ - 0 07 0 0 0
+ extensions 120 52 0 17 0
+ guid 136 17 0 0 0
+ hash_07D164A8 144 62 0 0 hash_079525DA
+ mloFlags 160 15 0 0 0
+ - 0 07 0 0 0
+ entities 168 52 0 22 0
+ - 0 05 0 0 CMloRoomDef
+ rooms 184 52 0 24 0
+ - 0 05 0 0 CMloPortalDef
+ portals 200 52 0 26 0
+ - 0 05 0 0 CMloEntitySet
+ entitySets 216 52 0 28 0
+ - 0 05 0 0 CMloTimeCycleModifier
+ timeCycleModifiers 232 52 0 30 0
+ - 0 05 0 0 hash_4EB04539
+ hash_8471928B 248 52 0 32 0
+ - 0 05 0 0 hash_FB36133A
+ hash_EC8E962B 264 52 0 34 0
+ hash_2AF2E200 288 05 0 0 hash_FB36133A
+ hash_A916F55B 336 01 0 0 0
+struct CMloEntitySet 8B4DA6D9 300 48
+ name 8 4A 0 0 0
+ - 0 15 0 0 0
+ locations 16 52 0 1 0
+ - 0 07 0 0 0
+ entities 32 52 0 3 0
+struct CMloInstanceDef 679662A7 400 192
+ archetypeName 8 4A 0 0 0
+ flags 12 15 0 0 0
+ id 16 08 0 0 0
+ position 32 33 0 0 0
+ rotation 48 34 0 0 0
+ scaleXY 64 21 0 0 0
+ scaleZ 68 21 0 0 0
+ parentIndex 72 14 0 0 0
+ lodDist 76 21 0 0 0
+ childLodDist 80 21 0 0 0
+ lodLevel 84 62 0 0 rage__eLodType
+ numChildren 88 15 0 0 0
+ priorityLevel 92 62 0 0 rage__ePriorityLevel
+ - 0 07 0 0 0
+ extensions 96 52 0 13 0
+ hash_FFEC781A 112 15 0 0 0
+ tintValue 128 15 0 0 0
+ hash_0DC5F270 132 11 0 0 0
+ hash_540CA436 133 11 0 0 0
+ groupId 144 62 0 0 hash_66FBE3E0
+ floorId 148 15 0 0 0
+ - 0 4A 0 0 0
+ defaultEntitySets 152 52 0 21 0
+ numExitPortals 168 15 0 0 0
+ MLOInstflags 172 15 0 0 0
+ hash_15810E7F 176 21 0 0 0
+struct CMloPortalDef 650C6AC3 300 80
+ roomFrom 8 15 0 0 0
+ roomTo 12 15 0 0 0
+ flags 16 15 0 0 0
+ mirrorPriority 20 15 0 0 0
+ opacity 24 15 0 0 0
+ hash_7C096C2E 28 21 0 0 0
+ hash_91171666 32 21 0 0 0
+ hash_96816DDF 36 21 0 0 0
+ hash_0854FDEE 40 21 0 0 0
+ audioOcclusion 44 15 0 0 0
+ - 0 33 0 0 0
+ corners 48 52 0 10 0
+ - 0 15 0 0 0
+ attachedObjects 64 52 0 12 0
+struct CMloRoomDef B92622E6 400 128
+ name 8 44 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ blend 64 21 0 0 0
+ timecycleName 68 4A 0 0 0
+ secondaryTimecycleName 72 4A 0 0 0
+ flags 76 15 0 0 0
+ portalCount 80 15 0 0 0
+ floorId 84 14 0 0 0
+ exteriorVisibiltyDepth 88 14 0 0 0
+ - 0 15 0 0 0
+ attachedObjects 96 52 0 10 0
+ - 0 05 0 0 hash_7BEF699E
+ hash_4B496F93 112 52 0 12 0
+struct CTimeArchetypeDef 66993070 400 176
+ hash_C067A638 8 17 0 0 0
+ lodDist 16 21 0 0 0
+ flags 20 15 0 0 0
+ hash_8F215E15 24 15 0 0 0
+ specialAttribute 28 15 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ bsCentre 64 33 0 0 0
+ bsRadius 80 21 0 0 0
+ hdTextureDist 84 21 0 0 0
+ name 88 4A 0 0 0
+ textureDictionary 92 4A 0 0 0
+ clipDictionary 96 4A 0 0 0
+ drawableDictionary 100 4A 0 0 0
+ physicsDictionary 104 4A 0 0 0
+ assetType 108 62 0 0 rage__fwArchetypeDef__eAssetType
+ assetName 112 4A 0 0 0
+ - 0 07 0 0 0
+ extensions 120 52 0 17 0
+ guid 136 17 0 0 0
+ hash_07D164A8 144 62 0 0 hash_079525DA
+ timeFlags 160 15 0 0 0
+struct CTimeCycleModifier 154FEE99 400 128
+ name 8 4A 0 0 0
+ minExtents 16 33 0 0 0
+ maxExtents 32 33 0 0 0
+ percentage 48 21 0 0 0
+ range 52 21 0 0 0
+ startHour 56 15 0 0 0
+ endHour 60 15 0 0 0
+ hash_A0930B32 64 36 0 0 0
+struct FloatXYZ DCDBA9A9 200 12
+ x 0 21 0 0 0
+ y 4 21 0 0 0
+ z 8 21 0 0 0
+struct OccludeModel F7488E66 400 64
+ bmin 0 33 0 0 0
+ bmax 16 33 0 0 0
+ dataSize 32 15 0 0 0
+ - 0 11 0 0 0
+ verts 40 59 4 3 2
+ numVertsInBytes 48 13 0 0 0
+ numTris 50 13 0 0 0
+ flags 52 15 0 0 0
+struct hash_0C55EA5F 38EAF29A 400 112
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ bottom 32 33 0 0 0
+ top 48 33 0 0 0
+ hash_6A641A32 64 33 0 0 0
+ hash_FCE94826 80 33 0 0 0
+ - 0 05 0 0 hash_A15F529D
+ hash_81E6DC20 96 52 0 6 0
+struct hash_7BEF699E 78CE49C0 400 112
+ minExtents 16 33 0 0 0
+ maxExtents 32 33 0 0 0
+ rotation 48 34 0 0 0
+ hash_EA55969B 64 33 0 0 0
+ hash_0ED751B9 80 33 0 0 0
+ hash_B835B0FA 96 11 0 0 0
+ guid 104 08 0 0 0
+struct hash_9D75A5A6 E5648827 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ hash_14F3237B 32 21 0 0 0
+ hash_BA06DDB5 36 21 0 0 0
+struct hash_A11E83E5 AF3769BF 400 80
+ min 16 33 0 0 0
+ max 32 33 0 0 0
+ hash_56892E3F 48 33 0 0 0
+ hash_EFDCADA0 64 62 0 0 hash_9F874F86
+struct hash_A15F529D 2083BC8F 400 80
+ position 16 33 0 0 0
+ hash_96BEECA0 32 21 0 0 0
+ depth 36 21 0 0 0
+ height 40 21 0 0 0
+ hash_32F58784 48 33 0 0 0
+ right 64 33 0 0 0
+struct hash_D71DEF01 F9FB0055 400 64
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ - 0 05 0 0 CExtensionDefParticleEffect
+ instances 32 52 0 2 0
+ - 0 05 0 0 CExtensionDefParticleEffect
+ hash_28CF7431 48 52 0 4 0
+struct hash_DB12012B ED7AE402 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ Id 32 4A 0 0 0
+struct hash_E5B7A9F2 294BE322 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ - 0 05 0 0 hash_A11E83E5
+ hash_4DC20166 32 52 0 2 0
+struct hash_F5A3BB6D D1CA4E01 300 136
+ - 0 17 0 0 0
+ hash_9928256B 0 50 0 0 16
+ hash_0C70D409 128 21 0 0 0
+ hash_6BC7D2C4 132 10 0 0 0
+ hash_1E6D3810 133 10 0 0 0
+ hash_E88BA592 134 10 0 0 0
+struct hash_FB36133A F26246CF 400 48
+ hash_8AA47699 16 05 0 0 rage__spdSphere
+ flags 32 65 0 32 0
+struct rage__fwGrassInstanceListDef 37B02A10 400 368
+ archetypeName 8 4A 0 0 0
+ flags 12 15 0 0 0
+ id 16 08 0 0 0
+ position 32 33 0 0 0
+ rotation 48 34 0 0 0
+ scaleXY 64 21 0 0 0
+ scaleZ 68 21 0 0 0
+ parentIndex 72 14 0 0 0
+ lodDist 76 21 0 0 0
+ childLodDist 80 21 0 0 0
+ lodLevel 84 62 0 0 rage__eLodType
+ numChildren 88 15 0 0 0
+ priorityLevel 92 62 0 0 rage__ePriorityLevel
+ - 0 07 0 0 0
+ extensions 96 52 0 13 0
+ hash_FFEC781A 112 15 0 0 0
+ BatchAABB 128 05 0 0 rage__spdAABB
+ ScaleRange 160 33 0 0 0
+ hash_9FE78FD1 176 08 0 0 0
+ LodFadeStartDist 184 21 0 0 0
+ LodInstFadeRange 188 21 0 0 0
+ hash_C0156D12 192 21 0 0 0
+ OrientToTerrain 196 21 0 0 0
+ hash_AB130376 200 05 0 0 hash_F5A3BB6D
+ hash_4579099D 336 01 0 0 0
+ - 0 05 0 0 rage__fwGrassInstanceListDef__InstanceData
+ InstanceList 344 52 4 25 0
+ hash_0DFE0758 360 17 0 0 0
+struct rage__fwGrassInstanceListDef__InstanceData 3F3EE7D8 100 16
+ - 0 13 0 0 0
+ Position 0 50 0 0 3
+ NormalX 6 11 0 0 0
+ NormalY 7 11 0 0 0
+ - 0 11 0 0 0
+ Color 8 50 0 4 3
+ Scale 11 11 0 0 0
+ Ao 12 11 0 0 0
+ hash_BA36796D 13 11 0 0 0
+ - 0 11 0 0 0
+ Pad 14 50 0 9 2
+struct rage__fwInstancedMapData 1088EF87 300 48
+ ImapLink 8 4A 0 0 0
+ - 0 05 0 0 rage__fwPropInstanceListDef
+ PropInstanceList 16 52 0 1 0
+ - 0 05 0 0 rage__fwGrassInstanceListDef
+ GrassInstanceList 32 52 0 3 0
+struct rage__fwPropInstanceListDef 75806876 400 368
+ archetypeName 8 4A 0 0 0
+ flags 12 15 0 0 0
+ id 16 08 0 0 0
+ position 32 33 0 0 0
+ rotation 48 34 0 0 0
+ scaleXY 64 21 0 0 0
+ scaleZ 68 21 0 0 0
+ parentIndex 72 14 0 0 0
+ lodDist 76 21 0 0 0
+ childLodDist 80 21 0 0 0
+ lodLevel 84 62 0 0 rage__eLodType
+ numChildren 88 15 0 0 0
+ priorityLevel 92 62 0 0 rage__ePriorityLevel
+ - 0 07 0 0 0
+ extensions 96 52 0 13 0
+ hash_FFEC781A 112 15 0 0 0
+ - 0 05 0 0 rage__fwPropInstanceListDef__InstanceData
+ InstanceList 128 52 0 16 0
+ BatchAABB 144 05 0 0 rage__spdAABB
+ hash_C0156D12 176 21 0 0 0
+ ScaleRange 192 31 0 0 0
+ hash_AB130376 208 05 0 0 hash_F5A3BB6D
+ hash_9A953F1E 344 01 0 0 0
+ hash_F9AF3E1F 345 01 0 0 0
+ hash_0DFE0758 352 17 0 0 0
+struct rage__fwPropInstanceListDef__InstanceData 156300EE 400 64
+ - 0 34 0 0 0
+ InstMat 0 50 0 0 3
+ hash_95D3A60C 48 21 0 0 0
+ Tint 52 15 0 0 0
+ hash_DD3A8216 56 21 0 0 0
+struct rage__spdAABB ECB9330A 400 32
+ min 0 34 0 0 0
+ max 16 34 0 0 0
+struct rage__spdSphere 8F01B60E 400 16
+ centerAndRadius 0 34 0 0 0
+enum CExtensionDefLadderMaterialType 0DE47520
+ METAL_SOLID_LADDER 0
+ METAL_LIGHT_LADDER 1
+ WOODEN_LADDER 2
+enum CExtensionDefLightShaftDensityType 6B6C71A5
+ LIGHTSHAFT_DENSITYTYPE_CONSTANT 0
+ LIGHTSHAFT_DENSITYTYPE_SOFT 1
+ LIGHTSHAFT_DENSITYTYPE_SOFT_SHADOW 2
+ LIGHTSHAFT_DENSITYTYPE_SOFT_SHADOW_HD 3
+ LIGHTSHAFT_DENSITYTYPE_LINEAR 4
+ LIGHTSHAFT_DENSITYTYPE_LINEAR_GRADIENT 5
+ LIGHTSHAFT_DENSITYTYPE_QUADRATIC 6
+ LIGHTSHAFT_DENSITYTYPE_QUADRATIC_GRADIENT 7
+enum CExtensionDefLightShaftVolumeType 6AE7D1DD
+ LIGHTSHAFT_VOLUMETYPE_SHAFT 0
+ LIGHTSHAFT_VOLUMETYPE_CYLINDER 1
+enum hash_079525DA B80EC510
+ hash_9B931532 0
+ hash_AD1EED63 1
+ hash_19341C87 2
+ hash_7CD164E4 3
+ hash_70069A13 4
+ hash_2BE5C1FB 5
+ hash_65D4F74A 6
+ hash_830170E5 7
+enum hash_66FBE3E0 5B76216B
+ hash_A00FBCC5 0
+ hash_EC89C407 1
+ hash_C7250764 2
+ hash_B0D46756 3
+ hash_08172B20 5
+ hash_A5A56E2F 1243632011
+ hash_809FF313 1343859736
+ hash_4A02E7BB 3920959586
+enum hash_9F874F86 196B1441
+ hash_EC7602A4 0
+ hash_9E49A27B 1
+ hash_B4E2F547 2
+enum rage__eLodType 56E8B570
+ LODTYPES_DEPTH_HD 0
+ LODTYPES_DEPTH_LOD 1
+ LODTYPES_DEPTH_SLOD1 2
+ LODTYPES_DEPTH_SLOD2 3
+ LODTYPES_DEPTH_SLOD3 4
+ LODTYPES_DEPTH_ORPHANHD 5
+ LODTYPES_DEPTH_SLOD4 6
+enum rage__ePriorityLevel 60FF6691
+ PRI_REQUIRED 0
+ PRI_OPTIONAL_HIGH 1
+ PRI_OPTIONAL_MEDIUM 2
+ PRI_OPTIONAL_LOW 3
+enum rage__fwArchetypeDef__eAssetType 5D19BE6B
+ ASSET_TYPE_UNINITIALIZED 0
+ ASSET_TYPE_FRAGMENT 1
+ ASSET_TYPE_DRAWABLE 2
+ ASSET_TYPE_DRAWABLEDICTIONARY 3
+ ASSET_TYPE_ASSETLESS 4

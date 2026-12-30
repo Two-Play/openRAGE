@@ -8,6 +8,7 @@ pub mod install;
 pub mod journal;
 pub mod mod_loader;
 pub mod new_archive;
+pub mod new_map;
 pub mod oiv;
 pub mod repack;
 pub mod transfer;

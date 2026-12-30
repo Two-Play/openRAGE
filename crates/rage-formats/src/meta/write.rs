@@ -45,6 +45,8 @@ const GRAPHICS: u64 = 0x6000_0000;
 /// Blocks of characters and of structure pointers are named after their data type.
 const CHARS: u32 = ty::SBYTE as u32;
 const POINTERS: u32 = ty::STRUCTURE_POINTER as u32;
+/// The structure of a single plant, which every `.ymap` keeps in graphics memory.
+const GRASS: &str = "rage__fwGrassInstanceListDef__InstanceData";
 
 impl Meta {
     /// The data of the XML as a meta file with this one's structures.
@@ -127,6 +129,8 @@ fn block_segments(res: &Resource, meta: &Meta) -> Result<HashMap<u32, Segment>, 
         let graphics = res.u64(infos + i as u64 * BLOCK_INFO_SIZE + 8)? >= GRAPHICS;
         out.entry(b.name).or_insert(if graphics { Segment::Graphics } else { Segment::System });
     }
+    // The first grass of a map goes where all maps have theirs.
+    out.entry(names::parse(GRASS)).or_insert(Segment::Graphics);
     Ok(out)
 }
 

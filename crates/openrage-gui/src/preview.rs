@@ -179,8 +179,22 @@ pub(crate) fn preview_source(
         }
         (Location::Textures { dict, .. }, _) => Some(PreviewSource::Texture(Arc::clone(dict), idx)),
         (Location::Disk(dir), _) => disk_source(&modded_dir(listing, item, dir, game_dir, overlay), item),
-        (location, entry) => archive_source(location, entry, item),
+        (location, entry) => {
+            let own = game_dir.as_deref().filter(|_| overlay).and_then(|game| rdr2_mod_file(game, listing, item));
+            own.or_else(|| archive_source(location, entry, item))
+        }
     }
+}
+
+/// RDR2: the file in `lml/replace` that replaces a file of an archive or adds one to it. Particles are left to the
+/// archive, as they are only shown from there.
+fn rdr2_mod_file(game_dir: &Path, listing: &Listing, item: &Item) -> Option<PreviewSource> {
+    let shown = matches!(listing.location, Location::Rpf8(..))
+        && matches!(item.mark, Some(Mark::Replaced | Mark::New))
+        && matches!(item.kind, ItemKind::File | ItemKind::Resource)
+        && openrage_app::formats::extension(&item.name) != "ypt";
+    let path = rage_mods::overlay_path(game_dir, &browser::join(&listing.vpath, &item.name)).filter(|_| shown)?;
+    path.is_file().then_some(PreviewSource::DiskFile(path))
 }
 
 /// Where a file of a disk folder really is: a file the mods folder replaces or adds is in its counterpart of the folder.

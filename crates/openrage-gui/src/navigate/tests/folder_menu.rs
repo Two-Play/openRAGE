@@ -13,20 +13,37 @@ fn started(scratch: &Scratch) -> AppWindow {
 
 #[test]
 fn without_a_listing_the_menu_offers_nothing_of_its_own() {
-    assert_eq!(folder_menu(None), FolderMenu::default());
+    assert_eq!(folder_menu(None, None), FolderMenu::default());
 }
 
 #[test]
 fn folders_on_disk_and_inside_files_on_disk_are_shown_in_the_file_manager() {
     let disk = listing("x64", Location::Disk(PathBuf::from("/games/x64")), Vec::new());
-    assert_eq!(folder_menu(Some(&disk)), FolderMenu { refresh: true, on_disk: true, reveal: true });
+    assert_eq!(
+        folder_menu(Some(&disk), None),
+        FolderMenu { refresh: true, on_disk: true, new_map: false, reveal: true }
+    );
     let pool = listing("x64/textures.ttpf", Location::Disk(PathBuf::from("/games/x64/textures.ttpf")), Vec::new());
-    let in_pool = FolderMenu { refresh: true, on_disk: false, reveal: true };
-    assert_eq!(folder_menu(Some(&pool)), in_pool, "a texture pool is a file: it is shown, not opened");
+    let in_pool = FolderMenu { refresh: true, on_disk: false, new_map: false, reveal: true };
+    assert_eq!(folder_menu(Some(&pool), None), in_pool, "a texture pool is a file: it is shown, not opened");
     let search = listing("", Location::Search { query: "a".into(), summary: String::new() }, Vec::new());
-    assert_eq!(folder_menu(Some(&search)), FolderMenu { refresh: true, on_disk: false, reveal: false });
+    assert_eq!(
+        folder_menu(Some(&search), None),
+        FolderMenu { refresh: true, on_disk: false, new_map: false, reveal: false }
+    );
     let history = listing("", Location::History, Vec::new());
-    assert_eq!(folder_menu(Some(&history)), FolderMenu { refresh: true, on_disk: false, reveal: false });
+    assert_eq!(
+        folder_menu(Some(&history), None),
+        FolderMenu { refresh: true, on_disk: false, new_map: false, reveal: false }
+    );
+}
+
+#[test]
+fn a_new_map_is_offered_where_the_game_would_load_it() {
+    let disk = listing("x64", Location::Disk(PathBuf::from("/games/x64")), Vec::new());
+    let offered = |game| folder_menu(Some(&disk), Some(game)).new_map;
+    assert!(offered(Game::Gta5(rage_core::game::Gta5Edition::Legacy)));
+    assert!(!offered(Game::Rdr2) && !offered(Game::Gta4));
 }
 
 #[test]

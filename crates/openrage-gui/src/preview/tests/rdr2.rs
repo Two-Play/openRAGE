@@ -4,7 +4,7 @@ use rage_formats::texture::{Dimension, Format, Texture};
 use rage_rpf::rpf8::{RSC8_MAGIC, Rpf8};
 use rage_rpf::rpf8_editor::{Rpf8Editor, empty_archive};
 
-use super::support::{keys, value};
+use super::support::{item, keys, listing, value};
 use crate::preview::*;
 use crate::test_env::{Scratch, pso};
 
@@ -60,6 +60,34 @@ fn a_replaced_dictionary_on_disk_shows_its_textures() {
     // One that is cut off says so.
     let cut = dir.write("cut.ytd", &RSC8_MAGIC.to_le_bytes());
     assert!(value(&load_preview(PreviewSource::DiskFile(cut), None).0, "Error").is_some());
+}
+
+#[test]
+fn the_mods_view_shows_what_the_overlay_folder_has() {
+    let dir = Scratch::new("rdr2-overlay");
+    dir.write("RDR2.exe", b"");
+    let path = dir.write("a.rpf", &empty_archive());
+    let mut editor = Rpf8Editor::open(&path, None, None).expect("opens");
+    editor.set("old.ymt", pso()).expect("added");
+    editor.commit(&mut |_| Ok(())).expect("written");
+    let rpf = Arc::new(Rpf8::open_with_keys(&path, None).expect("opens"));
+    let changed = dir.write("lml/replace/a/old.ymt", b"<a/>");
+    let added = dir.write("lml/replace/a/new.ymap", b"<b/>");
+    let game = Some(dir.path().to_path_buf());
+    let source = |name: &str, mark, overlay| {
+        let item = Item { mark, ..item(name, ItemKind::File) };
+        let l = listing("a.rpf", Location::Rpf8(Arc::clone(&rpf), String::new()), vec![item]);
+        preview_source(&l, &l.items[0], 0, &game, overlay)
+    };
+    let on_disk = |source| match source {
+        Some(PreviewSource::DiskFile(path)) => Some(path),
+        _ => None,
+    };
+    assert_eq!(on_disk(source("old.ymt", Some(Mark::Replaced), true)), Some(changed));
+    assert_eq!(on_disk(source("new.ymap", Some(Mark::New), true)), Some(added));
+    // The game's own file, where the mods are not looked at or do not touch it.
+    assert!(matches!(source("old.ymt", None, true), Some(PreviewSource::Rpf8(..))));
+    assert!(matches!(source("old.ymt", Some(Mark::Replaced), false), Some(PreviewSource::Rpf8(..))));
 }
 
 #[test]
