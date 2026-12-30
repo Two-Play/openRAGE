@@ -358,7 +358,7 @@ pub(crate) fn cmd_gta4_replace_sounds(
     cmd_edit(game_dir, path, Op::Set(new.data), &format!("New audio for {name}"), None)
 }
 
-/// Red Dead Redemption 2: gives sounds of a container the audio of WAV files.
+/// Red Dead Redemption 2 and GTA VI: gives sounds of a container the audio of WAV files.
 pub(crate) fn cmd_rdr2_replace_sounds(
     game_dir: &Path,
     path: &str,
