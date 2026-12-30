@@ -199,6 +199,9 @@ fn run() -> Result<()> {
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
     }
+    if let Command::Formats { only, markdown } = &cli.command {
+        return cmd_formats(only.as_deref(), *markdown);
+    }
     if let Command::Licenses { text, all } = &cli.command {
         return cmd_licenses(text.as_deref(), *all);
     }
@@ -260,6 +263,7 @@ fn run() -> Result<()> {
         | Command::Archive(_)
         | Command::NewYtd { .. }
         | Command::Ypt(_)
+        | Command::Formats { .. }
         | Command::Licenses { .. } => {
             unreachable!()
         }

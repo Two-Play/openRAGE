@@ -245,6 +245,36 @@ fn a_sorted_map_names_its_key_in_the_low_half() {
     assert_eq!(m.to_xml().0, lines(&expected));
 }
 
+/// A sorted map from a hash to a set of 70 flags, which takes three units of 4 bytes
+/// right after the key.
+#[test]
+fn a_large_set_of_flags_takes_as_many_units_as_it_needs() {
+    let mut d = vec![0; 0x20];
+    put(&mut d, 8, &(2u64).to_le_bytes());
+    put(&mut d, 16, &2u16.to_le_bytes());
+    let mut pairs = vec![0u8; 32];
+    for (at, value) in [(0, 7u32), (4, 1), (12, 1 << 5), (16, 8), (24, 2)] {
+        put(&mut pairs, at, &value.to_le_bytes());
+    }
+    let flags = Entry { count: 70, ..entry("", 0, ty::INT_FLAGS2, 0) };
+    let entries = vec![entry("", 0, ty::HASH, 0), flags, entry("txmap", 0, ty::MAP, 1 << 16)];
+    let mut m = meta(vec![("TS", info(entries))], vec![("TS", d), ("Map", pairs)]);
+    m.gta6 = true;
+    let expected = [
+        "<TS>",
+        " <txmap>",
+        "  <Item key=\"hash_00000007\">",
+        "   <Value>bit0 bit69</Value>",
+        "  </Item>",
+        "  <Item key=\"hash_00000008\">",
+        "   <Value>bit33</Value>",
+        "  </Item>",
+        " </txmap>",
+        "</TS>",
+    ];
+    assert_eq!(m.to_xml().0, lines(&expected));
+}
+
 #[test]
 fn blocks_members_and_pointers_can_be_read_directly() {
     let part = StructInfo { size: 4, align: 4, entries: vec![entry("txnumber", 2, ty::USHORT, 0)] };

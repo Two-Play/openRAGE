@@ -45,13 +45,27 @@ fn find(model: &mut LoadedModel, name: &str) -> Option<Texture> {
     dictionaries(model).find_map(|d| d.textures.iter().find(|t| t.name.eq_ignore_ascii_case(name)).cloned())
 }
 
+/// The alphas of a weapon's picture that pick a colour, from the first column of the palette to its last:
+/// so the game's shaders have it. With any other alpha the picture has its own colours, and the alpha
+/// is opacity in shaders with holes.
+const PICKS: std::ops::RangeInclusive<u8> = 32..=160;
+
+/// The column of a palette `width` wide that a pixel's alpha picks.
+fn column(alpha: u8, width: usize) -> Option<usize> {
+    let steps = usize::from(PICKS.end() - PICKS.start());
+    PICKS.contains(&alpha).then(|| (usize::from(alpha - PICKS.start()) * width / steps).min(width - 1))
+}
+
 /// The colours of the base picture times the palette colour its alpha picks
-/// in the first row (the default tint); opaque.
+/// in the first row (the default tint), opaque there.
 pub fn bake(base: &[u8], palette: &[u8], palette_width: usize) -> Vec<u8> {
     let width = palette_width.max(1);
     let mut out = Vec::with_capacity(base.len());
     for px in base.as_chunks::<4>().0 {
-        let column = (usize::from(px[3]) * width / 256).min(width - 1);
+        let Some(column) = column(px[3], width) else {
+            out.extend(px);
+            continue;
+        };
         let colour = palette.get(column * 4..column * 4 + 3).unwrap_or(&[255, 255, 255]);
         let mul = |c: u8, p: u8| ((u16::from(c) * u16::from(p) + 127) / 255) as u8;
         out.extend([mul(px[0], colour[0]), mul(px[1], colour[1]), mul(px[2], colour[2]), 255]);
@@ -59,10 +73,9 @@ pub fn bake(base: &[u8], palette: &[u8], palette_width: usize) -> Vec<u8> {
     out
 }
 
-/// Whether a base picture has its tint baked in already (opaque all over):
-/// the game's own keep the palette column in their alpha.
+/// Whether no pixel of a base picture picks a colour, or none does any more: the tint is baked in.
 fn is_baked(rgba: &[u8]) -> bool {
-    rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255)
+    rgba.as_chunks::<4>().0.iter().all(|px| !PICKS.contains(&px[3]))
 }
 
 fn baked(base: &Texture, palette: &Texture) -> Option<Texture> {
@@ -88,10 +101,10 @@ pub fn bake_palettes(model: &mut LoadedModel) {
     }
 }
 
-/// The palette of a prop's shader. Trees take the slot from a second vertex colour, which is not read.
+/// The palette of a prop's shader, by Legacy's name of the parameter or Enhanced's. Trees take the slot from a second vertex colour, which is not read.
 fn prop_palette(shader: &Shader) -> Option<&str> {
     let name = rage_formats::shaders::name(shader.name_hash)?;
-    let palette = shader.sampler(param::TINT_PALETTE_SAMPLER)?;
+    let palette = shader.sampler(param::TINT_PALETTE_SAMPLER).or_else(|| shader.sampler(param::TINT_PALETTE_TEX))?;
     (name.contains("_tnt") && !name.starts_with("trees") && shader.tint.is_none()).then_some(palette)
 }
 

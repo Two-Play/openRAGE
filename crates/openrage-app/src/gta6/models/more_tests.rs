@@ -447,3 +447,32 @@ fn a_gun_seen_from_far_gives_the_colour_of_its_largest_mesh() {
     let knife = drawable(vec![shader(1, "a"), shader(1, "b"), shader(1, "c")]);
     assert_eq!(far_colour(&[("w".to_owned(), knife)]), None);
 }
+
+#[test]
+fn covered_segments_are_not_drawn() {
+    let pieces = [
+        super::super::kits::Piece { space: 1, ..Default::default() },
+        super::super::kits::Piece {
+            covers: vec![(1, super::super::kits::Segments::read("bit1 bit2"))],
+            ..Default::default()
+        },
+    ];
+    let mesh = |segments: Vec<u8>, indices| Mesh {
+        positions: vec![[0.0; 3]; segments.len()],
+        segments,
+        indices,
+        ..Mesh::default()
+    };
+    let mut body = Drawable {
+        meshes: vec![
+            // The second triangle has a corner that is seen, the third is in segments 2 and 3.
+            mesh(vec![1, 1, 2, 3, 2], vec![0, 1, 0, 1, 2, 3, 2, 3, 4]),
+            mesh(vec![2; 3], vec![0, 1, 2]),
+            mesh(vec![], vec![0, 1, 2]),
+        ],
+        ..Drawable::default()
+    };
+    uncover(&mut body, &super::super::kits::covered(&pieces, 0));
+    let left: Vec<usize> = body.meshes.iter().map(|m| m.indices.len()).collect();
+    assert_eq!(left, [6, 3]);
+}

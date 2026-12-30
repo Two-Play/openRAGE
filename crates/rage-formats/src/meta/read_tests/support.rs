@@ -6,7 +6,7 @@ pub(super) fn nm(name: &str) -> u32 {
 }
 
 pub(super) fn entry(name: &str, offset: usize, kind: u8, key: u32) -> Entry {
-    Entry { name: if name.is_empty() { ARRAYINFO } else { nm(name) }, offset, kind, key }
+    Entry { name: if name.is_empty() { ARRAYINFO } else { nm(name) }, offset, kind, key, count: 0 }
 }
 
 pub(super) fn info(entries: Vec<Entry>) -> StructInfo {

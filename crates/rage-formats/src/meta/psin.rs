@@ -59,7 +59,7 @@ struct Member {
     name: u32,
     offset: usize,
     kind: u8,
-    /// For an array: which member of the struct describes its elements.
+    /// For an array: which member of the struct describes its elements. For flags: how many there are.
     index: usize,
     /// A struct or enum name, a length, or a map's key and value members.
     reference: u32,
@@ -131,6 +131,9 @@ impl Psin<'_> {
 
     /// Size of a member's value in its struct, if its type is understood.
     fn size_of(&self, m: &Member) -> Option<usize> {
+        if let Some((size, _)) = wide_flags(m) {
+            return Some(size);
+        }
         Some(match m.kind {
             0x01 | 0x10 | 0x11 | 0x60 | 0x63 => 1,
             0x12 | 0x13 | 0x20 | 0x61 | 0x64 => 2,
@@ -152,6 +155,7 @@ impl Psin<'_> {
             0x0C | 0x0D | 0x31 | 0x33 | 0x34 | 0x35 | 0x36 => 16,
             0x32 => 4,
             0x40 => 1,
+            0x63..=0x65 => 1 << (m.kind - 0x63),
             _ => self.size_of(m).filter(|n| matches!(n, 1 | 2 | 4)).unwrap_or(8),
         }
     }
@@ -409,6 +413,13 @@ impl Psin<'_> {
 
     fn enumeration(&self, w: &mut Writer, level: usize, name: &str, m: &Member, at: usize) {
         let d = self.data;
+        if let Some((size, _)) = wide_flags(m) {
+            let Some(bytes) = d.get(at..at + size) else { return w.error(level, format!("{name}: outside the file")) };
+            let values = self.enums.get(&m.reference).map(Vec::as_slice).unwrap_or_default();
+            let named = |bit: usize| values.iter().find(|(value, _)| usize::try_from(*value) == Ok(bit));
+            w.mark_value(level, Code::Flags { key: m.reference, size, all: true }, at as u64);
+            return w.value(level, name, &edit::bit_names(bytes, |bit| named(bit).map(|(_, hash)| hash_name(*hash))));
+        }
         let raw = match m.kind {
             0x60 | 0x63 => d.get(at).map(|b| i64::from(*b)),
             0x61 | 0x64 => d.u16_at(at).map(i64::from),
@@ -653,6 +664,18 @@ impl Psin<'_> {
         }
         w.close(level, name);
     }
+}
+
+/// The size of a field with more flags than fit into one of its units (of 1, 2 or 4 bytes), and that of a unit.
+fn wide_flags(m: &Member) -> Option<(usize, usize)> {
+    let unit = match m.kind {
+        0x63 => 1,
+        0x64 => 2,
+        0x65 => 4,
+        _ => return None,
+    };
+    let size = m.index.div_ceil(unit * 8) * unit;
+    (size > unit).then_some((size, unit))
 }
 
 /// How a scalar member is stored.
