@@ -98,6 +98,8 @@ struct Selected {
     source: Option<PreviewSource>,
     keys: Option<Arc<GtaVKeys>>,
     generation: u64,
+    /// Whether the list shows the inside of an archive.
+    archive: bool,
     /// A hit of a search: its row says why it matched, not what the file is.
     search: bool,
 }
@@ -117,7 +119,7 @@ pub(crate) fn select_row(ui: &AppWindow, row: usize) {
     let Some(sel) = with_app(|a| select_state(a, row)) else { return };
     groups::show_selection(ui);
     mark_selected(ui, row, &sel.item);
-    let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item) };
+    let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item, sel.archive) };
     set_info(ui, &sel.item.name, &sel.vpath, &info, badges::icon(&sel.item.name, sel.item.kind));
     reset_preview(ui);
     // A hit or change is looked up in its folder first, which tells what it really is.
@@ -140,9 +142,10 @@ fn select_state(a: &mut App, row: usize) -> Option<Selected> {
     let item = listing.items.get(idx)?.clone();
     let source = preview_source(listing, &item, idx, &a.game_dir, a.overlay);
     let search = matches!(listing.location, Location::Search { .. });
+    let archive = archive_ops::is_archive_folder(&listing.location);
     let generation = a.preview_generation.fetch_add(1, Ordering::SeqCst) + 1;
     let vpath = item.vpath.clone().unwrap_or_else(|| browser::join(&listing.vpath, &item.name));
-    Some(Selected { item, vpath, source, keys: a.keys.clone(), generation, search })
+    Some(Selected { item, vpath, source, keys: a.keys.clone(), generation, archive, search })
 }
 
 fn virtual_source(
@@ -235,12 +238,22 @@ fn base_info(item: &Item) -> Meta {
     vec![kv("Type", badges::type_name(&item.name, item.kind)), kv("Size", human_size(item.size))]
 }
 
-fn selection_info(item: &Item) -> Meta {
+/// The rows about a file before its contents are read; `archive`: whether the list
+/// shows the inside of one.
+fn selection_info(item: &Item, archive: bool) -> Meta {
     let mut info = base_info(item);
     if !item.info.is_empty() && item.kind != ItemKind::Sound {
         // Resources show their version ("v171"); other items a short note.
         let is_version = item.info.strip_prefix('v').is_some_and(|v| v.chars().all(|c| c.is_ascii_digit()));
         info.push(kv(if is_version { "Version" } else { "Details" }, &item.info));
+    }
+    let limit = file_types::limit(item);
+    if !limit.is_empty() {
+        info.push(kv("Good to know", limit));
+    }
+    let not_offered = file_types::not_offered(item, &exports::imports_in(archive, item));
+    if !not_offered.is_empty() {
+        info.push(kv("Not offered", not_offered));
     }
     info
 }
@@ -418,7 +431,7 @@ fn preview_job(ui: &AppWindow, sel: Selected, info: Meta, nameless: bool) -> Opt
     let counter = with_app(|a| Arc::clone(&a.preview_generation));
     let weak = ui.as_weak();
     // Files the explorer has no viewer for may have one from a plugin.
-    let plugin = (matches!(item.kind, ItemKind::File | ItemKind::Resource) && !badges::is_known(&item.name))
+    let plugin = (matches!(item.kind, ItemKind::File | ItemKind::Resource) && !badges::is_shown(&item.name))
         .then(|| plugins::previews(&item.name))
         .flatten();
     let game = plugins::GameContext { dir: with_app(|a| a.game_dir.clone()), keys: keys.clone() };
@@ -460,19 +473,23 @@ impl HitJob {
 fn start_hit_preview(ui: &AppWindow, sel: Selected, info: Meta) {
     let search = sel.search;
     let item = sel.item.clone();
+    let words = file_types::Words::here();
     let Some((job, _)) = preview_job(ui, sel, info, false) else {
         preview_loaded(ui);
         return;
     };
     ui.set_preview_loading(true);
     let hit = HitJob { item, search };
-    std::thread::spawn(move || run_hit_job(job, hit));
+    std::thread::spawn(move || {
+        words.enter();
+        run_hit_job(job, hit);
+    });
 }
 
 fn run_hit_job(job: PreviewJob, hit: HitJob) {
     let found = resolve_job_source(job.source, &job.keys);
     let item = hit.panel_item(found.item);
-    let info = selection_info(&item);
+    let info = selection_info(&item, false);
     let adopt = Adopt { item: item.clone(), vpath: job.vpath.clone() };
     if let Some(special) = special_preview_of(&item, Some(&found.source)) {
         let PreviewJob { delivery, vpath, .. } = job;
@@ -504,7 +521,7 @@ fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
         slint::Model::set_row_data(&ui.get_files(), row, data);
     }
     ui.set_image_viewable(is_viewable(item));
-    set_info(ui, &item.name, vpath, &selection_info(item), badges::icon(&item.name, item.kind));
+    set_info(ui, &item.name, vpath, &selection_info(item, false), badges::icon(&item.name, item.kind));
 }
 
 /// A job's source, with a hit or change looked up in its folder.
@@ -971,7 +988,7 @@ fn media_preview(data: &[u8]) -> (Meta, String) {
     match openrage_app::media::rows(data) {
         Ok(rows) => {
             let mut meta: Meta = rows.into_iter().filter(|(_, v)| !v.is_empty()).collect();
-            meta.push(note("Right-click → Export as SWF… opens it in Flash tools such as JPEXS or Ruffle."));
+            meta.push(note("Right-click → Export to SWF… opens it in Flash tools such as JPEXS or Ruffle."));
             (meta, String::new())
         }
         Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),

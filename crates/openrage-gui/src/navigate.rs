@@ -1,6 +1,6 @@
 //! Browsing: the folder tree, the file list, the address bar and the info panel.
 
-use openrage_app::gta4::TextForm;
+use openrage_app::formats::{Edit, Preview};
 
 use crate::*;
 
@@ -13,7 +13,7 @@ pub(crate) fn start_browsing(ui: &AppWindow) {
     let label = with_app(|a| a.game_dir.as_deref().and_then(detect::game_name)).unwrap_or("Game");
     GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
     ui.set_settings_game(label.into());
-    ui.set_takes_openformats(takes_openformats());
+    ui.set_game_exports(marks::export_menu(&file_types::all_exports()));
     ui.set_settings_game_dir(
         with_app(|a| a.game_dir.as_ref().map(|d| d.display().to_string())).unwrap_or_default().into(),
     );
@@ -319,6 +319,18 @@ pub(crate) fn refresh_tree(ui: &AppWindow, selected: Option<usize>) {
     }
 }
 
+/// The list and the info panel name file types in the window's new language.
+pub(crate) fn language_changed(ui: &AppWindow) {
+    if with_app(|a| a.listing.is_none()) {
+        return;
+    }
+    refresh_files(ui, None);
+    match usize::try_from(ui.get_file_selected()) {
+        Ok(row) => select_row(ui, row),
+        Err(_) => show_folder_info(ui),
+    }
+}
+
 /// Rebuilds the file list; optionally selects the item named `select`.
 pub(crate) fn refresh_files(ui: &AppWindow, select: Option<&str>) {
     let dup = duplicate_ui::dup_game();
@@ -437,49 +449,10 @@ pub(crate) fn is_viewable(item: &Item) -> bool {
         || openrage_app::pictures::is_picture(&lower)
 }
 
-/// Files that open in the text editor (by extension; binary contents are
-/// detected when opening).
+/// Files a double-click opens in the text editor (binary contents are detected when opening).
+/// Those of GTA VI go another way: some of them open as pictures ([`has_gta6_text`]).
 pub(crate) fn is_text_file(item: &Item) -> bool {
-    const TEXT: [&str; 21] = [
-        "xml",
-        "meta",
-        "txt",
-        "ini",
-        "cfg",
-        "json",
-        "ide",
-        "ipl",
-        "lua",
-        "csv",
-        "log",
-        "dat",
-        "gxt",
-        "list",
-        "ugc",
-        "gxt2",
-        "nametable",
-        "yldb",
-        "wpl",
-        "nod",
-        "wnv",
-    ];
-    let ext = item.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    matches!(item.kind, ItemKind::File)
-        && item.mark != Some(Mark::Removed)
-        && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item) || is_gta4_text(&ext))
-}
-
-/// Extensions of text files only GTA IV has: settings of breakable objects, shaders, decisions of peds and zones,
-/// and binary files shown as text ([`TextForm`]).
-fn is_gta4_text(ext: &str) -> bool {
-    const TEXT: [&str; 10] = ["tune", "sps", "dcl", "cmb", "ped", "zon", "rrr", "whm", "rbs", "srl"];
-    TEXT.contains(&ext) && GAME_LABEL.with(|l| l.borrow().as_str() == "GTA IV")
-}
-
-/// The text form of a resource of GTA V that opens as a model (path nodes, navigation meshes).
-pub(crate) fn text_form_of(item: &Item) -> Option<TextForm> {
-    let here = item.kind == ItemKind::Resource && item.mark != Some(Mark::Removed);
-    TextForm::of(&item.name).filter(|f| here && is_gta5() && f.is_gta5())
+    item.kind == ItemKind::File && file_types::edit(item) == Edit::Text && !has_gta6_text(item)
 }
 
 /// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.
@@ -493,20 +466,12 @@ pub(crate) fn has_gta6_text(item: &Item) -> bool {
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
 /// binary metadata of the same extension.
 pub(crate) fn is_gta4_cutscene(item: &Item) -> bool {
-    item.name.to_ascii_lowercase().ends_with(".cut") && GAME_LABEL.with(|l| l.borrow().as_str() == "GTA IV")
+    item.name.to_ascii_lowercase().ends_with(".cut") && file_types::open_game() == Some(Game::Gta4)
 }
 
 /// Binary metadata files, shown as XML.
 pub(crate) fn is_meta_file(item: &Item) -> bool {
-    matches!(item.kind, ItemKind::File | ItemKind::Resource | ItemKind::Ped)
-        && item.mark != Some(Mark::Removed)
-        && openrage_app::metadata::is_metadata(&item.name)
-        && !is_gta4_cutscene(item)
-        && (!openrage_app::audiodata::is_audio_data(&item.name) || is_gta5())
-}
-
-fn is_gta5() -> bool {
-    matches!(game_label().as_str(), "GTA V" | "GTA V Enhanced")
+    file_types::preview(item) == Some(Preview::Xml)
 }
 
 /// Double-click navigates into it (or, for search hits and changes, to it).
@@ -546,7 +511,6 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
     let (icon, tint) = badges::icon(&item.name, item.kind);
     let info = file_list::row_info(item);
     let type_name = badges::type_name(&item.name, item.kind);
-    let openformats = file_list::openformats_kind(item);
     FileRow {
         mark: mark_index(item.mark),
         mark_tip: legend::mark_tip(item.mark).into(),
@@ -563,19 +527,16 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         other_way: container_window::other_way(item),
         can_view: is_viewable(item),
         exports: ModelRc::default(),
-        can_import_openformats: openformats.is_some(),
-        can_replace_model: replace_model_ui::applies(item),
-        import_as: SharedString::new(),
+        imports: ModelRc::default(),
+        is_video: item.kind == ItemKind::File && browser::is_video(&item.name),
+        is_folder: item.kind == ItemKind::Dir,
         can_defragment: false,
-        can_edit_text: is_text_file(item) || text_form_of(item).is_some_and(TextForm::in_window) || has_gta6_text(item),
+        can_edit_text: file_types::edit(item) == Edit::Text,
         is_meta: is_meta_file(item),
+        can_edit_xml: file_types::edit(item) == Edit::Xml,
         can_duplicate: false,
         marked: false,
-        as_textures: false,
-        as_xml: false,
-        as_models: false,
-        as_audio: false,
-        as_openformats: false,
+        inside_exports: ModelRc::default(),
         on_disk: false,
         can_reveal: false,
         plugin_actions: plugin_actions(item),
@@ -658,8 +619,7 @@ thread_local! {
     static GAME_LABEL: std::cell::RefCell<String> = std::cell::RefCell::new("Game".to_owned());
 }
 
-/// Sets the name as if this game had been opened.
-#[cfg(test)]
+/// Sets the name of the open game for this thread.
 pub(crate) fn set_game_label(label: &str) {
     GAME_LABEL.with(|l| *l.borrow_mut() = label.to_owned());
 }
@@ -667,12 +627,6 @@ pub(crate) fn set_game_label(label: &str) {
 /// The game's short name ("GTA V Enhanced", "RDR2"), for the address bar and headings.
 pub(crate) fn game_label() -> String {
     GAME_LABEL.with(|l| l.borrow().clone())
-}
-
-/// Whether the open game's files (GTA IV's and GTA V's) can be openFormats: other games have models and textures of
-/// the same names.
-pub(crate) fn takes_openformats() -> bool {
-    !matches!(game_label().as_str(), "RDR2" | "GTA VI")
 }
 
 /// Fills the info panel header and metadata table.
@@ -685,7 +639,10 @@ pub(crate) fn set_info(ui: &AppWindow, title: &str, path: &str, meta: &Meta, ico
 }
 
 pub(crate) fn set_meta(ui: &AppWindow, meta: &Meta) {
-    let rows: Vec<InfoRow> = meta.iter().map(|(k, v)| InfoRow { key: k.into(), value: v.into() }).collect();
+    // (A row without a key is a note.)
+    let value = |k: &str, v: &str| if k.is_empty() { text(v) } else { v.to_owned() };
+    let row = |(k, v): &(String, String)| InfoRow { key: text(k).into(), value: value(k, v).into() };
+    let rows: Vec<InfoRow> = meta.iter().map(row).collect();
     ui.set_info_rows(ModelRc::new(VecModel::from(rows)));
 }
 
@@ -781,7 +738,7 @@ fn textures_info(l: &Listing, dict: &rage_formats::ytd::TextureDictionary, name:
         name.to_owned(),
         l.vpath.clone(),
         vec![
-            kv("Type", "Texture dictionary"),
+            kv("Type", text("Texture dictionary")),
             kv("Textures", dict.textures.len()),
             note(
                 "Export to DDS… saves the textures as the game has them, with all mipmaps (Extract… does the same); \
@@ -793,7 +750,7 @@ fn textures_info(l: &Listing, dict: &rage_formats::ytd::TextureDictionary, name:
 }
 
 fn audio_rows(awc: &rage_formats::awc::Awc) -> Meta {
-    let mut meta = vec![kv("Type", "Audio container")];
+    let mut meta = vec![kv("Type", text("Audio container"))];
     match &awc.stream_format {
         Some(f) => {
             meta.push(kv("Content", format!("one stream with {} channels", f.channels)));
@@ -813,7 +770,7 @@ fn audio_rows(awc: &rage_formats::awc::Awc) -> Meta {
 /// The rows of a folder on disk or inside an archive (the other locations show their own panel).
 fn archive_rows(location: &Location) -> Meta {
     match location {
-        Location::Disk(p) => vec![kv("Type", "Folder"), kv("On disk", p.display())],
+        Location::Disk(p) => vec![kv("Type", text("Folder")), kv("On disk", p.display())],
         Location::Rpf8(rpf, _) => {
             let h = rpf.header();
             vec![

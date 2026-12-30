@@ -1,4 +1,4 @@
-//! "Replace model from file…" and "Export to OBJ…" of the context menu of models and collisions. What was chosen
+//! "Import glTF…", "Import OBJ…" and "Export to OBJ…" of the context menu of models and collisions. What was chosen
 //! is kept in [`Choice`]; the window (`replace_model.slint`) only shows its [`view`]. Making the new file and
 //! writing it run in the background; the work itself is `openrage_app::obj::replace`, as for the command line.
 
@@ -42,7 +42,7 @@ pub(crate) fn window() -> Option<ReplaceModelWindow> {
 
 /// Whether the meshes of a listed file can be replaced from a model file.
 pub(crate) fn applies(item: &Item) -> bool {
-    item.kind == ItemKind::Resource && item.mark != Some(Mark::Removed) && replace::can_replace(&item.name)
+    item.kind == ItemKind::Resource && replace::can_replace(&item.name) && !file_types::imports(item).is_empty()
 }
 
 impl Choice {
@@ -378,13 +378,11 @@ fn finish(ui: &AppWindow, choice: &Choice, result: anyhow::Result<Outcome>) {
 
 /// Asks for a folder and writes the model or collision there as OBJ, with its materials and pictures.
 pub(crate) fn export_obj(ui: &AppWindow, vpath: String) {
+    let title = export_title(Format::Obj);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
-        let Some(dir) = rfd::FileDialog::new().set_title(format!("Export {name} to OBJ in folder")).pick_folder()
-        else {
-            return;
-        };
+        let Some(dir) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             export_obj_into(&ui, vpath, name, dir);
         });

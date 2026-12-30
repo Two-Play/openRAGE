@@ -6,6 +6,7 @@
 
 use std::sync::OnceLock;
 
+use openrage_app::formats;
 use rage_mods::ChangeKind;
 use slint::Color;
 
@@ -247,7 +248,7 @@ pub(crate) fn info_tip(item: &Item) -> String {
 /// For search hits and history entries the cell shows a place, which the tooltip gives in full.
 pub(crate) fn kind_tip(item: &Item, type_name: &str) -> String {
     let meaning = crate::badges::type_meaning(&item.name, item.kind);
-    let what = if meaning.is_empty() { String::new() } else { explained(type_name, meaning) };
+    let what = if meaning.is_empty() { String::new() } else { explained(type_name, &meaning) };
     let place = match (&item.detail, &item.vpath) {
         (Some(place), _) => place.clone(),
         (None, Some(vpath)) => browser::parent(vpath).unwrap_or_default(),
@@ -332,13 +333,13 @@ const ICON_GROUPS: &[(&str, &str, &str, &str)] = &[
     ("folder-x64", "x64", "Game files folder", "Folders named x64, with the game's own archives; green"),
     ("texture", "a.ytd", "Texture", "Textures and texture dictionaries"),
     ("image", "a.png", "Picture", "Picture files (.dds, .png, .jpg, …)"),
-    ("model", "a.ydr", "Model", "3D models: drawables, drawable dictionaries, cloth"),
+    ("model", "a.ydr", "Model", "3D models, model dictionaries and cloth"),
     ("fragment", "a.yft", "Fragment", "3D models with moving or breakable parts, such as vehicles"),
     ("particles", "a.ypt", "Particles", "Particle effects"),
     ("collision", "a.ybn", "Collision", "Collision shapes"),
-    ("path", "a.ynv", "Paths", "Path nodes, nav meshes and cover"),
+    ("path", "a.ynv", "Paths", "Path nodes, navigation meshes and cover"),
     ("map", "a.ymap", "Map", "Map placements and definitions"),
-    ("terrain", "a.yhdat", "Terrain", "Height data and mask tiles of the map"),
+    ("terrain", "a.#hdat", "Terrain", "Height data and mask tiles of the map"),
     ("data", "a.ymt", "Data", "Metadata and other data"),
     ("xml", "a.xml", "XML", "Data as XML text (.xml, .meta)"),
     ("table", "a.csv", "Table", "Tables (.csv, .nametable)"),
@@ -386,20 +387,33 @@ fn folder_lines() -> Vec<Line> {
     lines
 }
 
-/// The file types OpenRAGE knows, one line per type name with its extensions.
+/// The file types OpenRAGE knows, one line per kind with the extensions it has in the games.
 fn known_types() -> Vec<(Line, &'static str)> {
     let mut lines: Vec<(Line, &'static str)> = Vec::new();
-    for (ext, name, meaning) in badges::KNOWN_NAMES {
-        match lines.iter_mut().find(|(l, _)| l.word == *name && l.meaning == *meaning) {
-            Some((line, _)) => line.detail.push_str(&format!(", .{ext}")),
-            None => {
-                let (icon, tint) = badges::icon(&format!("a.{ext}"), ItemKind::File);
-                lines.push((Line { icon, tint, ..Line::entry(name, &format!(".{ext}"), meaning) }, icon));
-            }
-        }
+    // (Archives stand with the folders.)
+    for row in formats::TABLE.iter().filter(|r| r.kind.name != "Archive") {
+        let name = text(row.kind.name);
+        let i = lines.iter().position(|(l, _)| l.word == name).unwrap_or_else(|| {
+            let icon = row.kind.category.icon();
+            let line = Line { icon, tint: badges::tint(icon), ..Line::entry(&name, "", &text(row.kind.meaning)) };
+            lines.push((line, icon));
+            lines.len() - 1
+        });
+        add_extensions(&mut lines[i].0.detail, row.extensions);
     }
     lines.sort_by_key(|(l, _)| l.word.to_lowercase());
     lines
+}
+
+/// Adds the extensions that `detail` does not list yet; files without one are told in words.
+fn add_extensions(detail: &mut String, extensions: &[&str]) {
+    for ext in extensions {
+        let ext = if ext.is_empty() { text("no extension") } else { format!(".{ext}") };
+        if !detail.split(", ").any(|known| known == ext) {
+            let comma = if detail.is_empty() { "" } else { ", " };
+            detail.push_str(&format!("{comma}{ext}"));
+        }
+    }
 }
 
 /// The file types under the icon they are shown with: a heading per icon, then the types that get it.

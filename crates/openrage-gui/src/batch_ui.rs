@@ -1,4 +1,4 @@
-//! Extracting everything selected in the file list at once, and "Extract as":
+//! Extracting everything selected in the file list at once, and "Export to":
 //! the same with texture dictionaries written as images and metadata as XML.
 
 use std::thread::JoinHandle;
@@ -67,7 +67,7 @@ pub(crate) fn extract_marked(ui: &AppWindow) -> bool {
     true
 }
 
-/// "Extract as": `png`, `dds`, `xml` or `all`.
+/// "Export to" for several files: `png`, `dds`, `xml` or `all`.
 pub(crate) fn extract_as(ui: &AppWindow, format: &str) {
     let Some(conversions) = Conversions::parse(format) else { return };
     match with_app(|a| selection(a)) {
@@ -96,9 +96,10 @@ fn run(ui: &AppWindow, paths: Vec<String>, conversions: Conversions) {
     else {
         return ui.set_status("Open a game folder first.".into());
     };
+    let title = text("Export to folder");
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             extract_into(&ui, source, paths, out, conversions);
         });

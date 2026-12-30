@@ -112,7 +112,7 @@ fn wire_file_select(ui: &AppWindow) {
     });
 }
 
-/// Selecting several rows, and "Extract as" on them.
+/// Selecting several rows, and "Export to" on them.
 fn wire_file_marks(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_file_mark(move |i, range| with_ui(&w, |ui| marks::mark_row(ui, i as usize, range)));
@@ -653,6 +653,7 @@ fn wire_settings(ui: &AppWindow) {
         let setting = i18n::setting(index);
         if let Some(ui) = w.upgrade() {
             i18n::apply(&ui, setting);
+            navigate::language_changed(&ui);
             with_app(|a| openrage_app::choose!(a.cfg, ui_language = setting.map(str::to_owned)));
             save_settings(&ui);
         }
@@ -1001,8 +1002,12 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         row_plugin_action(ui, row, index);
         return;
     }
-    if let Some(export) = exports::Export::of_action(action) {
-        row_export(ui, row, export);
+    if let Some(format) = exports::format_of(action, "export") {
+        row_export(ui, row, format);
+        return;
+    }
+    if let Some(format) = exports::format_of(action, "import") {
+        row_import(ui, row, format);
         return;
     }
     match action {
@@ -1013,9 +1018,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
                 reveal_vpath(ui, &vpath, false);
             }
         }
-        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import"
-        | "replace-model" => row_view_action(ui, row, action),
-        "import-as" => row_import_as(ui, row),
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" => row_view_action(ui, row, action),
         "defragment" => {
             if let Some(vpath) = row_vpath(row) {
                 defragment_ui::start(ui, vpath);
@@ -1031,7 +1034,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
     }
 }
 
-/// The rest of the row actions: names, favourites, duplicating and "Extract as".
+/// The rest of the row actions: names, favourites, duplicating and "Export to".
 fn row_other_action(ui: &AppWindow, row: usize, action: &str) {
     match action {
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
@@ -1068,7 +1071,7 @@ fn on_selection(ui: &AppWindow, action: &str) -> bool {
     }
 }
 
-/// "Extract as" entries of the context menu (`extract-as:png`, …).
+/// "Export to" entries for several files of the context menu (`extract-as:png`, …).
 fn row_extract_as(ui: &AppWindow, action: &str) {
     if let Some(format) = action.strip_prefix("extract-as:") {
         batch_ui::extract_as(ui, format);
@@ -1098,8 +1101,6 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
         "view" => open_viewer(ui),
         "edit" | "system" => row_edit_action(ui, row, action),
         "extract" => ui.invoke_extract_selected(),
-        "openformats-import" => openformats_ui::import(ui),
-        "replace-model" => replace_model_ui::open(ui),
         _ => {}
     }
 }
@@ -1115,30 +1116,34 @@ fn row_edit_action(ui: &AppWindow, row: usize, action: &str) {
 }
 
 /// "Export to …" of the context menu on the file of `row`.
-fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
-    use exports::Export;
+fn row_export(ui: &AppWindow, row: usize, format: Format) {
     let Some(vpath) = row_vpath(row) else { return };
-    match export {
-        Export::Gltf => row_export_gltf(ui, row),
-        Export::Obj if !openrage_app::gta6::geometry::is_model(&vpath) => replace_model_ui::export_obj(ui, vpath),
-        Export::OpenFormats => openformats_ui::export(ui, vpath),
-        Export::Xml if !vpath.to_ascii_lowercase().ends_with(".ybn") => export_xml(ui, vpath),
-        Export::Text => export_text(ui, vpath),
-        Export::Swf => export_swf(ui, vpath),
-        Export::Png | Export::Dds | Export::Wav | Export::Obj | Export::Xml => {
-            batch_ui::extract_as(ui, export.batch().unwrap_or_default())
-        }
+    // The way "Export to" converts the files of a folder.
+    let convert = || batch_ui::extract_as(ui, format.key());
+    match format {
+        Format::Gltf => row_export_gltf(ui, row),
+        Format::Obj if openrage_app::obj::export::can_export(&vpath) => replace_model_ui::export_obj(ui, vpath),
+        Format::OpenFormats => openformats_ui::export(ui, vpath),
+        // (Red Dead Redemption 2's models have an XML form that is no metadata.)
+        Format::Xml if openrage_app::obj::replace::can_replace(&vpath) => convert(),
+        Format::Xml => export_xml(ui, vpath),
+        Format::Text => export_text(ui, vpath),
+        Format::Swf => export_swf(ui, vpath),
+        Format::Png | Format::Dds | Format::Wav | Format::Obj => convert(),
     }
 }
 
-/// "Import XML…" or "Import text…" on the file of `row`.
-fn row_import_as(ui: &AppWindow, row: usize) {
-    let how = with_app(|a| {
-        let listing = a.listing.as_ref()?;
-        import_as::of(listing, listing.items.get(*a.visible.get(row)?)?)
-    });
-    if let (Some(how), Some(vpath)) = (how, row_vpath(row)) {
-        import_as::import(ui, vpath, how);
+/// "Import …" of the context menu on the file of `row`.
+fn row_import(ui: &AppWindow, row: usize, format: Format) {
+    let item = with_app(|a| a.listing.as_ref()?.items.get(*a.visible.get(row)?).cloned());
+    let (Some(item), Some(vpath)) = (item, row_vpath(row)) else { return };
+    if let Some(how) = import_as::of(&item, format) {
+        return import_as::import(ui, vpath, how);
+    }
+    match format {
+        Format::Gltf | Format::Obj | Format::Xml if replace_model_ui::applies(&item) => replace_model_ui::open(ui),
+        Format::OpenFormats if item.kind == ItemKind::Resource => openformats_ui::import(ui),
+        _ => archive_ops::import_export(ui, vpath, item.name, format),
     }
 }
 
