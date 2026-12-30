@@ -84,6 +84,25 @@ pub(super) fn normalize(q: [f32; 4]) -> [f32; 4] {
     if length < 1e-6 { [0.0, 0.0, 0.0, 1.0] } else { q.map(|c| c / length) }
 }
 
+/// Gives the changed rotations of a curve stored as four components the sign that fits the frame before (at the start
+/// of the curve, the frame behind): a rotation and its negative are the same, but between two frames of other signs
+/// the curve would jump. Where all are changed, the first one fits `first`.
+pub(super) fn fit_signs(values: &mut [[f32; 4]], changed: &[bool], first: [f32; 4]) {
+    fn fit(values: &mut [[f32; 4]], f: usize, to: [f32; 4]) {
+        if values[f].iter().zip(to).map(|(a, b)| a * b).sum::<f32>() < 0.0 {
+            values[f] = values[f].map(|c| -c);
+        }
+    }
+    let start = changed.iter().position(|c| !c).unwrap_or_else(|| {
+        if !values.is_empty() {
+            fit(values, 0, first);
+        }
+        0
+    });
+    (0..start).rev().for_each(|f| fit(values, f, values[f + 1]));
+    (start + 1..values.len()).filter(|&f| changed[f]).for_each(|f| fit(values, f, values[f - 1]));
+}
+
 /// The mark of a rotation whose w is derived from the other three.
 pub(super) fn derived(track: usize) -> Channel {
     Channel { component: 3, ..fixed(track, CACHED_QUATERNION, &[]) }
