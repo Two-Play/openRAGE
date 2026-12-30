@@ -160,8 +160,7 @@ pub(crate) fn cmd_collision_xml(
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
     let res = super::rdr2_model_xml::read(game_dir, path, keys)?;
-    let bounds = ybn_write::bounds_xml_rdr2(&res, rage_resource::Resource::ROOT, "RDR2Bounds")?;
-    let xml = format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{bounds}");
+    let xml = openrage_app::obj::rdr2::collision_xml(&res)?;
     match out {
         Some(file) => {
             fs::write(file, &xml).with_context(|| format!("writing {}", file.display()))?;

@@ -6,8 +6,8 @@ use super::*;
 /// `OPENRAGE_ASSET_SEARCH=<text>` searches the asset page; `OPENRAGE_ASSET=<n>`
 /// opens the details of that card; with it, `OPENRAGE_RENDER_AGAIN` renders
 /// the card's picture again (with its mod) and `OPENRAGE_ASSET_3D` opens it in
-/// the 3D view and captures that instead (`OPENRAGE_TAB` and `OPENRAGE_PAINT`
-/// choose the panel and the colour there); `OPENRAGE_ASSET_CLICK=x,y` clicks
+/// the 3D view and captures that instead (`OPENRAGE_TAB`, `OPENRAGE_PAINT`,
+/// `OPENRAGE_LIVERY` and `OPENRAGE_OUTFIT` choose the panel and the look there); `OPENRAGE_ASSET_CLICK=x,y` clicks
 /// there once the details have slid in and captures the page a little later
 /// (then true: the snapshot is taken here).
 #[cfg(debug_assertions)]
@@ -44,9 +44,18 @@ pub(super) fn debug_assets(ui: &AppWindow, path: &str) -> bool {
         if let Some(v) = viewer::newest() {
             let number = |name: &str| std::env::var(name).ok().and_then(|n| n.parse().ok());
             v.set_panel_tab(number("OPENRAGE_TAB").unwrap_or(0));
+            v.set_show_info(v.get_show_info() || number("OPENRAGE_TAB").is_some());
             if let Some(n) = number("OPENRAGE_PAINT") {
                 v.set_paint_index(n);
                 v.invoke_paint_selected(n);
+            }
+            if let Some(n) = number("OPENRAGE_LIVERY") {
+                v.set_livery_index(n);
+                v.invoke_livery_selected(n);
+            }
+            if let Some(n) = number("OPENRAGE_OUTFIT") {
+                v.set_outfit_index(n);
+                v.invoke_outfit_selected(n);
             }
         }
     });

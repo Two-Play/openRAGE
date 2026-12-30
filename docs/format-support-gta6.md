@@ -1,5 +1,7 @@
 # GTA VI: changing its files, and what more would take
 
+Every file type of all games in one table: [formats.md](formats.md).
+
 GTA VI's archives stay read-only in OpenRAGE. Changed files are kept one by one
 in a mods folder and shown in place of the game's; see
 [Changing files](#changing-files). **No mod loader for the game is known, so the
@@ -57,7 +59,7 @@ Replace and dropping files in the window, and for `put`.
 | Texture dictionaries (`#td`) | Replace in the texture list, `textures --set` | a texture by one of the same size, format and mip levels, from PNG, JPEG, TGA, BMP, WebP or DDS | other sizes, adding, removing, renaming; arrays of cube maps, volumes |
 | Texture pools (`.ttpf`) | the same | the same, as a single file beside the pool | textures whose largest level cannot be read |
 | Models (`#dr`, `#dd`, `#ft`) | "Export to OBJ" in the window, `model -o x.obj`, `replace-model` | positions and texture coordinates of the most detailed level | other vertices or triangles |
-| Scaleform movies (`.gfx`) | "Export as SWF", import the `.swf` | anything Flash tools keep | Flash files packed with LZMA |
+| Scaleform movies (`.gfx`) | "Export to SWF…", import the `.swf` | anything Flash tools keep | Flash files packed with LZMA |
 | Height map tiles (`#hdat`) | editor in the window, "Export to text…", "Import text…", `text` and `text --import` | the heights and the two corners | holes in a row, other sizes |
 | Mask tiles (`#msk`) | the same | the values, 0 to 512, also of cells that had none | other sizes |
 | Animation filters (`#fd`) | the same | tracks and weights; more or fewer tracks | other filters |

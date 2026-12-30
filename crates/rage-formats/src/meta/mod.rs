@@ -133,6 +133,8 @@ struct Entry {
     name: u32,
     offset: usize,
     kind: u8,
+    /// Of flags in GTA VI: how many there are.
+    count: u16,
     key: u32,
 }
 
@@ -220,6 +222,7 @@ fn read_struct(res: &Resource, at: u64) -> Result<(u32, StructInfo), MetaError> 
             name: res.u32(p)?,
             offset: res.u32(p + 4)? as i32 as usize,
             kind: res.u8(p + 8)?,
+            count: res.u16(p + 10)?,
             key: res.u32(p + 12)?,
         });
     }
@@ -1042,28 +1045,53 @@ impl Meta {
                 ty::SHORT_FLAGS => 2,
                 _ => 4,
             };
-            w.mark(level, Part::Text, Self::enum_code(entry, size), || vec![site.address()]);
+            let code = match self.wide_flags(entry) {
+                Some(size) => Code::Flags { key: entry.key, size, all: true },
+                None => Self::enum_code(entry, size),
+            };
+            w.mark(level, Part::Text, code, || vec![site.address()]);
             w.string(level, ename, &text);
             return Ok(());
         }
         self.blob_entry(w, site, entry.kind, ename)
     }
 
+    /// The bytes of the units a flags field is made of.
+    fn flags_unit(&self, entry: &Entry) -> usize {
+        match entry.kind {
+            ty::INT_FLAGS1 if self.offset_shift == 20 => 1,
+            ty::SHORT_FLAGS => 2,
+            _ => 4,
+        }
+    }
+
+    /// The bytes of a flags field of GTA VI that takes more than one unit: its entry says how many flags it has.
+    fn wide_flags(&self, entry: &Entry) -> Option<usize> {
+        let flags = self.gta6 && matches!(entry.kind, ty::INT_FLAGS1 | ty::INT_FLAGS2 | ty::SHORT_FLAGS);
+        let unit = self.flags_unit(entry);
+        Some(usize::from(entry.count).div_ceil(unit * 8) * unit).filter(|size| flags && *size > unit)
+    }
+
     /// The bytes of a flags field. RDR2 has as many units (of 8, 16 or 32
     /// bits) as the enum has values: 48 values in a `SHORT_FLAGS` take 6 bytes.
     fn flags_size(&self, entry: &Entry) -> usize {
+        if let Some(size) = self.wide_flags(entry) {
+            return size;
+        }
         let rdr2 = self.offset_shift == 20;
-        let unit = match entry.kind {
-            ty::INT_FLAGS1 if rdr2 => 1,
-            ty::SHORT_FLAGS => 2,
-            _ => 4,
-        };
+        let unit = self.flags_unit(entry);
         let values = self.enums.get(&entry.key).filter(|_| rdr2 && !self.gta6).map_or(0, Vec::len);
         values.div_ceil(unit * 8).max(1) * unit
     }
 
     /// Enum and flag values as their names.
     fn enum_text(&self, entry: &Entry, data: &[u8], at: usize) -> Result<Option<String>, String> {
+        if let Some(size) = self.wide_flags(entry) {
+            let bytes = data.get(at..at + size).ok_or("flags beyond their block")?;
+            let values = self.enums.get(&entry.key).map(Vec::as_slice).unwrap_or_default();
+            let named = |bit: usize| values.iter().find(|(_, value)| usize::try_from(*value) == Ok(bit));
+            return Ok(Some(edit::bit_names(bytes, |bit| named(bit).map(|(name, _)| names::field(*name)))));
+        }
         if matches!(entry.kind, ty::INT_FLAGS1 | ty::INT_FLAGS2 | ty::SHORT_FLAGS)
             && let Some(values) = self.enums.get(&entry.key)
         {
@@ -1179,7 +1207,7 @@ impl Meta {
     /// GTA VI describes the block of a hash table or slot map with a structure
     /// of its own: a group of a hash table (16 control bytes and 16 pairs),
     /// or one slot. With it the value starts where its alignment allows.
-    /// Without it, and in a sorted map, the value follows 8 bytes of key.
+    /// Without it, and in a sorted map, the value follows 8 bytes of key, unless it is a set of many flags.
     fn pair_layout(&self, kind: u8, block: &Block, value: &Entry, value_size: usize) -> (usize, usize) {
         let described = self.structs.get(&block.name).map(|s| s.size);
         let stride = match (kind, described) {
@@ -1191,6 +1219,8 @@ impl Meta {
         match stride {
             Some(stride) if stride >= value_at + value_size => (stride, value_at),
             _ if kind == ty::SLOT_MAP => ((value_at + value_size).next_multiple_of(value_at), value_at),
+            // Flags of several units follow the key at once: 4 bytes and 32 of 256 flags.
+            _ if self.wide_flags(value).is_some() => ((value_at + value_size).next_multiple_of(value_at), value_at),
             _ => ((8 + value_size).next_multiple_of(8), 8),
         }
     }
@@ -1201,6 +1231,7 @@ impl Meta {
             ty::STRUCTURE => self.structs.get(&entry.key).map_or(8, |s| s.align),
             ty::FLOAT_XYZ | ty::FLOAT_XYZW | ty::VEC3_PADDED | ty::MATRIX | ty::MATRIX34 => 16,
             ty::VEC3 => 4,
+            _ if self.wide_flags(entry).is_some() => self.flags_unit(entry),
             _ => self.map_value_size(entry).min(8),
         }
     }
