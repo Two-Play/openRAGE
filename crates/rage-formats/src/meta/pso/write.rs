@@ -321,7 +321,8 @@ impl<'a> Builder<'a> {
         let mut fields: Vec<(String, Node<'_, '_>)> =
             element_children(node).map(|c| (c.tag_name().name().to_owned(), c)).collect();
         if let Some((_, e)) = fields.iter().find(|(n, _)| n == "error") {
-            return Err(format!("the XML holds an error from reading the original: {}", text(*e)));
+            let message = format!("the XML holds an error from reading the original: {}", text(*e));
+            return Err(line::at(*e, None, &message));
         }
         for entry in &info.entries {
             if entry.name == ARRAYINFO {

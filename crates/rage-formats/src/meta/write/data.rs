@@ -38,7 +38,8 @@ fn fields_of<'n, 'i>(hash: u32, node: Node<'n, 'i>) -> R<HashMap<u32, Node<'n, '
     for child in element_children(node) {
         let name = child.tag_name().name();
         if name == "error" {
-            return Err(format!("the XML holds an error from reading the original: {}", text(child)));
+            let message = format!("the XML holds an error from reading the original: {}", text(child));
+            return Err(line::at(child, None, &message));
         }
         if fields.insert(names::parse(name), child).is_some() {
             return Err(line::at(child, None, &format!("{} has the field {name} twice", names::field(hash))));
