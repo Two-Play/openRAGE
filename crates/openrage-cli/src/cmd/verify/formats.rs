@@ -123,6 +123,7 @@ check_stats! {
         duration: f32,
         skipped: usize,
         written: usize,
+        older: usize,
     }
 }
 
@@ -135,6 +136,8 @@ fn check_path_file(a: &Rpf7, id: EntryId, p: &str, c: &mut PathCounts) {
     c.files += 1;
     match check_xml_form(a, id, &name) {
         Ok(_) => c.written += 1,
+        // A leftover of an older version of the game, which says so when it is opened.
+        Err(_) if a.read(id).ok().and_then(|file| rage_resource::old_form(&file)).is_some() => c.older += 1,
         Err(e) => c.errors.push(format!("{p}: writing: {e:#}")),
     }
     if !paths::is_path_file(&name) {
@@ -182,7 +185,7 @@ pub(crate) fn cmd_verify_paths(game_dir: &Path, within: &str, keys: Option<Arc<G
     let (t, errors) = check_entries(&starts, |e| has_xml_form(&e.name.to_ascii_lowercase()), check_path_file);
     print_failures(&errors, 30);
     outln!(
-        "{} path and nav mesh files, {} nodes and polygons, {} links, {} recorded points ({:.1} h of vehicle recordings, {} implausible points skipped); {} files converted to XML and back; {} errors ({:.1}s)",
+        "{} path and nav mesh files, {} nodes and polygons, {} links, {} recorded points ({:.1} h of vehicle recordings, {} implausible points skipped); {} files converted to XML and back, {} of an older form not read; {} errors ({:.1}s)",
         t.files,
         t.nodes,
         t.links,
@@ -190,6 +193,7 @@ pub(crate) fn cmd_verify_paths(game_dir: &Path, within: &str, keys: Option<Arc<G
         t.duration / 3600.0,
         t.skipped,
         t.written,
+        t.older,
         errors.len(),
         started.elapsed().as_secs_f32()
     );
@@ -199,6 +203,8 @@ pub(crate) fn cmd_verify_paths(game_dir: &Path, within: &str, keys: Option<Arc<G
 check_stats! {
     CollisionFileCounts {
         files: usize,
+        dictionaries: usize,
+        older: usize,
         bounds: usize,
         triangles: usize,
         primitives: usize,
@@ -206,7 +212,11 @@ check_stats! {
 }
 
 fn check_collision_file(a: &Rpf7, id: EntryId, p: &str, c: &mut CollisionFileCounts) {
-    if !a.entry(id).name.to_ascii_lowercase().ends_with(".ybn") {
+    let name = a.entry(id).name.to_ascii_lowercase();
+    if name.ends_with(".ybd") {
+        return check_collision_dictionary(a, id, p, c);
+    }
+    if !name.ends_with(".ybn") {
         return;
     }
     c.files += 1;
@@ -220,14 +230,31 @@ fn check_collision_file(a: &Rpf7, id: EntryId, p: &str, c: &mut CollisionFileCou
     }
 }
 
+fn check_collision_dictionary(a: &Rpf7, id: EntryId, p: &str, c: &mut CollisionFileCounts) {
+    match parse_resource(a, id, rage_formats::ybd::parse) {
+        Ok(bounds) => {
+            c.dictionaries += 1;
+            for (_, _, s) in bounds {
+                c.bounds += s.bounds;
+                c.triangles += s.triangles;
+                c.primitives += s.primitives;
+            }
+        }
+        Err(_) if a.read(id).ok().and_then(|file| rage_resource::old_form(&file)).is_some() => c.older += 1,
+        Err(e) => c.errors.push(format!("{p}: {e:#}")),
+    }
+}
+
 pub(crate) fn cmd_verify_collisions(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let starts = archive_roots(game_dir, within, keys)?;
     let started = Instant::now();
-    let (t, errors) = check_entries(&starts, |e| has_extension(&e.name, &[".ybn"]), check_collision_file);
+    let (t, errors) = check_entries(&starts, |e| has_extension(&e.name, &[".ybn", ".ybd"]), check_collision_file);
     print_failures(&errors, 30);
     outln!(
-        "{} collision files, {} bounds, {} triangles, {} primitives; {} errors ({:.1}s)",
+        "{} collision files and {} dictionaries ({} more of an older form not read), {} bounds, {} triangles, {} primitives; {} errors ({:.1}s)",
         t.files,
+        t.dictionaries,
+        t.older,
         t.bounds,
         t.triangles,
         t.primitives,
@@ -294,13 +321,25 @@ check_stats! {
     TextCounts {
         files: usize,
         entries: usize,
+        lists: usize,
+        steps: usize,
     }
 }
 
 /// A text table converts to text and back to the same bytes.
 fn check_text_table(a: &Rpf7, id: EntryId, p: &str, c: &mut TextCounts) {
     use openrage_app::texttable::{self, Kind};
-    let Some(kind) = Kind::of(&a.entry(id).name) else { return };
+    let name = &a.entry(id).name;
+    if is_streaming_list(name) {
+        return match a.read(id).map_err(anyhow::Error::from).and_then(|data| check_streaming_list(&data)) {
+            Ok(steps) => {
+                c.lists += 1;
+                c.steps += steps;
+            }
+            Err(e) => c.errors.push(format!("{p}: {e:#}")),
+        };
+    }
+    let Some(kind) = Kind::of(name) else { return };
     c.files += 1;
     let result = a.read(id).map_err(anyhow::Error::from).and_then(|data| {
         let (text, n) = texttable::to_text(kind, &data)?;
@@ -316,16 +355,47 @@ fn check_text_table(a: &Rpf7, id: EntryId, p: &str, c: &mut TextCounts) {
     }
 }
 
+fn is_streaming_list(name: &str) -> bool {
+    has_extension(name, &[".srl"])
+}
+
+/// A streaming list converts to text and back to the same bytes, and a text with one step more gives a file that
+/// says just that. Gives the steps.
+fn check_streaming_list(data: &[u8]) -> Result<usize> {
+    let form = openrage_app::gta4::TextForm::Streaming;
+    let (text, steps) = form.to_text(None, data)?;
+    if form.from_text(&text, data)?.is_some() {
+        bail!("converting back changes the file");
+    }
+    let longer = match text.contains("</Frames>") {
+        true => text.replacen("</Frames>", "<Item/></Frames>", 1),
+        false => {
+            let count = format!("\nsteps {steps}\n");
+            text.replacen(&count, &format!("\nsteps {}\n", steps + 1), 1)
+                + &format!("\nstep {steps}\n  load 0x0000abcd\n")
+        }
+    };
+    let new = form.from_text(&longer, data)?.context("a step more went unnoticed")?;
+    let (back, more) = form.to_text(None, &new)?;
+    if back != longer || more != steps + 1 {
+        bail!("a step more does not read back");
+    }
+    Ok(steps)
+}
+
 pub(crate) fn cmd_verify_text(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     let starts = archive_roots(game_dir, within, keys)?;
     let started = Instant::now();
-    let (t, errors) =
-        check_entries(&starts, |e| openrage_app::texttable::Kind::of(&e.name).is_some(), check_text_table);
+    let wanted =
+        |e: &rage_rpf::Entry| openrage_app::texttable::Kind::of(&e.name).is_some() || is_streaming_list(&e.name);
+    let (t, errors) = check_entries(&starts, wanted, check_text_table);
     print_failures(&errors, 30);
     outln!(
-        "{} text tables, {} strings and names, {} errors ({:.1}s)",
+        "{} text tables, {} strings and names; {} streaming lists, {} steps; {} errors ({:.1}s)",
         t.files,
         t.entries,
+        t.lists,
+        t.steps,
         errors.len(),
         started.elapsed().as_secs_f32()
     );

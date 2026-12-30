@@ -123,21 +123,22 @@ pub(crate) enum Command {
         /// Instead of archives, parse every clip dictionary (.ycd; GTA VI .#cd) and evaluate its frames.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio"])]
         animations: bool,
-        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso, .rel) to XML.
+        /// Instead of archives, convert every metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso, .rel, .dat54, …) to XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations"])]
         meta: bool,
-        /// Instead of archives, convert every text table (.gxt2, .nametable) to text and back,
+        /// Instead of archives, convert every text table (.gxt2, .nametable) and streaming list (.srl) to text and back,
         /// checking that the result is identical.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta"])]
         text: bool,
         /// Instead of archives, parse every particle dictionary (.ypt): effects, textures and models.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text"])]
         particles: bool,
-        /// Instead of archives, read every collision file (.ybn) and build its meshes.
+        /// Instead of archives, read every collision file (.ybn, .ybd) and build its meshes.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles"])]
         collisions: bool,
         /// Instead of archives, read every path file (.ynd nodes, .ynv navigation meshes, .yvr and .ywr
-        /// recordings) and other file with an XML form of its own (.yfd frame filters, .ypdb pose matchers), and
+        /// recordings) and other file with an XML form of its own (.yfd frame filters, .ypdb pose matchers, .ybd collision
+        /// dictionaries), and
         /// write each anew from its XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions"])]
         paths: bool,
@@ -183,7 +184,7 @@ pub(crate) enum Command {
         openformats: bool,
     },
     /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), a clip dictionary (.ycd), a GTA V
-    /// or Red Dead Redemption 2 collision (.ybn), a GTA VI collision (.#bn), or a Red Dead Redemption 2 model
+    /// or Red Dead Redemption 2 collision (.ybn), a GTA V collision dictionary (.ybd), a GTA VI collision (.#bn), or a Red Dead Redemption 2 model
     /// (.ydr, .ydd, .yft) to XML.
     ///
     /// What reads the XML back: `replace-model` for collisions (.ybn) and models; for the others `import-xml` (GTA V
@@ -476,7 +477,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) or vehicle or waypoint records of GTA V and RDR2 (.yvr, .ywr) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl, also GTA V) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) or vehicle or waypoint records of GTA V and RDR2 (.yvr, .ywr) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
     Text {
         /// Virtual path of the file.
         path: String,
@@ -658,11 +659,11 @@ pub(crate) enum Command {
     /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
     /// optionally export them as WAV, give the sounds of GTA IV, GTA V, GTA VI and
     /// Red Dead Redemption 2 new audio from WAV files,
-    /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
+    /// or describe a GTA V audio data file (.rel, .dat54, .dat151, …): what it holds and its entry types.
     Audio {
-        /// Virtual path of the .awc or .rel file, or GTA IV sound file.
+        /// Virtual path of the .awc, .rel or .dat54 file, or GTA IV sound file.
         path: String,
-        /// Export every sound into this folder as .wav (not for .rel files).
+        /// Export every sound into this folder as .wav (not for audio data files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
         /// GTA IV, GTA V, GTA VI and Red Dead Redemption 2: give sounds the audio of this WAV file (repeatable).
@@ -685,14 +686,14 @@ pub(crate) enum Command {
         /// With --replace or --replace-channel: write the changed file here and leave the game alone.
         #[arg(long, value_name = "FILE", requires = "replace_any")]
         save: Option<PathBuf>,
-        /// For a .rel file: list all its entries (name or hash, type, size).
+        /// For an audio data file (.rel, .dat54, …): list all its entries (name or hash, type, size).
         #[arg(long, conflicts_with = "export")]
         entries: bool,
-        /// For a .rel file: list the entries whose name, type or hash matches this text
+        /// For an audio data file: list the entries whose name, type or hash matches this text
         /// (the name behind a hash is found by typing it).
         #[arg(long, value_name = "TEXT", conflicts_with = "export")]
         find: Option<String>,
-        /// For a .rel file: show what this entry holds (its name, `hash_XXXXXXXX` or `0xXXXXXXXX`):
+        /// For an audio data file: show what this entry holds (its name, `hash_XXXXXXXX` or `0xXXXXXXXX`):
         /// its decoded fields, or its references and bytes.
         #[arg(long, value_name = "NAME", conflicts_with_all = ["export", "entries", "find"])]
         entry: Option<String>,

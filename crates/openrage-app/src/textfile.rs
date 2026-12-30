@@ -37,7 +37,7 @@ impl TextFile {
         let table = |has: fn(Kind) -> bool| Kind::of(name).filter(|k| has(*k)).map(Self::Table);
         match game {
             Game::Gta4 => table(|k| k == Kind::Gxt).or_else(|| form(|f| !f.is_xml())),
-            Game::Gta5(_) => table(|k| k != Kind::Gxt).or_else(|| form(TextForm::is_gta5)),
+            Game::Gta5(_) => table(|k| k != Kind::Gxt).or_else(|| form(TextForm::in_gta5)),
             Game::Rdr2 if texttable::is_rdr2_text_table(name) => Some(Self::Table(Kind::Yldb)),
             Game::Rdr2 => form(TextForm::is_rdr2),
             Game::Gta6 => Form6::of(name).map(Self::Gta6),
@@ -169,7 +169,8 @@ mod tests {
         let games =
             |name: &str| [Game::Gta4, gta5, Game::Rdr2, Game::Gta6].map(|game| TextFile::in_game(game, name).is_some());
         assert_eq!(games("a.wad"), [true, false, false, false]);
-        assert_eq!(games("a.srl"), [true, false, false, false], "GTA V's are laid out differently");
+        assert_eq!(games("a.srl"), [true, true, false, false]);
+        assert_eq!(games("a.ybd"), [false, true, false, false]);
         assert_eq!(games("a.ynd"), [false, true, false, false]);
         assert_eq!(games("a.ywr"), [false, true, true, false]);
         assert_eq!(games("a.gxt"), [true, false, false, false]);

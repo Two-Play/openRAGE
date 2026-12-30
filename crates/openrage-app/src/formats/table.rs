@@ -338,7 +338,11 @@ pub static TABLE: &[Row] = &[
         .import(&[Xml])
         .limit("Triangle meshes can be changed as XML, faces added and removed; the number of bounds and simple shapes that stand alone stay as they are."),
     row(GTA4, &["tune"], &FRAGMENT_TUNING).text(),
-    row(GTA5, &["ybd"], &COLLISIONS).limit(NOT_READ_YET),
+    row(GTA5, &["ybd"], &COLLISIONS)
+        .model(&[Xml, Gltf, Obj])
+        .edit(Edit::Xml)
+        .import(&[Xml])
+        .limit("The materials of simple shapes can be changed as XML; sizes and meshes cannot, as other values of the file depend on them. One file left over from an older version of the game is not read."),
     // Ways.
     row(GTA4, &["wnv"], &NAV_MESH)
         .as_text()
@@ -472,10 +476,9 @@ pub static TABLE: &[Row] = &[
         .limit("Sounds can be replaced, not added or deleted; streamed audio and containers with a table that is not understood (one in twelve) are only played."),
     row(GTA5, &["wav"], &WAVE).limit(ORDINARY),
     row(GTA5, &["oac"], &OPEN_AUDIO).text(),
-    row(GTA5, &["rel"], &AUDIO_DATA)
+    row(GTA5, &["rel", "dat4", "dat10", "dat15", "dat54", "dat149", "dat150", "dat151"], &AUDIO_DATA)
         .as_xml()
         .limit("Entries can be changed and added, but not removed; many values have no name yet, and speech lines without a type are only bytes in the XML."),
-    row(GTA5, &["dat4", "dat10", "dat15", "dat54", "dat149", "dat150", "dat151"], &AUDIO_DATA).limit(NOT_READ_YET),
     row(GTA4, &["dat11", "dat12", "dat15", "dat16"], &AUDIO_DATA)
         .shown(Preview::Text)
         .export(&[Text])
@@ -517,8 +520,7 @@ pub static TABLE: &[Row] = &[
     row(GTA4, &["dcl"], &VERTEX_LAYOUT).text(),
     // Other data.
     row(GTA4, &["cmb", "ped"], &DECISIONS).text(),
-    row(GTA4, &["srl"], &STREAMING).as_text(),
-    row(GTA5, &["srl"], &STREAMING).limit(NOT_READ_YET),
+    row(GTA4.and(GTA5), &["srl"], &STREAMING).as_text(),
     row(GTA4, &["wbs"], &FACES).shown(Preview::Text).export(&[Text]).import(&[Text]).limit(OUTSIDE),
     row(GTA4, &["dat"], &DATA).text().limit("Files that are text can be edited. Those of speech (speech.dat) have no header or table that says where an entry starts, so only their bytes are shown."),
     row(NEWER.and(GTA6), &["dat"], &DATA).text().limit("Files that are text can be edited; of the others only the bytes are shown."),

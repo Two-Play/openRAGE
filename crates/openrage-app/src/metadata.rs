@@ -2,7 +2,7 @@
 //!
 //! The same extension can hold different encodings: RSC meta resources, PSO
 //! (`PSIN`), or plain XML text. All are shown as XML, like CodeWalker exports them.
-//! GTA V's audio data (`.rel`) has an XML of its own (see [`rage_formats::audio::rel`]).
+//! GTA V's audio data (`.rel`, `.dat151` and the like) has an XML of its own (see [`rage_formats::audio::rel`]).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +22,8 @@ use crate::gta6::forms::Form;
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
     "ymap", "ytyp", "ymt", "ymf", "cut", "pso", "psin", "rbf0", "#mt", "#map", "#typ", "#ldb", "#ldbmt", "#as",
-    "#ascd", "#cov", "#kit", "#fc", "#lfc", "yas", "ych", "rel",
+    "#ascd", "#cov", "#kit", "#fc", "#lfc", "yas", "ych", "rel", "dat4", "dat10", "dat54", "dat149", "dat150",
+    "dat151",
 ];
 
 pub fn is_metadata(name: &str) -> bool {
@@ -31,10 +32,14 @@ pub fn is_metadata(name: &str) -> bool {
 }
 
 /// Whether the file called `name` is metadata in `game`. GTA IV has none (its cutscenes have an extension of GTA V's
-/// metadata), and the other games' audio data (`.rel`) is laid out in another way than GTA V's.
+/// metadata), and the other games' audio data is laid out in another way than GTA V's.
 pub fn in_game(game: rage_core::game::Game, name: &str) -> bool {
     use rage_core::game::Game;
-    game != Game::Gta4 && is_metadata(name) && (matches!(game, Game::Gta5(_)) || !crate::audiodata::is_audio_data(name))
+    match game {
+        Game::Gta4 => false,
+        Game::Gta5(_) => is_metadata(name) || crate::audiodata::in_gta5(name),
+        Game::Rdr2 | Game::Gta6 => is_metadata(name) && !crate::audiodata::is_audio_data(name),
+    }
 }
 
 /// How a metadata file is stored.
@@ -46,7 +51,7 @@ pub enum Encoding {
     Pso,
     /// Binary XML (`RBF0`).
     Rbf,
-    /// Audio data (`.rel`).
+    /// Audio data (`.rel`, `.dat151` and the like).
     Audio,
     /// Already XML text.
     Text,

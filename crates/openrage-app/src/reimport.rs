@@ -382,6 +382,11 @@ mod tests {
         assert_eq!(back_of(GTA5, "a.rpf/nodes1.ynd", "nodes1.ynd.XML"), form(TextForm::PathsV));
         assert_eq!(back_of(GTA5, "a.rpf/x.ymt", "x.ymt.xml"), Some(Back::Metadata));
         assert_eq!(back_of(GTA5, "a.rpf/x.dat54.rel", "x.dat54.rel.xml"), Some(Back::Metadata));
+        assert_eq!(back_of(GTA5, "a.rpf/x.dat15", "x.dat15.xml"), Some(Back::Metadata));
+        assert_eq!(back_of(GTA5, "a.rpf/x.dat151", "x.dat151.xml"), Some(Back::Metadata));
+        assert_eq!(back_of(Game::Gta4, "a.rpf/x.dat15", "x.dat15.txt"), form(TextForm::AudioConfig));
+        assert_eq!(back_of(GTA5, "a.rpf/x.srl", "x.srl.txt"), form(TextForm::Streaming));
+        assert_eq!(back_of(GTA5, "a.rpf/x.ybd", "x.ybd.xml"), form(TextForm::Resource(FormKind::Collisions)));
         assert_eq!(back_of(GTA5, "a.rpf/x.ycd", "x.ycd.xml"), Some(Back::Clips));
         assert_eq!(back_of(GTA5, "a.rpf/x.gxt2", "x.oxt"), table(Kind::Gxt2));
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yldb", "x.oxt"), table(Kind::Yldb));
@@ -410,6 +415,10 @@ mod tests {
             (Game::Rdr2, "a.ynd", "a.ynd.xml"),
             (Game::Rdr2, "a.dat54.rel", "a.dat54.rel.xml"),
             (Game::Gta6, "a.dat54.rel", "a.dat54.rel.xml"),
+            (Game::Rdr2, "a.dat151", "a.dat151.xml"),
+            (Game::Rdr2, "a.ybd", "a.ybd.xml"),
+            (Game::Gta4, "a.dat15", "a.dat15.xml"),
+            (GTA5, "a.dat15", "a.dat15.txt"),
         ] {
             assert_eq!(back_of(game, vpath, name), None, "{vpath} {name}");
         }

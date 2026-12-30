@@ -170,7 +170,7 @@ fn textures_of_a_file_without_textures_fails() {
 fn model_of_a_texture_dictionary_is_refused() {
     let s = Sandbox::with_game();
     let out = s.run(&["model", "common.rpf/textures/test.ytd"]).failure();
-    assert_eq!(out.stderr, "error: test.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ynd, .yvr, .ywr)\n");
+    assert_eq!(out.stderr, "error: test.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ybd, .ynd, .yvr, .ywr)\n");
 }
 
 #[test]

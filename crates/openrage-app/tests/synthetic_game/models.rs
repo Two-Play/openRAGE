@@ -49,7 +49,7 @@ fn a_file_that_is_not_a_resource_does_not_load() {
 fn a_resource_of_another_kind_is_named_as_not_a_model() {
     let game = game();
     let e = error_of(&game, "models.rpf/textures.ytd");
-    assert_eq!(e, "textures.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ynd, .yvr, .ywr)");
+    assert_eq!(e, "textures.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ybd, .ynd, .yvr, .ywr)");
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn a_loose_resource_is_read_like_one_in_an_archive() {
     game.put("loose/textures.ytd", &ytd_file());
     assert_eq!(error_of(&game, "loose/fake.ydr"), "unsupported drawable resource version 13");
     let e = error_of(&game, "loose/textures.ytd");
-    assert_eq!(e, "textures.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ynd, .yvr, .ywr)");
+    assert_eq!(e, "textures.ytd is not a model (.ydr, .yft, .ydd, .ypt, .ybn, .ybd, .ynd, .yvr, .ywr)");
 }
 
 #[test]

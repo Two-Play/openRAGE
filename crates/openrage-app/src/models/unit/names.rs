@@ -35,7 +35,9 @@ fn strings(names: &[&str]) -> Vec<String> {
 
 #[test]
 fn model_files_are_recognised_by_extension_in_any_case() {
-    for name in ["a.ydr", "A.YFT", "x.ydd", "p.ypt", "c.ybn", "a.wdr", "a.wbd", "a.#dr", "a.#nv", "n.ynd", "n.YNV"] {
+    for name in
+        ["a.ydr", "A.YFT", "x.ydd", "p.ypt", "c.ybn", "c.ybd", "a.wdr", "a.wbd", "a.#dr", "a.#nv", "n.ynd", "n.YNV"]
+    {
         assert!(is_model(name), "{name}");
     }
     for name in ["a.ytd", "a.txt", "ydr", "a.ydr.bak", ""] {

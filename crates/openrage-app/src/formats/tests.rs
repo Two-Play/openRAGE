@@ -1,7 +1,7 @@
 use super::*;
 use crate::gta4::TextForm;
 use crate::textfile::TextFile;
-use crate::{audio, gta6, metadata, models, obj, openformats, pictures, reimport};
+use crate::{audio, audiodata, gta6, metadata, models, obj, openformats, pictures, reimport};
 
 /// `(game, extension)` of every file type found in the real games.
 fn census() -> Vec<(Game, &'static str)> {
@@ -187,8 +187,9 @@ fn texts_and_xml_are_what_the_converters_read_and_write() {
     let model_xml = |game, name: &str| (game == Game::Rdr2 && obj::rdr2::is_model(name)) || collision(game, name);
     let xml = |game, name: &str| {
         // (Audio data of the other games is laid out in another way.)
-        let read = is_gta5(game) || extension(name) != "rel";
-        let metadata = game != Game::Gta4 && read && metadata::is_metadata(name);
+        let read = is_gta5(game) || !audiodata::is_audio_data(name);
+        let audio = is_gta5(game) && extension(name) == "dat15";
+        let metadata = audio || (game != Game::Gta4 && read && metadata::is_metadata(name));
         let rdr2 = game == Game::Rdr2;
         let clips = ((is_gta5(game) || rdr2) && extension(name) == "ycd") || (rdr2 && extension(name) == "yad");
         metadata || clips || model_xml(game, name) || text(game, name).is_some_and(is_xml)
@@ -351,6 +352,8 @@ fn the_reason_fits_the_file() {
     assert_eq!((why(gta5, "a.awc", &[OpenFormats], Wav), why(gta5, "a.ytd", &[], Dds)), (opened, opened));
     let order = "An import for GTA VI needs the vertices in the order of the file, which only OBJ keeps";
     assert_eq!(why(Game::Gta6, "a.#dr", &[Obj], Gltf), Some((true, order)));
+    let shapes = "New shapes cannot be written into the collision dictionaries of this game";
+    assert_eq!([Gltf, Obj].map(|f| why(gta5, "a.ybd", &[Xml], f)), [Some((true, shapes)); 2]);
     let plain = "The file is text already: edit it, or extract it as it is";
     assert_eq!(why(Game::Gta4, "a.ide", &[], Xml), Some((false, plain)));
     assert_eq!(why(gta5, "a.ydr", &[], Obj).map(|w| w.0), Some(true), "a model outside an archive");

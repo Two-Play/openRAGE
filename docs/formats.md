@@ -27,8 +27,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | Extensions | Full | Partial | View only | Bytes only |
 |---|---|---|---|---|
 | GTA IV | 30 | 18 | 12 | 14 |
-| GTA V | 33 | 14 | 12 | 23 |
-| GTA V Enhanced | 33 | 14 | 12 | 23 |
+| GTA V | 34 | 22 | 12 | 14 |
+| GTA V Enhanced | 34 | 22 | 12 | 14 |
 | RDR2 | 25 | 15 | 11 | 13 |
 | GTA VI | 12 | 25 | 33 | 15 |
 
@@ -111,7 +111,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
-| `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.ybd` | Collision dictionary | 3D | XML, glTF, OBJ | as XML | XML | partial | The materials of simple shapes can be changed as XML; sizes and meshes cannot, as other values of the file depend on them. One file left over from an older version of the game is not read. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
 | `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
@@ -137,8 +137,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Streamed audio (music, radio) has only the WAV export, and only channels stored as ADPCM can be replaced. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
-| `.rel` | Audio data | XML | XML | as XML | XML | partial | Entries can be changed and added, but not removed; many values have no name yet, and speech lines without a type are only bytes in the XML. |
-| `.dat4` `.dat10` `.dat15` `.dat54` `.dat149` `.dat150` `.dat151` | Audio data | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.rel` `.dat4` `.dat10` `.dat15` `.dat54` `.dat149` `.dat150` `.dat151` | Audio data | XML | XML | as XML | XML | partial | Entries can be changed and added, but not removed; many values have no name yet, and speech lines without a type are only bytes in the XML. |
 | `.nametable` | Name table | text | text | as text | text | full |  |
 | `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
@@ -146,7 +145,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.gxt2` | Text table | text | text | as text | text | full |  |
 | `.fxc` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.sps` | Shader preset | text | – | as text | – | full |  |
-| `.srl` | Streaming list | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.srl` | Streaming list | text | text | as text | text | full |  |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
 | (no extension) | Unnamed data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
@@ -180,7 +179,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
-| `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.ybd` | Collision dictionary | 3D | XML, glTF, OBJ | as XML | XML | partial | The materials of simple shapes can be changed as XML; sizes and meshes cannot, as other values of the file depend on them. One file left over from an older version of the game is not read. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
 | `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
 | `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
@@ -206,8 +205,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Streamed audio (music, radio) has only the WAV export, and only channels stored as ADPCM can be replaced. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
-| `.rel` | Audio data | XML | XML | as XML | XML | partial | Entries can be changed and added, but not removed; many values have no name yet, and speech lines without a type are only bytes in the XML. |
-| `.dat4` `.dat10` `.dat15` `.dat54` `.dat149` `.dat150` `.dat151` | Audio data | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.rel` `.dat4` `.dat10` `.dat15` `.dat54` `.dat149` `.dat150` `.dat151` | Audio data | XML | XML | as XML | XML | partial | Entries can be changed and added, but not removed; many values have no name yet, and speech lines without a type are only bytes in the XML. |
 | `.nametable` | Name table | text | text | as text | text | full |  |
 | `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
@@ -215,7 +213,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.gxt2` | Text table | text | text | as text | text | full |  |
 | `.fxc` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.sps` | Shader preset | text | – | as text | – | full |  |
-| `.srl` | Streaming list | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.srl` | Streaming list | text | text | as text | text | full |  |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
 | (no extension) | Unnamed data | – | – | – | – | bytes only | How these files are laid out is not known yet, so only their bytes are shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |

@@ -39,6 +39,32 @@ fn recognises_the_files_by_name() {
     assert!(is_audio_data("GAME.DAT151.REL"));
     assert!(!is_audio_data("sounds.dat54.rel.bak"));
     assert!(!is_audio_data("vehicles.awc"));
+    for name in ["a.dat4", "a.dat10", "a.dat54", "A.DAT149", "a.dat150", "a.dat151"] {
+        assert!(is_audio_data(name) && in_gta5(name), "{name}");
+    }
+    assert!(!in_gta5("a.dat") && !in_gta5("a.dat16"));
+}
+
+/// GTA IV and GTA V have `.dat15` files of different formats.
+#[test]
+fn the_game_tells_what_a_dat15_file_is() {
+    use rage_core::game::{Game, Gta5Edition};
+
+    use crate::gta4::TextForm;
+    use crate::textfile::TextFile;
+    let gta5 = Game::Gta5(Gta5Edition::Enhanced);
+    assert!(!is_audio_data("mix.dat15") && in_gta5("mix.dat15"));
+    assert!(crate::metadata::in_game(gta5, "mix.dat15") && !crate::metadata::in_game(Game::Gta4, "mix.dat15"));
+    assert_eq!(TextFile::in_game(gta5, "mix.dat15"), None);
+    assert_eq!(TextFile::in_game(Game::Gta4, "mix.dat15"), Some(TextFile::Form(TextForm::AudioConfig)));
+    // A loose file says it itself.
+    let path = std::env::temp_dir().join(format!("openrage-mix-{}.dat15", std::process::id()));
+    std::fs::write(&path, sound_file()).unwrap();
+    let ours = is_audio_file(&path);
+    std::fs::write(&path, b"\x01\0\0\0 another format").unwrap();
+    let other = is_audio_file(&path);
+    std::fs::remove_file(&path).unwrap();
+    assert!(ours && !other);
 }
 
 #[test]
@@ -144,9 +170,15 @@ fn names_come_from_the_table_next_to_the_file() {
     let mut file = sound_file();
     let at = file.windows(4).rposition(|w| w == joaat("zz_boom_envelope").to_le_bytes()).unwrap();
     file[at..at + 4].copy_from_slice(&joaat("zz_named_beside").to_le_bytes());
-    std::fs::write(dir.join("sounds.dat54.rel"), file).unwrap();
+    std::fs::write(dir.join("sounds.dat54.rel"), &file).unwrap();
     std::fs::write(dir.join("sounds.dat54.nametable"), b"other\0zz_named_beside\0").unwrap();
     let xml = crate::metadata::load(&dir, None, "sounds.dat54.rel").unwrap().text;
-    std::fs::remove_dir_all(&dir).unwrap();
     assert!(xml.contains("<Item name=\"zz_named_beside\" type=\"EnvelopeSound\">"), "{xml}");
+    // The same table belongs to `sounds.dat54`.
+    file[at..at + 4].copy_from_slice(&joaat("zz_named_beside_too").to_le_bytes());
+    std::fs::write(dir.join("sounds.dat54"), file).unwrap();
+    std::fs::write(dir.join("sounds.dat54.nametable"), b"zz_named_beside_too\0").unwrap();
+    let xml = crate::metadata::load(&dir, None, "sounds.dat54").unwrap().text;
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(xml.contains("<Item name=\"zz_named_beside_too\" type=\"EnvelopeSound\">"), "{xml}");
 }

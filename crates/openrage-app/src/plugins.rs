@@ -327,6 +327,7 @@ pub fn plugin_meshes(
 fn is_collision_or_path(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
     lower.ends_with(".ybn")
+        || lower.ends_with(".ybd")
         || lower.ends_with(".wbn")
         || lower.ends_with(".wbd")
         || lower.ends_with(".ypt")
