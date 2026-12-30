@@ -1,15 +1,16 @@
-//! The extras of GTA IV's vehicles: signs, spoilers, roofs and the like,
+//! The extras of GTA IV's and V's vehicles: signs, spoilers, roofs and the like,
 //! which lie in the body's meshes on bones of their own (`extra_1` to
-//! `extra_10`), several at the same place. The game draws a choice of them,
+//! `extra_10`), several at the same place. GTA IV draws a choice of them,
 //! by the `ext_` flags of `vehicles.ide`. Each becomes a part to switch on and
-//! off; the body keeps all their triangles, for exports and replacements.
+//! off; the body's drawable keeps all their triangles, for replacements. A
+//! glTF export has every shown extra as an object of its own.
 
 use std::borrow::Cow;
 
 use rage_formats::drawable::{Drawable, Mesh, Skeleton};
 use rage_formats::math;
 
-use super::{LoadedModel, Part};
+use super::{LoadedModel, Look, Part};
 
 /// The group of the parts that are extras.
 const GROUP: &str = "Extras";
@@ -17,7 +18,10 @@ const GROUP: &str = "Extras";
 /// A set of extras: bit `n` stands for `extra_n`.
 type Set = u32;
 
+/// The last extra of GTA IV.
 const LAST: u32 = 10;
+/// The last number looked for where no rule says which are drawn (GTA V has 12, mods some more).
+const MOST: u32 = 16;
 const ALL: Set = !0;
 const FIRST_FOUR: Set = 0x1e;
 const NEXT_FOUR: Set = 0x1e0;
@@ -83,10 +87,13 @@ impl Rule {
     }
 }
 
-/// The number of an extra's bone (`extra_3`: 3).
+/// The number of an extra's bone (`extra_3`: 3; GTA V has an `extra_ten`).
 fn number(bone: &str) -> Option<u32> {
     let bone = bone.to_ascii_lowercase();
-    bone.strip_prefix("extra_")?.parse().ok().filter(|n| (1..=LAST).contains(n))
+    match bone.strip_prefix("extra_")? {
+        "ten" => Some(10),
+        n => n.parse().ok().filter(|n| (1..=MOST).contains(n)),
+    }
 }
 
 /// The bone a vertex hangs on most.
@@ -136,7 +143,8 @@ fn drawn(body: &Drawable, extras: &[(u32, usize)]) -> (Set, Set) {
 }
 
 /// Makes a part of every extra in the body (the first drawable) and shows a choice of them the game could make
-/// for a vehicle of this `kind` and these `flags`. Returns the bones the body's triangles are told apart by.
+/// for a vehicle of this `kind` and these `flags`; all of them for an unknown kind. Returns
+/// the bones the body's triangles are told apart by.
 pub(super) fn add_parts(
     drawables: &[(String, Drawable)],
     parts: &mut Vec<Part>,
@@ -145,7 +153,9 @@ pub(super) fn add_parts(
 ) -> Vec<usize> {
     let Some((_, body)) = drawables.first() else { return Vec::new() };
     let Some(skeleton) = &body.skeleton else { return Vec::new() };
-    let extras = bones(skeleton);
+    let rule = rule(kind, flags);
+    let mut extras = bones(skeleton);
+    extras.retain(|(n, _)| rule.is_none() || *n <= LAST);
     let (in_body, signed) = drawn(body, &extras);
     // Those that are pieces of their own.
     let mut pieces: Vec<(usize, u32)> = Vec::new();
@@ -156,7 +166,7 @@ pub(super) fn add_parts(
         }
     }
     let there = pieces.iter().fold(in_body, |set, (_, n)| set | 1 << n);
-    let mut shown = rule(kind, flags).map_or(there, |rule| rule.choose(there, signed));
+    let mut shown = rule.map_or(there, |rule| rule.choose(there, signed));
     // What an extra hangs on is drawn with it.
     for &(n, bone) in &extras {
         let above = usize::try_from(skeleton.bones[bone].parent).ok().and_then(|p| extra_above(skeleton, &extras, p));
@@ -181,7 +191,55 @@ pub(super) fn add_parts(
     split
 }
 
+/// A drawable as it goes into a file: one of the model's (`of`), or a piece of it.
+pub(super) struct Placed<'a> {
+    pub name: &'a str,
+    pub drawable: Cow<'a, Drawable>,
+    pub of: usize,
+}
+
 impl LoadedModel {
+    /// The extras by name, those that are drawables of their own as well.
+    pub fn extras(&self) -> impl Iterator<Item = (usize, &str)> {
+        let is_one = |p: &Part| self.is_extra(p) || p.group != "Damaged" && number(&p.name).is_some();
+        self.parts.iter().enumerate().filter(move |(_, p)| is_one(p)).map(|(i, p)| (i, p.name.as_str()))
+    }
+
+    /// Shows in `look` the extras `wanted` picks by name, and hides the others.
+    pub fn choose_extras(&self, look: &mut Look, wanted: impl Fn(&str) -> bool) {
+        for (i, name) in self.extras() {
+            if let Some(shown) = look.parts.get_mut(i) {
+                *shown = wanted(name);
+            }
+        }
+    }
+
+    /// The model's drawables for a file, and the shown parts with the one each places: the body without its
+    /// extras, and behind the model's own drawables (which keep their numbers) one for every shown extra.
+    pub(super) fn placed<'a>(&'a self, visible: &'a [bool]) -> (Vec<Placed<'a>>, Vec<(&'a Part, usize)>) {
+        let whole = |(of, (name, d)): (usize, &'a (String, Drawable))| Placed { name, drawable: Cow::Borrowed(d), of };
+        let mut drawables: Vec<Placed> = self.drawables.iter().enumerate().map(whole).collect();
+        let mut parts = Vec::new();
+        for (part, d) in self.shown(visible) {
+            if self.extras.is_empty() || part.drawable != 0 {
+                parts.push((part, part.drawable));
+                continue;
+            }
+            let piece = |mesh: &Mesh| match self.triangles(part, mesh) {
+                Cow::Borrowed(_) => mesh.clone(),
+                Cow::Owned(triangles) => mesh.piece(&triangles),
+            };
+            let mut meshes: Vec<Mesh> = d.meshes.iter().map(piece).collect();
+            meshes.retain(|m| !m.indices.is_empty());
+            // All shaders, as the numbers of the meshes' and the names of the materials go by them.
+            let drawable = Drawable { meshes, shaders: d.shaders.clone(), ..Default::default() };
+            parts.push((part, drawables.len()));
+            let name = if self.is_extra(part) { &part.name } else { &self.drawables[0].0 };
+            drawables.push(Placed { name, drawable: Cow::Owned(drawable), of: 0 });
+        }
+        (drawables, parts)
+    }
+
     /// Whether a part is an extra: a piece of the body, whose drawable holds it as well.
     pub fn is_extra(&self, part: &Part) -> bool {
         part.drawable == 0 && part.group == GROUP && part.bone.is_some_and(|b| self.extras.contains(&b))
@@ -246,8 +304,8 @@ mod tests {
         assert_eq!(choice("car", "ext_conv", &[3, 4, 7]), [3, 7]);
         assert_eq!(choice("car", "", &[9]), [0; 0]);
         assert_eq!(
-            [number("extra_10"), number("Extra_2"), number("extra_11"), number("extra_x")],
-            [Some(10), Some(2), None, None]
+            [number("extra_10"), number("Extra_2"), number("extra_ten"), number("extra_17"), number("extra_x")],
+            [Some(10), Some(2), Some(10), None, None]
         );
     }
 }
