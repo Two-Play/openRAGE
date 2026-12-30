@@ -9,8 +9,8 @@ use super::{BlockCtx, BlockHeader, Channel, Cursor, Layout, bad, bits, channel_c
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StoredChannel {
     pub(crate) track: usize,
-    /// The low two bits of its item: the component. For the mark of a derived one in GTA V that is the derived
-    /// component, and the three that are stored count without it; in Red Dead Redemption 2 it means something else.
+    /// The low two bits of its item: the component. For the mark of a derived one that is the derived component, and
+    /// the three that are stored count without it.
     pub(crate) component: usize,
     pub(crate) kind: usize,
     pub(crate) params: Vec<u8>,

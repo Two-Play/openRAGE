@@ -36,11 +36,16 @@ fn channels(frames: usize) -> Vec<StoredChannel> {
 
 /// The template with sequence blocks of so many frames, which share a frame with their neighbours.
 fn dictionary(blocks: &[usize]) -> Resource {
+    dictionary_of(&blocks.iter().map(|&frames| (frames, channels(frames))).collect::<Vec<_>>())
+}
+
+/// [`dictionary`] with the frames and the channels of each block.
+fn dictionary_of(blocks: &[(usize, Vec<StoredChannel>)]) -> Resource {
     let mut res = template();
     let at = SYS + 0x300;
     let id = |res: &Resource| block_id(res, at, "body").unwrap();
     let blocks: Vec<Vec<u8>> =
-        blocks.iter().map(|&n| assemble(&moving(2).tracks, &channels(n), n, &id(&res), KINDS).unwrap()).collect();
+        blocks.iter().map(|(n, own)| assemble(&moving(2).tracks, own, *n, &id(&res), KINDS).unwrap()).collect();
     let frames = blocks.iter().map(|b| usize::from(b[0x16])).sum::<usize>() + 1 - blocks.len();
     let mut out = Appender { system: res.system };
     let pointers: Vec<u8> = blocks.iter().flat_map(|b| out.add(b).to_le_bytes()).collect();
@@ -111,6 +116,69 @@ fn a_rotation_changes_in_its_frame_only() {
     assert!((0..4).all(|c| (new.values[0][5][c] - turned[c]).abs() < 1e-3), "{:?}", new.values[0][5]);
     let text = refusal(&res, |a| a.values[0][5][0] = 0.9);
     assert!(text.contains("frame 5") && text.contains("must add up to 1"), "{text}");
+}
+
+/// A rotation that turns slowly, none of whose components gets close to zero.
+fn turning(frame: usize) -> Value {
+    let t = frame as f32 * 0.002;
+    normalize([0.5 + t, 0.4 - t, 0.6, 0.45 + t])
+}
+
+/// The channels of a block whose rotation starts at `start` of [`turning`] and derives the component `derived`.
+fn deriving(derived: usize, start: usize, frames: usize) -> Vec<StoredChannel> {
+    let values: Vec<Value> = (start..start + frames).map(turning).collect();
+    let mut out = channels(frames);
+    out.retain(|c| c.track != 0);
+    let stored = (0..4).filter(|&c| c != derived).enumerate();
+    out.extend(stored.map(|(i, c)| quantized_in(0, i, &column(&values, c), FINE_ROTATION)));
+    out.push(StoredChannel { component: derived, ..still(0, CACHED_QUATERNION, &[]) });
+    out.sort_by_key(|c| c.kind);
+    out
+}
+
+#[test]
+fn blocks_that_derive_other_components_agree_in_the_frame_they_share() {
+    for first in 0..4 {
+        for second in 0..4 {
+            let res = dictionary_of(&[(60, deriving(first, 0, 60)), (50, deriving(second, 59, 50))]);
+            // (Of the frame both have, the whole animation gives the second block's.)
+            let alone = body(&dictionary_of(&[(60, deriving(first, 0, 60))]));
+            let (end, start) = (alone.values[0][59], body(&res).values[0][59]);
+            assert!(rotation_error(end, start).1 < 1e-5, "{first} and {second}: {end:?} {start:?}");
+            let read = body(&res);
+            let far = (0..109).map(|f| rotation_error(read.values[0][f], turning(f)).1).fold(0.0, f64::max);
+            assert!(far < 1e-5, "{first} and {second}: {far}");
+        }
+    }
+}
+
+#[test]
+fn a_changed_rotation_reads_back_whichever_component_is_derived() {
+    for derived in 0..4 {
+        let res = dictionary_of(&[(60, deriving(derived, 0, 60)), (50, deriving(derived, 59, 50))]);
+        let (old, given) = (body(&res), normalize([0.3, -0.5, 0.2, 0.7]));
+        let written = edited(&res, |a| a.values[0][5] = given).unwrap();
+        let new = body(&written);
+        assert!(rotation_error(new.values[0][5], given).1 < 1e-5, "{derived}: {:?}", new.values[0][5]);
+        // The other frames keep their values, and the other block all its bytes.
+        let others = (0..109).filter(|&f| f != 5);
+        let far = others.map(|f| rotation_error(new.values[0][f], old.values[0][f]).1).fold(0.0, f64::max);
+        assert!(far < 1e-6, "{derived}: {far}");
+        assert!(differing(&old, &new).iter().all(|&(k, ..)| k == 0));
+        assert_eq!(blocks_of(&res)[1], blocks_of(&written)[1]);
+        let marks = stored_channels(&written, blocks_of(&written)[0], Layout::Rdr2).unwrap();
+        let mark = marks.iter().find(|c| c.kind == CACHED_QUATERNION).unwrap();
+        assert_eq!(mark.component, derived);
+    }
+}
+
+#[test]
+fn a_block_is_rebuilt_to_the_byte_whichever_component_is_derived() {
+    for derived in 0..4 {
+        let res = dictionary_of(&[(60, deriving(derived, 0, 60))]);
+        let at = SYS + 0x300;
+        assert!(old_blocks(&res, at, &body(&res), Layout::Rdr2).unwrap().iter().all(|b| b.known));
+    }
 }
 
 #[test]
