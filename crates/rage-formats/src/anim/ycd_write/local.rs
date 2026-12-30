@@ -51,10 +51,14 @@ fn old_blocks(res: &Resource, at: u64, old: &NewAnimation) -> Result<Vec<OldBloc
     Ok(out)
 }
 
-/// Whether the blocks hold exactly `frames` frames and can be written from their channels.
-fn can_keep(blocks: &[OldBlock], frames: usize) -> bool {
+/// Whether the blocks hold exactly `frames` frames.
+fn holds(blocks: &[OldBlock], frames: usize) -> bool {
     let end = blocks.last().map(|b| b.start + b.frames);
-    end == Some(frames) && blocks.iter().all(|b| b.known && b.frames > 0)
+    end == Some(frames) && blocks.iter().all(|b| b.frames > 0)
+}
+
+fn unknown_layout(name: &str) -> ResourceError {
+    bad(format!("{name}: its frames are laid out in a way that is not fully known, so they cannot be changed safely"))
 }
 
 /// The values of a track in the frames of a block, before and after the change.
@@ -226,6 +230,9 @@ fn changed_block(old: &NewAnimation, new: &NewAnimation, block: &OldBlock) -> Re
     if !changes.iter().any(|c| c.changed.contains(&true)) {
         return Ok(None);
     }
+    if !block.known {
+        return Err(unknown_layout(&new.name));
+    }
     let mut channels = Vec::new();
     for (k, change) in changes.iter().enumerate() {
         channels.extend(track(k, new, block, change)?);
@@ -248,7 +255,8 @@ fn check_all(blocks: &[OldBlock], old: &NewAnimation, new: &NewAnimation) -> Res
 /// New sequence blocks, each with the place of the pointer to it.
 type Blocks = Vec<(u64, Vec<u8>)>;
 
-/// The changed blocks of an animation that keeps its number of frames. `None` if it has to be written as a whole.
+/// The changed blocks of an animation that keeps its number of frames. `None` if it has another number, so that it has
+/// to be written as a whole.
 pub(super) fn changed_blocks(
     res: &Resource,
     at: u64,
@@ -257,8 +265,11 @@ pub(super) fn changed_blocks(
 ) -> Result<Option<Blocks>, ResourceError> {
     let blocks = old_blocks(res, at, old)?;
     let frames = |a: &NewAnimation| a.values.first().map_or(0, Vec::len);
-    if frames(old) != frames(new) || !can_keep(&blocks, frames(old)) {
+    if frames(old) != frames(new) {
         return check_all(&blocks, old, new).map(|()| None);
+    }
+    if !holds(&blocks, frames(old)) {
+        return Err(unknown_layout(&new.name));
     }
     let mut out = Vec::new();
     for block in &blocks {

@@ -187,6 +187,19 @@ fn a_short_curve_looks_still_and_is_not_made_so() {
 }
 
 #[test]
+fn a_block_that_cannot_be_rebuilt_is_not_changed() {
+    let mut res = dictionary(&[60, 50]);
+    // (The bits of a frame in the header of the first block, which the reader does not use.)
+    let first = (blocks_of(&res)[0] - SYS) as usize;
+    res.system[first + 0x1C] ^= 1;
+    let text = refusal(&res, |a| a.values[1][3][2] = 3.03);
+    assert!(text.contains("not fully known"), "{text}");
+    // Its duration and the other block can be changed.
+    assert_eq!(body(&edited(&res, |a| a.duration = 3.5).unwrap()).duration, 3.5);
+    assert!(edited(&res, |a| a.values[1][80][2] = 3.03).is_ok());
+}
+
+#[test]
 fn a_change_too_small_to_store_is_refused() {
     let text = refusal(&dictionary(&[100]), |a| a.values[1][7][0] += 2e-6);
     assert!(text.contains("smaller than the steps"), "{text}");
