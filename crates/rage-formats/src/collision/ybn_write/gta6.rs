@@ -169,7 +169,7 @@ const FIXED_OF_MESH: [&str; 3] = ["Mass", "Inertia", "Unknown_11h"];
 const FIXED_OF_COMPOSITE: [&str; 5] = ["Mass", "Inertia", "Unknown_11h", "Margin", "NoBVH"];
 
 /// The values of the elements `names` of a bound, one per line.
-fn fixed(item: XmlNode, names: &[&str]) -> String {
+fn fixed(item: XmlNode, names: &[&'static str]) -> String {
     let mut out = String::new();
     for &name in names {
         for child in children_named(item, name) {
