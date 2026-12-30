@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-29 11:35+0000\n"
+"POT-Creation-Date: 2026-12-30 08:09+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: Spanish\n"
@@ -6323,78 +6323,72 @@ msgstr ""
 "voces largas) solo se reproduce."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:230
-msgid "Sounds are played and saved; containers of this game are not written."
-msgstr ""
-"Los sonidos se reproducen y se guardan; los contenedores de este juego no se "
-"escriben."
-
-#: crates/openrage-ui/ui/components/file_texts.slint:231
 msgid ""
 "Changed as an SWF file in a Flash program; there is no editor for it here."
 msgstr ""
 "Se cambia como archivo SWF en un programa Flash; aquí no hay editor para "
 "ello."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:232
+#: crates/openrage-ui/ui/components/file_texts.slint:231
 msgid "Its sizes and texts are listed; the instructions are not understood."
 msgstr "Se listan sus tamaños y textos; las instrucciones no se entienden."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:233
+#: crates/openrage-ui/ui/components/file_texts.slint:232
 msgid "Texts can be changed as XML; labels cannot be added."
 msgstr "Los textos se pueden cambiar como XML; no se pueden añadir etiquetas."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:234
+#: crates/openrage-ui/ui/components/file_texts.slint:233
 msgid ""
 "Files that are text can be edited; of the others only the bytes are shown."
 msgstr ""
 "Los archivos que son texto se pueden editar; de los demás solo se muestran "
 "los bytes."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:235
+#: crates/openrage-ui/ui/components/file_texts.slint:234
 msgid "Its icon, if it has one, is shown; program code is never changed."
 msgstr ""
 "Se muestra su icono, si lo tiene; el código del programa nunca se modifica."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:236
+#: crates/openrage-ui/ui/components/file_texts.slint:235
 msgid "Belongs to the console's system, not to the game's data."
 msgstr "Pertenece al sistema de la consola, no a los datos del juego."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:237
+#: crates/openrage-ui/ui/components/file_texts.slint:236
 msgid "Installed from the window or with `openrage oiv`."
 msgstr "Se instala desde la ventana o con `openrage oiv`."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:238
+#: crates/openrage-ui/ui/components/file_texts.slint:237
 msgid "Installed from the window or with `openrage plugin`."
 msgstr "Se instala desde la ventana o con `openrage plugin`."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:239
+#: crates/openrage-ui/ui/components/file_texts.slint:238
 msgid ""
 "How these files are laid out is not known yet, so only their bytes are shown."
 msgstr ""
 "Aún no se conoce la estructura de estos archivos, por lo que solo se "
 "muestran sus bytes."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:240
+#: crates/openrage-ui/ui/components/file_texts.slint:239
 msgid "OpenRAGE does not read this file type yet, so only its bytes are shown."
 msgstr ""
 "OpenRAGE aún no lee este tipo de archivo, por lo que solo se muestran sus "
 "bytes."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:241
+#: crates/openrage-ui/ui/components/file_texts.slint:240
 msgid ""
 "What it holds is listed; it is not understood well enough to be written."
 msgstr ""
 "Se lista su contenido; no se entiende lo bastante bien como para escribirlo."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:242
+#: crates/openrage-ui/ui/components/file_texts.slint:241
 msgid "Not a format of the game; other programs open and save it."
 msgstr "No es un formato del juego; otros programas lo abren y guardan."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:243
+#: crates/openrage-ui/ui/components/file_texts.slint:242
 msgid "Program code is neither shown nor changed."
 msgstr "El código de programa no se muestra ni se cambia."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:244
+#: crates/openrage-ui/ui/components/file_texts.slint:243
 msgid ""
 "The instructions can be read, but there is no way to compile a changed "
 "script."
@@ -6402,7 +6396,7 @@ msgstr ""
 "Las instrucciones se pueden leer, pero no hay forma de compilar un script "
 "cambiado."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:245
+#: crates/openrage-ui/ui/components/file_texts.slint:244
 msgid ""
 "The instructions can be read, but not compiled again; scripts are encrypted, "
 "and a decrypted one is refused as a replacement."
@@ -6410,7 +6404,7 @@ msgstr ""
 "Las instrucciones se pueden leer, pero no volver a compilar; los scripts "
 "están cifrados y uno descifrado se rechaza como reemplazo."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:246
+#: crates/openrage-ui/ui/components/file_texts.slint:245
 msgid ""
 "Bink has no open encoder, so a video can only be replaced by another Bink "
 "file."
@@ -6418,7 +6412,7 @@ msgstr ""
 "Bink no tiene codificador abierto, así que un vídeo solo se puede reemplazar "
 "por otro archivo Bink."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:247
+#: crates/openrage-ui/ui/components/file_texts.slint:246
 msgid ""
 "An import gives new meshes; shaders, skeleton and collision stay. glTF "
 "leaves out what is not drawn, such as mirrors; OBJ has it."
@@ -6426,7 +6420,7 @@ msgstr ""
 "Una importación aporta mallas nuevas; shaders, esqueleto y colisión se "
 "conservan. glTF omite lo que no se dibuja, como espejos; OBJ lo incluye."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:248
+#: crates/openrage-ui/ui/components/file_texts.slint:247
 msgid ""
 "An import replaces the whole shape by triangles, without its spheres, boxes "
 "and capsules."
@@ -6434,7 +6428,7 @@ msgstr ""
 "Una importación reemplaza toda la forma por triángulos, sin sus esferas, "
 "cajas ni cápsulas."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:249
+#: crates/openrage-ui/ui/components/file_texts.slint:248
 msgid ""
 "Values, texts and most lists can be changed; the few files of other layouts "
 "are read only."
@@ -6442,7 +6436,7 @@ msgstr ""
 "Se pueden cambiar valores, textos y la mayoría de las listas; los pocos "
 "archivos con otra estructura son de solo lectura."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:250
+#: crates/openrage-ui/ui/components/file_texts.slint:249
 msgid ""
 "An import moves the vertices of the most detailed level; their number and "
 "the triangles have to stay."
@@ -6450,13 +6444,13 @@ msgstr ""
 "Una importación mueve los vértices del nivel más detallado; su número y los "
 "triángulos deben conservarse."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:251
+#: crates/openrage-ui/ui/components/file_texts.slint:250
 msgid "Compiled graphics programs: they can only be replaced as a whole file."
 msgstr ""
 "Programas gráficos compilados: solo se pueden reemplazar como archivo "
 "completo."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:252
+#: crates/openrage-ui/ui/components/file_texts.slint:251
 msgid ""
 "The game has only one or two files of this type, too few to work out how "
 "they are laid out."
@@ -6464,7 +6458,7 @@ msgstr ""
 "El juego solo tiene uno o dos archivos de este tipo, muy pocos para "
 "averiguar su estructura."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:253
+#: crates/openrage-ui/ui/components/file_texts.slint:252
 msgid ""
 "NaturalMotion's own library format, which is not read; only the bytes are "
 "shown."
@@ -6472,7 +6466,7 @@ msgstr ""
 "El formato de biblioteca propio de NaturalMotion, que no se lee; solo se "
 "muestran los bytes."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:254
+#: crates/openrage-ui/ui/components/file_texts.slint:253
 msgid ""
 "Its textures are exported and replaced one by one in the opened pool; the "
 "tables of the pool are not fully known, so it is not written anew."
@@ -6480,7 +6474,7 @@ msgstr ""
 "Sus texturas se exportan y reemplazan una a una en el conjunto abierto; las "
 "tablas del conjunto no se conocen del todo, así que no se escribe de nuevo."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:255
+#: crates/openrage-ui/ui/components/file_texts.slint:254
 msgid ""
 "Files that are text can be edited. Those of speech (speech.dat) have no "
 "header or table that says where an entry starts, so only their bytes are "
@@ -6490,7 +6484,7 @@ msgstr ""
 "tienen cabecera ni tabla que diga dónde empieza una entrada, así que solo se "
 "muestran sus bytes."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:256
+#: crates/openrage-ui/ui/components/file_texts.slint:255
 msgid ""
 "The text is too long for the window's editor: it is changed by exporting and "
 "importing it."
@@ -6498,7 +6492,7 @@ msgstr ""
 "El texto es demasiado largo para el editor de la ventana: se cambia "
 "exportándolo e importándolo."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:257
+#: crates/openrage-ui/ui/components/file_texts.slint:256
 msgid ""
 "Written as HTML; texts, links, colours, sizes and names of pictures can be "
 "changed, tags cannot be added or removed."
@@ -6506,7 +6500,7 @@ msgstr ""
 "Se escribe como HTML; se pueden cambiar textos, enlaces, colores, tamaños y "
 "nombres de imágenes, pero no añadir ni quitar etiquetas."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:258
+#: crates/openrage-ui/ui/components/file_texts.slint:257
 msgid ""
 "Entries and names can be changed by exporting and importing the text; most "
 "of their values are only numbers there, as their meaning is not known."
@@ -6515,7 +6509,7 @@ msgstr ""
 "texto; la mayoría de sus valores son allí solo números, porque no se sabe "
 "qué significan."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:259
+#: crates/openrage-ui/ui/components/file_texts.slint:258
 msgid ""
 "The numbers of vertices, weights and edges can be changed; none can be added "
 "or removed, and the bounds are not shown."
@@ -6523,7 +6517,7 @@ msgstr ""
 "Se pueden cambiar los números de vértices, pesos y aristas; no se puede "
 "añadir ni quitar ninguno, y los límites no se muestran."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:260
+#: crates/openrage-ui/ui/components/file_texts.slint:259
 msgid ""
 "Values can be changed; polygons cannot be added or removed, as it is not "
 "known well enough how the game sorts them."
@@ -6531,7 +6525,7 @@ msgstr ""
 "Se pueden cambiar los valores; no se pueden añadir ni quitar polígonos, "
 "porque no se sabe lo suficiente sobre cómo los ordena el juego."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:261
+#: crates/openrage-ui/ui/components/file_texts.slint:260
 msgid ""
 "Samples can be changed, added and removed; the points of a pose stay, as the "
 "file has a hash of them that nobody knows how to calculate."
@@ -6539,7 +6533,7 @@ msgstr ""
 "Las muestras se pueden cambiar, añadir y quitar; los puntos de una pose se "
 "quedan, porque el archivo tiene un hash de ellos que nadie sabe calcular."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:262
+#: crates/openrage-ui/ui/components/file_texts.slint:261
 msgid ""
 "Constants, springs and weights can be changed; steps and tracks stay, as it "
 "is not known how the signature of an expression is made."
@@ -6547,7 +6541,7 @@ msgstr ""
 "Se pueden cambiar constantes, muelles y pesos; los pasos y las pistas se "
 "quedan, porque no se sabe cómo se forma la firma de una expresión."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:263
+#: crates/openrage-ui/ui/components/file_texts.slint:262
 msgid ""
 "Weights, rates, conditions, curves and names of clips can be changed; nodes "
 "and transitions stay."
@@ -6555,7 +6549,7 @@ msgstr ""
 "Se pueden cambiar pesos, velocidades, condiciones, curvas y nombres de "
 "clips; los nodos y las transiciones se quedan."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:264
+#: crates/openrage-ui/ui/components/file_texts.slint:263
 msgid ""
 "The heights and the two corners can be changed as text; holes in a row and "
 "other sizes are not possible."
@@ -6563,7 +6557,7 @@ msgstr ""
 "Las alturas y las dos esquinas se pueden cambiar como texto; no son posibles "
 "huecos en una fila ni otros tamaños."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:265
+#: crates/openrage-ui/ui/components/file_texts.slint:264
 msgid ""
 "The values can be changed as text, but not the size; what they mean is not "
 "known."
@@ -6571,7 +6565,7 @@ msgstr ""
 "Los valores se pueden cambiar como texto, pero no el tamaño; no se sabe qué "
 "significan."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:266
+#: crates/openrage-ui/ui/components/file_texts.slint:265
 msgid ""
 "Shown as a picture and listed; it is not written, as a word in its header "
 "looks like a checksum and is not understood."
@@ -6579,7 +6573,7 @@ msgstr ""
 "Se muestra como imagen y se enumera; no se escribe, porque un valor de su "
 "cabecera parece una suma de comprobación y no se entiende."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:267
+#: crates/openrage-ui/ui/components/file_texts.slint:266
 msgid ""
 "Tracks and weights can be changed as text, and tracks added and removed; "
 "filters cannot be added."
@@ -6587,13 +6581,13 @@ msgstr ""
 "Las pistas y los pesos se pueden cambiar como texto, y las pistas también "
 "añadir y quitar; no se pueden añadir filtros."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:268
+#: crates/openrage-ui/ui/components/file_texts.slint:267
 msgid "The angles can be changed as text; sets and joints cannot be added."
 msgstr ""
 "Los ángulos se pueden cambiar como texto; no se pueden añadir conjuntos ni "
 "articulaciones."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:269
+#: crates/openrage-ui/ui/components/file_texts.slint:268
 msgid ""
 "A texture can be replaced by one of the same size, format and mip levels; "
 "none can be added, removed or renamed."
@@ -6601,7 +6595,7 @@ msgstr ""
 "Una textura se puede reemplazar por otra del mismo tamaño, formato y niveles "
 "de mip; no se puede añadir, quitar ni renombrar ninguna."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:270
+#: crates/openrage-ui/ui/components/file_texts.slint:269
 msgid ""
 "An OBJ or glTF gives new meshes, the XML a whole new model; textures inside "
 "can be replaced and renamed, not added."
@@ -6609,7 +6603,7 @@ msgstr ""
 "Un OBJ o glTF da mallas nuevas, el XML un modelo entero nuevo; las texturas "
 "de dentro se pueden reemplazar y renombrar, no añadir."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:271
+#: crates/openrage-ui/ui/components/file_texts.slint:270
 msgid ""
 "An OBJ or glTF gives one model new meshes, the XML writes all of them; "
 "textures inside can be replaced and renamed, not added."
@@ -6617,7 +6611,7 @@ msgstr ""
 "Un OBJ o glTF da mallas nuevas a un modelo, el XML los escribe todos; las "
 "texturas de dentro se pueden reemplazar y renombrar, no añadir."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:272
+#: crates/openrage-ui/ui/components/file_texts.slint:271
 msgid ""
 "An import gives new meshes, and openFormats also new values of the shaders; "
 "shaders, skeleton and collision stay. glTF leaves out what is not drawn, "
@@ -6627,11 +6621,11 @@ msgstr ""
 "los shaders; los shaders, el esqueleto y la colisión se quedan. glTF omite "
 "lo que no se dibuja, como los espejos; OBJ lo contiene."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:273
+#: crates/openrage-ui/ui/components/file_texts.slint:272
 msgid "Lines can be changed, but not added, removed or moved."
 msgstr "Las líneas se pueden cambiar, pero no añadir, quitar ni mover."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:274
+#: crates/openrage-ui/ui/components/file_texts.slint:273
 msgid ""
 "Replace… takes any picture and writes it as the JPEG picture the game "
 "expects."
@@ -6639,7 +6633,7 @@ msgstr ""
 "«Reemplazar…» acepta cualquier imagen y la escribe como la imagen JPEG que "
 "espera el juego."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:275
+#: crates/openrage-ui/ui/components/file_texts.slint:274
 msgid ""
 "A recording of the game's own memory, frame by frame, which only the game "
 "can play."
@@ -6647,7 +6641,7 @@ msgstr ""
 "Una grabación de la memoria del propio juego, fotograma a fotograma, que "
 "solo el juego puede reproducir."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:276
+#: crates/openrage-ui/ui/components/file_texts.slint:275
 msgid ""
 "An Excel workbook: extract it, change it with a spreadsheet program and put "
 "it back with Replace…."
@@ -6655,7 +6649,7 @@ msgstr ""
 "Un libro de Excel: extráelo, cámbialo con un programa de hojas de cálculo y "
 "vuelve a ponerlo con «Reemplazar…»."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:277
+#: crates/openrage-ui/ui/components/file_texts.slint:276
 msgid ""
 "Length, tracks and still values are known, but the moving values are streams "
 "of bits whose coding is not known."
@@ -6663,12 +6657,12 @@ msgstr ""
 "Se conocen la duración, las pistas y los valores fijos, pero los valores en "
 "movimiento son flujos de bits cuya codificación no se conoce."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:278
+#: crates/openrage-ui/ui/components/file_texts.slint:277
 msgid ""
 "An encrypted file of Rockstar's launcher, which only that program reads."
 msgstr "Un archivo cifrado del launcher de Rockstar que solo lee ese programa."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:279
+#: crates/openrage-ui/ui/components/file_texts.slint:278
 msgid ""
 "Entries can be changed and added, but not removed; many values have no name "
 "yet, and speech lines without a type are only bytes in the XML."
@@ -6676,7 +6670,7 @@ msgstr ""
 "Las entradas se pueden cambiar y añadir, pero no quitar; muchos valores aún "
 "no tienen nombre, y las líneas de voz sin tipo son solo bytes en el XML."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:280
+#: crates/openrage-ui/ui/components/file_texts.slint:279
 msgid ""
 "Weights, rates, durations, conditions and names of clips can be changed; "
 "nodes and links stay, and the few files that are not fully understood are "
@@ -6686,7 +6680,7 @@ msgstr ""
 "clips; los nodos y los enlaces se quedan, y los pocos archivos que no se "
 "entienden del todo se rechazan."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:281
+#: crates/openrage-ui/ui/components/file_texts.slint:280
 msgid ""
 "A graph of calculation nodes whose fields are not understood, so only the "
 "bytes are shown."
@@ -6694,13 +6688,21 @@ msgstr ""
 "Un grafo de nodos de cálculo cuyos campos no se entienden, así que solo se "
 "muestran los bytes."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:282
+#: crates/openrage-ui/ui/components/file_texts.slint:281
 msgid ""
 "The name says no type; metadata, text, Scaleform movies and videos are "
 "recognised by their contents and shown."
 msgstr ""
 "El nombre no indica el tipo; los metadatos, el texto, las películas "
 "Scaleform y los vídeos se reconocen por su contenido y se muestran."
+
+#: crates/openrage-ui/ui/components/file_texts.slint:282
+msgid ""
+"Single sounds can be replaced, not added; streams (music, long speech) and a "
+"few other containers are only played."
+msgstr ""
+"Se pueden reemplazar sonidos sueltos, pero no añadir; los streams (música, "
+"voz larga) y unos pocos contenedores más solo se reproducen."
 
 #. Why a format is not offered.
 #: crates/openrage-ui/ui/components/file_texts.slint:284
