@@ -332,7 +332,7 @@ glass at all (reflector, socket), 255 a part of the case. The palette of the lig
 in 2, red in 3. Their colour picture is no picture of a colour but the normal map of the ribs.
 
 The alpha of the colour picture says how dense the glass is: 64 of 255 for clear glass, up to 255 for lamps of salt.
-Plain white (`1e2c9340e14a7d07`) stands for no picture and for no palette.
+Plain white (`1e2c9340e14a7d07`) stands for no picture; as a palette it leaves the colour to the numbers.
 
 Many models of glass hold a solid copy of themselves (`BCF03FC1`) in the same level of detail. Byte 52 of a model says
 in which passes it is drawn, a bit for each: 0xFF for nearly all. Models that differ come in pairs, one with bit 0 and

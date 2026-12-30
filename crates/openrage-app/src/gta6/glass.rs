@@ -28,8 +28,9 @@ const THIN: usize = 2;
 const LAST_LENS: u8 = 127;
 /// White and see-through: the game's picture for glass without one of its own.
 const CLEAR: &str = "bdd5994b03e7048d";
-/// Plain white: the game's picture for any shader without one of its own. It says nothing of how dense glass is
-/// or what it takes from the light.
+/// Plain white: the game's picture for any shader without one of its own. It says nothing of how dense glass is.
+/// As a palette it leaves the colour to the numbers of the shader; where they would make the glass black (green
+/// shards do), that of its picture is shown (chosen).
 const NO_PICTURE: &str = "1e2c9340e14a7d07";
 
 /// The least alpha of a picture without any see-through part.
@@ -75,9 +76,8 @@ fn is_dense(picture: &Texture) -> bool {
     !rgba.is_empty() && rgba.as_chunks::<4>().0.iter().all(|pixel| pixel[3] >= DENSE)
 }
 
-/// The palette of a glass. Plain white stands for none, else such glass would be black.
 fn palette_of(shader: &Shader) -> Option<&str> {
-    shader.sampler(param::GLASS_PALETTE).filter(|name| *name != NO_PICTURE)
+    shader.sampler(param::GLASS_PALETTE)
 }
 
 /// The triangles of a mesh by the glass of their vertices; those of lights that are no glass under `None`.
@@ -108,7 +108,9 @@ fn colour_with(drawable: &mut Drawable, palettes: &HashMap<String, Palette>) {
             if let Some(kind) = kind {
                 part.shader = *own.entry((mesh.shader, kind)).or_insert_with(|| {
                     let mut shader = shader.clone();
-                    shader.glass = Some(palette.through(kind, shader.absorbs.unwrap_or_default()));
+                    let through = palette.through(kind, shader.absorbs.unwrap_or_default());
+                    let says_nothing = through == [0; 3] && palette_of(&shader) == Some(NO_PICTURE);
+                    shader.glass = Some(if says_nothing { [255; 3] } else { through });
                     if light {
                         // Its picture is a normal map of the ribs.
                         make_clear(&mut shader);
@@ -250,12 +252,17 @@ mod tests {
     }
 
     #[test]
-    fn glass_without_a_palette_keeps_the_colour_of_its_picture() {
-        let mut d = drawable(GTA6_PROP_GLASS[0], Some([1.0, 1.0, 500.0]), vec![70; 3]);
-        assert!(has_palette(&d.shaders[0]));
-        let palette = d.shaders[0].samplers.iter_mut().find(|(name, _)| *name == param::GLASS_PALETTE).unwrap();
-        palette.1 = NO_PICTURE.to_owned();
-        assert!(!has_palette(&d.shaders[0]));
+    fn glass_without_a_palette_has_the_colour_its_numbers_say() {
+        let through = |absorbs| {
+            let mut d = drawable(GTA6_PROP_GLASS[0], Some(absorbs), vec![70; 3]);
+            let palette = d.shaders[0].samplers.iter_mut().find(|(name, _)| *name == param::GLASS_PALETTE).unwrap();
+            palette.1 = NO_PICTURE.to_owned();
+            let white = Palette { rgba: vec![255; 4 * 4 * 4], width: 4, height: 4 };
+            colour_with(&mut d, &HashMap::from([(NO_PICTURE.to_owned(), white)]));
+            d.shaders[usize::from(d.meshes[0].shader)].glass
+        };
+        assert_eq!(through([1.0, 0.0, 1.0]), Some([0, 255, 0]));
+        assert_eq!(through([2.0; 3]), Some([255; 3]), "not black");
     }
 
     #[test]
