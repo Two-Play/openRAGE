@@ -630,6 +630,18 @@ pub(crate) enum Command {
         #[arg(long)]
         max_side: Option<u32>,
     },
+    /// Red Dead Redemption 2 shader databases (.fxdb, extracted to a file): list their shaders, or
+    /// write the compiled code of some of them. Needs no game folder.
+    Shaders {
+        /// The database file.
+        file: PathBuf,
+        /// Only the shaders with this text in their name, or with this number (repeatable).
+        #[arg(long)]
+        name: Vec<String>,
+        /// Write the code of each into this folder (without it, the names are listed).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// List the textures of a texture dictionary (.ytd) and optionally export them.
     Textures {
         /// Virtual path of the .ytd file.

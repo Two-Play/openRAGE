@@ -247,6 +247,14 @@ block, 8 bytes each. Many of the game's files have no room for more pages than t
 a model that grew to two pages stopped the game. So every writer leaves that room and fills
 a system segment above 64 KB up to a multiple of it, which keeps it one page.
 
+## Shader databases
+
+The game keeps its compiled shaders in `shaders_x64.rpf/shaders/fxdb/` (`.fxdb`). Extract one
+and `openrage shaders FILE` lists the shaders in it, `--name` picks some (a part of the name or
+the number in the list) and `--out DIR` writes their code: DXBC from the Direct3D 12 databases,
+SPIR-V from the Vulkan ones. Disassembling it is left to the usual tools (`D3DDisassemble`,
+`spirv-dis`). Reading only: a database cannot be changed.
+
 ## What is missing, by value for modding
 
 1. Audio `.awc`.

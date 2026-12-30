@@ -20,9 +20,10 @@
 #![forbid(unsafe_code)]
 
 mod error;
+#[cfg(feature = "rdr2")]
+pub mod fxdb;
 pub mod gta4;
 pub mod rpf7;
-#[cfg(feature = "rdr2")]
 pub mod rpf8;
 pub mod rpf9;
 pub mod vfs;
