@@ -6673,18 +6673,10 @@ msgid ""
 "file in the game."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:224
-msgid "Clips are played; they are not written."
-msgstr ""
-
 #: crates/openrage-ui/ui/components/file_texts.slint:225
 msgid ""
 "Changed as text outside the window, as it is too long for the editor; a new "
 "animation needs the tracks of one that is there."
-msgstr ""
-
-#: crates/openrage-ui/ui/components/file_texts.slint:226
-msgid "Animations are played; they are not written."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:227

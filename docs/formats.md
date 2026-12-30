@@ -30,7 +30,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA V | 33 | 14 | 12 | 23 |
 | GTA V Enhanced | 33 | 14 | 12 | 23 |
 | RDR2 | 25 | 15 | 11 | 13 |
-| GTA VI | 12 | 25 | 33 | 15 |
+| GTA VI | 12 | 27 | 31 | 15 |
 
 ## GTA IV
 
@@ -323,8 +323,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.meta` | Game settings (XML) | text | – | as text | – | full |  |
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
-| `.#cd` | Clip dictionary | animations | – | – | – | view only | Clips are played; they are not written. |
-| `.#ad` | Animation dictionary | animations | – | – | – | view only | Animations are played; they are not written. |
+| `.#cd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
+| `.#ad` | Animation dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
 | `.#pm` | Motion dictionary | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#mmd` | Motion matchers | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#pmd` | Pose matcher | – | – | – | – | bytes only | The game has only one or two files of this type, too few to work out how they are laid out. |

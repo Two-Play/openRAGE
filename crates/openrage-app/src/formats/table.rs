@@ -164,7 +164,7 @@ const CODE: &str = "Program code is neither shown nor changed.";
 const SHADERS: &str = "Compiled graphics programs: they can only be replaced as a whole file.";
 const TOO_FEW: &str = "The game has only one or two files of this type, too few to work out how they are laid out.";
 const OUTSIDE: &str = "The text is too long for the window's editor: it is changed by exporting and importing it.";
-const RDR2_CLIPS: &str = "Frames and timing can be changed as XML; tags and tracks are those of the file in the game.";
+const CLIP_FRAMES: &str = "Frames and timing can be changed as XML; tags and tracks are those of the file in the game.";
 const NO_ASSEMBLER: &str = "The instructions can be read, but there is no way to compile a changed script.";
 const NO_SCRIPT_WRITER: &str = "The instructions can be read, but not compiled again; scripts are encrypted, and a decrypted one is refused as a replacement.";
 const NO_VIDEO_WRITER: &str = "Bink has no open encoder, so a video can only be replaced by another Bink file.";
@@ -403,16 +403,24 @@ pub static TABLE: &[Row] = &[
         .shown(Preview::Animations)
         .export(&[Xml])
         .import(&[Xml])
-        .limit(RDR2_CLIPS),
-    row(GTA6, &["#cd"], &CLIPS).shown(Preview::Animations).limit("Clips are played; they are not written."),
+        .limit(CLIP_FRAMES),
+    row(GTA6, &["#cd"], &CLIPS)
+        .shown(Preview::Animations)
+        .export(&[Xml])
+        .import(&[Xml])
+        .limit(CLIP_FRAMES),
     row(GTA4, &["wad"], &ANIMATIONS)
         .shown(Preview::Animations)
         .export(&[Text])
         .import(&[Text])
         .limit("Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there."),
     row(GTA4, &["anim"], &ANIMATIONS).limit("Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known."),
-    row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
-    row(GTA6, &["#ad"], &ANIMATIONS).shown(Preview::Animations).limit("Animations are played; they are not written."),
+    row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(CLIP_FRAMES),
+    row(GTA6, &["#ad"], &ANIMATIONS)
+        .shown(Preview::Animations)
+        .export(&[Xml])
+        .import(&[Xml])
+        .limit(CLIP_FRAMES),
     row(RDR2, &["ypm"], &MOTIONS).limit("A graph of calculation nodes whose fields are not understood, so only the bytes are shown."),
     listed(&["#pm"], &MOTIONS),
     listed(&["#mmd"], &MATCHERS),

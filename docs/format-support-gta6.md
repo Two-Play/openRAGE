@@ -453,8 +453,8 @@ research. Risk is the chance that the step fails or has to be redone.
 
 Steps 0 to 3 were the recommended first package. They need no keys beyond today's
 reading, and the file form and comparison would serve a PC version too. The
-small formats (`#hdat`, `#msk`, `#fd`, `#jd`) and single sounds (Opus) are written too.
-Clips come after that, M to L.
+small formats (`#hdat`, `#msk`, `#fd`, `#jd`), single sounds (Opus) and the frames of clips are
+written too.
 
 For users the result of these steps is a set of edited single files, which the
 game does not load. The window says so.

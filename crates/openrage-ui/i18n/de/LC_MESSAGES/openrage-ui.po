@@ -6464,10 +6464,6 @@ msgstr ""
 "Einzelbilder und Zeiten lassen sich als XML ändern; Tags und Spuren bleiben "
 "die der Datei im Spiel."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:224
-msgid "Clips are played; they are not written."
-msgstr "Clips werden abgespielt, aber nicht geschrieben."
-
 #: crates/openrage-ui/ui/components/file_texts.slint:225
 msgid ""
 "Changed as text outside the window, as it is too long for the editor; a new "
@@ -6475,10 +6471,6 @@ msgid ""
 msgstr ""
 "Wird außerhalb des Fensters als Text geändert, da er für den Editor zu lang "
 "ist; eine neue Animation braucht die Spuren einer vorhandenen."
-
-#: crates/openrage-ui/ui/components/file_texts.slint:226
-msgid "Animations are played; they are not written."
-msgstr "Animationen werden abgespielt, aber nicht geschrieben."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:227
 msgid ""

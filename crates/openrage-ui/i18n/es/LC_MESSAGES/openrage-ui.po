@@ -6431,10 +6431,6 @@ msgstr ""
 "Los fotogramas y tiempos se pueden cambiar como XML; las etiquetas y pistas "
 "son las del archivo del juego."
 
-#: crates/openrage-ui/ui/components/file_texts.slint:224
-msgid "Clips are played; they are not written."
-msgstr "Los clips se reproducen, pero no se escriben."
-
 #: crates/openrage-ui/ui/components/file_texts.slint:225
 msgid ""
 "Changed as text outside the window, as it is too long for the editor; a new "
@@ -6442,10 +6438,6 @@ msgid ""
 msgstr ""
 "Se cambia como texto fuera de la ventana, pues es demasiado largo para el "
 "editor; una animación nueva necesita las pistas de una existente."
-
-#: crates/openrage-ui/ui/components/file_texts.slint:226
-msgid "Animations are played; they are not written."
-msgstr "Las animaciones se reproducen, pero no se escriben."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:227
 msgid ""
