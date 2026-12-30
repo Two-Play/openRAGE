@@ -145,6 +145,21 @@ fn a_file_row_describes_a_plain_file() {
 }
 
 #[test]
+fn a_particle_file_has_an_editor_of_its_own_in_red_dead_redemption_2_only() {
+    let offers = |game: &str, name: &str, kind| {
+        set_game_label(game);
+        let row = file_row(&item(name, kind));
+        assert!(!row.can_edit_text, "{game} {name}: it is no text");
+        (row.can_edit_particles, row.can_open)
+    };
+    assert_eq!(offers("RDR2", "core.ypt", ItemKind::Resource), (true, false));
+    assert_eq!(offers("RDR2", "core.ypt", ItemKind::File), (true, false));
+    assert_eq!(offers("RDR2", "a.ytd", ItemKind::Resource), (false, true));
+    assert_eq!(offers("GTA V", "core.ypt", ItemKind::Resource), (false, true));
+    set_game_label("GTA V");
+}
+
+#[test]
 fn a_file_row_of_a_model_can_be_viewed_and_exported() {
     let row = file_row(&Item { size: 10, ..item("adder.ydr", ItemKind::Resource) });
     assert!(row.can_view);

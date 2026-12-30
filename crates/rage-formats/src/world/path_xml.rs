@@ -5,6 +5,7 @@
 use std::str::FromStr;
 
 use rage_core::bytes::LeRead;
+use rage_resource::builder::{BlockId, Builder, Segment};
 use rage_resource::{Resource, ResourceError};
 use roxmltree::Node;
 
@@ -44,6 +45,30 @@ impl<'a> Coverage<'a> {
         self.take(at, count.checked_mul(size).ok_or_else(|| bad("a list too long"))?)
     }
 
+    /// A list whose address is at `at` of `head`, followed by its count and the room it has, which must be the same.
+    pub(crate) fn array(&mut self, head: &[u8], at: usize, size: usize) -> Result<&'a [u8], ResourceError> {
+        let address = head.u64_at(at).unwrap_or(0);
+        let [count, room] = [8, 10].map(|i| head.u16_at(at + i).unwrap_or(0));
+        if count != room || head.u32_at(at + 12) != Some(0) {
+            return Err(bad("a list with more room than it uses"));
+        }
+        self.list(address, count.into(), size)
+    }
+
+    /// A string at `at`: `lengths` are its length without and with the zero at its end. None has the address 0.
+    pub(crate) fn counted_string(&mut self, at: u64, lengths: u32) -> Result<Option<String>, ResourceError> {
+        let (length, room) = (lengths & 0xFFFF, lengths >> 16);
+        if at == 0 && lengths == 0 {
+            return Ok(None);
+        }
+        let bytes = self.list(at, room as usize, 1)?;
+        let text = bytes.strip_suffix(b"\0").filter(|t| t.len() == length as usize && t.is_ascii());
+        // What XML cannot hold would not come back.
+        let text = text.filter(|t| t.iter().all(|c| (0x21..0x7F).contains(c) || *c == b' '));
+        let text = text.and_then(|t| std::str::from_utf8(t).ok()).filter(|t| t.trim() == *t);
+        text.map(|t| Some(t.to_owned())).ok_or_else(|| bad("a string that cannot be written"))
+    }
+
     /// The table of pages the root's `0x08` points at; the builder writes a new one.
     pub(crate) fn pages_info(&mut self, root: u64) -> Result<(), ResourceError> {
         let at = self.res.u64(root + 0x08)?;
@@ -59,6 +84,75 @@ impl<'a> Coverage<'a> {
             None => Ok(()),
         }
     }
+}
+
+/// A resource that is a list of objects by the hash of their names (64 bytes): 1 at `0x18`, hashes in rising order
+/// `0x20`, addresses `0x30`.
+pub(crate) struct Dictionary;
+
+impl Dictionary {
+    const ROOT_SIZE: usize = 0x40;
+
+    /// The hash and address of every object.
+    pub(crate) fn read(seen: &mut Coverage) -> Result<Vec<(u32, u64)>, ResourceError> {
+        let root = seen.take(Resource::ROOT, Self::ROOT_SIZE)?;
+        seen.pages_info(Resource::ROOT)?;
+        if root.u64_at(0x10) != Some(0) || root.u64_at(0x18) != Some(1) {
+            return Err(bad("unknown values in the root of the dictionary"));
+        }
+        let (hashes, addresses) = (seen.array(root, 0x20, 4)?, seen.array(root, 0x30, 8)?);
+        let hashes: Vec<u32> = hashes.as_chunks().0.iter().map(|h| u32::from_le_bytes(*h)).collect();
+        if hashes.len() * 8 != addresses.len() || !hashes.is_sorted_by(|a, b| a < b) {
+            return Err(bad("the names of the dictionary are not in order"));
+        }
+        Ok(hashes.into_iter().zip(addresses.as_chunks().0.iter().map(|a| u64::from_le_bytes(*a))).collect())
+    }
+
+    /// A new file with the root of `template`.
+    pub(crate) fn start(template: &Resource) -> Result<(Builder, BlockId), ResourceError> {
+        let mut root = template.bytes(Resource::ROOT, Self::ROOT_SIZE)?.to_vec();
+        root[0x20..].fill(0);
+        let mut b = Builder::new();
+        let root = b.add(Segment::System, root);
+        b.add_pages_info(root, 0x08);
+        Ok((b, root))
+    }
+
+    /// Adds the lists of the objects, which are in the file already.
+    pub(crate) fn finish(
+        b: &mut Builder,
+        root: BlockId,
+        mut entries: Vec<(u32, BlockId)>,
+    ) -> Result<(), ResourceError> {
+        entries.sort_by_key(|e| e.0);
+        if let Some(twice) = entries.windows(2).find(|w| w[0].0 == w[1].0) {
+            return Err(bad(format!("the name 0x{:08X} is there twice", twice[0].0)));
+        }
+        b.add_array(root, 0x20, entries.iter().flat_map(|e| e.0.to_le_bytes()).collect(), 4)?;
+        if let Some(list) = b.add_array(root, 0x30, vec![0; entries.len() * 8], 8)? {
+            for (i, (_, object)) in entries.into_iter().enumerate() {
+                b.pointer(list, i * 8, object, 0);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The names and addresses of a map of Red Dead Redemption 2: buckets with chains of entries (name, object, next).
+pub(crate) fn map_entries(res: &Resource, buckets: u64, count: u16) -> Result<Vec<(u32, u64)>, ResourceError> {
+    let mut out = Vec::new();
+    for bucket in 0..u64::from(count) {
+        let mut entry = res.u64(buckets + bucket * 8)?;
+        while entry != 0 {
+            if out.len() > usize::from(u16::MAX) {
+                return Err(bad("the entries of a map go in a circle"));
+            }
+            let name = u32::try_from(res.u64(entry)?).map_err(|_| bad("a name of more than 32 bits"))?;
+            out.push((name, res.u64(entry + 8)?));
+            entry = res.u64(entry + 16)?;
+        }
+    }
+    Ok(out)
 }
 
 /// The three numbers at `at`; what is no number has no text that gives it back.
@@ -93,7 +187,7 @@ pub(crate) fn items<'a, 'i: 'a>(
 }
 
 /// The attributes of an element.
-pub(crate) struct Fields<'a, 'i>(pub(super) Node<'a, 'i>);
+pub(crate) struct Fields<'a, 'i>(pub(crate) Node<'a, 'i>);
 
 impl Fields<'_, '_> {
     pub(crate) fn error(&self, name: &str, why: &str) -> ResourceError {
@@ -107,6 +201,10 @@ impl Fields<'_, '_> {
             Some(a) => Err(self.error(a.name(), "is not known")),
             None => Ok(()),
         }
+    }
+
+    pub(crate) fn has(&self, name: &str) -> bool {
+        self.0.has_attribute(name)
     }
 
     pub(crate) fn text(&self, name: &str) -> Result<&str, ResourceError> {

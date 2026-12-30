@@ -137,7 +137,8 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles"])]
         collisions: bool,
         /// Instead of archives, read every path file (.ynd nodes, .ynv navigation meshes, .yvr and .ywr
-        /// recordings), and write each anew from its XML.
+        /// recordings) and other file with an XML form of its own (.yfd frame filters, .ypdb pose matchers), and
+        /// write each anew from its XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions"])]
         paths: bool,
         /// Instead of archives, disassemble every script (.ysc) and check every jump.
@@ -431,9 +432,9 @@ pub(crate) enum Command {
         /// Instead of only reading files, read every collision file (.ybn); with --list, one line of counts per file.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims"])]
         collisions: bool,
-        /// Instead of only reading files, write every vehicle and waypoint record (.yvr, .ywr) anew from its XML,
-        /// unchanged and with records changed, added and removed, and check that each reads back as written (in
-        /// memory only).
+        /// Instead of only reading files, write every vehicle and waypoint record (.yvr, .ywr), navigation mesh
+        /// (.ynv), frame filter (.yfd) and pose matcher (.ypmd) anew from its XML, unchanged and with records
+        /// changed, added and removed, and check that each reads back as written (in memory only).
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims", "collisions"])]
         forms: bool,
     },
@@ -711,6 +712,18 @@ pub(crate) enum Command {
         #[arg(long)]
         max_side: Option<u32>,
     },
+    /// Red Dead Redemption 2 shader databases (.fxdb, extracted to a file): list their shaders, or
+    /// write the compiled code of some of them. Needs no game folder.
+    Shaders {
+        /// The database file.
+        file: PathBuf,
+        /// Only the shaders with this text in their name, or with this number (repeatable).
+        #[arg(long)]
+        name: Vec<String>,
+        /// Write the code of each into this folder (without it, the names are listed).
+        #[arg(short, long)]
+        out: Option<PathBuf>,
+    },
     /// List the textures of a texture dictionary (.ytd, .wtd, .#td) or a model, export or change them.
     Textures {
         /// Virtual path of the file, or a file on disk: a full path, or one starting with `./` or `../`. A file
@@ -761,6 +774,30 @@ pub(crate) enum Command {
         /// Store pictures as data (linear) textures, e.g. normal maps.
         #[arg(long)]
         linear: bool,
+    },
+    /// List the materials of a model (.ydr, .yft, .ydd, .wdr, .wft, .wdd, .#dr, .#ft, .#dd): its shaders with their
+    /// textures and numbers. Or change them.
+    Materials {
+        /// Virtual path of the model, or a file on disk: a full path, or one starting with `./` or `../`. A file
+        /// on disk is changed where it is; its first version stays beside it as `NAME.bak`.
+        path: String,
+        /// The drawable, for models that have several.
+        #[arg(long, value_name = "N")]
+        drawable: Option<usize>,
+        /// Give a parameter another value (repeatable). MATERIAL is its number in the list, or the name of its
+        /// shader for all that have it. VALUE is the name of a texture (`none`: no texture; GTA VI: its key), or
+        /// numbers with spaces or commas between them; those left out at the end stay.
+        #[arg(long = "set", value_name = "MATERIAL:PARAMETER=VALUE", allow_hyphen_values = true)]
+        sets: Vec<String>,
+        /// Give a material another preset of the same shader (GTA IV, GTA V Legacy; repeatable).
+        #[arg(long = "preset", value_name = "MATERIAL=PRESET")]
+        presets: Vec<String>,
+        /// When a material is drawn (repeatable): 0 to 7, or solid, see-through, decals, cutout.
+        #[arg(long = "bucket", value_name = "MATERIAL=BUCKET")]
+        buckets: Vec<String>,
+        /// Write the changed model to this file and leave the game and its mods folder alone.
+        #[arg(long, value_name = "FILE")]
+        save: Option<PathBuf>,
     },
     /// Make a new texture dictionary: empty, or from a folder of pictures and DDS files.
     ///
@@ -859,6 +896,10 @@ pub(crate) enum Command {
     /// (values, names, copies of effects) to a loose file. Needs no game folder.
     #[command(subcommand)]
     Ypt(YptCommand),
+    /// Red Dead Redemption 2 loose resource files (RSC8: .ypt, .ytd, .ydr, ...): get the
+    /// decompressed pages to work on them with other tools, and pack them again. Needs no game folder.
+    #[command(subcommand)]
+    Resource(ResourceCommand),
     /// GTA V DLC packs of your own: `dlc.rpf` with setup2.xml and content.xml,
     /// added to dlclist.xml so the game loads it.
     #[command(subcommand)]
@@ -1195,6 +1236,31 @@ pub(crate) struct PackageArgs {
     /// A PNG shown with the package.
     #[arg(long, value_name = "PNG")]
     pub(crate) icon: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub(crate) enum ResourceCommand {
+    /// Write the decompressed pages (virtual, then physical) and, next to them, `<OUT>.json` with the header.
+    Unpack {
+        file: PathBuf,
+        /// The file the pages go into.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Make a resource file from pages and their header.
+    Pack {
+        /// The pages; their length must be the one the page flags ask for.
+        raw: PathBuf,
+        /// The resource file to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// The header: `version`, `virtualFlags`, `physicalFlags`. Default: `<RAW>.json`.
+        #[arg(long)]
+        meta: Option<PathBuf>,
+        /// Write the pages uncompressed instead of in Oodle "stored" blocks.
+        #[arg(long)]
+        no_oodle: bool,
+    },
 }
 
 #[derive(Subcommand)]

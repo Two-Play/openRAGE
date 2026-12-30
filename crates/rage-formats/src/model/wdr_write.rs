@@ -125,6 +125,19 @@ fn drawable_at(res: &Resource, place: Place) -> Result<u64, ResourceError> {
     }
 }
 
+/// The drawables of a `.wdr`, `.wdd` or `.wft` (`ext`), also those of a fragment's children.
+pub(crate) fn drawable_addresses(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+    match ext {
+        "wdd" => pointer_list(res, Resource::ROOT + 0x18),
+        "wft" => {
+            let main = drawable_at(res, Place::Main)?;
+            Ok(std::iter::once(main).chain(stored::places(res)?.into_iter().map(|(d, _)| d)).collect())
+        }
+        "wdr" => Ok(vec![Resource::ROOT]),
+        other => Err(bad(format!("{other} files have no drawables"))),
+    }
+}
+
 /// (name hash, drawable) of a `.wdd`.
 fn entries(res: &Resource) -> Result<Vec<(u32, u64)>, ResourceError> {
     let hashes = ptr(res, Resource::ROOT + 0x10)?;

@@ -27,9 +27,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | Extensions | Full | Partial | View only | Bytes only |
 |---|---|---|---|---|
 | GTA IV | 30 | 18 | 12 | 14 |
-| GTA V | 31 | 11 | 12 | 28 |
-| GTA V Enhanced | 31 | 11 | 12 | 28 |
-| RDR2 | 24 | 8 | 12 | 20 |
+| GTA V | 33 | 14 | 12 | 23 |
+| GTA V Enhanced | 33 | 14 | 12 | 23 |
+| RDR2 | 25 | 15 | 11 | 13 |
 | GTA VI | 12 | 24 | 34 | 15 |
 
 ## GTA IV
@@ -42,8 +42,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.dds` | DDS texture | picture | PNG, DDS | – | – | view only | A single texture is replaced as a whole file. |
 | `.png` `.jpg` `.jpeg` `.bmp` `.gif` `.tga` `.webp` `.ico` | Picture | picture | – | – | – | view only | Not a format of the game; other programs open and save it. |
 | `.wdr` | Model | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
-| `.wdd` | Model dictionary | 3D | glTF, OBJ, openFormats | – | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
-| `.wft` | Fragment | 3D | glTF, OBJ, openFormats | – | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
+| `.wdd` | Model dictionary | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
+| `.wft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.wpfl` | Particles | text | text | – | text | partial | The text is too long for the window's editor: it is changed by exporting and importing it. |
 | `.wbn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.wbd` | Collision dictionary | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
@@ -108,7 +108,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydr` | Model | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
-| `.yld` | Cloth | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
@@ -130,10 +130,10 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.patch` | Data patch | text | – | as text | – | full |  |
 | `.cut` | Cutscene | XML | XML | as XML | XML | full |  |
 | `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; clips and tracks cannot be added or removed. |
-| `.ypdb` | Pose matcher | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.yed` | Expressions | – | – | – | – | bytes only | Used to show people; the rules themselves are neither listed nor written. |
-| `.yfd` | Animation filters | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.ypdb` | Pose matcher | XML | XML | as XML | XML | full |  |
+| `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. |
+| `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
+| `.mrf` | Animation network | XML | XML | as XML | XML | partial | Weights, rates, conditions, curves and names of clips can be changed; nodes and transitions stay. |
 | `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Streamed audio (music, radio) has only the WAV export, and only channels stored as ADPCM can be replaced. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
@@ -177,7 +177,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydr` | Model | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
 | `.yft` | Fragment | 3D | glTF, OBJ, openFormats | its parts | glTF, OBJ, openFormats | partial | An import gives new meshes; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it. |
-| `.yld` | Cloth | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
 | `.ypt` | Particles | 3D | PNG, DDS, glTF | its parts | PNG, DDS | partial | Its textures can be changed; the effects and models are only shown. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML keeps boxes, spheres, capsules and cylinders. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
@@ -199,10 +199,10 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.patch` | Data patch | text | – | as text | – | full |  |
 | `.cut` | Cutscene | XML | XML | as XML | XML | full |  |
 | `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; clips and tracks cannot be added or removed. |
-| `.ypdb` | Pose matcher | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.yed` | Expressions | – | – | – | – | bytes only | Used to show people; the rules themselves are neither listed nor written. |
-| `.yfd` | Animation filters | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.ypdb` | Pose matcher | XML | XML | as XML | XML | full |  |
+| `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. |
+| `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
+| `.mrf` | Animation network | XML | XML | as XML | XML | partial | Weights, rates, conditions, curves and names of clips can be changed; nodes and transitions stay. |
 | `.awc` | Audio container | sounds | WAV, openFormats | its parts | WAV, openFormats | partial | Streamed audio (music, radio) has only the WAV export, and only channels stored as ADPCM can be replaced. |
 | `.wav` | WAV sound | – | – | – | – | bytes only | Not a format of the game; other programs open and save it. |
 | `.oac` | openFormats audio | text | – | as text | – | full |  |
@@ -246,10 +246,10 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydr` | Model | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | An OBJ or glTF gives new meshes, the XML a whole new model; textures inside can be replaced and renamed, not added. |
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | An OBJ or glTF gives one model new meshes, the XML writes all of them; textures inside can be replaced and renamed, not added. |
 | `.yft` | Fragment | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | Only the main model is written; physics, cloth and parts with meshes of their own stay. |
-| `.yld` | Cloth | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.ypt` | Particles | list of contents | – | – | – | view only | Effects and rules are listed; its textures are of a layout that is not read, and only `openrage ypt` changes values, in loose files. |
+| `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
+| `.ypt` | Particles | list of contents | – | its parts | – | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes. |
-| `.ynv` | Navigation mesh | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.ynv` | Navigation mesh | XML | XML | as XML | XML | partial | Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them. |
 | `.yvr` | Vehicle recording | XML | XML | as XML | XML | full |  |
 | `.ywr` | Waypoint recording | XML | XML | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
@@ -261,13 +261,13 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
 | `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
-| `.yad` | Animation dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.ypm` | Motion dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.ypmd` | Pose matcher | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.yad` | Animation dictionary | XML | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
+| `.ypm` | Motion dictionary | – | – | – | – | bytes only | A graph of calculation nodes whose fields are not understood, so only the bytes are shown. |
+| `.ypmd` | Pose matcher | XML | XML | as XML | XML | partial | Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate. |
 | `.yas` | Animation scene | XML | XML | as XML | XML | full |  |
-| `.yed` | Expressions | – | – | – | – | bytes only | Used to show people; the rules themselves are neither listed nor written. |
-| `.yfd` | Animation filters | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. A few files have steps of an unknown size and are refused. |
+| `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
+| `.mrf` | Animation network | XML | XML | as XML | XML | partial | Weights, rates, durations, conditions and names of clips can be changed; nodes and links stay, and the few files that are not fully understood are refused. |
 | `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added; streamed audio (music, long speech) is only played. |
 | `.sps` | Audio container | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
@@ -275,7 +275,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yldb` | Text table | text | text | as text | text | full |  |
 | `.fxdb` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
-| (no extension) | Unnamed data | – | – | – | – | bytes only | The name says no type; metadata and text are recognised by their contents and shown. |
+| (no extension) | Unnamed data | – | – | – | – | bytes only | The name says no type; metadata, text, Scaleform movies and videos are recognised by their contents and shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
 | `.txt` | Text | text | – | as text | – | full |  |
 | `.log` | Log | text | – | as text | – | full |  |
@@ -302,9 +302,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ttpf` | Texture pool | opens like a folder | – | its parts | – | partial | Its textures are exported and replaced one by one in the opened pool; the tables of the pool are not fully known, so it is not written anew. |
 | `.dds` | DDS texture | picture | PNG, DDS | – | – | view only | A single texture is replaced as a whole file. |
 | `.png` `.jpg` `.jpeg` `.bmp` `.gif` `.tga` `.webp` `.ico` | Picture | picture | – | – | – | view only | Not a format of the game; other programs open and save it. |
-| `.#dr` | Model | 3D | glTF, OBJ | – | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. |
-| `.#dd` | Model dictionary | 3D | glTF, OBJ | – | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. |
-| `.#ft` | Fragment | 3D | glTF, OBJ | – | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. |
+| `.#dr` | Model | 3D | glTF, OBJ | its parts | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has. |
+| `.#dd` | Model dictionary | 3D | glTF, OBJ | its parts | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has. |
+| `.#ft` | Fragment | 3D | glTF, OBJ | its parts | OBJ | partial | An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has. |
 | `.#bdr` `.#bft` `.#bdd` | Ray-tracing structure | 3D | – | – | – | view only | Shown is the model it belongs to, which can be exported; the tree itself is not read. |
 | `.#vert` | Vertex data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#tsl` | Tangent-space data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |

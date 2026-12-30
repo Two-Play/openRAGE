@@ -33,7 +33,7 @@ fn package(content: &str, files: &[(&str, &[u8])]) -> Package {
 fn a_new_dlc_pack_goes_into_the_game_when_that_is_chosen() {
     let root = Scratch::new("oiv-in-game");
     // SAFETY: the only test in this binary; nothing else reads the environment concurrently.
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", root.join("config")) };
+    unsafe { std::env::set_var("OPENRAGE_CONFIG_DIR", root.join("config")) };
     let game = root.join("GTAV");
     std::fs::create_dir_all(&game).unwrap();
     std::fs::write(game.join("GTA5.exe"), b"").unwrap();

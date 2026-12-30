@@ -74,7 +74,7 @@ impl Kind {
     fn name_at(self) -> usize {
         if self == Kind::Particles { 0x190 } else { 0x20 }
     }
-    /// Size of the head of a rule, used when the inferred block of a rule is split by interior references.
+    /// Size of the head of a rule: its block has at least this much, even if something points into it.
     fn head(self) -> usize {
         match self {
             Kind::Effects => 0x210,

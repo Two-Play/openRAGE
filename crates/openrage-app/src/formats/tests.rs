@@ -72,7 +72,7 @@ fn names_are_looked_up_as_the_games_write_them() {
     assert_eq!(of(gta5, "x64/a.b/ADDER.YFT").map(|r| r.kind.name), Some("Fragment"));
     assert_eq!(of(Game::Gta4, "sfx/radio.x/solo_06").map(|r| r.kind.name), Some("Audio container"));
     // The same letters stand for different layouts: a file is only what it is in its own game.
-    assert_eq!(of(Game::Rdr2, "a.yad").map(|r| r.preview), Some(Preview::Bytes));
+    assert_eq!(of(Game::Rdr2, "a.yad").map(|r| r.preview), Some(Preview::Xml));
     assert_eq!(of(Game::Gta6, "a.#ad").map(|r| r.preview), Some(Preview::Animations));
     assert!(of(Game::Gta6, "a.yad").is_none() && of(gta5, "a.#dr").is_none());
 }
@@ -156,6 +156,15 @@ fn models_are_exported_and_replaced_where_the_converters_say() {
     );
 }
 
+#[test]
+fn the_materials_of_every_model_can_be_changed() {
+    agree(
+        "materials",
+        |_, r| r.edit == Edit::Parts && matches!(r.kind.category, Category::Model | Category::Fragment),
+        |_, name| crate::materials::is_model(name),
+    );
+}
+
 fn textures_only(name: &str) -> bool {
     crate::textures::is_particles(name)
 }
@@ -180,7 +189,8 @@ fn texts_and_xml_are_what_the_converters_read_and_write() {
         // (Audio data of the other games is laid out in another way.)
         let read = is_gta5(game) || extension(name) != "rel";
         let metadata = game != Game::Gta4 && read && metadata::is_metadata(name);
-        let clips = (is_gta5(game) || game == Game::Rdr2) && extension(name) == "ycd";
+        let rdr2 = game == Game::Rdr2;
+        let clips = ((is_gta5(game) || rdr2) && extension(name) == "ycd") || (rdr2 && extension(name) == "yad");
         metadata || clips || model_xml(game, name) || text(game, name).is_some_and(is_xml)
     };
     agree("XML export", |_, r| r.exports.contains(&Format::Xml), xml);

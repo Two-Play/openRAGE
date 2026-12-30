@@ -959,13 +959,14 @@ fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wp
 }
 
 pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    // First: GTA VI has files with the extensions of the others (`.mrf`) that are laid out differently.
+    if openrage_app::gta6::install::is_gta6(game_dir) {
+        return gta6_text(game_dir, path, out);
+    }
     if let Some(form) = openrage_app::gta4::TextForm::of(path) {
         let data = read_text_source(game_dir, path, keys)?;
         let (text, count) = form.to_text(Some(game_dir), &data)?;
         return write_or_print(out, &text, count, form.counts());
-    }
-    if openrage_app::gta6::install::is_gta6(game_dir) {
-        return gta6_text(game_dir, path, out);
     }
     text_table(game_dir, path, out, keys)
 }

@@ -166,7 +166,7 @@ fn rdr(d1: &[u8], d2: &[u8], codes: &[u8]) -> Vec<Op> {
 
 #[test]
 fn rdr2_operations_of_unknown_meaning_skip_their_operands() {
-    let shapes: [(u8, usize, usize, u8, u8); 17] = [
+    let shapes: [(u8, usize, usize, u8, u8); 18] = [
         (0x0C, 0, 0, 1, 1),
         (0x0E, 0, 0, 1, 1),
         (0x14, 0, 0, 1, 1),
@@ -184,6 +184,7 @@ fn rdr2_operations_of_unknown_meaning_skip_their_operands() {
         (0x5F, 0, 0, 1, 0),
         (0x5E, 0, 12, 0, 0),
         (0x5C, 32, 0, 4, 1),
+        (0x5D, 0, 0, 4, 1),
     ];
     for (code, n1, n2, pops, pushes) in shapes {
         let (mut r1, mut r2) = (Reader { data: &[0; 100], at: 0 }, Reader { data: &[0; 100], at: 0 });

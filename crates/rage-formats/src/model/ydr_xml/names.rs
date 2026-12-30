@@ -14,6 +14,6 @@ fn table() -> &'static HashMap<u32, &'static str> {
 }
 
 /// The name of `hash`, or `unk_0x<hash>`, which reads back to the same hash.
-pub(super) fn name_of(hash: u32) -> String {
+pub(crate) fn name_of(hash: u32) -> String {
     table().get(&hash).map_or_else(|| format!("unk_0x{hash:08X}"), |n| (*n).to_string())
 }

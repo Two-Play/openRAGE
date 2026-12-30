@@ -164,6 +164,8 @@ export struct FileRow {
     can-defragment: bool,
     // A text file (opens in the text editor).
     can-edit-text: bool,
+    // A particle file whose effects open in a window of their own.
+    can-edit-particles: bool,
     // A binary file shown as XML: metadata (.ymap, .ytyp, .ymt, …), records and paths.
     is-meta: bool,
     // … whose values can be changed there.
@@ -591,6 +593,11 @@ component FileItem inherits Rectangle {
             }
             if item.can-edit-text: MenuItem {
                 title: @tr("Edit as text");
+                icon: @image-url("../icons/menu/text.svg");
+                activated => { root.action("edit"); }
+            }
+            if item.can-edit-particles: MenuItem {
+                title: @tr("Edit effects");
                 icon: @image-url("../icons/menu/text.svg");
                 activated => { root.action("edit"); }
             }
