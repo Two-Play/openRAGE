@@ -61,6 +61,10 @@ pub(crate) fn settle(drawables: &mut [(String, Drawable)]) {
             base.filter(|(_, name)| !PICTURES.contains(&name.as_str()))
                 .for_each(|(_, name)| NO_COLOUR.clone_into(name));
         }
+        for shader in drawable.shaders.iter_mut().filter(|shader| names_its_normals(shader)) {
+            let base = shader.samplers.iter_mut().filter(|(param, _)| *param == param::DIFFUSE_TEX);
+            base.for_each(|(_, name)| NO_COLOUR.clone_into(name));
+        }
         let named = drawable.shaders.iter_mut().flat_map(|shader| &mut shader.samplers);
         for (_, name) in named.filter(|(param, name)| COLOURED.contains(param) && NORMALS.contains(&name.as_str())) {
             NO_COLOUR.clone_into(name);
@@ -82,6 +86,16 @@ pub(crate) fn settle(drawables: &mut [(String, Drawable)]) {
     }
 }
 
+/// Whether a shader of a vehicle names one of its normal maps as its colour, which would be yellow. Grilles need
+/// theirs for its holes.
+fn names_its_normals(shader: &Shader) -> bool {
+    if shader.name_hash == GRILLE {
+        return false;
+    }
+    let base = shader.base_texture().filter(|name| !PICTURES.contains(name));
+    shader.sampler(FINISH).is_some() && base.is_some() && NORMAL_MAPS.iter().any(|p| shader.sampler(*p) == base)
+}
+
 /// Whether nothing is to be seen of the surfaces of a shader for vehicles.
 pub(crate) fn is_unseen(shader: u32) -> bool {
     matches!(shader, WIPED | HOLD)
@@ -97,6 +111,10 @@ const NO_COLOUR: &str = "5d7a3a87cc19967d";
 /// the ribs of the covers of lights.
 const NORMALS: [&str; 5] =
     ["791610a0630895eb", "ad54f974b44dd962", "6661cc66c740ad81", "70fdc96dc6b44b63", "dfd1daf8b106d06a"];
+/// The shader of grilles and cages, whose normal map has the holes in its alpha.
+const GRILLE: u32 = 0x4D2B_05E7;
+/// The parameters of the normal maps of shaders with several layers.
+const NORMAL_MAPS: [u32; 2] = [0x3463_94EA, 0x7D4F_12E2];
 /// The parameters of the base colour and of what lies over it.
 const COLOURED: [u32; 2] = [param::DIFFUSE_TEX, param::LAYER_1_TEX];
 /// The shaders of the body: paint, plastic, rubber, seats (fine and coarse models). They have no
@@ -128,6 +146,8 @@ pub enum Surface {
     /// See-through glass with a colour of its own: the covers of lights, bottles.
     Lens,
     Light,
+    /// What gives off light: bulbs, screens, neon.
+    Glow,
     /// Plastic, rubber, seats, the underbody.
     Trim,
 }
@@ -138,6 +158,7 @@ impl Surface {
         match shader.name_hash {
             // What is not glass of one: reflectors, sockets, frames.
             _ if shader.glass.is_some() => return Some(Surface::Lens),
+            _ if shader.glow.is_some() => return Some(Surface::Glow),
             rage_formats::shaders::GTA6_LIGHTS => return Some(Surface::Light),
             RIM => return Some(Surface::Rim),
             rage_formats::shaders::GTA6_VEHICLE_GLASS => return Some(Surface::Glass),
@@ -154,6 +175,7 @@ impl Surface {
             Surface::Glass => "Glass",
             Surface::Lens => "Coloured glass",
             Surface::Light => "Lights",
+            Surface::Glow => "Glowing",
             Surface::Trim => "Plastic and rubber",
         }
     }
@@ -164,7 +186,7 @@ impl Surface {
             Surface::Paint => crate::models::PLAIN,
             Surface::Rim => [0.62, 0.63, 0.65, 1.0],
             Surface::Glass => [0.08, 0.09, 0.1, 1.0],
-            Surface::Lens => [1.0; 4],
+            Surface::Lens | Surface::Glow => [1.0; 4],
             Surface::Light => [0.55, 0.55, 0.57, 1.0],
             Surface::Trim => [0.09, 0.09, 0.095, 1.0],
         }

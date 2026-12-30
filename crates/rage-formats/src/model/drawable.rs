@@ -307,6 +307,8 @@ pub mod param {
     pub const TINT_PALETTE_TEX: u32 = 0x2c8d7182;
     /// GTA VI's glass: what light of each colour it takes away, a column for each kind of glass. The name is not known.
     pub const GLASS_PALETTE: u32 = 0x2f46_46cf;
+    /// GTA VI: the light a surface gives off by itself. The name is not known.
+    pub const GLOW_TEX: u32 = 0x8e0d_63ee;
     /// GTA V `TintPaletteSampler`: the same for its props (`normal_spec_tnt`, …).
     pub const TINT_PALETTE_SAMPLER: u32 = 0xf648a067;
     /// RDR2 `vehTintPaletteTex`: vehicle colours, one row per colour
@@ -453,6 +455,10 @@ pub struct Shader {
     /// GTA VI's glass with a palette ([`param::GLASS_PALETTE`]): how much of what that says it takes, of red,
     /// green and blue.
     pub absorbs: Option<[f32; 3]>,
+    /// GTA VI: the colour of the light it gives off, which [`param::GLOW_TEX`] is multiplied with.
+    pub emits: Option<[u8; 3]>,
+    /// The same for viewers that show it as it is when it is on.
+    pub glow: Option<[u8; 3]>,
     /// For viewers that change a model's shaders: which one of the file it is.
     pub origin: Option<Origin>,
     /// RDR2: how the shader uses its tint palette.

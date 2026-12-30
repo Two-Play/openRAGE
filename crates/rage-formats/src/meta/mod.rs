@@ -1208,7 +1208,7 @@ impl Meta {
     /// GTA VI describes the block of a hash table or slot map with a structure
     /// of its own: a group of a hash table (16 control bytes and 16 pairs),
     /// or one slot. With it the value starts where its alignment allows.
-    /// Without it, and in a sorted map, the value follows 8 bytes of key, unless it is a set of many flags.
+    /// So it does in a sorted map, which has none. In a hash table without it the value follows 8 bytes of key.
     fn pair_layout(&self, kind: u8, block: &Block, value: &Entry, value_size: usize) -> (usize, usize) {
         let described = self.structs.get(&block.name).map(|s| s.size);
         let stride = match (kind, described) {
@@ -1220,8 +1220,10 @@ impl Meta {
         match stride {
             Some(stride) if stride >= value_at + value_size => (stride, value_at),
             _ if kind == ty::SLOT_MAP => ((value_at + value_size).next_multiple_of(value_at), value_at),
-            // Flags of several units follow the key at once: 4 bytes and 32 of 256 flags.
-            _ if self.wide_flags(value).is_some() => ((value_at + value_size).next_multiple_of(value_at), value_at),
+            // A pair is as long as it has to be: 8 bytes for a key and a hash, 36 for a key and 256 flags.
+            _ if (kind == ty::MAP && self.gta6) || self.wide_flags(value).is_some() => {
+                ((value_at + value_size).next_multiple_of(value_at), value_at)
+            }
             _ => ((8 + value_size).next_multiple_of(8), 8),
         }
     }
