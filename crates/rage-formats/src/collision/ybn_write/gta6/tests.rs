@@ -211,10 +211,13 @@ fn what_cannot_be_written_is_refused() {
     assert!(refused("<RDR2Bounds />").contains("not a <GTA6Bounds>"));
     let one = to_xml(&collision(&[strip(6, 0.0)], true, false)).unwrap();
     assert!(refused(&one).contains("cannot be added or removed: the collision has 2, not 1"));
-    assert!(refused(&xml.replacen("<Inertia x=\"0\"", "<Inertia x=\"3\"", 1)).contains("bound 0: only polygons"));
+    let (whole, bounds) = xml.split_once("<Bounds>").unwrap();
+    let heavier = |xml: &str| xml.replacen("<Mass value=\"", "<Mass value=\"9", 1);
+    assert!(refused(&format!("{}<Bounds>{bounds}", heavier(whole))).contains("the mass, inertia and margin"));
+    assert!(refused(&format!("{whole}<Bounds>{}", heavier(bounds))).contains("bound 0: only polygons"));
     assert!(refused(&xml.replacen("type=\"GeometryBVH\"", "type=\"Box\"", 1)).contains("bound 0: only polygons"));
     assert!(refused(&xml.replacen("0x0a9b", "wrong", 1)).contains("a group is no hash"));
-    assert!(refused(&xml.replacen("<PolygonGroups>\n0", "<PolygonGroups>\n8", 1)).contains("`8 4` is not a group"));
+    assert!(refused(&xml.replacen("<PolygonGroups>\n", "<PolygonGroups>\n8 4\n", 1)).contains("`8 4` is not a group"));
 }
 
 #[test]

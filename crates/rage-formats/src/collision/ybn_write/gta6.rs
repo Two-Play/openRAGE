@@ -163,11 +163,15 @@ struct Item {
     mesh: Option<(Layer, Groups)>,
 }
 
-/// Everything in the element of a mesh that is not written from it, one per line.
-fn fixed_of_mesh(item: XmlNode) -> String {
-    const FIXED: [&str; 3] = ["Mass", "Inertia", "Unknown_11h"];
+/// What of a mesh is not written from its element, and what of the composite around them. (Boxes and spheres are
+/// fitted to the polygons, whatever the XML says.)
+const FIXED_OF_MESH: [&str; 3] = ["Mass", "Inertia", "Unknown_11h"];
+const FIXED_OF_COMPOSITE: [&str; 5] = ["Mass", "Inertia", "Unknown_11h", "Margin", "NoBVH"];
+
+/// The values of the elements `names` of a bound, one per line.
+fn fixed(item: XmlNode, names: &[&str]) -> String {
     let mut out = String::new();
-    for name in FIXED {
+    for &name in names {
         for child in children_named(item, name) {
             for a in child.attributes() {
                 let _ = writeln!(out, "{name} {} {}", a.name(), a.value().trim());
@@ -186,19 +190,23 @@ fn item(node: XmlNode) -> Result<Item, String> {
     let mut layer = layer(node)?;
     let groups = groups_from_xml(node, layer.mesh.indices.len() / 3 + layer.primitives.len())?;
     let flags = (std::mem::take(&mut layer.type_flags), std::mem::take(&mut layer.include_flags));
-    Ok(Item { fixed: format!("{}Transform {moved:?}", fixed_of_mesh(node)), flags, mesh: Some((layer, groups)) })
+    Ok(Item {
+        fixed: format!("{}Transform {moved:?}", fixed(node, &FIXED_OF_MESH)),
+        flags,
+        mesh: Some((layer, groups)),
+    })
 }
 
-/// The bounds of the XML, and whether they are those of a composite.
-fn items(text: &str) -> Result<(Vec<Item>, bool), ResourceError> {
+/// The bounds of the XML, and of a composite what it says of itself that is not written.
+fn items(text: &str) -> Result<(Vec<Item>, Option<String>), ResourceError> {
     let doc = Document::parse(text.trim_start_matches('\u{feff}'))
         .map_err(|e| bad(format!("the XML does not parse: {e}")))?;
     let root = doc.root_element();
     if root.tag_name().name() != TAG {
         return Err(bad(format!("the XML is a <{}>, not a <{TAG}> collision", root.tag_name().name())));
     }
-    let composite = root.attribute("type") == Some("Composite");
-    let nodes: Vec<XmlNode> = if composite {
+    let composite = (root.attribute("type") == Some("Composite")).then(|| fixed(root, &FIXED_OF_COMPOSITE));
+    let nodes: Vec<XmlNode> = if composite.is_some() {
         children_named(root, "Bounds").flat_map(|b| b.children().filter(XmlNode::is_element)).collect()
     } else {
         vec![root]
@@ -361,13 +369,16 @@ impl Composite {
 
 /// The collision an edited XML of `res` stands for; `None` if it changes nothing.
 pub fn from_xml(text: &str, res: &Resource) -> Result<Option<Resource>, ResourceError> {
-    let ((old, _), (new, is_composite)) = (items(&to_xml(res)?)?, items(text)?);
-    if is_composite != (res.u8(SYS + 0x10)? == COMPOSITE) || old.len() != new.len() {
+    let ((old, old_composite), (new, composite)) = (items(&to_xml(res)?)?, items(text)?);
+    if composite.is_some() != old_composite.is_some() || old.len() != new.len() {
         return Err(bad(format!(
             "bounds cannot be added or removed: the collision has {}, not {}",
             old.len(),
             new.len()
         )));
+    }
+    if composite != old_composite {
+        return Err(bad("the mass, inertia and margin of the whole collision cannot be changed"));
     }
     for (i, (old, new)) in old.iter().zip(&new).enumerate() {
         if old.fixed != new.fixed || old.mesh.is_some() != new.mesh.is_some() {
@@ -384,7 +395,7 @@ pub fn from_xml(text: &str, res: &Resource) -> Result<Option<Resource>, Resource
         return Ok(None);
     }
     let mut out = Appender { system: res.system.clone() };
-    if is_composite {
+    if composite.is_some() {
         write_children(&mut out, res, &old, &new)?;
     } else if let Some(mesh) = &new[0].mesh {
         if old[0].flags != new[0].flags {
@@ -446,12 +457,12 @@ fn check(res: &Resource, new: &[Item]) -> Result<(), ResourceError> {
 /// Checks the reading of a collision of the game on itself: the hierarchies of its meshes hold their polygons, and
 /// every mesh, written anew, passes the checks of [`from_xml`]. Gives the number of meshes.
 pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
-    let (items, is_composite) = items(&to_xml(res)?)?;
+    let (items, composite) = items(&to_xml(res)?)?;
     let mut out = Appender { system: res.system.clone() };
     let mut meshes = 0;
     for (i, item) in items.iter().enumerate() {
         let Some(mesh) = &item.mesh else { continue };
-        let entry = if is_composite { Some(res.u64(SYS + 0x70)? + i as u64 * 8) } else { None };
+        let entry = if composite.is_some() { Some(res.u64(SYS + 0x70)? + i as u64 * 8) } else { None };
         let at = entry.map_or(Ok(SYS), |entry| res.u64(entry))?;
         if res.u8(at + 0x10)? != BVH_BOUND {
             return Err(bad("a mesh of another type"));
@@ -467,7 +478,7 @@ pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
         }
         meshes += 1;
     }
-    if is_composite {
+    if composite.is_some() {
         Composite::read(res)?.fit(&mut out)?;
     }
     check(&Resource { version: res.version, system: out.system, graphics: Vec::new() }, &items)?;
