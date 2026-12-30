@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 13:44+0000\n"
+"POT-Creation-Date: 2026-12-30 13:53+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -6504,11 +6504,16 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:223
 msgid ""
-"Frames and timing can be changed as XML; tags and tracks are those of the "
-"file in the game."
+"Frames and timing can be changed as XML; tags and tracks stay those of the "
+"file. Refused are single values and another number of frames where a curve "
+"can only be read at every 64th frame, rotations whose squares do not add up "
+"to 1, and changes too small to be stored."
 msgstr ""
 "Einzelbilder und Zeiten lassen sich als XML ändern; Tags und Spuren bleiben "
-"die der Datei im Spiel."
+"die der Datei. Abgelehnt werden einzelne Werte und eine andere Zahl von "
+"Einzelbildern, wo eine Kurve nur bei jedem 64. Einzelbild gelesen werden "
+"kann, Drehungen, deren Quadrate zusammen nicht 1 ergeben, und Änderungen, "
+"die zu klein zum Speichern sind."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:224
 msgid "Clips are played; they are not written."

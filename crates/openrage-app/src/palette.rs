@@ -34,7 +34,7 @@ pub use variations::{Coat, Livery, Variations, Vehicle, VehicleSlot, carvariatio
 const DEBUG_PALETTE: &str = "generic_skinned_pal";
 
 /// One RGBA pixel of a palette, columns interpolated (`x` in pixels).
-fn palette_at(palette: &[u8], width: usize, height: usize, row: usize, x: f32) -> [f32; 3] {
+pub(crate) fn palette_at(palette: &[u8], width: usize, height: usize, row: usize, x: f32) -> [f32; 3] {
     let row = row.min(height.saturating_sub(1));
     let x = x.clamp(0.0, width.saturating_sub(1) as f32);
     let (x0, t) = (x.floor() as usize, x.fract());
@@ -77,7 +77,7 @@ pub(crate) fn dictionary(textures: Vec<Texture>) -> TextureDictionary {
 }
 
 /// A texture by name: from the drawable's own dictionary, else from the external ones.
-fn find_texture<'a>(
+pub(crate) fn find_texture<'a>(
     own: Option<&'a TextureDictionary>,
     external: &'a [(String, TextureDictionary)],
     name: &str,
@@ -87,7 +87,7 @@ fn find_texture<'a>(
 }
 
 /// A picture made here (RGBA).
-fn picture(name: String, like: &Texture, data: Vec<u8>) -> Texture {
+pub(crate) fn picture(name: String, like: &Texture, data: Vec<u8>) -> Texture {
     Texture {
         name,
         width: like.width.max(1),
@@ -102,7 +102,7 @@ fn picture(name: String, like: &Texture, data: Vec<u8>) -> Texture {
 }
 
 /// A mesh with only the given triangles (indices into `mesh`'s vertices).
-fn submesh(mesh: &Mesh, indices: &[u32]) -> Mesh {
+pub(crate) fn submesh(mesh: &Mesh, indices: &[u32]) -> Mesh {
     let n = mesh.positions.len();
     let mut out = Mesh { shader: mesh.shader, bone_tags: mesh.bone_tags.clone(), ..Default::default() };
     let mut map: HashMap<u32, u32> = HashMap::new();
