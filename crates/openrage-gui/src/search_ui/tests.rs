@@ -169,7 +169,19 @@ fn a_search_can_be_kept_to_the_folder_shown_and_stays_there() {
     // Asked for anew, it is about the folder shown now.
     open(&ui, "");
     assert_eq!(win.get_folder(), "other");
-    assert_eq!(below("mods/data", Some("mods")), "in:/mods/data");
+    assert_eq!(below("mods/data", Some(&game_path(&s))), "in:/mods/data");
+}
+
+#[test]
+fn a_search_in_an_archive_of_rdr2_includes_what_replaces_its_files() {
+    let s = Scratch::new("search-rdr2");
+    s.write("RDR2.exe", b"");
+    s.write("x64/dlc.rpf", b"archive");
+    let game = Some(s.path());
+    assert_eq!(below("x64/dlc.rpf/data", game), "in:/x64/dlc.rpf/data,/lml/replace/x64/dlc/data");
+    // Beside the archives the game loads nothing from there.
+    assert_eq!(below("x64", game), "in:/x64");
+    assert_eq!(below("lml/replace/x64", game), "in:/lml/replace/x64");
 }
 
 #[test]
