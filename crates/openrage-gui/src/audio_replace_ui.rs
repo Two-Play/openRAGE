@@ -30,9 +30,11 @@ pub(crate) struct AwcTarget {
 pub(crate) enum Locked {
     /// Streamed audio of a kind that is not written yet.
     Stream,
-    /// GTA VI, and containers of the other games in a layout that is not written.
+    /// A container in a layout that is not written.
     OtherGame,
-    /// Red Dead Redemption 2: its sounds can be replaced, but none can be added or deleted.
+    /// GTA VI: a container with a table that is not understood.
+    UnknownTable,
+    /// Red Dead Redemption 2 and GTA VI: its sounds can be replaced, but none can be added or deleted.
     Rdr2,
     /// An ADPCM stream: its channels can be replaced, but no sound can be added or deleted.
     StreamChannels,
@@ -44,7 +46,7 @@ impl Locked {
         match reason {
             None => 0,
             Some(Self::Stream) => 1,
-            Some(Self::OtherGame) => 2,
+            Some(Self::OtherGame | Self::UnknownTable) => 2,
             Some(Self::StreamChannels) => 3,
             Some(Self::Rdr2) => 4,
         }
@@ -62,8 +64,12 @@ impl Locked {
                  changed yet."
             ),
             Self::OtherGame => {
-                format!("{name} cannot be changed: only audio containers of GTA V and Red Dead Redemption 2 can.")
+                format!("{name} cannot be changed: its layout is not one OpenRAGE writes.")
             }
+            Self::UnknownTable => format!(
+                "{name} cannot be changed: it has a number for every sound that is not understood yet and may have to fit \
+                 the audio."
+            ),
             Self::Rdr2 => format!("Sounds of {name} can be replaced, but not added or deleted."),
             Self::StreamChannels => format!(
                 "{name} is streamed audio: its channels can be replaced, but sounds cannot be added or deleted."
@@ -75,16 +81,14 @@ impl Locked {
 /// Whether the sounds of `awc` (of the game in `game_dir`) can be changed, or why not.
 pub(crate) fn locked(awc: &Awc, game_dir: Option<&Path>) -> Option<Locked> {
     use rage_formats::awc::WriteError;
-    match game_dir.and_then(|d| openrage_app::detect::game_of(d, &["rdr2", "gta6"])) {
-        Some(Game::Gta6) => return Some(Locked::OtherGame),
-        Some(Game::Rdr2) => {
-            return Some(match awc.writable_rdr2() {
-                Ok(()) => Locked::Rdr2,
-                Err(WriteError::Stream) => Locked::Stream,
-                Err(_) => Locked::OtherGame,
-            });
-        }
-        _ => {}
+    let game = game_dir.and_then(|d| openrage_app::detect::game_of(d, &["rdr2", "gta6"]));
+    if let Some(Game::Rdr2 | Game::Gta6) = game {
+        return Some(match awc.writable_rdr2() {
+            Ok(()) => Locked::Rdr2,
+            Err(WriteError::Stream) => Locked::Stream,
+            Err(WriteError::UnknownTable) => Locked::UnknownTable,
+            Err(_) => Locked::OtherGame,
+        });
     }
     if awc.stream_format.is_some() {
         return match awc.stream_writable() {
@@ -522,6 +526,11 @@ fn offer(ui: &AppWindow, target: AwcTarget, source: Source) {
     });
 }
 
+/// Whether sounds of the game's containers are only replaced, never added (Red Dead Redemption 2 and GTA VI).
+fn replaces_only(game_dir: &Path) -> bool {
+    openrage_app::detect::game_of(game_dir, &["rdr2", "gta6"]).is_some()
+}
+
 /// The container as the game sees it (mods included) with the new sounds (on the calling thread).
 fn convert(
     game_dir: &Path,
@@ -531,7 +540,7 @@ fn convert(
 ) -> anyhow::Result<Replaced> {
     let awc = openrage_app::audio::load(game_dir, keys, &target.vpath)?;
     let wavs = match source {
-        Source::Oac(_) if rage_mods::overlay::is_rdr2(game_dir) => {
+        Source::Oac(_) if replaces_only(game_dir) => {
             anyhow::bail!("openFormats containers (.oac) are GTA V's: use the WAV files next to it")
         }
         Source::Oac(path) => return replace::replace_with_oac(&awc, &target.name, path),
@@ -543,7 +552,7 @@ fn convert(
         let data = std::fs::read(path).map_err(|e| anyhow::anyhow!("cannot read {name}: {e}"))?;
         files.push((name, data));
     }
-    if rage_mods::overlay::is_rdr2(game_dir) {
+    if replaces_only(game_dir) {
         return replace::replace_rdr2(&awc, &target.name, &files, target.to);
     }
     replace::replace_with_wavs(&awc, &target.name, &files, target.to)

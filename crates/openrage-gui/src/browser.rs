@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::legend;
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 use rage_mods::Origin;
 use rage_rpf::vfs::{self, Node};
@@ -540,6 +541,10 @@ fn list_plain_file(
     if is_texture_pool(&vpath) {
         return Ok((list_pool(vpath, &file, origin)?, None));
     }
+    let game = openrage_app::detect::game_of(ctx.game_dir, &["rdr2", "gta6"]);
+    if let (true, Some(game)) = (is_audio(&vpath), game) {
+        return Ok((list_loose_audio(vpath, &file, game, origin)?, None));
+    }
     let rdr2 = rage_mods::overlay::is_rdr2(ctx.game_dir);
     if !is_texture_dict(&vpath) || !(rdr2 || is_loose_resource(&file)) {
         return ctx.list_parent_selecting(&vpath);
@@ -698,6 +703,17 @@ fn list_audio(
 
 fn list_audio_data(vpath: String, data: Vec<u8>, origin: Origin, keys: Option<&GtaVKeys>) -> Result<Listing, RpfError> {
     let awc = openrage_app::audio::parse(data, keys)
+        .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
+    Ok(audio_listing(vpath, awc, origin))
+}
+
+/// A container of Red Dead Redemption 2 or GTA VI outside the archives, as in the overlay once a sound was replaced.
+fn list_loose_audio(vpath: String, file: &Path, game: Game, origin: Origin) -> Result<Listing, RpfError> {
+    let data = std::fs::read(file)?;
+    if game != Game::Rdr2 {
+        return list_audio_data(vpath, data, origin, None);
+    }
+    let awc = rage_formats::awc::Awc::parse_rdr2(data)
         .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
     Ok(audio_listing(vpath, awc, origin))
 }
