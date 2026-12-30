@@ -239,3 +239,20 @@ fn a_fitted_part_lies_where_its_bone_is() {
     assert_eq!(mesh.positions, [[0.0, -2.0, 0.0]]);
     assert_eq!(mesh.normals, [[0.0, 1.0, 0.0]]);
 }
+
+#[test]
+fn a_shader_that_names_its_normal_map_as_its_colour_has_none() {
+    let named = |colour: &str, normals: &str| Shader {
+        samplers: vec![
+            (param::DIFFUSE_TEX, colour.to_owned()),
+            (NORMAL_MAPS[0], normals.to_owned()),
+            (FINISH, PAINTED.to_owned()),
+        ],
+        ..Shader::default()
+    };
+    let shaders = vec![named("bumps", "bumps"), named("picture", "bumps"), named(PICTURES[0], PICTURES[0])];
+    let mut d = [("wheel".to_owned(), Drawable { shaders, ..Drawable::default() })];
+    settle(&mut d);
+    let found: Vec<_> = d[0].1.shaders.iter().map(|s| s.base_texture().unwrap()).collect();
+    assert_eq!(found, [NO_COLOUR, "picture", PICTURES[0]]);
+}

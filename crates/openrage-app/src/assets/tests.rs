@@ -217,7 +217,7 @@ fn the_vehicle_gets_its_paint() {
     f.palette = parse_palette(CARCOLS);
     f.variations = parse_variations(VARIATIONS);
     assert_eq!(f.vehicles()[0].paint.map(|p| p.primary), Some([0xC0, 0x0E, 0x1A]));
-    let _ = Kinds { paint: 5.0, glass: 6.0, lens: 8.0 };
+    let _ = Kinds { paint: 5.0, glass: 6.0, lens: 8.0, glow: 3.0 };
 }
 
 #[test]

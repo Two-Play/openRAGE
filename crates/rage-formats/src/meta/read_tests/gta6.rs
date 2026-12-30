@@ -221,15 +221,17 @@ fn structures_kept_in_the_structure_itself() {
 }
 
 /// A sorted map from a number to a hash: the key is the first type entry,
-/// which GTA VI names in the low half of the map's key.
+/// which GTA VI names in the low half of the map's key. The value follows the key
+/// at once.
 #[test]
 fn a_sorted_map_names_its_key_in_the_low_half() {
     let mut d = vec![0; 0x20];
     put(&mut d, 8, &(2u64).to_le_bytes());
-    put(&mut d, 16, &1u16.to_le_bytes());
+    put(&mut d, 16, &2u16.to_le_bytes());
     let mut pairs = vec![0u8; 16];
-    put(&mut pairs, 0, &7u32.to_le_bytes());
-    put(&mut pairs, 8, &nm("txworn").to_le_bytes());
+    for (at, value) in [(0, 7), (4, nm("txworn")), (8, 9), (12, nm("txnumber"))] {
+        put(&mut pairs, at, &value.to_le_bytes());
+    }
     let entries = vec![entry("", 0, ty::UINT, 0), entry("", 0, ty::HASH, 0), entry("txmap", 0, ty::MAP, 1 << 16)];
     let mut m = meta(vec![("TS", info(entries))], vec![("TS", d), ("Map", pairs)]);
     m.gta6 = true;
@@ -238,6 +240,9 @@ fn a_sorted_map_names_its_key_in_the_low_half() {
         " <txmap>",
         "  <Item key=\"hash_00000007\">",
         "   <Value>txworn</Value>",
+        "  </Item>",
+        "  <Item key=\"hash_00000009\">",
+        "   <Value>txnumber</Value>",
         "  </Item>",
         " </txmap>",
         "</TS>",
