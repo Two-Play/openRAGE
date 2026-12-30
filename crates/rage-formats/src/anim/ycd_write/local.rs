@@ -83,13 +83,11 @@ impl Change<'_> {
     }
 }
 
-/// The component derived in a rotation of a block: always w in Red Dead Redemption 2, any of them in GTA V. (One
-/// past the last for a track that has none.)
-fn derived_component(channels: &[&StoredChannel], layout: Layout) -> usize {
+/// The component derived in a rotation of a block, which its mark names. (One past the last for a track that has none.)
+fn derived_component(channels: &[&StoredChannel]) -> usize {
     match channels.iter().find(|c| is_derived(c)) {
         Some(_) if has_four(channels) => 4,
-        Some(mark) if layout == Layout::GtaV => mark.component,
-        Some(_) => 3,
+        Some(mark) => mark.component,
         None => 4,
     }
 }
@@ -109,7 +107,7 @@ fn change<'a>(old: &'a NewAnimation, new: &NewAnimation, k: usize, block: &OldBl
     let rotation = new.tracks[k].format == 1 && !single;
     let channels: Vec<&StoredChannel> = block.channels.iter().filter(|c| c.track == k).collect();
     let given = has_four(&channels);
-    let derived = derived_component(&channels, block.layout);
+    let derived = derived_component(&channels);
     let old = &old.values[k][range.clone()];
     let value = |(i, &v): (usize, &Value)| match changed[i] {
         true if rotation && !given && derived > 3 => canonical(v),
