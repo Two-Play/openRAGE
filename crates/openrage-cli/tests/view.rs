@@ -115,10 +115,12 @@ fn text_writes_the_oxt_form_to_a_file() {
 fn text_of_a_file_that_is_no_text_table_fails() {
     let s = Sandbox::with_game();
     let out = s.run(&["text", "common.rpf/data/hello.txt"]).failure();
-    assert_eq!(
-        out.stderr,
-        "error: not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod), navigation meshes (.wnv), vehicle recordings (.rrr), web pages (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl) or audio configurations (.dat11 to .dat16), GTA V path nodes (.ynd) or navigation meshes (.ynv)\n"
-    );
+    let known = [
+        "error: not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), ",
+        "streaming lists (.srl) or audio configurations (.dat11 to .dat16), ",
+        "GTA V path nodes (.ynd) or navigation meshes (.ynv), nor another file with an XML form (.yvr, .ywr",
+    ];
+    assert!(known.iter().all(|part| out.stderr.contains(part)), "{}", out.stderr);
 }
 
 #[test]

@@ -2,6 +2,9 @@
 
 use crate::*;
 
+/// The id of an extension the archive does not know.
+const NO_EXTENSION: u8 = 0xFF;
+
 pub(crate) fn cmd_info(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
     match shown(game_dir, path, keys)? {
         node @ (Node::ArchiveDir(..) | Node::ArchiveFile(..)) => info_rpf7(node),
@@ -194,6 +197,13 @@ fn info_rpf8_file(rpf: &rage_rpf::Rpf8, i: usize) {
             e.size_or_flags & 0xFFFF_FFF0,
             e.size_or_flags >> 32 & 0xFFFF_FFF0
         );
+    }
+    // The name of many files says nothing, but their content does.
+    if e.ext_id == NO_EXTENSION
+        && !e.is_resource
+        && let Some(extension) = rpf.read(e).ok().and_then(|data| rage_formats::content::extension(&data))
+    {
+        outln!("Content:     .{extension}");
     }
 }
 

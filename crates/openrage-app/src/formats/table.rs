@@ -172,7 +172,6 @@ const MODEL_LIMIT: &str = "An import gives new meshes; shaders, skeleton and col
 const GTA4_MODEL: &str = "An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it.";
 const COLLISION_LIMIT: &str =
     "An import replaces the whole shape by triangles, without its spheres, boxes and capsules.";
-const RECORDING_LIMIT: &str = "The route is shown; recordings are not written.";
 const XML_LIMIT_GTA6: &str =
     "Values, texts and most lists can be changed; the few files of other layouts are read only.";
 
@@ -306,7 +305,7 @@ pub static TABLE: &[Row] = &[
     listed(&["#vert"], &VERTICES),
     listed(&["#tsl"], &TANGENTS),
     row(GTA6, &["#kit"], &KIT).as_xml().limit(XML_LIMIT_GTA6),
-    row(NEWER, &["yld"], &CLOTH).limit(NOT_READ_YET),
+    row(NEWER, &["yld"], &CLOTH).as_xml().limit("The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown."),
     // Particles.
     row(GTA4, &["wpfl"], &PARTICLES)
         .shown(Preview::Text)
@@ -344,17 +343,17 @@ pub static TABLE: &[Row] = &[
         .model(&[Xml, Gltf])
         .import(&[Xml])
         .limit("Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them."),
-    row(RDR2, &["ynv"], &NAV_MESH).limit(NOT_READ_YET),
+    row(RDR2, &["ynv"], &NAV_MESH).as_xml().limit("Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them."),
     row(GTA6, &["#nv"], &NAV_MESH).model(&[Gltf]).limit("The mesh is shown; it is not written."),
     listed(&["#sp"], &NAV_SPATIAL),
     row(GTA4, &["nod"], &PATH_NODES).as_text(),
-    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(GTA6, &["#cov"], &COVER).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA4, &["rrr"], &VEHICLE_RECORDING).as_text(),
-    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Gltf]).limit(RECORDING_LIMIT),
-    row(RDR2, &["yvr"], &VEHICLE_RECORDING).limit(NOT_READ_YET),
-    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Gltf]).limit(RECORDING_LIMIT),
-    row(RDR2, &["ywr"], &WAYPOINTS).limit(NOT_READ_YET),
+    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
+    row(RDR2, &["yvr"], &VEHICLE_RECORDING).as_xml(),
+    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
+    row(RDR2, &["ywr"], &WAYPOINTS).as_xml(),
     // Maps.
     row(GTA4, &["wpl"], &MAP).as_text(),
     row(NEWER, &["ymap"], &MAP).as_xml(),
@@ -408,26 +407,28 @@ pub static TABLE: &[Row] = &[
         .import(&[Text])
         .limit("Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there."),
     row(GTA4, &["anim"], &ANIMATIONS).limit("Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known."),
-    row(RDR2, &["yad"], &ANIMATIONS).limit(NOT_READ_YET),
+    row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
     row(GTA6, &["#ad"], &ANIMATIONS).shown(Preview::Animations).limit("Animations are played; they are not written."),
-    row(RDR2, &["ypm"], &MOTIONS).limit(NOT_READ_YET),
+    row(RDR2, &["ypm"], &MOTIONS).limit("A graph of calculation nodes whose fields are not understood, so only the bytes are shown."),
     listed(&["#pm"], &MOTIONS),
     listed(&["#mmd"], &MATCHERS),
-    row(GTA5, &["ypdb"], &POSES).limit(NOT_READ_YET),
-    row(RDR2, &["ypmd"], &POSES).limit(NOT_READ_YET),
+    row(GTA5, &["ypdb"], &POSES).as_xml(),
+    row(RDR2, &["ypmd"], &POSES).as_xml().limit("Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate."),
     row(GTA6, &["#pmd"], &POSES).limit(TOO_FEW),
     row(RDR2, &["yas"], &SCENE).as_xml(),
     row(GTA6, &["#as"], &SCENE).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA6, &["#ascd"], &SCENE_DATA).as_xml().limit(XML_LIMIT_GTA6),
-    row(NEWER, &["yed"], &EXPRESSIONS).limit("Used to show people; the rules themselves are neither listed nor written."),
-    row(NEWER, &["yfd"], &FILTERS).limit(NOT_READ_YET),
+    row(GTA5, &["yed"], &EXPRESSIONS).as_xml().limit("Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made."),
+    row(RDR2, &["yed"], &EXPRESSIONS).as_xml().limit("Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. A few files have steps of an unknown size and are refused."),
+    row(NEWER, &["yfd"], &FILTERS).as_xml(),
     row(GTA6, &["#fd"], &FILTERS)
         .shown(Preview::Contents)
         .export(&[Text])
         .edit(Edit::Text)
         .import(&[Text])
         .limit("Tracks and weights can be changed as text, and tracks added and removed; filters cannot be added."),
-    row(NEWER, &["mrf"], &MOVE_NETWORK).limit(NOT_READ_YET),
+    row(GTA5, &["mrf"], &MOVE_NETWORK).as_xml().limit("Weights, rates, conditions, curves and names of clips can be changed; nodes and transitions stay."),
+    row(RDR2, &["mrf"], &MOVE_NETWORK).as_xml().limit("Weights, rates, durations, conditions and names of clips can be changed; nodes and links stay, and the few files that are not fully understood are refused."),
     listed(&["mrf"], &MOVE_NETWORK),
     listed(&["#rd"], &RIGS),
     row(GTA6, &["#jd"], &JOINT_LIMITS)
@@ -518,7 +519,7 @@ pub static TABLE: &[Row] = &[
     row(GTA4, &["dat"], &DATA).text().limit("Files that are text can be edited. Those of speech (speech.dat) have no header or table that says where an entry starts, so only their bytes are shown."),
     row(NEWER.and(GTA6), &["dat"], &DATA).text().limit("Files that are text can be edited; of the others only the bytes are shown."),
     row(RDR2, &[""], &UNKNOWN)
-        .limit("The name says no type; metadata and text are recognised by their contents and shown."),
+        .limit("The name says no type; metadata, text, Scaleform movies and videos are recognised by their contents and shown."),
     row(GTA5.and(GTA6), &[""], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["bin"], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["#datb", "#asd"], &UNKNOWN).limit(TOO_FEW),

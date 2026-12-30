@@ -890,6 +890,9 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
         let data = std::fs::read(path).map_err(anyhow::Error::from);
         return text_form_preview(form, data.and_then(|d| form.to_text(None, &d)));
     }
+    if let Some(xml) = loose_xml(path) {
+        return metadata_lines(xml);
+    }
     let mut data = Vec::new();
     match File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut data)) {
         Ok(_) => (Meta::new(), preview::render(&data)),
@@ -897,9 +900,26 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
     }
 }
 
+/// The XML of a loose file that has such a form but is no metadata: one of GTA V that is not drawn, or one of Red
+/// Dead Redemption 2, such as a changed one in the mods folder.
+fn loose_xml(path: &Path) -> Option<openrage_app::metadata::Xml> {
+    let name = path.to_string_lossy();
+    let clips = openrage_app::formats::extension(&name) == "yad";
+    if !clips && !TextForm::of(&name).is_some_and(|f| f.is_xml()) {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    let rdr2 = data.starts_with(b"RSC8");
+    if !rdr2 && openrage_app::models::is_model(&name) {
+        return None;
+    }
+    let game = if rdr2 { Game::Rdr2 } else { file_types::GTA5 };
+    openrage_app::metadata::from_file(game, &name, &data).ok()
+}
+
 /// The text form of a loose file in a folder of GTA IV.
 fn gta4_form(path: &Path) -> Option<TextForm> {
-    let form = TextForm::of(&path.to_string_lossy()).filter(|f| !f.is_gta5())?;
+    let form = TextForm::of(&path.to_string_lossy()).filter(|f| !f.is_xml())?;
     openrage_app::gta4::game_folder(path).map(|_| form)
 }
 
@@ -964,6 +984,11 @@ fn entry_special_preview(rpf: &Rpf7, id: EntryId, name: &str) -> Option<(Meta, S
     if openrage_app::metadata::is_metadata(name)
         && let Some(preview) = metadata_preview(rpf, id)
     {
+        return Some(preview);
+    }
+    // Filters, cloth, expressions and the like; records and paths are drawn.
+    let form = TextForm::of(name).filter(|f| f.is_gta5() && !openrage_app::models::is_model(name));
+    if let Some(preview) = form.and_then(|f| rpf.read(id).ok().and_then(|d| f.to_xml(&d).ok())).map(metadata_lines) {
         return Some(preview);
     }
     if openrage_app::media::is_media(name)
@@ -1080,7 +1105,9 @@ pub(crate) fn rpf8_preview(rpf: &rage_rpf::Rpf8, i: usize) -> (Meta, String) {
         return entry::rpf8_pages(meta, rpf.read_resource(e));
     }
     let data = rpf.read(e);
-    if let Some(rows) = data.as_ref().ok().and_then(|d| entry::media_rows(&rpf.entry_name(i), d)) {
+    // (Many files have no extension; their content says what they are.)
+    let media = |d: &Vec<u8>| entry::media_rows(&rage_formats::content::named(&rpf.entry_name(i), d), d);
+    if let Some(rows) = data.as_ref().ok().and_then(media) {
         meta.extend(rows);
         return (meta, String::new());
     }
@@ -1114,7 +1141,7 @@ pub(crate) fn gta4_archive_info(a: &rage_rpf::Gta4Archive) -> Meta {
 /// Details of a file in a GTA IV archive; plain text files are shown as text.
 pub(crate) fn gta4_preview(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let e = a.entry(i);
-    let form = TextForm::of(&e.name).filter(|f| !f.is_gta5() && *f != TextForm::Placements);
+    let form = TextForm::of(&e.name).filter(|f| !f.is_xml() && *f != TextForm::Placements);
     if let (Some(form), false) = (form, matches!(e.kind, rage_rpf::Gta4EntryKind::Dir { .. })) {
         return entry::gta4_text_form(a, i, form);
     }

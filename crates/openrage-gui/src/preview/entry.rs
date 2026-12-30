@@ -115,11 +115,13 @@ pub(super) fn rpf8_is_text_table(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::r
     e.is_resource && openrage_app::texttable::is_rdr2_text_table(&rpf.entry_name(i))
 }
 
-/// Whether an RDR2 entry is metadata small enough to convert for the preview.
+/// Whether an RDR2 entry has an XML form and is small enough to convert for the preview.
 pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf8::Entry) -> bool {
     let name = rpf.entry_name(i);
-    let meta = openrage_app::metadata::in_game(Game::Rdr2, &name);
-    e.ext_id != 0 && meta && e.size() <= 64 << 20
+    let form = openrage_app::gta4::TextForm::of(&name).is_some_and(|f| f.is_rdr2());
+    let xml =
+        form || openrage_app::metadata::in_game(Game::Rdr2, &name) || openrage_app::formats::extension(&name) == "yad";
+    e.ext_id != 0 && xml && e.size() <= 64 << 20
 }
 
 /// Whether only the facts of an RDR2 entry are shown: a nested archive, or a very large file.
@@ -140,7 +142,7 @@ pub(super) fn rpf8_pages(mut meta: Meta, res: Result<rage_resource::Resource, ra
 
 /// The entry's metadata converted to XML after its facts.
 pub(super) fn rpf8_metadata(rpf: &rage_rpf::Rpf8, i: usize, meta: Meta) -> (Meta, String) {
-    metadata_or_error(meta, openrage_app::metadata::from_rpf8(rpf, i))
+    metadata_or_error(meta, openrage_app::metadata::from_rpf8_entry(rpf, i))
 }
 
 /// The start of an RDR2 file as text when nearly all of it is printable, else as a hex dump.

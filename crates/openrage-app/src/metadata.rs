@@ -10,11 +10,13 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
 use rage_formats::audio::rel::Rel;
+use rage_formats::forms::Kind;
 pub use rage_formats::meta::edit::{Change, Checked};
 use rage_formats::ycd_write;
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
+use crate::gta4::TextForm;
 use crate::gta6::forms::Form;
 
 /// Extensions of files that hold metadata.
@@ -93,6 +95,9 @@ fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
     if let Some(res) = resource_of(data)? {
         return from_meta_resource(&res, name);
     }
+    if let Some(kind) = name.and_then(Kind::of).filter(|k| k.is_plain()) {
+        return TextForm::Resource(kind).to_xml(data);
+    }
     // GTA VI's layout. RDR2's files are read as PSO, which is what can be written back.
     if !rdr2 && rage_formats::psin::is_psin(data) {
         return from_psin(data);
@@ -155,7 +160,12 @@ fn stem(path: &str) -> &str {
 
 /// Converts a meta resource or a clip dictionary.
 fn from_meta_resource(res: &Resource, name: Option<&str>) -> Result<Xml> {
-    if res.version == rage_formats::clip::RDR2_VERSION {
+    if let Some(form) = name.and_then(TextForm::of).filter(|f| f.is_xml()) {
+        let (text, _) = form.resource_to_xml(res)?;
+        let root = rage_formats::forms::root_element(&text).map(str::to_owned);
+        return Ok(Xml { text, encoding: Encoding::Meta, root, errors: Vec::new() });
+    }
+    if rage_formats::clip::is_rdr2_animation(res.version) {
         let text = ycd_write::to_xml(res, name.map(stem))?;
         return Ok(Xml { text, encoding: Encoding::Meta, root: Some("RDR2ClipDictionary".into()), errors: Vec::new() });
     }
@@ -181,12 +191,19 @@ pub fn from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
     from_rpf8_named(rpf, i, None)
 }
 
+/// [`from_rpf8`] with the entry's own name, which tells the kinds of files apart that are no metadata.
+pub fn from_rpf8_entry(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
+    from_rpf8_named(rpf, i, Some(&rpf.entry_name(i)))
+}
+
 fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result<Xml> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
     if entry.is_resource {
         return from_meta_resource(&rpf.read_resource(entry)?, name);
     }
-    from_bytes_rdr2(&rpf.read(entry)?)
+    let data = rpf.read(entry)?;
+    let own = entry.display_name(rpf.header().platform);
+    from_bytes_for(&data, true, Some(&rage_formats::content::named(name.unwrap_or(&own), &data)))
 }
 
 /// The whole of a metadata file in an RDR2 archive as XML. [`from_rpf8`] stops at a length that is enough to look at,
@@ -307,6 +324,13 @@ pub fn is_writable(original: &[u8]) -> bool {
         || rage_formats::rbf::is_rbf(original)
         || is_xml_text(original)
         || Rel::parse(original).is_ok()
+        || is_plain_form(original)
+}
+
+/// Whether this is a file with an XML form that is no resource ([`Kind::is_plain`]), such as a pose matcher of GTA V.
+fn is_plain_form(file: &[u8]) -> bool {
+    let read = |k: &Kind| k.is_plain() && k.to_xml(&rage_formats::forms::plain_file(file)).is_ok();
+    Kind::ALL.iter().any(read)
 }
 
 /// Writes a GTA V metadata file anew with the data of `xml`: the file's own
@@ -314,6 +338,9 @@ pub fn is_writable(original: &[u8]) -> bool {
 /// structures; what cannot be written back without loss is refused. Reading the
 /// result says what `xml` says, or it is an error.
 pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+    if let Some(form) = TextForm::of_xml(xml).filter(|_| !is_xml_text(original)) {
+        return Ok(form.from_text(xml, original)?.unwrap_or_else(|| original.to_vec()));
+    }
     let written = if original.starts_with(b"RSC7") {
         refuse_marked(xml)?;
         let res = Resource::from_rsc7(original)?;
@@ -412,15 +439,20 @@ impl Original {
             return is_writable(&self.data);
         }
         let res = rage_rpf::rpf8::parse_resource_file(&self.data);
-        res.is_some_and(|r| rage_formats::meta::is_meta(r.version) || r.version == rage_formats::clip::RDR2_VERSION)
-            || rage_formats::pso::is_pso(&self.data)
+        res.is_some_and(|r| {
+            rage_formats::meta::is_meta(r.version)
+                || rage_formats::clip::is_rdr2_animation(r.version)
+                || rage_formats::ynv::to_xml(&r).is_ok()
+                || Kind::ALL.iter().any(|k| k.to_xml(&r).is_ok())
+        }) || rage_formats::pso::is_pso(&self.data)
             || is_xml_text(&self.data)
+            || is_plain_form(&self.data)
     }
 
     /// The file with the content `xml` says instead of its own, checked by reading it again.
     pub fn with_xml(&self, xml: &str) -> Result<Vec<u8>> {
         // The encoding of the text does not depend on the game.
-        if !self.rdr2 || is_xml_text(&self.data) {
+        if !self.rdr2 || is_xml_text(&self.data) || TextForm::of_xml(xml).is_some() {
             return with_xml(&self.data, xml);
         }
         refuse_marked(xml)?;
@@ -431,6 +463,9 @@ impl Original {
     /// differ then (the game's tools lay some out in another way): what counts is what they say.
     pub fn edited(&self, xml: &str) -> Result<Option<Vec<u8>>> {
         let new = self.with_xml(xml)?;
+        if TextForm::of_xml(xml).is_some() {
+            return Ok((new != self.data).then_some(new));
+        }
         let text = |data: &[u8]| from_bytes_for(data, self.rdr2, None).map(|x| x.text);
         let same = new == self.data || text(&new)? == text(&self.data)?;
         Ok((!same).then_some(new))
@@ -470,7 +505,7 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
         }
         _ => bail!("{vpath} is not a file"),
     };
-    from_bytes(&data)
+    from_bytes_for(&data, false, Some(vpath))
 }
 
 #[cfg(test)]
@@ -520,6 +555,19 @@ mod tests {
         assert!(error.contains("output truncated"), "{error}");
         let damaged = Original { data: vec![1, 2], rdr2: false };
         assert!(!damaged.is_writable() && damaged.edited("<a/>").is_err());
+    }
+
+    #[test]
+    fn a_form_that_is_no_resource_is_written_too() {
+        // A pose matcher of GTA V with one bone and without samples.
+        let words = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let start = [words(&[0x21A]), vec![0; 5], words(&[7, 0, 1]), vec![0, 0xFF]];
+        let file = [start.concat(), words(&[1, 1f32.to_bits(), 0x3D08_882F, 1, 7])].concat();
+        let game = rage_core::game::Game::Gta5(rage_core::game::Gta5Edition::Legacy);
+        let xml = from_file(game, "a.ypdb", &file).unwrap().text;
+        let original = Original { data: file, rdr2: false };
+        assert!(original.is_writable());
+        assert!(original.edited(&xml).unwrap().is_none(), "nothing changed");
     }
 
     #[test]

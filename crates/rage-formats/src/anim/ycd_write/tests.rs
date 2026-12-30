@@ -1,6 +1,6 @@
 use super::block::{MOVER_POSITION, QUANTIZE_FLOAT, STATIC_FLOAT};
 use super::*;
-use crate::clip::parse_ycd;
+use crate::clip::RDR2_VERSION;
 
 const OLD: &str = "walk";
 
@@ -384,4 +384,32 @@ fn a_zero_that_changes_its_sign_is_kept() {
     new.values[1][2][0] = -0.0;
     let xml = export::dictionary(RDR2_ROOT, None, &[], std::slice::from_ref(&new)).unwrap();
     assert!(is_unchanged(&new, &parse_xml(&xml).unwrap().animations[0]));
+}
+
+/// The animation dictionary inside [`template`] as a file of its own.
+fn animations_only() -> Resource {
+    let mut res = template();
+    res.version = RDR2_ANIMATIONS;
+    let map: [u8; 0x0A] = res.system[0x160 + 0x48..][..0x0A].try_into().unwrap();
+    res.system[0x48..0x52].copy_from_slice(&map);
+    res
+}
+
+#[test]
+fn an_animation_dictionary_takes_frames_but_no_clips_or_name() {
+    let res = animations_only();
+    let new = moving(40);
+    let edit = Edit { animations: vec![new.clone()], ..Default::default() };
+    let written = write_rdr2(&res, &edit).unwrap();
+    check_values(&written, &new);
+    let dict = parse_ycd(&written).unwrap();
+    assert_eq!((dict.clips.len(), dict.clips[0].name.as_str()), (1, "body"));
+    let xml = to_xml(&written, None).unwrap();
+    assert!(!xml.contains("<Clips>\n<Item"), "{xml}");
+    assert_eq!(write_rdr2(&written, &parse_xml(&xml).unwrap()).unwrap().system, written.system);
+    assert_eq!(check_rewrite(&written).unwrap(), 1);
+    let named = Edit { name: Some("other".into()), ..Default::default() };
+    assert!(write_rdr2(&res, &named).is_err());
+    let clip = NewClip { name: "a".into(), parts: Vec::new() };
+    assert!(write_rdr2(&res, &Edit { clips: vec![clip], ..Default::default() }).is_err());
 }
