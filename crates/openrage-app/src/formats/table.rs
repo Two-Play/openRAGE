@@ -462,7 +462,9 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["awc"], &AUDIO)
         .shown(Preview::Sounds)
         .export(&[Wav])
-        .limit("Sounds are played and saved; containers of this game are not written."),
+        .import(&[Wav])
+        .edit(Edit::Parts)
+        .limit("Sounds can be replaced, not added or deleted; streamed audio and containers with a table that is not understood (one in twelve) are only played."),
     row(GTA5, &["wav"], &WAVE).limit(ORDINARY),
     row(GTA5, &["oac"], &OPEN_AUDIO).text(),
     row(GTA5, &["rel"], &AUDIO_DATA)

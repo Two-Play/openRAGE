@@ -144,6 +144,18 @@ fn an_audio_container_opens_as_a_folder_of_sounds() {
 }
 
 #[test]
+fn a_container_in_the_overlay_opens_after_its_sounds_were_replaced() {
+    for (program, overlay) in [("game_scarlett_master.exe", "mods"), ("RDR2.exe", "lml/replace")] {
+        let s = Scratch::new("looseawc");
+        s.write(&format!("game/{program}"), b"");
+        s.write(&format!("game/{overlay}/snd/a.awc"), &awc_bytes());
+        let (l, _) = list_in(&s.path().join("game"), &format!("{overlay}/snd/a.awc"));
+        assert!(matches!(l.location, Location::Audio { .. }), "{program}");
+        assert_eq!(names(&l), ["00000007"]);
+    }
+}
+
+#[test]
 fn a_damaged_audio_container_is_a_bad_resource() {
     let s = Scratch::new("badawc");
     let mut w = rage_rpf::ArchiveWriter::new();

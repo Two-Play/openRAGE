@@ -65,7 +65,8 @@ Replace and dropping files in the window, and for `put`.
 | Animation filters (`#fd`) | the same | tracks and weights; more or fewer tracks | other filters |
 | Joint limits (`#jd`) | the same | the angles; 1 to 8 swings of a joint that has some | other sets and joints |
 | Collisions (`#bn`) | "Export to XML", "Import XML…", `xml` and `import-xml` | polygons, materials, groups and flags of triangle meshes; faces can be added and removed | other bounds than there were, moved bounds, spheres, boxes and capsules that stand alone; see [Collisions](#collisions) |
-| All others (sounds, clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
+| Sounds (`.awc`) | the sounds window, `audio --replace` | single sounds, from WAV (65,559 of the 71,676 files) | streams, and files with a number for each sound that is not understood; see [Sounds](#sounds) |
+| All others (clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
 
 Pictures are compressed as the replaced texture is. Where the picture did not
 change, the texture's stored blocks are kept, so an exported and imported picture
@@ -89,6 +90,20 @@ file, and the boxes around it are fitted; every other bound stays the same to th
 Before it is given out, the new tree is read again and must hold all its polygons.
 The ray-tracing files (`#bdr`, `#bdd`, `#bft`) are no collisions in this sense but
 compiled for the graphics chip, and can only be replaced whole.
+
+<a id="sounds"></a>
+**Sounds.** The new audio is stored as the game's is: Opus, one channel, 48,000
+samples a second, in packets of 20 ms at a constant size (64 kbit/s). The encoder
+is [opus-rs](https://crates.io/crates/opus-rs) (BSD licence), which OpenRAGE plays the
+sounds with too. The table for seeking, the peaks and the loudness over time are
+worked out anew; the level is set against the other sounds as the old audio's was.
+Every other sound of the file stays the same to the byte. Lip movement and markers
+stay those of the old sound, so speech of another length will not match them.
+Nearly all of the game's 1.84 million sounds are Opus; about 2,000 in two older codecs
+and 19 uncompressed ones are all in files that cannot be written yet. Those are 3,781
+streams (music, long speech) and 2,332 other files, some with stereo sounds: a table of
+theirs has a number for every sound whose meaning is not known and which may have to
+fit the audio. Four files are laid out in another way.
 
 Moving the vertices of a model makes the boxes and spheres that enclose them
 larger by as much, and switches off culling clusters by the direction of their
@@ -163,7 +178,7 @@ game.**
 | Collisions in a glTF, navigation meshes (in a glTF or picture of the map) | the way back of a collision is its XML; most fields of `#nv` are not read |
 | Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values. Use the text |
 | The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
-| Sounds as WAV (`.awc`) | the file needs Opus data again, and two tables of the container are not understood |
+| Streams as WAV (`.awc`) | a table of their container has a value for each sound whose meaning is not known |
 | Clips played on a model (`#cd`, `#ad`) | tags, properties and some blocks are not read |
 | Scripts as code (`#script`) | not all instructions and tables are known |
 | Lists of facts as text (`#pm`, `#pt`, `#rd`, `#sm`, …) | only a part of the file is read |
@@ -271,7 +286,7 @@ pool writer meets:
 
 | Format | Files | Read today | Understood | Writer | What blocks or limits it |
 | --- | ---: | --- | --- | --- | --- |
-| `awc` sounds | 71,676 | single sounds and streams (Opus) | well | **B** | an Opus encoder; seek tables; the two extra tables (flags `0x20`, `0x40`) are skipped; our AWC writer is for GTA V's single sounds only |
+| `awc` sounds | 71,676 | single sounds and streams (Opus) | well | **A** for single sounds, **C** for streams | what the extra table of the streams and of 2,332 other files (flag `0x20`) has for each sound; the lip movement and markers of a sound stay those of the old one |
 | `bk2` videos | 797 | picture and sound | well for playing | swap whole file only | no Bink 2 encoder here |
 | `gfx` Scaleform | 87 | export as SWF | container | done as SWF | Flash tools can drop Scaleform's own tags |
 | `#cd`, `#ad` clips | 87,992 | playback | channels well | **B** | tags and properties of clips and dictionaries, data behind some blocks, hashes of movers; needs a channel encoder |
@@ -419,7 +434,8 @@ research. Risk is the chance that the step fails or has to be redone.
 
 Steps 0 to 3 were the recommended first package. They need no keys beyond today's
 reading, and the file form and comparison would serve a PC version too. The
-small formats (`#hdat`, `#msk`, `#fd`, `#jd`) are written too. Sounds (Opus) and clips come after that, each M to L.
+small formats (`#hdat`, `#msk`, `#fd`, `#jd`) and single sounds (Opus) are written too.
+Clips come after that, M to L.
 
 For users the result of these steps is a set of edited single files, which the
 game does not load. The window says so.
