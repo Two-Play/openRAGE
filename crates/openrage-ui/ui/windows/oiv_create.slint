@@ -32,8 +32,13 @@ export struct OivCreateView {
     step: int,
     step-number: int,
     step-count: int,
-    // A GTA V game is open: its mods folder can be the source.
+    // A game that packages can be made for is open: its mods folder can be the source.
     can-mods: bool,
+    // The game the package is for.
+    game: string,
+    // GTA IV: the package can have the old format 1.1, and does.
+    old-format-offered: bool,
+    old-format: bool,
     // 0 the changes of the mods folder, 1 a folder.
     source: int,
     // The chosen folder ("" before one is chosen).
@@ -62,7 +67,7 @@ export struct OivCreateView {
 }
 
 // The wizard's window; `action` reports what was clicked: `source` (0 mods folder, 1 folder), `folder`
-// (choose the folder), `item` and `group` (the row's index), `all` (1 all, 0 none), `icon`, `icon-remove`,
+// (choose the folder), `old-format` (1 format 1.1, 0 the current one), `item` and `group` (the row's index), `all` (1 all, 0 none), `icon`, `icon-remove`,
 // `back`, `next`, `save` and `cancel`. Closing the window is `cancel` too (handled on the Rust side).
 export component OivCreateWindow inherits Window {
     title: @tr("Create OIV package") + " — OpenRAGE";
@@ -144,14 +149,14 @@ export component OivCreateWindow inherits Window {
                 title: @tr("My changes in the {} folder", root.overlay-folder);
                 description: root.view.can-mods
                     ? @tr("Compares the {} folder with the game and lets you choose which changes go into the package.", root.overlay-folder)
-                    : @tr("Only when GTA V is open in OpenRAGE.");
+                    : @tr("Only when GTA V or GTA IV is open in OpenRAGE.");
                 enabled: root.view.can-mods;
                 selected: root.view.source == 0;
                 clicked => { root.action("source", 0); }
             }
             ChoiceCard {
                 title: @tr("A folder laid out like the game");
-                description: @tr("Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf stand for archives.");
+                description: @tr("Every file goes to the same place in the game: update/update.rpf/common/data/x.meta goes into common/data of update.rpf. Folders named *.rpf (GTA IV: also *.img) stand for archives.");
                 selected: root.view.source == 1;
                 clicked => { root.action("source", 1); }
                 HorizontalLayout {
@@ -170,6 +175,11 @@ export component OivCreateWindow inherits Window {
                         color: root.view.folder != "" ? Theme.text : Theme.text-faint;
                     }
                 }
+            }
+            if root.view.old-format-offered: CheckBox {
+                text: @tr("For OpenIV from before GTA V (package format 1.1)");
+                checked: root.view.old-format;
+                toggled => { root.action("old-format", self.checked ? 1 : 0); }
             }
             Rectangle {
                 vertical-stretch: 1;
@@ -315,6 +325,17 @@ export component OivCreateWindow inherits Window {
                     }
                     Text {
                         text: root.view.details.author;
+                        overflow: elide;
+                        color: Theme.text;
+                    }
+                }
+                Row {
+                    Text {
+                        text: @tr("Game");
+                        color: Theme.text-muted;
+                    }
+                    Text {
+                        text: root.view.game + (root.view.old-format-offered && root.view.old-format ? " · " + @tr("package format 1.1") : "");
                         overflow: elide;
                         color: Theme.text;
                     }

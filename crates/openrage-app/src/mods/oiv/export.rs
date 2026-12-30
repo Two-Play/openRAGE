@@ -9,10 +9,10 @@ use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
 use rage_mods::{Change, ChangeKind, CompareMode};
 use rage_rpf::vfs::{self, Node};
-use rage_rpf::{EntryId, Rpf7};
+use rage_rpf::{EntryId, Gta4Archive, Gta4EntryId, Gta4Format, Rpf7};
 
-use super::build::PackageBuilder;
-use super::package::Append;
+use super::build::{ArchiveKind, PackageBuilder, is_archive_name};
+use super::package::{Append, EPISODE_FOLDERS, PackageGame};
 use crate::batch::{Game, game_of};
 
 /// The list of DLC packs; new entries in it become XML additions, not a
@@ -22,6 +22,25 @@ const DLCLIST_PATHS: &str = "/SMandatoryPacksData/Paths";
 /// Files that file managers leave in folders.
 const SKIPPED: [&str; 3] = ["desktop.ini", "thumbs.db", ".ds_store"];
 
+/// The game packages made from the changes of `game_dir` are for: GTA V or GTA IV.
+pub fn package_game(game_dir: &Path) -> Option<PackageGame> {
+    match game_of(game_dir) {
+        Game::Gta5(_) => Some(PackageGame::Five),
+        Game::Gta4 => Some(PackageGame::Iv),
+        Game::Rdr2 | Game::Gta6 => None,
+    }
+}
+
+/// The game a folder laid out like one is for: GTA IV by the names only it has at its top, otherwise that of the
+/// open game, or GTA V.
+pub fn folder_game(folder: &Path, game_dir: Option<&Path>) -> PackageGame {
+    let there = |name: &str| vfs::find_case_insensitive(folder, name).is_some();
+    if there("pc") || EPISODE_FOLDERS.iter().any(|e| there(e)) {
+        return PackageGame::Iv;
+    }
+    game_dir.and_then(package_game).unwrap_or(PackageGame::Five)
+}
+
 /// The changes of the mods folder that a package can carry, for choosing
 /// (redundant copies of game files are left out).
 pub fn mod_changes(
@@ -29,8 +48,8 @@ pub fn mod_changes(
     keys: Option<Arc<GtaVKeys>>,
     progress: &mut dyn FnMut(usize, usize, &str),
 ) -> Result<Vec<Change>> {
-    if !matches!(game_of(game_dir), Game::Gta5(_)) {
-        bail!("packages can only be made for GTA V");
+    if package_game(game_dir).is_none() {
+        bail!("packages can only be made for GTA V and GTA IV");
     }
     let mut changes = rage_mods::list_changes(game_dir, keys, CompareMode::Quick, progress);
     changes.retain(|c| c.kind != ChangeKind::IdenticalCopy);
@@ -44,7 +63,8 @@ pub fn add_changes(
     keys: Option<Arc<GtaVKeys>>,
     changes: &[Change],
 ) -> Result<Vec<String>> {
-    let mods = rage_mods::mods_dir(game_dir).context("the game has no mods folder")?;
+    let folder = rage_mods::overlay::folder_name(game_dir);
+    let mods = rage_mods::mods_dir(game_dir).with_context(|| format!("the game has no {folder} folder"))?;
     let mut warnings = Vec::new();
     for change in changes {
         add_change(builder, game_dir, &mods, keys.clone(), change, &mut warnings)?;
@@ -77,15 +97,33 @@ fn add_change(
 /// A new file of the mods folder; a new archive is created by the package,
 /// so it goes into the mods folder.
 fn add_new_file(builder: &mut PackageBuilder, mods: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    if !is_archive(vpath) {
+    if !is_archive_name(builder.game(), vpath) {
         return add_whole_file(builder, mods, vpath);
+    }
+    let kind = vfs::find_case_insensitive(mods, vpath).and_then(|p| archive_kind(&p));
+    if let Some(kind) = kind {
+        // Nothing makes a new sound package (RPF3), so it goes in as the file it is.
+        if kind == ArchiveKind::Rpf3 {
+            return add_whole_file(builder, mods, vpath);
+        }
+        builder.archive_kind(vpath, kind);
     }
     builder.create_archive(vpath)?;
     add_from(builder, mods, vpath, keys)
 }
 
-fn is_archive(vpath: &str) -> bool {
-    vpath.to_ascii_lowercase().ends_with(".rpf")
+/// The kind of a GTA IV archive on disk; `None` for other files.
+fn archive_kind(path: &Path) -> Option<ArchiveKind> {
+    if !Gta4Archive::file_is_gta4(path) {
+        return None;
+    }
+    let mut magic = [0u8; 4];
+    std::io::Read::read_exact(&mut fs::File::open(path).ok()?, &mut magic).ok()?;
+    Some(match &magic {
+        b"RPF2" => ArchiveKind::Rpf2,
+        b"RPF3" => ArchiveKind::Rpf3,
+        _ => ArchiveKind::Img3,
+    })
 }
 
 /// A file of the mods folder as it is (an archive too, unopened).
@@ -96,12 +134,49 @@ fn add_whole_file(builder: &mut PackageBuilder, mods: &Path, rel: &str) -> Resul
 
 /// Adds what is at `vpath` in the mods folder: a file, or every file of a folder.
 fn add_from(builder: &mut PackageBuilder, mods: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    match vfs::resolve(mods, vpath, keys).with_context(|| format!("reading {vpath} in the mods folder"))? {
+    match vfs::resolve(mods, vpath, keys).with_context(|| format!("reading {vpath} in {}", mods.display()))? {
         Node::ArchiveFile(rpf, id) => builder.add(vpath, rpf.read(id)?),
         Node::ArchiveDir(rpf, id) => add_archive_dir(builder, &rpf, id, vpath),
+        Node::Gta4File(archive, id) => {
+            note_kind(builder, &archive, vpath);
+            builder.add(vpath, archive.read(id)?)
+        }
+        Node::Gta4Dir(archive, id) => {
+            note_kind(builder, &archive, vpath);
+            add_gta4_dir(builder, &archive, id, vpath)
+        }
         Node::PlainFile(path) => builder.add_file(vpath, &path),
-        _ => Ok(()),
+        _ => bail!("{vpath}: this cannot go into a package"),
     }
+}
+
+/// Tells the builder of what kind the archive on the path `vpath` is.
+fn note_kind(builder: &mut PackageBuilder, archive: &Gta4Archive, vpath: &str) {
+    let mut end = 0;
+    for part in vpath.split('/') {
+        end += part.len();
+        if is_archive_name(PackageGame::Iv, part) {
+            let kind = match archive.format() {
+                Gta4Format::Img3 => ArchiveKind::Img3,
+                Gta4Format::Rpf2 => ArchiveKind::Rpf2,
+                Gta4Format::Rpf3 => ArchiveKind::Rpf3,
+            };
+            return builder.archive_kind(&vpath[..end], kind);
+        }
+        end += 1;
+    }
+}
+
+fn add_gta4_dir(builder: &mut PackageBuilder, archive: &Gta4Archive, dir: Gta4EntryId, vpath: &str) -> Result<()> {
+    for id in archive.children(dir) {
+        let path = format!("{vpath}/{}", archive.entry(id).name);
+        if archive.entry(id).is_dir() {
+            add_gta4_dir(builder, archive, id, &path)?;
+        } else {
+            builder.add(&path, archive.read(id)?)?;
+        }
+    }
+    Ok(())
 }
 
 fn add_archive_dir(builder: &mut PackageBuilder, rpf: &Rpf7, dir: EntryId, vpath: &str) -> Result<()> {
@@ -164,7 +239,7 @@ fn add_list_change(
 /// Puts a folder laid out like the game into the package: `update/update.rpf/
 /// common/data/x.meta` goes into that file of that archive. A folder named
 /// `*.rpf` stands for an archive, which the package creates if the game (when
-/// known) does not have it; a file named `*.rpf` is put in as it is.
+/// known) does not have it; a file named `*.rpf` is put in as it is. For GTA IV, `*.img` is an archive as well.
 pub fn add_folder(builder: &mut PackageBuilder, folder: &Path, game_dir: Option<&Path>) -> Result<usize> {
     if !folder.is_dir() {
         bail!("{} is not a folder", folder.display());
@@ -199,8 +274,12 @@ fn walk_item(builder: &mut PackageBuilder, path: &Path, prefix: &str, game_dir: 
         builder.add_file(&rel, path)?;
         return Ok(1);
     }
-    if is_archive(name) && !archive_in_game(game_dir, &rel) {
-        builder.create_archive(&rel)?;
+    if is_archive_name(builder.game(), name) {
+        match archive_in_game(game_dir, &rel) {
+            Some(Some(kind)) => builder.archive_kind(&rel, kind),
+            Some(None) => {}
+            None => builder.create_archive(&rel)?,
+        }
     }
     walk(builder, path, &rel, game_dir)
 }
@@ -209,10 +288,15 @@ fn join(prefix: &str, name: &str) -> String {
     if prefix.is_empty() { name.to_owned() } else { format!("{prefix}/{name}") }
 }
 
-/// Whether the game has the archive at `rel`; `false` without a game.
-fn archive_in_game(game_dir: Option<&Path>, rel: &str) -> bool {
+/// The archive the game has at `rel` (with its kind, for GTA IV); `None` if it has none, or without a game.
+fn archive_in_game(game_dir: Option<&Path>, rel: &str) -> Option<Option<ArchiveKind>> {
+    let game_dir = game_dir?;
     let rel = rel.strip_prefix("mods/").unwrap_or(rel);
-    game_dir.is_some_and(|g| matches!(vfs::resolve(g, rel, None), Ok(Node::ArchiveDir(..))))
+    if let Some(kind) = vfs::find_case_insensitive(game_dir, rel).filter(|p| p.is_file()).and_then(|p| archive_kind(&p))
+    {
+        return Some(Some(kind));
+    }
+    matches!(vfs::resolve(game_dir, rel, None), Ok(Node::ArchiveDir(..))).then_some(None)
 }
 
 #[cfg(test)]

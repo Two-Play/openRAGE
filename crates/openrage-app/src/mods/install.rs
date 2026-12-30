@@ -213,7 +213,10 @@ pub(crate) fn apply_on(
     if archive.to_ascii_lowercase().ends_with(".img") {
         return apply_img(game_dir, mods, archive, ops, description, (journal, dest));
     }
-    let gta4 = vfs::find_case_insensitive(game_dir, archive).is_some_and(|p| rage_rpf::Gta4Archive::file_is_gta4(&p));
+    // The overlay folder's file counts as well: a package made there has none in the game.
+    let gta4 = [mods.as_path(), game_dir]
+        .iter()
+        .any(|root| vfs::find_case_insensitive(root, archive).is_some_and(|p| rage_rpf::Gta4Archive::file_is_gta4(&p)));
     if gta4 {
         return apply_gta4_rpf(game_dir, mods, archive, ops, description, (journal, dest));
     }
@@ -787,7 +790,8 @@ pub(crate) fn remove_loose_in(game_dir: &Path, vpath: &str, description: &str, j
     journal.delete_file(rel, description)
 }
 
-/// Creates a new, empty top-level archive in the mods folder (e.g. a new DLC pack).
+/// Creates a new, empty top-level archive in the mods folder (e.g. a new DLC pack; GTA IV: an image archive or a
+/// package in its `update` folder).
 pub fn create_archive(game_dir: &Path, archive: &str, description: &str, group: Option<&str>) -> Result<PathBuf> {
     if rage_mods::overlay::is_rdr2(game_dir) {
         bail!("{archive}: new top-level archives are not loaded for RDR2");
@@ -804,7 +808,13 @@ pub fn create_archive(game_dir: &Path, archive: &str, description: &str, group: 
     if let Some(dir) = dest.parent() {
         fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    fs::write(&dest, rage_rpf::ArchiveWriter::new().build()?).with_context(|| format!("writing {}", dest.display()))?;
+    let gta4 = crate::batch::game_of(game_dir) == Game::Gta4;
+    let empty = match crate::new_archive::is_img(&dest) {
+        true if gta4 => rage_rpf::gta4_editor::build_img(&[])?,
+        false if gta4 => rage_rpf::gta4_rpf_editor::empty_rpf(),
+        _ => rage_rpf::ArchiveWriter::new().build()?,
+    };
+    fs::write(&dest, empty).with_context(|| format!("writing {}", dest.display()))?;
     Journal::new(&mods).grouped(group).record_created(archive, description)?;
     Ok(dest)
 }
