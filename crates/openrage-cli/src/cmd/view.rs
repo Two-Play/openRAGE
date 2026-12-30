@@ -982,7 +982,7 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
 fn gta6_text(game_dir: &Path, path: &str, out: Option<&Path>) -> Result<()> {
     let form = openrage_app::gta6::forms::Form::of(path).context(
         "not a file of GTA VI with a text form (height map and mask tiles, animation filters, joint limits, collisions, \
-         or a kind that `info` lists the contents of)",
+         clip dictionaries, or a kind that `info` lists the contents of)",
     )?;
     register_names(game_dir);
     let text = form.to_text(path, &openrage_app::gta6::install::read_file(game_dir, path)?)?;

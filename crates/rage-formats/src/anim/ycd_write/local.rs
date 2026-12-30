@@ -59,7 +59,7 @@ fn holds(blocks: &[OldBlock], frames: usize) -> bool {
     end == Some(frames) && blocks.iter().all(|b| b.frames > 0)
 }
 
-fn unknown_layout(name: &str) -> ResourceError {
+pub(super) fn unknown_layout(name: &str) -> ResourceError {
     bad(format!("{name}: its frames are laid out in a way that is not fully known, so they cannot be changed safely"))
 }
 
@@ -193,7 +193,7 @@ fn with_steps(stored: &StoredChannel, quantum: f32, offset: f32, steps: &[i64]) 
     Some(StoredChannel { params, bits, frames, ..stored.clone() })
 }
 
-fn is_derived(c: &StoredChannel) -> bool {
+pub(super) fn is_derived(c: &StoredChannel) -> bool {
     matches!(c.kind, CACHED_QUATERNION | 8)
 }
 

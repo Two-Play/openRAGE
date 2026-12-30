@@ -169,10 +169,15 @@ fn animation_xml(out: &mut String, animation: &NewAnimation, rdr2: bool) -> Resu
     }
     let _ = writeln!(out, "<Duration value=\"{}\" />\n<BoneIds>", animation.duration);
     for t in &animation.tracks {
+        // (GTA VI has hashes of names for them.)
+        let (bone, track) = match t.kind_hash {
+            0 => (t.bone.to_string(), t.track.to_string()),
+            kind => (format!("0x{:08X}", t.bone_hash), format!("0x{kind:08X}")),
+        };
         let _ = writeln!(
             out,
-            "<Item><BoneId value=\"{}\" /><TrackId value=\"{}\" /><TypeId value=\"{}\" /></Item>",
-            t.bone, t.track, t.format
+            "<Item><BoneId value=\"{bone}\" /><TrackId value=\"{track}\" /><TypeId value=\"{}\" /></Item>",
+            t.format
         );
     }
     let _ = writeln!(out, "</BoneIds>\n<Sequences>\n<Item>\n<FrameCount value=\"{frames}\" />\n<Tracks>");

@@ -184,8 +184,8 @@ pub(crate) enum Command {
         openformats: bool,
     },
     /// Convert a metadata file (.ymap, .ytyp, .ymt, .ymf, .cut, .pso), a clip dictionary (.ycd), a GTA V
-    /// or Red Dead Redemption 2 collision (.ybn), a GTA V collision dictionary (.ybd), a GTA VI collision (.#bn), or a Red Dead Redemption 2 model
-    /// (.ydr, .ydd, .yft) to XML.
+    /// or Red Dead Redemption 2 collision (.ybn), a GTA V collision dictionary (.ybd), a GTA VI collision or clip
+    /// dictionary (.#bn, .#cd, .#ad), or a Red Dead Redemption 2 model (.ydr, .ydd, .yft) to XML.
     ///
     /// What reads the XML back: `replace-model` for collisions (.ybn) and models; for the others `import-xml` (GTA V
     /// and GTA VI) and `--set` (Red Dead Redemption 2), or `ycd-write` for a .ycd as a file of its own.
@@ -209,7 +209,8 @@ pub(crate) enum Command {
     /// dictionary, the frames of animations and the timing of clips can change.
     /// GTA VI (#mt, #map, #typ, #ldbmt, psin, rbf0, …): takes the values of the edited XML, and in
     /// files whose layout allows it longer texts, added and removed entries of lists. Of its collisions (#bn) the
-    /// polygons, materials and flags of triangle meshes can change.
+    /// polygons, materials and flags of triangle meshes can change, of its clip dictionaries (#cd, #ad) the
+    /// frames of animations and the timing of clips.
     ImportXml {
         /// Virtual path of the file the XML belongs to.
         path: String,

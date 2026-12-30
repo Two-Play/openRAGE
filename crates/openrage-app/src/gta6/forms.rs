@@ -5,8 +5,9 @@
 //! read it.
 
 use anyhow::{Context, Result, bail};
-use rage_formats::anim::{filter6, limits6};
+use rage_formats::anim::{filter6, limits6, ycd_write};
 use rage_formats::ybn_write::gta6 as collision;
+use rage_formats::ycd_write::gta6::Kind as Motions;
 use rage_formats::{hmap, msk};
 use rage_resource::Resource;
 use rage_rpf::rpf9::loose;
@@ -26,6 +27,8 @@ pub enum Form {
     JointLimits,
     /// Collisions (`.#bn`), as XML.
     Collision,
+    /// Clip dictionaries (`.#cd`) and animation dictionaries (`.#ad`), as XML.
+    Motions(Motions),
     /// A list of what the file holds, which cannot be put back.
     List,
 }
@@ -40,6 +43,8 @@ impl Form {
             "#fd" => Self::Filters,
             "#jd" => Self::JointLimits,
             "#bn" => Self::Collision,
+            "#cd" => Self::Motions(Motions::Clips),
+            "#ad" => Self::Motions(Motions::Animations),
             _ if facts::is_listed(&lower) => Self::List,
             _ => return None,
         })
@@ -58,6 +63,8 @@ impl Form {
             Self::Filters => "GTA VI animation filters",
             Self::JointLimits => "GTA VI joint limits",
             Self::Collision => "GTA VI collision",
+            Self::Motions(Motions::Clips) => "GTA VI clip dictionary",
+            Self::Motions(Motions::Animations) => "GTA VI animation dictionary",
             Self::List => "GTA VI list of contents",
         }
     }
@@ -69,7 +76,7 @@ impl Form {
 
     /// The extension of the text file.
     pub fn extension(self) -> &'static str {
-        if self == Self::Collision { "xml" } else { "txt" }
+        if matches!(self, Self::Collision | Self::Motions(_)) { "xml" } else { "txt" }
     }
 
     /// The file called `name` as text.
@@ -80,6 +87,7 @@ impl Form {
             Self::Filters => filter6::parse(&resource(data)?.0)?.to_text(),
             Self::JointLimits => limits6::parse(&resource(data)?.0)?.to_text(),
             Self::Collision => collision::to_xml(&resource(data)?.0)?,
+            Self::Motions(kind) => ycd_write::gta6::to_xml(&resource(data)?.0, kind)?,
             Self::List => facts::list_text(&name.to_ascii_lowercase(), data)?,
         })
     }
@@ -92,6 +100,9 @@ impl Form {
             Self::Filters => filter6::from_text,
             Self::JointLimits => limits6::from_text,
             Self::Collision => return with_resource(original, |old| Ok(collision::from_xml(text, old)?)),
+            Self::Motions(kind) => {
+                return with_resource(original, |old| Ok(ycd_write::gta6::from_xml(text, old, kind)?));
+            }
             Self::List => bail!("this list is only to read: files of this kind cannot be written yet"),
         };
         with_resource(original, |old| Ok(edit(text, old)?))
@@ -126,6 +137,8 @@ mod tests {
         assert_eq!(Form::of("n12_w14_31.#bn"), Some(Form::Collision));
         assert_eq!((Form::xml_of("a.#bn"), Form::xml_of("a.#fd")), (Some(Form::Collision), None));
         assert_eq!((Form::Collision.extension(), Form::Filters.extension()), ("xml", "txt"));
+        assert_eq!(Form::of("sit.#cd"), Some(Form::Motions(Motions::Clips)));
+        assert_eq!(Form::of("sit-0.#ad").map(Form::extension), Some("xml"));
         assert_eq!(Form::of("a.#cps"), Some(Form::List));
         assert!(!Form::List.can_import() && Form::Filters.can_import());
         assert_eq!((Form::of("a.#map"), Form::of("noextension")), (None, None));
