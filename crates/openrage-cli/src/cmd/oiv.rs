@@ -77,7 +77,9 @@ fn oiv_info(game_dir: &Path, file: &Path, content: Option<&str>, keys: Option<Ar
     use openrage_app::oiv::install;
     let pkg = open_package(game_dir, file, content)?;
     let m = &pkg.metadata;
-    outln!("{} {} by {} (format {})", m.name, m.version, m.author, pkg.format_version);
+    // (Format 1.x has no version.)
+    let title = format!("{} {}", m.name, m.version);
+    outln!("{} by {} (format {})", title.trim(), m.author, pkg.format_version);
     if !m.description.is_empty() {
         outln!("{}", m.description);
     }
