@@ -13,6 +13,7 @@ pub struct Missing {
 }
 
 const OPEN_FORMATS: &str = "This format describes files of GTA IV and GTA V only.";
+const OPEN_SOUNDS: &str = "This format describes sounds of GTA V only.";
 const MODEL_XML: &str = "Models have an XML form for Red Dead Redemption 2 only.";
 const COLLISION_XML: &str = "Collisions have an XML form in every game but GTA IV.";
 const PLAIN_TEXT: &str = "The file is text already: edit it, or extract it as it is.";
@@ -29,8 +30,9 @@ const BY_REPLACING: &str = "Replace… takes files of this format.";
 const LOOSE: &str = "A new model is only written into a file of an archive that is open in the list.";
 
 /// Every reason [`Row::missing`] can give.
-pub const REASONS: [&str; 15] = [
+pub const REASONS: [&str; 16] = [
     OPEN_FORMATS,
+    OPEN_SOUNDS,
     MODEL_XML,
     COLLISION_XML,
     PLAIN_TEXT,
@@ -81,6 +83,7 @@ impl Row {
         let plain = self.edit == Edit::Text && self.exports.is_empty();
         let shape = matches!(self.kind.category, Category::Model | Category::Fragment);
         match format {
+            Format::OpenFormats if self.kind.category == Category::Audio => OPEN_SOUNDS,
             Format::OpenFormats => OPEN_FORMATS,
             Format::Text | Format::Xml if plain => PLAIN_TEXT,
             Format::Text if self.exports.contains(&Format::Xml) => AS_XML,

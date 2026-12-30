@@ -351,7 +351,8 @@ fn check_named(archive: &str, path: &str) -> Result<()> {
     if path.split('/').next().is_some_and(|s| s.eq_ignore_ascii_case("hash")) || path.contains(':') {
         bail!(
             "{archive}/{path}: the real path of this file is not known, and Lenny's Mod Loader finds replacements \
-             by path. Run `openrage rdr2-names <game folder>` (or import a list of names) so the file gets its name"
+             by path. Run `openrage rdr2-names <game folder>` (or import a list of names) so the file gets its name, or let \
+             changes go into the game's own files (Settings, or `openrage write-target game`)"
         );
     }
     Ok(())

@@ -321,7 +321,7 @@ pub static TABLE: &[Row] = &[
     row(RDR2, &["ypt"], &PARTICLES)
         .shown(Preview::Contents)
         .edit(Edit::Parts)
-        .limit("Effects can be copied and the values of their curves changed; its textures are of a layout that is not read."),
+        .limit("Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files."),
     listed(&["#pt"], &PARTICLES),
     // Collisions.
     row(GTA4, &["wbn"], &COLLISION).model(MESHES).import(MESHES).limit(COLLISION_LIMIT),
@@ -432,7 +432,9 @@ pub static TABLE: &[Row] = &[
     row(GTA5, &["ypdb"], &POSES).as_xml(),
     row(RDR2, &["ypmd"], &POSES).as_xml().limit("Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate."),
     row(GTA6, &["#pmd"], &POSES).limit(TOO_FEW),
-    row(RDR2, &["yas"], &SCENE).as_xml(),
+    row(RDR2, &["yas"], &SCENE)
+        .as_xml()
+        .limit("The path of most of these files is not known, so the mod loader cannot find them: their changes only go into the game's own files."),
     row(GTA6, &["#as"], &SCENE).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA6, &["#ascd"], &SCENE_DATA).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA5, &["yed"], &EXPRESSIONS).as_xml().limit("Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made."),
@@ -476,7 +478,7 @@ pub static TABLE: &[Row] = &[
         .export(&[Wav])
         .import(&[Wav])
         .edit(Edit::Parts)
-        .limit("Sounds can be replaced, not added; streamed audio (music, long speech) is only played."),
+        .limit("Sounds can be replaced, not added; streamed audio (music, long speech) is only played. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files."),
     row(GTA6, &["awc"], &AUDIO)
         .shown(Preview::Sounds)
         .export(&[Wav])
