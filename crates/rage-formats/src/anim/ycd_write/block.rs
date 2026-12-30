@@ -183,19 +183,14 @@ fn channel_list(channels: &[Channel], tracks: usize, kinds: usize) -> Vec<u8> {
     out
 }
 
-/// The references to the channels of the mover's tracks of one kind. Those of GTA V and GTA VI also name the derived component of
-/// a rotation, with the place where its data would be.
-fn mover_refs(
-    channels: &[Channel],
-    places: &[Place],
-    is_of: impl Fn(usize) -> bool,
-    with_derived: bool,
-) -> Vec<[u8; 6]> {
+/// The references to the channels of the mover's tracks of one kind (`is_of`). They also name the derived component of a
+/// rotation, with the place where its data would be.
+fn mover_refs(channels: &[Channel], places: &[Place], is_of: impl Fn(usize) -> bool) -> Vec<[u8; 6]> {
     let derived = |c: &Channel| matches!(c.kind, CACHED_QUATERNION | WHOLE_QUATERNION);
     channels
         .iter()
         .zip(places)
-        .filter(|(c, _)| (with_derived || !derived(c)) && is_of(c.track))
+        .filter(|(c, _)| is_of(c.track))
         .map(|(c, p)| {
             let mut r = [c.kind as u8, c.component as u8, 0, 0, 0, 0];
             let bit = if c.bits > 0 || derived(c) { p.bit as u16 } else { 0 };
@@ -266,9 +261,9 @@ pub(super) fn assemble(
 ) -> Result<Vec<u8>, ResourceError> {
     let (params, places, bit) = layout(channels);
     let frame_len = bit.div_ceil(32) * 4;
-    let gta5 = kinds == KINDS_GTA5;
-    let positions = mover_refs(channels, &places, |t| tracks[t].track == MOVER_POSITION, gta5);
-    let rotations = mover_refs(channels, &places, |t| tracks[t].track == MOVER_ROTATION, gta5);
+    let is_kind = |kind: u8| move |t: usize| tracks.get(t).is_some_and(|t| t.track == kind);
+    let positions = mover_refs(channels, &places, is_kind(MOVER_POSITION));
+    let rotations = mover_refs(channels, &places, is_kind(MOVER_ROTATION));
     // Track numbers have 14 bits, offsets 16, each count of references 4.
     let limits = [
         (tracks.len(), 0x3FFF),
@@ -386,7 +381,7 @@ impl Block6 {
         let (params, places, bit) = layout(channels);
         let frame_len = bit.div_ceil(32) * 4;
         let [positions, rotations] =
-            MOVER_HASHES.map(|hash| mover_refs(channels, &places, |t| tracks[t].kind_hash == hash, true));
+            MOVER_HASHES.map(|hash| mover_refs(channels, &places, |t| tracks[t].kind_hash == hash));
         let of_kind = |kind: usize| channels.iter().filter(move |c| c.kind == kind);
         let table_words = of_kind(INDIRECT_FLOAT).map(|c| c.params.len() / 4).sum::<usize>();
         let quantized_bits = of_kind(QUANTIZE_FLOAT).map(|c| c.bits as usize).sum::<usize>();

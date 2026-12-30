@@ -162,7 +162,14 @@ fn component(stored: &StoredChannel, change: &Change) -> StoredChannel {
         return stored.clone();
     }
     let kept = if stored.kind == QUANTIZE_FLOAT { in_its_steps(stored, &new, &change.changed) } else { None };
-    kept.unwrap_or_else(|| quantized_in(stored.track, stored.component, &new, FINE))
+    kept.unwrap_or_else(|| {
+        // Frames without a change take what the channel has, as its neighbours do: the rotation read from them was
+        // brought to unit length.
+        let mut own = stored.values(new.len()).filter(|own| own.len() == new.len()).unwrap_or_else(|| new.clone());
+        let changed = own.iter_mut().zip(&new).zip(&change.changed).filter(|(_, changed)| **changed);
+        changed.for_each(|((own, new), _)| *own = *new);
+        quantized_in(stored.track, stored.component, &own, FINE)
+    })
 }
 
 /// Whether a channel gives one component.
