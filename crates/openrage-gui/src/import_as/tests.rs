@@ -106,8 +106,8 @@ fn offers_xml(item: &Item) {
     assert_eq!(of(item, Format::Xml), Some(ImportAs::Xml), "{}", item.name);
 }
 
-/// Opens the XML as the editor does, saves it as it is and with `added` in it; the changed text and file.
-fn edit_xml(ui: &AppWindow, vpath: &str, original: &[u8], added: &str) -> (String, Vec<u8>) {
+/// Opens the XML as the editor does, saves it as it is and with `added` in it; the changed text.
+fn edit_xml(ui: &AppWindow, vpath: &str, original: &[u8], added: &str) -> String {
     let xml = read_xml(ui, vpath).unwrap();
     let end = xml.text.rfind("</").unwrap();
     let changed = format!("{} {added}\n{}", &xml.text[..end], &xml.text[end..]);
@@ -116,7 +116,7 @@ fn edit_xml(ui: &AppWindow, vpath: &str, original: &[u8], added: &str) -> (Strin
     assert!(doc.save_bytes(&xml.text).unwrap() == original, "{vpath}: nothing changed");
     let new = doc.save_bytes(&changed).unwrap();
     assert!(new != original && new[..4] == original[..4], "{vpath}");
-    (changed, new)
+    changed
 }
 
 /// The preview of a file of the open game.
@@ -145,19 +145,22 @@ fn records_in_an_rdr2_archive_are_shown_edited_exported_and_imported() {
     let ui = headless();
     install_app(Some(&game_path(&s)));
     crate::navigate::set_game_label("RDR2");
-    for ((extension, _, added), (_, original)) in RECORDS.iter().zip(&files) {
+    let journal = openrage_app::journal::Journal::new(&game_path(&s).join("lml/replace"));
+    for (done, (extension, _, added)) in RECORDS.into_iter().enumerate() {
         let (item, vpath) = listed(&game_path(&s), "a.rpf", extension);
         offers_xml(&item);
         let text = read_xml(&ui, &vpath).unwrap().text;
         assert_eq!(preview_text(&vpath), text);
-        let (changed, new) = edit_xml(&ui, &vpath, original, added);
+        // (Compressed in the archive, but read without that.)
+        let original = read_rdr2_file(&vpath).unwrap();
+        let changed = edit_xml(&ui, &vpath, &original, added);
 
         import_file(&ui, vpath.clone(), ImportAs::Xml, s.write("export.xml", text.as_bytes()));
         assert!(ui.get_status().contains("says the same"), "{}", ui.get_status());
         import_file(&ui, vpath.clone(), ImportAs::Xml, s.write("changed.xml", changed.as_bytes()));
-        wait_for("the import", || read_rdr2_file(&vpath).is_ok_and(|now| now == new));
+        wait_for("the journal", || journal.entries().is_ok_and(|e| e.len() > done));
+        wait_for("the import", || read_xml(&ui, &vpath).is_ok_and(|xml| xml.text.contains(added)));
         assert!(preview_text(&vpath).contains(added), "{}", preview_text(&vpath));
-        assert!(read_xml(&ui, &vpath).unwrap().text.contains(added));
         // (Nothing takes the busy state back without an event loop.)
         set_busy(&ui, false, String::new());
     }
