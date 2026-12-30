@@ -140,7 +140,7 @@ fn refuse_as_it_is(game: Game, vpath: &str, old: Option<&[u8]>, name: &str, data
     Ok(())
 }
 
-/// The entry `vpath` with the openFormats files or the XML of a model at `file` taken over, if it is one that can be;
+/// The entry `vpath` with the openFormats files or the XML of a model or collision at `file` taken over, if it is one that can be;
 /// they are read with the files beside them, so [`content`] does not do it.
 fn with_model_text(
     game_dir: &Path,
@@ -165,7 +165,7 @@ fn with_model_text(
             let (template, flags) = openformats::stored_file(&original, entry)?;
             Some(openformats::import(&template, flags, entry, file)?.file.unwrap_or(original))
         }
-        Format::Xml if game == Game::Rdr2 && replace::can_replace(vpath) => {
+        Format::Xml if replace::can_replace(vpath) && back_of(game, vpath, name).is_none() => {
             let request = replace::Request {
                 game_dir,
                 keys,
