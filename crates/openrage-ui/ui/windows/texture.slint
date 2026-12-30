@@ -478,6 +478,20 @@ export component TextureWindow inherits Window {
                     }
                 }
             }
+            // On a line of its own: a long path beside the buttons would push them out of the window.
+            if root.status != "": Rectangle {
+                height: 24px;
+                min-width: 0px;
+                clip: true;
+                CopyText {
+                    x: Theme.space-m;
+                    width: parent.width - 2 * Theme.space-m;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    text: root.status;
+                    color: Theme.text-muted;
+                }
+            }
             Rectangle {
                 background: Theme.surface;
                 HorizontalLayout {
@@ -499,11 +513,8 @@ export component TextureWindow inherits Window {
                         model: [@tr("as DDS"), @tr("as PNG")];
                         current-index <=> root.export-format;
                     }
-                    CopyText {
+                    Rectangle {
                         horizontal-stretch: 1;
-                        vertical-alignment: center;
-                        text: root.status;
-                        color: Theme.text-muted;
                     }
                     Button {
                         text: @tr("Show in the file list");

@@ -266,6 +266,13 @@ fn placement_nodes(
             continue;
         }
         children.push((nodes_json.len() + 1).to_string());
+        // Bound to joints that are there already: one node, as an empty one above it would only be in the way.
+        if let (None, Some(mesh), Some(bind)) = (rigid, skinned, binds[n.mesh])
+            && let Some(skin) = skins.find(bind.rig, &n.transform)
+        {
+            nodes_json.push(format!("{{\"name\":\"{}\",\"mesh\":{mesh},\"skin\":{skin}}}", esc(&n.name)));
+            continue;
+        }
         let mesh = rigid.map(|i| format!(",\"mesh\":{i}")).unwrap_or_default();
         let placement = format!("\"name\":\"{}\",\"matrix\":[{}]{mesh}", esc(&n.name), matrix_json(&n.transform));
         if let (Some(mesh), Some(bind)) = (skinned, binds[n.mesh]) {

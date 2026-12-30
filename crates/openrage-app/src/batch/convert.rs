@@ -193,7 +193,10 @@ fn write_sound(folder: &Path, file: &str, pcm: Decoded) -> Result<(), String> {
 fn convert_model(ctx: &Context, path: &Path, vpath: &str) -> Result<()> {
     let model = crate::models::load(&ctx.source.game_dir, ctx.source.keys.clone(), vpath)?;
     let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let glb = crate::models::to_glb(&model, &stem, &model.default_look()).context("the model has nothing to export")?;
+    // Nobody chose among the extras: all of them, each an object to hide or delete.
+    let mut look = model.default_look();
+    model.choose_extras(&mut look, |_| true);
+    let glb = crate::models::to_glb(&model, &stem, &look).context("the model has nothing to export")?;
     let target = free_path(path.with_extension("glb"));
     fs::write(&target, glb).with_context(|| format!("writing {}", target.display()))?;
     Ok(fs::remove_file(path)?)
