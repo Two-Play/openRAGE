@@ -20,7 +20,9 @@ by name.
 
 - **Shown as**: what the preview makes of it.
 - **Export**: the formats it can be saved in.
-- **Edit**: how its contents are changed in OpenRAGE itself.
+- **Edit**: how its contents are changed in OpenRAGE itself. If the text or XML
+  made from a file is longer than 4 MB, the window says so: export it, change it
+  and import it again.
 - **Import**: the formats its contents can be taken from again.
 - **Support**: *full* (shown, and everything in it can be changed), *partial*
   (with the limit named), *view only*, or *bytes only*.

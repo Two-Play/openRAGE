@@ -1080,10 +1080,11 @@ pub(crate) fn table_text_preview(format: &str, converted: anyhow::Result<(String
     }
 }
 
-/// A file with a text form, as that text. Long ones do not open in the editor.
+/// A file with a text form, as that text. Very long ones do not open in the editor.
 fn text_form_preview(form: TextForm, converted: anyhow::Result<(String, usize)>) -> (Meta, String) {
+    let opens = converted.as_ref().is_ok_and(|(text, _)| text.len() <= editor::LONGEST_TEXT);
     let (meta, text) = table_text_preview(form.name(), converted);
-    if form.in_window() || text.is_empty() {
+    if opens || text.is_empty() {
         return (meta, text);
     }
     let mut meta: Meta = meta.into_iter().filter(|(key, _)| !key.is_empty()).collect();
