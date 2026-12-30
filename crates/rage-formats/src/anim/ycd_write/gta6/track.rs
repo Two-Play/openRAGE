@@ -36,6 +36,14 @@ fn allowed(old: f32, new: f32) -> f32 {
     ((new - old).abs() / 100.0).min(HALF_STEP).max(STEP) + new.abs() * f32::EPSILON
 }
 
+/// How far the stored components of the rotation `new` may be off, of which `derived` comes from the squares of the
+/// others: the closer to zero it is, the more their errors turn the rotation.
+fn allowed_in_rotation(old: [f32; 4], new: [f32; 4], derived: Option<usize>) -> f32 {
+    let change = (0..4).map(|c| (new[c] - old[c]).abs()).fold(0.0, f32::max);
+    let exactness = derived.map_or(1.0, |index| new[index].abs() / 2.0);
+    ((change / 100.0).min(HALF_STEP) * exactness).max(FINEST)
+}
+
 /// The steps values of a track of this format are stored in.
 fn step(format: u8) -> f64 {
     if format == ROTATION { ROTATION_STEP } else { f64::from(STEP) }
@@ -114,21 +122,32 @@ fn derived_in(channels: &[Channel], format: u8, count: usize) -> Option<Option<u
 const MOST_HALVINGS: u32 = 16;
 /// How far off a new value may be stored: half of the step the game uses for most.
 const HALF_STEP: f32 = 5e-5;
+/// Half of the finest step that numbers of [`MAX_VALUE_BITS`] bits have over the range of a rotation.
+const FINEST: f32 = 1.2e-7;
+/// How far the square of a rotation's component may be off: what that makes of the derived one.
+const SQUARE: f32 = 8e-7;
+
+/// The new values of a channel, and for each that is another one how far off it may be stored.
+struct Wanted {
+    values: Vec<f32>,
+    limits: Vec<Option<f32>>,
+}
 
 /// The channel with new numbers for the frames that changed. When its steps are too coarse for them they are halved
 /// until they are not, which leaves the values of the other frames where they are, to the bit. (A channel that is
 /// packed or has a table becomes a plain one with the same steps.)
-fn patched(old: &Channel, before: &[f32], after: &[f32]) -> Option<Channel> {
-    let stored = old.numbers(before.len()).filter(|s| s.quantum > 0.0 && s.numbers.len() == before.len())?;
-    (0..=MOST_HALVINGS).find_map(|halvings| in_steps(old, &stored, halvings, before, after))
+fn patched(old: &Channel, wanted: &Wanted) -> Option<Channel> {
+    let frames = wanted.values.len();
+    let stored = old.numbers(frames).filter(|s| s.quantum > 0.0 && s.numbers.len() == frames)?;
+    (0..=MOST_HALVINGS).find_map(|halvings| in_steps(old, &stored, halvings, wanted))
 }
 
 /// [`patched`] with the steps halved so many times; `None` if they are too coarse then, or the numbers too large.
-fn in_steps(old: &Channel, stored: &Numbers, halvings: u32, before: &[f32], after: &[f32]) -> Option<Channel> {
+fn in_steps(old: &Channel, stored: &Numbers, halvings: u32, wanted: &Wanted) -> Option<Channel> {
     let (quantum, offset) = (stored.quantum / (1u32 << halvings) as f32, stored.offset);
-    let number = |f: usize| match same(before[f], after[f]) {
-        true => stored.numbers[f] << halvings,
-        false => ((f64::from(after[f]) - f64::from(offset)) / f64::from(quantum)).round() as i64,
+    let number = |f: usize| match wanted.limits[f] {
+        None => stored.numbers[f] << halvings,
+        Some(_) => ((f64::from(wanted.values[f]) - f64::from(offset)) / f64::from(quantum)).round() as i64,
     };
     let numbers: Vec<i64> = (0..stored.numbers.len()).map(number).collect();
     // A value below all others moves the start of the steps, by whole steps.
@@ -140,11 +159,11 @@ fn in_steps(old: &Channel, stored: &Numbers, halvings: u32, before: &[f32], afte
         return None;
     }
     let offset = if low == 0 { offset } else { (f64::from(offset) + low as f64 * f64::from(quantum)) as f32 };
-    let is_exact = |f: usize| {
-        let off = ((numbers[f] - low) as f32 * quantum + offset - after[f]).abs();
-        same(before[f], after[f]) || off <= allowed(before[f], after[f])
+    let is_close = |f: usize| {
+        let off = ((numbers[f] - low) as f32 * quantum + offset - wanted.values[f]).abs();
+        wanted.limits[f].is_none_or(|limit| off <= limit)
     };
-    if !(0..numbers.len()).all(is_exact) {
+    if !(0..numbers.len()).all(is_close) {
         return None;
     }
     let mut params = bits.to_le_bytes().to_vec();
@@ -176,12 +195,18 @@ pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, 
         // unit length, so taking its number for one channel only would turn it.
         let own = c.values(before.len()).filter(|v| v.len() == before.len());
         let was = own.ok_or_else(|| bad("a channel whose values are not known"))?;
-        let moved = |f: usize| before[f] != after[f];
-        let new: Vec<f32> = (0..was.len()).map(|f| if moved(f) { new[f][component] } else { was[f] }).collect();
-        if was.iter().zip(&new).all(|(a, b)| same(*a, *b)) {
+        let limit = |f: usize| match format == ROTATION {
+            true => (before[f] != after[f]).then(|| allowed_in_rotation(before[f], new[f], derived)),
+            false => (!same(was[f], new[f][component])).then(|| allowed(was[f], new[f][component])),
+        };
+        let limits: Vec<Option<f32>> = (0..was.len()).map(limit).collect();
+        let value = |f: usize| if limits[f].is_some() { new[f][component] } else { was[f] };
+        let wanted = Wanted { values: (0..was.len()).map(value).collect(), limits };
+        let off = was.iter().zip(&wanted.values).map(|(a, b)| (a - b).abs());
+        if off.zip(&wanted.limits).all(|(off, limit)| limit.is_none_or(|limit| off <= limit)) {
             return Ok(c.clone());
         }
-        Ok(patched(c, &was, &new).unwrap_or_else(|| float(track, c.component, &new, step(format))))
+        Ok(patched(c, &wanted).unwrap_or_else(|| float(track, c.component, &wanted.values, step(format))))
     };
     old.iter().map(channel).collect()
 }
@@ -199,10 +224,10 @@ pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], ba
     // A rotation and its negative are the same one.
     let sign = if (0..4).map(|c| given[c] * back[c]).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
     let change = change(given).min(change(given.map(|c| -c)));
-    let allowed = 2.0 * STEP + (change * 0.06).min(6.0 * HALF_STEP);
+    let allowed = (change / 50.0).min(2.0 * HALF_STEP).max(2.0 * STEP);
     // The derived component comes from the squares of the others: near zero only its square is exact.
     (0..4).all(|c| {
         let (a, b) = (given[c], sign * back[c]);
-        (a - b).abs() <= allowed || (a * a - b * b).abs() <= allowed
+        (a - b).abs() <= allowed || (a * a - b * b).abs() <= SQUARE
     })
 }

@@ -257,6 +257,36 @@ fn a_rotation_of_another_length_does_not_turn_with_a_change() {
 }
 
 #[test]
+fn a_rotation_with_a_derived_component_near_zero_reads_back_as_typed() {
+    // Steps of 0.0001 for x, y and z; w comes from them.
+    let steps = |component: usize, numbers: [u32; 4]| {
+        let params = [14u32.to_le_bytes(), 1e-4f32.to_le_bytes(), 0f32.to_le_bytes()].concat();
+        Channel { track: 0, component, kind: 4, params, bits: 14, frames: numbers.to_vec() }
+    };
+    let mark = Channel { track: 0, component: 3, kind: 7, params: Vec::new(), bits: 0, frames: Vec::new() };
+    let channels = [steps(0, [6000, 6000, 6001, 6000]), steps(1, [0; 4]), steps(2, [7000; 4]), mark];
+    let read = |channels: &[Channel], f: usize| {
+        let v: Vec<f32> = channels[..3].iter().map(|c| c.values(4).unwrap()[f]).collect();
+        [v[0], v[1], v[2], (1.0 - v.iter().map(|c| c * c).sum::<f32>()).max(0.0).sqrt()]
+    };
+    let before: Vec<[f32; 4]> = (0..4).map(|f| read(&channels, f)).collect();
+    for w in [0.0, 1e-4, 0.002, 0.01, 0.1, 0.4] {
+        let mut after = before.clone();
+        after[1] = canonical([0.61234, 0.1, 0.77, w]);
+        let change = Change { track: 0, format: 1, before: &before, after: &after };
+        let new = track::changed(&channels, &change).unwrap();
+        let (typed, back) = (after[1], read(&new, 1));
+        assert!((0..3).all(|c| (typed[c] - back[c]).abs() <= 5e-5), "{typed:?} {back:?}");
+        let near = if w < 0.005 { 9e-4 } else { 1e-4 };
+        assert!((typed[3] - back[3]).abs() <= near, "{typed:?} {back:?}");
+        assert!([0, 2, 3].iter().all(|&f| read(&new, f) == before[f]));
+    }
+    // Nor does the check let a rotation pass that is a degree off.
+    let (typed, off) = (canonical([0.6, 0.0, 0.8, 0.0]), canonical([0.6, 0.0, 0.8, 0.0087]));
+    assert!(!track::is_as_given(1, Some([0.0, 0.0, 0.0, 1.0]), typed, off, 1.0));
+}
+
+#[test]
 fn a_rotation_has_to_read_back_within_its_steps() {
     let turned = |a: f32| [0.0, 0.0, a.sin(), a.cos()];
     assert!(track::is_as_given(1, None, turned(0.5), turned(0.5).map(|c| -c), 1.0));
@@ -273,7 +303,7 @@ fn values_that_would_be_stored_as_others_are_refused() {
         write(&res, Kind::Clips, &edit).err().unwrap().to_string()
     };
     assert!(changed(&|a| a.values[0][3] = [0.0, 0.0, 0.6, 0.9]).contains("must add up to 1"));
-    assert!(changed(&|a| a.values[0][3][1] += 3e-7).contains("would be lost"));
+    assert!(changed(&|a| a.values[0][3][1] += 6e-8).contains("would be lost"));
     let one = |a: &mut NewAnimation| {
         a.single.push(0);
         a.values[0][0] = [0.5, 0.0, 0.0, 0.0];

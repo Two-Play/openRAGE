@@ -453,6 +453,11 @@ pub struct Checked {
     pub rounded: usize,
     /// Those of them that are more than a hundred thousandth off.
     pub moved: usize,
+    /// Values that were changed for the check, and those of them that read back more than 0.0001 off.
+    pub typed: usize,
+    pub typed_off: usize,
+    /// The farthest a component of a changed rotation reads back from the one given, in millionths.
+    pub worst_rotation: u32,
 }
 
 /// Checks a dictionary of the game: every sequence block, taken apart and put together again, is the same to the
@@ -479,59 +484,74 @@ pub fn check(res: &Resource, kind: Kind) -> Result<Checked, ResourceError> {
     let anew = Resource { version: res.version, system: out.system, graphics: Vec::new() };
     check_written(res, &anew, kind, &edit)?;
     for target in &targets {
-        let (rounded, moved) = check_one_change(res, kind, target)?;
-        found.rounded += rounded;
-        found.moved += moved;
+        check_one_change(res, kind, target, &mut found)?;
     }
     Ok(found)
 }
 
-/// Changes one value in the middle of each track that moves, one after the other for the first few, and counts the
-/// other values that are not the same to the bit then, and those that are more than 0.00001 off. In other tracks there
-/// must be none.
-fn check_one_change(res: &Resource, kind: Kind, target: &Target) -> Result<(usize, usize), ResourceError> {
+/// Changes one value in the middle of the first tracks that move, one after the other, and measures what it gets and
+/// what else moves. In other tracks nothing may.
+fn check_one_change(res: &Resource, kind: Kind, target: &Target, found: &mut Checked) -> Result<(), ResourceError> {
     let old = frames_of(res, target)?;
-    let (mut rounded, mut moved) = (0, 0);
     let moving = (0..old.tracks.len()).filter(|&k| old.values[k].windows(2).any(|w| w[0] != w[1]));
     for k in moving.take(2) {
-        let mut new = old.clone();
-        let f = new.values[k].len() / 2;
-        let v = &mut new.values[k][f];
-        *v = if old.tracks[k].format == 1 {
-            canonical([v[0] + 0.02, v[1] - 0.01, v[2], v[3]])
+        let f = old.values[k].len() / 2;
+        let v = old.values[k][f];
+        let typed = if old.tracks[k].format == 1 {
+            // One like the old one, and one whose derived component is almost zero.
+            let mut near = v;
+            near[derived_at(res, target, k, f)?] = 0.002;
+            vec![canonical([v[0] + 0.02, v[1] - 0.01, v[2], v[3]]), canonical(near)]
         } else {
-            [v[0] + 0.013, v[1], v[2], v[3]]
+            vec![[v[0] + 0.013, v[1], v[2], v[3]]]
         };
-        let edit = Edit { animations: vec![new], ..Default::default() };
-        let written = write(res, kind, &edit)?.ok_or_else(|| bad("a changed value changes nothing"))?;
-        let back = frames_of(&written, target)?;
-        for t in 0..old.tracks.len() {
-            let others = old.values[t].iter().zip(&back.values[t]).enumerate().filter(|(i, _)| (t, *i) != (k, f));
-            let differing: Vec<_> = others.filter(|(_, (a, b))| a.map(f32::to_bits) != b.map(f32::to_bits)).collect();
-            if !differing.is_empty() && t != k {
-                return Err(bad(format!("{}: track {t} moves with a change of track {k}", target.name)));
-            }
-            let far = |a: &[f32; 4], b: &[f32; 4]| (0..4).any(|c| (a[c] - b[c]).abs() > 1e-5);
-            rounded += differing.len();
-            moved += differing.iter().filter(|(_, (a, b))| far(a, b)).count();
+        for value in typed {
+            check_typed(res, kind, target, &old, (k, f, value), found)?;
         }
     }
-    Ok((rounded, moved))
+    Ok(())
 }
 
-/// Writes all channels of all blocks of an animation anew.
-fn rewrite(
-    out: &mut Appender,
+/// The component of the rotation `k` that is derived at the frame `f` (w for one without).
+fn derived_at(res: &Resource, target: &Target, k: usize, f: usize) -> Result<usize, ResourceError> {
+    let tracks = usize::from(res.u16(target.at + 0x68)?);
+    let blocks = blocks_of(res, target.at, tracks)?;
+    let counts: Vec<usize> = blocks.iter().map(|b| b.frames).collect();
+    let block = blocks.iter().zip(spans(&counts)).find(|(_, (start, count))| (*start..start + count).contains(&f));
+    let mark = block.and_then(|(b, _)| b.channels.iter().find(|c| c.track == k && local::is_derived(c)));
+    Ok(mark.map_or(3, |c| c.component))
+}
+
+/// Writes `value` as the one of the track `k` at the frame `f`, and compares everything with `old`.
+fn check_typed(
     res: &Resource,
+    kind: Kind,
     target: &Target,
     old: &NewAnimation,
-    blocks: &[Block6],
+    (k, f, value): (usize, usize, [f32; 4]),
+    found: &mut Checked,
 ) -> Result<(), ResourceError> {
-    let counts: Vec<usize> = blocks.iter().map(|b| b.frames).collect();
-    for (i, (block, span)) in blocks.iter().zip(spans(&counts)).enumerate() {
-        let bytes = new_block(block, old, span)?.encode(&old.tracks)?;
-        let address = out.add(&bytes);
-        out.put_u64(res.u64(target.at + 0x50)? + i as u64 * 8, address);
+    let mut new = old.clone();
+    new.values[k][f] = value;
+    let edit = Edit { animations: vec![new], ..Default::default() };
+    let written = write(res, kind, &edit)?.ok_or_else(|| bad("a changed value changes nothing"))?;
+    let back = frames_of(&written, target)?;
+    let far = |a: &[f32; 4], b: &[f32; 4]| (0..4).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max);
+    let read = back.values[k][f];
+    let off = far(&value, &read).min(far(&value, &read.map(|c| -c)));
+    found.typed += 1;
+    found.typed_off += usize::from(off > 1e-4);
+    if old.tracks[k].format == 1 {
+        found.worst_rotation = found.worst_rotation.max((off * 1e6) as u32);
+    }
+    for t in 0..old.tracks.len() {
+        let others = old.values[t].iter().zip(&back.values[t]).enumerate().filter(|(i, _)| (t, *i) != (k, f));
+        let differing: Vec<_> = others.filter(|(_, (a, b))| a.map(f32::to_bits) != b.map(f32::to_bits)).collect();
+        if !differing.is_empty() && t != k {
+            return Err(bad(format!("{}: track {t} moves with a change of track {k}", target.name)));
+        }
+        found.rounded += differing.len();
+        found.moved += differing.iter().filter(|(_, (a, b))| far(a, b) > 1e-5).count();
     }
     Ok(())
 }
