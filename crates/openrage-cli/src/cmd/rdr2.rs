@@ -622,9 +622,9 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool
         t.fail(at, err);
     }
 }
-fn walk_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, w: &Walk, t: &mut Tally) {
+fn walk_entry(rpf: &Rpf8, i: usize, e: &rage_rpf::rpf8::Entry, w: &Walk, t: &mut Tally) {
     t.entries += 1;
-    let name = e.display_name(rpf.header().platform);
+    let name = rpf.entry_name(i);
     if w.list {
         t.lines.push(list_line(e, w.indent, &name));
     }
@@ -645,8 +645,8 @@ fn walk(rpf: &Rpf8, depth: usize, list: bool, checks: Checks, t: &mut Tally) {
     t.readable += 1;
     let indent = "  ".repeat(depth + 1);
     let w = Walk { depth, list, checks, indent: &indent };
-    for e in entries {
-        walk_entry(rpf, e, &w, t);
+    for (i, e) in entries.iter().enumerate() {
+        walk_entry(rpf, i, e, &w, t);
     }
 }
 

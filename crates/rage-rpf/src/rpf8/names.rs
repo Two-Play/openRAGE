@@ -190,7 +190,8 @@ impl NameIndex {
         self.names.keys().filter(|h| self.trusted(**h)).count()
     }
 
-    /// The display name of an entry, if its hash is known.
+    /// The display name of an entry, if its hash is known. A file whose type the archive does not store has it in its
+    /// name, which the hash covers whole: a string without one only happens to hash to it.
     pub fn name_for(&self, e: &Entry, platform: char) -> Option<String> {
         if !self.trusted(e.hash) {
             return None;
@@ -198,6 +199,11 @@ impl NameIndex {
         let n = self.names.get(&e.hash)?;
         Some(match extension(e.ext_id, platform) {
             Some(ext) if e.ext_id != 0xFF => format!("{n}.{ext}"),
+            _ if self.files.get(&e.hash) != Some(&IMPORTED)
+                && !n.rsplit('/').next().is_some_and(|f| f.contains('.')) =>
+            {
+                return None;
+            }
             _ => n.clone(),
         })
     }
@@ -468,5 +474,18 @@ mod tests {
         assert_eq!(idx.name_for(&e, 'y').as_deref(), Some("x64/data/ui/startup_data.rpf"));
         let plain = Entry::new_plain(joaat("data/ui/startup_data"), 0, false, 0);
         assert_eq!(idx.name_for(&plain, 'y').as_deref(), Some("data/ui/startup_data.rpf"));
+        // A string is no name of a file that says no type, unless it was given to it.
+        let mut names = |name: &str, own: bool| {
+            let hash = joaat(name);
+            if own {
+                idx.add_path(name, 'y');
+            } else {
+                idx.names.insert(hash, name.to_owned());
+                idx.files.insert(hash, 1);
+            }
+            idx.name_for(&Entry::new_plain(hash, 0xFF, false, 0), 'y')
+        };
+        assert_eq!([names("a.b/some_words", false), names("a/some.xml", false)], [None, Some("a/some.xml".into())]);
+        assert_eq!(names("a/readme", true).as_deref(), Some("a/readme"));
     }
 }

@@ -96,8 +96,7 @@ impl TextFile {
             Self::Table(kind) => {
                 let data = texttable::from_text(kind, text)?;
                 // The original may be laid out differently: what counts is what it says.
-                let same = texttable::to_text(kind, original)?.0 == texttable::to_text(kind, &data)?.0;
-                Ok((!same).then_some(data))
+                Ok((!texttable::same_content(kind, original, &data)?).then_some(data))
             }
             Self::Form(form) => form.from_text(text, original),
             Self::Gta6(form) => form.from_text(text, original),
@@ -198,6 +197,17 @@ mod tests {
         // Without the last zero byte: laid out differently, but the same names.
         assert_eq!(table.from_text("a\nb\n", b"a\0b").unwrap(), None);
         assert_eq!(table.from_text("a\nc\n", b"a\0b\0").unwrap().unwrap(), b"a\0c\0");
+        // Labels in another order than the game's own files have them in.
+        let table = TextFile::Table(Kind::Gxt2);
+        let mut unsorted = table.from_text("0x01 = b\n0x02 = a\n", b"2TXG\0\0\0\0").unwrap().unwrap();
+        let (first, second) = unsorted[8..24].split_at_mut(8);
+        first.swap_with_slice(second);
+        assert_eq!(unsorted[8], 2);
+        let text = table.to_text(None, "a.gxt2", &unsorted).unwrap();
+        assert!(text.contains("0x00000002 = a\n\t0x00000001 = b"), "{text}");
+        assert_eq!(table.from_text(&text, &unsorted).unwrap(), None);
+        let changed = table.from_text(&text.replace("= a", "= c"), &unsorted).unwrap().unwrap();
+        assert!(changed[8] == 1 && changed.ends_with(b"b\0c\0"));
         assert!(TextFile::Form(TextForm::Animations).from_text("", b"no resource").is_err());
     }
 }

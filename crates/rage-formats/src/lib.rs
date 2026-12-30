@@ -10,7 +10,7 @@
 pub mod anim;
 pub mod audio;
 pub mod collision;
-pub mod content;
+pub use rage_core::content;
 pub mod forms;
 pub mod math;
 pub mod meta;

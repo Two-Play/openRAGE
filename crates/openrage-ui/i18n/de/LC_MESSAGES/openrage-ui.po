@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 17:17+0000\n"
+"POT-Creation-Date: 2026-12-30 18:20+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -7005,11 +7005,13 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:286
 msgid ""
-"The name says no type; metadata, text, Scaleform movies and videos are "
-"recognised by their contents and shown."
+"Files of a known type are recognised by their contents and listed with its "
+"extension; the contents of these are of no known type, so only their bytes "
+"are shown."
 msgstr ""
-"Der Name nennt keinen Typ; Metadaten, Text, Scaleform-Filme und Videos "
-"werden am Inhalt erkannt und angezeigt."
+"Dateien eines bekannten Typs werden am Inhalt erkannt und mit dessen Endung "
+"aufgeführt; der Inhalt dieser hier gehört zu keinem bekannten Typ, daher "
+"werden nur ihre Bytes angezeigt."
 
 #. Why a format is not offered.
 #: crates/openrage-ui/ui/components/file_texts.slint:288

@@ -621,6 +621,10 @@ fn finish_job(job: PreviewJob, matching: Option<String>, adopt: Option<Adopt>) {
         });
         return;
     }
+    // The names a list of GTA V has are those of the index.
+    if let Some(dir) = game.dir.as_deref().filter(|_| TextForm::of(&vpath).is_some_and(entry::with_names)) {
+        openrage_app::world::register_names(dir);
+    }
     let mut from_plugin = plugin.and_then(|(id, specific)| plugin_preview(&id, specific, &game, &vpath));
     // A plugin's 3D model goes to the model view.
     if let Some(model) = from_plugin.as_mut().and_then(|p| p.model.take()) {
@@ -909,7 +913,8 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
     }
     if let Some(form) = gta4_form(path) {
         let data = std::fs::read(path).map_err(anyhow::Error::from);
-        return text_form_preview(form, data.and_then(|d| form.to_text(None, &d)));
+        let game = entry::with_names(form).then(|| openrage_app::gta4::game_folder(path)).flatten();
+        return text_form_preview(form, data.and_then(|d| form.to_text(game.as_deref(), &d)));
     }
     if let Some(xml) = loose_xml(path) {
         return metadata_lines(xml);

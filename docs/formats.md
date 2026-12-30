@@ -29,7 +29,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA IV | 30 | 18 | 12 | 14 |
 | GTA V | 34 | 22 | 12 | 14 |
 | GTA V Enhanced | 34 | 22 | 12 | 14 |
-| RDR2 | 25 | 15 | 11 | 13 |
+| RDR2 | 26 | 15 | 12 | 12 |
 | GTA VI | 12 | 25 | 33 | 15 |
 
 ## GTA IV
@@ -267,13 +267,14 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
 | `.mrf` | Animation network | XML | XML | as XML | XML | partial | Weights, rates, durations, conditions and names of clips can be changed; nodes and links stay, and the few files that are not fully understood are refused. |
 | `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added; streamed audio (music, long speech) is only played. |
-| `.sps` | Audio container | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
 | `.yldb` | Text table | text | text | as text | text | full |  |
 | `.fxdb` | Shader | – | – | – | – | bytes only | Compiled graphics programs: they can only be replaced as a whole file. |
+| `.sps` | Shader preset | text | – | as text | – | full |  |
 | `.dat` | Data | text | – | as text | – | partial | Files that are text can be edited; of the others only the bytes are shown. |
-| (no extension) | Unnamed data | – | – | – | – | bytes only | The name says no type; metadata, text, Scaleform movies and videos are recognised by their contents and shown. |
+| (no extension) | Unnamed data | – | – | – | – | bytes only | Files of a known type are recognised by their contents and listed with its extension; the contents of these are of no known type, so only their bytes are shown. |
 | `.csv` | Table (CSV) | text | – | as text | – | full |  |
 | `.txt` | Text | text | – | as text | – | full |  |
 | `.log` | Log | text | – | as text | – | full |  |

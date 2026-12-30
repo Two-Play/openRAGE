@@ -321,12 +321,13 @@ check_stats! {
     TextCounts {
         files: usize,
         entries: usize,
+        relaid: usize,
         lists: usize,
         steps: usize,
     }
 }
 
-/// A text table converts to text and back to the same bytes.
+/// A text table converts to text and back to the same bytes, or at least says the same.
 fn check_text_table(a: &Rpf7, id: EntryId, p: &str, c: &mut TextCounts) {
     use openrage_app::texttable::{self, Kind};
     let name = &a.entry(id).name;
@@ -344,8 +345,10 @@ fn check_text_table(a: &Rpf7, id: EntryId, p: &str, c: &mut TextCounts) {
     let result = a.read(id).map_err(anyhow::Error::from).and_then(|data| {
         let (text, n) = texttable::to_text(kind, &data)?;
         let back = texttable::from_text(kind, &text)?;
+        // (A table of a mod may have its labels in another order; written anew they are sorted.)
         if back != data {
-            bail!("converting back changes the file ({} → {} bytes)", data.len(), back.len());
+            anyhow::ensure!(texttable::same_content(kind, &data, &back)?, "converting back changes what the file says");
+            c.relaid += 1;
         }
         Ok(n)
     });
@@ -391,8 +394,9 @@ pub(crate) fn cmd_verify_text(game_dir: &Path, within: &str, keys: Option<Arc<Gt
     let (t, errors) = check_entries(&starts, wanted, check_text_table);
     print_failures(&errors, 30);
     outln!(
-        "{} text tables, {} strings and names; {} streaming lists, {} steps; {} errors ({:.1}s)",
+        "{} text tables ({} with the labels in another order), {} strings and names; {} streaming lists, {} steps; {} errors ({:.1}s)",
         t.files,
+        t.relaid,
         t.entries,
         t.lists,
         t.steps,
