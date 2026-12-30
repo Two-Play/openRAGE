@@ -66,7 +66,7 @@ fn edited(res: &Resource, edit: impl Fn(&mut NewAnimation)) -> Result<Resource, 
 }
 
 fn refusal(res: &Resource, edit: impl Fn(&mut NewAnimation)) -> String {
-    edited(res, edit).unwrap_err().to_string()
+    edited(res, edit).err().expect("it should be refused").to_string()
 }
 
 /// Which values (track, frame, component) differ, whatever the difference.
