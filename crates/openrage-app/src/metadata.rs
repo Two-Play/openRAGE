@@ -457,6 +457,9 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
         Node::PlainFile(p) if rage_mods::overlay::is_rdr2(game_dir) => {
             return from_bytes_for(&std::fs::read(p)?, true, Some(vpath));
         }
+        Node::PlainFile(p) if let Some(form) = Form::xml_of(vpath) => {
+            return from_gta6_form(form, vpath, &std::fs::read(p)?);
+        }
         Node::PlainFile(p) => std::fs::read(p)?,
         Node::Rpf8File(rpf, i) => return from_rpf8_named(&rpf, i, Some(vpath)),
         Node::Rpf9File(rpf, i) => {
