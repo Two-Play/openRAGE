@@ -183,7 +183,8 @@ fn texts_and_xml_are_what_the_converters_read_and_write() {
         |_, r| r.imports.contains(&Format::Text),
         |game, name| text(game, name).is_some_and(|t| !is_xml(t) && t.can_import()),
     );
-    let model_xml = |game, name: &str| game == Game::Rdr2 && (obj::rdr2::is_model(name) || extension(name) == "ybn");
+    let collision = |game, name: &str| (is_gta5(game) || game == Game::Rdr2) && extension(name) == "ybn";
+    let model_xml = |game, name: &str| (game == Game::Rdr2 && obj::rdr2::is_model(name)) || collision(game, name);
     let xml = |game, name: &str| {
         // (Audio data of the other games is laid out in another way.)
         let read = is_gta5(game) || extension(name) != "rel";
@@ -208,7 +209,10 @@ fn every_import_is_taken_back() {
                     crate::batch::Kind::of(&name) == Some(crate::batch::Kind::Textures) && extension(&name) != "tag"
                 }
                 Format::Gltf | Format::Obj => obj::replace::can_replace(&name),
-                Format::Xml => game == Game::Rdr2 && obj::replace::can_replace(&name),
+                Format::Xml => {
+                    (game == Game::Rdr2 && obj::replace::can_replace(&name))
+                        || (is_gta5(game) && extension(&name) == "ybn")
+                }
                 Format::Wav => (game == Game::Gta4 && extension(&name).is_empty()) || audio::is_audio(&name),
                 Format::OpenFormats => has_openformats(game, &name),
                 Format::Text | Format::Swf => false,

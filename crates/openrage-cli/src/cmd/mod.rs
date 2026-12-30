@@ -3,6 +3,7 @@
 mod archive;
 mod asi;
 mod audiodata;
+mod collision_xml;
 mod compare;
 mod dlc;
 mod edit;

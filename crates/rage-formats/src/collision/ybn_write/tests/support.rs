@@ -1,17 +1,17 @@
 use super::*;
 
-pub(super) const VERSION: u32 = 159;
+pub(in crate::collision::ybn_write) const VERSION: u32 = 159;
 
-pub(super) fn finish(b: Builder) -> Resource {
+pub(in crate::collision::ybn_write) fn finish(b: Builder) -> Resource {
     Resource::from_rsc7(&b.build(VERSION).unwrap()).unwrap()
 }
 
-pub(super) fn read(file: &[u8]) -> Resource {
+pub(in crate::collision::ybn_write) fn read(file: &[u8]) -> Resource {
     Resource::from_rsc7(file).unwrap()
 }
 
 /// A BVH bound (type 8) with an empty hierarchy and one material of type `material`.
-pub(super) fn bvh_bound(b: &mut Builder, material: u8) -> BlockId {
+pub(in crate::collision::ybn_write) fn bvh_bound(b: &mut Builder, material: u8) -> BlockId {
     let mut bound = vec![0u8; BVH_BOUND_SIZE];
     bound[0x10] = kind::BVH;
     let bound = b.add(Segment::System, bound);
@@ -22,19 +22,19 @@ pub(super) fn bvh_bound(b: &mut Builder, material: u8) -> BlockId {
     bound
 }
 
-pub(super) fn plain_bound(b: &mut Builder, bound_kind: u8) -> BlockId {
+pub(in crate::collision::ybn_write) fn plain_bound(b: &mut Builder, bound_kind: u8) -> BlockId {
     let mut bound = vec![0u8; BVH_BOUND_SIZE];
     bound[0x10] = bound_kind;
     b.add(Segment::System, bound)
 }
 
-pub(super) fn composite_root(b: &mut Builder) -> BlockId {
+pub(in crate::collision::ybn_write) fn composite_root(b: &mut Builder) -> BlockId {
     let mut root = vec![0u8; 0xB0];
     root[0x10] = kind::COMPOSITE;
     b.add(Segment::System, root)
 }
 
-pub(super) fn link_children(b: &mut Builder, composite: BlockId, children: &[BlockId]) {
+pub(in crate::collision::ybn_write) fn link_children(b: &mut Builder, composite: BlockId, children: &[BlockId]) {
     let list = b.add(Segment::System, vec![0u8; children.len() * 8]);
     for (i, child) in children.iter().enumerate() {
         b.pointer(list, i * 8, *child, 0);
@@ -44,7 +44,7 @@ pub(super) fn link_children(b: &mut Builder, composite: BlockId, children: &[Blo
 }
 
 /// A `.ybn` whose composite root holds one BVH bound whose first material is `material`.
-pub(super) fn composite_with_bvh(material: u8) -> Resource {
+pub(in crate::collision::ybn_write) fn composite_with_bvh(material: u8) -> Resource {
     let mut b = Builder::new();
     let root = composite_root(&mut b);
     let child = bvh_bound(&mut b, material);
@@ -53,7 +53,7 @@ pub(super) fn composite_with_bvh(material: u8) -> Resource {
 }
 
 /// A `.ybn` whose composite root holds only a box (type 3).
-pub(super) fn composite_with_box() -> Resource {
+pub(in crate::collision::ybn_write) fn composite_with_box() -> Resource {
     let mut b = Builder::new();
     let root = composite_root(&mut b);
     let child = plain_bound(&mut b, kind::BOX);
@@ -62,7 +62,7 @@ pub(super) fn composite_with_box() -> Resource {
 }
 
 /// A `.ydr` with `bound` as its collision, or without one.
-pub(super) fn drawable_with(bound: Option<u8>) -> Resource {
+pub(in crate::collision::ybn_write) fn drawable_with(bound: Option<u8>) -> Resource {
     let mut b = Builder::new();
     let root = b.add(Segment::System, vec![0u8; 0xD0]);
     if let Some(material) = bound {
@@ -72,7 +72,7 @@ pub(super) fn drawable_with(bound: Option<u8>) -> Resource {
     finish(b)
 }
 
-pub(super) fn triangle() -> CollisionMesh {
+pub(in crate::collision::ybn_write) fn triangle() -> CollisionMesh {
     CollisionMesh {
         positions: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [0.0, 2.0, 0.0]],
         indices: vec![0, 1, 2],
@@ -80,7 +80,7 @@ pub(super) fn triangle() -> CollisionMesh {
     }
 }
 
-pub(super) fn quad() -> CollisionMesh {
+pub(in crate::collision::ybn_write) fn quad() -> CollisionMesh {
     CollisionMesh {
         positions: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.0]],
         indices: vec![0, 1, 2, 0, 2, 3],
@@ -89,7 +89,7 @@ pub(super) fn quad() -> CollisionMesh {
 }
 
 /// `n` × `n` squares (two triangles each) on a slightly wavy plane.
-pub(super) fn grid(n: usize) -> CollisionMesh {
+pub(in crate::collision::ybn_write) fn grid(n: usize) -> CollisionMesh {
     let mut mesh = CollisionMesh::default();
     for y in 0..=n {
         for x in 0..=n {
@@ -107,7 +107,7 @@ pub(super) fn grid(n: usize) -> CollisionMesh {
     mesh
 }
 
-pub(super) fn err_text<T>(r: Result<T, ResourceError>) -> String {
+pub(in crate::collision::ybn_write) fn err_text<T>(r: Result<T, ResourceError>) -> String {
     match r {
         Ok(_) => panic!("an error was expected"),
         Err(e) => e.to_string(),
@@ -115,11 +115,11 @@ pub(super) fn err_text<T>(r: Result<T, ResourceError>) -> String {
 }
 
 /// The new bound of a replaced `.ybn` (the composite's only child).
-pub(super) fn first_child(res: &Resource) -> u64 {
+pub(in crate::collision::ybn_write) fn first_child(res: &Resource) -> u64 {
     res.u64(res.u64(SYS + 0x70).unwrap()).unwrap()
 }
 
-pub(super) fn quad_pair() -> CollisionMesh {
+pub(in crate::collision::ybn_write) fn quad_pair() -> CollisionMesh {
     CollisionMesh {
         positions: vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [2.0, 2.0, 0.0], [0.0, 2.0, 0.0]],
         indices: vec![0, 1, 2, 0, 2, 3, 1, 2, 3],
@@ -127,14 +127,14 @@ pub(super) fn quad_pair() -> CollisionMesh {
     }
 }
 
-pub(super) fn raw_nodes(nodes: &[(u16, u16)]) -> Vec<u8> {
+pub(in crate::collision::ybn_write) fn raw_nodes(nodes: &[(u16, u16)]) -> Vec<u8> {
     nodes
         .iter()
         .flat_map(|&(item, count)| [[0u8; 12].as_slice(), &item.to_le_bytes(), &count.to_le_bytes()].concat())
         .collect()
 }
 
-pub(super) fn structure(nodes: &[(u16, u16)], polys: usize) -> Result<(), ResourceError> {
+pub(in crate::collision::ybn_write) fn structure(nodes: &[(u16, u16)], polys: usize) -> Result<(), ResourceError> {
     let res = Resource { version: 0, system: Vec::new(), graphics: Vec::new() };
     let raw = raw_nodes(nodes);
     let view = BvhView {
