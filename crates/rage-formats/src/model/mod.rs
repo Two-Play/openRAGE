@@ -4,6 +4,7 @@ pub mod drawable;
 pub mod drawable6;
 pub mod geometry;
 pub mod gltf;
+pub mod materials;
 pub mod model_textures;
 pub mod shaders;
 pub mod tangent_lut6;

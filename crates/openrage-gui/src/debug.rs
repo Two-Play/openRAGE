@@ -248,6 +248,12 @@ fn debug_select_file(ui: &AppWindow) {
             replace_model_ui::action(ui, "replace", 0);
         }
     }
+    // `OPENRAGE_MATERIALS=1` opens the materials of the selected model.
+    if std::env::var("OPENRAGE_MATERIALS").is_ok()
+        && let Some((vpath, _)) = selected_entry()
+    {
+        materials_ui::open(ui, vpath);
+    }
 }
 
 /// Wait (up to a minute) until the models for a clip dictionary are found, then take the snapshot.
@@ -521,6 +527,7 @@ fn front_window_snapshot(ui: &AppWindow) -> Result<slint::SharedPixelBuffer<slin
     match (viewer::newest(), editor::newest(), history::window()) {
         _ if let Some(l) = legend::window().filter(|l| l.window().is_visible()) => l.window().take_snapshot(),
         _ if let Some(r) = replace_model_ui::window().filter(|r| r.window().is_visible()) => r.window().take_snapshot(),
+        _ if let Some(m) = materials_ui::window().filter(|m| m.window().is_visible()) => m.window().take_snapshot(),
         _ if let Some(s) = search_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(s) = settings_ui::window().filter(|s| s.window().is_visible()) => s.window().take_snapshot(),
         _ if let Some(f) = favourites_ui::window().filter(|f| f.window().is_visible()) => {

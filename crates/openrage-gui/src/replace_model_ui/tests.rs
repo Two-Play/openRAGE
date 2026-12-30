@@ -22,6 +22,10 @@ fn the_options_are_those_the_file_has() {
     let v = of("a.YBN", true);
     assert!(v.is_collision && v.can_donor && !v.can_textures && !v.can_collision);
     assert!(!of("a.yft", false).can_collision && of("a.wft", false).can_collision);
+    for (name, rdr2) in [("a.ybn", false), ("a.ybn", true), ("a.ydr", true)] {
+        assert!(of(name, rdr2).takes_xml, "{name}");
+    }
+    assert!(!of("a.ydr", false).takes_xml && !of("a.wbn", false).takes_xml);
 }
 
 #[test]
