@@ -321,13 +321,23 @@ and many times along (3 and 36, for one).
 
 ### Glass
 
-Lights (`389206D1`), bottles (`E3BA3129`, `8F4813D5`) and windows (`FA9CC069`) bind a palette (`2F4646CF`). It holds
+Lights (`389206D1`), bottles (`E3BA3129`, `8F4813D5`), panes that break (`6A817597`, `298C4C0F`), counters
+(`18AC9863`), street lamps (`710B2E3F`), drinks (`12839CA7`, `656A1CDB`), `DB8B21BD`, `D9EC330C` and the windows of
+vehicles (`FA9CC069`) bind a palette (`2F4646CF`). It holds
 what the glass takes from the light: what comes through is 255 less that. The red of the second vertex colour (slot
 25) is the column. The third of its four rows gives the colours one expects of thin glass; that choice is ours. For
 props the number `2054B735` times the depth `0F2E7960` says how much of it counts: 500 in 2 mm, all of it, for a beer
 bottle, next to nothing for a table; for lights it is always 1. `1C250A16` seems to be how much the glass scatters. In lights a red of 0 is no
 glass at all (reflector, socket), 255 a part of the case. The palette of the lights is clear in column 0, amber
 in 2, red in 3. Their colour picture is no picture of a colour but the normal map of the ribs.
+
+The alpha of the colour picture says how dense the glass is: 64 of 255 for clear glass, up to 255 for lamps of salt.
+Plain white (`1e2c9340e14a7d07`) stands for no picture and for no palette.
+
+Many models of glass hold a solid copy of themselves (`BCF03FC1`) in the same level of detail. Byte 52 of a model says
+in which passes it is drawn, a bit for each: 0xFF for nearly all. Models that differ come in pairs, one with bit 0 and
+one without (0xC1 and 0xAE, 0x81 and 0xEE, 0xD1 and 0xAE); so do fences, signs and heaps of rubbish. Bit 0 is taken for
+what the camera sees. What the other bits stand for is not known.
 
 ### The material map
 
