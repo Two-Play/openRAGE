@@ -1851,6 +1851,7 @@ impl Assembly<'_> {
                 || rage_formats::shaders::is_decal(s.name_hash)
                 || s.glass.is_some()
                 || rage_formats::shaders::is_glass(s.name_hash)
+                || s.shine.and_then(|shine| shine.surface()).is_some_and(|surface| surface.clear)
         });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {
