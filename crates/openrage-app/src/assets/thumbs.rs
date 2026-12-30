@@ -50,7 +50,8 @@ const LOOKS: [(&str, &str, &[Category]); 3] = [
 ];
 
 /// The same for RDR2, whose pictures also depend on its indexes (see [`drop_outdated_rdr2`]).
-const RDR2_LOOK: &str = "1";
+/// 2: surfaces as rough as their pictures say, weapons of their materials.
+const RDR2_LOOK: &str = "2";
 
 /// Removes the pictures that show the models as an older version drew them.
 pub(super) fn drop_outdated(root: &Path) {
