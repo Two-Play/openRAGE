@@ -72,7 +72,7 @@ impl Words {
 }
 
 /// Taken for the open one while none is.
-const GTA5: Game = Game::Gta5(Gta5Edition::Legacy);
+pub(crate) const GTA5: Game = Game::Gta5(Gta5Edition::Legacy);
 
 /// The open game, told by its label: the app state is borrowed while the rows of the list are made.
 pub(crate) fn open_game() -> Option<Game> {

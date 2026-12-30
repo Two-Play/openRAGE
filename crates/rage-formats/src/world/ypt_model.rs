@@ -18,14 +18,14 @@ const EFFECTS: u64 = 0x28;
 const EMITTERS: u64 = 0x30;
 const PARTICLES: u64 = 0x38;
 const EVENTS: u64 = 0x38;
-const EVENT_EMITTER: u64 = 0x50;
-const EVENT_PARTICLE: u64 = 0x58;
+pub(super) const EVENT_EMITTER: u64 = 0x50;
+pub(super) const EVENT_PARTICLE: u64 = 0x58;
 const EMITTER_NAME: u64 = 0x20;
 const PARTICLE_NAME: u64 = 0x190;
 /// Size of the head of an emitter rule (its inline keyframe properties live inside).
 const EMITTER_SIZE: u64 = 0x260;
 /// Where an emitter rule points at its creation domain and its target domain.
-const DOMAINS: [u64; 2] = [0x30, 0x38];
+pub(super) const DOMAINS: [u64; 2] = [0x30, 0x38];
 /// Where a domain keeps position, rotation, outer size and inner size.
 const DOMAIN_FIELDS: [u64; 4] = [0x10, 0x40, 0x70, 0xa0];
 /// Behaviour lists of a particle rule: all, updaters, updaters, drawable.

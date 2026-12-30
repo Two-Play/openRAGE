@@ -56,3 +56,26 @@ fn the_entry_stays_when_the_archive_cannot_be_rolled_back() {
     assert_eq!(fs::read(&path).unwrap(), b"cut");
     assert_eq!(journal.entries().unwrap().len(), 1);
 }
+
+#[test]
+fn an_entry_left_half_written_keeps_its_number_and_is_not_listed() {
+    let (path, journal) = archive("leftover");
+    journal.record_created("first.rpf", "create").unwrap();
+    let dir = path.parent().unwrap().join(rage_mods::overlay::OPENRAGE_FOLDER).join("journal");
+    fs::write(dir.join("000002.tmp"), "time=1\n").unwrap();
+    assert_eq!(journal.record_created("second.rpf", "create").unwrap(), 3);
+    assert_eq!(journal.entries().unwrap().iter().map(|e| e.id).collect::<Vec<_>>(), [3, 1]);
+}
+
+#[test]
+fn publishing_an_entry_never_replaces_one_and_leaves_no_temporary_file() {
+    let (path, journal) = archive("publish");
+    let dir = path.parent().unwrap().join(rage_mods::overlay::OPENRAGE_FOLDER).join("journal");
+    journal.record_created("first.rpf", "create").unwrap();
+    let written = fs::read(dir.join("000001.txt")).unwrap();
+    let taken = journal.publish_text(1, "time=2\n").unwrap_err();
+    assert_eq!(taken.kind(), std::io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(dir.join("000001.txt")).unwrap(), written);
+    let names: Vec<_> = fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(names, ["000001.txt"]);
+}

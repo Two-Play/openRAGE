@@ -10,12 +10,14 @@
 pub mod anim;
 pub mod audio;
 pub mod collision;
+pub mod content;
 pub mod forms;
 pub mod math;
 pub mod meta;
 pub mod model;
 pub mod openformats;
 pub mod script;
+pub mod sheet;
 pub mod text;
 pub mod texture;
 pub mod video;
@@ -36,7 +38,7 @@ pub use texture::{alias, bc7, bcpack, dds, embed_rdr2, encode, td6, ttpf, wtd_wr
 pub use video::{bink, media};
 pub use world::{
     carrec, controls, hmap, msk, nod, paths, pt6, srl, wnv, wpfl, wpl, ynd, ynv, ypt, ypt_edit, ypt_model, ypt_script,
-    yvr, ywr,
+    ypt_sim, yvr, ywr,
 };
 
 /// Encodes RGBA8 pixels as a PNG file.
