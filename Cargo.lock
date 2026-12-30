@@ -4168,6 +4168,7 @@ dependencies = [
  "arboard",
  "bytemuck",
  "i-slint-backend-testing",
+ "i-slint-core",
  "log",
  "openrage-app",
  "openrage-plugins",
