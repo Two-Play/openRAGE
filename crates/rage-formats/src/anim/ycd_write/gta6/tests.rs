@@ -287,6 +287,23 @@ fn a_rotation_with_a_derived_component_near_zero_reads_back_as_typed() {
 }
 
 #[test]
+fn a_rotation_of_four_floats_keeps_the_sign_of_its_curve() {
+    let steps = |component: usize, number: u32| {
+        let params = [14u32.to_le_bytes(), 1e-4f32.to_le_bytes(), (-1f32).to_le_bytes()].concat();
+        Channel { track: 0, component, kind: 4, params, bits: 14, frames: vec![number, number, number + 1, number] }
+    };
+    // About (0, 0, 0.6, -0.8): the XML may give the same rotation as (0, 0, -0.6, 0.8).
+    let channels = [steps(0, 10_000), steps(1, 10_000), steps(2, 16_000), steps(3, 2_000)];
+    let read = |channels: &[Channel], f: usize| [0, 1, 2, 3].map(|c| channels[c].values(4).unwrap()[f]);
+    let before: Vec<[f32; 4]> = (0..4).map(|f| read(&channels, f)).collect();
+    let mut after = before.clone();
+    after[1] = canonical([0.002, 0.0, 0.6, -0.8]);
+    let new = track::changed(&channels, &Change { track: 0, format: 1, before: &before, after: &after }).unwrap();
+    let back = read(&new, 1);
+    assert!((0..4).all(|c| (back[c] + after[1][c]).abs() <= 2.2e-5), "{:?} {back:?}", after[1]);
+}
+
+#[test]
 fn a_rotation_has_to_read_back_within_its_steps() {
     let turned = |a: f32| [0.0, 0.0, a.sin(), a.cos()];
     assert!(track::is_as_given(1, None, turned(0.5), turned(0.5).map(|c| -c), 1.0));

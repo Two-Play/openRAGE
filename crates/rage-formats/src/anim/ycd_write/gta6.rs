@@ -456,6 +456,9 @@ pub struct Checked {
     /// Values that were changed for the check, and those of them that read back more than 0.0001 off.
     pub typed: usize,
     pub typed_off: usize,
+    /// Changes refused because the block would get too large: ordinary ones, and those to a rotation whose derived
+    /// component is almost zero.
+    pub too_large: [usize; 2],
     /// The farthest a component of a changed rotation reads back from the one given, in millionths.
     pub worst_rotation: u32,
 }
@@ -505,11 +508,23 @@ fn check_one_change(res: &Resource, kind: Kind, target: &Target, found: &mut Che
         } else {
             vec![[v[0] + 0.013, v[1], v[2], v[3]]]
         };
-        for value in typed {
-            check_typed(res, kind, target, &old, (k, f, value), found)?;
+        for (near, value) in typed.into_iter().enumerate() {
+            // (One that is almost the old one is refused, as its difference cannot be stored.)
+            if far(&v, &value).min(far(&v, &value.map(|c| -c))) < 0.001 {
+                continue;
+            }
+            match check_typed(res, kind, target, &old, (k, f, value), found) {
+                Err(e) if e.to_string().contains("gets too large") => found.too_large[near] += 1,
+                other => other?,
+            }
         }
     }
     Ok(())
+}
+
+/// The largest difference of two components.
+fn far(a: &[f32; 4], b: &[f32; 4]) -> f32 {
+    (0..4).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max)
 }
 
 /// The component of the rotation `k` that is derived at the frame `f` (w for one without).
@@ -536,7 +551,6 @@ fn check_typed(
     let edit = Edit { animations: vec![new], ..Default::default() };
     let written = write(res, kind, &edit)?.ok_or_else(|| bad("a changed value changes nothing"))?;
     let back = frames_of(&written, target)?;
-    let far = |a: &[f32; 4], b: &[f32; 4]| (0..4).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max);
     let read = back.values[k][f];
     let off = far(&value, &read).min(far(&value, &read.map(|c| -c)));
     found.typed += 1;

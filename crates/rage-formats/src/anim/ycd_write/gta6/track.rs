@@ -39,7 +39,8 @@ fn allowed(old: f32, new: f32) -> f32 {
 /// How far the stored components of the rotation `new` may be off, of which `derived` comes from the squares of the
 /// others: the closer to zero it is, the more their errors turn the rotation.
 fn allowed_in_rotation(old: [f32; 4], new: [f32; 4], derived: Option<usize>) -> f32 {
-    let change = (0..4).map(|c| (new[c] - old[c]).abs()).fold(0.0, f32::max);
+    let to = |sign: f32| (0..4).map(|c| (sign * new[c] - old[c]).abs()).fold(0.0, f32::max);
+    let change = to(1.0).min(to(-1.0));
     let exactness = derived.map_or(1.0, |index| new[index].abs() / 2.0);
     ((change / 100.0).min(HALF_STEP) * exactness).max(FINEST)
 }
@@ -183,6 +184,8 @@ pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, 
         .zip(after)
         .map(|(was, new)| match derived {
             Some(index) if was != new => turned(*new, index),
+            // All four are stored: with the other sign the curve would jump between its frames.
+            None if format == ROTATION && (0..4).map(|c| was[c] * new[c]).sum::<f32>() < 0.0 => new.map(|c| -c),
             _ => *new,
         })
         .collect();
