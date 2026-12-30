@@ -326,7 +326,7 @@ pub(crate) fn text_file(name: &str) -> Option<TextFile> {
 pub(crate) fn read_text_original(ui: &AppWindow, kind: TextFile, vpath: &str) -> anyhow::Result<Vec<u8>> {
     match kind {
         TextFile::Gta6(_) => read_gta6_file(vpath),
-        TextFile::Form(_) if file_types::open_game() == Some(Game::Rdr2) => read_rdr2_file(vpath),
+        TextFile::Table(_) | TextFile::Form(_) if file_types::open_game() == Some(Game::Rdr2) => read_rdr2_file(vpath),
         _ => read_file(ui, vpath),
     }
 }
@@ -444,7 +444,7 @@ pub(crate) fn save_file(
             if result.is_ok() {
                 after_mods_change(&ui, &current);
             }
-            done(result.map_err(|e| format!("{e:#}")));
+            done(result.map(noted).map_err(|e| format!("{e:#}")));
         });
     });
 }

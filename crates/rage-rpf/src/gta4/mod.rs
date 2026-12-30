@@ -467,6 +467,16 @@ impl Gta4Archive {
         }
     }
 
+    /// A few of the bytes an entry has in the archive; equal ones do not prove that all are. `None` for folders.
+    pub fn stored_sample(&self, id: Gta4EntryId) -> Option<Vec<u8>> {
+        match self.entries[id].kind {
+            Gta4EntryKind::Dir { .. } => None,
+            Gta4EntryKind::File { offset, stored, .. } | Gta4EntryKind::Resource { offset, stored, .. } => {
+                crate::sample::of_file(&self.file, offset, stored)
+            }
+        }
+    }
+
     /// Reads and inflates a resource entry.
     pub fn read_resource(&self, id: Gta4EntryId) -> Result<rage_resource::Resource, RpfError> {
         let data = self.read(id)?;

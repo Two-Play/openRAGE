@@ -319,6 +319,47 @@ fn find_can_be_limited_to_a_folder() {
 }
 
 #[test]
+fn find_looks_into_the_archives_of_gta4() {
+    let s = Sandbox::new();
+    std::fs::write(s.game.join("GTAIV.exe"), b"MZ").unwrap();
+    let files = [("lamp.wdr".to_owned(), b"1".to_vec()), ("lamp.wtd".to_owned(), b"2".to_vec())];
+    write(&s.game.join("pc/props.img"), &rage_rpf::gta4_editor::build_img(&files).unwrap());
+    write(&s.game.join("pc/disk.img"), b"no archive of the game");
+    let out = s.run(&["find", "LAMP.w?d"]).success();
+    assert_eq!(out.lines(), ["pc/props.img/lamp.wtd"]);
+    assert!(out.stderr.contains("1 matches in 2 entries"), "{}", out.stderr);
+    assert!(!out.stderr.contains(".img"), "{}", out.stderr);
+    assert_eq!(s.run(&["find", "wdr", "--in", "pc/props.img"]).success().lines(), ["pc/props.img/lamp.wdr"]);
+}
+
+/// An RDR2 archive with `files`; names are stored as hashes.
+fn rpf8(at: &std::path::Path, files: &[(&str, Vec<u8>)]) {
+    write(at, &rage_rpf::rpf8_editor::empty_archive());
+    let mut editor = rage_rpf::rpf8_editor::Rpf8Editor::open(at, None, None).unwrap();
+    for (path, data) in files {
+        editor.set(path, data.clone()).unwrap();
+    }
+    editor.commit(&mut |_| Ok(())).unwrap();
+}
+
+#[test]
+fn find_looks_into_the_archives_of_rdr2_and_those_inside_them() {
+    let s = Sandbox::new();
+    std::fs::write(s.game.join("RDR2.exe"), b"MZ").unwrap();
+    let inner = s.path("inner.rpf");
+    rpf8(&inner, &[("a/one.ymt", b"1".to_vec())]);
+    let nested = std::fs::read(&inner).unwrap();
+    rpf8(&s.game.join("data_0.rpf"), &[("two.ymt", b"2".to_vec()), ("two.ytd", b"3".to_vec()), ("inner.rpf", nested)]);
+    let out = s.run(&["find", "*.ymt"]).success();
+    let mut found = out.lines();
+    found.sort_by_key(|l| l.len());
+    assert_eq!(found.len(), 2, "{found:?}, {}", out.stderr);
+    assert!(found.iter().all(|l| l.starts_with("data_0.rpf/") && l.ends_with(".ymt")), "{found:?}");
+    assert!(found[1].contains(".rpf/") && found[1].matches(".rpf/").count() == 2, "{found:?}");
+    assert!(!out.stderr.contains("warning"), "{}", out.stderr);
+}
+
+#[test]
 fn find_with_wildcards_takes_the_whole_name() {
     let s = Sandbox::with_game();
     assert_eq!(s.run(&["find", "h*.TXT"]).success().lines(), ["common.rpf/data/hello.txt"]);

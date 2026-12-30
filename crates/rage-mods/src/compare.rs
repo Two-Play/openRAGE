@@ -21,8 +21,11 @@ const SMALL_ENTRY: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompareMode {
-    /// Metadata, plus content for small entries. Fast, but a large entry whose
-    /// sizes did not change is assumed unchanged.
+    /// Metadata, plus content where that does not settle it. Fast, but a large
+    /// entry of the same size at the same place in the file is assumed
+    /// unchanged when a few of its bytes are the same as well: changed entries
+    /// are written to the end of an archive, but defragmenting can put the
+    /// last one back in its old place.
     Quick,
     /// Decode and compare every entry.
     Deep,
@@ -73,6 +76,11 @@ fn decoded(rpf: &Rpf7, id: EntryId) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether the samples of two entries could be read and are the same.
+fn same_sample(a: Option<Vec<u8>>, b: Option<Vec<u8>>) -> bool {
+    a.is_some() && a == b
+}
+
 /// Whether two non-directory entries hold the same data.
 fn files_equal(m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, mode: CompareMode) -> bool {
     let (me, be) = (m.entry(mid), b.entry(bid));
@@ -81,9 +89,13 @@ fn files_equal(m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, mode: CompareMode
     }
     let stored = me.size().max(be.size());
     if mode == CompareMode::Quick && stored > SMALL_ENTRY {
-        // Large entry with identical metadata: assume unchanged in quick mode,
-        // unless the stored sizes give it away.
-        return same_stored_size(me, be);
+        let (place, original) = (m.file_span(mid), b.file_span(bid));
+        if place == original && same_sample(m.stored_sample(mid), b.stored_sample(bid)) {
+            return true;
+        }
+        if place.map(|p| p.1) != original.map(|p| p.1) {
+            return false;
+        }
     }
     if let (Ok(x), Ok(y)) = (m.read_raw_entry(mid), b.read_raw_entry(bid))
         && same_raw(&x, &y)
@@ -101,14 +113,6 @@ fn same_kind_and_size(me: &Entry, be: &Entry) -> bool {
             EntryKind::Resource { system_flags: f1, graphics_flags: g1, .. },
             EntryKind::Resource { system_flags: f2, graphics_flags: g2, .. },
         ) => (f1, g1) == (f2, g2),
-        _ => false,
-    }
-}
-
-fn same_stored_size(me: &Entry, be: &Entry) -> bool {
-    match (&me.kind, &be.kind) {
-        (EntryKind::Binary { stored_size: a, .. }, EntryKind::Binary { stored_size: b, .. }) => a == b,
-        (EntryKind::Resource { size: a, .. }, EntryKind::Resource { size: b, .. }) => a == b,
         _ => false,
     }
 }
@@ -162,15 +166,16 @@ pub fn compare_folders(m: &Rpf7, mdir: EntryId, b: &Rpf7, bdir: EntryId, mode: C
     diff
 }
 
-/// Like [`compare_folders`] for GTA IV archives (`.img`, RPF2/RPF3). Entries
-/// at the same place with the same size are taken as unchanged (an edited
-/// copy keeps untouched entries where they were); others are compared by
-/// their stored bytes.
+/// Like [`compare_folders`] for GTA IV archives (`.img`, RPF2/RPF3). In
+/// [`CompareMode::Quick`], entries of any size at the same place are taken as
+/// unchanged after a look at a few of their bytes (an edited copy keeps
+/// untouched entries where they were); others are compared by their bytes.
 pub fn compare_gta4_folders(
     m: &rage_rpf::Gta4Archive,
     mdir: rage_rpf::Gta4EntryId,
     b: &rage_rpf::Gta4Archive,
     bdir: rage_rpf::Gta4EntryId,
+    mode: CompareMode,
 ) -> FolderDiff {
     let base_children: HashMap<String, rage_rpf::Gta4EntryId> =
         b.children(bdir).map(|id| (b.entry(id).name.to_ascii_lowercase(), id)).collect();
@@ -179,7 +184,7 @@ pub fn compare_gta4_folders(
         let key = m.entry(mid).name.to_ascii_lowercase();
         let mark = match base_children.get(&key) {
             None => Mark::Added,
-            Some(&bid) if gta4_same(m, mid, b, bid) => Mark::Unchanged,
+            Some(&bid) if gta4_same(m, mid, b, bid, mode) => Mark::Unchanged,
             Some(_) => Mark::Changed,
         };
         diff.marks.insert(key, mark);
@@ -208,17 +213,18 @@ fn gta4_place(k: &rage_rpf::Gta4EntryKind) -> Option<(u64, u64)> {
     }
 }
 
-/// Two folders, two entries at the same place, or two entries of the same
-/// size with the same stored bytes.
+/// Two folders, or two entries of the same size with the same bytes; see [`CompareMode`].
 fn gta4_same(
     m: &rage_rpf::Gta4Archive,
     mid: rage_rpf::Gta4EntryId,
     b: &rage_rpf::Gta4Archive,
     bid: rage_rpf::Gta4EntryId,
+    mode: CompareMode,
 ) -> bool {
+    let sampled = || mode == CompareMode::Quick && same_sample(m.stored_sample(mid), b.stored_sample(bid));
     match (gta4_place(&m.entry(mid).kind), gta4_place(&b.entry(bid).kind)) {
         (None, None) => true,
-        (Some(x), Some(y)) if x == y => true,
+        (Some(x), Some(y)) if x == y && sampled() => true,
         (Some((_, xs)), Some((_, ys))) if xs == ys => {
             matches!((m.read(mid), b.read(bid)), (Ok(x), Ok(y)) if x == y)
         }
@@ -398,24 +404,26 @@ fn files_identical(a: &Path, b: &Path) -> bool {
 }
 
 /// Entry changes between two GTA IV image archives (`None` if one cannot be opened).
-fn gta4_archive_changes(changed: &Path, original: &Path, rel: &str) -> Option<Vec<Change>> {
+fn gta4_archive_changes(changed: &Path, original: &Path, rel: &str, mode: CompareMode) -> Option<Vec<Change>> {
+    const ROOT: rage_rpf::Gta4EntryId = rage_rpf::Gta4Archive::ROOT;
     let m = rage_rpf::Gta4Archive::open_default(changed).ok()?;
     let b = rage_rpf::Gta4Archive::open_default(original).ok()?;
-    let mut out = Vec::new();
-    gta4_folder_changes(&m, rage_rpf::Gta4Archive::ROOT, &b, rage_rpf::Gta4Archive::ROOT, rel, &mut out);
-    Some(out)
+    proven(mode, |mode| {
+        let mut out = Vec::new();
+        gta4_folder_changes((&m, ROOT), (&b, ROOT), rel, mode, &mut out);
+        Some(out)
+    })
 }
 
 /// Changes in one folder of a GTA IV archive, descending into folders both have.
 fn gta4_folder_changes(
-    m: &rage_rpf::Gta4Archive,
-    mdir: rage_rpf::Gta4EntryId,
-    b: &rage_rpf::Gta4Archive,
-    bdir: rage_rpf::Gta4EntryId,
+    (m, mdir): (&rage_rpf::Gta4Archive, rage_rpf::Gta4EntryId),
+    (b, bdir): (&rage_rpf::Gta4Archive, rage_rpf::Gta4EntryId),
     prefix: &str,
+    mode: CompareMode,
     out: &mut Vec<Change>,
 ) {
-    let d = compare_gta4_folders(m, mdir, b, bdir);
+    let d = compare_gta4_folders(m, mdir, b, bdir, mode);
     let mut names: Vec<(&String, &Mark)> = d.marks.iter().collect();
     names.sort_by(|x, y| x.0.cmp(y.0));
     for (key, mark) in names {
@@ -424,7 +432,7 @@ fn gta4_folder_changes(
         let vpath = format!("{prefix}/{}", e.name);
         match (e.is_dir(), mark, b.find_child(bdir, key)) {
             (true, Mark::Unchanged, Some(bid)) if b.entry(bid).is_dir() => {
-                gta4_folder_changes(m, id, b, bid, &vpath, out);
+                gta4_folder_changes((m, id), (b, bid), &vpath, mode, out);
             }
             (_, Mark::Unchanged, _) => {}
             (is_dir, Mark::Added, _) => out.push(Change { vpath, kind: ChangeKind::Added, is_dir, size: e.size() }),
@@ -458,6 +466,8 @@ fn rpf8_changes(m: &Rpf8, b: &Rpf8, mode: CompareMode, prefix: &str) -> Option<V
             continue;
         };
         let at = join(prefix, &m.entry_name(i));
+        // An archive that moved was changed, and places in it are counted from its own start.
+        let mode = if e.offset == base.offset { mode } else { CompareMode::Deep };
         let inside = || rpf8_changes(&m.open_child(e).ok()?, &b.open_child(base).ok()?, mode, &at);
         match (e.ext_id == 0).then(inside).flatten() {
             Some(found) => nested.extend(found),
@@ -482,7 +492,12 @@ fn rpf8_same(m: &Rpf8, me: &rpf8::Entry, b: &Rpf8, be: &rpf8::Entry, mode: Compa
     // Stored in another way, the same data has another size there.
     let alike = (me.compression, me.key_id) == (be.compression, be.key_id);
     if mode == CompareMode::Quick && alike && me.size_on_disk.max(be.size_on_disk) > SMALL_ENTRY {
-        return me.size_on_disk == be.size_on_disk;
+        if me.size_on_disk != be.size_on_disk {
+            return false;
+        }
+        if me.offset == be.offset && same_sample(m.stored_sample(me), b.stored_sample(be)) {
+            return true;
+        }
     }
     if alike && matches!((m.read_stored(me), b.read_stored(be)), (Ok(x), Ok(y)) if x == y) {
         return true;
@@ -523,7 +538,7 @@ pub fn list_game_changes(game_dir: &Path) -> Vec<Change> {
         }
         let size = std::fs::metadata(&current).map_or(0, |m| m.len());
         if rage_rpf::Gta4Archive::file_is_gta4(&original)
-            && let Some(found) = gta4_archive_changes(&current, &original, &rel)
+            && let Some(found) = gta4_archive_changes(&current, &original, &rel, CompareMode::Quick)
         {
             out.extend(found);
             continue;
@@ -584,7 +599,7 @@ impl ModsCompare<'_> {
         // GTA IV archives: one level of entries, compared by name.
         if f.is_archive
             && rage_rpf::Gta4Archive::file_is_gta4(&base_path)
-            && let Some(found) = gta4_archive_changes(&mod_path, &base_path, &f.rel)
+            && let Some(found) = gta4_archive_changes(&mod_path, &base_path, &f.rel, self.mode)
         {
             push_or_identical(f, found, out);
             return;
@@ -601,7 +616,8 @@ impl ModsCompare<'_> {
         }
         let compare = || match vfs::resolve(self.game_dir, &f.rel, None).ok()? {
             vfs::Node::Rpf8Dir(original, dir) if dir.is_empty() => {
-                rpf8_changes(&Rpf8::open_default(&f.path).ok()?, &original, self.mode, &f.rel)
+                let changed = Rpf8::open_default(&f.path).ok()?;
+                proven(self.mode, |mode| rpf8_changes(&changed, &original, mode, &f.rel))
             }
             _ => None,
         };
@@ -643,18 +659,25 @@ impl ModsCompare<'_> {
         };
         match archives {
             Some((m, b)) => {
-                let mut found = Vec::new();
-                Diff { mode: self.mode, out: &mut found, stop_at_first: false }.dirs(
-                    &m,
-                    Rpf7::ROOT,
-                    &b,
-                    Rpf7::ROOT,
-                    &f.rel,
-                );
-                push_or_identical(f, found, out);
+                let found = proven(self.mode, |mode| {
+                    let mut found = Vec::new();
+                    let mut diff = Diff { mode, out: &mut found, stop_at_first: false };
+                    diff.dirs(&m, Rpf7::ROOT, &b, Rpf7::ROOT, &f.rel);
+                    Some(found)
+                });
+                push_or_identical(f, found.unwrap_or_default(), out);
             }
             None => out.push(whole_file(f, ChangeKind::ReplacedFile)),
         }
+    }
+}
+
+/// The changes `compare` finds in `mode`. None at all makes the file a copy that can be deleted, so that is looked at
+/// entry by entry.
+fn proven(mode: CompareMode, compare: impl Fn(CompareMode) -> Option<Vec<Change>>) -> Option<Vec<Change>> {
+    match compare(mode)? {
+        found if found.is_empty() && mode == CompareMode::Quick => compare(CompareMode::Deep),
+        found => Some(found),
     }
 }
 

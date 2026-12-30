@@ -145,7 +145,7 @@ fn done(
     started: Instant,
     select: Option<String>,
 ) {
-    let message = written_message(result, started);
+    let mut message = written_message(result, started);
     set_busy(ui, false, String::new());
     if result.is_ok() && !target.on_disk {
         // The change lives in the mods folder: show the game as it sees itself.
@@ -158,9 +158,11 @@ fn done(
         rebuild_tree(ui);
         if let Some(shown) = shown.filter(|s| s == &target.vpath || Some(s) == browser::parent(&target.vpath).as_ref())
         {
-            navigate(ui, &shown, false);
+            // At once: a list that is shown later clears the message below.
+            navigate_nearest(ui, &shown);
         }
         refresh_undo(ui);
+        message = noted(message);
     }
     ui.set_status(message.as_str().into());
     let open = OPEN
