@@ -6,11 +6,32 @@ use super::*;
 const CARVARIATIONS: [&str; 2] =
     ["update_4.rpf/x64/packs/base/data/carvariations.ymt", "packs_0.rpf/packs/base/data/carvariations.ymt"];
 
-/// A vehicle palette slot: rows of the vehicle palette.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// The colours of the vehicles, and what their paints and worn parts are made of.
+const CARCOLS: &str = "packs_0.rpf/packs/base/data/carcols.ymt";
+
+/// A vehicle palette slot: rows of the vehicle palette, and the numbers of what the paint and the worn part are made
+/// of ([`Finish`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct VehicleSlot {
     pub paint: u8,
     pub worn: u8,
+    pub paint_finish: u8,
+    pub worn_finish: u8,
+}
+
+/// Something parts of vehicles are made of ("paint matte", "wood rough", …): how much of a metal it is and how rough,
+/// each from where the picture of the surface is black to where it is white.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Finish {
+    pub metal: [f32; 2],
+    pub rough: [f32; 2],
+}
+
+impl Default for Finish {
+    /// What the files say nothing of is no metal.
+    fn default() -> Self {
+        Self { metal: [0.0; 2], rough: [0.0, 1.0] }
+    }
 }
 
 /// One look of a vehicle: the colours of its slots and which of its liveries it has on.
@@ -40,7 +61,7 @@ pub struct Vehicle {
 pub type Variations = HashMap<String, Vehicle>;
 
 /// The colours a vehicle gets the files say nothing of: brown wood, worn to light wood, the rows most vehicles have.
-const COMMON: VehicleSlot = VehicleSlot { paint: 13, worn: 254 };
+const COMMON: VehicleSlot = VehicleSlot { paint: 13, worn: 254, paint_finish: 19, worn_finish: 27 };
 
 /// What the files say of the vehicle `model`: of its own name, without the `_hi` of models seen from up close. A
 /// vehicle they do not name gets the first coat of the one whose name begins most like its own, or the common colours.
@@ -97,7 +118,12 @@ fn read_vehicle(model: Node) -> Option<(String, Vehicle)> {
     let coats: Vec<Coat> = items(child(model, "hash_99C68B00"))
         .filter_map(|coat| {
             let slots = items(Some(child(coat, "hash_E0E9752E")?));
-            let slots = slots.map(|s| VehicleSlot { paint: row(s, "hash_A2039C71"), worn: row(s, "hash_41F13680") });
+            let slots = slots.map(|s| VehicleSlot {
+                paint: row(s, "hash_A2039C71"),
+                worn: row(s, "hash_41F13680"),
+                paint_finish: row(s, "hash_F07A20E3"),
+                worn_finish: row(s, "hash_CC116549"),
+            });
             // A list of numbers, with one or none in it.
             let livery = child(coat, "hash_B8163A30").and_then(|n| n.text()?.split_whitespace().next()?.parse().ok());
             Some(Coat { slots: slots.collect(), livery: livery.filter(|l: &usize| *l < liveries.len()) })
@@ -115,6 +141,36 @@ fn read_livery(livery: Node) -> Livery {
         dictionary: text("hash_7B05D3E5").to_owned(),
         rows: items(child(livery, "hash_F0A1F490")).map(|r| row(r, "hash_EAD733FC")).collect(),
     }
+}
+
+/// The finishes of a `carcols.ymt` as XML, by their number.
+pub fn parse_finishes(xml: &str) -> Vec<Finish> {
+    let Ok(doc) = roxmltree::Document::parse(xml) else { return Vec::new() };
+    let list = doc.descendants().find(|n| n.has_tag_name("hash_C2FD2BA9"));
+    let value = |n: Node, name: &str| -> f32 {
+        let value = child(n, name).and_then(|v| v.attribute("value")?.parse().ok()).unwrap_or(0.0);
+        f32::clamp(value, 0.0, 1.0)
+    };
+    let finish = |n: Node| Finish {
+        metal: [value(n, "hash_F763652D"), value(n, "hash_09DD33C1")],
+        rough: [value(n, "hash_E4BE3B70"), value(n, "hash_26E5D460")],
+    };
+    items(list).map(finish).collect()
+}
+
+/// The finishes of a game folder, read once.
+pub fn finishes(game: &Path) -> Arc<Vec<Finish>> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Arc<Vec<Finish>>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().ok().and_then(|c| c.get(game).cloned()) {
+        return v;
+    }
+    let read = crate::metadata::load(game, None, CARCOLS);
+    let v = Arc::new(read.map(|read| parse_finishes(&read.text)).unwrap_or_default());
+    if let Ok(mut c) = cache.lock() {
+        c.insert(game.to_path_buf(), v.clone());
+    }
+    v
 }
 
 /// The vehicles of a game folder, read once.

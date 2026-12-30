@@ -2,7 +2,6 @@
 
 use rage_core::hash::joaat;
 
-use super::variations::vehicle;
 use super::*;
 
 /// Opens the texture dictionary of a livery by its name.
@@ -18,11 +17,14 @@ struct Painted {
     control: String,
     palette: String,
     slot: u8,
+    /// The pictures of its surface, where it is painted and where that is worn, and the texture they belong to.
+    surface: Option<(u32, [String; 2])>,
 }
 
 /// The coats a vehicle can have on.
 pub struct Coats {
     vehicle: Vehicle,
+    finishes: Arc<Vec<Finish>>,
     painted: Vec<Painted>,
     open: Open,
 }
@@ -41,8 +43,8 @@ impl PartialEq for Coats {
 
 /// See [`super::apply`].
 pub(super) fn apply(
-    vehicles: &Variations,
-    model: &str,
+    vehicle: Vehicle,
+    finishes: Arc<Vec<Finish>>,
     drawables: &mut [(String, Drawable)],
     external: &mut Vec<(String, TextureDictionary)>,
     open: Open,
@@ -51,7 +53,7 @@ pub(super) fn apply(
     if !drawables.iter().any(|(_, d)| d.shaders.iter().any(is_painted)) {
         return None;
     }
-    let mut coats = Coats { vehicle: vehicle(vehicles, model), painted: Vec::new(), open };
+    let mut coats = Coats { vehicle, finishes, painted: Vec::new(), open };
     for (i, (_, d)) in drawables.iter_mut().enumerate() {
         coats.take(i, d, external);
     }
@@ -63,6 +65,14 @@ pub(super) fn apply(
 fn control_and_palette(shader: &Shader) -> Option<(&str, &str)> {
     let control = shader.sampler(param::LYR0_DIFFUSE_TEX).or_else(|| shader.sampler(param::DIFFUSE_TEX));
     control.zip(shader.sampler(param::VEH_TINT_PALETTE_TEX))
+}
+
+/// The pictures of the surface of a painted shader, of the paint and of what is worn, and the texture they belong to.
+fn surfaces(shader: &Shader) -> Option<(u32, [String; 2])> {
+    let parameter = param::MATERIAL.into_iter().find(|p| shader.sampler(*p).is_some())?;
+    let paint = shader.sampler(parameter)?;
+    let worn = shader.sampler(param::LYR1_MATERIAL).unwrap_or(paint);
+    Some((parameter, [paint.to_owned(), worn.to_owned()]))
 }
 
 impl Coats {
@@ -101,10 +111,11 @@ impl Coats {
                 let look = self.vehicle.coats.iter().map(|c| slot_of(c, slot)).collect();
                 let copy = *made.entry((part.shader, look)).or_insert_with(|| {
                     let shader = d.shaders[usize::from(part.shader)].clone();
+                    let surface = surfaces(&shader);
                     d.shaders.push(shader);
                     let shader = d.shaders.len() - 1;
                     let (control, palette) = (control.clone(), palette.clone());
-                    self.painted.push(Painted { drawable: number, shader, control, palette, slot });
+                    self.painted.push(Painted { drawable: number, shader, control, palette, slot, surface });
                     shader as u16
                 });
                 part.shader = copy;
@@ -146,6 +157,23 @@ impl Coats {
                 let Some(picture) = bake(find(&p.control), find(&p.palette), &name, slot) else { continue };
                 baked.push(picture);
             }
+            let surface = p.surface.as_ref().and_then(|(parameter, [paint, worn])| {
+                let finish = |number: u8| self.finishes.get(usize::from(number)).copied().unwrap_or_default();
+                let name = format!("{paint}+{}#{}_{}", p.control, slot.paint_finish, slot.worn_finish);
+                if !baked.iter().any(|t| t.name == name) {
+                    let paint = find(paint)?;
+                    let pictures = [paint, find(worn).unwrap_or(paint), find(&p.control)?];
+                    let [Some(own), Some(bare), Some(control)] = pictures.map(Texture::to_rgba) else { return None };
+                    let [w, bare_w, control_w] = pictures.map(|t| t.width as usize);
+                    let of = [finish(slot.paint_finish), finish(slot.worn_finish)];
+                    baked.push(picture(
+                        name.clone(),
+                        paint,
+                        bake_finish((&own, w), (&bare, bare_w), (&control, control_w), of),
+                    ));
+                }
+                Some((*parameter, name))
+            });
             let livery = livery.get_or_insert_with(|| {
                 let of = self.vehicle.liveries.get(coat.livery?)?;
                 let picture = self.livery(of, find(&p.palette)?, coat.livery?)?;
@@ -163,6 +191,12 @@ impl Coats {
             shader.textures.retain(|t| *t != shown || *t == p.control);
             shader.samplers.iter_mut().filter(|(param, _)| *param == control).for_each(|(_, t)| t.clone_from(&name));
             shader.textures.push(name);
+            if let (Some((parameter, name)), Some((_, pictures))) = (surface, &p.surface) {
+                let shown = shader.sampler(parameter).unwrap_or_default().to_owned();
+                shader.textures.retain(|t| *t != shown || pictures.contains(t));
+                shader.samplers.iter_mut().filter(|(p, _)| *p == parameter).for_each(|(_, t)| t.clone_from(&name));
+                shader.textures.push(name);
+            }
             shader.samplers.retain(|(param, _)| *param != param::DIFFUSE_TEX2);
             if let Some(name) = livery {
                 shader.samplers.push((param::DIFFUSE_TEX2, name.clone()));
@@ -185,7 +219,7 @@ impl Coats {
 
 /// The colours of a slot in a coat; one beyond the list has the palette's first rows.
 fn slot_of(coat: &Coat, slot: u8) -> VehicleSlot {
-    coat.slots.get(usize::from(slot)).copied().unwrap_or(VehicleSlot { paint: 0, worn: 0 })
+    coat.slots.get(usize::from(slot)).copied().unwrap_or_default()
 }
 
 fn bake(control: Option<&Texture>, palette: Option<&Texture>, name: &str, slot: VehicleSlot) -> Option<Texture> {

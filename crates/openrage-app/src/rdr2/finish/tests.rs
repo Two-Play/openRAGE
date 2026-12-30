@@ -81,7 +81,7 @@ fn texture(name: &str, width: u32, pixels: &[[u8; 4]]) -> Texture {
 /// Two triangles of the frame, one of the grip and one of a part without a section, all with one shader.
 fn gun() -> Drawable {
     let sections = [0u8, 0, 1, 40];
-    let surface = Surface { channels: Channels::Other, cavity: 1.0, fresnel: 0.0, by_colour: 0.0 };
+    let surface = Surface { channels: Channels::Other, cavity: 1.0, fresnel: 0.0, by_colour: 0.0, clear: false };
     let shader = Shader {
         samplers: vec![
             (param::LYR0_DIFFUSE_TEX, "zz_ab".into()),
