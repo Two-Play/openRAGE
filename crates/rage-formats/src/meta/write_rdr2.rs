@@ -87,6 +87,15 @@ struct Built {
     ids: Vec<u64>,
 }
 
+impl Built {
+    /// Whether it holds objects with ids. Exactly the files that do have the list of them, so the first object
+    /// brings it along. (Grass has ids too, but no list.)
+    fn has_objects(&self) -> bool {
+        let kinds = ["CEntityDef", "CMloInstanceDef"].map(names::parse);
+        self.ids.iter().any(|id| *id != 0) && self.blocks.iter().any(|block| kinds.contains(&block.name))
+    }
+}
+
 /// The meta file `template` with the content of `xml`, which is the file's
 /// XML ([`Meta::to_xml`]) with changes.
 ///
@@ -119,7 +128,7 @@ fn from_xml_checked(template: &Resource, lenders: &[Resource], xml: &str, keep: 
     let mut full = meta;
     let borrowed = borrow_schema(&mut full, template, lenders)?;
     let new = rebuild(&full, &before.padding, xml)?;
-    let ids = has_object_ids(template)?.then(|| new_object_ids(&ids, &others, &new.ids));
+    let ids = (has_object_ids(template)? || new.has_objects()).then(|| new_object_ids(&ids, &others, &new.ids));
     assemble(template, &new, ids.as_deref(), &borrowed)
 }
 

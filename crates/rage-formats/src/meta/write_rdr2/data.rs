@@ -438,10 +438,15 @@ impl<'a> Data<'a> {
 }
 
 /// The types the original has in several blocks although two of them would
-/// fit into one.
+/// fit into one. In a map, those are always the plants of a batch of grass and
+/// the points of an occluder, so also where the original has none or only one.
 fn separate_types(meta: &Meta) -> HashSet<u32> {
     let fits = |pair: &[Block]| pair[0].name == pair[1].name && pair[0].data.len() + pair[1].data.len() <= MAX_BLOCK;
-    meta.blocks.windows(2).filter(|pair| fits(pair)).map(|pair| pair[0].name).collect()
+    let mut types: HashSet<u32> = meta.blocks.windows(2).filter(|pair| fits(pair)).map(|pair| pair[0].name).collect();
+    if meta.block(meta.root_block).is_some_and(|root| root.name == names::parse("CMapData")) {
+        types.extend([names::parse("rage__fwGrassInstanceListDef__InstanceData"), u32::from(ty::UBYTE)]);
+    }
+    types
 }
 
 fn not_described(name: &str) -> String {

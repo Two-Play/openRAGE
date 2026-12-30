@@ -473,6 +473,10 @@ fn run() -> Result<()> {
         Command::Put { file, target } => cmd_put(&game_dir, &file, &target, keys),
         Command::Rm { path } => cmd_edit(&game_dir, &path, Op::Remove, &format!("Removed {path}"), keys),
         Command::Mv { from, to } => cmd_mv(&game_dir, &from, &to, keys),
+        Command::NewMap { path } => {
+            let data = openrage_app::new_map::empty(&game_dir, &path, keys.clone())?;
+            cmd_edit(&game_dir, &path, Op::Set(data), &format!("Created {path}"), keys)
+        }
         Command::Mkdir { path } => cmd_edit(&game_dir, &path, Op::CreateDir, &format!("Created folder {path}"), keys),
         Command::History => cmd_history(&game_dir),
         Command::Dlc(cmd) => cmd_dlc(Some(&game_dir), keys, &cmd),

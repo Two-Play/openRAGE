@@ -53,6 +53,7 @@ mod mods_ui;
 mod names_ui;
 mod navigate;
 mod new_archive_ui;
+mod new_map_ui;
 mod oiv_create_ui;
 mod oiv_install_ui;
 mod openformats_ui;

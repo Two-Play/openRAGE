@@ -57,9 +57,9 @@ OpenIV's last release was in January 2022. OpenRAGE picks up where it left off a
 - **Every major format:** textures, models, audio, videos (Bink 1 and 2, with a player), animations, metadata as XML, collisions, paths, nav meshes, cutscenes, scripts, game text. Texture dictionaries and audio containers open in a window of their own, as in OpenIV.
 - **Coming from OpenIV?** Your `mods` folder and `.oiv` packages work as they are ([how to switch](https://openrage.dev/getting-started/#coming-from-openiv)).
 - **Mods, safely:** changes to archives go to OpenIV's `mods` folder, not into your game files (unless you choose that; the originals are then kept). They can be undone, and `.oiv` packages show every change before they are installed and can be uninstalled.
-- **Make mods (GTA V):** replace textures (DDS or ordinary pictures) and sounds, music and radio included, build `.oiv` packages from your changes, create new archives and DLC packs with add-on vehicles, step by step.
+- **Make mods (GTA V):** replace textures (DDS or ordinary pictures) and sounds, music and radio included, build `.oiv` packages from your changes, create new archives, empty maps and object types, and DLC packs with add-on vehicles, step by step.
 - **In your language:** English, German and Spanish; a short tour explains each part of the program. [Help translate](docs/translating.md).
-- **Make mods (Red Dead Redemption 2, preview):** change textures, metadata and texts; models and collisions from glTF, OBJ or XML; on the command line also animations ([what works](docs/format-support-rdr2.md)).
+- **Make mods (Red Dead Redemption 2, preview):** change textures, metadata and texts; create empty maps and object types; models and collisions from glTF, OBJ or XML; on the command line also animations ([what works](docs/format-support-rdr2.md)).
 - **Models in:** export models and collisions of GTA V (Legacy and Enhanced), GTA IV and Red Dead Redemption 2 to glTF or OBJ and put your own in their place; doors and bonnets keep moving (preview). GTA V also takes OpenIV's openFormats.
 - **ASI mods:** see and switch GTA V's ASI mods, and on Linux let Proton load the ASI loader with one click.
 - **Tested on the whole game:** every format is checked against every file of GTA V ([details](https://openrage.dev/#status)).

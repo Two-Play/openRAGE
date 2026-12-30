@@ -151,21 +151,27 @@ pub(super) struct FolderMenu {
     pub(super) refresh: bool,
     /// A folder on disk (not a texture pool file): new folders and imports go there.
     pub(super) on_disk: bool,
+    /// An empty map or object type file can be made in it.
+    pub(super) new_map: bool,
     /// Showing it in the system's file manager: a folder on disk, or the file on disk it is inside.
     pub(super) reveal: bool,
 }
 
-pub(super) fn folder_menu(listing: Option<&Listing>) -> FolderMenu {
+pub(super) fn folder_menu(listing: Option<&Listing>, game: Option<Game>) -> FolderMenu {
     let Some(l) = listing else { return FolderMenu::default() };
     let elsewhere = matches!(l.location, Location::Search { .. } | Location::Changes { .. } | Location::History);
-    FolderMenu { refresh: true, on_disk: trash_ui::on_disk(l), reveal: !elsewhere }
+    let on_disk = trash_ui::on_disk(l);
+    let new_map = (on_disk || archive_ops::is_archive_folder(&l.location))
+        && game.is_some_and(|game| openrage_app::new_map::possible(game, on_disk));
+    FolderMenu { refresh: true, on_disk, new_map, reveal: !elsewhere }
 }
 
 pub(super) fn show_folder_menu(ui: &AppWindow) {
-    let menu = with_app(|a| folder_menu(a.listing.as_ref()));
+    let menu = with_app(|a| folder_menu(a.listing.as_ref(), a.game_dir.as_deref().map(openrage_app::batch::game_of)));
     ui.set_folder_can_refresh(menu.refresh);
     ui.set_folder_on_disk(menu.on_disk);
     ui.set_folder_can_reveal(menu.reveal);
+    ui.set_can_new_map(menu.new_map);
 }
 
 /// The info column: the mark, the item's own info, or both.

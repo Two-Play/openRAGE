@@ -11,7 +11,7 @@
 
 use rage_resource::{Resource, ResourceError, pages};
 
-use super::super::clip::{bad, parse_ycd, read_animation};
+use super::super::clip::{Layout, bad, parse_ycd, read_animation};
 use super::block::KINDS_GTA5;
 use super::*;
 
@@ -190,6 +190,31 @@ impl Added {
     }
 }
 
+/// Writes what `new` changes of the animation: its duration, or the blocks with a changed frame, in which every channel
+/// without a change stays as it is.
+fn write_changes(
+    out: &mut Resource,
+    added: &mut Added,
+    target: &Target,
+    new: &NewAnimation,
+) -> Result<(), ResourceError> {
+    let at = target.at;
+    check_animation(&read_animation(out, at)?, new)?;
+    let old = frames(out, target)?;
+    if !has_same_frames(&old, new) {
+        let Some(blocks) = local::changed_blocks(out, at, &old, new, Layout::GtaV)? else {
+            return write_animation(out, added, target, new);
+        };
+        let longest = blocks.iter().map(|(_, block)| block.len() as u32).fold(out.u32(at + 0x38)?, u32::max);
+        put_at(out, at + 0x38, &longest.to_le_bytes())?;
+        for (slot, block) in blocks {
+            let block = added.add(block);
+            added.pointers.push((Place::File(slot), block));
+        }
+    }
+    put_at(out, at + 0x18, &new.duration.to_le_bytes())
+}
+
 /// Encodes the blocks of an animation and sets the fields of the animation.
 fn write_animation(
     out: &mut Resource,
@@ -272,6 +297,9 @@ pub fn parse_xml(text: &str) -> Result<Edit, ResourceError> {
     xml::parse(text, ROOT)
 }
 
+/// How an animation is written.
+type Writer = fn(&mut Resource, &mut Added, &Target, &NewAnimation) -> Result<(), ResourceError>;
+
 /// Writes the animations that differ; gives them with their addresses.
 fn write_animations<'a>(
     res: &Resource,
@@ -279,6 +307,7 @@ fn write_animations<'a>(
     added: &mut Added,
     targets: &[Target],
     edit: &'a Edit,
+    writer: Writer,
 ) -> Result<Vec<(u64, &'a NewAnimation)>, ResourceError> {
     let mut changed: Vec<(u64, &NewAnimation)> = Vec::new();
     for new in &edit.animations {
@@ -287,7 +316,7 @@ fn write_animations<'a>(
             return Err(bad(format!("{} is in the XML twice", new.name)));
         }
         if !is_unchanged(&frames(res, target)?, new) {
-            write_animation(out, added, target, new)?;
+            writer(out, added, target, new)?;
             changed.push((target.at, new));
         }
     }
@@ -297,17 +326,32 @@ fn write_animations<'a>(
 /// The dictionary `res` (with these page flags) with `edit` applied, as an RSC7 file that was read again;
 /// `None` when it changes nothing. Names of clips and animations cannot change.
 pub fn write(res: &Resource, flags: (u32, u32), edit: &Edit) -> Result<Option<Vec<u8>>, ResourceError> {
+    write_with(res, flags, edit, write_changes)
+}
+
+/// Writes the timing of the clips that differ. Whether any does.
+fn write_clips(res: &Resource, out: &mut Resource, targets: &[Target], edit: &Edit) -> Result<bool, ResourceError> {
+    let mut changed = false;
+    for (clip, new) in match_clips(res, &edit.clips)? {
+        changed |= write_clip(out, clip, new, targets)?;
+    }
+    Ok(changed)
+}
+
+fn write_with(
+    res: &Resource,
+    flags: (u32, u32),
+    edit: &Edit,
+    writer: Writer,
+) -> Result<Option<Vec<u8>>, ResourceError> {
     if res.version != VERSION {
         return Err(bad("not a GTA V clip dictionary"));
     }
     let targets = animations(res)?;
     let mut out = res.clone();
     let mut added = Added::default();
-    let changed = write_animations(res, &mut out, &mut added, &targets, edit)?;
-    let mut clips_changed = false;
-    for (clip, new) in match_clips(res, &edit.clips)? {
-        clips_changed |= write_clip(&mut out, clip, new, &targets)?;
-    }
+    let changed = write_animations(res, &mut out, &mut added, &targets, edit, writer)?;
+    let clips_changed = write_clips(res, &mut out, &targets, edit)?;
     if changed.is_empty() && !clips_changed {
         return Ok(None);
     }
@@ -386,10 +430,10 @@ pub fn check(res: &Resource, flags: (u32, u32)) -> Result<Checked, ResourceError
         let text = e.to_string();
         text.contains("no room for") || text.contains("the resource already has")
     };
-    let mut written = write(res, flags, &edit);
+    let mut written = write_with(res, flags, &edit, write_animation);
     if written.as_ref().is_err_and(is_full) {
         edit.animations.truncate(1);
-        written = write(res, flags, &edit);
+        written = write_with(res, flags, &edit, write_animation);
     }
     if written.as_ref().is_err_and(is_full) {
         return Ok(Checked { animations: 0, all: false, joined: false });

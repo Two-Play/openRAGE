@@ -1141,6 +1141,8 @@ export component AppWindow inherits Window {
     in property <bool> folder-on-disk;
     // … and "Show in File Explorer": the folder on disk, or the archive on disk it is in.
     in property <bool> folder-can-reveal;
+    // An empty map (.ymap) or object type file (.ytyp) can be made in the open folder.
+    in property <bool> can-new-map;
     callback sort-by(int);
     callback filter-edited(string);
     callback search(string);
@@ -1720,6 +1722,13 @@ export component AppWindow inherits Window {
         }
     }
 
+    // New map…, new object types…: `kind` is the extension.
+    function new-map-action(kind: string) {
+        if (root.can-new-map && root.editing()) {
+            root.folder-action("new-" + kind);
+        }
+    }
+
     function copy-action() {
         if (root.can-copy) {
             root.folder-action("copy");
@@ -1957,6 +1966,18 @@ export component AppWindow inherits Window {
                 shortcut: @keys(Control + N);
                 enabled: root.can-new-folder && root.can-change;
                 activated => { root.new-archive-action(); }
+            }
+            MenuItem {
+                title: @tr("New map (.ymap)…");
+                icon: @image-url("../icons/menu/map.svg");
+                enabled: root.can-new-map && root.can-change;
+                activated => { root.new-map-action("ymap"); }
+            }
+            MenuItem {
+                title: @tr("New object types (.ytyp)…");
+                icon: @image-url("../icons/menu/data.svg");
+                enabled: root.can-new-map && root.can-change;
+                activated => { root.new-map-action("ytyp"); }
             }
             MenuItem {
                 title: root.texture-mode ? @tr("Remove texture") : root.can-trash ? @tr("Move to trash") : @tr("Delete");
@@ -3324,6 +3345,18 @@ export component AppWindow inherits Window {
                                                 icon: @image-url("../icons/menu/archive.svg");
                                                 enabled: root.can-change;
                                                 activated => { root.new-archive-action(); }
+                                            }
+                                            if root.can-new-map: MenuItem {
+                                                title: @tr("New map (.ymap)…");
+                                                icon: @image-url("../icons/menu/map.svg");
+                                                enabled: root.can-change;
+                                                activated => { root.new-map-action("ymap"); }
+                                            }
+                                            if root.can-new-map: MenuItem {
+                                                title: @tr("New object types (.ytyp)…");
+                                                icon: @image-url("../icons/menu/data.svg");
+                                                enabled: root.can-change;
+                                                activated => { root.new-map-action("ytyp"); }
                                             }
                                             if root.can-import || root.audio-mode-folder: MenuItem {
                                                 title: root.texture-mode ? @tr("Add texture…") : @tr("Import files…");

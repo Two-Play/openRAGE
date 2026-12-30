@@ -1,4 +1,4 @@
-//! The channels of Red Dead Redemption 2's sequence blocks as they are stored, for writing a block again without
+//! The channels of sequence blocks as they are stored, for writing a block again without
 //! touching the channels that do not change.
 
 use rage_resource::{Resource, ResourceError};
@@ -9,7 +9,8 @@ use super::{BlockCtx, BlockHeader, Channel, Cursor, Layout, bad, bits, channel_c
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StoredChannel {
     pub(crate) track: usize,
-    /// The low two bits of its item: the component, but not of a derived one.
+    /// The low two bits of its item: the component. For the mark of a derived one in GTA V that is the derived
+    /// component, and the three that are stored count without it; in Red Dead Redemption 2 it means something else.
     pub(crate) component: usize,
     pub(crate) kind: usize,
     pub(crate) params: Vec<u8>,
@@ -59,14 +60,14 @@ fn frame_bits(header: &BlockHeader, data: &[u8], bit: usize, width: u32) -> Vec<
 }
 
 /// The channels of the block at `ptr`, in the order they are stored.
-pub(crate) fn stored_channels(res: &Resource, ptr: u64) -> Result<Vec<StoredChannel>, ResourceError> {
+pub(crate) fn stored_channels(res: &Resource, ptr: u64, layout: Layout) -> Result<Vec<StoredChannel>, ResourceError> {
     let header = BlockHeader::read(res, ptr)?;
     let data = res.bytes(ptr + 0x20, header.data_len)?;
     let list = header.frame_offset + header.frame_len * header.frames;
-    let ctx = BlockCtx { data, list, frames: header.frames, layout: Layout::Rdr2 };
+    let ctx = BlockCtx { data, list, frames: header.frames, layout };
     let mut params = Cursor { data, pos: 0 };
-    let (mut items, mut bit, mut out) = (list + Layout::Rdr2.kinds() * 2, 0, Vec::new());
-    for kind in 0..Layout::Rdr2.kinds() {
+    let (mut items, mut bit, mut out) = (list + layout.kinds() * 2, 0, Vec::new());
+    for kind in 0..layout.kinds() {
         let count = channel_count(&ctx, kind)?;
         for i in 0..count {
             let (track, component) = item(data, items + i * 2)?;
