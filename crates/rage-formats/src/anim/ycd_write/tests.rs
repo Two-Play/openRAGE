@@ -1,4 +1,4 @@
-use super::block::{MOVER_POSITION, QUANTIZE_FLOAT, STATIC_FLOAT};
+use super::block::{MOVER_POSITION, QUANTIZE_FLOAT, STATIC_FLOAT, canonical};
 use super::*;
 use crate::clip::RDR2_VERSION;
 

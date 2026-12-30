@@ -1,5 +1,7 @@
 use rage_resource::builder::{BlockId as Id, Builder, Segment};
 
+use super::super::super::clip::stored::stored_channels;
+use super::super::block::{CACHED_QUATERNION, assemble, canonical, normalize};
 use super::*;
 
 const LIMIT: usize = 16;
@@ -193,5 +195,89 @@ fn values_that_would_be_stored_differently_are_refused() {
         write(&res, flags, &edit).unwrap_err().to_string()
     };
     assert!(refused(|a| a.values[0][1][0] = 0.9).contains("must add up to 1"));
-    assert!(refused(|a| a.values[1][1][0] += 1e-6).contains("smaller than the steps"));
+    assert!(refused(|a| a.values[1][1][0] += 1e-7).contains("smaller than the steps"));
+}
+
+/// The first animation after `change`, through the XML, with the page flags of the written file.
+fn edited(res: &Resource, flags: (u32, u32), change: impl Fn(&mut NewAnimation)) -> Resource {
+    let mut edit = parse_xml(&to_xml(res).unwrap()).unwrap();
+    change(&mut edit.animations[0]);
+    read(&write(res, flags, &edit).unwrap().unwrap()).0
+}
+
+/// The frames of the first animation and the addresses of its blocks.
+fn first(res: &Resource) -> (NewAnimation, Vec<u64>) {
+    let target = &animations(res).unwrap()[0];
+    let (list, count) = (res.u64(target.at + 0x40).unwrap(), u64::from(res.u16(target.at + 0x48).unwrap()));
+    (frames(res, target).unwrap(), (0..count).map(|i| res.u64(list + i * 8).unwrap()).collect())
+}
+
+/// The tracks and frames whose values differ, whatever the difference.
+fn differing(a: &NewAnimation, b: &NewAnimation) -> Vec<(usize, usize)> {
+    let bits = |v: &[f32; 4]| v.map(f32::to_bits);
+    let places = (0..a.values.len()).flat_map(|k| (0..a.values[k].len()).map(move |f| (k, f)));
+    places.filter(|&(k, f)| bits(&a.values[k][f]) != bits(&b.values[k][f])).collect()
+}
+
+#[test]
+fn a_changed_value_leaves_all_others_as_they_are() {
+    let (res, flags) = dictionary();
+    let (old, blocks) = first(&res);
+    let (new, new_blocks) = first(&edited(&res, flags, |a| a.values[1][20][0] = 0.55));
+    assert_eq!(differing(&old, &new), [(1, 20)]);
+    assert!((new.values[1][20][0] - 0.55).abs() < 1e-4);
+    // Frame 20 is in the second of three blocks.
+    let kept: Vec<bool> = blocks.iter().zip(&new_blocks).map(|(a, b)| a == b).collect();
+    assert_eq!(kept, [true, false, true]);
+}
+
+#[test]
+fn a_changed_duration_leaves_the_blocks_alone() {
+    let (res, flags) = dictionary();
+    let written = edited(&res, flags, |a| a.duration = 3.5);
+    let (new, blocks) = first(&written);
+    assert_eq!((new.duration, blocks), (3.5, first(&res).1));
+    assert_eq!(written.system.len(), res.system.len());
+}
+
+#[test]
+fn a_rotation_changes_in_its_frame_whichever_component_is_derived() {
+    for derived in 0..4 {
+        let (mut res, flags) = dictionary();
+        let (animation, blocks) = first(&res);
+        for &at in &blocks {
+            let mut channels = stored_channels(&res, at, Layout::GtaV).unwrap();
+            channels.iter_mut().filter(|c| c.kind == CACHED_QUATERNION).for_each(|c| c.component = derived);
+            let id = block_at(&res, at, Layout::GtaV).unwrap();
+            let frames = res.u16(at + 0x16).unwrap().into();
+            let block = assemble(&animation.tracks, &channels, frames, &id, KINDS_GTA5).unwrap();
+            put_at(&mut res, at, &block).unwrap();
+        }
+        let old = first(&res).0;
+        // (With the sign the file does not store.)
+        let mut turned = old.values[0][5];
+        turned[(derived + 1) % 4] += 0.01;
+        let turned = normalize(turned);
+        let new = first(&edited(&res, flags, |a| a.values[0][5] = turned.map(|c| -c))).0;
+        let far = |a: &[f32; 4], b: &[f32; 4]| (0..4).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max);
+        assert!(far(&new.values[0][5], &turned) < 1e-3, "{derived}: {:?} for {turned:?}", new.values[0][5]);
+        assert!(differing(&old, &new).iter().all(|&(k, _)| k == 0));
+        let others = (0..40).filter(|&f| f != 5);
+        assert!(others.clone().all(|f| far(&old.values[0][f], &new.values[0][f]) < 1e-5), "{derived}");
+    }
+}
+
+#[test]
+fn a_rotation_whose_derived_component_is_near_zero_reads_back_as_given() {
+    let (res, flags) = dictionary();
+    let old = first(&res).0;
+    for w in [0.0, 0.001, -0.001, 0.004, 0.02, -0.02, -0.3, -0.9] {
+        let turned = normalize([0.6, 0.79, 0.05, w]);
+        let new = first(&edited(&res, flags, |a| a.values[0][5] = turned)).0;
+        let (angle, component) = rotation_error(new.values[0][5], turned);
+        assert!(angle <= MAX_ANGLE && component <= MAX_COMPONENT, "w {w}: {angle} degrees, {component}");
+        let others = (0..40).filter(|&f| f != 5);
+        let far = others.map(|f| rotation_error(new.values[0][f], old.values[0][f]).1).fold(0.0, f64::max);
+        assert!(far < 1e-6, "w {w}: {far}");
+    }
 }
