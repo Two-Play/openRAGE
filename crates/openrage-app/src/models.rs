@@ -2594,12 +2594,16 @@ fn rdr2_folder_textures(
     let mut external = Vec::new();
     let folder: Vec<(i32, usize, String)> = ytds.into_iter().take(8).collect();
     let folder_count = folder.len() as u64;
+    // A mod may change them while they are kept.
+    let written = crate::rdr2::files::written(rpf.path());
     for (n, (rank, k, base)) in folder.into_iter().enumerate() {
         crate::progress::set("Loading textures", n as u64, folder_count);
         // The model's own may have liveries, which no material names.
         let wanted = |name: &str| rank == 0 || used.contains(&name.to_ascii_lowercase());
         let read = || rage_formats::ytd::parse_rdr2(&rpf.read_resource(&entries[k]).ok()?).ok();
-        if let Some(dict) = kept::dictionary(&format!("{}|{}", rpf.path().display(), rpf.entry_name(k)), wanted, read) {
+        if let Some(dict) =
+            kept::dictionary(&format!("{}|{:?}|{}", rpf.path().display(), written, rpf.entry_name(k)), wanted, read)
+        {
             external.push((base, dict));
         }
     }
@@ -2640,7 +2644,9 @@ fn rdr2_shared_textures(
     for (k, (name, loc)) in needed.into_iter().enumerate() {
         crate::progress::set("Loading shared textures", k as u64, total);
         let read = || crate::rdr2::open_dictionary(game, &loc);
-        if let Some(dict) = kept::dictionary(&format!("{}|{:?}", loc.archive, loc.chain), wanted, read) {
+        if let Some(dict) =
+            kept::dictionary(&format!("{:?}|{:?}", crate::rdr2::files::key(game, &loc), loc.chain), wanted, read)
+        {
             external.push((format!("{name} (shared)"), dict));
         }
     }

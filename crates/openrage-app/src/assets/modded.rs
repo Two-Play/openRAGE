@@ -35,7 +35,6 @@ impl Mods {
     /// Reads what the mods folder of `game_dir` changes (quick comparison:
     /// archive entries by their metadata). Empty without a mods folder.
     pub fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Self {
-        let Some(mods) = rage_mods::mods_dir(game_dir) else { return Self::default() };
         let changes = rage_mods::list_changes(game_dir, keys, CompareMode::Quick, &mut |_, _, _| {});
         let files = rage_mods::scan(game_dir);
         let written = |vpath: &str| {
@@ -44,7 +43,7 @@ impl Mods {
                 let rel = f.rel.to_ascii_lowercase();
                 lower == rel || lower.starts_with(&format!("{rel}/"))
             })?;
-            std::fs::metadata(mods.join(&file.rel)).and_then(|m| m.modified()).ok()
+            std::fs::metadata(&file.path).and_then(|m| m.modified()).ok()
         };
         Self::from_changes(&changes, written)
     }

@@ -8,7 +8,7 @@ use rage_rpf::{EntryKind, Gta4Archive, Gta4EntryKind, Rpf7, Rpf8, rpf8, vfs};
 
 use super::{Batch, DiskArchive, Record, Span, push_new_folders, split_path};
 use crate::EntryTag;
-use crate::content::{content_for, is_indexable};
+use crate::content::{content_for, is_indexable, is_metadata_gta5, metadata_gta5, without_numbers};
 
 /// The text of an archive member that is indexed with it; its words go to
 /// the dictionary. `Err` if it cannot be read.
@@ -25,6 +25,23 @@ fn member_text<D: AsRef<[u8]>, E>(
     Ok(content_for(name, data.as_ref()).map(|(text, words)| {
         dictionary.extend(words);
         text
+    }))
+}
+
+/// The text of a member of a GTA V archive: like [`member_text`], and of metadata its XML without the numbers.
+fn rpf7_text<D: AsRef<[u8]>, E>(
+    kind: EntryTag,
+    name: &str,
+    dictionary: &mut HashSet<String>,
+    read: impl FnOnce() -> Result<D, E>,
+) -> Result<Option<String>, E> {
+    if !is_metadata_gta5(name) {
+        return member_text(kind, name, dictionary, read);
+    }
+    let data = read()?;
+    Ok(metadata_gta5(data.as_ref()).map(|(text, words)| {
+        dictionary.extend(words);
+        without_numbers(&text)
     }))
 }
 
@@ -179,7 +196,7 @@ pub(super) fn read_other_archive(archive: &DiskArchive, keys: Option<Arc<GtaVKey
         &mut |a, id, path| {
             let e = a.entry(id);
             let kind = rpf7_kind(e);
-            let body = member_text(kind, &e.name, &mut batch.dictionary, || a.read(id)).unwrap_or_else(|_| {
+            let body = rpf7_text(kind, &e.name, &mut batch.dictionary, || a.read(id)).unwrap_or_else(|_| {
                 errors.set(errors.get() + 1);
                 None
             });

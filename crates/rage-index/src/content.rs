@@ -11,8 +11,11 @@ use rage_rpf::{EntryId, Gta4Archive, Gta4EntryId, Rpf7, Rpf8, Rpf9, RpfError, rp
 const MAX_TEXT: usize = 4 << 20;
 
 /// Extensions of plain-text formats worth indexing.
-const TEXT_EXTENSIONS: &[&str] =
-    &["xml", "meta", "dat", "txt", "ide", "ipl", "ugc", "json", "ini", "cfg", "csv", "lua", "log"];
+const TEXT_EXTENSIONS: &[&str] = &[
+    "xml", "meta", "dat", "txt", "ide", "ipl", "ugc", "json", "ini", "cfg", "csv", "lua", "log",
+    // Settings, shader presets and lists of GTA IV and V, and maps and models as text.
+    "tune", "sps", "dcl", "ped", "cmb", "zon", "sc", "list", "patch", "oac",
+];
 
 fn extension(name: &str) -> String {
     name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default()
@@ -22,6 +25,40 @@ fn extension(name: &str) -> String {
 pub fn is_indexable(name: &str) -> bool {
     let ext = extension(name);
     ext == "gxt2" || ext == "gxt" || ext == "nametable" || TEXT_EXTENSIONS.contains(&ext.as_str())
+}
+
+/// Extensions of GTA V files that hold metadata, beside the above. Maps and
+/// archetypes (`ymap`, `ytyp`) are left out: what they name are the models.
+const GTA5_EXTENSIONS: &[&str] = &["ymt", "ymf", "pso", "cut"];
+
+/// Whether a file of a GTA V archive with this name holds metadata that is indexed as XML.
+pub(crate) fn is_metadata_gta5(name: &str) -> bool {
+    GTA5_EXTENSIONS.contains(&extension(name).as_str())
+}
+
+/// Searchable text for metadata of GTA V, whatever it is stored as: the XML it is shown as.
+pub(crate) fn metadata_gta5(data: &[u8]) -> Option<(String, Vec<String>)> {
+    use rage_formats::meta;
+    if let Ok(resource) = rage_resource::Resource::from_rsc7(data) {
+        let xml = meta::is_meta(resource.version).then(|| meta::to_xml(&resource).ok())?;
+        return metadata_content(xml, &resource.system);
+    }
+    binary_metadata(data).or_else(|| content_for("metadata.xml", data))
+}
+
+/// Metadata that is no resource, as XML; `None` if the data is something else.
+fn binary_metadata(data: &[u8]) -> Option<(String, Vec<String>)> {
+    use rage_formats::{psin, pso, rbf};
+    let xml = if psin::is_psin(data) {
+        psin::parse(data).ok().map(|p| p.to_xml())
+    } else if pso::is_pso(data) {
+        pso::parse(data).ok().map(|p| p.to_xml())
+    } else if rbf::is_rbf(data) {
+        rbf::to_xml(data).ok().map(|(xml, errors, _)| (xml, errors))
+    } else {
+        return None;
+    };
+    metadata_content(xml, data)
 }
 
 /// Extensions of GTA VI files that hold metadata, beside the above. Maps and
@@ -43,7 +80,7 @@ pub fn rpf9_content(rpf: &Rpf9, entry: &rpf9::Entry, name: &str) -> Result<Optio
 }
 
 fn gta6_content(name: &str, mut data: Vec<u8>, system: Option<usize>) -> Option<(String, Vec<String>)> {
-    use rage_formats::{meta, psin, pso, rbf};
+    use rage_formats::meta;
     if let Some(system) = system {
         if !meta::is_gta6(&data) || system > data.len() {
             return None;
@@ -58,17 +95,9 @@ fn gta6_content(name: &str, mut data: Vec<u8>, system: Option<usize>) -> Option<
         }
         return metadata_content(meta.map(|m| m.to_xml()), &resource.system);
     }
-    if psin::is_psin(&data) {
-        return metadata_content(psin::parse(&data).ok().map(|p| p.to_xml()), &data);
-    }
-    if pso::is_pso(&data) {
-        return metadata_content(pso::parse(&data).ok().map(|p| p.to_xml()), &data);
-    }
-    if rbf::is_rbf(&data) {
-        return metadata_content(rbf::to_xml(&data).ok().map(|(xml, errors, _)| (xml, errors)), &data);
-    }
-    // Metadata that is text already.
-    content_for(if is_indexable(name) { name } else { "metadata.xml" }, &data)
+    // Or metadata that is text already.
+    let as_text = || content_for(if is_indexable(name) { name } else { "metadata.xml" }, &data);
+    binary_metadata(&data).or_else(as_text)
 }
 
 /// The words of metadata without its numbers, which make up most of it and
@@ -121,7 +150,8 @@ pub fn node_text(node: &Node) -> Option<String> {
 }
 
 fn text_of(name: &str, data: &[u8]) -> Option<String> {
-    content_for(name, data).map(|(text, _)| text)
+    let found = if is_metadata_gta5(name) { metadata_gta5(data) } else { content_for(name, data) };
+    found.map(|(text, _)| text)
 }
 
 fn plain_text(path: &Path) -> Option<String> {

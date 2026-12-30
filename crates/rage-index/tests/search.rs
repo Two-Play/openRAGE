@@ -238,3 +238,72 @@ fn languages_are_read_from_the_path() {
         assert_eq!(language_of(path), expected, "{path:?}");
     }
 }
+
+/// A metadata file of GTA V (RBF): `<root a="value">` with a number in it.
+fn metadata(value: &str) -> Vec<u8> {
+    let mut d = b"RBF0".to_vec();
+    d.extend([0, 0, 4, 0, b'r', b'o', b'o', b't', 0, 0, 0, 0, 1, 0]);
+    d.extend([1, 0x60, 1, 0, b'a', value.len() as u8, 0]);
+    d.extend(value.as_bytes());
+    d.extend([2, 0x40, 1, 0, b'v']);
+    d.extend(1.5f32.to_le_bytes());
+    d.extend([0xFF, 0xFF]);
+    d
+}
+
+fn places_index(s: &Scratch) -> Index {
+    let map: &[(&str, &[u8])] = &[
+        ("levels/city/lamp_post.ytd", b"a"),
+        ("levels/city/lamp_post_hi.yft", b"b"),
+        ("levels/city_two/tree.ytd", b"c"),
+        ("tune/lamp.tune", b"damping_factor 3"),
+    ];
+    s.write("x64a.rpf", &rpf7(map));
+    s.write("mods/x64a.rpf", &rpf7(&[("levels/city/new_lamp.ytd", b"d")]));
+    s.write("update/x64a.rpf", &rpf7(&[("levels/city/other.ytd", b"e")]));
+    s.write("my files, new/lamp.txt", b"glowing");
+    s.write("common.rpf", &rpf7(&[("data/settings.ymt", &metadata("night_lamps"))]));
+    let mut index = s.open();
+    update(&mut index, &s.game());
+    index
+}
+
+#[test]
+fn a_name_with_wildcards_fits_whole_names_and_nothing_else() {
+    let s = Scratch::new();
+    let index = places_index(&s);
+    let r = index.search("lamp_*", 50, None).unwrap();
+    let found: Vec<&str> = r.hits.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(found, ["lamp_post.ytd", "lamp_post_hi.yft"]);
+    assert!(r.pattern && r.hits.iter().all(|h| h.reason == HitReason::Name));
+    assert_eq!(vpaths(&index, "tre?.ytd"), ["x64a.rpf/levels/city_two/tree.ytd"]);
+    assert!(vpaths(&index, "re?.ytd").is_empty());
+    assert_eq!(vpaths(&index, "city/*.yft"), ["x64a.rpf/levels/city/lamp_post_hi.yft"]);
+    assert_eq!(vpaths(&index, "*.ytd ext:y?d in:levels/city_*"), ["x64a.rpf/levels/city_two/tree.ytd"]);
+    // With several words it is text, in which the question mark means nothing.
+    assert_eq!(vpaths(&index, "damping_factor 3?"), ["x64a.rpf/tune/lamp.tune"]);
+}
+
+#[test]
+fn a_folder_from_the_game_folder_on_leaves_out_others_of_that_name() {
+    let s = Scratch::new();
+    let index = places_index(&s);
+    let city = "x64a.rpf/levels/city/lamp_post.ytd";
+    assert_eq!(vpaths(&index, "*.ytd in:/x64a.rpf/levels/city"), [city]);
+    assert_eq!(vpaths(&index, "*.ytd in:x64a.rpf/levels/city").len(), 4, "the same path anywhere");
+    let both = vpaths(&index, "*.ytd in:/x64a.rpf/levels/city,/mods/x64a.rpf/levels/city");
+    assert_eq!(both, [city, "mods/x64a.rpf/levels/city/new_lamp.ytd"]);
+    assert!(vpaths(&index, "*.ytd in:/x64a.rpf in:elsewhere").is_empty());
+    assert_eq!(vpaths(&index, "glowing in:\"/my files, new\""), ["my files, new/lamp.txt"]);
+}
+
+#[test]
+fn metadata_and_settings_are_found_by_what_is_in_them() {
+    let s = Scratch::new();
+    let index = places_index(&s);
+    assert_eq!(vpaths(&index, "night_lamps"), ["common.rpf/data/settings.ymt"]);
+    assert_eq!(vpaths(&index, "damping_factor"), ["x64a.rpf/tune/lamp.tune"]);
+    let node = rage_rpf::vfs::resolve(&s.game(), "common.rpf/data/settings.ymt", None).unwrap();
+    let text = rage_index::node_text(&node).unwrap();
+    assert!(rage_index::snippet(&text, "night_lamps").unwrap().contains("<root a=\"night_lamps\">"), "{text}");
+}

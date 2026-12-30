@@ -565,6 +565,7 @@ pub(crate) fn set_location(ui: &AppWindow, vpath: &str) {
     ui.set_address(vpath.into());
     ui.set_address_editing(false);
     ui.set_crumbs(ModelRc::new(VecModel::from(crumbs(vpath))));
+    search_ui::folder_shown();
 }
 
 /// The arrow after a place of the address bar was clicked: lists the folders and archives in it, folders first.

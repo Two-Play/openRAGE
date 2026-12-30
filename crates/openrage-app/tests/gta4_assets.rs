@@ -146,3 +146,19 @@ fn a_game_without_the_files_gives_empty_lists() {
         assert!(assets::catalogue(category, s.path(), None).is_empty());
     }
 }
+
+#[test]
+fn only_the_vehicle_whose_file_differs_in_the_update_folder_is_marked() {
+    let game = game("gta4-assets-modded");
+    let archive = "update/pc/models/cdimages/vehicles.img";
+    write_img(&game, archive, &[("taxi.wft", b"base"), ("truck.wft", b"changed")]);
+    let marked = || -> Vec<(String, std::time::SystemTime)> {
+        let mods = assets::modded::Mods::read(game.path(), None);
+        let cars = list(&game, Category::Vehicles).into_iter();
+        cars.filter_map(|car| Some((car.name.to_lowercase(), mods.changed(&car)?))).collect()
+    };
+    let written = std::fs::metadata(game.path().join(archive)).unwrap().modified().unwrap();
+    assert_eq!(marked(), [("truck".to_owned(), written)]);
+    std::fs::remove_file(game.path().join(archive)).unwrap();
+    assert_eq!(marked(), []);
+}

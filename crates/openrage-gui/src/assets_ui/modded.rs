@@ -11,11 +11,10 @@ use super::*;
 /// What the mods folder held when it was last read: its files with their
 /// sizes and times. Reading the changes again is needed when this differs.
 fn signature(game_dir: &Path) -> Vec<(String, u64, Option<SystemTime>)> {
-    let Some(mods) = rage_mods::mods_dir(game_dir) else { return Vec::new() };
     rage_mods::scan(game_dir)
         .into_iter()
         .map(|f| {
-            let time = std::fs::metadata(mods.join(&f.rel)).and_then(|m| m.modified()).ok();
+            let time = std::fs::metadata(&f.path).and_then(|m| m.modified()).ok();
             (f.rel, f.size, time)
         })
         .collect()

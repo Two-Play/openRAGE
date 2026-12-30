@@ -3,7 +3,7 @@
 
 import { ComboBox, ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, Button, Card, FormatIcon, LineEdit, Spinner, WindowFooter } from "../widgets.slint";
+import { AccentButton, Button, Card, CheckBox, FormatIcon, LineEdit, Spinner, WindowFooter } from "../widgets.slint";
 
 // A hit of the search window.
 export struct SearchHit {
@@ -49,9 +49,13 @@ export component SearchWindow inherits Window {
     in-out property <int> filter-match;
     in-out property <string> filter-min-size;
     in-out property <string> filter-max-size;
+    // The folder or archive the main window shows ("" for the game folder), and whether to stay below it.
+    in property <string> folder;
+    in-out property <bool> only-folder;
     out property <int> filter-count: (root.filter-ext != "" ? 1 : 0) + (root.filter-in != "" ? 1 : 0)
         + (root.filter-kind != 0 ? 1 : 0) + (root.filter-match != 0 ? 1 : 0)
-        + (root.filter-min-size != "" || root.filter-max-size != "" ? 1 : 0);
+        + (root.filter-min-size != "" || root.filter-max-size != "" ? 1 : 0)
+        + (root.only-folder && root.folder != "" ? 1 : 0);
 
     callback search(string);
     callback open-hit(int);
@@ -133,6 +137,10 @@ export component SearchWindow inherits Window {
                             accessible-label: @tr("Advanced search filters");
                         }
                     }
+                    if root.folder != "": CheckBox {
+                        text: @tr("Only in {} and everything below it", root.folder);
+                        checked <=> root.only-folder;
+                    }
                     if root.show-filters: GridLayout {
                         spacing: Theme.space-s;
                         Row {
@@ -213,13 +221,14 @@ export component SearchWindow inherits Window {
                                         root.filter-match = 0;
                                         root.filter-min-size = "";
                                         root.filter-max-size = "";
+                                        root.only-folder = false;
                                     }
                                 }
                             }
                         }
                     }
                     Text {
-                        text: root.summary != "" ? root.summary : @tr("Looks in every archive of the game: file names, hashes such as 0xB779A091, and text. Filters, or operators such as ext:ydr in:x64e.rpf kind:resource only:name size:>1mb, narrow it down.");
+                        text: root.summary != "" ? root.summary : @tr("Looks in every archive of the game: file names, hashes such as 0xB779A091, and text. Names can have wildcards, such as *.ytd or prop_?_a*. Filters, or operators such as ext:ydr in:x64e.rpf kind:resource only:name size:>1mb, narrow it down.");
                         font-size: Theme.font-small;
                         wrap: word-wrap;
                         color: root.failed ? Theme.danger : Theme.text-muted;
