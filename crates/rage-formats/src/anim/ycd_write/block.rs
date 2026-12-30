@@ -42,12 +42,17 @@ pub(super) fn single_float(track: usize, format: u8, value: f32) -> Channel {
 
 /// A float channel with the values as steps above their minimum.
 pub(super) fn quantized(track: usize, component: usize, values: &[f32]) -> Channel {
+    quantized_in(track, component, values, PRECISION)
+}
+
+/// [`quantized`] in steps of `precision`, unless the range of the values needs coarser ones.
+pub(super) fn quantized_in(track: usize, component: usize, values: &[f32], precision: f64) -> Channel {
     let min = values.iter().copied().fold(f32::INFINITY, f32::min);
     let max = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
     let range = f64::from(max) - f64::from(min);
-    let bits = if range <= 0.0 { 1 } else { ((range / PRECISION + 1.0).log2().ceil() as u32).clamp(1, MAX_VALUE_BITS) };
+    let bits = if range <= 0.0 { 1 } else { ((range / precision + 1.0).log2().ceil() as u32).clamp(1, MAX_VALUE_BITS) };
     let top = (1u32 << bits) - 1;
-    let quantum = if range <= 0.0 { PRECISION as f32 } else { (range / f64::from(top)) as f32 };
+    let quantum = if range <= 0.0 { precision as f32 } else { (range / f64::from(top)) as f32 };
     let frames = values.iter().map(|v| (((v - min) / quantum).round().max(0.0) as u32).min(top)).collect();
     let mut params = bits.to_le_bytes().to_vec();
     params.extend(params_of(&[quantum, min]));

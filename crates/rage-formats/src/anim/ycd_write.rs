@@ -614,15 +614,18 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
     targets(res)?.iter().map(|t| frames_of(res, t)).collect()
 }
 
-/// The cosine of half of 1.5 degrees: how far off a rotation may read back.
-const MIN_ROTATION_DOT: f32 = 0.999_914;
+/// Whether a component of a rotation reads back as written. The derived one comes from the squares of the others, so
+/// near zero it can only be as exact as its square.
+fn close_in_rotation(a: f32, b: f32) -> bool {
+    let step = PRECISION as f32;
+    (a - b).abs() <= 2.0 * step || (a * a - b * b).abs() <= 4.0 * step
+}
 
-/// Whether a value reads back as written: within the quantization step for
-/// vectors and floats, within an angle for quaternions.
+/// Whether a value reads back as written, within the quantization step.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
         let (a, b) = (canonical(a), canonical(b));
-        return (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs() >= MIN_ROTATION_DOT;
+        return (0..4).all(|i| close_in_rotation(a[i], b[i]));
     }
     let components = match format {
         0 => 3,

@@ -7,7 +7,7 @@ use super::super::clip::bad;
 use super::super::clip::stored::{StoredChannel, stored_channels};
 use super::block::{
     BlockId, CACHED_QUATERNION, KINDS, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column,
-    is_static, quantized, single_float, track_channels,
+    is_static, quantized_in, single_float, track_channels,
 };
 use super::{NewAnimation, block_at, track_bits};
 
@@ -15,6 +15,9 @@ use super::{NewAnimation, block_at, track_bits};
 mod tests;
 
 type Value = [f32; 4];
+
+/// The steps of a channel that cannot keep its own, so that its unchanged values stay close to what they were.
+const FINE: f64 = 1e-6;
 
 /// The kind of curve whose values are only known at every 64th frame.
 const CURVE: usize = 9;
@@ -152,7 +155,7 @@ fn component(stored: &StoredChannel, change: &Change) -> StoredChannel {
         return stored.clone();
     }
     let kept = if stored.kind == QUANTIZE_FLOAT { in_its_steps(stored, &new, &change.changed) } else { None };
-    kept.unwrap_or_else(|| quantized(stored.track, stored.component, &new))
+    kept.unwrap_or_else(|| quantized_in(stored.track, stored.component, &new, FINE))
 }
 
 /// Whether a track is stored as one channel for each component (and the derived one of a rotation).
