@@ -113,9 +113,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
-| `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
-| `.yvr` | Vehicle recording | 3D | XML, glTF | as text | XML | full |  |
-| `.ywr` | Waypoint recording | 3D | XML, glTF | as text | XML | full |  |
+| `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ipl` | Map placement | text | – | as text | – | full |  |
 | `.ide` | Object types | text | – | as text | – | full |  |
@@ -182,9 +182,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
-| `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
-| `.yvr` | Vehicle recording | 3D | XML, glTF | as text | XML | full |  |
-| `.ywr` | Waypoint recording | 3D | XML, glTF | as text | XML | full |  |
+| `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ipl` | Map placement | text | – | as text | – | full |  |
 | `.ide` | Object types | text | – | as text | – | full |  |
@@ -267,7 +267,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yas` | Animation scene | XML | XML | as XML | XML | full |  |
 | `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. A few files have steps of an unknown size and are refused. |
 | `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
-| `.mrf` | Animation network | – | – | – | – | bytes only | It has other nodes and transitions than GTA V's, which are not read yet. |
+| `.mrf` | Animation network | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added; streamed audio (music, long speech) is only played. |
 | `.sps` | Audio container | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
