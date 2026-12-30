@@ -19,7 +19,9 @@ pub(super) fn start_gta4(ui: &AppWindow) -> bool {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let diff = match vfs::resolve(&game_dir, &vpath, None) {
-            Ok(Node::Gta4Dir(base, bdir)) => Some(rage_mods::compare_gta4_folders(&arc, dir, &base, bdir)),
+            Ok(Node::Gta4Dir(base, bdir)) => {
+                Some(rage_mods::compare_gta4_folders(&arc, dir, &base, bdir, CompareMode::Quick))
+            }
             _ => None,
         };
         let _ = weak.upgrade_in_event_loop(move |ui| apply_folder_diff(&ui, &vpath, diff));

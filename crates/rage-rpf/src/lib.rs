@@ -28,6 +28,7 @@ pub mod rpf7;
 #[cfg(feature = "rdr2")]
 pub mod rpf8;
 pub mod rpf9;
+mod sample;
 pub mod vfs;
 
 // The modules had flat names before they were grouped by archive version;

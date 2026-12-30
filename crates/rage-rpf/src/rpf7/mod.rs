@@ -416,6 +416,12 @@ impl Rpf7 {
         Some((self.base + offset, u64::from(stored)))
     }
 
+    /// A few of the bytes an entry has in the archive; equal ones do not prove that all are. `None` for folders.
+    pub fn stored_sample(&self, id: EntryId) -> Option<Vec<u8>> {
+        let (offset, len) = self.file_span(id)?;
+        crate::sample::of_file(&self.file, offset, len)
+    }
+
     /// Case-insensitive child lookup by name.
     pub fn find_child(&self, dir: EntryId, name: &str) -> Option<EntryId> {
         self.children(dir).find(|&c| self.entries[c].name.eq_ignore_ascii_case(name))

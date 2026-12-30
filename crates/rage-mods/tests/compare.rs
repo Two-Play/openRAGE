@@ -183,23 +183,45 @@ fn a_damaged_nested_archive_is_compared_as_a_file() {
     assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf/n.rpf".to_owned(), ChangeKind::Modified)]);
 }
 
+/// 300,000 bytes with one changed far from their start, middle and end.
+fn changed_in_one_place() -> Vec<u8> {
+    let mut data = pseudo_random(300_000, 1);
+    data[100_000] ^= 1;
+    data
+}
+
 #[test]
-fn quick_mode_trusts_a_large_entry_of_the_same_size_at_the_same_place() {
+fn quick_mode_looks_at_a_few_bytes_of_a_large_entry_at_the_same_place() {
     let game = Scratch::new();
-    let own = |text: &[u8]| rpf7(&[("big.bin", &pseudo_random(300_000, 1)), ("s.txt", text)]);
-    let other = rpf7(&[("big.bin", &pseudo_random(300_000, 2)), ("s.txt", b"2")]);
-    game.write("a.rpf", &own(b"1"));
-    game.write("mods/a.rpf", &other);
-    assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf/s.txt".to_owned(), ChangeKind::Modified)]);
-    assert_eq!(changes(&game, CompareMode::Deep).len(), 2);
+    let archive = |big: &[u8], text: &[u8]| rpf7(&[("big.bin", big), ("s.txt", text)]);
+    let (big, small) =
+        (("a.rpf/big.bin".to_owned(), ChangeKind::Modified), ("a.rpf/s.txt".to_owned(), ChangeKind::Modified));
+    game.write("a.rpf", &archive(&pseudo_random(300_000, 1), b"1"));
+    game.write("mods/a.rpf", &archive(&changed_in_one_place(), b"2"));
+    assert_eq!(changes(&game, CompareMode::Quick), std::slice::from_ref(&small), "what it cannot see");
+    assert_eq!(changes(&game, CompareMode::Deep), [big.clone(), small.clone()]);
+    game.write("mods/a.rpf", &archive(&pseudo_random(300_000, 2), b"2"));
+    assert_eq!(changes(&game, CompareMode::Quick), [big, small]);
 }
 
 #[test]
 fn a_copy_is_only_called_identical_after_comparing_every_entry() {
     let game = Scratch::new();
     game.write("a.rpf", &rpf7(&[("big.bin", &pseudo_random(300_000, 1))]));
-    game.write("mods/a.rpf", &rpf7(&[("big.bin", &pseudo_random(300_000, 2))]));
+    game.write("mods/a.rpf", &rpf7(&[("big.bin", &changed_in_one_place())]));
     assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf/big.bin".to_owned(), ChangeKind::Modified)]);
+}
+
+#[test]
+fn a_gta4_entry_overwritten_in_its_place_is_a_change() {
+    let game = Scratch::new();
+    let archive = |file: &[u8]| rpf2(&[("r.txt", file)], &[]);
+    game.write("GTAIV.exe", b"");
+    game.write("pc/a.rpf", &archive(&pseudo_random(300_000, 1)));
+    for changed in [pseudo_random(300_000, 2), changed_in_one_place()] {
+        game.write("update/pc/a.rpf", &archive(&changed));
+        assert_eq!(changes(&game, CompareMode::Quick), [("pc/a.rpf/r.txt".to_owned(), ChangeKind::Modified)]);
+    }
 }
 
 /// Changes `path` in the mod archive the way the window does.
@@ -452,13 +474,13 @@ fn gta4_folders_are_compared_by_stored_place_and_size() {
     );
     let m = Gta4Archive::open(&game.path().join("m.rpf"), None).unwrap();
     let b = Gta4Archive::open(&game.path().join("a.rpf"), None).unwrap();
-    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT);
+    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT, CompareMode::Quick);
     assert_eq!(diff.marks["extra.txt"], Mark::Added);
     assert_eq!(diff.marks["data"], Mark::Unchanged, "folders carry no data of their own");
     assert!(diff.removed.is_empty());
 
     let (md, bd) = (m.find_child(Gta4Archive::ROOT, "data").unwrap(), b.find_child(Gta4Archive::ROOT, "data").unwrap());
-    let diff = compare_gta4_folders(&m, md, &b, bd);
+    let diff = compare_gta4_folders(&m, md, &b, bd, CompareMode::Quick);
     assert_eq!(diff.marks["b.txt"], Mark::Changed);
     assert_eq!(diff.marks.len(), 2);
 }
@@ -470,7 +492,7 @@ fn removed_gta4_entries_are_listed_with_their_size() {
     game.write("m.rpf", &rpf2(&[("r.txt", b"root")], &[]));
     let m = Gta4Archive::open(&game.path().join("m.rpf"), None).unwrap();
     let b = Gta4Archive::open(&game.path().join("a.rpf"), None).unwrap();
-    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT);
+    let diff = compare_gta4_folders(&m, Gta4Archive::ROOT, &b, Gta4Archive::ROOT, CompareMode::Quick);
     assert_eq!(diff.removed.len(), 1);
     assert_eq!((diff.removed[0].name.as_str(), diff.removed[0].size, diff.removed[0].is_archive), ("zz.txt", 6, false));
 }
