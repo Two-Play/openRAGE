@@ -1,0 +1,236 @@
+//! Changing single values of an animation: only the sequence blocks with a changed frame are written again, and in
+//! them every channel without a change stays as it is stored, to the bit.
+
+use rage_resource::{Resource, ResourceError};
+
+use super::super::clip::bad;
+use super::super::clip::stored::{StoredChannel, stored_channels};
+use super::block::{
+    BlockId, CACHED_QUATERNION, KINDS, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column,
+    is_static, quantized, single_float, track_channels,
+};
+use super::{NewAnimation, block_at, track_bits};
+
+#[cfg(test)]
+mod tests;
+
+type Value = [f32; 4];
+
+/// The kind of curve whose values are only known at every 64th frame.
+const CURVE: usize = 9;
+
+/// A sequence block of the template with the frames it holds.
+struct OldBlock {
+    /// Where the pointer to it is.
+    slot: u64,
+    start: usize,
+    frames: usize,
+    channels: Vec<StoredChannel>,
+    id: BlockId,
+    /// Whether the block written from its channels is the block to the byte.
+    known: bool,
+}
+
+/// The blocks of the animation at `at`. Neighbours share a frame: the last of one is the first of the next.
+fn old_blocks(res: &Resource, at: u64, old: &NewAnimation) -> Result<Vec<OldBlock>, ResourceError> {
+    let (list, count) = (res.u64(at + 0x50)?, u64::from(res.u16(at + 0x58)?));
+    let mut start = 0;
+    let mut out = Vec::new();
+    for slot in (0..count).map(|i| list + i * 8) {
+        let ptr = res.u64(slot)?;
+        let (id, channels) = (block_at(res, ptr)?, stored_channels(res, ptr)?);
+        let (frames, size) = (usize::from(res.u16(ptr + 0x16)?), res.u32(ptr + 4)? as usize);
+        let again = assemble(&old.tracks, &channels, frames, &id, KINDS);
+        let known = again.is_ok_and(|b| res.bytes(ptr, 0x20 + size).is_ok_and(|bytes| bytes == b));
+        out.push(OldBlock { slot, start, frames, channels, id, known });
+        start += frames.saturating_sub(1).max(1);
+    }
+    Ok(out)
+}
+
+/// Whether the blocks hold exactly `frames` frames and can be written from their channels.
+fn can_keep(blocks: &[OldBlock], frames: usize) -> bool {
+    let end = blocks.last().map(|b| b.start + b.frames);
+    end == Some(frames) && blocks.iter().all(|b| b.known && b.frames > 0)
+}
+
+/// The values of a track in the frames of a block, before and after the change.
+struct Change<'a> {
+    old: &'a [Value],
+    new: Vec<Value>,
+    changed: Vec<bool>,
+}
+
+fn change<'a>(old: &'a NewAnimation, new: &NewAnimation, k: usize, block: &OldBlock) -> Change<'a> {
+    let end = (block.start + block.frames).min(new.values[k].len()).min(old.values[k].len());
+    let range = block.start.min(end)..end;
+    let single = new.single.contains(&k);
+    let bits = |a: &NewAnimation| track_bits(a, k, single, range.clone());
+    let changed: Vec<bool> = bits(old).iter().zip(bits(new)).map(|(a, b)| *a != b).collect();
+    let rotation = new.tracks[k].format == 1 && !single;
+    let old = &old.values[k][range.clone()];
+    let value = |(i, &v): (usize, &Value)| match changed[i] {
+        true if rotation => canonical(v),
+        true => v,
+        false => old[i],
+    };
+    let new = new.values[k][range].iter().enumerate().map(value).collect();
+    Change { old, new, changed }
+}
+
+fn same_bits(a: &[f32], b: &[f32]) -> bool {
+    a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits())
+}
+
+/// Whether the new values of a curve are for the most part the ones its XML showed, which are not the real ones.
+fn keeps_guesses(old: &[f32], new: &[f32]) -> bool {
+    let still = |v: &[f32]| v.iter().all(|x| x.to_bits() == v[0].to_bits());
+    let near = old.iter().zip(new).filter(|(a, b)| f64::from((*a - *b).abs()) <= PRECISION).count();
+    near * 2 > old.len() || (still(old) && still(new))
+}
+
+/// Refuses to write the values shown for a curve that is not read in full in place of the curve.
+fn check_curves(channels: &[&StoredChannel], change: &Change, name: &str) -> Result<(), ResourceError> {
+    for c in channels.iter().filter(|c| c.kind == CURVE) {
+        let (old, new) = (column(change.old, c.component), column(&change.new, c.component));
+        if !same_bits(&old, &new) && keeps_guesses(&old, &new) {
+            return Err(bad(format!(
+                "{name}: track {} is stored as a curve of which only every 64th frame can be read, so single values \
+                 of it cannot be changed: give all its frames new values, or leave them as they are",
+                c.track
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// [`check_curves`] for an animation that is written as a whole: curves without a change would be lost too.
+fn check_whole(channels: &[&StoredChannel], change: &Change, name: &str) -> Result<(), ResourceError> {
+    let guessed = |c: &&&StoredChannel| {
+        let (old, new) = (column(change.old, c.component), column(&change.new, c.component));
+        c.kind == CURVE && !old.is_empty() && keeps_guesses(&old, &new)
+    };
+    channels.iter().find(guessed).map_or(Ok(()), |c| {
+        Err(bad(format!(
+            "{name}: track {} is stored as a curve of which only every 64th frame can be read, so the number of \
+             frames can only be changed together with all its values",
+            c.track
+        )))
+    })
+}
+
+/// The channel with the changed frames in it, in the steps it has; `None` if they are too coarse or do not reach.
+fn in_its_steps(stored: &StoredChannel, values: &[f32], changed: &[bool]) -> Option<StoredChannel> {
+    let (quantum, offset) = stored.steps().filter(|&(q, _)| q > 0.0 && f64::from(q) <= PRECISION * 1.001)?;
+    let step = |v: f32| ((f64::from(v) - f64::from(offset)) / f64::from(quantum)).round() as i64;
+    let frames = stored.frames.iter().zip(values).zip(changed);
+    let steps: Vec<i64> = frames.map(|((&raw, &v), &new)| if new { step(v) } else { i64::from(raw) }).collect();
+    let low = steps.iter().copied().min()?.min(0);
+    let range = steps.iter().copied().max()?.checked_sub(low)?;
+    let bits = (64 - range.leading_zeros()).max(stored.bits);
+    if bits > MAX_VALUE_BITS.max(stored.bits) {
+        return None;
+    }
+    let offset = if low == 0 { offset } else { (f64::from(offset) + low as f64 * f64::from(quantum)) as f32 };
+    let mut params = bits.to_le_bytes().to_vec();
+    params.extend([quantum, offset].iter().flat_map(|v| v.to_le_bytes()));
+    let frames = steps.iter().map(|s| (s - low) as u32).collect();
+    Some(StoredChannel { params, bits, frames, ..stored.clone() })
+}
+
+fn is_derived(c: &StoredChannel) -> bool {
+    matches!(c.kind, CACHED_QUATERNION | 8)
+}
+
+/// One component of a changed track.
+fn component(stored: &StoredChannel, change: &Change) -> StoredChannel {
+    if is_derived(stored) {
+        return stored.clone();
+    }
+    let (old, new) = (column(change.old, stored.component), column(&change.new, stored.component));
+    if same_bits(&old, &new) {
+        return stored.clone();
+    }
+    let kept = if stored.kind == QUANTIZE_FLOAT { in_its_steps(stored, &new, &change.changed) } else { None };
+    kept.unwrap_or_else(|| quantized(stored.track, stored.component, &new))
+}
+
+/// Whether a track is stored as one channel for each component (and the derived one of a rotation).
+fn has_components(channels: &[&StoredChannel], format: u8) -> bool {
+    let count = match format {
+        0 | 1 => 3,
+        3 => 2,
+        _ => 1,
+    };
+    let is_float = |c: &&&StoredChannel| matches!(c.kind, 2..=6 | CURVE);
+    let mut floats: Vec<usize> = channels.iter().filter(is_float).map(|c| c.component).collect();
+    floats.sort_unstable();
+    let derived = channels.iter().filter(|c| is_derived(c)).count();
+    floats.into_iter().eq(0..count) && derived == usize::from(format == 1) && channels.len() == count + derived
+}
+
+/// The channels of track `k` in a block, with its changes.
+fn track(k: usize, new: &NewAnimation, block: &OldBlock, change: &Change) -> Result<Vec<StoredChannel>, ResourceError> {
+    let stored: Vec<&StoredChannel> = block.channels.iter().filter(|c| c.track == k).collect();
+    if !change.changed.contains(&true) {
+        return Ok(stored.into_iter().cloned().collect());
+    }
+    check_curves(&stored, change, &new.name)?;
+    let format = new.tracks[k].format;
+    if new.single.contains(&k) {
+        return Ok(vec![single_float(k, format, change.new[0][0])]);
+    }
+    if has_components(&stored, format) && !is_static(&change.new, 4) {
+        return Ok(stored.into_iter().map(|c| component(c, change)).collect());
+    }
+    let mut out = Vec::new();
+    track_channels(&mut out, k, format, &change.new)?;
+    Ok(out)
+}
+
+/// The block with the changes in it; `None` if it has none.
+fn changed_block(old: &NewAnimation, new: &NewAnimation, block: &OldBlock) -> Result<Option<Vec<u8>>, ResourceError> {
+    let changes: Vec<Change> = (0..new.tracks.len()).map(|k| change(old, new, k, block)).collect();
+    if !changes.iter().any(|c| c.changed.contains(&true)) {
+        return Ok(None);
+    }
+    let mut channels = Vec::new();
+    for (k, change) in changes.iter().enumerate() {
+        channels.extend(track(k, new, block, change)?);
+    }
+    channels.sort_by_key(|c| c.kind);
+    assemble(&new.tracks, &channels, block.frames, &block.id, KINDS).map(Some)
+}
+
+/// Refuses an animation that cannot be written as a whole without losing a curve.
+fn check_all(blocks: &[OldBlock], old: &NewAnimation, new: &NewAnimation) -> Result<(), ResourceError> {
+    for block in blocks {
+        for k in 0..new.tracks.len() {
+            let stored: Vec<&StoredChannel> = block.channels.iter().filter(|c| c.track == k).collect();
+            check_whole(&stored, &change(old, new, k, block), &new.name)?;
+        }
+    }
+    Ok(())
+}
+
+/// New sequence blocks, each with the place of the pointer to it.
+type Blocks = Vec<(u64, Vec<u8>)>;
+
+/// The changed blocks of an animation that keeps its number of frames. `None` if it has to be written as a whole.
+pub(super) fn changed_blocks(
+    res: &Resource,
+    at: u64,
+    old: &NewAnimation,
+    new: &NewAnimation,
+) -> Result<Option<Blocks>, ResourceError> {
+    let blocks = old_blocks(res, at, old)?;
+    let frames = |a: &NewAnimation| a.values.first().map_or(0, Vec::len);
+    if frames(old) != frames(new) || !can_keep(&blocks, frames(old)) {
+        return check_all(&blocks, old, new).map(|()| None);
+    }
+    let mut out = Vec::new();
+    for block in &blocks {
+        out.extend(changed_block(old, new, block)?.map(|b| (block.slot, b)));
+    }
+    Ok(Some(out))
+}

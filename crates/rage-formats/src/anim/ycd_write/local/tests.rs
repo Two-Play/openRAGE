@@ -1,0 +1,188 @@
+use super::super::tests::{moving, template};
+use super::super::*;
+use super::*;
+
+const QUANTUM: f32 = 5e-5;
+
+/// A component in steps of [`QUANTUM`] above `offset`, moving a little every frame.
+fn steps(track: usize, component: usize, frames: usize, offset: f32) -> StoredChannel {
+    let frames = (0..frames).map(|f| (f * 37 % 1000) as u32).collect();
+    let params = [10u32.to_le_bytes(), QUANTUM.to_le_bytes(), offset.to_le_bytes()].concat();
+    StoredChannel { track, component, kind: QUANTIZE_FLOAT, params, bits: 10, frames }
+}
+
+/// A curve with these values (in hundredths) at every 64th frame.
+fn curve(track: usize, component: usize, starts: [u8; 4]) -> StoredChannel {
+    let mut params = [5u32, 8 << 8].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    params.extend([0.01f32, 0.0].iter().flat_map(|v| v.to_le_bytes()));
+    params.extend(starts);
+    StoredChannel { track, component, kind: CURVE, params, bits: 0, frames: Vec::new() }
+}
+
+fn still(track: usize, kind: usize, values: &[f32]) -> StoredChannel {
+    let params = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    StoredChannel { track, component: 0, kind, params, bits: 0, frames: Vec::new() }
+}
+
+/// The channels of the template's tracks: a rotation, a position with a curve in y, the mover and a float.
+fn channels(frames: usize) -> Vec<StoredChannel> {
+    let derived = StoredChannel { component: 1, ..still(0, CACHED_QUATERNION, &[]) };
+    let mut out: Vec<StoredChannel> = (0..3).map(|c| steps(0, c, frames, 0.1 * c as f32)).collect();
+    out.extend([derived, steps(1, 0, frames, -1.0), curve(1, 1, [10, 200, 50, 80]), steps(1, 2, frames, 3.0)]);
+    out.extend([still(2, 1, &[1.0, 2.0, 3.0]), still(3, 2, &[0.5])]);
+    out.sort_by_key(|c| c.kind);
+    out
+}
+
+/// The template with sequence blocks of so many frames, which share a frame with their neighbours.
+fn dictionary(blocks: &[usize]) -> Resource {
+    let mut res = template();
+    let at = SYS + 0x300;
+    let id = |res: &Resource| block_id(res, at, "body").unwrap();
+    let blocks: Vec<Vec<u8>> =
+        blocks.iter().map(|&n| assemble(&moving(2).tracks, &channels(n), n, &id(&res), KINDS).unwrap()).collect();
+    let frames = blocks.iter().map(|b| usize::from(b[0x16])).sum::<usize>() + 1 - blocks.len();
+    let mut out = Appender { system: res.system };
+    let pointers: Vec<u8> = blocks.iter().flat_map(|b| out.add(b).to_le_bytes()).collect();
+    let list = out.add(&pointers);
+    out.put_u64(at + 0x50, list);
+    put(&mut out, at + 0x58, &(blocks.len() as u16).to_le_bytes()).unwrap();
+    put(&mut out, at + 0x24, &(frames as u16).to_le_bytes()).unwrap();
+    put(&mut out, at + 0x28, &2.0f32.to_le_bytes()).unwrap();
+    finish_pages(&mut out.system).unwrap();
+    res.system = out.system;
+    res
+}
+
+fn body(res: &Resource) -> NewAnimation {
+    animations_of(res).unwrap().remove(0)
+}
+
+/// Writes the animation after `edit`, through its XML as everything that changes one does.
+fn edited(res: &Resource, edit: impl Fn(&mut NewAnimation)) -> Result<Resource, ResourceError> {
+    let mut new = parse_xml(&to_xml(res, None).unwrap()).unwrap();
+    edit(&mut new.animations[0]);
+    write_rdr2(res, &new)
+}
+
+fn refusal(res: &Resource, edit: impl Fn(&mut NewAnimation)) -> String {
+    edited(res, edit).unwrap_err().to_string()
+}
+
+/// Which values (track, frame, component) differ, whatever the difference.
+fn differing(a: &NewAnimation, b: &NewAnimation) -> Vec<(usize, usize, usize)> {
+    let mut out = Vec::new();
+    for (k, (a, b)) in a.values.iter().zip(&b.values).enumerate() {
+        for (f, (a, b)) in a.iter().zip(b).enumerate() {
+            out.extend((0..4).filter(|&c| a[c].to_bits() != b[c].to_bits()).map(|c| (k, f, c)));
+        }
+    }
+    out
+}
+
+fn blocks_of(res: &Resource) -> Vec<u64> {
+    let list = res.u64(SYS + 0x350).unwrap();
+    (0..u64::from(res.u16(SYS + 0x358).unwrap())).map(|i| res.u64(list + i * 8).unwrap()).collect()
+}
+
+#[test]
+fn a_changed_value_is_the_only_one_that_reads_differently() {
+    let res = dictionary(&[100]);
+    let old = body(&res);
+    let new = body(&edited(&res, |a| a.values[1][7][0] = -0.99).unwrap());
+    assert_eq!(differing(&old, &new), [(1, 7, 0)]);
+    assert!((new.values[1][7][0] + 0.99).abs() <= QUANTUM);
+    // Beyond what the channel reaches, on both sides: the others keep their steps.
+    for value in [-4.0, 9.0] {
+        let new = body(&edited(&res, |a| a.values[1][7][0] = value).unwrap());
+        assert!((new.values[1][7][0] - value).abs() <= QUANTUM);
+        let moved = old.values[1].iter().zip(&new.values[1]).enumerate().filter(|(f, _)| *f != 7);
+        assert!(moved.clone().all(|(_, (a, b))| (a[0] - b[0]).abs() < 1e-5));
+        assert!(differing(&old, &new).iter().all(|&(k, _, c)| (k, c) == (1, 0)));
+    }
+}
+
+#[test]
+fn a_rotation_changes_in_its_frame_only() {
+    let res = dictionary(&[100]);
+    let turned = canonical([0.3, 0.1, 0.2, 0.9]);
+    let new = body(&edited(&res, |a| a.values[0][5] = turned).unwrap());
+    assert!(differing(&body(&res), &new).iter().all(|&(k, f, _)| (k, f) == (0, 5)));
+    assert!((0..4).all(|c| (new.values[0][5][c] - turned[c]).abs() < 1e-3), "{:?}", new.values[0][5]);
+    let text = refusal(&res, |a| a.values[0][5][0] = 0.9);
+    assert!(text.contains("frame 5") && text.contains("must add up to 1"), "{text}");
+}
+
+#[test]
+fn a_changed_duration_leaves_the_blocks_alone() {
+    let res = dictionary(&[60, 50]);
+    let new = edited(&res, |a| a.duration = 3.5).unwrap();
+    assert_eq!((body(&new).duration, blocks_of(&new)), (3.5, blocks_of(&res)));
+    assert_eq!(new.system.len(), res.system.len());
+}
+
+#[test]
+fn only_the_blocks_with_the_changed_frame_are_new() {
+    let res = dictionary(&[60, 50]);
+    let old = blocks_of(&res);
+    // (Frame 59 is the last of the first block and the first of the second.)
+    for (frame, same) in [(3, [false, true]), (80, [true, false]), (59, [false, false])] {
+        let new = edited(&res, |a| a.values[1][frame][2] = 3.03).unwrap();
+        let kept: Vec<bool> = blocks_of(&new).iter().zip(&old).map(|(a, b)| a == b).collect();
+        assert_eq!(kept, same, "frame {frame}");
+        assert_eq!(differing(&body(&res), &body(&new)), [(1, frame, 2)]);
+    }
+}
+
+#[test]
+fn a_curve_that_is_not_read_in_full_stays_or_is_replaced_whole() {
+    let res = dictionary(&[100]);
+    let curves = |res: &Resource| {
+        let all = stored_channels(res, blocks_of(res)[0]).unwrap();
+        all.into_iter().filter(|c| c.kind == CURVE).collect::<Vec<_>>()
+    };
+    let new = edited(&res, |a| a.values[1][7][0] = -0.99).unwrap();
+    assert_eq!((curves(&new).len(), curves(&new)), (1, curves(&res)));
+    let text = refusal(&res, |a| a.values[1][7][1] = 0.9);
+    assert!(text.contains("every 64th frame"), "{text}");
+    let new = edited(&res, |a| (0..100).for_each(|f| a.values[1][f][1] = 5.0 + f as f32 * 0.1)).unwrap();
+    assert!(curves(&new).is_empty() && (body(&new).values[1][30][1] - 8.0).abs() < 1e-3);
+    // Without its real values it cannot become longer either.
+    let longer = |a: &mut NewAnimation| a.values.iter_mut().for_each(|v| v.push(v[0]));
+    let text = refusal(&res, longer);
+    assert!(text.contains("number of frames"), "{text}");
+}
+
+#[test]
+fn a_short_curve_looks_still_and_is_not_made_so() {
+    let res = dictionary(&[40]);
+    assert!(body(&res).values[1].iter().all(|v| v[1] == body(&res).values[1][0][1]));
+    let text = refusal(&res, |a| a.values[1].iter_mut().for_each(|v| v[1] = 0.7));
+    assert!(text.contains("every 64th frame"), "{text}");
+}
+
+#[test]
+fn a_change_too_small_to_store_is_refused() {
+    let text = refusal(&dictionary(&[100]), |a| a.values[1][7][0] += 2e-6);
+    assert!(text.contains("smaller than the steps"), "{text}");
+}
+
+#[test]
+fn a_rotation_stored_as_one_float_reads_back_as_given() {
+    let mut new = moving(8);
+    new.single = vec![0];
+    new.values[0] = vec![[0.25, 0.0, 0.0, 0.0]; 8];
+    let res = write_rdr2(&template(), &Edit { animations: vec![new], ..Default::default() }).unwrap();
+    assert!((body(&res).values[0][0][0] - 0.25).abs() < 1e-6);
+    let changed = edited(&res, |a| a.values[0].iter_mut().for_each(|v| v[0] = 0.4)).unwrap();
+    assert!((body(&changed).values[0][3][0] - 0.4).abs() < 1e-6);
+}
+
+#[test]
+fn more_values_than_frames_are_refused() {
+    let xml = to_xml(&dictionary(&[100]), None).unwrap();
+    let shorter = xml.replace("<FrameCount value=\"100\" />", "<FrameCount value=\"99\" />");
+    assert!(shorter != xml);
+    let text = parse_xml(&shorter).unwrap_err().to_string();
+    assert!(text.contains("more values than 99 frames"), "{text}");
+}

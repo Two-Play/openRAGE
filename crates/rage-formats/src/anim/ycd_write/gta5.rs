@@ -301,19 +301,24 @@ pub fn write(res: &Resource, flags: (u32, u32), edit: &Edit) -> Result<Option<Ve
     }
     let system_flags = if added.blocks.is_empty() { flags.0 } else { place(&mut out, &mut added, flags)? };
     let file = rage_resource::builder::repack(&out, system_flags, flags.1)?;
-    check_written(res, &file, &targets, &changed)?;
+    let lost = check_written(res, &file, &targets, &changed)?;
+    if lost && !clips_changed {
+        return Err(lost_change());
+    }
     Ok(Some(file))
 }
 
-/// Reads the written file again: the changed animations as they should be, the others as they were.
+/// Reads the written file again: the changed animations as they should be, the others as they were. Whether nothing
+/// of the changes is left.
 fn check_written(
     res: &Resource,
     file: &[u8],
     targets: &[Target],
     changed: &[(u64, &NewAnimation)],
-) -> Result<(), ResourceError> {
+) -> Result<bool, ResourceError> {
     let back = Resource::from_rsc7(file)?;
     parse_ycd(&back)?;
+    let mut lost = true;
     for target in targets {
         let read = read_animation(&back, target.at)?;
         match changed.iter().find(|(at, _)| *at == target.at) {
@@ -325,6 +330,7 @@ fn check_written(
                 if let Some(text) = difference(new, &read) {
                     return Err(bad(text));
                 }
+                lost &= is_unchanged(&frames(res, target)?, &frames_from(read, &target.name));
             }
             None if !is_unchanged(&frames(res, target)?, &frames_from(read, &target.name)) => {
                 return Err(bad(format!("{}: reads differently though it was not changed", target.name)));
@@ -332,7 +338,7 @@ fn check_written(
             None => {}
         }
     }
-    Ok(())
+    Ok(lost)
 }
 
 /// What [`check`] found in one dictionary.

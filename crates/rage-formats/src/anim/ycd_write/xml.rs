@@ -178,8 +178,12 @@ fn read_sequence(
     if nodes.len() != values.len() || total > MAX_FRAMES {
         return Err(bad("XML: a sequence needs one track per bone id and a sensible frame count"));
     }
+    let too_many = |c: &Source| matches!(c, Source::Frames(v) if v.len() > frames);
     for (k, (track, out)) in nodes.into_iter().zip(values).enumerate() {
         let channels = items(track, "Channels").map(read_channel).collect::<Result<Vec<_>, _>>()?;
+        if channels.iter().any(too_many) {
+            return Err(bad(format!("XML: track {k} (bone {}) has more values than {frames} frames", tracks[k].bone)));
+        }
         if is_single(&channels) {
             if !single.contains(&k) {
                 single.push(k);

@@ -1,0 +1,61 @@
+//! The channels of Red Dead Redemption 2's sequence blocks as they are stored, for writing a block again without
+//! touching the channels that do not change.
+
+use rage_resource::{Resource, ResourceError};
+
+use super::{BlockCtx, BlockHeader, Channel, Cursor, Layout, bad, bits, channel_count, read_channel};
+
+/// A channel with its parameters and frame bits as they are in the file.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StoredChannel {
+    pub(crate) track: usize,
+    /// The low two bits of its item: the component, but not of a derived one.
+    pub(crate) component: usize,
+    pub(crate) kind: usize,
+    pub(crate) params: Vec<u8>,
+    /// Its bits in a frame.
+    pub(crate) bits: u32,
+    pub(crate) frames: Vec<u32>,
+}
+
+impl StoredChannel {
+    /// The step and the smallest value of a quantized channel.
+    pub(crate) fn steps(&self) -> Option<(f32, f32)> {
+        match read_channel(self.kind as u16, &mut Cursor { data: &self.params, pos: 0 }, self.frames.len()) {
+            Ok(Channel::QuantizeFloat { quantum, offset, .. }) => Some((quantum, offset)),
+            _ => None,
+        }
+    }
+}
+
+/// The track and component of the channel item at `at`.
+fn item(data: &[u8], at: usize) -> Result<(usize, usize), ResourceError> {
+    let raw = data.get(at..at + 2).ok_or_else(|| bad("channel item outside the block"))?;
+    let raw = usize::from(u16::from_le_bytes([raw[0], raw[1]]));
+    Ok((raw >> 2, raw & 3))
+}
+
+/// The channels of the block at `ptr`, in the order they are stored.
+pub(crate) fn stored_channels(res: &Resource, ptr: u64) -> Result<Vec<StoredChannel>, ResourceError> {
+    let header = BlockHeader::read(res, ptr)?;
+    let data = res.bytes(ptr + 0x20, header.data_len)?;
+    let list = header.frame_offset + header.frame_len * header.frames;
+    let ctx = BlockCtx { data, list, frames: header.frames, layout: Layout::Rdr2 };
+    let mut params = Cursor { data, pos: 0 };
+    let (mut items, mut bit, mut out) = (list + Layout::Rdr2.kinds() * 2, 0, Vec::new());
+    for kind in 0..Layout::Rdr2.kinds() {
+        let count = channel_count(&ctx, kind)?;
+        for i in 0..count {
+            let (track, component) = item(data, items + i * 2)?;
+            let start = params.pos;
+            let width = read_channel(kind as u16, &mut params, header.frames)?.frame_bits();
+            let own = data.get(start..params.pos).ok_or_else(|| bad("channel parameters truncated"))?;
+            let frame = |f: usize| bits(data, (header.frame_offset + header.frame_len * f) * 8 + bit, width);
+            let frames = if width == 0 { Vec::new() } else { (0..header.frames).map(frame).collect() };
+            out.push(StoredChannel { track, component, kind, params: own.to_vec(), bits: width, frames });
+            bit += width as usize;
+        }
+        items += count.next_multiple_of(4) * 2;
+    }
+    Ok(out)
+}
