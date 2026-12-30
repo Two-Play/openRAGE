@@ -247,11 +247,12 @@ pub(crate) fn update_sound_ui(ui: &AppWindow) {
 pub(crate) fn save_wav(ui: &AppWindow) {
     let Some(pcm) = with_app(|a| a.sound.clone()) else { return };
     let name = ui.get_info_title().to_string();
+    let title = export_title(Format::Wav);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let stem = name.trim_end_matches(" (stream)").to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Save WAV")
+            .set_title(title)
             .set_file_name(format!("{stem}.wav"))
             .add_filter("WAV audio", &["wav"])
             .save_file()
@@ -282,9 +283,10 @@ pub(crate) fn export_sounds(ui: &AppWindow) {
     }) else {
         return;
     };
+    let title = export_title(Format::Wav);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title("Save WAV files to folder").pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| {
             export_sounds_into(&ui, awc, selected, name, out);
         });

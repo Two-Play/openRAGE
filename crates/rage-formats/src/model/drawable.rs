@@ -103,6 +103,55 @@ pub struct Mesh {
     pub tints: Vec<[u8; 4]>,
 }
 
+impl Mesh {
+    /// The mesh with only these `triangles` (corners as in [`Self::indices`]) and the vertices they use.
+    pub fn piece(&self, triangles: &[u32]) -> Mesh {
+        let mut new = vec![u32::MAX; self.positions.len()];
+        let mut used: Vec<usize> = Vec::new();
+        let mut indices = Vec::with_capacity(triangles.len());
+        for corners in triangles.as_chunks::<3>().0 {
+            // A corner without a vertex is a mistake of the file's.
+            if corners.iter().any(|&i| i as usize >= new.len()) {
+                continue;
+            }
+            for &i in corners {
+                let at = &mut new[i as usize];
+                if *at == u32::MAX {
+                    *at = used.len() as u32;
+                    used.push(i as usize);
+                }
+                indices.push(*at);
+            }
+        }
+        // Lists the mesh lacks stay empty.
+        fn of<T: Copy>(values: &[T], used: &[usize]) -> Vec<T> {
+            used.iter().filter_map(|&i| values.get(i).copied()).collect()
+        }
+        Mesh {
+            positions: of(&self.positions, &used),
+            normals: of(&self.normals, &used),
+            uvs: of(&self.uvs, &used),
+            uvs1: of(&self.uvs1, &used),
+            uvs2: of(&self.uvs2, &used),
+            uvs3: of(&self.uvs3, &used),
+            panels: of(&self.panels, &used),
+            colors: of(&self.colors, &used),
+            layer_weights: of(&self.layer_weights, &used),
+            layer_blend: of(&self.layer_blend, &used),
+            indices,
+            shader: self.shader,
+            bone_indices: of(&self.bone_indices, &used),
+            bone_weights: of(&self.bone_weights, &used),
+            bone_tags: self.bone_tags.clone(),
+            bone_hashes: self.bone_hashes.clone(),
+            shading: of(&self.shading, &used),
+            glass: of(&self.glass, &used),
+            segments: of(&self.segments, &used),
+            tints: of(&self.tints, &used),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Bone {
     pub name: String,

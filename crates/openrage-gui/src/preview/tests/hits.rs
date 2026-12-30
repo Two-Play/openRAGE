@@ -187,7 +187,7 @@ fn the_details_of_a_hit_are_the_files_own() {
     let hit = HitJob { item: tagged_item("a.ydr", ItemKind::Resource), search: true };
     let mut found = tagged_item("a.ydr", ItemKind::Resource);
     found.info = "v171".into();
-    assert_eq!(value(&selection_info(&hit.panel_item(Some(found))), "Version"), Some("v171"));
+    assert_eq!(value(&selection_info(&hit.panel_item(Some(found)), false), "Version"), Some("v171"));
     // A change keeps what says how it changed.
     let change = HitJob { item: tagged_item("a.ydr", ItemKind::File), search: false };
     assert_eq!(change.panel_item(Some(tagged_item("a.ydr", ItemKind::File))).info, "name");

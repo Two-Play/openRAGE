@@ -1,3 +1,5 @@
+use slint::Model;
+
 use super::*;
 use crate::util::test_support::*;
 
@@ -5,46 +7,39 @@ fn disk() -> Listing {
     listing("x64", Location::Disk(PathBuf::from("/game/x64")), Vec::new())
 }
 
-fn exports(name: &str, kind: ItemKind) -> Vec<Export> {
+fn exports(name: &str, kind: ItemKind) -> Vec<Format> {
     of(&disk(), &item(name, kind))
 }
 
 #[test]
 fn texture_dictionaries_export_to_pictures_and_openformats() {
-    assert_eq!(exports("props.ytd", ItemKind::Resource), [Export::Png, Export::Dds, Export::OpenFormats]);
-    assert_eq!(exports("props.wtd", ItemKind::Resource), [Export::Png, Export::Dds, Export::OpenFormats]);
+    assert_eq!(exports("props.ytd", ItemKind::Resource), [Format::Png, Format::Dds, Format::OpenFormats]);
+    assert_eq!(exports("props.wtd", ItemKind::Resource), [Format::Png, Format::Dds, Format::OpenFormats]);
 }
 
 #[test]
 fn models_export_to_gltf_obj_and_openformats() {
     for name in ["adder.ydr", "adder.yft", "peds.ydd"] {
-        assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::Obj, Export::OpenFormats], "{name}");
+        assert_eq!(exports(name, ItemKind::Resource), [Format::Gltf, Format::Obj, Format::OpenFormats], "{name}");
     }
-    assert_eq!(exports("car.wdr", ItemKind::Resource), [Export::Gltf, Export::Obj, Export::OpenFormats]);
-    assert_eq!(exports("car.wbn", ItemKind::Resource), [Export::Gltf, Export::Obj]);
-    assert_eq!(exports("player_zero", ItemKind::Ped), [Export::Gltf]);
-}
-
-#[test]
-fn only_gta_vi_models_export_to_obj() {
-    for name in ["door.#dr", "peds.#dd", "Car.#FT"] {
-        assert_eq!(exports(name, ItemKind::Resource), [Export::Gltf, Export::Obj], "{name}");
+    assert_eq!(exports("car.wdr", ItemKind::Resource), [Format::Gltf, Format::Obj, Format::OpenFormats]);
+    for name in ["car.wbn", "door.#dr", "Car.#FT"] {
+        assert_eq!(exports(name, ItemKind::Resource), [Format::Gltf, Format::Obj], "{name}");
     }
-    assert_eq!(Export::Obj.batch(), Some("obj"));
+    assert_eq!(exports("player_zero", ItemKind::Ped), [Format::Gltf]);
 }
 
 #[test]
 fn metadata_text_tables_and_movies_have_their_format() {
-    assert_eq!(exports("map.ymap", ItemKind::Resource), [Export::Xml]);
-    assert_eq!(exports("global.gxt2", ItemKind::File), [Export::Text]);
-    assert_eq!(exports("hud.gfx", ItemKind::File), [Export::Swf]);
+    assert_eq!(exports("map.ymap", ItemKind::Resource), [Format::Xml]);
+    assert_eq!(exports("global.gxt2", ItemKind::File), [Format::Text]);
+    assert_eq!(exports("hud.gfx", ItemKind::File), [Format::Swf]);
     assert_eq!(exports("readme.txt", ItemKind::File), []);
 }
 
 #[test]
 fn audio_containers_export_to_openformats_and_wav() {
-    assert_eq!(exports("boar_near.awc", ItemKind::File), [Export::OpenFormats, Export::Wav]);
-    assert_eq!(Export::Wav.batch(), Some("wav"));
+    assert_eq!(exports("boar_near.awc", ItemKind::File), [Format::Wav, Format::OpenFormats]);
 }
 
 #[test]
@@ -58,11 +53,47 @@ fn folders_removed_files_and_container_entries_have_none() {
 }
 
 #[test]
-fn every_export_has_its_own_action() {
-    for e in ALL {
-        assert_eq!(Export::of_action(e.action()), Some(e));
+fn a_menu_entry_leads_back_to_its_format() {
+    let l = disk();
+    let entries: Vec<String> =
+        export_actions(&l, &item("adder.ydr", ItemKind::Resource)).iter().map(|e| e.to_string()).collect();
+    let formats: Vec<Option<Format>> = entries.iter().map(|e| format_of(e, "export")).collect();
+    assert_eq!(formats, [Some(Format::Gltf), Some(Format::Obj), Some(Format::OpenFormats)]);
+    assert_eq!((format_of("extract", "export"), format_of("export:xml", "import")), (None, None));
+}
+
+#[test]
+fn every_menu_entry_has_a_title() {
+    let titles = include_str!("../../../openrage-ui/ui/windows/export_names.slint");
+    for f in Format::ALL {
+        assert!(titles.contains(&format!("action == \"export:{}\"", f.key())), "{f:?}");
+        assert!(titles.contains(&format!("format == \"{}\"", f.key())), "{f:?} of a folder");
+        // Textures and sounds are replaced in the opened file.
+        if !matches!(f, Format::Png | Format::Dds | Format::Wav) {
+            assert!(titles.contains(&format!("action == \"import:{}\"", f.key())), "import of {f:?}");
+        }
     }
-    assert_eq!(Export::of_action("extract"), None);
+}
+
+#[test]
+fn an_import_is_offered_where_it_can_be_written() {
+    let imports = |game: &str, l: &Listing, name: &str, kind| {
+        crate::navigate::set_game_label(game);
+        imports_of(l, &item(name, kind))
+    };
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    open_listing(&game_path(&s), "common.rpf");
+    let archive = with_app(|a| a.listing.take()).expect("an archive");
+    use ItemKind::{File, Resource};
+    assert_eq!(imports("GTA V", &archive, "a.ydr", Resource), [Format::Gltf, Format::Obj, Format::OpenFormats]);
+    assert_eq!(imports("GTA V", &disk(), "a.ydr", Resource), [], "a model goes into an archive");
+    assert_eq!(imports("GTA V", &archive, "a.gfx", File), [Format::Swf]);
+    assert_eq!(imports("GTA V", &disk(), "a.ymt", File), [Format::Xml]);
+    assert_eq!(imports("GTA V", &archive, "a.awc", File), [Format::OpenFormats], "sounds are replaced one by one");
+    assert_eq!(imports("GTA VI", &archive, "a.#dr", Resource), [Format::Obj]);
+    assert_eq!(imports("GTA VI", &archive, "a.#map", Resource), [Format::Xml]);
+    crate::navigate::set_game_label("GTA V");
 }
 
 #[test]
@@ -74,7 +105,7 @@ fn every_kind_of_texture_exports_to_png_and_dds() {
         ("logo.dds", ItemKind::File),
     ] {
         let exports = exports(name, kind);
-        assert!(exports.starts_with(&[Export::Png, Export::Dds]), "{name}: {exports:?}");
+        assert!(exports.starts_with(&[Format::Png, Format::Dds]), "{name}: {exports:?}");
     }
     assert_eq!(exports("photo.png", ItemKind::File), [], "a picture is not a texture of the game");
 }
@@ -88,24 +119,33 @@ fn a_texture_of_an_opened_dictionary_exports_to_png_and_dds() {
         let listing = a.listing.as_ref().expect("the dictionary");
         assert!(matches!(listing.location, Location::Textures { .. }));
         for item in &listing.items {
-            assert_eq!(of(listing, item), [Export::Png, Export::Dds], "{}", item.name);
+            assert_eq!(of(listing, item), [Format::Png, Format::Dds], "{}", item.name);
         }
     });
 }
 
+/// The files of GTA IV and GTA V have openFormats, both ways; those of the other games do not.
 #[test]
-fn only_files_of_gta4_and_gta5_are_exported_to_openformats() {
-    for other in ["RDR2", "GTA VI"] {
-        crate::navigate::set_game_label(other);
-        for (name, kind) in [("a.ydr", ItemKind::Resource), ("a.ytd", ItemKind::Resource), ("a.awc", ItemKind::File)] {
-            assert!(!exports(name, kind).contains(&Export::OpenFormats), "{other}: {name}");
-        }
-        assert!(!crate::navigate::file_row(&item("a.ydr", ItemKind::Resource)).can_import_openformats, "{other}");
-    }
-    for (game, name) in [("GTA IV", "a.wdr"), ("GTA V", "a.ydr")] {
+fn openformats_are_offered_for_gta4_and_gta5() {
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    open_listing(&game_path(&s), "common.rpf");
+    let archive = with_app(|a| a.listing.take()).expect("an archive");
+    for (game, names, there) in [
+        ("GTA IV", ["a.wdr", "a.wdd", "a.wft", "a.wtd"], true),
+        ("GTA V", ["a.ydr", "a.ydd", "a.yft", "a.ytd"], true),
+        ("RDR2", ["a.ydr", "a.ydd", "a.yft", "a.ytd"], false),
+        ("GTA VI", ["a.#dr", "a.#dd", "a.#ft", "a.#td"], false),
+    ] {
         crate::navigate::set_game_label(game);
-        assert!(exports(name, ItemKind::Resource).contains(&Export::OpenFormats), "{game}");
-        assert!(crate::navigate::file_row(&item(name, ItemKind::Resource)).can_import_openformats, "{game}");
+        for name in names {
+            let it = item(name, ItemKind::Resource);
+            let offered = [of(&archive, &it), imports_of(&archive, &it)].map(|f| f.contains(&Format::OpenFormats));
+            assert_eq!(offered, [there; 2], "{game}: {name}");
+        }
+        // Sounds have this form in GTA V only.
+        let sounds = of(&archive, &item("a.awc", ItemKind::File)).contains(&Format::OpenFormats);
+        assert_eq!(sounds, game == "GTA V", "{game}");
     }
     crate::navigate::set_game_label("GTA V");
 }

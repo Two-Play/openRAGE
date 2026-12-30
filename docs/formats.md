@@ -30,7 +30,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA V | 29 | 11 | 14 | 28 |
 | GTA V Enhanced | 29 | 11 | 14 | 28 |
 | RDR2 | 22 | 8 | 12 | 22 |
-| GTA VI | 12 | 23 | 35 | 15 |
+| GTA VI | 12 | 24 | 34 | 15 |
 
 ## GTA IV
 
@@ -339,7 +339,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#fid` | Facial identity | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#cps` | Compute scheme | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#cg` `.#cgc` | Compute graph | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
-| `.awc` | Audio container | sounds | WAV | – | – | view only | Sounds are played and saved; containers of this game are not written. |
+| `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added or deleted; streamed audio and containers with a table that is not understood (one in twelve) are only played. |
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |
 | `.#script` | Script | list of contents | text | – | – | view only | Its sizes and texts are listed; the instructions are not understood. |

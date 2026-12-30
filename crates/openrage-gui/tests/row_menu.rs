@@ -102,14 +102,29 @@ fn textures_of_a_dictionary_export_to_png_and_dds_also_several_together() {
 }
 
 #[test]
-fn models_offer_to_be_replaced_from_a_model_file() {
-    let model = FileRow { can_replace_model: true, ..row("a.ydr", false, false) };
-    let ui = window(vec![model, row("a.ytd", false, false)]);
+fn a_file_offers_the_imports_of_its_row() {
+    let model = FileRow {
+        imports: ModelRc::new(VecModel::from(vec!["import:glb".into(), "import:obj".into()])),
+        ..row("a.ydr", false, false)
+    };
+    let ui = window(vec![model.clone(), row("a.ytd", false, false)]);
     ui.set_archive_mode(true);
     right_click(&ui, "a.ydr");
-    assert!(shows(&ui, "Replace model from file…"));
-    let ui = window(vec![row("a.ytd", false, false)]);
+    assert!(shows(&ui, "Import glTF…") && shows(&ui, "Import OBJ…") && !shows(&ui, "Import XML…"));
+    let ui = window(vec![FileRow { marked: true, ..model }, row("a.ytd", false, true)]);
     ui.set_archive_mode(true);
-    right_click(&ui, "a.ytd");
-    assert!(!shows(&ui, "Replace model from file…"));
+    ui.set_marked_count(2);
+    right_click(&ui, "a.ydr");
+    assert!(!shows(&ui, "Import glTF…"), "one file cannot go into several");
+}
+
+#[test]
+fn a_folder_offers_what_its_files_can_be_exported_to() {
+    let folder = FileRow {
+        inside_exports: ModelRc::new(VecModel::from(vec!["xml".into(), "swf".into(), "all".into()])),
+        ..row("data", false, false)
+    };
+    let ui = window(vec![folder]);
+    right_click(&ui, "data");
+    assert!(shows(&ui, "Export to"));
 }

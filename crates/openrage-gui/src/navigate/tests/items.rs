@@ -72,22 +72,23 @@ fn a_cutscene_is_text_only_in_gta_four() {
 }
 
 #[test]
+fn some_extensions_are_text_only_in_gta_four() {
+    // (Shader presets are text in GTA V as well.)
+    for name in ["a.tune", "a.DCL", "a.cmb", "carrec1.rrr", "index.whm", "custom.rbs"] {
+        set_game_label("GTA V");
+        assert!(!is_text_file(&item(name, ItemKind::File)), "{name}");
+        set_game_label("GTA IV");
+        assert!(is_text_file(&item(name, ItemKind::File)), "{name}");
+    }
+}
+
+#[test]
 fn audio_data_has_xml_only_in_gta_five() {
     let rel = item("sounds.dat54.rel", ItemKind::File);
     set_game_label("GTA V Enhanced");
     assert!(is_meta_file(&rel));
     set_game_label("RDR2");
     assert!(!is_meta_file(&rel));
-}
-
-#[test]
-fn some_extensions_are_text_only_in_gta_four() {
-    for name in ["a.tune", "a.SPS", "a.cmb", "carrec1.rrr", "index.whm", "custom.rbs"] {
-        set_game_label("GTA V");
-        assert!(!is_text_file(&item(name, ItemKind::File)), "{name}");
-        set_game_label("GTA IV");
-        assert!(is_text_file(&item(name, ItemKind::File)), "{name}");
-    }
 }
 
 #[test]
@@ -146,10 +147,8 @@ fn a_file_row_describes_a_plain_file() {
 #[test]
 fn a_file_row_of_a_model_can_be_viewed_and_exported() {
     let row = file_row(&Item { size: 10, ..item("adder.ydr", ItemKind::Resource) });
-    assert!(row.can_view && row.can_import_openformats && row.can_replace_model);
-    assert_eq!((row.icon.as_str(), row.kind.as_str(), row.size.as_str()), ("model", "Drawable", "10B"));
-    let dict = file_row(&item("adder.ydd", ItemKind::Resource));
-    assert!(dict.can_import_openformats);
+    assert!(row.can_view);
+    assert_eq!((row.icon.as_str(), row.kind.as_str(), row.size.as_str()), ("model", "Model", "10B"));
 }
 
 #[test]

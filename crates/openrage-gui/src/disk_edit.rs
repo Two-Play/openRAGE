@@ -160,9 +160,9 @@ pub(crate) fn replace_job(
 /// Replace…: picks a file and writes its content over the selected file (recorded in the journal).
 pub(crate) fn replace(ui: &AppWindow) {
     let Some((item, _)) = with_app(|a| selected_path(a).filter(|_| selection(a).replace)) else { return };
+    let title = text_with("Replace {}", &item.name);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let title = format!("Replace {}", item.name);
         let Some(source) = rfd::FileDialog::new().set_title(title).pick_file() else { return };
         let _ = weak.upgrade_in_event_loop(move |ui| replace_with(&ui, &item, source));
     });

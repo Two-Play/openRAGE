@@ -340,9 +340,10 @@ fn export(main: &slint::Weak<AppWindow>, win: &TextureWindow, state: &Shared, al
         return;
     }
     let png = win.get_export_format() == 1;
+    let title = export_title(if png { Format::Png } else { Format::Dds });
     let (main, weak) = (main.clone(), win.as_weak());
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
         let picked = if all { None } else { picked };
         let _ = main.upgrade_in_event_loop(move |ui| {
             export_into(&ui, weak, dict, picked, container_window::stem(&vpath), out, png);

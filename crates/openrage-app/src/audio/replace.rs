@@ -6,7 +6,7 @@
 use std::path::{Component, Path};
 
 use anyhow::{Context, Result, bail};
-use rage_formats::awc::{Anim, Awc, Codec, NewSound, Order, Pcm, codec_for};
+use rage_formats::awc::{Anim, Awc, CHUNK_ANIMATION, Codec, NewSound, OPUS_RATE, Order, Pcm, codec_for};
 use rage_formats::oac::{self, Oac, WaveTrack};
 
 /// Whether a file can give a sound new audio.
@@ -304,8 +304,9 @@ pub fn replace_with_wavs(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], 
     Ok(Replaced { data, changes, notes })
 }
 
-/// [`replace_with_wavs`] for a container of Red Dead Redemption 2: only sounds it has get new audio. They are stored
-/// uncompressed or as ADPCM, as some of the game's own are, since nothing here can encode its Vorbis.
+/// [`replace_with_wavs`] for a container of Red Dead Redemption 2 or GTA VI: only sounds it has get new audio. In Red
+/// Dead Redemption 2 they are stored uncompressed or as ADPCM, as some of the game's own are, since nothing here can
+/// encode its Vorbis; in GTA VI as Opus, like its own.
 pub fn replace_rdr2(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: WavsTo) -> Result<Replaced> {
     if wavs.is_empty() {
         bail!("no WAV files");
@@ -324,6 +325,12 @@ pub fn replace_rdr2(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: W
         }
         pcms.push(pcm.mixed_to_mono());
     }
+    for ((id, pcm), name) in ids.iter().zip(&mut pcms).zip(&names) {
+        if awc.codec_for_rdr2(*id) == Codec::Opus && pcm.sample_rate != OPUS_RATE {
+            notes.push(format!("{name} is converted from {} Hz to {OPUS_RATE} Hz", pcm.sample_rate));
+            *pcm = pcm.resampled(OPUS_RATE);
+        }
+    }
     let new: Vec<NewSound> = ids.iter().zip(&pcms).map(|(&id, pcm)| NewSound::new(id, pcm)).collect();
     let data = awc.with_sounds_rdr2(&new).with_context(|| format!("cannot write {awc_name}"))?;
     let changes: Vec<SoundChange> =
@@ -336,7 +343,16 @@ pub fn replace_rdr2(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: W
                 .to_owned(),
         );
     }
+    if data != awc.data && ids.iter().any(|id| has_opus_lips(awc, *id)) {
+        notes.push("The lip movement and the markers stay those of the old audio".to_owned());
+    }
     Ok(Replaced { data, changes, notes })
+}
+
+/// Whether a sound of GTA VI comes with a facial animation.
+fn has_opus_lips(awc: &Awc, id: u32) -> bool {
+    let stream = awc.streams.iter().position(|(s, _)| *s == id);
+    awc.codec_for_rdr2(id) == Codec::Opus && stream.is_some_and(|s| awc.chunk(s, CHUNK_ANIMATION).is_some())
 }
 
 /// A path of the `.oac` (relative, slashes) inside `dir`; paths that leave it are refused.
