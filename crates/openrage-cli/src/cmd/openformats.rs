@@ -32,6 +32,28 @@ pub(crate) fn cmd_export_openformats(
     Ok(())
 }
 
+/// The game file at `vpath` with the contents of the openFormats file, or `None` if nothing differs; and what
+/// there is to say about it.
+fn imported(
+    game_dir: &Path,
+    vpath: &str,
+    file: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<(Option<Vec<u8>>, Vec<String>)> {
+    let name = file_name(vpath);
+    if openrage_app::audio::is_audio(vpath) {
+        if rage_mods::overlay::is_rdr2(game_dir) {
+            bail!("openFormats are only known for GTA V's audio containers");
+        }
+        let awc = openrage_app::audio::load(game_dir, keys, vpath)?;
+        let new = openrage_app::audio::replace::replace_with_oac(&awc, name, file)?;
+        return Ok((Some(new.data), new.notes));
+    }
+    let (res, flags) = ofs::read_game_file(game_dir, vpath, keys)?;
+    let new = ofs::import(&res, flags, name, file)?;
+    Ok((new.file, new.notes))
+}
+
 pub(crate) fn cmd_import_openformats(
     game_dir: &Path,
     vpath: &str,
@@ -40,12 +62,11 @@ pub(crate) fn cmd_import_openformats(
     mods: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let (res, flags) = ofs::read_game_file(game_dir, vpath, keys.clone())?;
-    let imported = ofs::import(&res, flags, file_name(vpath), file)?;
-    for n in &imported.notes {
+    let (data, notes) = imported(game_dir, vpath, file, keys.clone())?;
+    for n in &notes {
         outln!("{n}");
     }
-    let Some(data) = imported.file else {
+    let Some(data) = data else {
         outln!("Nothing to write: the files are the game file's.");
         return Ok(());
     };

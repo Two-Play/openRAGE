@@ -2,7 +2,7 @@ use openrage_app::metadata::Encoding;
 use slint::Model;
 
 use super::support::{MAP, xml};
-use crate::test_env::{Scratch, main_window};
+use crate::test_env::{Scratch, main_window, pso};
 use crate::xmlview::*;
 use crate::{AppWindow, XmlWindow, with_app};
 
@@ -189,16 +189,6 @@ fn opening_plain_xml_as_text_reads_the_file_itself() {
     let editor = crate::editor::newest().expect("an editor window");
     assert_eq!(editor.get_path(), "plain.xml");
     assert_eq!(editor.get_text(), MAP);
-}
-
-/// A PSO file as GTA V and Red Dead Redemption 2 have them: a structure with the number 2.5.
-fn pso() -> Vec<u8> {
-    let word = |text: &[u8; 4]| u32::from_be_bytes(*text);
-    let fill = word(b"pppp");
-    let data = [word(b"PSIN"), 32, fill, fill, 2.5f32.to_bits(), 0, 0, 0];
-    let map = [word(b"PMAP"), 40, 1, 0, 0x0001_7070, fill, 0x1234_5678, 16, 0, 16];
-    let schema = [word(b"PSCH"), 44, 1, 0x1234_5678, 20, 1, 16, 0, 0x2345_6789, 0x0700_0000, 0];
-    [&data[..], &map, &schema].concat().iter().flat_map(|v| v.to_be_bytes()).collect()
 }
 
 #[test]

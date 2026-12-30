@@ -207,6 +207,18 @@ pub(super) fn gta4_text_form(
     super::text_form_preview(form, converted)
 }
 
+/// The facts of a Scaleform movie or a video.
+pub(super) fn media_rows(name: &str, data: &[u8]) -> Option<Meta> {
+    let rows = openrage_app::media::is_media(name).then(|| openrage_app::media::rows(data).ok())??;
+    Some(rows.into_iter().filter(|(_, v)| !v.is_empty()).collect())
+}
+
+/// Red Dead Redemption 2's metadata in a file without an extension, told by how it starts.
+pub(super) fn unnamed_metadata(name: &str, data: &[u8]) -> Option<openrage_app::metadata::Xml> {
+    let unnamed = openrage_app::formats::extension(name).is_empty() && data.starts_with(b"PSIN");
+    unnamed.then(|| openrage_app::metadata::from_bytes_rdr2(data).ok())?
+}
+
 /// A GTA IV script's facts and the strings it uses.
 pub(super) fn gta4_sco(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let mut meta = Meta::new();
@@ -244,7 +256,7 @@ pub(super) fn gta4_file(
         return (meta, String::new());
     }
     match a.read(i) {
-        Ok(data) => (meta, preview::render(&data)),
+        Ok(data) => (meta, preview::render(openrage_app::textfile::without_filling(&e.name, &data))),
         Err(err) => (vec![kv("Error", err)], String::new()),
     }
 }

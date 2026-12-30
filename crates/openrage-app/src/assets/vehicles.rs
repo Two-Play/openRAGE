@@ -101,7 +101,11 @@ pub fn parse_handling_meta(xml: &str) -> HashMap<String, Fields> {
     items(&doc, "HandlingData")
         .into_iter()
         .map(item_fields)
-        .filter_map(|f| Some((value(&f, "handlingName")?.to_ascii_uppercase(), f)))
+        // Red Dead Redemption 2 spells it with a capital.
+        .filter_map(|f| {
+            let name = value(&f, "handlingName").or_else(|| value(&f, "HandlingName"))?;
+            Some((name.to_ascii_uppercase(), f))
+        })
         .collect()
 }
 

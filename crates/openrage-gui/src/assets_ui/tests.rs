@@ -249,22 +249,52 @@ fn a_person_of_gta6_can_be_opened_in_3d_only_with_a_kit() {
 }
 
 #[test]
-fn games_without_a_catalogue_leave_the_asset_areas_out() {
-    for (name, exe) in [("rdr2", "RDR2.exe")] {
-        let game = game_with(&format!("assets-{name}"), exe);
+fn every_game_shows_the_asset_areas() {
+    for (key, exe) in [("gta4", "GTAIV.exe"), ("rdr2", "RDR2.exe"), ("gta6", "game_scarlett_master.exe")] {
+        let game = game_with(&format!("assets-{key}"), exe);
         let ui = open_game(&game, SECTION_FILES);
-        assert!(!ui.get_assets_available(), "{name}");
-        assert_eq!(ui.get_section(), SECTION_FILES, "{name}");
-        assert!(nav_shows(&ui, "File Explorer"), "{name}");
+        assert!(ui.get_assets_available(), "{key}");
+        assert_eq!(ui.get_asset_game(), key);
         for label in ["Vehicles", "Weapons", "Peds", "Props"] {
-            assert!(!nav_shows(&ui, label), "{name}: {label}");
+            assert!(nav_shows(&ui, label), "{key}: {label}");
         }
     }
 }
 
 #[test]
-fn opening_a_game_without_a_catalogue_leaves_the_asset_explorer_for_the_files() {
-    let game = game_with("assets-switch", "RDR2.exe");
+fn the_page_goes_on_reading_while_the_names_of_rdr2_are_collected() {
+    let game = game_with("assets-collecting", "RDR2.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let dir = game.path().join("game");
+    with_state(|s| s.current = Category::Weapons);
+    ui.set_asset_state(STATE_READING);
+    let running = |run| with_app(|a| a.index_running = run);
+    running(Some((dir.clone(), Arc::new(AtomicBool::new(false)))));
+    catalogue_read(&ui, Category::Weapons, dir.clone(), Vec::new());
+    assert_eq!(ui.get_asset_state(), STATE_READING);
+    running(None);
+    catalogue_read(&ui, Category::Weapons, dir, Vec::new());
+    assert_ne!(ui.get_asset_state(), STATE_READING, "nobody collects: there is nothing");
+}
+
+/// A folder with no game of a catalogue.
+const NO_GAME: &str = "Other.exe";
+
+#[test]
+fn a_folder_without_a_catalogue_leaves_the_asset_areas_out() {
+    let game = game_with("assets-none", NO_GAME);
+    let ui = open_game(&game, SECTION_FILES);
+    assert!(!ui.get_assets_available());
+    assert_eq!(ui.get_section(), SECTION_FILES);
+    assert!(nav_shows(&ui, "File Explorer"));
+    for label in ["Vehicles", "Weapons", "Peds", "Props"] {
+        assert!(!nav_shows(&ui, label), "{label}");
+    }
+}
+
+#[test]
+fn opening_a_folder_without_a_catalogue_leaves_the_asset_explorer_for_the_files() {
+    let game = game_with("assets-switch", NO_GAME);
     let ui = open_game(&game, SECTION_VEHICLES + 1);
     assert_eq!(ui.get_section(), SECTION_FILES);
     assert!(!ui.get_assets_available());
@@ -272,7 +302,7 @@ fn opening_a_game_without_a_catalogue_leaves_the_asset_explorer_for_the_files() 
 
 #[test]
 fn an_asset_area_asked_for_anyway_names_the_supported_games() {
-    let game = game_with("assets-notice", "RDR2.exe");
+    let game = game_with("assets-notice", NO_GAME);
     let ui = open_game(&game, SECTION_FILES);
     ui.invoke_section_chosen(SECTION_VEHICLES);
     assert_eq!(ui.get_section(), SECTION_VEHICLES);
@@ -285,7 +315,9 @@ fn pictures_lie_below_the_key_of_their_game() {
     for game in assets::GAMES {
         let mut v = asset("WEAPON_PISTOL", "", "pistol");
         (v.game, v.category) = (game, Category::Weapons);
-        assert_eq!(relative(&v), format!("{}/weapons/weapon_pistol.webp", game.key()));
+        // RDR2's are named by hash: the name may only get known later.
+        let name = if game == Game::Rdr2 { format!("{:08x}", v.hash()) } else { "weapon_pistol".to_owned() };
+        assert_eq!(relative(&v), format!("{}/weapons/{name}.webp", game.key()));
     }
 }
 
@@ -298,7 +330,7 @@ fn the_pack_banner_belongs_to_the_open_game() {
     let other = game_with("assets-pack-other", "RDR2.exe");
     let ui = open_game(&other, SECTION_FILES);
     assert_eq!(ui.get_asset_pack_state(), 0);
-    assert_eq!(ui.get_asset_game(), "");
+    assert_eq!(ui.get_asset_game(), "rdr2");
 }
 
 /// On a full disk (`/dev/full`) no file may stay behind that counts as a picture, and an older one is kept.

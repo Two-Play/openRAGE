@@ -156,6 +156,16 @@ fn a_text_file_in_a_gta4_archive_is_rendered() {
     assert_eq!(gta4_preview(&a, id), (vec![], "hi there\n".to_owned()));
 }
 
+/// An image archive keeps its files in whole sectors; the zeros behind a cutscene's text are no part of it.
+#[test]
+fn text_that_is_filled_up_with_zeros_is_still_text() {
+    let mut cutscene = b"[CUTSCENE_HEADER]\n7\n".to_vec();
+    cutscene.resize(2048, 0);
+    assert_eq!(render(&cutscene), "[CUTSCENE_HEADER]\n7\n");
+    assert!(render(&[0; 32]).starts_with("00000000  00"), "zeros alone are no text");
+    assert!(render(b"a\0b\0\0").contains("61 00 62 00 00"), "the dump keeps the zeros");
+}
+
 #[test]
 fn a_damaged_script_in_a_gta4_archive_gives_an_error_row_and_no_strings() {
     let dir = Scratch::new("archives-gta4-sco");
