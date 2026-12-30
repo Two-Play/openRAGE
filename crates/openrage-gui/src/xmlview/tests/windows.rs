@@ -207,11 +207,7 @@ fn check_saved_as_text(exe: &str) {
     win.invoke_open_text();
     let editor = crate::editor::newest().expect("an editor window");
     assert_eq!(editor.get_locked_reason(), "");
-    assert!(
-        editor.get_status().ends_with("XML of a PSO file, saved back in its own format"),
-        "{}",
-        editor.get_status()
-    );
+    assert!(editor.get_status().ends_with("PSO as XML, saved back in its own format"), "{}", editor.get_status());
     let doc = as_document("a.ymt".into(), crate::read_xml(&ui, "a.ymt").unwrap()).unwrap();
     let saved = doc.save_bytes(&doc.text.replace("2.5", "7")).unwrap();
     assert_eq!(saved[16..20], 7f32.to_be_bytes());
