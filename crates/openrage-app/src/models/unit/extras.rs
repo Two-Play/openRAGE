@@ -1,7 +1,7 @@
 use rage_formats::drawable::{Drawable, Mesh};
 
 use super::support::{bone, drawable, shader, skeleton, triangle};
-use crate::models::{LoadedModel, extras, to_glb};
+use crate::models::{GlbOptions, LoadedModel, extras, to_glb, to_glb_with};
 use crate::render;
 
 /// A triangle at height `z` on one bone, whose weight is not in the first place.
@@ -66,12 +66,46 @@ fn an_extra_is_drawn_when_it_is_switched_on() {
     assert_eq!(heights, [0.0, 0.0, 0.0, 3.0, 3.0, 3.0]);
 }
 
+/// The meshes of a `.glb` that nodes place: the node's name and how many vertices the mesh has.
+fn objects(glb: &[u8]) -> Vec<(String, u64)> {
+    let len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let json: serde_json::Value = serde_json::from_slice(&glb[20..20 + len]).unwrap();
+    assert_eq!(json["skins"].as_array().unwrap().len(), 1, "one skeleton for all of them");
+    let vertices = |mesh: &serde_json::Value| -> u64 {
+        let primitives = json["meshes"][mesh.as_u64().unwrap() as usize]["primitives"].as_array().unwrap();
+        let count = |p: &serde_json::Value| {
+            json["accessors"][p["attributes"]["POSITION"].as_u64().unwrap() as usize]["count"].as_u64().unwrap()
+        };
+        primitives.iter().map(count).sum()
+    };
+    let placed = json["nodes"].as_array().unwrap().iter().filter(|n| !n["mesh"].is_null());
+    placed.map(|n| (n["name"].as_str().unwrap().to_owned(), vertices(&n["mesh"]))).collect()
+}
+
+fn named(objects: &[(&str, u64)]) -> Vec<(String, u64)> {
+    objects.iter().map(|(n, v)| ((*n).to_owned(), *v)).collect()
+}
+
 #[test]
-fn exports_keep_every_extra_in_the_body() {
+fn an_export_has_the_shown_extras_as_objects_of_their_own() {
     let model = truck("car", "ext_requi");
-    let glb = to_glb(&model, "truck", &model.default_look()).unwrap();
-    let plain = LoadedModel::from_drawables(model.drawables.clone());
-    assert_eq!(glb.len(), to_glb(&plain, "truck", &plain.default_look()).unwrap().len());
+    let mut look = model.default_look();
+    // The vertices of the others are not in the body either.
+    assert_eq!(objects(&to_glb(&model, "truck", &look).unwrap()), named(&[("truck", 3), ("extra_2", 3)]));
+    model.choose_extras(&mut look, |n| n == "extra_1" || n == "extra_3");
+    let glb = to_glb(&model, "truck", &look).unwrap();
+    assert_eq!(objects(&glb), named(&[("truck", 3), ("extra_1", 3), ("extra_3", 3)]));
+    model.choose_extras(&mut look, |_| false);
+    assert_eq!(objects(&to_glb(&model, "truck", &look).unwrap()), named(&[("truck", 3)]));
+    let every = GlbOptions { all_parts: true, ..GlbOptions::default() };
+    assert_eq!(objects(&to_glb_with(&model, "truck", &look, every).unwrap()).len(), 4);
+    look.parts = vec![false, false, true, false];
+    assert_eq!(objects(&to_glb(&model, "truck", &look).unwrap()), named(&[("extra_2", 3)]));
+}
+
+#[test]
+fn the_body_itself_keeps_every_extra() {
+    let model = truck("car", "ext_requi");
     assert_eq!(model.shown_whole(&[true; 4]).count(), 1);
     assert_eq!(model.drawables[0].1.triangle_count(), 4);
 }
