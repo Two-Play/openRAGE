@@ -142,7 +142,7 @@ impl Journal {
         let mut highest = 0;
         for f in rd {
             let name = f.with_context(context)?.file_name().to_string_lossy().into_owned();
-            let number = name.strip_suffix(".txt").or_else(|| name.strip_suffix(".bin"));
+            let number = [".txt", ".bin", ".tmp"].iter().find_map(|suffix| name.strip_suffix(suffix));
             highest = highest.max(number.and_then(|n| n.parse::<u64>().ok()).unwrap_or(0));
         }
         highest.checked_add(1).with_context(|| format!("{}: no entry number is left", self.dir.display()))
@@ -187,11 +187,29 @@ impl Journal {
             create_file(&bin, data)?;
         }
         // The text file is written last: an entry only counts once it is complete.
-        let written = create_file(&self.dir.join(format!("{id:06}.txt")), text.as_bytes());
+        let written = self.publish_text(id, text);
         if written.is_err() && data.is_some() {
             let _ = fs::remove_file(&bin);
         }
         written
+    }
+
+    /// Writes the text file of entry `id` under a temporary name and renames it when complete, so
+    /// that a listing taken meanwhile never reads half of it. Only one writer at a time can create
+    /// the temporary file, which keeps the rename from replacing another writer's entry.
+    fn publish_text(&self, id: u64, text: &str) -> io::Result<()> {
+        let tmp = self.dir.join(format!("{id:06}.tmp"));
+        let txt = self.dir.join(format!("{id:06}.txt"));
+        create_file(&tmp, text.as_bytes())?;
+        let published = match txt.try_exists() {
+            Ok(false) => fs::rename(&tmp, &txt),
+            Ok(true) => Err(io::ErrorKind::AlreadyExists.into()),
+            Err(e) => Err(e),
+        };
+        if published.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        published
     }
 
     /// Removes entry `id` without undoing it.
