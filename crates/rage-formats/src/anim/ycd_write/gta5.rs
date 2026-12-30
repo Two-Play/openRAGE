@@ -272,6 +272,28 @@ pub fn parse_xml(text: &str) -> Result<Edit, ResourceError> {
     xml::parse(text, ROOT)
 }
 
+/// Writes the animations that differ; gives them with their addresses.
+fn write_animations<'a>(
+    res: &Resource,
+    out: &mut Resource,
+    added: &mut Added,
+    targets: &[Target],
+    edit: &'a Edit,
+) -> Result<Vec<(u64, &'a NewAnimation)>, ResourceError> {
+    let mut changed: Vec<(u64, &NewAnimation)> = Vec::new();
+    for new in &edit.animations {
+        let target = find_target(targets, &new.name)?;
+        if changed.iter().any(|(at, _)| *at == target.at) {
+            return Err(bad(format!("{} is in the XML twice", new.name)));
+        }
+        if !is_unchanged(&frames(res, target)?, new) {
+            write_animation(out, added, target, new)?;
+            changed.push((target.at, new));
+        }
+    }
+    Ok(changed)
+}
+
 /// The dictionary `res` (with these page flags) with `edit` applied, as an RSC7 file that was read again;
 /// `None` when it changes nothing. Names of clips and animations cannot change.
 pub fn write(res: &Resource, flags: (u32, u32), edit: &Edit) -> Result<Option<Vec<u8>>, ResourceError> {
@@ -281,17 +303,7 @@ pub fn write(res: &Resource, flags: (u32, u32), edit: &Edit) -> Result<Option<Ve
     let targets = animations(res)?;
     let mut out = res.clone();
     let mut added = Added::default();
-    let mut changed = Vec::new();
-    for new in &edit.animations {
-        let target = find_target(&targets, &new.name)?;
-        if changed.iter().any(|(at, _)| *at == target.at) {
-            return Err(bad(format!("{} is in the XML twice", new.name)));
-        }
-        if !is_unchanged(&frames(res, target)?, new) {
-            write_animation(&mut out, &mut added, target, new)?;
-            changed.push((target.at, new));
-        }
-    }
+    let changed = write_animations(res, &mut out, &mut added, &targets, edit)?;
     let mut clips_changed = false;
     for (clip, new) in match_clips(res, &edit.clips)? {
         clips_changed |= write_clip(&mut out, clip, new, &targets)?;
