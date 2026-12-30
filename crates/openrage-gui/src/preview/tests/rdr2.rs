@@ -107,15 +107,24 @@ fn metadata_without_an_extension_is_shown_as_xml() {
     assert!(!body.starts_with("<?xml"), "{body}");
 }
 
+/// The types the game has as plain files; the others are resources. (It has no `.pso`, which GTA V has as a plain one.)
+const PLAIN: [&str; 5] = ["pso", "ymf", "ych", "yas", "mrf"];
+
 #[test]
 fn every_type_with_an_xml_form_is_converted_in_the_archive() {
     use openrage_app::formats::{Preview, TABLE};
     let shown = TABLE.iter().filter(|r| r.games.has(Game::Rdr2) && r.preview == Preview::Xml);
-    let names: Vec<String> = shown.flat_map(|r| r.extensions).map(|e| format!("a.{e}")).collect();
-    assert!(names.len() > 8 && names.contains(&"a.ywr".to_owned()), "{names:?}");
-    for name in names {
-        // (A dictionary of textures is none of them, which the preview says instead of showing bytes.)
-        let (meta, body, _) = preview_of(&Scratch::new("rdr2-gate"), &name, dictionary_file(&["one"]));
-        assert!(value(&meta, "Error").is_some() && body.is_empty(), "{name}: {meta:?} {body}");
+    let extensions: Vec<&str> = shown.flat_map(|r| r.extensions).copied().collect();
+    assert!(extensions.len() > 8 && ["pso", "yas", "ywr"].iter().all(|e| extensions.contains(e)), "{extensions:?}");
+    for extension in extensions {
+        let plain = PLAIN.contains(&extension);
+        let file = if plain { pso() } else { dictionary_file(&["one"]) };
+        let (meta, body, _) = preview_of(&Scratch::new("rdr2-gate"), &format!("a.{extension}"), file);
+        if plain && extension != "mrf" {
+            assert!(body.starts_with("<?xml"), "{extension}: {meta:?} {body}");
+        } else {
+            // A dictionary of textures is no such file, nor is a PSO a network, which is said in place of bytes.
+            assert!(value(&meta, "Error").is_some() && body.is_empty(), "{extension}: {meta:?} {body}");
+        }
     }
 }
