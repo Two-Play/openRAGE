@@ -1,11 +1,12 @@
-//! How GTA V's materials shine. Each shader reads the picture of it in its own way and
-//! weighs it with numbers of the file, which Legacy and Enhanced have alike.
+//! How the materials of GTA V and RDR2 shine. Each shader reads the picture of it in its own way and
+//! weighs it with numbers of the file, which Legacy and Enhanced have alike. RDR2's pictures say what a surface is
+//! made of ([`Surface`]).
 
 use rage_resource::Resource;
 
-use super::{Gen, numbers, param};
+use super::{Gen, Surface, numbers, param};
 
-/// How a material of GTA V shines, from the shader's numbers and what it reads in the
+/// How a material shines, from the shader's numbers and what it reads in the
 /// picture of [`super::Shader::specular_texture`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shine {
@@ -28,12 +29,27 @@ pub enum Gloss {
     Green(f32),
     /// By its alpha.
     Alpha(f32),
+    /// By how rough the picture says the surface is, which says all the rest too (RDR2).
+    Rough(Surface),
 }
 
 impl Shine {
     /// Does not shine, whatever its picture says.
     pub const DULL: Self =
         Self { mapped: false, strength: [0.0; 3], gloss: Gloss::Alpha(0.0), fresnel: Some(0.98), sheen: 0.0 };
+
+    /// As the picture says what it is made of.
+    pub(super) fn of(surface: Surface) -> Self {
+        Self { mapped: true, strength: [0.0; 3], gloss: Gloss::Rough(surface), fresnel: None, sheen: 0.0 }
+    }
+
+    /// How the picture says what it is made of (RDR2).
+    pub fn surface(&self) -> Option<Surface> {
+        match self.gloss {
+            Gloss::Rough(surface) => Some(surface),
+            Gloss::Green(_) | Gloss::Alpha(_) => None,
+        }
+    }
 }
 
 /// How the shader called `name` (empty if not known) at `s` shines; `mapped`: it has a picture of it.

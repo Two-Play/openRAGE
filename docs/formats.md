@@ -260,8 +260,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.meta` | Game settings (XML) | text | – | as text | – | full |  |
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
-| `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
-| `.yad` | Animation dictionary | XML | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks are those of the file in the game. |
+| `.ycd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
+| `.yad` | Animation dictionary | XML | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
 | `.ypm` | Motion dictionary | – | – | – | – | bytes only | A graph of calculation nodes whose fields are not understood, so only the bytes are shown. |
 | `.ypmd` | Pose matcher | XML | XML | as XML | XML | partial | Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate. |
 | `.yas` | Animation scene | XML | XML | as XML | XML | full |  |

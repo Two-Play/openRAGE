@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 use roxmltree::{Document, Node};
 
+use super::super::line;
 use super::{ARRAYINFO, Entry, Pso, PsoError, StructInfo, ty, vector_len};
 use crate::names;
 
@@ -320,7 +321,8 @@ impl<'a> Builder<'a> {
         let mut fields: Vec<(String, Node<'_, '_>)> =
             element_children(node).map(|c| (c.tag_name().name().to_owned(), c)).collect();
         if let Some((_, e)) = fields.iter().find(|(n, _)| n == "error") {
-            return Err(format!("the XML holds an error from reading the original: {}", text(*e)));
+            let message = format!("the XML holds an error from reading the original: {}", text(*e));
+            return Err(line::at(*e, None, &message));
         }
         for entry in &info.entries {
             if entry.name == ARRAYINFO {
@@ -329,10 +331,10 @@ impl<'a> Builder<'a> {
             let name = names::field(entry.name);
             let Some(i) = fields.iter().position(|(n, _)| *n == name) else { continue };
             let (_, child) = fields.remove(i);
-            self.entry(bi, off, entry, info, child, depth).map_err(|e| format!("{name}: {e}"))?;
+            self.entry(bi, off, entry, info, child, depth).map_err(|e| line::at(child, Some(&name), &e))?;
         }
         match fields.first() {
-            Some((n, _)) => Err(format!("{} has no field {n}", names::field(hash))),
+            Some((n, child)) => Err(line::at(*child, None, &format!("{} has no field {n}", names::field(hash)))),
             None => Ok(()),
         }
     }

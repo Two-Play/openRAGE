@@ -397,7 +397,7 @@ impl LoadedModel {
             None => [1.0; 4],
         };
         let shader = self.drawables.get(drawable).and_then(|(_, d)| d.shaders.get(usize::from(shader)));
-        let own = shader.map(|s| [s.tint.map(|own| own.colour), s.glass]).unwrap_or_default();
+        let own = shader.map(|s| [s.tint.map(|own| own.colour), s.glass, s.glow]).unwrap_or_default();
         for own in own.into_iter().flatten() {
             tint.iter_mut().zip(own).for_each(|(t, c)| *t *= f32::from(c) / 255.0);
         }
@@ -1200,6 +1200,9 @@ fn load_gta6(game_dir: &Path, rpf: &rage_rpf::Rpf9, i: usize, vpath: &str) -> Re
     crate::gta6::glass::colour(game_dir, &mut drawables);
     if vehicle {
         crate::gta6::vehicles::settle(&mut drawables);
+    } else {
+        // (The lights of vehicles are off.)
+        crate::gta6::glow::show(game_dir, &mut drawables);
     }
     let name = vpath.rsplit('/').next().unwrap_or(vpath);
     // A gun is shown with the parts that are fixed to it.
@@ -2429,10 +2432,19 @@ fn load_rdr2(
             loose::tint(&game, &mut drawables, &mut external, index.as_deref());
             loose::keep_names(&mut drawables, &mut external, &replaced);
         }
+        if crate::rdr2::guns::is_weapon(rpf.display_name()) {
+            crate::rdr2::guns::dress(&game, &stem, weapon, &mut drawables, &mut external);
+        }
         // Palette shaders: colours from the palettes (vehicles: their first variation).
         let open = rdr2_livery_folder(rpf, &full);
         let vehicles = crate::palette::carvariations(&game);
-        coats = crate::palette::apply(&vehicles, &stem, &mut drawables, &mut external, open);
+        coats = crate::palette::apply(
+            (&vehicles, &crate::palette::finishes(&game)),
+            &stem,
+            &mut drawables,
+            &mut external,
+            open,
+        );
     }
     let skeleton = base.or_else(|| drawables.iter().find_map(|(_, d)| d.skeleton.clone()));
     let mut model = assembled_model((drawables, parts), external, skeleton);
@@ -2675,7 +2687,8 @@ fn load_rdr2_ped_inner(game: &Path, ped: &str, outfit: usize) -> Result<LoadedMo
     let index = metaped::index(game, |_, _| {}).context("no RDR2 keys")?;
     let textures = crate::rdr2::texture_index(game);
     crate::progress::set("Reading the outfits", 0, 0);
-    let outfits = metaped::load_outfits(game, &index, ped)?;
+    let mut outfits = metaped::load_outfits(game, &index, ped)?;
+    outfits.iter_mut().for_each(|outfit| index.add_missing_palettes(outfit));
     if outfits.is_empty() {
         bail!("{ped} has no outfits");
     }
@@ -2722,9 +2735,15 @@ fn outfit_drawables<'a>(
             |name: &str| own.contains(&name.to_ascii_lowercase()) || textures.is_none_or(|t| t.find(name).is_some());
         if let Some(albedo) = name_of(a.albedo) {
             replace_texture(&mut d, "_ab", &albedo, &there);
+            fill_placeholders(&mut d, drawable::param::DIFFUSE_TEX, &albedo);
         }
         if let Some(normal) = name_of(a.normal) {
             replace_texture(&mut d, "_nm", &normal, &there);
+            fill_placeholders(&mut d, drawable::param::BUMP_TEX, &normal);
+        }
+        if let Some(material) = name_of(crate::metaped::material_texture(a.material)).filter(|_| a.material != 0) {
+            replace_texture(&mut d, "_ma", &material, &there);
+            fill_placeholders(&mut d, drawable::param::SPECULAR_TEX, &material);
         }
         drawables.push((outfit_part_label(a.drawable, at), d));
         owners.push(a);
@@ -3078,6 +3097,17 @@ fn replace_texture(d: &mut Drawable, suffix: &str, texture: &str, there: &dyn Fn
         }
         for (_, t) in shader.samplers.iter_mut().filter(|(_, t)| fits(t)) {
             *t = texture.to_owned();
+        }
+    }
+}
+
+/// Some parts have no texture of their own at `parameter`: only the outfit names it.
+fn fill_placeholders(d: &mut Drawable, parameter: u32, texture: &str) {
+    for shader in &mut d.shaders {
+        let empty = |(p, t): &&mut (u32, String)| *p == parameter && t.eq_ignore_ascii_case(used::ENGINE_PLACEHOLDER);
+        if let Some((_, name)) = shader.samplers.iter_mut().find(empty) {
+            *name = texture.to_owned();
+            shader.textures.push(texture.to_owned());
         }
     }
 }

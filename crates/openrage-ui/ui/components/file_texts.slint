@@ -220,7 +220,7 @@ export global FileTexts {
         { en: "Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them.", here: @tr("Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them.") },
         { en: "The mesh is shown; it is not written.", here: @tr("The mesh is shown; it is not written.") },
         { en: "Frames and timing can be changed as XML; clips and tracks cannot be added or removed.", here: @tr("Frames and timing can be changed as XML; clips and tracks cannot be added or removed.") },
-        { en: "Frames and timing can be changed as XML; tags and tracks are those of the file in the game.", here: @tr("Frames and timing can be changed as XML; tags and tracks are those of the file in the game.") },
+        { en: "Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored.", here: @tr("Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored.") },
         { en: "Clips are played; they are not written.", here: @tr("Clips are played; they are not written.") },
         { en: "Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there.", here: @tr("Changed as text outside the window, as it is too long for the editor; a new animation needs the tracks of one that is there.") },
         { en: "Animations are played; they are not written.", here: @tr("Animations are played; they are not written.") },
@@ -431,5 +431,12 @@ export global FileTexts {
         { en: "Export to XML…", here: @tr("Export to XML…") },
         { en: "Export to text…", here: @tr("Export to text…") },
         { en: "Export to SWF…", here: @tr("Export to SWF…") },
+        { en: "<{}> is not closed", here: @tr("<{}> is not closed", "{}") },
+        { en: "</{}> closes nothing here; <{}> of line {} is still open", here: @tr("</{}> closes nothing here; <{}> of line {} is still open", "{}", "{}", "{}") },
+        { en: "Light {} of “{}”: the game places it at hash_30ECA388 ({}), not at posn. Give both the same value.", here: @tr("Light {} of “{}”: the game places it at hash_30ECA388 ({}), not at posn. Give both the same value.", "{}", "{}", "{}") },
+        { en: "Light extension “{}”: the game does not add offsetPosition to its lights. Move them with hash_30ECA388.", here: @tr("Light extension “{}”: the game does not add offsetPosition to its lights. Move them with hash_30ECA388.", "{}") },
+        { en: "Not saved: the text is not valid XML.", here: @tr("Not saved: the text is not valid XML.") },
+        { en: "Line {}: {}", here: @tr("Line {}: {}", "{}", "{}") },
+        { en: "({} more like it)", here: @tr("({} more like it)", "{}") },
     ];
 }

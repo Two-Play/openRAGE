@@ -46,11 +46,13 @@ const LOOKS: [(&str, &str, &[Category]); 3] = [
     // second pair of legs.
     ("gta4", "3", &[Category::Vehicles, Category::Peds]),
     ("gta5", "1", &Category::ALL),
-    ("gta6", "5", &Category::ALL),
+    ("gta6", "6", &Category::ALL),
 ];
 
 /// The same for RDR2, whose pictures also depend on its indexes (see [`drop_outdated_rdr2`]).
-const RDR2_LOOK: &str = "1";
+/// 2: surfaces as rough as their pictures say, weapons of their materials.
+/// 3: vehicles with the finishes of their slots, clear glass.
+const RDR2_LOOK: &str = "3";
 
 /// Removes the pictures that show the models as an older version drew them.
 pub(super) fn drop_outdated(root: &Path) {

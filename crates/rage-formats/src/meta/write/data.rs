@@ -38,10 +38,11 @@ fn fields_of<'n, 'i>(hash: u32, node: Node<'n, 'i>) -> R<HashMap<u32, Node<'n, '
     for child in element_children(node) {
         let name = child.tag_name().name();
         if name == "error" {
-            return Err(format!("the XML holds an error from reading the original: {}", text(child)));
+            let message = format!("the XML holds an error from reading the original: {}", text(child));
+            return Err(line::at(child, None, &message));
         }
         if fields.insert(names::parse(name), child).is_some() {
-            return Err(format!("{} has the field {name} twice", names::field(hash)));
+            return Err(line::at(child, None, &format!("{} has the field {name} twice", names::field(hash))));
         }
     }
     Ok(fields)
@@ -126,12 +127,12 @@ impl<'a> Data<'a> {
             }
             if let Some(child) = fields.remove(&entry.name) {
                 self.entry((at.0, at.1 + entry.offset), entry, &infos, child, depth)
-                    .map_err(|e| format!("{}: {e}", names::field(entry.name)))?;
+                    .map_err(|e| line::at(child, Some(&names::field(entry.name)), &e))?;
             }
             infos.clear();
         }
-        match fields.values().map(|n| n.tag_name().name()).min() {
-            Some(n) => Err(format!("{} has no field {n}", names::field(hash))),
+        match fields.values().map(|n| (n.tag_name().name(), n)).min_by_key(|(n, _)| *n) {
+            Some((n, child)) => Err(line::at(*child, None, &format!("{} has no field {n}", names::field(hash)))),
             None => Ok(()),
         }
     }
