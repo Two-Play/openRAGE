@@ -157,6 +157,10 @@ pub struct Labels {
 
 type SharedState = Rc<RefCell<State>>;
 
+const OTHER_SKELETON: &str = "This clip animates none of the model's bones (different skeleton).";
+/// The path of the whole model, the phase of a step and the like.
+const NO_BONES: &str = "This clip animates no bones: it only moves the model as a whole or has values for the game.";
+
 /// Radians of rotation per pixel of dragging.
 const ORBIT_RADIANS_PER_PIXEL: f32 = 0.01;
 /// The camera never looks further up or down than this (radians).
@@ -852,6 +856,7 @@ fn bind_clip(w: &slint::Weak<ViewerWindow>, s: &SharedState, i: i32) -> bool {
         })
         .collect();
     let moved = bindings.first().and_then(Option::as_ref).map_or(0, Binding::animated_bones);
+    let of_bones = clip.parts.iter().any(|p| a.dict.animations[p.animation].tracks.iter().any(|t| t.track <= 2));
     a.bindings = bindings;
     a.clip = Some(i as usize);
     a.time = 0.0;
@@ -861,7 +866,7 @@ fn bind_clip(w: &slint::Weak<ViewerWindow>, s: &SharedState, i: i32) -> bool {
     if let Some(win) = w.upgrade() {
         win.set_anim_clip(i);
         if moved == 0 {
-            win.set_anim_status("This clip animates none of the model's bones (different skeleton).".into());
+            win.set_anim_status(if of_bones { OTHER_SKELETON } else { NO_BONES }.into());
         } else {
             let note = if rdr2 { RDR2_MOTION_NOTE } else { "" };
             win.set_anim_status(format!("{}{moved} bones animated{note}", a.source).into());

@@ -11,8 +11,6 @@ use anyhow::{Context, Result, bail};
 use rage_core::hash::joaat;
 use rage_formats::gxt2;
 
-use crate::install::{Applied, Op, apply_at};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// `.gxt2`, shown as `.oxt`.
@@ -135,18 +133,6 @@ pub fn rdr2_entry_to_text(rpf: &rage_rpf::Rpf8, i: usize) -> Result<(String, usi
 /// The `RSC8` file of the Red Dead Redemption 2 text table at `vpath`, for [`Kind::Yldb`].
 pub fn rdr2_file(game_dir: &Path, vpath: &str) -> Result<Vec<u8>> {
     crate::rdr2::metadata::file(game_dir, vpath)
-}
-
-/// Writes `text`, an edited copy of the table's text form, back into the
-/// `.yldb` at `vpath` (in `lml/replace`); `None` if nothing changed.
-pub fn set_rdr2_text(game_dir: &Path, vpath: &str, text: &str) -> Result<Option<Applied>> {
-    let old = to_text(Kind::Yldb, &rdr2_file(game_dir, vpath)?)?.0;
-    let new = from_text(Kind::Yldb, text)?;
-    if to_text(Kind::Yldb, &new)?.0 == old {
-        return Ok(None);
-    }
-    let name = vpath.rsplit('/').next().unwrap_or(vpath);
-    apply_at(game_dir, None, vpath, Op::Set(new), &format!("Edited {name}")).map(Some)
 }
 
 /// The text form of a `.yldb` as an `RSC8` file.

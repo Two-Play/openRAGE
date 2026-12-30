@@ -68,6 +68,8 @@ pub(super) enum Code {
     FixedText(usize),
     /// Up to 15 characters, then a byte of `0x80` plus their number.
     ShortText,
+    /// Characters somewhere else in the file, whose place others may use too: they are only shown.
+    Apart,
     /// RBF: a 16-bit length and the characters.
     CountedText,
     /// RBF: a 32-bit length and the characters, with or without a zero.
@@ -309,10 +311,14 @@ fn stored<S: Source>(src: &S, code: Code, at: u64) -> R<&[u8]> {
         Code::Double | Code::ShortenedDouble | Code::Hash64 => 8,
         Code::Hex(n) | Code::FixedText(n) => n,
         Code::ShortText => 16,
+        Code::Apart => 0,
         Code::CountedText => 2 + usize::from(u16::from_le_bytes(get(2)?.try_into().unwrap_or_default())),
         Code::Content => 4 + u32::from_le_bytes(get(4)?.try_into().unwrap_or_default()) as usize,
     })
 }
+
+/// Why a text of [`Code::Apart`] is not changed.
+const APART: &str = "this text is stored outside its record, where only its present length fits; it cannot be changed";
 
 /// Changes the values of `src` to those of an edited XML.
 pub(super) fn edit<S: Source>(src: &S, xml: &str) -> R<(S, Vec<Change>)> {
@@ -339,6 +345,9 @@ pub(super) fn edit<S: Source>(src: &S, xml: &str) -> R<(S, Vec<Change>)> {
         for (i, (old, new)) in old.iter().zip(&new).enumerate().filter(|(_, (old, new))| old != new) {
             let at = spot.places[i];
             let name = || value_path(*a, &spot.part, i);
+            if spot.code == Code::Apart {
+                return Err(here(format!("{}: {APART}", name())));
+            }
             let bytes = stored(src, spot.code, at)?;
             if encode(spot.code, bytes, old, &shown.enums).as_deref() != Ok(bytes) {
                 return Err(here(format!("{}: this value is not understood well enough to change it", name())));
@@ -405,7 +414,7 @@ pub(super) fn check<S: Source>(src: &S) -> R<Checked> {
     let doc = parse(&shown.xml)?;
     let nodes = pair(&shown.spots, &doc, &doc)?;
     let mut out = Checked::default();
-    for (spot, (node, _)) in shown.spots.iter().zip(&nodes) {
+    for (spot, (node, _)) in shown.spots.iter().zip(&nodes).filter(|(s, _)| s.code != Code::Apart) {
         let texts = texts(*node, &spot.part)?;
         if texts.len() != spot.places.len() {
             out.fixed.push(format!("{} ({} values shown, {} stored)", path(*node), texts.len(), spot.places.len()));
@@ -431,6 +440,7 @@ fn encode(code: Code, old: &[u8], text: &str, enums: &Enums) -> R<Vec<u8>> {
             let on = boolean(text)?;
             Ok(if on == (old[0] != 0) { old.to_vec() } else { vec![u8::from(on)] })
         }
+        Code::Apart => Ok(Vec::new()),
         Code::TypeBool => Ok(vec![if boolean(text)? { super::rbf::TYPE_TRUE } else { super::rbf::TYPE_FALSE }]),
         Code::Int { size, signed } => integer(text, size, signed, !signed),
         Code::Half | Code::Float | Code::Double | Code::ShortenedDouble => float(code, old, text),

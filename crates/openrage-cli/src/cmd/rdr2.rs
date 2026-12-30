@@ -332,18 +332,30 @@ pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &P
     Ok(())
 }
 
-/// `openrage text <path> --import <file>`: writes edited text back into a text table.
-pub(crate) fn cmd_import_yldb(game_dir: &Path, path: &str, file: &Path) -> Result<()> {
-    use openrage_app::texttable;
-    if !texttable::is_rdr2_text_table(path) {
-        bail!("--import works for text tables (.yldb) in Red Dead Redemption 2");
-    }
+/// `openrage text <path> --import <file>`: puts an edited text back into the file it came from, or writes the file
+/// to `out`.
+pub(crate) fn cmd_import_rdr2(game_dir: &Path, path: &str, file: &Path, out: Option<&Path>) -> Result<()> {
+    use openrage_app::{batch::Game, install, textfile::TextFile};
+    let kind = TextFile::in_game(Game::Rdr2, path).context(
+        "in Red Dead Redemption 2, --import works for text tables (.yldb), particles (.ypt), records (.ywr, .yvr) and \
+         the other files with a text form",
+    )?;
     let started = Instant::now();
     let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
-    match texttable::set_rdr2_text(game_dir, path, &text)? {
-        Some(applied) => report(&applied, started),
-        None => outln!("No changes."),
+    let original = openrage_app::rdr2::metadata::file(game_dir, path)?;
+    let changed = kind.from_text(&text, &original).with_context(|| format!("reading {}", file.display()))?;
+    let Some(data) = changed else {
+        outln!("No changes.");
+        return Ok(());
+    };
+    if let Some(out) = out {
+        fs::write(out, &data)?;
+        outln!("Saved {}", out.display());
+        return Ok(());
     }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let applied = install::apply_at(game_dir, None, path, install::Op::Set(data), &format!("Edited {name}"))?;
+    report(&applied, started);
     Ok(())
 }
 

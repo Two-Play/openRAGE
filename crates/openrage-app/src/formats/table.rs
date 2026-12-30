@@ -316,6 +316,8 @@ pub static TABLE: &[Row] = &[
     row(RDR2, &["ypt"], &PARTICLES)
         .shown(Preview::Contents)
         .edit(Edit::Parts)
+        .export(&[Text])
+        .import(&[Text])
         .limit("Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files."),
     listed(&["#pt"], &PARTICLES),
     // Collisions.

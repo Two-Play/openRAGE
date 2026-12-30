@@ -14,7 +14,10 @@ fn fmt_keys(keys: &[Key]) -> String {
 
 /// `set` lines for every keyframe list, so that an export can be edited and applied again.
 pub fn export(model: &ypt_model::ParticleModel) -> String {
-    let mut out = format!("# {}.ypt: edit the values, then `openrage ypt apply`\n", model.name);
+    let mut out = format!(
+        "# {}.ypt: change values, or add lines such as `rename OLD NEW` and `clone effect OLD NEW`, then import it\n",
+        model.name
+    );
     for e in &model.effects {
         out.push_str(&format!("# effect {}\n", e.name));
         for ev in &e.events {
@@ -138,17 +141,21 @@ fn run_look(y: &mut Ypt, w: &[&str], line: &str) -> Result<String, EditError> {
 }
 
 /// The file after the edits in `text` (an [`export`], changed by the user, with script lines added): only the
-/// lines that are not in the export of the file itself are run, so unchanged values are not written again.
-pub fn apply_text(res: &Resource, text: &str) -> Result<Resource, EditError> {
+/// lines that are not in the export of the file itself are run, so unchanged values are not written again. `None` if
+/// there are no such lines.
+pub fn apply_text(res: &Resource, text: &str) -> Result<Option<Resource>, EditError> {
     let model = ypt_model::parse(res).map_err(|e| EditError(e.to_string()))?;
     let known: std::collections::HashSet<String> = export(&model).lines().map(|l| l.trim().to_owned()).collect();
-    let mut y = Ypt::new(res)?;
-    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-        if !known.contains(line) {
-            run_line(&mut y, line).map_err(|e| EditError(format!("{line}: {e}")))?;
-        }
+    let lines = text.lines().map(str::trim).enumerate().filter(|(_, l)| !l.is_empty() && !l.starts_with('#'));
+    let new: Vec<(usize, &str)> = lines.filter(|(_, l)| !known.contains(*l)).collect();
+    if new.is_empty() {
+        return Ok(None);
     }
-    Ok(y.to_resource())
+    let mut y = Ypt::new(res)?;
+    for (at, line) in new {
+        run_line(&mut y, line).map_err(|e| EditError(format!("line {}: {line}: {e}", at + 1)))?;
+    }
+    Ok(Some(y.to_resource()))
 }
 
 #[cfg(test)]
@@ -161,23 +168,23 @@ mod tests {
         let res = sample();
         let model = ypt_model::parse(&res).unwrap();
         let text = export(&model);
-        let same = apply_text(&res, &text).unwrap();
-        assert_eq!(&same.system[..res.system.len()], &res.system[..]);
+        assert!(apply_text(&res, &text).unwrap().is_none());
 
         let line =
             text.lines().find(|l| l.starts_with("set emitter emit ptxEmitterRule:m_spawnRateOverTimeKFP")).unwrap();
         let edited = text.replace(line, "set emitter emit ptxEmitterRule:m_spawnRateOverTimeKFP#0=0:7,8,0,0");
-        let out = apply_text(&res, &edited).unwrap();
+        let out = apply_text(&res, &edited).unwrap().unwrap();
         let m = ypt_model::parse(&out).unwrap();
         let keys = &m.emitters[0].keyframes.iter().find(|k| k.name.ends_with("m_spawnRateOverTimeKFP")).unwrap().keys;
         assert_eq!(keys[0].value, [7.0, 8.0, 0.0, 0.0]);
-        assert!(apply_text(&res, "set emitter nope x=1").is_err());
+        let refused = apply_text(&res, "# a\nset emitter nope x=1").err().unwrap().to_string();
+        assert!(refused.starts_with("line 2: set emitter nope"), "{refused}");
     }
 
     #[test]
     fn rename_and_copy_lines_run() {
         let res = sample();
-        let out = apply_text(&res, "rename emit emix\n").unwrap();
+        let out = apply_text(&res, "rename emit emix\n").unwrap().unwrap();
         let m = ypt_model::parse(&out).unwrap();
         assert_eq!(m.emitters[0].name, "emix");
     }
