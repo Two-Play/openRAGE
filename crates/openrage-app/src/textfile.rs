@@ -64,7 +64,8 @@ impl TextFile {
             Self::Table(kind) => kind.text_extension(),
             Self::Form(form) if form.is_xml() => "xml",
             Self::Form(TextForm::WebPage) => "html",
-            Self::Form(_) | Self::Gta6(_) => "txt",
+            Self::Form(_) => "txt",
+            Self::Gta6(form) => form.extension(),
         }
     }
 

@@ -456,11 +456,13 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
 }
 
 /// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.
+/// (Those with an XML, which can be very long, are exported and imported.)
 pub(crate) fn has_gta6_text(item: &Item) -> bool {
     matches!(item.kind, ItemKind::File | ItemKind::Resource)
         && item.mark != Some(Mark::Removed)
         && game_label() == "GTA VI"
-        && openrage_app::gta6::forms::Form::of(&item.name).is_some_and(|form| form.can_import())
+        && openrage_app::gta6::forms::Form::of(&item.name)
+            .is_some_and(|form| form.can_import() && form.extension() == "txt")
 }
 
 /// A particle file (`.ypt`) of Red Dead Redemption 2, whose effects have a window of their own.

@@ -10,15 +10,6 @@ pub(super) fn drop_on(ui: &AppWindow, paths: &[PathBuf]) {
     ui.invoke_files_dropped(transfer);
 }
 
-/// Waits (up to ten seconds) until `done` holds; the copy runs on a worker thread.
-pub(super) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 /// Files to drop, outside the game folder: `drop/<rel>` for each `(rel, content)`.
 pub(super) fn outside(s: &Scratch, files: &[(&str, &str)]) -> Vec<PathBuf> {
     files.iter().map(|(rel, data)| s.write(&format!("drop/{rel}"), data.as_bytes())).collect()

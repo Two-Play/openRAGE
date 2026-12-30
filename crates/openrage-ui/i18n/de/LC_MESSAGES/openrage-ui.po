@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 11:49+0000\n"
+"POT-Creation-Date: 2026-12-30 12:09+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -6420,9 +6420,13 @@ msgstr ""
 "auch Ebenen und einfache Formen."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:218
-msgid "The shape is shown; collisions of this game are not written."
+msgid ""
+"Triangle meshes can be changed as XML, faces added and removed; the number "
+"of bounds and simple shapes that stand alone stay as they are."
 msgstr ""
-"Die Form wird gezeigt; Kollisionen dieses Spiels werden nicht geschrieben."
+"Dreiecksnetze lassen sich als XML ändern, Flächen hinzufügen und entfernen; "
+"die Zahl der Teile und einzeln stehende einfache Formen bleiben, wie sie "
+"sind."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:219
 msgid ""
@@ -6510,7 +6514,7 @@ msgid ""
 "Sounds can be replaced, not added or deleted; streamed audio and containers "
 "with a table that is not understood (one in twelve) are only played."
 msgstr ""
-"Klänge lassen sich ersetzen, aber nicht hinzufügen oder löschen; gestreamtes "
+"Sounds lassen sich ersetzen, aber nicht hinzufügen oder löschen; gestreamtes "
 "Audio und Container mit einer nicht verstandenen Tabelle (jeder zwölfte) "
 "werden nur abgespielt."
 
@@ -6928,9 +6932,8 @@ msgid "Models have an XML form for Red Dead Redemption 2 only."
 msgstr "Modelle haben nur für Red Dead Redemption 2 eine XML-Form."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:288
-msgid "Collisions have an XML form for GTA V and Red Dead Redemption 2 only."
-msgstr ""
-"Kollisionen haben nur für GTA V und Red Dead Redemption 2 eine XML-Form."
+msgid "Collisions have an XML form in every game but GTA IV."
+msgstr "Kollisionen haben in jedem Spiel außer GTA IV eine XML-Form."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:289
 msgid "The file is text already: edit it, or extract it as it is."
