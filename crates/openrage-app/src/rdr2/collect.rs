@@ -12,6 +12,7 @@ use rage_rpf::rpf8::{Rdr2Keys, Rpf8};
 use rage_rpf::rpf8_keys::archives_under;
 use rage_rpf::rpf8_names::{NameIndex, build, entry_hashes};
 
+use super::files::of_the_game;
 use super::{TextureIndex, build_texture_index, forget_texture_index};
 
 /// Where the collection stands: archive files done and in total.
@@ -116,8 +117,10 @@ pub fn collect(
         if !files.iter().any(|f| Rpf8::open_with_keys(f, Some(keys.clone())).is_ok_and(|r| r.entries().is_some())) {
             bail!("no archive under {} can be read with these keys", game.display());
         }
-        let textures =
-            build_texture_index(game, &files, keys, stop, |done, total| progress(Progress::Textures { done, total }));
+        // Of the game alone: what a mod replaces is read from its folder as long as it is there.
+        let textures = build_texture_index(game, &of_the_game(game), keys, stop, |done, total| {
+            progress(Progress::Textures { done, total })
+        });
         if stop.load(Ordering::Relaxed) {
             return Ok(None);
         }

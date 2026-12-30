@@ -143,6 +143,36 @@ fn the_search_window_counts_its_filters() {
 }
 
 #[test]
+fn a_search_can_be_kept_to_the_folder_shown_and_stays_there() {
+    let s = game_folder();
+    s.write("game/data/my files/a.txt", b"");
+    s.write("game/other/b.txt", b"");
+    install_app(Some(&game_path(&s)));
+    with_app(|a| a.overlay = false);
+    let ui = headless();
+    navigate_now(&ui, "", true);
+    open(&ui, "");
+    let win = window().expect("the search window");
+    assert_eq!(win.get_folder(), "", "nothing to keep to in the game folder");
+    navigate_now(&ui, "data/my files", true);
+    assert_eq!(win.get_folder(), "data/my files");
+    assert_eq!(with_filters(&win, "*.txt").as_deref(), Ok("*.txt"));
+    win.set_only_folder(true);
+    assert_eq!(win.get_filter_count(), 1);
+    // Looking at a hit in another folder does not move the search there.
+    navigate_now(&ui, "other", true);
+    assert_eq!(with_filters(&win, "*.txt").as_deref(), Ok("*.txt in:\"/data/my files\""));
+    with_app(|a| a.overlay = true);
+    let query = with_filters(&win, "").unwrap();
+    assert_eq!(query, "in:\"/data/my files\",\"/mods/data/my files\"");
+    assert_eq!(rage_index::Query::parse(&query).filter.within, ["/data/my files", "/mods/data/my files"]);
+    // Asked for anew, it is about the folder shown now.
+    open(&ui, "");
+    assert_eq!(win.get_folder(), "other");
+    assert_eq!(below("mods/data", Some("mods")), "in:/mods/data");
+}
+
+#[test]
 fn a_text_hit_says_on_which_line_the_text_is_and_how_often() {
     let s = game_folder();
     s.write(

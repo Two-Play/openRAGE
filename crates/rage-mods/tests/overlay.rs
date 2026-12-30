@@ -355,4 +355,15 @@ fn loose_files_take_the_place_of_those_in_gta6_archives() {
         scanned,
         [("data.rpf/sub/new.txt".to_owned(), ModFileKind::New), (first.to_owned(), ModFileKind::Replaces)]
     );
+
+    // Only what differs is a change, by its path in the game.
+    game.write("mods/DATA.rpf/txt/000000000100.txt", b"the first text");
+    let kinds = || -> Vec<_> {
+        let found = rage_mods::list_changes(game.path(), None, rage_mods::CompareMode::Quick, &mut |_, _, _| {});
+        found.into_iter().map(|c| (c.vpath.to_lowercase(), c.kind)).collect()
+    };
+    let new = ("data.rpf/sub/new.txt".to_owned(), rage_mods::ChangeKind::NewFile);
+    assert_eq!(kinds(), [new.clone(), (first.to_owned(), rage_mods::ChangeKind::IdenticalCopy)]);
+    game.write("mods/DATA.rpf/txt/000000000100.txt", b"changed");
+    assert_eq!(kinds(), [new, (first.to_owned(), rage_mods::ChangeKind::ReplacedFile)]);
 }

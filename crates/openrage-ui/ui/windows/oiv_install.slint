@@ -298,7 +298,7 @@ export component OivInstallWindow inherits Window {
                         : @tr("Ready — but editing is locked");
                     text: root.compact && root.notes == 0 && root.edit-mode ? ""
                         : root.edit-mode
-                        ? @tr("{} changes in {} archives go into the {} folder. Your game files stay as they are, and History can undo everything.", root.view.changes, root.view.archives, root.overlay-folder)
+                        ? @tr("Changes: {}, archives: {}. They go into the {} folder. Your game files stay as they are, and History can undo everything.", root.view.changes, root.view.archives, root.overlay-folder)
                         : @tr("Unlock editing to install it. {} changes would go into the {} folder.", root.view.changes, root.overlay-folder);
                     if !root.edit-mode: Button {
                         text: @tr("Unlock editing…");
@@ -580,8 +580,8 @@ export component OivInstallWindow inherits Window {
                         large: true;
                         headline: @tr("Installed “{}”", root.view.name + (root.view.version != "" ? " " + root.view.version : ""));
                         text: root.view.seconds != ""
-                            ? @tr("{} changes in {} archives were written in {} seconds.", root.view.changes, root.view.archives, root.view.seconds)
-                            : @tr("{} changes in {} archives were written.", root.view.changes, root.view.archives);
+                            ? @tr("Changes written: {}, archives: {}, seconds: {}.", root.view.changes, root.view.archives, root.view.seconds)
+                            : @tr("Changes written: {}, archives: {}.", root.view.changes, root.view.archives);
                     }
                     if root.view.stage == 3: Banner {
                         tone: Theme.danger;

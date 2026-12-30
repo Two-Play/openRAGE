@@ -204,6 +204,9 @@ pub(crate) fn stop_index_update(ui: &AppWindow) {
     }
 }
 
+/// How many hits are listed at most. The names of one kind of file can be tens of thousands (the maps of GTA V).
+const MAX_HITS: usize = 25_000;
+
 /// What a search found and whether the index was complete, or why it failed.
 pub(crate) type Found = Result<(rage_index::SearchResults, bool), String>;
 
@@ -228,7 +231,7 @@ pub(crate) fn search_then(
             .ok_or_else(|| "no cache directory".to_owned())
             .and_then(|p| Index::open(&p).map_err(|e| e.to_string()))
             .and_then(|idx| {
-                let results = idx.search(&query, 1000, language.as_deref()).map_err(|e| e.to_string())?;
+                let results = idx.search(&query, MAX_HITS, language.as_deref()).map_err(|e| e.to_string())?;
                 // What is indexed already can be searched meanwhile.
                 let complete = idx.is_complete().unwrap_or(true);
                 if !complete && results.hits.is_empty() {

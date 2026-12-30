@@ -88,6 +88,15 @@ export component EditorWindow inherits Window {
     callback replace-one();
     callback replace-all();
     callback undo-replace();
+    // What is wrong with the text, said in the bar below it (0: nothing, 1: a fault in the XML, 2: a warning about
+    // the text as it was saved), where (column 0: only the line is known) and how many more warnings there are.
+    in property <int> note-kind;
+    in property <int> note-line;
+    in property <int> note-column;
+    in property <string> note-text;
+    in property <int> note-more;
+    // Selects the place the bar names.
+    callback go-to-note();
     // The guided tour of the editor (`editor` while it runs, "" otherwise) and its step; it was read to its end
     // or skipped; no tour is to start on its own any more.
     in-out property <string> tour;
@@ -111,6 +120,7 @@ export component EditorWindow inherits Window {
     // The margin around the read-only banner, none around the edit-mode strip (for the tour).
     property <length> lock-inset: !root.editable || root.locked-reason != "" ? Theme.space-xl : 0px;
     property <bool> can-save: root.editable && root.locked-reason == "" && root.modified && !root.saving;
+    property <color> note-color: root.note-kind == 1 ? Theme.danger : Theme.warning;
     property <bool> can-undo-replace: root.replace-undoable && !editor.read-only;
     // Line numbers beside the text. Not while lines are wrapped: a wrapped line takes several rows, and the
     // text field does not tell where each one starts.
@@ -131,6 +141,12 @@ export component EditorWindow inherits Window {
     // Selects a part of the text (byte offsets) and scrolls to it.
     public function select-range(from: int, to: int) {
         editor.set-selection-offsets(from, to);
+    }
+
+    // Selects a part of the text and puts the cursor there.
+    public function go-to(from: int, to: int) {
+        editor.set-selection-offsets(from, to);
+        editor.focus();
     }
 
     // Shows the bar, with the field to replace with when `replace` (only a text that can be changed has one).
@@ -484,7 +500,7 @@ export component EditorWindow inherits Window {
                         vertical-alignment: center;
                         font-family: root.mono-font;
                         font-size: editor.font-size;
-                        color: Theme.text-muted;
+                        color: root.note-kind != 0 && root.first-line + i + 1 == root.note-line ? root.note-color : Theme.text-muted;
                     }
                 }
                 editor := TextEdit {
@@ -575,6 +591,45 @@ export component EditorWindow inherits Window {
                     }
                 }
             }
+            }
+            // Below the text, so that the text stays where it is when the bar comes and goes while typing.
+            if root.note-kind != 0: VerticalLayout {
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                padding-bottom: Theme.space-m;
+                Rectangle {
+                    border-radius: Theme.radius-m;
+                    background: root.note-color.with-alpha(0.14);
+                    border-width: 1px;
+                    border-color: root.note-color.with-alpha(0.5);
+                    HorizontalLayout {
+                        padding: Theme.space-s;
+                        padding-left: Theme.space-l;
+                        spacing: Theme.space-s;
+                        Image {
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            source: @image-url("../icons/warning.svg");
+                            colorize: root.note-color;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                            color: Theme.text;
+                            text: (root.note-kind == 2 ? @tr("Saved, but the game reads it differently.") + " " : "")
+                                + (root.note-column > 0
+                                    ? @tr("Line {}, column {}: {}", root.note-line, root.note-column, root.note-text)
+                                    : @tr("Line {}: {}", root.note-line, root.note-text))
+                                + (root.note-more > 0 ? " " + @tr("({} more like it)", root.note-more) : "");
+                        }
+                        Button {
+                            text: @tr("Go to line");
+                            clicked => { root.go-to-note(); }
+                        }
+                    }
+                }
             }
             WindowFooter {
                     compact: true;
