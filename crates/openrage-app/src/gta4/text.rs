@@ -130,7 +130,6 @@ impl TextForm {
             Self::Effects => "effects and rules",
             Self::Paths | Self::PathsV => "nodes",
             Self::NavMesh | Self::NavMeshV => "polygons",
-            Self::Resource(kind) => kind.counts(),
             Self::Recording => "moments",
             Self::WebPage => "nodes",
             Self::VehicleScript => "lines",
@@ -138,6 +137,7 @@ impl TextForm {
             Self::Streaming => "steps",
             Self::AudioConfig => "entries",
             Self::Controls => "actions",
+            Self::Resource(kind) => kind.counts(),
         }
     }
 
@@ -158,7 +158,6 @@ impl TextForm {
                 let mesh = wnv::parse(&Resource::from_rsc5(data)?)?;
                 Ok((mesh.to_text(), mesh.polygons.len()))
             }
-            Self::Resource(kind) => Ok(kind.to_xml(&crate::forms::resource_of(kind, data)?)?),
             Self::Recording => {
                 let moments = carrec::parse(data)?;
                 Ok((carrec::to_text(&moments), moments.len()))
@@ -190,6 +189,7 @@ impl TextForm {
                 let lines = text.lines().count();
                 Ok((text, lines))
             }
+            Self::Resource(kind) => Ok(kind.to_xml(&crate::forms::resource_of(kind, data)?)?),
             Self::PathsV | Self::NavMeshV => self.resource_to_xml(&crate::forms::resource(data)?),
         }
     }

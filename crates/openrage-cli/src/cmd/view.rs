@@ -12,6 +12,8 @@ pub(crate) struct ModelOutput<'a> {
     pub(crate) export: Option<&'a Path>,
     /// Overwrite other files with an `.obj` export.
     pub(crate) force: bool,
+    /// The extras of a vehicle a `.glb` and the picture have (`--extras`).
+    pub(crate) extras: Option<&'a str>,
     pub(crate) render: Option<&'a Path>,
     pub(crate) yaw: f32,
     pub(crate) anim: Option<&'a str>,
@@ -24,8 +26,11 @@ pub(crate) fn cmd_model(
     output: ModelOutput,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let ModelOutput { export, force, render, yaw, anim } = output;
+    let ModelOutput { export, force, extras, render, yaw, anim } = output;
     if let Some(out) = export.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("obj"))) {
+        if extras.is_some() {
+            bail!("--extras is for .glb files and pictures: an .obj always has all extras, to be read back whole");
+        }
         if openrage_app::gta6::geometry::is_model(path) {
             return super::gta6::cmd_export_obj(game_dir, path, out, force);
         }
@@ -46,7 +51,7 @@ pub(crate) fn cmd_model(
     print_model(&model);
     let stem = path.rsplit('/').next().unwrap_or(path).split('.').next().unwrap_or("model");
     if let Some(out) = export {
-        let look = model.default_look();
+        let look = look_with_extras(&model, Some(extras.unwrap_or("all")))?;
         let glb = openrage_app::models::to_glb(&model, stem, &look).context("model has nothing to export")?;
         fs::write(out, &glb).with_context(|| format!("writing {}", out.display()))?;
         outln!("Wrote {} ({})", out.display(), human(glb.len() as u64));
@@ -56,9 +61,34 @@ pub(crate) fn cmd_model(
         }
     }
     if let Some(out) = render {
-        render_model(game_dir, keys, &model, out, (yaw, anim))?;
+        let look = look_with_extras(&model, extras)?;
+        render_model(game_dir, keys, (&model, &look), out, (yaw, anim))?;
     }
     Ok(())
+}
+
+/// The default look with the extras `--extras` names: `all`, `none` or numbers (`1,5`, also `extra_5`).
+fn look_with_extras(
+    model: &openrage_app::models::LoadedModel,
+    extras: Option<&str>,
+) -> Result<openrage_app::models::Look> {
+    let mut look = model.default_look();
+    match extras.map(|e| e.trim().to_ascii_lowercase()).as_deref() {
+        None => {}
+        Some("all") => model.choose_extras(&mut look, |_| true),
+        Some("none") => model.choose_extras(&mut look, |_| false),
+        Some(list) => {
+            let name = |n: &str| if n.starts_with("extra_") { n.to_owned() } else { format!("extra_{n}") };
+            let wanted: Vec<String> = list.split(',').map(|n| name(n.trim())).collect();
+            let there: Vec<String> = model.extras().map(|(_, n)| n.to_ascii_lowercase()).collect();
+            if let Some(missing) = wanted.iter().find(|w| !there.contains(w)) {
+                let there = if there.is_empty() { "none".to_owned() } else { there.join(", ") };
+                bail!("the model has no {missing}; its extras: {there}");
+            }
+            model.choose_extras(&mut look, |n| wanted.contains(&n.to_ascii_lowercase()));
+        }
+    }
+    Ok(look)
 }
 
 /// Writes the model or collision as OBJ, with its materials, pictures and further detail levels beside it.
@@ -184,7 +214,7 @@ fn anim_skin(
 fn render_model(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
-    model: &openrage_app::models::LoadedModel,
+    (model, look): (&openrage_app::models::LoadedModel, &openrage_app::models::Look),
     out: &Path,
     (yaw, anim): (f32, Option<&str>),
 ) -> Result<()> {
@@ -192,14 +222,13 @@ fn render_model(
     let materials = render::Materials::new(model);
     let view = render::View { yaw: yaw.to_radians(), ..Default::default() };
     let started = Instant::now();
-    let look = model.default_look();
     let skin = match anim {
         Some(spec) => Some(anim_skin(game_dir, keys, model, spec)?),
         None => None,
     };
     let (lo, hi) = render::bounds(model, &look.parts).context("nothing to render")?;
     let camera = render::orbit_camera(lo, hi, view);
-    let rgba = render::render_camera(model, &look, &materials, &camera, skin.as_deref(), 960, 600);
+    let rgba = render::render_camera(model, look, &materials, &camera, skin.as_deref(), 960, 600);
     let ms = started.elapsed().as_millis();
     fs::write(out, rage_formats::png(960, 600, &rgba)?)?;
     outln!("Rendered {} in {ms} ms", out.display());
@@ -930,13 +959,14 @@ fn print_wpfl_event(list: &rage_formats::wpfl::EffectList, ev: &rage_formats::wp
 }
 
 pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    // First: GTA VI has files with the extensions of the others (`.mrf`) that are laid out differently.
+    if openrage_app::gta6::install::is_gta6(game_dir) {
+        return gta6_text(game_dir, path, out);
+    }
     if let Some(form) = openrage_app::gta4::TextForm::of(path) {
         let data = read_text_source(game_dir, path, keys)?;
         let (text, count) = form.to_text(Some(game_dir), &data)?;
         return write_or_print(out, &text, count, form.counts());
-    }
-    if openrage_app::gta6::install::is_gta6(game_dir) {
-        return gta6_text(game_dir, path, out);
     }
     text_table(game_dir, path, out, keys)
 }
@@ -969,10 +999,10 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
         let others: Vec<_> = rage_formats::forms::Kind::ALL.iter().map(|k| format!(".{}", k.extension())).collect();
         format!(
             "not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), \
-             effects (.wpfl), path nodes (.nod), navigation meshes (.wnv), vehicle recordings (.rrr), web \
-             pages (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl), audio \
-             configurations (.dat11 to .dat16) or control maps (default0.cfg), GTA V path nodes (.ynd) or \
-             navigation meshes (.ynv), nor another file with an XML form ({})",
+             effects (.wpfl), path nodes (.nod), navigation meshes (.wnv), vehicle recordings (.rrr), web pages \
+             (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl) or audio configurations \
+             (.dat11 to .dat16), GTA V path nodes (.ynd) or navigation meshes (.ynv), nor another file with an XML \
+             form ({})",
             others.join(", ")
         )
     })?;

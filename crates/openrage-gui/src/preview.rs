@@ -890,11 +890,31 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
         let data = std::fs::read(path).map_err(anyhow::Error::from);
         return text_form_preview(form, data.and_then(|d| form.to_text(None, &d)));
     }
+    if let Some(xml) = loose_xml(path) {
+        return metadata_lines(xml);
+    }
     let mut data = Vec::new();
     match File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut data)) {
         Ok(_) => (Meta::new(), preview::render(&data)),
         Err(e) => (vec![kv("Error", e)], String::new()),
     }
+}
+
+/// The XML of a loose file that has such a form but is no metadata: one of GTA V that is not drawn, or one of Red
+/// Dead Redemption 2, such as a changed one in the mods folder.
+fn loose_xml(path: &Path) -> Option<openrage_app::metadata::Xml> {
+    let name = path.to_string_lossy();
+    let clips = openrage_app::formats::extension(&name) == "yad";
+    if !clips && !TextForm::of(&name).is_some_and(|f| f.is_xml()) {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    let rdr2 = data.starts_with(b"RSC8");
+    if !rdr2 && openrage_app::models::is_model(&name) {
+        return None;
+    }
+    let game = if rdr2 { Game::Rdr2 } else { file_types::GTA5 };
+    openrage_app::metadata::from_file(game, &name, &data).ok()
 }
 
 /// The text form of a loose file in a folder of GTA IV.

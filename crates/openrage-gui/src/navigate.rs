@@ -532,7 +532,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         is_folder: item.kind == ItemKind::Dir,
         can_defragment: false,
         can_edit_text: file_types::edit(item) == Edit::Text,
-        is_meta: is_meta_file(item),
+        is_meta: is_meta_file(item) || file_types::edit(item) == Edit::Xml,
         can_edit_xml: file_types::edit(item) == Edit::Xml,
         can_duplicate: false,
         marked: false,

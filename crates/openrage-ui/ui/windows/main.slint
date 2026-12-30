@@ -164,7 +164,7 @@ export struct FileRow {
     can-defragment: bool,
     // A text file (opens in the text editor).
     can-edit-text: bool,
-    // Binary metadata (.ymap, .ytyp, .ymt, …) shown as XML.
+    // A binary file shown as XML: metadata (.ymap, .ytyp, .ymt, …), records and paths.
     is-meta: bool,
     // … whose values can be changed there.
     can-edit-xml: bool,
@@ -4078,6 +4078,8 @@ export component AppWindow inherits Window {
                     VSeparator { }
                     Rectangle {
                         horizontal-stretch: 1;
+                        // Else a long status makes the whole window's content wider than the window.
+                        min-width: 0px;
                         clip: true;
                         CopyText {
                             width: parent.width;

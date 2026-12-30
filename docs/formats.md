@@ -113,9 +113,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
-| `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
-| `.yvr` | Vehicle recording | 3D | XML, glTF | as text | XML | full |  |
-| `.ywr` | Waypoint recording | 3D | XML, glTF | as text | XML | full |  |
+| `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ipl` | Map placement | text | – | as text | – | full |  |
 | `.ide` | Object types | text | – | as text | – | full |  |
@@ -182,9 +182,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
-| `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
-| `.yvr` | Vehicle recording | 3D | XML, glTF | as text | XML | full |  |
-| `.ywr` | Waypoint recording | 3D | XML, glTF | as text | XML | full |  |
+| `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ipl` | Map placement | text | – | as text | – | full |  |
 | `.ide` | Object types | text | – | as text | – | full |  |
@@ -265,7 +265,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ypm` | Motion dictionary | – | – | – | – | bytes only | A graph of calculation nodes whose fields are not understood, so only the bytes are shown. |
 | `.ypmd` | Pose matcher | XML | XML | as XML | XML | partial | Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate. |
 | `.yas` | Animation scene | XML | XML | as XML | XML | full |  |
-| `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. |
+| `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. A few files have steps of an unknown size and are refused. |
 | `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
 | `.mrf` | Animation network | XML | XML | as XML | XML | partial | Weights, rates, durations, conditions and names of clips can be changed; nodes and links stay, and the few files that are not fully understood are refused. |
 | `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added; streamed audio (music, long speech) is only played. |

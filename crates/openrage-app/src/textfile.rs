@@ -126,8 +126,9 @@ pub fn without_filling<'a>(name: &str, data: &'a [u8]) -> &'a [u8] {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use rage_formats::forms::Kind as FormKind;
+
+    use super::*;
 
     #[test]
     fn what_fills_a_sector_is_no_part_of_the_text() {
@@ -170,10 +171,10 @@ mod tests {
         assert_eq!(games("a.srl"), [true, false, false, false], "GTA V's are laid out differently");
         assert_eq!(games("a.ynd"), [false, true, false, false]);
         assert_eq!(games("a.ywr"), [false, true, true, false]);
-        assert_eq!(games("a.ypmd"), [false, false, true, false]);
         assert_eq!(games("a.gxt"), [true, false, false, false]);
         assert_eq!(games("a.gxt2"), [false, true, false, false]);
         assert_eq!(games("a.yldb"), [false, false, true, false]);
+        assert_eq!(games("a.ypmd"), [false, false, true, false]);
         assert_eq!(games("a.mrf"), [false, true, true, true]);
         assert_eq!(TextFile::in_game(Game::Gta6, "a.mrf"), Some(TextFile::Gta6(Form6::List)));
         assert_eq!(games("a.#fd"), [false, false, false, true]);

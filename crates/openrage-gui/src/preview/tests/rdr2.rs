@@ -108,6 +108,19 @@ fn metadata_without_an_extension_is_shown_as_xml() {
 }
 
 #[test]
+fn every_type_with_an_xml_form_is_converted_in_the_archive() {
+    use openrage_app::formats::{Preview, TABLE};
+    let shown = TABLE.iter().filter(|r| r.games.has(Game::Rdr2) && r.preview == Preview::Xml);
+    let names: Vec<String> = shown.flat_map(|r| r.extensions).map(|e| format!("a.{e}")).collect();
+    assert!(names.len() > 8 && names.contains(&"a.ywr".to_owned()), "{names:?}");
+    for name in names {
+        // (A dictionary of textures is none of them, which the preview says instead of showing bytes.)
+        let (meta, body, _) = preview_of(&Scratch::new("rdr2-gate"), &name, dictionary_file(&["one"]));
+        assert!(value(&meta, "Error").is_some() && body.is_empty(), "{name}: {meta:?} {body}");
+    }
+}
+
+#[test]
 fn a_movie_without_an_extension_is_recognised_by_its_content() {
     // An empty stage, no frames, and the tag that ends the movie.
     let movie = [&b"GFX"[..], &[8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]].concat();

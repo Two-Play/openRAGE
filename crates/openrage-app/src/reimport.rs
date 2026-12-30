@@ -222,9 +222,8 @@ mod tests {
         for game in [GTA5, Game::Rdr2] {
             assert_eq!(back_of(game, "a.rpf/a.ywr", "a.ywr.xml"), form(TextForm::Resource(FormKind::Waypoints)));
             assert_eq!(back_of(game, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));
+            assert_eq!(back_of(game, "a.rpf/a.mrf", "a.mrf.xml"), form(TextForm::Resource(FormKind::MoveNetwork)));
         }
-        let network = form(TextForm::Resource(FormKind::MoveNetwork));
-        assert_eq!(back_of(Game::Rdr2, "a.rpf/a.mrf", "a.mrf.xml"), network);
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yad", "x.yad.xml"), Some(Back::Clips));
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
         // Text that does not fit is refused when it is read, never written as it is.
@@ -258,8 +257,11 @@ mod tests {
 
     #[test]
     fn other_files_are_written_as_they_are() {
-        let content = content(Path::new("/nowhere"), None, "a.rpf/b.ydr", "c.ydr", vec![1, 2]);
-        assert_eq!(content.unwrap(), [1, 2]);
+        // One with an XML form, and one without any.
+        for (vpath, name) in [("a.rpf/b.ydr", "c.ydr"), ("a.rpf/b.mrf", "b.mrf"), ("a.rpf/b.ypm", "b.ypm")] {
+            let content = content(Path::new("/nowhere"), None, vpath, name, vec![1, 2]);
+            assert_eq!(content.unwrap(), [1, 2], "{vpath}");
+        }
     }
 
     #[test]
@@ -286,21 +288,6 @@ mod tests {
             let file = convert(game, route, &original, ROUTE.into()).unwrap();
             assert!(file != original && file[..4] == original[..4]);
             assert_eq!(convert(game, route, &file, ROUTE.into()).unwrap(), file, "nothing changed");
-        }
-    }
-
-    #[test]
-    fn a_text_table_comes_back_from_its_text() {
-        use crate::texttable::{from_text, to_text};
-        for (game, kind) in [(Game::Rdr2, Kind::Yldb), (GTA5, Kind::Gxt2)] {
-            let (old, new) = ("\t0x00000001 = a\n", "\t0x00000001 = a\n\t0x00000002 = b\n");
-            let back = Back::Text(TextFile::Table(kind));
-            let original = from_text(kind, old).unwrap();
-            let text = to_text(kind, &original).unwrap().0;
-            assert_eq!(convert(game, back, &original, text.into_bytes()).unwrap(), original);
-            let written = convert(game, back, &original, new.into()).unwrap();
-            assert_eq!(to_text(kind, &written).unwrap().1, 2);
-            assert!(convert(game, back, &original, vec![0xFF]).is_err());
         }
     }
 

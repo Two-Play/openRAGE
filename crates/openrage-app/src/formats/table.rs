@@ -344,12 +344,12 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["#nv"], &NAV_MESH).model(&[Gltf]).limit("The mesh is shown; it is not written."),
     listed(&["#sp"], &NAV_SPATIAL),
     row(GTA4, &["nod"], &PATH_NODES).as_text(),
-    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(GTA6, &["#cov"], &COVER).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA4, &["rrr"], &VEHICLE_RECORDING).as_text(),
-    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(RDR2, &["yvr"], &VEHICLE_RECORDING).as_xml(),
-    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(RDR2, &["ywr"], &WAYPOINTS).as_xml(),
     // Maps.
     row(GTA4, &["wpl"], &MAP).as_text(),
@@ -415,7 +415,8 @@ pub static TABLE: &[Row] = &[
     row(RDR2, &["yas"], &SCENE).as_xml(),
     row(GTA6, &["#as"], &SCENE).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA6, &["#ascd"], &SCENE_DATA).as_xml().limit(XML_LIMIT_GTA6),
-    row(NEWER, &["yed"], &EXPRESSIONS).as_xml().limit("Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made."),
+    row(GTA5, &["yed"], &EXPRESSIONS).as_xml().limit("Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made."),
+    row(RDR2, &["yed"], &EXPRESSIONS).as_xml().limit("Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. A few files have steps of an unknown size and are refused."),
     row(NEWER, &["yfd"], &FILTERS).as_xml(),
     row(GTA6, &["#fd"], &FILTERS)
         .shown(Preview::Contents)
