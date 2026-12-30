@@ -171,7 +171,11 @@ model: they are a `CExtensionDefLightEffect` extension of its archetype in a `.y
 them there (`openrage xml` shows the game's own) and write it with `openrage xml-write`,
 with a `.ytyp` of the game that has a light as a template.
 A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
-`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair.
+`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair. For a light without a
+bone (`boneTag` 0) the game places it at `hash_30ECA388`, relative to the object; neither
+`posn` nor the extension's `offsetPosition` moves it. `xml-write` and `xml --set` warn
+about such a light. With a bone the two positions of the game's own lights often differ;
+which one the game reads then is not known.
 
 ## Collisions
 
