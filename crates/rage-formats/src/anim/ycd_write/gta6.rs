@@ -18,7 +18,7 @@ use rage_resource::{Resource, ResourceError};
 use super::super::clip::stored::StoredChannel as Channel;
 use super::super::clip::{BoneTrack, bad, map_objects};
 use super::super::clip6::{self, CLIP_PARTS, CLIP_SINGLE, float, text_at};
-use super::block::Block6;
+use super::block::{Block6, canonical};
 use super::*;
 
 mod track;
