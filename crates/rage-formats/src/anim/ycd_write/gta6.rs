@@ -556,5 +556,22 @@ fn check_typed(
     Ok(())
 }
 
+/// Writes all channels of all blocks of an animation anew.
+fn rewrite(
+    out: &mut Appender,
+    res: &Resource,
+    target: &Target,
+    old: &NewAnimation,
+    blocks: &[Block6],
+) -> Result<(), ResourceError> {
+    let counts: Vec<usize> = blocks.iter().map(|b| b.frames).collect();
+    for (i, (block, span)) in blocks.iter().zip(spans(&counts)).enumerate() {
+        let bytes = new_block(block, old, span)?.encode(&old.tracks)?;
+        let address = out.add(&bytes);
+        out.put_u64(res.u64(target.at + 0x50)? + i as u64 * 8, address);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;
