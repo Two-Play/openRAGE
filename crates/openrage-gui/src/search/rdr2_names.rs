@@ -3,14 +3,14 @@
 
 use std::time::UNIX_EPOCH;
 
-use openrage_app::rdr2::collect::{Caches, Collected, Parts, Progress, collect, collecting};
+use openrage_app::rdr2::collect::{Caches, Collected, Parts, Progress, collect};
 use rage_rpf::rpf8::Rdr2Keys;
 
 use super::StatusFn;
 use crate::*;
 
 /// The status line and the part done (negative: unknown).
-pub(super) fn progress_text(progress: Progress) -> (String, f32) {
+fn progress_text(progress: Progress) -> (String, f32) {
     let step = |what: &str, done: usize, total: usize| {
         (format!("{what} (first time only): {done} of {total} archives"), done as f32 / total.max(1) as f32)
     };
@@ -25,7 +25,6 @@ pub(super) fn progress_text(progress: Progress) -> (String, f32) {
 /// caches is not (only what is missing). Runs on the index thread and ends
 /// early when `cancel` is set (keeping nothing half done); whether it collected.
 pub(super) fn collect_if_missing(game_dir: &Path, cancel: &AtomicBool, status: StatusFn) -> bool {
-    let _collecting = collecting();
     let Some(caches) = Caches::of(game_dir) else { return false };
     if !caches.missing() || rage_rpf::rpf8_keys::archives_under(game_dir).is_empty() {
         return false;

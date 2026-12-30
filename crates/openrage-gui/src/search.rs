@@ -41,7 +41,7 @@ pub(crate) fn start_index_update(ui: &AppWindow) {
                 ui.set_index_stopped(stopped);
                 // The collection was stopped or failed: nobody is to wait for it.
                 if lacks_caches(&game_dir) {
-                    crate::assets_ui::game_opened(&ui);
+                    crate::assets_ui::names_collected(&ui);
                 }
             }
         });
@@ -73,7 +73,7 @@ fn prepare_rdr2(game_dir: &Path, cancel: &Arc<AtomicBool>, weak: &Weak<AppWindow
                 let shown = ui.get_address().to_string();
                 show_nearest(&ui, shown);
                 // The same goes for the catalogues.
-                crate::assets_ui::game_opened(&ui);
+                crate::assets_ui::names_collected(&ui);
             }
         });
     }
@@ -289,11 +289,14 @@ pub(crate) fn show_search_results(
 // ---------------------------------------------------------------------------
 // Mods
 
-/// The files of the mods folder by their lower-case path in the game.
+/// The files of the mods folder by their lower-case path in the game, and by the one in the game folder, by which the
+/// search finds them.
 type ModFiles = std::collections::HashMap<String, rage_mods::ModFileKind>;
 
 fn mod_files(game_dir: &Path) -> ModFiles {
-    rage_mods::scan(game_dir).into_iter().map(|f| (f.rel.to_ascii_lowercase(), f.kind)).collect()
+    let own = |f: &rage_mods::ModFile| Some(f.path.strip_prefix(game_dir).ok()?.to_string_lossy().replace('\\', "/"));
+    let both = |f: rage_mods::ModFile| [own(&f), Some(f.rel)].into_iter().flatten().map(move |path| (path, f.kind));
+    rage_mods::scan(game_dir).into_iter().flat_map(both).map(|(path, kind)| (path.to_ascii_lowercase(), kind)).collect()
 }
 
 /// Whether a hit comes from the mods folder: it is one of its files, or inside one (an archive).

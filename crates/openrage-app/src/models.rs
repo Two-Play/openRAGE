@@ -2385,7 +2385,7 @@ fn load_rdr2(
     let stem = name.split('.').next().unwrap_or(&name).to_owned();
     if is_rdr2_ped_file(&full, rpf.display_name()) {
         let game = crate::rdr2::game_folder(rpf.path()).context("not inside an RDR2 game folder")?;
-        return load_rdr2_ped(&game, &stem, 0);
+        return load_rdr2_ped(&game, &rdr2_ped_name(&game, &full, stem), 0);
     }
     crate::progress::set("Reading the model", 0, 0);
     let res = match replaced {
@@ -2668,6 +2668,16 @@ pub fn is_rdr2_ped_file(name: &str, archive: &str) -> bool {
     base.ends_with(".ymt") && base != "metapeds.ymt" && archive.starts_with("metapeds") && archive.ends_with(".rpf")
 }
 
+/// The ped of an outfit file: its name, or for a file whose name is not known (`hash/00C0FFE1.ymt`) the ped of the
+/// list with that hash (`hash_00C0FFE1` if it has none).
+pub(crate) fn rdr2_ped_name(game: &Path, file: &str, stem: String) -> String {
+    let hash = file.get(..5).filter(|dir| dir.eq_ignore_ascii_case("hash/"));
+    let Some(hash) = hash.and_then(|_| u32::from_str_radix(&stem, 16).ok()) else { return stem };
+    let named = |p: &&crate::metaped::Ped| rage_core::hash::joaat(&p.name.to_ascii_lowercase()) == hash;
+    let peds = crate::metaped::peds(game).ok();
+    peds.and_then(|peds| peds.iter().find(named).map(|p| p.name.clone())).unwrap_or(format!("hash_{hash:08X}"))
+}
+
 /// Puts an RDR2 ped together from one of its outfits: every part's model on
 /// the ped's base skeleton, with the outfit's colour and normal textures.
 /// Reports its steps to [`crate::progress`].
@@ -2679,11 +2689,8 @@ pub fn load_rdr2_ped(game: &Path, ped: &str, outfit: usize) -> Result<LoadedMode
 
 fn load_rdr2_ped_inner(game: &Path, ped: &str, outfit: usize) -> Result<LoadedModel> {
     use crate::metaped;
-    crate::progress::set("Indexing the peds' models (once)", 0, 0);
-    let index = metaped::index(game, |done, total| {
-        crate::progress::set("Indexing the peds' models (once)", done as u64, total as u64)
-    })
-    .context("no RDR2 keys")?;
+    crate::rdr2::finish_indexes(game, &std::sync::atomic::AtomicBool::new(false))?;
+    let index = metaped::index(game, |_, _| {}).context("no RDR2 keys")?;
     let textures = crate::rdr2::texture_index(game);
     crate::progress::set("Reading the outfits", 0, 0);
     let mut outfits = metaped::load_outfits(game, &index, ped)?;
@@ -3231,6 +3238,10 @@ mod tests {
         assert!(is_rdr2_ped_file("a_c_cow.ymt", "update_4.rpf/x/metapeds_val.rpf"));
         assert!(!is_rdr2_ped_file("metapeds.ymt", "packs_0.rpf/x/metapeds.rpf"));
         assert!(!is_rdr2_ped_file("shop_items.ymt", "packs_0.rpf"));
+        // Before the names are collected a ped's file is called by its hash.
+        let ped = |file: &str, stem: &str| rdr2_ped_name(Path::new("/no/such/game"), file, stem.to_owned());
+        assert_eq!(ped("hash/00C0FFE1.ymt", "00C0FFE1"), "hash_00C0FFE1");
+        assert_eq!((ped("a_c_cow.ymt", "a_c_cow"), ped("c0ffee.ymt", "c0ffee")), ("a_c_cow".into(), "c0ffee".into()));
         let shader = |names: &[&str]| drawable::Shader {
             name_hash: 0,
             textures: names.iter().map(|n| n.to_string()).collect(),

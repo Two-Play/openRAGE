@@ -246,3 +246,22 @@ fn parity_is_gathered_into_the_low_byte() {
     }
     assert_eq!(low(u64::MAX), 0);
 }
+
+#[test]
+fn the_start_of_a_file_is_decrypted_like_the_whole() {
+    let context = random_context();
+    let key = random_key(6);
+    let file = XorShift(11).fill(0x45000);
+    // Head only, blocks with a stride, and a tail that begins in the second chunk.
+    for config in [1, 2 << 2 | 1 << 5, 3 | 1 << 2 | 7 << 5] {
+        let mut whole = file.clone();
+        decrypt_file(&context, &key, [9; 16], config, 0x80000, 16, &mut whole);
+        assert!(whole != file);
+        let ranges = strided_ranges(config, file.len() as u64, 0x80000, 16);
+        for len in [0, 0x10, 0x400, 0x20800, 0x44C10, file.len()] {
+            let mut start = file[..len].to_vec();
+            decrypt_start(&context, &key, [9; 16], &ranges, &mut start);
+            assert!(start == whole[..len], "config {config}, {len} bytes");
+        }
+    }
+}

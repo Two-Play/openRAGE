@@ -1280,6 +1280,7 @@ export component AppWindow inherits Window {
     in property <bool> asset-pictures-running;
     in property <int> asset-pictures-done;
     in property <int> asset-pictures-total;
+    in property <string> asset-step;
     callback asset-chip-chosen(int);
     callback asset-dlc-chosen(int);
     callback asset-search-edited(string);
@@ -4261,6 +4262,7 @@ export component AppWindow inherits Window {
                 pictures-running: root.asset-pictures-running;
                 pictures-done: root.asset-pictures-done;
                 pictures-total: root.asset-pictures-total;
+                step: root.asset-step;
                 chip-chosen(i) => { root.asset-chip-chosen(i); }
                 dlc-chosen(i) => { root.asset-dlc-chosen(i); }
                 search-edited(t) => { root.asset-search-edited(t); }

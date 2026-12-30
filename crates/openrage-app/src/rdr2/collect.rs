@@ -4,8 +4,9 @@
 //! use, `openrage rdr2-names` on request.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use rage_rpf::rpf8::{Rdr2Keys, Rpf8};
@@ -79,19 +80,32 @@ impl Caches {
     }
 }
 
-/// Held while a game is collected: stopping and resuming, or a window and the
-/// making of pictures, must not read it twice at once.
-pub fn collecting() -> std::sync::MutexGuard<'static, ()> {
-    static COLLECTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    COLLECTING.lock().unwrap_or_else(|e| e.into_inner())
+/// How many archives the texture index that is being built has read, and of how many.
+static TEXTURES_AT: Mutex<Option<(usize, usize)>> = Mutex::new(None);
+
+fn lock<T>(mutex: &'static Mutex<T>) -> MutexGuard<'static, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Reads every archive of the game and stores names and texture index in
-/// `caches` (with [`Parts::Missing`] only those not there); names collected or
-/// imported before are kept.
+/// Waits until this caller is the only one that works on a part (a window and the making of pictures must not read
+/// the game twice at once); `None` when stopped before that.
+fn turn(part: &'static Mutex<()>, stop: &AtomicBool, waiting: impl Fn()) -> Option<MutexGuard<'static, ()>> {
+    while !stop.load(Ordering::Relaxed) {
+        match part.try_lock() {
+            Ok(turn) => return Some(turn),
+            Err(TryLockError::Poisoned(e)) => return Some(e.into_inner()),
+            Err(TryLockError::WouldBlock) => waiting(),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+/// Reads every archive of the game and stores texture index and names in `caches` (with [`Parts::Missing`] only
+/// those not there); names collected or imported before are kept. The textures come first: they take a tenth of the
+/// time, and models wait for them, not for the names.
 ///
-/// `None` when `stop` was set: what was not finished is not stored, a part that
-/// was finished is.
+/// `None` when `stop` was set: what was not finished is not stored, a part that was finished is.
 pub fn collect(
     game: &Path,
     keys: &Arc<Rdr2Keys>,
@@ -100,37 +114,65 @@ pub fn collect(
     stop: &AtomicBool,
     progress: impl Fn(Progress) + Sync,
 ) -> Result<Option<Collected>> {
-    let files = archives_under(game);
-    if files.is_empty() {
-        bail!("no .rpf archives under {}", game.display());
-    }
+    let Some(textures) = collect_textures(game, keys, caches, parts, stop, &progress)? else { return Ok(None) };
+    static NAMES: Mutex<()> = Mutex::new(());
+    let Some(_only_one) = turn(&NAMES, stop, || {}) else { return Ok(None) };
     let (names, entries) = if parts == Parts::All || caches.names_missing() {
-        match collect_names(&files, keys, caches, stop, &progress)? {
+        match collect_names(&archives_under(game), keys, caches, stop, &progress)? {
             Some(found) => found,
             None => return Ok(None),
         }
     } else {
         (NameIndex::load(&caches.names)?.map_or(0, |i| i.trusted_count()), 0)
     };
-    let textures = if parts == Parts::All || caches.textures_missing() {
-        // Wrong keys open nothing: an empty result must not be cached.
-        if !files.iter().any(|f| Rpf8::open_with_keys(f, Some(keys.clone())).is_ok_and(|r| r.entries().is_some())) {
-            bail!("no archive under {} can be read with these keys", game.display());
-        }
-        // Of the game alone: what a mod replaces is read from its folder as long as it is there.
-        let textures = build_texture_index(game, &of_the_game(game), keys, stop, |done, total| {
-            progress(Progress::Textures { done, total })
-        });
-        if stop.load(Ordering::Relaxed) {
-            return Ok(None);
-        }
-        textures.save(&caches.textures).with_context(|| format!("cannot write {}", caches.textures.display()))?;
-        forget_texture_index(game);
-        textures
-    } else {
-        TextureIndex::load(&caches.textures)?.unwrap_or_default()
-    };
     Ok(Some(Collected { names, entries, textures: textures.textures.len(), dictionaries: textures.dictionaries.len() }))
+}
+
+/// The texture index of [`collect`] alone: all that models need. Waits for a collection of it that runs already and
+/// reports how far that one is.
+pub fn collect_textures(
+    game: &Path,
+    keys: &Arc<Rdr2Keys>,
+    caches: &Caches,
+    parts: Parts,
+    stop: &AtomicBool,
+    progress: &(impl Fn(Progress) + Sync),
+) -> Result<Option<TextureIndex>> {
+    static TEXTURES: Mutex<()> = Mutex::new(());
+    let waiting = || {
+        if let Some((done, total)) = *lock(&TEXTURES_AT) {
+            progress(Progress::Textures { done, total });
+        }
+    };
+    let Some(_only_one) = turn(&TEXTURES, stop, waiting) else { return Ok(None) };
+    if parts == Parts::Missing
+        && let Ok(Some(there)) = TextureIndex::load(&caches.textures)
+    {
+        return Ok(Some(there));
+    }
+    let files = archives_under(game);
+    if files.is_empty() {
+        bail!("no .rpf archives under {}", game.display());
+    }
+    // Wrong keys open nothing: an empty result must not be cached.
+    if !files.iter().any(|f| Rpf8::open_with_keys(f, Some(keys.clone())).is_ok_and(|r| r.entries().is_some())) {
+        bail!("no archive under {} can be read with these keys", game.display());
+    }
+    let at = |done, total| {
+        *lock(&TEXTURES_AT) = Some((done, total));
+        progress(Progress::Textures { done, total });
+    };
+    // Of the game alone: what a mod replaces is read from its folder as long as it is there.
+    let of_the_game = of_the_game(game);
+    at(0, of_the_game.len());
+    let textures = build_texture_index(game, &of_the_game, keys, stop, at);
+    *lock(&TEXTURES_AT) = None;
+    if stop.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    textures.save(&caches.textures).with_context(|| format!("cannot write {}", caches.textures.display()))?;
+    forget_texture_index(game);
+    Ok(Some(textures))
 }
 
 /// Collects and stores the names: (names known, entry names in the archives),
@@ -224,9 +266,26 @@ mod tests {
         let found = collect(&game.0, &keys(), &caches, Parts::All, &go(), |_| {}).unwrap().expect("not stopped");
 
         assert!(!caches.missing());
+        // Nothing is left of writing them: they are put in place when they are whole.
+        assert_eq!(std::fs::read_dir(caches.names.parent().unwrap()).unwrap().count(), 2);
         assert_eq!(found.entries, 2);
         let names = NameIndex::load(&caches.names).unwrap().unwrap();
         assert!(names.names.values().any(|n| n == "data/scr_net_camp.meta"), "{:?}", names.names);
+    }
+
+    #[test]
+    fn every_file_of_a_big_archive_is_searched() {
+        let game = game_with_names("many");
+        let mut editor = Rpf8Editor::open(&game.0.join("a.rpf"), None, None).unwrap();
+        for i in 0..200 {
+            editor.set(&format!("data/{i}.meta"), b"\0data/scr_net_camp.meta\0".to_vec()).unwrap();
+        }
+        editor.commit(&mut |_| Ok(())).unwrap();
+        let caches = game.caches();
+        collect(&game.0, &keys(), &caches, Parts::All, &go(), |_| {}).unwrap().expect("not stopped");
+        let names = NameIndex::load(&caches.names).unwrap().unwrap();
+        let (hash, _) = names.names.iter().find(|(_, n)| *n == "data/scr_net_camp.meta").unwrap();
+        assert_eq!(names.files[hash], 201);
     }
 
     #[test]
@@ -244,6 +303,38 @@ mod tests {
         let stop = AtomicBool::new(true);
         assert!(collect(&game.0, &keys(), &caches, Parts::All, &stop, |_| {}).unwrap().is_none());
         assert!(!caches.names.exists() && !caches.textures.exists());
+    }
+
+    #[test]
+    fn the_textures_do_not_wait_for_the_names() {
+        let game = game_with_names("order");
+        let caches = game.caches();
+        let stop = go();
+        // Stopped as soon as the names' turn comes: the textures are there already, and stay.
+        let found = collect(&game.0, &keys(), &caches, Parts::All, &stop, |p| {
+            if !matches!(p, Progress::Textures { .. }) {
+                assert!(!caches.textures_missing());
+                stop.store(true, Ordering::Relaxed);
+            }
+        });
+        assert!(found.unwrap().is_none());
+        assert!(!caches.textures_missing() && caches.names_missing());
+    }
+
+    #[test]
+    fn who_waits_for_the_textures_can_stop_and_hears_how_far_they_are() {
+        static PART: Mutex<()> = Mutex::new(());
+        let busy = lock(&PART);
+        let stop = go();
+        let heard = AtomicBool::new(false);
+        let waiting = || {
+            heard.store(true, Ordering::Relaxed);
+            stop.store(true, Ordering::Relaxed);
+        };
+        std::thread::scope(|s| assert!(s.spawn(|| turn(&PART, &stop, waiting).is_none()).join().unwrap()));
+        assert!(heard.into_inner());
+        drop(busy);
+        assert!(turn(&PART, &go(), || panic!("nobody is before it")).is_some());
     }
 
     #[test]

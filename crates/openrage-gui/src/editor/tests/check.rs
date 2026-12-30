@@ -117,6 +117,11 @@ fn metadata_that_is_no_xml_is_not_saved() {
     assert_eq!(win.get_status(), "Not saved: the text is not valid XML.");
     assert_eq!(note(&win), (1, 2, 1, "<b> is not closed".into()));
     assert!(!win.get_saving());
+    // The status stays as long as the fault.
+    type_text(&win, "<a>\n<b>\n</a>");
+    assert_eq!(win.get_status(), "Not saved: the text is not valid XML.");
+    type_text(&win, "<a>\n<b/>\n</a>");
+    assert!(win.get_status().starts_with("XML of a "), "{}", win.get_status());
 }
 
 #[test]

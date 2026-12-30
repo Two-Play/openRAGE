@@ -277,6 +277,37 @@ fn the_page_goes_on_reading_while_the_names_of_rdr2_are_collected() {
     assert_ne!(ui.get_asset_state(), STATE_READING, "nobody collects: there is nothing");
 }
 
+#[test]
+fn the_names_come_into_the_open_list_and_leave_the_search_and_the_choice() {
+    let game = game_with("assets-names-come", "RDR2.exe");
+    let ui = open_game(&game, SECTION_FILES);
+    let dir = game.path().join("game");
+    let hash = |name: &str| format!("hash_{:08X}", rage_core::hash::joaat(name));
+    let peds = |name: &dyn Fn(&str) -> String| {
+        let ped = |n: &str, class: &str| Asset { game: Game::Rdr2, ..asset(&name(n), "", class) };
+        vec![ped("a_c_zz_cow", "animal"), ped("a_c_zz_bear", "animal"), ped("u_m_zz", "unique")]
+    };
+    with_state(|s| s.current = Category::Peds);
+    catalogue_read(&ui, Category::Peds, dir.clone(), peds(&hash));
+    chip_chosen(&ui, 1);
+    card_chosen(&ui, 1);
+    assert_eq!(ui.get_asset_detail_name(), hash("a_c_zz_bear"));
+
+    // The section is not on screen: nothing is read, but what was is out of date.
+    names_collected(&ui);
+    assert!(with_shelf(|s| s.game.is_none() && s.list.len() == 3));
+    catalogue_read(&ui, Category::Peds, dir.clone(), peds(&str::to_owned));
+    assert_eq!((ui.get_asset_chip(), ui.get_asset_cards().row_count()), (1, 2));
+    assert_eq!((ui.get_asset_selected(), ui.get_asset_detail_name().as_str()), (1, "a_c_zz_bear"));
+
+    // Searched for before its name was known: found once it is.
+    catalogue_read(&ui, Category::Peds, dir.clone(), peds(&hash));
+    search_edited(&ui, "zz_bear");
+    assert_eq!(ui.get_asset_state(), STATE_NO_MATCH);
+    catalogue_read(&ui, Category::Peds, dir, peds(&str::to_owned));
+    assert_eq!((ui.get_asset_search().as_str(), ui.get_asset_cards().row_count()), ("zz_bear", 1));
+}
+
 /// A folder with no game of a catalogue.
 const NO_GAME: &str = "Other.exe";
 

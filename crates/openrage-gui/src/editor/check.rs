@@ -22,6 +22,9 @@ const NOTHING: i32 = 0;
 const FAULT: i32 = 1;
 const WARNING: i32 = 2;
 
+/// The status after saving a text with a fault, until the fault is gone.
+pub(super) const NOT_SAVED: &str = "Not saved: the text is not valid XML.";
+
 impl Document {
     /// Whether the text has to be XML: that of metadata and other files shown as XML or a page, and a text file
     /// that looks like it.
@@ -116,8 +119,11 @@ impl Check {
         }
         let (check, win) = (Rc::downgrade(self), win.as_weak());
         self.timer.start(slint::TimerMode::SingleShot, PAUSE, move || {
-            if let (Some(check), Some(win)) = (check.upgrade(), win.upgrade()) {
-                check.now(&win);
+            if let (Some(check), Some(win)) = (check.upgrade(), win.upgrade())
+                && check.now(&win)
+                && win.get_status() == text(NOT_SAVED)
+            {
+                win.set_status(super::status_line(&check.doc.borrow()).into());
             }
         });
     }

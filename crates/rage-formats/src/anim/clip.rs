@@ -659,8 +659,7 @@ fn read_item_channel(
     scan.frame_bit += ch.frame_bits() as usize;
     let (seq, mut slot) = (raw >> 2, raw & 3);
     if let Channel::CachedQuaternion { index } = &mut ch {
-        // RDR2 always derives w; its low bits mean something else there.
-        *index = if ctx.layout == Layout::Rdr2 { 3 } else { slot };
+        *index = slot;
         slot = if kind == 7 { 3 } else { 4 };
     }
     scan.channels.push((seq, slot, ch));

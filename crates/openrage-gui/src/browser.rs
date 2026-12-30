@@ -503,7 +503,7 @@ fn list_rpf8_file(
         return Ok((list_rpf8_textures(vpath, rpf, i, origin)?, None));
     }
     if !is_audio(&rpf.entry_name(i)) {
-        return ctx.list_parent_selecting(&vpath);
+        return ctx.list_parent_selecting(&rpf.shown_path(&vpath, i));
     }
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| RpfError::NotFound(vpath.clone()))?;
     let data = rpf.read(entry)?;
