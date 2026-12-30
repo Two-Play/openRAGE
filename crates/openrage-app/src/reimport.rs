@@ -222,6 +222,7 @@ mod tests {
         for game in [GTA5, Game::Rdr2] {
             assert_eq!(back_of(game, "a.rpf/a.ywr", "a.ywr.xml"), form(TextForm::Resource(FormKind::Waypoints)));
             assert_eq!(back_of(game, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));
+            assert_eq!(back_of(game, "a.rpf/a.mrf", "a.mrf.xml"), form(TextForm::Resource(FormKind::MoveNetwork)));
         }
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yad", "x.yad.xml"), Some(Back::Clips));
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
@@ -236,7 +237,6 @@ mod tests {
             (Game::Gta4, "a.cut", "a.xml"),
             (GTA5, "a.ypmd", "a.ypmd.xml"),
             (Game::Rdr2, "a.ynd", "a.ynd.xml"),
-            (Game::Rdr2, "a.mrf", "a.mrf.xml"),
             (Game::Rdr2, "a.dat54.rel", "a.dat54.rel.xml"),
             (Game::Gta6, "a.dat54.rel", "a.dat54.rel.xml"),
         ] {
@@ -257,8 +257,11 @@ mod tests {
 
     #[test]
     fn other_files_are_written_as_they_are() {
-        let content = content(Path::new("/nowhere"), None, "a.rpf/b.ydr", "c.ydr", vec![1, 2]);
-        assert_eq!(content.unwrap(), [1, 2]);
+        // One with an XML form, and one without any.
+        for (vpath, name) in [("a.rpf/b.ydr", "c.ydr"), ("a.rpf/b.mrf", "b.mrf"), ("a.rpf/b.ypm", "b.ypm")] {
+            let content = content(Path::new("/nowhere"), None, vpath, name, vec![1, 2]);
+            assert_eq!(content.unwrap(), [1, 2], "{vpath}");
+        }
     }
 
     #[test]

@@ -87,8 +87,7 @@ impl TextForm {
 
     /// Whether these are files of Red Dead Redemption 2.
     pub fn is_rdr2(self) -> bool {
-        matches!(self, Self::NavMeshV | Self::Resource(_))
-            && !matches!(self, Self::Resource(Kind::PoseMatcher | Kind::MoveNetwork))
+        matches!(self, Self::NavMeshV | Self::Resource(_)) && self != Self::Resource(Kind::PoseMatcher)
     }
 
     /// Whether the text is XML, as for all but GTA IV's files.

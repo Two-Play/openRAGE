@@ -1,4 +1,4 @@
-//! Move networks (`.mrf`) of GTA V as XML in which the numbers can be changed. A network says how the clips of a
+//! Move networks (`.mrf`) of GTA V and Red Dead Redemption 2 as XML in which the numbers can be changed. A network says how the clips of a
 //! task are blended: state machines with states, whose content is a tree of clips, blends and filters.
 //!
 //! The file is no resource: `MoVE`, version 2, size less the header (32 bytes) at `0x14`; the triggers and the flags
@@ -12,6 +12,8 @@
 //! * Transition: flags with its size (14 bits from bit 4) and number of conditions (4 from bit 20), synchronised
 //!   tags, duration, names of the parameters for it and for the progress, target; conditions; filter.
 //! * Operation: 8 bytes, then steps up to one of type 0.
+//!
+//! Red Dead Redemption 2 has version 11, see [`rdr2`].
 
 use rage_core::bytes::LeRead;
 use rage_resource::{Resource, ResourceError};
@@ -19,10 +21,13 @@ use rage_resource::{Resource, ResourceError};
 use crate::sheet::{Attributes, Number, Sheet, Table};
 use crate::world::path_xml::{Coverage, bad};
 
+mod rdr2;
+
 const ROOT: u64 = Resource::ROOT;
 const HEADER: usize = 32;
-/// GTA V's version; Red Dead Redemption 2 has 11, whose nodes are others.
+/// GTA V's version.
 const VERSION: u32 = 2;
+const VERSION_RDR2: u32 = 11;
 const STATE_MACHINE: u16 = 1;
 /// A state machine inside the tree of a state.
 const INNER_MACHINE: u16 = 3;
@@ -161,6 +166,20 @@ impl<'a> Walk<'_, 'a> {
         Ok(at + 4 + count * 8)
     }
 
+    /// Reads the node at `first` and all it leads to; gives how many they are.
+    fn nodes(
+        &mut self,
+        first: u64,
+        read: fn(&mut Self, u64) -> Result<(), ResourceError>,
+    ) -> Result<usize, ResourceError> {
+        self.next.push(first);
+        self.met.insert(first);
+        while let Some(at) = self.next.pop() {
+            read(self, at)?;
+        }
+        Ok(self.met.len())
+    }
+
     fn node(&mut self, at: u64) -> Result<(), ResourceError> {
         match self.res.u16(at)? {
             CLIP => self.clip(at),
@@ -259,22 +278,7 @@ impl<'a> Walk<'_, 'a> {
         self.head(at, "Clip")?;
         let flags = self.word(at + 8)?;
         self.sheet.enter();
-        let mut next = at + 12;
-        if flags & 3 == 1 {
-            // Where the clip is from: 3 is the network's own set, which needs no name.
-            let source = self.word(next)?;
-            let mut item = self.item("Value");
-            item.fixed("of", "clip").fixed("source", source);
-            next += 4;
-            if source != 3 {
-                item.number("dictionary", Number::Hash, next)?;
-                next += 4;
-            }
-            item.number("entry", Number::Hash, next)?;
-            next += 4;
-        } else {
-            next += self.value(Value::Names("clip"), flags & 3, next)?;
-        }
+        let mut next = self.clip_source(flags & 3, at + 12)?;
         let values = [Value::Float("phase"), Value::Float("rate"), Value::Float("delta"), Value::Flag("looped")];
         for (i, value) in values.into_iter().enumerate() {
             next += self.value(value, flags >> (2 + i * 2) & 3, next)?;
@@ -282,6 +286,24 @@ impl<'a> Walk<'_, 'a> {
         self.sheet.leave();
         self.seen.take(at, (next - at) as usize)?;
         Ok(())
+    }
+
+    /// Which clip it is; gives where that ends.
+    fn clip_source(&mut self, how: u32, at: u64) -> Result<u64, ResourceError> {
+        if how != 1 {
+            return Ok(at + self.value(Value::Names("clip"), how, at)?);
+        }
+        // Where the clip is from: 3 is the network's own set, which needs no name.
+        let source = self.word(at)?;
+        let mut next = at + 4;
+        let mut item = self.item("Value");
+        item.fixed("of", "clip").fixed("source", source);
+        if source != 3 {
+            item.number("dictionary", Number::Hash, next)?;
+            next += 4;
+        }
+        item.number("entry", Number::Hash, next)?;
+        Ok(next + 4)
     }
 
     /// What state machines and states start with; gives the numbers of states and transitions.
@@ -313,14 +335,20 @@ impl<'a> Walk<'_, 'a> {
             self.item("Fallback").fixed("node", fallback);
             list += 4;
         }
-        for i in 0..states {
-            let (name, to) = (self.word(list + i * 8)?, self.node_at(list + i * 8 + 4)?);
-            self.item("Has").fixed("name", hash(name)).fixed("node", to);
-        }
-        self.seen.take(at, (list + states * 8 - at) as usize)?;
+        let end = self.states(list, states)?;
+        self.seen.take(at, (end - at) as usize)?;
         self.transitions(at + 0x1C, transitions)?;
         self.sheet.leave();
         Ok(())
+    }
+
+    /// The states of a state machine; gives where they end.
+    fn states(&mut self, at: u64, count: u64) -> Result<u64, ResourceError> {
+        for i in 0..count {
+            let (name, to) = (self.word(at + i * 8)?, self.node_at(at + i * 8 + 4)?);
+            self.item("Has").fixed("name", hash(name)).fixed("node", to);
+        }
+        Ok(at + count * 8)
     }
 
     fn state(&mut self, at: u64) -> Result<(), ResourceError> {
@@ -472,6 +500,24 @@ fn place(at: u64) -> String {
     format!("0x{:X}", at.wrapping_sub(ROOT))
 }
 
+/// The version a header says, for a file of `size` bytes; an error if it is none of a network that is known.
+fn version(head: &[u8], size: usize) -> Result<u32, ResourceError> {
+    if !head.starts_with(b"MoVE") {
+        return Err(bad("not a move network"));
+    }
+    let version = head.u32_at(4).unwrap_or(0);
+    // Where the size is, which is that behind the header.
+    let field = match version {
+        VERSION => 0x14,
+        VERSION_RDR2 => 0x18,
+        _ => return Err(bad(format!("a move network of the unknown version {version}"))),
+    };
+    if head.u32_at(field).map(|len| len as usize + HEADER) != Some(size) {
+        return Err(bad("a move network of another size than it says"));
+    }
+    Ok(version)
+}
+
 pub struct MoveNetwork;
 
 impl Table for MoveNetwork {
@@ -479,28 +525,14 @@ impl Table for MoveNetwork {
 
     fn describe<'a>(res: &'a Resource, sheet: &mut Sheet<'a>) -> Result<usize, ResourceError> {
         let mut seen = Coverage::new(res);
-        let head = seen.take(ROOT, HEADER)?;
-        if !head.starts_with(b"MoVE") {
-            return Err(bad("not a move network"));
-        }
-        match head.u32_at(4) {
-            Some(VERSION) => {}
-            other => return Err(bad(format!("a move network of version {}, not GTA V's", other.unwrap_or(0)))),
-        }
-        if head.u32_at(0x14).map(|len| len as usize + HEADER) != Some(res.system.len()) {
-            return Err(bad("a move network of another size than it says"));
-        }
+        let version = version(seen.take(ROOT, HEADER)?, res.system.len())?;
         sheet.item(Self::ELEMENT);
         sheet.inside(|sheet| {
             let mut walk = Walk { sheet, res, seen, next: Vec::new(), met: Default::default() };
             let at = walk.bits(ROOT + HEADER as u64, "Trigger")?;
             let first = walk.bits(at, "Flag")?;
-            walk.next.push(first);
-            walk.met.insert(first);
-            while let Some(at) = walk.next.pop() {
-                walk.node(at)?;
-            }
-            let count = walk.met.len();
+            let count =
+                if version == VERSION { walk.nodes(first, Walk::node)? } else { rdr2::network(&mut walk, first)? };
             walk.seen.finish()?;
             Ok(count)
         })
@@ -514,33 +546,34 @@ mod tests {
 
     /// The words of a file, with links given as the word they lead to.
     #[derive(Default)]
-    struct File {
+    pub(super) struct File {
         words: Vec<u32>,
         links: Vec<(usize, &'static str)>,
         marks: std::collections::HashMap<&'static str, usize>,
     }
 
     impl File {
-        fn mark(&mut self, name: &'static str) -> &mut Self {
+        pub(crate) fn mark(&mut self, name: &'static str) -> &mut Self {
             self.marks.insert(name, self.words.len());
             self
         }
 
-        fn put(&mut self, words: &[u32]) -> &mut Self {
+        pub(crate) fn put(&mut self, words: &[u32]) -> &mut Self {
             self.words.extend(words);
             self
         }
 
-        fn link(&mut self, to: &'static str) -> &mut Self {
+        pub(crate) fn link(&mut self, to: &'static str) -> &mut Self {
             self.links.push((self.words.len(), to));
             self.put(&[0])
         }
 
-        fn bytes(mut self) -> Vec<u8> {
+        /// The file, with its size in the word `size`.
+        pub(crate) fn bytes(mut self, size: usize) -> Vec<u8> {
             for (at, to) in &self.links {
                 self.words[*at] = (self.marks[to] as u32).wrapping_sub(*at as u32).wrapping_mul(4);
             }
-            self.words[5] = (self.words.len() * 4 - HEADER) as u32;
+            self.words[size] = (self.words.len() * 4 - HEADER) as u32;
             self.words.iter().flat_map(|w| w.to_le_bytes()).collect()
         }
     }
@@ -569,7 +602,7 @@ mod tests {
             f.link("last").put(&[0]);
         }
         f.mark("last").put(&[28, 0xA6]);
-        plain_file(&f.bytes())
+        plain_file(&f.bytes(5))
     }
 
     #[test]
@@ -600,7 +633,7 @@ mod tests {
             change(&mut res.system);
             Kind::MoveNetwork.to_xml(&res).err().unwrap().to_string()
         };
-        assert!(error(|d| d[4] = 11).contains("version 11"));
+        assert!(error(|d| d[4] = 12).contains("version 12"));
         assert!(error(|d| d.extend([1, 0, 0, 0])).contains("another size"));
         assert!(error(|d| d[0] = b'm').contains("not a move network"));
         let last = file().system.len() - 8;

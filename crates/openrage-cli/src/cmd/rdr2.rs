@@ -560,10 +560,13 @@ fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut T
 fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
     let kind = rage_formats::forms::Kind::of(&name);
-    if !e.is_resource || kind.is_none() && !name.ends_with(".ynv") {
+    let plain = kind.is_some_and(|k| k.is_plain());
+    if e.is_resource == plain || kind.is_none() && !name.ends_with(".ynv") {
         return;
     }
-    let check = rpf.read_resource(e).map_err(anyhow::Error::from).and_then(|res| {
+    let file =
+        if plain { rpf.read(e).map(|data| rage_formats::forms::plain_file(&data)) } else { rpf.read_resource(e) };
+    let check = file.map_err(anyhow::Error::from).and_then(|res| {
         Ok(match kind {
             Some(kind) => openrage_app::forms::check(kind, &res, true)?,
             None => rage_formats::ynv::check(&res)?,

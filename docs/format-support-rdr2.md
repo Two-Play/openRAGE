@@ -43,6 +43,8 @@ disk.
 | Expressions `.yed` | yes, as XML: GUI, CLI (`text`, `xml`); six files with steps whose size is unknown are refused | yes: constants, springs, weights (GUI Edit as XML, CLI `xml --set`); steps and tracks stay | XML (GUI Import XML…, CLI) | no |
 | Animation dictionaries `.yad` | yes, the same XML as `.ycd` | new frames: GUI (Edit as XML), CLI `xml --set` | XML (GUI Import XML…, CLI) | no |
 | Frame filters `.yfd`, pose matchers `.ypmd` | yes, as XML: GUI, CLI (`text`, `xml`) | yes: GUI (Edit as XML), CLI `xml --set`; tracks and samples added and removed; points of a pose stay, as their hash is not known | XML (GUI Import XML…, CLI) | no |
+| Move networks `.mrf` | yes, as XML: GUI, CLI (`text`, `xml`); nine files (five names) that are not fully understood are refused | yes: weights, rates, durations, conditions, names of clips (GUI Edit as XML, CLI `xml --set`); nodes and links stay | XML (GUI Import XML…, CLI) | no |
+| Parametrised motions `.ypm` | as files only: a graph of calculation nodes of ten types, whose fields are not understood | no | the whole file | no |
 | Character cloth `.yld` | yes, as XML, without the bounds | vertices, weights, edges: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
 | Navigation meshes `.ynv` | yes, as XML: GUI, CLI (`text`, `xml`) | values: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |

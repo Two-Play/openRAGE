@@ -1105,7 +1105,9 @@ pub(crate) fn rpf8_preview(rpf: &rage_rpf::Rpf8, i: usize) -> (Meta, String) {
         return entry::rpf8_pages(meta, rpf.read_resource(e));
     }
     let data = rpf.read(e);
-    if let Some(rows) = data.as_ref().ok().and_then(|d| entry::media_rows(&rpf.entry_name(i), d)) {
+    // (Many files have no extension; their content says what they are.)
+    let media = |d: &Vec<u8>| entry::media_rows(&rage_formats::content::named(&rpf.entry_name(i), d), d);
+    if let Some(rows) = data.as_ref().ok().and_then(media) {
         meta.extend(rows);
         return (meta, String::new());
     }

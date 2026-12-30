@@ -406,7 +406,7 @@ pub static TABLE: &[Row] = &[
     row(GTA4, &["anim"], &ANIMATIONS).limit("Length, tracks and still values are known, but the moving values are streams of bits whose coding is not known."),
     row(RDR2, &["yad"], &ANIMATIONS).as_xml().limit(RDR2_CLIPS),
     row(GTA6, &["#ad"], &ANIMATIONS).shown(Preview::Animations).limit("Animations are played; they are not written."),
-    row(RDR2, &["ypm"], &MOTIONS).limit(NOT_READ_YET),
+    row(RDR2, &["ypm"], &MOTIONS).limit("A graph of calculation nodes whose fields are not understood, so only the bytes are shown."),
     listed(&["#pm"], &MOTIONS),
     listed(&["#mmd"], &MATCHERS),
     row(GTA5, &["ypdb"], &POSES).as_xml(),
@@ -425,7 +425,7 @@ pub static TABLE: &[Row] = &[
         .import(&[Text])
         .limit("Tracks and weights can be changed as text, and tracks added and removed; filters cannot be added."),
     row(GTA5, &["mrf"], &MOVE_NETWORK).as_xml().limit("Weights, rates, conditions, curves and names of clips can be changed; nodes and transitions stay."),
-    row(RDR2, &["mrf"], &MOVE_NETWORK).limit(NOT_READ_YET),
+    row(RDR2, &["mrf"], &MOVE_NETWORK).as_xml().limit("Weights, rates, durations, conditions and names of clips can be changed; nodes and links stay, and the few files that are not fully understood are refused."),
     listed(&["mrf"], &MOVE_NETWORK),
     listed(&["#rd"], &RIGS),
     row(GTA6, &["#jd"], &JOINT_LIMITS)
@@ -516,7 +516,7 @@ pub static TABLE: &[Row] = &[
     row(GTA4, &["dat"], &DATA).text().limit("Files that are text can be edited. Those of speech (speech.dat) have no header or table that says where an entry starts, so only their bytes are shown."),
     row(NEWER.and(GTA6), &["dat"], &DATA).text().limit("Files that are text can be edited; of the others only the bytes are shown."),
     row(RDR2, &[""], &UNKNOWN)
-        .limit("The name says no type; metadata and text are recognised by their contents and shown."),
+        .limit("The name says no type; metadata, text, Scaleform movies and videos are recognised by their contents and shown."),
     row(GTA5.and(GTA6), &[""], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["bin"], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["#datb", "#asd"], &UNKNOWN).limit(TOO_FEW),

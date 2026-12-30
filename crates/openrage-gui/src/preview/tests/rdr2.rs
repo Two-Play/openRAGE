@@ -128,3 +128,16 @@ fn every_type_with_an_xml_form_is_converted_in_the_archive() {
         }
     }
 }
+
+#[test]
+fn a_movie_without_an_extension_is_recognised_by_its_content() {
+    // An empty stage, no frames, and the tag that ends the movie.
+    let movie = [&b"GFX"[..], &[8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]].concat();
+    let facts = |name: &str| preview_of(&Scratch::new("rdr2-unnamed"), name, movie.clone()).0;
+    let known: Vec<_> = openrage_app::media::rows(&movie).unwrap().into_iter().map(|(k, _)| k).collect();
+    assert!(!known.is_empty());
+    for name in ["0x1a2b3c4d", "hud.gfx"] {
+        let shown = facts(name);
+        assert!(shown.iter().any(|(k, _)| known.contains(k)), "{name}: {shown:?}");
+    }
+}
