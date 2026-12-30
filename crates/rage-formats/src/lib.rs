@@ -10,12 +10,14 @@
 pub mod anim;
 pub mod audio;
 pub mod collision;
+pub mod content;
 pub mod forms;
 pub mod math;
 pub mod meta;
 pub mod model;
 pub mod openformats;
 pub mod script;
+pub mod sheet;
 pub mod text;
 pub mod texture;
 pub mod video;

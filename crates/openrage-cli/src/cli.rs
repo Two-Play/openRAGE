@@ -137,7 +137,8 @@ pub(crate) enum Command {
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles"])]
         collisions: bool,
         /// Instead of archives, read every path file (.ynd nodes, .ynv navigation meshes, .yvr and .ywr
-        /// recordings), and write each anew from its XML.
+        /// recordings) and other file with an XML form of its own (.yfd frame filters, .ypdb pose matchers), and
+        /// write each anew from its XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions"])]
         paths: bool,
         /// Instead of archives, disassemble every script (.ysc) and check every jump.
@@ -431,9 +432,9 @@ pub(crate) enum Command {
         /// Instead of only reading files, read every collision file (.ybn); with --list, one line of counts per file.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims"])]
         collisions: bool,
-        /// Instead of only reading files, write every vehicle and waypoint record (.yvr, .ywr) anew from its XML,
-        /// unchanged and with records changed, added and removed, and check that each reads back as written (in
-        /// memory only).
+        /// Instead of only reading files, write every vehicle and waypoint record (.yvr, .ywr), navigation mesh
+        /// (.ynv), frame filter (.yfd) and pose matcher (.ypmd) anew from its XML, unchanged and with records
+        /// changed, added and removed, and check that each reads back as written (in memory only).
         #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims", "collisions"])]
         forms: bool,
     },

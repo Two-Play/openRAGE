@@ -150,7 +150,7 @@ fn lender(template: &Template) -> Result<Resource> {
 
 /// [`from_xml`] for an `RSC8` file with the resource `res`.
 fn resource_from_xml(original: &[u8], res: &Resource, xml: &str) -> Result<Vec<u8>> {
-    if res.version == rage_formats::clip::RDR2_VERSION {
+    if rage_formats::clip::is_rdr2_animation(res.version) {
         return clips_from_xml(original, res, xml);
     }
     if !meta::is_meta(res.version) {
