@@ -3,6 +3,7 @@
 
 use rage_resource::ResourceError;
 
+use super::super::super::clip::bad;
 use super::super::super::clip::stored::StoredChannel as Channel;
 use super::super::block::{
     CACHED_QUATERNION, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3, WHOLE_QUATERNION, canonical,
@@ -130,21 +131,23 @@ pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, 
             _ => *new,
         })
         .collect();
-    let channel = |c: &Channel| {
+    let channel = |c: &Channel| -> Result<Channel, ResourceError> {
         if is_marker(c) {
-            return c.clone();
+            return Ok(c.clone());
         }
         let component = c.component + usize::from(derived.is_some_and(|index| c.component >= index));
-        let (was, new) = (column(before, component), column(&new, component));
+        // A frame without a change keeps what the channel itself has there: the rotation that is read is brought to
+        // unit length, so taking its number for one channel only would turn it.
+        let own = c.values(before.len()).filter(|v| v.len() == before.len());
+        let was = own.ok_or_else(|| bad("a channel whose values are not known"))?;
+        let moved = |f: usize| before[f] != after[f];
+        let new: Vec<f32> = (0..was.len()).map(|f| if moved(f) { new[f][component] } else { was[f] }).collect();
         if was.iter().zip(&new).all(|(a, b)| same(*a, *b)) {
-            return c.clone();
+            return Ok(c.clone());
         }
-        patched(c, &was, &new).unwrap_or_else(|| {
-            let values: Vec<f32> = was.iter().zip(&new).map(|(a, b)| if same(*a, *b) { *a } else { *b }).collect();
-            float(track, c.component, &values, step(format))
-        })
+        Ok(patched(c, &was, &new).unwrap_or_else(|| float(track, c.component, &new, step(format))))
     };
-    Ok(old.iter().map(channel).collect())
+    old.iter().map(channel).collect()
 }
 
 /// Whether a value reads back as the one given: within the finest step, or within a small part of its change where the

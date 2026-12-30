@@ -196,6 +196,28 @@ fn a_rotation_derives_the_component_that_is_furthest_from_zero() {
 }
 
 #[test]
+fn a_rotation_of_another_length_does_not_turn_with_a_change() {
+    // Four floats, a little too long: z is a table of steps, w a raw float; both give the rotation of 90 degrees.
+    let raw = |component: usize, v: f32| {
+        let frames = vec![v.to_bits(); 4];
+        Channel { track: 0, component, kind: 3, params: Vec::new(), bits: 32, frames }
+    };
+    let mut channels = vec![raw(0, 0.0), raw(1, 0.0), Channel { component: 2, ..coarse() }, raw(3, 1.0)];
+    channels[2].frames = vec![0; 4];
+    channels.push(Channel { track: 0, component: 3, kind: 8, params: Vec::new(), bits: 0, frames: Vec::new() });
+    let before = [canonical([0.0, 0.0, 1.0, 1.0]); 4];
+    let mut after = before;
+    after[1] = canonical([0.1, 0.0, 1.0, 1.0]);
+    let change = Change { track: 0, format: 1, before: &before, after: &after };
+    let new = track::changed(&channels, &change).unwrap();
+    let values: Vec<Vec<f32>> = new[..4].iter().map(|c| c.values(4).unwrap()).collect();
+    for f in [0, 2, 3] {
+        assert!((values[2][f] - 1.0).abs() < 1e-6 && (values[3][f] - 1.0).abs() < 1e-6, "{values:?}");
+    }
+    assert!((0..4).all(|c| (values[c][1] - after[1][c]).abs() < 1e-6), "{values:?}");
+}
+
+#[test]
 fn a_rotation_has_to_read_back_within_its_steps() {
     let turned = |a: f32| [0.0, 0.0, a.sin(), a.cos()];
     assert!(track::is_as_given(1, None, turned(0.5), turned(0.5).map(|c| -c), 1.0));
