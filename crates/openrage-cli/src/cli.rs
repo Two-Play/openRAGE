@@ -839,10 +839,14 @@ pub(crate) enum Command {
     /// Operators narrow the hits down, and may stand alone:
     ///   ext:ydr,ytd        the name ends in one of these extensions
     ///   in:x64e.rpf        the path has a part starting with this (in:levels/gta5)
+    ///   in:/x64e.rpf/data  below this folder or archive, counted from the game folder
     ///   kind:resource      file, resource, archive or folder
     ///   only:name          only name, hash or text hits
     ///   size:>1mb          >, >=, <, <=, a range 10kb..2mb, or an exact size
-    /// ext:, in: and kind: can be negated: -ext:xml, -in:mods.
+    /// ext:, in: and kind: can be negated: -ext:xml, -in:mods. Paths with spaces go in quotes: in:"my mods".
+    ///
+    /// A single word with `*` (any characters) or `?` (one) is the pattern of a name: `*.ytd`, `prop_?_a*`;
+    /// with a `/`, of the end of the path: `gta5/*.ymap`.
     #[command(verbatim_doc_comment)]
     Search {
         query: String,
@@ -990,6 +994,9 @@ pub(crate) enum Command {
         format: String,
     },
     /// Search all archives of the game for entries whose name contains PATTERN.
+    ///
+    /// With `*` (any characters) or `?` (one), PATTERN is the whole name (`*.ytd`), or with a `/` the end of the
+    /// path (`gta5/*.ymap`).
     Find {
         pattern: String,
         /// Limit the search to this virtual path.

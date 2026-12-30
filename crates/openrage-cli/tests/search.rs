@@ -19,7 +19,7 @@ fn index_reports_the_archives_and_entries_it_read() {
     assert!(out.lines()[0].starts_with("Indexed 1 archives, removed 0, unchanged 0 in "), "{}", out.stdout);
     assert!(out.lines()[0].ends_with("s (0 read errors)."), "{}", out.stdout);
     assert!(
-        out.lines()[1].starts_with("Index: 1 archives, 13 entries, 5 text documents, 15 dictionary strings, "),
+        out.lines()[1].starts_with("Index: 1 archives, 13 entries, 6 text documents, 22 dictionary strings, "),
         "{}",
         out.stdout
     );
@@ -206,4 +206,11 @@ fn search_with_an_unknown_language_fails() {
     let out = s.run(&["search", "x", "--lang", "klingon"]).failure();
     assert!(out.stderr.starts_with("error: unknown language \"klingon\"; use one of "), "{}", out.stderr);
     assert!(out.stderr.trim_end().ends_with("or `all`"), "{}", out.stderr);
+}
+
+#[test]
+fn a_pattern_lists_the_names_without_a_hash() {
+    let s = indexed();
+    let out = s.run(&["search", "p*.pso in:/common.rpf/data"]).success();
+    assert_eq!(out.lines(), ["Filters: in:/common.rpf/data", "name      196B  common.rpf/data/peds.pso"]);
 }

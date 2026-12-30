@@ -13,6 +13,7 @@ use rage_rpf::rpf8::{Rdr2Keys, Rpf8};
 use rage_rpf::rpf8_keys::archives_under;
 use rage_rpf::rpf8_names::{NameIndex, build, entry_hashes};
 
+use super::files::of_the_game;
 use super::{TextureIndex, build_texture_index, forget_texture_index};
 
 /// Where the collection stands: archive files done and in total.
@@ -161,8 +162,10 @@ pub fn collect_textures(
         *lock(&TEXTURES_AT) = Some((done, total));
         progress(Progress::Textures { done, total });
     };
-    at(0, files.len());
-    let textures = build_texture_index(game, &files, keys, stop, at);
+    // Of the game alone: what a mod replaces is read from its folder as long as it is there.
+    let of_the_game = of_the_game(game);
+    at(0, of_the_game.len());
+    let textures = build_texture_index(game, &of_the_game, keys, stop, at);
     *lock(&TEXTURES_AT) = None;
     if stop.load(Ordering::Relaxed) {
         return Ok(None);

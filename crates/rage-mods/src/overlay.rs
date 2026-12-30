@@ -120,8 +120,10 @@ pub enum ModFileKind {
 /// A file inside the mods folder.
 #[derive(Debug, Clone)]
 pub struct ModFile {
-    /// Path relative to the mods folder (= path in the game it overrides), `/`-separated.
+    /// The path in the game it overrides, `/`-separated: that in the mods folder, but for RDR2 (see [`rdr2_vpath`]).
     pub rel: String,
+    /// The file on disk.
+    pub path: PathBuf,
     pub kind: ModFileKind,
     pub size: u64,
     pub is_archive: bool,
@@ -227,6 +229,7 @@ pub fn scan(game_dir: &Path) -> Vec<ModFile> {
                 (rel, replaces)
             };
             out.push(ModFile {
+                path: entry.path(),
                 kind: if replaces { ModFileKind::Replaces } else { ModFileKind::New },
                 size: meta.len(),
                 is_archive: name.to_ascii_lowercase().ends_with(".rpf") || name.to_ascii_lowercase().ends_with(".img"),

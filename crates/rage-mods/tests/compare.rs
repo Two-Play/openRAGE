@@ -261,6 +261,51 @@ fn rdr2_files_in_the_replace_folder_are_new_or_replaced() {
     );
 }
 
+/// A made-up RDR2 archive.
+fn rpf8(files: &[(&str, &[u8])]) -> Vec<u8> {
+    use rage_rpf::rpf8_editor::{Rpf8Editor, empty_archive};
+    let dir = Scratch::new();
+    dir.write("a.rpf", &empty_archive());
+    let mut editor = Rpf8Editor::open(&dir.path().join("a.rpf"), None, None).unwrap();
+    files.iter().for_each(|(path, data)| editor.set(path, data.to_vec()).unwrap());
+    editor.commit(&mut |_| Ok(())).unwrap();
+    std::fs::read(dir.path().join("a.rpf")).unwrap()
+}
+
+#[test]
+fn an_rdr2_archive_replaced_as_a_whole_is_compared_entry_by_entry() {
+    let game = Scratch::new();
+    let kept = pseudo_random(300 << 10, 3);
+    let own = rpf8(&[("a.ymt", b"a"), ("b.ymt", b"b"), ("big.ymt", &kept), ("deep.rpf", &rpf8(&[("x.ymt", b"x")]))]);
+    game.write("RDR2.exe", b"");
+    game.write("packs_1.rpf", &rpf8(&[("data/in.rpf", &own), ("data/loose.ymt", b"1")]));
+    game.write("lml/replace/packs_1/data/in.rpf", &own);
+    let at = |path: &str| format!("packs_1.rpf/data/in.rpf{path}");
+    for mode in [CompareMode::Quick, CompareMode::Deep] {
+        game.write("lml/replace/packs_1/data/in.rpf", &own);
+        assert_eq!(changes(&game, mode), [(at(""), ChangeKind::IdenticalCopy)]);
+        let deep = rpf8(&[("x.ymt", b"X"), ("new.ymt", b"n")]);
+        let changed = rpf8(&[("a.ymt", b"A"), ("big.ymt", &kept), ("deep.rpf", &deep)]);
+        game.write("lml/replace/packs_1/data/in.rpf", &changed);
+        assert_eq!(
+            changes(&game, mode),
+            [
+                (at("/a.ymt"), ChangeKind::Modified),
+                (at("/b.ymt"), ChangeKind::Removed),
+                (at("/deep.rpf/new.ymt"), ChangeKind::Added),
+                (at("/deep.rpf/x.ymt"), ChangeKind::Modified),
+            ]
+        );
+    }
+    // What cannot be read stays a replaced file.
+    game.write("lml/replace/packs_1/data/in.rpf", b"no archive");
+    game.write("lml/replace/packs_1/data/loose.ymt", b"2");
+    assert_eq!(
+        changes(&game, CompareMode::Quick),
+        [(at(""), ChangeKind::ReplacedFile), ("packs_1.rpf/data/loose.ymt".to_owned(), ChangeKind::ReplacedFile)]
+    );
+}
+
 #[test]
 fn folder_marks_cover_added_changed_unchanged_and_removed() {
     let game = Scratch::new();
