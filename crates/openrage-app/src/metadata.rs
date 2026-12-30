@@ -321,6 +321,13 @@ pub fn is_writable(original: &[u8]) -> bool {
         || rage_formats::rbf::is_rbf(original)
         || is_xml_text(original)
         || Rel::parse(original).is_ok()
+        || is_plain_form(original)
+}
+
+/// Whether this is a file with an XML form that is no resource ([`Kind::is_plain`]), such as a pose matcher of GTA V.
+fn is_plain_form(file: &[u8]) -> bool {
+    let read = |k: &Kind| k.is_plain() && k.to_xml(&rage_formats::forms::plain_file(file)).is_ok();
+    Kind::ALL.iter().any(read)
 }
 
 /// Writes a GTA V metadata file anew with the data of `xml`: the file's own
@@ -436,6 +443,7 @@ impl Original {
                 || Kind::ALL.iter().any(|k| k.to_xml(&r).is_ok())
         }) || rage_formats::pso::is_pso(&self.data)
             || is_xml_text(&self.data)
+            || is_plain_form(&self.data)
     }
 
     /// The file with the content `xml` says instead of its own, checked by reading it again.
@@ -531,6 +539,19 @@ mod tests {
         assert!(error.contains("output truncated"), "{error}");
         let damaged = Original { data: vec![1, 2], rdr2: false };
         assert!(!damaged.is_writable() && damaged.edited("<a/>").is_err());
+    }
+
+    #[test]
+    fn a_form_that_is_no_resource_is_written_too() {
+        // A pose matcher of GTA V with one bone and without samples.
+        let words = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let start = [words(&[0x21A]), vec![0; 5], words(&[7, 0, 1]), vec![0, 0xFF]];
+        let file = [start.concat(), words(&[1, 1f32.to_bits(), 0x3D08_882F, 1, 7])].concat();
+        let game = rage_core::game::Game::Gta5(rage_core::game::Gta5Edition::Legacy);
+        let xml = from_file(game, "a.ypdb", &file).unwrap().text;
+        let original = Original { data: file, rdr2: false };
+        assert!(original.is_writable());
+        assert!(original.edited(&xml).unwrap().is_none(), "nothing changed");
     }
 
     #[test]
