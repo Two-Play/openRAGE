@@ -143,17 +143,22 @@ pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, 
     Ok(old.iter().map(channel).collect())
 }
 
-/// How far a value read back is from the one given, and how far it may be.
-pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], back: [f32; 4], range: f32) -> bool {
+/// Whether a value reads back as the one given: within the finest step, or within a small part of its change where the
+/// channel has steps for that. `size` is that of the largest value of the track, as floats are only as exact as it.
+pub(super) fn is_as_given(format: u8, was: Option<[f32; 4]>, given: [f32; 4], back: [f32; 4], size: f32) -> bool {
     let count = components(format).unwrap_or(4);
-    let far = |a: [f32; 4], b: [f32; 4]| (0..count).map(|c| (a[c] - b[c]).abs()).fold(0.0, f32::max);
-    let (off, change, allowed) = if format == ROTATION {
-        // A rotation and its negative are the same one; the derived component is the least exact.
-        let far = |a: [f32; 4], b: [f32; 4]| far(a, b).min(far(a, b.map(|c| -c)));
-        (far(canonical(given), canonical(back)), was.map_or(0.0, |w| far(w, given)), 1e-3)
-    } else {
-        // (A value is stored as steps from the least one of the track, so it is as exact as the largest.)
-        (far(given, back), was.map_or(0.0, |w| far(w, given)), STEP + range * 4.0 * f32::EPSILON)
-    };
-    off <= allowed.max(change / 50.0)
+    let change = |to: [f32; 4]| was.map_or(0.0, |w| (0..count).map(|c| (to[c] - w[c]).abs()).fold(0.0, f32::max));
+    if format != ROTATION {
+        let allowed = STEP.max(change(given) / 50.0) + size * 4.0 * f32::EPSILON;
+        return (0..count).all(|c| (given[c] - back[c]).abs() <= allowed);
+    }
+    let (given, back) = (canonical(given), canonical(back));
+    // A rotation and its negative are the same one.
+    let sign = if (0..4).map(|c| given[c] * back[c]).sum::<f32>() < 0.0 { -1.0 } else { 1.0 };
+    let allowed = 2.0 * STEP + change(given).min(change(given.map(|c| -c))) * 0.06;
+    // The derived component comes from the squares of the others: near zero only its square is exact.
+    (0..4).all(|c| {
+        let (a, b) = (given[c], sign * back[c]);
+        (a - b).abs() <= allowed || (a * a - b * b).abs() <= allowed
+    })
 }

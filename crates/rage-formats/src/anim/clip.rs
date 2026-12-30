@@ -20,6 +20,7 @@ use rage_resource::{Resource, ResourceError};
 
 mod packed;
 mod rdr2_animation;
+pub(crate) mod stored;
 
 use packed::packed_float;
 pub(crate) use rdr2_animation::read_animation_rdr2;
@@ -48,6 +49,13 @@ pub struct BoneTrack {
     pub bone_hash: u32,
     /// GTA VI: the hash of the name of what is animated (0 in the other games).
     pub kind_hash: u32,
+}
+
+impl BoneTrack {
+    /// What a message calls the bone: its number, in GTA VI the hash of its name.
+    pub(crate) fn bone_text(&self) -> String {
+        if self.kind_hash == 0 { self.bone.to_string() } else { format!("0x{:08X}", self.bone_hash) }
+    }
 }
 
 /// One block of frames: decoded values per bone track and frame.

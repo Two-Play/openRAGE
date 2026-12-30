@@ -108,9 +108,12 @@ fit the audio. Four files are laid out in another way.
 
 <a id="clips"></a>
 **Clips.** The XML is that of the other games with the root `GTA6ClipDictionary`; bones
-and what a track moves are hashes of names. Of a changed animation only the tracks that
-changed are stored anew (in steps of 0.0001 or finer), the others keep their bytes, as do
-all other animations. A longer animation gets as many blocks of up to 96 KB as the old
+and what a track moves are hashes of names. In a changed animation all
+tracks without a change keep their bytes, and a changed one keeps the stored numbers of its
+other frames; only where its steps are too coarse for the new value it gets finer ones (a
+millionth). Refused are rotations whose squares do not add up to 1, more values than frames,
+and changes too small to be stored. With another number of frames everything is stored in
+those fine steps. A longer animation gets as many blocks of up to 96 KB as the old
 one had at the most, as each has a hash whose meaning is not known. Tags and properties
 of clips (sounds, footsteps, …) are not in the XML and stay as they were, also when the
 timing changes.

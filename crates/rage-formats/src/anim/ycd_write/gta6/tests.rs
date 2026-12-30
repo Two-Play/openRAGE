@@ -15,6 +15,10 @@ fn sample() -> Resource {
     res
 }
 
+fn empty() -> NewAnimation {
+    NewAnimation { name: String::new(), duration: 0.0, tracks: Vec::new(), values: Vec::new(), single: Vec::new() }
+}
+
 fn xml(res: &Resource) -> String {
     to_xml(res, Kind::Clips).unwrap()
 }
@@ -131,7 +135,7 @@ fn a_block_goes_apart_and_together_with_the_references_of_the_mover() {
     ];
     let new = NewAnimation { tracks: tracks.to_vec(), values, ..empty() };
     let first = Block6::read(&sample(), SYS + 0x490, 1).unwrap();
-    let bytes = new_block(&first, &new, (0, 9), |_| false).unwrap().encode(&tracks).unwrap();
+    let bytes = new_block(&first, &new, (0, 9)).unwrap().encode(&tracks).unwrap();
     let res = Resource { version: 0, system: bytes.clone(), graphics: Vec::new() };
     let block = Block6::read(&res, SYS, 4).unwrap();
     assert_eq!(block.encode(&tracks).unwrap(), bytes);
@@ -140,8 +144,82 @@ fn a_block_goes_apart_and_together_with_the_references_of_the_mover() {
     let refs = res.u32(SYS + 0x10).unwrap() as usize;
     assert_eq!((bytes.len() - refs, bytes[refs + 6 * 6]), (7 * 6, 7));
     // The other tracks stay as they are when one is changed.
-    let kept = new_block(&block, &new, (0, 9), |k| k != 3).unwrap().encode(&tracks).unwrap();
+    let same = [true, true, true, false];
+    let kept = edited_block(&block, &new, &new, (0, 9), &same).unwrap().encode(&tracks).unwrap();
     assert_eq!(kept, bytes);
+}
+
+fn coarse() -> Channel {
+    // Steps of 0.5 from 1 on, in three bits.
+    let params = [3u32.to_le_bytes(), 0.5f32.to_le_bytes(), 1f32.to_le_bytes()].concat();
+    Channel { track: 0, component: 0, kind: 4, params, bits: 3, frames: vec![0, 1, 2, 3] }
+}
+
+fn float_animation(values: [f32; 4]) -> NewAnimation {
+    let tracks = vec![BoneTrack { format: 2, ..Default::default() }];
+    NewAnimation { tracks, values: vec![values.map(|v| [v, 0.0, 0.0, 0.0]).to_vec()], ..empty() }
+}
+
+#[test]
+fn a_changed_track_keeps_the_numbers_of_its_other_frames() {
+    let block = Block6::read(&sample(), SYS + 0x490, 1).unwrap().with(4, vec![coarse()]);
+    let old = float_animation([1.0, 1.5, 2.0, 2.5]);
+    let edited = |values| edited_block(&block, &old, &float_animation(values), (0, 4), &[false]).unwrap().channels;
+    // A value the steps have: only its number is another one.
+    let fits = edited([1.0, 4.0, 2.0, 2.5]);
+    assert_eq!((fits[0].frames.clone(), &fits[0].params), (vec![0, 6, 2, 3], &block.channels[0].params));
+    // One they do not have gets finer steps, and the others stay where they were.
+    let finer = edited([1.0, 1.51, 2.0, 2.5]);
+    let float = |at: usize| f32::from_le_bytes(*finer[0].params[at..].first_chunk::<4>().unwrap());
+    for (n, value) in finer[0].frames.iter().zip([1.0, 1.51, 2.0, 2.5]) {
+        assert!((*n as f32 * float(4) + float(8) - value).abs() <= 1e-6);
+    }
+}
+
+#[test]
+fn a_rotation_derives_the_component_that_is_furthest_from_zero() {
+    let turn = |f: usize| [(f as f32 * 0.1).cos(), 0.0, 0.0, (f as f32 * 0.1).sin()];
+    let values: Vec<[f32; 4]> = (0..5).map(turn).collect();
+    let channels = track::whole(0, 1, &values).unwrap();
+    assert_eq!(channels.last().map(|c| (c.kind, c.component)), Some((7, 0)));
+}
+
+#[test]
+fn a_rotation_has_to_read_back_within_its_steps() {
+    let turned = |a: f32| [0.0, 0.0, a.sin(), a.cos()];
+    assert!(track::is_as_given(1, None, turned(0.5), turned(0.5).map(|c| -c), 1.0));
+    // A tenth of a degree is no rounding.
+    assert!(!track::is_as_given(1, None, turned(0.5), turned(0.5009), 1.0));
+}
+
+#[test]
+fn values_that_would_be_stored_as_others_are_refused() {
+    let res = sample();
+    let changed = |change: &dyn Fn(&mut NewAnimation)| {
+        let mut edit = xml::parse(&xml(&res), ROOT).unwrap();
+        change(&mut edit.animations[0]);
+        write(&res, Kind::Clips, &edit).err().unwrap().to_string()
+    };
+    assert!(changed(&|a| a.values[0][3] = [0.0, 0.0, 0.6, 0.9]).contains("must add up to 1"));
+    assert!(changed(&|a| a.values[0][3][1] += 3e-7).contains("would be lost"));
+    assert!(changed(&|a| a.single.push(0)).contains("each of its components"));
+    let more = xml(&res).replacen("</Values>", " 0.5</Values>", 1);
+    assert!(from_xml(&more, &res, Kind::Clips).err().unwrap().to_string().contains("more values than 5 frames"));
+}
+
+#[test]
+fn a_channel_must_not_point_outside_its_table() {
+    // Two values in one word of eight bits each, and frames of two bits.
+    let words = [2, 8, 1, 1f32.to_bits(), 0, 0x0201];
+    let params: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
+    let channel = |frames| Channel { track: 0, component: 0, kind: 5, params: params.clone(), bits: 2, frames };
+    let read = |frames| {
+        let block = Block6::read(&sample(), SYS + 0x490, 1).unwrap().with(2, vec![channel(frames)]);
+        let system = block.encode(&[BoneTrack { format: 2, ..Default::default() }]).unwrap();
+        Block6::read(&Resource { version: 0, system, graphics: Vec::new() }, SYS, 1).map(|_| ())
+    };
+    assert!(read(vec![0, 1]).is_ok());
+    assert!(read(vec![0, 3]).unwrap_err().to_string().contains("outside its table"));
 }
 
 #[test]

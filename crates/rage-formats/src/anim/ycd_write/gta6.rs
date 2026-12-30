@@ -228,10 +228,7 @@ fn changed_blocks(
         .iter()
         .zip(spans(&counts))
         .map(|(block, span)| {
-            let bits = |a: &NewAnimation, k: usize| {
-                let values = a.values[k][span.0..span.0 + span.1].to_vec();
-                track_bits(&NewAnimation { tracks: vec![a.tracks[k]], values: vec![values], ..empty() }, 0, false)
-            };
+            let bits = |a: &NewAnimation, k: usize| track_bits(a, k, false, span.0..span.0 + span.1);
             let same: Vec<bool> = (0..new.tracks.len()).map(|k| bits(old, k) == bits(new, k)).collect();
             if same.iter().all(|s| *s) {
                 return Ok(None);
@@ -239,10 +236,6 @@ fn changed_blocks(
             edited_block(block, old, new, span, &same)?.encode(&new.tracks).map(Some)
         })
         .collect()
-}
-
-fn empty() -> NewAnimation {
-    NewAnimation { name: String::new(), duration: 0.0, tracks: Vec::new(), values: Vec::new(), single: Vec::new() }
 }
 
 /// The blocks of an animation with another number of frames, as few as they can be, and the frames in each.
@@ -263,29 +256,12 @@ fn too_long(name: &str) -> ResourceError {
     bad(format!("{name}: the animation gets too large for the {MAX_BLOCK} bytes a sequence block can have"))
 }
 
-/// How far the length of a rotation may be from 1: what rounding makes of it.
-const LENGTH_TOLERANCE: f32 = 1e-3;
-
-/// Refuses values that could only be stored as other ones.
-fn check_values(old: &NewAnimation, new: &NewAnimation) -> Result<(), ResourceError> {
-    for (k, track) in new.tracks.iter().enumerate() {
-        let wrong = |what: String| bad(format!("{}: track {k} (bone 0x{:08X}){what}", new.name, track.bone_hash));
-        if new.single.contains(&k) && track.format != 2 {
-            return Err(wrong(" needs a value for each of its components".into()));
-        }
-        let length = |v: &[f32; 4]| v.iter().map(|c| c * c).sum::<f32>().sqrt();
-        let is_wrong = |(f, v): &(usize, &[f32; 4])| {
-            (length(v) - 1.0).abs() > LENGTH_TOLERANCE && old.values[k].get(*f) != Some(*v)
-        };
-        let rotations = new.values[k].iter().enumerate().filter(|_| track.format == 1);
-        if let Some((f, v)) = rotations.into_iter().find(is_wrong) {
-            let sum = length(v) * length(v);
-            return Err(wrong(format!(
-                ", frame {f}: the squares of x, y, z and w of a rotation must add up to 1, not {sum}"
-            )));
-        }
+/// Refuses tracks given as one number that have more components: the others would get zero.
+fn check_single(new: &NewAnimation) -> Result<(), ResourceError> {
+    match new.single.iter().find(|&&k| new.tracks[k].format != 2) {
+        Some(k) => Err(bad(format!("{}: track {k} needs a value for each of its components", new.name))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Writes the frames and the duration of the animation at `at`.
@@ -296,8 +272,9 @@ fn write_frames(
     old: &NewAnimation,
     new: &NewAnimation,
 ) -> Result<(), ResourceError> {
-    let frames = check_animation(&old.tracks, new)?;
-    check_values(old, new)?;
+    let template = Animation { tracks: old.tracks.clone(), ..clip6::read_animation(res, at)? };
+    let frames = check_animation(&template, new)?;
+    check_single(new)?;
     let (list, blocks) = (res.u64(at + 0x50)?, blocks_of(res, at, new.tracks.len())?);
     let same_length = old.values.first().is_none_or(|v| v.len() == frames);
     let written = if same_length {
@@ -398,7 +375,7 @@ fn write(res: &Resource, kind: Kind, edit: &Edit) -> Result<Option<Resource>, Re
     }
     let written = Resource { version: res.version, system: out.system, graphics: res.graphics.clone() };
     if check_written(res, &written, kind, edit)? && !timing {
-        return Err(bad("the change is smaller than the steps the values are stored in, so it would be lost"));
+        return Err(lost_change());
     }
     Ok(Some(written))
 }
@@ -451,6 +428,8 @@ pub struct Checked {
     /// The size of the largest sequence block.
     pub largest: usize,
     /// Values that are not the same to the bit after another one of their track was changed.
+    pub rounded: usize,
+    /// Those of them that are more than a hundred thousandth off.
     pub moved: usize,
 }
 
@@ -485,16 +464,19 @@ pub fn check(res: &Resource, kind: Kind) -> Result<Checked, ResourceError> {
     let anew = Resource { version: res.version, system: out.system, graphics: Vec::new() };
     check_written(res, &anew, kind, &edit)?;
     for target in &targets {
-        found.moved += check_one_change(res, kind, target)?;
+        let (rounded, moved) = check_one_change(res, kind, target)?;
+        found.rounded += rounded;
+        found.moved += moved;
     }
     Ok(found)
 }
 
 /// Changes one value in the middle of each track that moves, one after the other for the first few, and counts the
-/// other values that are not the same to the bit then. More than a step they may not move.
-fn check_one_change(res: &Resource, kind: Kind, target: &Target) -> Result<usize, ResourceError> {
+/// other values that are not the same to the bit then, and those that are more than 0.00001 off. In other tracks there
+/// must be none.
+fn check_one_change(res: &Resource, kind: Kind, target: &Target) -> Result<(usize, usize), ResourceError> {
     let old = frames_of(res, target)?;
-    let mut moved = 0;
+    let (mut rounded, mut moved) = (0, 0);
     let moving = (0..old.tracks.len()).filter(|&k| old.values[k].windows(2).any(|w| w[0] != w[1]));
     for k in moving.take(2) {
         let mut new = old.clone();
@@ -510,14 +492,16 @@ fn check_one_change(res: &Resource, kind: Kind, target: &Target) -> Result<usize
         let back = frames_of(&written, target)?;
         for t in 0..old.tracks.len() {
             let others = old.values[t].iter().zip(&back.values[t]).enumerate().filter(|(i, _)| (t, *i) != (k, f));
-            let count = others.filter(|(_, (a, b))| a.map(f32::to_bits) != b.map(f32::to_bits)).count();
-            if count > 0 && t != k {
+            let differing: Vec<_> = others.filter(|(_, (a, b))| a.map(f32::to_bits) != b.map(f32::to_bits)).collect();
+            if !differing.is_empty() && t != k {
                 return Err(bad(format!("{}: track {t} moves with a change of track {k}", target.name)));
             }
-            moved += count;
+            let far = |a: &[f32; 4], b: &[f32; 4]| (0..4).any(|c| (a[c] - b[c]).abs() > 1e-5);
+            rounded += differing.len();
+            moved += differing.iter().filter(|(_, (a, b))| far(a, b)).count();
         }
     }
-    Ok(moved)
+    Ok((rounded, moved))
 }
 
 /// Writes all channels of all blocks of an animation anew.

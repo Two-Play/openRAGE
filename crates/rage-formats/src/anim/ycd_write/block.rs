@@ -2,6 +2,7 @@
 
 use rage_resource::{Resource, ResourceError};
 
+use super::super::clip::stored::StoredChannel as Channel;
 use super::super::clip::{BoneTrack, bad};
 
 /// Channel kinds of a sequence block.
@@ -29,16 +30,6 @@ const STATIC_TOLERANCE: f32 = 1e-5;
 /// The step quantized values get, unless their range needs a coarser one.
 pub(super) const PRECISION: f64 = 1e-4;
 pub(super) const MAX_VALUE_BITS: u32 = 24;
-/// One channel to write: its item, parameters and value per frame.
-#[derive(Clone)]
-pub(super) struct Channel {
-    pub(super) track: usize,
-    pub(super) component: usize,
-    pub(super) kind: usize,
-    pub(super) params: Vec<u8>,
-    pub(super) bits: u32,
-    pub(super) frames: Vec<u32>,
-}
 
 fn params_of(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
@@ -48,8 +39,16 @@ pub(super) fn fixed(track: usize, kind: usize, values: &[f32]) -> Channel {
     Channel { track, component: 0, kind, params: params_of(values), bits: 0, frames: Vec::new() }
 }
 
+/// The channel of a track stored as one float. A rotation is brought to unit length when it is read (its w is 1),
+/// so it gets the float that gives `value` then.
+pub(super) fn single_float(track: usize, format: u8, value: f32) -> Channel {
+    let rest = 1.0 - value * value;
+    let stored = if format == 1 && rest > 0.0 { value / rest.sqrt() } else { value };
+    fixed(track, STATIC_FLOAT, &[stored])
+}
+
 /// A float channel with the values as steps above their minimum.
-fn quantized(track: usize, component: usize, values: &[f32]) -> Channel {
+pub(super) fn quantized(track: usize, component: usize, values: &[f32]) -> Channel {
     quantized_in(track, component, values, PRECISION)
 }
 
@@ -67,7 +66,7 @@ pub(super) fn quantized_in(track: usize, component: usize, values: &[f32], preci
     Channel { track, component, kind: QUANTIZE_FLOAT, params, bits, frames }
 }
 
-fn is_static(values: &[[f32; 4]], components: usize) -> bool {
+pub(super) fn is_static(values: &[[f32; 4]], components: usize) -> bool {
     values.iter().all(|v| (0..components).all(|c| (v[c] - values[0][c]).abs() <= STATIC_TOLERANCE))
 }
 
@@ -211,7 +210,7 @@ fn channels_of(
     let mut channels = Vec::new();
     for (i, (track, v)) in tracks.iter().zip(values).enumerate() {
         match v.first() {
-            Some(value) if single.contains(&i) => channels.push(fixed(i, STATIC_FLOAT, &value[..1])),
+            Some(value) if single.contains(&i) => channels.push(single_float(i, track.format, value[0])),
             _ => track_channels(&mut channels, i, track.format, v)?,
         }
     }
@@ -244,12 +243,28 @@ pub(super) fn encode_block(
     id: &BlockId,
     kinds: usize,
 ) -> Result<Vec<u8>, ResourceError> {
-    let channels = channels_of(tracks, values, single)?;
-    let (params, places, bit) = layout(&channels);
+    assemble(tracks, &channels_of(tracks, values, single)?, frames, id, kinds)
+}
+
+/// The words of the tables of the channels that look their values up in one.
+fn table_words(channels: &[Channel]) -> usize {
+    let tables = channels.iter().filter(|c| c.kind == INDIRECT_FLOAT);
+    tables.map(|c| (c.params.len() / 4).saturating_sub(5)).sum()
+}
+
+/// A sequence block of these channels, which are in the order of their kinds.
+pub(super) fn assemble(
+    tracks: &[BoneTrack],
+    channels: &[Channel],
+    frames: usize,
+    id: &BlockId,
+    kinds: usize,
+) -> Result<Vec<u8>, ResourceError> {
+    let (params, places, bit) = layout(channels);
     let frame_len = bit.div_ceil(32) * 4;
     let gta5 = kinds == KINDS_GTA5;
-    let positions = mover_refs(&channels, &places, |t| tracks[t].track == MOVER_POSITION, gta5);
-    let rotations = mover_refs(&channels, &places, |t| tracks[t].track == MOVER_ROTATION, gta5);
+    let positions = mover_refs(channels, &places, |t| tracks[t].track == MOVER_POSITION, gta5);
+    let rotations = mover_refs(channels, &places, |t| tracks[t].track == MOVER_ROTATION, gta5);
     // Track numbers have 14 bits, offsets 16, each count of references 4.
     let limits = [
         (tracks.len(), 0x3FFF),
@@ -264,8 +279,8 @@ pub(super) fn encode_block(
 
     let mut data = params;
     let frame_offset = data.len();
-    data.extend(frame_data(&channels, &places, frames, frame_len));
-    data.extend(channel_list(&channels, tracks.len(), kinds));
+    data.extend(frame_data(channels, &places, frames, frame_len));
+    data.extend(channel_list(channels, tracks.len(), kinds));
     let refs_offset = 32 + data.len();
     data.extend(positions.iter().chain(&rotations).flatten());
 
@@ -273,7 +288,8 @@ pub(super) fn encode_block(
     for word in [id.hash, data.len() as u32, 0, frame_offset as u32, refs_offset as u32] {
         out.extend(word.to_le_bytes());
     }
-    for half in [id.unknown, frames as u16, frame_len as u16, 0, bit as u16] {
+    let quantized: u32 = channels.iter().filter(|c| c.kind == QUANTIZE_FLOAT).map(|c| c.bits).sum();
+    for half in [id.unknown, frames as u16, frame_len as u16, table_words(channels) as u16, quantized as u16] {
         out.extend(half.to_le_bytes());
     }
     out.extend([id.kinds, (positions.len() << 4 | rotations.len()) as u8]);
@@ -317,6 +333,13 @@ fn sizes(kind: usize, data: &[u8], at: usize) -> Result<(usize, u32), ResourceEr
     })
 }
 
+/// How many values the table of a channel has.
+fn table_len(params: &[u8]) -> usize {
+    let word = |i: usize| params.get(i * 4..i * 4 + 4).and_then(|b| b.first_chunk::<4>());
+    let [bits, value_bits, words] = [0, 1, 2].map(|i| word(i).map_or(0, |b| u32::from_le_bytes(*b)));
+    (words as usize * 32 / value_bits.clamp(1, 32) as usize).min((1 << bits.min(20)) - 1)
+}
+
 impl Block6 {
     /// Takes the block at `at` apart, of an animation with `tracks` tracks.
     pub(super) fn read(res: &Resource, at: u64, tracks: usize) -> Result<Self, ResourceError> {
@@ -340,7 +363,10 @@ impl Block6 {
                     return Err(bad("a channel that does not fit its block"));
                 }
                 let read = |f: usize| get_bits(data, (frames_at + f * frame_len) * 8 + bit, bits);
-                let values = if bits == 0 { Vec::new() } else { (0..frames).map(read).collect() };
+                let values: Vec<u32> = if bits == 0 { Vec::new() } else { (0..frames).map(read).collect() };
+                if kind == INDIRECT_FLOAT && values.iter().any(|&v| v as usize >= table_len(&params)) {
+                    return Err(bad("a channel that points outside its table"));
+                }
                 channels.push(Channel { track: name >> 2, component: name & 3, kind, params, bits, frames: values });
                 param += size;
                 bit += bits as usize;
