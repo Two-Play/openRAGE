@@ -257,3 +257,18 @@ fn another_content_of_a_package_takes_the_place_of_the_one_shown() {
     assert_eq!(name().as_deref(), Some("Less"), "there is no such row");
     assert_eq!(oiv_install_ui::window().expect("the window").get_contents().row_count(), 2);
 }
+
+#[test]
+fn after_a_change_the_folder_is_shown_before_the_message() {
+    let scratch = Scratch::new("after-change");
+    scratch.write("game/common.rpf", &sample_archive());
+    install_app(Some(&game_path(&scratch)));
+    let ui = headless();
+    after_mods_change(&ui, "common.rpf/data");
+    // Shown later, the folder would clear the status line that says what was done.
+    let shown = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone()));
+    assert_eq!(shown.as_deref(), Some("common.rpf/data"));
+    after_mods_change(&ui, "common.rpf/data/deleted");
+    let shown = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone()));
+    assert_eq!(shown.as_deref(), Some("common.rpf/data"), "the folder above one that is gone");
+}

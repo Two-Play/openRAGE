@@ -60,6 +60,36 @@ fn a_plain_game_writes_into_the_mods_folder() {
 }
 
 #[test]
+fn a_message_says_what_keeps_the_game_from_showing_the_change() {
+    let s = Scratch::new("gta4note");
+    s.write("game/GTAIV.exe", b"");
+    install_app(Some(&game_path(&s)));
+    let said = noted("Saved a.wpl".into());
+    assert!(said.starts_with("Saved a.wpl — FusionFix is not installed"), "{said}");
+    let s = game_folder();
+    install_app(Some(&game_path(&s)));
+    assert_eq!(noted("Saved a.wpl".into()), "Saved a.wpl");
+}
+
+#[test]
+fn a_written_dictionary_is_shown_together_with_the_message() {
+    let s = game_folder();
+    let game = game_path(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    let made =
+        rage_formats::ytd_write::EditResult { file: Vec::new(), in_place: true, replaced: 1, added: 0, removed: 0 };
+    let result = Ok((made, game.join("mods/common.rpf")));
+    texture_edit::show_written(&ui, &result, Instant::now(), "common.rpf/textures/test.ytd");
+    assert_eq!(shown_place().as_deref(), Some("common.rpf/textures/test.ytd"), "not later, which clears the message");
+    assert!(ui.get_status().contains("written to"), "{}", ui.get_status());
+}
+
+fn shown_place() -> Option<String> {
+    with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone()))
+}
+
+#[test]
 fn the_overlay_folder_follows_the_game() {
     let s = Scratch::new("rdr2name");
     s.write("game/RDR2.exe", b"");

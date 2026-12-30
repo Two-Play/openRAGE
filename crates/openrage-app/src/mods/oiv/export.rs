@@ -42,7 +42,8 @@ pub fn folder_game(folder: &Path, game_dir: Option<&Path>) -> PackageGame {
 }
 
 /// The changes of the mods folder that a package can carry, for choosing
-/// (redundant copies of game files are left out).
+/// (redundant copies of game files are left out). Every entry is compared: a
+/// package must not leave out a change.
 pub fn mod_changes(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
@@ -51,7 +52,7 @@ pub fn mod_changes(
     if package_game(game_dir).is_none() {
         bail!("packages can only be made for GTA V and GTA IV");
     }
-    let mut changes = rage_mods::list_changes(game_dir, keys, CompareMode::Quick, progress);
+    let mut changes = rage_mods::list_changes(game_dir, keys, CompareMode::Deep, progress);
     changes.retain(|c| c.kind != ChangeKind::IdenticalCopy);
     Ok(changes)
 }

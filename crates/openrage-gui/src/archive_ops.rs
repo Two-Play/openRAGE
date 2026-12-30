@@ -187,6 +187,14 @@ pub(crate) fn overlay_note() -> Option<&'static str> {
     with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::gta4::update_folder_note(&d))
 }
 
+/// `message` about a change, with what keeps the game from showing it.
+pub(crate) fn noted(message: String) -> String {
+    match overlay_note() {
+        Some(note) => format!("{message} — {note}"),
+        None => message,
+    }
+}
+
 /// Shows the current write target in every window.
 pub(crate) fn show_write_target(ui: &AppWindow) {
     let game = with_app(|a| a.game_dir.clone());
@@ -418,10 +426,7 @@ pub(crate) fn applied_message(description: &str, started: Instant, created: bool
     if created {
         msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));
     }
-    if let Some(note) = overlay_note() {
-        msg.push_str(&format!(" — {note}"));
-    }
-    msg
+    noted(msg)
 }
 
 pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {

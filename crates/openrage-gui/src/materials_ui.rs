@@ -401,8 +401,7 @@ fn finish(ui: &AppWindow, vpath: &str, result: anyhow::Result<(PathBuf, Material
             // Only where the file is shown; the user may have gone elsewhere.
             let here = browser::parent(vpath).is_some_and(|p| p.eq_ignore_ascii_case(&current));
             show_applied(ui, &current, here.then_some(name));
-            let note = overlay_note().map(|n| format!(" — {n}")).unwrap_or_default();
-            ui.set_status(format!("Changed the materials of {name}{note}").into());
+            ui.set_status(noted(format!("Changed the materials of {name}")).into());
             if with_open(|o| o.closing) {
                 close();
                 return refresh();

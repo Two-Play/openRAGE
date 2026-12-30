@@ -160,7 +160,7 @@ pub(super) fn show_written(
     started: Instant,
     ytd: &str,
 ) {
-    let msg = written_message(result, started);
+    let mut msg = written_message(result, started);
     set_busy(ui, false, String::new());
     if result.is_ok() {
         // The change lives in the mods folder: show the game as it sees itself.
@@ -168,8 +168,10 @@ pub(super) fn show_written(
         ui.set_mods_available(true);
         ui.set_mods_overlay(true);
         rebuild_tree(ui);
-        navigate(ui, ytd, false);
+        // At once: a list that is shown later clears the message below.
+        navigate_nearest(ui, ytd);
         refresh_undo(ui);
+        msg = noted(msg);
     }
     ui.set_status(msg.into());
 }
