@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use rage_crypto::GtaVKeys;
 use rage_rpf::vfs;
-use rage_rpf::{Entry, EntryId, EntryKind, RawEntry, Rpf7};
+use rage_rpf::{Entry, EntryId, EntryKind, RawEntry, Rpf7, Rpf8, rpf8};
 
 use crate::overlay::{ModFile, ModFileKind, mods_dir, scan};
 
@@ -397,9 +397,6 @@ fn files_identical(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Every change of every file in the mods folder, relative to the game.
-///
-/// `progress` is called before each mod file with (index, total, path).
 /// Entry changes between two GTA IV image archives (`None` if one cannot be opened).
 fn gta4_archive_changes(changed: &Path, original: &Path, rel: &str) -> Option<Vec<Change>> {
     let m = rage_rpf::Gta4Archive::open_default(changed).ok()?;
@@ -442,6 +439,55 @@ fn gta4_folder_changes(
             size: r.size,
         });
     }
+}
+
+/// Changes between two RDR2 archives and those inside them, entry by entry; `None` if the entries of one cannot be
+/// read. An entry is known by its hash: it may have no name.
+fn rpf8_changes(m: &Rpf8, b: &Rpf8, mode: CompareMode, prefix: &str) -> Option<Vec<Change>> {
+    let (changed, original) = (m.entries()?, b.entries()?);
+    let mut left: HashMap<(u32, u8), usize> =
+        original.iter().enumerate().map(|(i, e)| ((e.hash, e.ext_id), i)).collect();
+    let mut out = Vec::new();
+    let mut push = |rpf: &Rpf8, i: usize, e: &rpf8::Entry, kind| {
+        out.push(Change { vpath: join(prefix, &rpf.entry_name(i)), kind, is_dir: e.ext_id == 0, size: e.size() });
+    };
+    let mut nested = Vec::new();
+    for (i, e) in changed.iter().enumerate() {
+        let Some(base) = left.remove(&(e.hash, e.ext_id)).map(|i| &original[i]) else {
+            push(m, i, e, ChangeKind::Added);
+            continue;
+        };
+        let at = join(prefix, &m.entry_name(i));
+        let inside = || rpf8_changes(&m.open_child(e).ok()?, &b.open_child(base).ok()?, mode, &at);
+        match (e.ext_id == 0).then(inside).flatten() {
+            Some(found) => nested.extend(found),
+            None if rpf8_same(m, e, b, base, mode) => {}
+            None => push(m, i, e, ChangeKind::Modified),
+        }
+    }
+    let mut removed: Vec<usize> = left.into_values().collect();
+    removed.sort_unstable();
+    for i in removed {
+        push(b, i, &original[i], ChangeKind::Removed);
+    }
+    out.extend(nested);
+    Some(out)
+}
+
+/// Whether two entries of RDR2 archives hold the same data; see [`CompareMode`].
+fn rpf8_same(m: &Rpf8, me: &rpf8::Entry, b: &Rpf8, be: &rpf8::Entry, mode: CompareMode) -> bool {
+    if (me.is_resource, me.size_or_flags) != (be.is_resource, be.size_or_flags) {
+        return false;
+    }
+    // Stored in another way, the same data has another size there.
+    let alike = (me.compression, me.key_id) == (be.compression, be.key_id);
+    if mode == CompareMode::Quick && alike && me.size_on_disk.max(be.size_on_disk) > SMALL_ENTRY {
+        return me.size_on_disk == be.size_on_disk;
+    }
+    if alike && matches!((m.read_stored(me), b.read_stored(be)), (Ok(x), Ok(y)) if x == y) {
+        return true;
+    }
+    matches!((m.read(me), b.read(be)), (Ok(x), Ok(y)) if x == y)
 }
 
 /// Where OpenRAGE keeps the originals of game files it changed in place
@@ -487,6 +533,9 @@ pub fn list_game_changes(game_dir: &Path) -> Vec<Change> {
     out
 }
 
+/// Every change of every file in the mods folder, relative to the game.
+///
+/// `progress` is called before each mod file with (index, total, path).
 pub fn list_changes(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
@@ -515,6 +564,10 @@ struct ModsCompare<'a> {
 impl ModsCompare<'_> {
     /// The changes one mod file makes.
     fn file_changes(&self, f: &ModFile, out: &mut Vec<Change>) {
+        if crate::overlay::is_rdr2(self.game_dir) {
+            self.rdr2_changes(f, out);
+            return;
+        }
         if let Some(change) = self.whole_file_change(f) {
             out.push(change);
             return;
@@ -539,14 +592,27 @@ impl ModsCompare<'_> {
         self.rpf7_changes(f, &mod_path, &base_path, out);
     }
 
-    /// Mod files that are not compared with the game's: new files, and on
-    /// RDR2 every file (each in lml/replace stands for one file inside a
-    /// game archive; changed nested archives are not compared entry by entry).
-    fn whole_file_change(&self, f: &ModFile) -> Option<Change> {
-        if crate::overlay::is_rdr2(self.game_dir) {
-            let kind = if f.kind == ModFileKind::New { ChangeKind::NewFile } else { ChangeKind::ReplacedFile };
-            return Some(whole_file(f, kind));
+    /// RDR2: each file in lml/replace stands for one inside a game archive. An archive is compared with that one,
+    /// entry by entry; anything else is a replaced file.
+    fn rdr2_changes(&self, f: &ModFile, out: &mut Vec<Change>) {
+        if f.kind == ModFileKind::New {
+            out.push(whole_file(f, ChangeKind::NewFile));
+            return;
         }
+        let compare = || match vfs::resolve(self.game_dir, &f.rel, None).ok()? {
+            vfs::Node::Rpf8Dir(original, dir) if dir.is_empty() => {
+                rpf8_changes(&Rpf8::open_default(&f.path).ok()?, &original, self.mode, &f.rel)
+            }
+            _ => None,
+        };
+        match f.is_archive.then(compare).flatten() {
+            Some(found) => push_or_identical(f, found, out),
+            None => out.push(whole_file(f, ChangeKind::ReplacedFile)),
+        }
+    }
+
+    /// Mod files that are not compared with the game's: new files.
+    fn whole_file_change(&self, f: &ModFile) -> Option<Change> {
         // GTA VI: a loose file stands for one inside an archive.
         if crate::overlay::gta6_split(self.game_dir, &f.rel).is_some() {
             return Some(self.gta6_change(f));
