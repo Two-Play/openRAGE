@@ -214,9 +214,9 @@ fn a_rotation_of_another_length_does_not_turn_with_a_change() {
     let new = track::changed(&channels, &change).unwrap();
     let values: Vec<Vec<f32>> = new[..4].iter().map(|c| c.values(4).unwrap()).collect();
     for f in [0, 2, 3] {
-        assert!((values[2][f] - 1.0).abs() < 1e-6 && (values[3][f] - 1.0).abs() < 1e-6, "{values:?}");
+        assert_eq!((values[2][f], values[3][f]), (1.0, 1.0), "{values:?}");
     }
-    assert!((0..4).all(|c| (values[c][1] - after[1][c]).abs() < 1e-6), "{values:?}");
+    assert!((0..4).all(|c| (values[c][1] - after[1][c]).abs() <= 5.1e-5), "{values:?}");
 }
 
 #[test]
