@@ -465,6 +465,15 @@ pub(crate) fn has_gta6_text(item: &Item) -> bool {
             .is_some_and(|form| form.can_import() && form.extension() == "txt")
 }
 
+/// A particle file (`.ypt`) of Red Dead Redemption 2, whose effects have a window of their own.
+pub(crate) fn is_particle_file(item: &Item) -> bool {
+    // a resource inside an archive, a plain file when it lies loose in a folder
+    matches!(item.kind, ItemKind::Resource | ItemKind::File)
+        && item.mark != Some(Mark::Removed)
+        && item.name.to_ascii_lowercase().ends_with(".ypt")
+        && game_label() == "RDR2"
+}
+
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
 /// binary metadata of the same extension.
 pub(crate) fn is_gta4_cutscene(item: &Item) -> bool {
@@ -480,7 +489,7 @@ pub(crate) fn is_meta_file(item: &Item) -> bool {
 pub(crate) fn is_openable(item: &Item) -> bool {
     item.vpath.is_some()
         || item.kind.is_container()
-        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name))
+        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name) && !is_particle_file(item))
         || (item.kind == ItemKind::File && browser::is_audio(&item.name))
 }
 
@@ -534,6 +543,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         is_folder: item.kind == ItemKind::Dir,
         can_defragment: false,
         can_edit_text: file_types::edit(item) == Edit::Text,
+        can_edit_particles: is_particle_file(item),
         is_meta: is_meta_file(item) || file_types::edit(item) == Edit::Xml,
         can_edit_xml: file_types::edit(item) == Edit::Xml,
         can_duplicate: false,

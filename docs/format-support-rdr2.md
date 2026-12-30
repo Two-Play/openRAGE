@@ -34,7 +34,7 @@ disk.
 | Metadata as resource (`.ymap`, `.ytyp`, some `.ymt`) | yes, as XML: GUI, CLI; maps also in 3D | yes: GUI (XML window, Edit as text), CLI `xml --set` | XML (GUI Import XML…, CLI) | new files: CLI `xml-write` (structures from template files, also several; for a stream folder) |
 | Text and XML files (`.meta`, `.xml`, `.dat` …) | yes: GUI | yes: GUI editor | as whole file | as whole file |
 | Text tables `.yldb` | yes: GUI, CLI (`text`) | yes: change, add and remove strings (GUI editor; CLI `text --import`) | `.oxt` text (CLI) | library only (`ldb_write::write`) |
-| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
+| Models `.ydr` | yes: GUI, CLI; export glTF, OBJ, XML | materials: numbers, texture names, when they are drawn (GUI, CLI `materials`) | new meshes from OBJ or glTF, up to four detail levels (GUI, CLI `replace-model`) | from `.ydr.xml`: shaders, parameters, textures by name or embedded (DDS files), detail levels, collision from `Bounds` (GUI, CLI `replace-model … model.ydr.xml`) |
 | Models `.ydd` | yes: GUI, CLI; export glTF, OBJ, XML | no | new meshes from OBJ or glTF for one drawable (GUI, CLI `replace-model`) | from `.ydd.xml`, also with skinned models with a part's own skeleton (GUI, CLI `replace-model … model.ydd.xml`) |
 | Models `.yft`, ped outfits | yes: GUI, CLI; export glTF, OBJ (`.yft`), and XML of a `.yft`'s main drawable | no | new meshes from OBJ or glTF for the main drawable of a `.yft`, not its cloth (GUI, CLI `replace-model`) | the main drawable from `.yft.xml` into an existing `.yft` without cloth or child meshes, keeping its embedded textures (GUI, CLI `replace-model … model.yft.xml`) |
 | Textures inside models | yes: GUI, CLI; also exported as DDS with the XML | replace, any size and format of the game; rename if the new name is not longer; not add or remove (GUI; CLI `textures --set`, `--rename`) | pictures and DDS (GUI, CLI) | no |
@@ -48,7 +48,7 @@ disk.
 | Character cloth `.yld` | yes, as XML, without the bounds | vertices, weights, edges: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
 | Navigation meshes `.ynv` | yes, as XML: GUI, CLI (`text`, `xml`) | values: GUI (Edit as XML), CLI `xml --set`; nothing added or removed | XML (GUI Import XML…, CLI) | no |
 | Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
-| Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and rule names of loose files (CLI `ypt apply`) | as whole file | no |
+| Particles `.ypt` | effects, rules and keyframes: GUI, CLI `particles`, `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and copies of effects (GUI, also inside archives); also names and behaviours, on loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
 | Scaleform movies `.gfx` | facts: GUI, CLI (`media`) | no | `.swf` (GUI Replace…, CLI `put`, `media --import-swf`) | no |
 | Animation scenes `.yas`, occlusion `.ych` (`PSO`) | yes, as XML: CLI `xml` | CLI `xml --set` | XML (CLI, Replace…) | no |
@@ -216,7 +216,18 @@ model: they are a `CExtensionDefLightEffect` extension of its archetype in a `.y
 them there (`openrage xml` shows the game's own) and write it with `openrage xml-write`,
 with a `.ytyp` of the game that has a light as a template.
 A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
-`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair.
+`hash_F48DB3A6` repeats `cullingPlane`. Change both of each pair. For a light without a
+bone (`boneTag` 0) the game places it at `hash_30ECA388`, relative to the object; neither
+`posn` nor the extension's `offsetPosition` moves it. `xml-write` and `xml --set` warn
+about such a light. With a bone the two positions of the game's own lights often differ;
+which one the game reads then is not known.
+
+### Materials
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders and when they are drawn. The models keep no preset. The
+four copies a shader has of its parameters are all changed.
 
 ## Collisions
 
@@ -270,6 +281,14 @@ time) is refused.
 `openrage ypt apply` changes values where they are and appends what grows to the
 end of its segment. The result has one page per segment (see below).
 
+## Working on the pages with other tools
+
+`openrage resource unpack FILE --out RAW` writes the decompressed pages of a loose
+resource file (virtual, then physical) and `RAW.json` with its header words
+(`version`, `virtualFlags`, `physicalFlags`). `openrage resource pack RAW --out FILE`
+makes a resource file of them again, with the pages in Oodle "stored" blocks. A tool
+that changes the length of the pages has to set the flags and the page counts below.
+
 ## Page counts of a resource
 
 Worked out for the dictionaries, and the same in all 97,387 resources measured
@@ -292,6 +311,14 @@ than before. Its loop point (if it still lies in the sound) and headroom stay, a
 Whether the game plays such a sound in a container that otherwise holds Vorbis was not tried. Most containers have no
 known name, without which Lenny's Mod Loader does not find a replacement: `audio --replace … --save FILE` writes the
 new container to a file.
+
+## Shader databases
+
+The game keeps its compiled shaders in `shaders_x64.rpf/shaders/fxdb/` (`.fxdb`). Extract one
+and `openrage shaders FILE` lists the shaders in it, `--name` picks some (a part of the name or
+the number in the list) and `--out DIR` writes their code: DXBC from the Direct3D 12 databases,
+SPIR-V from the Vulkan ones. Disassembling it is left to the usual tools (`D3DDisassemble`,
+`spirv-dis`). Reading only: a database cannot be changed.
 
 ## What is missing, by value for modding
 

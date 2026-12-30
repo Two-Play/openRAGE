@@ -261,7 +261,15 @@ pub(crate) fn cmd_set_xml(game_dir: &Path, path: &str, xml: &Path) -> Result<()>
     let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
     let applied = openrage_app::rdr2::metadata::set_xml(game_dir, path, &text)?;
     report(&applied, started);
+    warn_about_lights(&text);
     Ok(())
+}
+
+/// Says on stderr which lights of the written XML the game would put elsewhere.
+fn warn_about_lights(xml: &str) {
+    for warning in openrage_app::rdr2::light_check::light_warnings(xml) {
+        eprintln!("warning: {warning}");
+    }
 }
 
 /// `openrage xml-write`: writes XML as a metadata file of its own, from template files.
@@ -282,6 +290,7 @@ pub(crate) fn cmd_xml_write(
     let data = write_file(&templates, &text, deflate)?;
     fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
     outln!("Wrote {} ({})", out.display(), human(data.len() as u64));
+    warn_about_lights(&text);
     Ok(())
 }
 

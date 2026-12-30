@@ -126,6 +126,11 @@ pub fn geometries(system: &[u8], graphics: &[u8]) -> Result<Vec<Geometry>, Model
     reader.places()?.iter().map(|p| reader.geometry_at(p)).collect()
 }
 
+/// The addresses of the model's drawables.
+pub(crate) fn addresses(system: &[u8]) -> Result<Vec<u64>, ModelError> {
+    Ok(Reader { sys: system, gfx: &[] }.drawables()?.into_iter().map(|d| SYSTEM + d as u64).collect())
+}
+
 /// Whether two numbers are the same but for the digits a text format cuts off.
 fn same(old: f32, new: f32) -> bool {
     (old - new).abs() <= (old.abs() * 2.5e-7).max(1e-6)

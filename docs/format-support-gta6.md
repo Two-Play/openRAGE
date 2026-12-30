@@ -111,6 +111,16 @@ triangles where they moved. Normals and tangents, the other levels of detail, th
 collision and the shape for ray tracing (another file) stay as they were and no
 longer fit a strongly changed shape.
 
+### Materials of a model
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders and when they are drawn, within the size the model has.
+A texture is named by its key, 16 hexadecimal digits; an empty slot or a
+texture that several slots share cannot get another one, and the models keep
+no preset. As with every change to GTA VI, the file goes to the mods folder,
+which no loader reads yet.
+
 ### Longer lists and texts
 
 A list or text of another length has no room in its place. It is written as new

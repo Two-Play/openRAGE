@@ -4,7 +4,7 @@ use crate::*;
 use openrage_app::rdr2::model_xml::{self, ModelKind};
 
 /// The Red Dead Redemption 2 file at `path`: a loose resource file, else a path in the game.
-pub(super) fn read(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<rage_resource::Resource> {
+fn read(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) -> Result<rage_resource::Resource> {
     // Said before the file is read, which another game's may not even be.
     let refused = || anyhow::anyhow!("{path}: only files of Red Dead Redemption 2 can be written as this XML");
     if !Path::new(path).is_file() {

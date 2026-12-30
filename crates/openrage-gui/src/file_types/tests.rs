@@ -111,6 +111,9 @@ fn what_other_games_offer_for_such_a_file_is_explained() {
     let model = item("a.wdr", ItemKind::Resource);
     let told = not_offered(&model, &crate::exports::imports_in(true, &model));
     assert_eq!(told, "XML: Models have an XML form for Red Dead Redemption 2 only.");
+    let collision = item("a.wbn", ItemKind::Resource);
+    let told = not_offered(&collision, &crate::exports::imports_in(true, &collision));
+    assert_eq!(told, "XML: Collisions have an XML form in every game but GTA IV.");
     navigate::set_game_label("RDR2");
     let model = item("a.ydr", ItemKind::Resource);
     let told = not_offered(&model, &crate::exports::imports_in(true, &model));
