@@ -4194,6 +4194,8 @@ export component AppWindow inherits Window {
                     VSeparator { }
                     Rectangle {
                         horizontal-stretch: 1;
+                        // Else a long status makes the whole window's content wider than the window.
+                        min-width: 0px;
                         clip: true;
                         CopyText {
                             width: parent.width;
