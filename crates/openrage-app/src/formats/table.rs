@@ -172,7 +172,6 @@ const MODEL_LIMIT: &str = "An import gives new meshes; shaders, skeleton and col
 const GTA4_MODEL: &str = "An import gives new meshes, and openFormats also new values of the shaders; shaders, skeleton and collision stay. glTF leaves out what is not drawn, such as mirrors; OBJ has it.";
 const COLLISION_LIMIT: &str =
     "An import replaces the whole shape by triangles, without its spheres, boxes and capsules.";
-const RECORDING_LIMIT: &str = "The route is shown; recordings are not written.";
 const XML_LIMIT_GTA6: &str =
     "Values, texts and most lists can be changed; the few files of other layouts are read only.";
 
@@ -346,13 +345,13 @@ pub static TABLE: &[Row] = &[
     row(GTA6, &["#nv"], &NAV_MESH).model(&[Gltf]).limit("The mesh is shown; it is not written."),
     listed(&["#sp"], &NAV_SPATIAL),
     row(GTA4, &["nod"], &PATH_NODES).as_text(),
-    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Text).import(&[Xml]),
+    row(GTA5, &["ynd"], &PATH_NODES).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
     row(GTA6, &["#cov"], &COVER).as_xml().limit(XML_LIMIT_GTA6),
     row(GTA4, &["rrr"], &VEHICLE_RECORDING).as_text(),
-    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Gltf]).limit(RECORDING_LIMIT),
-    row(RDR2, &["yvr"], &VEHICLE_RECORDING).limit(NOT_READ_YET),
-    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Gltf]).limit(RECORDING_LIMIT),
-    row(RDR2, &["ywr"], &WAYPOINTS).limit(NOT_READ_YET),
+    row(GTA5, &["yvr"], &VEHICLE_RECORDING).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
+    row(RDR2, &["yvr"], &VEHICLE_RECORDING).as_xml(),
+    row(GTA5, &["ywr"], &WAYPOINTS).model(&[Xml, Gltf]).edit(Edit::Xml).import(&[Xml]),
+    row(RDR2, &["ywr"], &WAYPOINTS).as_xml(),
     // Maps.
     row(GTA4, &["wpl"], &MAP).as_text(),
     row(NEWER, &["ymap"], &MAP).as_xml(),

@@ -133,11 +133,14 @@ pub(crate) fn open_text_data(ui: &AppWindow, vpath: String, data: &[u8]) {
     }
 }
 
-/// How a binary file that the editor shows as text is converted: GTA IV's placements, path nodes and navigation
-/// meshes, and the files of GTA VI whose text can be put back.
+/// How a binary file that the editor shows as text is converted: placements, path nodes, records and the like, and
+/// the files of GTA VI whose text can be put back.
 pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
-    let gta6 = || text_file(vpath).filter(|kind| matches!(kind, TextFile::Gta6(_)) && kind.can_import());
-    TextForm::of(vpath).filter(|f| f.in_window()).map(TextFile::Form).or_else(gta6)
+    text_file(vpath).filter(|kind| match kind {
+        TextFile::Form(form) => form.in_window(),
+        TextFile::Gta6(_) => kind.can_import(),
+        TextFile::Table(_) => false,
+    })
 }
 
 /// Such a file as a document, converted back on saving.

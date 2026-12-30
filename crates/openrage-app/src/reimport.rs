@@ -195,6 +195,7 @@ fn rdr2_metadata(original: &[u8], data: Vec<u8>) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use rage_core::game::Gta5Edition;
+    use rage_formats::forms::Kind as FormKind;
 
     use super::*;
     use crate::gta4::TextForm;
@@ -219,6 +220,9 @@ mod tests {
         assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.PNG"), Some(Back::Thumbnail));
         assert_eq!(back_of(Game::Gta4, "pc/data/x.tag", "y.tag"), None);
         assert_eq!(back_of(GTA5, "a.rpf/a.ynv", "a.ynv.xml"), form(TextForm::NavMeshV));
+        for game in [GTA5, Game::Rdr2] {
+            assert_eq!(back_of(game, "a.rpf/a.ywr", "a.ywr.xml"), form(TextForm::Resource(FormKind::Waypoints)));
+        }
         assert_eq!(back_of(Game::Rdr2, "a.rpf/x.yas", "x.yas.xml"), Some(Back::Metadata));
         // Text that does not fit is refused when it is read, never written as it is.
         assert_eq!(back_of(Game::Gta4, "a.img/x.wad", "x.txt"), form(TextForm::Animations));
@@ -270,6 +274,17 @@ mod tests {
         let movie = |signature: &[u8; 3]| [&signature[..], &[8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]].concat();
         assert_eq!(convert(GTA5, Back::Movie, &movie(b"GFX"), movie(b"FWS")).unwrap(), movie(b"GFX"));
         assert!(convert(GTA5, Back::Movie, &movie(b"GFX"), b"nothing".to_vec()).is_err());
+    }
+
+    #[test]
+    fn the_xml_of_a_resource_goes_back_into_the_file_of_either_game() {
+        use crate::forms::tests::{ROUTE, empty_routes};
+        let route = Back::Text(TextFile::Form(TextForm::Resource(FormKind::Waypoints)));
+        for (game, original) in [GTA5, Game::Rdr2].into_iter().zip(empty_routes()) {
+            let file = convert(game, route, &original, ROUTE.into()).unwrap();
+            assert!(file != original && file[..4] == original[..4]);
+            assert_eq!(convert(game, route, &file, ROUTE.into()).unwrap(), file, "nothing changed");
+        }
     }
 
     #[test]

@@ -911,6 +911,7 @@ fn read_gta4_or_plain_file(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKey
     Ok(match rage_mods::resolve(game_dir, path, keys)?.0 {
         Node::Gta4File(a, id) => a.read(id)?,
         Node::PlainFile(p) => fs::read(p)?,
+        Node::Rpf8File(..) => openrage_app::rdr2::metadata::file(game_dir, path)?,
         _ => bail!("{path} is not a file"),
     })
 }
@@ -993,7 +994,17 @@ fn text_table(game_dir: &Path, path: &str, out: Option<&Path>, keys: Option<Arc<
     let yldb = texttable::is_rdr2_text_table(path)
         && openrage_app::detect::game_of(game_dir, &["rdr2"]) == Some(openrage_app::batch::Game::Rdr2);
     let kind = if yldb { Some(Kind::Yldb) } else { Kind::of(path) };
-    let kind = kind.context("not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), effects (.wpfl), path nodes (.nod), navigation meshes (.wnv), vehicle recordings (.rrr), web pages (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl) or audio configurations (.dat11 to .dat16), GTA V path nodes (.ynd) or navigation meshes (.ynv)")?;
+    let kind = kind.with_context(|| {
+        let others: Vec<_> = rage_formats::forms::Kind::ALL.iter().map(|k| format!(".{}", k.extension())).collect();
+        format!(
+            "not a text table (.gxt2, .nametable, .gxt, .yldb), placement file (.wpl), GTA IV animations (.wad), \
+             effects (.wpfl), path nodes (.nod), navigation meshes (.wnv), vehicle recordings (.rrr), web pages \
+             (.whm), vehicle scripts (.rbs), facial shapes (.wbs), streaming lists (.srl) or audio configurations \
+             (.dat11 to .dat16), GTA V path nodes (.ynd) or navigation meshes (.ynv), nor another file with an XML \
+             form ({})",
+            others.join(", ")
+        )
+    })?;
     register_names(game_dir);
     let data = if yldb { texttable::rdr2_file(game_dir, path)? } else { read_text_source(game_dir, path, keys)? };
     let (text, count) = texttable::to_text(kind, &data)?;
@@ -1005,6 +1016,7 @@ fn read_text_source(game_dir: &Path, path: &str, keys: Option<Arc<GtaVKeys>>) ->
     Ok(match node {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::Gta4File(a, id) => a.read(id)?,
+        Node::Rpf8File(..) => openrage_app::rdr2::metadata::file(game_dir, path)?,
         Node::PlainFile(p) => fs::read(p)?,
         _ => bail!("{path} is not a file"),
     })
@@ -1049,6 +1061,8 @@ pub(crate) fn cmd_import_xml(
             read => read?,
         };
         gta6_with_xml(&original, &xml)
+    } else if rage_mods::overlay::is_rdr2(game_dir) {
+        openrage_app::rdr2::metadata::from_xml(&openrage_app::rdr2::metadata::file(game_dir, path)?, &xml)
     } else {
         openrage_app::metadata::with_xml(&read_metadata_file(game_dir, path, keys.clone())?, &xml)
     };
