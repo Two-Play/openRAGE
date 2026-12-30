@@ -3,9 +3,10 @@
 
 use rage_resource::ResourceError;
 
+use super::super::super::clip::stored::StoredChannel as Channel;
 use super::super::block::{
-    CACHED_QUATERNION, Channel, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3, WHOLE_QUATERNION,
-    canonical, column, fixed, quantized_in,
+    CACHED_QUATERNION, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3, WHOLE_QUATERNION, canonical,
+    column, fixed, quantized_in,
 };
 use super::super::export::components;
 
