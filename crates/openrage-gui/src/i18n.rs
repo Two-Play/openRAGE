@@ -34,6 +34,7 @@ pub(crate) fn apply(ui: &AppWindow, setting: Option<&str>) {
         return;
     }
     ui.set_ui_language_index(index(setting));
+    crate::file_types::load_texts(ui);
 }
 
 #[cfg(test)]

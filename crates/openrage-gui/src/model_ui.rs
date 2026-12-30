@@ -522,10 +522,11 @@ pub(crate) fn save_scene_glb(
     main: Weak<AppWindow>,
     report: Report,
 ) {
+    let title = export_title(Format::Gltf);
     std::thread::spawn(move || {
         let stem = name.split('.').next().unwrap_or(&name).to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export glTF")
+            .set_title(title)
             .set_file_name(format!("{stem}.glb"))
             .add_filter("glTF binary", &["glb"])
             .save_file()
@@ -580,9 +581,10 @@ pub(crate) fn save_glb_with(
     main: Weak<AppWindow>,
     report: Report,
 ) {
+    let title = export_title(Format::Gltf);
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export glTF")
+            .set_title(title)
             .set_file_name(format!("{}.glb", model.name))
             .add_filter("glTF binary", &["glb"])
             .save_file()
@@ -637,13 +639,13 @@ fn write_glb(
 /// A format the pictures of a viewer are saved in.
 struct PictureFormat {
     /// The title of the file dialog.
-    title: &'static str,
+    kind: Format,
     name: &'static str,
     extension: &'static str,
 }
 
-const PNG: PictureFormat = PictureFormat { title: "Export to PNG", name: "PNG image", extension: "png" };
-const DDS: PictureFormat = PictureFormat { title: "Export to DDS", name: "DDS texture", extension: "dds" };
+const PNG: PictureFormat = PictureFormat { kind: Format::Png, name: "PNG image", extension: "png" };
+const DDS: PictureFormat = PictureFormat { kind: Format::Dds, name: "DDS texture", extension: "dds" };
 
 /// Asks for a file name and saves an image shown in a viewer as PNG.
 pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWindow>, report: Report) {
@@ -671,10 +673,11 @@ fn save_picture(
     report: Report,
     data: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
 ) {
+    let title = export_title(format.kind);
     std::thread::spawn(move || {
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s).to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title(format.title)
+            .set_title(title)
             .set_file_name(format!("{stem}.{}", format.extension))
             .add_filter(format.name, &[format.extension])
             .save_file()
@@ -723,17 +726,6 @@ pub(crate) fn is_gta6_clips(lower: &str) -> bool {
     lower.ends_with(".#cd") || lower.ends_with(".#ad")
 }
 
-/// What kind of animation a clip dictionary holds, for its preview.
-fn clip_kind(gta6: bool, game: Option<Game>, profile: &suggest::Profile) -> String {
-    if gta6 {
-        "GTA VI animation".to_owned()
-    } else if game == Some(Game::Gta4) {
-        "GTA IV animation".to_owned()
-    } else {
-        profile.describe()
-    }
-}
-
 /// What was found out about a clip dictionary: facts for the info panel and the models it can be played on.
 struct ClipFacts {
     info: Meta,
@@ -755,7 +747,9 @@ fn clip_facts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> anyh
     // The kinds are told apart by GTA V's bone tags. GTA VI names bones by hash:
     // its fitting models are the skeletons that have the bones the animations move.
     let gta6 = is_gta6_clips(&vpath.to_ascii_lowercase());
-    info.push(kv("Kind", clip_kind(gta6, openrage_app::detect::game_of(game_dir, &["gta4"]), &profile)));
+    if !gta6 && openrage_app::detect::game_of(game_dir, &["gta4"]) != Some(Game::Gta4) {
+        info.push(kv("Kind", profile.describe()));
+    }
     let names: Vec<&str> = dict.clips.iter().take(12).map(|c| c.name.as_str()).collect();
     let more = if dict.clips.len() > 12 { ", …" } else { "" };
     info.push(kv("Clips", format!("{}{more}", names.join(", "))));

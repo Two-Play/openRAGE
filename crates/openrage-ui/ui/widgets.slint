@@ -16,12 +16,12 @@ import { Dropdown } from "components/dropdowns.slint";
 // The component library (components/, see its README.md), for the windows to import from here.
 export { CheckBox, Button, AccentButton, IconButton, LineEdit, Pill, Chip, CopyLabel, Card, Notice, WindowHeader, WindowFooter, PillTabs, Segment, ToggleRow, Slider, Reveal, Dropdown }
 
-// A value in an info table: selectable and copyable (Ctrl+C), and wrapped
-// anywhere so long names without spaces stay inside the table.
+// A value in an info table: selectable and copyable (Ctrl+C), wrapped between
+// words, and inside names that are longer than the table is wide.
 export component InfoValue inherits TextInput {
     read-only: true;
     single-line: false;
-    wrap: char-wrap;
+    wrap: word-wrap;
     text-cursor-width: 0px;
     selection-background-color: Theme.accent.with-alpha(0.35);
     selection-foreground-color: self.color;

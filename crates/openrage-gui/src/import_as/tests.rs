@@ -6,29 +6,27 @@ fn target(name: &str, content: &[u8]) -> Target {
 }
 
 #[test]
-fn a_row_offers_the_way_back_of_its_export() {
-    let disk = listing("", Location::Disk("/game".into()), Vec::new());
-    let file = |name: &str| of(&disk, &item(name, ItemKind::File));
-    crate::navigate::set_game_label("GTA V");
-    assert_eq!(file("a.ymt"), Some(ImportAs::Xml));
-    assert_eq!(file("a.gxt2"), Some(ImportAs::Text));
-    assert_eq!(file("a.wad"), None, "another game's file");
-    assert_eq!(file("a.ytd"), None);
-    let resource = |name: &str| of(&disk, &item(name, ItemKind::Resource));
-    for name in ["nodes1.ynd", "a.ynv", "a.ycd"] {
-        assert_eq!(resource(name), Some(ImportAs::Xml), "{name}");
+fn text_and_metadata_are_edited_and_other_files_replaced() {
+    let edited = |game: &str, name: &str, format| {
+        crate::navigate::set_game_label(game);
+        of(&item(name, ItemKind::File), format)
+    };
+    for name in ["a.ymt", "nodes1.ynd", "a.ynv", "a.ycd"] {
+        assert_eq!(edited("GTA V", name, Format::Xml), Some(ImportAs::Xml), "{name}");
     }
-    crate::navigate::set_game_label("GTA IV");
-    assert_eq!(file("a.wad"), Some(ImportAs::Text));
-    assert_eq!(file("a.wpfl"), Some(ImportAs::Text));
-    crate::navigate::set_game_label("GTA VI");
-    assert_eq!(file("a.#mt"), Some(ImportAs::Xml));
-    assert_eq!(file("tile_1_2.#hdat"), Some(ImportAs::Text));
-    assert_eq!(resource("Player.#fd"), Some(ImportAs::Text));
-    assert_eq!(resource("n12_w14_31.#bn"), Some(ImportAs::Xml));
-    // Lists of contents can be exported, but not put back.
-    assert!(exports::of(&disk, &item("a.#sm", ItemKind::Resource)).contains(&exports::Export::Text));
-    assert_eq!(resource("a.#sm"), None);
+    assert_eq!(edited("GTA V", "a.gxt2", Format::Text), Some(ImportAs::Text));
+    assert_eq!(edited("GTA V", "a.wad", Format::Text), None, "another game's file");
+    assert_eq!(edited("GTA V", "a.gfx", Format::Swf), None);
+    for name in ["a.wad", "a.wpfl"] {
+        assert_eq!(edited("GTA IV", name, Format::Text), Some(ImportAs::Text), "{name}");
+    }
+    assert_eq!(edited("RDR2", "a.ydr", Format::Xml), None, "a model has a window for that");
+    assert_eq!(edited("GTA VI", "a.#map", Format::Xml), Some(ImportAs::Xml), "into the mods folder");
+    assert_eq!(edited("GTA VI", "tile_1_2.#hdat", Format::Text), Some(ImportAs::Text));
+    assert_eq!(edited("GTA VI", "Player.#fd", Format::Text), Some(ImportAs::Text));
+    assert_eq!(edited("GTA VI", "n12_w14_31.#bn", Format::Xml), Some(ImportAs::Xml));
+    assert_eq!(edited("GTA VI", "a.#sm", Format::Text), None, "a list of contents is only exported");
+    crate::navigate::set_game_label("GTA V");
 }
 
 #[test]

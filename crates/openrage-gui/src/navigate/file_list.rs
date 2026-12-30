@@ -32,19 +32,14 @@ fn rows(listing: &Listing, visible: &[usize], dup: duplicate_ui::DupGame) -> Vec
 /// The row of an item of `listing` with what its context menu offers there (all but duplicating). "Export to"
 /// converts what a folder or archive holds; a file has its own exports instead.
 pub(crate) fn listed_row(listing: &Listing, item: &Item) -> FileRow {
-    let container = item.kind.is_container();
-    let (as_textures, as_xml) = marks::offers(listing, item);
+    let inside = if item.kind.is_container() { marks::offers(listing, item) } else { Vec::new() };
     FileRow {
-        as_textures: container && as_textures,
-        as_xml: container && as_xml,
-        as_models: container && marks::offers_models(listing, item),
-        as_audio: container && marks::offers_audio(listing, item),
-        as_openformats: container && marks::offers_openformats(listing, item),
+        inside_exports: marks::export_menu(&inside),
         on_disk: trash_ui::on_disk(listing),
         can_reveal: reveal_offered(listing, item),
-        exports: exports::actions(listing, item),
+        exports: exports::export_actions(listing, item),
+        imports: exports::import_actions(listing, item),
         can_defragment: defragment_ui::offered(listing, item),
-        import_as: import_as::of(listing, item).map(import_as::ImportAs::key).unwrap_or_default().into(),
         ..file_row(item)
     }
 }
@@ -179,14 +174,6 @@ pub(super) fn row_info(item: &Item) -> String {
         (Some(m), false) if item.vpath.is_none() => format!("{} · {}", m.label(), item.info),
         _ => item.info.clone(),
     }
-}
-
-/// The OpenFormats kind of a resource of GTA V that is still there (not removed by a mod).
-pub(super) fn openformats_kind(item: &Item) -> Option<openrage_app::openformats::Kind> {
-    if item.kind != ItemKind::Resource || item.mark == Some(Mark::Removed) || !takes_openformats() {
-        return None;
-    }
-    openrage_app::openformats::Kind::of_game_file(&item.name)
 }
 
 /// The type column: the hit's details or its folder for search hits, the file type otherwise.

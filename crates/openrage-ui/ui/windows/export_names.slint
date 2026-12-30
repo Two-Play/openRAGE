@@ -1,7 +1,8 @@
 import { Button } from "../widgets.slint";
 
-// The titles and icons of the "Export to …" entries of a file's context menu. The entries a file has come from
-// `exports::of` in the explorer (crates/openrage-gui/src/exports.rs), by their action.
+// The titles and icons of the "Export to …" and "Import …" entries of a file's context menu. The entries a file has
+// come from the table of file types (crates/openrage-gui/src/exports.rs), by their action: `export:` or `import:`
+// and the format.
 export global ExportNames {
     pure public function title(action: string) -> string {
         if (action == "export:png") {
@@ -10,7 +11,7 @@ export global ExportNames {
         if (action == "export:dds") {
             return @tr("Export to DDS…");
         }
-        if (action == "export:gltf") {
+        if (action == "export:glb") {
             return @tr("Export to glTF…");
         }
         if (action == "export:obj") {
@@ -31,14 +32,70 @@ export global ExportNames {
         if (action == "export:wav") {
             return @tr("Export to WAV…");
         }
+        if (action == "import:glb") {
+            return @tr("Import glTF…");
+        }
+        if (action == "import:obj") {
+            return @tr("Import OBJ…");
+        }
+        if (action == "import:openformats") {
+            return @tr("Import openFormats…");
+        }
+        if (action == "import:xml") {
+            return @tr("Import XML…");
+        }
+        if (action == "import:text") {
+            return @tr("Import text…");
+        }
+        if (action == "import:swf") {
+            return @tr("Import SWF…");
+        }
         return action;
+    }
+
+    // Whether an action changes the file.
+    pure public function is-import(action: string) -> bool {
+        return action == "import:glb" || action == "import:obj" || action == "import:openformats"
+            || action == "import:xml" || action == "import:text" || action == "import:swf";
+    }
+
+    // What an "Export to" menu for several files, folders or archives says: which of the files it converts.
+    pure public function many-title(format: string) -> string {
+        if (format == "png") {
+            return @tr("Textures as PNG…");
+        }
+        if (format == "dds") {
+            return @tr("Textures as DDS…");
+        }
+        if (format == "glb") {
+            return @tr("Models as glTF…");
+        }
+        if (format == "obj") {
+            return @tr("Models as OBJ…");
+        }
+        if (format == "openformats") {
+            return @tr("Models, textures and audio as openFormats…");
+        }
+        if (format == "wav") {
+            return @tr("Audio as WAV…");
+        }
+        if (format == "xml") {
+            return @tr("Metadata as XML…");
+        }
+        if (format == "text") {
+            return @tr("Text tables and similar files as text…");
+        }
+        if (format == "swf") {
+            return @tr("Scaleform movies as SWF…");
+        }
+        return @tr("Everything that can be converted…");
     }
 
     pure public function icon(action: string) -> image {
         if (action == "export:png" || action == "export:dds") {
             return @image-url("../icons/menu/image.svg");
         }
-        if (action == "export:gltf" || action == "export:obj") {
+        if (action == "export:glb" || action == "export:obj") {
             return @image-url("../icons/menu/model.svg");
         }
         if (action == "export:wav") {
@@ -46,6 +103,12 @@ export global ExportNames {
         }
         if (action == "export:xml" || action == "export:text") {
             return @image-url("../icons/menu/text.svg");
+        }
+        if (action == "import:glb" || action == "import:obj") {
+            return @image-url("../icons/menu/model.svg");
+        }
+        if (action == "import:openformats" || action == "import:xml" || action == "import:text" || action == "import:swf") {
+            return @image-url("../icons/menu/import.svg");
         }
         return @image-url("../icons/menu/export.svg");
     }
