@@ -163,7 +163,9 @@ fn select_row_if_other(ui: &AppWindow, i: i32) {
 
 /// Double click / Enter on a row.
 fn open_row(ui: &AppWindow, i: i32) {
-    let handled = open_sound_row(ui, i)
+    // particle files first: they also hold textures, but a double-click is for their effects
+    let handled = open_particle_row(ui, i)
+        || open_sound_row(ui, i)
         || (container_window::enabled() && open_container_window_row(ui, i))
         || open_scene_row(ui, i)
         || open_document_row(ui, i)
@@ -197,6 +199,13 @@ fn open_other_way(ui: &AppWindow, i: i32) {
     } else if let Some(p) = open_target(i) {
         navigate(ui, &p, true);
     }
+}
+
+fn open_particle_row(ui: &AppWindow, i: i32) -> bool {
+    let Some(vpath) = row_vpath_if(i, navigate::is_particle_file) else { return false };
+    select_row_if_other(ui, i);
+    open_editor(ui, vpath);
+    true
 }
 
 fn open_sound_row(ui: &AppWindow, i: i32) -> bool {
@@ -646,6 +655,7 @@ fn wire_settings(ui: &AppWindow) {
         asi_ui::set_edit_mode(on);
         dlc_pack_ui::set_edit_mode(on);
         oiv_install_ui::set_edit_mode(on);
+        crate::particles_ui::set_editable(on);
         if let Some(ui) = w.upgrade() {
             history::refresh(&ui);
         }

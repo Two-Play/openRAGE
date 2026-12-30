@@ -452,6 +452,15 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
         && (TEXT.contains(&ext.as_str()) || is_gta4_cutscene(item))
 }
 
+/// A particle file (`.ypt`) of Red Dead Redemption 2, editable as text.
+pub(crate) fn is_particle_file(item: &Item) -> bool {
+    // a resource inside an archive, a plain file when it lies loose in a folder
+    matches!(item.kind, ItemKind::Resource | ItemKind::File)
+        && item.mark != Some(Mark::Removed)
+        && item.name.to_ascii_lowercase().ends_with(".ypt")
+        && GAME_LABEL.with(|l| l.borrow().as_str() == "RDR2")
+}
+
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
 /// binary metadata of the same extension.
 pub(crate) fn is_gta4_cutscene(item: &Item) -> bool {
@@ -470,7 +479,7 @@ pub(crate) fn is_meta_file(item: &Item) -> bool {
 pub(crate) fn is_openable(item: &Item) -> bool {
     item.vpath.is_some()
         || item.kind.is_container()
-        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name))
+        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name) && !is_particle_file(item))
         || (item.kind == ItemKind::File && browser::is_audio(&item.name))
 }
 
@@ -521,7 +530,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         can_view: is_viewable(item),
         exports: ModelRc::default(),
         can_import_openformats: openformats.is_some(),
-        can_edit_text: is_text_file(item),
+        can_edit_text: is_text_file(item) || is_particle_file(item),
         is_meta: is_meta_file(item),
         can_duplicate: false,
         marked: false,
