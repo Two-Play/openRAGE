@@ -185,9 +185,10 @@ pub fn ped(fields: Fields, meta_path: &str, found: &Found) -> Asset {
 
 /// A ped model file: a `.ydd` or `.yft` right inside a model archive (the
 /// components of streamed peds lie in folders, props in `*_p` dictionaries).
-fn model_file(path: &str) -> Option<(String, bool)> {
+/// The base game keeps those of the cutscenes elsewhere than the others.
+pub(super) fn model_file(path: &str) -> Option<(String, bool)> {
     let (file, parent) = scan::file_and_parent(path);
-    if !parent.ends_with(".rpf") || !path.contains("/cdimages/") {
+    if !parent.ends_with(".rpf") || !(path.contains("/cdimages/") || parent == "cutspeds.rpf") {
         return None;
     }
     let (stem, ext) = file.rsplit_once('.')?;

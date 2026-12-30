@@ -219,6 +219,11 @@ fn catalogue_read(ui: &AppWindow, category: Category, dir: PathBuf, list: Vec<As
     if with_app(|a| a.game_dir.as_deref() != Some(dir.as_path())) {
         return;
     }
+    // RDR2's archives name nothing before the first index run has collected the names, which takes minutes. The page
+    // goes on reading and starts over when they are there ([`game_opened`]).
+    if list.is_empty() && crate::search::collects_names(&dir) {
+        return;
+    }
     let classes = class_counts(&list);
     let dlcs = dlc_counts(&list);
     with_state(|s| {

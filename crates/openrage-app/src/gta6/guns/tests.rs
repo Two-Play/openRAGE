@@ -86,7 +86,7 @@ fn parts_sit_on_the_bones_named_like_theirs() {
         part("loose", &[("Barrel", -1, [0.0; 3])]),
         ("bare".to_owned(), Drawable::default()),
     ];
-    let placed = place(&base, parts);
+    let placed = place(&base, parts, PLACES);
     let at: Vec<(&str, &[f32], usize)> =
         placed.iter().map(|p| (p.name.as_str(), &p.transform[12..15], p.bone)).collect();
     assert_eq!(at, [("frame", &[1.0, 0.0, 0.0][..], 1), ("barrel", &[1.0, 1.5, 0.0][..], 1)]);

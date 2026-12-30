@@ -197,7 +197,8 @@ impl Document {
     /// is converted back on saving, other files via [`from_bytes`](Self::from_bytes).
     pub fn from_file(vpath: String, data: &[u8]) -> Result<Self, String> {
         let Some(kind) = Kind::of(&vpath) else {
-            return Self::from_bytes(vpath, data).ok_or_else(|| "not a text file".to_owned());
+            let text = openrage_app::textfile::without_filling(&vpath, data);
+            return Self::from_bytes(vpath.clone(), text).ok_or_else(|| "not a text file".to_owned());
         };
         Self::from_table(vpath, kind, data)
     }

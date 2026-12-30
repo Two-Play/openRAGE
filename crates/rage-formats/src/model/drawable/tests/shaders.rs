@@ -101,6 +101,124 @@ fn legacy_shaders_keep_their_textures_among_other_parameters() {
 }
 
 #[test]
+fn relief_and_shine_are_found_by_the_names_of_both_editions() {
+    let with = |names: [u32; 2]| Shader {
+        samplers: vec![(names[0], "relief".into()), (names[1], "shine".into())],
+        bucket: Some(Bucket::Opaque),
+        ..Shader::default()
+    };
+    for shader in [with([param::BUMP_TEX, param::SPECULAR_TEX]), with([param::BUMP_SAMPLER, param::SPEC_SAMPLER])] {
+        assert_eq!((shader.normal_texture(), shader.specular_texture()), (Some("relief"), Some("shine")));
+    }
+    let of_gta4 = Shader { bucket: None, ..with([param::BUMP_SAMPLER, param::SPEC_SAMPLER]) };
+    assert_eq!((of_gta4.normal_texture(), of_gta4.specular_texture()), (None, None));
+}
+
+/// A shader of Legacy whose only parameter is `matDiffuseColor`.
+fn painted(name: &str, value: [f32; 3], bucket: u8) -> Shader {
+    let mut m = Mem::new();
+    let numbers = m.alloc(16);
+    m.f32s(numbers, &value);
+    let s = legacy_shader(&mut m, rage_core::hash::joaat(name), &[(1, Some(numbers), param::MAT_DIFFUSE_COLOR)]);
+    m.u8(s + 0x11, bucket);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    parse_ydr(&m.res(VERSION_YDR_LEGACY)).unwrap().shaders.remove(0)
+}
+
+#[test]
+fn a_vehicle_shader_names_the_colour_it_takes_or_has_its_own() {
+    let paint = |name, value| painted(name, value, 0).paint;
+    assert_eq!(paint("vehicle_tire", [2.0, 4.0, 4.0]), Some(PaintLayer::Vehicle(4)));
+    assert_eq!(paint("vehicle_mesh", [0.25, 0.5, 0.75]), Some(PaintLayer::Own([0.25, 0.5, 0.75])));
+    assert_eq!(paint("vehicle_mesh", [2.0, 4.0, 3.0]), Some(PaintLayer::Own([2.0, 4.0, 3.0])));
+    assert_eq!(paint("vehicle_mesh", [2.0, 5.0, 5.0]), Some(PaintLayer::Own([1.0; 3])), "none");
+    for other in ["normal_spec", "vehicle_vehglass", "vehicle_licenseplate", "vehicle_decal"] {
+        assert_eq!(paint(other, [2.0, 1.0, 1.0]), None, "{other} does not use it");
+    }
+}
+
+/// How a shader of Legacy shines that has these numbers (and a picture of its shine, if `mapped`).
+fn shine(name: &str, mapped: bool, numbers: &[(u32, [f32; 3])]) -> Shine {
+    let mut m = Mem::new();
+    let mut params: Vec<(u8, Option<u64>, u32)> = Vec::new();
+    if mapped {
+        params.push((0, Some(texture(&mut m, "shine")), param::SPEC_SAMPLER));
+    }
+    for (hash, value) in numbers {
+        let at = m.alloc(16);
+        m.f32s(at, value);
+        params.push((1, Some(at), *hash));
+    }
+    let s = legacy_shader(&mut m, rage_core::hash::joaat(name), &params);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    parse_ydr(&m.res(VERSION_YDR_LEGACY)).unwrap().shaders.remove(0).shine.unwrap()
+}
+
+#[test]
+fn each_kind_of_shader_reads_its_picture_of_the_shine_in_its_own_way() {
+    let numbers = [
+        (param::SPECULAR_INTENSITY, [0.5, 0.0, 0.0]),
+        (param::SPECULAR_FALLOFF, [50.0, 0.0, 0.0]),
+        (param::SPECULAR_FRESNEL, [0.75, 0.0, 0.0]),
+    ];
+    // A ped's blue marks what it is made of, and its green is the gloss: neither makes it shine.
+    let ped = shine("ped", true, &numbers);
+    let expected =
+        Shine { mapped: true, strength: [0.5, 0.0, 0.0], gloss: Gloss::Green(50.0), fresnel: Some(0.75), sheen: 0.0 };
+    assert_eq!(ped, expected);
+    let masked = [&numbers[..], &[(param::SPECULAR_MASK, [0.0, 1.0, 0.5])]].concat();
+    let prop = shine("normal_spec", true, &masked);
+    assert_eq!(prop, Shine { strength: [0.0, 0.5, 0.25], gloss: Gloss::Alpha(50.0), ..expected });
+    let mesh = shine("vehicle_mesh", true, &numbers);
+    assert_eq!((mesh.gloss, mesh.fresnel), (Gloss::Green(460.0), None), "its own numbers");
+    // Without a picture alike everywhere, if the shader has numbers for it.
+    let even = shine("default_spec", false, &numbers);
+    assert_eq!(even, Shine { mapped: false, gloss: Gloss::Alpha(50.0), ..expected });
+    assert_eq!(shine("default", false, &[]), Shine::DULL);
+    for dull in ["ped_default", "ped_default_mp", "vehicle_interior2"] {
+        assert_eq!(shine(dull, true, &masked), Shine::DULL, "{dull}");
+    }
+}
+
+#[test]
+fn enhanced_says_with_other_names_how_it_shines() {
+    let mut m = Mem::new();
+    let picture = texture(&mut m, "shine");
+    // Numbers of four bytes at 0 and 4 of the first buffer.
+    let number = |at: u32| 3 | at << 8 | 4 << 20;
+    let params = [(param::SPECULAR_TEX, 0), (param::SPECULAR_COLOR, number(0)), (param::SPECULAR_EXPONENT, number(4))];
+    let s = sga_shader(&mut m, rage_core::hash::joaat("ped"), &[picture], 1, &params);
+    let (buffers, values) = (m.alloc(8), m.alloc(16));
+    m.f32s(values, &[0.25, 60.0]);
+    m.ptr(buffers, values);
+    m.ptr(s + 8, buffers);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    let shine = parse_ydr(&m.res(159)).unwrap().shaders.remove(0).shine.unwrap();
+    assert_eq!((shine.mapped, shine.strength, shine.gloss), (true, [0.25, 0.0, 0.0], Gloss::Green(60.0)));
+}
+
+#[test]
+fn only_a_weapon_has_the_second_highlight() {
+    let numbers = [(param::SPECULAR2_INTENSITY, [4.0, 0.0, 0.0]), (param::SPECULAR_FRESNEL, [0.5, 0.0, 0.0])];
+    assert_eq!(shine("weapon_normal_spec_palette", true, &numbers).sheen, 2.0);
+    assert_eq!(shine("weapon_normal_spec_palette", true, &numbers[1..]).sheen, 0.0);
+    assert_eq!(shine("normal_spec", true, &numbers).sheen, 0.0);
+}
+
+#[test]
+fn the_pass_of_a_shader_is_read_without_its_flag() {
+    let bucket = |byte| painted("ped", [0.0; 3], byte).bucket;
+    let passes = [Bucket::Opaque, Bucket::Alpha, Bucket::Decal, Bucket::Cutout, Bucket::Other];
+    assert_eq!([0, 1, 2, 3, 6].map(bucket), passes.map(Some));
+    assert_eq!(bucket(0x83), Some(Bucket::Cutout));
+    let solid = |byte| painted("ped", [0.0; 3], byte).is_solid();
+    assert_eq!([0, 1, 2, 3].map(solid), [true, false, false, false]);
+}
+
+#[test]
 fn at_most_512_shaders_are_read() {
     let mut m = Mem::new();
     let s = sga_shader(&mut m, 1, &[], 0, &[]);

@@ -23,3 +23,21 @@ fn the_help_of_the_program_and_of_its_command_groups_is_printed() {
         assert!(String::from_utf8_lossy(&out.stdout).contains("Usage:"), "{args:?}");
     }
 }
+
+/// Without a game, and with one named in the environment: the table does not depend on it.
+#[test]
+fn the_file_types_of_one_game_are_listed() {
+    for folder in [None, Some("no such folder")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_openrage"));
+        command.args(["formats", "gta6"]).env_remove("OPENRAGE_GAME_DIR");
+        if let Some(folder) = folder {
+            command.env("OPENRAGE_GAME_DIR", folder);
+        }
+        let out = command.output().expect("the program runs");
+        assert!(out.status.success(), "{}: {}", out.status, String::from_utf8_lossy(&out.stderr));
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.lines().any(|l| l.contains(".#dr ") && l.contains("Model")), "{text}");
+        assert!(text.lines().all(|l| l.starts_with("gta6")), "{text}");
+    }
+    assert!(!openrage(&["formats", "gta7"]).status.success(), "no such game");
+}
