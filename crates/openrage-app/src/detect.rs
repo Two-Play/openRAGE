@@ -127,6 +127,43 @@ pub fn collect_archives(dir: &Path, extensions: &[&str], out: &mut Vec<PathBuf>)
     }
 }
 
+/// The path in the game of a file listed by its path in the game folder: without the mods folder of GTA V.
+pub fn path_in_game(rel: &str) -> &str {
+    let mods = rage_mods::overlay::MODS_FOLDER.len();
+    match rel.get(..mods) {
+        Some(first) if first.eq_ignore_ascii_case(rage_mods::overlay::MODS_FOLDER) => {
+            rel[mods..].strip_prefix('/').unwrap_or(rel)
+        }
+        _ => rel,
+    }
+}
+
+/// Which of several GTA V files of one name the game takes: the one of the highest rank. 0: the base game, 1: updates
+/// and DLC packs, 2: updates and packs that only the mods folder has. The mods folder's copy of an archive has rank 0:
+/// it is read in the place of the game's. `rel` is a path in the game folder.
+pub fn reading_rank(game_dir: &Path, rel: &str) -> u8 {
+    let inner = path_in_game(rel);
+    if !inner.starts_with("update") {
+        return 0;
+    }
+    if inner.len() == rel.len() {
+        return 1;
+    }
+    let end = rel.to_ascii_lowercase().find(".rpf").map_or(rel.len(), |at| at + 4);
+    let there = |archive: &str| rage_rpf::vfs::find_case_insensitive(game_dir, archive).is_some();
+    if there(path_in_game(&rel[..end])) || !there(&rel[..end]) { 0 } else { 2 }
+}
+
+/// [`collect_rpfs`] of a GTA V game in the order of [`reading_rank`], then by path, each with its path in the game folder.
+pub fn rpfs_in_reading_order(game_dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = Vec::new();
+    collect_rpfs(game_dir, &mut found);
+    let rel = |p: &PathBuf| p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+    let mut found: Vec<(String, PathBuf)> = found.into_iter().map(|p| (rel(&p), p)).collect();
+    found.sort_by_cached_key(|(rel, path)| (reading_rank(game_dir, rel), path.clone()));
+    found
+}
+
 /// [`collect_archives`] for `.rpf` files.
 pub fn collect_rpfs(dir: &Path, out: &mut Vec<PathBuf>) {
     collect_archives(dir, &["rpf"], out);

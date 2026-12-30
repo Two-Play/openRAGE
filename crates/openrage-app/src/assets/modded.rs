@@ -87,7 +87,8 @@ impl Mods {
         if !asset.source().mods() {
             return None;
         }
-        let model = asset.model_path.as_deref()?.to_ascii_lowercase();
+        // What only the mods folder has is listed by its path there.
+        let model = crate::detect::path_in_game(asset.model_path.as_deref()?).to_ascii_lowercase();
         let stem = model_stem(&model)?;
         let mut found: Vec<SystemTime> = Vec::new();
         found.extend(self.stems.get(&stem));

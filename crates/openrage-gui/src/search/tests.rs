@@ -422,3 +422,18 @@ fn changes_without_a_game_do_nothing() {
     start_changes(&ui, true);
     assert_eq!(ui.get_status(), "");
 }
+
+#[test]
+fn hits_in_the_mods_folder_are_marked_by_either_path() {
+    let s = Scratch::new("hit-marks");
+    s.write("GTA5.exe", b"");
+    s.write("x64a.rpf", b"own");
+    s.write("mods/x64a.rpf", b"copy");
+    s.write("mods/update/x64/dlcpacks/zz/dlc.rpf", b"pack");
+    let mods = mod_files(s.path());
+    let mark = |path: &str| mod_mark(&mods, path);
+    assert_eq!(mark("mods/update/x64/dlcpacks/zz/dlc.rpf/zz.yft"), Some(Mark::New));
+    assert_eq!(mark("update/x64/dlcpacks/zz/dlc.rpf"), Some(Mark::New));
+    assert_eq!([mark("mods/x64a.rpf/a.ydr"), mark("x64a.rpf/a.ydr")], [Some(Mark::Replaced); 2]);
+    assert_eq!(mark("x64b.rpf/a.ydr"), None);
+}
