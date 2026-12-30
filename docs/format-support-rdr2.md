@@ -1,5 +1,7 @@
 # Red Dead Redemption 2: what works per format
 
+Every file type of all games in one table: [formats.md](formats.md).
+
 State of the code, read from it; counts come from running the checks over a
 full PC installation. "Works" below means: written, read back, compared. Some
 of it has also been loaded in the running game, but only on a RedM test server,
@@ -42,6 +44,8 @@ disk.
 | Audio `.awc` | yes: GUI, CLI; export WAV | replace sounds, not add or remove; no streams (music, long speech) (GUI, CLI `audio --replace`), [see below](#audio) | WAV (GUI, CLI) | no |
 | Particles `.ypt` | names of effects and rules: GUI, CLI `particles`; keyframes: CLI `ypt show` and `ypt export`, [see below](#particle-dictionaries) | keyframe values and rule names of loose files (CLI `ypt apply`) | as whole file | no |
 | Videos `.bk2` | yes: GUI, CLI | no | no | no |
+| Scaleform movies `.gfx` | facts: GUI, CLI (`media`) | no | `.swf` (GUI Replace…, CLI `put`, `media --import-swf`) | no |
+| Animation scenes `.yas`, occlusion `.ych` (`PSO`) | yes, as XML: CLI `xml` | CLI `xml --set` | XML (CLI, Replace…) | no |
 | Vehicle records `.yvr`, waypoints `.ywr` | yes, as XML: CLI (`text`, `xml`) | yes: CLI `xml --set`, points added and removed too | XML (CLI) | no |
 | Scripts `.ysc`, navigation and the rest | as files only | no | no | no |
 

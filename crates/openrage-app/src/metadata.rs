@@ -19,12 +19,19 @@ use rage_rpf::vfs::Node;
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
     "ymap", "ytyp", "ymt", "ymf", "cut", "pso", "psin", "rbf0", "#mt", "#map", "#typ", "#ldb", "#ldbmt", "#as",
-    "#ascd", "#cov", "#kit", "#fc", "#lfc", "rel",
+    "#ascd", "#cov", "#kit", "#fc", "#lfc", "yas", "ych", "rel",
 ];
 
 pub fn is_metadata(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.rsplit_once('.').is_some_and(|(_, ext)| EXTENSIONS.contains(&ext))
+}
+
+/// Whether the file called `name` is metadata in `game`. GTA IV has none (its cutscenes have an extension of GTA V's
+/// metadata), and the other games' audio data (`.rel`) is laid out in another way than GTA V's.
+pub fn in_game(game: rage_core::game::Game, name: &str) -> bool {
+    use rage_core::game::Game;
+    game != Game::Gta4 && is_metadata(name) && (matches!(game, Game::Gta5(_)) || !crate::audiodata::is_audio_data(name))
 }
 
 /// How a metadata file is stored.
@@ -73,6 +80,11 @@ pub fn from_bytes(data: &[u8]) -> Result<Xml> {
 /// Like [`from_bytes`] for a file from Red Dead Redemption 2 (its PSO pointers differ).
 pub fn from_bytes_rdr2(data: &[u8]) -> Result<Xml> {
     from_bytes_for(data, true, None)
+}
+
+/// Converts the file `name` of `game`, as it is outside an archive, to XML.
+pub fn from_file(game: rage_core::game::Game, name: &str, data: &[u8]) -> Result<Xml> {
+    from_bytes_for(data, game == rage_core::game::Game::Rdr2, Some(name))
 }
 
 /// `name` is the file's, for formats whose XML says it.
@@ -178,6 +190,24 @@ fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result
         return from_meta_resource(&rpf.read_resource(entry)?, name);
     }
     from_bytes_rdr2(&rpf.read(entry)?)
+}
+
+/// The whole of a metadata file in an RDR2 archive as XML. [`from_rpf8`] stops at a length that is enough to look at,
+/// and where that is depends on which names are known.
+pub(crate) fn whole_from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<String> {
+    let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
+    if entry.is_resource {
+        let res = rpf.read_resource(entry)?;
+        if rage_formats::meta::is_meta(res.version) {
+            return Ok(rage_formats::meta::parse(&res)?.to_xml_with_limit(MAX_XML).0);
+        }
+        bail!("resource version {} is not a meta file", res.version);
+    }
+    let data = rpf.read(entry)?;
+    if rage_formats::pso::is_pso(&data) {
+        return Ok(rage_formats::pso::parse_rdr2(&data)?.to_xml_with_limit(MAX_XML).0);
+    }
+    Ok(from_bytes_rdr2(&data)?.text)
 }
 
 /// Converts a metadata file in a GTA VI archive (resource or PSO) to XML.

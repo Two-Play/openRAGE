@@ -4,13 +4,18 @@ use super::support::{dictionary, drawable, shader, texture, triangle};
 use crate::assets::tint::{bake_palettes, tint_props};
 use crate::models::LoadedModel;
 
-/// A weapon whose grey picture picks its colours by alpha: the first pixel
-/// the first palette column (red), the second the second one (blue).
+/// A weapon whose grey picture picks its colours by alpha: the first pixel the first palette column
+/// (red), the second the last one (blue), and the others none.
 fn weapon() -> LoadedModel {
     let s = shader(joaat("weapon_normal_spec_detail_palette"), &["w_base", "w_base_dpal"]);
     let d = drawable(vec![s], vec![triangle(0)]);
     let mut m = LoadedModel::from_drawables(vec![("w".into(), d)]);
-    let base = texture("w_base", 2, 1, &[255, 255, 255, 0, 255, 255, 255, 200]);
+    let base = texture(
+        "w_base",
+        4,
+        1,
+        &[[90, 90, 90, 31], [255, 255, 255, 32], [255, 255, 255, 160], [90, 90, 90, 161]].concat(),
+    );
     let palette = texture("w_base_dpal", 2, 1, &[255, 0, 0, 255, 0, 0, 255, 255]);
     m.external.push(("w.ytd".into(), dictionary(vec![base, palette])));
     m
@@ -21,11 +26,11 @@ fn base_rgba(m: &LoadedModel) -> Vec<u8> {
 }
 
 #[test]
-fn the_palette_colours_the_weapon_and_it_is_opaque() {
+fn the_palette_colours_the_weapon_opaque_where_its_alpha_picks_one() {
     let mut m = weapon();
     bake_palettes(&mut m);
     // Its alpha is no transparency: drawn as such, most of the weapon vanished.
-    assert_eq!(base_rgba(&m), [255, 0, 0, 255, 0, 0, 255, 255]);
+    assert_eq!(base_rgba(&m), [[90, 90, 90, 31], [255, 0, 0, 255], [0, 0, 255, 255], [90, 90, 90, 161]].concat());
 }
 
 #[test]
@@ -83,6 +88,15 @@ fn a_prop_takes_the_colours_its_vertices_name() {
     // Called again, it changes nothing.
     tint_props(&mut m);
     assert_eq!((m.drawables[0].1.shaders.len(), m.liveries.current), (3, 1));
+}
+
+#[test]
+fn enhanced_names_the_palette_of_a_prop_differently() {
+    let mut m = prop("normal_spec_tnt");
+    m.drawables[0].1.shaders[0].samplers[1].0 = rage_formats::drawable::param::TINT_PALETTE_TEX;
+    m.external.push(palette());
+    tint_props(&mut m);
+    assert_eq!(prop_colours(&m), [Some([90, 0, 0]), Some([0, 90, 0])]);
 }
 
 #[test]

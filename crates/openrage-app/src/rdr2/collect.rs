@@ -78,6 +78,13 @@ impl Caches {
     }
 }
 
+/// Held while a game is collected: stopping and resuming, or a window and the
+/// making of pictures, must not read it twice at once.
+pub fn collecting() -> std::sync::MutexGuard<'static, ()> {
+    static COLLECTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    COLLECTING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Reads every archive of the game and stores names and texture index in
 /// `caches` (with [`Parts::Missing`] only those not there); names collected or
 /// imported before are kept.

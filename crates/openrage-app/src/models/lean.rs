@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
-use rage_formats::drawable::{Drawable, Shader, param};
+use rage_formats::drawable::{Drawable, Shader};
 use rage_formats::texture::{Format, Texture};
 
 use super::LoadedModel;
@@ -14,7 +14,7 @@ use super::used::Found;
 /// and RDR2's the mask that mixes them.
 fn shown_by(s: &Shader) -> impl Iterator<Item = &str> {
     let mask = s.terrain_tint().and(s.terrain_mask());
-    let relief = [s.sampler(param::BUMP_TEX), s.sampler(param::SPECULAR_TEX), mask];
+    let relief = [s.normal_texture(), s.specular_texture(), mask];
     let layers = s.terrain().and_then(rage_formats::drawable::terrain_atlas_layers).into_iter().flatten();
     [s.base_texture(), s.overlay_texture(), s.ground_texture()].into_iter().chain(relief).flatten().chain(layers)
 }
@@ -27,7 +27,7 @@ fn shown(d: &Drawable) -> impl Iterator<Item = &str> {
 /// `texture` at most `side` wide and high: without its largest levels, and
 /// one that is not packed (as large in memory as a packed one of twice the
 /// side) at half of that. As it is when it cannot be made smaller.
-pub(super) fn smaller(texture: &Texture, side: u32) -> Texture {
+pub(crate) fn smaller(texture: &Texture, side: u32) -> Texture {
     let plain = [Format::R8G8B8A8_UNORM, Format::R8G8B8A8_UNORM_SRGB, Format::B8G8R8A8_UNORM].contains(&texture.format);
     if plain && texture.levels == 1 && texture.depth <= 1 {
         return halved(texture.clone(), side / 2);
@@ -117,6 +117,7 @@ impl LoadedModel {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use rage_formats::drawable::param;
     use rage_formats::texture::Dimension;
 
     use super::*;
