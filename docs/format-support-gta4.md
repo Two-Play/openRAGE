@@ -76,7 +76,7 @@ the history. The game's own archives are never written this way.
 openrage replace-model pc/models/cdimages/vehicles.img/turismo.wft car.obj --mods
 ```
 
-- In the window: **Replace model from file…** in the context menu of the file;
+- In the window: **Import glTF…** or **Import OBJ…** in the context menu of the file;
   **Export to OBJ…** and **Export to glTF…** write files that can be read
   again ([more](format-support-gta5.md#models-out-and-in-again)).
 - The model keeps its shaders. Materials named after one (`name#2`) go to it,

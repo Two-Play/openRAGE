@@ -127,47 +127,38 @@ fn without_marks_the_selected_item_is_what_actions_take() {
 }
 
 #[test]
-fn extract_as_offers_what_fits_the_item() {
+fn export_to_offers_what_fits_the_item() {
     let l = listing("x.rpf", disk(), Vec::new());
-    assert_eq!(offers(&l, &item("a.ytd", ItemKind::Resource)), (true, false));
-    assert_eq!(offers(&l, &item("b.ymap", ItemKind::Resource)), (false, true));
-    assert_eq!(offers(&l, &item("c.txt", ItemKind::File)), (false, false));
-    assert_eq!(offers(&l, &item("d", ItemKind::Dir)), (true, true));
-    assert_eq!(offers(&l, &item("e.rpf", ItemKind::Archive)), (true, true));
+    crate::navigate::set_game_label("GTA V");
+    let offered = |name: &str, kind| offers(&l, &item(name, kind));
+    assert_eq!(offered("a.ytd", ItemKind::Resource), [Format::Png, Format::Dds, Format::OpenFormats]);
+    assert_eq!(offered("b.ymap", ItemKind::Resource), [Format::Xml]);
+    assert_eq!(offered("c.txt", ItemKind::File), []);
+    assert_eq!(offered("d", ItemKind::Dir), Format::ALL, "a folder may hold anything");
+    assert_eq!(offered("e.rpf", ItemKind::Archive), Format::ALL);
     let removed = Item { mark: Some(Mark::Removed), ..item("a.ytd", ItemKind::Resource) };
-    assert_eq!(offers(&l, &removed), (false, false));
+    assert_eq!(offers(&l, &removed), []);
     let history = listing("?history", Location::History, Vec::new());
-    assert_eq!(offers(&history, &item("d", ItemKind::Dir)), (false, false));
+    assert_eq!(offers(&history, &item("d", ItemKind::Dir)), []);
 }
 
 #[test]
-fn models_are_offered_as_gltf() {
+fn a_folder_offers_the_formats_of_its_game() {
     let l = listing("x.rpf", disk(), Vec::new());
-    assert!(offers_models(&l, &item("adder.yft", ItemKind::Resource)));
-    assert!(offers_models(&l, &item("prop.YDR", ItemKind::Resource)));
-    assert!(offers_models(&l, &item("d", ItemKind::Dir)), "a folder may hold models");
-    assert!(offers_models(&l, &item("e.rpf", ItemKind::Archive)));
-    assert!(!offers_models(&l, &item("a.ytd", ItemKind::Resource)));
-    assert!(offers_models(&l, &item("a.ybn", ItemKind::Resource)), "the shape of a collision is a model too");
-    assert!(!offers_models(&l, &item("b.ymap", ItemKind::Resource)));
-    assert!(
-        offers_audio(&l, &item("boar_near.awc", ItemKind::File)) && !offers_audio(&l, &item("a.ytd", ItemKind::File))
-    );
-    assert!(offers_openformats(&l, &item("adder.yft", ItemKind::Resource)));
-    assert!(offers_openformats(&l, &item("boar_near.awc", ItemKind::File)));
-    for other in ["RDR2", "GTA VI"] {
-        crate::navigate::set_game_label(other);
-        assert!(!offers_openformats(&l, &item("adder.yft", ItemKind::Resource)), "{other}");
-        assert!(!offers_openformats(&l, &item("d", ItemKind::Dir)), "{other}");
+    for (game, format, there) in [
+        ("GTA IV", Format::OpenFormats, true),
+        ("GTA IV", Format::Swf, false),
+        ("GTA IV", Format::Text, true),
+        ("RDR2", Format::OpenFormats, false),
+        ("RDR2", Format::Obj, true),
+        ("GTA VI", Format::OpenFormats, false),
+        ("GTA VI", Format::Text, true),
+        ("GTA VI", Format::Swf, true),
+    ] {
+        crate::navigate::set_game_label(game);
+        assert_eq!(offers(&l, &item("d", ItemKind::Dir)).contains(&format), there, "{game}: {format:?}");
     }
-    crate::navigate::set_game_label("GTA IV");
-    assert!(offers_openformats(&l, &item("car.wdr", ItemKind::Resource)));
-    assert!(offers_openformats(&l, &item("d", ItemKind::Dir)));
     crate::navigate::set_game_label("GTA V");
-    let removed = Item { mark: Some(Mark::Removed), ..item("adder.yft", ItemKind::Resource) };
-    assert!(!offers_models(&l, &removed));
-    let history = listing("?history", Location::History, Vec::new());
-    assert!(!offers_models(&history, &item("adder.yft", ItemKind::Resource)));
 }
 
 /// The folder shown in a window, with the row models built: folders and archives first (`d`, `e.rpf`),
@@ -183,11 +174,17 @@ fn marked_rows(ui: &AppWindow) -> Vec<String> {
     ui.get_files().iter().filter(|r| r.marked).map(|r| r.name.to_string()).collect()
 }
 
+fn marked_exports(ui: &AppWindow) -> Vec<String> {
+    ui.get_marked_exports().iter().map(|e| e.to_string()).collect()
+}
+
 #[test]
 fn folders_offer_the_export_menu_and_files_their_own_exports() {
     let ui = window();
-    let offered: Vec<(bool, bool)> = ui.get_files().iter().map(|r| (r.as_textures, r.as_xml)).collect();
-    assert_eq!(offered, [(true, true), (true, true), (false, false), (false, false), (false, false)]);
+    let inside: Vec<usize> = ui.get_files().iter().map(|r| r.inside_exports.row_count()).collect();
+    // (Everything at once is an entry too.)
+    let all = Format::ALL.len() + 1;
+    assert_eq!(inside, [all, all, 0, 0, 0]);
     let exports: Vec<Vec<String>> =
         ui.get_files().iter().map(|r| r.exports.iter().map(|e| e.to_string()).collect()).collect();
     assert_eq!(exports[2], ["export:png", "export:dds", "export:openformats"]);
@@ -203,12 +200,12 @@ fn marking_rows_shows_them_and_says_how_many() {
     mark_row(&ui, 4, true);
     assert_eq!(marked_rows(&ui), ["a.ytd", "b.ymap", "c.txt"]);
     assert_eq!(ui.get_marked_count(), 3);
-    assert_eq!((ui.get_marked_textures(), ui.get_marked_xml()), (true, true));
+    assert_eq!(marked_exports(&ui), ["png", "dds", "openformats", "xml", "all"]);
     assert!(ui.get_can_extract());
     assert_eq!(ui.get_status(), "3 items selected");
     mark_row(&ui, 2, false);
     assert_eq!(marked_rows(&ui), ["b.ymap", "c.txt"]);
-    assert_eq!((ui.get_marked_textures(), ui.get_marked_xml()), (false, true));
+    assert_eq!(marked_exports(&ui), ["xml"]);
 }
 
 #[test]
