@@ -12,7 +12,7 @@
 //!
 //! * header: `0x00` hash, `0x04` data length, `0x0C` offset of the frames in
 //!   the data, `0x10` offset of the root motion references from the header,
-//!   `0x16` frames, `0x18` bytes per frame, `0x1A` indirect table words,
+//!   `0x16` frames, `0x18` bytes per frame, `0x1A` words of the indirect channels,
 //!   `0x1C` bits of the quantized values of a frame, `0x1E` channel kinds,
 //!   `0x1F` root motion references (position count in the high nibble,
 //!   rotation count in the low one);
@@ -268,7 +268,11 @@ fn block_at(res: &Resource, old: u64) -> Result<BlockId, ResourceError> {
 fn write_changes(out: &mut Appender, res: &Resource, target: &Target, new: &NewAnimation) -> Result<(), ResourceError> {
     let at = target.at;
     check_animation(&super::clip::read_animation_rdr2(res, at)?, new)?;
-    let Some(blocks) = local::changed_blocks(res, at, &frames_of(res, target)?, new)? else {
+    let old = frames_of(res, target)?;
+    if has_same_frames(&old, new) {
+        return put(out, at + 0x28, &new.duration.to_le_bytes());
+    }
+    let Some(blocks) = local::changed_blocks(res, at, &old, new)? else {
         return write_animation(out, res, at, new);
     };
     let mut longest = res.u32(at + 0x48)?;
@@ -507,14 +511,17 @@ fn track_bits(a: &NewAnimation, k: usize, single: bool, frames: Range<usize>) ->
 
 /// Whether `new` has the frames the template has: writing it again would only store them less exactly.
 fn is_unchanged(template: &NewAnimation, new: &NewAnimation) -> bool {
+    template.duration == new.duration && has_same_frames(template, new)
+}
+
+fn has_same_frames(template: &NewAnimation, new: &NewAnimation) -> bool {
     let key = |t: &BoneTrack| (t.bone, t.format, t.track);
     let same_track = |k: usize| {
         let single = template.single.contains(&k) && new.single.contains(&k);
         let all = |a: &NewAnimation| track_bits(a, k, single, 0..a.values[k].len());
         all(template) == all(new)
     };
-    template.duration == new.duration
-        && template.tracks.iter().map(key).eq(new.tracks.iter().map(key))
+    template.tracks.iter().map(key).eq(new.tracks.iter().map(key))
         && template.values.len() == new.values.len()
         && (0..template.values.len()).all(same_track)
 }
@@ -614,15 +621,18 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
     targets(res)?.iter().map(|t| frames_of(res, t)).collect()
 }
 
-/// The cosine of half of 1.5 degrees: how far off a rotation may read back.
-const MIN_ROTATION_DOT: f32 = 0.999_914;
+/// Whether a component of a rotation reads back as written. The derived one comes from the squares of the others, so
+/// near zero it can only be as exact as its square.
+fn close_in_rotation(a: f32, b: f32) -> bool {
+    let step = PRECISION as f32;
+    (a - b).abs() <= 2.0 * step || (a * a - b * b).abs() <= 4.0 * step
+}
 
-/// Whether a value reads back as written: within the quantization step for
-/// vectors and floats, within an angle for quaternions.
+/// Whether a value reads back as written, within the quantization step.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
         let (a, b) = (canonical(a), canonical(b));
-        return (0..4).map(|i| a[i] * b[i]).sum::<f32>().abs() >= MIN_ROTATION_DOT;
+        return (0..4).all(|i| close_in_rotation(a[i], b[i]));
     }
     let components = match format {
         0 => 3,

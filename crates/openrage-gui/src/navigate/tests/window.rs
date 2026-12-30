@@ -64,7 +64,8 @@ fn a_listing_fills_the_file_list_sorted_with_containers_first() {
     assert_eq!(rows(&ui), ["Arc.rpf", "zdir", "A.ydr", "b.txt"]);
     assert_eq!(ui.get_total_count(), 4);
     assert_eq!(ui.get_file_selected(), -1);
-    assert!(!ui.get_can_extract() && !ui.get_texture_mode() && !ui.get_archive_mode() && !ui.get_history_mode());
+    assert!(ui.get_can_extract(), "the open folder, though it is no archive");
+    assert!(!ui.get_texture_mode() && !ui.get_archive_mode() && !ui.get_history_mode());
     assert_eq!(with_app(|a| a.visible.clone()), [3, 2, 1, 0]);
 }
 

@@ -4,7 +4,7 @@ use crate::clip6::tests::dictionary;
 
 /// The dictionary `test@dictionary`: the clip `sit` plays the animations `hash_00000001` (5 frames) and
 /// `hash_00000002` (2 frames), each the rotation of a bone.
-fn sample() -> Resource {
+fn made() -> Resource {
     let mut res = dictionary();
     // The keys of the animations.
     res.system[0x270] = 1;
@@ -13,6 +13,17 @@ fn sample() -> Resource {
     res.system[0x2D8] = 1;
     res.system[0x310] = 2;
     res
+}
+
+/// [`made`] with its blocks as the game has them. (The made ones leave out what the reader does not need.)
+fn sample() -> Resource {
+    let res = made();
+    let mut out = Appender { system: res.system.clone() };
+    for target in animations(&res, Kind::Clips).unwrap() {
+        let old = frames_of(&res, &target).unwrap();
+        rewrite(&mut out, &res, &target, &old, &blocks_of(&res, target.at, 1).unwrap()).unwrap();
+    }
+    Resource { system: out.system, ..res }
 }
 
 fn empty() -> NewAnimation {
@@ -223,16 +234,18 @@ fn a_channel_must_not_point_outside_its_table() {
 }
 
 #[test]
-fn the_check_finds_blocks_that_are_laid_out_otherwise() {
-    // (The made blocks leave out what the reader does not need.)
-    let res = sample();
-    assert!(check(&res, Kind::Clips).unwrap_err().to_string().contains("block 0 is another one"));
-    let mut out = Appender { system: res.system.clone() };
-    for target in animations(&res, Kind::Clips).unwrap() {
-        let old = frames_of(&res, &target).unwrap();
-        rewrite(&mut out, &res, &target, &old, &blocks_of(&res, target.at, 1).unwrap()).unwrap();
-    }
-    let whole = Resource { system: out.system, ..res };
-    let found = check(&whole, Kind::Clips).unwrap();
-    assert_eq!((found.animations, found.blocks), (2, 2));
+fn blocks_that_are_laid_out_otherwise_are_not_changed() {
+    let mut edit = xml::parse(&xml(&made()), ROOT).unwrap();
+    assert!(check(&made(), Kind::Clips).unwrap_err().to_string().contains("not fully known"));
+    // Its duration can be changed.
+    edit.animations[0].duration = 1.5;
+    assert_eq!(animation(&write(&made(), Kind::Clips, &edit).unwrap().unwrap(), 0).duration, 1.5);
+    edit.animations[0].values[0][3] = [0.0, 0.0, 0.6, 0.8];
+    assert!(write(&made(), Kind::Clips, &edit).err().unwrap().to_string().contains("not fully known"));
+}
+
+#[test]
+fn the_check_changes_a_value_of_each_animation() {
+    let found = check(&sample(), Kind::Clips).unwrap();
+    assert_eq!((found.animations, found.blocks, found.moved), (2, 2, 0));
 }

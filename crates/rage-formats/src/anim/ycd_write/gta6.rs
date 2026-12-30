@@ -190,6 +190,23 @@ fn blocks_of(res: &Resource, at: u64, tracks: usize) -> Result<Vec<Block6>, Reso
     (0..count).map(|i| Block6::read(res, res.u64(list + i * 8)?, tracks)).collect()
 }
 
+/// Whether each block of the animation at `at` is the same to the byte when it is put together again.
+fn check_blocks(res: &Resource, at: u64, a: &NewAnimation, blocks: &[Block6]) -> Result<usize, ResourceError> {
+    let mut largest = 0;
+    for (i, block) in blocks.iter().enumerate() {
+        let stored = res.u64(res.u64(at + 0x50)? + i as u64 * 8)?;
+        let bytes = block.encode(&a.tracks)?;
+        if res.bytes(stored, bytes.len())? != bytes || res.u32(stored + 4)? as usize + 0x20 != bytes.len() {
+            return Err(bad(format!(
+                "{}: block {i} is laid out in a way that is not fully known, so its frames cannot be changed safely",
+                a.name
+            )));
+        }
+        largest = largest.max(bytes.len());
+    }
+    Ok(largest)
+}
+
 /// `block` with the frames of `new` from `start` on, all of them encoded anew.
 fn new_block(block: &Block6, new: &NewAnimation, (start, count): (usize, usize)) -> Result<Block6, ResourceError> {
     let mut channels = Vec::new();
@@ -276,7 +293,11 @@ fn write_frames(
     let template = Animation { tracks: old.tracks.clone(), ..clip6::read_animation(res, at)? };
     let frames = check_animation(&template, new)?;
     check_single(new)?;
+    if has_same_frames(old, new) {
+        return put(out, at + 0x28, &new.duration.to_le_bytes());
+    }
     let (list, blocks) = (res.u64(at + 0x50)?, blocks_of(res, at, new.tracks.len())?);
+    check_blocks(res, at, old, &blocks)?;
     let same_length = old.values.first().is_none_or(|v| v.len() == frames);
     let written = if same_length {
         changed_blocks(&blocks, old, new)?
@@ -447,15 +468,8 @@ pub fn check(res: &Resource, kind: Kind) -> Result<Checked, ResourceError> {
     for target in &targets {
         let old = frames_of(res, target)?;
         let blocks = blocks_of(res, target.at, old.tracks.len())?;
-        for (i, block) in blocks.iter().enumerate() {
-            let stored = res.u64(res.u64(target.at + 0x50)? + i as u64 * 8)?;
-            let bytes = block.encode(&old.tracks)?;
-            if res.bytes(stored, bytes.len())? != bytes || res.u32(stored + 4)? as usize + 0x20 != bytes.len() {
-                return Err(bad(format!("{}: block {i} is another one when it is put together again", target.name)));
-            }
-            found.blocks += 1;
-            found.largest = found.largest.max(bytes.len());
-        }
+        found.largest = found.largest.max(check_blocks(res, target.at, &old, &blocks)?);
+        found.blocks += blocks.len();
         found.animations += 1;
         if !old.tracks.is_empty() {
             rewrite(&mut out, res, target, &old, &blocks)?;
