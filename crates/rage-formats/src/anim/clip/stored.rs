@@ -35,6 +35,12 @@ fn item(data: &[u8], at: usize) -> Result<(usize, usize), ResourceError> {
     Ok((raw >> 2, raw & 3))
 }
 
+/// The frame bits of a channel `width` wide, which start at `bit` of each frame.
+fn frame_bits(header: &BlockHeader, data: &[u8], bit: usize, width: u32) -> Vec<u32> {
+    let frame = |f: usize| bits(data, (header.frame_offset + header.frame_len * f) * 8 + bit, width);
+    if width == 0 { Vec::new() } else { (0..header.frames).map(frame).collect() }
+}
+
 /// The channels of the block at `ptr`, in the order they are stored.
 pub(crate) fn stored_channels(res: &Resource, ptr: u64) -> Result<Vec<StoredChannel>, ResourceError> {
     let header = BlockHeader::read(res, ptr)?;
@@ -49,10 +55,9 @@ pub(crate) fn stored_channels(res: &Resource, ptr: u64) -> Result<Vec<StoredChan
             let (track, component) = item(data, items + i * 2)?;
             let start = params.pos;
             let width = read_channel(kind as u16, &mut params, header.frames)?.frame_bits();
-            let own = data.get(start..params.pos).ok_or_else(|| bad("channel parameters truncated"))?;
-            let frame = |f: usize| bits(data, (header.frame_offset + header.frame_len * f) * 8 + bit, width);
-            let frames = if width == 0 { Vec::new() } else { (0..header.frames).map(frame).collect() };
-            out.push(StoredChannel { track, component, kind, params: own.to_vec(), bits: width, frames });
+            let own = data.get(start..params.pos).ok_or_else(|| bad("channel parameters truncated"))?.to_vec();
+            let frames = frame_bits(&header, data, bit, width);
+            out.push(StoredChannel { track, component, kind, params: own, bits: width, frames });
             bit += width as usize;
         }
         items += count.next_multiple_of(4) * 2;

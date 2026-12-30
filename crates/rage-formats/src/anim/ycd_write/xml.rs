@@ -163,6 +163,19 @@ fn sequences_overlap(animation: XmlNode, sequences: &[XmlNode]) -> Result<bool, 
     }
 }
 
+/// The channels of track `k` in a sequence of so many frames, which must fit both.
+fn track_channels(node: XmlNode, k: usize, track: &BoneTrack, frames: usize) -> Result<Vec<Source>, ResourceError> {
+    let channels = items(node, "Channels").map(read_channel).collect::<Result<Vec<_>, _>>()?;
+    let who = format!("track {k} (bone {})", track.bone);
+    if channels.iter().any(|c| matches!(c, Source::Frames(v) if v.len() > frames)) {
+        return Err(bad(format!("XML: {who} has more values than {frames} frames")));
+    }
+    if !is_single(&channels) && !channels_fit(&channels, track.format) {
+        return Err(bad(format!("XML: {who} has channels that do not fit TypeId {}", track.format)));
+    }
+    Ok(channels)
+}
+
 /// The frames of one sequence, added to `values` without the first `skip`; the
 /// tracks given as one static float are added to `single`.
 fn read_sequence(
@@ -178,21 +191,10 @@ fn read_sequence(
     if nodes.len() != values.len() || total > MAX_FRAMES {
         return Err(bad("XML: a sequence needs one track per bone id and a sensible frame count"));
     }
-    let too_many = |c: &Source| matches!(c, Source::Frames(v) if v.len() > frames);
     for (k, (track, out)) in nodes.into_iter().zip(values).enumerate() {
-        let channels = items(track, "Channels").map(read_channel).collect::<Result<Vec<_>, _>>()?;
-        if channels.iter().any(too_many) {
-            return Err(bad(format!("XML: track {k} (bone {}) has more values than {frames} frames", tracks[k].bone)));
-        }
-        if is_single(&channels) {
-            if !single.contains(&k) {
-                single.push(k);
-            }
-        } else if !channels_fit(&channels, tracks[k].format) {
-            return Err(bad(format!(
-                "XML: track {k} (bone {}) has channels that do not fit TypeId {}",
-                tracks[k].bone, tracks[k].format
-            )));
+        let channels = track_channels(track, k, &tracks[k], frames)?;
+        if is_single(&channels) && !single.contains(&k) {
+            single.push(k);
         }
         out.extend((skip..frames).map(|f| value_at(&channels, f)));
     }

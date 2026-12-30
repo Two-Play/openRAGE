@@ -71,6 +71,13 @@ pub struct Edit {
     pub clips: Vec<NewClip>,
 }
 
+impl Edit {
+    /// Whether it leaves the name and the clips as they are.
+    fn only_animations(&self) -> bool {
+        self.name.is_none() && self.clips.is_empty()
+    }
+}
+
 /// New frames of one animation of the template.
 #[derive(Debug, Clone)]
 pub struct NewAnimation {
@@ -536,7 +543,7 @@ pub fn write_rdr2(template: &Resource, edit: &Edit) -> Result<Resource, Resource
         return Err(bad("an animation dictionary does not hold its name, so it cannot be renamed"));
     }
     let edit = changes(template, &targets(template)?, edit)?;
-    if edit.name.is_none() && edit.animations.is_empty() && edit.clips.is_empty() {
+    if edit.only_animations() && edit.animations.is_empty() {
         return Ok(template.clone());
     }
     let written = write_with(template, &edit, write_changes)?;
@@ -547,7 +554,7 @@ pub fn write_rdr2(template: &Resource, edit: &Edit) -> Result<Resource, Resource
 /// Checks that what changed reads back as it was given, as exactly as the file can hold it.
 fn check_written(template: &Resource, written: &Resource, edit: &Edit) -> Result<(), ResourceError> {
     let targets = targets(template)?;
-    let mut lost = edit.name.is_none() && edit.clips.is_empty();
+    let mut lost = edit.only_animations();
     for new in &edit.animations {
         let target = find_target(&targets, &new.name)?;
         let read = super::clip::read_animation_rdr2(written, target.at)?;

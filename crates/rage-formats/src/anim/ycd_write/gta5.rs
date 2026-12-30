@@ -301,24 +301,22 @@ pub fn write(res: &Resource, flags: (u32, u32), edit: &Edit) -> Result<Option<Ve
     }
     let system_flags = if added.blocks.is_empty() { flags.0 } else { place(&mut out, &mut added, flags)? };
     let file = rage_resource::builder::repack(&out, system_flags, flags.1)?;
-    let lost = check_written(res, &file, &targets, &changed)?;
-    if lost && !clips_changed {
+    check_written(res, &file, &targets, &changed)?;
+    if !clips_changed && is_lost(res, &file, &changed)? {
         return Err(lost_change());
     }
     Ok(Some(file))
 }
 
-/// Reads the written file again: the changed animations as they should be, the others as they were. Whether nothing
-/// of the changes is left.
+/// Reads the written file again: the changed animations as they should be, the others as they were.
 fn check_written(
     res: &Resource,
     file: &[u8],
     targets: &[Target],
     changed: &[(u64, &NewAnimation)],
-) -> Result<bool, ResourceError> {
+) -> Result<(), ResourceError> {
     let back = Resource::from_rsc7(file)?;
     parse_ycd(&back)?;
-    let mut lost = true;
     for target in targets {
         let read = read_animation(&back, target.at)?;
         match changed.iter().find(|(at, _)| *at == target.at) {
@@ -330,7 +328,6 @@ fn check_written(
                 if let Some(text) = difference(new, &read) {
                     return Err(bad(text));
                 }
-                lost &= is_unchanged(&frames(res, target)?, &frames_from(read, &target.name));
             }
             None if !is_unchanged(&frames(res, target)?, &frames_from(read, &target.name)) => {
                 return Err(bad(format!("{}: reads differently though it was not changed", target.name)));
@@ -338,7 +335,19 @@ fn check_written(
             None => {}
         }
     }
-    Ok(lost)
+    Ok(())
+}
+
+/// Whether the changed animations read as before in the written file.
+fn is_lost(res: &Resource, file: &[u8], changed: &[(u64, &NewAnimation)]) -> Result<bool, ResourceError> {
+    let back = Resource::from_rsc7(file)?;
+    for (at, new) in changed {
+        let read = |res: &Resource| Ok::<_, ResourceError>(frames_from(read_animation(res, *at)?, &new.name));
+        if !is_unchanged(&read(res)?, &read(&back)?) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// What [`check`] found in one dictionary.
