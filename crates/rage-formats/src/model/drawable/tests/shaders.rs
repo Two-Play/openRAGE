@@ -671,3 +671,51 @@ fn the_second_vertex_colour_mixes_the_second_layer_in() {
     assert_eq!(of(Some(1.0), Vec::new()), [0; 3]);
     assert!(of(None, red()).is_empty());
 }
+
+/// A shader of RDR2 with a picture of its surface and these numbers, in the pass `bucket`.
+fn rdr2_shader(name: &str, picture: u32, numbers: &[(u32, f32)], bucket: u8) -> Shader {
+    let mut m = Mem::new();
+    let surface = texture(&mut m, "surface");
+    let values = m.alloc(0x40);
+    m.f32s(values, &numbers.iter().map(|(_, v)| *v).collect::<Vec<_>>());
+    let mut params = vec![(picture, 0)];
+    params.extend(numbers.iter().enumerate().map(|(i, (hash, _))| (*hash, 3 | (i as u32 * 4) << 8 | 4 << 20)));
+    let s = sga_shader(&mut m, rage_core::hash::joaat(name), &[surface], 1, &params);
+    let buffers = m.alloc(8);
+    m.ptr(buffers, values);
+    m.ptr(s + 0x08, buffers);
+    m.u8(s + 0x39, bucket);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    parse_ydr_rdr2(&m.res(VERSION_YDR_ENHANCED)).unwrap().shaders.remove(0)
+}
+
+#[test]
+fn rdr2s_shaders_say_how_the_picture_of_their_surface_is_read() {
+    let [of_all, of_layers] = param::CAVITY;
+    let ped = rdr2_shader(
+        "ped_standard",
+        param::SPECULAR_TEX,
+        &[(of_all, 0.05), (param::FRESNEL, 0.5), (param::ROUGHNESS_BY_COLOUR, 1.0)],
+        0,
+    );
+    let expected = Surface { channels: Channels::Ped, cavity: 0.05, fresnel: 0.5, by_colour: 1.0 };
+    assert_eq!((ped.shine, ped.specular_texture()), (Some(Shine::of(expected)), Some("surface")));
+    // Weapons have the picture under another name, and their hollows are as dark as it says.
+    let gun = rdr2_shader("standard_weapon_2lyr", param::MATERIAL[1], &[(of_layers, 1.0)], 0);
+    let expected = Surface { channels: Channels::Other, cavity: 1.0, fresnel: 0.0, by_colour: 0.0 };
+    assert_eq!((gun.shine, gun.specular_texture()), (Some(Shine::of(expected)), Some("surface")));
+    // Horses' are laid out like peds'; skin mirrors less than the rest, and without a cavity number no hollow is dark.
+    let horse = rdr2_shader("horse_standard", param::SPECULAR_TEX, &[(of_all, 0.0), (param::FRESNEL, -0.25)], 0);
+    let expected = Surface { channels: Channels::Ped, cavity: 0.0, fresnel: -0.25, by_colour: 0.0 };
+    assert_eq!(horse.shine, Some(Shine::of(expected)));
+    // An older shader, and one without a picture.
+    assert_eq!(rdr2_shader("normal_spec", param::SPECULAR_TEX, &[], 0).shine, None);
+    assert_eq!(rdr2_shader("standard", param::DIFFUSE_TEX, &[(of_all, 0.05)], 0).shine, None);
+}
+
+#[test]
+fn what_rdr2_draws_in_the_solid_pass_has_no_holes() {
+    let solid = |bucket| rdr2_shader("ped_standard", param::DIFFUSE_TEX, &[], bucket).is_solid();
+    assert_eq!([0, 0x80, 1, 3].map(solid), [true, true, false, false]);
+}

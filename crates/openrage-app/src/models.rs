@@ -2432,6 +2432,9 @@ fn load_rdr2(
             loose::tint(&game, &mut drawables, &mut external, index.as_deref());
             loose::keep_names(&mut drawables, &mut external, &replaced);
         }
+        if crate::rdr2::guns::is_weapon(rpf.display_name()) {
+            crate::rdr2::guns::dress(&game, &stem, weapon, &mut drawables, &mut external);
+        }
         // Palette shaders: colours from the palettes (vehicles: their first variation).
         let open = rdr2_livery_folder(rpf, &full);
         let vehicles = crate::palette::carvariations(&game);
@@ -2671,7 +2674,8 @@ fn load_rdr2_ped_inner(game: &Path, ped: &str, outfit: usize) -> Result<LoadedMo
     .context("no RDR2 keys")?;
     let textures = crate::rdr2::texture_index(game);
     crate::progress::set("Reading the outfits", 0, 0);
-    let outfits = metaped::load_outfits(game, &index, ped)?;
+    let mut outfits = metaped::load_outfits(game, &index, ped)?;
+    outfits.iter_mut().for_each(|outfit| index.add_missing_palettes(outfit));
     if outfits.is_empty() {
         bail!("{ped} has no outfits");
     }
@@ -2718,9 +2722,15 @@ fn outfit_drawables<'a>(
             |name: &str| own.contains(&name.to_ascii_lowercase()) || textures.is_none_or(|t| t.find(name).is_some());
         if let Some(albedo) = name_of(a.albedo) {
             replace_texture(&mut d, "_ab", &albedo, &there);
+            fill_placeholders(&mut d, drawable::param::DIFFUSE_TEX, &albedo);
         }
         if let Some(normal) = name_of(a.normal) {
             replace_texture(&mut d, "_nm", &normal, &there);
+            fill_placeholders(&mut d, drawable::param::BUMP_TEX, &normal);
+        }
+        if let Some(material) = name_of(crate::metaped::material_texture(a.material)).filter(|_| a.material != 0) {
+            replace_texture(&mut d, "_ma", &material, &there);
+            fill_placeholders(&mut d, drawable::param::SPECULAR_TEX, &material);
         }
         drawables.push((outfit_part_label(a.drawable, at), d));
         owners.push(a);
@@ -3074,6 +3084,17 @@ fn replace_texture(d: &mut Drawable, suffix: &str, texture: &str, there: &dyn Fn
         }
         for (_, t) in shader.samplers.iter_mut().filter(|(_, t)| fits(t)) {
             *t = texture.to_owned();
+        }
+    }
+}
+
+/// Some parts have no texture of their own at `parameter`: only the outfit names it.
+fn fill_placeholders(d: &mut Drawable, parameter: u32, texture: &str) {
+    for shader in &mut d.shaders {
+        let empty = |(p, t): &&mut (u32, String)| *p == parameter && t.eq_ignore_ascii_case(used::ENGINE_PLACEHOLDER);
+        if let Some((_, name)) = shader.samplers.iter_mut().find(empty) {
+            *name = texture.to_owned();
+            shader.textures.push(texture.to_owned());
         }
     }
 }
