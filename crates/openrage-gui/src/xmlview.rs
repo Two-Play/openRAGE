@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use openrage_app::gta6::forms::Form;
 use openrage_app::metadata::Xml;
 use openrage_app::xmltree::explain::Matcher;
 use openrage_app::xmltree::{self, Node, SpanKind};
@@ -377,15 +378,11 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
     });
 }
 
-/// The longest XML of audio data the text editor opens. It lays out the whole text at once:
-/// 6 MB take about 20 seconds, and the 22 MB of GTA V's sounds a minute and 4 GB of memory.
-const LONGEST_AUDIO_TEXT: usize = 4 << 20;
-
 const TOO_LONG: &str = "Too long for the text editor: export it as XML, change that file and use Import XML…";
 
-/// Whether the XML is too long for the text editor; this window shows it line by line.
+/// Whether the XML, made from a binary file, is too long for the text editor; this window shows it line by line.
 fn too_long_for_text(xml: &Xml) -> bool {
-    xml.encoding == openrage_app::metadata::Encoding::Audio && xml.text.len() > LONGEST_AUDIO_TEXT
+    xml.encoding != openrage_app::metadata::Encoding::Text && xml.text.len() > crate::editor::LONGEST_TEXT
 }
 
 /// Whether the converted XML can be written back into its file: the metadata and audio data of GTA V, that of
@@ -401,8 +398,16 @@ fn can_write_back(vpath: &str, xml: &Xml) -> bool {
         && crate::metadata_game().is_some()
 }
 
-/// Whether the values of this GTA VI metadata file can be changed.
+/// The XML of its own that a file of GTA VI has which is no metadata.
+fn gta6_form(vpath: &str) -> Option<Form> {
+    Form::xml_of(vpath).filter(|form| form.can_import())
+}
+
+/// Whether the values of this GTA VI file can be changed through its XML.
 pub(crate) fn gta6_can_edit(vpath: &str) -> bool {
+    if gta6_form(vpath).is_some() {
+        return true;
+    }
     let Some(dir) = crate::game_dir() else { return false };
     let Ok((crate::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(&dir, vpath, None) else { return false };
     openrage_app::metadata::can_edit(&rpf, i).unwrap_or(false)
@@ -416,7 +421,11 @@ pub(crate) fn as_document(vpath: String, xml: Xml) -> anyhow::Result<crate::edit
         return Ok(Document::converted(vpath, xml.text, format));
     }
     if crate::is_gta6() {
-        let original = Original::Gta6(crate::read_gta6_file(&vpath)?);
+        let data = crate::read_gta6_file(&vpath)?;
+        let original = match gta6_form(&vpath) {
+            Some(form) => Original::Form(form, data),
+            None => Original::Gta6(data),
+        };
         return Ok(Document::metadata(vpath, xml.text, format, original));
     }
     let original = crate::read_metadata(&vpath)?;

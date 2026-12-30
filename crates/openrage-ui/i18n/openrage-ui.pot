@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 19:07+0000\n"
+"POT-Creation-Date: 2026-12-30 21:31+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -6724,8 +6724,8 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:220
 msgid ""
-"Values are changed by exporting and importing XML, not in the window; "
-"polygons cannot be added or removed, as other meshes number them."
+"Values can be changed as XML; polygons cannot be added or removed, as other "
+"meshes number them."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:221

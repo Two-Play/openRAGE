@@ -16,6 +16,10 @@ use crate::{AppWindow, EditorWindow};
 pub(crate) mod check;
 pub(crate) mod find;
 
+/// The longest text made from a binary file that the editor opens. It lays out the whole text at once:
+/// 6 MB take about 20 seconds, and the 22 MB of GTA V's sounds a minute and 4 GB of memory.
+pub const LONGEST_TEXT: usize = 4 << 20;
+
 /// How tabs are shown in the editor (the text field has no glyph for a
 /// tab): as a visible arrow on request, else as blank space.
 pub const TAB_SHOWN: char = '→';
@@ -259,6 +263,7 @@ impl Document {
             let new = match original {
                 Original::File(file) => file.with_xml(&xml),
                 Original::Gta6(file) => openrage_app::metadata::edit_gta6(file, &xml).map(|(new, _)| new),
+                Original::Form(form, file) => form.from_text(&xml, file).map(|new| new.unwrap_or_else(|| file.clone())),
             };
             return new.map_err(|e| format!("{e:#}"));
         }
@@ -295,6 +300,8 @@ pub enum Original {
     File(openrage_app::metadata::Original),
     /// Of GTA VI, whose values are changed in place.
     Gta6(Vec<u8>),
+    /// Of GTA VI too, but no metadata: a file with an XML of its own, such as a clip dictionary.
+    Form(openrage_app::gta6::forms::Form, Vec<u8>),
 }
 
 thread_local! {

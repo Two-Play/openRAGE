@@ -286,6 +286,17 @@ fn how_a_file_is_edited_follows_its_form_and_not_the_game() {
 }
 
 #[test]
+fn what_goes_out_and_in_as_xml_is_edited_as_xml() {
+    for (game, name, row) in all() {
+        // (The XML of a model or a collision goes back through the window that replaces it.)
+        let shape = matches!(row.kind.category, Category::Model | Category::Fragment | Category::Collision);
+        if !shape && row.exports.contains(&Format::Xml) && row.imports.contains(&Format::Xml) {
+            assert_eq!(row.edit, Edit::Xml, "{} {name}", game.name());
+        }
+    }
+}
+
+#[test]
 fn an_export_gets_the_converter_of_its_game() {
     use crate::batch::Conversions;
     let of = |key: &str, game, name: &str| Conversions::parse(key).expect("a format").for_file(game, name);
