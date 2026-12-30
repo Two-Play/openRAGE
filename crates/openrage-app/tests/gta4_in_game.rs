@@ -42,7 +42,7 @@ fn writes_into_the_game_and_restores() {
     std::fs::write(game.join("common/data/a.dat"), b"original").unwrap();
     let img_before = std::fs::read(game.join("pc/test.img")).unwrap();
     // SAFETY: the only test in this binary; nothing else reads the environment concurrently.
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", root.join("config")) };
+    unsafe { std::env::set_var("OPENRAGE_CONFIG_DIR", root.join("config")) };
 
     assert_eq!(write_target(&game), WriteTarget::Overlay);
     set_write_target(&game, WriteTarget::Game).unwrap();

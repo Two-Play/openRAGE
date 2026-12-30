@@ -65,11 +65,11 @@ pub(super) fn transform(item: Node) -> Result<Option<[[f32; 3]; 4]>, String> {
     Ok((rows != identity).then_some(rows))
 }
 
-fn children_named<'a, 'b>(n: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
+pub(super) fn children_named<'a, 'b>(n: Node<'a, 'b>, name: &'static str) -> impl Iterator<Item = Node<'a, 'b>> {
     n.children().filter(move |c| c.is_element() && c.tag_name().name() == name)
 }
 
-fn child_text<'a>(n: Node<'a, '_>, name: &'static str) -> &'a str {
+pub(super) fn child_text<'a>(n: Node<'a, '_>, name: &'static str) -> &'a str {
     children_named(n, name).next().and_then(|c| c.text()).unwrap_or("").trim()
 }
 

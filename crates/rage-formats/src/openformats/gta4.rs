@@ -42,6 +42,7 @@ mod skeleton;
 
 pub use fragment::{ChildDrawable, child_drawables};
 pub use parse::{ReadDrawable, ReadLevel, parse_odd, parse_odr, parse_oft, parse_otd};
+pub(crate) use shaders::param_name;
 pub use shaders::{ShaderLine, Value, shader_lines};
 pub use skeleton::bone_names;
 

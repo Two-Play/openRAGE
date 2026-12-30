@@ -34,7 +34,7 @@ fn own_config() {
             .join(format!("openrage-app-oiv-overlay-config-{}", std::process::id()));
         // SAFETY: runs once, before any test of this binary reads the environment; the other
         // tests wait in `call_once` until it is done.
-        unsafe { std::env::set_var("XDG_CONFIG_HOME", config) };
+        unsafe { std::env::set_var("OPENRAGE_CONFIG_DIR", config) };
     });
 }
 

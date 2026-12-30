@@ -59,7 +59,7 @@ pub fn is_resource(path: &Path) -> bool {
 }
 
 /// The bytes of the file at `path`. Pipes and devices, which may never end, are refused.
-pub(super) fn bytes(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn bytes(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
     let meta = std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?;
     ensure!(meta.is_file(), "{} is not a file", path.display());
@@ -79,14 +79,26 @@ pub fn backup_of(path: &Path) -> PathBuf {
 /// Changes the textures of the file at `path`, which belongs to no game folder: there is no journal to undo it, so
 /// the file as it was before its first change stays beside it ([`backup_of`]).
 pub fn edit_on_disk(path: &Path, edits: &[Edit]) -> Result<EditResult> {
+    let mut result = None;
+    change_on_disk(path, |old| {
+        let done = edited(old, &path.to_string_lossy(), edits)?;
+        let file = done.file.clone();
+        result = Some(done);
+        Ok(file)
+    })?;
+    result.context("nothing was changed")
+}
+
+/// Writes what `change` makes of the content of the file at `path`, and keeps the first content beside it
+/// ([`backup_of`]).
+pub(crate) fn change_on_disk(path: &Path, change: impl FnOnce(Vec<u8>) -> Result<Vec<u8>>) -> Result<()> {
     let old = bytes(path)?;
     let backup = backup_of(path);
-    let result = edited(old.clone(), &path.to_string_lossy(), edits)?;
+    let new = change(old.clone())?;
     if !backup.exists() {
         std::fs::write(&backup, old).with_context(|| format!("writing {}", backup.display()))?;
     }
-    write(path, &result.file)?;
-    Ok(result)
+    write(path, &new)
 }
 
 /// Writes a whole file in one step, so that a full disk leaves the old one.

@@ -282,6 +282,7 @@ fn fill_window(ui: &AppWindow, win: &ViewerWindow, labels: Labels, content: &Con
     win.set_mono_font(ui.get_mono_font());
     win.set_heading(labels.heading.into());
     win.set_path(labels.path.into());
+    win.set_can_edit_materials(openrage_app::materials::is_model(&win.get_path()));
     win.set_icon_name(labels.icon.into());
     win.set_tint(labels.tint);
     win.set_rows(labels.rows);
@@ -580,6 +581,12 @@ fn set_livery(w: &slint::Weak<ViewerWindow>, state: &SharedState, index: i32) {
 }
 
 fn wire_materials(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
+    let (main, w) = (ui.as_weak(), win.as_weak());
+    win.on_edit_materials(move || {
+        if let (Some(ui), Some(win)) = (main.upgrade(), w.upgrade()) {
+            crate::materials_ui::open(&ui, win.get_path().to_string());
+        }
+    });
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_livery_selected(move |i| set_livery(&w, &s, i));
     let (w, s) = (win.as_weak(), Rc::clone(state));

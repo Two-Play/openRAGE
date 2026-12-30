@@ -168,6 +168,9 @@ fn run() -> Result<()> {
     if let Command::Ypt(cmd) = &cli.command {
         return cmd_ypt(cmd);
     }
+    if let Command::Resource(cmd) = &cli.command {
+        return cmd_resource(cmd);
+    }
     // New archives need no game; inside its folder they go into the mods folder.
     if let Command::Archive(cmd) = &cli.command {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
@@ -195,6 +198,18 @@ fn run() -> Result<()> {
         && is_disk_path(path)
     {
         return cmd_disk_textures(cli.command);
+    }
+    // Only the presets of a model on disk need the game.
+    if let Command::Materials { path, drawable, sets, presets, buckets, save } = &cli.command
+        && is_disk_path(path)
+    {
+        let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
+        let edits = MaterialEdits { sets, presets, buckets };
+        let keys = openrage_app::load_keys().ok().flatten();
+        return cmd_materials(game_dir.as_deref(), path, *drawable, &edits, save.as_deref(), keys);
+    }
+    if let Command::Shaders { file, name, out } = &cli.command {
+        return cmd_shaders(file, name, out.as_deref());
     }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
@@ -260,10 +275,12 @@ fn run() -> Result<()> {
         | Command::Rdr2Names { .. }
         | Command::Gta6Names { .. }
         | Command::Update { .. }
+        | Command::Shaders { .. }
         | Command::Archive(_)
         | Command::NewYtd { .. }
         | Command::Ypt(_)
         | Command::Formats { .. }
+        | Command::Resource(_)
         | Command::Licenses { .. } => {
             unreachable!()
         }
@@ -333,6 +350,10 @@ fn run() -> Result<()> {
             )
         }
         Command::Textures { path, export, png, .. } => cmd_textures(&game_dir, &path, export.as_deref(), png, keys),
+        Command::Materials { path, drawable, sets, presets, buckets, save } => {
+            let edits = MaterialEdits { sets: &sets, presets: &presets, buckets: &buckets };
+            cmd_materials(Some(&game_dir), &path, drawable, &edits, save.as_deref(), keys)
+        }
         Command::Index => cmd_index(&game_dir, keys),
         Command::Model { path, export, force, extras, render, yaw, anim, outfit } => {
             let view = ModelOutput {

@@ -1982,7 +1982,7 @@ fn read_shader_group(res: &Resource, group: u64, layout_gen: Gen, d: &mut Drawab
     Ok(())
 }
 
-fn is_enhanced(version: u32) -> Result<bool, ResourceError> {
+pub(crate) fn is_enhanced(version: u32) -> Result<bool, ResourceError> {
     match version {
         VERSION_YDR_ENHANCED | VERSION_YFT_ENHANCED | VERSION_YDR_ENHANCED_OLD => Ok(true),
         VERSION_YDR_LEGACY | VERSION_YFT_LEGACY => Ok(false),
@@ -2009,7 +2009,7 @@ fn push_part_drawables(res: &Resource, drawables: &mut Vec<u64>) {
 }
 
 /// The drawables of a GTA V model (`ext`: `ydr`, `yft` with its parts, or `ydd`).
-fn model_drawables(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+pub(crate) fn model_drawables(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
     let root = Resource::ROOT;
     let mut drawables = Vec::new();
     match ext.to_ascii_lowercase().as_str() {
@@ -2055,15 +2055,19 @@ pub fn embedded_texture_dicts(res: &Resource, ext: &str) -> Result<(bool, Vec<u6
     Ok((enhanced, dicts))
 }
 
+/// The drawables of a Red Dead Redemption 2 model that can have shaders.
+pub(crate) fn model_drawables_rdr2(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+    match ext {
+        "yft" => rdr2_fragment::drawables_with_shaders(res),
+        _ => model_drawables(res, ext),
+    }
+}
+
 /// The texture dictionaries a Red Dead Redemption 2 model carries (`ext`: `ydr`, `ydd`, or `yft` with its
 /// cloth), each once.
 pub fn embedded_texture_dicts_rdr2(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
-    let drawables = match ext {
-        "yft" => rdr2_fragment::drawables_with_shaders(res)?,
-        _ => model_drawables(res, ext)?,
-    };
     let mut dicts = Vec::new();
-    for d in drawables {
+    for d in model_drawables_rdr2(res, ext)? {
         if let Some(txd) = texture_dict_of(res, d)?
             && !dicts.contains(&txd)
         {

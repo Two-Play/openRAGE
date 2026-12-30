@@ -46,9 +46,9 @@ possible: new RPF3 sound archives, archives inside archives, folders inside an `
 
 | Format | Files | Read | Edit | Import | Create | Where | Measured |
 |---|---|---|---|---|---|---|---|
-| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS, `.odr` | – | look: window, `model`; textures: window; meshes: window, `replace-model`, `import-openformats` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
-| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF, `.odd` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
-| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF, `.oft` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside, materials | ✅ OBJ, glTF, PNG, DDS, `.odr` | – | look: window, `model`; textures: window; meshes: window, `replace-model`, `import-openformats` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
+| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable, materials | ✅ OBJ, glTF, `.odd` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones, materials | ✅ OBJ, glTF, `.oft` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
 | `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | window, `textures`, `import-openformats`, `new-ytd --for gta4` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
@@ -120,6 +120,22 @@ hidden at first).
 
 Not changed: skeletons, collisions (unless given, see below) and how a
 fragment breaks.
+
+## Changing materials
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders, their preset and when they are drawn. The change goes
+to the update folder and can be undone.
+
+```sh
+openrage materials pc/models/cdimages/weapons.img/w_uzi.wdr
+openrage materials pc/models/cdimages/weapons.img/w_uzi.wdr --set "0:texturesampler=my_uzi" --preset 0=gta_normal_spec_alpha
+```
+
+A preset can be any of the game's `.sps` files with the same shader: another
+shader has other parameters. A texture is found by its name in the model, its
+dictionary or the parent of that; nothing checks that it is there.
 
 ## openFormats
 

@@ -33,10 +33,11 @@ holds the same.
 | DLC packs, `.oiv` packages | ✅ | – | – | ✅ | GUI, CLI (`dlc`, `oiv`) |
 | Textures `.ytd` | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | GUI, CLI (`textures`, `new-ytd --for gta5` or `gta5e`, `import-openformats`) |
 | Textures inside `.ydr`, `.yft`, `.ydd` | ✅ | ✅ | ✅ DDS | – | GUI, CLI (`textures`) |
-| Props `.ydr` | ✅ | textures | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
-| Vehicles and fragments `.yft` | ✅ | textures | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
-| Clothing and dictionaries `.ydd` | ✅ | textures | ✅ OBJ, glTF, `.odd` | – | as `.ydr` |
-| Collisions `.ybn`, and those in `.ydr` | ✅ | – | ◐ OBJ, glTF | – | GUI, CLI (`replace-model`, `--collision`) |
+| Props `.ydr` | ✅ | textures, materials | ✅ OBJ, glTF, `.odr` | – | GUI, CLI (`replace-model`, `import-openformats`) |
+| Vehicles and fragments `.yft` | ✅ | textures, materials | ✅ OBJ, glTF, `.oft` | – | as `.ydr` |
+| Clothing and dictionaries `.ydd` | ✅ | textures, materials | ✅ OBJ, glTF, `.odd` | – | as `.ydr` |
+| Collisions `.ybn` | ✅ | ✅ as XML | ✅ XML; ◐ OBJ, glTF | – | GUI (Replace model from file…), CLI (`xml`, `replace-model`) |
+| Collisions in `.ydr` | ✅ | – | ◐ OBJ, glTF | – | GUI, CLI (`replace-model --collision`) |
 | Maps and types `.ymap`, `.ytyp`, `.ymt` (RSC meta) | ✅ XML | ✅ as XML | ✅ XML | – | GUI (XML window, Edit as text; Import XML…), CLI (`xml`, `import-xml`), `.oiv` packages |
 | `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | ✅ as XML | ✅ XML | – | as above |
 | `.ymt` and others in RBF | ✅ XML | ✅ as XML | ✅ XML | – | as above |
@@ -95,6 +96,17 @@ openrage replace-model <path> model.obj --mods
 This works for GTA V, GTA IV and Red Dead Redemption 2. Of GTA VI's models only the
 vertices can be moved ([more](format-support-gta6.md)).
 
+## Changing materials
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders and when they are drawn: `--set MATERIAL:PARAMETER=VALUE`,
+`--bucket`. GTA V Legacy also takes another preset of the same shader
+(`--preset`); the models of GTA V Enhanced keep none. What an Enhanced model
+has several copies of is changed in every one. New texture names need some
+room in the file's pages: small models may have none left, and say so. Longer
+names are not cut.
+
 ## Measured
 
 Every file of the kind in both games, written anew and read again:
@@ -108,6 +120,7 @@ Every file of the kind in both games, written anew and read again:
 | Audio data `.rel` as XML and back | 277 of 277 byte for byte; one changed item changes only itself | 275 of 275, likewise |
 | `.ynd` and `.ynv` as XML and back | 11,868 of 11,868 | 11,347 of 11,347 |
 | Collisions with triangles the writer takes | 28,696 of 28,699 | 26,606 of 26,607 |
+| Collision files (`.ybn`) as XML and back with every bound, shape, material, flag and colour | 16,342 of 16,342 | 14,692 of 14,692 |
 
 The refused models have a vertex on a bone their skeleton lacks (bone 255 in
 most) or no meshes at all. In Legacy 85 files could not be read to begin with
@@ -153,6 +166,13 @@ the history. The game's own archives are never written this way.
 collision, boxes, spheres and capsules included. The corners are rounded to a
 grid over the size of the whole collision, so triangles smaller than its step
 vanish without a message.
+
+A `.ybn` can also go out as XML and back in: `openrage xml PATH.ybn -o name.ybn.xml`, change it, then `openrage
+replace-model PATH.ybn name.ybn.xml --mods` or **Replace model from file…**. That keeps all bounds with their flags,
+boxes, spheres, capsules and cylinders, materials (type, room, ped density, flags) and the colours of vertices and
+materials. It is the `<BoundsFile>` XML other tools for the game use. Boxes, spheres and search trees around the
+polygons are worked out anew. Not taken: bounds that are a single shape instead of a mesh with polygons, and bounds
+moved by a transform. Not tried in the running game yet.
 
 **Metadata.** Only structures the original file describes can be used: a
 `.ytyp` without interiors cannot get one. Use a file that has what you need as
