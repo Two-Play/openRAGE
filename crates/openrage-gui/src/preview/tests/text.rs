@@ -63,7 +63,8 @@ fn selection_info_shows_type_size_and_a_version() {
     let mut it = item("a.ytd", ItemKind::Resource);
     it.size = 2048;
     it.info = "v171".into();
-    assert_eq!(selection_info(&it), vec![kv("Type", "Texture dictionary"), kv("Size", "2.0K"), kv("Version", "v171")]);
+    let info = selection_info(&it, false);
+    assert_eq!(info[..3], [kv("Type", "Texture dictionary"), kv("Size", "2.0K"), kv("Version", "v171")]);
 }
 
 #[test]
@@ -71,26 +72,26 @@ fn selection_info_calls_other_notes_details() {
     let mut it = item("a.txt", ItemKind::File);
     it.size = 12;
     it.info = "text".into();
-    assert_eq!(selection_info(&it), vec![kv("Type", "Text"), kv("Size", "12B"), kv("Details", "text")]);
+    assert_eq!(selection_info(&it, false), vec![kv("Type", "Text"), kv("Size", "12B"), kv("Details", "text")]);
     it.info = "vx".into();
-    assert_eq!(value(&selection_info(&it), "Details"), Some("vx"));
+    assert_eq!(value(&selection_info(&it, false), "Details"), Some("vx"));
 }
 
 #[test]
 fn selection_info_leaves_out_the_note_of_a_sound_and_an_empty_one() {
     let mut sound = item("s", ItemKind::Sound);
     sound.info = "44100 Hz".into();
-    assert_eq!(keys(&selection_info(&sound)), ["Type", "Size"]);
-    assert_eq!(keys(&selection_info(&item("a.txt", ItemKind::File))), ["Type", "Size"]);
+    assert_eq!(keys(&selection_info(&sound, false)), ["Type", "Size"]);
+    assert_eq!(keys(&selection_info(&item("a.txt", ItemKind::File), false)), ["Type", "Size"]);
 }
 
 #[test]
 fn the_version_note_needs_digits_only() {
     let mut it = item("a.ytd", ItemKind::Resource);
     it.info = "v".into();
-    assert_eq!(value(&selection_info(&it), "Version"), Some("v"));
+    assert_eq!(value(&selection_info(&it, false), "Version"), Some("v"));
     it.info = "v1a".into();
-    assert_eq!(value(&selection_info(&it), "Details"), Some("v1a"));
+    assert_eq!(value(&selection_info(&it, false), "Details"), Some("v1a"));
 }
 
 #[test]

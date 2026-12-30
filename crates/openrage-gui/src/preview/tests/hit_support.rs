@@ -68,7 +68,7 @@ pub(super) fn in_folder(game: &Path, vpath: &str, overlay: bool) -> Shown {
     };
     Shown {
         kind: it.kind,
-        panel: selection_info(it),
+        panel: selection_info(it, false),
         meta,
         body,
         image,
@@ -96,7 +96,7 @@ pub(super) fn as_hit(game: &Path, vpath: &str, overlay: bool, info: &str, query:
     meta.retain(|(k, _)| k != "Match");
     Shown {
         kind: shown.kind,
-        panel: selection_info(&shown),
+        panel: selection_info(&shown, false),
         meta,
         body,
         image,

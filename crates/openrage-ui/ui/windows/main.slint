@@ -155,18 +155,19 @@ export struct FileRow {
     can-view: bool,
     // The "Export to …" entries of its context menu, by action (`exports::of`; titles in `ExportNames`).
     exports: [string],
-    // A GTA V model or texture dictionary that openFormats files can be imported onto (not drawable dictionaries).
-    can-import-openformats: bool,
-    // A model or collision whose meshes a model file (OBJ, glTF) can replace.
-    can-replace-model: bool,
-    // What an edited export is imported from, back into the file: "xml", "text" or nothing.
-    import-as: string,
+    // The "Import …" entries of its context menu, by action (`exports::imports_of`).
+    imports: [string],
+    // A video, which has a player.
+    is-video: bool,
+    is-folder: bool,
     // An archive in the overlay folder: offers "Defragment".
     can-defragment: bool,
     // A text file (opens in the text editor).
     can-edit-text: bool,
     // Binary metadata (.ymap, .ytyp, .ymt, …) shown as XML.
     is-meta: bool,
+    // … whose values can be changed there.
+    can-edit-xml: bool,
     // Context-menu entries added by plugins.
     plugin-actions: [string],
     // A game file not yet in the overlay folder: offers "Duplicate to mods folder".
@@ -177,12 +178,8 @@ export struct FileRow {
     on-disk: bool,
     // Is on disk or inside an archive on disk: offers "Show in File Explorer".
     can-reveal: bool,
-    // "Extract as" offers textures as images / metadata as XML for it (folders and archives: both).
-    as-textures: bool,
-    as-xml: bool,
-    as-models: bool,
-    as-audio: bool,
-    as-openformats: bool,
+    // A folder or archive: the formats "Export to" converts what it holds to (titles in `ExportNames.many-title`).
+    inside-exports: [string],
 }
 
 // A vertical divider for toolbars: fills the row's height (layouts override
@@ -375,8 +372,6 @@ component FileItem inherits Rectangle {
     // The rows are the sounds of an opened audio container.
     in property <bool> sound-mode;
     in property <bool> history-mode;
-    // Models can be written as OBJ files that are read back (GTA VI).
-    in property <bool> models-obj;
     // An edit action can be asked for (while editing is locked it asks to unlock first).
     in property <bool> can-change;
     // The selected row is a file or folder on disk that can be replaced / renamed.
@@ -387,19 +382,11 @@ component FileItem inherits Rectangle {
     in property <[string]> favourite-recent;
     // Icon view: the size of the icon (0: a row of the list).
     in property <length> tile-icon: 0px;
-    // The selection of several rows this row may be part of, and what "Extract as" offers for it.
+    // The selection of several rows this row may be part of, and what "Export to" offers for it.
     in property <int> marked-count;
-    in property <bool> marked-textures;
-    in property <bool> marked-xml;
-    in property <bool> marked-models;
-    in property <bool> marked-audio;
-    in property <bool> marked-openformats;
+    in property <[string]> marked-exports;
     property <bool> multi: item.marked && root.marked-count > 1;
-    property <bool> offer-textures: root.multi ? root.marked-textures : item.as-textures;
-    property <bool> offer-xml: root.multi ? root.marked-xml : item.as-xml;
-    property <bool> offer-models: root.multi ? root.marked-models : item.as-models;
-    property <bool> offer-audio: root.multi ? root.marked-audio : item.as-audio;
-    property <bool> offer-openformats: root.multi ? root.marked-openformats : item.as-openformats;
+    property <[string]> offered-exports: root.multi ? root.marked-exports : item.inside-exports;
     // How the click in progress started: 0 plain, 1 with Ctrl (adds the row), 2 with Shift (a range).
     property <int> click-mode;
     callback select();
@@ -603,12 +590,12 @@ component FileItem inherits Rectangle {
                 activated => { root.action("view"); }
             }
             if item.can-edit-text: MenuItem {
-                title: @tr("Open in text editor");
+                title: @tr("Edit as text");
                 icon: @image-url("../icons/menu/text.svg");
                 activated => { root.action("edit"); }
             }
             if item.is-meta: MenuItem {
-                title: @tr("Show as XML");
+                title: item.can-edit-xml ? @tr("Edit as XML") : @tr("Show as XML");
                 icon: @image-url("../icons/menu/text.svg");
                 activated => { root.action("xml-view"); }
             }
@@ -618,12 +605,12 @@ component FileItem inherits Rectangle {
                 icon: @image-url("../icons/menu/export.svg");
                 activated => { root.action("plugin:" + i); }
             }
-            if !root.history-mode && item.kind == "Bink video": MenuItem {
+            if !root.history-mode && item.is-video: MenuItem {
                 title: @tr("Open player");
                 icon: @image-url("../icons/menu/export.svg");
                 activated => { root.action("play"); }
             }
-            if !root.history-mode && item.kind != "Folder": MenuItem {
+            if !root.history-mode && !item.is-folder: MenuItem {
                 title: @tr("Open with system app (read-only copy)");
                 icon: @image-url("../icons/menu/export.svg");
                 activated => { root.action("system"); }
@@ -644,48 +631,13 @@ component FileItem inherits Rectangle {
                 icon: ExportNames.icon(export);
                 activated => { root.action(export); }
             }
-            if !root.history-mode && (root.offer-textures || root.offer-xml || root.offer-models || root.offer-audio || root.offer-openformats): Menu {
+            if !root.history-mode && root.offered-exports.length > 0: Menu {
                 title: root.multi ? @tr("Export {} selected to", root.marked-count) : @tr("Export to");
                 icon: @image-url("../icons/menu/export.svg");
-                if root.offer-textures: MenuItem {
-                    title: @tr("Textures as PNG…");
-                    icon: @image-url("../icons/menu/image.svg");
-                    activated => { root.action("extract-as:png"); }
-                }
-                if root.offer-textures: MenuItem {
-                    title: @tr("Textures as DDS…");
-                    icon: @image-url("../icons/menu/image.svg");
-                    activated => { root.action("extract-as:dds"); }
-                }
-                if root.offer-xml: MenuItem {
-                    title: @tr("Metadata as XML…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    activated => { root.action("extract-as:xml"); }
-                }
-                if root.offer-models: MenuItem {
-                    title: @tr("Models as glTF…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    activated => { root.action("extract-as:glb"); }
-                }
-                if root.offer-models && root.models-obj: MenuItem {
-                    title: @tr("Models as OBJ, to change their shape…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    activated => { root.action("extract-as:obj"); }
-                }
-                if root.offer-audio: MenuItem {
-                    title: @tr("Audio as WAV…");
-                    icon: @image-url("../icons/menu/audio.svg");
-                    activated => { root.action("extract-as:wav"); }
-                }
-                if root.offer-openformats: MenuItem {
-                    title: @tr("Models, textures and audio as openFormats…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    activated => { root.action("extract-as:openformats"); }
-                }
-                if root.offer-textures && root.offer-xml: MenuItem {
-                    title: @tr("Everything that can be converted…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    activated => { root.action("extract-as:all"); }
+                for format in root.offered-exports: MenuItem {
+                    title: ExportNames.many-title(format);
+                    icon: ExportNames.icon("export:" + format);
+                    activated => { root.action("extract-as:" + format); }
                 }
             }
             if !root.history-mode && !root.texture-mode && !root.sound-mode: MenuSeparator { }
@@ -713,23 +665,11 @@ component FileItem inherits Rectangle {
                 enabled: root.can-change;
                 activated => { root.action("import"); }
             }
-            if root.archive-mode && !root.multi && item.can-replace-model: MenuItem {
-                title: @tr("Replace model from file…");
-                icon: @image-url("../icons/menu/model.svg");
+            for import in root.multi ? [] : item.imports: MenuItem {
+                title: ExportNames.title(import);
+                icon: ExportNames.icon(import);
                 enabled: root.can-change;
-                activated => { root.action("replace-model"); }
-            }
-            if root.archive-mode && item.can-import-openformats: MenuItem {
-                title: @tr("Import openFormats…");
-                icon: @image-url("../icons/menu/replace.svg");
-                enabled: root.can-change;
-                activated => { root.action("openformats-import"); }
-            }
-            if item.import-as != "" && !root.multi: MenuItem {
-                title: item.import-as == "xml" ? @tr("Import XML…") : @tr("Import text…");
-                icon: @image-url("../icons/menu/import.svg");
-                enabled: root.can-change;
-                activated => { root.action("import-as"); }
+                activated => { root.action(import); }
             }
             if root.archive-mode || root.disk-rename: MenuItem {
                 title: @tr("Rename…");
@@ -1174,14 +1114,10 @@ export component AppWindow inherits Window {
     // Ctrl+click (false) or Shift+click (true) on a row: selects several rows.
     callback file-mark(int, bool);
     callback mark-all();
-    // How many rows are selected together (0: only the one in `file-selected`), and whether
-    // "Extract as" has textures / metadata among them.
+    // How many rows are selected together (0: only the one in `file-selected`), and
+    // what "Export to" offers for them (formats, titled by `ExportNames.many-title`).
     in property <int> marked-count;
-    in property <bool> marked-textures;
-    in property <bool> marked-xml;
-    in property <bool> marked-models;
-    in property <bool> marked-audio;
-    in property <bool> marked-openformats;
+    in property <[string]> marked-exports;
     // "Export to": `png`, `dds`, `xml`, `glb`, `wav` or `all`.
     callback extract-as(string);
     callback file-open(int);
@@ -1522,8 +1458,8 @@ export component AppWindow inherits Window {
     changed settings-game-dir => { root.plugin-writes-game-changed(); }
     // The configured game for the settings page: short name and folder.
     in property <string> settings-game;
-    // The open game's models, textures and audio have openFormats files (GTA V).
-    in property <bool> takes-openformats: true;
+    // The formats something of the open game can be exported to (titles in `ExportNames.many-title`).
+    in property <[string]> game-exports;
     in property <string> settings-game-dir;
     callback edit-mode-changed(bool);
     callback history-window-changed(bool);
@@ -1802,7 +1738,7 @@ export component AppWindow inherits Window {
 
     // An entry of a row's context menu: the ones that change something ask to unlock editing first.
     function row-menu-action(i: int, a: string) {
-        if ((a == "replace" || a == "import" || a == "openformats-import" || a == "replace-model" || a == "import-as" || a == "defragment" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate" || a == "cut") && !root.editing()) {
+        if ((a == "replace" || a == "import" || ExportNames.is-import(a) || a == "defragment" || a == "rename" || a == "delete" || a == "trash" || a == "uninstall" || a == "duplicate" || a == "cut") && !root.editing()) {
             return;
         }
         if (a == "uninstall") {
@@ -1892,53 +1828,11 @@ export component AppWindow inherits Window {
             }
             Menu {
                 title: @tr("Export to");
-                MenuItem {
-                    title: @tr("Textures as PNG…");
-                    icon: @image-url("../icons/menu/image.svg");
+                for format in root.game-exports: MenuItem {
+                    title: ExportNames.many-title(format);
+                    icon: ExportNames.icon("export:" + format);
                     enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("png"); }
-                }
-                MenuItem {
-                    title: @tr("Textures as DDS…");
-                    icon: @image-url("../icons/menu/image.svg");
-                    enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("dds"); }
-                }
-                MenuItem {
-                    title: @tr("Metadata as XML…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("xml"); }
-                }
-                MenuItem {
-                    title: @tr("Models as glTF…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("glb"); }
-                }
-                if root.mods-packs: MenuItem {
-                    title: @tr("Models as OBJ, to change their shape…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("obj"); }
-                }
-                MenuItem {
-                    title: @tr("Audio as WAV…");
-                    icon: @image-url("../icons/menu/audio.svg");
-                    enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("wav"); }
-                }
-                if root.takes-openformats: MenuItem {
-                    title: @tr("Models, textures and audio as openFormats…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("openformats"); }
-                }
-                MenuItem {
-                    title: @tr("Everything that can be converted…");
-                    icon: @image-url("../icons/menu/export.svg");
-                    enabled: root.can-extract && !root.busy;
-                    activated => { root.extract-as("all"); }
+                    activated => { root.extract-as(format); }
                 }
             }
             MenuItem {
@@ -3470,17 +3364,12 @@ export component AppWindow inherits Window {
                                             odd: Math.mod(i, 2) == 1;
                                             selected: root.marked-count > 0 ? file.marked : i == root.file-selected;
                                             marked-count: root.marked-count;
-                                            marked-textures: root.marked-textures;
-                                            marked-xml: root.marked-xml;
-                                            marked-models: root.marked-models;
-                                            marked-audio: root.marked-audio;
-                                            marked-openformats: root.marked-openformats;
+                                            marked-exports: root.marked-exports;
                                             focused: list-scope.has-focus;
                                             archive-mode: root.archive-mode;
                                             texture-mode: root.texture-mode;
                                             sound-mode: root.audio-mode-folder;
                                             history-mode: root.history-mode;
-                                            models-obj: root.mods-packs;
                                             can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                             disk-replace: root.disk-can-replace;
                                             disk-rename: root.disk-can-rename;
@@ -3533,17 +3422,12 @@ export component AppWindow inherits Window {
                                                     item: root.files[i];
                                                     selected: root.marked-count > 0 ? root.files[i].marked : i == root.file-selected;
                                                     marked-count: root.marked-count;
-                                                    marked-textures: root.marked-textures;
-                                                    marked-xml: root.marked-xml;
-                                            marked-models: root.marked-models;
-                                            marked-audio: root.marked-audio;
-                                            marked-openformats: root.marked-openformats;
+                                                    marked-exports: root.marked-exports;
                                                     focused: list-scope.has-focus;
                                                     archive-mode: root.archive-mode;
                                                     texture-mode: root.texture-mode;
                                                     sound-mode: root.audio-mode-folder;
                                                     history-mode: root.history-mode;
-                                                    models-obj: root.mods-packs;
                                                     can-change: root.can-change && (!root.audio-mode-folder || root.can-replace-sounds);
                                                     disk-replace: root.disk-can-replace;
                                                     disk-rename: root.disk-can-rename;
@@ -3699,7 +3583,7 @@ export component AppWindow inherits Window {
                                     InfoValue {
                                         horizontal-stretch: 1;
                                         text: r.value;
-                                        color: r.key == "" ? Theme.text-muted : r.key == "Error" ? Theme.danger : Theme.text;
+                                        color: r.key == "" ? Theme.text-muted : r.key == @tr("Error") ? Theme.danger : Theme.text;
                                         font-size: r.key == "" ? Theme.font-small : Theme.font-body;
                                     }
                                 }

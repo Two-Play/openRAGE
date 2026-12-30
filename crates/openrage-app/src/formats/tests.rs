@@ -285,3 +285,53 @@ fn the_page_in_docs_is_up_to_date() {
     let page = std::fs::read_to_string(&file).expect("docs/formats.md").replace("\r\n", "\n");
     assert!(page == markdown(), "docs/formats.md is out of date: run `openrage formats --markdown > docs/formats.md`");
 }
+
+/// The formats that files of the same kind have in any game: each is offered, or there is a reason why not.
+#[test]
+fn a_format_that_is_not_offered_has_a_reason() {
+    for (game, name, row) in all() {
+        let of_kind = || TABLE.iter().filter(|r| r.kind.name == row.kind.name);
+        // As the window offers them: pictures and sounds are replaced in the opened file.
+        let offered: Vec<Format> =
+            row.imports.iter().copied().filter(|f| !matches!(f, Format::Png | Format::Dds | Format::Wav)).collect();
+        for imports in [&offered[..], &[]] {
+            let missing = row.missing(imports);
+            for m in &missing {
+                assert!(REASONS.contains(&m.why), "{} {name}: no reason for {:?}", game.name(), m.format);
+            }
+            for format in Format::ALL {
+                let exported = of_kind().any(|r| r.exports.contains(&format));
+                let imported = of_kind().any(|r| r.imports.contains(&format));
+                let gap = exported && !row.exports.contains(&format) || imported && !imports.contains(&format);
+                let told = missing.iter().any(|m| m.format == format) || !row.limit.is_empty() && !row.can_change();
+                assert!(!gap || told, "{} {name}: nothing says why there is no {format:?}", game.name());
+            }
+        }
+    }
+}
+
+#[test]
+fn the_reason_fits_the_file() {
+    let why = |game: Game, name: &str, imports: &[Format], format: Format| {
+        let missing = of(game, name).expect("a row").missing(imports);
+        missing
+            .iter()
+            .find(|m| m.format == format)
+            .map(|m| (m.import_only, m.why.split_once('.').map_or(m.why, |w| w.0)))
+    };
+    use Format::{Dds, Gltf, Obj, OpenFormats, Wav, Xml};
+    let gta5 = Game::Gta5(Gta5Edition::Legacy);
+    let not_here = Some((false, "This format describes files of GTA IV and GTA V only"));
+    assert_eq!(why(Game::Rdr2, "a.ytd", &[], OpenFormats), not_here);
+    assert_eq!(why(Game::Gta4, "a.wdr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
+    assert_eq!(why(gta5, "a.ydr", &[Gltf, Obj, OpenFormats], OpenFormats), None);
+    let opened = Some((true, "Open the file and replace the picture or sound there"));
+    assert_eq!((why(gta5, "a.awc", &[OpenFormats], Wav), why(gta5, "a.ytd", &[], Dds)), (opened, opened));
+    let order = "An import for GTA VI needs the vertices in the order of the file, which only OBJ keeps";
+    assert_eq!(why(Game::Gta6, "a.#dr", &[Obj], Gltf), Some((true, order)));
+    let plain = "The file is text already: edit it, or extract it as it is";
+    assert_eq!(why(Game::Gta4, "a.ide", &[], Xml), Some((false, plain)));
+    assert_eq!(why(gta5, "a.ydr", &[], Obj).map(|w| w.0), Some(true), "a model outside an archive");
+    // The limit says that the file is not read; there is nothing to add for each format.
+    assert_eq!(of(Game::Rdr2, "a.ypm").expect("a row").missing(&[]), []);
+}

@@ -8,9 +8,11 @@
 
 use rage_core::game::{Game, Gta5Edition};
 
+mod missing;
 mod page;
 mod table;
 
+pub use missing::{Missing, REASONS};
 pub use page::{markdown, names};
 pub use table::TABLE;
 
