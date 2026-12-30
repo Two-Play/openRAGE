@@ -14,7 +14,7 @@ pub struct Missing {
 
 const OPEN_FORMATS: &str = "This format describes files of GTA IV and GTA V only.";
 const MODEL_XML: &str = "Models have an XML form for Red Dead Redemption 2 only.";
-const COLLISION_XML: &str = "Collisions have an XML form for GTA V and Red Dead Redemption 2 only.";
+const COLLISION_XML: &str = "Collisions have an XML form in every game but GTA IV.";
 const PLAIN_TEXT: &str = "The file is text already: edit it, or extract it as it is.";
 const AS_TEXT: &str = "Files of this kind are written as text in this game.";
 const AS_XML: &str = "Files of this kind are written as XML in this game.";
@@ -77,7 +77,7 @@ impl Row {
 
     fn why_no_export(&self, format: Format) -> &'static str {
         let plain = self.edit == Edit::Text && self.exports.is_empty();
-        let shape = matches!(self.kind.category, Category::Model | Category::Fragment | Category::Collision);
+        let shape = matches!(self.kind.category, Category::Model | Category::Fragment);
         match format {
             Format::OpenFormats => OPEN_FORMATS,
             Format::Text | Format::Xml if plain => PLAIN_TEXT,

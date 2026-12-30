@@ -6,6 +6,7 @@
 
 use anyhow::{Context, Result, bail};
 use rage_formats::anim::{filter6, limits6};
+use rage_formats::ybn_write::gta6 as collision;
 use rage_formats::{hmap, msk};
 use rage_resource::Resource;
 use rage_rpf::rpf9::loose;
@@ -23,6 +24,8 @@ pub enum Form {
     Filters,
     /// Joint limits (`.#jd`).
     JointLimits,
+    /// Collisions (`.#bn`), as XML.
+    Collision,
     /// A list of what the file holds, which cannot be put back.
     List,
 }
@@ -36,9 +39,15 @@ impl Form {
             "#msk" => Self::MaskTile,
             "#fd" => Self::Filters,
             "#jd" => Self::JointLimits,
+            "#bn" => Self::Collision,
             _ if facts::is_listed(&lower) => Self::List,
             _ => return None,
         })
+    }
+
+    /// The form of the file called `name` if its text is an XML.
+    pub fn xml_of(name: &str) -> Option<Self> {
+        Self::of(name).filter(|form| form.extension() == "xml")
     }
 
     /// What such a file is called, for messages and file dialogs.
@@ -48,6 +57,7 @@ impl Form {
             Self::MaskTile => "GTA VI mask tile",
             Self::Filters => "GTA VI animation filters",
             Self::JointLimits => "GTA VI joint limits",
+            Self::Collision => "GTA VI collision",
             Self::List => "GTA VI list of contents",
         }
     }
@@ -57,6 +67,11 @@ impl Form {
         self != Self::List
     }
 
+    /// The extension of the text file.
+    pub fn extension(self) -> &'static str {
+        if self == Self::Collision { "xml" } else { "txt" }
+    }
+
     /// The file called `name` as text.
     pub fn to_text(self, name: &str, data: &[u8]) -> Result<String> {
         Ok(match self {
@@ -64,6 +79,7 @@ impl Form {
             Self::MaskTile => msk::parse(data)?.to_text(),
             Self::Filters => filter6::parse(&resource(data)?.0)?.to_text(),
             Self::JointLimits => limits6::parse(&resource(data)?.0)?.to_text(),
+            Self::Collision => collision::to_xml(&resource(data)?.0)?,
             Self::List => facts::list_text(&name.to_ascii_lowercase(), data)?,
         })
     }
@@ -75,13 +91,19 @@ impl Form {
             Self::MaskTile => return Ok(msk::from_text(text, original)?),
             Self::Filters => filter6::from_text,
             Self::JointLimits => limits6::from_text,
+            Self::Collision => return with_resource(original, |old| Ok(collision::from_xml(text, old)?)),
             Self::List => bail!("this list is only to read: files of this kind cannot be written yet"),
         };
-        let (old, trailer) = resource(original)?;
-        let Some(new) = edit(text, &old)? else { return Ok(None) };
-        let trailer = trailer.with_system_len(new.system.len()).context("the file got too large")?;
-        Ok(Some([&new.system, &new.graphics, &trailer.encode()[..]].concat()))
+        with_resource(original, |old| Ok(edit(text, old)?))
     }
+}
+
+/// The file with what `edit` makes of its resource; `None` if that is nothing new.
+fn with_resource(original: &[u8], edit: impl FnOnce(&Resource) -> Result<Option<Resource>>) -> Result<Option<Vec<u8>>> {
+    let (old, trailer) = resource(original)?;
+    let Some(new) = edit(&old)? else { return Ok(None) };
+    let trailer = trailer.with_system_len(new.system.len()).context("the file got too large")?;
+    Ok(Some([&new.system, &new.graphics, &trailer.encode()[..]].concat()))
 }
 
 /// A resource as Extract saves it, and its trailer.
@@ -101,6 +123,9 @@ mod tests {
         assert_eq!(Form::of("tile_1_2.#msk"), Some(Form::MaskTile));
         assert_eq!(Form::of("Player.#fd"), Some(Form::Filters));
         assert_eq!(Form::of("ik_biped.#jd"), Some(Form::JointLimits));
+        assert_eq!(Form::of("n12_w14_31.#bn"), Some(Form::Collision));
+        assert_eq!((Form::xml_of("a.#bn"), Form::xml_of("a.#fd")), (Some(Form::Collision), None));
+        assert_eq!((Form::Collision.extension(), Form::Filters.extension()), ("xml", "txt"));
         assert_eq!(Form::of("a.#cps"), Some(Form::List));
         assert!(!Form::List.can_import() && Form::Filters.can_import());
         assert_eq!((Form::of("a.#map"), Form::of("noextension")), (None, None));
