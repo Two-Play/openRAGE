@@ -9,6 +9,7 @@ fn a_file_known_only_by_its_hash_cannot_be_replaced_by_path() {
     let message = refusal("update_4.rpf", "hash/1A2B3C4D");
     assert!(message.starts_with("update_4.rpf/hash/1A2B3C4D: the real path of this file is not known"), "{message}");
     assert!(message.contains("`openrage rdr2-names <game folder>`"), "{message}");
+    assert!(message.contains("`openrage write-target game`"), "what works without a name: {message}");
     assert!(refusal("a.rpf", "HASH/x").starts_with("a.rpf/HASH/x:"), "case does not matter");
     assert!(refusal("a.rpf", "hash").starts_with("a.rpf/hash:"), "the folder itself as well");
 }

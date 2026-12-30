@@ -98,8 +98,8 @@ const GTA6_GAME: &str = "OpenRAGE never changes GTA VI's own files.";
 const RDR2_LOOSE: &str = "Red Dead Redemption 2 loads only files of its archives from lml/replace.";
 
 /// Files whose path is not known are listed in the folder `hash`.
-const RDR2_UNNAMED: &str =
-    "The real path of this file is not known, and Lenny's Mod Loader finds replacements by their path.";
+const RDR2_UNNAMED: &str = "The real path of this file is not known, and Lenny's Mod Loader finds replacements by their path. The game's own \
+     files can be changed instead.";
 
 /// The overlay folder's own path below `vpath`, if `vpath` lies in it (`mods/x64/data` → `x64/data`).
 pub(crate) fn strip_overlay(vpath: &str, overlay: &str) -> Option<String> {

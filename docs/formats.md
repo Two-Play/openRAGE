@@ -29,7 +29,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA IV | 30 | 18 | 12 | 14 |
 | GTA V | 34 | 22 | 12 | 14 |
 | GTA V Enhanced | 34 | 22 | 12 | 14 |
-| RDR2 | 26 | 15 | 12 | 12 |
+| RDR2 | 25 | 16 | 12 | 12 |
 | GTA VI | 12 | 27 | 31 | 15 |
 
 ## GTA IV
@@ -245,7 +245,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | An OBJ or glTF gives one model new meshes, the XML writes all of them; textures inside can be replaced and renamed, not added. |
 | `.yft` | Fragment | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | Only the main model is written; physics, cloth and parts with meshes of their own stay. |
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
-| `.ypt` | Particles | list of contents | – | its parts | – | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. |
+| `.ypt` | Particles | list of contents | – | its parts | – | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes. |
 | `.ynv` | Navigation mesh | XML | XML | as XML | XML | partial | Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them. |
 | `.yvr` | Vehicle recording | XML | XML | as XML | XML | full |  |
@@ -262,11 +262,11 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.yad` | Animation dictionary | XML | XML | as XML | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are single values and another number of frames where a curve can only be read at every 64th frame, rotations whose squares do not add up to 1, and changes too small to be stored. |
 | `.ypm` | Motion dictionary | – | – | – | – | bytes only | A graph of calculation nodes whose fields are not understood, so only the bytes are shown. |
 | `.ypmd` | Pose matcher | XML | XML | as XML | XML | partial | Samples can be changed, added and removed; the points of a pose stay, as the file has a hash of them that nobody knows how to calculate. |
-| `.yas` | Animation scene | XML | XML | as XML | XML | full |  |
+| `.yas` | Animation scene | XML | XML | as XML | XML | partial | The path of most of these files is not known, so the mod loader cannot find them: their changes only go into the game's own files. |
 | `.yed` | Expressions | XML | XML | as XML | XML | partial | Constants, springs and weights can be changed; steps and tracks stay, as it is not known how the signature of an expression is made. A few files have steps of an unknown size and are refused. |
 | `.yfd` | Animation filters | XML | XML | as XML | XML | full |  |
 | `.mrf` | Animation network | XML | XML | as XML | XML | partial | Weights, rates, durations, conditions and names of clips can be changed; nodes and links stay, and the few files that are not fully understood are refused. |
-| `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added; streamed audio (music, long speech) is only played. |
+| `.awc` | Audio container | sounds | WAV | its parts | WAV | partial | Sounds can be replaced, not added; streamed audio (music, long speech) is only played. The path of these files is not known, so the mod loader cannot find them: changes only go into the game's own files. |
 | `.bik` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.bk2` | Bink video | video | – | – | – | view only | Bink has no open encoder, so a video can only be replaced by another Bink file. |
 | `.gfx` | Scaleform movie | list of contents | SWF | – | SWF | partial | Changed as an SWF file in a Flash program; there is no editor for it here. |

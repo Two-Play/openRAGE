@@ -1690,7 +1690,8 @@ pub(crate) fn bone_of_tag(skeleton: &drawable::Skeleton, own: Option<&drawable::
 /// RDR2 ped parts name their bones by tag ([`drawable::Mesh::bone_tags`]):
 /// each index becomes the skeleton bone with that tag. A tag the skeleton
 /// lacks (hair bones of the part's own skeleton) follows the part's own
-/// ancestors to one it has, else the head.
+/// ancestors to one it has, else the head. Vertices of simulated cloth
+/// ([`is_cloth_vertex`]) hang on the body bones nearest to them.
 fn bind_by_tags(d: &mut Drawable, skeleton: &drawable::Skeleton) {
     let head = skeleton.find_name("SKEL_Head").unwrap_or(0) as u16;
     let own = d.skeleton.clone();
@@ -1699,10 +1700,35 @@ fn bind_by_tags(d: &mut Drawable, skeleton: &drawable::Skeleton) {
             continue;
         }
         let map: Vec<u16> = mesh.bone_tags.iter().map(|&t| bone_of_tag(skeleton, own.as_ref(), t)).collect();
+        let cloth: Vec<usize> = (0..mesh.bone_indices.len()).filter(|&i| is_cloth_vertex(mesh, i)).collect();
         for b in &mut mesh.bone_indices {
             *b = b.map(|i| map.get(i as usize).copied().unwrap_or(head));
         }
+        hang_cloth(mesh, &cloth, skeleton);
         mesh.bone_tags.clear();
+    }
+}
+
+/// Whether vertex `i` of an RDR2 ped part is moved by the game's cloth simulation (coat tails, skirts, long hair).
+/// Its first index is 255, which no list of bones reaches; the other indices and the weights say where it is in the
+/// cloth, so skinning it with them tears it into spikes.
+fn is_cloth_vertex(mesh: &drawable::Mesh, i: usize) -> bool {
+    mesh.bone_indices[i][0] == 0xFF && mesh.bone_tags.len() <= 0xFF
+}
+
+/// Binds the `cloth` vertices of a mesh to the body bones nearest to each, as [`bind_cloth`] does.
+fn hang_cloth(mesh: &mut drawable::Mesh, cloth: &[usize], skeleton: &drawable::Skeleton) {
+    if cloth.is_empty() {
+        return;
+    }
+    let segments = body_segments(skeleton);
+    if segments.is_empty() {
+        return;
+    }
+    for &i in cloth {
+        if let (Some(p), Some(w)) = (mesh.positions.get(i), mesh.bone_weights.get_mut(i)) {
+            (mesh.bone_indices[i], *w) = nearest_bones(&segments, *p);
+        }
     }
 }
 
