@@ -48,8 +48,8 @@ const BVH_SIZE: usize = 0x70;
 /// Segments larger than this are made of pages of this size (the last may be smaller).
 const PAGE: usize = 0x1_0000;
 /// Types of bounds.
-const BVH_BOUND: u8 = 5;
-const COMPOSITE: u8 = 6;
+pub(super) const BVH_BOUND: u8 = 5;
+pub(super) const COMPOSITE: u8 = 6;
 /// What an edge without a polygon across gets.
 const NO_NEIGHBOUR: u8 = 255;
 /// The margin of the game's bounds, for a template that has none.
@@ -103,13 +103,13 @@ pub fn bvh_bounds_rdr2(res: &Resource) -> Vec<u64> {
 
 /// The structures copied from a BVH bound: the bound, its hierarchy and its first material.
 #[derive(Clone)]
-struct Structure {
+pub(super) struct Structure {
     bound: Vec<u8>,
     bvh: Vec<u8>,
     material: Vec<u8>,
 }
 
-fn copy_structure(src: &Resource, at: u64) -> Result<Structure, ResourceError> {
+pub(super) fn copy_structure(src: &Resource, at: u64) -> Result<Structure, ResourceError> {
     let bvh_at = src.u64(at + 0x130)?;
     let material_at = src.u64(at + 0xF0)?;
     let material = if material_at != 0 { src.bytes(material_at, 8)?.to_vec() } else { vec![0; 8] };
@@ -223,13 +223,13 @@ fn primitive_bytes(p: &Primitive) -> [u8; 16] {
     out
 }
 
-fn padded(mut v: Vec<u8>) -> Vec<u8> {
+pub(super) fn padded(mut v: Vec<u8>) -> Vec<u8> {
     v.resize(v.len().next_multiple_of(16).max(16), 0);
     v
 }
 
 /// The hierarchy: its box, quantum and nodes (written at `nodes`).
-fn write_hierarchy(mut bvh: Vec<u8>, g: &Built, nodes: u64) -> Vec<u8> {
+pub(super) fn write_hierarchy(mut bvh: Vec<u8>, g: &Built, nodes: u64) -> Vec<u8> {
     let centre: [f32; 3] = std::array::from_fn(|k| (g.min[k] + g.max[k]) / 2.0);
     let quantum = g.bvh_quantum;
     put_vec3(&mut bvh, 0x00, g.min);
@@ -274,7 +274,7 @@ fn material_bytes(g: &Built, template: &[u8], table: Option<&[BoundMaterial]>) -
 }
 
 /// The geometry of a layer: its triangles, the boxes grown by the margin of the copied bound.
-fn build_layer(layer: &Layer, structure: &Structure) -> Result<Built, ResourceError> {
+pub(super) fn build_layer(layer: &Layer, structure: &Structure) -> Result<Built, ResourceError> {
     check_polygons(layer)?;
     let mut built = build_shapes(&layer.mesh, &layer.primitives, 0)?;
     pad_boxes(&mut built, &structure.bound);
@@ -304,7 +304,7 @@ fn attach_composite_box(out: &mut Appender, at: u64, g: &Built) {
 }
 
 /// Appends the new bound with its tables (the polygons' materials from `table`, if any); gives its address.
-fn write_bound(out: &mut Appender, g: &Built, s: Structure, table: Option<&[BoundMaterial]>) -> u64 {
+pub(super) fn write_bound(out: &mut Appender, g: &Built, s: Structure, table: Option<&[BoundMaterial]>) -> u64 {
     let verts: Vec<u8> = g.vertices.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
     let materials = material_bytes(g, &s.material, table);
     let (verts, polys) = (out.add(&padded(verts)), out.add(&padded(polygon_bytes(g))));
@@ -377,7 +377,7 @@ fn attach_to_composite(
 }
 
 /// Replaces the bound at the root by the new one (for a file whose root is a BVH bound).
-fn replace_root(out: &mut Appender, new: u64) {
+pub(super) fn replace_root(out: &mut Appender, new: u64) {
     let start = (new - SYS) as usize;
     let bound = out.system[start..start + BOUND_SIZE].to_vec();
     // The first 16 bytes (the pages-info pointer) stay the file's.

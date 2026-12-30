@@ -64,8 +64,9 @@ Replace and dropping files in the window, and for `put`.
 | Mask tiles (`#msk`) | the same | the values, 0 to 512, also of cells that had none | other sizes |
 | Animation filters (`#fd`) | the same | tracks and weights; more or fewer tracks | other filters |
 | Joint limits (`#jd`) | the same | the angles; 1 to 8 swings of a joint that has some | other sets and joints |
+| Collisions (`#bn`) | "Export to XML", "Import XML…", `xml` and `import-xml` | polygons, materials, groups and flags of triangle meshes; faces can be added and removed | other bounds than there were, moved bounds, spheres, boxes and capsules that stand alone; see [Collisions](#collisions) |
 | Sounds (`.awc`) | the sounds window, `audio --replace` | single sounds, from WAV (65,559 of the 71,676 files) | streams, and files with a number for each sound that is not understood; see [Sounds](#sounds) |
-| All others (collisions, clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
+| All others (clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
 
 Pictures are compressed as the replaced texture is. Where the picture did not
 change, the texture's stored blocks are kept, so an exported and imported picture
@@ -76,6 +77,19 @@ textures by the same key, so OpenRAGE shows it on each of them. The pool, up to
 several GB, is neither copied nor written: what its tables say about each texture
 is not fully known (see [Textures](#textures)). Thumbnails that were made before
 keep the old look.
+
+<a id="collisions"></a>
+**Collisions.** The XML is that of Red Dead Redemption 2 with the root `GTA6Bounds`.
+Flags are numbers in it, as what they mean was measured in the other game only.
+Each polygon belongs to a group whose name is a 64-bit hash; what the groups are for is
+not known, so a new face needs one of those there are, given in `PolygonGroups` in the
+order of `Polygons`. In a few files the groups are for a few more polygons than the
+mesh has: `PolygonGroups` then says `fits="false"`, and such a mesh is only changed when
+the XML gives it a list that fits. Mass, inertia and the parts' places stay. A changed mesh is written with a new search tree at the end of the
+file, and the boxes around it are fitted; every other bound stays the same to the byte.
+Before it is given out, the new tree is read again and must hold all its polygons.
+The ray-tracing files (`#bdr`, `#bdd`, `#bft`) are no collisions in this sense but
+compiled for the graphics chip, and can only be replaced whole.
 
 <a id="sounds"></a>
 **Sounds.** The new audio is stored as the game's is: Opus, one channel, 48,000
@@ -171,7 +185,7 @@ game.**
 | Export | Why there is no way back |
 | --- | --- |
 | Models as glTF (`.glb`) | made for other programs: materials and textures are resolved, and the vertices are not in the file's order. Use OBJ |
-| Collisions, navigation meshes (in a glTF or picture of the map) | the search tree of `#bn` and most fields of `#nv` are not read |
+| Collisions in a glTF, navigation meshes (in a glTF or picture of the map) | the way back of a collision is its XML; most fields of `#nv` are not read |
 | Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values. Use the text |
 | The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
 | Streams as WAV (`.awc`) | a table of their container has a value for each sound whose meaning is not known |
@@ -268,7 +282,7 @@ pool writer meets:
 | --- | ---: | --- | --- | --- | --- |
 | `#dr`, `#dd`, `#ft` models | 271,969 | mesh, skeleton, shaders | display part well, rest partly | **B** for replacing within the same buffers; **C** for free import | normals are computed, not read; other vertex parts and the lower LODs are not read; fragment physics unknown; meshlet bounds needed (see below) |
 | `#bdr`, `#bft`, `#bdd` ray-tracing data | 295,256 | not itself, opens the model | not | **C** | the acceleration structure. A changed model no longer matches it |
-| `#bn` collisions | 92,199 | triangles, capsules, cylinders | partly | **B** within existing counts | two bound kinds known; other polygon kinds and the BVH are not read; material names unknown |
+| `#bn` collisions | 92,199 | triangles, capsules, cylinders | partly | **A** for triangle meshes | what the groups of the polygons are for; names of materials and flags |
 | `#nv` navigation meshes | 27,644 | polygons | partly | **C** | 44-byte polygons: only corner count and first index known; links and surface kinds unknown |
 | `#vert`, `#tsl` | 616 | vertices; numbers | partly | **C** | owner model, other vertex parts, meaning |
 

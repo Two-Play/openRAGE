@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 11:05+0000\n"
+"POT-Creation-Date: 2026-12-30 11:31+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: Spanish\n"
@@ -6387,8 +6387,13 @@ msgstr ""
 "capas y formas simples."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:218
-msgid "The shape is shown; collisions of this game are not written."
-msgstr "Se muestra la forma; las colisiones de este juego no se escriben."
+msgid ""
+"Triangle meshes can be changed as XML, faces added and removed; the number "
+"of bounds and simple shapes that stand alone stay as they are."
+msgstr ""
+"Las mallas de triángulos se pueden cambiar como XML, y añadir y quitar "
+"caras; el número de partes y las formas simples independientes se quedan "
+"como están."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:219
 msgid ""
@@ -6875,11 +6880,11 @@ msgstr "Este formato solo describe archivos de GTA IV y GTA V."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:287
 msgid "Models have an XML form for Red Dead Redemption 2 only."
-msgstr "Los modelos solo tienen forma XML en Red Dead Redemption 2."
+msgstr "Los modelos solo tienen una forma XML en Red Dead Redemption 2."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:288
-msgid "Collisions have an XML form for GTA V and Red Dead Redemption 2 only."
-msgstr "Las colisiones solo tienen forma XML en GTA V y Red Dead Redemption 2."
+msgid "Collisions have an XML form in every game but GTA IV."
+msgstr "Las colisiones tienen una forma XML en todos los juegos menos en GTA IV."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:289
 msgid "The file is text already: edit it, or extract it as it is."

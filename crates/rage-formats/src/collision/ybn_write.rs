@@ -40,6 +40,7 @@ use crate::ybn::kind;
 
 pub(super) mod geometry;
 mod gta5;
+pub mod gta6;
 mod layers;
 mod rdr2;
 mod xml;

@@ -30,7 +30,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA V | 33 | 14 | 12 | 23 |
 | GTA V Enhanced | 33 | 14 | 12 | 23 |
 | RDR2 | 25 | 15 | 11 | 13 |
-| GTA VI | 12 | 24 | 34 | 15 |
+| GTA VI | 12 | 25 | 33 | 15 |
 
 ## GTA IV
 
@@ -310,7 +310,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.#tsl` | Tangent-space data | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#kit` | Model kit | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |
 | `.#pt` | Particles | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
-| `.#bn` | Collision | 3D | glTF | – | – | view only | The shape is shown; collisions of this game are not written. |
+| `.#bn` | Collision | 3D | glTF, XML | – | XML | partial | Triangle meshes can be changed as XML, faces added and removed; the number of bounds and simple shapes that stand alone stay as they are. |
 | `.#nv` | Navigation mesh | 3D | glTF | – | – | view only | The mesh is shown; it is not written. |
 | `.#sp` | Navigation points | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#cov` | Cover points | XML | XML | as XML | XML | partial | Values, texts and most lists can be changed; the few files of other layouts are read only. |

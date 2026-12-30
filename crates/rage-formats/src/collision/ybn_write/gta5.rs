@@ -249,9 +249,9 @@ fn check(b: &CollisionBound) -> Result<(), ResourceError> {
 }
 
 /// The polygons in the hierarchy's order (see the module and [`super`]).
-fn polygon_bytes(b: &CollisionBound, g: &Built, order: &[usize]) -> Vec<u8> {
+fn polygon_bytes(b: &CollisionBound, g: &Built) -> Vec<u8> {
     let mut out = Vec::with_capacity(g.polygons.len() * 16);
-    for ((polygon, primitive), &from) in g.polygons.iter().zip(&g.primitives).zip(order) {
+    for ((polygon, primitive), &from) in g.polygons.iter().zip(&g.primitives).zip(&g.order) {
         out.extend_from_slice(&match primitive {
             Some(p) => primitive_bytes(p),
             None => {
@@ -301,9 +301,9 @@ fn write_bound(
     put_vec3(&mut bytes, 0x60, bound.inertia);
     put_f32(&mut bytes, 0x6C, bound.volume);
     let margin = super::margin_of(&bytes);
-    let (built, order) = build_as_given(&bound.mesh, &bound.primitives, margin)?;
+    let built = build_as_given(&bound.mesh, &bound.primitives, margin)?;
     let tables = Tables {
-        polygons: polygon_bytes(bound, &built, &order),
+        polygons: polygon_bytes(bound, &built),
         materials: bound.materials.iter().flat_map(|m| m.to_bytes()).collect(),
         poly_materials: built.polygons.iter().map(|p| p.3).collect(),
         vertex_colours: bound.vertex_colours.concat(),
