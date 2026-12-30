@@ -87,17 +87,19 @@ pub fn copy_loose(
     } else {
         journal
     };
-    // (All of them before the first is written: one may be refused.)
-    let read = |f: &LooseFile| {
+    // One may be refused, so all are looked at before the first is written. Only what is converted is kept from that:
+    // the others, which may be archives of gigabytes, are read one at a time when they are written.
+    let look = |f: &LooseFile| {
         let path = join(dir, &f.rel);
         // (lml/replace of Red Dead Redemption 2 does not mirror the game folder.)
         let mirrored = root == LooseRoot::Game || !rage_mods::overlay::is_rdr2(game_dir);
         let seen = if mirrored { path.clone() } else { join(rage_mods::overlay::folder_name(game_dir), &path) };
-        Ok((path, crate::reimport::read_file(game_dir, None, &seen, &f.source)?.1))
+        Ok((path, crate::reimport::converted(game_dir, None, &seen, &f.source)?.1))
     };
-    let contents = files.iter().map(read).collect::<Result<Vec<_>>>()?;
-    for (path, data) in &contents {
-        journal.write_file(root == LooseRoot::Game, path, data, description)?;
+    let contents = files.iter().map(look).collect::<Result<Vec<_>>>()?;
+    for (f, (path, converted)) in files.iter().zip(contents) {
+        let data = converted.map_or_else(|| crate::reimport::read_disk(&f.source), Ok)?;
+        journal.write_file(root == LooseRoot::Game, &path, &data, description)?;
     }
     Ok(files.len())
 }

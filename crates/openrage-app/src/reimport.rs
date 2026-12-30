@@ -5,6 +5,7 @@
 //! An export that goes back in another way (a model, a picture, a sound) is refused, with the way it does, and so is
 //! every other text in the place of a file that is none.
 
+use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -108,12 +109,41 @@ fn refuse_other_ways(game: Game, vpath: &str, name: &str) -> Result<()> {
 /// Whether `data` is text: no byte of it is one that no text has.
 fn is_text(data: &[u8]) -> bool {
     let utf16 = data.starts_with(&[0xFF, 0xFE]) || data.starts_with(&[0xFE, 0xFF]);
-    utf16 || !data.iter().any(|b| matches!(b, 0..=8 | 14..=31))
+    utf16 || !data.iter().any(no_text)
+}
+
+/// Whether this is a byte no text has.
+fn no_text(byte: &u8) -> bool {
+    matches!(byte, 0..=8 | 14..=31)
+}
+
+/// How much of a file is looked at a time.
+const PIECE: u64 = 64 << 10;
+
+/// [`is_text`] of a file on disk, read piece by piece only as far as it can be text: an archive of gigabytes is told
+/// by its start.
+fn is_text_file(file: &Path) -> std::io::Result<bool> {
+    let mut reader = std::fs::File::open(file)?;
+    let mut piece = Vec::new();
+    let mut first = true;
+    loop {
+        piece.clear();
+        reader.by_ref().take(PIECE).read_to_end(&mut piece)?;
+        let bom = first && (piece.starts_with(&[0xFF, 0xFE]) || piece.starts_with(&[0xFE, 0xFF]));
+        if piece.is_empty() || bom {
+            return Ok(true);
+        }
+        if piece.iter().any(no_text) {
+            return Ok(false);
+        }
+        first = false;
+    }
 }
 
 /// Refuses what cannot be the content of the entry `vpath`, which `old` is (`None`: there is none yet): an export of
 /// a form that is only written, and any text in the place of a file that is none, whatever it is called.
-fn refuse_as_it_is(game: Game, vpath: &str, old: Option<&[u8]>, name: &str, data: &[u8]) -> Result<()> {
+/// `text` says whether the new content is text, `old` may be only the start of the old one.
+fn refuse_as_it_is(game: Game, vpath: &str, old: Option<&[u8]>, name: &str, text: bool) -> Result<()> {
     let entry = vpath.rsplit('/').next().unwrap_or(vpath);
     let (from, to) = (formats::extension(name), formats::extension(vpath));
     if let Some(format) = export_format(name).filter(|f| from != to && formats::exports(game, vpath).contains(f)) {
@@ -131,7 +161,7 @@ fn refuse_as_it_is(game: Game, vpath: &str, old: Option<&[u8]>, name: &str, data
             from != to && formats::of(game, vpath).is_some_and(|row| !matches!(row.preview, Text | Bytes))
         }
     };
-    if binary && is_text(data) {
+    if binary && text {
         bail!(
             "{name} is text and {entry} is not, so the game could not read it: only a file in the game's own format can \
              take its place"
@@ -140,8 +170,8 @@ fn refuse_as_it_is(game: Game, vpath: &str, old: Option<&[u8]>, name: &str, data
     Ok(())
 }
 
-/// The entry `vpath` with the openFormats files or the XML of a model or collision at `file` taken over, if it is one that can be;
-/// they are read with the files beside them, so [`content`] does not do it.
+/// The entry `vpath` with the openFormats files or the XML of a model or collision at `file` taken over, if it is one
+/// that can be; they are read with the files beside them, so [`content`] does not do it.
 fn with_model_text(
     game_dir: &Path,
     keys: Option<Arc<GtaVKeys>>,
@@ -206,23 +236,66 @@ fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Opt
     }))
 }
 
+/// The start of the entry `vpath`, to tell what it is; `None` if there is none that can be read.
+fn start_of(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Option<Vec<u8>> {
+    if let Ok((Node::PlainFile(path), _)) = rage_mods::resolve(game_dir, vpath, keys.clone()) {
+        let mut start = Vec::new();
+        std::fs::File::open(path).ok()?.take(PIECE).read_to_end(&mut start).ok()?;
+        return Some(start);
+    }
+    // (One that cannot be read may well be replaced.)
+    read(game_dir, keys, vpath).ok().flatten()
+}
+
 /// What `file` puts at `target`: the path (only GTA VI's may differ, see [`crate::gta6::convert::read`]) and the
 /// bytes, turned back into the format of the entry there if the file is an export of it.
 pub fn read_file(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, target: &str, file: &Path) -> Result<(String, Vec<u8>)> {
+    let (target, converted) = converted(game_dir, keys, target, file)?;
+    Ok((target, converted.map_or_else(|| read_disk(file), Ok)?))
+}
+
+/// The bytes of a file outside the game.
+pub fn read_disk(file: &Path) -> Result<Vec<u8>> {
+    std::fs::read(file).with_context(|| format!("reading {}", file.display()))
+}
+
+/// [`read_file`], but a `file` that is taken as it is is not read (`None`): one of several gigabytes needs to be in
+/// memory only while it is written, and can still be refused before anything is.
+pub fn converted(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    target: &str,
+    file: &Path,
+) -> Result<(String, Option<Vec<u8>>)> {
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let (target, converted) = crate::gta6::convert::read(game_dir, target, file)?;
-    let data = || std::fs::read(file).with_context(|| format!("reading {}", file.display()));
+    if converted.is_some() {
+        return Ok((target, converted));
+    }
     let game = crate::batch::game_of(game_dir);
-    let data = match converted {
-        Some(data) => data,
-        None => match with_model_text(game_dir, keys.clone(), game, &target, file, &name)
-            .with_context(|| format!("{name} does not fit {target}"))?
-        {
-            Some(data) => data,
-            None => content(game_dir, keys, &target, &name, data()?)?,
-        },
+    let model = with_model_text(game_dir, keys.clone(), game, &target, file, &name)
+        .with_context(|| format!("{name} does not fit {target}"))?;
+    let data = match model {
+        Some(data) => Some(data),
+        None if back_of(game, &target, &name).is_some() => {
+            Some(content(game_dir, keys, &target, &name, read_disk(file)?)?)
+        }
+        None => {
+            let text = is_text_file(file).with_context(|| format!("reading {}", file.display()))?;
+            take_as_it_is(game_dir, keys, &target, &name, text)?;
+            None
+        }
     };
     Ok((target, data))
+}
+
+/// Checks that the file `name` can take the place of the entry `vpath` as it is; `text` says whether it is text.
+fn take_as_it_is(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str, name: &str, text: bool) -> Result<()> {
+    let game = crate::batch::game_of(game_dir);
+    refuse_other_ways(game, vpath, name)?;
+    // Only text needs a look at what it replaces.
+    let old = text.then(|| start_of(game_dir, keys, vpath)).flatten();
+    refuse_as_it_is(game, vpath, old.as_deref(), name, text)
 }
 
 /// What putting the file `name` holding `data` at `vpath` writes: `data` turned back into the entry's format if the
@@ -239,10 +312,7 @@ pub fn content(
 ) -> Result<Vec<u8>> {
     let game = crate::batch::game_of(game_dir);
     let Some(back) = back_of(game, vpath, name) else {
-        refuse_other_ways(game, vpath, name)?;
-        // Only text needs a look at what it replaces. (One that cannot be read may well be replaced.)
-        let old = is_text(&data).then(|| read(game_dir, keys, vpath).ok().flatten()).flatten();
-        refuse_as_it_is(game, vpath, old.as_deref(), name, &data)?;
+        take_as_it_is(game_dir, keys, vpath, name, is_text(&data))?;
         return Ok(data);
     };
     let original = read(game_dir, keys, vpath)
@@ -381,14 +451,14 @@ mod tests {
                             continue;
                         }
                         for old in binary {
-                            let refused = refuse_as_it_is(game, &vpath, Some(old), &name, b"Version 13 30\n{\n}\n");
+                            let refused = refuse_as_it_is(game, &vpath, Some(old), &name, true);
                             assert!(refused.is_err(), "{} {vpath} from {name}", game.name());
                         }
                     }
                     // Whatever it is called, a resource is no text.
                     let own = format!("c.{extension}");
-                    assert!(refuse_as_it_is(game, &vpath, Some(b"RSC8\0"), &own, b"<a/>").is_err(), "{vpath}");
-                    assert!(refuse_as_it_is(game, &vpath, Some(b"RSC8\0"), &own, b"RSC8\x01").is_ok(), "{vpath}");
+                    assert!(refuse_as_it_is(game, &vpath, Some(b"RSC8\0"), &own, true).is_err(), "{vpath}");
+                    assert!(refuse_as_it_is(game, &vpath, Some(b"RSC8\0"), &own, false).is_ok(), "{vpath}");
                 }
             }
         }
@@ -396,14 +466,38 @@ mod tests {
 
     #[test]
     fn text_goes_into_text_and_into_files_that_can_be_either() {
-        let refused = |vpath: &str, old: Option<&[u8]>, name: &str| {
-            refuse_as_it_is(GTA5, vpath, old, name, "gr\u{fc}n".as_bytes()).is_err()
-        };
+        let refused =
+            |vpath: &str, old: Option<&[u8]>, name: &str| refuse_as_it_is(GTA5, vpath, old, name, true).is_err();
         assert!(!refused("a.rpf/b.dat", Some(b"1 2\r\n"), "b.txt"));
         assert!(!refused("a.rpf/b.meta", Some(b"PSIN\0"), "c.meta"), "the game reads both");
         assert!(refused("a.rpf/b.meta", Some(b"PSIN\0"), "c.txt"));
         assert!(!refused("a.rpf/new.dat", None, "b.txt") && refused("a.rpf/new.ytd", None, "b.txt"));
-        assert!(is_text(b"\xFF\xFEa\0") && is_text(b"") && !is_text(b"a\0"));
+        assert!(is_text(b"\xFF\xFEa\0") && is_text("gr\u{fc}n".as_bytes()) && is_text(b"") && !is_text(b"a\0"));
+    }
+
+    #[test]
+    fn a_file_taken_as_it_is_is_not_read_into_memory() {
+        let dir = std::env::temp_dir().join(format!("openrage-reimport-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let long = |end: &[u8]| [&vec![b'x'; PIECE as usize + 5][..], end].concat();
+        let files: [(&str, Vec<u8>, bool); 5] = [
+            ("dlc.rpf", b"RPF7\0\x01".to_vec(), false),
+            ("utf16.txt", b"\xFF\xFEa\0".to_vec(), true),
+            ("empty.txt", Vec::new(), true),
+            ("long.txt", long(b"end"), true),
+            ("late.bin", long(b"\0"), false),
+        ];
+        for (name, data, text) in &files {
+            let file = dir.join(name);
+            std::fs::write(&file, data).unwrap();
+            assert_eq!(is_text_file(&file).unwrap(), *text, "{name}");
+            assert_eq!(is_text(data), *text, "{name}");
+            let target = format!("x64/{name}");
+            let (path, held) = converted(&dir, None, &target, &file).unwrap();
+            assert_eq!((path.as_str(), held), (target.as_str(), None), "{name}");
+            assert_eq!(read_file(&dir, None, &target, &file).unwrap().1, *data, "{name}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
