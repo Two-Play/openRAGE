@@ -221,7 +221,7 @@ pub enum Edit {
     Text,
     /// Its values, as XML.
     Xml,
-    /// What it holds, one by one: files, textures or sounds.
+    /// What it holds, one by one: files, textures, sounds, or the materials of a model.
     Parts,
 }
 

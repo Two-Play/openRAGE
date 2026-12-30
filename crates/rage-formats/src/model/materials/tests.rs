@@ -379,7 +379,7 @@ fn an_unknown_layout_of_the_copies_is_refused() {
 
 #[test]
 fn materials_with_the_same_parameters_are_known() {
-    let mut group = read(&model(Layout::Rdr2), Layout::Rdr2, "ydr").unwrap().remove(0);
+    let mut group = read(&model(Layout::Rdr2).0, Layout::Rdr2, "ydr").unwrap().remove(0);
     assert!(group.sharing(0).is_empty());
     group.materials.push(group.materials[0].clone());
     assert_eq!(group.sharing(0), [1]);

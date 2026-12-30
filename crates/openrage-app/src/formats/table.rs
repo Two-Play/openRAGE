@@ -265,8 +265,8 @@ pub static TABLE: &[Row] = &[
         .limit(ORDINARY),
     // Models.
     row(GTA4, &["wdr"], &MODEL).model(OPEN_MESHES).import(OPEN_MESHES).edit(Edit::Parts).limit(GTA4_MODEL),
-    row(GTA4, &["wdd"], &MODELS).model(OPEN_MESHES).import(OPEN_MESHES).limit(GTA4_MODEL),
-    row(GTA4, &["wft"], &FRAGMENT).model(OPEN_MESHES).import(OPEN_MESHES).limit(GTA4_MODEL),
+    row(GTA4, &["wdd"], &MODELS).model(OPEN_MESHES).import(OPEN_MESHES).edit(Edit::Parts).limit(GTA4_MODEL),
+    row(GTA4, &["wft"], &FRAGMENT).model(OPEN_MESHES).import(OPEN_MESHES).edit(Edit::Parts).limit(GTA4_MODEL),
     row(GTA5, &["ydr"], &MODEL)
         .model(OPEN_MESHES)
         .import(OPEN_MESHES)
@@ -297,9 +297,9 @@ pub static TABLE: &[Row] = &[
         .import(&[Gltf, Obj, Xml])
         .edit(Edit::Parts)
         .limit("Only the main model is written; physics, cloth and parts with meshes of their own stay."),
-    row(GTA6, &["#dr"], &MODEL).model(MESHES).import(&[Obj]).limit(GTA6_MODEL),
-    row(GTA6, &["#dd"], &MODELS).model(MESHES).import(&[Obj]).limit(GTA6_MODEL),
-    row(GTA6, &["#ft"], &FRAGMENT).model(MESHES).import(&[Obj]).limit(GTA6_MODEL),
+    row(GTA6, &["#dr"], &MODEL).model(MESHES).import(&[Obj]).edit(Edit::Parts).limit(GTA6_MODEL),
+    row(GTA6, &["#dd"], &MODELS).model(MESHES).import(&[Obj]).edit(Edit::Parts).limit(GTA6_MODEL),
+    row(GTA6, &["#ft"], &FRAGMENT).model(MESHES).import(&[Obj]).edit(Edit::Parts).limit(GTA6_MODEL),
     row(GTA6, &["#bdr", "#bft", "#bdd"], &RAY_TRACING)
         .shown(Preview::Model)
         .limit("Shown is the model it belongs to, which can be exported; the tree itself is not read."),
@@ -545,4 +545,4 @@ pub static TABLE: &[Row] = &[
 ];
 
 const GTA6_MODEL: &str =
-    "An import moves the vertices of the most detailed level; their number and the triangles have to stay.";
+    "An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has.";
