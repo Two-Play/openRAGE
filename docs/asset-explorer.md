@@ -309,7 +309,11 @@ wird nichts gerendert.
   der Karosserie, oft mehrere an derselben Stelle. Welche das Spiel zusammen zeigt, sagen die
   `ext_`-Angaben in `vehicles.ide`; gezeigt wird eine erlaubte Auswahl (`models::extras`, bei
   Lieferwagen eine Firmentafel). Im Viewer lassen sich alle unter „Parts“ (Gruppe „Extras“)
-  schalten; ein Export enthält immer alle.
+  schalten; ein glTF-Export enthält die gezeigten, jedes als eigenes Objekt. Ohne Auswahl
+  (`openrage model --export`, `extract --as glb`) sind es alle; `--extras 1,5` wählt aus. Ein
+  OBJ-Export enthält immer alle.
+- GTA V: dieselben Anbauteile (`extra_1` bis `extra_12`) stehen auch dort unter „Parts“;
+  anfangs sind alle an.
 - Hat ein Fahrzeug in allen Paketen nur ein Platzhaltermodell (wenige Dreiecke), gibt es
   kein Bild; die Kachel zeigt das Symbol.
 - Gemoddete Assets: Beim Öffnen einer Asset-Seite vergleicht OpenRAGE im Hintergrund den
