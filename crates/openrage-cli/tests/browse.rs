@@ -319,6 +319,14 @@ fn find_can_be_limited_to_a_folder() {
 }
 
 #[test]
+fn find_with_wildcards_takes_the_whole_name() {
+    let s = Sandbox::with_game();
+    assert_eq!(s.run(&["find", "h*.TXT"]).success().lines(), ["common.rpf/data/hello.txt"]);
+    assert_eq!(s.run(&["find", "data/hell?.txt"]).success().lines(), ["common.rpf/data/hello.txt"]);
+    assert_eq!(s.run(&["find", "ell?.txt"]).success().stdout, "");
+}
+
+#[test]
 fn find_warns_about_damaged_archives_and_goes_on() {
     let s = Sandbox::with_game();
     write(&s.game.join("bad.rpf"), b"not an archive at all");

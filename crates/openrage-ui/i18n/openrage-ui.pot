@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 12:10+0000\n"
+"POT-Creation-Date: 2026-12-30 13:44+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -4671,135 +4671,140 @@ msgstr ""
 msgid "Search — OpenRAGE"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:108
+#: crates/openrage-ui/ui/windows/search.slint:112
 msgid "Search names, hashes, text…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:119
-#: crates/openrage-ui/ui/windows/search.slint:119
+#: crates/openrage-ui/ui/windows/search.slint:123
+#: crates/openrage-ui/ui/windows/search.slint:123
 msgid "Searching…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:129
+#: crates/openrage-ui/ui/windows/search.slint:133
 msgid "Filters ({})"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:129
+#: crates/openrage-ui/ui/windows/search.slint:133
 msgid "Filters"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:133
+#: crates/openrage-ui/ui/windows/search.slint:137
 msgid "Advanced search filters"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:140
+#: crates/openrage-ui/ui/windows/search.slint:141
+msgid "Only in {} and everything below it"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/search.slint:148
 msgid "Extensions"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:146
+#: crates/openrage-ui/ui/windows/search.slint:154
 msgid "ydr, ytd, -xml"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:147
+#: crates/openrage-ui/ui/windows/search.slint:155
 msgid "File extensions"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:151
+#: crates/openrage-ui/ui/windows/search.slint:159
 msgid "In"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:157
+#: crates/openrage-ui/ui/windows/search.slint:165
 msgid "x64e.rpf, levels/gta5, -mods"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:158
+#: crates/openrage-ui/ui/windows/search.slint:166
 msgid "In archive or folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:169
+#: crates/openrage-ui/ui/windows/search.slint:177
 msgid "Any"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:169
-#: crates/openrage-ui/ui/windows/search.slint:169
+#: crates/openrage-ui/ui/windows/search.slint:177
+#: crates/openrage-ui/ui/windows/search.slint:177
 msgid "Resource"
 msgstr ""
 
 #. Names of file types.
-#: crates/openrage-ui/ui/windows/search.slint:169
-#: crates/openrage-ui/ui/windows/search.slint:169
+#: crates/openrage-ui/ui/windows/search.slint:177
+#: crates/openrage-ui/ui/windows/search.slint:177
 msgid "Archive"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:173
-#: crates/openrage-ui/ui/windows/search.slint:173
+#: crates/openrage-ui/ui/windows/search.slint:181
+#: crates/openrage-ui/ui/windows/search.slint:181
 msgid "Match"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:178
+#: crates/openrage-ui/ui/windows/search.slint:186
 msgid "Names, hashes and text"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:178
+#: crates/openrage-ui/ui/windows/search.slint:186
 msgid "Names only"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:178
+#: crates/openrage-ui/ui/windows/search.slint:186
 msgid "Name hashes only"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:178
+#: crates/openrage-ui/ui/windows/search.slint:186
 msgid "Text only"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:192
+#: crates/openrage-ui/ui/windows/search.slint:200
 msgid "from, e.g. 10kb"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:193
+#: crates/openrage-ui/ui/windows/search.slint:201
 msgid "Smallest size"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:198
+#: crates/openrage-ui/ui/windows/search.slint:206
 msgid "to, e.g. 2mb"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:199
+#: crates/openrage-ui/ui/windows/search.slint:207
 msgid "Largest size"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:207
+#: crates/openrage-ui/ui/windows/search.slint:215
 msgid "Clear filters"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:222
+#: crates/openrage-ui/ui/windows/search.slint:231
 msgid ""
 "Looks in every archive of the game: file names, hashes such as 0xB779A091, "
-"and text. Filters, or operators such as ext:ydr in:x64e.rpf kind:resource "
-"only:name size:>1mb, narrow it down."
+"and text. Names can have wildcards, such as *.ytd or prop_?_a*. Filters, or "
+"operators such as ext:ydr in:x64e.rpf kind:resource only:name size:>1mb, "
+"narrow it down."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:297
+#: crates/openrage-ui/ui/windows/search.slint:306
 msgid "Search the whole game"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:297
+#: crates/openrage-ui/ui/windows/search.slint:306
 msgid "Nothing found for “{}”"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:303
+#: crates/openrage-ui/ui/windows/search.slint:312
 msgid "Type a name, a part of one, a hash or some text and press Enter."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:303
+#: crates/openrage-ui/ui/windows/search.slint:312
 msgid "Try another term, a hash such as 0xB779A091, or fewer filters."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:315
+#: crates/openrage-ui/ui/windows/search.slint:324
 msgid "{} results · {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/search.slint:323
+#: crates/openrage-ui/ui/windows/search.slint:332
 msgid "List in main window"
 msgstr ""
 

@@ -207,3 +207,10 @@ fn search_with_an_unknown_language_fails() {
     assert!(out.stderr.starts_with("error: unknown language \"klingon\"; use one of "), "{}", out.stderr);
     assert!(out.stderr.trim_end().ends_with("or `all`"), "{}", out.stderr);
 }
+
+#[test]
+fn a_pattern_lists_the_names_without_a_hash() {
+    let s = indexed();
+    let out = s.run(&["search", "p*.pso in:/common.rpf/data"]).success();
+    assert_eq!(out.lines(), ["Filters: in:/common.rpf/data", "name      196B  common.rpf/data/peds.pso"]);
+}

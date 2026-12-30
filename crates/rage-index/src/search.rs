@@ -6,7 +6,8 @@ use rage_core::hash::joaat;
 use rusqlite::params;
 
 use crate::content::hashed_names;
-use crate::{EntryTag, Index, IndexError, MatchScope, Query, SearchFilter};
+use crate::pattern::like;
+use crate::{EntryTag, Index, IndexError, MatchScope, Pattern, Query, SearchFilter};
 
 /// Why an entry matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +49,8 @@ pub struct SearchResults {
     pub query_hash: u32,
     /// The query, if it was a hash (`0x…` or a decimal, possibly negative).
     pub hash: Option<u32>,
+    /// The text is a name with wildcards (`*.ytd`), so only names were searched.
+    pub pattern: bool,
     /// Strings from the dictionary that hash to `hash`.
     pub dictionary: Vec<String>,
     pub hits: Vec<Hit>,
@@ -125,8 +128,7 @@ fn fts_query(query: &str) -> Option<String> {
 }
 
 fn like_pattern(query: &str) -> String {
-    let escaped = query.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
-    format!("%{escaped}%")
+    format!("%{}%", like(query))
 }
 
 /// Collects hits in order, skipping repeated paths, until `limit` is reached.
@@ -183,7 +185,8 @@ impl Index {
     ///
     /// With `language`, text hits in localized files of other languages are skipped. Operators in the query
     /// (`ext:ydr`, `in:x64e.rpf`, `kind:resource`, `only:name`, `size:>1mb`, see [`Query`]) narrow the hits
-    /// down; with operators alone, every entry that passes them is listed.
+    /// down; with operators alone, every entry that passes them is listed. A single word with `*` or `?` is a
+    /// name with wildcards (see [`Pattern`]): only names are searched then, unless `only:` asks for something else.
     pub fn search(&self, query: &str, limit: usize, language: Option<&str>) -> Result<SearchResults, IndexError> {
         let Query { text, filter } = Query::parse(query);
         let query = text.trim();
@@ -197,6 +200,8 @@ impl Index {
             return Ok(results);
         }
         let hash = results.hash;
+        let names = matches!(filter.scope, MatchScope::All | MatchScope::Names);
+        let pattern = Pattern::parse(query).filter(|_| names);
         let mut collector = Collector {
             limit,
             fetch: limit as i64 + 1,
@@ -204,12 +209,13 @@ impl Index {
             filter: filter.sql(),
             scope: filter.scope,
             seen: HashSet::new(),
-            results: SearchResults { filter, ..results },
+            results: SearchResults { filter, pattern: pattern.is_some(), ..results },
         };
-        match hash {
+        match (pattern, hash) {
             _ if query.is_empty() => self.list_filtered(&mut collector)?,
-            Some(hash) => self.search_hash(hash, &mut collector)?,
-            None => self.search_words(query, &mut collector)?,
+            (Some(pattern), _) => self.search_pattern(&pattern, &mut collector)?,
+            (None, Some(hash)) => self.search_hash(hash, &mut collector)?,
+            (None, None) => self.search_words(query, &mut collector)?,
         }
         Ok(collector.results)
     }
@@ -225,6 +231,19 @@ impl Index {
             c.filter
         ))?;
         let hits = stmt.query_map([c.fetch], row_to_hit(HitReason::Name))?.collect::<Result<_, _>>()?;
+        c.push(hits);
+        Ok(())
+    }
+
+    /// Every entry whose name fits the pattern, by name.
+    fn search_pattern(&self, pattern: &Pattern, c: &mut Collector) -> Result<(), IndexError> {
+        let (what, like) = pattern.sql();
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT vpath, name, kind, size, inner_path, offset, stored_size FROM entries e
+             WHERE {what} LIKE ?1 ESCAPE '\\'{} ORDER BY name COLLATE NOCASE, vpath LIMIT ?2",
+            c.filter
+        ))?;
+        let hits = stmt.query_map(params![like, c.fetch], row_to_hit(HitReason::Name))?.collect::<Result<_, _>>()?;
         c.push(hits);
         Ok(())
     }
