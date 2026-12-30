@@ -96,6 +96,11 @@ pub(crate) enum Prompt {
     NewArchive {
         dir: String,
     },
+    /// An empty `.ymap` or `.ytyp` in the open folder `dir`.
+    NewMap {
+        dir: String,
+        extension: &'static str,
+    },
     /// A folder on disk: renaming the file or folder at `path`.
     DiskRename {
         path: PathBuf,
@@ -260,6 +265,7 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
             );
         }
         Some(Prompt::NewArchive { dir }) => new_archive_ui::create_here(ui, &dir, text),
+        Some(Prompt::NewMap { dir, extension }) => new_map_ui::create(ui, &dir, text, extension),
         Some(Prompt::DiskRename { path }) => disk_edit::rename(ui, &path, text),
         Some(Prompt::DiskFolder { dir }) => disk_edit::create_folder(ui, &dir, text),
         None => {}

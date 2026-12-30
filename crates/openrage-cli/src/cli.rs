@@ -889,6 +889,14 @@ pub(crate) enum Command {
     Mv { from: String, to: String },
     /// Create a folder inside an archive (in the mods folder).
     Mkdir { path: String },
+    /// Create an empty map (.ymap) or object type file (.ytyp), to be edited as XML.
+    ///
+    /// GTA V: in an archive or a folder. Red Dead Redemption 2: in an archive. It is written like an imported file
+    /// (into the mods folder); `openrage xml` gives its XML, `import-xml` or `xml --set` takes it back.
+    NewMap {
+        /// Virtual path of the new file, e.g. `x64/mine.ymap`.
+        path: String,
+    },
     /// New archives (RPF7, GTA V): empty, or packed from a folder. In the GTA V game
     /// folder they go into the mods folder (undo with `openrage undo`); elsewhere
     /// they are written where asked.
