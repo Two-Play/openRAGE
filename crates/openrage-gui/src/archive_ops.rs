@@ -273,6 +273,18 @@ pub(crate) enum OpTarget {
     /// Put the content of this file at the path (read in the background).
     /// Exported text, XML and Flash files (GTA VI: OBJ and pictures too) become the format of the file there.
     Read(PathBuf),
+    /// Content that was read from this file before.
+    Taken(Vec<u8>, PathBuf),
+}
+
+/// The lights in the XML files among `ops` that the game would put elsewhere.
+fn lights_of(game_dir: &Path, ops: &[(String, OpTarget)]) -> Vec<openrage_app::rdr2::light_check::LightWarning> {
+    let game = openrage_app::batch::game_of(game_dir);
+    let of = |(vpath, op): &(String, OpTarget)| match op {
+        OpTarget::Read(file) | OpTarget::Taken(_, file) => openrage_app::rdr2::light_check::of_file(game, vpath, file),
+        _ => Vec::new(),
+    };
+    ops.iter().flat_map(of).collect()
 }
 
 /// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
@@ -284,6 +296,7 @@ fn resolve_op(
 ) -> anyhow::Result<(String, Op)> {
     let op = match op {
         OpTarget::Op(op) => op,
+        OpTarget::Taken(data, _) => Op::Set(data),
         OpTarget::Rename(to) => {
             let to = install::split(game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
             Op::Rename(to.inner)
@@ -333,6 +346,7 @@ pub(crate) fn run_archive_ops_to(
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
+        let lights = lights_of(&game_dir, &ops);
         let result = apply_grouped(&game_dir, keys, ops, &description, dest);
         let _ = weak.upgrade_in_event_loop(move |ui| {
             set_busy(&ui, false, String::new());
@@ -342,7 +356,11 @@ pub(crate) fn run_archive_ops_to(
                     if sounds {
                         sound_window::reload();
                     }
-                    ui.set_status(applied_message(&description, started, applied.created).into());
+                    let message = applied_message(&description, started, applied.created);
+                    match editor::check::with_lights(&message, &lights) {
+                        Some(warning) => show_warning(&ui, warning),
+                        None => ui.set_status(message.into()),
+                    }
                 }
                 Err(e) => show_error(&ui, format!("{description} failed: {e:#}")),
             }
@@ -439,7 +457,7 @@ fn import_files(ui: &AppWindow, dir: String, files: Vec<PathBuf>) {
         for f in files.iter().filter(|f| f.is_file()) {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             match openrage_app::reimport::read_file(&game_dir, keys.clone(), &browser::join(&dir, &name), f) {
-                Ok((vpath, data)) => ops.push((vpath, OpTarget::Op(Op::Set(data)))),
+                Ok((vpath, data)) => ops.push((vpath, OpTarget::Taken(data, f.clone()))),
                 Err(e) => problems.push(format!("{name}: {e:#}")),
             }
         }

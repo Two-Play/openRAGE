@@ -142,7 +142,9 @@ fn has_object_ids(res: &Resource) -> R<bool> {
 /// and those of the list that no object has.
 fn check_original(template: &Resource, meta: &Meta, before: &Content) -> R<(Vec<ObjectId>, HashSet<u64>)> {
     let own = own_xml(meta)?;
-    let lost = |e: String| format!("the file holds data its XML does not show, so it cannot be written: {e}");
+    let lost = |e: String| {
+        format!("the file holds data its XML does not show, so it cannot be written: {}", line::without(&e))
+    };
     let same = rebuild(meta, &before.padding, &own).map_err(lost)?;
     before.same_as(&Content::of(meta, &same.blocks, same.root_block)?).map_err(lost)?;
     let ids = listed_ids(template)?;

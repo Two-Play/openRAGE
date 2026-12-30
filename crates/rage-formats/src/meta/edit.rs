@@ -16,6 +16,7 @@ use std::collections::HashMap;
 use rage_core::bytes::f16_to_f32;
 use roxmltree::{Document, Node};
 
+use super::line;
 use crate::names;
 use crate::xml::Writer;
 
@@ -257,7 +258,7 @@ impl<'a, 'i> Pairing<'_, 'a, 'i> {
         }
         let inside = covered || parts.iter().any(|p| matches!(p, Part::Numbers | Part::Items));
         for (x, y) in elements(a).zip(elements(b)) {
-            self.walk(x, y, inside)?;
+            self.walk(x, y, inside).map_err(|e| line::at(y, None, &e))?;
         }
         for i in here {
             self.found[i] = Some((a, b));
@@ -323,25 +324,26 @@ pub(super) fn edit<S: Source>(src: &S, xml: &str) -> R<(S, Vec<Change>)> {
     // What each changed value must be when read again, by its spot and number.
     let mut wanted: HashMap<(usize, usize), Vec<u8>> = HashMap::new();
     for (s, (spot, (a, b))) in shown.spots.iter().zip(&nodes).enumerate() {
+        let here = |e: String| line::at(*b, None, &e);
         let (old, new) = (texts(*a, &spot.part)?, texts(*b, &spot.part)?);
         if old == new {
             continue;
         }
         if old.len() != spot.places.len() {
-            return Err(format!("{}: these values are not understood well enough to change them", path(*a)));
+            return Err(here(format!("{}: these values are not understood well enough to change them", path(*a))));
         }
         if old.len() != new.len() {
             let (now, was) = (new.len(), old.len());
-            return Err(format!("{}: has {now} values, was {was}; the number cannot be changed", path(*a)));
+            return Err(here(format!("{}: has {now} values, was {was}; the number cannot be changed", path(*a))));
         }
         for (i, (old, new)) in old.iter().zip(&new).enumerate().filter(|(_, (old, new))| old != new) {
             let at = spot.places[i];
             let name = || value_path(*a, &spot.part, i);
             let bytes = stored(src, spot.code, at)?;
             if encode(spot.code, bytes, old, &shown.enums).as_deref() != Ok(bytes) {
-                return Err(format!("{}: this value is not understood well enough to change it", name()));
+                return Err(here(format!("{}: this value is not understood well enough to change it", name())));
             }
-            let now = encode(spot.code, bytes, new, &shown.enums).map_err(|e| format!("{}: {e}", name()))?;
+            let now = encode(spot.code, bytes, new, &shown.enums).map_err(|e| here(format!("{}: {e}", name())))?;
             if now == bytes {
                 continue;
             }

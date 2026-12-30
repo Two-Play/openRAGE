@@ -17,7 +17,7 @@ fn run(
     let d = drawable(meshes, vec![vehicle_shader()], textures);
     let mut drawables = vec![("wagon".to_owned(), d)];
     let mut external = Vec::new();
-    apply(variations, "Wagon", &mut drawables, &mut external, closed());
+    apply((variations, &Default::default()), "Wagon", &mut drawables, &mut external, closed());
     (drawables.remove(0).1, external)
 }
 
@@ -78,7 +78,7 @@ fn textures_may_come_from_next_to_the_model() {
     let d = drawable(vec![mesh_with_slots(&[0])], vec![vehicle_shader()], Vec::new());
     let mut drawables = vec![("wagon".to_owned(), Drawable { textures: None, ..d })];
     let mut external = vec![("wagon.ytd".to_owned(), dictionary(shade_and_palette()))];
-    apply(&variations(&[(0, 1)]), "wagon", &mut drawables, &mut external, closed());
+    apply((&variations(&[(0, 1)]), &Default::default()), "wagon", &mut drawables, &mut external, closed());
     assert_eq!(external.len(), 2);
     assert_eq!(external[1].1.textures[0].data, [200, 0, 0, 255]);
 }
@@ -106,7 +106,7 @@ fn a_mesh_on_a_shader_without_a_palette_is_not_touched() {
     let d = drawable(vec![mesh_with_slots(&[0]), mesh], vec![vehicle_shader(), plain], shade_and_palette());
     let mut drawables = vec![("wagon".to_owned(), d)];
     let mut external = Vec::new();
-    apply(&variations(&[(0, 1)]), "wagon", &mut drawables, &mut external, closed());
+    apply((&variations(&[(0, 1)]), &Default::default()), "wagon", &mut drawables, &mut external, closed());
     let d = &drawables[0].1;
     assert_eq!(d.meshes.len(), 2);
     assert_eq!(d.meshes[1].colors.len(), 6, "colours of an unpainted shader are real colours");
@@ -117,7 +117,7 @@ fn a_drawable_without_palette_shaders_is_left_as_it_is() {
     let d = drawable(vec![mesh_with_slots(&[0])], vec![shader(&[(param::DIFFUSE_TEX, "plain")])], Vec::new());
     let mut drawables = vec![("x".to_owned(), d)];
     let mut external = Vec::new();
-    apply(&HashMap::new(), "x", &mut drawables, &mut external, closed());
+    apply((&HashMap::new(), &Default::default()), "x", &mut drawables, &mut external, closed());
     assert!(external.is_empty());
     assert_eq!(drawables[0].1.meshes[0].colors.len(), 3);
 }
@@ -129,7 +129,10 @@ fn tinted(shader: Shader, slots: &[u8], more: Vec<Texture>) -> (Drawable, Vec<(S
     textures.extend(more);
     let mut drawables = vec![("thing".to_owned(), drawable(vec![mesh_with_slots(slots)], vec![shader], textures))];
     let mut external = Vec::new();
-    assert!(apply(&HashMap::new(), "thing", &mut drawables, &mut external, closed()).is_none(), "no coats to choose");
+    assert!(
+        apply((&HashMap::new(), &Default::default()), "thing", &mut drawables, &mut external, closed()).is_none(),
+        "no coats to choose"
+    );
     (drawables.remove(0).1, external)
 }
 
@@ -207,7 +210,7 @@ fn a_weapons_wood_has_the_colours_of_its_palette_and_its_metal_is_steel() {
         textures,
     );
     let (mut drawables, mut external) = (vec![("w".to_owned(), d)], Vec::new());
-    apply(&HashMap::new(), "w", &mut drawables, &mut external, closed());
+    apply((&HashMap::new(), &Default::default()), "w", &mut drawables, &mut external, closed());
     let d = &drawables[0].1;
     assert_eq!(d.shaders[0].base_texture(), Some("w_grip_tintControl+woods"));
     assert_eq!(external[0].1.textures[0].data, [80, 40, 20, 7, 160, 90, 50, 255], "the first row");
@@ -223,7 +226,7 @@ fn a_weapons_wood_has_the_colours_of_its_palette_and_its_metal_is_steel() {
 fn a_dropped_weapons_metal_is_steel_without_a_palette() {
     let d = drawable(vec![mesh_with_slots(&[0])], vec![shader(&[(param::DIFFUSE_TEX, "w_blank_ab")])], Vec::new());
     let mut drawables = vec![("w_dis".to_owned(), d)];
-    apply(&HashMap::new(), "w_dis", &mut drawables, &mut Vec::new(), closed());
+    apply((&HashMap::new(), &Default::default()), "w_dis", &mut drawables, &mut Vec::new(), closed());
     assert!(drawables[0].1.meshes[0].tints[0][0] < 160);
 }
 
@@ -242,7 +245,7 @@ fn two_coats() -> (Coats, Drawables, Vec<(String, TextureDictionary)>) {
     let open: coats::Open =
         Arc::new(|name| (name == "signs").then(|| dictionary(vec![texture("sign", 1, 1, vec![255, 255, 8, 0])])));
     let all = HashMap::from([("wagon".to_owned(), vehicle)]);
-    let coats = apply(&all, "wagon_hi", &mut drawables, &mut external, open).unwrap();
+    let coats = apply((&all, &Default::default()), "wagon_hi", &mut drawables, &mut external, open).unwrap();
     (coats, drawables, external)
 }
 
@@ -273,4 +276,30 @@ fn exports_name_a_painted_shader_after_the_files() {
     let (d, _) = run(&variations(&[(0, 0), (1, 1)]), vec![mesh_with_slots(&[0, 1])], shade_and_palette());
     let origins: Vec<_> = d.shaders.iter().map(|s| s.origin.clone().unwrap()).collect();
     assert_eq!(origins.iter().map(|o| (o.number, o.slots.clone())).collect::<Vec<_>>(), [(0, vec![0]), (0, vec![1])]);
+}
+
+#[test]
+fn a_painted_surface_is_what_the_finish_of_its_slot_says() {
+    let mut shader = vehicle_shader();
+    shader.samplers.push((param::MATERIAL[1], "made".to_owned()));
+    let mut textures = shade_and_palette();
+    textures.push(texture("made", 1, 1, vec![255, 255, 7, 255]));
+    let d = drawable(vec![mesh_with_slots(&[0])], vec![shader], textures);
+    let (mut drawables, mut external) = (vec![("wagon".to_owned(), d)], Vec::new());
+    let mut all = variations(&[(0, 0)]);
+    let coats = &mut all.get_mut("wagon").unwrap().coats;
+    let mut second = coats[0].clone();
+    second.slots[0].paint_finish = 1;
+    coats.push(second);
+    let wood = Finish { metal: [0.0; 2], rough: [0.0, 0.4] };
+    let finishes = Arc::new(vec![wood, Finish { metal: [0.0, 1.0], ..wood }]);
+    let coats = apply((&all, &finishes), "wagon", &mut drawables, &mut external, closed()).unwrap();
+    let surface = |drawables: &Drawables, external: &[(String, TextureDictionary)]| {
+        let name = drawables[0].1.shaders[0].sampler(param::MATERIAL[1]).unwrap().to_owned();
+        let found = find_texture(None, external, &name).map(|t| t.data.clone());
+        (name, found)
+    };
+    assert_eq!(surface(&drawables, &external), ("made+shade#0_0".to_owned(), Some(vec![0, 102, 7, 255])));
+    coats.wear(1, &mut drawables, &mut external);
+    assert_eq!(surface(&drawables, &external), ("made+shade#1_0".to_owned(), Some(vec![255, 102, 7, 255])));
 }
