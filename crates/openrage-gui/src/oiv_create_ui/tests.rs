@@ -486,3 +486,18 @@ fn the_old_format_is_offered_for_gta_iv_only() {
     w.choose_folder(s.path().join("src"));
     assert_eq!((view(&w).old_format_offered, w.format()), (true, PackageFormat::Old));
 }
+
+#[test]
+fn a_game_without_packages_is_told_that_only_a_folder_can_be_packed() {
+    let s = Scratch::new("oiv-create-other");
+    for (program, name) in [("RDR2.exe", "RDR2"), ("game_scarlett_master.exe", "GTA VI")] {
+        s.write(&format!("{name}/{program}"), b"");
+        let w = Wizard::new(Some(s.path().join(name)));
+        let v = view(&w);
+        assert_eq!((v.other_game.as_str(), v.can_mods, v.source), (name, false, Source::Folder as i32));
+    }
+    s.write("v/GTA5.exe", b"");
+    let v = view(&Wizard::new(Some(s.path().join("v"))));
+    assert_eq!((v.other_game.as_str(), v.can_mods), ("", true));
+    assert_eq!(view(&Wizard::new(None)).other_game, "", "no game is open");
+}

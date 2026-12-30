@@ -240,6 +240,8 @@ pub(crate) struct Wizard {
     pub(crate) step: Step,
     /// The open game when packages can be made for it (GTA V, GTA IV): its mods folder can be the source.
     pub(crate) game: Option<PathBuf>,
+    /// The open game when no package can be made for it: only a folder is a source then.
+    pub(crate) other_game: Option<Game>,
     /// GTA IV: the package gets the old format 1.1.
     pub(crate) old_format: bool,
     pub(crate) source: Source,
@@ -266,11 +268,13 @@ fn next_id() -> u64 {
 impl Wizard {
     /// A new wizard; `game` is the open game folder, used only when packages can be made for it.
     pub(crate) fn new(game: Option<PathBuf>) -> Self {
-        let game = game.filter(|g| package_game(g).is_some());
+        let (game, other): (Vec<_>, Vec<_>) = game.into_iter().partition(|g| package_game(g).is_some());
+        let game = game.into_iter().next();
         Wizard {
             step: Step::Source,
             source: if game.is_some() { Source::Mods } else { Source::Folder },
             game,
+            other_game: other.first().and_then(|g| openrage_app::detect::game_of(g, &["rdr2", "gta6"])),
             old_format: false,
             folder: None,
             changes: Changes::None,
@@ -499,6 +503,7 @@ pub(crate) fn view(w: &Wizard) -> OivCreateView {
         step_number: number as i32,
         step_count: shown.len() as i32,
         can_mods: w.game.is_some(),
+        other_game: w.other_game.map(Game::name).unwrap_or_default().into(),
         source: w.source as i32,
         game: w.package_game().name().into(),
         old_format_offered: w.package_game() != PackageGame::Five,

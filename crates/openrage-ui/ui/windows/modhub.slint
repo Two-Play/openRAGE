@@ -168,7 +168,7 @@ export component ModHubView inherits Reveal {
                     HubCard {
                         icon: @image-url("../icons/export.svg");
                         title: @tr("Create a package");
-                        description: @tr("Use this to share what you changed: it packs your changes into one .oiv file.");
+                        description: @tr("Use this to share what you changed: it packs your changes into one .oiv file. For GTA V and GTA IV.");
                         action: @tr("Create OIV package…");
                         enabled: !root.busy;
                         clicked => { root.create-oiv(); }

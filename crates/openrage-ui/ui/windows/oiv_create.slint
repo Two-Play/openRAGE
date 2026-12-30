@@ -34,6 +34,8 @@ export struct OivCreateView {
     step-count: int,
     // A game that packages can be made for is open: its mods folder can be the source.
     can-mods: bool,
+    // The open game when no package can be made for it, else "".
+    other-game: string,
     // The game the package is for.
     game: string,
     // GTA IV: the package can have the old format 1.1, and does.
@@ -139,6 +141,11 @@ export component OivCreateWindow inherits Window {
                 text: @tr("An OpenIV package (.oiv) carries changed and new game files together with installation instructions, so others can install them with OpenIV or OpenRAGE.");
                 wrap: word-wrap;
                 color: Theme.text-muted;
+            }
+            if root.view.other-game != "": Text {
+                text: @tr("Packages are only for GTA V and GTA IV, so your changes to {} cannot go into one. Here you can only pack a folder laid out like one of those two games.", root.view.other-game);
+                wrap: word-wrap;
+                color: Theme.text;
             }
             Text {
                 text: @tr("What goes into the package?");
