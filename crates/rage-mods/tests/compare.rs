@@ -7,6 +7,7 @@ use rage_mods::{
     Change, ChangeKind, CompareMode, Mark, compare_folders, compare_gta4_folders, list_changes, list_game_changes,
     originals_dir,
 };
+use rage_rpf::writer::RawEntry;
 use rage_rpf::{ArchiveWriter, Gta4Archive, Rpf7};
 
 fn changes(game: &Scratch, mode: CompareMode) -> Vec<(String, ChangeKind)> {
@@ -183,12 +184,49 @@ fn a_damaged_nested_archive_is_compared_as_a_file() {
 }
 
 #[test]
-fn quick_mode_trusts_large_entries_of_equal_size_and_deep_mode_does_not() {
+fn quick_mode_trusts_a_large_entry_of_the_same_size_at_the_same_place() {
+    let game = Scratch::new();
+    let own = |text: &[u8]| rpf7(&[("big.bin", &pseudo_random(300_000, 1)), ("s.txt", text)]);
+    let other = rpf7(&[("big.bin", &pseudo_random(300_000, 2)), ("s.txt", b"2")]);
+    game.write("a.rpf", &own(b"1"));
+    game.write("mods/a.rpf", &other);
+    assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf/s.txt".to_owned(), ChangeKind::Modified)]);
+    assert_eq!(changes(&game, CompareMode::Deep).len(), 2);
+}
+
+#[test]
+fn a_copy_is_only_called_identical_after_comparing_every_entry() {
     let game = Scratch::new();
     game.write("a.rpf", &rpf7(&[("big.bin", &pseudo_random(300_000, 1))]));
     game.write("mods/a.rpf", &rpf7(&[("big.bin", &pseudo_random(300_000, 2))]));
-    assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf".to_owned(), ChangeKind::IdenticalCopy)]);
-    assert_eq!(changes(&game, CompareMode::Deep), [("a.rpf/big.bin".to_owned(), ChangeKind::Modified)]);
+    assert_eq!(changes(&game, CompareMode::Quick), [("a.rpf/big.bin".to_owned(), ChangeKind::Modified)]);
+}
+
+/// Changes `path` in the mod archive the way the window does.
+fn replace(game: &Scratch, path: &str, data: Vec<u8>) {
+    let mut editor = rage_rpf::ArchiveEditor::open(&game.path().join("mods/a.rpf"), None).unwrap();
+    let size = data.len() as u32;
+    editor.set(path, RawEntry::Binary { data, compressed: false, size, encrypted: false }).unwrap();
+    editor.commit(&mut |_| Ok(())).unwrap();
+}
+
+#[test]
+fn a_large_entry_replaced_by_one_of_the_same_size_is_found_in_quick_mode() {
+    let game = Scratch::new();
+    let nested = rpf7(&[("kept.bin", &pseudo_random(300_000, 3)), ("deep.bin", &pseudo_random(300_000, 4))]);
+    let own = rpf7(&[("big.bin", &pseudo_random(300_000, 1)), ("n.rpf", &nested), ("s.txt", b"1")]);
+    game.write("a.rpf", &own);
+    game.write("mods/a.rpf", &own);
+    replace(&game, "s.txt", b"2".to_vec());
+    replace(&game, "big.bin", pseudo_random(300_000, 5));
+    let changed = rpf7(&[("kept.bin", &pseudo_random(300_000, 3)), ("deep.bin", &pseudo_random(300_000, 6))]);
+    replace(&game, "n.rpf", changed);
+    let expected =
+        ["a.rpf/big.bin", "a.rpf/n.rpf/deep.bin", "a.rpf/s.txt"].map(|p| (p.to_owned(), ChangeKind::Modified));
+    assert_eq!(changes(&game, CompareMode::Quick), expected);
+    let (m, b) = open_pair(&game, "a.rpf");
+    let marks = compare_folders(&m, Rpf7::ROOT, &b, Rpf7::ROOT, CompareMode::Quick).marks;
+    assert_eq!(marks["big.bin"], Mark::Changed, "the mark in the file list");
 }
 
 #[test]

@@ -21,8 +21,9 @@ const SMALL_ENTRY: u64 = 256 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CompareMode {
-    /// Metadata, plus content for small entries. Fast, but a large entry whose
-    /// sizes did not change is assumed unchanged.
+    /// Metadata, plus content where that does not settle it. Fast, but a large
+    /// entry of the same size at the same place in the file is assumed
+    /// unchanged: OpenRAGE writes changed entries to the end.
     Quick,
     /// Decode and compare every entry.
     Deep,
@@ -81,9 +82,13 @@ fn files_equal(m: &Rpf7, mid: EntryId, b: &Rpf7, bid: EntryId, mode: CompareMode
     }
     let stored = me.size().max(be.size());
     if mode == CompareMode::Quick && stored > SMALL_ENTRY {
-        // Large entry with identical metadata: assume unchanged in quick mode,
-        // unless the stored sizes give it away.
-        return same_stored_size(me, be);
+        let (place, original) = (m.file_span(mid), b.file_span(bid));
+        if place == original {
+            return true;
+        }
+        if place.map(|p| p.1) != original.map(|p| p.1) {
+            return false;
+        }
     }
     if let (Ok(x), Ok(y)) = (m.read_raw_entry(mid), b.read_raw_entry(bid))
         && same_raw(&x, &y)
@@ -101,14 +106,6 @@ fn same_kind_and_size(me: &Entry, be: &Entry) -> bool {
             EntryKind::Resource { system_flags: f1, graphics_flags: g1, .. },
             EntryKind::Resource { system_flags: f2, graphics_flags: g2, .. },
         ) => (f1, g1) == (f2, g2),
-        _ => false,
-    }
-}
-
-fn same_stored_size(me: &Entry, be: &Entry) -> bool {
-    match (&me.kind, &be.kind) {
-        (EntryKind::Binary { stored_size: a, .. }, EntryKind::Binary { stored_size: b, .. }) => a == b,
-        (EntryKind::Resource { size: a, .. }, EntryKind::Resource { size: b, .. }) => a == b,
         _ => false,
     }
 }
@@ -458,6 +455,8 @@ fn rpf8_changes(m: &Rpf8, b: &Rpf8, mode: CompareMode, prefix: &str) -> Option<V
             continue;
         };
         let at = join(prefix, &m.entry_name(i));
+        // An archive that moved was changed, and places in it are counted from its own start.
+        let mode = if e.offset == base.offset { mode } else { CompareMode::Deep };
         let inside = || rpf8_changes(&m.open_child(e).ok()?, &b.open_child(base).ok()?, mode, &at);
         match (e.ext_id == 0).then(inside).flatten() {
             Some(found) => nested.extend(found),
@@ -482,7 +481,12 @@ fn rpf8_same(m: &Rpf8, me: &rpf8::Entry, b: &Rpf8, be: &rpf8::Entry, mode: Compa
     // Stored in another way, the same data has another size there.
     let alike = (me.compression, me.key_id) == (be.compression, be.key_id);
     if mode == CompareMode::Quick && alike && me.size_on_disk.max(be.size_on_disk) > SMALL_ENTRY {
-        return me.size_on_disk == be.size_on_disk;
+        if me.size_on_disk != be.size_on_disk {
+            return false;
+        }
+        if me.offset == be.offset {
+            return true;
+        }
     }
     if alike && matches!((m.read_stored(me), b.read_stored(be)), (Ok(x), Ok(y)) if x == y) {
         return true;
@@ -601,7 +605,8 @@ impl ModsCompare<'_> {
         }
         let compare = || match vfs::resolve(self.game_dir, &f.rel, None).ok()? {
             vfs::Node::Rpf8Dir(original, dir) if dir.is_empty() => {
-                rpf8_changes(&Rpf8::open_default(&f.path).ok()?, &original, self.mode, &f.rel)
+                let changed = Rpf8::open_default(&f.path).ok()?;
+                proven(self.mode, |mode| rpf8_changes(&changed, &original, mode, &f.rel))
             }
             _ => None,
         };
@@ -643,18 +648,25 @@ impl ModsCompare<'_> {
         };
         match archives {
             Some((m, b)) => {
-                let mut found = Vec::new();
-                Diff { mode: self.mode, out: &mut found, stop_at_first: false }.dirs(
-                    &m,
-                    Rpf7::ROOT,
-                    &b,
-                    Rpf7::ROOT,
-                    &f.rel,
-                );
-                push_or_identical(f, found, out);
+                let found = proven(self.mode, |mode| {
+                    let mut found = Vec::new();
+                    let mut diff = Diff { mode, out: &mut found, stop_at_first: false };
+                    diff.dirs(&m, Rpf7::ROOT, &b, Rpf7::ROOT, &f.rel);
+                    Some(found)
+                });
+                push_or_identical(f, found.unwrap_or_default(), out);
             }
             None => out.push(whole_file(f, ChangeKind::ReplacedFile)),
         }
+    }
+}
+
+/// The changes `compare` finds in `mode`. None at all makes the file a copy that can be deleted, so that is looked at
+/// entry by entry.
+fn proven(mode: CompareMode, compare: impl Fn(CompareMode) -> Option<Vec<Change>>) -> Option<Vec<Change>> {
+    match compare(mode)? {
+        found if found.is_empty() && mode == CompareMode::Quick => compare(CompareMode::Deep),
+        found => Some(found),
     }
 }
 

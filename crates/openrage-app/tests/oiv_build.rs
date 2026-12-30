@@ -114,3 +114,28 @@ fn a_dlc_pack_as_a_package_installs_the_pack_and_lists_it() {
     let list = String::from_utf8(read(&g, "update/update.rpf/common/data/dlclist.xml").unwrap()).unwrap();
     assert!(list.contains("<Item>dlcpacks:/mycars/</Item>"), "{list}");
 }
+
+/// Another program may write a large file over the old one, at its place and with its size.
+#[test]
+fn a_large_file_overwritten_in_its_place_is_in_the_package() {
+    let s = Scratch::new("oiv-inplace");
+    let a = game(&s, "a");
+    let archive = |fill: u8, note: &[u8]| {
+        let mut w = ArchiveWriter::new();
+        // Random enough to be stored as it is.
+        let mut x = 7u32;
+        let mut noise = || {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (x >> 24) as u8 ^ fill
+        };
+        w.add_file("sfx/long.awc", (0..400_000).map(|_| noise()).collect::<Vec<u8>>()).unwrap();
+        w.add_file("sfx/note.txt", note.to_vec()).unwrap();
+        w.build().unwrap()
+    };
+    s.write("a/x64/audio/sfx.rpf", &archive(0, b"1"));
+    s.write("a/mods/x64/audio/sfx.rpf", &archive(0x55, b"2"));
+    let mut found: Vec<String> =
+        mod_changes(&a, None, &mut |_, _, _| {}).unwrap().into_iter().map(|c| c.vpath).collect();
+    found.sort();
+    assert_eq!(found, ["x64/audio/sfx.rpf/sfx/long.awc", "x64/audio/sfx.rpf/sfx/note.txt"]);
+}
