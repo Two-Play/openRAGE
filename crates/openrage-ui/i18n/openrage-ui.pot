@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 09:11+0000\n"
+"POT-Creation-Date: 2026-12-30 11:04+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -144,6 +144,7 @@ msgstr ""
 #: crates/openrage-ui/ui/widgets.slint:785
 #: crates/openrage-ui/ui/widgets.slint:785
 #: crates/openrage-ui/ui/widgets.slint:785
+#: crates/openrage-ui/ui/widgets.slint:785
 msgid "Cancel"
 msgstr ""
 
@@ -199,6 +200,7 @@ msgstr ""
 msgid "Read-only. Unlock editing to install or switch ASI mods."
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/asi.slint:101
 #: crates/openrage-ui/ui/windows/asi.slint:101
 #: crates/openrage-ui/ui/windows/asi.slint:101
 #: crates/openrage-ui/ui/windows/asi.slint:101
@@ -906,6 +908,7 @@ msgid "Reload"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/editor.slint:293
+#: crates/openrage-ui/ui/windows/editor.slint:293
 msgid "Save (Ctrl+S)"
 msgstr ""
 
@@ -966,6 +969,7 @@ msgstr ""
 #: crates/openrage-ui/ui/windows/editor.slint:514
 #: crates/openrage-ui/ui/windows/editor.slint:514
 #: crates/openrage-ui/ui/windows/editor.slint:514
+#: crates/openrage-ui/ui/windows/editor.slint:514
 msgid "Copy"
 msgstr ""
 
@@ -994,6 +998,7 @@ msgstr ""
 msgid "Replace…"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/editor.slint:540
 #: crates/openrage-ui/ui/windows/editor.slint:540
 #: crates/openrage-ui/ui/windows/editor.slint:540
 msgid "Save"
@@ -1174,13 +1179,16 @@ msgid "Behaviour → Tours lists every tour"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/editor.slint:696
+#: crates/openrage-ui/ui/windows/editor.slint:696
 msgid "Unsaved changes"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/editor.slint:701
+#: crates/openrage-ui/ui/windows/editor.slint:701
 msgid "Save the changes to {} before closing?"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/editor.slint:709
 #: crates/openrage-ui/ui/windows/editor.slint:709
 msgid "Discard"
 msgstr ""
@@ -1619,1429 +1627,1433 @@ msgstr ""
 msgid "No folders"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:255
-#: crates/openrage-ui/ui/windows/main.slint:255
-#: crates/openrage-ui/ui/windows/main.slint:255
-#: crates/openrage-ui/ui/windows/main.slint:255
+#: crates/openrage-ui/ui/windows/main.slint:257
+#: crates/openrage-ui/ui/windows/main.slint:257
+#: crates/openrage-ui/ui/windows/main.slint:257
+#: crates/openrage-ui/ui/windows/main.slint:257
 msgid "Collapse"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:255
-#: crates/openrage-ui/ui/windows/main.slint:255
-#: crates/openrage-ui/ui/windows/main.slint:255
+#: crates/openrage-ui/ui/windows/main.slint:257
+#: crates/openrage-ui/ui/windows/main.slint:257
+#: crates/openrage-ui/ui/windows/main.slint:257
 msgid "Expand"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:260
-#: crates/openrage-ui/ui/windows/main.slint:260
-#: crates/openrage-ui/ui/windows/main.slint:260
-#: crates/openrage-ui/ui/windows/main.slint:260
+#: crates/openrage-ui/ui/windows/main.slint:262
+#: crates/openrage-ui/ui/windows/main.slint:262
+#: crates/openrage-ui/ui/windows/main.slint:262
+#: crates/openrage-ui/ui/windows/main.slint:262
 msgid "Extract…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:270
-#: crates/openrage-ui/ui/windows/main.slint:270
-#: crates/openrage-ui/ui/windows/main.slint:270
-#: crates/openrage-ui/ui/windows/main.slint:270
+#: crates/openrage-ui/ui/windows/main.slint:272
+#: crates/openrage-ui/ui/windows/main.slint:272
+#: crates/openrage-ui/ui/windows/main.slint:272
+#: crates/openrage-ui/ui/windows/main.slint:272
 msgid "Duplicate to {} folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:277
-#: crates/openrage-ui/ui/windows/main.slint:277
-#: crates/openrage-ui/ui/windows/main.slint:277
+#: crates/openrage-ui/ui/windows/main.slint:279
+#: crates/openrage-ui/ui/windows/main.slint:279
+#: crates/openrage-ui/ui/windows/main.slint:279
 msgid "Add to favourites"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:324
+#: crates/openrage-ui/ui/windows/main.slint:326
 msgid "{} ({}), folded"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:324
+#: crates/openrage-ui/ui/windows/main.slint:326
 msgid "{} ({})"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:502
+#: crates/openrage-ui/ui/windows/main.slint:504
 msgid "Contains files — double-click to open"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:583
+#: crates/openrage-ui/ui/windows/main.slint:585
 msgid "Show the contents in the file list"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:583
+#: crates/openrage-ui/ui/windows/main.slint:585
 msgid "Open in its own window"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:588
-#: crates/openrage-ui/ui/windows/main.slint:588
-#: crates/openrage-ui/ui/windows/main.slint:588
-#: crates/openrage-ui/ui/windows/main.slint:588
+#: crates/openrage-ui/ui/windows/main.slint:590
+#: crates/openrage-ui/ui/windows/main.slint:590
+#: crates/openrage-ui/ui/windows/main.slint:590
+#: crates/openrage-ui/ui/windows/main.slint:590
 msgid "Open in viewer"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:593
-#: crates/openrage-ui/ui/windows/main.slint:593
-#: crates/openrage-ui/ui/windows/main.slint:593
+#: crates/openrage-ui/ui/windows/main.slint:595
+#: crates/openrage-ui/ui/windows/main.slint:595
+#: crates/openrage-ui/ui/windows/main.slint:595
 msgid "Edit as text"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:598
+#: crates/openrage-ui/ui/windows/main.slint:600
+msgid "Edit effects"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/main.slint:605
 msgid "Edit as XML"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:598
+#: crates/openrage-ui/ui/windows/main.slint:605
 msgid "Show as XML"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:609
-#: crates/openrage-ui/ui/windows/main.slint:609
+#: crates/openrage-ui/ui/windows/main.slint:616
+#: crates/openrage-ui/ui/windows/main.slint:616
 msgid "Open player"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:614
+#: crates/openrage-ui/ui/windows/main.slint:621
 msgid "Open with system app (read-only copy)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:620
+#: crates/openrage-ui/ui/windows/main.slint:627
 msgid "Extract {} selected…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:635
+#: crates/openrage-ui/ui/windows/main.slint:642
 msgid "Export {} selected to"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:645
+#: crates/openrage-ui/ui/windows/main.slint:652
 msgid "Cut {} items"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:651
+#: crates/openrage-ui/ui/windows/main.slint:658
 msgid "Copy {} items"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:663
-#: crates/openrage-ui/ui/windows/main.slint:663
-#: crates/openrage-ui/ui/windows/main.slint:663
-#: crates/openrage-ui/ui/windows/main.slint:663
-#: crates/openrage-ui/ui/windows/main.slint:663
+#: crates/openrage-ui/ui/windows/main.slint:670
+#: crates/openrage-ui/ui/windows/main.slint:670
+#: crates/openrage-ui/ui/windows/main.slint:670
+#: crates/openrage-ui/ui/windows/main.slint:670
+#: crates/openrage-ui/ui/windows/main.slint:670
 msgid "Import…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:675
-#: crates/openrage-ui/ui/windows/main.slint:675
-#: crates/openrage-ui/ui/windows/main.slint:675
+#: crates/openrage-ui/ui/windows/main.slint:682
+#: crates/openrage-ui/ui/windows/main.slint:682
+#: crates/openrage-ui/ui/windows/main.slint:682
 msgid "Rename…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:681
+#: crates/openrage-ui/ui/windows/main.slint:688
 msgid "Delete {} items"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:681
-#: crates/openrage-ui/ui/windows/main.slint:681
-#: crates/openrage-ui/ui/windows/main.slint:681
-#: crates/openrage-ui/ui/windows/main.slint:681
+#: crates/openrage-ui/ui/windows/main.slint:688
+#: crates/openrage-ui/ui/windows/main.slint:688
+#: crates/openrage-ui/ui/windows/main.slint:688
+#: crates/openrage-ui/ui/windows/main.slint:688
 msgid "Delete"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:688
+#: crates/openrage-ui/ui/windows/main.slint:695
 msgid "Move {} items to the trash"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:688
-#: crates/openrage-ui/ui/windows/main.slint:688
-#: crates/openrage-ui/ui/windows/main.slint:688
+#: crates/openrage-ui/ui/windows/main.slint:695
+#: crates/openrage-ui/ui/windows/main.slint:695
+#: crates/openrage-ui/ui/windows/main.slint:695
 msgid "Move to trash"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:700
-#: crates/openrage-ui/ui/windows/main.slint:700
+#: crates/openrage-ui/ui/windows/main.slint:707
+#: crates/openrage-ui/ui/windows/main.slint:707
 msgid "Defragment"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:714
-#: crates/openrage-ui/ui/windows/main.slint:714
-#: crates/openrage-ui/ui/windows/main.slint:714
-#: crates/openrage-ui/ui/windows/main.slint:714
+#: crates/openrage-ui/ui/windows/main.slint:721
+#: crates/openrage-ui/ui/windows/main.slint:721
+#: crates/openrage-ui/ui/windows/main.slint:721
+#: crates/openrage-ui/ui/windows/main.slint:721
 msgid "Go to its folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:724
-#: crates/openrage-ui/ui/windows/main.slint:724
-#: crates/openrage-ui/ui/windows/main.slint:724
+#: crates/openrage-ui/ui/windows/main.slint:731
+#: crates/openrage-ui/ui/windows/main.slint:731
+#: crates/openrage-ui/ui/windows/main.slint:731
 msgid "Search for this name"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:750
-#: crates/openrage-ui/ui/windows/main.slint:750
-#: crates/openrage-ui/ui/windows/main.slint:750
+#: crates/openrage-ui/ui/windows/main.slint:757
+#: crates/openrage-ui/ui/windows/main.slint:757
+#: crates/openrage-ui/ui/windows/main.slint:757
 msgid "Copy name"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:760
+#: crates/openrage-ui/ui/windows/main.slint:767
 msgid "Copy hash"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1224
+#: crates/openrage-ui/ui/windows/main.slint:1231
 msgid "Weapon definition (WeaponInfo.xml)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1225
+#: crates/openrage-ui/ui/windows/main.slint:1232
 msgid "Ped definition (peds.ide)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1226
+#: crates/openrage-ui/ui/windows/main.slint:1233
 msgid "Object definition (.ide)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1226
+#: crates/openrage-ui/ui/windows/main.slint:1233
 msgid "Vehicle definition (vehicles.ide)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1229
+#: crates/openrage-ui/ui/windows/main.slint:1236
 msgid "Weapon definition (.#mt)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1230
+#: crates/openrage-ui/ui/windows/main.slint:1237
 msgid "Ped definition (metapeds.#mt)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1231
+#: crates/openrage-ui/ui/windows/main.slint:1238
 msgid "Archetype (.#typ)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1231
+#: crates/openrage-ui/ui/windows/main.slint:1238
 msgid "Vehicle definition (.#mt)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1233
+#: crates/openrage-ui/ui/windows/main.slint:1240
 msgid "Weapon definition (weapons.meta)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1234
+#: crates/openrage-ui/ui/windows/main.slint:1241
 msgid "Ped definition (peds.meta)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1235
+#: crates/openrage-ui/ui/windows/main.slint:1242
 msgid "Archetype (.ytyp)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1239
+#: crates/openrage-ui/ui/windows/main.slint:1246
 msgid "Model (default.ide)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1240
+#: crates/openrage-ui/ui/windows/main.slint:1247
 msgid "Models per body part (pedVariations.dat)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1240
+#: crates/openrage-ui/ui/windows/main.slint:1247
 msgid "Handling (handling.dat)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1243
+#: crates/openrage-ui/ui/windows/main.slint:1250
 msgid "Parts by slot"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1243
+#: crates/openrage-ui/ui/windows/main.slint:1250
 msgid "Handling (vehiclehandling.#mt)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1245
+#: crates/openrage-ui/ui/windows/main.slint:1252
 msgid "Components"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1790
-#: crates/openrage-ui/ui/windows/main.slint:1790
-#: crates/openrage-ui/ui/windows/main.slint:1790
+#: crates/openrage-ui/ui/windows/main.slint:1797
+#: crates/openrage-ui/ui/windows/main.slint:1797
+#: crates/openrage-ui/ui/windows/main.slint:1797
 msgid "File"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1792
-#: crates/openrage-ui/ui/windows/main.slint:1792
-#: crates/openrage-ui/ui/windows/main.slint:1792
+#: crates/openrage-ui/ui/windows/main.slint:1799
+#: crates/openrage-ui/ui/windows/main.slint:1799
+#: crates/openrage-ui/ui/windows/main.slint:1799
 msgid "Install package (.oiv)…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1799
-#: crates/openrage-ui/ui/windows/main.slint:1799
-#: crates/openrage-ui/ui/windows/main.slint:1799
+#: crates/openrage-ui/ui/windows/main.slint:1806
+#: crates/openrage-ui/ui/windows/main.slint:1806
+#: crates/openrage-ui/ui/windows/main.slint:1806
 msgid "Create OIV package…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1805
+#: crates/openrage-ui/ui/windows/main.slint:1812
 msgid "New archive…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1811
-#: crates/openrage-ui/ui/windows/main.slint:1811
-#: crates/openrage-ui/ui/windows/main.slint:1811
+#: crates/openrage-ui/ui/windows/main.slint:1818
+#: crates/openrage-ui/ui/windows/main.slint:1818
+#: crates/openrage-ui/ui/windows/main.slint:1818
 msgid "New DLC pack…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1817
+#: crates/openrage-ui/ui/windows/main.slint:1824
 msgid "Pack folder into archive…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1858
+#: crates/openrage-ui/ui/windows/main.slint:1865
 msgid "Open game folder in file manager"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1862
-#: crates/openrage-ui/ui/windows/main.slint:1862
-#: crates/openrage-ui/ui/windows/main.slint:1862
+#: crates/openrage-ui/ui/windows/main.slint:1869
+#: crates/openrage-ui/ui/windows/main.slint:1869
+#: crates/openrage-ui/ui/windows/main.slint:1869
 msgid "Switch game…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1867
+#: crates/openrage-ui/ui/windows/main.slint:1874
 msgid "Settings…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1874
-#: crates/openrage-ui/ui/windows/main.slint:1874
+#: crates/openrage-ui/ui/windows/main.slint:1881
+#: crates/openrage-ui/ui/windows/main.slint:1881
 msgid "Quit"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1880
-#: crates/openrage-ui/ui/windows/main.slint:1880
-#: crates/openrage-ui/ui/windows/main.slint:1880
+#: crates/openrage-ui/ui/windows/main.slint:1887
+#: crates/openrage-ui/ui/windows/main.slint:1887
+#: crates/openrage-ui/ui/windows/main.slint:1887
 msgid "Edit"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1888
-#: crates/openrage-ui/ui/windows/main.slint:1888
+#: crates/openrage-ui/ui/windows/main.slint:1895
+#: crates/openrage-ui/ui/windows/main.slint:1895
 msgid "Undo: {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1888
-#: crates/openrage-ui/ui/windows/main.slint:1888
-#: crates/openrage-ui/ui/windows/main.slint:1888
+#: crates/openrage-ui/ui/windows/main.slint:1895
+#: crates/openrage-ui/ui/windows/main.slint:1895
+#: crates/openrage-ui/ui/windows/main.slint:1895
 msgid "Undo"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1916
-#: crates/openrage-ui/ui/windows/main.slint:1916
-#: crates/openrage-ui/ui/windows/main.slint:1916
+#: crates/openrage-ui/ui/windows/main.slint:1923
+#: crates/openrage-ui/ui/windows/main.slint:1923
+#: crates/openrage-ui/ui/windows/main.slint:1923
 msgid "Add texture…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1916
-#: crates/openrage-ui/ui/windows/main.slint:1916
-#: crates/openrage-ui/ui/windows/main.slint:1916
-#: crates/openrage-ui/ui/windows/main.slint:1916
+#: crates/openrage-ui/ui/windows/main.slint:1923
+#: crates/openrage-ui/ui/windows/main.slint:1923
+#: crates/openrage-ui/ui/windows/main.slint:1923
+#: crates/openrage-ui/ui/windows/main.slint:1923
 msgid "Import files…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1935
-#: crates/openrage-ui/ui/windows/main.slint:1935
-#: crates/openrage-ui/ui/windows/main.slint:1935
+#: crates/openrage-ui/ui/windows/main.slint:1942
+#: crates/openrage-ui/ui/windows/main.slint:1942
+#: crates/openrage-ui/ui/windows/main.slint:1942
 msgid "New folder…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1942
-#: crates/openrage-ui/ui/windows/main.slint:1942
+#: crates/openrage-ui/ui/windows/main.slint:1949
+#: crates/openrage-ui/ui/windows/main.slint:1949
 msgid "New archive here…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1949
-#: crates/openrage-ui/ui/windows/main.slint:1949
-#: crates/openrage-ui/ui/windows/main.slint:1949
+#: crates/openrage-ui/ui/windows/main.slint:1956
+#: crates/openrage-ui/ui/windows/main.slint:1956
+#: crates/openrage-ui/ui/windows/main.slint:1956
 msgid "Remove texture"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1963
-#: crates/openrage-ui/ui/windows/main.slint:1963
-#: crates/openrage-ui/ui/windows/main.slint:1963
-#: crates/openrage-ui/ui/windows/main.slint:1963
-#: crates/openrage-ui/ui/windows/main.slint:1963
+#: crates/openrage-ui/ui/windows/main.slint:1970
+#: crates/openrage-ui/ui/windows/main.slint:1970
+#: crates/openrage-ui/ui/windows/main.slint:1970
+#: crates/openrage-ui/ui/windows/main.slint:1970
+#: crates/openrage-ui/ui/windows/main.slint:1970
 msgid "View"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1973
-#: crates/openrage-ui/ui/windows/main.slint:1973
+#: crates/openrage-ui/ui/windows/main.slint:1980
+#: crates/openrage-ui/ui/windows/main.slint:1980
 msgid "Preview with mods"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1982
-#: crates/openrage-ui/ui/windows/main.slint:1982
-#: crates/openrage-ui/ui/windows/main.slint:1982
-#: crates/openrage-ui/ui/windows/main.slint:1982
+#: crates/openrage-ui/ui/windows/main.slint:1989
+#: crates/openrage-ui/ui/windows/main.slint:1989
+#: crates/openrage-ui/ui/windows/main.slint:1989
+#: crates/openrage-ui/ui/windows/main.slint:1989
 msgid "Compare mods"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:1987
+#: crates/openrage-ui/ui/windows/main.slint:1994
 msgid "History in its own window"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2002
-#: crates/openrage-ui/ui/windows/main.slint:2002
-#: crates/openrage-ui/ui/windows/main.slint:2002
+#: crates/openrage-ui/ui/windows/main.slint:2009
+#: crates/openrage-ui/ui/windows/main.slint:2009
+#: crates/openrage-ui/ui/windows/main.slint:2009
 msgid "List"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2008
-#: crates/openrage-ui/ui/windows/main.slint:2008
+#: crates/openrage-ui/ui/windows/main.slint:2015
+#: crates/openrage-ui/ui/windows/main.slint:2015
 msgid "Icons"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2014
-#: crates/openrage-ui/ui/windows/main.slint:2014
+#: crates/openrage-ui/ui/windows/main.slint:2021
+#: crates/openrage-ui/ui/windows/main.slint:2021
 msgid "Large icons"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2020
+#: crates/openrage-ui/ui/windows/main.slint:2027
 msgid "Preview pane"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2026
-#: crates/openrage-ui/ui/windows/main.slint:2026
+#: crates/openrage-ui/ui/windows/main.slint:2033
+#: crates/openrage-ui/ui/windows/main.slint:2033
 msgid "Group by"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2028
-#: crates/openrage-ui/ui/windows/main.slint:2028
+#: crates/openrage-ui/ui/windows/main.slint:2035
+#: crates/openrage-ui/ui/windows/main.slint:2035
 msgid "File type"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2033
-#: crates/openrage-ui/ui/windows/main.slint:2033
+#: crates/openrage-ui/ui/windows/main.slint:2040
+#: crates/openrage-ui/ui/windows/main.slint:2040
 msgid "Category"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2038
-#: crates/openrage-ui/ui/windows/main.slint:2038
+#: crates/openrage-ui/ui/windows/main.slint:2045
+#: crates/openrage-ui/ui/windows/main.slint:2045
 msgid "Nothing"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2044
-#: crates/openrage-ui/ui/windows/main.slint:2044
+#: crates/openrage-ui/ui/windows/main.slint:2051
+#: crates/openrage-ui/ui/windows/main.slint:2051
 msgid "Fold all groups"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2049
-#: crates/openrage-ui/ui/windows/main.slint:2049
+#: crates/openrage-ui/ui/windows/main.slint:2056
+#: crates/openrage-ui/ui/windows/main.slint:2056
 msgid "Show all groups"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2055
-#: crates/openrage-ui/ui/windows/main.slint:2055
+#: crates/openrage-ui/ui/windows/main.slint:2062
+#: crates/openrage-ui/ui/windows/main.slint:2062
 msgid "File icons"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2057
-#: crates/openrage-ui/ui/windows/main.slint:2057
+#: crates/openrage-ui/ui/windows/main.slint:2064
+#: crates/openrage-ui/ui/windows/main.slint:2064
 msgid "Colourful"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2062
-#: crates/openrage-ui/ui/windows/main.slint:2062
+#: crates/openrage-ui/ui/windows/main.slint:2069
+#: crates/openrage-ui/ui/windows/main.slint:2069
 msgid "Line drawings"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2068
-#: crates/openrage-ui/ui/windows/main.slint:2068
+#: crates/openrage-ui/ui/windows/main.slint:2075
+#: crates/openrage-ui/ui/windows/main.slint:2075
 msgid "Text size"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2070
-#: crates/openrage-ui/ui/windows/main.slint:2070
+#: crates/openrage-ui/ui/windows/main.slint:2077
+#: crates/openrage-ui/ui/windows/main.slint:2077
 msgid "Small"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2075
-#: crates/openrage-ui/ui/windows/main.slint:2075
+#: crates/openrage-ui/ui/windows/main.slint:2082
+#: crates/openrage-ui/ui/windows/main.slint:2082
 msgid "Normal"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2080
-#: crates/openrage-ui/ui/windows/main.slint:2080
+#: crates/openrage-ui/ui/windows/main.slint:2087
+#: crates/openrage-ui/ui/windows/main.slint:2087
 msgid "Large"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2085
-#: crates/openrage-ui/ui/windows/main.slint:2085
+#: crates/openrage-ui/ui/windows/main.slint:2092
+#: crates/openrage-ui/ui/windows/main.slint:2092
 msgid "Larger"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2092
-#: crates/openrage-ui/ui/windows/main.slint:2092
+#: crates/openrage-ui/ui/windows/main.slint:2099
+#: crates/openrage-ui/ui/windows/main.slint:2099
 msgid "Theme"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2094
-#: crates/openrage-ui/ui/windows/main.slint:2094
+#: crates/openrage-ui/ui/windows/main.slint:2101
+#: crates/openrage-ui/ui/windows/main.slint:2101
 msgid "System"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2099
-#: crates/openrage-ui/ui/windows/main.slint:2099
-#: crates/openrage-ui/ui/windows/main.slint:2099
+#: crates/openrage-ui/ui/windows/main.slint:2106
+#: crates/openrage-ui/ui/windows/main.slint:2106
+#: crates/openrage-ui/ui/windows/main.slint:2106
 msgid "Light"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2104
-#: crates/openrage-ui/ui/windows/main.slint:2104
-#: crates/openrage-ui/ui/windows/main.slint:2104
+#: crates/openrage-ui/ui/windows/main.slint:2111
+#: crates/openrage-ui/ui/windows/main.slint:2111
+#: crates/openrage-ui/ui/windows/main.slint:2111
 msgid "Dark"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2111
+#: crates/openrage-ui/ui/windows/main.slint:2118
 msgid "Go"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2120
+#: crates/openrage-ui/ui/windows/main.slint:2127
 msgid "Forward"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2127
+#: crates/openrage-ui/ui/windows/main.slint:2134
 msgid "Up"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2135
+#: crates/openrage-ui/ui/windows/main.slint:2142
 msgid "Edit address"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2141
-#: crates/openrage-ui/ui/windows/main.slint:2141
-#: crates/openrage-ui/ui/windows/main.slint:2141
-#: crates/openrage-ui/ui/windows/main.slint:2141
-#: crates/openrage-ui/ui/windows/main.slint:2141
+#: crates/openrage-ui/ui/windows/main.slint:2148
+#: crates/openrage-ui/ui/windows/main.slint:2148
+#: crates/openrage-ui/ui/windows/main.slint:2148
+#: crates/openrage-ui/ui/windows/main.slint:2148
+#: crates/openrage-ui/ui/windows/main.slint:2148
 msgid "Search"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2147
+#: crates/openrage-ui/ui/windows/main.slint:2154
 msgid "Filter list"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2156
+#: crates/openrage-ui/ui/windows/main.slint:2163
 msgid "Add this place"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2162
+#: crates/openrage-ui/ui/windows/main.slint:2169
 msgid "Import from OpenIV…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2166
+#: crates/openrage-ui/ui/windows/main.slint:2173
 msgid "Manage…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2172
+#: crates/openrage-ui/ui/windows/main.slint:2179
 msgid "No favourites yet"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2197
-#: crates/openrage-ui/ui/windows/main.slint:2197
+#: crates/openrage-ui/ui/windows/main.slint:2204
+#: crates/openrage-ui/ui/windows/main.slint:2204
 msgid "Mods"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2237
+#: crates/openrage-ui/ui/windows/main.slint:2244
 msgid "GTA VI mods folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2239
+#: crates/openrage-ui/ui/windows/main.slint:2246
 msgid "Export as ZIP file…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2244
+#: crates/openrage-ui/ui/windows/main.slint:2251
 msgid "Export as folder…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2249
+#: crates/openrage-ui/ui/windows/main.slint:2256
 msgid "Install from ZIP file…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2254
+#: crates/openrage-ui/ui/windows/main.slint:2261
 msgid "Install from folder…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2260
-#: crates/openrage-ui/ui/windows/main.slint:2260
-#: crates/openrage-ui/ui/windows/main.slint:2260
+#: crates/openrage-ui/ui/windows/main.slint:2267
+#: crates/openrage-ui/ui/windows/main.slint:2267
+#: crates/openrage-ui/ui/windows/main.slint:2267
 msgid "ASI mods…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2267
-#: crates/openrage-ui/ui/windows/main.slint:2267
+#: crates/openrage-ui/ui/windows/main.slint:2274
+#: crates/openrage-ui/ui/windows/main.slint:2274
 msgid "Tools"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2269
+#: crates/openrage-ui/ui/windows/main.slint:2276
 msgid "Map of the game (3D)…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2274
+#: crates/openrage-ui/ui/windows/main.slint:2281
 msgid "No plugin tools"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2283
+#: crates/openrage-ui/ui/windows/main.slint:2290
 msgid "Plugins…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2289
+#: crates/openrage-ui/ui/windows/main.slint:2296
 msgid "Help"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2299
-#: crates/openrage-ui/ui/windows/main.slint:2299
+#: crates/openrage-ui/ui/windows/main.slint:2306
+#: crates/openrage-ui/ui/windows/main.slint:2306
 msgid "Keyboard shortcuts"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2304
+#: crates/openrage-ui/ui/windows/main.slint:2311
 msgid "Modding guide…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2308
+#: crates/openrage-ui/ui/windows/main.slint:2315
 msgid "Legend…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2312
+#: crates/openrage-ui/ui/windows/main.slint:2319
 msgid "Load native names…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2316
+#: crates/openrage-ui/ui/windows/main.slint:2323
 msgid "Check for updates…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2321
-#: crates/openrage-ui/ui/windows/main.slint:2321
+#: crates/openrage-ui/ui/windows/main.slint:2328
+#: crates/openrage-ui/ui/windows/main.slint:2328
 msgid "Open log"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2325
+#: crates/openrage-ui/ui/windows/main.slint:2332
 msgid "Show log folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2330
-#: crates/openrage-ui/ui/windows/main.slint:2330
+#: crates/openrage-ui/ui/windows/main.slint:2337
+#: crates/openrage-ui/ui/windows/main.slint:2337
 msgid "Report a bug…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2334
+#: crates/openrage-ui/ui/windows/main.slint:2341
 msgid "Join on Fluxer…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2338
-#: crates/openrage-ui/ui/windows/main.slint:2338
+#: crates/openrage-ui/ui/windows/main.slint:2345
+#: crates/openrage-ui/ui/windows/main.slint:2345
 msgid "About OpenRAGE"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2379
+#: crates/openrage-ui/ui/windows/main.slint:2386
 msgid "Back (Alt+Left)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2386
+#: crates/openrage-ui/ui/windows/main.slint:2393
 msgid "Forward (Alt+Right)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2393
+#: crates/openrage-ui/ui/windows/main.slint:2400
 msgid "Up (Alt+Up)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2412
+#: crates/openrage-ui/ui/windows/main.slint:2419
 msgid "Path, e.g. x64e.rpf/levels/gta5/vehicles.rpf"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2413
+#: crates/openrage-ui/ui/windows/main.slint:2420
 msgid "Address"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2432
-#: crates/openrage-ui/ui/windows/main.slint:2432
+#: crates/openrage-ui/ui/windows/main.slint:2439
+#: crates/openrage-ui/ui/windows/main.slint:2439
 msgid "Location"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2488
+#: crates/openrage-ui/ui/windows/main.slint:2495
 msgid "Results for \"{}\" — click to search again (Ctrl+F)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2488
+#: crates/openrage-ui/ui/windows/main.slint:2495
 msgid "Search names, hashes, text… (Ctrl+F)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2493
+#: crates/openrage-ui/ui/windows/main.slint:2500
 msgid "Read-only"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2493
+#: crates/openrage-ui/ui/windows/main.slint:2500
 msgid "Editing game files"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2493
+#: crates/openrage-ui/ui/windows/main.slint:2500
 msgid "Editing"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2502
+#: crates/openrage-ui/ui/windows/main.slint:2509
 msgid "Edit mode: changes to archives are only possible when unlocked"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2541
+#: crates/openrage-ui/ui/windows/main.slint:2548
 msgid "Rename… (F2)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2548
+#: crates/openrage-ui/ui/windows/main.slint:2555
 msgid "Move to trash (Del)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2548
+#: crates/openrage-ui/ui/windows/main.slint:2555
 msgid "Delete (Del)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2580
+#: crates/openrage-ui/ui/windows/main.slint:2587
 msgid "Preview mods"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2585
+#: crates/openrage-ui/ui/windows/main.slint:2592
 msgid ""
 "Only changes this view: show the game with the files of the {} folder in "
 "place. The game is not changed."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2592
+#: crates/openrage-ui/ui/windows/main.slint:2599
 msgid "Every difference of all mods at once"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2603
+#: crates/openrage-ui/ui/windows/main.slint:2610
 msgid "Install .oiv…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2612
+#: crates/openrage-ui/ui/windows/main.slint:2619
 msgid "Switch to light mode"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2612
+#: crates/openrage-ui/ui/windows/main.slint:2619
 msgid "Switch to dark mode"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2638
+#: crates/openrage-ui/ui/windows/main.slint:2645
 msgid "Package installed"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2648
+#: crates/openrage-ui/ui/windows/main.slint:2655
 msgid "Installed “{}”. History can uninstall it again."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2666
+#: crates/openrage-ui/ui/windows/main.slint:2673
 msgid "Drag and drop"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2676
+#: crates/openrage-ui/ui/windows/main.slint:2683
 msgid ""
 "On Wayland, files cannot be dragged in from other programs. Use “Import "
 "files…”, or open the window on X11 (Settings)."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2685
+#: crates/openrage-ui/ui/windows/main.slint:2692
 msgid "Dismiss"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2694
+#: crates/openrage-ui/ui/windows/main.slint:2701
 msgid "Mods folder loader"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2716
+#: crates/openrage-ui/ui/windows/main.slint:2723
 msgid "Downloading…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2716
+#: crates/openrage-ui/ui/windows/main.slint:2723
 msgid "Download and install"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2730
+#: crates/openrage-ui/ui/windows/main.slint:2737
 msgid "Dismiss the mods folder hint (for this game)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2759
+#: crates/openrage-ui/ui/windows/main.slint:2766
 msgid "Let Proton load it"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2775
+#: crates/openrage-ui/ui/windows/main.slint:2782
 msgid "Dismiss (for this game)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2784
+#: crates/openrage-ui/ui/windows/main.slint:2791
 msgid "Update"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2797
+#: crates/openrage-ui/ui/windows/main.slint:2804
 msgid "Update now"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2801
+#: crates/openrage-ui/ui/windows/main.slint:2808
 msgid "What's new…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2805
+#: crates/openrage-ui/ui/windows/main.slint:2812
 msgid "Restart now"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2811
+#: crates/openrage-ui/ui/windows/main.slint:2818
 msgid "Not now (skip this version)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2873
+#: crates/openrage-ui/ui/windows/main.slint:2880
 msgid "{} items"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2873
+#: crates/openrage-ui/ui/windows/main.slint:2880
 msgid "{} of {} items"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2897
+#: crates/openrage-ui/ui/windows/main.slint:2904
 msgid "Filter this list (Ctrl+Shift+F)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2916
-#: crates/openrage-ui/ui/windows/main.slint:2916
+#: crates/openrage-ui/ui/windows/main.slint:2923
+#: crates/openrage-ui/ui/windows/main.slint:2923
 msgid "Filter this list"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2936
-#: crates/openrage-ui/ui/windows/main.slint:2936
+#: crates/openrage-ui/ui/windows/main.slint:2943
+#: crates/openrage-ui/ui/windows/main.slint:2943
 msgid "Clear the filter"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2945
+#: crates/openrage-ui/ui/windows/main.slint:2952
 msgid "List (Ctrl+1)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2952
+#: crates/openrage-ui/ui/windows/main.slint:2959
 msgid "Icons (Ctrl+2)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2959
+#: crates/openrage-ui/ui/windows/main.slint:2966
 msgid "Large icons (Ctrl+3)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2967
+#: crates/openrage-ui/ui/windows/main.slint:2974
 msgid "Hide the preview (F9)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2967
+#: crates/openrage-ui/ui/windows/main.slint:2974
 msgid "Show the preview (F9)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:2982
+#: crates/openrage-ui/ui/windows/main.slint:2989
 msgid ""
 "Changes made to the {} folder, newest first. Everything listed can be undone."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3006
+#: crates/openrage-ui/ui/windows/main.slint:3013
 msgid "Archive in the {} folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3006
+#: crates/openrage-ui/ui/windows/main.slint:3013
 msgid "Original game archive"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3008
+#: crates/openrage-ui/ui/windows/main.slint:3015
 msgid "Read-only. Unlock editing to change it."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3009
+#: crates/openrage-ui/ui/windows/main.slint:3016
 msgid "Changes apply to this copy and can be undone."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3010
-#: crates/openrage-ui/ui/windows/main.slint:3010
+#: crates/openrage-ui/ui/windows/main.slint:3017
+#: crates/openrage-ui/ui/windows/main.slint:3017
 msgid ""
 "Changes go into this game file; its original is kept and can be restored in "
 "History."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3011
-#: crates/openrage-ui/ui/windows/main.slint:3011
+#: crates/openrage-ui/ui/windows/main.slint:3018
+#: crates/openrage-ui/ui/windows/main.slint:3018
 msgid "Changes are copied to the {} folder; the game file stays untouched."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3034
-#: crates/openrage-ui/ui/windows/main.slint:3034
+#: crates/openrage-ui/ui/windows/main.slint:3041
+#: crates/openrage-ui/ui/windows/main.slint:3041
 msgid "{} textures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3034
+#: crates/openrage-ui/ui/windows/main.slint:3041
 msgid "Particle textures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3035
+#: crates/openrage-ui/ui/windows/main.slint:3042
 msgid ""
 "View and extract them as DDS or PNG (changing them is not supported yet)."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3035
+#: crates/openrage-ui/ui/windows/main.slint:3042
 msgid ""
 "The textures inside a particle dictionary: view and extract them (changing "
 "them is not supported yet)."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3042
-#: crates/openrage-ui/ui/windows/main.slint:3042
+#: crates/openrage-ui/ui/windows/main.slint:3049
+#: crates/openrage-ui/ui/windows/main.slint:3049
 msgid "Texture dictionary"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3043
+#: crates/openrage-ui/ui/windows/main.slint:3050
 msgid "Read-only. Unlock editing to change textures."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3044
+#: crates/openrage-ui/ui/windows/main.slint:3051
 msgid "Changes apply to the copy in the {} folder."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3060
-#: crates/openrage-ui/ui/windows/main.slint:3060
+#: crates/openrage-ui/ui/windows/main.slint:3067
+#: crates/openrage-ui/ui/windows/main.slint:3067
 msgid "Format of imported pictures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3061
-#: crates/openrage-ui/ui/windows/main.slint:3061
+#: crates/openrage-ui/ui/windows/main.slint:3068
+#: crates/openrage-ui/ui/windows/main.slint:3068
 msgid "Same format"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3061
-#: crates/openrage-ui/ui/windows/main.slint:3061
+#: crates/openrage-ui/ui/windows/main.slint:3068
+#: crates/openrage-ui/ui/windows/main.slint:3068
 msgid "Automatic"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3066
-#: crates/openrage-ui/ui/windows/main.slint:3066
+#: crates/openrage-ui/ui/windows/main.slint:3073
+#: crates/openrage-ui/ui/windows/main.slint:3073
 msgid "Size of imported pictures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3067
-#: crates/openrage-ui/ui/windows/main.slint:3067
+#: crates/openrage-ui/ui/windows/main.slint:3074
+#: crates/openrage-ui/ui/windows/main.slint:3074
 msgid "Picture size"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3067
-#: crates/openrage-ui/ui/windows/main.slint:3067
+#: crates/openrage-ui/ui/windows/main.slint:3074
+#: crates/openrage-ui/ui/windows/main.slint:3074
 msgid "Same size"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3071
+#: crates/openrage-ui/ui/windows/main.slint:3078
 msgid "Add…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3078
-#: crates/openrage-ui/ui/windows/main.slint:3078
+#: crates/openrage-ui/ui/windows/main.slint:3085
+#: crates/openrage-ui/ui/windows/main.slint:3085
 msgid "Audio container"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3079
-#: crates/openrage-ui/ui/windows/main.slint:3079
+#: crates/openrage-ui/ui/windows/main.slint:3086
+#: crates/openrage-ui/ui/windows/main.slint:3086
 msgid ""
 "Streamed audio (music, radio, cutscenes) can be played and saved, but not "
 "changed yet."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3080
-#: crates/openrage-ui/ui/windows/main.slint:3080
+#: crates/openrage-ui/ui/windows/main.slint:3087
+#: crates/openrage-ui/ui/windows/main.slint:3087
 msgid "The sounds can be played and saved, but not changed."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3081
+#: crates/openrage-ui/ui/windows/main.slint:3088
 msgid "Unlock editing to replace a sound with a WAV file."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3082
-#: crates/openrage-ui/ui/windows/main.slint:3082
+#: crates/openrage-ui/ui/windows/main.slint:3089
+#: crates/openrage-ui/ui/windows/main.slint:3089
 msgid ""
 "Select a sound and use Replace… with a WAV file. Sounds cannot be added or "
 "deleted."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3083
+#: crates/openrage-ui/ui/windows/main.slint:3090
 msgid "Streamed audio. Unlock editing to replace a channel."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3084
+#: crates/openrage-ui/ui/windows/main.slint:3091
 msgid ""
 "Select a channel and use Replace… (a WAV that is not longer; other sample "
 "rates are converted). Channels cannot be added or deleted."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3085
+#: crates/openrage-ui/ui/windows/main.slint:3092
 msgid "Read-only. Unlock editing to change the sounds."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3086
+#: crates/openrage-ui/ui/windows/main.slint:3093
 msgid "Drag WAV files or an .oac here to replace sounds."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3088
+#: crates/openrage-ui/ui/windows/main.slint:3095
 msgid "Save all as WAV…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3115
+#: crates/openrage-ui/ui/windows/main.slint:3122
 msgid "Search results"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3160
-#: crates/openrage-ui/ui/windows/main.slint:3160
+#: crates/openrage-ui/ui/windows/main.slint:3167
+#: crates/openrage-ui/ui/windows/main.slint:3167
 msgid "Type"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3179
+#: crates/openrage-ui/ui/windows/main.slint:3186
 msgid "Info"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3464
+#: crates/openrage-ui/ui/windows/main.slint:3471
 msgid "Nothing matches “{}”"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3466
+#: crates/openrage-ui/ui/windows/main.slint:3473
 msgid "No changes yet"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3467
+#: crates/openrage-ui/ui/windows/main.slint:3474
 msgid "This folder is empty"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3473
+#: crates/openrage-ui/ui/windows/main.slint:3480
 msgid "The filter only looks at the items of this list."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3474
+#: crates/openrage-ui/ui/windows/main.slint:3481
 msgid "Try another term, a hash such as 0xB779A091, or search all languages."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3475
+#: crates/openrage-ui/ui/windows/main.slint:3482
 msgid ""
 "Changes you make to archives and installed packages appear here and can be "
 "undone."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3476
+#: crates/openrage-ui/ui/windows/main.slint:3483
 msgid "Import files or drop them here."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3476
+#: crates/openrage-ui/ui/windows/main.slint:3483
 msgid "Drop files here to copy them."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3484
+#: crates/openrage-ui/ui/windows/main.slint:3491
 msgid "Search “{}” in all archives"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3507
+#: crates/openrage-ui/ui/windows/main.slint:3514
 msgid "Opening the game folder…"
 msgstr ""
 
 #. Words and notes of the info panel.
-#: crates/openrage-ui/ui/windows/main.slint:3586
-#: crates/openrage-ui/ui/windows/main.slint:3586
+#: crates/openrage-ui/ui/windows/main.slint:3593
+#: crates/openrage-ui/ui/windows/main.slint:3593
 msgid "Error"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3610
+#: crates/openrage-ui/ui/windows/main.slint:3617
 msgid "Open viewer"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3616
+#: crates/openrage-ui/ui/windows/main.slint:3623
 msgid "Textures ({})"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3661
+#: crates/openrage-ui/ui/windows/main.slint:3668
 msgid "Previous sound"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3672
+#: crates/openrage-ui/ui/windows/main.slint:3679
 msgid "Back 5 seconds"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3686
-#: crates/openrage-ui/ui/windows/main.slint:3686
+#: crates/openrage-ui/ui/windows/main.slint:3693
+#: crates/openrage-ui/ui/windows/main.slint:3693
 msgid "Pause"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3686
-#: crates/openrage-ui/ui/windows/main.slint:3686
+#: crates/openrage-ui/ui/windows/main.slint:3693
+#: crates/openrage-ui/ui/windows/main.slint:3693
 msgid "Play"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3701
+#: crates/openrage-ui/ui/windows/main.slint:3708
 msgid "Play / pause (Space)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3711
+#: crates/openrage-ui/ui/windows/main.slint:3718
 msgid "Forward 5 seconds"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3721
+#: crates/openrage-ui/ui/windows/main.slint:3728
 msgid "Next sound"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3746
+#: crates/openrage-ui/ui/windows/main.slint:3753
 msgid "Playing all sounds in a row (click to stop after this one)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3746
+#: crates/openrage-ui/ui/windows/main.slint:3753
 msgid "Play all sounds in a row"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3757
+#: crates/openrage-ui/ui/windows/main.slint:3764
 msgid "Save WAV…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3793
+#: crates/openrage-ui/ui/windows/main.slint:3800
 msgid "Preview of {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3819
-#: crates/openrage-ui/ui/windows/main.slint:3819
+#: crates/openrage-ui/ui/windows/main.slint:3826
+#: crates/openrage-ui/ui/windows/main.slint:3826
 msgid "Position in the video"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3844
+#: crates/openrage-ui/ui/windows/main.slint:3851
 msgid "Click the waveform to jump · Space plays and pauses"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3865
+#: crates/openrage-ui/ui/windows/main.slint:3872
 msgid "Drag to rotate · scroll to zoom"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:3961
-#: crates/openrage-ui/ui/windows/main.slint:3961
+#: crates/openrage-ui/ui/windows/main.slint:3968
+#: crates/openrage-ui/ui/windows/main.slint:3968
 msgid "Search the entries by name, type or hash"
 msgstr ""
 
 #. After a search without results, say what was looked for.
-#: crates/openrage-ui/ui/windows/main.slint:4026
+#: crates/openrage-ui/ui/windows/main.slint:4033
 msgid "No preview for this file type"
 msgstr ""
 
 #. After a search without results, say what was looked for.
-#: crates/openrage-ui/ui/windows/main.slint:4026
+#: crates/openrage-ui/ui/windows/main.slint:4033
 msgid "Select a file to preview it"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4066
+#: crates/openrage-ui/ui/windows/main.slint:4073
 msgid "{} items shown"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4089
+#: crates/openrage-ui/ui/windows/main.slint:4098
 msgid "Error: {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4103
+#: crates/openrage-ui/ui/windows/main.slint:4112
 msgid "Progress of the search index"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4126
+#: crates/openrage-ui/ui/windows/main.slint:4135
 msgid "Stop indexing (what is read by then stays)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4135
+#: crates/openrage-ui/ui/windows/main.slint:4144
 msgid "Go on indexing"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4173
-#: crates/openrage-ui/ui/windows/main.slint:4173
+#: crates/openrage-ui/ui/windows/main.slint:4182
+#: crates/openrage-ui/ui/windows/main.slint:4182
 msgid "Weapons"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4174
-#: crates/openrage-ui/ui/windows/main.slint:4174
+#: crates/openrage-ui/ui/windows/main.slint:4183
+#: crates/openrage-ui/ui/windows/main.slint:4183
 msgid "Peds"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4175
-#: crates/openrage-ui/ui/windows/main.slint:4175
+#: crates/openrage-ui/ui/windows/main.slint:4184
+#: crates/openrage-ui/ui/windows/main.slint:4184
 msgid "Props"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4175
-#: crates/openrage-ui/ui/windows/main.slint:4175
+#: crates/openrage-ui/ui/windows/main.slint:4184
+#: crates/openrage-ui/ui/windows/main.slint:4184
 msgid "Vehicles"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4194
+#: crates/openrage-ui/ui/windows/main.slint:4203
 msgid "Reading the weapons of the game…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4195
+#: crates/openrage-ui/ui/windows/main.slint:4204
 msgid "Reading the peds of the game…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4196
+#: crates/openrage-ui/ui/windows/main.slint:4205
 msgid "Reading the props of the game…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4196
+#: crates/openrage-ui/ui/windows/main.slint:4205
 msgid "Reading the vehicles of the game…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4197
+#: crates/openrage-ui/ui/windows/main.slint:4206
 msgid "No weapon matches."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4198
+#: crates/openrage-ui/ui/windows/main.slint:4207
 msgid "No ped matches."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4199
+#: crates/openrage-ui/ui/windows/main.slint:4208
 msgid "No prop matches."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4199
+#: crates/openrage-ui/ui/windows/main.slint:4208
 msgid "No vehicle matches."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4200
+#: crates/openrage-ui/ui/windows/main.slint:4209
 msgid ""
 "The asset explorer supports only these games so far: {}. Open one of them to "
 "browse its assets."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4315
+#: crates/openrage-ui/ui/windows/main.slint:4324
 msgid "Here"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4321
+#: crates/openrage-ui/ui/windows/main.slint:4330
 msgid "In the {} folder (the game loads it instead of its own file)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4340
+#: crates/openrage-ui/ui/windows/main.slint:4349
 msgid "Copying needs edit mode."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4359
+#: crates/openrage-ui/ui/windows/main.slint:4368
 msgid "Move here"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4359
+#: crates/openrage-ui/ui/windows/main.slint:4368
 msgid "Copy here"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4365
+#: crates/openrage-ui/ui/windows/main.slint:4374
 msgid "Move to the {} folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4365
+#: crates/openrage-ui/ui/windows/main.slint:4374
 msgid "Copy to the {} folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4375
+#: crates/openrage-ui/ui/windows/main.slint:4384
 msgid "Move to the trash?"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4375
+#: crates/openrage-ui/ui/windows/main.slint:4384
 msgid "Move {} items to the trash?"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4397
+#: crates/openrage-ui/ui/windows/main.slint:4406
 msgid "Original game files"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4403
+#: crates/openrage-ui/ui/windows/main.slint:4412
 msgid ""
 "The game may stop working without them. You can restore them from the trash."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4417
+#: crates/openrage-ui/ui/windows/main.slint:4426
 msgid "… and {} more"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4421
+#: crates/openrage-ui/ui/windows/main.slint:4430
 msgid "You can restore them from the trash."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4460
+#: crates/openrage-ui/ui/windows/main.slint:4469
 msgid "OK"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4486
+#: crates/openrage-ui/ui/windows/main.slint:4495
 msgid ""
 "Pick a folder or type the name of a new one; “/” makes a folder inside "
 "another, e.g. Cars / Sports."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4530
+#: crates/openrage-ui/ui/windows/main.slint:4539
 msgid "Favourites (no folder)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4531
+#: crates/openrage-ui/ui/windows/main.slint:4540
 msgid "Folder of the favourite"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4542
-#: crates/openrage-ui/ui/windows/main.slint:4542
+#: crates/openrage-ui/ui/windows/main.slint:4551
+#: crates/openrage-ui/ui/windows/main.slint:4551
 msgid "Add"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4551
+#: crates/openrage-ui/ui/windows/main.slint:4560
 msgid "Favourite not found"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4558
+#: crates/openrage-ui/ui/windows/main.slint:4567
 msgid ""
 "The file of this favourite is not in its folder any more: {}. It may have "
 "been renamed, moved or deleted."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4559
+#: crates/openrage-ui/ui/windows/main.slint:4568
 msgid ""
 "The place of this favourite is not there any more: {}. It may have been "
 "renamed, moved or deleted, or a mod that added it was removed."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4568
+#: crates/openrage-ui/ui/windows/main.slint:4577
 msgid "Keep"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4572
+#: crates/openrage-ui/ui/windows/main.slint:4581
 msgid "Keep the folder only"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4576
+#: crates/openrage-ui/ui/windows/main.slint:4585
 msgid "Remove favourite"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4593
+#: crates/openrage-ui/ui/windows/main.slint:4602
 msgid "Move the selection in the list"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4597
+#: crates/openrage-ui/ui/windows/main.slint:4606
 msgid "Open folder, archive or texture dictionary"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4601
+#: crates/openrage-ui/ui/windows/main.slint:4610
 msgid "Open the model or image in the viewer"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4605
+#: crates/openrage-ui/ui/windows/main.slint:4614
 msgid "Go up one level"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4609
+#: crates/openrage-ui/ui/windows/main.slint:4618
 msgid "Back · forward"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4613
+#: crates/openrage-ui/ui/windows/main.slint:4622
 msgid "Address · search · filter"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4617
+#: crates/openrage-ui/ui/windows/main.slint:4626
 msgid "Rename · delete (files on disk: to the trash)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4621
+#: crates/openrage-ui/ui/windows/main.slint:4630
 msgid "Copy · cut · paste files and folders"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4625
+#: crates/openrage-ui/ui/windows/main.slint:4634
 msgid "New archive · new folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4629
+#: crates/openrage-ui/ui/windows/main.slint:4638
 msgid "Undo the newest change"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4633
+#: crates/openrage-ui/ui/windows/main.slint:4642
 msgid "Extract · install .oiv package"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4637
+#: crates/openrage-ui/ui/windows/main.slint:4646
 msgid "Actions for a file"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4655
+#: crates/openrage-ui/ui/windows/main.slint:4664
 msgid "OpenRAGE"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4655
+#: crates/openrage-ui/ui/windows/main.slint:4664
 msgid "Credits"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4655
-#: crates/openrage-ui/ui/windows/main.slint:4655
+#: crates/openrage-ui/ui/windows/main.slint:4664
+#: crates/openrage-ui/ui/windows/main.slint:4664
 msgid "Third-party licenses"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4684
+#: crates/openrage-ui/ui/windows/main.slint:4693
 msgid "Open-source explorer and mod tool for RAGE engine games"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4690
+#: crates/openrage-ui/ui/windows/main.slint:4699
 msgid ""
 "OpenRAGE is in beta and can still contain bugs. If something goes wrong, "
 "please report it."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4705
+#: crates/openrage-ui/ui/windows/main.slint:4714
 msgid "Source code"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4709
+#: crates/openrage-ui/ui/windows/main.slint:4718
 msgid "GPL-3.0 text"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4713
+#: crates/openrage-ui/ui/windows/main.slint:4722
 msgid "AGPL-3.0 text (rage-tfit2)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4757
+#: crates/openrage-ui/ui/windows/main.slint:4766
 msgid "Filter crates and licenses"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4808
+#: crates/openrage-ui/ui/windows/main.slint:4817
 msgid "Copying {} to the {} folder…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4808
+#: crates/openrage-ui/ui/windows/main.slint:4817
 msgid "Keeping a copy of {}…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4826
+#: crates/openrage-ui/ui/windows/main.slint:4835
 msgid ""
 "The first change to a game archive copies it into the {} folder, so the "
 "game's own files stay untouched. Afterwards the change itself is made."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4827
+#: crates/openrage-ui/ui/windows/main.slint:4836
 msgid ""
 "Before the game's file is changed in place, a copy of the original is kept "
 "so it can be restored from History. Afterwards the change itself is made."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4832
+#: crates/openrage-ui/ui/windows/main.slint:4841
 msgid "{} and {} more archive(s), {} in all"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4837
+#: crates/openrage-ui/ui/windows/main.slint:4846
 msgid "{}% copied"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4891
+#: crates/openrage-ui/ui/windows/main.slint:4900
 msgid "default"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4891
+#: crates/openrage-ui/ui/windows/main.slint:4900
 msgid "open now"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4954
+#: crates/openrage-ui/ui/windows/main.slint:4963
 msgid ""
 "Plugins run in a sandbox. A new plugin stays off until you turn it on in "
 "Settings → Plugins."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4967
-#: crates/openrage-ui/ui/windows/main.slint:4967
+#: crates/openrage-ui/ui/windows/main.slint:4976
+#: crates/openrage-ui/ui/windows/main.slint:4976
 msgid "Install"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4976
+#: crates/openrage-ui/ui/windows/main.slint:4985
 msgid "Apply the plugin's changes?"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:4982
+#: crates/openrage-ui/ui/windows/main.slint:4991
 msgid ""
 "These files will be changed. The changes go into the {} folder and can be "
 "undone in History."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5027
+#: crates/openrage-ui/ui/windows/main.slint:5036
 msgid "Set up OpenRAGE"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5038
+#: crates/openrage-ui/ui/windows/main.slint:5047
 msgid ""
 "Choose the folder of your game. OpenRAGE reads the archive keys from your "
 "own copy; no keys or game files are included. GTA VI opens read-only; its "
@@ -3049,58 +3061,58 @@ msgid ""
 "game."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5045
+#: crates/openrage-ui/ui/windows/main.slint:5054
 msgid "Detected:"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5059
-#: crates/openrage-ui/ui/windows/main.slint:5059
+#: crates/openrage-ui/ui/windows/main.slint:5068
+#: crates/openrage-ui/ui/windows/main.slint:5068
 msgid "Game directory"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5077
+#: crates/openrage-ui/ui/windows/main.slint:5086
 msgid "Folder of GTA V, GTA IV, Red Dead Redemption 2 or GTA VI"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5081
-#: crates/openrage-ui/ui/windows/main.slint:5081
+#: crates/openrage-ui/ui/windows/main.slint:5090
+#: crates/openrage-ui/ui/windows/main.slint:5090
 msgid "Browse…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5091
-#: crates/openrage-ui/ui/windows/main.slint:5091
+#: crates/openrage-ui/ui/windows/main.slint:5100
+#: crates/openrage-ui/ui/windows/main.slint:5100
 msgid "Key blob"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5097
+#: crates/openrage-ui/ui/windows/main.slint:5106
 msgid "only for GTA V Enhanced and some GTA V Legacy updates"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5115
+#: crates/openrage-ui/ui/windows/main.slint:5124
 msgid "Path to magic.dat"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5123
+#: crates/openrage-ui/ui/windows/main.slint:5132
 msgid "Download…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5124
+#: crates/openrage-ui/ui/windows/main.slint:5133
 msgid "Download magic.dat from CodeWalker"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5162
+#: crates/openrage-ui/ui/windows/main.slint:5171
 msgid "Back to the games"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5176
+#: crates/openrage-ui/ui/windows/main.slint:5185
 msgid "Name more of GTA VI's files?"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5177
+#: crates/openrage-ui/ui/windows/main.slint:5186
 msgid "Download a list of file names (about 1.7 MB)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5188
+#: crates/openrage-ui/ui/windows/main.slint:5197
 msgid ""
 "GTA VI's archives keep only a hash of each file's name, not the name itself. "
 "OpenRAGE finds about a third of the names on its own; the other files are "
@@ -3112,20 +3124,20 @@ msgid ""
 "download, choose or remove a list later in Settings → Behaviour."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5201
-#: crates/openrage-ui/ui/windows/main.slint:5201
+#: crates/openrage-ui/ui/windows/main.slint:5210
+#: crates/openrage-ui/ui/windows/main.slint:5210
 msgid "Download"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5212
+#: crates/openrage-ui/ui/windows/main.slint:5221
 msgid "Download the key blob?"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5213
+#: crates/openrage-ui/ui/windows/main.slint:5222
 msgid "magic.dat from the CodeWalker project on GitHub"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5221
+#: crates/openrage-ui/ui/windows/main.slint:5230
 msgid ""
 "OpenRAGE ships no keys. magic.dat is CodeWalker's key blob: it holds "
 "Rockstar's archive keys in obfuscated form and opens GTA V Legacy and "
@@ -3133,187 +3145,187 @@ msgid ""
 "computer."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5256
-#: crates/openrage-ui/ui/windows/main.slint:5256
+#: crates/openrage-ui/ui/windows/main.slint:5265
+#: crates/openrage-ui/ui/windows/main.slint:5265
 msgid "Areas"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5257
+#: crates/openrage-ui/ui/windows/main.slint:5266
 msgid "On the left you switch between the parts of OpenRAGE."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5259
-#: crates/openrage-ui/ui/windows/main.slint:5259
-#: crates/openrage-ui/ui/windows/main.slint:5259
+#: crates/openrage-ui/ui/windows/main.slint:5268
+#: crates/openrage-ui/ui/windows/main.slint:5268
+#: crates/openrage-ui/ui/windows/main.slint:5268
 msgid "File Explorer"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5259
+#: crates/openrage-ui/ui/windows/main.slint:5268
 msgid "the game's files and archives"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5260
-#: crates/openrage-ui/ui/windows/main.slint:5260
-#: crates/openrage-ui/ui/windows/main.slint:5260
+#: crates/openrage-ui/ui/windows/main.slint:5269
+#: crates/openrage-ui/ui/windows/main.slint:5269
+#: crates/openrage-ui/ui/windows/main.slint:5269
 msgid "ModHub"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5260
+#: crates/openrage-ui/ui/windows/main.slint:5269
 msgid "install and create mods"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5261
-#: crates/openrage-ui/ui/windows/main.slint:5261
+#: crates/openrage-ui/ui/windows/main.slint:5270
+#: crates/openrage-ui/ui/windows/main.slint:5270
 msgid "Assets"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5261
+#: crates/openrage-ui/ui/windows/main.slint:5270
 msgid "vehicles, weapons, peds and props"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5262
-#: crates/openrage-ui/ui/windows/main.slint:5262
+#: crates/openrage-ui/ui/windows/main.slint:5271
+#: crates/openrage-ui/ui/windows/main.slint:5271
 msgid "World map"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5262
+#: crates/openrage-ui/ui/windows/main.slint:5271
 msgid "the game's world in 3D"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5269
+#: crates/openrage-ui/ui/windows/main.slint:5278
 msgid "Where you are"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5270
+#: crates/openrage-ui/ui/windows/main.slint:5279
 msgid "The path shows where you are, inside archives too."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5272
+#: crates/openrage-ui/ui/windows/main.slint:5281
 msgid "Click a part"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5272
+#: crates/openrage-ui/ui/windows/main.slint:5281
 msgid "go back there"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5273
+#: crates/openrage-ui/ui/windows/main.slint:5282
 msgid "type a path"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5274
+#: crates/openrage-ui/ui/windows/main.slint:5283
 msgid "back"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5275
+#: crates/openrage-ui/ui/windows/main.slint:5284
 msgid "forward"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5283
+#: crates/openrage-ui/ui/windows/main.slint:5292
 msgid "Find anything in the game."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5285
+#: crates/openrage-ui/ui/windows/main.slint:5294
 msgid "names, hashes and the text in files"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5286
-#: crates/openrage-ui/ui/windows/main.slint:5286
+#: crates/openrage-ui/ui/windows/main.slint:5295
+#: crates/openrage-ui/ui/windows/main.slint:5295
 msgid "Shift"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5286
+#: crates/openrage-ui/ui/windows/main.slint:5295
 msgid "filter the list shown"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5293
+#: crates/openrage-ui/ui/windows/main.slint:5302
 msgid "Files and archives"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5294
+#: crates/openrage-ui/ui/windows/main.slint:5303
 msgid "Folders, archives and what they hold."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5296
+#: crates/openrage-ui/ui/windows/main.slint:5305
 msgid "opens folders, archives and texture dictionaries"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5297
+#: crates/openrage-ui/ui/windows/main.slint:5306
 msgid "Enter"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5297
+#: crates/openrage-ui/ui/windows/main.slint:5306
 msgid "shows a model or image in the viewer"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5298
+#: crates/openrage-ui/ui/windows/main.slint:5307
 msgid "everything you can do with a file"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5305
+#: crates/openrage-ui/ui/windows/main.slint:5314
 msgid "Actions"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5306
+#: crates/openrage-ui/ui/windows/main.slint:5315
 msgid "What you can do with the selection."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5308
+#: crates/openrage-ui/ui/windows/main.slint:5317
 msgid "Extract"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5308
+#: crates/openrage-ui/ui/windows/main.slint:5317
 msgid "copies files out of the game"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5309
+#: crates/openrage-ui/ui/windows/main.slint:5318
 msgid "shows models in 3D"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5310
+#: crates/openrage-ui/ui/windows/main.slint:5319
 msgid "Add, replace, rename"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5310
+#: crates/openrage-ui/ui/windows/main.slint:5319
 msgid "once editing is unlocked"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5318
+#: crates/openrage-ui/ui/windows/main.slint:5327
 msgid "Nothing in the game changes until you unlock editing here."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5320
+#: crates/openrage-ui/ui/windows/main.slint:5329
 msgid "undoes the newest change"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5321
+#: crates/openrage-ui/ui/windows/main.slint:5330
 msgid "lists every change"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5328
+#: crates/openrage-ui/ui/windows/main.slint:5337
 msgid "Help at hand"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5329
+#: crates/openrage-ui/ui/windows/main.slint:5338
 msgid "Help is always one key or click away."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5331
+#: crates/openrage-ui/ui/windows/main.slint:5340
 msgid "keyboard shortcuts"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5332
+#: crates/openrage-ui/ui/windows/main.slint:5341
 msgid "Help → Legend"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5332
+#: crates/openrage-ui/ui/windows/main.slint:5341
 msgid "marks and icons explained"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5334
+#: crates/openrage-ui/ui/windows/main.slint:5343
 msgid "Settings → Behaviour"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/main.slint:5334
+#: crates/openrage-ui/ui/windows/main.slint:5343
 msgid "start, reset or turn off tours"
 msgstr ""
 
@@ -3860,6 +3872,66 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/package_details.slint:141
 msgid "The icon has to be a PNG image."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:217
+msgid ""
+"Read-only. Unlock editing to change values; saving writes into the {} folder "
+"and can be undone."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:236
+msgid "1. Effect"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:238
+msgid "What the game starts by name."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:250
+msgid "Make a copy of this effect"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:276
+msgid "new name"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:291
+msgid "2. Part of the effect"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:293
+msgid "Each part is one kind of particle (smoke, sparks, glow…)."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:309
+msgid "3. Values"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:324
+msgid "This effect makes no particles to draw."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:334
+msgid "Restart"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:340
+msgid "Approximate view from the side: the game draws textures and shaders."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:348
+msgid "How it looks"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:353
+msgid "How it is spawned"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/particles.slint:399
+msgid ""
+"Each line is a point of a curve over the particle's life: time 0 = born, 1 = "
+"gone. Press Enter after a value."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/player.slint:188
@@ -5141,23 +5213,23 @@ msgstr ""
 msgid "No textures."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/texture.slint:488
+#: crates/openrage-ui/ui/windows/texture.slint:502
 msgid "Export all textures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/texture.slint:493
+#: crates/openrage-ui/ui/windows/texture.slint:507
 msgid "Export selected"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/texture.slint:499
+#: crates/openrage-ui/ui/windows/texture.slint:513
 msgid "as DDS"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/texture.slint:499
+#: crates/openrage-ui/ui/windows/texture.slint:513
 msgid "as PNG"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/texture.slint:509
+#: crates/openrage-ui/ui/windows/texture.slint:520
 msgid "Show in the file list"
 msgstr ""
 
@@ -6473,8 +6545,8 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:216
 msgid ""
-"Effects and rules are listed; its textures are of a layout that is not read, "
-"and only `openrage ypt` changes values, in loose files."
+"Effects can be copied and the values of their curves changed; its textures "
+"are of a layout that is not read."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:217
@@ -7178,111 +7250,115 @@ msgid "Double-click to browse its textures; Open in viewer shows its models."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:377
-msgid "Double-click to open it as XML."
+msgid "Double-click to edit its effects, parts and values."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:378
-msgid "Double-click to open it in the editor."
+msgid "Double-click to open it as XML."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:379
-msgid "Double-click to read the disassembly."
+msgid "Double-click to open it in the editor."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:380
-msgid "Double-click to see its objects in 3D."
+msgid "Double-click to read the disassembly."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:381
+msgid "Double-click to see its objects in 3D."
+msgstr ""
+
+#: crates/openrage-ui/ui/components/file_texts.slint:382
 msgid ""
 "Export to DDS… saves the textures as the game has them, with all mipmaps "
 "(Extract… does the same); Export to PNG… saves pictures."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:382
+#: crates/openrage-ui/ui/components/file_texts.slint:383
 msgid "No preview decoder for this format (DDS export works)."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:383
+#: crates/openrage-ui/ui/components/file_texts.slint:384
 msgid "No preview decoder for this format."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:384
+#: crates/openrage-ui/ui/components/file_texts.slint:385
 msgid ""
 "Not indexed yet: opening it reads the whole archive once, which takes a "
 "while for large ones."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:385
+#: crates/openrage-ui/ui/components/file_texts.slint:386
 msgid ""
 "Opens as folders of 64 textures. Textures have no names here, only numbers. "
 "Arrays, cube maps and volumes are not read yet; textures packed with BCPack "
 "are shown from their largest level that is not."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:386
+#: crates/openrage-ui/ui/components/file_texts.slint:387
 msgid ""
 "Pick a model to play the animation on it; double-click the file opens the "
 "first."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:387
+#: crates/openrage-ui/ui/components/file_texts.slint:388
 msgid ""
 "Read with the game's executable. The table holds only hashes of names: files "
 "whose name is not known are under entries/."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:388
+#: crates/openrage-ui/ui/components/file_texts.slint:389
 msgid ""
 "Right-click → Export to SWF… opens it in Flash tools such as JPEXS or "
 "Ruffle."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:389
+#: crates/openrage-ui/ui/components/file_texts.slint:390
 msgid "Search the entries below and click one to see what it holds."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:390
+#: crates/openrage-ui/ui/components/file_texts.slint:391
 msgid "Showing the start."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:391
+#: crates/openrage-ui/ui/components/file_texts.slint:392
 msgid "Showing the start; Extract… saves all of it."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:392
+#: crates/openrage-ui/ui/components/file_texts.slint:393
 msgid "Showing the start; double-click to open all of it in the editor."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:393
+#: crates/openrage-ui/ui/components/file_texts.slint:394
 msgid "Showing the start; double-click to see all of it."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:394
+#: crates/openrage-ui/ui/components/file_texts.slint:395
 msgid ""
 "The archive is never changed. Imported and replaced files are kept in the "
 "mods folder and shown here in place of the game's; no mod loader is known "
 "yet, so the game does not load them."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:395
+#: crates/openrage-ui/ui/components/file_texts.slint:396
 msgid ""
 "The entry table is encrypted: set up the RDR2 keys to see what is inside."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:396
+#: crates/openrage-ui/ui/components/file_texts.slint:397
 msgid ""
 "The picture has north up: the brighter, the higher the value. What the "
 "values mean is not known."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:397
+#: crates/openrage-ui/ui/components/file_texts.slint:398
 msgid ""
 "The picture shows the highest ground of each cell, north up: the brighter, "
 "the higher."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:398
+#: crates/openrage-ui/ui/components/file_texts.slint:399
 msgid ""
 "The table of contents is encrypted, so names and folders are unknown. Files "
 "are found in the data itself and named by their offset; data that is neither "
@@ -7290,59 +7366,59 @@ msgid ""
 "correspond one-to-one to the declared index slots."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:399
+#: crates/openrage-ui/ui/components/file_texts.slint:400
 msgid "This tile has no values."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:400
+#: crates/openrage-ui/ui/components/file_texts.slint:401
 msgid "Showing the start; Export to text… writes all of it."
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:403
+#: crates/openrage-ui/ui/components/file_texts.slint:404
 msgid "A folder"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:405
+#: crates/openrage-ui/ui/components/file_texts.slint:406
 msgid "A texture of the opened texture dictionary"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:406
+#: crates/openrage-ui/ui/components/file_texts.slint:407
 msgid "Sound"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:407
+#: crates/openrage-ui/ui/components/file_texts.slint:408
 msgid "A sound of the opened audio container"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:409
+#: crates/openrage-ui/ui/components/file_texts.slint:410
 msgid "{} file"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:410
+#: crates/openrage-ui/ui/components/file_texts.slint:411
 msgid "no extension"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:415
+#: crates/openrage-ui/ui/components/file_texts.slint:416
 msgid "Good to know"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:416
+#: crates/openrage-ui/ui/components/file_texts.slint:417
 msgid "Not offered"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:417
+#: crates/openrage-ui/ui/components/file_texts.slint:418
 msgid "Import {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:418
+#: crates/openrage-ui/ui/components/file_texts.slint:419
 msgid "Import into {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:419
+#: crates/openrage-ui/ui/components/file_texts.slint:420
 msgid "Replace {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/components/file_texts.slint:420
+#: crates/openrage-ui/ui/components/file_texts.slint:421
 msgid "Export to folder"
 msgstr ""
 

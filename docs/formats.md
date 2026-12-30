@@ -29,7 +29,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | GTA IV | 30 | 18 | 12 | 14 |
 | GTA V | 33 | 14 | 12 | 23 |
 | GTA V Enhanced | 33 | 14 | 12 | 23 |
-| RDR2 | 25 | 14 | 12 | 13 |
+| RDR2 | 25 | 15 | 11 | 13 |
 | GTA VI | 12 | 24 | 34 | 15 |
 
 ## GTA IV
@@ -247,7 +247,7 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ydd` | Model dictionary | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | An OBJ or glTF gives one model new meshes, the XML writes all of them; textures inside can be replaced and renamed, not added. |
 | `.yft` | Fragment | 3D | glTF, OBJ, XML | its parts | glTF, OBJ, XML | partial | Only the main model is written; physics, cloth and parts with meshes of their own stay. |
 | `.yld` | Cloth | XML | XML | as XML | XML | partial | The numbers of vertices, weights and edges can be changed; none can be added or removed, and the bounds are not shown. |
-| `.ypt` | Particles | list of contents | – | – | – | view only | Effects and rules are listed; its textures are of a layout that is not read, and only `openrage ypt` changes values, in loose files. |
+| `.ypt` | Particles | list of contents | – | its parts | – | partial | Effects can be copied and the values of their curves changed; its textures are of a layout that is not read. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes. |
 | `.ynv` | Navigation mesh | XML | XML | as XML | XML | partial | Values can be changed; polygons cannot be added or removed, as it is not known well enough how the game sorts them. |
 | `.yvr` | Vehicle recording | XML | XML | as XML | XML | full |  |

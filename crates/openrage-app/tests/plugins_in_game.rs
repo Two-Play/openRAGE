@@ -25,7 +25,7 @@ fn a_plugin_never_changes_the_games_own_files() {
     let config = Scratch::new("plugin-in-game-config");
     // SAFETY: the only test in this binary; nothing else reads the environment concurrently.
     // nosemgrep: rust.lang.security.unsafe-usage.unsafe-usage
-    unsafe { std::env::set_var("XDG_CONFIG_HOME", config.path()) };
+    unsafe { std::env::set_var("OPENRAGE_CONFIG_DIR", config.path()) };
     let game = Scratch::new("plugin-in-game");
     game.write("GTA5.exe", b"");
     let mut w = ArchiveWriter::new();

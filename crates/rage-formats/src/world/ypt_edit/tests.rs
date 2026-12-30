@@ -208,3 +208,80 @@ fn a_copy_cannot_take_the_name_of_another_rule() {
     assert!(y.clone_effect("fx", "fx", &[]).is_err());
     assert_eq!(y.rules(Kind::Particles).unwrap(), rules);
 }
+
+#[test]
+fn another_rule_for_one_event_leaves_its_neighbour_alone() {
+    let mut res = sample_file();
+    // A second event right behind the first (0x500, 0x90 bytes), with the same rules.
+    let pointer = |to: u64| (0x5000_0000 + to).to_le_bytes();
+    for (at, to) in [(0x488, 0x590), (0x5E0, 0x600), (0x5E8, 0x800)] {
+        res.system[at..at + 8].copy_from_slice(&pointer(to));
+    }
+    res.system[0x440..0x444].copy_from_slice(&[2, 0, 2, 0]);
+    for (i, to) in [0x100u64, 0x200, 0x300, 0x400, 0x600, 0x800].into_iter().enumerate() {
+        let at = 0x1F80 + 8 * i;
+        res.system[at..at + 8].copy_from_slice(&pointer(to));
+    }
+    let mut y = Ypt::new(&res).unwrap();
+    y.clone_rule(Kind::Emitters, "emit", "emit2").unwrap();
+    y.clone_rule(Kind::Particles, "part", "part2").unwrap();
+    y.clone_effect("fx", "fx2", &[(0, Some("emit2".into()), Some("part2".into()))]).unwrap();
+    let model = ypt_model::parse(&y.to_resource()).unwrap();
+    let rules = |effect: &str| -> Vec<(String, String)> {
+        let events = &model.effects.iter().find(|e| e.name == effect).unwrap().events;
+        let names = |e: &ypt_model::Event| {
+            (model.emitters[e.emitter.unwrap()].name.clone(), model.particles[e.particle.unwrap()].name.clone())
+        };
+        events.iter().map(names).collect()
+    };
+    let pair = |e: &str, p: &str| (e.to_owned(), p.to_owned());
+    assert_eq!(rules("fx"), [pair("emit", "part"), pair("emit", "part")]);
+    assert_eq!(rules("fx2"), [pair("emit2", "part2"), pair("emit", "part")]);
+}
+
+#[test]
+fn what_a_member_nothing_points_to_leads_to_is_copied_too() {
+    let mut y = separate_blocks();
+    // A member of the emitter that only points at itself, so the root does not lead to it, and a list only it has.
+    // The list is right behind the particle's block, which therefore ends there.
+    y.put_ptr(0x698, 0x690);
+    y.put_ptr(0x6A0, 0xE00);
+    y.put(0xE00, &7.5f32.to_le_bytes());
+    y.refresh();
+    assert_eq!(y.block(0xE00).0, 0xE00);
+    let copy = y.clone_rule(Kind::Emitters, "emit", "emit2").unwrap();
+    let list = y.ptr_at(copy + 0xA0).unwrap();
+    assert_ne!(list, 0xE00);
+    assert_eq!(y.u32(list), 7.5f32.to_bits());
+}
+
+#[test]
+fn a_pointer_into_a_rule_does_not_cut_it_short() {
+    let mut y = separate_blocks();
+    // As the copy of a neighbour has them: something outside of the emitter points at a property in it.
+    y.put_ptr(0x1FC0, 0x640);
+    y.refresh();
+    let copy = y.clone_rule(Kind::Emitters, "emit", "emit2").unwrap();
+    let rate = joaat("ptxEmitterRule:m_spawnRateOverTimeKFP");
+    assert_eq!(y.u32(copy + 0x40), rate);
+    let model = ypt_model::parse(&y.to_resource()).unwrap();
+    let keys = |name: &str| {
+        let emitter = model.emitters.iter().find(|e| e.name == name).unwrap();
+        emitter.keyframes.iter().map(|k| k.keys.iter().map(|k| k.value).collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
+    assert_eq!(keys("emit2"), keys("emit"));
+}
+
+#[test]
+fn a_pointer_into_a_domain_does_not_cut_it_short() {
+    let mut y = separate_blocks();
+    // The emitter's creation domain, with its rotation at 0x40, and a pointer from outside to that property.
+    y.put_ptr(0x630, 0xE00);
+    y.put(0xE40, &7u32.to_le_bytes());
+    y.put_ptr(0x1FC0, 0xE38);
+    y.refresh();
+    let copy = y.clone_rule(Kind::Emitters, "emit", "emit2").unwrap();
+    let domain = y.ptr_at(copy + 0x30).unwrap();
+    assert_ne!(domain, 0xE00);
+    assert_eq!(y.u32(domain + 0x40), 7);
+}

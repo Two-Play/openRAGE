@@ -168,6 +168,9 @@ fn run() -> Result<()> {
     if let Command::Ypt(cmd) = &cli.command {
         return cmd_ypt(cmd);
     }
+    if let Command::Resource(cmd) = &cli.command {
+        return cmd_resource(cmd);
+    }
     // New archives need no game; inside its folder they go into the mods folder.
     if let Command::Archive(cmd) = &cli.command {
         let game_dir = game_dir.as_deref().map(openrage_app::gta4::normalize_dir);
@@ -195,6 +198,9 @@ fn run() -> Result<()> {
         && is_disk_path(path)
     {
         return cmd_disk_textures(cli.command);
+    }
+    if let Command::Shaders { file, name, out } = &cli.command {
+        return cmd_shaders(file, name, out.as_deref());
     }
     if let Command::Update { check, pre } = &cli.command {
         return cmd_update(&cfg, *check, *pre);
@@ -260,10 +266,12 @@ fn run() -> Result<()> {
         | Command::Rdr2Names { .. }
         | Command::Gta6Names { .. }
         | Command::Update { .. }
+        | Command::Shaders { .. }
         | Command::Archive(_)
         | Command::NewYtd { .. }
         | Command::Ypt(_)
         | Command::Formats { .. }
+        | Command::Resource(_)
         | Command::Licenses { .. } => {
             unreachable!()
         }

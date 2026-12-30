@@ -131,7 +131,9 @@ pub(crate) fn particle_rows(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath:
             if !names.is_empty() {
                 rows.push(kv("Effect names", format!("{}{more}", names[..names.len().min(12)].join(", "))));
             }
-            rows.push(note("Double-click to browse its textures; Open in viewer shows its models."));
+            // Red Dead Redemption 2 particle files open in their editor, the others in the texture viewer.
+            let opens = if rage_mods::overlay::is_rdr2(game_dir) { "edit its effects" } else { "browse its textures" };
+            rows.push(note(format!("Double-click to {opens}; Open in viewer shows its models.")));
             rows
         }
         Err(e) => vec![kv("Error", format!("Cannot read the particle dictionary: {e:#}"))],

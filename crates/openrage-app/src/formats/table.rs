@@ -319,7 +319,8 @@ pub static TABLE: &[Row] = &[
         .limit("Its textures can be changed; the effects and models are only shown."),
     row(RDR2, &["ypt"], &PARTICLES)
         .shown(Preview::Contents)
-        .limit("Effects and rules are listed; its textures are of a layout that is not read, and only `openrage ypt` changes values, in loose files."),
+        .edit(Edit::Parts)
+        .limit("Effects can be copied and the values of their curves changed; its textures are of a layout that is not read."),
     listed(&["#pt"], &PARTICLES),
     // Collisions.
     row(GTA4, &["wbn"], &COLLISION).model(MESHES).import(MESHES).limit(COLLISION_LIMIT),
