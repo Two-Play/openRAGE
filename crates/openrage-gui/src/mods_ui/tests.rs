@@ -227,3 +227,33 @@ fn a_journal_that_cannot_be_read_is_not_shown_as_an_empty_history() {
     show_history(&ui, true);
     assert!(ui.get_search_summary().starts_with("The history cannot be read: "), "{}", ui.get_search_summary());
 }
+
+#[test]
+fn another_content_of_a_package_takes_the_place_of_the_one_shown() {
+    let s = game_folder();
+    let ui = package_shown(&s);
+    let game = game_path(&s);
+    let mut pkg = with_app(|a| a.package.as_deref().cloned()).expect("the package");
+    assert_eq!(oiv_install_ui::contents(&pkg, &game), (Vec::new(), 0), "nothing to choose");
+    let content = |game: &str, name: &str| openrage_app::oiv::Content {
+        game: game.into(),
+        name: name.into(),
+        ..pkg.contents[0].clone()
+    };
+    pkg.contents = vec![content("IV", "Install"), content("Five", "All"), content("Five", "Less")];
+    pkg.choose(1).unwrap();
+    let (names, chosen) = oiv_install_ui::contents(&pkg, &game);
+    assert_eq!(
+        (names.clone(), chosen),
+        (vec!["Five: All".to_owned(), "Five: Less".to_owned()], 0),
+        "of this game only"
+    );
+    oiv_install_ui::set_contents((names, chosen));
+    with_app(|a| a.package = Some(Arc::new(pkg)));
+    choose_content(&ui, 1);
+    let name = || with_app(|a| a.package.as_ref().and_then(|p| p.chosen()).map(|c| c.name.clone()));
+    assert_eq!(name().as_deref(), Some("Less"));
+    choose_content(&ui, 7);
+    assert_eq!(name().as_deref(), Some("Less"), "there is no such row");
+    assert_eq!(oiv_install_ui::window().expect("the window").get_contents().row_count(), 2);
+}

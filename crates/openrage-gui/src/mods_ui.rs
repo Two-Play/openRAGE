@@ -164,18 +164,54 @@ pub(crate) fn open_package(ui: &AppWindow, file: PathBuf) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let _ = weak.upgrade_in_event_loop(|ui| ui.set_status("Reading package…".into()));
-        let result = openrage_app::oiv::Package::open(&file)
-            .and_then(|pkg| openrage_app::oiv::install::preview(&game_dir, keys, &pkg).map(|r| (pkg, r)));
+        let result = openrage_app::oiv::Package::open(&file).and_then(|mut pkg| {
+            // One of several contents is shown first; the window lists the others.
+            if let Some(first) = pkg.choices(&game_dir).first() {
+                pkg.choose(*first)?;
+            }
+            openrage_app::oiv::install::preview(&game_dir, keys, &pkg).map(|r| (pkg, r))
+        });
         let _ = weak.upgrade_in_event_loop(move |ui| match result {
             // An installation that started while this package was read keeps the window.
             Ok(_) if oiv_install_ui::installing() => {}
             Ok((pkg, report)) => {
                 ui.set_status(SharedString::new());
                 let offer = oiv_install_ui::offer(&pkg.metadata, &report);
+                let contents = oiv_install_ui::contents(&pkg, &game_dir);
                 with_app(|a| a.package = Some(Arc::new(pkg)));
                 oiv_install_ui::show(&ui, offer);
+                oiv_install_ui::set_contents(contents);
             }
             Err(e) => show_error(&ui, format!("Could not read the package: {e:#}")),
+        });
+    });
+}
+
+/// Chooses the `n`-th of the contents the window lists and shows what installing that one would do.
+pub(crate) fn choose_content(ui: &AppWindow, n: usize) {
+    let shown = with_app(|a| Some((a.game_dir.clone()?, a.keys.clone(), a.package.clone()?)));
+    let Some((game_dir, keys, old)) = shown.filter(|_| !oiv_install_ui::installing()) else { return };
+    let mut pkg = (*old).clone();
+    let Some(&content) = pkg.choices(&game_dir).get(n) else { return };
+    if pkg.choose(content).is_err() {
+        return;
+    }
+    // Chosen at once, so that Install never means the content chosen before.
+    let pkg = Arc::new(pkg);
+    with_app(|a| a.package = Some(Arc::clone(&pkg)));
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = openrage_app::oiv::install::preview(&game_dir, keys, &pkg);
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            // Another content or package chosen meanwhile has its own preview.
+            let current = with_app(|a| a.package.as_ref().is_some_and(|p| Arc::ptr_eq(p, &pkg)));
+            if !current || oiv_install_ui::installing() {
+                return;
+            }
+            match result {
+                Ok(report) => oiv_install_ui::set_offer(oiv_install_ui::offer(&pkg.metadata, &report)),
+                Err(e) => show_error(&ui, format!("Could not read the package: {e:#}")),
+            }
         });
     });
 }

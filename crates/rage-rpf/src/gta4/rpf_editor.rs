@@ -528,6 +528,19 @@ fn write_head_and_toc(
     Ok(())
 }
 
+/// A new, empty and unencrypted RPF2 package.
+pub fn empty_rpf() -> Vec<u8> {
+    let mut out = vec![0u8; TOC_OFFSET as usize + BLOCK as usize];
+    out[..4].copy_from_slice(b"RPF2");
+    out[4..8].copy_from_slice(&(BLOCK as u32).to_le_bytes());
+    out[8..12].copy_from_slice(&1u32.to_le_bytes());
+    // The only entry is the root folder, without files, and its name "/" follows.
+    let root = TOC_OFFSET as usize;
+    out[root + 8..root + 12].copy_from_slice(&0x8000_0001u32.to_le_bytes());
+    out[root + 16] = b'/';
+    out
+}
+
 /// Like [`commit_rpf_with`], returning the backup.
 pub fn commit_rpf(path: &Path, key: Option<&Gta4Key>, edits: &[RpfEdit]) -> Result<(Backup, CommitStats), RpfError> {
     keeping_backup(|before| commit_rpf_with(path, key, edits, before))
@@ -537,6 +550,24 @@ pub fn commit_rpf(path: &Path, key: Option<&Gta4Key>, edits: &[RpfEdit]) -> Resu
 mod tests {
     use super::*;
     use crate::Gta4Archive;
+
+    #[test]
+    fn an_empty_package_opens_and_takes_files() {
+        let dir = std::env::temp_dir().join(format!("openrage-rpf2-empty-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("new.rpf");
+        std::fs::write(&path, empty_rpf()).unwrap();
+        assert_eq!(Gta4Archive::open(&path, None).unwrap().len(), 1);
+        let (stored, rebuilt) = rebuild_toc(&path, None).unwrap();
+        assert_eq!(stored, rebuilt);
+        let set = |path: &str| RpfEdit::Set { path: path.into(), data: path.as_bytes().to_vec() };
+        commit_rpf(&path, None, &[set("folder/deep/a.txt"), set("b.txt")]).unwrap();
+        let a = Gta4Archive::open(&path, None).unwrap();
+        let b = a.find_child(Gta4Archive::ROOT, "b.txt").unwrap();
+        assert_eq!(a.read(b).unwrap(), b"b.txt");
+        assert!(a.entries().iter().any(|e| e.name == "a.txt"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     /// A plain RPF2 package: `/` with `data/a.txt` ("abc") and `b.txt` ("bee").
     fn plain_rpf2(path: &Path) {
