@@ -4,7 +4,7 @@
 //! with alpha cut-out, and simple headlight shading. Fast enough for
 //! interactive previews of game models (tens of thousands of triangles).
 
-use rage_formats::drawable::{MaskDecal, param};
+use rage_formats::drawable::MaskDecal;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
@@ -67,23 +67,25 @@ impl Image {
         *self.source.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
-    /// The picture of a texture that several models share.
-    fn shared(texture: &Arc<Texture>) -> Arc<Image> {
-        type Known = HashMap<usize, (Weak<Texture>, Weak<Image>)>;
+    /// The picture of a texture that several models share. `solid`: without the holes its alpha would
+    /// make; it is then decoded, as the graphics card takes the game's own as it is.
+    fn shared(texture: &Arc<Texture>, solid: bool) -> Arc<Image> {
+        type Known = HashMap<(usize, bool), (Weak<Texture>, Weak<Image>)>;
         static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Default::default);
         let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-        let key = Arc::as_ptr(texture) as usize;
+        let key = (Arc::as_ptr(texture) as usize, solid);
         if let Some((of, image)) = known.get(&key)
             && of.upgrade().is_some_and(|of| Arc::ptr_eq(&of, texture))
             && let Some(image) = image.upgrade()
         {
             return image;
         }
+        let filled = if solid { filled(texture) } else { None };
         let image = Arc::new(Image {
             w: texture.width.max(1) as usize,
             h: texture.height.max(1) as usize,
-            rgba: OnceLock::new(),
-            source: Mutex::new(Some(Arc::clone(texture))),
+            source: Mutex::new(filled.is_none().then(|| Arc::clone(texture))),
+            rgba: filled.map_or_else(OnceLock::new, |rgba| OnceLock::from(Some(rgba))),
         });
         if known.len().is_power_of_two() {
             known.retain(|_, (_, image)| image.strong_count() > 0);
@@ -98,6 +100,21 @@ impl Image {
         let i = (y * self.w + x) * 4;
         [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]]
     }
+}
+
+/// The pixels of a texture without its alpha; `None` where that alpha makes no holes: so with nearly
+/// all, which then stay small. A level of few pixels tells, as a map has thousands of textures.
+fn filled(texture: &Texture) -> Option<Vec<u8>> {
+    /// From here on a pixel is seen: models are cut out below 0.3.
+    const SEEN: u8 = 77;
+    const FEW: u32 = 64;
+    let few = crate::models::smaller(texture, FEW).to_rgba()?;
+    if few.as_chunks::<4>().0.iter().all(|p| p[3] >= SEEN) {
+        return None;
+    }
+    let mut rgba = texture.to_rgba()?;
+    rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+    Some(rgba)
 }
 
 /// The textures of a model, ready to be drawn.
@@ -143,6 +160,26 @@ fn terrain_atlas_of(model: &LoadedModel, d: &rage_formats::drawable::Drawable, n
     Some(Image::decoded(side, side, atlas.data))
 }
 
+/// A picture of how smooth a material of GTA VI is (see [`Decoder::shine`]), at most [`SHINE_SIDE`] wide and high.
+/// That of `cloth` only says by how much it differs from its materials.
+fn shine_of(material: &Texture, cloth: bool) -> Option<Image> {
+    /// How smooth all cloth is here: chosen, as it is not known which number of its materials says it.
+    const CLOTH: u8 = 26;
+    /// It is only a glint: finer is not seen.
+    const SHINE_SIDE: usize = 256;
+    let (w, h) = (material.width.max(1) as usize, material.height.max(1) as usize);
+    let rgba = material.to_rgba()?;
+    let step = w.max(h).div_ceil(SHINE_SIDE);
+    let (nw, nh) = (w.div_ceil(step), h.div_ceil(step));
+    let mut shine = Vec::with_capacity(nw * nh * 4);
+    for (y, x) in (0..nh).flat_map(|y| (0..nw).map(move |x| (y * step, x * step))) {
+        let rough = *rgba.get((y * w + x) * 4 + 1)?;
+        let smooth = if cloth { (CLOTH + 128).saturating_sub(rough) } else { 255 - rough };
+        shine.extend([smooth, smooth, smooth, 255]);
+    }
+    Some(Image::decoded(nw, nh, shine))
+}
+
 /// Decodes the pictures of a model's shaders, each name once.
 struct Decoder<'a> {
     model: &'a LoadedModel,
@@ -152,7 +189,7 @@ struct Decoder<'a> {
 
 impl Decoder<'_> {
     /// The picture called `name` as an index into `images`; `opaque`: the
-    /// shader's alpha channel holds other data (skin shaders).
+    /// shader's alpha channel holds other data ([`rage_formats::drawable::Shader::is_solid`]).
     fn decode(&mut self, d: &rage_formats::drawable::Drawable, name: Option<&str>, opaque: bool) -> Option<usize> {
         let name = name?;
         let key = format!("{}{}", name.to_ascii_lowercase(), if opaque { "#opaque" } else { "" });
@@ -190,14 +227,47 @@ impl Decoder<'_> {
         let Some(t) = model.texture(d, name) else {
             return terrain_atlas_of(model, d, name).map(Arc::new);
         };
-        if let Some(shared) = model.shared_texture(name).filter(|s| !opaque && std::ptr::eq(&***s, t)) {
-            return Some(Image::shared(shared));
+        if let Some(shared) = model.shared_texture(name).filter(|s| std::ptr::eq(&***s, t)) {
+            return Some(Image::shared(shared, opaque));
         }
         let mut rgba = t.to_rgba()?;
         if opaque {
             rgba.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
         }
         Some(Arc::new(Image::decoded(t.width.max(1) as usize, t.height.max(1) as usize, rgba)))
+    }
+
+    /// How much a shader's surface shines. GTA VI has no picture of that but one of the material: red how much
+    /// it is a metal, green how rough it is (see [`rage_formats::shaders::GTA6_CLOTH`] for clothes), blue how much
+    /// light it gets.
+    fn shine(&mut self, d: &rage_formats::drawable::Drawable, s: &rage_formats::drawable::Shader) -> Option<usize> {
+        let name = s.specular_texture()?;
+        if !rage_formats::drawable6::is_texture_name(name) {
+            return self.decode(d, Some(name), false);
+        }
+        let cloth = rage_formats::shaders::GTA6_CLOTH.contains(&s.name_hash);
+        let key = format!("{}#{}", name.to_ascii_lowercase(), if cloth { "cloth" } else { "shine" });
+        if let Some(known) = self.by_name.get(&key) {
+            return *known;
+        }
+        let image = self.model.texture(d, name).and_then(|material| shine_of(material, cloth));
+        let index = image.map(|image| {
+            self.images.push(Arc::new(image));
+            self.images.len() - 1
+        });
+        self.by_name.insert(key, index);
+        index
+    }
+
+    /// Whether a solid surface of GTA VI has a small picture of which all would be cut out: its alpha says
+    /// something else (bottles seen from afar, in the picture of their glass).
+    fn is_plain_cut_out(&self, d: &rage_formats::drawable::Drawable, s: &rage_formats::drawable::Shader) -> bool {
+        use rage_formats::shaders::{is_decal, is_glass};
+        let solid = s.decal.is_none() && s.glass.is_none() && !is_decal(s.name_hash) && !is_glass(s.name_hash);
+        let name = s.base_texture().filter(|name| solid && rage_formats::drawable6::is_texture_name(name));
+        let texture = name.and_then(|name| self.model.texture(d, name)).filter(|t| t.width <= 8 && t.height <= 8);
+        // Below 0.3 the renderers leave a pixel out.
+        texture.and_then(Texture::to_rgba).is_some_and(|rgba| rgba.as_chunks::<4>().0.iter().all(|p| p[3] < 77))
     }
 
     /// The pictures of one shader.
@@ -212,13 +282,13 @@ impl Decoder<'_> {
             let terrain = detail.is_some();
             return Slots { base, detail, terrain, mask, tinted, far, ..Slots::default() };
         }
-        let opaque = rage_formats::shaders::alpha_is_not_opacity(s.name_hash);
+        let opaque = s.is_solid() || self.is_plain_cut_out(d, s);
         Slots {
             base: self.decode(d, s.base_texture(), opaque),
             overlay: self.decode_sign(d, s.overlay_texture()),
             detail: self.decode(d, s.ground_texture(), false),
-            normal: self.decode(d, s.sampler(param::BUMP_TEX), false),
-            specular: self.decode(d, s.sampler(param::SPECULAR_TEX), false),
+            normal: self.decode(d, s.normal_texture(), false),
+            specular: self.shine(d, s),
             ..Slots::default()
         }
     }

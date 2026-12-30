@@ -9,7 +9,7 @@ fn nm(name: &str) -> u32 {
 }
 
 fn entry(name: &str, offset: usize, kind: u8, key: u32) -> Entry {
-    Entry { name: if name.is_empty() { ARRAYINFO } else { nm(name) }, offset, kind, key }
+    Entry { name: if name.is_empty() { ARRAYINFO } else { nm(name) }, offset, kind, key, count: 0 }
 }
 
 /// The structures of the test file: (name, size, entries).

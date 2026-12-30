@@ -58,6 +58,10 @@ fn enums_and_flags_go_by_name() {
     let all = Code::Flags { key: 7, size: 4, all: true };
     assert_eq!(enc(all, &[0xFF; 4], "hash_000000A2 bit31"), Ok(vec![4, 0, 0, 0x80]));
     assert_eq!(enc(Code::Flags { key: 8, size: 4, all: false }, &[0; 4], "-1"), Ok(vec![0xFF; 4]));
+    // More than fit into a number.
+    let wide = Code::Flags { key: 7, size: 12, all: true };
+    assert_eq!(enc(wide, &[0xFF; 12], "hash_000000A2 bit95"), Ok(vec![4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x80]));
+    assert!(enc(wide, &[0; 12], "bit96").is_err());
 }
 
 #[test]

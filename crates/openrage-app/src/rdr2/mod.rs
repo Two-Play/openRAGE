@@ -9,6 +9,8 @@
 //! once (a few minutes) and cached next to the file names.
 
 pub mod collect;
+pub(crate) mod files;
+pub(crate) mod guns;
 pub mod install;
 pub mod metadata;
 pub mod metaped;
@@ -245,14 +247,48 @@ pub fn build_texture_index(
 
 /// Opens the dictionary at a location (keys and names as registered for the game).
 pub fn open_dictionary(game: &Path, loc: &Location) -> Option<TextureDictionary> {
-    let mut rpf = Rpf8::open_default(&game.join(&loc.archive)).ok()?;
-    let (last, nested) = loc.chain.split_last()?;
-    for h in nested {
-        let e = rpf.entries()?.iter().find(|e| e.hash == *h && e.ext_id == 0)?.clone();
-        rpf = rpf.open_child(&e).ok()?;
+    let (rpf, hash) = files::archive_of(game, loc)?;
+    let e = rpf.entries()?.iter().find(|e| e.hash == hash && e.ext_id == 5)?;
+    rage_formats::ytd::parse_rdr2(&rpf.read_resource(e).ok()?).ok()
+}
+
+/// Makes the game ready to have its models read one after the other: collects the names and the texture index
+/// and the peds' index if one is not there yet. `stop` ends the collection early.
+pub fn finish_indexes(game: &Path, stop: &AtomicBool) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let keys = load_keys()?.context("no RDR2 keys")?;
+    if let Some(caches) = collect::Caches::of(game) {
+        let _only_one = collect::collecting();
+        if caches.missing() {
+            let report = |p| {
+                let (done, total) = match p {
+                    collect::Progress::Tables => (0, 0),
+                    collect::Progress::Names { done, total } | collect::Progress::Textures { done, total } => {
+                        (done as u64, total as u64)
+                    }
+                };
+                crate::progress::set("Reading the game's definitions", done, total);
+            };
+            let found = collect::collect(game, &keys, &caches, collect::Parts::Missing, stop, report);
+            crate::progress::clear();
+            if found?.is_none() {
+                return Ok(());
+            }
+            register(game)?;
+        }
     }
-    let e = rpf.entries()?.iter().find(|e| e.hash == *last && e.ext_id == 5)?.clone();
-    rage_formats::ytd::parse_rdr2(&rpf.read_resource(&e).ok()?).ok()
+    let label = "Indexing the peds' models (once)";
+    metaped::index(game, |done, total| crate::progress::set(label, done as u64, total as u64));
+    crate::progress::clear();
+    Ok(())
+}
+
+/// What the pictures of the models depend on besides the models: the texture index and the peds' index. `None`
+/// while one of them is not there.
+pub fn index_stamp(game: &Path) -> Option<String> {
+    let of = |path: Option<PathBuf>| std::fs::read(path?).ok().map(|text| rage_core::hash::jenkins_bytes(&text));
+    let (textures, peds) = (of(TextureIndex::default_path(game))?, of(metaped::AssetIndex::default_path(game))?);
+    Some(format!("{textures:08x}-{peds:08x}"))
 }
 
 /// The texture index of a game folder, loaded once (None until it was built).
