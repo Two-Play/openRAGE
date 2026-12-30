@@ -815,7 +815,8 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSample(tex, samp, i.uv);
     let c = shade(i, base);
-    if (base.a < 0.3) {
+    // Of glass only what hides nearly all behind it; the rest is blended over (`fs_decal`).
+    if (base.a < 0.3 || (is_clear() && base.a * i.shading.y < 0.75)) {
         discard;
     }
     return vec4<f32>(c.rgb, 1.0);
@@ -1118,6 +1119,7 @@ struct Gpu {
     device_type: wgpu::DeviceType,
 }
 
+#[derive(Clone)]
 struct Draw {
     part: usize,
     drawable: usize,
@@ -1846,13 +1848,14 @@ impl Assembly<'_> {
         };
         // Glass is blended over what lies behind it, as decals are.
         let mask = shader.and_then(|s| s.decal);
-        let decal = shader.is_some_and(|s| {
-            mask.is_some()
-                || rage_formats::shaders::is_decal(s.name_hash)
-                || s.glass.is_some()
-                || rage_formats::shaders::is_glass(s.name_hash)
-                || s.shine.and_then(|shine| shine.surface()).is_some_and(|surface| surface.clear)
-        });
+        let clear = shader.and_then(|s| s.shine?.surface()).is_some_and(|surface| surface.clear);
+        let decal = clear
+            || shader.is_some_and(|s| {
+                mask.is_some()
+                    || rage_formats::shaders::is_decal(s.name_hash)
+                    || s.glass.is_some()
+                    || rage_formats::shaders::is_glass(s.name_hash)
+            });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {
             self.mask_layers(part.drawable, mesh, &mut vertices);
@@ -1885,7 +1888,7 @@ impl Assembly<'_> {
         let shine = ShineNumbers::of(shader.and_then(|s| s.shine).filter(|_| !terrain));
         let group = || push_texture_group(gpu, textures, pictures, plain, shine);
         let texture = *self.texture_of.entry((key, shine)).or_insert_with(group);
-        self.draws.push(Draw {
+        let draw = Draw {
             sphere: bounding_sphere(&vertices),
             part: part_index,
             drawable: part.drawable,
@@ -1894,7 +1897,11 @@ impl Assembly<'_> {
             indices: self.indices.len() as u32..(self.indices.len() + triangles.len()) as u32,
             texture,
             decal,
-        });
+        };
+        // Labels, brown bottles and the shades of lamps have the shader of clear glass too: drawn solid first, they
+        // hide what lies behind them.
+        self.draws.extend(clear.then(|| Draw { decal: false, ..draw.clone() }));
+        self.draws.push(draw);
         self.vertices.extend_from_slice(&vertices);
         self.indices.extend_from_slice(&triangles);
     }
