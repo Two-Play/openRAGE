@@ -98,6 +98,8 @@ struct Selected {
     source: Option<PreviewSource>,
     keys: Option<Arc<GtaVKeys>>,
     generation: u64,
+    /// Whether the list shows the inside of an archive.
+    archive: bool,
     /// A hit of a search: its row says why it matched, not what the file is.
     search: bool,
 }
@@ -117,7 +119,7 @@ pub(crate) fn select_row(ui: &AppWindow, row: usize) {
     let Some(sel) = with_app(|a| select_state(a, row)) else { return };
     groups::show_selection(ui);
     mark_selected(ui, row, &sel.item);
-    let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item) };
+    let info = if sel.search { base_info(&sel.item) } else { selection_info(&sel.item, sel.archive) };
     set_info(ui, &sel.item.name, &sel.vpath, &info, badges::icon(&sel.item.name, sel.item.kind));
     reset_preview(ui);
     // A hit or change is looked up in its folder first, which tells what it really is.
@@ -140,9 +142,10 @@ fn select_state(a: &mut App, row: usize) -> Option<Selected> {
     let item = listing.items.get(idx)?.clone();
     let source = preview_source(listing, &item, idx, &a.game_dir, a.overlay);
     let search = matches!(listing.location, Location::Search { .. });
+    let archive = archive_ops::is_archive_folder(&listing.location);
     let generation = a.preview_generation.fetch_add(1, Ordering::SeqCst) + 1;
     let vpath = item.vpath.clone().unwrap_or_else(|| browser::join(&listing.vpath, &item.name));
-    Some(Selected { item, vpath, source, keys: a.keys.clone(), generation, search })
+    Some(Selected { item, vpath, source, keys: a.keys.clone(), generation, archive, search })
 }
 
 fn virtual_source(
@@ -235,12 +238,22 @@ fn base_info(item: &Item) -> Meta {
     vec![kv("Type", badges::type_name(&item.name, item.kind)), kv("Size", human_size(item.size))]
 }
 
-fn selection_info(item: &Item) -> Meta {
+/// The rows about a file before its contents are read; `archive`: whether the list
+/// shows the inside of one.
+fn selection_info(item: &Item, archive: bool) -> Meta {
     let mut info = base_info(item);
     if !item.info.is_empty() && item.kind != ItemKind::Sound {
         // Resources show their version ("v171"); other items a short note.
         let is_version = item.info.strip_prefix('v').is_some_and(|v| v.chars().all(|c| c.is_ascii_digit()));
         info.push(kv(if is_version { "Version" } else { "Details" }, &item.info));
+    }
+    let limit = file_types::limit(item);
+    if !limit.is_empty() {
+        info.push(kv("Good to know", limit));
+    }
+    let not_offered = file_types::not_offered(item, &exports::imports_in(archive, item));
+    if !not_offered.is_empty() {
+        info.push(kv("Not offered", not_offered));
     }
     info
 }
@@ -418,7 +431,7 @@ fn preview_job(ui: &AppWindow, sel: Selected, info: Meta, nameless: bool) -> Opt
     let counter = with_app(|a| Arc::clone(&a.preview_generation));
     let weak = ui.as_weak();
     // Files the explorer has no viewer for may have one from a plugin.
-    let plugin = (matches!(item.kind, ItemKind::File | ItemKind::Resource) && !badges::is_known(&item.name))
+    let plugin = (matches!(item.kind, ItemKind::File | ItemKind::Resource) && !badges::is_shown(&item.name))
         .then(|| plugins::previews(&item.name))
         .flatten();
     let game = plugins::GameContext { dir: with_app(|a| a.game_dir.clone()), keys: keys.clone() };
@@ -460,19 +473,23 @@ impl HitJob {
 fn start_hit_preview(ui: &AppWindow, sel: Selected, info: Meta) {
     let search = sel.search;
     let item = sel.item.clone();
+    let words = file_types::Words::here();
     let Some((job, _)) = preview_job(ui, sel, info, false) else {
         preview_loaded(ui);
         return;
     };
     ui.set_preview_loading(true);
     let hit = HitJob { item, search };
-    std::thread::spawn(move || run_hit_job(job, hit));
+    std::thread::spawn(move || {
+        words.enter();
+        run_hit_job(job, hit);
+    });
 }
 
 fn run_hit_job(job: PreviewJob, hit: HitJob) {
     let found = resolve_job_source(job.source, &job.keys);
     let item = hit.panel_item(found.item);
-    let info = selection_info(&item);
+    let info = selection_info(&item, false);
     let adopt = Adopt { item: item.clone(), vpath: job.vpath.clone() };
     if let Some(special) = special_preview_of(&item, Some(&found.source)) {
         let PreviewJob { delivery, vpath, .. } = job;
@@ -504,7 +521,7 @@ fn adopt_hit(ui: &AppWindow, adopt: Option<&Adopt>) {
         slint::Model::set_row_data(&ui.get_files(), row, data);
     }
     ui.set_image_viewable(is_viewable(item));
-    set_info(ui, &item.name, vpath, &selection_info(item), badges::icon(&item.name, item.kind));
+    set_info(ui, &item.name, vpath, &selection_info(item, false), badges::icon(&item.name, item.kind));
 }
 
 /// A job's source, with a hit or change looked up in its folder.
@@ -873,6 +890,9 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
         let data = std::fs::read(path).map_err(anyhow::Error::from);
         return text_form_preview(form, data.and_then(|d| form.to_text(None, &d)));
     }
+    if let Some(xml) = loose_xml(path) {
+        return metadata_lines(xml);
+    }
     let mut data = Vec::new();
     match File::open(path).and_then(|f| f.take(1 << 20).read_to_end(&mut data)) {
         Ok(_) => (Meta::new(), preview::render(&data)),
@@ -880,9 +900,26 @@ fn disk_file_preview(path: &Path) -> (Meta, String) {
     }
 }
 
+/// The XML of a loose file that has such a form but is no metadata: one of GTA V that is not drawn, or one of Red
+/// Dead Redemption 2, such as a changed one in the mods folder.
+fn loose_xml(path: &Path) -> Option<openrage_app::metadata::Xml> {
+    let name = path.to_string_lossy();
+    let clips = openrage_app::formats::extension(&name) == "yad";
+    if !clips && !TextForm::of(&name).is_some_and(|f| f.is_xml()) {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    let rdr2 = data.starts_with(b"RSC8");
+    if !rdr2 && openrage_app::models::is_model(&name) {
+        return None;
+    }
+    let game = if rdr2 { Game::Rdr2 } else { file_types::GTA5 };
+    openrage_app::metadata::from_file(game, &name, &data).ok()
+}
+
 /// The text form of a loose file in a folder of GTA IV.
 fn gta4_form(path: &Path) -> Option<TextForm> {
-    let form = TextForm::of(&path.to_string_lossy()).filter(|f| !f.is_gta5())?;
+    let form = TextForm::of(&path.to_string_lossy()).filter(|f| !f.is_xml())?;
     openrage_app::gta4::game_folder(path).map(|_| form)
 }
 
@@ -949,6 +986,11 @@ fn entry_special_preview(rpf: &Rpf7, id: EntryId, name: &str) -> Option<(Meta, S
     {
         return Some(preview);
     }
+    // Filters, cloth, expressions and the like; records and paths are drawn.
+    let form = TextForm::of(name).filter(|f| f.is_gta5() && !openrage_app::models::is_model(name));
+    if let Some(preview) = form.and_then(|f| rpf.read(id).ok().and_then(|d| f.to_xml(&d).ok())).map(metadata_lines) {
+        return Some(preview);
+    }
     if openrage_app::media::is_media(name)
         && let Ok(data) = rpf.read(id)
     {
@@ -971,7 +1013,7 @@ fn media_preview(data: &[u8]) -> (Meta, String) {
     match openrage_app::media::rows(data) {
         Ok(rows) => {
             let mut meta: Meta = rows.into_iter().filter(|(_, v)| !v.is_empty()).collect();
-            meta.push(note("Right-click → Export as SWF… opens it in Flash tools such as JPEXS or Ruffle."));
+            meta.push(note("Right-click → Export to SWF… opens it in Flash tools such as JPEXS or Ruffle."));
             (meta, String::new())
         }
         Err(e) => (vec![kv("Error", format!("{e:#}"))], String::new()),
@@ -1063,7 +1105,9 @@ pub(crate) fn rpf8_preview(rpf: &rage_rpf::Rpf8, i: usize) -> (Meta, String) {
         return entry::rpf8_pages(meta, rpf.read_resource(e));
     }
     let data = rpf.read(e);
-    if let Some(rows) = data.as_ref().ok().and_then(|d| entry::media_rows(&rpf.entry_name(i), d)) {
+    // (Many files have no extension; their content says what they are.)
+    let media = |d: &Vec<u8>| entry::media_rows(&rage_formats::content::named(&rpf.entry_name(i), d), d);
+    if let Some(rows) = data.as_ref().ok().and_then(media) {
         meta.extend(rows);
         return (meta, String::new());
     }
@@ -1097,7 +1141,7 @@ pub(crate) fn gta4_archive_info(a: &rage_rpf::Gta4Archive) -> Meta {
 /// Details of a file in a GTA IV archive; plain text files are shown as text.
 pub(crate) fn gta4_preview(a: &rage_rpf::Gta4Archive, i: rage_rpf::Gta4EntryId) -> (Meta, String) {
     let e = a.entry(i);
-    let form = TextForm::of(&e.name).filter(|f| !f.is_gta5() && *f != TextForm::Placements);
+    let form = TextForm::of(&e.name).filter(|f| !f.is_xml() && *f != TextForm::Placements);
     if let (Some(form), false) = (form, matches!(e.kind, rage_rpf::Gta4EntryKind::Dir { .. })) {
         return entry::gta4_text_form(a, i, form);
     }

@@ -1,3 +1,5 @@
+use rage_core::game::Game;
+
 use super::*;
 
 fn color(hex: u32) -> Color {
@@ -8,20 +10,6 @@ fn color(hex: u32) -> Color {
 fn rgb_splits_the_hex_value_into_channels() {
     let c = rgb(0xC7962C);
     assert_eq!((c.red(), c.green(), c.blue()), (0xC7, 0x96, 0x2C));
-}
-
-#[test]
-fn the_extension_is_lowercase_and_after_the_last_dot() {
-    assert_eq!(extension("Adder.YDR"), "ydr");
-    assert_eq!(extension("a.b.c.Txt"), "txt");
-    assert_eq!(extension("noextension"), "");
-    assert_eq!(extension(""), "");
-}
-
-#[test]
-fn a_gta_six_hash_extension_maps_to_its_gta_five_one() {
-    assert_eq!(extension("adder.#dr"), "ydr");
-    assert_eq!(extension("pack.#td"), "ytd");
 }
 
 #[test]
@@ -57,7 +45,7 @@ fn every_icon_has_a_line_drawing_and_a_colourful_one() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../openrage-ui/ui/icons");
     let theme = std::fs::read_to_string(dir.join("../theme.slint")).expect("theme.slint");
     let mut names: Vec<&str> = SPECIAL_FOLDERS.iter().map(|&(_, icon)| icon).collect();
-    names.extend(CORE_ICONS.iter().map(|&(_, icon, _)| icon));
+    names.extend(openrage_app::formats::TABLE.iter().map(|r| r.kind.category.icon()));
     names.extend(["folder", "archive", "file"]);
     for name in names {
         assert!(dir.join(format!("{name}.svg")).is_file(), "line drawing of {name}");
@@ -75,7 +63,7 @@ fn pictures_fragments_and_other_types_have_icons_of_their_own() {
     assert_eq!(icon("pack.ytd", ItemKind::Resource), ("texture", color(0x9061D8)));
     assert_eq!(icon("adder.yft", ItemKind::Resource), ("fragment", color(0x3B82F6)));
     assert_eq!(icon("adder.#ft", ItemKind::Resource), ("fragment", color(0x3B82F6)));
-    assert_eq!(icon("tile.yhdat", ItemKind::File), ("terrain", color(0x2FA866)));
+    assert_eq!(icon("tile.#hdat", ItemKind::File), ("terrain", color(0x2FA866)));
     assert_eq!(icon("handling.meta", ItemKind::File), ("xml", color(0x3B82F6)));
     assert_eq!(icon("list.csv", ItemKind::File), ("table", color(0x2FA866)));
     assert_eq!(icon("intro.bik", ItemKind::File), ("video", color(0xDB4F8A)));
@@ -121,24 +109,22 @@ fn plugin_categories_map_to_icons_and_unknown_ones_to_the_file_icon() {
 }
 
 #[test]
-fn known_names_are_looked_up_by_extension() {
-    assert_eq!(known_name("ytd"), "Texture dictionary");
-    assert_eq!(known_name("wtd"), "Texture dictionary");
-    assert_eq!(known_name("gxt2"), "Text table");
-    assert_eq!(known_name("orp"), "OpenRAGE plugin");
-    assert_eq!(known_name("zzz"), "");
-    assert_eq!(known_name(""), "");
-}
-
-#[test]
-fn every_known_name_is_listed_once_in_lowercase() {
-    let mut seen = std::collections::HashSet::new();
-    for (ext, name, meaning) in KNOWN_NAMES {
-        assert_eq!(*ext, ext.to_ascii_lowercase(), "{ext} is not lowercase");
-        assert!(!name.is_empty(), "{ext} has no name");
-        assert!(!meaning.is_empty(), "{ext} has no meaning");
-        assert!(seen.insert(*ext), "{ext} is listed twice");
+fn a_file_is_what_it_is_in_the_open_game() {
+    let named = |game: &str, name: &str| {
+        crate::navigate::set_game_label(game);
+        type_name(name, ItemKind::Resource)
+    };
+    // The same kind has one name, whatever its extension is in the game.
+    for (game, name) in [("GTA IV", "a.wdr"), ("GTA V", "a.ydr"), ("RDR2", "a.ydr"), ("GTA VI", "a.#dr")] {
+        assert_eq!(named(game, name), "Model", "{game}");
     }
+    // Red Dead Redemption 2 has these itself: they are not GTA VI's.
+    for name in ["a.yad", "a.yas", "a.ypm"] {
+        let row = openrage_app::formats::of(Game::Rdr2, name).expect("a row of Red Dead Redemption 2");
+        assert_eq!(named("RDR2", name), row.kind.name);
+        assert!(!type_meaning(name, ItemKind::Resource).contains("GTA VI"), "{name}");
+    }
+    assert_eq!((named("GTA IV", "a.cut"), named("GTA V", "a.cut")), ("Cutscene".into(), "Cutscene".into()));
 }
 
 #[test]
@@ -151,8 +137,8 @@ fn the_type_column_names_containers_by_kind() {
 
 #[test]
 fn the_type_column_names_known_extensions() {
-    assert_eq!(type_name("adder.ydr", ItemKind::Resource), "Drawable");
-    assert_eq!(type_name("adder.#dr", ItemKind::Resource), "Drawable");
+    assert_eq!(type_name("adder.ydr", ItemKind::Resource), "Model");
+    assert_eq!(type_name("adder.#dr", ItemKind::Resource), "Model");
     assert_eq!(type_name("ADDER.YFT", ItemKind::Resource), "Fragment");
     assert_eq!(type_name("a.xml", ItemKind::File), "XML");
 }
@@ -171,12 +157,13 @@ fn the_type_column_keeps_the_hash_in_an_unknown_gta_six_extension() {
 }
 
 #[test]
-fn only_the_types_openrage_itself_knows_are_known() {
-    assert!(is_known("adder.ydr"));
-    assert!(is_known("pack.#td"));
-    assert!(is_known("data.bik"));
-    assert!(is_known("ui.gfx"));
-    assert!(is_known("a.rar"));
-    assert!(!is_known("mystery.zzz"));
-    assert!(!is_known("noextension"));
+fn plugins_may_show_what_openrage_shows_only_the_bytes_of() {
+    for name in ["adder.ydr", "pack.#td", "ui.gfx"] {
+        assert!(is_shown(name), "{name}");
+    }
+    let bytes =
+        openrage_app::formats::TABLE.iter().find(|r| r.preview == Preview::Bytes && !r.extensions[0].is_empty());
+    let name = format!("a.{}", bytes.expect("a type that is not read").extensions[0]);
+    assert!(!is_shown(&name), "{name}");
+    assert!(!is_shown("mystery.zzz"));
 }
