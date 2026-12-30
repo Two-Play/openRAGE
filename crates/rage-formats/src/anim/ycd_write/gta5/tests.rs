@@ -223,9 +223,9 @@ fn differing(a: &NewAnimation, b: &NewAnimation) -> Vec<(usize, usize)> {
 fn a_changed_value_leaves_all_others_as_they_are() {
     let (res, flags) = dictionary();
     let (old, blocks) = first(&res);
-    let (new, new_blocks) = first(&edited(&res, flags, |a| a.values[1][20][0] = 0.25));
+    let (new, new_blocks) = first(&edited(&res, flags, |a| a.values[1][20][0] = 0.55));
     assert_eq!(differing(&old, &new), [(1, 20)]);
-    assert!((new.values[1][20][0] - 0.25).abs() < 1e-4);
+    assert!((new.values[1][20][0] - 0.55).abs() < 1e-4);
     // Frame 20 is in the second of three blocks.
     let kept: Vec<bool> = blocks.iter().zip(&new_blocks).map(|(a, b)| a == b).collect();
     assert_eq!(kept, [true, false, true]);
