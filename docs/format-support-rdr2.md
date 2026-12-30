@@ -215,9 +215,8 @@ A light holds some values twice: the field `hash_30ECA388` repeats `posn` and
 
 The Materials window ("Change materials in the file…" in the viewer's
 Materials tab) and `openrage materials` change the numbers and texture names
-of a model's shaders and when they are drawn. The models keep no preset.
-Some materials of a model share their parameters in the file; they change
-together, and the list and the window say which.
+of a model's shaders and when they are drawn. The models keep no preset. The
+four copies a shader has of its parameters are all changed.
 
 ## Collisions
 
