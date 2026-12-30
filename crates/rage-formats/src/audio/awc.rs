@@ -47,7 +47,10 @@ mod resample;
 mod stream;
 mod stream_write;
 mod write;
+mod write_gta6;
 mod write_rdr2;
+
+pub use write_gta6::CHUNK_LOUDNESS;
 
 pub use write::{
     ADPCM_BLOCK_SAMPLES, AdpcmState, Anim, NewSound, Order, Playback, WriteError, codec_for, encode_adpcm,

@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 08:08+0000\n"
+"POT-Creation-Date: 2026-12-30 08:38+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: Spanish\n"
@@ -6323,10 +6323,13 @@ msgstr ""
 "voces largas) solo se reproduce."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:230
-msgid "Sounds are played and saved; containers of this game are not written."
+msgid ""
+"Sounds can be replaced, not added or deleted; streamed audio and containers "
+"with a table that is not understood (one in twelve) are only played."
 msgstr ""
-"Los sonidos se reproducen y se guardan; los contenedores de este juego no se "
-"escriben."
+"Los sonidos se pueden reemplazar, pero no añadir ni eliminar; el audio en "
+"streaming y los contenedores con una tabla que no se entiende (uno de cada "
+"doce) solo se reproducen."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:231
 msgid ""

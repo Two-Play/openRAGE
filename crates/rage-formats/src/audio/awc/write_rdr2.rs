@@ -51,7 +51,7 @@ fn first_peak(pcm: &Pcm) -> [u8; 2] {
 }
 
 /// The format chunk (`0x76`) of a PCM sound. Loop point and headroom are the old sound's.
-fn pcm_format(old: &[u8], pcm: &Pcm) -> Option<Vec<u8>> {
+pub(super) fn pcm_format(old: &[u8], pcm: &Pcm) -> Option<Vec<u8>> {
     let count = pcm.samples.len() as u32;
     let l = loop_in(old.u32_at(0)?, old.u32_at(4)?, [old.u16_at(22)?, old.u16_at(24)?], count);
     let mut f = Vec::with_capacity(FORMAT_SIZE);
@@ -93,14 +93,17 @@ fn older_format(kind: u8, old: &[u8], pcm: &Pcm, codec: Codec) -> Option<Vec<u8>
 }
 
 impl Awc {
-    /// Whether sounds of the container, one of Red Dead Redemption 2, can be given new audio, or why not.
+    /// Whether sounds of the container, one of Red Dead Redemption 2 or GTA VI, can be given new audio, or why not.
     pub fn writable_rdr2(&self) -> Result<(), WriteError> {
         if self.stream_format.is_some() {
             return Err(WriteError::Stream);
         }
         let gta6 = !matches!(chunk_table_start(&self.data, self.flags, self.streams.len()), Ok((_, false)));
-        if gta6 || self.sounds.iter().any(|s| s.codec == Codec::Opus) {
-            return Err(WriteError::UnknownLayout);
+        if gta6 {
+            return Err(WriteError::UnknownTable);
+        }
+        if self.has_opus() {
+            return self.writable_opus();
         }
         self.gaps_are_known()
     }
@@ -125,13 +128,13 @@ impl Awc {
     }
 
     /// Bytes of the header, the index table and the tables of streams and chunks.
-    fn tables_end(&self) -> usize {
+    pub(super) fn tables_end(&self) -> usize {
         let chunks: usize = self.streams.iter().map(|(_, c)| c.len()).sum();
         self.words_start() + self.streams.len() * 4 + chunks * 8
     }
 
     /// Where the words of the streams start: after the header and the index table (flag bit 0).
-    fn words_start(&self) -> usize {
+    pub(super) fn words_start(&self) -> usize {
         16 + if self.flags & 1 != 0 { self.streams.len() * 2 } else { 0 }
     }
 
@@ -139,13 +142,13 @@ impl Awc {
     pub fn codec_for_rdr2(&self, id: u32) -> Codec {
         let old = self.sounds.iter().find(|s| s.id == id).map(|s| s.codec);
         match old {
-            Some(codec @ (Codec::Pcm16 | Codec::Adpcm)) => codec,
+            Some(codec @ (Codec::Pcm16 | Codec::Adpcm | Codec::Opus)) => codec,
             _ if self.flags & PACKED != 0 => Codec::Adpcm,
             _ => Codec::Pcm16,
         }
     }
 
-    /// The container, one of Red Dead Redemption 2, with new audio for sounds it has, as a file. A sound given the
+    /// The container, one of Red Dead Redemption 2 or GTA VI, with new audio for sounds it has, as a file. A sound given the
     /// samples and rate it already has stays as it is.
     pub fn with_sounds_rdr2(&self, new: &[NewSound]) -> Result<Vec<u8>, WriteError> {
         self.writable_rdr2()?;
@@ -161,7 +164,7 @@ impl Awc {
         if changed.is_empty() {
             return Ok(self.data.clone());
         }
-        let file = self.write_rdr2(&changed)?;
+        let file = if self.has_opus() { self.with_opus_sounds(&changed) } else { self.write_rdr2(&changed) }?;
         self.check_written(&file, &changed)?;
         Ok(file)
     }
@@ -273,7 +276,7 @@ impl Awc {
     }
 
     /// Fills in the index table and the words of the streams and their chunks (sorted by kind, as the game's are).
-    fn write_words(&self, out: &mut [u8], mut at: usize, mut words: Vec<Vec<(u8, u64)>>) {
+    pub(super) fn write_words(&self, out: &mut [u8], mut at: usize, mut words: Vec<Vec<(u8, u64)>>) {
         let mut first = 0;
         for (i, ((id, _), chunks)) in self.streams.iter().zip(&mut words).enumerate() {
             chunks.sort_by_key(|(kind, _)| *kind);
@@ -314,9 +317,9 @@ impl Awc {
     fn has_sound(&self, n: &NewSound, codec: Codec) -> bool {
         let Some(i) = self.sounds.iter().position(|s| s.id == n.id && s.codec == codec) else { return false };
         self.decode_sound(i).is_ok_and(|pcm| {
-            // ADPCM is not exact.
+            // ADPCM and Opus are not exact.
             let samples = pcm.samples.len() == n.pcm.samples.len();
-            pcm.sample_rate == n.pcm.sample_rate && samples && (codec == Codec::Adpcm || pcm == *n.pcm)
+            pcm.sample_rate == n.pcm.sample_rate && samples && (codec != Codec::Pcm16 || pcm == *n.pcm)
         })
     }
 }
