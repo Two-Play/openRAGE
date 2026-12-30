@@ -3078,7 +3078,7 @@ msgstr "Materiales"
 
 #: crates/openrage-ui/ui/windows/materials.slint:99
 msgid "Drawable"
-msgstr ""
+msgstr "Drawable"
 
 #: crates/openrage-ui/ui/windows/materials.slint:152
 msgid "Shader preset"
@@ -3086,47 +3086,47 @@ msgstr "Ajuste predefinido de shader"
 
 #: crates/openrage-ui/ui/windows/materials.slint:163
 msgid "Shares its parameters with material {}: they change together."
-msgstr ""
+msgstr "Comparte sus parámetros con el material {}: cambian juntos."
 
 #: crates/openrage-ui/ui/windows/materials.slint:169
 msgid "Drawn"
-msgstr ""
+msgstr "Se dibuja"
 
 #: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "0 — solid"
-msgstr ""
+msgstr "0 — opaco"
 
 #: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "1 — see-through"
-msgstr ""
+msgstr "1 — transparente"
 
 #: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "2 — decals"
-msgstr ""
+msgstr "2 — calcomanías"
 
 #: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "3 — cutout"
-msgstr ""
+msgstr "3 — recortado"
 
 #: crates/openrage-ui/ui/windows/materials.slint:181
 msgid ""
 "A texture is the key of a picture in the game's texture pools (16 "
 "hexadecimal digits)."
-msgstr ""
+msgstr "Una textura es la clave de una imagen en los pools de texturas del juego (16 dígitos hexadecimales)."
 
 #: crates/openrage-ui/ui/windows/materials.slint:182
 msgid ""
 "A texture is found by its name: in the model, in its texture dictionary or "
 "in a shared one."
-msgstr ""
+msgstr "Una textura se encuentra por su nombre: en el modelo, en su diccionario de texturas o en uno compartido."
 
 #: crates/openrage-ui/ui/windows/materials.slint:200
 msgid "no texture"
-msgstr ""
+msgstr "sin textura"
 
 #: crates/openrage-ui/ui/windows/materials.slint:204
 msgid "in the model"
-msgstr ""
+msgstr "en el modelo"
 
 #: crates/openrage-ui/ui/windows/materials.slint:234
 msgid "Changing files needs edit mode."
@@ -3134,7 +3134,7 @@ msgstr "Para cambiar archivos, activa el modo de edición."
 
 #: crates/openrage-ui/ui/windows/materials.slint:257
 msgid "Discard changes"
-msgstr ""
+msgstr "Descartar los cambios"
 
 #: crates/openrage-ui/ui/windows/modhub.slint:126
 msgid ""
@@ -5159,7 +5159,7 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/viewer.slint:1009
 msgid "Change materials in the file…"
-msgstr ""
+msgstr "Cambiar los materiales del archivo…"
 
 #: crates/openrage-ui/ui/windows/viewer.slint:1035
 msgid "paint"
