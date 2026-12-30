@@ -188,11 +188,14 @@ fn particles_of_a_plain_file_is_refused() {
 }
 
 #[test]
-fn xml_refuses_the_collision_of_another_game() {
+fn xml_refuses_the_model_of_another_game() {
     let s = Sandbox::with_game();
     let mut w = rage_rpf::ArchiveWriter::new();
+    w.add_file("a.ydr", b"model".to_vec()).unwrap();
     w.add_file("a.ybn", b"collision".to_vec()).unwrap();
     write(&s.game.join("maps.rpf"), &w.build().unwrap());
     let out = s.run(&["xml", "maps.rpf/a.ybn"]).failure();
-    assert_eq!(out.stderr, "error: maps.rpf/a.ybn: only files of Red Dead Redemption 2 can be written as this XML\n");
+    assert!(out.stderr.contains("a.ybn is not a resource"), "{}", out.stderr);
+    let out = s.run(&["xml", "maps.rpf/a.ydr"]).failure();
+    assert_eq!(out.stderr, "error: maps.rpf/a.ydr: only files of Red Dead Redemption 2 can be written as this XML\n");
 }

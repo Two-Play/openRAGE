@@ -456,11 +456,22 @@ pub(crate) fn is_text_file(item: &Item) -> bool {
 }
 
 /// A GTA VI file whose text can be put back (animation filters, height map tiles, …): the editor shows it as text.
+/// (Those with an XML, which can be very long, are exported and imported.)
 pub(crate) fn has_gta6_text(item: &Item) -> bool {
     matches!(item.kind, ItemKind::File | ItemKind::Resource)
         && item.mark != Some(Mark::Removed)
         && game_label() == "GTA VI"
-        && openrage_app::gta6::forms::Form::of(&item.name).is_some_and(|form| form.can_import())
+        && openrage_app::gta6::forms::Form::of(&item.name)
+            .is_some_and(|form| form.can_import() && form.extension() == "txt")
+}
+
+/// A particle file (`.ypt`) of Red Dead Redemption 2, whose effects have a window of their own.
+pub(crate) fn is_particle_file(item: &Item) -> bool {
+    // a resource inside an archive, a plain file when it lies loose in a folder
+    matches!(item.kind, ItemKind::Resource | ItemKind::File)
+        && item.mark != Some(Mark::Removed)
+        && item.name.to_ascii_lowercase().ends_with(".ypt")
+        && game_label() == "RDR2"
 }
 
 /// A GTA IV cutscene (`.cut`): plain text in sections, unlike GTA V's
@@ -478,7 +489,7 @@ pub(crate) fn is_meta_file(item: &Item) -> bool {
 pub(crate) fn is_openable(item: &Item) -> bool {
     item.vpath.is_some()
         || item.kind.is_container()
-        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name))
+        || (item.kind == ItemKind::Resource && browser::is_texture_dict(&item.name) && !is_particle_file(item))
         || (item.kind == ItemKind::File && browser::is_audio(&item.name))
 }
 
@@ -532,6 +543,7 @@ pub(crate) fn file_row(item: &Item) -> FileRow {
         is_folder: item.kind == ItemKind::Dir,
         can_defragment: false,
         can_edit_text: file_types::edit(item) == Edit::Text,
+        can_edit_particles: is_particle_file(item),
         is_meta: is_meta_file(item) || file_types::edit(item) == Edit::Xml,
         can_edit_xml: file_types::edit(item) == Edit::Xml,
         can_duplicate: false,

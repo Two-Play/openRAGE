@@ -524,6 +524,38 @@ pub fn apply(
     editor.finish(system_flags, graphics_flags)
 }
 
+/// The model `res` with `blocks` in added memory. Each is a texture reference with its name behind it, `size`
+/// bytes into the block, where the pointer at `field` has to lead. `pointers` say which block each address gets
+/// the address of.
+pub(crate) fn append_references(
+    res: &Resource,
+    (system_flags, graphics_flags): (u32, u32),
+    blocks: Vec<Vec<u8>>,
+    pointers: &[(usize, u64)],
+    (field, size): (u64, u64),
+) -> Result<Vec<u8>, ResourceError> {
+    if blocks.is_empty() {
+        return rage_resource::builder::repack(res, system_flags, graphics_flags);
+    }
+    let names = (0..blocks.len()).map(|b| (At::Block(b, field), At::Block(b, size)));
+    let slots = pointers.iter().map(|&(b, at)| (At::Address(at), At::Block(b, 0)));
+    let editor = Editor {
+        dicts: &[],
+        enhanced: false,
+        layout: Layout::Legacy,
+        parsed: Vec::new(),
+        addresses: Vec::new(),
+        out: res.clone(),
+        fixups: names.chain(slots).collect(),
+        blocks: blocks.into_iter().map(|data| NewBlock { graphics: false, data, align: 16, texture: None }).collect(),
+        lists: Vec::new(),
+        replaced: 0,
+        added: 0,
+        removed: 0,
+    };
+    Ok(editor.finish(system_flags, graphics_flags)?.file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

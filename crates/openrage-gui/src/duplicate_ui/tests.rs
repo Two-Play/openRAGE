@@ -9,14 +9,6 @@ fn offered_in(vpath: &str, location: Location, origin: Origin, item: &Item) -> b
     offered(GTA5, &Listing { origin, ..listing(vpath, location, Vec::new()) }, item)
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 fn started(s: &Scratch, vpath: &str) -> AppWindow {
     install_app(Some(&game_path(s)));
     let ui = headless();
@@ -24,6 +16,17 @@ fn started(s: &Scratch, vpath: &str) -> AppWindow {
     rebuild_tree(&ui);
     navigate_now(&ui, vpath, true);
     ui
+}
+
+/// Undoes the newest change once it is in the journal, which a copy only is after it is there: an undo before that
+/// finds nothing to take back.
+fn undo_when_recorded(ui: &AppWindow, s: &Scratch) {
+    let journal = openrage_app::journal::Journal::new(&game_path(s).join("mods"));
+    wait_until("the journal", || journal.entries().is_ok_and(|e| !e.is_empty()));
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(ui, false, String::new());
+    ui.invoke_undo();
+    wait_until("undo", || journal.entries().is_ok_and(|e| e.is_empty()));
 }
 
 fn row_of(ui: &AppWindow, name: &str) -> (usize, FileRow) {
@@ -124,10 +127,8 @@ fn duplicating_a_loose_file_puts_a_copy_in_the_mods_folder_that_undo_removes() {
     row_action(&ui, row, "duplicate");
     let copy = game_path(&s).join("mods/readme.txt");
     wait_until("the copy", || std::fs::read(&copy).is_ok_and(|d| d == b"loose"));
-    // Without an event loop the finished task cannot report back: end its busy state by hand.
-    set_busy(&ui, false, String::new());
-    ui.invoke_undo();
-    wait_until("undo", || !copy.exists());
+    undo_when_recorded(&ui, &s);
+    assert!(!copy.exists());
     assert!(game_path(&s).join("readme.txt").is_file());
 }
 
@@ -140,10 +141,8 @@ fn duplicating_an_entry_copies_its_archive_and_so_does_the_tree() {
     row_action(&ui, row, "duplicate");
     let copy = game_path(&s).join("mods/common.rpf");
     wait_until("the archive copy", || copy.is_file());
-    // Without an event loop the finished task cannot report back: end its busy state by hand.
-    set_busy(&ui, false, String::new());
-    ui.invoke_undo();
-    wait_until("undo", || !copy.exists());
+    undo_when_recorded(&ui, &s);
+    assert!(!copy.exists());
     let node = with_app(|a| a.tree.nodes.iter().position(|n| n.vpath == "common.rpf")).unwrap();
     // Without an event loop the finished copy cannot report back: end its busy state by hand.
     set_busy(&ui, false, String::new());

@@ -21,6 +21,8 @@ pub(in crate::collision) struct Built {
     /// For each polygon that is no triangle, what it is (its vertices as indices into `vertices`); empty when
     /// all are triangles.
     pub(in crate::collision) primitives: Vec<Option<Primitive>>,
+    /// Which polygon each was: the triangles as they were given, then the primitives.
+    pub(in crate::collision) order: Vec<usize>,
     pub(in crate::collision) materials: Vec<u8>,
     pub(in crate::collision) nodes: Vec<Node>,
     pub(in crate::collision) subtrees: Vec<(usize, usize)>,
@@ -28,6 +30,17 @@ pub(in crate::collision) struct Built {
 }
 
 impl Built {
+    /// Grows every box by `margin`.
+    pub(in crate::collision) fn pad(&mut self, margin: f32) {
+        for n in &mut self.nodes {
+            n.min = n.min.map(|x| x - margin);
+            n.max = n.max.map(|x| x + margin);
+        }
+        self.min = self.min.map(|x| x - margin);
+        self.max = self.max.map(|x| x + margin);
+        self.bvh_quantum = std::array::from_fn(|k| (self.max[k] - self.min[k]) / 65534.0);
+    }
+
     /// The box and hierarchy of a composite over its children's boxes (no polygons of its own).
     pub(in crate::collision) fn envelope(min: [f32; 3], max: [f32; 3], nodes: Vec<Node>) -> Built {
         let quantum = std::array::from_fn(|k| (max[k] - min[k]) / 65534.0);
@@ -40,6 +53,7 @@ impl Built {
             vertices: Vec::new(),
             polygons: Vec::new(),
             primitives: Vec::new(),
+            order: Vec::new(),
             materials: Vec::new(),
             nodes,
             subtrees: Vec::new(),
@@ -120,11 +134,76 @@ pub(in crate::collision) fn build_shapes(
         vertices,
         polygons,
         primitives,
+        order,
         materials,
         nodes,
         subtrees,
         bvh_quantum: quantum,
     })
+}
+
+/// The bounds of the polygons of `mesh` and of `primitives`.
+fn polygon_bounds(mesh: &CollisionMesh, tris: &[[usize; 3]], primitives: &[Primitive]) -> ([f32; 3], [f32; 3]) {
+    primitives.iter().map(|p| p.extent(&mesh.positions)).fold(triangle_bounds(mesh, tris), |(min, max), (lo, hi)| {
+        (std::array::from_fn(|k| min[k].min(lo[k])), std::array::from_fn(|k| max[k].max(hi[k])))
+    })
+}
+
+/// [`build_shapes`] that merges and renumbers nothing: the vertices are those of `mesh`, one to one (they may
+/// have colours of their own), the materials stay the numbers they are (`Built::materials` is empty).
+pub(in crate::collision) fn build_as_given(
+    mesh: &CollisionMesh,
+    primitives: &[Primitive],
+    margin: f32,
+) -> Result<Built, ResourceError> {
+    let tris: Vec<[usize; 3]> = mesh.indices.as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).collect();
+    let count = tris.len() + primitives.len();
+    if count > MAX_TRIANGLES || mesh.positions.len() > MAX_TRIANGLES {
+        let vertices = mesh.positions.len();
+        return Err(bad(format!("a bound has {count} polygons and {vertices} vertices; at most {MAX_TRIANGLES} each")));
+    }
+    let (min, max) = polygon_bounds(mesh, &tris, primitives);
+    let grid = Grid::new(min.map(|x| x - margin), max.map(|x| x + margin));
+    let vertices: Vec<[i16; 3]> = mesh.positions.iter().map(|&p| grid.quantize(p)).collect();
+    let places: Vec<[f32; 3]> = vertices.iter().map(|&v| grid.dequantize(v)).collect();
+    let mut polys: Vec<[u16; 3]> = tris.iter().map(|t| t.map(|i| i as u16)).collect();
+    let mut boxes = polygon_boxes(&polys, &vertices, grid);
+    boxes.extend(primitives.iter().map(|p| p.extent(&places)));
+    polys.resize(count, [0; 3]);
+    let materials: Vec<u8> = (0..tris.len())
+        .map(|i| mesh.materials.get(i).copied().flatten().unwrap_or(0))
+        .chain(primitives.iter().map(|p| p.material))
+        .collect();
+    let Hierarchy { order, nodes, subtrees } = hierarchy(&boxes, LEAF_ITEMS)?;
+    let polygons = polygons_in_order(&polys, (&order, tris.len()), &vertices, grid, &materials);
+    let primitives = order.iter().map(|&i| i.checked_sub(tris.len()).map(|k| primitives[k])).collect();
+    let (quantum, centre) = (grid.quantum, grid.centre);
+    let mut built = Built {
+        min,
+        max,
+        quantum,
+        centre,
+        vertices,
+        polygons,
+        primitives,
+        order,
+        materials: Vec::new(),
+        nodes,
+        subtrees,
+        bvh_quantum: quantum,
+    };
+    built.pad(margin);
+    Ok(built)
+}
+
+/// The hierarchy over the boxes of a GTA V composite's children, whose leaves name the children by number.
+pub(in crate::collision) fn children_tree(boxes: &[([f32; 3], [f32; 3])]) -> Result<Built, ResourceError> {
+    let Hierarchy { order, mut nodes, subtrees } = hierarchy(boxes, 1)?;
+    for n in nodes.iter_mut().filter(|n| n.count > 0) {
+        n.item = order[n.item];
+    }
+    let (min, max) = nodes.first().map(|n| (n.min, n.max)).ok_or_else(|| bad("the collision has no bounds"))?;
+    Ok(Built { subtrees, ..Built::envelope(min, max, nodes) })
 }
 
 /// The bounds of the corners of the triangles.

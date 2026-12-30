@@ -223,7 +223,7 @@ pub enum Edit {
     Text,
     /// As the XML the file is turned into, in every game alike.
     Xml,
-    /// What it holds, one by one: files, textures or sounds.
+    /// What it holds, one by one: files, textures, sounds, or the materials of a model.
     Parts,
 }
 

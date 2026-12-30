@@ -3,8 +3,8 @@
 //! OpenRAGE exports metadata as XML, textures as pictures, models as OBJ,
 //! Scaleform movies as Flash files and some other kinds as text ([`Form`]).
 //! Put in the place of a file of GTA VI, such a file is turned into that
-//! file's own format, with the file as it is now as the template. Any other
-//! file, and every file for another game, is taken as it is.
+//! file's own format, with the file as it is now as the template. What becomes
+//! of any other file, and of every file for another game, [`crate::reimport`] says.
 
 use std::path::Path;
 
@@ -22,8 +22,8 @@ const PICTURES: [&str; 8] = ["dds", "png", "jpg", "jpeg", "tga", "bmp", "gif", "
 
 /// What `file` puts at `target`: the path (`name.#map` for an exported
 /// `name.#map.xml` and `name.gfx` for `name.swf`, if there is such a file) and
-/// the bytes.
-pub fn read(game_dir: &Path, target: &str, file: &Path) -> Result<(String, Vec<u8>)> {
+/// the bytes, if the file is an exported form of the one there (`None`: it is not).
+pub fn read(game_dir: &Path, target: &str, file: &Path) -> Result<(String, Option<Vec<u8>>)> {
     if install::is_gta6(game_dir)
         && let Some(extension) = file.extension().map(|e| e.to_string_lossy().to_ascii_lowercase())
     {
@@ -32,12 +32,11 @@ pub fn read(game_dir: &Path, target: &str, file: &Path) -> Result<(String, Vec<u
         for path in [bare.map(str::to_owned), movie, Some(target.to_owned())].into_iter().flatten() {
             let Ok((Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game_dir, &path, None) else { continue };
             if let Some(data) = converted(&rpf, i, &path, (file, &extension)).with_context(|| path.clone())? {
-                return Ok((path, data));
+                return Ok((path, Some(data)));
             }
         }
     }
-    let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
-    Ok((target.to_owned(), data))
+    Ok((target.to_owned(), None))
 }
 
 /// The file at entry `index` with the content of `file`; `None` when that is
@@ -48,16 +47,16 @@ fn converted(rpf: &Rpf9, index: usize, vpath: &str, (file, extension): (&Path, &
     let text = || std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()));
     Ok(match extension {
         "obj" if geometry::is_model(&lower) => Some(geometry::with_obj(&own()?, &text()?)?.0),
+        extension if let Some(form) = Form::of(&lower).filter(|f| f.can_import() && f.extension() == extension) => {
+            let own = own()?;
+            Some(form.from_text(&text()?, &own)?.unwrap_or(own))
+        }
         // (A file of the game can be XML itself.)
         "xml" if !lower.ends_with(".xml") && crate::metadata::can_edit(rpf, index)? => {
             Some(crate::metadata::edit_gta6(&own()?, &text()?)?.0)
         }
         // Metadata that is text in the game is exported as it is.
         "xml" if !lower.ends_with(".xml") && own()?.trim_ascii_start().starts_with(b"<") => Some(text()?.into_bytes()),
-        "txt" if let Some(form) = Form::of(&lower).filter(|f| f.can_import()) => {
-            let own = own()?;
-            Some(form.from_text(&text()?, &own)?.unwrap_or(own))
-        }
         "swf" if lower.ends_with(".gfx") => {
             let data = std::fs::read(file).with_context(|| format!("reading {}", file.display()))?;
             Some(rage_formats::media::swf_to_gfx(&data, &own()?)?)

@@ -36,7 +36,7 @@ pub struct Request<'a> {
     pub keys: Option<Arc<GtaVKeys>>,
     /// The model or collision in the game.
     pub vpath: &'a str,
-    /// The model file, or an XML description (Red Dead Redemption 2).
+    /// The model file, or an XML description (Red Dead Redemption 2; collisions of GTA V too).
     pub file: &'a Path,
     /// Model files of the further detail levels.
     pub lods: &'a [PathBuf],
@@ -192,7 +192,10 @@ pub fn build(r: &Request) -> Result<Replacement> {
         (None, Some(flags), false) => gta4_model(r, &source, flags),
         (None, None, true) => {
             let mut out = Replacement::default();
-            out.file = with_collision(r, &source.resource, false, r.file, &mut out)?;
+            out.file = match is_xml(r.file) {
+                true => collision_from_xml(r, &source.resource, &mut out)?,
+                false => with_collision(r, &source.resource, false, r.file, &mut out)?,
+            };
             Ok(out)
         }
         (None, None, false) => gta5_model(r, &source),
@@ -416,14 +419,41 @@ fn with_collision(r: &Request, res: &Resource, ydr: bool, file: &Path, out: &mut
         .then(|| super::find_collision_donor(r.game_dir, r.vpath, r.keys.clone()))
         .flatten();
     let file = ybn_write::replace_collision(res, ydr, &mesh, donor.as_ref().map(|(r, y)| (r, *y)))?;
-    let back = Resource::from_rsc7(&file)?;
+    written_collision(&file, ydr, out)?;
+    Ok(file)
+}
+
+fn is_xml(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml"))
+}
+
+/// A GTA V `.ybn` with the bounds of a `.ybn.xml`.
+fn collision_from_xml(r: &Request, res: &Resource, out: &mut Replacement) -> Result<Vec<u8>> {
+    let xml = r.file.display();
+    let text = std::fs::read_to_string(r.file).with_context(|| format!("reading {xml}"))?;
+    let bounds = ybn_write::bounds_from_xml(&text).with_context(|| format!("reading {xml}"))?;
+    let donor = (!ybn_write::can_donate(res, false))
+        .then(|| super::find_collision_donor(r.game_dir, r.vpath, r.keys.clone()))
+        .flatten();
+    let file = ybn_write::replace_collision_bounds(res, &bounds, donor.as_ref().map(|(r, y)| (r, *y)))?;
+    written_collision(&file, false, out)?;
+    Ok(file)
+}
+
+/// Reads the written GTA V collision back, checks it and says what it holds.
+fn written_collision(file: &[u8], ydr: bool, out: &mut Replacement) -> Result<()> {
+    let back = Resource::from_rsc7(file)?;
     let at = ybn_write::collision_of(&back, ydr)?;
     for b in ybn_write::bvh_bounds(&back, at) {
         ybn_write::check_bvh(&back, b).context("the written collision")?;
     }
     let (_, stats) = rage_formats::ybn::parse_at(&back, at).context("the written collision does not read back")?;
-    out.lines.push(format!("collision: {} triangles, {} vertices", stats.triangles, stats.vertices));
-    Ok(file)
+    let shapes = match stats.primitives {
+        0 => String::new(),
+        n => format!(", {n} boxes, spheres, capsules and cylinders"),
+    };
+    out.lines.push(format!("collision: {} triangles, {} vertices{shapes}", stats.triangles, stats.vertices));
+    Ok(())
 }
 
 fn gta4_model(r: &Request, source: &Source, flags: u32) -> Result<Replacement> {
@@ -547,7 +577,7 @@ fn donor(r: &Request, donor: &str) -> Result<Resource> {
 fn rdr2_collision(r: &Request, template: &Resource, file: &[u8]) -> Result<Replacement> {
     let mut out = Replacement::default();
     let donor = r.donor.map(|d| donor(r, d)).transpose()?;
-    let written = if r.file.extension().is_some_and(|e| e.eq_ignore_ascii_case("xml")) {
+    let written = if is_xml(r.file) {
         let xml = r.file.display();
         let text = std::fs::read_to_string(r.file).with_context(|| format!("reading {xml}"))?;
         let layers = ybn_write::layers_from_xml(&text).with_context(|| format!("reading {xml}"))?;

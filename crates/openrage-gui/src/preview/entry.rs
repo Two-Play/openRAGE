@@ -119,7 +119,8 @@ pub(super) fn rpf8_is_text_table(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::r
 pub(super) fn rpf8_is_metadata(rpf: &rage_rpf::Rpf8, i: usize, e: &rage_rpf::rpf8::Entry) -> bool {
     let name = rpf.entry_name(i);
     let form = openrage_app::gta4::TextForm::of(&name).is_some_and(|f| f.is_rdr2());
-    let xml = form || openrage_app::metadata::in_game(Game::Rdr2, &name);
+    let xml =
+        form || openrage_app::metadata::in_game(Game::Rdr2, &name) || openrage_app::formats::extension(&name) == "yad";
     e.ext_id != 0 && xml && e.size() <= 64 << 20
 }
 
@@ -326,7 +327,9 @@ pub(super) fn rpf9_start(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry, meta: 
 
 /// The start of the text of a GTA VI file that can be changed as text; `None` for other files.
 pub(super) fn rpf9_form(rpf: &rage_rpf::Rpf9, i: usize, name: &str) -> Option<String> {
-    let form = openrage_app::gta6::forms::Form::of(name).filter(|f| f.can_import())?;
+    use openrage_app::gta6::forms::Form;
+    // (What has an XML is shown as a model.)
+    let form = Form::of(name).filter(|f| f.can_import() && f.extension() == "txt")?;
     let text = openrage_app::rpf9::file(rpf, i).and_then(|data| form.to_text(name, &data));
     let mut text = text.unwrap_or_else(|e| format!("{e:#}"));
     cut_long_text(&mut text);

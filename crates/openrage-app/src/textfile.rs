@@ -64,7 +64,8 @@ impl TextFile {
             Self::Table(kind) => kind.text_extension(),
             Self::Form(form) if form.is_xml() => "xml",
             Self::Form(TextForm::WebPage) => "html",
-            Self::Form(_) | Self::Gta6(_) => "txt",
+            Self::Form(_) => "txt",
+            Self::Gta6(form) => form.extension(),
         }
     }
 
@@ -126,6 +127,8 @@ pub fn without_filling<'a>(name: &str, data: &'a [u8]) -> &'a [u8] {
 
 #[cfg(test)]
 mod tests {
+    use rage_formats::forms::Kind as FormKind;
+
     use super::*;
 
     #[test]
@@ -151,8 +154,9 @@ mod tests {
         assert_eq!(TextFile::of("a.gxt2", false), Some(TextFile::Table(Kind::Gxt2)));
         assert_eq!(TextFile::of("a.txt", true), None);
         assert_eq!(TextFile::of("a.#fd", false), Some(TextFile::Gta6(Form6::Filters)));
-        // The other games have files of this extension too.
-        assert_eq!(TextFile::of("a.mrf", true), None);
+        // GTA VI has files of this extension too; without a game it is GTA V's.
+        assert_eq!(TextFile::of("a.mrf", true), Some(TextFile::Form(TextForm::Resource(FormKind::MoveNetwork))));
+        assert_eq!(TextFile::of("a.mrf", false), None);
         assert!(
             TextFile::of("a.#fd", false).unwrap().can_import() && !TextFile::of("a.#sm", false).unwrap().can_import()
         );
@@ -171,7 +175,9 @@ mod tests {
         assert_eq!(games("a.gxt"), [true, false, false, false]);
         assert_eq!(games("a.gxt2"), [false, true, false, false]);
         assert_eq!(games("a.yldb"), [false, false, true, false]);
-        assert_eq!(games("a.mrf"), [false, false, false, true]);
+        assert_eq!(games("a.ypmd"), [false, false, true, false]);
+        assert_eq!(games("a.mrf"), [false, true, true, true]);
+        assert_eq!(TextFile::in_game(Game::Gta6, "a.mrf"), Some(TextFile::Gta6(Form6::List)));
         assert_eq!(games("a.#fd"), [false, false, false, true]);
     }
 

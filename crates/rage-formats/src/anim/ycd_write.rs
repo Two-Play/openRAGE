@@ -19,13 +19,18 @@
 //!   motion references (kind, component, parameter offset in words, bit in the
 //!   frame) of the mover tracks.
 //!
+//! Animation dictionaries (`.yad`) are what a clip dictionary has inside, as a file: they have the same XML,
+//! without clips.
+//!
 //! The dictionary is found by name: its hash is in the root, in the keys of
 //! the clip map and (as `<name>-<n>`) with each animation dictionary.
 
 use rage_core::hash::joaat;
 use rage_resource::{Resource, ResourceError};
 
-use super::clip::{Animation, BoneTrack, RDR2_VERSION, bad, map_objects, parse_ycd_rdr2, single_float_tracks};
+use super::clip::{
+    Animation, BoneTrack, RDR2_ANIMATIONS, bad, is_rdr2_animation, map_objects, parse_ycd, single_float_tracks,
+};
 use crate::collision::ybn_write::{Appender, finish_pages};
 
 mod block;
@@ -109,11 +114,22 @@ struct Target {
     name: String,
 }
 
-/// The animation dictionaries embedded in the file.
+/// The animation dictionaries embedded in the file; a `.yad` is one.
 fn animation_dicts(res: &Resource) -> Result<Vec<u64>, ResourceError> {
+    if res.version == RDR2_ANIMATIONS {
+        return Ok(vec![SYS]);
+    }
     let list = res.u64(SYS + 0x70)?;
     let count = res.u16(SYS + 0x78)?.min(256) as u64;
     (0..count).map(|i| res.u64(list + i * 16)).collect()
+}
+
+/// The addresses of the clips, which a `.yad` does not have.
+fn clip_addresses(res: &Resource) -> Result<Vec<u64>, ResourceError> {
+    if res.version == RDR2_ANIMATIONS {
+        return Ok(Vec::new());
+    }
+    map_objects(res, res.u64(SYS + 0x48)?, res.u16(SYS + 0x50)?.into())
 }
 
 /// The entries of a hash map: their address and key.
@@ -386,8 +402,7 @@ fn set_dictionary_hash(entries: &mut [(u64, u64)], hash: u32) {
 fn write_clips(out: &mut Appender, res: &Resource, edit: &Edit) -> Result<(), ResourceError> {
     let (buckets, count) = (res.u64(SYS + 0x48)?, res.u16(SYS + 0x50)?);
     let mut entries = map_entries(res, buckets, count)?;
-    let clips = map_objects(res, buckets, count.into())?;
-    for (clip, new) in match_clips(res, &clips, &edit.clips)? {
+    for (clip, new) in match_clips(res, &clip_addresses(res)?, &edit.clips)? {
         let hash = write_clip(out, res, clip, new)?;
         set_clip_hash(res, &mut entries, clip, hash)?;
     }
@@ -407,8 +422,8 @@ fn find_target<'a>(targets: &'a [Target], name: &str) -> Result<&'a Target, Reso
 }
 
 fn check_template(template: &Resource) -> Result<(), ResourceError> {
-    if template.version != RDR2_VERSION || !template.graphics.is_empty() {
-        return Err(bad("the template is not a Red Dead Redemption 2 clip dictionary"));
+    if !is_rdr2_animation(template.version) || !template.graphics.is_empty() {
+        return Err(bad("the template is not a Red Dead Redemption 2 clip or animation dictionary"));
     }
     Ok(())
 }
@@ -454,8 +469,7 @@ fn changes(template: &Resource, targets: &[Target], edit: &Edit) -> Result<Edit,
             out.animations.push(new.clone());
         }
     }
-    let clips = map_objects(template, template.u64(SYS + 0x48)?, template.u16(SYS + 0x50)?.into())?;
-    for (clip, new) in match_clips(template, &clips, &edit.clips)? {
+    for (clip, new) in match_clips(template, &clip_addresses(template)?, &edit.clips)? {
         if export::clip_of(template, clip).ok().as_ref() != Some(new) {
             out.clips.push(new.clone());
         }
@@ -463,10 +477,13 @@ fn changes(template: &Resource, targets: &[Target], edit: &Edit) -> Result<Edit,
     Ok(out)
 }
 
-/// The template (a Red Dead Redemption 2 `.ycd`) with the edit applied.
+/// The template (a Red Dead Redemption 2 `.ycd` or `.yad`) with the edit applied.
 /// Animations of the template the edit does not name stay as they are, as do those it does not change.
 pub fn write_rdr2(template: &Resource, edit: &Edit) -> Result<Resource, ResourceError> {
     check_template(template)?;
+    if template.version == RDR2_ANIMATIONS && edit.name.is_some() {
+        return Err(bad("an animation dictionary does not hold its name, so it cannot be renamed"));
+    }
     let edit = changes(template, &targets(template)?, edit)?;
     if edit.name.is_none() && edit.animations.is_empty() && edit.clips.is_empty() {
         return Ok(template.clone());
@@ -481,7 +498,9 @@ fn write_all(template: &Resource, edit: &Edit) -> Result<Resource, ResourceError
     for new in &edit.animations {
         write_animation(&mut out, template, find_target(&targets, &new.name)?.at, new)?;
     }
-    write_clips(&mut out, template, edit)?;
+    if template.version != RDR2_ANIMATIONS {
+        write_clips(&mut out, template, edit)?;
+    }
     finish_pages(&mut out.system)?;
     Ok(Resource { version: template.version, system: out.system, graphics: Vec::new() })
 }
@@ -574,7 +593,7 @@ pub fn check_rewrite(res: &Resource) -> Result<usize, ResourceError> {
     check_unchanged(res, &edit)?;
     check_one_change(res, edit.clone())?;
     let written = write_all(res, &edit)?;
-    let clips = |res: &Resource| parse_ycd_rdr2(res).map(|d| format!("{:?}", d.clips));
+    let clips = |res: &Resource| parse_ycd(res).map(|d| format!("{:?}", d.clips));
     if clips(res)? != clips(&written)? {
         return Err(bad("the clips changed on the way through XML"));
     }

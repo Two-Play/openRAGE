@@ -1,6 +1,7 @@
-//! Navigation meshes of GTA V (`.ynv`, `CNavMesh`, one file per area of the map) as XML, and back.
+//! Navigation meshes of GTA V and Red Dead Redemption 2 (`.ynv`, `CNavMesh`, one file per area of the map) as XML,
+//! and back.
 //!
-//! Root (368 bytes): flags `0x10`, size of the box `0x60`, vertices `0x70`, corners `0x80`, edges `0x88` (both
+//! Root (368 bytes): flags `0x10`, version `0x14` (0x10011; Red Dead Redemption 2: 0x10013), size of the box `0x60`, vertices `0x70`, corners `0x80`, edges `0x88` (both
 //! `0x90` many), areas its polygons lead to `0x94` (count, then 32 numbers), polygons `0x118`, tree of sectors
 //! `0x120`, portals `0x128`, links to portals `0x130`; then the numbers of vertices, polygons, of the area, of
 //! bytes, points, portals and links to portals.
@@ -9,14 +10,16 @@
 //! parts `0x10`, table of first items `0x18`, number of parts `0x20`).
 //!
 //! * Vertex (6 bytes): three u16, from one side of the box to the other. Corner (2): a vertex.
-//! * Edge (8): two u32, each a place in the list of areas (5 bits), a polygon (14 bits) and 13 bits of flags.
+//! * Edge (8): two u32, each a place in the list of areas (5 bits), a polygon (14 bits; Red Dead Redemption 2: 15)
+//!   and flags in the rest.
 //! * Polygon (48): flags `0x00`, number of corners `0x02` (upper 11 bits), first corner `0x04`, area `0x06`, box
 //!   in quarters of a metre `0x18` (i16: lowest and highest x, y, z), flags `0x24`, `0x28`, `0x2C`.
+//!   Red Dead Redemption 2 (56): more flags `0x30`, and the box in halves of a metre, as in its sectors.
 //! * Sector (96): lowest and highest corner (as vectors with a fourth number), the same as six i16 in quarters of
 //!   a metre `0x20`, what lies in it `0x2C`, four smaller sectors `0x34`. What lies in it (32): first point,
 //!   polygons `0x08` (u16 each, count `0x18`), points `0x10` (count `0x1A`).
 //! * Point (8): position like a vertex, angle, type. Portal (28): type, angle, flags (u16), two positions, four
-//!   polygons (u16), areas (u32).
+//!   polygons (u16), areas (u32). Red Dead Redemption 2 (32) has no flags, and two areas (u16) at `0x16`.
 //!
 //! Values can be changed, but nothing can be added or removed: how the game sorts new polygons into the sectors
 //! is not known well enough. So a changed file has its lists where they were, and all else is as before.
@@ -32,15 +35,19 @@ use crate::xml::Writer;
 
 mod edit;
 
-pub use edit::{check, from_xml};
+pub use edit::{check, edited};
 
 const ROOT: u64 = Resource::ROOT;
 const ROOT_SIZE: usize = 368;
 const VERTEX: usize = 6;
 const EDGE: usize = 8;
 const POLYGON: usize = 48;
+/// The version in the root of Red Dead Redemption 2's meshes, and their polygons.
+const RDR2: u32 = 0x1_0013;
+const POLYGON_RDR2: usize = 56;
 const POINT: usize = 8;
 const PORTAL: usize = 28;
+const PORTAL_RDR2: usize = 32;
 /// Most areas a mesh leads to: their place in the list has five bits.
 const MAX_AREAS: usize = 32;
 /// Sectors inside sectors at most; the game's meshes have a few levels.
@@ -65,7 +72,7 @@ impl Places {
     }
 }
 
-/// A sector without smaller ones: its box in quarters of a metre and its points.
+/// A sector without smaller ones: its box in the steps of [`Mesh::box_steps`] and its points.
 #[derive(Debug, Clone)]
 struct Leaf {
     cell: [i16; 6],
@@ -135,6 +142,34 @@ fn plain(seen: &mut Coverage, at: u64, count: u32, size: usize) -> Result<Places
 }
 
 impl Mesh {
+    fn is_rdr2(&self) -> bool {
+        self.polygons.size == POLYGON_RDR2
+    }
+
+    fn link(&self, packed: u32) -> Link {
+        Link::unpack(packed, self.link_bits())
+    }
+
+    /// The bits of the polygon in a link.
+    fn link_bits(&self) -> u32 {
+        if self.is_rdr2() { 15 } else { 14 }
+    }
+
+    /// The steps of the boxes in a metre.
+    fn box_steps(&self) -> f64 {
+        if self.is_rdr2() { 2.0 } else { 4.0 }
+    }
+
+    /// Where a portal has its positions; the polygons come behind.
+    fn portal_positions(&self) -> [usize; 2] {
+        if self.is_rdr2() { [2, 8] } else { [4, 10] }
+    }
+
+    /// Where the flags of a polygon end.
+    fn flags_end(&self) -> usize {
+        if self.is_rdr2() { 0x34 } else { 0x30 }
+    }
+
     /// Finds everything. A file that holds anything this module does not know is an error.
     fn read(res: &Resource) -> Result<Self, ResourceError> {
         let mut seen = Coverage::new(res);
@@ -142,6 +177,8 @@ impl Mesh {
         seen.pages_info(ROOT)?;
         let count = |at: u64| res.u32(ROOT + at);
         let list = |at: u64| res.u64(ROOT + at);
+        let rdr2 = count(0x14)? == RDR2;
+        let polygon = if rdr2 { POLYGON_RDR2 } else { POLYGON };
         let mut mesh = Self {
             min: vec3(res, list(0x120)?)?,
             size: vec3(res, ROOT + 0x60)?,
@@ -149,9 +186,9 @@ impl Mesh {
             vertices: paged(&mut seen, list(0x70)?, count(0x138)?, VERTEX)?,
             corners: paged(&mut seen, list(0x80)?, count(0x90)?, 2)?,
             edges: paged(&mut seen, list(0x88)?, count(0x90)?, EDGE)?,
-            polygons: paged(&mut seen, list(0x118)?, count(0x13C)?, POLYGON)?,
+            polygons: paged(&mut seen, list(0x118)?, count(0x13C)?, polygon)?,
             points: Places { size: POINT, parts: Vec::new() },
-            portals: plain(&mut seen, list(0x128)?, count(0x14C)?, PORTAL)?,
+            portals: plain(&mut seen, list(0x128)?, count(0x14C)?, if rdr2 { PORTAL_RDR2 } else { PORTAL })?,
             portal_links: plain(&mut seen, list(0x130)?, count(0x150)?, 2)?,
             leaves: Vec::new(),
         };
@@ -164,6 +201,7 @@ impl Mesh {
         }
         seen.finish()?;
         mesh.check_corners(res)?;
+        mesh.check_portals(res)?;
         Ok(mesh)
     }
 
@@ -207,6 +245,12 @@ impl Mesh {
             self.points.parts.push((place(points), count));
         }
         Ok(())
+    }
+
+    /// Whether the portals have nothing behind their areas.
+    fn check_portals(&self, res: &Resource) -> Result<(), ResourceError> {
+        let known = self.portals.ranges().all(|r| !self.is_rdr2() || res.system[r][26..].iter().all(|b| *b == 0));
+        if known { Ok(()) } else { Err(bad("a portal holds something unknown")) }
     }
 
     /// Whether the polygons have their corners one after the other, all of them existing vertices.
@@ -275,11 +319,13 @@ impl Mesh {
         w.open(1, "Polygons");
         for r in self.polygons.ranges() {
             let p = &data[r];
-            let flags = [0x24, 0x28, 0x2C].map(|at| format!("0x{:X}", p.u32_at(at).unwrap_or(0))).join(" ");
+            let flags: Vec<_> =
+                (0x24..self.flags_end()).step_by(4).map(|at| format!("0x{:X}", p.u32_at(at).unwrap_or(0))).collect();
+            let flags = flags.join(" ");
             w.open(2, &format!("Polygon flags=\"0x{:X} {flags}\"", p.u16_at(0).unwrap_or(0)));
             for (corner, edge) in corners.by_ref().zip(edges.by_ref()).take(corner_count(p)) {
                 let vertex = data.u16_at(corner.start).unwrap_or(0);
-                let [a, b] = [0, 4].map(|at| Link::unpack(data.u32_at(edge.start + at).unwrap_or(0)).text());
+                let [a, b] = [0, 4].map(|at| self.link(data.u32_at(edge.start + at).unwrap_or(0)).text());
                 w.empty(3, &format!("Corner vertex=\"{vertex}\" to=\"{a}\" also=\"{b}\""));
             }
             w.close(2, "Polygon");
@@ -290,20 +336,23 @@ impl Mesh {
     fn write_portals(&self, data: &[u8], w: &mut Writer) {
         w.open(1, "Portals");
         for r in self.portals.ranges() {
+            let [first, second] = self.portal_positions();
             let ([x, y, z], [x2, y2, z2]) =
-                (self.position_text(data, r.start + 4), self.position_text(data, r.start + 10));
+                (self.position_text(data, r.start + first), self.position_text(data, r.start + second));
             let p = &data[r];
             let word = |at: usize| p.u16_at(at).unwrap_or(0);
-            let polygons = [16, 18, 20, 22].map(|at| word(at).to_string()).join(" ");
+            let polygons = [6, 8, 10, 12].map(|at| word(second + at).to_string()).join(" ");
+            let (flags, areas) = if self.is_rdr2() {
+                (String::new(), format!("{} {}", word(22), word(24)))
+            } else {
+                (format!(" flags=\"{}\"", word(2)), format!("0x{:X}", p.u32_at(24).unwrap_or(0)))
+            };
             w.empty(
                 2,
                 &format!(
-                    "Portal type=\"{}\" angle=\"{}\" flags=\"{}\" x=\"{x}\" y=\"{y}\" z=\"{z}\" x2=\"{x2}\" \
-                     y2=\"{y2}\" z2=\"{z2}\" polygons=\"{polygons}\" areas=\"0x{:X}\"",
-                    p[0],
-                    p[1],
-                    word(2),
-                    p.u32_at(24).unwrap_or(0)
+                    "Portal type=\"{}\" angle=\"{}\"{flags} x=\"{x}\" y=\"{y}\" z=\"{z}\" x2=\"{x2}\" \
+                     y2=\"{y2}\" z2=\"{z2}\" polygons=\"{polygons}\" areas=\"{areas}\"",
+                    p[0], p[1]
                 ),
             );
         }
@@ -327,14 +376,15 @@ struct Link {
 }
 
 impl Link {
-    fn unpack(v: u32) -> Self {
-        Self { area: v & 0x1F, polygon: v >> 5 & 0x3FFF, flags: v >> 19 }
+    /// `bits` are those of the polygon.
+    fn unpack(v: u32, bits: u32) -> Self {
+        Self { area: v & 0x1F, polygon: v >> 5 & ((1 << bits) - 1), flags: v >> (5 + bits) }
     }
 
     /// The packed form; `None` if a number is too large.
-    fn pack(self) -> Option<u32> {
-        let fits = self.area < 1 << 5 && self.polygon < 1 << 14 && self.flags < 1 << 13;
-        fits.then_some(self.area | self.polygon << 5 | self.flags << 19)
+    fn pack(self, bits: u32) -> Option<u32> {
+        let fits = self.area < 1 << 5 && self.polygon < 1 << bits && self.flags < 1 << (27 - bits);
+        fits.then_some(self.area | self.polygon << 5 | self.flags << (5 + bits))
     }
 
     fn text(self) -> String {

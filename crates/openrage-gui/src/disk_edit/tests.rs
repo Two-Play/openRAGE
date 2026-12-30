@@ -46,14 +46,6 @@ fn selected_name() -> Option<String> {
     with_app(|a| Some(a.listing.as_ref()?.items.get(a.selected?)?.name.clone()))
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn in_a_game_folder_on_disk_new_folder_and_import_are_offered_while_still_locked() {
     let s = game_folder();

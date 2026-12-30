@@ -17,6 +17,7 @@ use rage_resource::Resource;
 use rage_rpf::vfs::Node;
 
 use crate::gta4::TextForm;
+use crate::gta6::forms::Form;
 
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
@@ -94,6 +95,9 @@ fn from_bytes_for(data: &[u8], rdr2: bool, name: Option<&str>) -> Result<Xml> {
     if let Some(res) = resource_of(data)? {
         return from_meta_resource(&res, name);
     }
+    if let Some(kind) = name.and_then(Kind::of).filter(|k| k.is_plain()) {
+        return TextForm::Resource(kind).to_xml(data);
+    }
     // GTA VI's layout. RDR2's files are read as PSO, which is what can be written back.
     if !rdr2 && rage_formats::psin::is_psin(data) {
         return from_psin(data);
@@ -156,11 +160,12 @@ fn stem(path: &str) -> &str {
 
 /// Converts a meta resource or a clip dictionary.
 fn from_meta_resource(res: &Resource, name: Option<&str>) -> Result<Xml> {
-    if let Some(kind) = name.and_then(Kind::of) {
-        let (text, _) = kind.to_xml(res)?;
-        return Ok(Xml { text, encoding: Encoding::Meta, root: Some(kind.element().into()), errors: Vec::new() });
+    if let Some(form) = name.and_then(TextForm::of).filter(|f| f.is_xml()) {
+        let (text, _) = form.resource_to_xml(res)?;
+        let root = rage_formats::forms::root_element(&text).map(str::to_owned);
+        return Ok(Xml { text, encoding: Encoding::Meta, root, errors: Vec::new() });
     }
-    if res.version == rage_formats::clip::RDR2_VERSION {
+    if rage_formats::clip::is_rdr2_animation(res.version) {
         let text = ycd_write::to_xml(res, name.map(stem))?;
         return Ok(Xml { text, encoding: Encoding::Meta, root: Some("RDR2ClipDictionary".into()), errors: Vec::new() });
     }
@@ -196,7 +201,9 @@ fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result
     if entry.is_resource {
         return from_meta_resource(&rpf.read_resource(entry)?, name);
     }
-    from_bytes_rdr2(&rpf.read(entry)?)
+    let data = rpf.read(entry)?;
+    let own = entry.display_name(rpf.header().platform);
+    from_bytes_for(&data, true, Some(&rage_formats::content::named(name.unwrap_or(&own), &data)))
 }
 
 /// The whole of a metadata file in an RDR2 archive as XML. [`from_rpf8`] stops at a length that is enough to look at,
@@ -317,6 +324,13 @@ pub fn is_writable(original: &[u8]) -> bool {
         || rage_formats::rbf::is_rbf(original)
         || is_xml_text(original)
         || Rel::parse(original).is_ok()
+        || is_plain_form(original)
+}
+
+/// Whether this is a file with an XML form that is no resource ([`Kind::is_plain`]), such as a pose matcher of GTA V.
+fn is_plain_form(file: &[u8]) -> bool {
+    let read = |k: &Kind| k.is_plain() && k.to_xml(&rage_formats::forms::plain_file(file)).is_ok();
+    Kind::ALL.iter().any(read)
 }
 
 /// Writes a GTA V metadata file anew with the data of `xml`: the file's own
@@ -427,10 +441,12 @@ impl Original {
         let res = rage_rpf::rpf8::parse_resource_file(&self.data);
         res.is_some_and(|r| {
             rage_formats::meta::is_meta(r.version)
-                || r.version == rage_formats::clip::RDR2_VERSION
+                || rage_formats::clip::is_rdr2_animation(r.version)
+                || rage_formats::ynv::to_xml(&r).is_ok()
                 || Kind::ALL.iter().any(|k| k.to_xml(&r).is_ok())
         }) || rage_formats::pso::is_pso(&self.data)
             || is_xml_text(&self.data)
+            || is_plain_form(&self.data)
     }
 
     /// The file with the content `xml` says instead of its own, checked by reading it again.
@@ -462,6 +478,11 @@ pub fn load_loose(path: &Path) -> Result<Xml> {
     from_bytes_for(&data, false, path.file_name().and_then(|n| n.to_str()))
 }
 
+/// A file of GTA VI that is no metadata but has an XML of its own.
+fn from_gta6_form(form: Form, name: &str, data: &[u8]) -> Result<Xml> {
+    Ok(Xml { text: form.to_text(name, data)?, encoding: Encoding::Meta, root: None, errors: Vec::new() })
+}
+
 /// Reads a metadata file (mods included) and converts it to XML.
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Xml> {
     crate::audiodata::register_names(game_dir, keys.clone(), vpath);
@@ -471,9 +492,17 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
         Node::PlainFile(p) if rage_mods::overlay::is_rdr2(game_dir) => {
             return from_bytes_for(&std::fs::read(p)?, true, Some(vpath));
         }
+        Node::PlainFile(p) if let Some(form) = Form::xml_of(vpath) => {
+            return from_gta6_form(form, vpath, &std::fs::read(p)?);
+        }
         Node::PlainFile(p) => std::fs::read(p)?,
         Node::Rpf8File(rpf, i) => return from_rpf8_named(&rpf, i, Some(vpath)),
-        Node::Rpf9File(rpf, i) => return from_rpf9(&rpf, i),
+        Node::Rpf9File(rpf, i) => {
+            return match Form::xml_of(vpath) {
+                Some(form) => from_gta6_form(form, vpath, &crate::rpf9::file(&rpf, i)?),
+                None => from_rpf9(&rpf, i),
+            };
+        }
         _ => bail!("{vpath} is not a file"),
     };
     from_bytes_for(&data, false, Some(vpath))
@@ -526,6 +555,19 @@ mod tests {
         assert!(error.contains("output truncated"), "{error}");
         let damaged = Original { data: vec![1, 2], rdr2: false };
         assert!(!damaged.is_writable() && damaged.edited("<a/>").is_err());
+    }
+
+    #[test]
+    fn a_form_that_is_no_resource_is_written_too() {
+        // A pose matcher of GTA V with one bone and without samples.
+        let words = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
+        let start = [words(&[0x21A]), vec![0; 5], words(&[7, 0, 1]), vec![0, 0xFF]];
+        let file = [start.concat(), words(&[1, 1f32.to_bits(), 0x3D08_882F, 1, 7])].concat();
+        let game = rage_core::game::Game::Gta5(rage_core::game::Gta5Edition::Legacy);
+        let xml = from_file(game, "a.ypdb", &file).unwrap().text;
+        let original = Original { data: file, rdr2: false };
+        assert!(original.is_writable());
+        assert!(original.edited(&xml).unwrap().is_none(), "nothing changed");
     }
 
     #[test]

@@ -5,6 +5,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use anyhow::{Context, Result};
+
 /// `name` with a number before its extension: `a.ytd`, 2 → `a (2).ytd`.
 pub fn numbered(name: &str, n: usize) -> String {
     match name.rsplit_once('.') {
@@ -64,6 +66,13 @@ pub(super) fn walk(dir: &Path) -> Vec<PathBuf> {
 pub(super) fn relative(base: &Path, path: &Path) -> String {
     let rel = path.strip_prefix(base).unwrap_or(path);
     rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
+/// Copies the contents of a file: a read-only file of the game must not become one that cannot be converted, moved
+/// or replaced here.
+pub(super) fn copy(from: &Path, to: &Path) -> Result<u64> {
+    let copied = fs::File::open(from).and_then(|mut from| io::copy(&mut from, &mut fs::File::create(to)?));
+    copied.with_context(|| format!("copying {}", from.display()))
 }
 
 /// Moves `src` to `dest`. A folder is merged into an existing one; a file replaces an existing file.
