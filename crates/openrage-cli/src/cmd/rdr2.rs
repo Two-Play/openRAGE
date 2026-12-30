@@ -20,6 +20,8 @@ pub(crate) struct Checks {
     pub(crate) audio: bool,
     pub(crate) anims: bool,
     pub(crate) collisions: bool,
+    /// The resources with an XML form.
+    pub(crate) forms: bool,
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -208,8 +210,8 @@ fn scan_anim_rewrite(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tal
     }
 }
 fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, rebuild: bool) {
-    // Extension id 67 is `.#cd` (`.ycd` on PC).
-    if !(e.ext_id == 67 && e.is_resource) {
+    // Extension id 67 is `.#cd` (`.ycd` on PC), 78 `.#ad`.
+    if !(matches!(e.ext_id, 67 | 78) && e.is_resource) {
         return;
     }
     if rebuild {
@@ -259,7 +261,15 @@ pub(crate) fn cmd_set_xml(game_dir: &Path, path: &str, xml: &Path) -> Result<()>
     let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
     let applied = openrage_app::rdr2::metadata::set_xml(game_dir, path, &text)?;
     report(&applied, started);
+    warn_about_lights(&text);
     Ok(())
+}
+
+/// Says on stderr which lights of the written XML the game would put elsewhere.
+fn warn_about_lights(xml: &str) {
+    for warning in openrage_app::rdr2::light_check::light_warnings(xml) {
+        eprintln!("warning: {warning}");
+    }
 }
 
 /// `openrage xml-write`: writes XML as a metadata file of its own, from template files.
@@ -280,6 +290,7 @@ pub(crate) fn cmd_xml_write(
     let data = write_file(&templates, &text, deflate)?;
     fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
     outln!("Wrote {} ({})", out.display(), human(data.len() as u64));
+    warn_about_lights(&text);
     Ok(())
 }
 
@@ -377,9 +388,12 @@ fn pso_changed(data: &[u8]) -> Result<(), String> {
     }
     Ok(())
 }
+/// The extensions of metadata: `.ymf`, `.ymt`, `.ymap`, `.ytyp`, `.ych`, `.yas`.
+const METADATA: [u8; 6] = [1, 11, 73, 74, 75, 87];
+
 fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     use super::verify::PsoRoundTrip;
-    if !matches!(e.ext_id, 1 | 11 | 73 | 74) {
+    if !METADATA.contains(&e.ext_id) {
         return;
     }
     if e.is_resource {
@@ -403,8 +417,7 @@ fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     }
 }
 fn scan_meta(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
-    // .ymap 73, .ytyp 74, .ymt 11, .ymf 1
-    if !matches!(e.ext_id, 1 | 11 | 73 | 74) {
+    if !METADATA.contains(&e.ext_id) {
         return;
     }
     match check_meta(rpf, e) {
@@ -552,6 +565,31 @@ fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut T
     true
 }
 
+/// A resource with an XML form: written anew from it, unchanged and edited.
+fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
+    let kind = rage_formats::forms::Kind::of(&name);
+    let plain = kind.is_some_and(|k| k.is_plain());
+    if e.is_resource == plain || kind.is_none() && !name.ends_with(".ynv") {
+        return;
+    }
+    let file =
+        if plain { rpf.read(e).map(|data| rage_formats::forms::plain_file(&data)) } else { rpf.read_resource(e) };
+    let check = file.map_err(anyhow::Error::from).and_then(|res| {
+        Ok(match kind {
+            Some(kind) => openrage_app::forms::check(kind, &res, true)?,
+            None => rage_formats::ynv::check(&res)?,
+        })
+    });
+    match check {
+        Ok(records) => {
+            t.resources += 1;
+            t.textures += records;
+        }
+        Err(err) => t.fail(at, format!("{err:#}")),
+    }
+}
+
 /// A metadata file: converted to XML, or with `rebuild` converted to XML and back.
 fn scan_meta_file(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
     if rebuild {
@@ -578,6 +616,8 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool
         scan_texts(rpf, e, checks.rebuild, at, t);
     } else if checks.textures {
         scan_textures(rpf, e, checks.rebuild, at, t);
+    } else if checks.forms {
+        scan_form(rpf, e, at, t);
     } else if let Err(err) = rpf.read(e) {
         t.fail(at, err);
     }
@@ -756,6 +796,13 @@ fn print_check_summary(t: &Totals, checks: Checks) {
         );
     } else if checks.meta {
         outln!("\n{textures} metadata files converted ({triangles} parts not read)");
+    }
+    if checks.forms {
+        outln!(
+            "\n{} files with {textures} records written from their XML, unchanged and changed (with records added \
+             and removed where that is possible), each read back as written",
+            t.resources
+        );
     }
     if checks.audio {
         outln!("\n{textures} sounds decoded ({:.1} hours)", triangles as f64 / 3600.0);

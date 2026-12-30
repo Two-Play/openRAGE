@@ -263,6 +263,11 @@ const NAMES: &[&str] = &[
     "weapon_normal_spec_tnt",
 ];
 
+/// All names in the list.
+pub(crate) fn names() -> impl Iterator<Item = &'static str> {
+    NAMES.iter().copied()
+}
+
 fn table() -> &'static HashMap<u32, &'static str> {
     static TABLE: OnceLock<HashMap<u32, &'static str>> = OnceLock::new();
     TABLE.get_or_init(|| NAMES.iter().map(|n| (joaat(n), *n)).collect())
@@ -406,9 +411,21 @@ pub const GTA6_LIGHTS: u32 = 0x3892_06d1;
 /// does not say how rough they are but how much rougher (above the middle) or smoother than their materials.
 pub const GTA6_CLOTH: [u32; 2] = [0x39dd_b9ca, 0xd5ed_50f4];
 
-/// GTA VI's shaders of the glass of props: bottles, jars, panes. Their pictures are plain, with an
-/// alpha of a quarter and less.
-pub const GTA6_PROP_GLASS: [u32; 2] = [0xe3ba_3129, 0x8f48_13d5];
+/// GTA VI's shaders of glass that is not a vehicle's, all that were found with a palette for glass: bottles, jars
+/// and windows (the first two), panes that break, counters, street lamps, drinks. Their pictures are plain, with
+/// an alpha of a quarter and less.
+pub const GTA6_PROP_GLASS: [u32; 10] = [
+    0xe3ba_3129,
+    0x8f48_13d5,
+    0x6a81_7597,
+    0x298c_4c0f,
+    0x18ac_9863,
+    0x710b_2e3f,
+    0x1283_9ca7,
+    0x656a_1cdb,
+    0xdb8b_21bd,
+    0xd9ec_330c,
+];
 
 /// Glass (of vehicles, their lights' covers inside, and of GTA VI's props): drawn see-through, over
 /// what lies behind it, like decals.

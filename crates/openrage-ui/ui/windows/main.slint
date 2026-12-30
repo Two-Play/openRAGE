@@ -164,7 +164,9 @@ export struct FileRow {
     can-defragment: bool,
     // A text file (opens in the text editor).
     can-edit-text: bool,
-    // Binary metadata (.ymap, .ytyp, .ymt, …) shown as XML.
+    // A particle file whose effects open in a window of their own.
+    can-edit-particles: bool,
+    // A binary file shown as XML: metadata (.ymap, .ytyp, .ymt, …), records and paths.
     is-meta: bool,
     // … whose values can be changed there.
     can-edit-xml: bool,
@@ -591,6 +593,11 @@ component FileItem inherits Rectangle {
             }
             if item.can-edit-text: MenuItem {
                 title: @tr("Edit as text");
+                icon: @image-url("../icons/menu/text.svg");
+                activated => { root.action("edit"); }
+            }
+            if item.can-edit-particles: MenuItem {
+                title: @tr("Edit effects");
                 icon: @image-url("../icons/menu/text.svg");
                 activated => { root.action("edit"); }
             }
@@ -1363,6 +1370,8 @@ export component AppWindow inherits Window {
     callback open-tool(int);
     // ASI mods (GTA V only): Mods → ASI mods… opens their window.
     in property <bool> asi-available;
+    // OpenIV packages can be installed into the open game (GTA V, GTA IV).
+    in property <bool> oiv-available;
     callback open-asi-window();
     // A hint above the file list when an ASI loader is there but Proton does
     // not load it (empty: hidden), with the fix and a way to dismiss it.
@@ -4155,6 +4164,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 busy: root.busy;
                 asi-available: root.asi-available;
+                oiv-available: root.oiv-available;
                 mods-available: root.mods-available;
                 mods-overlay <=> root.mods-overlay;
                 install-oiv => { root.install-oiv(); }

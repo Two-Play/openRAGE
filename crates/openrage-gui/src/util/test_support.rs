@@ -10,6 +10,16 @@ use rage_rpf::ArchiveWriter;
 
 use crate::*;
 
+/// Waits until `done` holds for work on another thread. The limit is only there for a test that would hang: on a busy
+/// machine the work can take many seconds.
+pub(crate) fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(60), "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// A folder of its own below the workspace's `target/tmp`, removed again when dropped (also after a panic).
 pub(crate) struct Scratch(PathBuf);
 

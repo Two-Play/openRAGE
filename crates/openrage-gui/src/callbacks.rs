@@ -164,6 +164,8 @@ fn select_row_if_other(ui: &AppWindow, i: i32) {
 /// Double click / Enter on a row.
 fn open_row(ui: &AppWindow, i: i32) {
     let handled = open_package_row(ui, i)
+        // Before the textures it holds: a double-click is for its effects.
+        || open_particle_row(ui, i)
         || open_sound_row(ui, i)
         || (container_window::enabled() && open_container_window_row(ui, i))
         || open_scene_row(ui, i)
@@ -215,6 +217,13 @@ fn package_of_row(i: i32) -> Option<PathBuf> {
         let package = item.kind == ItemKind::File && item.name.to_ascii_lowercase().ends_with(".oiv");
         trash_ui::item_paths(listing, item, mods.as_deref()).into_iter().next().filter(|_| package)
     })
+}
+
+fn open_particle_row(ui: &AppWindow, i: i32) -> bool {
+    let Some(vpath) = row_vpath_if(i, navigate::is_particle_file) else { return false };
+    select_row_if_other(ui, i);
+    open_editor(ui, vpath);
+    true
 }
 
 fn open_sound_row(ui: &AppWindow, i: i32) -> bool {
@@ -563,6 +572,7 @@ pub(crate) fn accent_windows() {
     legend::set_accent();
     dlc_pack_ui::set_accent();
     replace_model_ui::set_accent();
+    materials_ui::set_accent();
     oiv_create_ui::set_accent();
     oiv_install_ui::set_accent();
 }
@@ -580,6 +590,7 @@ pub(crate) fn theme_windows(mode: i32) {
     legend::set_theme(mode);
     dlc_pack_ui::set_theme(mode);
     replace_model_ui::set_theme(mode);
+    materials_ui::set_theme(mode);
     oiv_create_ui::set_theme(mode);
     oiv_install_ui::set_theme(mode);
 }
@@ -673,13 +684,17 @@ fn wire_settings(ui: &AppWindow) {
         texture_window::edit::set_edit_mode(on);
         dlc_pack_ui::set_edit_mode(on);
         replace_model_ui::set_edit_mode(on);
+        materials_ui::set_edit_mode(on);
         oiv_install_ui::set_edit_mode(on);
+        crate::particles_ui::set_editable(on);
         if let Some(ui) = w.upgrade() {
             history::refresh(&ui);
         }
     });
     ui.on_quit(|| {
-        let _ = slint::quit_event_loop();
+        if materials_ui::may_close() {
+            let _ = slint::quit_event_loop();
+        }
     });
     ui.on_cancel_task(|| with_app(|a| a.cancel.store(true, Ordering::Relaxed)));
 }

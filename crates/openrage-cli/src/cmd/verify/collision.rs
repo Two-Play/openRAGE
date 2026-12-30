@@ -29,6 +29,10 @@ check_stats! {
         hierarchies: usize,
         /// Collisions written anew and read back the same.
         written: usize,
+        /// Collision files that came back from their XML with all they hold.
+        as_xml: usize,
+        /// Collision files the XML has no place for.
+        not_as_xml: usize,
         /// No triangle mesh to copy, or too large.
         skipped: usize,
     }
@@ -161,6 +165,15 @@ fn check_collision(
     c: &mut CollisionCounts,
 ) -> Result<()> {
     let before = game_collision(res, ydr, c)?;
+    if !ydr {
+        match rage_formats::ybn_write::read_bounds(res) {
+            Ok(bounds) => {
+                crate::cmd::collision_xml::check_xml(res, &bounds)?;
+                c.as_xml += 1;
+            }
+            Err(_) => c.not_as_xml += 1,
+        }
+    }
     let mesh = collision_mesh(&before);
     if mesh.indices.len() / 3 > rage_formats::ybn_write::MAX_TRIANGLES || mesh.indices.is_empty() {
         c.skipped += 1;
@@ -194,6 +207,7 @@ pub(crate) fn cmd_verify_collision_writer(game_dir: &Path, within: &str, keys: O
         errors.len(),
         started.elapsed().as_secs_f32()
     );
+    outln!("as XML: {} .ybn came back with all they hold, {} have bounds it has no place for", t.as_xml, t.not_as_xml);
     list_failures(&errors, "collisions")
 }
 

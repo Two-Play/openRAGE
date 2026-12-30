@@ -20,6 +20,10 @@ pub(crate) fn read_vpath(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys
         Node::Rpf8File(rpf, i) => {
             let entry =
                 rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| anyhow::anyhow!("archive table not readable"))?;
+            // A particle file is edited as a whole resource file (header and pages), not as its pages only.
+            if vpath.to_ascii_lowercase().ends_with(".ypt") && entry.resource_version().is_some() {
+                return Ok(rpf.resource_file(entry)?);
+            }
             Ok(rpf.read(entry)?)
         }
         Node::Gta4File(a, id) => Ok(a.read(id)?),
@@ -129,11 +133,14 @@ pub(crate) fn open_text_data(ui: &AppWindow, vpath: String, data: &[u8]) {
     }
 }
 
-/// How a binary file that the editor shows as text is converted: GTA IV's placements, path nodes and navigation
-/// meshes, and the files of GTA VI whose text can be put back.
+/// How a binary file that the editor shows as text is converted: placements, path nodes, records and the like, and
+/// the files of GTA VI whose text can be put back.
 pub(crate) fn editor_form(vpath: &str) -> Option<TextFile> {
-    let gta6 = || text_file(vpath).filter(|kind| matches!(kind, TextFile::Gta6(_)) && kind.can_import());
-    TextForm::of(vpath).filter(|f| f.in_window()).map(TextFile::Form).or_else(gta6)
+    text_file(vpath).filter(|kind| match kind {
+        TextFile::Form(form) => form.in_window(),
+        TextFile::Gta6(_) => kind.can_import(),
+        TextFile::Table(_) => false,
+    })
 }
 
 /// Such a file as a document, converted back on saving.
@@ -160,6 +167,16 @@ pub(crate) fn open_editor(ui: &AppWindow, vpath: String) {
         return;
     }
     ui.set_status(format!("Opening {vpath} …").into());
+    if vpath.to_ascii_lowercase().ends_with(".ypt") {
+        // Red Dead Redemption 2 particle file: effects, parts and values in a window of its own.
+        let opened =
+            read_file(ui, &vpath).map_err(|e| format!("{e:#}")).and_then(|d| particles_ui::open(ui, vpath.clone(), d));
+        match opened {
+            Ok(()) => ui.set_status(SharedString::new()),
+            Err(e) => show_error(ui, format!("Cannot open {vpath}: {e}")),
+        }
+        return;
+    }
     if let Some(kind) = editor_form(&vpath) {
         match form_document(ui, kind, vpath.clone()) {
             Ok(doc) => {

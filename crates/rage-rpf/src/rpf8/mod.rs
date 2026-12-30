@@ -17,7 +17,10 @@
 pub mod editor;
 pub mod exe;
 pub mod keys;
+mod loose;
 pub mod names;
+
+pub use loose::LooseResource;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -739,7 +742,7 @@ impl Rpf8 {
 }
 
 /// Decodes `data` (Oodle blocks) into exactly `expected` bytes.
-fn oodle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn oodle_decode(data: &[u8], expected: usize) -> Result<Vec<u8>, String> {
     let mut out = vec![0u8; expected];
     // oozextract panics on some damaged input instead of failing.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

@@ -78,7 +78,7 @@ fn text_is_shown_as_text_and_the_rest_as_bytes() {
     let body = preview_of(&dir, "b.dat", vec![1, 2, 3, 0xFF]).1;
     assert!(body.starts_with("00000000  01 02 03 ff"), "{body}");
     // A resource without a view of its own: its pages.
-    let resource = preview_of(&dir, "c.yld", dictionary_file(&["one"]));
+    let resource = preview_of(&dir, "c.ypm", dictionary_file(&["one"]));
     assert!(resource.1.starts_with("00000000  ") && resource.2.is_none());
 }
 
@@ -105,4 +105,39 @@ fn metadata_without_an_extension_is_shown_as_xml() {
     assert!(body.starts_with("<?xml"), "{body}");
     let (_, body, _) = preview_of(&Scratch::new("rdr2-other"), "_other", b"PSINothing\0\x01".to_vec());
     assert!(!body.starts_with("<?xml"), "{body}");
+}
+
+/// The types the game has as plain files; the others are resources. (It has no `.pso`, which GTA V has as a plain one.)
+const PLAIN: [&str; 5] = ["pso", "ymf", "ych", "yas", "mrf"];
+
+#[test]
+fn every_type_with_an_xml_form_is_converted_in_the_archive() {
+    use openrage_app::formats::{Preview, TABLE};
+    let shown = TABLE.iter().filter(|r| r.games.has(Game::Rdr2) && r.preview == Preview::Xml);
+    let extensions: Vec<&str> = shown.flat_map(|r| r.extensions).copied().collect();
+    assert!(extensions.len() > 8 && ["pso", "yas", "ywr"].iter().all(|e| extensions.contains(e)), "{extensions:?}");
+    for extension in extensions {
+        let plain = PLAIN.contains(&extension);
+        let file = if plain { pso() } else { dictionary_file(&["one"]) };
+        let (meta, body, _) = preview_of(&Scratch::new("rdr2-gate"), &format!("a.{extension}"), file);
+        if plain && extension != "mrf" {
+            assert!(body.starts_with("<?xml"), "{extension}: {meta:?} {body}");
+        } else {
+            // A dictionary of textures is no such file, nor is a PSO a network, which is said in place of bytes.
+            assert!(value(&meta, "Error").is_some() && body.is_empty(), "{extension}: {meta:?} {body}");
+        }
+    }
+}
+
+#[test]
+fn a_movie_without_an_extension_is_recognised_by_its_content() {
+    // An empty stage, no frames, and the tag that ends the movie.
+    let movie = [&b"GFX"[..], &[8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]].concat();
+    let facts = |name: &str| preview_of(&Scratch::new("rdr2-unnamed"), name, movie.clone()).0;
+    let known: Vec<_> = openrage_app::media::rows(&movie).unwrap().into_iter().map(|(k, _)| k).collect();
+    assert!(!known.is_empty());
+    for name in ["0x1a2b3c4d", "hud.gfx"] {
+        let shown = facts(name);
+        assert!(shown.iter().any(|(k, _)| known.contains(k)), "{name}: {shown:?}");
+    }
 }

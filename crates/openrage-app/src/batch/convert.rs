@@ -48,15 +48,15 @@ pub(super) fn convert(
     }
 }
 
-/// The XML of a file: a model or collision of Red Dead Redemption 2 has one of its own.
+/// The XML of a file: a collision, and a model of Red Dead Redemption 2, has one of its own.
 fn convert_to_xml(ctx: &Context, path: &Path, vpath: &str, left_out: &mut Vec<String>) -> Result<Vec<String>> {
-    if ctx.game == Game::Rdr2 {
-        if let Some(kind) = model_kind(path) {
-            return convert_model_xml(path, kind, left_out);
-        }
-        if has_extension(path, "ybn") {
-            return convert_collision_xml(path).map(|()| Vec::new());
-        }
+    if ctx.game == Game::Rdr2
+        && let Some(kind) = model_kind(path)
+    {
+        return convert_model_xml(path, kind, left_out);
+    }
+    if has_extension(path, "ybn") {
+        return convert_collision_xml(ctx.game, path).map(|()| Vec::new());
     }
     convert_xml(ctx, path, vpath).map(|()| Vec::new())
 }
@@ -230,9 +230,12 @@ fn model_kind(path: &Path) -> Option<ModelKind> {
 }
 
 /// `name.ybn` becomes `name.ybn.xml`, which "Replace model" reads again.
-fn convert_collision_xml(path: &Path) -> Result<()> {
-    let res = rdr2_resource(&fs::read(path)?)?;
-    let xml = crate::obj::rdr2::collision_xml(&res)?;
+fn convert_collision_xml(game: Game, path: &Path) -> Result<()> {
+    let data = fs::read(path)?;
+    let xml = match game {
+        Game::Rdr2 => crate::obj::rdr2::collision_xml(&rdr2_resource(&data)?)?,
+        _ => rage_formats::ybn_write::bounds_xml(&Resource::from_rsc7(&data)?)?,
+    };
     replace_by(path, &format!("{}.xml", name_of(path)), xml)
 }
 

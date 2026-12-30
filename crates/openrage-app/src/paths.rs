@@ -5,9 +5,13 @@
 
 use std::path::{Path, PathBuf};
 
-/// `<config dir>/openrage`: settings and archive keys.
+/// `<config dir>/openrage`: settings and archive keys. `OPENRAGE_CONFIG_DIR`, when set, names that folder
+/// instead: only Linux lets the system's own config folder be moved with a variable.
 pub fn config_dir() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("openrage"))
+    match std::env::var_os("OPENRAGE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        Some(dir) => Some(dir.into()),
+        None => Some(dirs::config_dir()?.join("openrage")),
+    }
 }
 
 /// On Windows, `canonicalize` gives `\\?\C:\…`; the plain `C:\…` is what people

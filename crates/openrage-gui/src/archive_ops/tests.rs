@@ -337,14 +337,6 @@ fn shown(game: &Path, vpath: &str) -> Vec<String> {
     names
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn deleting_marked_entries_is_one_journal_step_that_undo_takes_back() {
     let s = game_folder();

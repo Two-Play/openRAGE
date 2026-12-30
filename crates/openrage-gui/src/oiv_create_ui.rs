@@ -121,8 +121,11 @@ pub(crate) fn details_edited(field: &str, value: &str) {
 /// What a button or choice of the wizard does: its name and its handler,
 /// which gets the main window and the value (see `OivCreateWindow` in `oiv_create.slint`).
 type Handler = fn(&AppWindow, i32);
-const ACTIONS: [(&str, Handler); 10] = [
+const ACTIONS: [(&str, Handler); 11] = [
     ("source", choose_source),
+    ("old-format", |_, value| {
+        with_wizard(|w| w.set_old_format(value != 0));
+    }),
     ("folder", |ui, _| pick_source_folder(ui)),
     ("item", |_, value| {
         with_wizard(|w| w.selection_mut().map(|s| s.toggle_item(index(value))));
@@ -219,10 +222,11 @@ fn start_load(ui: &AppWindow) {
 /// Puts the package together in the background for the summary.
 fn start_prepare(ui: &AppWindow) {
     let Some((id, info, job)) = with_wizard(Wizard::start_prepare).flatten() else { return };
+    let format = with_wizard(|w| w.format()).unwrap_or_default();
     let keys = with_app(|a| a.keys.clone());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let result = prepare(info, &job, keys).map_err(|e| format!("{e:#}"));
+        let result = prepare(info, format, &job, keys).map_err(|e| format!("{e:#}"));
         let _ = weak.upgrade_in_event_loop(move |_| {
             with_wizard(|w| w.prepare_done(id, result));
             refresh();

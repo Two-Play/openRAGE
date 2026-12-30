@@ -25,7 +25,7 @@ undone. In the file list they can also be copied, cut and pasted, folders too
 | Format | Read | Edit | Create | Where | Measured |
 |---|---|---|---|---|---|
 | `.img` (IMG3) | ✅ | ✅ | ✅ empty or from a folder; the game opens one that `common/data/images.txt` names | window, `put`, `rm`, `mv`, `defragment`, `archive` | all 254 tables rebuilt as the game has them (46,654 resources: type, flags, padding and the resource bit) |
-| `.rpf` (RPF2, RPF3) | ✅ | ✅ | – | window, `put`, `rm`, `mv`, `defragment` | all 49 tables rebuilt byte for byte |
+| `.rpf` (RPF2, RPF3) | ✅ | ✅ | ◐ empty RPF2, when a package asks for one | window, `put`, `rm`, `mv`, `defragment` | all 49 tables rebuilt byte for byte |
 
 **Defragment.** Editing an archive appends and leaves the replaced data in the
 file. "Defragment" in the context menu of an archive in the `update` folder, or
@@ -34,13 +34,21 @@ is compared with the old archive before the new one takes its place. The old one
 is kept for undo, so its disk space is only free once that change is no longer in
 the history. The game's own archives are never written this way.
 
+**OpenIV packages.** `.oiv` packages for GTA IV and Episodes from Liberty City
+(formats 1.x and 2.x) are installed into the `update` folder and undone as a
+whole, in the window or with `openrage oiv install`. A 1.x package can hold
+several contents to choose from (`--content`). `openrage oiv export` and `pack`,
+and the window, make packages in format 2.2 or 1.1 (`--package-format`). One that
+only changes `TLAD` and `TBoGT` is marked as made for the episodes. Not
+possible: new RPF3 sound archives, archives inside archives, folders inside an `.img`.
+
 ## Contents
 
 | Format | Files | Read | Edit | Import | Create | Where | Measured |
 |---|---|---|---|---|---|---|---|
-| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside | ✅ OBJ, glTF, PNG, DDS, `.odr` | – | look: window, `model`; textures: window; meshes: window, `replace-model`, `import-openformats` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
-| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable | ✅ OBJ, glTF, `.odd` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
-| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones | ✅ OBJ, glTF, `.oft` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wdr` drawables | 22,603 | ✅ | ✅ meshes, textures inside, materials | ✅ OBJ, glTF, PNG, DDS, `.odr` | – | look: window, `model`; textures: window; meshes: window, `replace-model`, `import-openformats` | all models: 47,046 drawables read back the same, none refused, 83 not compared (see below) |
+| `.wdd` drawable dictionaries | 2,280 | ✅ | ✅ meshes of every drawable, materials | ✅ OBJ, glTF, `.odd` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
+| `.wft` fragments (vehicles, breakable objects) | 1,828 | ✅ | ✅ meshes of the body, of its pieces and of the damaged ones, materials | ✅ OBJ, glTF, `.oft` | – | look: window, `model`; meshes: window, `replace-model` | see `.wdr` |
 | `.wtd` texture dictionaries | 6,400 | ✅ | ✅ replace, add, remove, rename | ✅ PNG, DDS, `.otd` | ✅ also empty | window, `textures`, `import-openformats`, `new-ytd --for gta4` | 16,220 dictionaries with 136,125 textures (also those inside models) read back the same |
 | `.wpl` placements | 1,151 | ✅ | ✅ as text | ✅ text | – | window, `text --import` | all 1,151 files (458,048 records) go to text and back byte for byte |
 | `.gxt` texts | 19 | ✅ | ✅ as text | ✅ text | ✅ in code only | window, `text --import` | all 5,498 tables (671,627 texts) go to text and back unchanged |
@@ -112,6 +120,22 @@ hidden at first).
 
 Not changed: skeletons, collisions (unless given, see below) and how a
 fragment breaks.
+
+## Changing materials
+
+The Materials window ("Change materials in the file…" in the viewer's
+Materials tab) and `openrage materials` change the numbers and texture names
+of a model's shaders, their preset and when they are drawn. The change goes
+to the update folder and can be undone.
+
+```sh
+openrage materials pc/models/cdimages/weapons.img/w_uzi.wdr
+openrage materials pc/models/cdimages/weapons.img/w_uzi.wdr --set "0:texturesampler=my_uzi" --preset 0=gta_normal_spec_alpha
+```
+
+A preset can be any of the game's `.sps` files with the same shader: another
+shader has other parameters. A texture is found by its name in the model, its
+dictionary or the parent of that; nothing checks that it is there.
 
 ## openFormats
 

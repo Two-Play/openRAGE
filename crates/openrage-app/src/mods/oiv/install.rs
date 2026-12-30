@@ -16,8 +16,9 @@ use rage_crypto::GtaVKeys;
 use rage_rpf::ArchiveWriter;
 use rage_rpf::vfs::{self, Node};
 
-use super::package::{Command, Package, TextCmd, XmlCmd};
+use super::package::{Command, EPISODE_FOLDERS, Package, TextCmd, XmlCmd};
 use super::{text, xml};
+use crate::batch::{Game, game_of};
 use crate::defragment;
 use crate::install::{self, Op};
 use crate::journal::{self, Entry, Journal};
@@ -41,9 +42,13 @@ pub struct Report {
     pub blockers: Vec<String>,
 }
 
-/// The journal group used for a package.
+/// The journal group used for a package; one of several contents has its own, to be undone by itself.
 pub fn group_name(pkg: &Package) -> String {
-    format!("{} {}", pkg.metadata.name, pkg.metadata.version).trim().to_owned()
+    let name = format!("{} {}", pkg.metadata.name, pkg.metadata.version).trim().to_owned();
+    match pkg.chosen() {
+        Some(c) if pkg.contents.len() > 1 => format!("{name} ({})", c.label()),
+        _ => name,
+    }
 }
 
 fn norm(p: &str) -> String {
@@ -71,14 +76,25 @@ fn top_level_path(raw: &str, overlay: &str) -> String {
     }
 }
 
+/// The name of an archive: `.rpf`, in GTA IV also `.img`.
+fn is_archive_name(name: &str, gta4: bool) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.ends_with(".rpf") || gta4 && name.ends_with(".img")
+}
+
 /// Whether a loose file belongs to the data the game itself loads (archives,
-/// `update/`, `x64/`, `common/`): those go to the overlay folder like every
-/// other change. Other new files (`.asi`, `.dll`, script folders) are read by
-/// loaders from the game folder only.
-fn is_game_data(rel: &str) -> bool {
+/// `update/`, `x64/`, `common/`; GTA IV: `common/`, `pc/` and the episodes):
+/// those go to the overlay folder like every other change. Other new files
+/// (`.asi`, `.dll`, script folders) are read by loaders from the game folder only.
+fn is_game_data(rel: &str, gta4: bool) -> bool {
     let first = rel.split('/').next().unwrap_or_default();
-    ["update", "x64", "common"].iter().any(|d| first.eq_ignore_ascii_case(d))
-        || rel.split('/').any(|s| s.to_ascii_lowercase().ends_with(".rpf"))
+    let is = |d: &&str| first.eq_ignore_ascii_case(d);
+    let own = if gta4 {
+        ["common", "pc"].iter().any(is) || EPISODE_FOLDERS.iter().any(is)
+    } else {
+        ["update", "x64", "common"].iter().any(is)
+    };
+    own || rel.split('/').any(|s| is_archive_name(s, gta4))
 }
 
 /// Whether a part of the path ends in a dot or space (`update.`, `dlc.rpf `): Windows drops
@@ -145,6 +161,8 @@ enum Encoding {
     Utf8,
     Utf8Bom,
     Utf16Le,
+    /// Not UTF-8, as in the older games: every byte is kept as the character of its number (Latin-1).
+    Bytes,
 }
 
 fn decode(bytes: &[u8]) -> (String, Encoding) {
@@ -155,7 +173,15 @@ fn decode(bytes: &[u8]) -> (String, Encoding) {
         let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
         return (String::from_utf16_lossy(&units), Encoding::Utf16Le);
     }
-    (String::from_utf8_lossy(bytes).into_owned(), Encoding::Utf8)
+    match std::str::from_utf8(bytes) {
+        Ok(text) => (text.to_owned(), Encoding::Utf8),
+        Err(_) => (bytes.iter().copied().map(char::from).collect(), Encoding::Bytes),
+    }
+}
+
+/// The first character of `text` that a file in this encoding has no place for.
+fn not_encodable(text: &str, enc: Encoding) -> Option<char> {
+    text.chars().find(|c| matches!(enc, Encoding::Bytes) && u32::from(*c) > 0xFF)
 }
 
 fn encode(text: &str, enc: Encoding) -> Vec<u8> {
@@ -163,6 +189,7 @@ fn encode(text: &str, enc: Encoding) -> Vec<u8> {
         Encoding::Utf8 => text.as_bytes().to_vec(),
         Encoding::Utf8Bom => [&[0xEF, 0xBB, 0xBF][..], text.as_bytes()].concat(),
         Encoding::Utf16Le => [0xFF, 0xFE].into_iter().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect(),
+        Encoding::Bytes => text.chars().map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?')).collect(),
     }
 }
 
@@ -178,6 +205,8 @@ struct Run<'a> {
     keys: Option<Arc<GtaVKeys>>,
     pkg: &'a Package,
     dry: bool,
+    /// GTA IV, with other archives and folders than GTA V.
+    gta4: bool,
     group: String,
     report: Report,
     /// Archive changes not yet written, per top-level archive (in order).
@@ -216,6 +245,7 @@ impl Run<'_> {
         }
         match self.resolve(vpath)? {
             Node::ArchiveFile(rpf, id) => rpf.read(id).ok(),
+            Node::Gta4File(archive, id) => archive.read(id).ok(),
             Node::PlainFile(p) => std::fs::read(p).ok(),
             _ => None,
         }
@@ -240,6 +270,24 @@ impl Run<'_> {
             Some((_, ops)) => ops.push((inner, op)),
             None => self.pending.push((archive.to_owned(), vec![(inner, op)])),
         }
+    }
+
+    /// Forgets what was done inside the archive `rel`, which is replaced or removed as a whole.
+    fn forget_archive(&mut self, rel: &str) {
+        let key = rel.to_ascii_lowercase();
+        let inside = format!("{key}/");
+        self.pending.retain(|(a, _)| !a.eq_ignore_ascii_case(rel));
+        self.staged.retain(|k, _| !k.starts_with(&inside));
+        self.created.remove(&key);
+    }
+
+    /// Refuses a path that the archives of GTA IV have no place for, so the preview says so.
+    fn refuse_inner_path(&mut self, archive: &str, inner: &str) -> bool {
+        let folders = self.gta4 && archive.to_ascii_lowercase().ends_with(".img") && inner.contains('/');
+        if folders {
+            self.report.blockers.push(format!("{archive}/{inner}: image archives have no folders"));
+        }
+        folders
     }
 
     fn flush(&mut self) -> Result<()> {
@@ -274,14 +322,15 @@ impl Run<'_> {
         if self.refuse_rdr2(rel) {
             return Ok(());
         }
+        self.forget_archive(rel);
         let in_game = vfs::find_case_insensitive(self.game_dir, rel).is_some_and(|p| p.is_file());
-        let plugin_file = !is_game_data(rel);
+        let plugin_file = !is_game_data(rel, self.gta4);
         let direct = install::write_target(self.game_dir) == install::WriteTarget::Game;
         let detail = match (plugin_file, in_game, direct) {
-            (true, false, _) => "new file in the game folder",
-            (true, true, _) => "in the game folder (uninstalling puts the original back)",
-            (false, _, true) => "in the game folder (writing into the game is chosen)",
-            (false, _, false) => "in the mods folder",
+            (true, false, _) => "new file in the game folder".to_owned(),
+            (true, true, _) => "in the game folder (uninstalling puts the original back)".to_owned(),
+            (false, _, true) => "in the game folder (writing into the game is chosen)".to_owned(),
+            (false, _, false) => format!("in the {} folder", self.overlay()),
         };
         self.step(action, rel, detail);
         self.staged.insert(rel.to_ascii_lowercase(), Some(data.clone()));
@@ -297,9 +346,14 @@ impl Run<'_> {
         Ok(())
     }
 
+    /// The name of the folder changes are written to.
+    fn overlay(&self) -> &'static str {
+        rage_mods::overlay::folder_name(self.game_dir)
+    }
+
     /// Whether `prefix` is an archive: in the game or mods folder, or made by this package.
     fn is_archive(&self, prefix: &str) -> bool {
-        if !prefix.to_ascii_lowercase().ends_with(".rpf") {
+        if !is_archive_name(prefix, self.gta4) {
             return false;
         }
         let key = prefix.to_ascii_lowercase();
@@ -326,7 +380,9 @@ impl Run<'_> {
         match &scope.archive {
             Some(a) => {
                 let inner = join(&scope.prefix, &norm(path));
-                self.queue(&a.clone(), inner, Op::Set(data));
+                if !self.refuse_inner_path(a, &inner) {
+                    self.queue(a, inner, Op::Set(data));
+                }
                 Ok(())
             }
             None => self.write_loose(&norm(path), data, "Edit"),
@@ -393,6 +449,15 @@ impl Run<'_> {
         }
     }
 
+    /// GTA IV loads its `update` folder only with FusionFix: the user should know before installing.
+    fn note_update_folder(&mut self) {
+        let overlay = install::write_target(self.game_dir) == install::WriteTarget::Overlay;
+        let used = self.report.steps.iter().any(|s| is_game_data(&s.target, self.gta4));
+        if let Some(note) = crate::gta4::update_folder_note(self.game_dir).filter(|_| overlay && used) {
+            self.report.warnings.push(note.to_owned());
+        }
+    }
+
     /// Defragments the archives the package asked for, after its last change. That only saves disk space, so what
     /// cannot be done is a warning.
     fn defragment_all(&mut self) {
@@ -432,8 +497,12 @@ impl Run<'_> {
         let action = if self.exists(&vpath) { "Replace" } else { "Add" };
         match &scope.archive {
             Some(a) => {
+                let inner = join(&scope.prefix, &norm(target));
+                if self.refuse_inner_path(a, &inner) {
+                    return Ok(());
+                }
                 self.step(action, &vpath, format!("{} bytes", data.len()));
-                self.queue(a, join(&scope.prefix, &norm(target)), Op::Set(data));
+                self.queue(a, inner, Op::Set(data));
             }
             None => self.write_loose(&norm(target), data, action)?,
         }
@@ -463,12 +532,18 @@ impl Run<'_> {
         let in_mods = rage_mods::mods_dir(self.game_dir)
             .and_then(|m| vfs::find_case_insensitive(&m, rel))
             .is_some_and(|p| p.is_file());
-        if !in_mods {
+        // In a dry run, what this package put there before is not on disk.
+        let key = rel.to_ascii_lowercase();
+        let written = is_game_data(rel, self.gta4)
+            && install::write_target(self.game_dir) == install::WriteTarget::Overlay
+            && matches!(self.staged.get(&key), Some(Some(_)));
+        if !in_mods && !written && !self.created.contains(&key) {
             self.report.warnings.push(format!("{rel}: game files are never deleted; skipped"));
             return Ok(());
         }
-        self.step("Delete", rel, "from the mods folder");
-        self.staged.insert(rel.to_ascii_lowercase(), None);
+        self.step("Delete", rel, format!("from the {} folder", self.overlay()));
+        self.forget_archive(rel);
+        self.staged.insert(key, None);
         if !self.dry {
             let mods = install::mods_dir_or_create(self.game_dir)?;
             Journal::new(&mods)
@@ -479,12 +554,15 @@ impl Run<'_> {
     }
 
     fn archive(&mut self, scope: &Scope, path: &str, create: bool, kind: &str, commands: &[Command]) -> Result<()> {
-        if !kind.eq_ignore_ascii_case("RPF7") {
-            self.report.blockers.push(format!("archive type {kind} is not supported for GTA V"));
-            return Ok(());
-        }
         let vpath = Self::vpath(scope, path);
         let exists = self.exists(&vpath);
+        if self.refuse_kind(kind, &vpath, exists) {
+            return Ok(());
+        }
+        if self.gta4 && scope.archive.is_some() {
+            self.report.blockers.push(format!("{vpath}: GTA IV has no archives inside archives"));
+            return Ok(());
+        }
         if !exists && !create {
             self.report.blockers.push(format!("archive {vpath} does not exist"));
             return Ok(());
@@ -496,6 +574,23 @@ impl Run<'_> {
         self.walk(commands, &inner_scope)
     }
 
+    /// Refuses an archive of a kind the game does not have. GTA IV's archives are told by the files themselves: the
+    /// packages made for it say `RPF7` as well. There the kind only counts for an archive that is created.
+    fn refuse_kind(&mut self, kind: &str, vpath: &str, exists: bool) -> bool {
+        let (known, game) = if self.gta4 {
+            let image = vpath.to_ascii_lowercase().ends_with(".img");
+            // New sound packages (RPF3) are nothing the game would open, and OpenRAGE makes none.
+            let new = is_archive_name(vpath, true) && (image || !kind.eq_ignore_ascii_case("RPF3"));
+            (exists || new, "GTA IV")
+        } else {
+            (kind.eq_ignore_ascii_case("RPF7"), "GTA V")
+        };
+        if !known {
+            self.report.blockers.push(format!("archive type {kind} is not supported for {game}"));
+        }
+        !known
+    }
+
     /// The scope of a top-level archive, which is created in the mods folder if it is new.
     fn enter_top_archive(&mut self, path: &str, exists: bool) -> Result<Scope> {
         let rel = norm(path);
@@ -503,7 +598,7 @@ impl Run<'_> {
             return Ok(Scope { archive: Some(rel), prefix: String::new() });
         }
         if !exists {
-            self.step("Create", &rel, "new archive in the mods folder");
+            self.step("Create", &rel, format!("new archive in the {} folder", self.overlay()));
             self.created.insert(rel.to_ascii_lowercase());
             if !self.dry {
                 self.flush()?;
@@ -543,6 +638,7 @@ impl Run<'_> {
         };
         let (after, notes) = text::apply(&before, commands);
         self.report.warnings.extend(notes.into_iter().map(|n| format!("{vpath}: {n}")));
+        self.warn_encoding(&vpath, &after, enc);
         self.step("Edit", &vpath, format!("{} text command(s)", commands.len()));
         self.write_edited(scope, path, encode(&after, enc))
     }
@@ -555,6 +651,7 @@ impl Run<'_> {
         };
         let (doc, enc) = decode(&bytes);
         let Some(doc) = self.apply_xml(&vpath, &doc, commands) else { return Ok(()) };
+        self.warn_encoding(&vpath, &doc, enc);
         self.step("Edit", &vpath, format!("{} XML command(s)", commands.len()));
         self.write_edited(scope, path, encode(&doc, enc))
     }
@@ -570,6 +667,12 @@ impl Run<'_> {
                 self.report.blockers.push(format!("{vpath}: {e:#}"));
                 None
             }
+        }
+    }
+
+    fn warn_encoding(&mut self, vpath: &str, text: &str, enc: Encoding) {
+        if let Some(c) = not_encodable(text, enc) {
+            self.warn(vpath, vec![format!("the file's encoding has no \"{c}\"; it becomes \"?\"")]);
         }
     }
 
@@ -656,22 +759,50 @@ fn changed_lines(before: &str, after: &str) -> (usize, usize) {
     (added, removed)
 }
 
+/// Why the package cannot be installed into this game at all: it is for another one, or a choice is still to be made.
+fn no_content(game_dir: &Path, pkg: &Package) -> Option<String> {
+    if pkg.chosen().is_some_and(|c| c.is_for(game_dir)) {
+        return None;
+    }
+    let choices = pkg.choices(game_dir);
+    if pkg.chosen().is_some() || choices.is_empty() {
+        let mut games: Vec<&str> = Vec::new();
+        for c in pkg.contents.iter().filter(|c| pkg.chosen().is_none_or(|chosen| std::ptr::eq(chosen, *c))) {
+            if !games.contains(&c.game_name()) {
+                games.push(c.game_name());
+            }
+        }
+        return Some(format!("the package is for {}, not for {}", games.join(", "), game_of(game_dir).name()));
+    }
+    let labels: Vec<String> = choices.iter().map(|&i| format!("\"{}\"", pkg.contents[i].label())).collect();
+    Some(format!("the package has several contents, choose one of them: {}", labels.join(", ")))
+}
+
 fn run(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, pkg: &Package, dry: bool) -> Result<Report> {
+    let mut pkg = pkg.clone();
+    pkg.choose_only(game_dir);
+    if let Some(blocker) = no_content(game_dir, &pkg) {
+        return Ok(Report { blockers: vec![blocker], ..Report::default() });
+    }
     let mut r = Run {
         game_dir,
         keys,
-        pkg,
+        pkg: &pkg,
         dry,
-        group: group_name(pkg),
+        gta4: game_of(game_dir) == Game::Gta4,
+        group: group_name(&pkg),
         report: Report::default(),
         pending: Vec::new(),
         staged: HashMap::new(),
         created: HashSet::new(),
         defragment: Vec::new(),
     };
-    r.walk(&pkg.commands, &Scope { archive: None, prefix: String::new() })?;
+    if let Some(content) = pkg.chosen() {
+        r.walk(&content.commands, &Scope { archive: None, prefix: String::new() })?;
+    }
     r.flush()?;
     r.defragment_all();
+    r.note_update_folder();
     Ok(r.report)
 }
 
