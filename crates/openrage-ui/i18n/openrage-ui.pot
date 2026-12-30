@@ -6710,10 +6710,7 @@ msgid ""
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:224
-msgid ""
-"Frames and timing can be changed as XML; tags and tracks stay those of the "
-"file. Refused are rotations whose squares do not add up to 1, changes too "
-"small to be stored, and animations too large for the blocks they have."
+msgid "Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:225

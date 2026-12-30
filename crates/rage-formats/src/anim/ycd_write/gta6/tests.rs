@@ -190,6 +190,16 @@ fn a_changed_track_keeps_the_numbers_of_its_other_frames() {
 }
 
 #[test]
+fn a_still_channel_with_one_new_value_needs_one_bit() {
+    let mut still = coarse();
+    (still.kind, still.params, still.bits, still.frames) = (2, 1.3f32.to_le_bytes().to_vec(), 0, Vec::new());
+    let block = Block6::read(&sample(), SYS + 0x490, 1).unwrap().with(4, vec![still]);
+    let (old, new) = (float_animation([1.3; 4]), float_animation([1.3, 1.3, 1.7, 1.3]));
+    let channels = edited_block(&block, &old, &new, (0, 4), &[false]).unwrap().channels;
+    assert_eq!((channels[0].bits, channels[0].values(4).unwrap()), (1, vec![1.3, 1.3, 1.7, 1.3]));
+}
+
+#[test]
 fn a_rotation_derives_the_component_that_is_furthest_from_zero() {
     let turn = |f: usize| [(f as f32 * 0.1).cos(), 0.0, 0.0, (f as f32 * 0.1).sin()];
     let values: Vec<[f32; 4]> = (0..5).map(turn).collect();

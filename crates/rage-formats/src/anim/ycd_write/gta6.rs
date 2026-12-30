@@ -197,10 +197,7 @@ fn check_blocks(res: &Resource, at: u64, a: &NewAnimation, blocks: &[Block6]) ->
         let stored = res.u64(res.u64(at + 0x50)? + i as u64 * 8)?;
         let bytes = block.encode(&a.tracks)?;
         if res.bytes(stored, bytes.len())? != bytes || res.u32(stored + 4)? as usize + 0x20 != bytes.len() {
-            return Err(bad(format!(
-                "{}: block {i} is laid out in a way that is not fully known, so its frames cannot be changed safely",
-                a.name
-            )));
+            return Err(local::unknown_layout(&a.name));
         }
         largest = largest.max(bytes.len());
     }
@@ -271,7 +268,10 @@ fn recut_blocks(blocks: &[Block6], new: &NewAnimation, frames: usize) -> Result<
 }
 
 fn too_long(name: &str) -> ResourceError {
-    bad(format!("{name}: the animation gets too large for the {MAX_BLOCK} bytes a sequence block can have"))
+    bad(format!(
+        "{name}: the animation gets too large for the {MAX_BLOCK} bytes a sequence block can have: use values within the \
+         range the track already has, or fewer frames"
+    ))
 }
 
 /// Refuses tracks given as one number that have more components: the others would get zero.

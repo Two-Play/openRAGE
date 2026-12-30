@@ -6510,15 +6510,8 @@ msgstr ""
 "die zu klein zum Speichern sind."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:224
-msgid ""
-"Frames and timing can be changed as XML; tags and tracks stay those of the "
-"file. Refused are rotations whose squares do not add up to 1, changes too "
-"small to be stored, and animations too large for the blocks they have."
-msgstr ""
-"Einzelbilder und Zeiten lassen sich als XML ändern; Tags und Spuren bleiben "
-"die der Datei. Abgelehnt werden Drehungen, deren Quadrate zusammen nicht 1 "
-"ergeben, Änderungen, die zu klein zum Speichern sind, und Animationen, die "
-"für ihre Blöcke zu groß werden."
+msgid "Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that."
+msgstr "Einzelbilder und Zeiten lassen sich als XML ändern; Tags und Spuren bleiben die der Datei. Abgelehnt werden Drehungen, deren Quadrate zusammen nicht 1 ergeben, Änderungen, die zu klein zum Speichern sind, und Animationen, die für ihre Blöcke zu groß werden: Werte im bisherigen Bereich einer Spur oder weniger Einzelbilder vermeiden das."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:225
 msgid ""

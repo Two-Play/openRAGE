@@ -323,8 +323,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.meta` | Game settings (XML) | text | – | as text | – | full |  |
 | `.xml` | XML | text | – | as text | – | full |  |
 | `.json` | JSON | text | – | as text | – | full |  |
-| `.#cd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations too large for the blocks they have. |
-| `.#ad` | Animation dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations too large for the blocks they have. |
+| `.#cd` | Clip dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that. |
+| `.#ad` | Animation dictionary | animations | XML | – | XML | partial | Frames and timing can be changed as XML; tags and tracks stay those of the file. Refused are rotations whose squares do not add up to 1, changes too small to be stored, and animations that get too large for their blocks: values within the range a track already has, or fewer frames, avoid that. |
 | `.#pm` | Motion dictionary | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#mmd` | Motion matchers | list of contents | text | – | – | view only | What it holds is listed; it is not understood well enough to be written. |
 | `.#pmd` | Pose matcher | – | – | – | – | bytes only | The game has only one or two files of this type, too few to work out how they are laid out. |

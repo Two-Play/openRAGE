@@ -17,7 +17,7 @@ const RAW_FLOAT: usize = 3;
 const INDIRECT_FLOAT: usize = 5;
 pub(super) const CACHED_QUATERNION: usize = 7;
 /// Marks a quaternion of which all four components are stored.
-pub(super) const WHOLE_QUATERNION: usize = 8;
+const WHOLE_QUATERNION: usize = 8;
 /// GTA VI's floats packed over the frames.
 const PACKED_FLOAT: usize = 10;
 /// GTA VI has eleven kinds.

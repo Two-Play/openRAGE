@@ -6,10 +6,11 @@ use rage_resource::ResourceError;
 use super::super::super::clip::bad;
 use super::super::super::clip::stored::StoredChannel as Channel;
 use super::super::block::{
-    CACHED_QUATERNION, MAX_VALUE_BITS, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3,
-    WHOLE_QUATERNION, canonical, column, fixed, quantized_in,
+    CACHED_QUATERNION, MAX_VALUE_BITS, QUANTIZE_FLOAT, STATIC_FLOAT, STATIC_QUATERNION, STATIC_VECTOR3, canonical,
+    column, fixed, quantized_in,
 };
 use super::super::export::components;
+use super::super::local::is_derived;
 
 /// Changes up to this size are not stored.
 pub(super) const STEP: f32 = 1e-6;
@@ -44,7 +45,18 @@ fn float(track: usize, component: usize, values: &[f32], step: f64) -> Channel {
     if values.iter().all(|v| v.to_bits() == values[0].to_bits()) {
         return Channel { component, ..fixed(track, STATIC_FLOAT, &values[..1]) };
     }
-    quantized_in(track, component, values, step)
+    let range = values.iter().fold(f32::NEG_INFINITY, |most, v| most.max(*v))
+        - values.iter().fold(f32::INFINITY, |least, v| least.min(*v));
+    let in_bits = |bits: u32| {
+        // (A little more than that step, so that rounding does not ask for another bit.)
+        let coarse = f64::from(range) / f64::from((1u32 << bits) - 1) * 1.000_001;
+        let channel = quantized_in(track, component, values, coarse);
+        let (quantum, offset) = channel.steps()?;
+        let is_close = |(&n, &v): (&u32, &f32)| f64::from((n as f32 * quantum + offset - v).abs()) <= step / 2.0;
+        channel.frames.iter().zip(values).all(is_close).then_some(channel)
+    };
+    // A few values, as of a track that stood still, need few bits; the finest steps are for all others.
+    (1..=8).find_map(in_bits).unwrap_or_else(|| quantized_in(track, component, values, step))
 }
 
 /// The rotation with the derived component `index` positive, as it is read.
@@ -81,15 +93,11 @@ pub(super) fn whole(track: usize, format: u8, values: &[[f32; 4]]) -> Result<Vec
     Ok(out)
 }
 
-fn is_marker(c: &Channel) -> bool {
-    matches!(c.kind, CACHED_QUATERNION | WHOLE_QUATERNION)
-}
-
 /// The component of a rotation that is derived, if any; `None` when the channels are not one float per stored
 /// component.
 fn derived_in(channels: &[Channel], format: u8, count: usize) -> Option<Option<usize>> {
-    let marker = channels.iter().find(|c| is_marker(c));
-    let floats: Vec<&Channel> = channels.iter().filter(|c| !is_marker(c)).collect();
+    let marker = channels.iter().find(|c| is_derived(c));
+    let floats: Vec<&Channel> = channels.iter().filter(|c| !is_derived(c)).collect();
     let single = floats.iter().all(|c| !matches!(c.kind, STATIC_QUATERNION | STATIC_VECTOR3));
     let each_once = (0..floats.len()).all(|slot| floats.iter().any(|c| c.component == slot));
     if !single || !each_once {
@@ -157,7 +165,7 @@ pub(super) fn changed(old: &[Channel], change: &Change) -> Result<Vec<Channel>, 
         })
         .collect();
     let channel = |c: &Channel| -> Result<Channel, ResourceError> {
-        if is_marker(c) {
+        if is_derived(c) {
             return Ok(c.clone());
         }
         let component = c.component + usize::from(derived.is_some_and(|index| c.component >= index));
