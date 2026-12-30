@@ -124,12 +124,12 @@ impl<'a> Data<'a> {
             let name = names::field(entry.name);
             if let Some(child) = fields.remove(name.as_str()) {
                 let field = Field { at: at.plus(entry.offset), infos: &info.entries[start..i], owner: info, depth };
-                self.entry(field, entry, child).map_err(|e| format!("{name}: {e}"))?;
+                self.entry(field, entry, child).map_err(|e| line::at(child, Some(&name), &e))?;
             }
             start = i + 1;
         }
-        match fields.keys().min() {
-            Some(n) => Err(format!("{} has no field {n}", names::field(hash))),
+        match fields.iter().min_by_key(|(n, _)| **n) {
+            Some((n, child)) => Err(line::at(*child, None, &format!("{} has no field {n}", names::field(hash)))),
             None => Ok(()),
         }
     }
@@ -362,7 +362,10 @@ impl<'a> Data<'a> {
         items: Vec<Node<'n, 'i>>,
         mut f: impl FnMut(&mut Self, usize, Node<'n, 'i>) -> R<()>,
     ) -> R<()> {
-        items.into_iter().enumerate().try_for_each(|(i, n)| f(self, i, n).map_err(|e| format!("item {i}: {e}")))
+        items
+            .into_iter()
+            .enumerate()
+            .try_for_each(|(i, n)| f(self, i, n).map_err(|e| line::at(n, Some(&format!("item {i}")), &e)))
     }
 
     /// Room for the items of the array at `at`.
@@ -460,10 +463,11 @@ fn fields_of<'a, 'i>(node: Node<'a, 'i>, hash: u32) -> R<HashMap<&'a str, Node<'
     for child in element_children(node) {
         let name = child.tag_name().name();
         if name == "error" {
-            return Err(format!("the XML holds an error from reading the original: {}", text(child)));
+            let message = format!("the XML holds an error from reading the original: {}", text(child));
+            return Err(line::at(child, None, &message));
         }
         if fields.insert(name, child).is_some() {
-            return Err(format!("{} has the field {name} twice", names::field(hash)));
+            return Err(line::at(child, None, &format!("{} has the field {name} twice", names::field(hash))));
         }
     }
     Ok(fields)

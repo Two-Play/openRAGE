@@ -59,5 +59,8 @@ pub(super) fn closed() -> coats::Open {
 }
 
 pub(super) fn coat(slots: &[(u8, u8)]) -> Coat {
-    Coat { slots: slots.iter().map(|&(paint, worn)| VehicleSlot { paint, worn }).collect(), livery: None }
+    Coat {
+        slots: slots.iter().map(|&(paint, worn)| VehicleSlot { paint, worn, ..Default::default() }).collect(),
+        livery: None,
+    }
 }

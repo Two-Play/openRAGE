@@ -7,7 +7,8 @@
 //!   palette has one row per colour (named in `carcols.ymt`), its columns run from dark to light. In place of
 //!   a colour texture there is a control map. A vehicle's variation (`carvariations.ymt`) gives each slot the
 //!   row of its paint and of what is worn: the control map's green picks the column of the paint, its red that of the
-//!   worn colour, its blue (scratches) how much of the latter shows.
+//!   worn colour, its blue (scratches) how much of the latter shows. The slot also names what the two are made of
+//!   (a list in `carcols.ymt`): the picture of the surface only says where between that one's two ends it is.
 //! - All else ([`tint`]: props, buildings, weapons with `TintPaletteTex`, e.g. `w_repeater_cloth_strap01_pal`,
 //!   256 × tints): column = slot, row = tint (0 here). The colour texture is multiplied with the palette's
 //!   colour, which changes from vertex to vertex; where the shader says so, only as much as the alpha of its
@@ -28,7 +29,8 @@ mod tint;
 mod variations;
 mod weapon;
 pub use coats::Coats;
-pub use variations::{Coat, Livery, Variations, Vehicle, VehicleSlot, carvariations, parse_carvariations};
+pub use variations::{Coat, Finish, Livery, Variations, Vehicle, VehicleSlot};
+pub use variations::{carvariations, finishes, parse_carvariations, parse_finishes};
 
 /// The game's debug palette.
 const DEBUG_PALETTE: &str = "generic_skinned_pal";
@@ -60,6 +62,34 @@ pub fn bake_vehicle(control: &[u8], palette: &[u8], width: usize, height: usize,
         let (paint, worn, t) = (paint[usize::from(*g)], worn[usize::from(*r)], f32::from(*b) / 255.0);
         out.extend([0, 1, 2].map(|c| (paint[c] * (1.0 - t) + worn[c] * t).round().clamp(0.0, 255.0) as u8));
         out.push(*a);
+    }
+    out
+}
+
+/// What a vehicle's slot is made of, pixel by pixel, from the pictures of its paint and of its worn part (RGBA, with
+/// their width): red says how much of a metal it is and green how rough between the two ends of their finish; the light
+/// in the hollows (blue) and alpha stay. `control` is the control map, whose blue says how much of the worn part shows.
+pub fn bake_finish(paint: (&[u8], usize), worn: (&[u8], usize), control: (&[u8], usize), of: [Finish; 2]) -> Vec<u8> {
+    let size = |(pixels, width): (&[u8], usize)| (width.max(1), pixels.len() / 4 / width.max(1));
+    let (width, height) = size(paint);
+    // The pixel of another picture at the same place.
+    let at = |picture: (&[u8], usize), x: usize, y: usize| -> [f32; 4] {
+        let (w, h) = size(picture);
+        let start = (y * h / height * w + x * w / width) * 4;
+        [0, 1, 2, 3].map(|c| f32::from(picture.0.get(start + c).copied().unwrap_or(0)) / 255.0)
+    };
+    let mix = |a: f32, b: f32, t: f32| a * (1.0 - t) + b * t;
+    let made =
+        |[r, g, b, _]: [f32; 4], of: Finish| [mix(of.metal[0], of.metal[1], r), mix(of.rough[0], of.rough[1], g), b];
+    let mut out = Vec::with_capacity(paint.0.len());
+    for y in 0..height {
+        for x in 0..width {
+            let own = at(paint, x, y);
+            let (painted, bare) = (made(own, of[0]), made(at(worn, x, y), of[1]));
+            let shows = at(control, x, y)[2];
+            out.extend([0, 1, 2].map(|c| (mix(painted[c], bare[c], shows) * 255.0).round() as u8));
+            out.push((own[3] * 255.0).round() as u8);
+        }
     }
     out
 }
@@ -150,11 +180,11 @@ pub(crate) fn slot_in(colour: &[f32; 4]) -> u8 {
     (colour[2] * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
-/// Colours the palette shaders of `drawables`: vehicles' in their first coat, for which `vehicles` and what
+/// Colours the palette shaders of `drawables`: vehicles' in their first coat, for which `vehicles`, `finishes` and what
 /// `open` gives (the dictionary of a livery by its name) are asked, others' in the first row of their palettes. `model`
 /// names the vehicle. Pictures made for it are added to `external`. The coats, if a vehicle has any.
 pub fn apply(
-    vehicles: &Variations,
+    (vehicles, finishes): (&Variations, &Arc<Vec<Finish>>),
     model: &str,
     drawables: &mut [(String, Drawable)],
     external: &mut Vec<(String, TextureDictionary)>,
@@ -162,7 +192,7 @@ pub fn apply(
 ) -> Option<Coats> {
     tint::apply(drawables, external);
     weapon::apply(drawables, external);
-    coats::apply(vehicles, model, drawables, external, open)
+    coats::apply(variations::vehicle(vehicles, model), Arc::clone(finishes), drawables, external, open)
 }
 
 /// Removes the shaders `replaced` that no mesh uses any more, so exports carry no unused materials.

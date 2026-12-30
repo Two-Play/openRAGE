@@ -10,8 +10,10 @@ use slint::ComponentHandle;
 
 use openrage_app::texttable::{self, Kind};
 
+use crate::file_types::text;
 use crate::{AppWindow, EditorWindow};
 
+pub(crate) mod check;
 pub(crate) mod find;
 
 /// How tabs are shown in the editor (the text field has no glyph for a
@@ -266,13 +268,18 @@ impl Document {
         }
     }
 
+    /// The text of the window with its tabs as tabs.
+    fn with_tabs(&self, text: &str) -> String {
+        if self.tab_mark { text.replace([TAB_SHOWN, TAB_HIDDEN], "\t") } else { text.to_owned() }
+    }
+
     /// File contents for `text`, with the original line endings and BOM.
     pub fn encode(&self, text: &str) -> Vec<u8> {
         let mut out = Vec::with_capacity(text.len() + 3);
         if self.bom {
             out.extend_from_slice(b"\xEF\xBB\xBF");
         }
-        let text = if self.tab_mark { text.replace([TAB_SHOWN, TAB_HIDDEN], "\t") } else { text.to_owned() };
+        let text = self.with_tabs(text);
         if self.crlf {
             out.extend_from_slice(text.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
         } else {
@@ -312,8 +319,9 @@ pub fn open(ui: &AppWindow, doc: Document) {
     });
     let doc = Rc::new(RefCell::new(doc));
 
-    wire_save(&win, ui, &doc);
-    wire_text_edited(&win, find::wire(&win));
+    let check = check::wire(&win, &doc);
+    wire_save(&win, ui, &doc, &check);
+    wire_text_edited(&win, find::wire(&win), &check);
     wire_main_window_links(&win, ui);
     wire_toggle_tabs(&win, &doc);
     wire_views(&win, &doc);
@@ -371,21 +379,34 @@ fn set_text(win: &EditorWindow, text: &str) {
     win.invoke_text_set();
 }
 
-/// While the text is typed into, its lines are counted again and the find bar follows.
-fn wire_text_edited(win: &EditorWindow, search: Rc<find::Search>) {
-    let w = win.as_weak();
+/// While the text is typed into, its lines are counted again, and the find bar and the check follow; they do too
+/// when another text is put into the window.
+fn wire_text_edited(win: &EditorWindow, search: Rc<find::Search>, check: &Rc<check::Check>) {
+    let (w, s, c) = (win.as_weak(), Rc::clone(&search), Rc::clone(check));
     win.on_text_edited(move |text| {
         if let Some(win) = w.upgrade() {
             win.set_line_count(line_count(&text));
-            search.text_edited(&win, &text);
+            s.text_edited(&win, &text);
+            c.text_changed(&win);
+        }
+    });
+    let (w, check) = (win.as_weak(), Rc::clone(check));
+    win.on_text_set(move || {
+        if let Some(win) = w.upgrade() {
+            search.text_set(&win);
+            check.text_changed(&win);
         }
     });
 }
 
-fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
-    let (w, d, main) = (win.as_weak(), Rc::clone(doc), ui.as_weak());
+fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, check: &Rc<check::Check>) {
+    let (w, d, main, check) = (win.as_weak(), Rc::clone(doc), ui.as_weak(), Rc::clone(check));
     win.on_save(move || {
         let (Some(win), Some(ui)) = (w.upgrade(), main.upgrade()) else { return };
+        if !check.may_save(&win) {
+            win.set_status(text("Not saved: the text is not valid XML.").into());
+            return;
+        }
         let text = win.get_text().to_string();
         let doc = d.borrow();
         let bytes = match doc.save_bytes(&text) {
@@ -393,12 +414,14 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
             Err(e) => {
                 log::error!("Cannot save: {e}");
                 win.set_status(format!("Cannot save: {e}").into());
+                check.refused(&win, &e);
                 return;
             }
         };
         win.set_saving(true);
         win.set_status(format!("Saving into the {} folder…", crate::write_folder()).into());
         let w2 = w.clone();
+        let lights = check.lights(&text);
         crate::save_file(&ui, doc.vpath.clone(), bytes, format!("Edited {}", doc.name), move |result| {
             let Some(win) = w2.upgrade() else { return };
             win.set_saving(false);
@@ -406,6 +429,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
                 Ok(msg) => {
                     win.set_modified(false);
                     win.set_status(msg.into());
+                    check::show_lights(&win, &lights);
                     if win.get_confirm_close() {
                         win.set_confirm_close(false);
                     }

@@ -46,6 +46,7 @@ pub mod trash;
 pub mod update;
 pub mod vehicle_mods;
 pub mod world;
+pub mod xml_check;
 pub mod xmltree;
 
 // The modules were all at the top before they were grouped by game and by

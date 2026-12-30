@@ -236,7 +236,8 @@ gilt). Die Metadaten haben die Form von GTA V, darum benutzen Fahrzeuge, Peds un
 - **Glanz** (`drawable/surface.rs`, `Shine`): Das Bild `…_ma` sagt je Pixel, wie metallisch, rau und stoffartig eine
   Fläche ist und wie viel Licht ihre Vertiefungen bekommen. Die Shader der Peds und Pferde haben die Kanäle anders
   belegt als alle anderen. Welches Bild ein Kleidungsstück hat, sagt das Outfit (`material`, der Name ohne den letzten
-  Buchstaben).
+  Buchstaben). Bei bemalten Fahrzeugen ist das Bild nur eine Mischung zwischen zwei Werten: `carvariations.ymt` nennt für
+  Lack und abgenutzte Stellen jedes Abschnitts ein Material, `carcols.ymt` listet sie auf.
 - **Verzeichnisse vor Bildern:** Welche Textur wo liegt und welche Teile ein Ped hat, steht in zwei Verzeichnissen,
   die OpenRAGE einmal aus dem Spiel liest. `Source::prepare` stellt sie fertig, bevor das erste Bild entsteht. Die
   Datei `thumbs/rdr2/look` hält fest, mit welchen die Bilder gemacht sind; mit anderen entstehen sie neu.
