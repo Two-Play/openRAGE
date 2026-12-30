@@ -20,6 +20,8 @@ pub(crate) struct Checks {
     pub(crate) audio: bool,
     pub(crate) anims: bool,
     pub(crate) collisions: bool,
+    /// The resources with an XML form.
+    pub(crate) forms: bool,
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -552,6 +554,23 @@ fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut T
     true
 }
 
+/// A resource with an XML form: written anew from it, unchanged and edited.
+fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
+    let Some(kind) = rage_formats::forms::Kind::of(&name).filter(|_| e.is_resource) else { return };
+    let check = rpf
+        .read_resource(e)
+        .map_err(anyhow::Error::from)
+        .and_then(|res| Ok(kind.check(&res, openrage_app::forms::RDR2)?));
+    match check {
+        Ok(records) => {
+            t.resources += 1;
+            t.textures += records;
+        }
+        Err(err) => t.fail(at, format!("{err:#}")),
+    }
+}
+
 /// A metadata file: converted to XML, or with `rebuild` converted to XML and back.
 fn scan_meta_file(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
     if rebuild {
@@ -578,6 +597,8 @@ fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool
         scan_texts(rpf, e, checks.rebuild, at, t);
     } else if checks.textures {
         scan_textures(rpf, e, checks.rebuild, at, t);
+    } else if checks.forms {
+        scan_form(rpf, e, at, t);
     } else if let Err(err) = rpf.read(e) {
         t.fail(at, err);
     }
@@ -756,6 +777,13 @@ fn print_check_summary(t: &Totals, checks: Checks) {
         );
     } else if checks.meta {
         outln!("\n{textures} metadata files converted ({triangles} parts not read)");
+    }
+    if checks.forms {
+        outln!(
+            "\n{} files with {textures} records written from their XML, unchanged and with records changed, added \
+             and removed, each read back as written",
+            t.resources
+        );
     }
     if checks.audio {
         outln!("\n{textures} sounds decoded ({:.1} hours)", triangles as f64 / 3600.0);

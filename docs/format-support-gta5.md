@@ -46,9 +46,9 @@ holds the same.
 | Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | ◐ replace a channel | ✅ WAV | – | GUI, CLI (`audio --replace-channel`) |
 | Audio data `.rel` (sounds, vehicles, radio, mixer, curves, …) | ✅ XML | ✅ as XML | ✅ XML, entries may be added | – | as `.ymap`; single entries also CLI (`audio`) |
 | Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
-| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Import XML…), CLI (`text`) |
+| Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as XML, Import XML…), CLI (`text`) |
 | Navigation meshes `.ynv` | ✅ | values | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`text`) |
-| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | – | – | – | GUI |
+| Vehicle records, waypoints `.yvr`, `.ywr` | ✅ | ✅ | ✅ XML, points added and removed too | – | GUI (Edit as XML, Import XML…), CLI (`text`, `import-xml`) |
 | Particles `.ypt` | ◐ lists, textures, models | textures | ✅ DDS and pictures | – | GUI, CLI (`particles`, `textures`) |
 | Expressions `.yed` | ◐ as used by animations | – | – | – | – |
 | Scripts `.ysc` | ◐ code listing | – | – | – | GUI, CLI (`script`) |
@@ -191,4 +191,4 @@ channels can be replaced, and others are refused.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
 6. **Particles `.ypt`:** the effects themselves.
 7. **Audio data `.rel`:** every entry can be changed, but many fields have no name yet (`Unnamed24`).
-8. `.yvr`, `.ywr`, `.yld`, `.yed`: small demand.
+8. `.yld`, `.yed`: small demand.

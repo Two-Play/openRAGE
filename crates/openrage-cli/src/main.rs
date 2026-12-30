@@ -123,7 +123,8 @@ fn run() -> Result<()> {
         return cmd_ttpf(path, export.as_deref(), *from, *count, *max_side);
     }
 
-    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims, collisions } = &cli.command
+    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims, collisions, forms } =
+        &cli.command
     {
         let checks = Checks {
             textures: *textures,
@@ -134,6 +135,7 @@ fn run() -> Result<()> {
             audio: *audio,
             anims: *anims,
             collisions: *collisions,
+            forms: *forms,
         };
         return cmd_rpf8(path, *list, checks);
     }

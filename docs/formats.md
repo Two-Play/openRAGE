@@ -27,9 +27,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | Extensions | Full | Partial | View only | Bytes only |
 |---|---|---|---|---|
 | GTA IV | 30 | 18 | 12 | 14 |
-| GTA V | 29 | 11 | 14 | 28 |
-| GTA V Enhanced | 29 | 11 | 14 | 28 |
-| RDR2 | 22 | 8 | 12 | 22 |
+| GTA V | 31 | 11 | 12 | 28 |
+| GTA V Enhanced | 31 | 11 | 12 | 28 |
+| RDR2 | 24 | 8 | 12 | 20 |
 | GTA VI | 12 | 24 | 34 | 15 |
 
 ## GTA IV
@@ -113,9 +113,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
-| `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
-| `.yvr` | Vehicle recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
-| `.ywr` | Waypoint recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
+| `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ipl` | Map placement | text | – | as text | – | full |  |
 | `.ide` | Object types | text | – | as text | – | full |  |
@@ -182,9 +182,9 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ybn` | Collision | 3D | glTF, OBJ | – | glTF, OBJ | partial | An import replaces the whole shape by triangles, without its spheres, boxes and capsules. |
 | `.ybd` | Collision dictionary | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
 | `.ynv` | Navigation mesh | 3D | XML, glTF | – | XML | partial | Values are changed by exporting and importing XML, not in the window; polygons cannot be added or removed, as other meshes number them. |
-| `.ynd` | Path nodes | 3D | XML, glTF | as text | XML | full |  |
-| `.yvr` | Vehicle recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
-| `.ywr` | Waypoint recording | 3D | glTF | – | – | view only | The route is shown; recordings are not written. |
+| `.ynd` | Path nodes | 3D | XML, glTF | as XML | XML | full |  |
+| `.yvr` | Vehicle recording | 3D | XML, glTF | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | 3D | XML, glTF | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ipl` | Map placement | text | – | as text | – | full |  |
 | `.ide` | Object types | text | – | as text | – | full |  |
@@ -250,8 +250,8 @@ without loss is refused. Details and measurements are on the pages of the games:
 | `.ypt` | Particles | list of contents | – | – | – | view only | Effects and rules are listed; its textures are of a layout that is not read, and only `openrage ypt` changes values, in loose files. |
 | `.ybn` | Collision | 3D | glTF, OBJ, XML | – | glTF, OBJ, XML | partial | An OBJ or glTF replaces the whole shape by triangles; the XML also writes layers and simple shapes. |
 | `.ynv` | Navigation mesh | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.yvr` | Vehicle recording | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
-| `.ywr` | Waypoint recording | – | – | – | – | bytes only | OpenRAGE does not read this file type yet, so only its bytes are shown. |
+| `.yvr` | Vehicle recording | XML | XML | as XML | XML | full |  |
+| `.ywr` | Waypoint recording | XML | XML | as XML | XML | full |  |
 | `.ymap` | Map placement | XML | XML | as XML | XML | full |  |
 | `.ytyp` | Object types | XML | XML | as XML | XML | full |  |
 | `.ych` | Occlusion data | XML | XML | as XML | XML | full |  |

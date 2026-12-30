@@ -10,10 +10,13 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use rage_crypto::GtaVKeys;
 use rage_formats::audio::rel::Rel;
+use rage_formats::forms::Kind;
 pub use rage_formats::meta::edit::{Change, Checked};
 use rage_formats::ycd_write;
 use rage_resource::Resource;
 use rage_rpf::vfs::Node;
+
+use crate::gta4::TextForm;
 
 /// Extensions of files that hold metadata.
 pub const EXTENSIONS: &[&str] = &[
@@ -153,6 +156,10 @@ fn stem(path: &str) -> &str {
 
 /// Converts a meta resource or a clip dictionary.
 fn from_meta_resource(res: &Resource, name: Option<&str>) -> Result<Xml> {
+    if let Some(kind) = name.and_then(Kind::of) {
+        let (text, _) = kind.to_xml(res)?;
+        return Ok(Xml { text, encoding: Encoding::Meta, root: Some(kind.element().into()), errors: Vec::new() });
+    }
     if res.version == rage_formats::clip::RDR2_VERSION {
         let text = ycd_write::to_xml(res, name.map(stem))?;
         return Ok(Xml { text, encoding: Encoding::Meta, root: Some("RDR2ClipDictionary".into()), errors: Vec::new() });
@@ -177,6 +184,11 @@ pub fn from_resource(res: &Resource) -> Result<Xml> {
 /// Converts a metadata file in an RDR2 archive (resource or PSO/RBF) to XML.
 pub fn from_rpf8(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
     from_rpf8_named(rpf, i, None)
+}
+
+/// [`from_rpf8`] with the entry's own name, which tells the kinds of files apart that are no metadata.
+pub fn from_rpf8_entry(rpf: &rage_rpf::Rpf8, i: usize) -> Result<Xml> {
+    from_rpf8_named(rpf, i, Some(&rpf.entry_name(i)))
 }
 
 fn from_rpf8_named(rpf: &rage_rpf::Rpf8, i: usize, name: Option<&str>) -> Result<Xml> {
@@ -312,6 +324,9 @@ pub fn is_writable(original: &[u8]) -> bool {
 /// structures; what cannot be written back without loss is refused. Reading the
 /// result says what `xml` says, or it is an error.
 pub fn with_xml(original: &[u8], xml: &str) -> Result<Vec<u8>> {
+    if let Some(form) = TextForm::of_xml(xml).filter(|_| !is_xml_text(original)) {
+        return Ok(form.from_text(xml, original)?.unwrap_or_else(|| original.to_vec()));
+    }
     let written = if original.starts_with(b"RSC7") {
         refuse_marked(xml)?;
         let res = Resource::from_rsc7(original)?;
@@ -410,15 +425,18 @@ impl Original {
             return is_writable(&self.data);
         }
         let res = rage_rpf::rpf8::parse_resource_file(&self.data);
-        res.is_some_and(|r| rage_formats::meta::is_meta(r.version) || r.version == rage_formats::clip::RDR2_VERSION)
-            || rage_formats::pso::is_pso(&self.data)
+        res.is_some_and(|r| {
+            rage_formats::meta::is_meta(r.version)
+                || r.version == rage_formats::clip::RDR2_VERSION
+                || Kind::ALL.iter().any(|k| k.to_xml(&r).is_ok())
+        }) || rage_formats::pso::is_pso(&self.data)
             || is_xml_text(&self.data)
     }
 
     /// The file with the content `xml` says instead of its own, checked by reading it again.
     pub fn with_xml(&self, xml: &str) -> Result<Vec<u8>> {
         // The encoding of the text does not depend on the game.
-        if !self.rdr2 || is_xml_text(&self.data) {
+        if !self.rdr2 || is_xml_text(&self.data) || TextForm::of_xml(xml).is_some() {
             return with_xml(&self.data, xml);
         }
         refuse_marked(xml)?;
@@ -429,6 +447,9 @@ impl Original {
     /// differ then (the game's tools lay some out in another way): what counts is what they say.
     pub fn edited(&self, xml: &str) -> Result<Option<Vec<u8>>> {
         let new = self.with_xml(xml)?;
+        if TextForm::of_xml(xml).is_some() {
+            return Ok((new != self.data).then_some(new));
+        }
         let text = |data: &[u8]| from_bytes_for(data, self.rdr2, None).map(|x| x.text);
         let same = new == self.data || text(&new)? == text(&self.data)?;
         Ok((!same).then_some(new))
@@ -455,7 +476,7 @@ pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
         Node::Rpf9File(rpf, i) => return from_rpf9(&rpf, i),
         _ => bail!("{vpath} is not a file"),
     };
-    from_bytes(&data)
+    from_bytes_for(&data, false, Some(vpath))
 }
 
 #[cfg(test)]
