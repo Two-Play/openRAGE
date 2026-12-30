@@ -47,6 +47,7 @@ fn collisions_have_xml_where_it_can_be_put_back() {
         crate::navigate::set_game_label(game);
         assert_eq!(exports("wall.ybn", ItemKind::Resource).contains(&Export::Xml), xml, "{game}");
     }
+    crate::navigate::set_game_label("GTA V");
 }
 
 #[test]
