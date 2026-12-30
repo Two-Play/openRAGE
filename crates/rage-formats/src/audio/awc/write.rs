@@ -36,6 +36,13 @@ pub enum WriteError {
     NotGtaV,
     #[error("the container has a layout OpenRAGE does not write")]
     UnknownLayout,
+    #[error(
+        "the container has a table with a number for every sound that is not understood yet and may have to fit the \
+         audio"
+    )]
+    UnknownTable,
+    #[error("sound {id:08x} has to be at 48000 Hz, not {rate} Hz")]
+    NotOpusRate { id: u32, rate: u32 },
     #[error("the container is no multi-channel stream")]
     NotStream,
     #[error("channel {channel} is stored as {codec}; only IMA ADPCM streams can be written")]
