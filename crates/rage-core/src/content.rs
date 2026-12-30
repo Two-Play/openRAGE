@@ -49,6 +49,13 @@ fn text_extension(data: &[u8]) -> Option<&'static str> {
     })
 }
 
+/// The shader that a shader preset names at its start.
+pub fn preset_shader(data: &[u8]) -> Option<&str> {
+    let line = data.trim_ascii_start().strip_prefix(b"shader ")?.split(|b| b.is_ascii_whitespace()).next()?;
+    let word = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+    std::str::from_utf8(line).ok().filter(|name| !name.is_empty() && name.bytes().all(|b| word(&b)))
+}
+
 /// `name` with the extension its content gives it, if it has none itself.
 pub fn named<'a>(name: &'a str, data: &[u8]) -> Cow<'a, str> {
     let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
@@ -80,6 +87,14 @@ mod tests {
             (b"", None),
         ] {
             assert_eq!(extension(data), expected, "{data:?}");
+        }
+    }
+
+    #[test]
+    fn a_preset_names_its_shader() {
+        assert_eq!(preset_shader(b"shader glass_pv\r\ndrawbucket {"), Some("glass_pv"));
+        for other in [&b"shader "[..], b"shader ../x\r\n", b"shaders a", b"<shader a>"] {
+            assert_eq!(preset_shader(other), None);
         }
     }
 

@@ -25,6 +25,9 @@ const CACHE_HEADER: &str = "openrage-rdr2-names 8";
 /// File count recorded for names from an imported list: always trusted.
 const IMPORTED: u32 = u32::MAX;
 
+/// The folders that the update archives have the files of the others in.
+const UPDATE_FOLDERS: [&str; 2] = ["x64/", "common/"];
+
 /// Entry names by hash. The name is what the hash was computed from: a full
 /// path with extension when the entry stores no extension id, otherwise the
 /// path or bare name without extension.
@@ -106,19 +109,18 @@ impl NameIndex {
         self.untrusted.remove(&hash);
     }
 
-    /// Adds the `x64/…` form of every trusted path. The game's files mostly
-    /// name paths without it (`data/ui/startup_data`), while the update
-    /// archives hash the full path (`x64/data/ui/startup_data`). Returns how
-    /// many were added.
-    pub fn add_x64_forms(&mut self) -> usize {
+    /// Adds the `x64/…` and the `common/…` form of every trusted path. The
+    /// game's files mostly name paths without it (`data/ui/startup_data`),
+    /// while the update archives hash the full path
+    /// (`x64/data/ui/startup_data`). Returns how many were added.
+    pub fn add_update_forms(&mut self) -> usize {
         let derived: Vec<(u32, String, u32)> = self
             .names
             .iter()
-            .filter(|(h, n)| self.trusted(**h) && n.contains('/') && !n.contains(':') && !n.starts_with("x64/"))
-            .map(|(h, n)| {
-                let full = format!("x64/{n}");
-                (joaat(&full), full, self.files.get(h).copied().unwrap_or(1))
-            })
+            .filter(|(h, n)| self.trusted(**h) && n.contains('/') && !n.contains(':'))
+            .filter(|(_, n)| !UPDATE_FOLDERS.iter().any(|folder| n.starts_with(folder)))
+            .flat_map(|(h, n)| UPDATE_FOLDERS.map(|folder| (h, format!("{folder}{n}"))))
+            .map(|(h, full)| (joaat(&full), full, self.files.get(h).copied().unwrap_or(1)))
             .filter(|(h, _, _)| !self.names.contains_key(h))
             .collect();
         let added = derived.len();
@@ -190,6 +192,18 @@ impl NameIndex {
         self.names.keys().filter(|h| self.trusted(**h)).count()
     }
 
+    /// Whether the name for a hash was imported or given by the user, not found among the game's strings.
+    pub(crate) fn is_given(&self, hash: u32) -> bool {
+        self.files.get(&hash) == Some(&IMPORTED)
+    }
+
+    /// A name as it is found among the game's strings.
+    #[cfg(test)]
+    pub(crate) fn add_found(&mut self, name: &str) {
+        self.names.insert(joaat(name), name.to_owned());
+        self.files.insert(joaat(name), 1);
+    }
+
     /// The display name of an entry, if its hash is known. A file whose type the archive does not store has it in its
     /// name, which the hash covers whole: a string without one only happens to hash to it.
     pub fn name_for(&self, e: &Entry, platform: char) -> Option<String> {
@@ -199,9 +213,7 @@ impl NameIndex {
         let n = self.names.get(&e.hash)?;
         Some(match extension(e.ext_id, platform) {
             Some(ext) if e.ext_id != 0xFF => format!("{n}.{ext}"),
-            _ if self.files.get(&e.hash) != Some(&IMPORTED)
-                && !n.rsplit('/').next().is_some_and(|f| f.contains('.')) =>
-            {
+            _ if !self.is_given(e.hash) && !n.rsplit('/').next().is_some_and(|f| f.contains('.')) => {
                 return None;
             }
             _ => n.clone(),
@@ -465,11 +477,13 @@ mod tests {
     }
 
     #[test]
-    fn x64_forms_and_own_paths() {
+    fn forms_of_the_update_archives_and_own_paths() {
         let mut idx = NameIndex::default();
         idx.add_path("data/ui/startup_data.rpf", 'y');
         idx.add_path("pack:/x.clip", 'y');
-        assert_eq!(idx.add_x64_forms(), 1, "paths only, without mount prefixes");
+        assert_eq!(idx.add_update_forms(), 2, "paths only, without mount prefixes");
+        let common = Entry::new_plain(joaat("common/data/ui/startup_data"), 0, false, 0);
+        assert_eq!(idx.name_for(&common, 'y').as_deref(), Some("common/data/ui/startup_data.rpf"));
         let e = Entry::new_plain(joaat("x64/data/ui/startup_data"), 0, false, 0);
         assert_eq!(idx.name_for(&e, 'y').as_deref(), Some("x64/data/ui/startup_data.rpf"));
         let plain = Entry::new_plain(joaat("data/ui/startup_data"), 0, false, 0);
@@ -480,8 +494,7 @@ mod tests {
             if own {
                 idx.add_path(name, 'y');
             } else {
-                idx.names.insert(hash, name.to_owned());
-                idx.files.insert(hash, 1);
+                idx.add_found(name);
             }
             idx.name_for(&Entry::new_plain(hash, 0xFF, false, 0), 'y')
         };

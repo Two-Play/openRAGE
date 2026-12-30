@@ -152,13 +152,13 @@ impl Rpf8Editor {
         if let Some(i) = self.slots.iter().position(|s| self.name_of(s).eq_ignore_ascii_case(&path)) {
             return Some(i);
         }
-        // Whatever extension the reader showed it with.
+        // An entry without an extension: whatever the reader showed it with.
         if let Some((hash, ext)) = hash_name(&path, self.platform()) {
             return self
                 .slots
                 .iter()
                 .position(|s| s.entry.hash == hash && ext.is_none_or(|e| e == s.entry.ext_id))
-                .or_else(|| self.slots.iter().position(|s| s.entry.hash == hash && s.entry.path.is_none()));
+                .or_else(|| self.slots.iter().position(|s| s.entry.hash == hash && s.entry.ext_id == 0xFF));
         }
         let (hash, ext) = path_hash(&path, self.platform());
         self.slots.iter().position(|s| s.entry.hash == hash && s.entry.ext_id == ext)
