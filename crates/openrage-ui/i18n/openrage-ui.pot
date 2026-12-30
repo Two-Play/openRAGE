@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 10:16+0000\n"
+"POT-Creation-Date: 2026-12-30 10:38+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -120,6 +120,7 @@ msgid ""
 "the game. Never play online with changed game files."
 msgstr ""
 
+#: crates/openrage-ui/ui/widgets.slint:785
 #: crates/openrage-ui/ui/widgets.slint:785
 #: crates/openrage-ui/ui/widgets.slint:785
 #: crates/openrage-ui/ui/widgets.slint:785
@@ -999,6 +1000,7 @@ msgstr ""
 #: crates/openrage-ui/ui/windows/editor.slint:540
 #: crates/openrage-ui/ui/windows/editor.slint:540
 #: crates/openrage-ui/ui/windows/editor.slint:540
+#: crates/openrage-ui/ui/windows/editor.slint:540
 msgid "Save"
 msgstr ""
 
@@ -1177,13 +1179,16 @@ msgid "Behaviour → Tours lists every tour"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/editor.slint:696
+#: crates/openrage-ui/ui/windows/editor.slint:696
 msgid "Unsaved changes"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/editor.slint:701
+#: crates/openrage-ui/ui/windows/editor.slint:701
 msgid "Save the changes to {} before closing?"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/editor.slint:709
 #: crates/openrage-ui/ui/windows/editor.slint:709
 msgid "Discard"
 msgstr ""
@@ -3320,70 +3325,74 @@ msgstr ""
 msgid "start, reset or turn off tours"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:64
-#: crates/openrage-ui/ui/windows/materials.slint:64
-#: crates/openrage-ui/ui/windows/materials.slint:64
-#: crates/openrage-ui/ui/windows/materials.slint:64
+#: crates/openrage-ui/ui/windows/materials.slint:68
+#: crates/openrage-ui/ui/windows/materials.slint:68
+#: crates/openrage-ui/ui/windows/materials.slint:68
+#: crates/openrage-ui/ui/windows/materials.slint:68
 msgid "Materials"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:97
+#: crates/openrage-ui/ui/windows/materials.slint:102
 msgid "Drawable"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:150
-#: crates/openrage-ui/ui/windows/materials.slint:150
-#: crates/openrage-ui/ui/windows/materials.slint:150
+#: crates/openrage-ui/ui/windows/materials.slint:155
+#: crates/openrage-ui/ui/windows/materials.slint:155
+#: crates/openrage-ui/ui/windows/materials.slint:155
 msgid "Shader preset"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:164
-#: crates/openrage-ui/ui/windows/materials.slint:164
+#: crates/openrage-ui/ui/windows/materials.slint:169
+#: crates/openrage-ui/ui/windows/materials.slint:169
 msgid "Drawn"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:169
+#: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "0 — solid"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:169
+#: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "1 — see-through"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:169
+#: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "2 — decals"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:169
+#: crates/openrage-ui/ui/windows/materials.slint:174
 msgid "3 — cutout"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:176
+#: crates/openrage-ui/ui/windows/materials.slint:181
 msgid ""
 "A texture is the key of a picture in the game's texture pools (16 "
 "hexadecimal digits)."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:177
+#: crates/openrage-ui/ui/windows/materials.slint:182
 msgid ""
 "A texture is found by its name: in the model, in its texture dictionary or "
 "in a shared one."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:195
+#: crates/openrage-ui/ui/windows/materials.slint:200
 msgid "no texture"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:199
+#: crates/openrage-ui/ui/windows/materials.slint:204
 msgid "in the model"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:229
-#: crates/openrage-ui/ui/windows/materials.slint:229
+#: crates/openrage-ui/ui/windows/materials.slint:217
+msgid "{} was not opened: the changes here are not saved yet."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:239
+#: crates/openrage-ui/ui/windows/materials.slint:239
 msgid "Changing files needs edit mode."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/materials.slint:252
+#: crates/openrage-ui/ui/windows/materials.slint:262
 msgid "Discard changes"
 msgstr ""
 

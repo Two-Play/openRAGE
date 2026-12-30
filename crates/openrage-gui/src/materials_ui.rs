@@ -31,6 +31,10 @@ struct Open {
     /// Changes not saved yet, as typed or chosen: by drawable and material.
     changed: BTreeMap<(usize, usize, What), String>,
     running: bool,
+    /// The window closes once the changes are saved.
+    closing: bool,
+    /// Another model that was to be opened while changes here are not saved.
+    waiting: String,
     said: String,
     error: String,
 }
@@ -71,6 +75,7 @@ impl Open {
             self.changed.insert(key, text);
         }
         self.said.clear();
+        self.waiting.clear();
         self.error = self.edits().err().map(|e| format!("{e:#}")).unwrap_or_default();
     }
 
@@ -137,6 +142,8 @@ fn view(o: &Open) -> MaterialsView {
         .collect();
     let mut v = MaterialsView {
         path: o.vpath.as_str().into(),
+        name: name_of(&o.vpath).into(),
+        waiting: o.waiting.as_str().into(),
         loading: o.found.is_none() && o.error.is_empty(),
         running: o.running,
         drawables: list((0..groups.len()).map(|i| i.to_string().into()).collect()),
@@ -167,6 +174,10 @@ fn view(o: &Open) -> MaterialsView {
     v
 }
 
+fn name_of(vpath: &str) -> &str {
+    vpath.rsplit('/').next().unwrap_or(vpath)
+}
+
 fn refresh() {
     if let Some(win) = window() {
         win.set_view(with_open(|o| view(o)));
@@ -188,9 +199,17 @@ fn refresh_but_rows(param: usize) {
 
 /// Opens the window for the model at `vpath`.
 pub(crate) fn open(ui: &AppWindow, vpath: String) {
-    let busy = with_open(|o| o.running || (!o.changed.is_empty() && window().is_some_and(|w| w.window().is_visible())));
+    let busy = with_open(|o| {
+        let busy = o.running || !o.changed.is_empty();
+        if busy {
+            // What was changed there is not saved yet; the window says so.
+            let other = !o.vpath.eq_ignore_ascii_case(&vpath);
+            o.waiting = if other { name_of(&vpath).to_owned() } else { String::new() };
+        }
+        busy
+    });
     if busy {
-        // What was changed there is not saved yet.
+        refresh();
         if let Some(win) = window() {
             let _ = win.show();
         }
@@ -251,10 +270,32 @@ fn wire(win: &MaterialsWindow, ui: &AppWindow) {
     });
     let main = ui.as_weak();
     win.on_set_edit_mode(move |on| with_ui(&main, |ui| ui.set_edit_mode(on)));
-    win.window().on_close_requested(|| match with_open(|o| o.running) {
-        true => slint::CloseRequestResponse::KeepWindowShown,
-        false => slint::CloseRequestResponse::HideWindow,
+    win.window().on_close_requested(|| match may_close() {
+        true => {
+            with_open(|o| *o = Open::default());
+            slint::CloseRequestResponse::HideWindow
+        }
+        false => slint::CloseRequestResponse::KeepWindowShown,
     });
+}
+
+/// Whether nothing is lost when the window closes; if changes are not saved, it comes to the front and asks.
+pub(crate) fn may_close() -> bool {
+    let (running, changed) = with_open(|o| (o.running, !o.changed.is_empty()));
+    if let Some(win) = window().filter(|_| running || changed) {
+        win.set_confirm_close(!running);
+        let _ = win.show();
+    }
+    !running && !changed
+}
+
+/// Closes the window and forgets the model with everything changed in it.
+fn close() {
+    with_open(|o| *o = Open::default());
+    if let Some(win) = window() {
+        win.set_confirm_close(false);
+        let _ = win.hide();
+    }
 }
 
 /// The window follows the main window's edit mode, theme and accent.
@@ -281,14 +322,18 @@ fn action(ui: &AppWindow, what: &str, value: i32) {
     let index = usize::try_from(value).unwrap_or(0);
     match what {
         "save" => save(ui),
-        "cancel" => {
-            if !with_open(|o| o.running)
-                && let Some(win) = window()
-            {
-                with_open(|o| *o = Open::default());
-                let _ = win.hide();
+        "save-and-close" => {
+            with_open(|o| o.closing = true);
+            save(ui);
+            // Not started: the window says why and stays.
+            with_open(|o| o.closing &= o.running);
+        }
+        "close" => {
+            if may_close() {
+                close();
             }
         }
+        "discard-and-close" => close(),
         _ => with_open(|o| match what {
             "drawable" => (o.group, o.material) = (index, 0),
             "material" => o.material = index,
@@ -297,6 +342,7 @@ fn action(ui: &AppWindow, what: &str, value: i32) {
             "revert" => {
                 o.changed.clear();
                 o.error.clear();
+                o.waiting.clear();
             }
             _ => log::warn!("unknown action {what} of the materials window"),
         }),
@@ -348,7 +394,7 @@ fn save(ui: &AppWindow) {
 
 /// After saving: the list and preview again, and the materials as they are now.
 fn finish(ui: &AppWindow, vpath: &str, result: anyhow::Result<(PathBuf, Materials)>) {
-    let name = vpath.rsplit('/').next().unwrap_or(vpath);
+    let name = name_of(vpath);
     match result {
         Ok((path, found)) => {
             let current = with_app(|a| a.listing.as_ref().map(|l| l.vpath.clone())).unwrap_or_default();
@@ -357,9 +403,14 @@ fn finish(ui: &AppWindow, vpath: &str, result: anyhow::Result<(PathBuf, Material
             show_applied(ui, &current, here.then_some(name));
             let note = overlay_note().map(|n| format!(" — {n}")).unwrap_or_default();
             ui.set_status(format!("Changed the materials of {name}{note}").into());
+            if with_open(|o| o.closing) {
+                close();
+                return refresh();
+            }
             with_open(|o| {
                 o.running = false;
                 o.changed.clear();
+                o.waiting.clear();
                 o.found = Some(found);
                 o.said = format!("Saved in {}. Undo (or History) brings the file back as it was.", path.display());
             });
@@ -368,7 +419,7 @@ fn finish(ui: &AppWindow, vpath: &str, result: anyhow::Result<(PathBuf, Material
             log::error!("Changing the materials of {vpath} failed: {e:#}");
             ui.set_status(failed(format!("{name} was not changed: {e:#}")).into());
             with_open(|o| {
-                o.running = false;
+                (o.running, o.closing) = (false, false);
                 o.error = format!("Nothing was changed: {e:#}");
             });
         }

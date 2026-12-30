@@ -4,7 +4,7 @@
 
 import { ListView, Palette } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { AccentButton, Button, Dropdown, LineEdit, Spinner, UnlockDialog, WizardPage } from "../widgets.slint";
+import { AccentButton, Button, Dialog, Dropdown, LineEdit, Spinner, UnlockDialog, WizardPage } from "../widgets.slint";
 
 export struct MaterialEntry {
     // Its shader.
@@ -23,6 +23,10 @@ export struct MaterialParam {
 
 export struct MaterialsView {
     path: string,
+    // The name of the model's file.
+    name: string,
+    // Another model that was to be opened while changes are not saved.
+    waiting: string,
     loading: bool,
     running: bool,
     // The drawables of the model, when it has several, and the shown one.
@@ -58,8 +62,8 @@ component Label inherits Text {
     color: Theme.text;
 }
 
-// `action` reports what was chosen: `drawable`, `material`, `preset`, `bucket` (its number), `save`, `revert` and
-// `cancel`; `typed` the text of a parameter.
+// `action` reports what was chosen: `drawable`, `material`, `preset`, `bucket` (its number), `save`, `revert`,
+// `close`, `save-and-close` and `discard-and-close`; `typed` the text of a parameter.
 export component MaterialsWindow inherits Window {
     title: @tr("Materials") + " — OpenRAGE";
     icon: @image-url("../logo.svg");
@@ -75,6 +79,7 @@ export component MaterialsWindow inherits Window {
     in property <string> overlay-folder: "mods";
     in property <bool> edit-mode;
     in-out property <bool> unlock-visible;
+    in-out property <bool> confirm-close;
     property <bool> can-edit: root.edit-mode && !root.view.running && !root.view.loading;
     callback set-edit-mode(bool);
     callback action(string, int);
@@ -91,7 +96,7 @@ export component MaterialsWindow inherits Window {
         title: @tr("Materials");
         subtitle: root.view.path;
         closable: !root.view.running;
-        close => { root.action("cancel", 0); }
+        close => { root.action("close", 0); }
 
         if root.view.drawables.length > 1: Dropdown {
             label: @tr("Drawable");
@@ -208,6 +213,11 @@ export component MaterialsWindow inherits Window {
         if root.view.note != "": Note {
             text: root.view.note;
         }
+        if root.view.waiting != "": Text {
+            text: @tr("{} was not opened: the changes here are not saved yet.", root.view.waiting);
+            wrap: word-wrap;
+            color: Theme.text;
+        }
         if root.view.said != "": Text {
             text: root.view.said;
             wrap: word-wrap;
@@ -239,7 +249,7 @@ export component MaterialsWindow inherits Window {
             Button {
                 text: @tr("Close");
                 enabled: !root.view.running;
-                clicked => { root.action("cancel", 0); }
+                clicked => { root.action("close", 0); }
             }
             Rectangle {
                 horizontal-stretch: 1;
@@ -270,5 +280,39 @@ export component MaterialsWindow inherits Window {
             root.set-edit-mode(true);
         }
         cancel => { root.unlock-visible = false; }
+    }
+
+    if root.confirm-close: Dialog {
+        title: @tr("Unsaved changes");
+        width: root.width;
+        height: root.height;
+        panel-width: 440px;
+        panel-height: 190px;
+        close => { root.confirm-close = false; }
+        Text {
+            text: @tr("Save the changes to {} before closing?", root.view.name);
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Discard");
+                clicked => { root.action("discard-and-close", 0); }
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.confirm-close = false; }
+            }
+            AccentButton {
+                text: @tr("Save");
+                enabled: root.can-edit;
+                clicked => {
+                    root.confirm-close = false;
+                    root.action("save-and-close", 0);
+                }
+            }
+        }
     }
 }

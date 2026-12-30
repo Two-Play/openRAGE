@@ -682,7 +682,9 @@ fn wire_settings(ui: &AppWindow) {
         }
     });
     ui.on_quit(|| {
-        let _ = slint::quit_event_loop();
+        if materials_ui::may_close() {
+            let _ = slint::quit_event_loop();
+        }
     });
     ui.on_cancel_task(|| with_app(|a| a.cancel.store(true, Ordering::Relaxed)));
 }

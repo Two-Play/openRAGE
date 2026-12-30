@@ -92,3 +92,83 @@ fn a_preset_brings_its_draw_bucket() {
     o.choose_preset(0);
     assert_eq!((view(&o).changes, view(&o).bucket), (0, 0));
 }
+
+/// The model of [`open_model`] in its window, with one number changed and not saved.
+fn changed_in_the_window(name: &str) -> (Scratch, AppWindow, MaterialsWindow) {
+    let ui = headless();
+    let (dir, mut o) = open_model(name);
+    install_app(Some(dir.path()));
+    o.typed(1, "9");
+    let win = MaterialsWindow::new().unwrap();
+    wire(&win, &ui);
+    WINDOW.with(|w| *w.borrow_mut() = Some(win.clone_strong()));
+    with_open(|open| *open = o);
+    refresh();
+    win.show().unwrap();
+    (dir, ui, win)
+}
+
+fn unsaved() -> usize {
+    with_open(|o| o.changed.len())
+}
+
+#[test]
+fn every_way_of_closing_asks_about_changes_that_are_not_saved() {
+    use slint::platform::WindowEvent;
+    let (_dir, _ui, win) = changed_in_the_window("materials-close");
+    let close_button = |win: &MaterialsWindow| win.invoke_action("close".into(), 0);
+    let title_bar = |win: &MaterialsWindow| win.window().dispatch_event(WindowEvent::CloseRequested);
+    let quitting = |_: &MaterialsWindow| assert!(!may_close());
+    for way in [close_button as fn(&MaterialsWindow), title_bar, quitting] {
+        win.set_confirm_close(false);
+        way(&win);
+        assert!(win.get_confirm_close() && win.window().is_visible());
+        assert_eq!(unsaved(), 1);
+    }
+    win.invoke_action("discard-and-close".into(), 0);
+    assert!(!win.window().is_visible() && !win.get_confirm_close());
+    assert_eq!(unsaved(), 0);
+    // Without changes it closes at once.
+    win.show().unwrap();
+    title_bar(&win);
+    assert!(!win.window().is_visible() && !win.get_confirm_close());
+}
+
+#[test]
+fn a_failed_save_keeps_the_window_and_the_changes() {
+    let (_dir, ui, win) = changed_in_the_window("materials-failed-save");
+    with_open(|o| (o.running, o.closing) = (true, true));
+    finish(&ui, "x.img/wall.wdr", Err(anyhow::anyhow!("the disk is full")));
+    assert!(win.window().is_visible());
+    assert_eq!((win.get_view().error.as_str(), unsaved()), ("Nothing was changed: the disk is full", 1));
+    // Saving later no longer closes the window.
+    assert!(!with_open(|o| o.closing));
+    // What cannot be written at all is said, too.
+    with_open(|o| o.typed(1, "x"));
+    win.invoke_action("save-and-close".into(), 0);
+    assert!(win.window().is_visible());
+    assert_eq!((win.get_view().error.as_str(), unsaved()), ("x is not a number", 1));
+    assert!(!with_open(|o| o.closing || o.running));
+}
+
+#[test]
+fn the_window_closes_once_the_changes_are_saved() {
+    let (dir, ui, win) = changed_in_the_window("materials-saved");
+    let found = with_open(|o| {
+        (o.running, o.closing) = (true, true);
+        o.found.take().unwrap()
+    });
+    finish(&ui, "x.img/wall.wdr", Ok((dir.path().to_path_buf(), found)));
+    assert!(!win.window().is_visible());
+    assert_eq!(unsaved(), 0);
+}
+
+#[test]
+fn another_model_is_not_opened_over_changes_and_the_window_says_so() {
+    let (_dir, ui, win) = changed_in_the_window("materials-other");
+    open(&ui, "x.img/door.wdr".into());
+    assert_eq!((win.get_view().waiting.as_str(), win.get_view().name.as_str()), ("door.wdr", "wall.wdr"));
+    assert_eq!(unsaved(), 1);
+    open(&ui, "x.img/wall.wdr".into());
+    assert!(win.get_view().waiting.is_empty(), "the same model");
+}
