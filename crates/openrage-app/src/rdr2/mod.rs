@@ -10,6 +10,7 @@
 
 pub mod collect;
 pub(crate) mod files;
+pub(crate) mod finish;
 pub(crate) mod guns;
 pub mod install;
 pub mod metadata;

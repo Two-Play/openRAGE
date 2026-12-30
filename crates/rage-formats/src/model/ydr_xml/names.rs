@@ -13,7 +13,12 @@ fn table() -> &'static HashMap<u32, &'static str> {
     TABLE.get_or_init(|| LIST.lines().filter(|l| !l.is_empty()).map(|n| (name_hash(n), n)).collect())
 }
 
+/// The name of `hash`, if it is known.
+pub(crate) fn known(hash: u32) -> Option<&'static str> {
+    table().get(&hash).copied()
+}
+
 /// The name of `hash`, or `unk_0x<hash>`, which reads back to the same hash.
 pub(super) fn name_of(hash: u32) -> String {
-    table().get(&hash).map_or_else(|| format!("unk_0x{hash:08X}"), |n| (*n).to_string())
+    known(hash).map_or_else(|| format!("unk_0x{hash:08X}"), str::to_owned)
 }

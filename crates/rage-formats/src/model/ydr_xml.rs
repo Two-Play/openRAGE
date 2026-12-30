@@ -44,7 +44,7 @@ mod build;
 mod check;
 mod dictionary;
 mod fragment;
-mod names;
+pub(crate) mod names;
 mod parse;
 mod read;
 mod skeleton;

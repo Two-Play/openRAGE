@@ -228,6 +228,15 @@ gilt). Die Metadaten haben die Form von GTA V, darum benutzen Fahrzeuge, Peds un
   sind, der Gegenstandskatalog deren Modell. Mehrere Waffen teilen ein Modell und haben andere Bauteile; der
   Asset-Explorer zeigt die der gewählten Waffe, der Datei-Explorer die der Waffe mit den meisten. Waffen, die nur das
   Onlinespiel hat, stehen nicht in `weapons.ymt`: Bei ihnen zählt der Name der Modelle (`…_grip1`).
+- **Material der Waffen** (`rdr2/finish.rs`): Die Modelle haben nur graue Bilder. Das Grün der Vertexfarbe ist die Nummer
+  des Abschnitts (Rahmen, Griff, Lauf …), und die Definition der Waffe nennt für jeden Abschnitt ein Material und die
+  Palettenzeile des Holzes. Farbe, Rauheit, Metallanteil und Abnutzung der Materialien stehen in der
+  `PBRSurfaceLibrary`. Die Waffen des Onlinespiels sind in Dateien definiert, von denen nur ein Hash bekannt ist; sie
+  werden am Typ ihres Inhalts erkannt.
+- **Glanz** (`drawable/surface.rs`, `Shine`): Das Bild `…_ma` sagt je Pixel, wie metallisch, rau und stoffartig eine
+  Fläche ist und wie viel Licht ihre Vertiefungen bekommen. Die Shader der Peds und Pferde haben die Kanäle anders
+  belegt als alle anderen. Welches Bild ein Kleidungsstück hat, sagt das Outfit (`material`, der Name ohne den letzten
+  Buchstaben).
 - **Verzeichnisse vor Bildern:** Welche Textur wo liegt und welche Teile ein Ped hat, steht in zwei Verzeichnissen,
   die OpenRAGE einmal aus dem Spiel liest. `Source::prepare` stellt sie fertig, bevor das erste Bild entsteht. Die
   Datei `thumbs/rdr2/look` hält fest, mit welchen die Bilder gemacht sind; mit anderen entstehen sie neu.

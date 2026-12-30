@@ -33,10 +33,12 @@ use crate::ytd::{self, TextureDictionary};
 
 mod rdr2_fragment;
 mod shine;
+mod surface;
 
 pub(crate) use rdr2_fragment::{fragment_drawable_rdr2, is_cloth_drawable_rdr2};
 pub use rdr2_fragment::{fragment_skeleton_rdr2, parse_fragment_rdr2};
 pub use shine::{Gloss, Shine};
+pub use surface::{Channels, Surface};
 
 /// Resource versions of drawable resources.
 pub const VERSION_YDR_LEGACY: u32 = 165;
@@ -205,6 +207,17 @@ pub mod param {
     pub const LYR0_TINT: u32 = 0x52d8_a564;
     /// RDR2 `albedoPaletteTex` of weapons: the colours of their wood, whose pictures are only shades.
     pub const ALBEDO_PALETTE_TEX: u32 = 0xbfdc_c9b6;
+    /// RDR2 `engravingTextureTex` of weapons: its blue says how worn their metal and wood are.
+    pub const WEAR_TEX: u32 = 0xc8a5_eaa5;
+    /// RDR2's names of the picture that [`super::Surface`] says how to read: `SpecularTex` and `lyr0MaterialATex`.
+    pub const MATERIAL: [u32; 2] = [SPECULAR_TEX, 0x2bb2_ede8];
+    /// RDR2 `lyr0NormalTex`: the normal map of layered shaders.
+    pub const LYR0_NORMAL_TEX: u32 = 0x84c6_9350;
+    /// Numbers of the same: `pbrCavityRange` or `lyr0Cavity`, `lyr0Fresnel` (others have [`FRESNEL`]) and
+    /// `roughnessBasedOnAlbedo`.
+    pub const CAVITY: [u32; 2] = [0x48a8_92c5, 0x579c_da6b];
+    pub const LYR0_FRESNEL: u32 = 0x0f0e_a676;
+    pub const ROUGHNESS_BY_COLOUR: u32 = 0x26c9_1ccf;
     /// The same for the second layer (`lyr1Tint`), and how softly it is mixed with the first (`blendSoftness`).
     pub const LYR1_TINT: u32 = 0x6f07_eed1;
     pub const BLEND_SOFTNESS: u32 = 0xcbc6_c5b3;
@@ -275,7 +288,10 @@ pub mod param {
     /// Parameters that hold the base colour, the first bound one wins.
     pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
     /// Parameters that never hold the base colour.
-    pub const NOT_BASE: [u32; 16] = [
+    pub const NOT_BASE: [u32; 19] = [
+        WEAR_TEX,
+        MATERIAL[1],
+        LYR0_NORMAL_TEX,
         ALBEDO_PALETTE_TEX,
         WORN_LAYER_TEX,
         MATERIAL_B[0],
@@ -351,7 +367,7 @@ impl PaintLayer {
     }
 }
 
-/// The pass GTA V draws a shader in.
+/// The pass GTA V and RDR2 draw a shader in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Bucket {
     /// Solid: the alpha of its picture is not looked at.
@@ -392,7 +408,7 @@ pub struct Shader {
     pub decal: Option<MaskDecal>,
     /// GTA V's vehicles: what the shader's picture is multiplied with.
     pub paint: Option<PaintLayer>,
-    /// GTA V: how it shines; `None` for other games, whose picture alone says it.
+    /// GTA V and RDR2: how it shines; `None` for other games, whose picture alone says it.
     pub shine: Option<Shine>,
     /// GTA V: how the file has it drawn; `None` where that is not read.
     pub bucket: Option<Bucket>,
@@ -630,12 +646,19 @@ impl Shader {
 
     /// The normal map, by Enhanced's name of the parameter or Legacy's.
     pub fn normal_texture(&self) -> Option<&str> {
-        self.sampler(param::BUMP_TEX).or_else(|| self.legacy_map(param::BUMP_SAMPLER))
+        let layered = || self.sampler(param::LYR0_NORMAL_TEX).filter(|_| self.reads_surface());
+        self.sampler(param::BUMP_TEX).or_else(|| self.legacy_map(param::BUMP_SAMPLER)).or_else(layered)
+    }
+
+    /// RDR2's layered shaders have names of their own for the pictures of their first layer.
+    fn reads_surface(&self) -> bool {
+        self.shine.is_some_and(|shine| shine.surface().is_some())
     }
 
     /// The map of how much it shines, by Enhanced's name of the parameter or Legacy's.
     pub fn specular_texture(&self) -> Option<&str> {
-        self.sampler(param::SPECULAR_TEX).or_else(|| self.legacy_map(param::SPEC_SAMPLER))
+        let layered = || self.sampler(param::MATERIAL[1]).filter(|_| self.reads_surface());
+        self.sampler(param::SPECULAR_TEX).or_else(|| self.legacy_map(param::SPEC_SAMPLER)).or_else(layered)
     }
 
     /// A map by its name in GTA V Legacy, whose shaders have a [`Shader::bucket`]. GTA IV's models have
@@ -1568,12 +1591,11 @@ fn numbers<const N: usize>(res: &Resource, s: u64, names: (u32, u32), layout_gen
     value.ok()?.filter(|v| v.iter().all(|v| v.is_finite()))
 }
 
-/// The pass of the shader at `s` (GTA V).
+/// The pass of the shader at `s` (GTA V, RDR2).
 fn read_bucket(res: &Resource, s: u64, layout_gen: Gen) -> Option<Bucket> {
     let at = match layout_gen {
         Gen::Legacy => 0x11,
-        Gen::Enhanced => 0x39,
-        Gen::Rdr2 => return None,
+        Gen::Enhanced | Gen::Rdr2 => 0x39,
     };
     res.u8(s + at).ok().map(Bucket::of)
 }
@@ -1599,7 +1621,11 @@ fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, Resour
         }
     }
     let mapped = shader.specular_texture().is_some();
-    shader.shine = shine::read(res, s, crate::shaders::name(name_hash).unwrap_or(""), mapped, layout_gen);
+    let name = crate::shaders::name(name_hash).unwrap_or("");
+    shader.shine = match surface::read(res, s, &shader, layout_gen) {
+        Some(surface) => Some(Shine::of(surface)),
+        None => shine::read(res, s, name, mapped, layout_gen),
+    };
     shader.lay_ground();
     shader.lay_terrain();
     shader.lay_displacement(layout_gen);
