@@ -84,6 +84,12 @@ pub enum ModelError {
     Bad(String),
 }
 
+/// Where a model says in which passes it is drawn, a bit for each: 0xFF for most. Models that differ come in
+/// pairs, one with [`CAMERA_PASS`] and one without it (0xC1 and 0xAE, 0x81 and 0xEE).
+const PASSES: usize = 52;
+/// The pass of what the camera sees.
+const CAMERA_PASS: u8 = 1;
+
 fn bad(msg: impl Into<String>) -> ModelError {
     ModelError::Bad(msg.into())
 }
@@ -354,6 +360,15 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// The models at `list` that the camera sees. Glass comes with a solid copy of itself that only the other
+    /// passes draw. Where none is for the camera, all are taken.
+    fn seen_models(&self, list: usize, models: usize) -> Result<Vec<usize>, ModelError> {
+        let all = (0..models).map(|m| self.s(list + m * 8, 56)).collect::<Result<Vec<_>, _>>()?;
+        let seen = |model: &usize| self.sys.get(model + PASSES).is_none_or(|passes| passes & CAMERA_PASS != 0);
+        let some: Vec<usize> = all.iter().copied().filter(seen).collect();
+        Ok(if some.is_empty() { all } else { some })
+    }
+
     fn drawable(&self, at: usize, fallback_name: &str) -> Result<Drawable, ModelError> {
         if at + 176 > self.sys.len() {
             return Err(bad("a drawable outside the resource"));
@@ -364,8 +379,8 @@ impl<'a> Reader<'a> {
         let (list, models) = self.models(at)?;
         let skeleton = self.skeleton(at);
         let mut meshes = Vec::new();
-        for m in 0..models {
-            self.model(self.s(list + m * 8, 56)?, skeleton.as_ref(), &mut meshes)?;
+        for model in self.seen_models(list, models)? {
+            self.model(model, skeleton.as_ref(), &mut meshes)?;
         }
         let shaders = self.shaders(at).unwrap_or_default();
         self.repeat_terrain_layers(at, &shaders, &mut meshes);
@@ -1026,6 +1041,20 @@ mod tests {
             put(&mut g, 0x100 + 36 + i * 2, &r.to_le_bytes());
         }
         (s, g)
+    }
+
+    #[test]
+    fn what_only_other_passes_draw_is_left_out() {
+        let (mut s, g) = resource();
+        // The model a second time, the same but for its passes.
+        let (list, model, copy) = (0x1A0, 0x1B0, 0x700);
+        s.copy_within(model..model + 56, copy);
+        put(&mut s, 0x180 + 8, &[2, 0, 2, 0]);
+        pointer(&mut s, list + 8, SYSTEM, copy);
+        for (passes, meshes) in [([0xFF, 0xFF], 2), ([0xC1, 0xAE], 1), ([0xEE, 0x81], 1), ([0xAE, 0xAE], 2)] {
+            (s[model + PASSES], s[copy + PASSES]) = (passes[0], passes[1]);
+            assert_eq!(parse(&s, &g).unwrap()[0].meshes.len(), meshes, "{passes:x?}");
+        }
     }
 
     #[test]

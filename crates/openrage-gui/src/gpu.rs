@@ -529,7 +529,12 @@ fn clearness(f: Finish) -> f32 {
     return clamp(f.exponent * 0.00178, 0.0, 1.0);
 }
 
-fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+// How much of glass with a colour its picture covers: a quarter of alpha is clear glass.
+fn density(alpha: f32) -> f32 {
+    return clamp((alpha - 0.25) / 0.75, 0.0, 1.0);
+}
+
+fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>, alpha: f32) -> vec3<f32> {
     let v = normalize(globals.eye.xyz - i.world);
     let n = select(-normal, normal, dot(normal, v) >= 0.0);
     let f = normalize(globals.forward.xyz);
@@ -559,6 +564,11 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
         gloss = 200.0;
         base = 0.1;
         albedo = vec3<f32>(0.06, 0.07, 0.08) + colour * 0.05;
+    }
+    let lens = abs(i.kind - LENS) < 0.5;
+    if (lens) {
+        strength = 1.0;
+        gloss = 200.0;
     }
     if (material.more.y > 0.0) {
         // A second, wide highlight brightens the metal itself, in linear light:
@@ -602,12 +612,10 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
     if (glass) {
         mirror = min(fresnel * 0.8 + 0.06, 1.0);
     }
-    if (abs(i.kind - LENS) < 0.5) {
-        strength = 1.0;
-        gloss = 200.0;
+    if (lens) {
         mirror = min(fresnel * 0.5 + 0.04, 1.0);
         // Clear glass has no colour in the light, only what it mirrors.
-        albedo = colour * (1.25 - min(min(i.tint.r, i.tint.g), i.tint.b));
+        albedo = colour * mix(1.25 - min(min(i.tint.r, i.tint.g), i.tint.b), 1.0, density(alpha));
     }
     return filmic(albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec));
 }
@@ -779,7 +787,7 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
         return vec4<f32>(shading_mode(i, n, colour, mode), base.a);
     }
     if (globals.up.w > 0.5 && globals.right.w < 0.5) {
-        return vec4<f32>(studio(i, n, colour, shine), base.a);
+        return vec4<f32>(studio(i, n, colour, shine, base.a), base.a);
     }
     // What shines towards the viewer.
     // Terrain's fourth picture is no specular map (see `terrain_colour`).
@@ -855,8 +863,9 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
         let v = normalize(globals.eye.xyz - i.world);
         let edge = pow(1.0 - abs(dot(normalize(i.normal), v)), 3.0);
         let depth = 1.0 - min(min(i.tint.r, i.tint.g), i.tint.b);
-        let alpha = clamp(0.1 + base.a * 0.25 + depth * 0.5 + edge * 0.4, 0.0, 0.9);
-        let c = shade(i, vec4<f32>(base.rgb, 1.0));
+        let clear = clamp(0.1 + base.a * 0.25 + depth * 0.5 + edge * 0.4, 0.0, 0.9);
+        let alpha = mix(clear, 1.0, density(base.a));
+        let c = shade(i, base);
         return vec4<f32>(c.rgb * alpha, alpha);
     }
     let c = shade(i, base);
@@ -1848,13 +1857,15 @@ impl Assembly<'_> {
         };
         // Glass is blended over what lies behind it, as decals are.
         let mask = shader.and_then(|s| s.decal);
-        let clear = shader.and_then(|s| s.shine?.surface()).is_some_and(|surface| surface.clear);
+        let clear = shader.is_some_and(|s| {
+            !s.is_solid() && s.shine.and_then(|shine| shine.surface()).is_some_and(|surface| surface.clear)
+        });
         let decal = clear
             || shader.is_some_and(|s| {
                 mask.is_some()
                     || rage_formats::shaders::is_decal(s.name_hash)
                     || s.glass.is_some()
-                    || rage_formats::shaders::is_glass(s.name_hash)
+                    || rage_formats::shaders::is_glass(s.name_hash) && !s.is_solid()
             });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {

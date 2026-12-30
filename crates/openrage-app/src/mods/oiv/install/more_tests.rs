@@ -72,10 +72,21 @@ fn text_is_decoded_by_its_byte_order_mark_and_encoded_the_same_way() {
     let (text, enc) = decode(bom);
     assert_eq!(text, "plain\n");
     assert_eq!(encode(&text, enc), bom);
-    let (text, enc) = decode(b"caf\xc3\xa9 \xff");
-    assert_eq!(text, "café \u{fffd}");
+    let (text, enc) = decode(b"caf\xc3\xa9");
+    assert_eq!(text, "café");
     assert_eq!(encode("é", enc), "é".as_bytes());
     assert_eq!(decode(b"").0, "");
+}
+
+#[test]
+fn text_that_is_not_utf8_keeps_every_byte() {
+    let old = b"caf\xe9 \x93x\x94 \xff\n";
+    let (text, enc) = decode(old);
+    assert!(text.starts_with("café "));
+    assert_eq!(encode(&text, enc), old);
+    assert_eq!(not_encodable(&text, enc), None);
+    assert_eq!(not_encodable("a\u{2026}", enc), Some('\u{2026}'));
+    assert_eq!(not_encodable("a\u{2026}", Encoding::Utf8), None);
 }
 
 #[test]
