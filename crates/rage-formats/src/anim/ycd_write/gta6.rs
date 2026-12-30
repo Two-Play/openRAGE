@@ -22,7 +22,7 @@ use super::*;
 /// The root element of the XML.
 const ROOT: &str = "GTA6ClipDictionary";
 /// The largest sequence block written; the game's own are up to this size.
-const MAX_BLOCK: usize = 0x2_0000;
+const MAX_BLOCK: usize = 0x1_8000;
 
 /// The two kinds of files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

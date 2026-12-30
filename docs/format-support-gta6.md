@@ -110,7 +110,7 @@ fit the audio. Four files are laid out in another way.
 **Clips.** The XML is that of the other games with the root `GTA6ClipDictionary`; bones
 and what a track moves are hashes of names. Of a changed animation only the tracks that
 changed are stored anew (in steps of 0.0001 or finer), the others keep their bytes, as do
-all other animations. A longer animation gets as many blocks of up to 128 KB as the old
+all other animations. A longer animation gets as many blocks of up to 96 KB as the old
 one had at the most, as each has a hash whose meaning is not known. Tags and properties
 of clips (sounds, footsteps, …) are not in the XML and stay as they were, also when the
 timing changes.
@@ -171,6 +171,8 @@ spread evenly over all archives; counts only:
 | Mask tiles `#msk`: all 1,476 | all | 2,424 changes, and back |
 | Animation filters `#fd`: all 11 | all | 33 changes, and back |
 | Joint limits `#jd`: all 3 | all | changed and back |
+| Collisions `#bn`: all 92,199 | all | a vertex moved in 1,844: 1,843, 1 refused as its groups do not fit |
+| Clips `#cd`, `#ad`: all 87,992 with 290,677 animations | all, and each of the 413,291 blocks taken apart and put together | every animation stored anew |
 
 Then through the functions of the window, in a folder of links to the game with a
 mods folder of its own: extract, change, import, read back and compare, undo:
