@@ -268,9 +268,9 @@ fn a_field_that_cannot_be_written_names_the_field_and_the_reason() {
         ("<mshort><Item><Value value=\"1\" /></Item></mshort>", "mshort: <Item> has no key"),
     ];
     for (body, message) in cases {
-        assert_eq!(failure(&pso, body), format!("invalid PSO file: {message}"), "{body}");
+        assert_eq!(failure(&pso, body), format!("invalid PSO file: line 1: {message}"), "{body}");
     }
-    assert_eq!(failure(&pso, "<mptr><Item key=\"1\" /></mptr>"), "invalid PSO file: mptr: <Item> has no type");
+    assert_eq!(failure(&pso, "<mptr><Item key=\"1\" /></mptr>"), "invalid PSO file: line 1: mptr: <Item> has no type");
 }
 
 #[test]

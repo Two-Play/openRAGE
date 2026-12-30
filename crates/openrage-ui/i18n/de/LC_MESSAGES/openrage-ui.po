@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 12:49+0000\n"
+"POT-Creation-Date: 2026-12-30 13:02+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -3553,11 +3553,11 @@ msgstr "Bereit – aber das Bearbeiten ist gesperrt"
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:301
 msgid ""
-"{} changes in {} archives go into the {} folder. Your game files stay as "
-"they are, and History can undo everything."
+"Changes: {}, archives: {}. They go into the {} folder. Your game files stay "
+"as they are, and History can undo everything."
 msgstr ""
-"{} Änderungen in {} Archiven kommen in den Ordner {}. Deine Spieldateien "
-"bleiben unverändert, und der Verlauf kann alles rückgängig machen."
+"Änderungen: {}, Archive: {}. Sie kommen in den Ordner {}. Deine Spieldateien "
+"bleiben, wie sie sind, und der Verlauf kann alles rückgängig machen."
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:302
 msgid "Unlock editing to install it. {} changes would go into the {} folder."
@@ -3677,12 +3677,12 @@ msgid "Installed “{}”"
 msgstr "„{}“ installiert"
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:583
-msgid "{} changes in {} archives were written in {} seconds."
-msgstr "{} Änderungen in {} Archiven wurden in {} Sekunden geschrieben."
+msgid "Changes written: {}, archives: {}, seconds: {}."
+msgstr "Geschriebene Änderungen: {}, Archive: {}, Sekunden: {}."
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:584
-msgid "{} changes in {} archives were written."
-msgstr "{} Änderungen in {} Archiven wurden geschrieben."
+msgid "Changes written: {}, archives: {}."
+msgstr "Geschriebene Änderungen: {}, Archive: {}."
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:590
 msgid "Installation failed"

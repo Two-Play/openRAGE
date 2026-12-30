@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 12:49+0000\n"
+"POT-Creation-Date: 2026-12-30 13:02+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -3779,8 +3779,8 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:301
 msgid ""
-"{} changes in {} archives go into the {} folder. Your game files stay as "
-"they are, and History can undo everything."
+"Changes: {}, archives: {}. They go into the {} folder. Your game files stay "
+"as they are, and History can undo everything."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:302
@@ -3897,11 +3897,11 @@ msgid "Installed “{}”"
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:583
-msgid "{} changes in {} archives were written in {} seconds."
+msgid "Changes written: {}, archives: {}, seconds: {}."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:584
-msgid "{} changes in {} archives were written."
+msgid "Changes written: {}, archives: {}."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/oiv_install.slint:590
