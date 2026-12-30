@@ -404,7 +404,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, ch
     win.on_save(move || {
         let (Some(win), Some(ui)) = (w.upgrade(), main.upgrade()) else { return };
         if !check.may_save(&win) {
-            win.set_status(text("Not saved: the text is not valid XML.").into());
+            win.set_status(text(check::NOT_SAVED).into());
             return;
         }
         let text = win.get_text().to_string();

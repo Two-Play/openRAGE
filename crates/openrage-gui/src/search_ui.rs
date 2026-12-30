@@ -102,14 +102,18 @@ fn below(folder: &str, overlay_of: Option<&Path>) -> String {
     format!("in:{}", places.join(","))
 }
 
-/// Where the overlay folder keeps the files of `folder`, from the game folder on (RDR2: `lml/replace`, with the
-/// archives as folders); `None` for a folder in the overlay folder itself.
+/// Where the overlay folder keeps the files of `folder`, from the game folder on; `None` for the overlay folder and
+/// what is in it. RDR2's `lml/replace` has a folder for each archive, without `.rpf`: a folder with archives in it
+/// has its counterpart under its own name.
 fn counterpart(game: &Path, folder: &str) -> Option<String> {
     let overlay = rage_mods::overlay::folder_name(game);
-    if folder.get(..overlay.len()).is_some_and(|start| start.eq_ignore_ascii_case(overlay)) {
+    let in_overlay = folder
+        .split_at_checked(overlay.len())
+        .is_some_and(|(start, rest)| start.eq_ignore_ascii_case(overlay) && (rest.is_empty() || rest.starts_with('/')));
+    if in_overlay {
         return None;
     }
-    let path = rage_mods::overlay_path(game, folder)?;
+    let Some(path) = rage_mods::overlay_path(game, folder) else { return Some(format!("{overlay}/{folder}")) };
     Some(path.strip_prefix(game).ok()?.to_string_lossy().replace('\\', "/"))
 }
 
