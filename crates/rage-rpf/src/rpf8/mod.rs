@@ -444,13 +444,17 @@ impl Rpf8 {
         path.contains("/x64/audio/")
     }
 
-    /// The entry at a path (case-insensitive). One that was kept as `hash/…` still leads to its file when the name of
-    /// that has become known.
+    /// The entry at a path (case-insensitive), whether its name is known or not: a full path leads to its file by its
+    /// hash, and one kept as `hash/…` still does when the name has become known.
     pub fn find(&self, path: &str) -> Option<usize> {
         let entries = self.entries.as_ref()?;
         let by_hash = || entries.iter().position(|e| e.unnamed(self.header.platform).eq_ignore_ascii_case(path));
         let named = (0..entries.len()).find(|&i| self.entry_name(i).eq_ignore_ascii_case(path));
-        named.or_else(|| path.get(..5).filter(|p| p.eq_ignore_ascii_case("hash/")).and_then(|_| by_hash()))
+        if named.is_some() || path.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("hash/")) {
+            return named.or_else(by_hash);
+        }
+        let (hash, ext) = path_hash(path, self.header.platform);
+        entries.iter().position(|e| e.hash == hash && e.ext_id == ext)
     }
 
     /// Whether `dir` is a folder: some entry's path starts with it. RPF8 has no

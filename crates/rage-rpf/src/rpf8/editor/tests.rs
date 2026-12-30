@@ -182,7 +182,7 @@ fn oodle_pages_are_stored_unpacked() {
 }
 
 #[test]
-fn a_file_is_found_by_its_hash_also_when_its_name_is_known() {
+fn a_file_is_found_by_its_path_and_by_its_hash_with_or_without_its_name() {
     let (hash, _) = path_hash("data/a.meta", 'y');
     let unnamed = Entry::new_plain(hash, path_hash("data/a.meta", 'y').1, false, 0).display_name('y');
     for names in [false, true] {
@@ -195,6 +195,7 @@ fn a_file_is_found_by_its_hash_also_when_its_name_is_known() {
         }
         assert_eq!(rpf.entry_name(0) == unnamed, !names);
         assert_eq!((rpf.find(&unnamed), rpf.find("hash/00000001.meta")), (Some(0), None), "{names}");
+        assert_eq!((rpf.find("Data/A.meta"), rpf.find("data/a.ymt"), rpf.find("a.meta")), (Some(0), None, None));
         std::fs::remove_dir_all(dir).ok();
     }
 }

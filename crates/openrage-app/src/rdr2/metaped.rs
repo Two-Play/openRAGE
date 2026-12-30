@@ -330,7 +330,7 @@ impl AssetIndex {
 
     /// The outfit file of a ped (the one the game uses).
     pub fn outfit_file(&self, ped: &str) -> Option<&Location> {
-        self.outfits.get(&joaat(&ped.to_ascii_lowercase()))?.first()
+        self.outfits.get(&hash_of(&ped.to_ascii_lowercase()))?.first()
     }
 
     /// The model an outfit names (the one the game uses).
@@ -750,6 +750,7 @@ mod tests {
         let back = AssetIndex::from_text(&idx.to_text()).unwrap();
         assert_eq!(back, idx);
         assert_eq!(back.outfit_file("CS_JohnMarston"), Some(&b));
+        assert_eq!(back.outfit_file(&format!("hash_{:08X}", joaat("cs_johnmarston"))), Some(&b));
         assert_eq!(back.drawable(0x850B_5085).map(|d| d.index), Some(1));
         assert_eq!(idx.to_text().matches("\nL\t").count(), 2, "each location once");
     }
