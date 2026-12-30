@@ -51,6 +51,13 @@ pub struct BoneTrack {
     pub kind_hash: u32,
 }
 
+impl BoneTrack {
+    /// What a message calls the bone: its number, in GTA VI the hash of its name.
+    pub(crate) fn bone_text(&self) -> String {
+        if self.kind_hash == 0 { self.bone.to_string() } else { format!("0x{:08X}", self.bone_hash) }
+    }
+}
+
 /// One block of frames: decoded values per bone track and frame.
 #[derive(Debug, Clone)]
 pub(crate) struct Block {

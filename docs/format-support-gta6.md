@@ -66,7 +66,8 @@ Replace and dropping files in the window, and for `put`.
 | Joint limits (`#jd`) | the same | the angles; 1 to 8 swings of a joint that has some | other sets and joints |
 | Collisions (`#bn`) | "Export to XML", "Import XML…", `xml` and `import-xml` | polygons, materials, groups and flags of triangle meshes; faces can be added and removed | other bounds than there were, moved bounds, spheres, boxes and capsules that stand alone; see [Collisions](#collisions) |
 | Sounds (`.awc`) | the sounds window, `audio --replace` | single sounds, from WAV (65,559 of the 71,676 files) | streams, and files with a number for each sound that is not understood; see [Sounds](#sounds) |
-| All others (clips, scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
+| Clip dictionaries (`#cd`), animation dictionaries (`#ad`) | "Export to XML", "Import XML…", `xml` and `import-xml` | the frames, length and duration of animations; start, end and speed of the layers of a clip | other tracks, clips or layers, names; see [Clips](#clips) |
+| All others (scripts, …) | extract, replace | the whole file, by one of the same type | a file of another type |
 
 Pictures are compressed as the replaced texture is. Where the picture did not
 change, the texture's stored blocks are kept, so an exported and imported picture
@@ -104,6 +105,22 @@ and 19 uncompressed ones are all in files that cannot be written yet. Those are 
 streams (music, long speech) and 2,332 other files, some with stereo sounds: a table of
 theirs has a number for every sound whose meaning is not known and which may have to
 fit the audio. Four files are laid out in another way.
+
+<a id="clips"></a>
+**Clips.** The XML is that of the other games with the root `GTA6ClipDictionary`; bones
+and what a track moves are hashes of names. In a changed animation all tracks without a
+change keep their bytes, and a changed one keeps the stored numbers of its other frames;
+where its steps are too coarse for the new value they are halved until they are not. A
+curve that is packed is stored unpacked with the same steps, which takes more room. A
+new value is stored to 0.00005 or a hundredth of its change, whichever is less, a
+rotation finer the closer its derived component is to zero (it reads back within 0.06
+degrees in all files). Refused are rotations whose squares do not add up to 1, more
+values than frames, and changes too small to be stored. With another number of frames
+everything is stored anew in steps of a millionth. A longer animation gets as many
+blocks of up to 96 KB as the old one had at the most, as each has a hash whose meaning
+is not known; one that would need more room is refused. Tags and properties of clips
+(sounds, footsteps, …) are not in the XML and stay as they were, also when the timing
+changes.
 
 Moving the vertices of a model makes the boxes and spheres that enclose them
 larger by as much, and switches off culling clusters by the direction of their
@@ -161,6 +178,8 @@ spread evenly over all archives; counts only:
 | Mask tiles `#msk`: all 1,476 | all | 2,424 changes, and back |
 | Animation filters `#fd`: all 11 | all | 33 changes, and back |
 | Joint limits `#jd`: all 3 | all | changed and back |
+| Collisions `#bn`: all 92,199 | all | a vertex moved in 1,844: 1,843, 1 refused as its groups do not fit |
+| Clips `#cd`, `#ad`: all 87,992 with 290,787 animations | all, and each of the 413,548 blocks taken apart and put together | every animation stored anew, and 922,402 single changed values; 2,769 more, in 1,105 files, refused because the block would get larger than 96 KB |
 
 Then through the functions of the window, in a folder of links to the game with a
 mods folder of its own: extract, change, import, read back and compare, undo:
@@ -189,7 +208,6 @@ game.**
 | Height and mask tiles as pictures (`#hdat`, `#msk`) | the picture has shades, not the values. Use the text |
 | The interface's height map (`.mhiu`) | a word of its header looks like a checksum and is not understood |
 | Streams as WAV (`.awc`) | a table of their container has a value for each sound whose meaning is not known |
-| Clips played on a model (`#cd`, `#ad`) | tags, properties and some blocks are not read |
 | Scripts as code (`#script`) | not all instructions and tables are known |
 | Lists of facts as text (`#pm`, `#pt`, `#rd`, `#sm`, …) | only a part of the file is read |
 | Videos as pictures and WAV (`.bk2`) | there is no Bink 2 encoder |
@@ -299,7 +317,7 @@ pool writer meets:
 | `awc` sounds | 71,676 | single sounds and streams (Opus) | well | **A** for single sounds, **C** for streams | what the extra table of the streams and of 2,332 other files (flag `0x20`) has for each sound; the lip movement and markers of a sound stay those of the old one |
 | `bk2` videos | 797 | picture and sound | well for playing | swap whole file only | no Bink 2 encoder here |
 | `gfx` Scaleform | 87 | export as SWF | container | done as SWF | Flash tools can drop Scaleform's own tags |
-| `#cd`, `#ad` clips | 87,992 | playback | channels well | **B** | tags and properties of clips and dictionaries, data behind some blocks, hashes of movers; needs a channel encoder |
+| `#cd`, `#ad` clips | 87,992 | playback | channels well | **A** for frames and timing | tags and properties of clips and dictionaries |
 | `#script` | 746 | listing | header and code partly | **C** | 545 opcodes, not all named; natives scrambled per script; several header tables unknown; stamps shared between scripts |
 | `#hdat` height tiles | 1,476 | fully | fully | done as text | nothing known |
 | `#msk` terrain masks | 1,476 | values | nearly | done as text | meaning of values, four header bytes: keep |
@@ -444,8 +462,8 @@ research. Risk is the chance that the step fails or has to be redone.
 
 Steps 0 to 3 were the recommended first package. They need no keys beyond today's
 reading, and the file form and comparison would serve a PC version too. The
-small formats (`#hdat`, `#msk`, `#fd`, `#jd`) and single sounds (Opus) are written too.
-Clips come after that, M to L.
+small formats (`#hdat`, `#msk`, `#fd`, `#jd`), single sounds (Opus) and the frames of clips are
+written too.
 
 For users the result of these steps is a set of edited single files, which the
 game does not load. The window says so.

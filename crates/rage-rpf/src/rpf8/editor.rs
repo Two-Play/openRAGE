@@ -83,10 +83,7 @@ fn hash_name(path: &str, platform: char) -> Option<(u32, Option<u8>)> {
         return None;
     }
     let hash = u32::from_str_radix(hex, 16).ok()?;
-    let ext = match ext {
-        Some(e) => Some(crate::rpf8::extension_id(&e.to_ascii_lowercase(), platform).unwrap_or(0xFF)),
-        None => None,
-    };
+    let ext = ext.map(|e| crate::rpf8::extension_id(&e.to_ascii_lowercase(), platform).unwrap_or(0xFF));
     Some((hash, ext))
 }
 

@@ -35,9 +35,10 @@
 //! fit is an error, not a guess.
 //!
 //! Not known: the tags and properties of dictionaries and clips, the hashes
-//! of most tracks that move no bone (movers, cameras, …), the data some blocks
-//! have after their channel list (no track needs it), and
-//! the kinds of channels no file seen has (6 and 9).
+//! of most tracks that move no bone (cameras, …), and
+//! the kinds of channels no file seen has (6 and 9). (After its channel list
+//! a block has where the channels of the mover's tracks are, see
+//! [`crate::ycd_write::gta6`].)
 
 use std::collections::{HashMap, HashSet};
 
@@ -54,8 +55,8 @@ const BONE_ROTATION: u32 = 0x98E1_750C;
 const BONE_SCALE: u32 = 0x7AAA_9F60;
 
 /// The kinds of clips seen: one with a single layer, and one with a list of parts.
-const CLIP_SINGLE: u32 = 1;
-const CLIP_PARTS: u32 = 2;
+pub(super) const CLIP_SINGLE: u32 = 1;
+pub(super) const CLIP_PARTS: u32 = 2;
 const PART_SIZE: u64 = 0x18;
 const LAYER_SIZE: u64 = 0x38;
 /// Longest clip that is put together, in frames.
@@ -78,7 +79,7 @@ pub fn kind_name(hash: u32) -> Option<&'static str> {
     })
 }
 
-fn float(res: &Resource, at: u64) -> Result<f32, ResourceError> {
+pub(super) fn float(res: &Resource, at: u64) -> Result<f32, ResourceError> {
     let v = f32::from_bits(res.u32(at)?);
     if v.is_finite() { Ok(v) } else { Err(bad("a number that is none")) }
 }
@@ -112,7 +113,7 @@ impl Header {
     }
 }
 
-fn read_animation(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
+pub(super) fn read_animation(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
     let Header { frames, duration, blocks_at, block_count, tracks_at, track_count } = read_header(res, ptr)?;
     let tracks = (0..track_count).map(|i| read_track(res, tracks_at + i * 12)).collect::<Result<Vec<_>, _>>()?;
     check_stored_frames(res, blocks_at, block_count, frames)?;
@@ -135,13 +136,17 @@ fn read_track(res: &Resource, at: u64) -> Result<BoneTrack, ResourceError> {
         2..=4 => 0,
         f => return Err(bad(format!("a track of unknown format {f}"))),
     };
-    let track = match kind_hash {
+    Ok(BoneTrack { bone: 0, format, track: track_of(kind_hash), bone_hash: res.u32(at)?, kind_hash })
+}
+
+/// The number the other games have for what the name with this hash says is animated.
+pub(crate) fn track_of(kind_hash: u32) -> u8 {
+    match kind_hash {
         BONE_TRANSLATION => TRACK_BONE_TRANSLATION,
         BONE_ROTATION => TRACK_BONE_ROTATION,
         BONE_SCALE => TRACK_BONE_SCALE,
         _ => TRACK_OTHER,
-    };
-    Ok(BoneTrack { bone: 0, format, track, bone_hash: res.u32(at)?, kind_hash })
+    }
 }
 
 /// The frames a block holds are in its header; what they add up to is
@@ -158,7 +163,7 @@ fn check_stored_frames(res: &Resource, blocks_at: u64, block_count: u64, frames:
 }
 
 /// A name: a pointer to it, or up to 24 bytes of text in place.
-fn text_at(res: &Resource, at: u64) -> Result<String, ResourceError> {
+pub(super) fn text_at(res: &Resource, at: u64) -> Result<String, ResourceError> {
     let pointer = res.u64(at)?;
     if pointer >= Resource::ROOT && res.bytes(pointer, 1).is_ok() {
         return res.string(pointer);
@@ -169,7 +174,7 @@ fn text_at(res: &Resource, at: u64) -> Result<String, ResourceError> {
 }
 
 /// A clip's name without path and extension.
-fn clip_name(res: &Resource, at: u64) -> Result<String, ResourceError> {
+pub(super) fn clip_name(res: &Resource, at: u64) -> Result<String, ResourceError> {
     let name = text_at(res, at)?;
     let name = name.strip_prefix("pack:/").unwrap_or(&name);
     Ok(name.strip_suffix(".clip").unwrap_or(name).to_owned())
@@ -291,7 +296,7 @@ fn read_outside(outside: &[Resource], stored: &mut Vec<Animation>) -> Result<Has
 
 /// The animations of an animation dictionary: the hash of each one's name,
 /// and where it is.
-fn named_animations(res: &Resource) -> Result<Vec<(u32, u64)>, ResourceError> {
+pub(super) fn named_animations(res: &Resource) -> Result<Vec<(u32, u64)>, ResourceError> {
     let root = Resource::ROOT;
     let buckets = res.u64(root + 0x48)?;
     let mut out = Vec::new();
@@ -334,14 +339,14 @@ pub fn parse_animations(res: &Resource) -> Result<ClipDictionary, ResourceError>
 }
 
 /// The name of an animation: its path at `0x30` without the mount and `.anim`.
-fn animation_name(res: &Resource, at: u64) -> Option<String> {
+pub(super) fn animation_name(res: &Resource, at: u64) -> Option<String> {
     let path = text_at(res, at + 0x30).ok()?;
     let name = path.rsplit_once('/').map_or(path.as_str(), |(_, name)| name);
     let name = name.strip_suffix(".anim").unwrap_or(name);
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-fn check_dictionary(res: &Resource) -> Result<(), ResourceError> {
+pub(super) fn check_dictionary(res: &Resource) -> Result<(), ResourceError> {
     let root = Resource::ROOT;
     if res.u64(root)? != 0 || text_at(res, root + 0x38)?.is_empty() {
         return Err(bad("not a GTA VI clip dictionary"));
@@ -491,7 +496,7 @@ fn place_joined(layers: &[ClipPart], duration: f32, st: &mut Placing) -> Result<
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use rage_core::hash::joaat;
 
@@ -553,7 +558,7 @@ mod tests {
     }
 
     /// A dictionary with two animations and a clip of both as layers.
-    fn dictionary() -> Resource {
+    pub(in crate::anim) fn dictionary() -> Resource {
         let mut m = vec![0u8; 0x800];
         pointer(&mut m, 0x38, 0x100);
         put(&mut m, 0x100, b"test@dictionary\0");

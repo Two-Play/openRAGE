@@ -6,6 +6,7 @@ use rage_resource::ResourceError;
 use roxmltree::{Document, Node};
 
 use super::super::clip::{BoneTrack, bad};
+use super::super::clip6::track_of;
 use super::{Edit, MAX_FRAMES, NewAnimation, NewClip, NewLayer, NewPart, short_name};
 
 type XmlNode<'a, 'i> = Node<'a, 'i>;
@@ -166,7 +167,7 @@ fn sequences_overlap(animation: XmlNode, sequences: &[XmlNode]) -> Result<bool, 
 /// The channels of track `k` in a sequence of so many frames, which must fit both.
 fn track_channels(node: XmlNode, k: usize, track: &BoneTrack, frames: usize) -> Result<Vec<Source>, ResourceError> {
     let channels = items(node, "Channels").map(read_channel).collect::<Result<Vec<_>, _>>()?;
-    let who = format!("track {k} (bone {})", track.bone);
+    let who = format!("track {k} (bone {})", track.bone_text());
     if channels.iter().any(|c| matches!(c, Source::Frames(v) if v.len() > frames)) {
         return Err(bad(format!("XML: {who} has more values than {frames} frames")));
     }
@@ -201,7 +202,16 @@ fn read_sequence(
     Ok(())
 }
 
+/// The hash (`0x` and hexadecimal digits) in the `value` of the child `tag`; `None` for another value.
+fn hash(node: XmlNode, tag: &str) -> Option<u32> {
+    u32::from_str_radix(child(node, tag)?.attribute("value")?.strip_prefix("0x")?, 16).ok()
+}
+
 fn read_track(node: XmlNode) -> Result<BoneTrack, ResourceError> {
+    if let Some((bone_hash, kind_hash)) = hash(node, "BoneId").zip(hash(node, "TrackId")) {
+        let format = number(node, "TypeId", 0.0)? as u8;
+        return Ok(BoneTrack { bone: 0, format, track: track_of(kind_hash), bone_hash, kind_hash });
+    }
     Ok(BoneTrack {
         bone: number(node, "BoneId", 0.0)? as u16,
         track: number(node, "TrackId", 0.0)? as u8,

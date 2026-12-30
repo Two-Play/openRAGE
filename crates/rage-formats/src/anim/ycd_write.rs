@@ -40,6 +40,7 @@ use crate::collision::ybn_write::{Appender, finish_pages};
 mod block;
 mod export;
 pub mod gta5;
+pub mod gta6;
 mod local;
 mod xml;
 
@@ -203,9 +204,8 @@ fn put(out: &mut Appender, at: u64, bytes: &[u8]) -> Result<(), ResourceError> {
 
 /// The frames of a new animation, after checking it against the template's tracks.
 fn check_animation(template: &Animation, new: &NewAnimation) -> Result<usize, ResourceError> {
-    let key = |t: &BoneTrack| (t.bone, t.format, t.track);
-    let same =
-        template.tracks.len() == new.tracks.len() && template.tracks.iter().map(key).eq(new.tracks.iter().map(key));
+    let key = |t: &BoneTrack| (t.bone, t.format, t.track, t.bone_hash, t.kind_hash);
+    let same = template.tracks.iter().map(key).eq(new.tracks.iter().map(key));
     if !same || new.values.len() != new.tracks.len() {
         return Err(bad(format!(
             "{}: the tracks (bone, format, kind) must be the template's, in the same order",
@@ -239,7 +239,7 @@ fn check_rotations(template: &Animation, new: &NewAnimation) -> Result<(), Resou
                 "{}: track {k} (bone {}), frame {f}: the squares of x, y, z and w of a rotation must add up to 1, \
                  not {}",
                 new.name,
-                new.tracks[k].bone,
+                new.tracks[k].bone_text(),
                 length(v) * length(v)
             )));
         }
@@ -636,11 +636,16 @@ fn rotation_error(a: [f32; 4], b: [f32; 4]) -> (f64, f64) {
     (angle.to_degrees(), apart.iter().fold(0.0, |far, d| d.abs().max(far)))
 }
 
+/// Whether a rotation reads back as the one written.
+fn is_close_rotation(a: [f32; 4], b: [f32; 4]) -> bool {
+    let (angle, component) = rotation_error(block::normalize(a), block::normalize(b));
+    angle <= MAX_ANGLE && component <= MAX_COMPONENT
+}
+
 /// Whether a value reads back as written, within the quantization step.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
-        let (angle, component) = rotation_error(block::normalize(a), block::normalize(b));
-        return angle <= MAX_ANGLE && component <= MAX_COMPONENT;
+        return is_close_rotation(a, b);
     }
     let components = match format {
         0 => 3,

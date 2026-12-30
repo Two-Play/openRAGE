@@ -3,7 +3,7 @@
 
 use rage_resource::{Resource, ResourceError};
 
-use super::{BlockCtx, BlockHeader, Channel, Cursor, Layout, bad, bits, channel_count, read_channel};
+use super::{BlockCtx, BlockHeader, Channel, Cursor, Layout, bad, bits, channel_count, packed_float, read_channel};
 
 /// A channel with its parameters and frame bits as they are in the file.
 #[derive(Debug, Clone, PartialEq)]
@@ -43,6 +43,38 @@ impl StoredChannel {
             Channel::LinearFloat(values) => values,
             _ => return None,
         })
+    }
+}
+
+/// The values of a channel as whole numbers of steps.
+pub(crate) struct Numbers {
+    /// The size of a step, and the value of the number zero.
+    pub(crate) quantum: f32,
+    pub(crate) offset: f32,
+    pub(crate) numbers: Vec<i64>,
+}
+
+impl StoredChannel {
+    /// Its value at each of so many frames as a number of steps: of a quantized channel, one with a table, and one
+    /// packed as in GTA VI.
+    pub(crate) fn numbers(&self, frames: usize) -> Option<Numbers> {
+        let word = |i: usize| self.params.get(i * 4..i * 4 + 4)?.first_chunk::<4>().map(|b| u32::from_le_bytes(*b));
+        let (at, numbers) = match self.kind {
+            4 => (1, self.frames.iter().map(|&n| i64::from(n)).collect()),
+            5 => {
+                let width = word(1)?.clamp(1, 32);
+                let entry = |&i: &u32| {
+                    let at = i as usize * width as usize;
+                    let table = self.params.get(20..)?;
+                    (at + width as usize <= table.len() * 8).then(|| i64::from(bits(table, at, width)))
+                };
+                (3, self.frames.iter().map(entry).collect::<Option<_>>()?)
+            }
+            10 => (2, packed_float(self.params.get(16..)?, frames, word(1)?).ok()?),
+            _ => return None,
+        };
+        let (quantum, offset) = (f32::from_bits(word(at)?), f32::from_bits(word(at + 1)?));
+        Some(Numbers { quantum, offset, numbers })
     }
 }
 
