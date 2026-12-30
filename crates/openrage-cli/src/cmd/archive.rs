@@ -1,5 +1,7 @@
 //! Browsing and extracting archives, keys and licences.
 
+use openrage_app::batch::{Conversions, Source, extract_batch};
+
 use crate::*;
 
 mod info;
@@ -354,7 +356,8 @@ pub(crate) fn cmd_extract(
             );
             return extraction_result(s.failures.len());
         }
-        _ => bail!("{path} is not inside an archive"),
+        _ if expand => bail!("{path} is not inside an archive: --expand-archives works for what is"),
+        _ => return extract_batched(game_dir, &[path.to_owned()], out, Conversions::default(), keys),
     };
     let summary = extract_entry(&rpf, id, out, expand, &AtomicBool::new(false), &mut |_, _| {})?;
     for failure in &summary.failures {
@@ -417,7 +420,6 @@ pub(crate) fn cmd_extract_paths(
     format: &str,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    use openrage_app::batch::{Conversions, Source, extract_batch};
     let conversions = Conversions::parse(format)
         .with_context(|| format!("unknown format {format:?} (one of: {})", Conversions::NAMES))?;
     if let ([path], true) = (paths, conversions.is_raw()) {
@@ -426,6 +428,16 @@ pub(crate) fn cmd_extract_paths(
     if expand {
         bail!("--expand-archives works with one path and without --as");
     }
+    extract_batched(game_dir, paths, out, conversions, keys)
+}
+
+fn extract_batched(
+    game_dir: &Path,
+    paths: &[String],
+    out: &Path,
+    conversions: Conversions,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
     let source =
         Source { game_dir: game_dir.to_path_buf(), overlay: openrage_app::gta6::install::is_gta6(game_dir), keys };
     let summary = extract_batch(&source, paths, out, conversions, &AtomicBool::new(false), &mut |_| {})?;

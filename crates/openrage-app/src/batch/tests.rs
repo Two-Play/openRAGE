@@ -224,13 +224,12 @@ fn a_whole_archive_on_disk_is_extracted_into_a_folder_of_its_name() {
 #[test]
 fn what_cannot_be_extracted_is_listed_and_the_rest_still_arrives() {
     let s = game();
-    fs::create_dir_all(s.game().join("folder")).expect("folder");
-    let sum = s.run(&["pack.rpf/missing.txt", "folder", "pack.rpf/data/hello.txt"], "raw");
+    let sum = s.run(&["pack.rpf/missing.txt", "nowhere", "pack.rpf/data/hello.txt"], "raw");
     assert_eq!(s.written(), ["hello.txt"]);
     assert_eq!(sum.files, 1);
     assert_eq!(sum.failures.len(), 2, "{:?}", sum.failures);
     assert!(sum.failures[0].starts_with("pack.rpf/missing.txt: "), "{}", sum.failures[0]);
-    assert!(sum.failures[1].starts_with("folder: a folder on disk"), "{}", sum.failures[1]);
+    assert!(sum.failures[1].starts_with("nowhere: "), "{}", sum.failures[1]);
     assert!(sum.message().contains(" — 2 failures, first: pack.rpf/missing.txt: "), "{}", sum.message());
 }
 
@@ -474,6 +473,90 @@ fn the_overlay_copy_of_a_file_is_extracted_when_asked_for() {
     extract_batch(&source, &vpaths, &s.out(), Conversions::default(), &AtomicBool::new(false), &mut |_| {})
         .expect("batch");
     assert_eq!(s.read("readme.txt"), b"modded");
+}
+
+/// The game of [`game`] with a folder on disk: `levels/pack.rpf`, `levels/Map/a.ymt`, `levels/Map/skin.ytd` and the
+/// empty `levels/none`.
+fn game_with_a_folder() -> Scratch {
+    let s = game();
+    let levels = s.game().join("levels");
+    fs::create_dir_all(levels.join("Map")).expect("folder");
+    fs::create_dir_all(levels.join("none")).expect("folder");
+    fs::copy(s.game().join("pack.rpf"), levels.join("pack.rpf")).expect("archive");
+    fs::write(levels.join("Map/a.ymt"), b"<CMapData />").expect("file");
+    fs::write(levels.join("Map/skin.ytd"), ytd_bytes()).expect("file");
+    s
+}
+
+#[test]
+fn a_folder_on_disk_is_extracted_like_one_in_an_archive() {
+    let s = game_with_a_folder();
+    let sum = s.run(&["levels"], "raw");
+    assert!(sum.failures.is_empty(), "{:?}", sum.failures);
+    // The archive in it stays a file, as one in an archive does.
+    assert_eq!(s.written(), ["levels/Map/a.ymt", "levels/Map/skin.ytd", "levels/pack.rpf"]);
+    assert_eq!((sum.files, sum.bytes), (3, 12 + (s.read("levels/pack.rpf").len() + ytd_bytes().len()) as u64));
+    assert!(s.out().join("levels/none").is_dir());
+}
+
+#[test]
+fn the_files_of_a_folder_on_disk_are_converted() {
+    let s = game_with_a_folder();
+    let sum = s.run(&["levels/Map", "pack.rpf/data/hello.txt"], "all");
+    let textures = sum.failures.len();
+    assert_eq!((sum.converted, sum.unconverted), (2, 1), "{:?}", sum.failures);
+    assert!(s.written().contains(&"Map/a.ymt.xml".to_owned()), "{:?}", s.written());
+    assert!(s.written().contains(&"Map/skin/alpha.png".to_owned()), "{:?}", s.written());
+    // The same as from the archive.
+    let archived = game();
+    assert_eq!(archived.run(&["pack.rpf/data/skin.ytd"], "all").failures.len(), textures);
+    assert_eq!(archived.read("skin/alpha.png"), s.read("Map/skin/alpha.png"));
+}
+
+#[test]
+fn a_folder_on_disk_comes_with_the_changes_of_the_mods_folder() {
+    let s = game_with_a_folder();
+    for (name, data) in [("levels/map/A.ymt", "<Changed />"), ("levels/map/b.txt", "new"), (".openrage/x", "own")] {
+        let path = s.game().join("mods").join(name);
+        fs::create_dir_all(path.parent().expect("folder")).expect("folder");
+        fs::write(path, data).expect("file");
+    }
+    s.run(&["levels"], "raw");
+    assert_eq!(s.read("levels/Map/a.ymt"), b"<CMapData />");
+    let source = Source { overlay: true, ..s.source() };
+    let raw = Conversions::default();
+    let vpaths = paths(&["levels"]);
+    let sum = extract_batch(&source, &vpaths, &s.out(), raw, &AtomicBool::new(false), &mut |_| {}).expect("batch");
+    assert!(sum.failures.is_empty(), "{:?}", sum.failures);
+    assert_eq!(s.read("levels/Map/a.ymt"), b"<Changed />");
+    assert_eq!(s.read("levels/Map/b.txt"), b"new");
+    let sum = extract_batch(&s.source(), &paths(&["mods"]), &s.out(), raw, &AtomicBool::new(false), &mut |_| {});
+    assert_eq!(sum.expect("batch").files, 2, "without OpenRAGE's own folder");
+}
+
+#[test]
+fn a_folder_on_disk_is_never_written_over_itself_nor_into_its_own_copy() {
+    let s = game_with_a_folder();
+    let run = |vpath: &str, out: &Path| {
+        let source = Source { overlay: true, ..s.source() };
+        let never = AtomicBool::new(false);
+        extract_batch(&source, &paths(&[vpath]), out, Conversions::default(), &never, &mut |_| {}).expect("batch")
+    };
+    fs::create_dir_all(s.game().join("mods/levels/Map")).expect("folder");
+    fs::write(s.game().join("mods/levels/Map/a.ymt"), b"<Changed />").expect("file");
+    fs::write(s.game().join("mods/readme.txt"), b"changed").expect("file");
+    for vpath in ["levels", "readme.txt"] {
+        let sum = run(vpath, &s.game());
+        assert!(sum.failures[0].contains("the game's own"), "{:?}", sum.failures);
+    }
+    assert_eq!(fs::read(s.game().join("levels/Map/a.ymt")).expect("file"), b"<CMapData />");
+    assert_eq!(fs::read(s.game().join("readme.txt")).expect("file"), b"loose");
+    // Into a folder inside it, twice: the first copy is not copied again.
+    let inside = s.game().join("levels/copy");
+    for _ in 0..2 {
+        assert_eq!(run("levels", &inside).files, 3);
+    }
+    assert!(!inside.join("levels/copy").exists());
 }
 
 /// A loose `.dds` of the game folder, with two mipmaps and bytes after the texture that a rewrite would lose.

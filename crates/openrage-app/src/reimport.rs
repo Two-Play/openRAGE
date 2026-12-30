@@ -1,8 +1,9 @@
 //! Files exported to another format, put back in place of the file they came from.
 //!
 //! "Replace" with the text, XML or Flash file an entry was exported to writes the entry in its own format, not
-//! the exported file as it is, which the game could not read. An export that goes back in another way (a model, a
-//! picture, a sound) is refused, with the way it does.
+//! the exported file as it is, which the game could not read. The same goes for openFormats and the XML of a model.
+//! An export that goes back in another way (a model, a picture, a sound) is refused, with the way it does, and so is
+//! every other text in the place of a file that is none.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -15,6 +16,8 @@ use rage_rpf::vfs::Node;
 
 use crate::formats::{self, Format};
 use crate::gta4::thumbnail;
+use crate::obj::replace;
+use crate::openformats;
 use crate::textfile::TextFile;
 
 /// What an exported file is turned back into.
@@ -102,6 +105,89 @@ fn refuse_other_ways(game: Game, vpath: &str, name: &str) -> Result<()> {
     bail!("{name} cannot take the place of {entry} as it is: {way}")
 }
 
+/// Whether `data` is text: no byte of it is one that no text has.
+fn is_text(data: &[u8]) -> bool {
+    let utf16 = data.starts_with(&[0xFF, 0xFE]) || data.starts_with(&[0xFE, 0xFF]);
+    utf16 || !data.iter().any(|b| matches!(b, 0..=8 | 14..=31))
+}
+
+/// Refuses what cannot be the content of the entry `vpath`, which `old` is (`None`: there is none yet): an export of
+/// a form that is only written, and any text in the place of a file that is none, whatever it is called.
+fn refuse_as_it_is(game: Game, vpath: &str, old: Option<&[u8]>, name: &str, data: &[u8]) -> Result<()> {
+    let entry = vpath.rsplit('/').next().unwrap_or(vpath);
+    let (from, to) = (formats::extension(name), formats::extension(vpath));
+    if let Some(format) = export_format(name).filter(|f| from != to && formats::exports(game, vpath).contains(f)) {
+        bail!(
+            "{name} cannot take the place of {entry}: OpenRAGE exports such files as {}, but cannot read them back",
+            format.name()
+        )
+    }
+    let binary = match old {
+        // A file of this name may be text or not, as metadata is; a resource never is.
+        Some(old) if from == to => old.starts_with(b"RSC"),
+        Some(old) => !is_text(old),
+        None => {
+            use formats::Preview::{Bytes, Text};
+            from != to && formats::of(game, vpath).is_some_and(|row| !matches!(row.preview, Text | Bytes))
+        }
+    };
+    if binary && is_text(data) {
+        bail!(
+            "{name} is text and {entry} is not, so the game could not read it: only a file in the game's own format can \
+             take its place"
+        )
+    }
+    Ok(())
+}
+
+/// The entry `vpath` with the openFormats files or the XML of a model at `file` taken over, if it is one that can be;
+/// they are read with the files beside them, so [`content`] does not do it.
+fn with_model_text(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    game: Game,
+    vpath: &str,
+    file: &Path,
+    name: &str,
+) -> Result<Option<Vec<u8>>> {
+    let Some(format) = export_format(name).filter(|f| formats::imports(game, vpath).contains(f)) else {
+        return Ok(None);
+    };
+    let entry = vpath.rsplit('/').next().unwrap_or(vpath);
+    let original = || read(game_dir, keys.clone(), vpath)?.with_context(|| no_original(vpath));
+    Ok(match format {
+        Format::OpenFormats if crate::audio::is_audio(vpath) => {
+            let awc = crate::audio::parse(original()?, keys.as_deref())?;
+            Some(crate::audio::replace::replace_with_oac(&awc, entry, file)?.data)
+        }
+        Format::OpenFormats => {
+            let original = original()?;
+            let (template, flags) = openformats::stored_file(&original, entry)?;
+            Some(openformats::import(&template, flags, entry, file)?.file.unwrap_or(original))
+        }
+        Format::Xml if game == Game::Rdr2 && replace::can_replace(vpath) => {
+            let request = replace::Request {
+                game_dir,
+                keys,
+                vpath,
+                file,
+                lods: &[],
+                textures: true,
+                shader: None,
+                drawable: None,
+                collision: None,
+                donor: None,
+                from_original: false,
+                out_name: None,
+            };
+            let done = replace::build(&request)?;
+            done.warnings.iter().for_each(|w| log::warn!("{name}: {w}"));
+            Some(done.file)
+        }
+        _ => None,
+    })
+}
+
 /// The bytes of a file as it is outside an archive (mods included; a resource of Red Dead Redemption 2 with its
 /// header); `None` if there is no such file. One that is there but cannot be read is an error.
 fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Option<Vec<u8>>> {
@@ -115,6 +201,7 @@ fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Opt
         Node::Gta4File(a, id) => a.read(id)?,
         Node::PlainFile(p) => std::fs::read(p)?,
         Node::Rpf8File(..) => crate::rdr2::metadata::file(game_dir, vpath)?,
+        Node::Rpf9File(rpf, i) => crate::gta6::rpf9::file(&rpf, i)?,
         _ => bail!("{vpath} is not a file that can be converted"),
     }))
 }
@@ -122,12 +209,19 @@ fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Opt
 /// What `file` puts at `target`: the path (only GTA VI's may differ, see [`crate::gta6::convert::read`]) and the
 /// bytes, turned back into the format of the entry there if the file is an export of it.
 pub fn read_file(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, target: &str, file: &Path) -> Result<(String, Vec<u8>)> {
-    let (target, data) = crate::gta6::convert::read(game_dir, target, file)?;
-    if crate::gta6::install::is_gta6(game_dir) {
-        return Ok((target, data));
-    }
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let data = content(game_dir, keys, &target, &name, data)?;
+    let (target, converted) = crate::gta6::convert::read(game_dir, target, file)?;
+    let data = || std::fs::read(file).with_context(|| format!("reading {}", file.display()));
+    let game = crate::batch::game_of(game_dir);
+    let data = match converted {
+        Some(data) => data,
+        None => match with_model_text(game_dir, keys.clone(), game, &target, file, &name)
+            .with_context(|| format!("{name} does not fit {target}"))?
+        {
+            Some(data) => data,
+            None => content(game_dir, keys, &target, &name, data()?)?,
+        },
+    };
     Ok((target, data))
 }
 
@@ -146,6 +240,9 @@ pub fn content(
     let game = crate::batch::game_of(game_dir);
     let Some(back) = back_of(game, vpath, name) else {
         refuse_other_ways(game, vpath, name)?;
+        // Only text needs a look at what it replaces. (One that cannot be read may well be replaced.)
+        let old = is_text(&data).then(|| read(game_dir, keys, vpath).ok().flatten()).flatten();
+        refuse_as_it_is(game, vpath, old.as_deref(), name, &data)?;
         return Ok(data);
     };
     let original = read(game_dir, keys, vpath)
@@ -162,7 +259,11 @@ fn without_original(back: Back, vpath: &str, data: &[u8]) -> Result<Vec<u8>> {
     if back == Back::Movie {
         return Ok(rage_formats::media::swf_to_new_gfx(data)?);
     }
-    bail!(
+    bail!(no_original(vpath))
+}
+
+fn no_original(vpath: &str) -> String {
+    format!(
         "there is no {vpath} yet, and an exported file needs the one it came from: it does not hold everything the \
          game's format does. Put that file there first, then replace it with the export"
     )
@@ -251,6 +352,8 @@ mod tests {
             assert!(error.contains("openrage "), "{name}: {error}");
         }
         assert_eq!(content("a.rpf/b.dat", "b.obj").unwrap(), [1], "a file no model goes into");
+        let error = content("a.rpf/b.dds", "b.png").unwrap_err().to_string();
+        assert!(error.contains("cannot read them back"), "exported only: {error}");
         assert!(content("a.rpf/b.gfx", "b.swf").is_err(), "nothing to convert it for");
     }
 
@@ -258,6 +361,45 @@ mod tests {
     fn other_files_are_written_as_they_are() {
         let content = content(Path::new("/nowhere"), None, "a.rpf/b.ydr", "c.ydr", vec![1, 2]);
         assert_eq!(content.unwrap(), [1, 2]);
+    }
+
+    /// Every file of every game that is not text, with every form files are exported in, as it is.
+    #[test]
+    fn no_export_text_becomes_the_content_of_a_binary_file() {
+        for (_, game) in formats::GAMES {
+            for row in formats::TABLE.iter().filter(|row| row.games.has(game)) {
+                for extension in row.extensions.iter().filter(|e| !e.is_empty()) {
+                    let vpath = format!("a.rpf/b.{extension}");
+                    let binary = [&b"\x01\0"[..], b"RSC7\0"];
+                    for form in ["otd", "odr", "odd", "oft", "oac", "mesh", "xml", "txt", "oxt", "html", "obj"] {
+                        let name = format!("b.{form}");
+                        if form == *extension {
+                            continue;
+                        }
+                        for old in binary {
+                            let refused = refuse_as_it_is(game, &vpath, Some(old), &name, b"Version 13 30\n{\n}\n");
+                            assert!(refused.is_err(), "{} {vpath} from {name}", game.name());
+                        }
+                    }
+                    // Whatever it is called, a resource is no text.
+                    let own = format!("c.{extension}");
+                    assert!(refuse_as_it_is(game, &vpath, Some(b"RSC8\0"), &own, b"<a/>").is_err(), "{vpath}");
+                    assert!(refuse_as_it_is(game, &vpath, Some(b"RSC8\0"), &own, b"RSC8\x01").is_ok(), "{vpath}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn text_goes_into_text_and_into_files_that_can_be_either() {
+        let refused = |vpath: &str, old: Option<&[u8]>, name: &str| {
+            refuse_as_it_is(GTA5, vpath, old, name, "gr\u{fc}n".as_bytes()).is_err()
+        };
+        assert!(!refused("a.rpf/b.dat", Some(b"1 2\r\n"), "b.txt"));
+        assert!(!refused("a.rpf/b.meta", Some(b"PSIN\0"), "c.meta"), "the game reads both");
+        assert!(refused("a.rpf/b.meta", Some(b"PSIN\0"), "c.txt"));
+        assert!(!refused("a.rpf/new.dat", None, "b.txt") && refused("a.rpf/new.ytd", None, "b.txt"));
+        assert!(is_text(b"\xFF\xFEa\0") && is_text(b"") && !is_text(b"a\0"));
     }
 
     #[test]

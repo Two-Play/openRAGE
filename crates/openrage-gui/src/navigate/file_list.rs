@@ -101,7 +101,8 @@ fn textures_game(a: &App) -> &'static str {
 /// What can be done when a texture dictionary is open, and whether anything can be extracted.
 pub(super) fn show_texture_mode(ui: &AppWindow, selected_row: Option<usize>) {
     ui.set_can_extract(with_app(|a| {
-        matches!(location(a), Some(Location::Archive(..) | Location::Textures { .. })) || a.selected.is_some()
+        batch_ui::selection(a) != batch_ui::Selection::Nothing
+            && (a.selected.is_some() || !matches!(location(a), Some(Location::Audio { .. })))
     }));
     let texture_mode = with_app(|a| matches!(location(a), Some(Location::Textures { .. })));
     ui.set_texture_mode(texture_mode);

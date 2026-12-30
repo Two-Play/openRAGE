@@ -24,6 +24,7 @@ use crate::formats::{self, Format};
 
 mod convert;
 mod files;
+mod folder;
 
 pub use files::{numbered, unique_name};
 
@@ -305,24 +306,34 @@ impl Run<'_> {
 
     /// Extracts one job into its staging folder, converts it and moves it into `out`.
     fn job(&mut self, job: &Job, stage: &Path, out: &Path) {
-        if let Err(e) = self.extract(job, stage) {
+        if let Err(e) = self.extract(job, stage, out) {
             self.summary.failures.push(format!("{}: {e:#}", job.vpath));
         }
         if !self.conversions.is_raw() {
             self.convert_tree(stage, &job.vpath);
         }
-        self.deliver(stage, out);
+        self.deliver(job, stage, out);
     }
 
-    fn extract(&mut self, job: &Job, stage: &Path) -> Result<()> {
+    fn extract(&mut self, job: &Job, stage: &Path, out: &Path) -> Result<()> {
         fs::create_dir_all(stage)?;
         let node = self.source.resolve(&job.vpath)?;
+        if matches!(node, Node::Dir(_)) {
+            // (Before everything in it is copied for nothing.)
+            self.refuse_itself(job, &out.join(&job.name))?;
+        }
         let (files, bytes) = (self.summary.files, self.summary.bytes);
         let progress = &mut *self.progress;
         let mut step = |s: &ExtractSummary, path: &str| {
             progress(Step { converting: false, files: files + s.files, bytes: bytes + s.bytes, path })
         };
-        let done = extract_node(node, &job.name, stage, self.cancel, &mut step)?;
+        let done = match node {
+            Node::Dir(dir) => {
+                let contents = folder::contents(self.source, &job.vpath, &dir, out);
+                folder::extract(contents, &job.name, stage, self.cancel, &mut step)?
+            }
+            node => extract_node(node, &job.name, stage, self.cancel, &mut step)?,
+        };
         self.summary.files += done.files;
         self.summary.bytes += done.bytes;
         self.summary.failures.extend(done.failures);
@@ -360,16 +371,32 @@ impl Run<'_> {
     }
 
     /// Moves what a job staged into the target folder, under a name not used yet in this run.
-    fn deliver(&mut self, stage: &Path, out: &Path) {
+    fn deliver(&mut self, job: &Job, stage: &Path, out: &Path) {
         for name in files::children(stage) {
             let free = unique_name(&name, &mut self.claimed);
             if free != name {
                 self.summary.renamed.push(format!("{name} → {free}"));
             }
-            if let Err(e) = files::move_merge(&stage.join(&name), &out.join(&free)) {
+            let target = out.join(&free);
+            let moved =
+                self.refuse_itself(job, &target).and_then(|()| Ok(files::move_merge(&stage.join(&name), &target)?));
+            if let Err(e) = moved {
                 self.summary.failures.push(format!("{free}: {e}"));
             }
         }
+    }
+}
+
+impl Run<'_> {
+    /// Refuses to write to `target` if that is what `job` extracts: a file or folder of the game itself. With a
+    /// changed copy in the mods folder it would otherwise replace the original.
+    fn refuse_itself(&self, job: &Job, target: &Path) -> Result<()> {
+        let own = vfs::find_case_insensitive(&self.source.game_dir, &job.vpath);
+        let real = |path: &Path| fs::canonicalize(path).ok();
+        if own.and_then(|own| real(&own)).is_some_and(|own| real(target) == Some(own)) {
+            bail!("this is the game's own; choose another folder to extract it to");
+        }
+        Ok(())
     }
 }
 
@@ -400,7 +427,6 @@ fn extract_node(
         }
         Node::Gta4Dir(a, id) | Node::Gta4File(a, id) => crate::gta4::extract(&a, id, stage, cancel, progress),
         Node::PlainFile(path) => copy_plain(&path, name, stage),
-        Node::Dir(_) => bail!("a folder on disk; only archives and what is inside them can be extracted"),
         other => extract_flat(other, name, stage, cancel, progress),
     }
 }
@@ -428,7 +454,7 @@ fn extract_flat(
 fn copy_plain(path: &Path, name: &str, stage: &Path) -> Result<ExtractSummary> {
     let safe = vfs::safe_relative_path(name).with_context(|| format!("unsafe name {name}"))?;
     let target = stage.join(safe);
-    let bytes = fs::copy(path, &target).with_context(|| format!("copying {}", path.display()))?;
+    let bytes = files::copy(path, &target)?;
     Ok(ExtractSummary { target, files: 1, bytes, ..Default::default() })
 }
 

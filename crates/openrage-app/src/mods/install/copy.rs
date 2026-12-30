@@ -88,9 +88,17 @@ pub fn copy_loose(
     } else {
         journal
     };
-    for f in files {
-        let data = fs::read(&f.source).with_context(|| format!("reading {}", f.source.display()))?;
-        journal.write_file(root == LooseRoot::Game, &join(dir, &f.rel), &data, description)?;
+    // (All of them before the first is written: one may be refused.)
+    let read = |f: &LooseFile| {
+        let path = join(dir, &f.rel);
+        // (lml/replace of Red Dead Redemption 2 does not mirror the game folder.)
+        let mirrored = root == LooseRoot::Game || !rage_mods::overlay::is_rdr2(game_dir);
+        let seen = if mirrored { path.clone() } else { join(rage_mods::overlay::folder_name(game_dir), &path) };
+        Ok((path, crate::reimport::read_file(game_dir, None, &seen, &f.source)?.1))
+    };
+    let contents = files.iter().map(read).collect::<Result<Vec<_>>>()?;
+    for (path, data) in &contents {
+        journal.write_file(root == LooseRoot::Game, path, data, description)?;
     }
     Ok(files.len())
 }
@@ -100,8 +108,7 @@ pub fn copy_loose(
 fn copy_gta6(game_dir: &Path, dir: &str, files: &[LooseFile], description: &str) -> Result<usize> {
     let mut written = Vec::new();
     for f in files {
-        let data = fs::read(&f.source).with_context(|| format!("reading {}", f.source.display()))?;
-        written.push((join(dir, &f.rel), data));
+        written.push(crate::reimport::read_file(game_dir, None, &join(dir, &f.rel), &f.source)?);
     }
     write_gta6(game_dir, written, description, None)
 }
