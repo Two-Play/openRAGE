@@ -6,7 +6,7 @@
 // after installing the window shows the result in large letters.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { ListView, Palette, ScrollView } from "std-widgets.slint";
+import { ComboBox, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AccentButton, Button, Card, PillTabs, Spinner, UnlockDialog, WindowFooter, WindowHeader } from "../widgets.slint";
 
@@ -149,7 +149,8 @@ component Fact inherits HorizontalLayout {
 }
 
 // The whole window. `action` reports a click: `install`, `unlock`, `history`, `again` (back to the
-// package after a failure), `group` (fold the archive with that index) and `close`.
+// package after a failure), `group` (fold the archive with that index), `content` (one of `contents` was
+// chosen) and `close`.
 export component OivInstallWindow inherits Window {
     title: @tr("Install package") + " — OpenRAGE";
     icon: @image-url("../logo.svg");
@@ -162,6 +163,9 @@ export component OivInstallWindow inherits Window {
 
     in-out property <int> theme-mode;
     in property <OivInstallView> view;
+    // The contents of a package that has several for this game, and the one that is shown and installed.
+    in property <[string]> contents;
+    in-out property <int> content;
     in-out property <bool> edit-mode;
     // The folder the game loads changed files from (`mods`).
     in property <string> overlay-folder: "mods";
@@ -201,6 +205,10 @@ export component OivInstallWindow inherits Window {
         : p.kind == 5 ? @tr("The file “{}” does not exist in your game, so the package cannot change it.", p.subject)
         : p.kind == 6 ? @tr("A change in “{}” does not fit your game files: the place it wants to edit is not there. The package is probably made for another version of the game.", p.subject)
         : p.kind == 7 ? @tr("The file “{}” does not exist in your game, so the package cannot change it.", p.subject)
+        : p.kind == 8 ? @tr("The package is for {}, not for the game that is open.", p.subject)
+        : p.kind == 13 ? @tr("“{}” would be in a folder inside an image archive, which has no folders.", p.subject)
+        : p.kind == 14 ? @tr("“{}” would be an archive inside another one, which GTA IV cannot read.", p.subject)
+        : p.kind == 15 ? @tr("FusionFix is not installed. Without it the game does not load the {} folder and this package has no effect.", root.overlay-folder)
         : p.kind == 10 ? @tr("“{}” is not compacted. That only saves disk space and is skipped.", p.subject)
         : p.kind == 11 ? @tr("“{}” does not exist, so there is nothing to delete.", p.subject)
         : p.kind == 12 ? @tr("“{}” would be deleted from the game, which OpenRAGE never does. That step is skipped.", p.subject)
@@ -312,6 +320,21 @@ export component OivInstallWindow inherits Window {
                     Button {
                         text: @tr("Show problems");
                         clicked => { root.tab = 2; }
+                    }
+                }
+                if root.contents.length > 1: HorizontalLayout {
+                    spacing: Theme.space-m;
+                    Text {
+                        vertical-alignment: center;
+                        text: @tr("This package has several contents. Install:");
+                        color: Theme.text;
+                    }
+                    ComboBox {
+                        horizontal-stretch: 1;
+                        enabled: root.view.stage == 0;
+                        model: root.contents;
+                        current-index <=> root.content;
+                        selected => { root.action("content", root.content); }
                     }
                 }
                 HorizontalLayout {

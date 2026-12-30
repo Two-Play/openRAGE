@@ -71,8 +71,10 @@ fn paths_become_nested_archives_and_read_back() {
     assert_eq!(p.metadata.large_description, "Long ]]> text");
     assert_eq!(p.target, "Five");
     assert_eq!(p.file("update/update.rpf/common/data/a.meta"), Some(&b"a2"[..]));
-    assert_eq!(p.commands.len(), 3, "{:?}", p.commands);
-    let Command::Archive { path, create: false, commands, .. } = &p.commands[0] else { panic!("{:?}", p.commands[0]) };
+    assert_eq!(p.contents[0].commands.len(), 3, "{:?}", p.contents[0].commands);
+    let Command::Archive { path, create: false, commands, .. } = &p.contents[0].commands[0] else {
+        panic!("{:?}", p.contents[0].commands[0])
+    };
     assert_eq!(path, "update\\update.rpf");
     assert!(matches!(&commands[0], Command::Add { target, .. } if target == "common\\data\\a.meta"));
     assert!(matches!(&commands[1], Command::Archive { path, create: false, .. } if path == "x64\\inner.rpf"));
@@ -87,9 +89,11 @@ fn paths_become_nested_archives_and_read_back() {
             content: "<Item>dlcpacks:/mine/</Item>".into()
         }
     );
-    let Command::Archive { path, create: true, .. } = &p.commands[1] else { panic!("{:?}", p.commands[1]) };
+    let Command::Archive { path, create: true, .. } = &p.contents[0].commands[1] else {
+        panic!("{:?}", p.contents[0].commands[1])
+    };
     assert_eq!(path, "update\\x64\\dlcpacks\\mine\\dlc.rpf");
-    assert!(matches!(&p.commands[2], Command::Add { target, .. } if target == "scripts\\readme.txt"));
+    assert!(matches!(&p.contents[0].commands[2], Command::Add { target, .. } if target == "scripts\\readme.txt"));
 }
 
 #[test]

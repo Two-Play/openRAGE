@@ -558,7 +558,8 @@ pub static TABLE: &[Row] = &[
     row(RDR2, &["rphs"], &UNKNOWN).limit(NOT_KNOWN),
     row(GTA6, &["xvd"], &DISK_IMAGE).limit("Belongs to the console's system, not to the game's data."),
     row(GTA6, &["pri"], &RESOURCE_INDEX).limit(ORDINARY),
-    row(ALL, &["oiv"], &MOD_PACKAGE).limit("Installed from the window or with `openrage oiv`."),
+    row(GTA4.and(GTA5), &["oiv"], &MOD_PACKAGE).limit("Installed, and made from changes, in the window or with `openrage oiv`."),
+    row(RDR2.and(GTA6), &["oiv"], &MOD_PACKAGE).limit("The format has no packages for this game."),
     row(ALL, &["orp"], &PLUGIN).limit("Installed from the window or with `openrage plugin`."),
     row(ALL, &["zip", "7z", "rar"], &ZIP).limit(ORDINARY),
 ];

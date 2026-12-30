@@ -260,7 +260,11 @@ fn loose_files_for_rdr2_are_refused_before_anything_is_written() {
     let content = r#"<add source="d">x64\data\new.meta</add><add source="d">plugin.asi</add>
         <delete>readme.txt</delete>
         <archive path="x64\new.rpf" createIfNotExist="True" type="RPF7"><add source="d">a.txt</add></archive>"#;
-    let pkg = package(content, &[("d", b"d")]);
+    let mut pkg = package(content, &[("d", b"d")]);
+    let plan = preview(game.path(), None, &pkg).unwrap();
+    assert_eq!(plan.blockers, ["the package is for GTA V, not for RDR2"]);
+    // One that names no game gets as far as its files.
+    pkg.contents[0].game.clear();
     let plan = preview(game.path(), None, &pkg).unwrap();
     let rdr2 = plan.blockers.iter().filter(|b| b.contains("Red Dead Redemption 2")).count();
     assert_eq!(rdr2, 4, "{:?}", plan.blockers);

@@ -117,7 +117,8 @@ fn a_rotation_changes_in_its_frame_only() {
 fn a_rotation_stored_as_four_floats_keeps_its_signs() {
     let mut res = dictionary(&[100]);
     let mut own = channels(100);
-    own.push(StoredChannel { track: 0, component: 3, ..steps(0, 3, 100, -0.9) });
+    own.push(steps(0, 3, 100, -0.9));
+    own.iter_mut().filter(|c| c.kind == CACHED_QUATERNION).for_each(|c| c.kind = 8);
     own.sort_by_key(|c| c.kind);
     let id = block_id(&res, SYS + 0x300, "body").unwrap();
     let block = assemble(&moving(2).tracks, &own, 100, &id, KINDS).unwrap();
@@ -227,9 +228,10 @@ fn more_values_than_frames_are_refused() {
 
 #[test]
 fn a_block_with_a_table_of_values_is_rebuilt() {
-    let table = [2u32, 16, 1, 0.5f32.to_bits(), 1.0f32.to_bits(), 3 << 16 | 1].into_iter().flat_map(u32::to_le_bytes);
+    let words = [2u32, 16, 1, 0.5f32.to_bits(), 1.0f32.to_bits(), 3 << 16 | 1];
+    let params = words.iter().flat_map(|v| v.to_le_bytes()).collect();
     let frames = (0..10).map(|f| f % 2).collect();
-    let indirect = StoredChannel { track: 3, component: 0, kind: 5, params: table.collect(), bits: 2, frames };
+    let indirect = StoredChannel { track: 3, component: 0, kind: 5, params, bits: 2, frames };
     let id = block_id(&template(), SYS + 0x300, "body").unwrap();
     let block = assemble(&moving(2).tracks, std::slice::from_ref(&indirect), 10, &id, KINDS).unwrap();
     // (Its parameters, all six words, are counted in the header.)
