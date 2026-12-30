@@ -2,7 +2,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
-"POT-Creation-Date: 2026-12-30 08:38+0000\n"
+"POT-Creation-Date: 2026-12-30 09:08+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -46,6 +46,7 @@ msgstr ""
 msgid "Loading…"
 msgstr ""
 
+#: crates/openrage-ui/ui/widgets.slint:500
 #: crates/openrage-ui/ui/widgets.slint:500
 #: crates/openrage-ui/ui/widgets.slint:500
 #: crates/openrage-ui/ui/widgets.slint:500
@@ -199,6 +200,7 @@ msgstr ""
 msgid "Read-only. Unlock editing to install or switch ASI mods."
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/asi.slint:101
 #: crates/openrage-ui/ui/windows/asi.slint:101
 #: crates/openrage-ui/ui/windows/asi.slint:101
 #: crates/openrage-ui/ui/windows/asi.slint:101
@@ -994,6 +996,7 @@ msgstr ""
 msgid "Replace…"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/editor.slint:540
 #: crates/openrage-ui/ui/windows/editor.slint:540
 #: crates/openrage-ui/ui/windows/editor.slint:540
 msgid "Save"
@@ -3317,6 +3320,77 @@ msgstr ""
 msgid "start, reset or turn off tours"
 msgstr ""
 
+#: crates/openrage-ui/ui/windows/materials.slint:66
+#: crates/openrage-ui/ui/windows/materials.slint:66
+#: crates/openrage-ui/ui/windows/materials.slint:66
+#: crates/openrage-ui/ui/windows/materials.slint:66
+msgid "Materials"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:99
+msgid "Drawable"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:152
+#: crates/openrage-ui/ui/windows/materials.slint:152
+#: crates/openrage-ui/ui/windows/materials.slint:152
+msgid "Shader preset"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:163
+msgid "Shares its parameters with material {}: they change together."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:169
+#: crates/openrage-ui/ui/windows/materials.slint:169
+msgid "Drawn"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:174
+msgid "0 — solid"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:174
+msgid "1 — see-through"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:174
+msgid "2 — decals"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:174
+msgid "3 — cutout"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:181
+msgid ""
+"A texture is the key of a picture in the game's texture pools (16 "
+"hexadecimal digits)."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:182
+msgid ""
+"A texture is found by its name: in the model, in its texture dictionary or "
+"in a shared one."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:200
+msgid "no texture"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:204
+msgid "in the model"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:234
+#: crates/openrage-ui/ui/windows/materials.slint:234
+msgid "Changing files needs edit mode."
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/materials.slint:257
+msgid "Discard changes"
+msgstr ""
+
 #: crates/openrage-ui/ui/windows/modhub.slint:126
 msgid ""
 "Install, create and manage mods. Changes are written into the game files; "
@@ -3995,10 +4069,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/windows/replace_model.slint:242
 msgid "Replaced. Undo (or History) brings the file back as it was."
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/replace_model.slint:298
-msgid "Changing files needs edit mode."
 msgstr ""
 
 #: crates/openrage-ui/ui/windows/scene.slint:325
@@ -5177,429 +5247,428 @@ msgstr ""
 msgid "Background: {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:415
-#: crates/openrage-ui/ui/windows/viewer.slint:415
+#: crates/openrage-ui/ui/windows/viewer.slint:418
+#: crates/openrage-ui/ui/windows/viewer.slint:418
 msgid "Hide grid and axes"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:415
-#: crates/openrage-ui/ui/windows/viewer.slint:415
+#: crates/openrage-ui/ui/windows/viewer.slint:418
+#: crates/openrage-ui/ui/windows/viewer.slint:418
 msgid "Show grid and axes"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:426
-#: crates/openrage-ui/ui/windows/viewer.slint:426
+#: crates/openrage-ui/ui/windows/viewer.slint:429
+#: crates/openrage-ui/ui/windows/viewer.slint:429
 msgid "Reset view"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:434
+#: crates/openrage-ui/ui/windows/viewer.slint:437
 msgid "Help (F1)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:467
+#: crates/openrage-ui/ui/windows/viewer.slint:470
 msgid "Details (F2)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:560
+#: crates/openrage-ui/ui/windows/viewer.slint:563
 msgid "Show"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:568
+#: crates/openrage-ui/ui/windows/viewer.slint:571
 msgid "Geometry"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:569
+#: crates/openrage-ui/ui/windows/viewer.slint:572
 msgid "Edges"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:570
+#: crates/openrage-ui/ui/windows/viewer.slint:573
 msgid "Points"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:571
+#: crates/openrage-ui/ui/windows/viewer.slint:574
 msgid "Bounds"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:572
+#: crates/openrage-ui/ui/windows/viewer.slint:575
 msgid "Skeleton"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:573
-#: crates/openrage-ui/ui/windows/viewer.slint:573
+#: crates/openrage-ui/ui/windows/viewer.slint:576
+#: crates/openrage-ui/ui/windows/viewer.slint:576
 msgid "Fly camera"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:574
+#: crates/openrage-ui/ui/windows/viewer.slint:577
 msgid "Less detail"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:622
-#: crates/openrage-ui/ui/windows/viewer.slint:622
+#: crates/openrage-ui/ui/windows/viewer.slint:625
+#: crates/openrage-ui/ui/windows/viewer.slint:625
 msgid "Studio"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:643
+#: crates/openrage-ui/ui/windows/viewer.slint:646
 msgid "Sky"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:644
+#: crates/openrage-ui/ui/windows/viewer.slint:647
 msgid "Transparent"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:683
+#: crates/openrage-ui/ui/windows/viewer.slint:686
 msgid "Esc closes"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:684
+#: crates/openrage-ui/ui/windows/viewer.slint:687
 msgid ""
 "{} · wheel changes the speed · W A S D move · Q E down/up · Shift faster "
 "· drag to look · C orbits · F1 help · Esc closes"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:685
+#: crates/openrage-ui/ui/windows/viewer.slint:688
 msgid ""
 "Drag to rotate · scroll to zoom · C flies · R or double-click resets · F1 "
 "help · Esc closes"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:706
+#: crates/openrage-ui/ui/windows/viewer.slint:709
 msgid "‹ Back"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:713
+#: crates/openrage-ui/ui/windows/viewer.slint:716
 msgid "Viewer help"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:746
+#: crates/openrage-ui/ui/windows/viewer.slint:749
 msgid "F1 or Esc closes this page."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:761
+#: crates/openrage-ui/ui/windows/viewer.slint:764
 msgid "View from the front"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:765
+#: crates/openrage-ui/ui/windows/viewer.slint:768
 msgid "View from the side"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:769
+#: crates/openrage-ui/ui/windows/viewer.slint:772
 msgid "View from above"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:781
+#: crates/openrage-ui/ui/windows/viewer.slint:784
 msgid "Orbit camera"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:804
+#: crates/openrage-ui/ui/windows/viewer.slint:807
 msgid "Hide details"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:804
+#: crates/openrage-ui/ui/windows/viewer.slint:807
 msgid "Show details"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:838
-#: crates/openrage-ui/ui/windows/viewer.slint:838
-#: crates/openrage-ui/ui/windows/viewer.slint:838
+#: crates/openrage-ui/ui/windows/viewer.slint:841
+#: crates/openrage-ui/ui/windows/viewer.slint:841
+#: crates/openrage-ui/ui/windows/viewer.slint:841
 msgid "Parts"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:838
-#: crates/openrage-ui/ui/windows/viewer.slint:838
-msgid "Materials"
-msgstr ""
-
-#: crates/openrage-ui/ui/windows/viewer.slint:838
-#: crates/openrage-ui/ui/windows/viewer.slint:838
-#: crates/openrage-ui/ui/windows/viewer.slint:838
+#: crates/openrage-ui/ui/windows/viewer.slint:841
+#: crates/openrage-ui/ui/windows/viewer.slint:841
+#: crates/openrage-ui/ui/windows/viewer.slint:841
 msgid "Textures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:838
-#: crates/openrage-ui/ui/windows/viewer.slint:838
+#: crates/openrage-ui/ui/windows/viewer.slint:841
+#: crates/openrage-ui/ui/windows/viewer.slint:841
 msgid "Animation"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:875
-#: crates/openrage-ui/ui/windows/viewer.slint:875
+#: crates/openrage-ui/ui/windows/viewer.slint:878
+#: crates/openrage-ui/ui/windows/viewer.slint:878
 msgid "Outfit"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:953
+#: crates/openrage-ui/ui/windows/viewer.slint:956
 msgid "Colour combination"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:954
+#: crates/openrage-ui/ui/windows/viewer.slint:957
 msgid "Colour combinations of the game"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:958
+#: crates/openrage-ui/ui/windows/viewer.slint:961
 msgid "Combination {} of {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:959
+#: crates/openrage-ui/ui/windows/viewer.slint:962
 msgid "Own colours"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:961
+#: crates/openrage-ui/ui/windows/viewer.slint:964
 msgid "Combination {} (default)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:961
+#: crates/openrage-ui/ui/windows/viewer.slint:964
 msgid "Combination {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:974
-#: crates/openrage-ui/ui/windows/viewer.slint:974
+#: crates/openrage-ui/ui/windows/viewer.slint:977
+#: crates/openrage-ui/ui/windows/viewer.slint:977
 msgid "Livery"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:988
-#: crates/openrage-ui/ui/windows/viewer.slint:988
-#: crates/openrage-ui/ui/windows/viewer.slint:988
+#: crates/openrage-ui/ui/windows/viewer.slint:991
+#: crates/openrage-ui/ui/windows/viewer.slint:991
+#: crates/openrage-ui/ui/windows/viewer.slint:991
 msgid "Texture"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1000
+#: crates/openrage-ui/ui/windows/viewer.slint:1003
 msgid "Click a colour to paint a material; untick to hide it."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1028
+#: crates/openrage-ui/ui/windows/viewer.slint:1009
+msgid "Change materials in the file…"
+msgstr ""
+
+#: crates/openrage-ui/ui/windows/viewer.slint:1035
 msgid "paint"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1028
+#: crates/openrage-ui/ui/windows/viewer.slint:1035
 msgid "textured"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1042
+#: crates/openrage-ui/ui/windows/viewer.slint:1049
 msgid "Colour of {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1061
+#: crates/openrage-ui/ui/windows/viewer.slint:1068
 msgid "Added textures"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1067
+#: crates/openrage-ui/ui/windows/viewer.slint:1074
 msgid "+ Add texture"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1085
+#: crates/openrage-ui/ui/windows/viewer.slint:1092
 msgid "Remove {}"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1112
+#: crates/openrage-ui/ui/windows/viewer.slint:1119
 msgid ""
 "This model has no skeleton to animate. Peds (.ydd with a .yft next to it) "
 "and other skinned models can be animated."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1117
+#: crates/openrage-ui/ui/windows/viewer.slint:1124
 msgid "Find clip dictionaries, e.g. move_m@generic"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1157
+#: crates/openrage-ui/ui/windows/viewer.slint:1164
 msgid "Other…"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1240
+#: crates/openrage-ui/ui/windows/viewer.slint:1247
 msgid "Speed"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1246
+#: crates/openrage-ui/ui/windows/viewer.slint:1253
 msgid "Loop"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1356
+#: crates/openrage-ui/ui/windows/viewer.slint:1363
 msgid "3D model"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1364
+#: crates/openrage-ui/ui/windows/viewer.slint:1371
 msgid "PNG as shown now, transparent around the model."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1377
+#: crates/openrage-ui/ui/windows/viewer.slint:1384
 msgid "Hidden parts too"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1381
+#: crates/openrage-ui/ui/windows/viewer.slint:1388
 msgid "Skeleton, with the meshes bound to it"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1389
+#: crates/openrage-ui/ui/windows/viewer.slint:1396
 msgid "Material colours (paint)"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1393
+#: crates/openrage-ui/ui/windows/viewer.slint:1400
 msgid "Collision model, as a second file beside it"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1405
+#: crates/openrage-ui/ui/windows/viewer.slint:1412
 msgid "As shown"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1409
+#: crates/openrage-ui/ui/windows/viewer.slint:1416
 msgid "Grid and axes"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1413
+#: crates/openrage-ui/ui/windows/viewer.slint:1420
 msgid ""
 "The shading, the shown parts and the edges and points are as in the view."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1444
+#: crates/openrage-ui/ui/windows/viewer.slint:1451
 msgid "Look around"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1445
+#: crates/openrage-ui/ui/windows/viewer.slint:1452
 msgid "Move around the model with the mouse."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1447
+#: crates/openrage-ui/ui/windows/viewer.slint:1454
 msgid "rotate"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1448
+#: crates/openrage-ui/ui/windows/viewer.slint:1455
 msgid "Scroll"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1448
+#: crates/openrage-ui/ui/windows/viewer.slint:1455
 msgid "zoom"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1449
+#: crates/openrage-ui/ui/windows/viewer.slint:1456
 msgid "or double-click"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1449
+#: crates/openrage-ui/ui/windows/viewer.slint:1456
 msgid "reset the view"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1450
+#: crates/openrage-ui/ui/windows/viewer.slint:1457
 msgid "fly camera, moved with W A S D"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1451
+#: crates/openrage-ui/ui/windows/viewer.slint:1458
 msgid "front, side and top views"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1457
+#: crates/openrage-ui/ui/windows/viewer.slint:1464
 msgid "How it is drawn"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1458
+#: crates/openrage-ui/ui/windows/viewer.slint:1465
 msgid "Shading and background; OpenRAGE keeps your choice."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1460
+#: crates/openrage-ui/ui/windows/viewer.slint:1467
 msgid "Standard, Studio, Unlit"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1460
+#: crates/openrage-ui/ui/windows/viewer.slint:1467
 msgid "lit as in the game or plainly"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1461
+#: crates/openrage-ui/ui/windows/viewer.slint:1468
 msgid "Clay, Normals, UV"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1461
+#: crates/openrage-ui/ui/windows/viewer.slint:1468
 msgid "check the shape and the texture layout"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1462
+#: crates/openrage-ui/ui/windows/viewer.slint:1469
 msgid "Swatches"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1462
+#: crates/openrage-ui/ui/windows/viewer.slint:1469
 msgid "the background colour"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1468
+#: crates/openrage-ui/ui/windows/viewer.slint:1475
 msgid "What is shown"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1469
+#: crates/openrage-ui/ui/windows/viewer.slint:1476
 msgid "Switch parts of the picture on and off; the letters are their keys."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1471
+#: crates/openrage-ui/ui/windows/viewer.slint:1478
 msgid "Geometry, edges, points"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1471
+#: crates/openrage-ui/ui/windows/viewer.slint:1478
 msgid "the surface and its wireframe"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1472
+#: crates/openrage-ui/ui/windows/viewer.slint:1479
 msgid "Bounds, skeleton"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1472
+#: crates/openrage-ui/ui/windows/viewer.slint:1479
 msgid "collision and bones"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1473
+#: crates/openrage-ui/ui/windows/viewer.slint:1480
 msgid "Detail"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1473
+#: crates/openrage-ui/ui/windows/viewer.slint:1480
 msgid "load a model with less detail"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1479
+#: crates/openrage-ui/ui/windows/viewer.slint:1486
 msgid "Details, parts and materials"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1480
+#: crates/openrage-ui/ui/windows/viewer.slint:1487
 msgid "The panel shows what the file holds."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1482
+#: crates/openrage-ui/ui/windows/viewer.slint:1489
 msgid "hide parts, pick outfits"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1483
+#: crates/openrage-ui/ui/windows/viewer.slint:1490
 msgid "paint colours"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1484
+#: crates/openrage-ui/ui/windows/viewer.slint:1491
 msgid "play clips on peds and rigged models"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1485
+#: crates/openrage-ui/ui/windows/viewer.slint:1492
 msgid "hide or show the panel"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1494
+#: crates/openrage-ui/ui/windows/viewer.slint:1501
 msgid "Grid, view reset, help and export."
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1496
+#: crates/openrage-ui/ui/windows/viewer.slint:1503
 msgid "glTF (.glb) for Blender and other 3D programs"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1497
+#: crates/openrage-ui/ui/windows/viewer.slint:1504
 msgid "Save PNG"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1497
+#: crates/openrage-ui/ui/windows/viewer.slint:1504
 msgid "a picture of the view"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1498
+#: crates/openrage-ui/ui/windows/viewer.slint:1505
 msgid "help with all keys"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1507
+#: crates/openrage-ui/ui/windows/viewer.slint:1514
 msgid "the help page has Tour of this view"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1508
+#: crates/openrage-ui/ui/windows/viewer.slint:1515
 msgid "so does the menu"
 msgstr ""
 
-#: crates/openrage-ui/ui/windows/viewer.slint:1509
+#: crates/openrage-ui/ui/windows/viewer.slint:1516
 msgid "closes the viewer"
 msgstr ""
 
@@ -5947,10 +6016,6 @@ msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:81
 msgid "Shader"
-msgstr ""
-
-#: crates/openrage-ui/ui/components/file_texts.slint:82
-msgid "Shader preset"
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:83
@@ -6653,7 +6718,7 @@ msgstr ""
 #: crates/openrage-ui/ui/components/file_texts.slint:251
 msgid ""
 "An import moves the vertices of the most detailed level; their number and "
-"the triangles have to stay."
+"the triangles have to stay. Materials change within the size the model has."
 msgstr ""
 
 #: crates/openrage-ui/ui/components/file_texts.slint:252
