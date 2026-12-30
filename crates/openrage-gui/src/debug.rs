@@ -8,6 +8,8 @@ mod assets;
 #[cfg(debug_assertions)]
 mod maps;
 #[cfg(debug_assertions)]
+mod previews;
+#[cfg(debug_assertions)]
 use assets::debug_assets;
 #[cfg(debug_assertions)]
 use maps::{debug_map, debug_scene};
@@ -20,6 +22,9 @@ use maps::{debug_map, debug_scene};
 pub(crate) fn debug_snapshot(ui: &AppWindow) {
     if let Ok(theme) = std::env::var("OPENRAGE_THEME") {
         ui.set_theme_mode(theme_mode(Some(&theme)));
+    }
+    if previews::debug_previews() {
+        return;
     }
     let Ok(path) = std::env::var("OPENRAGE_SNAPSHOT") else { return };
     // `OPENRAGE_OPEN_MODEL=<path>` opens that model in a viewer (give a long `OPENRAGE_SNAPSHOT_DELAY`).

@@ -12,6 +12,7 @@ pub mod packs;
 pub mod paint;
 pub mod peds;
 pub mod props;
+pub mod rdr2;
 mod scan;
 pub mod thumbs;
 pub mod tint;

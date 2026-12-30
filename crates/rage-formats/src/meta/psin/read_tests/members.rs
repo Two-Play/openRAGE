@@ -257,3 +257,16 @@ fn a_chain_of_pointers_stops_at_the_depth_limit() {
     assert_eq!(errors, ["hash_00007001: refers back to itself"]);
     assert_eq!(xml.matches("type=\"hash_0000A001\"").count(), 64);
 }
+
+#[test]
+fn a_large_set_of_flags_lists_its_bits() {
+    let mut data = vec![0; 24];
+    (data[0], data[8]) = (0b101, 1);
+    let members = vec![(0x3001, 0, 0x65, 70, 7), (0x3002, 12, 0x65, 32, 0)];
+    let enums = [(7, vec![(2, 0xAB)])];
+    let (xml, errors) = xml_of(&file(&[(ROOT, data)], &[Sd { name: ROOT, size: 24, members }], &enums, 1));
+    assert!(errors.is_empty(), "{errors:?}");
+    let lines =
+        [format!(" <{} value=\"bit0 {} bit64\" />", n(0x3001), n(0xAB)), format!(" <{} value=\"\" />", n(0x3002))];
+    assert_eq!(xml, wrap(&lines.each_ref().map(String::as_str)));
+}

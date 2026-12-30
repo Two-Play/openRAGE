@@ -498,15 +498,12 @@ fn archives(game: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Opens the archive holding a location and finds the entry in it.
-pub fn open_location(game: &Path, loc: &Location) -> Option<(Rpf8, usize)> {
-    let mut rpf = Rpf8::open_default(&game.join(&loc.archive)).ok()?;
-    let (last, nested) = loc.chain.split_last()?;
-    for h in nested {
-        let e = rpf.entries()?.iter().find(|e| e.hash == *h && e.ext_id == 0)?.clone();
-        rpf = rpf.open_child(&e).ok()?;
-    }
-    let i = rpf.entries()?.iter().position(|e| e.hash == *last && e.ext_id != 0)?;
+/// Opens the archive holding a location and finds the entry in it. `ending`: that of the file, as clothes have a
+/// file of the same name next to the model that says how the cloth hangs.
+pub fn open_location(game: &Path, loc: &Location, ending: &str) -> Option<(Arc<Rpf8>, usize)> {
+    let (rpf, hash) = super::files::archive_of(game, loc)?;
+    let kind = extension_id(ending, rpf.platform())?;
+    let i = rpf.entries()?.iter().position(|e| e.hash == hash && e.ext_id == kind)?;
     Some((rpf, i))
 }
 
@@ -534,7 +531,7 @@ pub fn peds(game: &Path) -> Result<Arc<Vec<Ped>>> {
 /// Reads a ped's outfits (from its outfit file in the base packs or a DLC pack).
 pub fn load_outfits(game: &Path, index: &AssetIndex, ped: &str) -> Result<Vec<Outfit>> {
     let loc = index.outfit_file(ped).with_context(|| format!("no outfit file for {ped}"))?;
-    let (rpf, i) = open_location(game, loc).with_context(|| format!("cannot open the outfit file of {ped}"))?;
+    let (rpf, i) = open_location(game, loc, "ymt").with_context(|| format!("cannot open the outfit file of {ped}"))?;
     let xml = crate::metadata::from_rpf8(&rpf, i)?;
     parse_outfits(&xml.text)
 }
@@ -614,15 +611,13 @@ impl TintedAlbedos {
     /// Whether a colour texture is tinted: as its entry says, else (for
     /// textures without one) when its variant number is 990–999 (`…_c3_999_ab`).
     pub fn is_tinted(&self, hash: u32, name: Option<&str>) -> bool {
-        match self.flags.get(&hash) {
-            Some(f) => *f,
-            None => name.is_some_and(|n| {
-                let n = n.to_ascii_lowercase();
-                let stem = n.strip_suffix("_ab").unwrap_or(&n);
-                let variant = stem.rsplit('_').next().unwrap_or("");
-                variant.len() == 3 && variant.starts_with("99") && variant.chars().all(|c| c.is_ascii_digit())
-            }),
-        }
+        self.flags.get(&hash).copied().unwrap_or_else(|| named_as_tinted(name))
+    }
+
+    /// Whether the entry of a colour texture says that it is not tinted although its name does. The entries of some
+    /// belts and ties are wrong: only the picture tells ([`crate::tint::is_mask`]).
+    pub fn is_doubtful(&self, hash: u32, name: Option<&str>) -> bool {
+        self.flags.get(&hash) == Some(&false) && named_as_tinted(name)
     }
 
     pub fn len(&self) -> usize {
@@ -632,6 +627,16 @@ impl TintedAlbedos {
     pub fn is_empty(&self) -> bool {
         self.flags.is_empty()
     }
+}
+
+/// Whether a texture has the variant number 990–999.
+fn named_as_tinted(name: Option<&str>) -> bool {
+    name.is_some_and(|n| {
+        let n = n.to_ascii_lowercase();
+        let stem = n.strip_suffix("_ab").unwrap_or(&n);
+        let variant = stem.rsplit('_').next().unwrap_or("");
+        variant.len() == 3 && variant.starts_with("99") && variant.chars().all(|c| c.is_ascii_digit())
+    })
 }
 
 /// The tint flags of a game folder, read once.
@@ -670,6 +675,31 @@ pub fn palette_dictionary(game: &Path) -> Option<Arc<rage_formats::ytd::TextureD
         c.insert(game.to_path_buf(), dict.clone());
     }
     Some(dict)
+}
+
+/// The palettes with these name hashes: from the game's own dictionary, or from another one (the online game's
+/// packs bring some of their own). Each is read once.
+pub fn palettes_named(game: &Path, wanted: impl IntoIterator<Item = u32>) -> rage_formats::ytd::TextureDictionary {
+    use std::sync::{Mutex, OnceLock};
+    type Known = HashMap<(PathBuf, u32), rage_formats::texture::Texture>;
+    static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    let wanted: std::collections::BTreeSet<u32> = wanted.into_iter().filter(|hash| *hash != 0).collect();
+    let find = |hash: u32| {
+        let key = (game.to_path_buf(), hash);
+        if let Some(palette) = known.lock().ok().and_then(|k| k.get(&key).cloned()) {
+            return Some(palette);
+        }
+        let is_it = |t: &&rage_formats::texture::Texture| joaat(&t.name.to_ascii_lowercase()) == hash;
+        let own = palette_dictionary(game).and_then(|d| d.textures.iter().find(is_it).cloned());
+        let palette = own.or_else(|| {
+            let index = super::texture_index(game)?;
+            super::open_dictionary(game, index.find_hash(hash)?)?.textures.iter().find(is_it).cloned()
+        })?;
+        known.lock().ok()?.insert(key, palette.clone());
+        Some(palette)
+    };
+    crate::palette::dictionary(wanted.into_iter().filter_map(find).collect())
 }
 
 /// The base skeleton fragment of a ped (`META_Base_Male` → `meta_base_male.yft`).

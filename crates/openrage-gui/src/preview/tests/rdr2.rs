@@ -6,7 +6,7 @@ use rage_rpf::rpf8_editor::{Rpf8Editor, empty_archive};
 
 use super::support::{keys, value};
 use crate::preview::*;
-use crate::test_env::Scratch;
+use crate::test_env::{Scratch, pso};
 
 fn texture(name: &str) -> Texture {
     Texture {
@@ -96,4 +96,13 @@ fn files_whose_models_are_not_read_are_not_shown_as_models() {
         assert!(!special(name, Some(&source)) && special(name, None), "{name}");
     }
     assert!(special("a.ydr", Some(&source)) && special("a.ypt", Some(&source)));
+}
+
+#[test]
+fn metadata_without_an_extension_is_shown_as_xml() {
+    let dir = Scratch::new("rdr2-manifest");
+    let (_, body, _) = preview_of(&dir, "_manifest", pso());
+    assert!(body.starts_with("<?xml"), "{body}");
+    let (_, body, _) = preview_of(&Scratch::new("rdr2-other"), "_other", b"PSINothing\0\x01".to_vec());
+    assert!(!body.starts_with("<?xml"), "{body}");
 }

@@ -24,7 +24,8 @@ pub(super) fn tint(
     textures: Option<&TextureIndex>,
 ) {
     let tinted = crate::metaped::tinted_albedos(game);
-    let is_tinted = |name: &str| tinted.is_tinted(joaat(&name.to_ascii_lowercase()), Some(name));
+    let is_doubtful = |name: &str| tinted.is_doubtful(joaat(&name.to_ascii_lowercase()), Some(name));
+    let is_tinted = |name: &str| tinted.is_tinted(joaat(&name.to_ascii_lowercase()), Some(name)) || is_doubtful(name);
     if !drawables.iter().any(|(_, d)| colours(d).iter().any(|c| is_tinted(c))) {
         return;
     }
@@ -38,7 +39,7 @@ pub(super) fn tint(
         .map(|(at, part, name)| {
             let (palette, tints) = worn(outfits.as_deref(), hash_of(part), &name, &name_of);
             let look = Asset { drawable: 0, albedo: 0, normal: 0, material: 0, palette, tints };
-            TintedPart { at, name, look }
+            TintedPart { at, doubtful: is_doubtful(&name), name, look }
         })
         .collect();
     tint_parts(game, drawables, parts, external);

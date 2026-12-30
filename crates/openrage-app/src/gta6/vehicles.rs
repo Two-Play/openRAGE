@@ -41,6 +41,14 @@ pub(crate) fn is_vehicle(path: &str) -> bool {
     path.to_ascii_lowercase().contains("/americas/vehicles/")
 }
 
+/// Whether a model that is no vehicle was one: wrecks among the props have the surfaces of vehicles. Ships
+/// and trains that only stand there have those of buildings.
+pub(crate) fn is_wreck(path: &str, drawables: &[(String, Drawable)]) -> bool {
+    let shaders = || drawables.iter().flat_map(|(_, d)| &d.shaders);
+    let finished = shaders().filter(|shader| shader.sampler(FINISH).is_some()).count();
+    path.to_ascii_lowercase().contains("/props/vehicles_static") && finished * 2 > shaders().count()
+}
+
 /// The shading of vehicles says other things than that of the world: how
 /// dirt gathers (green and blue) and the number of the part (alpha). Drawn as
 /// the world's, a door would be dark and half covered by its normal map.
@@ -50,7 +58,8 @@ pub(crate) fn settle(drawables: &mut [(String, Drawable)]) {
     for (_, drawable) in drawables {
         for shader in drawable.shaders.iter_mut().filter(|shader| BODY.contains(&shader.name_hash)) {
             let base = shader.samplers.iter_mut().filter(|(param, _)| *param == param::DIFFUSE_TEX);
-            base.filter(|(_, name)| !WOOD.contains(&name.as_str())).for_each(|(_, name)| NO_COLOUR.clone_into(name));
+            base.filter(|(_, name)| !PICTURES.contains(&name.as_str()))
+                .for_each(|(_, name)| NO_COLOUR.clone_into(name));
         }
         let named = drawable.shaders.iter_mut().flat_map(|shader| &mut shader.samplers);
         for (_, name) in named.filter(|(param, name)| COLOURED.contains(param) && NORMALS.contains(&name.as_str())) {
@@ -59,7 +68,8 @@ pub(crate) fn settle(drawables: &mut [(String, Drawable)]) {
         for mesh in &mut drawable.meshes {
             let shader = drawable.shaders.get(usize::from(mesh.shader));
             // Nothing lies over paint; glass is laid over what is behind it.
-            let over = if shader.and_then(Surface::of) == Some(Surface::Glass) { 255 } else { 0 };
+            let glass = matches!(shader.and_then(Surface::of), Some(Surface::Glass | Surface::Lens));
+            let over = if glass { 255 } else { 0 };
             if mesh.shading.is_empty() {
                 // Belongs to no part.
                 mesh.shading = vec![[255, 0, 255, over]; mesh.positions.len()];
@@ -83,18 +93,19 @@ const PAINTED: &str = "eec71c7e36e5f055";
 /// What the shaders of vehicles name as their base colour when they have none: a picture
 /// that is nowhere.
 const NO_COLOUR: &str = "5d7a3a87cc19967d";
-/// What some name instead: normal maps (two flat ones and that of a grip), which would be yellow.
-const NORMALS: [&str; 3] = ["791610a0630895eb", "ad54f974b44dd962", "6661cc66c740ad81"];
+/// What some name instead: normal maps (two flat ones and that of a grip), which would be yellow; the last two are
+/// the ribs of the covers of lights.
+const NORMALS: [&str; 5] =
+    ["791610a0630895eb", "ad54f974b44dd962", "6661cc66c740ad81", "70fdc96dc6b44b63", "dfd1daf8b106d06a"];
 /// The parameters of the base colour and of what lies over it.
 const COLOURED: [u32; 2] = [param::DIFFUSE_TEX, param::LAYER_1_TEX];
 /// The shaders of the body: paint, plastic, rubber, seats (fine and coarse models). They have no
 /// picture of a colour: what stands in its place (normal maps, plain white, the table of
 /// another shader) is not drawn by the game.
 const BODY: [u32; 2] = [0x4AA3_8282, 0x476A_C73A];
-/// The only ones that are colours: the wood of a boat's deck and of a camper's furniture.
-const WOOD: [&str; 2] = ["afc23547e8e6e016", "8d2c2586f486293e"];
-/// The shader of head, rear and other lights.
-const LIGHTS: u32 = 0x3892_06D1;
+/// The only ones that are colours: the wood of a boat's deck and of a camper's furniture, and the letters of
+/// a taxi's sign.
+const PICTURES: [&str; 3] = ["afc23547e8e6e016", "8d2c2586f486293e", "8797b37e5cbbfa2e"];
 /// The shader of the rims.
 const RIM: u32 = 0xC5CD_BDD2;
 /// Where wipers clear the glass: an effect, nothing to see.
@@ -114,6 +125,8 @@ pub enum Surface {
     Paint,
     Rim,
     Glass,
+    /// See-through glass with a colour of its own: the covers of lights, bottles.
+    Lens,
     Light,
     /// Plastic, rubber, seats, the underbody.
     Trim,
@@ -123,7 +136,9 @@ impl Surface {
     /// The surface a shader draws, for the shaders of vehicles.
     pub(crate) fn of(shader: &Shader) -> Option<Surface> {
         match shader.name_hash {
-            LIGHTS => return Some(Surface::Light),
+            // What is not glass of one: reflectors, sockets, frames.
+            _ if shader.glass.is_some() => return Some(Surface::Lens),
+            rage_formats::shaders::GTA6_LIGHTS => return Some(Surface::Light),
             RIM => return Some(Surface::Rim),
             rage_formats::shaders::GTA6_VEHICLE_GLASS => return Some(Surface::Glass),
             _ => (),
@@ -137,6 +152,7 @@ impl Surface {
             Surface::Paint => "Paint",
             Surface::Rim => "Rims",
             Surface::Glass => "Glass",
+            Surface::Lens => "Coloured glass",
             Surface::Light => "Lights",
             Surface::Trim => "Plastic and rubber",
         }
@@ -148,6 +164,7 @@ impl Surface {
             Surface::Paint => crate::models::PLAIN,
             Surface::Rim => [0.62, 0.63, 0.65, 1.0],
             Surface::Glass => [0.08, 0.09, 0.1, 1.0],
+            Surface::Lens => [1.0; 4],
             Surface::Light => [0.55, 0.55, 0.57, 1.0],
             Surface::Trim => [0.09, 0.09, 0.095, 1.0],
         }

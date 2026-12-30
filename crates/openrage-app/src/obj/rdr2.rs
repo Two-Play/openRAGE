@@ -19,6 +19,12 @@ pub fn is_model(vpath: &str) -> bool {
     [".ydr", ".ydd", ".yft"].iter().any(|e| lower.ends_with(e))
 }
 
+/// A collision file (`.ybn`) as the XML that can be put back in its place.
+pub fn collision_xml(res: &Resource) -> Result<String> {
+    let bounds = ybn_write::bounds_xml_rdr2(res, Resource::ROOT, "RDR2Bounds")?;
+    Ok(format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n{bounds}"))
+}
+
 /// A written model and where its parts went.
 pub struct Imported {
     pub resource: Resource,

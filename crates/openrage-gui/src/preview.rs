@@ -14,9 +14,13 @@ const MAX_HEX_BYTES: usize = 32 * 1024;
 
 /// Renders `data` as text if it looks like text, otherwise as a hex dump.
 pub fn render(data: &[u8]) -> String {
+    // (GTA IV's image archives fill a file up to a whole sector with zeros.)
+    let end = data.iter().rposition(|b| *b != 0).map_or(0, |last| last + 1);
+    let whole = data;
+    let data = if data.starts_with(&[0xFF, 0xFE]) { data } else { &data[..end] };
     match rage_core::text::decode_text(data, MAX_TEXT_BYTES) {
         Some(text) => truncate_text(text),
-        None => hex_dump(data),
+        None => hex_dump(whole),
     }
 }
 
@@ -1059,11 +1063,15 @@ pub(crate) fn rpf8_preview(rpf: &rage_rpf::Rpf8, i: usize) -> (Meta, String) {
         return entry::rpf8_pages(meta, rpf.read_resource(e));
     }
     let data = rpf.read(e);
-    if openrage_app::media::is_media(&rpf.entry_name(i))
-        && let Ok(rows) = data.as_ref().map_err(|_| ()).and_then(|d| openrage_app::media::rows(d).map_err(|_| ()))
-    {
-        meta.extend(rows.into_iter().filter(|(_, v)| !v.is_empty()));
+    if let Some(rows) = data.as_ref().ok().and_then(|d| entry::media_rows(&rpf.entry_name(i), d)) {
+        meta.extend(rows);
         return (meta, String::new());
+    }
+    // Metadata whose name says no type, such as `_manifest`.
+    if let Some(xml) = data.as_ref().ok().and_then(|d| entry::unnamed_metadata(&rpf.entry_name(i), d)) {
+        let (more, text) = metadata_lines(xml);
+        meta.extend(more);
+        return (meta, text);
     }
     entry::rpf8_text(meta, data)
 }
@@ -1161,7 +1169,13 @@ pub(crate) fn rpf9_preview(rpf: &rage_rpf::Rpf9, i: usize) -> (Meta, String) {
         return (meta, String::new());
     }
     match entry::rpf9_start(rpf, e, &mut meta) {
-        Some(start) => (meta, entry::rpf9_text(&start)),
+        Some(start) => match entry::media_rows(&rpf.entry_name(e), &start) {
+            Some(rows) => {
+                meta.extend(rows);
+                (meta, String::new())
+            }
+            None => (meta, entry::rpf9_text(&start)),
+        },
         None => (meta, String::new()),
     }
 }
@@ -1223,3 +1237,51 @@ pub(crate) fn script_preview(rpf: &Rpf7, id: EntryId) -> Option<(Meta, String)> 
 
 #[cfg(test)]
 mod tests;
+
+/// Development aid (`OPENRAGE_PREVIEW_PROBE`, see `debug/previews.rs`): in a word how the file at `vpath` is shown,
+/// and the error or the start of what is shown.
+#[cfg(debug_assertions)]
+pub(crate) fn probe(game_dir: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> (&'static str, String) {
+    let Some(hit::Resolved { item, source }) = hit::resolve(game_dir, vpath, keys.clone(), true) else {
+        return ("error", "not found".to_owned());
+    };
+    if item.kind == ItemKind::Archive {
+        return ("archive", String::new());
+    }
+    let error = |e: anyhow::Error| ("error", format!("{e:#}"));
+    match special_preview_of(&item, source.as_ref()) {
+        Some(SpecialPreview::Model) => {
+            let model = openrage_app::models::load(game_dir, keys.clone(), vpath);
+            let rows = if browser::is_particles(vpath) { particle_rows(game_dir, keys, vpath) } else { Meta::new() };
+            if model.is_err() && !rows.is_empty() && !rows.iter().any(|(k, _)| k == "Error") {
+                return ("facts", format!("{} rows", rows.len()));
+            }
+            return model.map_or_else(error, |m| ("model", format!("{} parts", m.parts.len())));
+        }
+        Some(SpecialPreview::ClipDictionary) => return ("animations", String::new()),
+        Some(SpecialPreview::AudioContainer | SpecialPreview::Sound) => {
+            let awc = openrage_app::audio::load(game_dir, keys, vpath);
+            return awc.map_or_else(error, |a| ("sounds", format!("{} sounds", a.sounds.len())));
+        }
+        Some(SpecialPreview::AudioData) => return ("audio data", String::new()),
+        Some(SpecialPreview::Video) => return ("video", String::new()),
+        None => {}
+    }
+    let Some(source) = source else { return ("nothing", String::new()) };
+    let (meta, text, image) = load_preview(source, keys);
+    let rows: Vec<String> = meta.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+    if let Some((_, e)) = meta.iter().find(|(k, _)| k == "Error") {
+        return ("error", e.clone());
+    }
+    let shown = if image.is_some() {
+        "picture"
+    } else if text.starts_with("00000000  ") {
+        "bytes"
+    } else if text.trim().is_empty() {
+        "facts"
+    } else {
+        "text"
+    };
+    let start: String = text.chars().take(120).collect();
+    (shown, format!("{} | {start}", rows.join("; ")))
+}

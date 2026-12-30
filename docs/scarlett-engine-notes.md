@@ -319,6 +319,41 @@ The shader number `0x4344d2cc` of terrain holds two values, how often the
 layers repeat along each texture coordinate. Roads repeat a few times across
 and many times along (3 and 36, for one).
 
+### Glass
+
+Lights (`389206D1`), bottles (`E3BA3129`, `8F4813D5`) and windows (`FA9CC069`) bind a palette (`2F4646CF`). It holds
+what the glass takes from the light: what comes through is 255 less that. The red of the second vertex colour (slot
+25) is the column. The third of its four rows gives the colours one expects of thin glass; that choice is ours. For
+props the number `2054B735` times the depth `0F2E7960` says how much of it counts: 500 in 2 mm, all of it, for a beer
+bottle, next to nothing for a table; for lights it is always 1. `1C250A16` seems to be how much the glass scatters. In lights a red of 0 is no
+glass at all (reflector, socket), 255 a part of the case. The palette of the lights is clear in column 0, amber
+in 2, red in 3. Their colour picture is no picture of a colour but the normal map of the ribs.
+
+### The material map
+
+The picture of the parameter `C6F46E79` has red for metal (249 on a can, 0 on cloth), green for roughness (249 on a
+rug, 0 to 5 on a lens) and blue for how much light gets there. On clothes (`39DDB9CA`, `D5ED50F4`) green is 128 on
+average in every picture looked at: there it only says what is rougher or smoother than the material. Which number of
+the material says how rough that is was not found (none tells leather and rubber from cotton).
+
+### Clothes
+
+- A body or a garment is cut into segments; the red of the third vertex colour (slot 26) is a vertex's segment, and
+  no triangle mixes two. The state of a piece names the space its numbers are in (`1D52BC91`) and, for each space, a
+  set of 256 bits of segments that it hides of other pieces (`35FF19D7`; bit = number − 1). Shirts hide arms and
+  chest, trousers under a shirt lose the waistband. An item can leave both out and take them from its parent.
+  In a sorted map such a set follows its 4 bytes of key at once.
+- `83698D93` lists places for prints (chest, back, …) of 418 shirts. Which print goes there was not found.
+- Sets and materials of `pedgarmentpresets_v2.#mt` list values with a name, a layer and a slot. `F4F6BFCC` is a
+  pattern that repeats over the slot, on the second texture coordinates; how it is laid and coloured is in
+  `openrage-app/src/gta6/patterns.rs`. 1,084 of the 13,070 sets have one, 909 of them from a material. `B3DDEC4E` seems
+  to be its strength (0.6 to 1, or 0).
+
+### Bit sets in the metadata
+
+A member of flags with more bits than its unit holds (kinds `63`, `64`, `65`: units of 1, 2 and 4 bytes) has the number of
+bits where other members have an index. It is as large as the units these bits take.
+
 ## How the world is put together
 
 Checked on 74 map files and 3 type files (225 archetypes), not on all.
@@ -701,6 +736,9 @@ vehicles.
   its red, green and blue say how much there is of the design's three colours
   (linear, red in the lowest byte); a colour of 0 is none, and with none of
   them nothing is seen: such pictures are for wear and dirt.
+- What a preset fixes to the vehicle (`FC1C7000`, slots as for the stickers) names a model and a bone. The slot
+  `D418625E` lists the vehicle's own model and mounts of all that could be fixed, `*_overlay` models are grades of
+  wear. Headlight cases, roofs, turrets and aerials are ordinary slots, most filled at 100 %.
 - Some tuning patterns (`44CC9D8C`, camouflage and the like) are laid over the
   whole vehicle instead. Only four vehicles use them in a preset (`airgator`,
   `chino`, `dorado`, `woodland`), and OpenRAGE does not draw them. Rims and

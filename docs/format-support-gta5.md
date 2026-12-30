@@ -1,5 +1,7 @@
 # GTA V: what each format can do
 
+Every file type of all games in one table: [formats.md](formats.md).
+
 This is the state of the code for GTA V Legacy and Enhanced: what OpenRAGE
 reads, what it can change, and where. It was checked in the code, not copied
 from other documents; the numbers are measured on the files of both games.
@@ -39,9 +41,9 @@ holds the same.
 | `.ymt`, `.ymf`, `.cut`, `.pso` (PSO) | ✅ XML | ✅ as XML | ✅ XML | – | as above |
 | `.ymt` and others in RBF | ✅ XML | ✅ as XML | ✅ XML | – | as above |
 | Text files (`.meta`, `.xml`, `.dat`, …) | ✅ | ✅ | – | ✅ | GUI editor, CLI (`put`) |
-| Game text `.gxt2`, `.nametable` | ✅ | ✅ | – | – | GUI editor; reading also CLI (`text`) |
-| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`) |
-| Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | – | – | – | GUI, CLI (`audio`) |
+| Game text `.gxt2`, `.nametable` | ✅ | ✅ | ✅ text (`.oxt`, `.txt`) | – | GUI editor, Import text…; CLI (`text`, `put` with the text file) |
+| Sounds `.awc` | ✅ | ✅ replace, add, delete | ✅ WAV, `.oac` | – | GUI; CLI: export and replace (`audio --replace`, `import-openformats`) |
+| Streamed audio `.awc` (music, radio, speech in cutscenes) | ✅ | ◐ replace a channel | ✅ WAV | – | GUI, CLI (`audio --replace-channel`) |
 | Audio data `.rel` (sounds, vehicles, radio, mixer, curves, …) | ✅ XML | ✅ as XML | ✅ XML, entries may be added | – | as `.ymap`; single entries also CLI (`audio`) |
 | Animations `.ycd` | ✅ | frames, clip timing | ◐ XML, nothing added or removed | – | GUI (Import XML…), CLI (`clips`, `xml`, `import-xml`) |
 | Traffic nodes `.ynd` | ✅ | ✅ | ✅ XML | – | GUI (Edit as text, Import XML…), CLI (`text`) |
@@ -187,13 +189,14 @@ XML; they stay as they are.
 **Flash.** An editor that drops the tags only Scaleform knows (from 1000 on) would break the movie; such a `.swf` is
 refused.
 
-**Sounds.** Only containers of single sounds. Streamed ones are refused.
+**Sounds.** In containers of single sounds they are replaced, added and deleted; in streamed ones (ADPCM) the
+channels can be replaced, and others are refused.
 
 ## What is missing, by value for modding
 
 1. **Creating `.ymap` and `.ytyp`** from nothing, with structures of our own
    (needed to add entities or interiors to a file that describes none).
-2. **Streamed audio** in `.awc` (radio, music).
+2. **Streamed audio** in `.awc` (radio, music): adding and deleting, and codecs other than ADPCM.
 3. **Animations `.ycd`** with new clips and tracks.
 4. **Navigation meshes** `.ynv` with new polygons: needed by every new interior.
 5. **Shader parameters** from openFormats, and models with shaders the template lacks.
