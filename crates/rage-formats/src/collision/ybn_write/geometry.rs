@@ -21,6 +21,8 @@ pub(in crate::collision) struct Built {
     /// For each polygon that is no triangle, what it is (its vertices as indices into `vertices`); empty when
     /// all are triangles.
     pub(in crate::collision) primitives: Vec<Option<Primitive>>,
+    /// Which polygon each was: the triangles as they were given, then the primitives.
+    pub(in crate::collision) order: Vec<usize>,
     pub(in crate::collision) materials: Vec<u8>,
     pub(in crate::collision) nodes: Vec<Node>,
     pub(in crate::collision) subtrees: Vec<(usize, usize)>,
@@ -51,6 +53,7 @@ impl Built {
             vertices: Vec::new(),
             polygons: Vec::new(),
             primitives: Vec::new(),
+            order: Vec::new(),
             materials: Vec::new(),
             nodes,
             subtrees: Vec::new(),
@@ -131,6 +134,7 @@ pub(in crate::collision) fn build_shapes(
         vertices,
         polygons,
         primitives,
+        order,
         materials,
         nodes,
         subtrees,
@@ -146,13 +150,12 @@ fn polygon_bounds(mesh: &CollisionMesh, tris: &[[usize; 3]], primitives: &[Primi
 }
 
 /// [`build_shapes`] that merges and renumbers nothing: the vertices are those of `mesh`, one to one (they may
-/// have colours of their own), the materials stay the numbers they are (`Built::materials` is empty). Also gives
-/// the polygons in the new order: triangles by number, after them the primitives.
+/// have colours of their own), the materials stay the numbers they are (`Built::materials` is empty).
 pub(in crate::collision) fn build_as_given(
     mesh: &CollisionMesh,
     primitives: &[Primitive],
     margin: f32,
-) -> Result<(Built, Vec<usize>), ResourceError> {
+) -> Result<Built, ResourceError> {
     let tris: Vec<[usize; 3]> = mesh.indices.as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).collect();
     let count = tris.len() + primitives.len();
     if count > MAX_TRIANGLES || mesh.positions.len() > MAX_TRIANGLES {
@@ -183,13 +186,14 @@ pub(in crate::collision) fn build_as_given(
         vertices,
         polygons,
         primitives,
+        order,
         materials: Vec::new(),
         nodes,
         subtrees,
         bvh_quantum: quantum,
     };
     built.pad(margin);
-    Ok((built, order))
+    Ok(built)
 }
 
 /// The hierarchy over the boxes of a GTA V composite's children, whose leaves name the children by number.

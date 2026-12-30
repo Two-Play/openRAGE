@@ -974,8 +974,8 @@ pub(crate) fn cmd_text(game_dir: &Path, path: &str, out: Option<&Path>, keys: Op
 /// A file of GTA VI as text (see [`openrage_app::gta6::forms::Form`]).
 fn gta6_text(game_dir: &Path, path: &str, out: Option<&Path>) -> Result<()> {
     let form = openrage_app::gta6::forms::Form::of(path).context(
-        "not a file of GTA VI with a text form (height map and mask tiles, animation filters, joint limits, or a \
-         kind that `info` lists the contents of)",
+        "not a file of GTA VI with a text form (height map and mask tiles, animation filters, joint limits, collisions, \
+         or a kind that `info` lists the contents of)",
     )?;
     register_names(game_dir);
     let text = form.to_text(path, &openrage_app::gta6::install::read_file(game_dir, path)?)?;
@@ -1061,7 +1061,10 @@ pub(crate) fn cmd_import_xml(
             Err(_) if Path::new(path).is_file() => fs::read(path)?,
             read => read?,
         };
-        gta6_with_xml(&original, &xml)
+        match openrage_app::gta6::forms::Form::xml_of(path) {
+            Some(form) => form.from_text(&xml, &original).map(|new| new.unwrap_or(original)),
+            None => gta6_with_xml(&original, &xml),
+        }
     } else if rage_mods::overlay::is_rdr2(game_dir) {
         openrage_app::rdr2::metadata::from_xml(&openrage_app::rdr2::metadata::file(game_dir, path)?, &xml)
     } else {
