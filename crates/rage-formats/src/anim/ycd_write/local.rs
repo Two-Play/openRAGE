@@ -6,8 +6,8 @@ use rage_resource::{Resource, ResourceError};
 use super::super::clip::stored::{StoredChannel, stored_channels};
 use super::super::clip::{Layout, bad};
 use super::block::{
-    BlockId, CACHED_QUATERNION, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column, derived,
-    is_static, normalize, quantized_in, single_float, track_channels,
+    BlockId, CACHED_QUATERNION, FINE_ROTATION, MAX_VALUE_BITS, PRECISION, QUANTIZE_FLOAT, assemble, canonical, column,
+    derived, is_static, normalize, quantized_in, single_float, track_channels,
 };
 use super::{NewAnimation, block_at, track_bits};
 
@@ -16,7 +16,7 @@ mod tests;
 
 type Value = [f32; 4];
 
-/// The steps of a channel that cannot keep its own, so that its unchanged values stay close to what they were.
+/// The steps of a changed channel, so that it holds what it is given, and its other values if it cannot keep them.
 const FINE: f64 = 1e-6;
 
 /// The kind of curve whose values are only known at every 64th frame.
@@ -73,6 +73,10 @@ struct Change<'a> {
 }
 
 impl Change<'_> {
+    fn steps(&self) -> f64 {
+        if self.derived < 4 { FINE_ROTATION } else { FINE }
+    }
+
     /// The component that is stored as number `stored` of its track.
     fn place(&self, stored: usize) -> usize {
         stored + usize::from(stored >= self.derived)
@@ -159,15 +163,26 @@ fn check_whole(channels: &[&StoredChannel], change: &Change, name: &str) -> Resu
     })
 }
 
-/// The channel with the changed frames in it, in the steps it has; `None` if they are too coarse or do not reach.
-fn in_its_steps(stored: &StoredChannel, values: &[f32], changed: &[bool]) -> Option<StoredChannel> {
-    let (quantum, offset) = stored.steps().filter(|&(q, _)| q > 0.0 && f64::from(q) <= PRECISION * 1.001)?;
-    let step = |v: f32| ((f64::from(v) - f64::from(offset)) / f64::from(quantum)).round() as i64;
-    let frames = stored.frames.iter().zip(values).zip(changed);
-    let steps: Vec<i64> = frames.map(|((&raw, &v), &new)| if new { step(v) } else { i64::from(raw) }).collect();
+/// The channel with the changed frames in it. Its steps are divided by a power of two, so that the other frames keep
+/// their values to the bit; `None` if it has no steps or they do not reach.
+fn in_its_steps(stored: &StoredChannel, values: &[f32], changed: &[bool], fine: f64) -> Option<StoredChannel> {
+    let (quantum, offset) = stored.steps().filter(|&(q, _)| q > 0.0)?;
+    let wanted = (f64::from(quantum) / fine).log2().ceil().max(0.0) as u32;
+    // (A value beyond what the channel reaches takes bits, so there may be room for coarser steps only.)
+    (0..=wanted.min(MAX_VALUE_BITS)).rev().find_map(|finer| {
+        let quantum = quantum / (1u32 << finer) as f32;
+        let step = |v: f32| ((f64::from(v) - f64::from(offset)) / f64::from(quantum)).round() as i64;
+        let frames = stored.frames.iter().zip(values).zip(changed);
+        let steps = frames.map(|((&raw, &v), &new)| if new { step(v) } else { i64::from(raw) << finer });
+        with_steps(stored, quantum, offset, &steps.collect::<Vec<i64>>())
+    })
+}
+
+/// The channel with these steps from `offset`, which may be below it; `None` if they need too many bits.
+fn with_steps(stored: &StoredChannel, quantum: f32, offset: f32, steps: &[i64]) -> Option<StoredChannel> {
     let low = steps.iter().copied().min()?.min(0);
     let range = steps.iter().copied().max()?.checked_sub(low)?;
-    let bits = (64 - range.leading_zeros()).max(stored.bits);
+    let bits = (64 - range.leading_zeros()).max(1);
     if bits > MAX_VALUE_BITS.max(stored.bits) {
         return None;
     }
@@ -192,14 +207,15 @@ fn component(stored: &StoredChannel, change: &Change) -> StoredChannel {
     if same_bits(&old, &new) {
         return stored.clone();
     }
-    let kept = if stored.kind == QUANTIZE_FLOAT { in_its_steps(stored, &new, &change.changed) } else { None };
+    let kept =
+        if stored.kind == QUANTIZE_FLOAT { in_its_steps(stored, &new, &change.changed, change.steps()) } else { None };
     kept.unwrap_or_else(|| {
         // Frames without a change take what the channel has, as its neighbours do: the rotation read from them was
         // brought to unit length.
         let mut own = stored.values(new.len()).filter(|own| own.len() == new.len()).unwrap_or_else(|| new.clone());
         let changed = own.iter_mut().zip(&new).zip(&change.changed).filter(|(_, changed)| **changed);
         changed.for_each(|((own, new), _)| *own = *new);
-        quantized_in(stored.track, stored.component, &own, FINE)
+        quantized_in(stored.track, stored.component, &own, change.steps())
     })
 }
 
@@ -248,7 +264,8 @@ fn fresh(k: usize, format: u8, values: &[Value]) -> Result<Vec<StoredChannel>, R
     }
     let rotation = format == 1;
     let values: Vec<Value> = values.iter().map(|&v| if rotation { canonical(v) } else { v }).collect();
-    out.extend((0..stored_components(format)).map(|c| quantized_in(k, c, &column(&values, c), FINE)));
+    let fine = if rotation { FINE_ROTATION } else { FINE };
+    out.extend((0..stored_components(format)).map(|c| quantized_in(k, c, &column(&values, c), fine)));
     if rotation {
         out.push(derived(k));
     }

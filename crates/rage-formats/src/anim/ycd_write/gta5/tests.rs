@@ -195,7 +195,7 @@ fn values_that_would_be_stored_differently_are_refused() {
         write(&res, flags, &edit).unwrap_err().to_string()
     };
     assert!(refused(|a| a.values[0][1][0] = 0.9).contains("must add up to 1"));
-    assert!(refused(|a| a.values[1][1][0] += 1e-6).contains("smaller than the steps"));
+    assert!(refused(|a| a.values[1][1][0] += 1e-7).contains("smaller than the steps"));
 }
 
 /// The first animation after `change`, through the XML, with the page flags of the written file.
@@ -264,5 +264,20 @@ fn a_rotation_changes_in_its_frame_whichever_component_is_derived() {
         assert!(differing(&old, &new).iter().all(|&(k, _)| k == 0));
         let others = (0..40).filter(|&f| f != 5);
         assert!(others.clone().all(|f| far(&old.values[0][f], &new.values[0][f]) < 1e-5), "{derived}");
+    }
+}
+
+#[test]
+fn a_rotation_whose_derived_component_is_near_zero_reads_back_as_given() {
+    let (res, flags) = dictionary();
+    let old = first(&res).0;
+    for w in [0.0, 0.001, -0.001, 0.004, 0.02, -0.02, -0.3, -0.9] {
+        let turned = normalize([0.6, 0.79, 0.05, w]);
+        let new = first(&edited(&res, flags, |a| a.values[0][5] = turned)).0;
+        let (angle, component) = rotation_error(new.values[0][5], turned);
+        assert!(angle <= MAX_ANGLE && component <= MAX_COMPONENT, "w {w}: {angle} degrees, {component}");
+        let others = (0..40).filter(|&f| f != 5);
+        let far = others.map(|f| rotation_error(new.values[0][f], old.values[0][f]).1).fold(0.0, f64::max);
+        assert!(far < 1e-6, "w {w}: {far}");
     }
 }

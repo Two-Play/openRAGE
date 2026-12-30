@@ -205,7 +205,7 @@ fn a_block_that_cannot_be_rebuilt_is_not_changed() {
 
 #[test]
 fn a_change_too_small_to_store_is_refused() {
-    let text = refusal(&dictionary(&[100]), |a| a.values[1][7][0] += 2e-6);
+    let text = refusal(&dictionary(&[100]), |a| a.values[1][7][0] += 2e-7);
     assert!(text.contains("smaller than the steps"), "{text}");
 }
 
@@ -283,4 +283,42 @@ fn a_channel_encoded_anew_keeps_the_proportions_of_a_rotation() {
         let (a, b) = (read(&written, f), old.values[0][f]);
         assert!((0..4).all(|c| (a[c] - b[c]).abs() < 3e-6), "frame {f}: {a:?} {b:?}");
     }
+}
+
+#[test]
+fn a_rotation_whose_derived_component_is_near_zero_reads_back_as_given() {
+    let res = dictionary(&[100]);
+    let old = body(&res);
+    for w in [0.0, 0.001, -0.001, 0.004, 0.02, -0.02, -0.3, -0.9] {
+        let turned = normalize([0.6, 0.79, 0.05, w]);
+        let new = body(&edited(&res, |a| a.values[0][5] = turned).unwrap());
+        let (angle, component) = rotation_error(new.values[0][5], turned);
+        assert!(angle <= MAX_ANGLE && component <= MAX_COMPONENT, "w {w}: {angle} degrees, {component}");
+        let others = (0..100).filter(|&f| f != 5);
+        let far = others.map(|f| rotation_error(new.values[0][f], old.values[0][f]).1).fold(0.0, f64::max);
+        assert!(far < 1e-6, "w {w}: {far}");
+    }
+    // Written as a whole too.
+    let mut turning = moving(8);
+    turning.values[0] = (0..8).map(|f| normalize([0.6, 0.79, 0.05, f as f32 * 1e-3 - 4e-3])).collect();
+    assert!(write_rdr2(&template(), &Edit { animations: vec![turning], ..Default::default() }).is_ok());
+}
+
+#[test]
+fn a_rotation_is_as_far_off_as_its_angle() {
+    let half = 0.05f32.to_radians();
+    let (still, turned) = ([0.0, 0.0, 0.0, 1.0], [half.sin(), 0.0, 0.0, half.cos()]);
+    assert!((rotation_error(still, turned).0 - 0.1).abs() < 1e-4);
+    assert_eq!(rotation_error(turned, turned.map(|c| -c)), (0.0, 0.0));
+}
+
+#[test]
+fn a_changed_channel_keeps_its_other_values_to_the_bit() {
+    let stored = steps(1, 0, 100, 0.3);
+    let mut values = stored.values(100).unwrap();
+    values[7] = 0.312_345_6;
+    let changed: Vec<bool> = (0..100).map(|f| f == 7).collect();
+    let new = in_its_steps(&stored, &values, &changed, FINE).unwrap().values(100).unwrap();
+    assert!((new[7] - values[7]).abs() <= 1e-6);
+    assert!((0..100).filter(|&f| f != 7).all(|f| new[f].to_bits() == values[f].to_bits()));
 }

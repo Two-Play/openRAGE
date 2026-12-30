@@ -43,7 +43,7 @@ pub mod gta5;
 mod local;
 mod xml;
 
-use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, canonical, encode_block};
+use block::{BlockId, KINDS, MAX_VALUE_BITS, PRECISION, encode_block};
 
 /// The content of a Red Dead Redemption 2 clip dictionary's XML.
 pub fn parse_xml(text: &str) -> Result<Edit, ResourceError> {
@@ -621,18 +621,26 @@ pub fn animations_of(res: &Resource) -> Result<Vec<NewAnimation>, ResourceError>
     targets(res)?.iter().map(|t| frames_of(res, t)).collect()
 }
 
-/// Whether a component of a rotation reads back as written. The derived one comes from the squares of the others, so
-/// near zero it can only be as exact as its square.
-fn close_in_rotation(a: f32, b: f32) -> bool {
-    let step = PRECISION as f32;
-    (a - b).abs() <= 2.0 * step || (a * a - b * b).abs() <= 4.0 * step
+/// How far a rotation may read back from what was written: in degrees, and in each component.
+const MAX_ANGLE: f64 = 0.1;
+const MAX_COMPONENT: f64 = 1e-3;
+
+/// The angle between two rotations in degrees, and the most a component differs. (With all signs turned a rotation is
+/// the same.)
+fn rotation_error(a: [f32; 4], b: [f32; 4]) -> (f64, f64) {
+    let (a, b) = (a.map(f64::from), b.map(f64::from));
+    let turned = a.iter().zip(&b).map(|(a, b)| a * b).sum::<f64>() < 0.0;
+    let apart: [f64; 4] = std::array::from_fn(|i| if turned { a[i] + b[i] } else { a[i] - b[i] });
+    let chord = apart.iter().map(|d| d * d).sum::<f64>().sqrt();
+    let angle = 4.0 * (chord / 2.0).min(1.0).asin();
+    (angle.to_degrees(), apart.iter().fold(0.0, |far, d| d.abs().max(far)))
 }
 
 /// Whether a value reads back as written, within the quantization step.
 fn close(format: u8, a: [f32; 4], b: [f32; 4], range: f32) -> bool {
     if format == 1 {
-        let (a, b) = (canonical(a), canonical(b));
-        return (0..4).all(|i| close_in_rotation(a[i], b[i]));
+        let (angle, component) = rotation_error(block::normalize(a), block::normalize(b));
+        return angle <= MAX_ANGLE && component <= MAX_COMPONENT;
     }
     let components = match format {
         0 => 3,
