@@ -285,6 +285,46 @@ fn a_channel_encoded_anew_keeps_the_proportions_of_a_rotation() {
     }
 }
 
+/// Writes a rotation stored as four floats with the frames `changed` a little off and all their signs turned, and
+/// checks that no two neighbours have other signs.
+fn check_signs(layout: Layout, changed: &[usize]) {
+    let own: Vec<StoredChannel> = [0.1, 0.5, 0.5, 0.7].iter().enumerate().map(|(c, &v)| steps(0, c, 100, v)).collect();
+    let id = block_id(&template(), SYS + 0x300, "body").unwrap();
+    let block = OldBlock { layout, slot: 0, start: 0, frames: 100, channels: own, id, known: true };
+    let read = |channels: &[StoredChannel], f: usize| {
+        normalize([0, 1, 2, 3].map(|c| channels.iter().find(|s| s.component == c).unwrap().values(100).unwrap()[f]))
+    };
+    let mut old = moving(100);
+    old.values[0] = (0..100).map(|f| read(&block.channels, f)).collect();
+    let mut new = old.clone();
+    for &f in changed {
+        let [x, y, z, w] = old.values[0][f];
+        new.values[0][f] = normalize([-x - 0.02, -y, -z, -w]);
+    }
+    let written = track(0, &new, &block, &change(&old, &new, 0, &block)).unwrap();
+    assert_eq!(written.len(), 4);
+    for f in 0..100 {
+        let (back, given) = (read(&written, f), new.values[0][f]);
+        assert!(rotation_error(back, given).1 < 1e-5, "frame {f}: {back:?} for {given:?}");
+        let along: f32 = back.iter().zip(old.values[0][f]).map(|(a, b)| a * b).sum();
+        assert!(along > 0.9, "{changed:?}, frame {f}: {back:?} has another sign than its neighbours");
+    }
+}
+
+#[test]
+fn changed_rotations_of_four_floats_take_the_sign_of_their_neighbours_in_rdr2() {
+    [vec![5], vec![5, 6, 7], vec![0, 1], vec![99], (0..100).collect()]
+        .iter()
+        .for_each(|c| check_signs(Layout::Rdr2, c));
+}
+
+#[test]
+fn changed_rotations_of_four_floats_take_the_sign_of_their_neighbours_in_gta5() {
+    [vec![5], vec![5, 6, 7], vec![0, 1], vec![99], (0..100).collect()]
+        .iter()
+        .for_each(|c| check_signs(Layout::GtaV, c));
+}
+
 #[test]
 fn a_rotation_whose_derived_component_is_near_zero_reads_back_as_given() {
     let res = dictionary(&[100]);
