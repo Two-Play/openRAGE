@@ -100,7 +100,7 @@ fn a_limited_or_incomplete_search_says_so() {
     show_search_results(&ui, "q".into(), r, false, 1, true);
     assert_eq!(
         summary(&ui),
-        "\"q\" · joaat 0xB779A091 (-1216765807) · 0 hits (first 1000) in 1 ms · the index is still being built, there may be more"
+        "\"q\" · joaat 0xB779A091 (-1216765807) · 0 hits (there are more) in 1 ms · the index is still being built, there may be more"
     );
 }
 
