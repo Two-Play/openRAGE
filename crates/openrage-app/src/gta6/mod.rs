@@ -7,6 +7,7 @@ pub mod facts;
 pub mod forms;
 pub mod geometry;
 pub(crate) mod glass;
+pub(crate) mod glow;
 pub(crate) mod guns;
 pub mod install;
 pub(crate) mod kits;
