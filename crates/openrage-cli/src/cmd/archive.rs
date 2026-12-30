@@ -336,7 +336,7 @@ pub(crate) fn cmd_extract(
     expand: bool,
     keys: Option<Arc<GtaVKeys>>,
 ) -> Result<()> {
-    let (rpf, id) = match shown(game_dir, path, keys)? {
+    let (rpf, id) = match shown(game_dir, path, keys.clone())? {
         Node::ArchiveFile(rpf, id) | Node::ArchiveDir(rpf, id) => (rpf, id),
         Node::Rpf8File(rpf, i) => return report_rpf8_extract(&rpf, "", Some(i), out),
         Node::Rpf8Dir(rpf, dir) => return report_rpf8_extract(&rpf, &dir, None, out),

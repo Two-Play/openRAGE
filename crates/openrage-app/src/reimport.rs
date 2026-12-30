@@ -181,7 +181,7 @@ fn with_model_text(
                 out_name: None,
             };
             let done = replace::build(&request)?;
-            done.warnings.iter().for_each(|w| log::warn!("{name}: {w}"));
+            done.warnings.iter().for_each(|w| eprintln!("warning: {name}: {w}"));
             Some(done.file)
         }
         _ => None,

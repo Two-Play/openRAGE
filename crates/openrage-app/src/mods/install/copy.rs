@@ -3,7 +3,6 @@
 //! overlay folder ("Duplicate to mods folder"). Every file is recorded in the
 //! journal; the files of one copy are undone as one step.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
