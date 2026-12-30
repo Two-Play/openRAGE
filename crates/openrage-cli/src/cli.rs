@@ -136,8 +136,8 @@ pub(crate) enum Command {
         /// Instead of archives, read every collision file (.ybn) and build its meshes.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles"])]
         collisions: bool,
-        /// Instead of archives, read every path file (.ynd nodes, .yvr and .ywr recordings), and
-        /// write the path nodes and navigation meshes (.ynv) anew from their XML.
+        /// Instead of archives, read every path file (.ynd nodes, .ynv navigation meshes, .yvr and .ywr
+        /// recordings), and write each anew from its XML.
         #[arg(long, conflicts_with_all = ["textures", "models", "audio", "animations", "meta", "text", "particles", "collisions"])]
         paths: bool,
         /// Instead of archives, disassemble every script (.ysc) and check every jump.
@@ -431,6 +431,11 @@ pub(crate) enum Command {
         /// Instead of only reading files, read every collision file (.ybn); with --list, one line of counts per file.
         #[arg(long, group = "rebuildable", conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims"])]
         collisions: bool,
+        /// Instead of only reading files, write every vehicle and waypoint record (.yvr, .ywr) anew from its XML,
+        /// unchanged and with records changed, added and removed, and check that each reads back as written (in
+        /// memory only).
+        #[arg(long, conflicts_with_all = ["textures", "models", "text", "meta", "audio", "anims", "collisions"])]
+        forms: bool,
     },
     /// Show facts about a Scaleform movie (.gfx) or a Bink video (.bik, .bk2).
     Media {
@@ -468,7 +473,7 @@ pub(crate) enum Command {
         /// Virtual path of the .ypt or .wpfl.
         path: String,
     },
-    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
+    /// Show a text table (.gxt2 and RDR2 .yldb as OpenIV .oxt text, .nametable one name per line; GTA IV .gxt), or a GTA IV placement file (.wpl), animations (.wad), effect list (.wpfl), path nodes (.nod), navigation mesh (.wnv), vehicle recording (.rrr), web page (.whm, as HTML), vehicle script (.rbs), facial shapes (.wbs), streaming list (.srl) or audio configuration (.dat11 to .dat16), GTA V path nodes (.ynd) or a navigation mesh (.ynv) or vehicle or waypoint records of GTA V and RDR2 (.yvr, .ywr) as XML, or a GTA VI height map or mask tile (.#hdat, .#msk), animation filters (.#fd), joint limits (.#jd) or the list of what another kind holds.
     Text {
         /// Virtual path of the file.
         path: String,
@@ -608,6 +613,11 @@ pub(crate) enum Command {
         /// files (.obj, .mtl, pictures, detail levels) would replace another.
         #[arg(short, long, requires = "export")]
         force: bool,
+        /// Vehicles of GTA IV and V: which extras (`extra_1` …: spoilers, roofs, signs) the .glb and the picture
+        /// have: `all`, `none` or their numbers (`1,5`). Without it the .glb has all of them, each as an object
+        /// of its own, and the picture those the game could show together.
+        #[arg(long, value_name = "WHICH")]
+        extras: Option<String>,
         /// Render a preview image (PNG).
         #[arg(long)]
         render: Option<PathBuf>,

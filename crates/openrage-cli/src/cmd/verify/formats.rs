@@ -146,10 +146,10 @@ fn check_path_file(a: &Rpf7, id: EntryId, p: &str, c: &mut PathCounts) {
     if out_of_the_map(&d) {
         c.errors.push(format!("{p}: positions out of the map"));
     }
-    let check: fn(&rage_resource::Resource) -> _ = match ext.as_str() {
-        "ynd" => rage_formats::ynd::check,
-        "ynv" => rage_formats::ynv::check,
-        _ => return,
+    let check = |res: &rage_resource::Resource| match (ext.as_str(), rage_formats::forms::Kind::of(&name)) {
+        (_, Some(kind)) => kind.check(res, openrage_app::forms::GTA5),
+        ("ynd", _) => rage_formats::ynd::check(res),
+        _ => rage_formats::ynv::check(res),
     };
     match parse_resource(a, id, check) {
         Ok(_) => c.written += 1,

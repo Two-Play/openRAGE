@@ -123,7 +123,8 @@ fn run() -> Result<()> {
         return cmd_ttpf(path, export.as_deref(), *from, *count, *max_side);
     }
 
-    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims, collisions } = &cli.command
+    if let Command::Rpf8 { path, list, textures, models, text, meta, rebuild, audio, anims, collisions, forms } =
+        &cli.command
     {
         let checks = Checks {
             textures: *textures,
@@ -134,6 +135,7 @@ fn run() -> Result<()> {
             audio: *audio,
             anims: *anims,
             collisions: *collisions,
+            forms: *forms,
         };
         return cmd_rpf8(path, *list, checks);
     }
@@ -332,9 +334,15 @@ fn run() -> Result<()> {
         }
         Command::Textures { path, export, png, .. } => cmd_textures(&game_dir, &path, export.as_deref(), png, keys),
         Command::Index => cmd_index(&game_dir, keys),
-        Command::Model { path, export, force, render, yaw, anim, outfit } => {
-            let view =
-                ModelOutput { export: export.as_deref(), force, render: render.as_deref(), yaw, anim: anim.as_deref() };
+        Command::Model { path, export, force, extras, render, yaw, anim, outfit } => {
+            let view = ModelOutput {
+                export: export.as_deref(),
+                force,
+                extras: extras.as_deref(),
+                render: render.as_deref(),
+                yaw,
+                anim: anim.as_deref(),
+            };
             cmd_model(&game_dir, &path, outfit, view, keys)
         }
         Command::Clips { path, clip } => cmd_clips(&game_dir, &path, clip.as_deref(), keys),
