@@ -38,21 +38,27 @@ pub fn cache_root() -> Option<PathBuf> {
     Some(root)
 }
 
-/// How GTA VI's models are drawn: counted up when they look different than before. Its pictures
-/// are all made on this computer, and those of an older version are made again.
-const GTA6_LOOK: &str = "4";
+/// How the models of a game are drawn: counted up when those of the categories look different than
+/// before. The pictures in these folders are all made on this computer, and those of an older version
+/// are made again.
+const LOOKS: [(&str, &str, &[Category]); 3] = [
+    // 2: vehicles with their signs and liveries; 3: with the extras of one vehicle, peds without a
+    // second pair of legs.
+    ("gta4", "3", &[Category::Vehicles, Category::Peds]),
+    ("gta5", "1", &Category::ALL),
+    ("gta6", "4", &Category::ALL),
+];
 
-/// The same for GTA IV's vehicles and peds (2: vehicles with their signs and liveries; 3: with the
-/// extras of one vehicle, peds without a second pair of legs).
-const GTA4_LOOK: &str = "3";
-
-/// The same for RDR2, whose pictures are all made on this computer, too.
+/// The same for RDR2, whose pictures also depend on its indexes (see [`drop_outdated_rdr2`]).
 const RDR2_LOOK: &str = "1";
 
 /// Removes the pictures that show the models as an older version drew them.
-fn drop_outdated(root: &Path) {
-    drop_older(&root.join("gta6"), GTA6_LOOK, &Category::ALL);
-    drop_older(&root.join("gta4"), GTA4_LOOK, &[Category::Vehicles, Category::Peds]);
+pub(super) fn drop_outdated(root: &Path) {
+    for (game, look, categories) in LOOKS {
+        for pictures in [root.join(game), root.join(MODDED).join(game)] {
+            drop_older(&pictures, look, categories);
+        }
+    }
 }
 
 /// Removes the pictures of `categories` below a game's folder, unless they were made with `look`.
@@ -71,17 +77,20 @@ fn drop_older(pictures: &Path, look: &str, categories: &[Category]) {
 pub(super) fn drop_outdated_rdr2(game_dir: &Path) {
     let (Some(root), Some(stamp)) = (cache_root(), crate::rdr2::index_stamp(game_dir)) else { return };
     let look = format!("{RDR2_LOOK} {stamp}");
-    for pictures in [root.join("rdr2"), root.join("modded").join("rdr2")] {
+    for pictures in [root.join("rdr2"), root.join(MODDED).join("rdr2")] {
         // The look is noted down before the first picture: they belong to this index.
         let _ = std::fs::create_dir_all(&pictures);
         drop_older(&pictures, &look, &Category::ALL);
     }
 }
 
+/// Below the thumbnail folder: see [`modded_root`].
+const MODDED: &str = "modded";
+
 /// The folder of pictures rendered again for assets a mod changes; they are
 /// shown instead of the others while the mod is there.
 pub fn modded_root() -> Option<PathBuf> {
-    Some(cache_root()?.join("modded"))
+    Some(cache_root()?.join(MODDED))
 }
 
 /// The camera of a category's preview pictures: vehicles and props from the
@@ -353,13 +362,13 @@ mod tests {
         };
         for category in [Category::Vehicles, Category::Peds, Category::Props] {
             draw("gta4", category);
-            draw("gta5", category);
+            draw("rdr2", category);
         }
         drop_outdated(&root);
         assert!(!picture("gta4", Category::Vehicles).exists());
         assert!(!picture("gta4", Category::Peds).exists());
         assert!(picture("gta4", Category::Props).exists());
-        assert!(picture("gta5", Category::Vehicles).exists());
+        assert!(picture("rdr2", Category::Vehicles).exists());
         // Those made since stay.
         draw("gta4", Category::Vehicles);
         drop_outdated(&root);

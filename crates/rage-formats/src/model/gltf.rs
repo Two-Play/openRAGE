@@ -365,10 +365,9 @@ impl SceneParts {
         } else {
             tex_name.unwrap_or_else(|| format!("{dname}_shader_{si}"))
         };
-        // Skin shaders keep other data in the texture's alpha.
         let alpha = if let Some(MaskDecal::Dirt(_)) = shader.decal {
             "\"alphaMode\":\"BLEND\""
-        } else if crate::shaders::alpha_is_not_opacity(shader.name_hash) {
+        } else if shader.is_solid() {
             "\"alphaMode\":\"OPAQUE\""
         } else {
             "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.3"

@@ -16,7 +16,7 @@ use openrage_app::models::Look;
 use openrage_app::render::{Camera, Image as Picture};
 
 use crate::grid::LineVertex;
-use rage_formats::drawable::{MaskDecal, param};
+use rage_formats::drawable::{Gloss, MaskDecal, Shine, param};
 use rage_formats::math;
 use rayon::prelude::*;
 
@@ -68,6 +68,15 @@ struct Globals {
 // Flat and black when there is none.
 @group(1) @binding(3) var normal_map: texture_2d<f32>;
 @group(1) @binding(4) var specular_map: texture_2d<f32>;
+// How a material of GTA V reads its specular map (`ShineNumbers`); all zero for others.
+struct Shine {
+    // rgb: how much red and green (squared) and blue count, w: gloss.
+    strength: vec4<f32>,
+    // x: fresnel, below zero for one less the blue; y: the sheen of weapons;
+    // z: 1 if there is a map; w: 1 if gloss is by green, 2 if by alpha.
+    more: vec4<f32>,
+};
+@group(1) @binding(5) var<uniform> material: Shine;
 // Skinning matrices per skeleton bone (identity when not animated).
 @group(2) @binding(0) var<uniform> skin: array<mat4x4<f32>, {BONES}>;
 
@@ -410,6 +419,50 @@ fn studio_surround(d: vec3<f32>, key: vec3<f32>) -> vec3<f32> {
 // Studio light for preview pictures: key, fill and rim lights that turn
 // with the camera, soft light from above, and paint and glass that mirror
 // the studio more the flatter they are seen (Fresnel). Filmic tone curve.
+// How much brighter the studio's light is in what shines than on what it lights (by eye): the
+// game's sun is so bright that leather, which mirrors only a few hundredths of it, gleams.
+const STUDIO_SHINE: f32 = 3.0;
+
+// How a surface of GTA V shines at a pixel, as the game's shaders have it.
+struct Finish {
+    strength: f32,
+    exponent: f32,
+    // How much less it mirrors seen from the front than from the side.
+    fresnel: f32,
+};
+
+// Whether the material says how its map is read.
+fn has_finish() -> bool {
+    return material.more.w > 0.5;
+}
+
+fn finish(map: vec4<f32>) -> Finish {
+    let m = select(vec4<f32>(1.0), map, material.more.z > 0.5);
+    let part = vec3<f32>(m.rg * m.rg, m.b);
+    let gloss = select(m.a, part.g, material.more.w < 1.5) * material.strength.w;
+    var f: Finish;
+    f.strength = clamp(dot(part, material.strength.rgb), 0.0, 1.0);
+    f.exponent = min(gloss, 500.0) * 3.0 + clamp(gloss - 500.0, 0.0, 10.0) * 558.0;
+    f.fresnel = select(material.more.x, 1.0 - m.b, material.more.x < 0.0);
+    return f;
+}
+
+fn mirrored(f: Finish, facing: f32) -> f32 {
+    return f.fresnel * pow(1.0 - clamp(facing, 0.0, 1.0), 5.0) + 1.0 - f.fresnel;
+}
+
+// The highlight of a light from `towards`.
+fn highlight(f: Finish, n: vec3<f32>, v: vec3<f32>, towards: vec3<f32>) -> f32 {
+    let h = normalize(towards + v);
+    let lobe = pow(max(dot(n, h), 0.0), f.exponent + 1e-4) * (f.exponent + 2.0) / 8.0;
+    return lobe * mirrored(f, dot(h, towards)) * f.strength * max(dot(n, towards), 0.0);
+}
+
+// How clear what it mirrors is.
+fn clearness(f: Finish) -> f32 {
+    return clamp(f.exponent * 0.00178, 0.0, 1.0);
+}
+
 fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
     let v = normalize(globals.eye.xyz - i.world);
     let n = select(-normal, normal, dot(normal, v) >= 0.0);
@@ -441,6 +494,27 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
         base = 0.1;
         albedo = vec3<f32>(0.06, 0.07, 0.08) + colour * 0.05;
     }
+    if (material.more.y > 0.0) {
+        // A second, wide highlight brightens the metal itself, in linear light:
+        // the map's red is its strength, green how narrow it is. The strongest are held
+        // back (by eye): the key light here falls right on the side that is seen, and washed
+        // the colours out.
+        let wide = pow(max(dot(n, normalize(key + v)), 0.0), shine.g * shine.g * 40.0 + 0.001);
+        let sheen = 0.9 * shine.r * shine.r * min(material.more.y, 0.4) * wide;
+        albedo = pow(min(pow(albedo, vec3<f32>(2.2)) + sheen, vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    }
+    let surround = studio_surround(reflect(-v, n), key);
+    if (has_finish() && !paint && !glass) {
+        // The game adds up light in linear values, whose root is what is shown.
+        let f = finish(shine);
+        let share = f.strength * mirrored(f, dot(n, v));
+        let clear = clearness(f);
+        let around = mix(sky, surround, clear);
+        let flat = albedo * diffuse;
+        let light = flat * flat * (1.0 - share) + around * around * share * mix(0.32, 1.0, clear)
+            + vec3<f32>(1.2 * STUDIO_SHINE * highlight(f, n, v, key));
+        return filmic(sqrt(light));
+    }
     let spec = pow(max(dot(n, normalize(key + v)), 0.0), gloss) * strength * 1.4;
     let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     var mirror = fresnel * strength * 0.4;
@@ -457,9 +531,11 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
         // Clear glass has no colour in the light, only what it mirrors.
         albedo = colour * (1.25 - min(min(i.tint.r, i.tint.g), i.tint.b));
     }
-    let surround = studio_surround(reflect(-v, n), key);
-    let lit = albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec);
-    // ACES-like curve: bright highlights without clipping the colour away.
+    return filmic(albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec));
+}
+
+// ACES-like curve: bright highlights without clipping the colour away.
+fn filmic(lit: vec3<f32>) -> vec3<f32> {
     return clamp(lit * (2.51 * lit + 0.03) / (lit * (2.43 * lit + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -485,12 +561,25 @@ fn outdoor_gloss(i: VsOut, normal: vec3<f32>, lit: vec3<f32>, shine: vec4<f32>) 
     let sun = normalize(globals.sun.xyz);
     // No glint on what the sun does not reach.
     let facing = smoothstep(0.0, 0.1, dot(n, sun));
-    let spec = pow(max(dot(n, normalize(sun + v)), 0.0), gloss) * strength * facing;
+    var spec = pow(max(dot(n, normalize(sun + v)), 0.0), gloss) * strength * facing;
     let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-    let mirror = min(fresnel * strength * 0.6, 0.85);
+    var mirror = min(fresnel * strength * 0.6, 0.85);
+    if (has_finish() && i.kind < 4.5) {
+        let f = finish(shine);
+        mirror = min(f.strength * mirrored(f, dot(n, v)) * mix(0.32, 1.0, clearness(f)), 0.85);
+        // Added up in linear light, and no brighter than the sun on something white: there is no
+        // exposure here that would hold back a glint of the moon on a wall.
+        spec = min(highlight(f, n, v, sun), 1.0);
+        let around = mix(lit, outdoor_sky(n, v), mirror);
+        return sqrt(around * around + globals.sun_colour.rgb * globals.sun_colour.rgb * spec);
+    }
+    return mix(lit, outdoor_sky(n, v), mirror) + globals.sun_colour.rgb * spec;
+}
+
+// The sky a surface mirrors.
+fn outdoor_sky(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
     let r = reflect(-v, n);
-    let sky = sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
-    return mix(lit, sky, mirror) + globals.sun_colour.rgb * spec;
+    return sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
 }
 
 // The viewer's other ways of showing a model (`Shading`): the colour alone,
@@ -603,7 +692,8 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     }
     // What shines towards the viewer.
     // Terrain's fourth picture is no specular map (see `terrain_colour`).
-    let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25, 0.0, terrain);
+    let gleam = select(max(max(shine.r, shine.g), shine.b), finish(shine).strength, has_finish());
+    let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * gleam * 0.25, 0.0, terrain);
     var lit = colour * light + vec3<f32>(glint);
     if (globals.right.w > 0.5) {
         lit = colour * light;
@@ -913,6 +1003,8 @@ struct Gpu {
     grey: wgpu::TextureView,
     /// Transparent 1×1 texture for meshes without an overlay.
     clear: wgpu::TextureView,
+    /// The [`ShineNumbers`] of materials, which are few: each of them once.
+    shines: Mutex<HashMap<ShineNumbers, wgpu::Buffer>>,
     /// 1×1 normal map for meshes without one.
     flat: wgpu::TextureView,
     /// Bones the skinning can use: devices differ.
@@ -1063,6 +1155,7 @@ fn init() -> Option<Gpu> {
             descriptors::texture_entry(2),
             descriptors::texture_entry(3),
             descriptors::texture_entry(4),
+            wgpu::BindGroupLayoutEntry { binding: 5, ..descriptors::uniform_entry(wgpu::ShaderStages::FRAGMENT) },
         ],
     });
     let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1243,6 +1336,7 @@ fn init() -> Option<Gpu> {
         grey,
         clear,
         flat,
+        shines: Mutex::default(),
         bones,
         device_type: info.device_type,
     })
@@ -1481,17 +1575,39 @@ fn upload_water(gpu: &Gpu, map: &WaterMap) -> wgpu::BindGroup {
 
 /// A texture that is only a colour.
 fn plain_bind_group(gpu: &Gpu, base: &wgpu::TextureView) -> wgpu::BindGroup {
-    texture_bind_group(gpu, base, &gpu.clear, &gpu.flat, &gpu.clear)
+    texture_bind_group(gpu, base, &gpu.clear, &gpu.flat, &gpu.clear, ShineNumbers::default())
 }
 
-/// A material's textures: base colour, overlay, normal and specular map.
+/// How a material shines, as the shader has it (`Shine`): the bits of its eight numbers.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct ShineNumbers([u32; 8]);
+
+impl ShineNumbers {
+    fn of(shine: Option<Shine>) -> Self {
+        let Some(Shine { mapped, strength: [r, g, b], gloss, fresnel, sheen }) = shine else {
+            return Self::default();
+        };
+        let (gloss, by) = match gloss {
+            Gloss::Green(v) => (v, 1.0),
+            Gloss::Alpha(v) => (v, 2.0),
+        };
+        Self([r, g, b, gloss, fresnel.unwrap_or(-1.0), sheen, f32::from(u8::from(mapped)), by].map(f32::to_bits))
+    }
+}
+
+/// A material's textures: base colour, overlay, normal and specular map, and how the last is read.
 fn texture_bind_group(
     gpu: &Gpu,
     base: &wgpu::TextureView,
     overlay: &wgpu::TextureView,
     normal: &wgpu::TextureView,
     specular: &wgpu::TextureView,
+    shine: ShineNumbers,
 ) -> wgpu::BindGroup {
+    let mut shines = gpu.shines.lock().unwrap_or_else(|e| e.into_inner());
+    let shine = shines.entry(shine).or_insert_with(|| {
+        filled_buffer(gpu, Some("shine"), bytemuck::bytes_of(&shine.0), wgpu::BufferUsages::UNIFORM)
+    });
     gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &gpu.texture_layout,
@@ -1501,6 +1617,7 @@ fn texture_bind_group(
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(overlay) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(normal) },
             wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(specular) },
+            wgpu::BindGroupEntry { binding: 5, resource: shine.as_entire_binding() },
         ],
     })
 }
@@ -1579,7 +1696,7 @@ struct Assembly<'a> {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     textures: Vec<wgpu::BindGroup>,
-    texture_of: HashMap<[usize; 4], usize>,
+    texture_of: HashMap<([usize; 4], ShineNumbers), usize>,
     draws: Vec<Draw>,
 }
 
@@ -1648,7 +1765,10 @@ impl Assembly<'_> {
         let mut key = pictures.map(|p| p.map_or(0, |p| Arc::as_ptr(p) as usize));
         key[0] = if plain { 1 } else { key[0] };
         let (gpu, textures) = (self.gpu, &mut self.textures);
-        let texture = *self.texture_of.entry(key).or_insert_with(|| push_texture_group(gpu, textures, pictures, plain));
+        // Terrain's fourth picture is another.
+        let shine = ShineNumbers::of(shader.and_then(|s| s.shine).filter(|_| !terrain));
+        let group = || push_texture_group(gpu, textures, pictures, plain, shine);
+        let texture = *self.texture_of.entry((key, shine)).or_insert_with(group);
         self.draws.push(Draw {
             sphere: bounding_sphere(&vertices),
             part: part_index,
@@ -1852,6 +1972,7 @@ fn push_texture_group(
     textures: &mut Vec<wgpu::BindGroup>,
     pictures: [Option<&Arc<Picture>>; 4],
     plain: bool,
+    shine: ShineNumbers,
 ) -> usize {
     let [base, overlay, normal, specular] = pictures.map(|p| p.and_then(|p| picture_view(gpu, p)));
     textures.push(texture_bind_group(
@@ -1860,6 +1981,7 @@ fn push_texture_group(
         overlay.as_ref().unwrap_or(&gpu.clear),
         normal.as_ref().unwrap_or(&gpu.flat),
         specular.as_ref().unwrap_or(&gpu.clear),
+        shine,
     ));
     textures.len() - 1
 }
@@ -2797,6 +2919,16 @@ mod tests {
         assert!(drawn_in_software(false, Some(DeviceType::Cpu)));
         // No adapter: the software renderer of OpenRAGE.
         assert!(drawn_in_software(false, None));
+    }
+
+    #[test]
+    fn a_material_that_does_not_shine_is_not_one_of_which_nothing_is_known() {
+        use rage_formats::drawable::Shine;
+        let numbers = |shine| super::ShineNumbers::of(shine).0.map(f32::from_bits);
+        assert_eq!(numbers(None), [0.0; 8]);
+        // The shader takes the last for "known", and a fresnel below zero for "by the picture".
+        assert_eq!(numbers(Some(Shine::DULL)), [0.0, 0.0, 0.0, 0.0, 0.98, 0.0, 0.0, 2.0]);
+        assert_eq!(numbers(Some(Shine { mapped: true, fresnel: None, ..Shine::DULL }))[4..7], [-1.0, 0.0, 1.0]);
     }
 
     #[test]
