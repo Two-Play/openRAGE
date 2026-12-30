@@ -28,8 +28,9 @@ pub fn is_audio_file(path: &Path) -> bool {
     is_audio_data(&name) || (in_gta5(&name) && std::fs::read(path).is_ok_and(|data| Rel::parse(&data).is_ok()))
 }
 
-/// Makes the names known that lie next to an audio data file (`game.dat151.nametable` for
-/// `game.dat151.rel` and `game.dat151`): only few of its entries have names in the file itself.
+/// Makes the names known that an audio data file refers to by hash: those that lie next to it
+/// (`game.dat151.nametable` for `game.dat151.rel` and `game.dat151`), then those of the game's index. Only few of its
+/// entries have names in the file itself.
 pub fn register_names(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) {
     if !in_gta5(vpath) {
         return;
@@ -39,6 +40,7 @@ pub fn register_names(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str)
         let names = table.split(|b| *b == 0).filter_map(|n| std::str::from_utf8(n).ok());
         rage_formats::names::register(names.filter(|n| !n.is_empty()));
     }
+    crate::world::register_names(game_dir);
 }
 
 /// Reads an audio data file of the game (mods included).

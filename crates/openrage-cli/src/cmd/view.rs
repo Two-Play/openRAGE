@@ -313,8 +313,6 @@ pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: O
 }
 
 pub(crate) fn cmd_audio(game_dir: &Path, path: &str, export: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    // The names of the sounds, as the window shows them.
-    register_names(game_dir);
     let awc = openrage_app::audio::load(game_dir, keys, path)?;
     print_awc(&awc);
     if let Some(dir) = export {
