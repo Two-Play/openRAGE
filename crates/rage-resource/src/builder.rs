@@ -181,6 +181,11 @@ impl Builder {
         BlockId(self.blocks.len() - 1)
     }
 
+    /// The bytes of the block, if there is only one: a file without pages or addresses.
+    pub fn into_only_block(self) -> Option<Vec<u8>> {
+        <[Block; 1]>::try_from(self.blocks).ok().map(|[block]| block.data)
+    }
+
     /// Mutable access to a block's bytes (e.g. to patch fields).
     pub fn data_mut(&mut self, id: BlockId) -> &mut Vec<u8> {
         &mut self.blocks[id.0].data
@@ -189,6 +194,39 @@ impl Builder {
     /// Records that `from[at..at+8]` points to `to` (+ `plus` bytes).
     pub fn pointer(&mut self, from: BlockId, at: usize, to: BlockId, plus: u64) {
         self.pointers.push(Pointer { from, at, to, plus });
+    }
+
+    /// Adds a list of items of `size` bytes, and writes its address, count and capacity (u16 both) at `from[at..]`.
+    /// An empty list has no block.
+    pub fn add_array(
+        &mut self,
+        from: BlockId,
+        at: usize,
+        items: Vec<u8>,
+        size: usize,
+    ) -> Result<Option<BlockId>, ResourceError> {
+        let count = u16::try_from(items.len() / size.max(1))
+            .map_err(|_| ResourceError::Format("a list of more than 65535 items".into()))?;
+        let counts = [count.to_le_bytes(), count.to_le_bytes()].concat();
+        self.data_mut(from)[at + 8..at + 12].copy_from_slice(&counts);
+        if count == 0 {
+            return Ok(None);
+        }
+        let block = self.add(Segment::System, items);
+        self.pointer(from, at, block, 0);
+        Ok(Some(block))
+    }
+
+    /// Adds a string, and writes its address and its length without and with the zero at its end (u16 both) at
+    /// `from[at..]`.
+    pub fn add_counted_string(&mut self, from: BlockId, at: usize, text: &str) -> Result<BlockId, ResourceError> {
+        let length = u16::try_from(text.len()).ok().filter(|l| *l < u16::MAX);
+        let length = length.ok_or_else(|| ResourceError::Format("a string that is too long".into()))?;
+        self.data_mut(from)[at + 8..at + 12]
+            .copy_from_slice(&(u32::from(length + 1) << 16 | u32::from(length)).to_le_bytes());
+        let block = self.add(Segment::System, [text.as_bytes(), b"\0"].concat());
+        self.pointer(from, at, block, 0);
+        Ok(block)
     }
 
     /// Adds a `pgBase` pages-info block and points `from[at]` to it. Its page
