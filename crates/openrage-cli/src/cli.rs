@@ -647,7 +647,7 @@ pub(crate) enum Command {
         map: Option<f32>,
     },
     /// List the sounds of an audio container (.awc; GTA IV: a sound file in pc/audio/sfx) and
-    /// optionally export them as WAV, give the sounds of GTA IV, GTA V and
+    /// optionally export them as WAV, give the sounds of GTA IV, GTA V, GTA VI and
     /// Red Dead Redemption 2 new audio from WAV files,
     /// or describe a GTA V audio data file (.rel): what it holds and its entry types.
     Audio {
@@ -656,12 +656,13 @@ pub(crate) enum Command {
         /// Export every sound into this folder as .wav (not for .rel files).
         #[arg(short = 'o', long, visible_alias = "out")]
         export: Option<PathBuf>,
-        /// GTA IV, GTA V and Red Dead Redemption 2: give sounds the audio of this WAV file (repeatable).
+        /// GTA IV, GTA V, GTA VI and Red Dead Redemption 2: give sounds the audio of this WAV file (repeatable).
         /// The sounds of a bank or container are found by the file's name (`doors_0a1b2c3d.wav`, as
         /// exported, or the sound's name). A streamed sound of GTA IV (radio, cutscenes) takes one file;
         /// the channels of a GTA V stream are found by name too. GTA V's sounds need mono files.
         /// Red Dead Redemption 2's streams cannot be changed, and its new sounds are stored as PCM or
-        /// ADPCM, as some of the game's own are.
+        /// ADPCM, as some of the game's own are. GTA VI's streams cannot be changed either; its sounds are
+        /// stored as Opus, as the game's own are.
         #[arg(long, value_name = "WAV", group = "replace_any", conflicts_with_all = ["export", "entries", "find", "entry"])]
         replace: Vec<PathBuf>,
         /// GTA V streams (music, radio, cutscenes): give a channel the audio of a WAV file, as
