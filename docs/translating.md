@@ -69,8 +69,11 @@ The language-switching tests also cover regional locales and existing secondary 
 cargo test -p openrage-gui i18n::tests
 ```
 
-The current catalog covers Slint interface text. Rust-generated diagnostics, file metadata,
-and plugin-provided text retain their source language.
+The current catalog covers Slint interface text. That includes the names, meanings and limits
+of file types, the words and fixed notes of the info pane and the titles of the file dialogs
+that go with them: the program looks these up in `crates/openrage-ui/ui/components/file_texts.slint`,
+where a new one has to be added (a test says which is missing). Other Rust-generated
+diagnostics, file metadata, and plugin-provided text retain their source language.
 
 ## Maintainers: updating the template
 

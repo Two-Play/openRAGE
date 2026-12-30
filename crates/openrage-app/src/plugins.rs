@@ -40,23 +40,25 @@ pub fn enable(cfg: &mut Config, id: &str, permissions: &[Permission]) {
         Some(entry) => entry.1 = grants,
         None => cfg.plugins.push((id.to_owned(), grants)),
     }
+    crate::choose_item!(cfg, plugins, (id.to_owned(), String::new()));
 }
 
 /// Disables a plugin; returns whether it was enabled.
 pub fn disable(cfg: &mut Config, id: &str) -> bool {
     let before = cfg.plugins.len();
     cfg.plugins.retain(|(i, _)| i != id);
+    // Also when it was not on here: another process may have turned it on since.
+    crate::choose_item!(cfg, plugins, (id.to_owned(), String::new()));
     cfg.plugins.len() != before
 }
 
 /// The game a folder holds.
 pub fn game_id(dir: &Path) -> GameId {
-    if crate::detect::is_rdr2_dir(dir) {
-        GameId::Rdr2
-    } else if crate::gta4::is_gta4_dir(dir) {
-        GameId::Gta4
-    } else {
-        GameId::Gta5
+    use rage_core::game::Game;
+    match crate::detect::game_of(dir, &["rdr2", "gta4"]) {
+        Some(Game::Rdr2) => GameId::Rdr2,
+        Some(Game::Gta4) => GameId::Gta4,
+        _ => GameId::Gta5,
     }
 }
 
@@ -310,6 +312,7 @@ pub fn plugin_meshes(
             indices: m.indices.clone(),
             part_names: vec![m.part.clone()],
             parts: vec![0; n],
+            ..Default::default()
         });
     }
     if levels[0].is_empty() {
@@ -324,6 +327,7 @@ pub fn plugin_meshes(
 fn is_collision_or_path(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
     lower.ends_with(".ybn")
+        || lower.ends_with(".ybd")
         || lower.ends_with(".wbn")
         || lower.ends_with(".wbd")
         || lower.ends_with(".ypt")
@@ -342,7 +346,7 @@ pub fn to_plugin_model(model: &crate::models::LoadedModel) -> Model {
     // Child drawables of fragments (wheels, doors) have no shaders of their
     // own: they use the main drawable's, as the renderer does.
     let main_shaders = model.drawables.first().map(|(_, d)| d.shaders.as_slice()).unwrap_or_default();
-    for (part, d) in model.shown(&visible) {
+    for (part, d) in model.shown_whole(&visible) {
         let shaders = if d.shaders.is_empty() { main_shaders } else { d.shaders.as_slice() };
         let bone_names: Vec<&str> =
             d.skeleton.as_ref().map(|s| s.bones.iter().map(|b| b.name.as_str()).collect()).unwrap_or_default();
@@ -457,7 +461,7 @@ pub fn from_plugin_model(model: &Model, name: &str) -> crate::models::LoadedMode
                 texture_names.push(tex.clone());
                 samplers.push((drawable::param::DIFFUSE_TEX, tex));
             }
-            drawable::Shader { name_hash, textures: texture_names, samplers }
+            drawable::Shader { name_hash, textures: texture_names, samplers, ..Default::default() }
         })
         .collect();
     let dictionary = (!textures.is_empty()).then(|| TextureDictionary {
@@ -521,6 +525,7 @@ pub fn from_plugin_model(model: &Model, name: &str) -> crate::models::LoadedMode
                 bounds_min: min,
                 bounds_max: max,
                 skeleton: None,
+                palettes: Vec::new(),
             };
             (part, d)
         })
@@ -765,8 +770,9 @@ pub fn is_executable(name: &str) -> bool {
     EXECUTABLE.contains(&openrage_plugins::manifest::extension(name).as_str())
 }
 
-/// Applies the changes a plugin asked for to the `mods` folder: files inside
-/// archives through the archive editor, loose files directly; everything is
+/// Applies the changes a plugin asked for to the overlay folder (`mods`, GTA IV:
+/// `update`), never to the game's own files: files inside archives through the
+/// archive editor, loose files directly; everything is
 /// recorded in the journal under `group` so History can undo it at once.
 /// Returns one line per changed archive or file.
 pub fn apply_writes(
@@ -853,6 +859,7 @@ mod tests {
             name_hash: rage_core::hash::joaat("default"),
             textures: vec![t.to_owned()],
             samplers: vec![(drawable::param::DIFFUSE_SAMPLER, t.to_owned())],
+            ..Default::default()
         };
         let body = Drawable {
             name: "body".into(),
@@ -862,6 +869,7 @@ mod tests {
             bounds_min: [0.0; 3],
             bounds_max: [1.0; 3],
             skeleton: None,
+            palettes: Vec::new(),
         };
         // A wheel without shaders of its own uses the body's.
         let wheel = Drawable { name: "wheel".into(), meshes: vec![tri(1)], shaders: Vec::new(), ..body.clone() };

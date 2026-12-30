@@ -74,8 +74,31 @@ pub(crate) fn quantized_vertices(
         .collect())
 }
 
+/// The type of a bound as GTA V numbers it: Red Dead Redemption 2 has a tapered
+/// capsule at 2 and shifts the following types (geometry with BVH 5, composite 6,
+/// triangle 7, disc 8, cylinder 9). Types without a shape stay unknown (`u8::MAX`).
+fn kind_of(raw: u8, rdr2: bool) -> u8 {
+    if !rdr2 {
+        return raw;
+    }
+    match raw {
+        0 | 1 | 3 | 4 => raw,
+        // A tapered capsule is shown as a plain one.
+        2 => kind::CAPSULE,
+        5 => kind::BVH,
+        6 => kind::COMPOSITE,
+        8 => kind::DISC,
+        9 => kind::CYLINDER,
+        _ => u8::MAX,
+    }
+}
+
 /// The state of walking a tree of bounds: the file and what is built from it.
 struct Walk<'a> {
+    /// A Red Dead Redemption 2 file: other type numbers, another composite.
+    rdr2: bool,
+    /// The shorter geometry of an older version, see [`super::ybd::OLDER`].
+    older: bool,
     res: &'a Resource,
     b: &'a mut Builder,
     stats: &'a mut Stats,
@@ -101,7 +124,7 @@ impl Walk<'_> {
             return Err(ResourceError::Format("bounds nested too deeply".into()));
         }
         self.stats.bounds += 1;
-        let kind = self.res.u8(at + 0x10)?;
+        let kind = kind_of(self.res.u8(at + 0x10)?, self.rdr2);
         let material = self.res.u8(at + 0x4C)?;
         match kind {
             kind::COMPOSITE => self.composite(at, m, depth),
@@ -118,7 +141,8 @@ impl Walk<'_> {
         let res = self.res;
         let children = res.u64(at + 0x70)?;
         let transforms = res.u64(at + 0x78)?;
-        let count = res.u16(at + 0xA0)? as u64;
+        // RDR2 keeps a second matrix list (`0x80`), two flag lists and the capacity (`0x98`) before the count.
+        let count = res.u16(at + if self.rdr2 { 0x9A } else { 0xA0 })? as u64;
         for i in 0..count.min(4096) {
             let child = res.u64(children + i * 8)?;
             if child == 0 {
@@ -169,7 +193,7 @@ impl Walk<'_> {
 }
 
 /// The header of a geometry bound: where its polygons, vertices and materials are.
-struct GeometryHeader {
+pub(super) struct GeometryHeader {
     polys: u64,
     quantum: [f32; 3],
     centre: [f32; 3],
@@ -182,21 +206,23 @@ struct GeometryHeader {
 }
 
 impl GeometryHeader {
-    fn read(res: &Resource, at: u64) -> Result<Self, ResourceError> {
+    /// Reads the header at `at`; in the `older` layout the counts and the materials are further ahead.
+    pub(super) fn read(res: &Resource, at: u64, older: bool) -> Result<Self, ResourceError> {
+        let (counts, materials) = if older { (at - 8, at - 16) } else { (at, at) };
         Ok(Self {
             polys: res.u64(at + 0x88)?,
             quantum: vec3(res, at + 0x90)?,
             centre: vec3(res, at + 0xA0)?,
             verts_at: res.u64(at + 0xB0)?,
-            vert_count: res.u32(at + 0xD0)? as u64,
-            poly_count: res.u32(at + 0xD4)? as u64,
-            materials_at: res.u64(at + 0xF0)?,
-            material_count: res.u8(at + 0x120)? as u64,
-            poly_materials: res.u64(at + 0x118)?,
+            vert_count: res.u32(counts + 0xD0)? as u64,
+            poly_count: res.u32(counts + 0xD4)? as u64,
+            materials_at: res.u64(materials + 0xF0)?,
+            material_count: res.u8(materials + 0x120)? as u64,
+            poly_materials: res.u64(materials + 0x118)?,
         })
     }
 
-    fn checked(self) -> Result<Self, ResourceError> {
+    pub(super) fn checked(self) -> Result<Self, ResourceError> {
         let (vert_count, poly_count) = (self.vert_count, self.poly_count);
         if vert_count > 1 << 20 || poly_count > 1 << 21 {
             return Err(ResourceError::Format(format!(
@@ -207,18 +233,18 @@ impl GeometryHeader {
     }
 
     /// The vertices: 3 × i16, × quantum + centre.
-    fn vertices(&self, res: &Resource) -> Result<Vec<[f32; 3]>, ResourceError> {
+    pub(super) fn vertices(&self, res: &Resource) -> Result<Vec<[f32; 3]>, ResourceError> {
         quantized_vertices(res, (self.verts_at, self.vert_count), self.quantum, self.centre)
     }
 
     /// The material type of each entry of the material list.
-    fn material_types(&self, res: &Resource) -> Vec<u8> {
+    pub(super) fn material_types(&self, res: &Resource) -> Vec<u8> {
         let at = self.materials_at;
         (0..self.material_count.max(1)).map(|i| if at != 0 { res.u8(at + i * 8).unwrap_or(0) } else { 0 }).collect()
     }
 
     /// The polygon bytes and the per-polygon material indices.
-    fn polygons<'a>(&self, res: &'a Resource) -> Result<(&'a [u8], &'a [u8]), ResourceError> {
+    pub(super) fn polygons<'a>(&self, res: &'a Resource) -> Result<(&'a [u8], &'a [u8]), ResourceError> {
         let n = self.poly_count as usize;
         let data = if self.poly_count > 0 { res.bytes(self.polys, n * 16)? } else { &[][..] };
         let indices =
@@ -228,9 +254,9 @@ impl GeometryHeader {
 }
 
 /// The vertices of a geometry bound and the transform they are drawn with.
-struct Shape<'a> {
-    verts: &'a [[f32; 3]],
-    m: &'a Mat4,
+pub(super) struct Shape<'a> {
+    pub(super) verts: &'a [[f32; 3]],
+    pub(super) m: &'a Mat4,
 }
 
 impl Shape<'_> {
@@ -239,19 +265,19 @@ impl Shape<'_> {
         self.verts.get((i & 0x7FFF) as usize).copied()
     }
 
-    fn vert_at(&self, p: &[u8; 16], o: usize) -> Option<[f32; 3]> {
+    pub(super) fn vert_at(&self, p: &[u8; 16], o: usize) -> Option<[f32; 3]> {
         self.vert(u16::from_le_bytes([p[o], p[o + 1]]))
     }
 }
 
-fn f32_in(p: &[u8; 16], o: usize) -> f32 {
+pub(super) fn f32_in(p: &[u8; 16], o: usize) -> f32 {
     f32::from_le_bytes([p[o], p[o + 1], p[o + 2], p[o + 3]])
 }
 
 impl Walk<'_> {
     fn geometry(&mut self, at: u64, m: &Mat4) -> Result<(), ResourceError> {
         let res = self.res;
-        let header = GeometryHeader::read(res, at)?.checked()?;
+        let header = GeometryHeader::read(res, at, self.older)?.checked()?;
         self.stats.vertices += header.vert_count as usize;
         let verts = header.vertices(res)?;
         let types = header.material_types(res);
@@ -259,10 +285,13 @@ impl Walk<'_> {
         let shape = Shape { verts: &verts, m };
         for (i, p) in data.as_chunks::<16>().0.iter().enumerate() {
             let material = types.get(*index_bytes.get(i).unwrap_or(&0) as usize).copied().unwrap_or(0);
-            match p[0] & 7 {
+            // RDR2 keeps the polygon type in the top byte of the first word, and the first vertex of
+            // spheres, capsules and cylinders in its low word.
+            let (poly_kind, first) = if self.rdr2 { (p[3] & 7, 0) } else { (p[0] & 7, 2) };
+            match poly_kind {
                 0 => self.triangle_polygon(&shape, p, material),
-                1 => self.sphere_polygon(&shape, p, material),
-                kind @ (2 | 4) => self.capsule_polygon(&shape, p, material, kind == 2),
+                1 => self.sphere_polygon(&shape, p, material, first),
+                kind @ (2 | 4) => self.capsule_polygon(&shape, p, material, (kind == 2, first)),
                 3 => self.box_polygon(&shape, p, material),
                 _ => {}
             }
@@ -277,15 +306,15 @@ impl Walk<'_> {
         }
     }
 
-    fn sphere_polygon(&mut self, shape: &Shape, p: &[u8; 16], material: u8) {
-        if let Some(c) = shape.vert_at(p, 2) {
+    fn sphere_polygon(&mut self, shape: &Shape, p: &[u8; 16], material: u8, first: usize) {
+        if let Some(c) = shape.vert_at(p, first) {
             self.b.round(material, shape.m, c, c, f32_in(p, 4), true);
         }
     }
 
     /// A capsule, or a cylinder (not `capsule`).
-    fn capsule_polygon(&mut self, shape: &Shape, p: &[u8; 16], material: u8, capsule: bool) {
-        if let (Some(a), Some(c)) = (shape.vert_at(p, 2), shape.vert_at(p, 8)) {
+    fn capsule_polygon(&mut self, shape: &Shape, p: &[u8; 16], material: u8, (capsule, first): (bool, usize)) {
+        if let (Some(a), Some(c)) = (shape.vert_at(p, first), shape.vert_at(p, 8)) {
             self.b.round(material, shape.m, a, c, f32_in(p, 4), capsule);
         }
     }
@@ -311,9 +340,22 @@ pub fn parse(res: &Resource) -> Result<(Drawable, Stats), ResourceError> {
 
 /// Reads bounds located at `at` (e.g. those embedded in a model).
 pub fn parse_at(res: &Resource, at: u64) -> Result<(Drawable, Stats), ResourceError> {
+    parse_layout(res, at, false)
+}
+
+/// [`parse_at`], or bounds in the `older` layout, which the caller has to know.
+pub(super) fn parse_layout(res: &Resource, at: u64, older: bool) -> Result<(Drawable, Stats), ResourceError> {
     let mut b = Builder::default();
     let mut stats = Stats::default();
-    Walk { res, b: &mut b, stats: &mut stats }.bound(at, &math::IDENTITY, 0)?;
+    Walk { rdr2: false, older, res, b: &mut b, stats: &mut stats }.bound(at, &math::IDENTITY, 0)?;
+    Ok(finish(b, stats))
+}
+
+/// Reads a Red Dead Redemption 2 collision file (`.ybn`) and turns it into a drawable.
+pub fn parse_rdr2(res: &Resource) -> Result<(Drawable, Stats), ResourceError> {
+    let mut b = Builder::default();
+    let mut stats = Stats::default();
+    Walk { rdr2: true, older: false, res, b: &mut b, stats: &mut stats }.bound(Resource::ROOT, &math::IDENTITY, 0)?;
     Ok(finish(b, stats))
 }
 
@@ -381,6 +423,8 @@ pub fn material_names(materials_dat: &str) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
+mod rdr2_tests;
 #[cfg(test)]
 mod tests;
 

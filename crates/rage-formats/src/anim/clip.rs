@@ -20,9 +20,10 @@ use rage_resource::{Resource, ResourceError};
 
 mod packed;
 mod rdr2_animation;
+pub(crate) mod stored;
 
 use packed::packed_float;
-use rdr2_animation::read_animation_rdr2;
+pub(crate) use rdr2_animation::read_animation_rdr2;
 
 pub(crate) fn bad(msg: impl Into<String>) -> ResourceError {
     ResourceError::Format(msg.into())
@@ -48,6 +49,13 @@ pub struct BoneTrack {
     pub bone_hash: u32,
     /// GTA VI: the hash of the name of what is animated (0 in the other games).
     pub kind_hash: u32,
+}
+
+impl BoneTrack {
+    /// What a message calls the bone: its number, in GTA VI the hash of its name.
+    pub(crate) fn bone_text(&self) -> String {
+        if self.kind_hash == 0 { self.bone.to_string() } else { format!("0x{:08X}", self.bone_hash) }
+    }
 }
 
 /// One block of frames: decoded values per bone track and frame.
@@ -503,7 +511,7 @@ struct ChannelScan {
 
 impl Layout {
     /// Number of channel kinds.
-    fn kinds(self) -> usize {
+    pub(crate) fn kinds(self) -> usize {
         match self {
             Layout::GtaV => 9,
             Layout::Rdr2 => 10,
@@ -534,6 +542,22 @@ impl BlockHeader {
 /// Decodes one sequence block (header at `ptr`).
 pub(crate) fn read_block(res: &Resource, ptr: u64, tracks: usize, layout: Layout) -> Result<Block, ResourceError> {
     let header = BlockHeader::read(res, ptr)?;
+    let (channels, params_end) = scan_block(res, ptr, &header, layout)?;
+    let data = res.bytes(ptr + 0x20, header.data_len)?;
+    if layout == Layout::GtaVi && !channels_fit(&channels, params_end, tracks, &header) {
+        return Err(bad("a block whose channels do not fit its tracks"));
+    }
+    let values = evaluate_block(channels.channels, data, tracks, &header);
+    Ok(Block { frames: header.frames, values })
+}
+
+/// The channels of a block, and where their parameters end.
+fn scan_block(
+    res: &Resource,
+    ptr: u64,
+    header: &BlockHeader,
+    layout: Layout,
+) -> Result<(ChannelScan, usize), ResourceError> {
     let data = res.bytes(ptr + 0x20, header.data_len)?;
     let list = header.frame_offset + header.frame_len * header.frames;
     let ctx = BlockCtx { data, list, frames: header.frames, layout };
@@ -548,11 +572,23 @@ pub(crate) fn read_block(res: &Resource, ptr: u64, tracks: usize, layout: Layout
         read_kind_channels(&ctx, &mut params, &mut scan, kind)?;
     }
 
-    if layout == Layout::GtaVi && !channels_fit(&scan, params.pos, tracks, &header) {
-        return Err(bad("a block whose channels do not fit its tracks"));
+    Ok((scan, params.pos))
+}
+
+/// The tracks (of `tracks`) that an RDR2 animation stores as one static float
+/// in every block, whatever their format.
+pub(crate) fn single_float_tracks(res: &Resource, animation: u64, tracks: usize) -> Result<Vec<usize>, ResourceError> {
+    let (list, count) = (res.u64(animation + 0x50)?, res.u16(animation + 0x58)?);
+    let mut single = vec![count > 0; tracks];
+    for i in 0..u64::from(count.min(4096)) {
+        let ptr = res.u64(list + i * 8)?;
+        let header = BlockHeader::read(res, ptr)?;
+        let slots = group(scan_block(res, ptr, &header, Layout::Rdr2)?.0.channels);
+        for (k, is) in single.iter_mut().enumerate() {
+            *is &= slots.get(k).is_some_and(|s| matches!(s.as_slice(), [Some(Channel::StaticFloat(_))]));
+        }
     }
-    let values = evaluate_block(scan.channels, data, tracks, &header);
-    Ok(Block { frames: header.frames, values })
+    Ok((0..tracks).filter(|&k| single[k]).collect())
 }
 
 /// The values of every track at every frame of a block.
@@ -623,8 +659,7 @@ fn read_item_channel(
     scan.frame_bit += ch.frame_bits() as usize;
     let (seq, mut slot) = (raw >> 2, raw & 3);
     if let Channel::CachedQuaternion { index } = &mut ch {
-        // RDR2 always derives w; its low bits mean something else there.
-        *index = if ctx.layout == Layout::Rdr2 { 3 } else { slot };
+        *index = slot;
         slot = if kind == 7 { 3 } else { 4 };
     }
     scan.channels.push((seq, slot, ch));
@@ -702,7 +737,7 @@ fn normalize(q: [f32; 4]) -> [f32; 4] {
     if l > 1e-6 { q.map(|c| c / l) } else { [0.0, 0.0, 0.0, 1.0] }
 }
 
-fn read_animation(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
+pub(crate) fn read_animation(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
     let frames = res.u16(ptr + 0x14)? as usize;
     let frames_per_block = res.u16(ptr + 0x16)? as usize;
     let duration = f32::from_bits(res.u32(ptr + 0x18)?);
@@ -778,6 +813,9 @@ impl Animation {
 pub fn parse_ycd(res: &Resource) -> Result<ClipDictionary, ResourceError> {
     if res.version == RDR2_VERSION {
         return parse_ycd_rdr2(res);
+    }
+    if res.version == RDR2_ANIMATIONS {
+        return parse_yad_rdr2(res);
     }
     let (animations, anim_ptrs) = read_animations(res)?;
     let mut clips = read_clips(res, &anim_ptrs)?;
@@ -922,6 +960,21 @@ pub fn parse_ycd_rdr2(res: &Resource) -> Result<ClipDictionary, ResourceError> {
     Ok(ClipDictionary { clips, animations })
 }
 
+/// Parses a Red Dead Redemption 2 `.yad` (version 35): an animation dictionary as clip dictionaries have them inside,
+/// with a clip that plays all of it for each animation.
+fn parse_yad_rdr2(res: &Resource) -> Result<ClipDictionary, ResourceError> {
+    let (mut animations, mut anim_ptrs) = (Vec::new(), Vec::new());
+    read_dict_animations(res, Resource::ROOT, &mut animations, &mut anim_ptrs)?;
+    let mut clips = Vec::with_capacity(animations.len());
+    for (i, (animation, at)) in animations.iter().zip(anim_ptrs).enumerate() {
+        let part = ClipPart { animation: i, start: 0.0, end: animation.duration, rate: 1.0 };
+        let name = clip_name(res, res.u64(at + 0x30)?).trim_end_matches(".anim").to_owned();
+        clips.push(Clip { name, parts: vec![part], sequential: false });
+    }
+    clips.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(ClipDictionary { clips, animations })
+}
+
 /// The animations of the embedded animation dictionaries, and their addresses.
 fn read_animations_rdr2(res: &Resource) -> Result<(Vec<Animation>, Vec<u64>), ResourceError> {
     let root = Resource::ROOT;
@@ -998,12 +1051,20 @@ fn rdr2_layer(res: &Resource, anim_ptrs: &[u64], at: u64) -> Result<Option<ClipP
 /// Resource version of Red Dead Redemption 2's clip dictionaries.
 pub const RDR2_VERSION: u32 = 58;
 
+/// Resource version of Red Dead Redemption 2's animation dictionaries (`.yad`), which have no clips.
+pub const RDR2_ANIMATIONS: u32 = 35;
+
+/// Whether a resource of this version is a clip or animation dictionary of Red Dead Redemption 2.
+pub fn is_rdr2_animation(version: u32) -> bool {
+    matches!(version, RDR2_VERSION | RDR2_ANIMATIONS)
+}
+
 /// Kind (at `0x20` of a clip) of an RDR2 clip that plays one animation; the
 /// others (`2`) have a list of parts.
-const RDR2_CLIP_SINGLE: u32 = 1;
+pub(crate) const RDR2_CLIP_SINGLE: u32 = 1;
 
 /// Size of a part of an RDR2 clip (layer list, count, capacity, duration).
-const RDR2_CLIP_PART: u64 = 0x18;
+pub(crate) const RDR2_CLIP_PART: u64 = 0x18;
 
 #[cfg(test)]
 mod tests {

@@ -28,9 +28,16 @@ pub(crate) struct AwcTarget {
 /// Why the sounds of an opened container cannot be changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Locked {
+    /// Streamed audio of a kind that is not written yet.
     Stream,
-    /// Red Dead Redemption 2 and GTA VI.
+    /// A container in a layout that is not written.
     OtherGame,
+    /// GTA VI: a container with a table that is not understood.
+    UnknownTable,
+    /// Red Dead Redemption 2 and GTA VI: its sounds can be replaced, but none can be added or deleted.
+    Rdr2,
+    /// An ADPCM stream: its channels can be replaced, but no sound can be added or deleted.
+    StreamChannels,
 }
 
 impl Locked {
@@ -39,8 +46,15 @@ impl Locked {
         match reason {
             None => 0,
             Some(Self::Stream) => 1,
-            Some(Self::OtherGame) => 2,
+            Some(Self::OtherGame | Self::UnknownTable) => 2,
+            Some(Self::StreamChannels) => 3,
+            Some(Self::Rdr2) => 4,
         }
+    }
+
+    /// Whether a sound of the container can be given new audio.
+    pub(crate) fn can_replace(reason: Option<Self>) -> bool {
+        matches!(reason, None | Some(Self::StreamChannels | Self::Rdr2))
     }
 
     fn reason(self, name: &str) -> String {
@@ -49,7 +63,17 @@ impl Locked {
                 "{name} is streamed audio (music, radio, cutscenes): it can be played and saved as WAV, but not \
                  changed yet."
             ),
-            Self::OtherGame => format!("{name} cannot be changed: only GTA V audio containers can."),
+            Self::OtherGame => {
+                format!("{name} cannot be changed: its layout is not one OpenRAGE writes.")
+            }
+            Self::UnknownTable => format!(
+                "{name} cannot be changed: it has a number for every sound that is not understood yet and may have to fit \
+                 the audio."
+            ),
+            Self::Rdr2 => format!("Sounds of {name} can be replaced, but not added or deleted."),
+            Self::StreamChannels => format!(
+                "{name} is streamed audio: its channels can be replaced, but sounds cannot be added or deleted."
+            ),
         }
     }
 }
@@ -57,14 +81,23 @@ impl Locked {
 /// Whether the sounds of `awc` (of the game in `game_dir`) can be changed, or why not.
 pub(crate) fn locked(awc: &Awc, game_dir: Option<&Path>) -> Option<Locked> {
     use rage_formats::awc::WriteError;
-    if game_dir.is_some_and(|d| is_rdr2_dir(d) || openrage_app::detect::is_gta6_dir(d)) {
-        return Some(Locked::OtherGame);
+    let game = game_dir.and_then(|d| openrage_app::detect::game_of(d, &["rdr2", "gta6"]));
+    if let Some(Game::Rdr2 | Game::Gta6) = game {
+        return Some(match awc.writable_rdr2() {
+            Ok(()) => Locked::Rdr2,
+            Err(WriteError::Stream) => Locked::Stream,
+            Err(WriteError::UnknownTable) => Locked::UnknownTable,
+            Err(_) => Locked::OtherGame,
+        });
     }
-    match awc.writable() {
-        Ok(()) => None,
-        Err(WriteError::Stream) => Some(Locked::Stream),
-        Err(_) => Some(Locked::OtherGame),
+    if awc.stream_format.is_some() {
+        return match awc.stream_writable() {
+            Ok(()) => Some(Locked::StreamChannels),
+            Err(WriteError::NotGtaV) => Some(Locked::OtherGame),
+            Err(_) => Some(Locked::Stream),
+        };
     }
+    awc.writable().err().map(|_| Locked::OtherGame)
 }
 
 /// [`locked`] for the container opened in the file list; `None` also when none is open.
@@ -266,13 +299,29 @@ impl Opened {
     }
 }
 
-/// The container opened in the file list, unless it cannot be changed (then a message says why).
-fn changeable(ui: &AppWindow) -> Option<Opened> {
+/// What is done to the sounds of the opened container.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Change {
+    /// New audio for sounds it has (streams: for their channels).
+    Replace,
+    /// Sounds are added or taken out.
+    Resize,
+}
+
+/// The container opened in the file list, unless it cannot be changed so (then a message says why).
+fn changeable(ui: &AppWindow, change: Change) -> Option<Opened> {
     let (opened, reason) = with_app(|a| {
         let listing = a.listing.as_ref().filter(|l| matches!(l.location, Location::Audio { .. }))?;
         Some((Opened::of(listing), open_locked(a)))
     })?;
-    let Some(reason) = reason else { return Some(opened) };
+    let allowed = match change {
+        Change::Replace => Locked::can_replace(reason),
+        Change::Resize => reason.is_none(),
+    };
+    if allowed {
+        return Some(opened);
+    }
+    let reason = reason?;
     show_error(ui, reason.reason(&container_window::file_name(&opened.vpath)));
     None
 }
@@ -284,14 +333,14 @@ pub(crate) fn active() -> bool {
 
 /// Import… in the container opened in the file list.
 pub(crate) fn import(ui: &AppWindow) {
-    if let Some(opened) = changeable(ui) {
+    if let Some(opened) = changeable(ui, Change::Resize) {
         pick_import(ui, opened);
     }
 }
 
 /// Replace… on the sound selected in the file list.
 pub(crate) fn replace_selected(ui: &AppWindow) {
-    let Some(opened) = changeable(ui) else { return };
+    let Some(opened) = changeable(ui, Change::Replace) else { return };
     let id = with_app(|a| a.listing.as_ref()?.items.get(a.selected?).and_then(sound_id));
     match id {
         Some(id) => pick_replacement(ui, opened, id),
@@ -301,7 +350,7 @@ pub(crate) fn replace_selected(ui: &AppWindow) {
 
 /// Delete on the sounds selected in the file list.
 pub(crate) fn delete_selected(ui: &AppWindow) {
-    let Some(opened) = changeable(ui) else { return };
+    let Some(opened) = changeable(ui, Change::Resize) else { return };
     let ids = with_app(|a| {
         let Some(l) = a.listing.as_ref() else { return Vec::new() };
         marks::picked(a).into_iter().filter_map(|i| l.items.get(i).and_then(sound_id)).collect::<Vec<u32>>()
@@ -341,6 +390,19 @@ pub(crate) fn pick_replacement(ui: &AppWindow, opened: Opened, id: u32) {
         let _ = weak.upgrade_in_event_loop(move |ui| {
             bring_to_front(&ui);
             replace_sound(&ui, &opened, id, file);
+        });
+    });
+}
+
+/// Lets the user pick a WAV for all channels of the opened stream and shows the dialog.
+pub(crate) fn pick_stream_replacement(ui: &AppWindow, opened: Opened) {
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let dialog = rfd::FileDialog::new().set_title("Replace the stream's channels");
+        let Some(file) = dialog.add_filter("WAV audio", &["wav", "WAV"]).pick_file() else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            bring_to_front(&ui);
+            offer_opened(&ui, &opened, WavsTo::Stream, Source::Wavs(vec![file]));
         });
     });
 }
@@ -413,7 +475,7 @@ pub(crate) fn describe(target: &AwcTarget, replaced: &Replaced) -> (String, Stri
 /// a message. False when the files are to be copied as usual.
 pub(crate) fn dropped(ui: &AppWindow, files: &[LooseFile]) -> bool {
     let overlay = overlay_name();
-    if active() && changeable(ui).is_none() {
+    if active() && changeable(ui, Change::Replace).is_none() {
         return true;
     }
     let found = with_app(|a| match a.listing.as_ref() {
@@ -436,7 +498,8 @@ pub(crate) fn replaces_sounds(name: &str, file: &Path) -> bool {
 
 /// Replace… with a WAV or `.oac` file on an `.awc` entry (`vpath`, `name`) of the archive folder shown.
 pub(crate) fn replace_entry(ui: &AppWindow, vpath: &str, name: &str, file: PathBuf) {
-    let place = with_app(|a| a.listing.as_ref().map(|l| drop_ui::place_of(l, overlay_name())));
+    let overlay = overlay_name();
+    let place = with_app(|a| a.listing.as_ref().map(|l| drop_ui::place_of(l, overlay)));
     match place {
         Some(Ok(place)) => {
             let target = AwcTarget { vpath: vpath.to_owned(), name: name.to_owned(), place, to: WavsTo::Named(None) };
@@ -463,6 +526,11 @@ fn offer(ui: &AppWindow, target: AwcTarget, source: Source) {
     });
 }
 
+/// Whether sounds of the game's containers are only replaced, never added (Red Dead Redemption 2 and GTA VI).
+fn replaces_only(game_dir: &Path) -> bool {
+    openrage_app::detect::game_of(game_dir, &["rdr2", "gta6"]).is_some()
+}
+
 /// The container as the game sees it (mods included) with the new sounds (on the calling thread).
 fn convert(
     game_dir: &Path,
@@ -472,6 +540,9 @@ fn convert(
 ) -> anyhow::Result<Replaced> {
     let awc = openrage_app::audio::load(game_dir, keys, &target.vpath)?;
     let wavs = match source {
+        Source::Oac(_) if replaces_only(game_dir) => {
+            anyhow::bail!("openFormats containers (.oac) are GTA V's: use the WAV files next to it")
+        }
         Source::Oac(path) => return replace::replace_with_oac(&awc, &target.name, path),
         Source::Wavs(wavs) => wavs,
     };
@@ -480,6 +551,9 @@ fn convert(
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let data = std::fs::read(path).map_err(|e| anyhow::anyhow!("cannot read {name}: {e}"))?;
         files.push((name, data));
+    }
+    if replaces_only(game_dir) {
+        return replace::replace_rdr2(&awc, &target.name, &files, target.to);
     }
     replace::replace_with_wavs(&awc, &target.name, &files, target.to)
 }

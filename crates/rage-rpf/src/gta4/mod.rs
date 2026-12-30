@@ -452,13 +452,28 @@ impl Gta4Archive {
         }
         match entry.kind {
             Gta4EntryKind::File { compressed: true, size, .. } => {
-                let mut out = Vec::with_capacity(size as usize);
-                flate2::read::ZlibDecoder::new(&data[..]).take(size).read_to_end(&mut out).map_err(|source| {
-                    RpfError::Inflate { archive: self.display.clone(), entry: entry.name.clone(), source }
-                })?;
+                let failed =
+                    |source| RpfError::Inflate { archive: self.display.clone(), entry: entry.name.clone(), source };
+                if size > crate::MAX_UNPACKED {
+                    let source = std::io::Error::new(std::io::ErrorKind::InvalidData, "too large to read into memory");
+                    return Err(failed(source));
+                }
+                // `size` comes from the archive: reserve little, inflate no more than it says.
+                let mut out = Vec::with_capacity(size.min(crate::PREALLOCATE) as usize);
+                flate2::read::ZlibDecoder::new(&data[..]).take(size).read_to_end(&mut out).map_err(failed)?;
                 Ok(out)
             }
             _ => Ok(data),
+        }
+    }
+
+    /// A few of the bytes an entry has in the archive; equal ones do not prove that all are. `None` for folders.
+    pub fn stored_sample(&self, id: Gta4EntryId) -> Option<Vec<u8>> {
+        match self.entries[id].kind {
+            Gta4EntryKind::Dir { .. } => None,
+            Gta4EntryKind::File { offset, stored, .. } | Gta4EntryKind::Resource { offset, stored, .. } => {
+                crate::sample::of_file(&self.file, offset, stored)
+            }
         }
     }
 

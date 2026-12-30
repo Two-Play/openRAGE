@@ -1,5 +1,7 @@
 //! Extracting files to disk.
 
+use std::thread::JoinHandle;
+
 use crate::*;
 
 pub(crate) fn start_extract(ui: &AppWindow) {
@@ -17,51 +19,27 @@ pub(crate) fn start_extract(ui: &AppWindow) {
     if extract_gta4(ui) || extract_rdr2(ui) || extract_gta6(ui) {
         return;
     }
-    let target = with_app(archive_target);
-    let (rpf, id) = match target {
-        Ok(t) => t,
-        Err(msg) => {
-            ui.set_status(msg.into());
-            return;
-        }
-    };
-    extract_archive_entry(ui, rpf, id);
+    match with_app(|a| archive_target(a)) {
+        Some((rpf, id)) => extract_archive_entry(ui, rpf, id),
+        // What is on disk, and hits from anywhere, by their paths.
+        None => batch_ui::extract_as(ui, "raw"),
+    }
 }
 
-/// GTA IV: the selected entry, or the whole folder (or an archive on disk). True when it handled the request.
+/// GTA IV: the selected entry, or the whole folder. True when it handled the request.
 fn extract_gta4(ui: &AppWindow) -> bool {
     let gta4 = with_app(|a| {
         let listing = a.listing.as_ref()?;
         let item = a.selected.map(|s| &listing.items[s]);
         match (&listing.location, item) {
-            (Location::Gta4(arc, dir), Some(item)) => {
-                arc.find_child(*dir, &item.name).map(|i| Ok((Arc::clone(arc), i)))
-            }
-            (Location::Gta4(arc, dir), None) => Some(Ok((Arc::clone(arc), *dir))),
-            (Location::Disk(dir), Some(item))
-                if item.kind == ItemKind::Archive && rage_rpf::Gta4Archive::file_is_gta4(&dir.join(&item.name)) =>
-            {
-                Some(
-                    rage_rpf::Gta4Archive::open_default(&dir.join(&item.name))
-                        .map(|arc| (Arc::new(arc), rage_rpf::Gta4Archive::ROOT)),
-                )
-            }
+            (Location::Gta4(arc, dir), Some(item)) => arc.find_child(*dir, &item.name).map(|i| (Arc::clone(arc), i)),
+            (Location::Gta4(arc, dir), None) => Some((Arc::clone(arc), *dir)),
             _ => None,
         }
     });
-    match gta4 {
-        Some(Ok((arc, id))) => {
-            spawn_extract(ui, move |out, cancel, progress| {
-                openrage_app::gta4::extract(&arc, id, out, cancel, progress)
-            });
-            true
-        }
-        Some(Err(e)) => {
-            ui.set_status(e.to_string().into());
-            true
-        }
-        None => false,
-    }
+    let Some((arc, id)) = gta4 else { return false };
+    spawn_extract(ui, move |out, cancel, progress| openrage_app::gta4::extract(&arc, id, out, cancel, progress));
+    true
 }
 
 /// Red Dead Redemption 2: the selected file or folder, or the whole folder. True when it handled the request.
@@ -103,44 +81,45 @@ fn extract_gta6(ui: &AppWindow) -> bool {
     true
 }
 
-/// The archive (and entry in it) the current selection extracts from.
-fn archive_target(a: &mut App) -> Result<(Arc<Rpf7>, EntryId), String> {
-    let listing = a.listing.as_ref().ok_or("nothing to extract")?;
-    let item = a.selected.map(|s| &listing.items[s]);
-    match (&listing.location, item) {
-        (Location::Search { .. } | Location::Changes { .. }, Some(item)) if item.mark != Some(Mark::Removed) => {
-            resolve_listed(a, item)
-        }
-        (Location::Archive(rpf, _), Some(item)) => Ok((Arc::clone(rpf), item.entry.expect("archive item"))),
-        (Location::Archive(rpf, dir), None) => Ok((Arc::clone(rpf), *dir)),
-        (Location::Disk(dir), Some(item)) if item.kind == ItemKind::Archive => {
-            let rpf = Rpf7::open(&dir.join(&item.name), a.keys.clone()).map_err(|e| e.to_string())?;
-            Ok((Arc::new(rpf), Rpf7::ROOT))
-        }
-        _ => Err("Select an archive or something inside an archive to extract.".into()),
-    }
+/// The open archive and the selected entry in it, or the open folder.
+fn archive_target(a: &App) -> Option<(Arc<Rpf7>, EntryId)> {
+    let listing = a.listing.as_ref()?;
+    let Location::Archive(rpf, dir) = &listing.location else { return None };
+    let id = a.selected.map_or(*dir, |s| listing.items[s].entry.expect("archive item"));
+    Some((Arc::clone(rpf), id))
 }
 
-/// The archive entry a search or changes row points at.
-fn resolve_listed(a: &App, item: &browser::Item) -> Result<(Arc<Rpf7>, EntryId), String> {
-    let dir = a.game_dir.clone().ok_or("no game directory")?;
-    match vfs::resolve(&dir, item.vpath.as_deref().unwrap_or_default(), a.keys.clone()) {
-        Ok(Node::ArchiveFile(rpf, id) | Node::ArchiveDir(rpf, id)) => Ok((rpf, id)),
-        Ok(_) => Err("Only archive contents can be extracted.".into()),
-        Err(e) => Err(e.to_string()),
+/// Takes the busy state for a task the Cancel button stops, and hands out its cancel flag. `None` if
+/// another task runs. Called once the folder or file dialog is answered: one may have started meanwhile,
+/// and its cancel flag must not be reset either.
+pub(crate) fn begin_cancellable(ui: &AppWindow, status: String) -> Option<Arc<AtomicBool>> {
+    if mods_ui::refuse_while_writing(ui) {
+        return None;
     }
-}
-
-/// Asks for a folder and extracts one archive entry there in the background.
-fn extract_archive_entry(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId) {
     let cancel = with_app(|a| {
         a.cancel.store(false, Ordering::Relaxed);
         Arc::clone(&a.cancel)
     });
+    set_busy_cancellable(ui, status);
+    Some(cancel)
+}
+
+/// Asks for a folder and extracts one archive entry there in the background.
+fn extract_archive_entry(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
-        let _ = weak.upgrade_in_event_loop(|ui| set_busy_cancellable(&ui, "Extracting…".into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            extract_entry_into(&ui, rpf, id, out);
+        });
+    });
+}
+
+/// Extracts one archive entry into `out` in the background, unless another task runs.
+fn extract_entry_into(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId, out: PathBuf) -> Option<JoinHandle<()>> {
+    let cancel = begin_cancellable(ui, "Extracting…".into())?;
+    let weak = ui.as_weak();
+    Some(std::thread::spawn(move || {
         let mut last = Instant::now();
         let result = extract_entry(&rpf, id, &out, false, &cancel, &mut |s, path| {
             if last.elapsed() > Duration::from_millis(100) {
@@ -151,7 +130,7 @@ fn extract_archive_entry(ui: &AppWindow, rpf: Arc<Rpf7>, id: EntryId) {
         });
         let msg = extract_message(result);
         let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, false, msg));
-    });
+    }))
 }
 
 pub(crate) type ExtractProgress<'a> = &'a mut dyn FnMut(&openrage_app::extract::ExtractSummary, &str);
@@ -164,14 +143,26 @@ pub(crate) fn spawn_extract(
     + Send
     + 'static,
 ) {
-    let cancel = with_app(|a| {
-        a.cancel.store(false, Ordering::Relaxed);
-        Arc::clone(&a.cancel)
-    });
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let Some(out) = rfd::FileDialog::new().set_title("Extract to folder").pick_folder() else { return };
-        let _ = weak.upgrade_in_event_loop(|ui| set_busy_cancellable(&ui, "Extracting…".into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            extract_into(&ui, out, job);
+        });
+    });
+}
+
+/// Runs `job` with the chosen folder in the background, unless another task runs.
+fn extract_into(
+    ui: &AppWindow,
+    out: PathBuf,
+    job: impl FnOnce(&Path, &AtomicBool, ExtractProgress) -> anyhow::Result<openrage_app::extract::ExtractSummary>
+    + Send
+    + 'static,
+) -> Option<JoinHandle<()>> {
+    let cancel = begin_cancellable(ui, "Extracting…".into())?;
+    let weak = ui.as_weak();
+    Some(std::thread::spawn(move || {
         let mut last = Instant::now();
         let result = job(&out, &cancel, &mut |s, path| {
             if last.elapsed() > Duration::from_millis(100) {
@@ -192,7 +183,7 @@ pub(crate) fn spawn_extract(
             Err(e) => failed(format!("Extraction failed: {e:#}")),
         };
         let _ = weak.upgrade_in_event_loop(move |ui| set_busy(&ui, false, msg));
-    });
+    }))
 }
 
 /// The status line for a finished extraction.

@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use openrage_app::anim::Binding;
+use openrage_app::batch::Game;
 use openrage_app::cutscene::{self, Actor, Cutscene};
 use openrage_app::gta6::water::WaterMap;
 use openrage_app::gta6_world::{self, Lod};
@@ -446,9 +447,7 @@ fn open_scene(ui: &AppWindow, cut_path: String, loader: Loader) {
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
         // The sound and the animation stop with the window.
-        if let Some(st) = closing.upgrade().as_ref().and_then(|s| s.borrow_mut().take()) {
-            st.timer.stop();
-        }
+        end_scene(&closing);
         forget_closed();
         slint::CloseRequestResponse::HideWindow
     });
@@ -1350,12 +1349,8 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
     crate::tour::map::wire(ui, &win);
     let closing = Rc::downgrade(&state);
     win.window().on_close_requested(move || {
-        // Loading the map around the camera stops with the window.
-        if let Some(s) = closing.upgrade()
-            && let Some(st) = s.borrow_mut().as_mut()
-        {
-            st.stream = None;
-        }
+        // Loading and drawing the map around the camera stop with the window.
+        end_scene(&closing);
         forget_closed();
         slint::CloseRequestResponse::HideWindow
     });
@@ -1396,6 +1391,8 @@ pub fn open_map(ui: &AppWindow, vpath: String) {
                 }
             }
         });
+        // The window may be closed by now: then nothing took what was uploaded.
+        crate::gpu::release_unused();
     });
 }
 
@@ -1411,10 +1408,10 @@ fn load_map_file(
     vpath: &str,
     progress: &LoadProgress,
 ) -> anyhow::Result<MapLoaded> {
-    let scene = if openrage_app::gta4::is_gta4_dir(game_dir) {
+    let scene = if openrage_app::detect::game_of(game_dir, &["gta4", "gta6"]) == Some(Game::Gta4) {
         // GTA IV: a placement file (.wpl) or a map archive (.img).
         openrage_app::gta4::load_map(game_dir, vpath, &|done, total| progress.step(done, total))?
-    } else if openrage_app::detect::is_gta6_dir(game_dir) {
+    } else if openrage_app::detect::game_of(game_dir, &["gta4", "gta6"]) == Some(Game::Gta6) {
         gta6_world::place(game_dir, vpath, gta6_world::AROUND, &|what: &str, done, total| {
             progress.set(what, done, total)
         })?
@@ -1444,36 +1441,41 @@ fn load_whole(
     episode: &str,
     progress: &LoadProgress,
 ) -> anyhow::Result<MapLoaded> {
-    if openrage_app::detect::is_gta6_dir(game_dir) {
+    let game = openrage_app::detect::game_of(game_dir, &["gta6", "gta4", "gta5", "rdr2"]);
+    if game == Some(Game::Gta6) {
         progress.set("Reading the game's map files (once after the game changed, up to a minute) …", 0, 0);
         return load_whole_map(game_dir, &|what: &str, done, total| progress.set(what, done, total));
     }
     let mut models = Vec::new();
+    let mut water = None;
     let (field, start, more): (Box<dyn openrage_app::world::NearField>, Option<[f32; 3]>, Option<More>) =
-        if openrage_app::gta4::is_gta4_dir(game_dir) {
+        if game == Some(Game::Gta4) {
             progress.set("Reading the episode's placement files (once a session) …", 0, 0);
             let field = openrage_app::gta4::Field::new(game_dir, episode);
             let start = field.start();
             (Box::new(field), start, None)
-        } else if openrage_app::detect::is_gta5_dir(game_dir) {
+        } else if matches!(game, Some(Game::Gta5(_))) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let world = openrage_app::world::load(game_dir, keys.clone())?;
             let files = openrage_app::world::files(game_dir)?;
             // Lakes and rivers above the sea, which the game draws without models.
-            let lakes = openrage_app::world::lakes::read(game_dir, keys.clone());
-            models.extend(openrage_app::world::lakes::model(&lakes).map(|loaded| {
-                let materials = render::Materials::new(&loaded);
-                let look = std::sync::RwLock::new(loaded.default_look());
-                let name = openrage_app::world::lakes::NAME.to_owned();
-                (Arc::new(ModelPreview { loaded, look, materials, name }), vec![rage_formats::math::IDENTITY])
-            }));
+            let waters = openrage_app::world::lakes::read(game_dir, keys.clone()).unwrap_or_default();
+            let lakes = openrage_app::world::lakes::parse(&waters);
+            water = openrage_app::world::sea::parse(&waters).map(Arc::new);
+            if water.is_none() {
+                log::warn!("Where GTA V has sea is not known: it is drawn everywhere");
+            }
+            models.extend(lakes_model(&lakes));
             let field = openrage_app::world::Field::new(world, files, game_dir, keys);
             let start = field.start();
             let more = more_of(&field);
             (Box::new(field), start, more)
-        } else if openrage_app::detect::is_rdr2_dir(game_dir) {
+        } else if game == Some(Game::Rdr2) {
             progress.set("Reading the map of the game, once after the game changed (a few minutes) …", 0, 0);
             let field = rdr2_field(game_dir)?;
+            // The sea in the south-east; the other waters are objects of the map.
+            let waters = openrage_app::world::lakes::read(game_dir, None).unwrap_or_default();
+            models.extend(lakes_model(&openrage_app::world::lakes::parse(&waters)));
             let start = field.start();
             let more = more_of(&field);
             (Box::new(field), start, more)
@@ -1482,7 +1484,16 @@ fn load_whole(
         };
     let start = start.ok_or_else(|| anyhow::anyhow!("the game's map files place nothing"))?;
     let around = Around::new(field, AROUND);
-    Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more, water: None })
+    Ok(MapLoaded { models, objects: 0, missing: 0, lod: None, around: Some((around, start)), more, water })
+}
+
+/// The waters a game draws without models, as one of the map's.
+fn lakes_model(lakes: &[openrage_app::world::lakes::Lake]) -> Option<(Arc<ModelPreview>, Vec<Mat4>)> {
+    let loaded = openrage_app::world::lakes::model(lakes)?;
+    let materials = render::Materials::new(&loaded);
+    let look = std::sync::RwLock::new(loaded.default_look());
+    let name = openrage_app::world::lakes::NAME.to_owned();
+    Some((Arc::new(ModelPreview { loaded, look, materials, name }), vec![rage_formats::math::IDENTITY]))
 }
 
 /// RDR2's map around the camera: as GTA V's, with the objects whose name is not known.
@@ -1533,6 +1544,8 @@ struct More {
 enum Part {
     /// A part that is not always there, by its number, and where a flight to it starts.
     Extra(usize, [f32; 3]),
+    /// What the story changes all over the map, by the number of its switch.
+    Story(usize),
     /// A group of interiors, by its number.
     Interiors(usize),
 }
@@ -1540,9 +1553,10 @@ enum Part {
 /// The rows for what of this map is loaded only when switched on.
 fn more_of(field: &openrage_app::world::Field) -> Option<More> {
     let extras = field.extras().into_iter().map(|(n, name, at)| (name.to_owned(), Part::Extra(n, at)));
+    let story = field.story().map(|n| ("Story changes".to_owned(), Part::Story(n)));
     let label = |pack: String| if pack.is_empty() { "Base game".to_owned() } else { pack };
     let interiors = field.interiors().into_iter().map(|(n, pack)| (label(pack), Part::Interiors(n)));
-    Some(More { switches: field.switches(), rows: extras.chain(interiors).collect(), home: field.start() })
+    Some(More { switches: field.switches(), rows: extras.chain(story).chain(interiors).collect(), home: field.start() })
 }
 
 /// GTA VI's whole map from afar.
@@ -1559,7 +1573,7 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
     let models: Vec<(Arc<ModelPreview>, Vec<Mat4>)> =
         models.into_iter().zip(&keys).map(|(p, key)| (p, places.remove(key).unwrap_or_default())).collect();
     let missing = far.len() - keys.len();
-    // Without it the sea is drawn everywhere, as for the other games.
+    // Without it the sea is drawn everywhere, as for GTA IV.
     let water = openrage_app::gta6::water::load(game)
         .inspect_err(|e| log::warn!("Where GTA VI has water is not known: {e:#}"))
         .ok()
@@ -1570,7 +1584,7 @@ fn load_whole_map(game: &Path, show: &gta6_world::Progress) -> anyhow::Result<Ma
 fn start_map(win: &SceneWindow, state: &Shared, scene: MapLoaded) {
     let whole_map = scene.lod.is_some() || scene.around.is_some();
     // RDR2's land lies well above where the sea is drawn, and its waters are objects of the map.
-    let inland = crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir));
+    let inland = crate::current_game(&["rdr2"]) == Some(Game::Rdr2);
     win.set_view_sea(whole_map && !inland);
     show_more(win, scene.more.as_ref());
     let mut surroundings: Vec<(Arc<ModelPreview>, Look, Vec<Mat4>)> = scene
@@ -1798,7 +1812,8 @@ fn wire_map(win: &SceneWindow, state: &Shared, main: slint::Weak<AppWindow>, nam
             .collect();
         let (lo, hi) = st.bounds;
         let center = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, lo[2]];
-        crate::save_scene_glb(name.clone(), shown, center, main.clone());
+        let report = crate::model_ui::Report::also_in(w.clone(), SceneWindow::get_status, SceneWindow::set_status);
+        crate::save_scene_glb(name.clone(), shown, center, main.clone(), report);
     });
 }
 
@@ -1807,7 +1822,8 @@ fn wire_picture(win: &SceneWindow, main: slint::Weak<AppWindow>) {
     let w = win.as_weak();
     win.on_export_picture(move || {
         if let Some(win) = w.upgrade() {
-            crate::save_png_image(&win.get_frame(), win.get_heading().to_string(), main.clone());
+            let report = crate::model_ui::Report::also_in(w.clone(), SceneWindow::get_status, SceneWindow::set_status);
+            crate::save_png_image(&win.get_frame(), win.get_heading().to_string(), main.clone(), report);
         }
     });
 }
@@ -1829,12 +1845,13 @@ fn show_more(win: &SceneWindow, more: Option<&More>) {
     let rows = more.map(|m| m.rows.as_slice()).unwrap_or_default();
     let first = rows.iter().position(|(_, part)| matches!(part, Part::Interiors(_)));
     let head = |row: usize| if first == Some(row) { "Interiors" } else { "" };
-    let row = |(n, (name, _)): (usize, &(String, Part))| crate::ViewExtra {
+    let row = |(n, (name, part)): (usize, &(String, Part))| crate::ViewExtra {
         name: name.into(),
         on: false,
         head: head(n).into(),
         all: false,
         grouped: first.is_some_and(|first| n >= first),
+        away: matches!(part, Part::Extra(..)),
     };
     let rows: Vec<crate::ViewExtra> = rows.iter().enumerate().map(row).collect();
     win.set_view_has_more(more.is_some());
@@ -1868,6 +1885,10 @@ fn switch_part(more: &More, row: usize, on: bool) -> Option<[f32; 3]> {
     match more.rows.get(row)?.1 {
         Part::Interiors(group) => {
             more.switches.show_interiors(group, on);
+            None
+        }
+        Part::Story(number) => {
+            more.switches.show_extra(number, on);
             None
         }
         // A part away from the map: there when it is switched on, back when it is switched off.
@@ -2165,10 +2186,19 @@ fn toggle_fly(w: &slint::Weak<SceneWindow>, state: &Shared) {
     render_frame(&win, state);
 }
 
+/// Ends what a scene does and drops its models. Its timers and the window's callbacks hold the state
+/// itself, so it is emptied rather than left to go with the window.
+fn end_scene(state: &std::rc::Weak<RefCell<Option<State>>>) {
+    let ended = state.upgrade().and_then(|s| s.borrow_mut().take());
+    // Dropped only now: the state is no longer borrowed.
+    drop(ended);
+}
+
 /// Forgets a closed window (after the close event has been handled).
 fn forget_closed() {
     slint::Timer::single_shot(Duration::ZERO, || {
         OPEN.with(|o| o.borrow_mut().retain(|(_, w, _)| w.window().is_visible()));
+        crate::gpu::release_unused();
     });
 }
 

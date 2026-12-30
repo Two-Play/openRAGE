@@ -271,3 +271,157 @@ fn an_exported_container_imports_onto_itself_unchanged() {
     }
     assert!(out.notes.is_empty());
 }
+
+/// A GTA V stream of two ADPCM channels (ids 0x200 and 0x201, 48 kHz, 4088 samples each) in one block.
+fn adpcm_stream(first: &[i16], second: &[i16]) -> Awc {
+    adpcm_stream_from(0x200, first, second)
+}
+
+/// A stream of two channels with the ids `first_id` and the one after it.
+fn adpcm_stream_from(first_id: u32, first: &[i16], second: &[i16]) -> Awc {
+    use rage_formats::awc::{CHUNK_STREAM_FORMAT, encode_adpcm};
+    let block_size = 2048 * 3;
+    let mut format = Vec::new();
+    for v in [1u32, block_size as u32, 2] {
+        format.extend_from_slice(&v.to_le_bytes());
+    }
+    for c in 0..2u32 {
+        let mut entry = [0u8; 16];
+        entry[0..4].copy_from_slice(&(first_id + c).to_le_bytes());
+        entry[4..8].copy_from_slice(&4088u32.to_le_bytes());
+        entry[10..12].copy_from_slice(&48000u16.to_le_bytes());
+        entry[12] = 4;
+        format.extend_from_slice(&entry);
+    }
+    let mut block = vec![0u8; block_size];
+    for (c, pcm) in [first, second].into_iter().enumerate() {
+        block[c * 24 + 4..c * 24 + 8].copy_from_slice(&1u32.to_le_bytes());
+        block[c * 24 + 12..c * 24 + 16].copy_from_slice(&4088u32.to_le_bytes());
+        let encoded = encode_adpcm(pcm);
+        let at = 2048 * (1 + c);
+        block[at..at + encoded.len()].copy_from_slice(&encoded);
+    }
+    let chunks = [(CHUNK_STREAM_FORMAT, format), (CHUNK_DATA, block)];
+    let head = 16 + 4 + chunks.len() * 8;
+    let mut out = b"ADAT".to_vec();
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&0xFF04u16.to_le_bytes());
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&(head as u32).to_le_bytes());
+    out.extend_from_slice(&(2u32 << 29).to_le_bytes());
+    let mut at = head;
+    for (kind, payload) in &chunks {
+        out.extend_from_slice(&(((*kind as u64) << 56) | ((payload.len() as u64) << 28) | at as u64).to_le_bytes());
+        at += payload.len();
+    }
+    for (_, payload) in chunks {
+        out.extend(payload);
+    }
+    Awc::parse(out, None).unwrap()
+}
+
+fn tone(n: usize, period: usize) -> Vec<i16> {
+    (0..n).map(|i| (8000.0 * (i as f64 * std::f64::consts::TAU / period as f64).sin()) as i16).collect()
+}
+
+#[test]
+fn a_channel_of_a_stream_takes_a_wav_and_the_other_keeps_its_audio() {
+    let (a, b) = (tone(4088, 50), tone(4088, 80));
+    let awc = adpcm_stream(&a, &b);
+    assert_eq!(awc.sounds.len(), 2);
+    let new = tone(3000, 30);
+    let out =
+        replace_with_wavs(&awc, "music.awc", &[wav("00000201.wav", 1, 48000, &new)], WavsTo::Named(None)).unwrap();
+    assert_eq!(out.data.len(), awc.data.len(), "the layout stays");
+    assert_eq!(out.changes.len(), 1);
+    assert_eq!((out.changes[0].id, out.changes[0].codec), (0x201, Codec::Adpcm));
+    assert_eq!(out.notes, ["A channel given shorter audio is silent after it"]);
+    let back = Awc::parse(out.data, None).unwrap();
+    let pcm = back.decode_stream().unwrap();
+    let channel = |c: usize| -> Vec<i16> { pcm.samples.iter().skip(c).step_by(2).copied().collect() };
+    assert_eq!(channel(0), awc.decode_stream().unwrap().samples.iter().step_by(2).copied().collect::<Vec<_>>());
+    let tail = channel(1)[3200..].iter().map(|s| s.abs()).max().unwrap();
+    assert!(tail < 100, "silence after the new audio: {tail}");
+    let err = (i32::from(channel(1)[2000]) - i32::from(new[2000])).abs();
+    assert!(err < 1500, "{err}");
+}
+
+#[test]
+fn a_stream_takes_audio_only_that_fits_its_channel() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    let to = |name: &str, rate: u32, n: usize| {
+        replace_with_wavs(&awc, "music.awc", &[wav(name, 1, rate, &tone(n, 40))], WavsTo::Sound(0x200))
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(to("x.wav", 48000, 5000).contains("cannot write music.awc"), "too long");
+    // A WAV that names no channel does not add one.
+    let err =
+        replace_with_wavs(&awc, "music.awc", &[wav("other.wav", 1, 48000, &[1, 2])], WavsTo::NamedOrNew).unwrap_err();
+    assert!(err.to_string().starts_with("other.wav is not named after a sound of music.awc"), "{err}");
+    // Neither added nor deleted, and no .oac.
+    let err = without_sounds(&awc, "music.awc", &[0x200]).unwrap_err();
+    assert!(err.to_string().contains("channels can be replaced"), "{err}");
+}
+
+#[test]
+fn a_wav_of_another_sample_rate_is_converted_to_the_channels() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    // 2,000 Hz at 44,100 Hz: 3,000 frames last 68 ms, 3,265 samples at 48,000 Hz.
+    let new: Vec<i16> =
+        (0..3000).map(|i| (8000.0 * (i as f64 * std::f64::consts::TAU * 2000.0 / 44100.0).sin()) as i16).collect();
+    let out = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 1, 44100, &new)], WavsTo::Sound(0x200)).unwrap();
+    assert_eq!(
+        (out.changes[0].new_rate, out.notes[0].as_str()),
+        (48000, "x.wav is converted from 44100 Hz to 48000 Hz")
+    );
+    assert!((out.changes[0].new_secs - 3000.0 / 44100.0).abs() < 0.001, "{}", out.changes[0].new_secs);
+    // Too long once converted: 4,000 frames at 44,100 Hz are 4,354 at 48,000 Hz.
+    let err = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 1, 44100, &tone(4000, 40))], WavsTo::Sound(0x200));
+    assert!(err.unwrap_err().to_string().contains("cannot write music.awc"));
+}
+
+#[test]
+fn a_stereo_wav_is_mixed_down_for_a_stream_channel() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    let both: Vec<i16> = (0..1000).flat_map(|_| [6000, -2000]).collect();
+    let out = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 2, 48000, &both)], WavsTo::Sound(0x201)).unwrap();
+    assert_eq!(out.notes[0], "x.wav has 2 channels and is mixed down to mono");
+    let back = Awc::parse(out.data, None).unwrap().decode_stream().unwrap();
+    let level = back.samples.iter().skip(1).step_by(2).nth(900).copied().unwrap();
+    assert!((i32::from(level) - 2000).abs() < 200, "{level}");
+}
+
+#[test]
+fn a_stereo_wav_gives_a_stream_one_channel_each() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    let both: Vec<i16> = (0..1000).flat_map(|_| [6000, -2000]).collect();
+    let out = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 2, 48000, &both)], WavsTo::Stream).unwrap();
+    let ids: Vec<u32> = out.changes.iter().map(|c| c.id).collect();
+    assert_eq!(ids, [0x200, 0x201]);
+    assert_eq!(out.changes[1].source, "x.wav (channel 2)");
+    let back = Awc::parse(out.data, None).unwrap().decode_stream().unwrap();
+    let at = |c: usize| back.samples.iter().skip(c).step_by(2).nth(900).copied().unwrap();
+    assert!((i32::from(at(0)) - 6000).abs() < 300, "{}", at(0));
+    assert!((i32::from(at(1)) + 2000).abs() < 300, "{}", at(1));
+}
+
+#[test]
+fn a_wav_for_a_whole_stream_has_its_number_of_channels() {
+    let awc = adpcm_stream(&tone(4088, 50), &tone(4088, 80));
+    let err = replace_with_wavs(&awc, "music.awc", &[wav("x.wav", 1, 48000, &[1, 2])], WavsTo::Stream).unwrap_err();
+    assert!(err.to_string().contains("x.wav has 1 channel and music.awc has 2"), "{err}");
+    let two = [wav("a.wav", 2, 48000, &[1, 2]), wav("b.wav", 2, 48000, &[1, 2])];
+    let err = replace_with_wavs(&awc, "music.awc", &two, WavsTo::Stream).unwrap_err();
+    assert!(err.to_string().contains("one WAV file replaces the channels"), "{err}");
+}
+
+#[test]
+fn a_wav_named_after_a_stream_channel_with_high_bits_goes_to_it() {
+    let awc = adpcm_stream_from(0xE000_0200, &tone(4088, 50), &tone(4088, 80));
+    assert_eq!(awc.sounds[1].id, 0xE000_0201, "stream channels keep all bits of their id");
+    let out =
+        replace_with_wavs(&awc, "music.awc", &[wav("e0000201.wav", 1, 48000, &tone(3000, 30))], WavsTo::Named(None))
+            .unwrap();
+    assert_eq!(out.changes[0].id, 0xE000_0201);
+}

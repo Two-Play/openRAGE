@@ -2,7 +2,7 @@ use openrage_app::metadata::Encoding;
 use slint::Model;
 
 use super::support::{MAP, xml};
-use crate::test_env::{Scratch, main_window};
+use crate::test_env::{Scratch, main_window, pso};
 use crate::xmlview::*;
 use crate::{AppWindow, XmlWindow, with_app};
 
@@ -175,7 +175,7 @@ fn opening_converted_xml_as_text_opens_a_read_only_editor() {
     let editor = crate::editor::newest().expect("an editor window");
     assert_eq!(editor.get_heading(), "scene.ymt (XML)");
     assert_eq!(editor.get_text(), MAP);
-    assert_eq!(editor.get_status(), "12 lines · XML converted from PSO");
+    assert_eq!(editor.get_status(), "XML converted from PSO");
 }
 
 #[test]
@@ -189,4 +189,66 @@ fn opening_plain_xml_as_text_reads_the_file_itself() {
     let editor = crate::editor::newest().expect("an editor window");
     assert_eq!(editor.get_path(), "plain.xml");
     assert_eq!(editor.get_text(), MAP);
+}
+
+#[test]
+fn metadata_opens_as_text_that_can_be_saved() {
+    ["RDR2.exe", "GTA5.exe", "GTA5_Enhanced.exe"].iter().for_each(|exe| check_saved_as_text(exe));
+}
+
+fn check_saved_as_text(exe: &str) {
+    let dir = Scratch::new("xmlview-metadata");
+    dir.write(exe, b"");
+    dir.write("a.ymt", &pso());
+    let ui = main_window();
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let win = opened(&ui, "a.ymt", crate::read_xml(&ui, "a.ymt").unwrap());
+    assert!(win.get_plain_text());
+    win.invoke_open_text();
+    let editor = crate::editor::newest().expect("an editor window");
+    assert_eq!(editor.get_locked_reason(), "");
+    assert!(editor.get_status().ends_with("PSO as XML, saved back in its own format"), "{}", editor.get_status());
+    let doc = as_document("a.ymt".into(), crate::read_xml(&ui, "a.ymt").unwrap()).unwrap();
+    let saved = doc.save_bytes(&doc.text.replace("2.5", "7")).unwrap();
+    assert_eq!(saved[16..20], 7f32.to_be_bytes());
+    // Text that marks a part as missing would lose it.
+    let lacking = doc.text.replacen("</", "<error>too long</error></", 1);
+    assert!(doc.save_bytes(&lacking).unwrap_err().contains("could not be exported"));
+}
+
+/// GTA V's audio data with one simple sound, whose wave is called 0xB00B_0001.
+fn sounds() -> Vec<u8> {
+    let le = |values: &[u32]| values.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut file = le(&[54, 18, 0x029B_86D9]);
+    file.extend([12, 0xAA, 0xAA, 0xAA, 0xAA]);
+    file.extend(le(&[0x1234_5678, 0xB00B_0001]));
+    file.push(0);
+    file.extend(le(&[4, 0, 1, 0x0BAD_CAFE, 4, 14, 0, 1, 8 + 4 + 5]));
+    file
+}
+
+#[test]
+fn audio_data_opens_as_text_that_can_be_saved_unless_it_is_too_long() {
+    let dir = Scratch::new("xmlview-audio");
+    dir.write("GTA5.exe", b"");
+    dir.write("a.dat54.rel", &sounds());
+    let ui = main_window();
+    with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
+    let read = || crate::read_xml(&ui, "a.dat54.rel").unwrap();
+    let doc = as_document("a.dat54.rel".into(), read()).unwrap();
+    assert_eq!(doc.locked_reason, "");
+    assert_eq!(doc.save_bytes(&doc.text).unwrap(), sounds());
+    let saved = doc.save_bytes(&doc.text.replace("hash_B00B0001", "hash_B00B0002")).unwrap();
+    let differ: Vec<usize> = (0..saved.len()).filter(|&i| saved[i] != sounds()[i]).collect();
+    assert_eq!(differ, [21]);
+
+    let mut long = read();
+    long.text.push_str(&" ".repeat(LONGEST_AUDIO_TEXT));
+    let win = opened(&ui, "a.dat54.rel", long);
+    win.invoke_open_text();
+    assert_eq!(win.get_status(), TOO_LONG);
+    assert!(crate::editor::newest().is_none());
+    let win = opened(&ui, "a.dat54.rel", read());
+    win.invoke_open_text();
+    assert!(crate::editor::newest().is_some());
 }

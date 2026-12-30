@@ -114,7 +114,7 @@ fn a_disk_file_or_archive_is_read_from_its_folder_and_a_folder_is_not() {
         matches!(at("a.txt", ItemKind::File), Some(PreviewSource::DiskFile(p)) if p == PathBuf::from("dir").join("a.txt"))
     );
     assert!(at("sub", ItemKind::Dir).is_none());
-    assert!(at("a.ytd", ItemKind::Resource).is_none());
+    assert!(matches!(at("a.ytd", ItemKind::Resource), Some(PreviewSource::DiskFile(_))));
     let it = item("a.txt", ItemKind::File);
     assert!(matches!(preview_source(&l, &it, 0, &None, false), Some(PreviewSource::DiskFile(_))));
 }
@@ -154,7 +154,7 @@ fn a_location_without_files_has_no_archive_source() {
 }
 
 fn special(name: &str, kind: ItemKind) -> Option<&'static str> {
-    special_preview(&item(name, kind)).map(|s| match s {
+    special_preview(&item(name, kind), None).map(|s| match s {
         SpecialPreview::ClipDictionary => "clips",
         SpecialPreview::AudioContainer => "audio",
         SpecialPreview::AudioData => "audio data",
@@ -170,6 +170,8 @@ fn special_previews_are_chosen_by_name_and_kind() {
     assert_eq!(special("music.awc", ItemKind::File), Some("audio"));
     assert_eq!(special("sounds.dat54.rel", ItemKind::File), Some("audio data"));
     assert_eq!(special("sounds.dat54.rel", ItemKind::Archive), None);
+    assert_eq!(special("sounds.dat151", ItemKind::File), Some("audio data"));
+    assert_eq!(special("mix.dat15", ItemKind::File), None, "GTA IV has those too");
     assert_eq!(special("sound 1", ItemKind::Sound), Some("sound"));
     assert_eq!(special("intro.bik", ItemKind::File), Some("video"));
     assert_eq!(special("car.ydr", ItemKind::Resource), Some("model"));
@@ -182,7 +184,7 @@ fn a_removed_item_gets_no_special_preview() {
     for name in ["walk.ycd", "music.awc", "game.dat151.rel", "intro.bik", "car.ydr"] {
         let mut it = item(name, ItemKind::File);
         it.mark = Some(Mark::Removed);
-        assert!(special_preview(&it).is_none(), "{name}");
+        assert!(special_preview(&it, None).is_none(), "{name}");
     }
 }
 

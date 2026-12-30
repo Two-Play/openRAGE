@@ -232,3 +232,21 @@ fn codes_at_the_edges_of_the_block_ranges_decode() {
     let t = texture(Format(94), 4, 4, vec![0; 16]);
     assert!(t.to_rgba().is_some());
 }
+
+#[test]
+fn clear_texels_of_bc1_are_black_unless_they_are_asked_for() {
+    // Index 3 in the first row, 0 in the others; the first colour is not the greater one: three colours and clear.
+    let clear = [0, 0, 0xff, 0xff, 0xff, 0, 0, 0];
+    let t = texture(Format::BC1_UNORM, 4, 4, clear.to_vec());
+    assert!(t.has_clear_blocks());
+    assert_eq!(t.to_rgba().unwrap()[..4], [0, 0, 0, 255]);
+    assert_eq!(t.to_rgba_cut_out().unwrap()[..4], [0, 0, 0, 0]);
+    assert_eq!(t.to_rgba_cut_out().unwrap()[16..20], [0, 0, 0, 255]);
+    // The greater one first: four colours.
+    let full = texture(Format::BC1_UNORM, 4, 4, vec![0xff, 0xff, 0, 0, 0xff, 0, 0, 0]);
+    assert!(!full.has_clear_blocks());
+    assert_eq!(full.to_rgba_cut_out(), full.to_rgba());
+    // Three colours without a clear texel, and another format.
+    assert!(!texture(Format::BC1_UNORM, 4, 4, vec![0; 8]).has_clear_blocks());
+    assert!(!texture(Format::R8G8B8A8_UNORM, 1, 1, vec![0; 4]).has_clear_blocks());
+}

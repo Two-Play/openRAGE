@@ -24,15 +24,18 @@ fn window() -> Option<AsiWindow> {
 
 /// The open game if it is GTA V (the only game with ASI mods).
 fn gta5_dir() -> Option<PathBuf> {
-    with_app(|a| a.game_dir.clone()).filter(|d| detect::is_gta5_dir(d))
+    with_app(|a| a.game_dir.clone()).filter(|d| matches!(detect::game_of(d, &["gta5"]), Some(Game::Gta5(_))))
 }
 
-/// Enables Mods → ASI mods… for GTA V, shows or hides the hint above the
+/// Enables Mods → ASI mods… for GTA V and the package installer for the games it knows, shows or hides the hint above the
 /// file list, and refreshes an open ASI window (after the game changed).
 pub(crate) fn refresh_asi(ui: &AppWindow) {
     let game = gta5_dir();
     let available = game.is_some();
     ui.set_asi_available(available);
+    let packages = with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::oiv::export::package_game(&d));
+    ui.set_oiv_available(packages.is_some());
+    ui.set_mods_packs(is_gta6());
     ui.set_asi_hint(game.as_deref().and_then(proton_hint).unwrap_or_default().into());
     mod_loader_ui::refresh(ui);
     if let Some(win) = window() {
@@ -74,6 +77,40 @@ fn fix_proton(game: &Path, on: bool) -> Result<String, String> {
         Ok(file) => Ok(format!("Proton uses its own {file} again")),
         Err(e) => Err(format!("Cannot change the Proton setting: {e:#}")),
     }
+}
+
+/// Whether a change must wait for another writer; says so in this window and the main one.
+fn refused(win: &AsiWindow, main: &slint::Weak<AppWindow>) -> bool {
+    let refused = main.upgrade().is_some_and(|ui| mods_ui::refuse_while_writing(&ui));
+    if refused {
+        win.set_status(mods_ui::WAIT_FOR_TASK.into());
+        // A switch that was clicked shows what is on disk again.
+        fill(win);
+    }
+    refused
+}
+
+/// Puts the picked ASI mod into the game folder.
+fn install_file(win: &AsiWindow, main: &slint::Weak<AppWindow>, file: &Path) {
+    let Some(game) = gta5_dir() else { return };
+    // Another task may have started while the file dialog was open.
+    if refused(win, main) {
+        return;
+    }
+    win.set_status(
+        match asi::install(&game, file) {
+            Ok(path) => {
+                // The main window's undo button and History know it now.
+                if let Some(ui) = main.upgrade() {
+                    refresh_undo(&ui);
+                }
+                format!("Installed {} (undo removes it)", path.display())
+            }
+            Err(e) => format!("Cannot install the ASI mod: {e:#}"),
+        }
+        .into(),
+    );
+    fill(win);
 }
 
 /// Shows the ASI window (creating it on first use).
@@ -150,10 +187,14 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
             win.set_status(SharedString::new());
         }
     });
-    let w = win.as_weak();
+    let (w, main) = (win.as_weak(), ui.as_weak());
     win.on_toggled(move |name, on| {
         let Some(win) = w.upgrade() else { return };
         let Some(game) = gta5_dir() else { return };
+        // This window stays usable while the main one writes.
+        if refused(&win, &main) {
+            return;
+        }
         win.set_status(
             match asi::set_enabled(&game, &name, on) {
                 Ok(()) => format!("{name} {}", if on { "enabled" } else { "disabled (put aside, not deleted)" }),
@@ -172,29 +213,16 @@ fn wire(win: &AsiWindow, ui: &AppWindow) {
             else {
                 return;
             };
-            let _ = w.upgrade_in_event_loop(move |win| {
-                let Some(game) = gta5_dir() else { return };
-                win.set_status(
-                    match asi::install(&game, &file) {
-                        Ok(path) => {
-                            // The main window's undo button and History know it now.
-                            if let Some(ui) = main.upgrade() {
-                                refresh_undo(&ui);
-                            }
-                            format!("Installed {} (undo removes it)", path.display())
-                        }
-                        Err(e) => format!("Cannot install the ASI mod: {e:#}"),
-                    }
-                    .into(),
-                );
-                fill(&win);
-            });
+            let _ = w.upgrade_in_event_loop(move |win| install_file(&win, &main, &file));
         });
     });
     let (w, main) = (win.as_weak(), ui.as_weak());
     win.on_proton(move |on| {
         let Some(win) = w.upgrade() else { return };
         let Some(game) = gta5_dir() else { return };
+        if refused(&win, &main) {
+            return;
+        }
         win.set_status(fix_proton(&game, on).unwrap_or_else(|e| e).into());
         fill(&win);
         // The hint above the main window's file list follows.
@@ -212,6 +240,10 @@ pub(crate) fn wire_asi(ui: &AppWindow) {
     ui.on_asi_hint_fix(move || {
         with_ui(&w, |ui| {
             let Some(game) = gta5_dir() else { return };
+            // The hint stays clickable while another task runs.
+            if mods_ui::refuse_while_writing(ui) {
+                return;
+            }
             match fix_proton(&game, true) {
                 Ok(done) => ui.set_status(done.into()),
                 Err(e) => show_error(ui, e),
@@ -225,8 +257,9 @@ pub(crate) fn wire_asi(ui: &AppWindow) {
             let Some(game) = gta5_dir() else { return };
             with_app(|a| {
                 if !a.cfg.asi_hint_off.contains(&game) {
-                    a.cfg.asi_hint_off.push(game);
+                    a.cfg.asi_hint_off.push(game.clone());
                 }
+                openrage_app::choose_item!(a.cfg, asi_hint_off, game);
             });
             save_settings(ui);
             refresh_asi(ui);

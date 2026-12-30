@@ -76,7 +76,7 @@ pub(crate) fn show_model_preview(ui: &AppWindow, m: ModelPreview, mut meta: Meta
     with_app(|a| a.model_textures_path = selected_wdr.filter(|_| own > 0));
     let (mut meshes, mut shaders, mut textured) = (0, 0, 0);
     let vis = l.default_visibility();
-    for (_, d) in l.shown(&vis) {
+    for (_, d) in l.shown_whole(&vis) {
         meshes += d.meshes.len();
         shaders += d.shaders.len();
         textured += d.shaders.iter().filter(|s| s.base_texture().is_some_and(|t| l.texture(d, t).is_some())).count();
@@ -131,7 +131,9 @@ pub(crate) fn particle_rows(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath:
             if !names.is_empty() {
                 rows.push(kv("Effect names", format!("{}{more}", names[..names.len().min(12)].join(", "))));
             }
-            rows.push(note("Double-click to browse its textures; Open in viewer shows its models."));
+            // Red Dead Redemption 2 particle files open in their editor, the others in the texture viewer.
+            let opens = if rage_mods::overlay::is_rdr2(game_dir) { "edit its effects" } else { "browse its textures" };
+            rows.push(note(format!("Double-click to {opens}; Open in viewer shows its models.")));
             rows
         }
         Err(e) => vec![kv("Error", format!("Cannot read the particle dictionary: {e:#}"))],
@@ -205,7 +207,8 @@ pub(crate) fn open_model(ui: &AppWindow, model: String, ycd: Option<String>) {
 /// animations without a named vehicle; they are ranked by how many of the
 /// animated bones their skeletons have.
 pub(crate) fn suggest_models(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, profile: &suggest::Profile) -> Vec<String> {
-    if is_gta4_dir(game_dir) {
+    let game = openrage_app::detect::game_of(game_dir, &["gta4", "rdr2"]);
+    if game == Some(Game::Gta4) {
         let tags: std::collections::HashSet<u16> =
             profile.animations.iter().flat_map(|(t, _)| t.iter().copied()).collect();
         return openrage_app::gta4::animation_models(game_dir, &tags);
@@ -216,7 +219,7 @@ pub(crate) fn suggest_models(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, profi
     let named = named_models(&index, profile);
     let mut candidates: Vec<suggest::Candidate> = Vec::new();
     let mut load: Vec<String> = named.clone();
-    if is_rdr2_dir(game_dir) {
+    if game == Some(Game::Rdr2) {
         candidates.extend(rdr2_ped_candidates(&index, game_dir, profile));
     } else if let Some(animal) = &profile.animal {
         load.extend(search_paths(&index, &format!("a_c_{animal}"), 160).into_iter().filter(|v| v.ends_with(".ydd")));
@@ -364,6 +367,16 @@ fn skeleton_candidates(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, load: &[Str
     candidates
 }
 
+/// The corners of what is shown of a model that stands alone ([`standing`](openrage_app::models::LoadedModel::standing)).
+pub(crate) fn standing_bounds(
+    model: &openrage_app::models::LoadedModel,
+    shown: &[bool],
+) -> Option<([f32; 3], [f32; 3])> {
+    let (lo, hi) = openrage_app::render::bounds(model, shown)?;
+    let [a, b] = [lo, hi].map(|p| rage_formats::math::transform_point(&model.standing(), p));
+    Some((std::array::from_fn(|k| a[k].min(b[k])), std::array::from_fn(|k| a[k].max(b[k]))))
+}
+
 /// Renders a model into an image of `w × h` pixels: on the GPU if there is
 /// one, else with the software renderer. With `grid`, the floor grid and the
 /// axes are drawn around it.
@@ -375,7 +388,7 @@ pub(crate) fn render_image(
     (w, h): (usize, usize),
 ) -> Option<(slint::Image, ModelRc<GizmoAxis>)> {
     let look = model.look.read().ok()?.clone();
-    let Some((lo, hi)) = openrage_app::render::bounds(&model.loaded, &look.parts) else {
+    let Some((lo, hi)) = standing_bounds(&model.loaded, &look.parts) else {
         // Nothing shown: an empty (transparent) image.
         let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(w as u32, h as u32);
         return Some((slint::Image::from_rgba8_premultiplied(buffer), ModelRc::default()));
@@ -389,7 +402,14 @@ pub(crate) fn render_image(
     {
         return Some((img, gizmo));
     }
-    let rgba = openrage_app::render::render_camera(&model.loaded, &look, &model.materials, &camera, skin, w, h);
+    let item = openrage_app::render::SceneItem {
+        model: &model.loaded,
+        look: &look,
+        materials: &model.materials,
+        transform: model.loaded.standing(),
+        skin,
+    };
+    let rgba = openrage_app::render::render_scene(&[item], &camera, w, h);
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, w as u32, h as u32);
     Some((slint::Image::from_rgba8(buffer), gizmo))
 }
@@ -460,9 +480,38 @@ pub(crate) fn open_viewer(ui: &AppWindow) {
     }
 }
 
+/// What the window an export was asked in hears of it; the main window says it anyway.
+pub(crate) struct Report {
+    /// Told whether the export is refused (`true`) or starts.
+    pub notice: mods_ui::Notice,
+    /// Told how a started export ended.
+    pub done: Box<dyn FnOnce(String) + Send>,
+}
+
+impl Report {
+    /// For an export asked for in the main window.
+    pub(crate) fn main_only() -> Self {
+        Report { notice: mods_ui::main_only(), done: Box::new(|_| {}) }
+    }
+
+    /// For another window with a status line, if it is still open then.
+    pub(crate) fn also_in<W: slint::ComponentHandle + 'static>(
+        win: Weak<W>,
+        shown: fn(&W) -> SharedString,
+        show: fn(&W, SharedString),
+    ) -> Self {
+        Report {
+            notice: mods_ui::also_in(win.clone(), shown, show),
+            done: Box::new(move |msg| {
+                let _ = win.upgrade_in_event_loop(move |win| show(&win, msg.into()));
+            }),
+        }
+    }
+}
+
 pub(crate) fn export_gltf(ui: &AppWindow) {
     if let Some(model) = with_app(|a| a.model.clone()) {
-        save_glb(model, ui.as_weak());
+        save_glb(model, ui.as_weak(), Report::main_only());
     }
 }
 
@@ -473,17 +522,37 @@ pub(crate) fn save_scene_glb(
     items: Vec<(Arc<ModelPreview>, openrage_app::models::Look, Vec<rage_formats::math::Mat4>)>,
     center: [f32; 3],
     main: Weak<AppWindow>,
+    report: Report,
 ) {
+    let title = export_title(Format::Gltf);
     std::thread::spawn(move || {
         let stem = name.split('.').next().unwrap_or(&name).to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export glTF")
+            .set_title(title)
             .set_file_name(format!("{stem}.glb"))
             .add_filter("glTF binary", &["glb"])
             .save_file()
         else {
             return;
         };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            write_scene(&ui, stem, items, center, path, report);
+        });
+    });
+}
+
+/// Writes the scene to `path` in the background, unless a writer runs.
+fn write_scene(
+    ui: &AppWindow,
+    stem: String,
+    items: Vec<(Arc<ModelPreview>, openrage_app::models::Look, Vec<rage_formats::math::Mat4>)>,
+    center: [f32; 3],
+    path: PathBuf,
+    report: Report,
+) -> Option<std::thread::JoinHandle<()>> {
+    let main = ui.as_weak();
+    let Report { notice, done } = report;
+    mods_ui::start_export(ui, notice, move || {
         let _loading = loading::begin_in(&main, loading::Kind::Work);
         let refs: Vec<(&openrage_app::models::LoadedModel, &openrage_app::models::Look, &[rage_formats::math::Mat4])> =
             items.iter().map(|(p, l, t)| (&p.loaded, l, t.as_slice())).collect();
@@ -494,13 +563,14 @@ pub(crate) fn save_scene_glb(
             Ok(()) => format!("Exported {}", path.display()),
             Err(e) => failed(format!("Cannot export {stem}: {e}")),
         };
-        let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(message.into()));
-    });
+        done(message.clone());
+        message
+    })
 }
 
 /// Asks for a file name and writes the model as `.glb`; reports in the main window.
-pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>) {
-    save_glb_with(model, openrage_app::models::GlbOptions::default(), None, main);
+pub(crate) fn save_glb(model: Arc<ModelPreview>, main: Weak<AppWindow>, report: Report) {
+    save_glb_with(model, openrage_app::models::GlbOptions::default(), None, main, report);
 }
 
 /// Asks for a file name and writes the model as `.glb` with what `options`
@@ -511,16 +581,36 @@ pub(crate) fn save_glb_with(
     options: openrage_app::models::GlbOptions,
     collision: Option<Arc<ModelPreview>>,
     main: Weak<AppWindow>,
+    report: Report,
 ) {
+    let title = export_title(Format::Gltf);
     std::thread::spawn(move || {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export glTF")
+            .set_title(title)
             .set_file_name(format!("{}.glb", model.name))
             .add_filter("glTF binary", &["glb"])
             .save_file()
         else {
             return;
         };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            write_model(&ui, model, options, collision, path, report);
+        });
+    });
+}
+
+/// Writes the model, and its collision beside it, to `path` in the background, unless a writer runs.
+fn write_model(
+    ui: &AppWindow,
+    model: Arc<ModelPreview>,
+    options: openrage_app::models::GlbOptions,
+    collision: Option<Arc<ModelPreview>>,
+    path: PathBuf,
+    report: Report,
+) -> Option<std::thread::JoinHandle<()>> {
+    let main = ui.as_weak();
+    let Report { notice, done } = report;
+    mods_ui::start_export(ui, notice, move || {
         let _loading = loading::begin_in(&main, loading::Kind::Work);
         let mut result = write_glb(&model, options, &path);
         if let Some(c) = collision.filter(|_| result.is_ok()) {
@@ -531,8 +621,9 @@ pub(crate) fn save_glb_with(
             Ok(()) => format!("Exported {}", path.display()),
             Err(e) => failed(format!("Export failed: {e}")),
         };
-        let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+        done(msg.clone());
+        msg
+    })
 }
 
 /// Writes `model` as `.glb` to `path`.
@@ -550,25 +641,30 @@ fn write_glb(
 /// A format the pictures of a viewer are saved in.
 struct PictureFormat {
     /// The title of the file dialog.
-    title: &'static str,
+    kind: Format,
     name: &'static str,
     extension: &'static str,
 }
 
-const PNG: PictureFormat = PictureFormat { title: "Export to PNG", name: "PNG image", extension: "png" };
-const DDS: PictureFormat = PictureFormat { title: "Export to DDS", name: "DDS texture", extension: "dds" };
+const PNG: PictureFormat = PictureFormat { kind: Format::Png, name: "PNG image", extension: "png" };
+const DDS: PictureFormat = PictureFormat { kind: Format::Dds, name: "DDS texture", extension: "dds" };
 
 /// Asks for a file name and saves an image shown in a viewer as PNG.
-pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWindow>) {
+pub(crate) fn save_png_image(img: &slint::Image, name: String, main: Weak<AppWindow>, report: Report) {
     let Some(pixels) = img.to_rgba8() else { return };
     let (w, h) = (pixels.width(), pixels.height());
     let rgba = pixels.as_bytes().to_vec();
-    save_picture(&PNG, name, main, move || rage_formats::png(w, h, &rgba).map_err(|e| e.to_string()));
+    save_picture(&PNG, name, main, report, move || rage_formats::png(w, h, &rgba).map_err(|e| e.to_string()));
 }
 
 /// Asks for a file name and saves the texture shown in a viewer as DDS: the game's format, with all its mipmaps.
-pub(crate) fn save_dds_texture(texture: preview::image::TextureFile, name: String, main: Weak<AppWindow>) {
-    save_picture(&DDS, name, main, move || texture.dds());
+pub(crate) fn save_dds_texture(
+    texture: preview::image::TextureFile,
+    name: String,
+    main: Weak<AppWindow>,
+    report: Report,
+) {
+    save_picture(&DDS, name, main, report, move || texture.dds());
 }
 
 /// Asks for a file name for a picture of this format and writes what `data` makes there.
@@ -576,26 +672,45 @@ fn save_picture(
     format: &'static PictureFormat,
     name: String,
     main: Weak<AppWindow>,
+    report: Report,
     data: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
 ) {
+    let title = export_title(format.kind);
     std::thread::spawn(move || {
         let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s).to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title(format.title)
+            .set_title(title)
             .set_file_name(format!("{stem}.{}", format.extension))
             .add_filter(format.name, &[format.extension])
             .save_file()
         else {
             return;
         };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            write_picture(&ui, path, report, data);
+        });
+    });
+}
+
+/// Writes what `data` makes to `path` in the background, unless a writer runs; `data` may read the game.
+pub(crate) fn write_picture(
+    ui: &AppWindow,
+    path: PathBuf,
+    report: Report,
+    data: impl FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
+    let main = ui.as_weak();
+    let Report { notice, done } = report;
+    mods_ui::start_export(ui, notice, move || {
         let _loading = loading::begin_in(&main, loading::Kind::Work);
         let result = data().and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
         let msg = match result {
             Ok(()) => format!("Saved {}", path.display()),
             Err(e) => failed(format!("Saving failed: {e}")),
         };
-        let _ = main.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
-    });
+        done(msg.clone());
+        msg
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -611,17 +726,6 @@ pub(crate) fn is_clip_dictionary(item: &Item) -> bool {
 /// A GTA VI clip dictionary (`.#cd`) or animation dictionary (`.#ad`), by its lower-case name.
 pub(crate) fn is_gta6_clips(lower: &str) -> bool {
     lower.ends_with(".#cd") || lower.ends_with(".#ad")
-}
-
-/// What kind of animation a clip dictionary holds, for its preview.
-fn clip_kind(gta6: bool, gta4: bool, profile: &suggest::Profile) -> String {
-    if gta6 {
-        "GTA VI animation".to_owned()
-    } else if gta4 {
-        "GTA IV animation".to_owned()
-    } else {
-        profile.describe()
-    }
 }
 
 /// What was found out about a clip dictionary: facts for the info panel and the models it can be played on.
@@ -645,7 +749,9 @@ fn clip_facts(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> anyh
     // The kinds are told apart by GTA V's bone tags. GTA VI names bones by hash:
     // its fitting models are the skeletons that have the bones the animations move.
     let gta6 = is_gta6_clips(&vpath.to_ascii_lowercase());
-    info.push(kv("Kind", clip_kind(gta6, is_gta4_dir(game_dir), &profile)));
+    if !gta6 && openrage_app::detect::game_of(game_dir, &["gta4"]) != Some(Game::Gta4) {
+        info.push(kv("Kind", profile.describe()));
+    }
     let names: Vec<&str> = dict.clips.iter().take(12).map(|c| c.name.as_str()).collect();
     let more = if dict.clips.len() > 12 { ", …" } else { "" };
     info.push(kv("Clips", format!("{}{more}", names.join(", "))));

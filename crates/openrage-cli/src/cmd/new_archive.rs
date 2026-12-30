@@ -48,5 +48,8 @@ fn report(created: &Created, seconds: f32) {
     outln!("Written to {} ({contents}, {size}, {seconds:.1}s).", created.path.display());
     if let Some(rel) = created.mods_path() {
         outln!("It is in the mods folder as {rel}. Undo with `openrage undo`.");
+        if new_archive::is_img(&created.path) {
+            outln!("GTA IV opens it once a line in common/data/images.txt names it, as it does its own.");
+        }
     }
 }

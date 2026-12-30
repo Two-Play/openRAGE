@@ -2,7 +2,7 @@ use rage_resource::Resource;
 
 use super::*;
 use crate::texture::{Dimension, Format};
-use crate::ytd::{Stored, parse, parse_rdr2};
+use crate::ytd::{Stored, parse};
 
 fn texture(name: &str, size: u32, format: Format, fill: u8) -> Texture {
     let t = Texture {
@@ -190,12 +190,83 @@ fn the_rebuilt_hash_list_is_sorted() {
     assert_eq!(d.textures.len(), 4);
 }
 
+fn rename(from: &str, to: &str) -> Edit {
+    Edit::Rename { from: from.into(), to: to.into() }
+}
+
 #[test]
-fn adding_to_an_empty_dictionary_needs_a_template() {
-    let dict = dictionary(Layout::Legacy, Vec::new(), true);
-    let res = Resource { version: 13, system: Vec::new(), graphics: Vec::new() };
-    let err = apply(&res, 0, 0, &dict, &[Edit::Set(texture("a", 4, Format::BC1_UNORM, 1))]).unwrap_err();
-    assert_eq!(err.to_string(), "cannot add a texture to an empty dictionary (no template texture)");
+fn a_new_dictionary_can_be_empty_and_then_gets_textures() {
+    for (layout, size) in [(Layout::Legacy, 0x90), (Layout::Enhanced, 0x80)] {
+        let file = create(layout, &[]).unwrap();
+        let res = Resource::from_rsc7(&file).unwrap();
+        let empty = parse(&res).unwrap();
+        assert!(empty.textures.is_empty() && empty.errors.is_empty());
+        // The game's empty dictionaries have no lists, a reference count of one and a pages-info block.
+        assert_eq!(empty.root[0x18..0x40], [&[1][..], &[0; 39]].concat());
+        assert!(res.bytes(res.u64(Resource::ROOT + 8).unwrap(), 16).is_ok());
+
+        let (f, g) = flags(&file);
+        let new = [texture("rock", 64, Format::BC1_UNORM, 1), texture("rock_n", 32, Format::B8G8R8A8_UNORM, 2)];
+        let r = apply(&res, f, g, &empty, &new.clone().map(Edit::Set)).unwrap();
+        assert_eq!((r.added, r.in_place), (2, false));
+        let dict = parse(&Resource::from_rsc7(&r.file).unwrap()).unwrap();
+        assert!(dict.errors.is_empty(), "{:?}", dict.errors);
+        for want in &new {
+            let got = find(&dict, &want.name);
+            assert_eq!((got.width, got.format, &got.data), (want.width, want.format, &want.data));
+        }
+        assert!(dict.stored.iter().all(|s| s.template.len() == size && s.template[..8] != [0; 8]));
+    }
+}
+
+#[test]
+fn the_structure_of_a_texture_without_a_template_is_that_of_the_games_own() {
+    // What the writer does not fill in, as the game's own dictionaries have it.
+    let t = texture("rock", 64, Format::BC1_UNORM, 1);
+    let legacy = new_structure(Layout::Legacy, &t);
+    assert_eq!(legacy[..8], 0x1_4061_7568u64.to_le_bytes());
+    assert_eq!((&legacy[0x30..0x34], &legacy[0x40..0x44]), (&[1, 0, 0x80, 0][..], &[0x40, 0xB0, 0, 0x20][..]));
+    let enhanced = new_structure(Layout::Enhanced, &t);
+    assert_eq!(enhanced[..8], 0x1_406B_7940u64.to_le_bytes());
+    assert_eq!(enhanced[0x10..0x14], 0x26_0208u32.to_le_bytes());
+    let plain = new_structure(Layout::Enhanced, &texture("rock", 64, Format::B8G8R8A8_UNORM, 1));
+    assert_eq!(plain[0x10..0x14], 0x26_0228u32.to_le_bytes());
+    assert_eq!((&enhanced[0x1E..0x21], enhanced[0x26], enhanced[0x44]), (&[1, 0, 0xFF][..], 1, 2));
+    assert_eq!(enhanced[0x58..0x60], 0x1_406B_77D8u64.to_le_bytes());
+    assert_eq!(enhanced[0x68..0x70], [0x41, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+}
+
+#[test]
+fn a_renamed_texture_keeps_everything_else_and_is_found_by_its_new_name() {
+    for layout in [Layout::Legacy, Layout::Enhanced] {
+        let (res, dict, (f, g)) = written(layout);
+        let r = apply(&res, f, g, &dict, &[rename("ALPHA", "a much longer name")]).unwrap();
+        assert!(!r.in_place);
+        let new = Resource::from_rsc7(&r.file).unwrap();
+        let after = parse(&new).unwrap();
+        let (was, is) = (find(&dict, "alpha"), find(&after, "a much longer name"));
+        assert_eq!((was.width, was.format, &was.data), (is.width, is.format, &is.data));
+        assert_eq!(find(&after, "beta").data, find(&dict, "beta").data);
+        assert_eq!(after.textures.len(), 2);
+        // The game searches the sorted hashes.
+        let hashes = new.u64(Resource::ROOT + 0x20).unwrap();
+        for (i, t) in after.textures.iter().enumerate() {
+            assert_eq!(new.u32(hashes + i as u64 * 4).unwrap(), name_hash(&t.name));
+        }
+        assert!(after.textures.is_sorted_by_key(|t| name_hash(&t.name)));
+    }
+}
+
+#[test]
+fn names_that_are_taken_missing_or_unusable_are_refused() {
+    let (res, dict, (f, g)) = written(Layout::Legacy);
+    let refused = |edit: Edit| apply(&res, f, g, &dict, &[edit]).unwrap_err().to_string();
+    assert!(refused(rename("alpha", "BETA")).to_lowercase().contains("beta"));
+    assert!(refused(rename("gamma", "delta")).contains("gamma"));
+    refused(rename("alpha", ""));
+    refused(rename("alpha", "a\nb"));
+    // Only the case differs: the same texture.
+    apply(&res, f, g, &dict, &[rename("alpha", "Alpha")]).unwrap();
 }
 
 #[test]
@@ -216,6 +287,26 @@ fn a_legacy_dictionary_cannot_hold_dxgi_only_formats() {
 }
 
 #[test]
+fn a_new_srgb_texture_is_stored_as_each_edition_can() {
+    for (srgb, plain) in [
+        (Format::BC1_UNORM_SRGB, Format::BC1_UNORM),
+        (Format::BC3_UNORM_SRGB, Format::BC3_UNORM),
+        (Format::BC7_UNORM_SRGB, Format::BC7_UNORM),
+        (Format::R8G8B8A8_UNORM_SRGB, Format::R8G8B8A8_UNORM),
+    ] {
+        let new = texture("new", 8, srgb, 5);
+        // Legacy has no sRGB formats: the same bytes under the plain one. Enhanced keeps the flag.
+        for (layout, stored) in [(Layout::Legacy, plain), (Layout::Enhanced, srgb)] {
+            let (res, dict, (system, graphics)) = written(layout);
+            let r = apply(&res, system, graphics, &dict, &[Edit::Set(new.clone())]).unwrap();
+            let back = parse(&Resource::from_rsc7(&r.file).unwrap()).unwrap();
+            let got = find(&back, "new");
+            assert_eq!((got.format, &got.data), (stored, &new.data), "{layout:?}");
+        }
+    }
+}
+
+#[test]
 fn an_enhanced_dictionary_keeps_dxgi_only_formats() {
     let dict = dictionary(Layout::Enhanced, vec![texture("a", 4, Format::BC6H_UF16, 1)], true);
     let d = parse(&Resource::from_rsc7(&rebuild(&dict).unwrap()).unwrap()).unwrap();
@@ -225,7 +316,7 @@ fn an_enhanced_dictionary_keeps_dxgi_only_formats() {
 #[test]
 fn rdr2_and_gta4_dictionaries_cannot_be_rebuilt() {
     let rdr2 = rebuild(&dictionary(Layout::Rdr2, vec![texture("a", 4, Format::BC1_UNORM, 1)], true)).unwrap_err();
-    assert_eq!(rdr2.to_string(), "Red Dead Redemption 2 texture dictionaries cannot be written yet");
+    assert_eq!(rdr2.to_string(), "Red Dead Redemption 2 dictionaries are written by ytd_rdr2");
     let gta4 = rebuild(&dictionary(Layout::Gta4, vec![texture("a", 4, Format::BC1_UNORM, 1)], true)).unwrap_err();
     assert_eq!(gta4.to_string(), "GTA IV texture dictionaries cannot be written yet");
 }
@@ -280,70 +371,4 @@ fn a_zero_usage_leaves_the_stored_usage_alone_unless_the_texture_is_new() {
     assert_eq!(old[0x40], 0x15);
     write_fields(Layout::Enhanced, &mut old, &tex, true).unwrap();
     assert_eq!(old[0x40], 0);
-}
-
-#[test]
-fn rdr2_edits_need_a_readable_rdr2_dictionary() {
-    let res = Resource { version: 2, system: Vec::new(), graphics: Vec::new() };
-    let mut dict = sample(Layout::Rdr2);
-    dict.errors.push("texture #0: broken".into());
-    let err = rdr2_error(apply_rdr2(&res, &dict, &[]));
-    assert!(err.starts_with("dictionary has unreadable textures"), "{err}");
-    let err = rdr2_error(apply_rdr2(&res, &sample(Layout::Legacy), &[]));
-    assert_eq!(err, "not a Red Dead Redemption 2 dictionary (version 2)");
-}
-
-fn rdr2_error(result: Result<Resource, ResourceError>) -> String {
-    match result {
-        Err(e) => e.to_string(),
-        Ok(_) => panic!("expected an error"),
-    }
-}
-
-/// An RDR2 dictionary with one 8×8 BC1 texture "sky": 2×2 blocks in an 8×8 padded grid.
-fn rdr2_resource() -> Resource {
-    let mut system = vec![0u8; 0x400];
-    let put = |s: &mut [u8], at: usize, v: &[u8]| s[at..at + v.len()].copy_from_slice(v);
-    put(&mut system, 0x30, &0x5000_0040u64.to_le_bytes());
-    put(&mut system, 0x38, &1u16.to_le_bytes());
-    put(&mut system, 0x40, &0x5000_0100u64.to_le_bytes());
-    let t = 0x100;
-    put(&mut system, t + 0x08, &64u32.to_le_bytes());
-    put(&mut system, t + 0x0C, &8u32.to_le_bytes());
-    put(&mut system, t + 0x18, &[8, 0, 8, 0, 1, 0]);
-    system[t + 0x1F] = 71;
-    system[t + 0x22] = 1;
-    put(&mut system, t + 0x28, &0x5000_0300u64.to_le_bytes());
-    put(&mut system, t + 0x38, &0x6000_0000u64.to_le_bytes());
-    put(&mut system, 0x300, b"sky\0");
-    Resource { version: 2, system, graphics: vec![0xEE; 512] }
-}
-
-#[test]
-fn rdr2_pixels_are_written_into_the_padded_layout() {
-    let res = rdr2_resource();
-    let dict = parse_rdr2(&res).unwrap();
-    assert_eq!(dict.textures[0].data.len(), 32);
-    let new = Texture { data: (1..=32).collect(), ..dict.textures[0].clone() };
-    let out = apply_rdr2(&res, &dict, &[Edit::Set(new.clone())]).unwrap();
-    assert_eq!(&out.graphics[0..16], &new.data[0..16]);
-    assert_eq!(&out.graphics[16..64], &[0xEE; 48]);
-    assert_eq!(&out.graphics[64..80], &new.data[16..32]);
-    assert_eq!(out.system, res.system);
-    assert_eq!(parse_rdr2(&out).unwrap().textures[0].data, new.data);
-}
-
-#[test]
-fn rdr2_edits_other_than_same_shape_replacements_are_refused() {
-    let res = rdr2_resource();
-    let dict = parse_rdr2(&res).unwrap();
-    let err = rdr2_error(apply_rdr2(&res, &dict, &[Edit::Remove("sky".into())]));
-    assert_eq!(err, "sky: removing textures from RDR2 dictionaries is not supported yet");
-    let other = Texture { name: "cloud".into(), ..dict.textures[0].clone() };
-    let err = rdr2_error(apply_rdr2(&res, &dict, &[Edit::Set(other)]));
-    assert_eq!(err, "cloud: adding textures to RDR2 dictionaries is not supported yet");
-    let bigger = texture("SKY", 16, Format::BC1_UNORM, 1);
-    let err = rdr2_error(apply_rdr2(&res, &dict, &[Edit::Set(bigger)]));
-    assert!(err.starts_with("SKY: RDR2 textures can only be replaced"), "{err}");
-    assert!(err.contains("(BC1 8×8, 1 levels; the new one is BC1 16×16, 1 levels)"), "{err}");
 }

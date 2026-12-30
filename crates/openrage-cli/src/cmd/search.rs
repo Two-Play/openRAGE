@@ -1,5 +1,7 @@
 //! The search index: `index`, `search`, `find`.
 
+use rage_rpf::{Gta4Archive, Gta4EntryId, Rpf8, RpfError};
+
 use crate::*;
 
 pub(crate) fn open_index(game_dir: &Path) -> Result<rage_index::Index> {
@@ -59,7 +61,7 @@ pub(crate) fn cmd_search(
         print_search_json(game_dir, query, &results, &needle, keys);
         return Ok(());
     }
-    if !results.text.is_empty() {
+    if !results.text.is_empty() && !results.pattern {
         print_search_hash(&results.text, &results);
     }
     if !results.filter.is_empty() {
@@ -182,14 +184,16 @@ pub(crate) fn content_snippet(
 }
 
 pub(crate) fn cmd_find(game_dir: &Path, within: &str, pattern: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
-    let needle = pattern.to_ascii_lowercase();
+    let needle = Needle::new(pattern);
     match vfs::resolve(game_dir, within, keys.clone())? {
         Node::Rpf9Dir(rpf, dir) => {
             let prefix = within.trim_end_matches('/');
             let top = if dir.is_empty() { prefix } else { prefix[..prefix.len() - dir.len()].trim_end_matches('/') };
             return find_rpf9(&[(top.to_owned(), rpf, dir)], &needle);
         }
-        Node::Dir(dir) if openrage_app::detect::is_gta6_dir(game_dir) => {
+        Node::Dir(dir)
+            if openrage_app::detect::game_of(game_dir, &["gta6"]) == Some(openrage_app::batch::Game::Gta6) =>
+        {
             let mut found = Vec::new();
             collect_rpfs(&dir, &mut found);
             let mut starts = Vec::new();
@@ -206,27 +210,20 @@ pub(crate) fn cmd_find(game_dir: &Path, within: &str, pattern: &str, keys: Optio
         }
         _ => {}
     }
-    let starts = archive_roots(game_dir, within, keys)?;
+    let starts = search_roots(game_dir, within, keys)?;
 
     let started = Instant::now();
     let results: Vec<(Vec<String>, usize)> = starts
         .par_iter()
-        .map(|(prefix, rpf, dir)| {
+        .map(|(prefix, root)| {
             let mut hits = Vec::new();
             let mut scanned = 0usize;
-            vfs::walk(
-                rpf,
-                *dir,
-                prefix,
-                true,
-                &mut |a, id, p| {
-                    scanned += 1;
-                    if a.entry(id).name.to_ascii_lowercase().contains(&needle) {
-                        hits.push(p.to_owned());
-                    }
-                },
-                &mut |e| eprintln!("warning: {e}"),
-            );
+            root.walk(prefix, &mut |p| {
+                scanned += 1;
+                if needle.fits(p) {
+                    hits.push(p.to_owned());
+                }
+            });
             (hits, scanned)
         })
         .collect();
@@ -242,9 +239,111 @@ pub(crate) fn cmd_find(game_dir: &Path, within: &str, pattern: &str, keys: Optio
     Ok(())
 }
 
+/// A folder in an archive of any game but GTA VI, below which `find` looks.
+enum Root {
+    Gta5(Arc<Rpf7>, EntryId),
+    /// (RPF8 archives have no folders of their own: a path in the archive.)
+    Rdr2(Arc<Rpf8>, String),
+    Gta4(Arc<Gta4Archive>, Gta4EntryId),
+}
+
+impl Root {
+    /// The top of the archive file at `path`.
+    fn open(path: &Path, keys: Option<Arc<GtaVKeys>>) -> Result<Self, RpfError> {
+        if Gta4Archive::file_is_gta4(path) {
+            return Ok(Self::Gta4(Arc::new(Gta4Archive::open_default(path)?), Gta4Archive::ROOT));
+        }
+        if Rpf8::file_is_rpf8(path) {
+            return Ok(Self::Rdr2(Arc::new(Rpf8::open_default(path)?), String::new()));
+        }
+        Ok(Self::Gta5(Arc::new(Rpf7::open(path, keys)?), Rpf7::ROOT))
+    }
+
+    /// Calls `visit` with the path of every file and folder below, those of nested archives included.
+    fn walk(&self, prefix: &str, visit: &mut dyn FnMut(&str)) {
+        match self {
+            Self::Gta5(rpf, dir) => {
+                vfs::walk(rpf, *dir, prefix, true, &mut |_, _, p| visit(p), &mut |e| eprintln!("warning: {e}"));
+            }
+            Self::Gta4(archive, dir) => vfs::walk_gta4(archive, *dir, prefix, &mut |_, p| visit(p)),
+            Self::Rdr2(rpf, dir) => walk_rpf8(rpf, dir, prefix, 0, visit),
+        }
+    }
+}
+
+/// The files and folders of an RDR2 archive below its folder `dir` (which is at `prefix`), and those of the
+/// archives in it.
+fn walk_rpf8(rpf: &Rpf8, dir: &str, prefix: &str, depth: u8, visit: &mut dyn FnMut(&str)) {
+    let Some(entries) = rpf.entries() else {
+        return eprintln!("warning: {prefix}: its table cannot be read without the keys (`openrage rdr2-keys`)");
+    };
+    let below = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+    let mut folders = std::collections::HashSet::new();
+    for (i, e) in entries.iter().enumerate() {
+        let name = rpf.entry_name(i);
+        if !name.get(..below.len()).is_some_and(|start| start.eq_ignore_ascii_case(&below)) {
+            continue;
+        }
+        let name = &name[below.len()..];
+        for (end, _) in name.match_indices('/') {
+            if folders.insert(name[..end].to_ascii_lowercase()) {
+                visit(&format!("{prefix}/{}", &name[..end]));
+            }
+        }
+        let path = format!("{prefix}/{name}");
+        visit(&path);
+        if e.ext_id == 0 && depth < rage_rpf::MAX_NESTING {
+            match rpf.open_child(e) {
+                Ok(child) => walk_rpf8(&child, "", &path, depth + 1, visit),
+                Err(e) => eprintln!("warning: {path}: {e}"),
+            }
+        }
+    }
+}
+
+/// Where `find` starts for the folder `within`: that folder of an archive, or every archive below it on disk.
+fn search_roots(game_dir: &Path, within: &str, keys: Option<Arc<GtaVKeys>>) -> Result<Vec<(String, Root)>> {
+    let prefix = within.trim_end_matches('/').to_owned();
+    let dir = match vfs::resolve(game_dir, within, keys.clone())? {
+        Node::ArchiveDir(rpf, dir) => return Ok(vec![(prefix, Root::Gta5(rpf, dir))]),
+        Node::Rpf8Dir(rpf, dir) => return Ok(vec![(prefix, Root::Rdr2(rpf, dir))]),
+        Node::Gta4Dir(archive, dir) => return Ok(vec![(prefix, Root::Gta4(archive, dir))]),
+        Node::Dir(dir) => dir,
+        _ => bail!("{within} is not a directory"),
+    };
+    let mut found = Vec::new();
+    openrage_app::detect::collect_archives(&dir, &["rpf", "img"], &mut found);
+    // (Other files are called .img as well.)
+    found.retain(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rpf")) || Gta4Archive::file_is_gta4(p));
+    let open = |path: PathBuf| {
+        let rel = path.strip_prefix(game_dir).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+        Root::open(&path, keys.clone()).map(|root| (rel, root)).inspect_err(|e| eprintln!("warning: {e}")).ok()
+    };
+    Ok(found.into_iter().filter_map(open).collect())
+}
+
+/// What `find` looks for: a part of the name, or with `*` and `?` the whole name or the end of the path.
+enum Needle {
+    Part(String),
+    Pattern(rage_index::Pattern),
+}
+
+impl Needle {
+    fn new(text: &str) -> Self {
+        rage_index::Pattern::parse(text).map_or_else(|| Self::Part(text.to_ascii_lowercase()), Self::Pattern)
+    }
+
+    fn fits(&self, path: &str) -> bool {
+        match self {
+            Self::Part(part) => path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase().contains(part),
+            Self::Pattern(pattern) => pattern.matches(path),
+        }
+    }
+}
+
 /// `find` in GTA VI archives and those inside them, below a folder of each.
-fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &str) -> Result<()> {
-    fn walk(prefix: &str, rpf: &rage_rpf::Rpf9, dir: &str, needle: &str) -> (usize, usize) {
+fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &Needle) -> Result<()> {
+    fn walk(prefix: &str, rpf: &rage_rpf::Rpf9, dir: &str, needle: &Needle) -> (usize, usize) {
         let entries = match rpf.entries() {
             Ok(entries) => entries,
             Err(e) => {
@@ -261,9 +360,8 @@ fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &str) -> 
                     return (0, 0);
                 }
                 let path = format!("{prefix}/{name}");
-                let base = name.rsplit('/').next().unwrap_or(&name);
                 let mut found = (0, 1);
-                if base.to_ascii_lowercase().contains(needle) {
+                if needle.fits(&path) {
                     outln!("{path}");
                     found.0 = 1;
                 }
@@ -287,4 +385,94 @@ fn find_rpf9(starts: &[(String, Arc<rage_rpf::Rpf9>, String)], needle: &str) -> 
         .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
     eprintln!("{hits} matches in {total} entries ({:.1}s)", started.elapsed().as_secs_f32());
     Ok(())
+}
+
+pub(crate) fn cmd_archetype(game_dir: &Path, name: &str, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+    use openrage_app::world;
+    let world = world::load(game_dir, keys)?;
+    let files = world::files(game_dir)?;
+    let Some(chain) = world::texture_chain(&world, &files, name) else {
+        bail!("no archetype {name} with a texture dictionary in the game's .ytyp files");
+    };
+    for (i, step) in chain.iter().enumerate() {
+        let file = step.file.as_deref().unwrap_or("(no .ytd of this name in the game)");
+        outln!("{}{:<24} {file}", if i == 0 { "own    " } else { "parent " }, step.dictionary);
+    }
+    if chain.len() == 1 && world.parents.is_empty() {
+        eprintln!("note: this game's files list no dictionaries above another");
+    }
+    Ok(())
+}
+
+/// The folder name of the copy of a file at `vpath`: the archive it lies in (its path, with `__` between folders).
+fn copy_folder(vpath: &str, taken: &mut std::collections::HashSet<String>) -> String {
+    let parent = vpath.rsplit_once('/').map_or("", |(parent, _)| parent);
+    let base = if parent.is_empty() { "game".to_owned() } else { parent.replace('/', "__") };
+    let mut label = base.clone();
+    for n in 2.. {
+        if taken.insert(label.to_ascii_lowercase()) {
+            break;
+        }
+        label = format!("{base}.{n}");
+    }
+    label
+}
+
+/// Every copy of the file `name` that the search index knows, by the path it has in the game.
+fn copies_of(index: &rage_index::Index, name: &str) -> Result<Vec<String>> {
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    let query = if ext.is_empty() { stem.to_owned() } else { format!("{stem} ext:{ext}") };
+    let results = index.search(&query, 1_000_000, None)?;
+    let mut found: Vec<String> = results
+        .hits
+        .into_iter()
+        .filter(|h| h.name.eq_ignore_ascii_case(name) && !h.kind.is_container())
+        .map(|h| h.vpath)
+        .collect();
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
+
+pub(crate) fn cmd_copies(
+    game_dir: &Path,
+    name: &str,
+    out: &Path,
+    format: &str,
+    keys: Option<Arc<GtaVKeys>>,
+) -> Result<()> {
+    if name.contains('/') || name.contains('\\') {
+        bail!("{name:?} is a path: give the file name only (`openrage extract` takes a path)");
+    }
+    let index = searchable_index(game_dir, None)?;
+    let found = copies_of(&index, name)?;
+    if found.is_empty() {
+        bail!("no file named {name} in the search index");
+    }
+    let mut taken = std::collections::HashSet::new();
+    let mut failed = 0;
+    for vpath in &found {
+        let folder = out.join(copy_folder(vpath, &mut taken));
+        outln!("{}  <-  {vpath}", folder.display());
+        if let Err(e) = cmd_extract_paths(game_dir, std::slice::from_ref(vpath), &folder, false, format, keys.clone()) {
+            eprintln!("warning: {vpath}: {e:#}");
+            failed += 1;
+        }
+    }
+    outln!("{} copies of {name}, {failed} failed", found.len());
+    extraction_result(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_folder;
+
+    #[test]
+    fn a_copy_is_named_after_its_archive_and_two_of_one_archive_differ() {
+        let mut taken = std::collections::HashSet::new();
+        assert_eq!(copy_folder("a.rpf/b/c.rpf/x.ytd", &mut taken), "a.rpf__b__c.rpf");
+        assert_eq!(copy_folder("x/dlc.rpf/p.rpf/x.ytd", &mut taken), "x__dlc.rpf__p.rpf");
+        assert_eq!(copy_folder("A.rpf/b/C.rpf/x.ytd", &mut taken), "A.rpf__b__C.rpf.2");
+        assert_eq!(copy_folder("loose.ytd", &mut taken), "game");
+    }
 }

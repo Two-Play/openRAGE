@@ -5,9 +5,25 @@
 
 use std::path::{Path, PathBuf};
 
-/// `<config dir>/openrage`: settings and archive keys.
+/// `<config dir>/openrage`: settings and archive keys. `OPENRAGE_CONFIG_DIR`, when set, names that folder
+/// instead: only Linux lets the system's own config folder be moved with a variable.
 pub fn config_dir() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("openrage"))
+    match std::env::var_os("OPENRAGE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        Some(dir) => Some(dir.into()),
+        None => Some(dirs::config_dir()?.join("openrage")),
+    }
+}
+
+/// On Windows, `canonicalize` gives `\\?\C:\…`; the plain `C:\…` is what people
+/// know and what other paths of the game look like, so prefixes compare.
+pub(crate) fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    if cfg!(windows)
+        && let Some(plain) = path.to_str().and_then(|p| p.strip_prefix(r"\\?\"))
+        && plain.as_bytes().get(1) == Some(&b':')
+    {
+        return PathBuf::from(plain);
+    }
+    path
 }
 
 /// `<cache dir>/openrage`: indexes that can be rebuilt from the game.
@@ -65,4 +81,10 @@ pub fn game_cache(game: &Path, prefix: &str, ext: &str) -> Option<PathBuf> {
 /// The cached RDR2 archive file names of a game folder.
 pub fn rdr2_names(game: &Path) -> Option<PathBuf> {
     game_cache(game, "rdr2-names", "tsv")
+}
+
+/// The cached words of RDR2 name lists that are not archive entries: field,
+/// asset and other names metadata is written with.
+pub fn rdr2_words(game: &Path) -> Option<PathBuf> {
+    game_cache(game, "rdr2-words", "txt")
 }

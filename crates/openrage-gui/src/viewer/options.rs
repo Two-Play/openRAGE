@@ -139,6 +139,15 @@ pub fn shading(index: i32) -> (bool, crate::gpu::Shading) {
     }
 }
 
+/// The shading a viewer opens with: the last picked one (`kept`); in place of the standard one studio light
+/// for a model that was seen in a `picture` made in it.
+pub fn first_shading(kept: Option<u32>, picture: bool) -> i32 {
+    match kept.and_then(|v| i32::try_from(v).ok()).unwrap_or(0) {
+        0 => i32::from(picture),
+        other => other,
+    }
+}
+
 /// The most triangles whose edges are drawn, and the most vertices drawn as points.
 const MAX_TRIANGLES: usize = 300_000;
 const MAX_POINTS: usize = 80_000;
@@ -236,7 +245,7 @@ pub fn render_image(
 ) -> Option<(slint::Image, slint::ModelRc<crate::GizmoAxis>)> {
     let Shot { skin, grid, size: (w, h) } = shot;
     let mut look = model.look.read().ok()?.clone();
-    let (lo, hi) = openrage_app::render::bounds(&model.loaded, &look.parts)?;
+    let (lo, hi) = crate::model_ui::standing_bounds(&model.loaded, &look.parts)?;
     let camera = camera(lo, hi);
     let lines = if grid { crate::grid::lines(lo, hi) } else { Vec::new() };
     let meshes = openrage_app::render::posed_meshes(&model.loaded, &look, skin);
@@ -271,8 +280,10 @@ fn lifted_overlay(
         overlay.extend(skeleton_lines(skeleton));
     }
     let lift = camera.radius * LIFT;
+    let standing = model.loaded.standing();
     for v in &mut overlay {
-        v.pos = std::array::from_fn(|k| v.pos[k] - camera.forward[k] * lift);
+        let pos = rage_formats::math::transform_point(&standing, v.pos);
+        v.pos = std::array::from_fn(|k| pos[k] - camera.forward[k] * lift);
     }
     overlay
 }
@@ -394,13 +405,13 @@ mod tests {
     fn a_shared_edge_is_drawn_once() {
         let positions = vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 1.0, 0.0]];
         let indices = [0u32, 1, 2, 2, 1, 3];
-        let lines = edge_lines(&[PosedMesh { positions, indices: &indices }]);
+        let lines = edge_lines(&[PosedMesh { positions, indices: std::borrow::Cow::Borrowed(&indices) }]);
         assert_eq!(lines.len(), 5 * 2);
     }
 
     #[test]
     fn a_point_is_three_short_lines() {
-        let mesh = PosedMesh { positions: vec![[1.0, 2.0, 3.0]], indices: &[] };
+        let mesh = PosedMesh { positions: vec![[1.0, 2.0, 3.0]], indices: std::borrow::Cow::Borrowed(&[]) };
         let marks = point_marks(&[mesh], 10.0);
         assert_eq!(marks.len(), 6);
         assert!(marks.iter().all(|v| v.pos.iter().zip([1.0, 2.0, 3.0]).all(|(a, b)| (a - b).abs() <= 0.1)));

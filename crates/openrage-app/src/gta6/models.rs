@@ -8,13 +8,14 @@
 //! the system part, and the reader says whether the graphics part reaches
 //! far enough.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
 use rage_formats::drawable::param::DIFFUSE_TEX;
-use rage_formats::drawable::{Bone, Drawable, Skeleton};
+use rage_formats::drawable::{Bone, Drawable, Shader, Skeleton};
 use rage_formats::drawable6::{self, ModelError};
 use rage_formats::math;
 use rage_formats::texture::Texture;
@@ -31,8 +32,19 @@ const MAX_SYSTEM: usize = 32 << 20;
 const MAX_RESOURCE: usize = 256 << 20;
 const MAX_ENTRIES: usize = 4096;
 
-/// Reads the model that starts at entry `index`: its drawables with their names.
+/// Reads the model that starts at entry `index`: its drawables with their names, in the colours of their palettes.
 pub fn load(rpf: &Rpf9, index: usize) -> Result<Vec<(String, Drawable)>> {
+    Ok(tinted(load_untinted(rpf, index)?))
+}
+
+/// These drawables in the colours of their palettes.
+pub(crate) fn tinted(drawables: Vec<(String, Drawable)>) -> Vec<(String, Drawable)> {
+    drawables.into_iter().map(|(name, drawable)| (name, super::tints::split(drawable))).collect()
+}
+
+/// [`load`] without the palettes: those of vehicles only hold loud stand-ins (red, yellow) for
+/// the colours the game gives them.
+pub(crate) fn load_untinted(rpf: &Rpf9, index: usize) -> Result<Vec<(String, Drawable)>> {
     let entries = rpf.entries()?;
     let first = entries.get(index).context("no such entry")?;
     let data = rpf.read(first)?;
@@ -198,14 +210,41 @@ const MAX_ANIMATION_MODELS: usize = 24;
 /// Models shown of one animal.
 const MAX_ANIMAL_PARTS: usize = 3;
 
-/// The models a GTA VI clip dictionary (`file`) can be played on. The game
-/// puts people and animals together from parts that share a base skeleton,
+/// The models the clips of a dictionary (`file`) are named after, in the
+/// folder it lies in: `am_garden_clip.#cd` has `prop_am_garden_sprinkler_01a`
+/// and the model of that name beside it. Their paths, in the clips' order.
+fn named_models(game: &Path, file: &str, dict: &rage_formats::clip::ClipDictionary) -> Vec<String> {
+    let Some((folder, _)) = file.rsplit_once('/') else { return Vec::new() };
+    let model = |clip: &str| {
+        let beside = |extension: &str| format!("{folder}/{clip}{extension}");
+        [".#ft", ".#dr"].map(beside).into_iter().find(|path| rage_mods::resolve(game, path, None).is_ok())
+    };
+    let named = |clip: &&rage_formats::clip::Clip| !clip.name.is_empty() && !clip.name.contains('/');
+    let mut out: Vec<String> = Vec::new();
+    for path in dict.clips.iter().filter(named).filter_map(|clip| model(&clip.name)) {
+        if !out.contains(&path) {
+            out.push(path);
+        }
+        if out.len() >= MAX_ANIMATION_MODELS {
+            break;
+        }
+    }
+    out
+}
+
+/// The models a GTA VI clip dictionary (`file`) can be played on: those its
+/// clips are named after ([`named_models`]), or else people and animals. The
+/// game puts people and animals together from parts that share a base skeleton,
 /// and that skeleton's own file has no body: these are parts with one, of
 /// the skeletons that have bones the animations move, the skeleton with the
 /// most of them first. An animal's are its body and head, a person's the
 /// clothes for the whole body. Their paths; the skeletons' own files if no
 /// part is found, none if no skeleton has such a bone.
 pub fn animation_models(game: &Path, file: &str, dict: &rage_formats::clip::ClipDictionary) -> Vec<String> {
+    let props = named_models(game, file, dict);
+    if !props.is_empty() {
+        return props;
+    }
     let skeletons = animation_skeletons(game, file, dict);
     let index = crate::index_path(game).filter(|p| p.exists()).and_then(|p| rage_index::Index::open(&p).ok());
     let mut out: Vec<String> = Vec::new();
@@ -364,16 +403,241 @@ fn body_parts(game: &Path, skeleton: &str) -> Vec<String> {
     parts.into_iter().map(|(_, path)| path).collect()
 }
 
-/// Puts the body of a base skeleton (`file`, in the archive of base
-/// skeletons) together from its parts: a person or an animal as a whole,
-/// bound to that skeleton. `None` for other files, a skeleton without a
-/// body, and if no part can be read.
-pub(crate) fn assemble(game: &Path, vpath: &str) -> Option<Assembled> {
-    let (dir, file) = vpath.rsplit_once('/')?;
+/// Puts a person or an animal together from its parts. A kit gives the ped
+/// it belongs to in its first outfit, an animal's skeleton that animal; the
+/// skeletons people share give a body with plain clothes. `Ok(None)` for
+/// other files, and for a skeleton without a body. `kit` is the hash of the
+/// name of the file's entry, as its archive has it.
+pub(crate) fn assemble(game: &Path, vpath: &str, kit: Option<u64>) -> Result<Option<Assembled>> {
+    let Some((dir, file)) = vpath.rsplit_once('/') else { return Ok(None) };
+    let is_kit = file.to_ascii_lowercase().ends_with(".#kit");
     // The path may start at the game folder or be a full one.
-    if !dir.to_ascii_lowercase().ends_with(BASE_SKELETONS) {
-        return None;
+    if !is_kit && !dir.to_ascii_lowercase().ends_with(BASE_SKELETONS) {
+        return Ok(None);
     }
+    let wardrobe = super::kits::wardrobe(game);
+    let dressed = match wardrobe.dressed(file, kit) {
+        Some(dressed) => dressed.and_then(|dressed| dress(game, &wardrobe, &dressed)).map(Some),
+        None if is_kit => Err(anyhow::anyhow!("no ped of the game uses this kit")),
+        None => Ok(None),
+    };
+    match dressed {
+        Ok(Some(whole)) => Ok(Some(whole)),
+        Err(error) if is_kit => Err(error),
+        _ => Ok(assemble_body(game, file)),
+    }
+}
+
+/// A drawable of fewer triangles is a placeholder: hair, lashes and fur are
+/// strands the game grows from other files.
+const MIN_TRIANGLES: usize = 2;
+
+/// Drawables with their names.
+type Named = Vec<(String, Drawable)>;
+
+/// Loads what somebody wears and puts it on their skeleton.
+fn dress(game: &Path, wardrobe: &super::kits::Wardrobe, dressed: &super::kits::Dressed) -> Result<Assembled> {
+    let catalog = crate::gta6_textures::catalog(game);
+    // Many models name a mask or a black picture as their colours.
+    let known = RefCell::new(HashMap::new());
+    let coloured =
+        |name: &str| *known.borrow_mut().entry(name.to_owned()).or_insert_with(|| has_colours(&catalog, name));
+    let garments = super::surfaces::garments(game);
+    let looks = Looks { catalog: &catalog, coloured: &coloured, skin: &skin_of(game), garments: &garments };
+    let mut drawables = Vec::new();
+    let mut plain: Vec<Texture> = Vec::new();
+    for (i, piece) in dressed.pieces.iter().enumerate() {
+        let Some((mut parts, used)) = wear_piece(wardrobe, piece, &looks) else { continue };
+        let covered = super::kits::covered(&dressed.pieces, i);
+        if !covered.is_empty() {
+            parts.iter_mut().for_each(|(_, drawable)| uncover(drawable, &covered));
+        }
+        for texture in used {
+            if plain.iter().all(|known| known.name != texture.name) {
+                plain.push(texture);
+            }
+        }
+        drawables.append(&mut parts);
+    }
+    if drawables.is_empty() {
+        bail!("none of the models of this ped was found");
+    }
+    let mut skeleton = own_skeleton(game, dressed.skeleton).context("the ped's skeleton was not found")?;
+    bind_to(&mut skeleton, &mut drawables);
+    Ok(Assembled { drawables, skeleton, stand_ins: plain })
+}
+
+/// Takes away the triangles in these segments: the skin under clothes, the waistband under a shirt. The game does
+/// not draw them, so nothing pokes through.
+fn uncover(drawable: &mut Drawable, covered: &super::kits::Segments) {
+    for mesh in &mut drawable.meshes {
+        let hidden = |i: &u32| mesh.segments.get(*i as usize).is_some_and(|segment| covered.has(*segment));
+        if mesh.indices.iter().any(hidden) {
+            let seen = mesh.indices.as_chunks::<3>().0.iter().filter(|t| !t.iter().all(hidden));
+            let seen: Vec<u32> = seen.flatten().copied().collect();
+            *mesh = super::surfaces::with_triangles(mesh, &seen);
+        }
+    }
+    drawable.meshes.retain(|mesh| !mesh.indices.is_empty());
+}
+
+/// Whether the picture of this key has colours, not a mask or black.
+fn has_colours(catalog: &crate::gta6_textures::Catalog, name: &str) -> bool {
+    let texture = u64::from_str_radix(name, 16).ok().and_then(|key| catalog.texture(key));
+    texture.is_some_and(|texture| super::kits::has_colours(&texture))
+}
+
+/// The base skeleton whose name hashes to `key`.
+fn own_skeleton(game: &Path, key: u64) -> Option<Skeleton> {
+    let own = |name: &str| {
+        let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+        rage_rpf::rpf9::names::hash64(stem.as_bytes()) == key
+    };
+    base_skeletons(game).iter().find(|(name, _)| own(name)).map(|(_, skeleton)| skeleton.clone())
+}
+
+/// Where the colours of what somebody wears come from.
+struct Looks<'a> {
+    catalog: &'a crate::gta6_textures::Catalog,
+    /// Whether the picture of this name has colours.
+    coloured: &'a dyn Fn(&str) -> bool,
+    skin: &'a dyn Fn(&str) -> Option<Skin>,
+    garments: &'a super::surfaces::Surfaces,
+}
+
+/// The models of one piece somebody wears, coloured, and the pictures of
+/// colour that were made for them. None if the piece's file is not found.
+fn wear_piece(
+    wardrobe: &super::kits::Wardrobe,
+    piece: &super::kits::Piece,
+    &Looks { catalog, coloured, skin, garments }: &Looks,
+) -> Option<(Named, Vec<Texture>)> {
+    let (stem, rpf, index) = wardrobe.file(piece)?;
+    let picture = |key: u64| catalog.texture(key);
+    let read = load(&rpf, index).unwrap_or_default();
+    let mut parts: Named = read
+        .into_iter()
+        .filter(|(_, d)| d.meshes.iter().map(|mesh| mesh.indices.len() / 3).sum::<usize>() >= MIN_TRIANGLES)
+        .map(|(name, drawable)| (format!("{stem} {name}"), drawable))
+        .collect();
+    let colouring = super::kits::colouring(piece, &picture);
+    let mut made = Vec::new();
+    // Without a picture of its own the materials colour it; what has no slots for them is coloured like
+    // a piece without materials.
+    if colouring.as_ref().is_none_or(|c| !c.picture)
+        && let Some(slots) = garments.slots(piece.materials).filter(|slots| super::kits::fits(piece, slots))
+    {
+        made = super::surfaces::paint_slots(&picture, (piece.materials, slots), &mut parts);
+        if let Some(patterns) = garments.patterns(piece.materials) {
+            made.extend(super::patterns::lay(&picture, patterns, &mut parts));
+        }
+    }
+    let coloured = &|name: &str| made.iter().any(|texture| texture.name == name) || coloured(name);
+    let used = match colouring {
+        Some(super::kits::Colouring { texture: colour, picture }) => {
+            let painted = parts.iter_mut().fold(false, |any, (_, drawable)| {
+                // The kit's picture is for the one the model names, if it names one.
+                let variant = picture && colour_names(drawable).len() == 1;
+                let keep = |name: &str| !variant && coloured(name);
+                paint(drawable, &colour.name, &keep) || any
+            });
+            if painted && !colour.data.is_empty() { vec![colour] } else { Vec::new() }
+        }
+        None => colour_in(&mut parts, coloured, skin),
+    };
+    made.extend(used);
+    Some((parts, made))
+}
+
+/// The shader of the rough copy of a whole gun that the piece its parts are
+/// fixed to shows: for seeing it from far.
+const FAR_COPY: u32 = 0xBCF0_3FC1;
+
+/// A gun's parts in their places.
+#[derive(Default)]
+pub(crate) struct GunParts {
+    pub parts: Vec<super::guns::Placed>,
+    /// Whether the parts take the place of the model they are fixed to.
+    pub instead: bool,
+    /// The pictures of their colours.
+    pub colours: Vec<Texture>,
+}
+
+/// The parts of a gun; `vpath` is the model they are fixed to, `drawables`
+/// what is in it. None for any other model. The game mixes the colours of
+/// the parts from materials that are not read: they get the plain colour the
+/// rough copy of the gun has.
+pub(crate) fn gun_parts(game: &Path, vpath: &str, drawables: &[(String, Drawable)]) -> GunParts {
+    // The weapons that are props have none.
+    let Some(base) = drawables.iter().find_map(|(_, d)| d.skeleton.as_ref()) else { return GunParts::default() };
+    if !vpath.to_ascii_lowercase().contains("weapons.rpf/") {
+        return GunParts::default();
+    }
+    let (mut parts, mut colours, plain) = load_gun_parts(game, vpath);
+    if parts.is_empty() {
+        return GunParts::default();
+    }
+    let far = far_colour(drawables);
+    // Only the coarse model has the rough copy.
+    let coarse = || {
+        let path = super::guns::coarse(vpath).filter(|_| !plain.is_empty())?;
+        let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, &path, None) else { return None };
+        far_colour(&load(&rpf, i).ok()?)
+    };
+    let catalog = crate::gta6_textures::catalog(game);
+    let texture = far.clone().or_else(coarse).and_then(|name| catalog.texture(u64::from_str_radix(&name, 16).ok()?));
+    if let Some(colour) = texture.as_ref().and_then(super::kits::average).filter(|_| !plain.is_empty()) {
+        let stored = in_pools(game);
+        for i in plain {
+            paint(&mut parts[i].1, &colour.name, &stored);
+        }
+        colours.push(colour);
+    }
+    let parts = super::guns::place(base, parts, super::guns::PLACES);
+    GunParts { instead: !parts.is_empty() && far.is_some(), parts, colours }
+}
+
+/// The parts of the gun whose base is `vpath`, the pictures of the colours
+/// of their materials, and which of them have no materials of their own.
+fn load_gun_parts(game: &Path, vpath: &str) -> (Named, Vec<Texture>, Vec<usize>) {
+    let mut parts = Vec::new();
+    let mut colours = Vec::new();
+    let mut plain = Vec::new();
+    let fine = super::guns::coarse(vpath).is_some();
+    for (path, set) in super::guns::guns(game).parts(vpath) {
+        let path = if fine { super::guns::finest(game, path) } else { path.clone() };
+        let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, &path, None) else { continue };
+        let mut read = load(&rpf, i).unwrap_or_default();
+        let made = set.map(|set| super::surfaces::wear(game, set, &mut read)).unwrap_or_default();
+        if made.is_empty() {
+            plain.extend(parts.len()..parts.len() + read.len());
+        }
+        colours.extend(made);
+        parts.extend(read);
+    }
+    (parts, colours, plain)
+}
+
+/// The colour picture of the rough copy of a gun: of the mesh with the most
+/// triangles. `None` if the model is not one.
+fn far_colour(drawables: &[(String, Drawable)]) -> Option<String> {
+    let meshes = drawables.iter().flat_map(|(_, d)| d.meshes.iter().map(move |mesh| (d, mesh)));
+    let copies = meshes.filter_map(|(d, mesh)| {
+        let shader = d.shaders.get(usize::from(mesh.shader)).filter(|shader| shader.name_hash == FAR_COPY)?;
+        Some((mesh.indices.len(), shader.samplers.iter().find(|(p, _)| *p == DIFFUSE_TEX)?.1.clone()))
+    });
+    copies.max_by_key(|(triangles, _)| *triangles).map(|(_, name)| name)
+}
+
+/// The names of the colour pictures a drawable's shaders have.
+fn colour_names(drawable: &Drawable) -> HashSet<&str> {
+    let names = drawable.shaders.iter().flat_map(|shader| &shader.samplers);
+    names.filter(|(parameter, _)| *parameter == DIFFUSE_TEX).map(|(_, name)| name.as_str()).collect()
+}
+
+/// Puts the body of a base skeleton (`file`) together from parts found by
+/// their names. `None` without a body, and if no part can be read.
+fn assemble_body(game: &Path, file: &str) -> Option<Assembled> {
     let mut drawables = Vec::new();
     for part in body_parts(game, file) {
         let Ok((rage_rpf::vfs::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(game, &part, None) else { continue };
@@ -402,12 +666,12 @@ pub(crate) struct Assembled {
 }
 
 /// The colours that stand in for skin and for cloth.
-const STAND_INS: [(&str, [u8; 3]); 2] = [("skin (stand-in)", [196, 152, 124]), ("cloth (stand-in)", [72, 88, 112])];
+const STAND_INS: [(&str, [u8; 3]); 2] = [("skin (stand-in)", [196, 152, 124]), ("cloth (stand-in)", [118, 116, 112])];
 /// The parts of a person that are skin.
 const SKIN_PARTS: [&str; 3] = ["head_", "hand_", "feet_"];
 
-/// The game has no picture of the colour of most clothes: it makes it for
-/// each person from palettes that are not read. And a model does not name
+/// The game has no picture of the colour of most clothes: it makes it from
+/// materials (see [`super::surfaces`]). And a model does not name
 /// the picture of its skin: the character kits do (`skin` gives it for a
 /// part's name). Shaders without a colour texture that is stored (`stored`
 /// says so for a texture's name) get the skin of their part, else a plain
@@ -454,12 +718,17 @@ fn paint(drawable: &mut Drawable, name: &str, stored: &dyn Fn(&str) -> bool) -> 
         if shader.textures.iter().any(|texture| stored(texture)) {
             continue;
         }
-        shader.samplers.retain(|(parameter, _)| *parameter != DIFFUSE_TEX);
-        shader.samplers.insert(0, (DIFFUSE_TEX, name.to_owned()));
-        shader.textures = vec![name.to_owned()];
+        put_colours(shader, name);
         painted = true;
     }
     painted
+}
+
+/// Makes the texture `name` a shader's colours.
+pub(super) fn put_colours(shader: &mut Shader, name: &str) {
+    shader.samplers.retain(|(parameter, _)| *parameter != DIFFUSE_TEX);
+    shader.samplers.insert(0, (DIFFUSE_TEX, name.to_owned()));
+    shader.textures = vec![name.to_owned()];
 }
 
 /// Whether the pools of `game` have the texture with this name.
@@ -490,7 +759,7 @@ pub(crate) fn wear_skin(game: &Path, file: &str, drawables: &mut [(String, Drawa
 }
 
 /// A small texture of one colour.
-fn plain_texture(name: &str, [r, g, b]: [u8; 3]) -> Texture {
+pub(super) fn plain_texture(name: &str, [r, g, b]: [u8; 3]) -> Texture {
     Texture {
         name: name.to_owned(),
         width: 4,

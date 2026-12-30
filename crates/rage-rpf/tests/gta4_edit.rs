@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use common::Scratch;
 use common::gta4::{Item, img_file, img3, package, package_flat};
 use rage_resource::{rsc5_flags_for, write_rsc5};
-use rage_rpf::gta4_editor::{ImgEdit, commit_img, commit_img_with};
+use rage_rpf::gta4_editor::{ImgEdit, check_table, commit_img, commit_img_with};
 use rage_rpf::gta4_rpf_editor::{RpfEdit, commit_rpf, commit_rpf_with};
 use rage_rpf::{Gta4Archive, RpfError};
 
@@ -136,6 +136,44 @@ fn resources_carry_the_resource_bit_and_images_without_it_are_repaired() {
     let repaired = std::fs::read(&path).unwrap();
     assert_eq!(pad_field(&repaired, 0).0, 2045);
     assert_eq!(pad_field(&repaired, 2).0, 0x2000 | padding);
+}
+
+/// The reported case (#290): a vehicle's `.wtd` and `.wft` replaced in a plain image.
+#[test]
+fn replaced_vehicle_files_get_the_entries_the_game_expects() {
+    let s = Scratch::new();
+    let path = img_path(&s);
+    let file = |kind: u32, fill: u8, len: usize| {
+        let (flags, sys, gfx) = rsc5_flags_for(len, len * 3, 0xC000_0000);
+        write_rsc5(kind, flags, &vec![fill; sys], &(0..gfx).map(|i| (i * 7 % 251) as u8).collect::<Vec<_>>()).unwrap()
+    };
+    commit_img(&path, None, &[set("turismo.wtd", &file(8, 1, 500)), set("turismo.wft", &file(112, 2, 900))]).unwrap();
+    let (wtd, wft) = (file(8, 3, 9000), file(112, 4, 20_000));
+    // The second as OpenRAGE extracts it: whole blocks, with the padding behind it.
+    let mut extracted = wft.clone();
+    extracted.resize(wft.len().next_multiple_of(2048), 0);
+    commit_img(&path, None, &[set("Turismo.wtd", &wtd), set("Turismo.wft", &extracted)]).unwrap();
+
+    // The hand-made image has no padding for its plain files.
+    let (entries, differ) = check_table(&path, None).unwrap();
+    assert_eq!((entries, differ), (4, vec!["one.txt".to_owned(), "Two.dat".to_owned()]));
+    let bytes = std::fs::read(&path).unwrap();
+    for (i, (kind, data)) in [(8, &wtd), (112, &wft)].into_iter().enumerate() {
+        let e = &bytes[20 + (i + 2) * 16..][..16];
+        let word = |at: usize| u32::from_le_bytes(e[at..at + 4].try_into().unwrap());
+        let (_, flags) = rage_resource::rsc5_header(data).unwrap();
+        assert_eq!((word(0), word(4)), (flags | 0xC000_0000, kind));
+        let start = word(8) as usize * 2048;
+        assert_eq!(&bytes[start..start + data.len()], &data[..]);
+        assert_eq!(pad_field(&bytes, i + 2).0 & !0x7FF, 0x2000);
+    }
+
+    // An entry without the bit is what the game refused.
+    let mut broken = bytes;
+    let (_, high_byte) = pad_field(&broken, 3);
+    broken[high_byte] &= !0x20;
+    let damaged = s.write("broken.img", &broken);
+    assert_eq!(check_table(&damaged, None).unwrap().1.last().unwrap(), "turismo.wft");
 }
 
 #[test]

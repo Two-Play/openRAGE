@@ -6,7 +6,7 @@ pub(super) fn nm(name: &str) -> u32 {
 }
 
 pub(super) fn entry(name: &str, offset: usize, kind: u8, key: u32) -> Entry {
-    Entry { name: if name.is_empty() { ARRAYINFO } else { nm(name) }, offset, kind, key }
+    Entry { name: if name.is_empty() { ARRAYINFO } else { nm(name) }, offset, kind, key, count: 0 }
 }
 
 pub(super) fn info(entries: Vec<Entry>) -> StructInfo {
@@ -30,7 +30,7 @@ pub(super) fn meta(structs: Vec<(&str, StructInfo)>, blocks: Vec<(&str, Vec<u8>)
         root_block: 1,
         structs: structs.into_iter().map(|(n, s)| (nm(n), s)).collect(),
         enums: HashMap::new(),
-        blocks: blocks.into_iter().map(|(n, data)| Block { name: nm(n), data }).collect(),
+        blocks: blocks.into_iter().map(|(n, data)| Block { name: nm(n), at: 0, data }).collect(),
         offset_shift: 12,
         gta6: false,
     }

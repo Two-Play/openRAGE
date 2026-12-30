@@ -5,7 +5,8 @@ use crate::*;
 /// Selecting an `.awc`: its sounds as a list (click one to play it).
 /// A container with only one sound is played like a sound.
 pub(crate) fn show_audio_container(ui: &AppWindow, vpath: String, mut info: Meta, generation: u64) {
-    let (keys, rdr2) = with_app(|a| (a.keys.clone(), a.game_dir.as_deref().is_some_and(is_rdr2_dir)));
+    let keys = with_app(|a| a.keys.clone());
+    let rdr2 = current_game(&["rdr2"]) == Some(Game::Rdr2);
     let parse = |d: Vec<u8>| -> anyhow::Result<rage_formats::awc::Awc> {
         if rdr2 { Ok(rage_formats::awc::Awc::parse_rdr2(d)?) } else { openrage_app::audio::parse(d, keys.as_deref()) }
     };
@@ -246,23 +247,30 @@ pub(crate) fn update_sound_ui(ui: &AppWindow) {
 pub(crate) fn save_wav(ui: &AppWindow) {
     let Some(pcm) = with_app(|a| a.sound.clone()) else { return };
     let name = ui.get_info_title().to_string();
+    let title = export_title(Format::Wav);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let stem = name.trim_end_matches(" (stream)").to_owned();
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Save WAV")
+            .set_title(title)
             .set_file_name(format!("{stem}.wav"))
             .add_filter("WAV audio", &["wav"])
             .save_file()
         else {
             return;
         };
-        let msg = match std::fs::write(&path, pcm.to_wav()) {
-            Ok(()) => format!("Saved {}", path.display()),
-            Err(e) => failed(format!("Saving failed: {e}")),
-        };
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            save_wav_to(&ui, pcm, path);
+        });
     });
+}
+
+/// Writes one sound to `path` in the background, unless a writer runs.
+fn save_wav_to(ui: &AppWindow, pcm: Arc<rage_formats::awc::Pcm>, path: PathBuf) -> Option<std::thread::JoinHandle<()>> {
+    mods_ui::start_export(ui, mods_ui::main_only(), move || match std::fs::write(&path, pcm.to_wav()) {
+        Ok(()) => format!("Saved {}", path.display()),
+        Err(e) => failed(format!("Saving failed: {e}")),
+    })
 }
 
 /// Saves every sound of the opened container (or the selected one) as WAV.
@@ -275,12 +283,25 @@ pub(crate) fn export_sounds(ui: &AppWindow) {
     }) else {
         return;
     };
+    let title = export_title(Format::Wav);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title("Save WAV files to folder").pick_folder() else { return };
-        let msg = write_sounds(&awc, selected, &out, &name);
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            export_sounds_into(&ui, awc, selected, name, out);
+        });
     });
+}
+
+/// Writes the sounds into `out` in the background, unless a writer runs.
+fn export_sounds_into(
+    ui: &AppWindow,
+    awc: Arc<rage_formats::awc::Awc>,
+    selected: Option<usize>,
+    name: String,
+    out: PathBuf,
+) -> Option<std::thread::JoinHandle<()>> {
+    mods_ui::start_export(ui, mods_ui::main_only(), move || write_sounds(&awc, selected, &out, &name))
 }
 
 /// Writes the sounds of a container (or the one at `selected`) into `out` as WAV files and says how that went.

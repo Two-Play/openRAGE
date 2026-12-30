@@ -61,10 +61,11 @@
 //! (<https://github.com/breadbbbb/rpf9-explorer>), whose decoder was read to
 //! learn it; this reader is written anew.
 
-use rage_core::bytes::LeRead;
+use rage_core::bytes::{LeRead, f16_to_f32};
 
-use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton};
+use crate::drawable::{Bone, Drawable, Mesh, Shader, Skeleton, TintPalette};
 
+pub mod edit;
 mod kind;
 
 use kind::is_drawable;
@@ -82,6 +83,12 @@ pub enum ModelError {
     #[error("damaged or unknown model data: {0}")]
     Bad(String),
 }
+
+/// Where a model says in which passes it is drawn, a bit for each: 0xFF for most. Models that differ come in
+/// pairs, one with [`CAMERA_PASS`] and one without it (0xC1 and 0xAE, 0x81 and 0xEE).
+const PASSES: usize = 52;
+/// The pass of what the camera sees.
+const CAMERA_PASS: u8 = 1;
 
 fn bad(msg: impl Into<String>) -> ModelError {
     ModelError::Bad(msg.into())
@@ -101,6 +108,10 @@ const WEIGHTS: [usize; 2] = [16, 17];
 const BONES: [usize; 2] = [20, 21];
 const TEXCOORD: usize = 28;
 const COLOUR: usize = 24;
+/// Of glass with a palette: its red says which column.
+const GLASS: usize = 25;
+/// Of bodies and clothes: its red is the number of the segment.
+const SEGMENT: usize = 26;
 /// Terrain: how much of its first three layers shows, the rest the fourth (see [`Mesh::layer_weights`]).
 const LAYER_MIX: usize = 25;
 /// Most bones a skeleton has.
@@ -145,6 +156,16 @@ fn terrain_atlas(bound: &[(u32, u64)]) -> Option<(u32, String)> {
 /// along the first UV set (its first value; the name is not known).
 const TERRAIN_REPEATS: u32 = 0x4344_d2cc;
 
+/// The parameters of glass that say how much of the light its palette names it takes, and over what depth: 500 in
+/// 2 mm for a bottle, 0.1 in 1 cm for a table (the names are not known). For the lights of vehicles the
+/// first alone is it: it is always 1, whatever the depth.
+const GLASS_ABSORBS: u32 = 0x2054_b735;
+const GLASS_DEPTH: u32 = 0x0f2e_7960;
+
+/// The parameters of what glows: the colour of its light, and what that is multiplied with (1 to 2.4).
+const GLOW_COLOUR: u32 = 0x7ab0_fd74;
+const GLOW_STRENGTH: u32 = 0x5fcb_8723;
+
 /// How much of each of its four layers terrain shows by a second vertex
 /// colour: red, green and blue the first three, the rest the fourth; together one.
 fn layer_weights(colour: &[u8; 4]) -> [f32; 4] {
@@ -155,9 +176,13 @@ fn layer_weights(colour: &[u8; 4]) -> [f32; 4] {
 }
 
 /// Only terrain mixes layers by its vertex colours; other meshes' second
-/// colours mean something else and are left out.
+/// colours mean something else and are left out, but for those of glass.
 fn keep_layer_mix(shaders: &[Shader], meshes: &mut [Mesh]) {
     for mesh in meshes {
+        let palette = |s: &Shader| s.sampler(crate::drawable::param::GLASS_PALETTE).is_some();
+        if !shaders.get(usize::from(mesh.shader)).is_some_and(palette) {
+            mesh.glass = Vec::new();
+        }
         if shaders.get(usize::from(mesh.shader)).is_none_or(|s| s.terrain().is_none()) {
             mesh.layer_weights = Vec::new();
         }
@@ -167,6 +192,11 @@ fn keep_layer_mix(shaders: &[Shader], meshes: &mut [Mesh]) {
 /// The name a texture of the pools goes by in a model: its key.
 pub fn texture_name(key: u64) -> String {
     format!("{key:016x}")
+}
+
+/// Whether a texture goes by its key, as only those of GTA VI do.
+pub fn is_texture_name(name: &str) -> bool {
+    name.len() == 16 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// What a resource starts with.
@@ -334,6 +364,15 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// The models at `list` that the camera sees. Glass comes with a solid copy of itself that only the other
+    /// passes draw. Where none is for the camera, all are taken.
+    fn seen_models(&self, list: usize, models: usize) -> Result<Vec<usize>, ModelError> {
+        let all = (0..models).map(|m| self.s(list + m * 8, 56)).collect::<Result<Vec<_>, _>>()?;
+        let seen = |model: &usize| self.sys.get(model + PASSES).is_none_or(|passes| passes & CAMERA_PASS != 0);
+        let some: Vec<usize> = all.iter().copied().filter(seen).collect();
+        Ok(if some.is_empty() { all } else { some })
+    }
+
     fn drawable(&self, at: usize, fallback_name: &str) -> Result<Drawable, ModelError> {
         if at + 176 > self.sys.len() {
             return Err(bad("a drawable outside the resource"));
@@ -344,8 +383,8 @@ impl<'a> Reader<'a> {
         let (list, models) = self.models(at)?;
         let skeleton = self.skeleton(at);
         let mut meshes = Vec::new();
-        for m in 0..models {
-            self.model(self.s(list + m * 8, 56)?, skeleton.as_ref(), &mut meshes)?;
+        for model in self.seen_models(list, models)? {
+            self.model(model, skeleton.as_ref(), &mut meshes)?;
         }
         let shaders = self.shaders(at).unwrap_or_default();
         self.repeat_terrain_layers(at, &shaders, &mut meshes);
@@ -358,6 +397,7 @@ impl<'a> Reader<'a> {
             bounds_min: bounds(48)?,
             bounds_max: bounds(64)?,
             skeleton,
+            palettes: self.palettes(at),
         })
     }
 
@@ -445,6 +485,12 @@ impl<'a> Reader<'a> {
         Some(out)
     }
 
+    /// The colour of the light a shader gives off, if it can.
+    fn emits(&self, shader: usize) -> Option<[u8; 3]> {
+        let (colour, strength) = (self.number(shader, GLOW_COLOUR)?, self.number(shader, GLOW_STRENGTH)?);
+        Some(std::array::from_fn(|c| (colour[c] * strength[c] * 255.0).clamp(0.0, 255.0).round() as u8))
+    }
+
     /// Terrain in four layers repeats them along the first UV set times two
     /// numbers of its shader, one for each direction: the meshes get their
     /// first UV set multiplied by them, so the layers repeat along it as it is.
@@ -496,9 +542,43 @@ impl<'a> Reader<'a> {
                 samplers.extend(others.map(|(name, key)| (*name, texture_name(*key))));
                 samplers.extend(terrain_atlas(&bound));
                 let textures = base.map(|(_, key)| texture_name(*key)).into_iter().collect();
-                Ok(Shader { name_hash, textures, samplers })
+                let glass = samplers.iter().any(|(name, _)| *name == crate::drawable::param::GLASS_PALETTE);
+                let light = name_hash == crate::shaders::GTA6_LIGHTS;
+                let depth =
+                    || if light { 1.0 } else { self.number(shader, GLASS_DEPTH).map_or(1.0, |[depth, ..]| depth) };
+                let absorbs = glass.then(|| self.number(shader, GLASS_ABSORBS)).flatten();
+                let absorbs = absorbs.map(|[r, g, b, _]| [r, g, b].map(|by| by * depth()));
+                let emits =
+                    self.emits(shader).filter(|_| bound.iter().any(|b| b.0 == crate::drawable::param::GLOW_TEX));
+                Ok(Shader { name_hash, textures, samplers, absorbs, emits, ..Default::default() })
             })
             .collect()
+    }
+
+    /// The palettes in a drawable's shader group: at 48 it points to a list of textures that
+    /// ends with a 0. They are one-dimensional, of sRGB pixels. The lowest three bits of the
+    /// width say how long a row is, `2^(8 − bits)`; what is left after the last row is no colour.
+    fn palettes(&self, drawable: usize) -> Vec<TintPalette> {
+        const MOST: usize = 64;
+        let Some(list) = self.s(drawable + 16, 64).ok().and_then(|group| self.s(group + 48, 8).ok()) else {
+            return Vec::new();
+        };
+        let textures = (0..MOST).map_while(|i| self.s(list + i * 8, 80).ok());
+        textures.filter_map(|texture| self.palette(texture)).collect()
+    }
+
+    fn palette(&self, texture: usize) -> Option<TintPalette> {
+        const R8G8B8A8: [u8; 2] = [28, 29];
+        let (width, format) = (usize::from(self.sys.u16_at(texture + 56)?), *self.sys.get(texture + 63)?);
+        if !R8G8B8A8.contains(&format) {
+            return None;
+        }
+        let slots = 1 << (8 - (width & 7));
+        let asset = self.s(texture + 48, 16).ok()?;
+        let name = texture_name(self.sys.u64_at(asset + 8)?);
+        let pixels = self.g(texture + 24, width / slots * slots * 4).ok()?;
+        let colours = pixels.as_chunks::<4>().0.iter().map(|[r, g, b, _]| [*r, *g, *b]).collect();
+        Some(TintPalette { name, slots, colours })
     }
 
     /// The triangle indices of a geometry with `vertices` vertices.
@@ -525,9 +605,13 @@ impl<'a> Reader<'a> {
 
         let positions = vertex_data.positions()?;
         let (uvs, uvs1) = (vertex_data.coordinates(TEXCOORD), vertex_data.coordinates(TEXCOORD + 1));
+        let panels = vertex_data.panels();
+        let [uvs2, uvs3] =
+            [2, 3].map(|set| if panels.is_empty() { Vec::new() } else { vertex_data.coordinates(TEXCOORD + set) });
         let (bone_indices, bone_weights) = vertex_data.skinning(bones);
         let shading = vertex_data.shading();
         let layer_weights = vertex_data.layer_mix();
+        let (glass, segments) = (vertex_data.reds(GLASS), vertex_data.reds(SEGMENT));
 
         let indices = self.indices(geometry, vertices)?;
         let normals = smooth_normals(&positions, &indices);
@@ -536,8 +620,13 @@ impl<'a> Reader<'a> {
             normals,
             uvs,
             uvs1,
+            uvs2,
+            uvs3,
+            panels,
             layer_weights,
             shading,
+            glass,
+            segments,
             indices,
             bone_indices,
             bone_weights,
@@ -681,6 +770,19 @@ impl<'a> VertexData<'a> {
 
     fn shading(&self) -> Vec<[u8; 4]> {
         self.bytes(COLOUR, 4, 28).map(|all| all.as_chunks::<4>().0.to_vec()).unwrap_or_default()
+    }
+
+    /// The red of the vertex colours in a slot.
+    fn reds(&self, slot: usize) -> Vec<u8> {
+        self.bytes(slot, 4, 28).unwrap_or_default().as_chunks::<4>().0.iter().map(|c| c[0]).collect()
+    }
+
+    /// The panel for stickers each vertex is on: the alpha of the second vertex colour of vehicles,
+    /// which are the only models with a third UV set besides.
+    fn panels(&self) -> Vec<u8> {
+        let laid_out = self.part(TEXCOORD + 2).1 != 0;
+        let all = self.bytes(COLOUR + 1, 4, 28).filter(|_| laid_out).unwrap_or_default();
+        all.as_chunks::<4>().0.iter().map(|c| c[3]).collect()
     }
 
     /// How much of each layer of terrain shows, by the second vertex colour.
@@ -878,17 +980,17 @@ impl Reader<'_> {
 mod tests {
     use super::*;
 
-    fn put(d: &mut [u8], at: usize, bytes: &[u8]) {
+    pub(super) fn put(d: &mut [u8], at: usize, bytes: &[u8]) {
         d[at..at + bytes.len()].copy_from_slice(bytes);
     }
 
-    fn pointer(d: &mut [u8], at: usize, base: u64, to: usize) {
+    pub(super) fn pointer(d: &mut [u8], at: usize, base: u64, to: usize) {
         put(d, at, &(base + to as u64).to_le_bytes());
     }
 
     /// A drawable with one model of one geometry: a square of two triangles
     /// in one cluster, positions as floats, texture coordinates as floats.
-    fn resource() -> (Vec<u8>, Vec<u8>) {
+    pub(super) fn resource() -> (Vec<u8>, Vec<u8>) {
         let mut s = vec![0u8; 0x800];
         let mut g = vec![0u8; 0x200];
         let (pages, group, lod, models, model, geometries, geometry) =
@@ -951,6 +1053,20 @@ mod tests {
             put(&mut g, 0x100 + 36 + i * 2, &r.to_le_bytes());
         }
         (s, g)
+    }
+
+    #[test]
+    fn what_only_other_passes_draw_is_left_out() {
+        let (mut s, g) = resource();
+        // The model a second time, the same but for its passes.
+        let (list, model, copy) = (0x1A0, 0x1B0, 0x700);
+        s.copy_within(model..model + 56, copy);
+        put(&mut s, 0x180 + 8, &[2, 0, 2, 0]);
+        pointer(&mut s, list + 8, SYSTEM, copy);
+        for (passes, meshes) in [([0xFF, 0xFF], 2), ([0xC1, 0xAE], 1), ([0xEE, 0x81], 1), ([0xAE, 0xAE], 2)] {
+            (s[model + PASSES], s[copy + PASSES]) = (passes[0], passes[1]);
+            assert_eq!(parse(&s, &g).unwrap()[0].meshes.len(), meshes, "{passes:x?}");
+        }
     }
 
     #[test]

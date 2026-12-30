@@ -1,9 +1,13 @@
 //! Finds installed RAGE games in Steam libraries.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use crate::setup::EXECUTABLES;
+use rage_core::game::{Detection, Game, prefer};
+
+use crate::paths::without_verbatim_prefix;
 
 /// Steam install folder names of supported games.
 /// GTA IV keeps its files in a `GTAIV` subfolder.
@@ -51,8 +55,9 @@ pub fn find_installs() -> Vec<PathBuf> {
     for lib in libraries {
         for folder in GAME_FOLDERS {
             let dir = lib.join("steamapps/common").join(folder);
-            if is_gta5_dir(&dir) || crate::gta4::is_gta4_dir(&dir) {
-                let canonical = dir.canonicalize().unwrap_or(dir);
+            if game_of(&dir, &["gta5", "gta4"]).is_some() {
+                // Saved as the game folder: without the `\\?\` Windows adds.
+                let canonical = dir.canonicalize().map(without_verbatim_prefix).unwrap_or(dir);
                 if !found.contains(&canonical) {
                     found.push(canonical);
                 }
@@ -62,73 +67,47 @@ pub fn find_installs() -> Vec<PathBuf> {
     found
 }
 
-pub fn is_gta5_dir(dir: &Path) -> bool {
-    EXECUTABLES.iter().any(|exe| dir.join(exe).is_file())
-}
-
 /// The program that marks a Red Dead Redemption 2 installation.
-pub const RDR2_EXE: &str = "RDR2.exe";
-
-/// Whether a folder is a Red Dead Redemption 2 installation.
-pub fn is_rdr2_dir(dir: &Path) -> bool {
-    dir.join(RDR2_EXE).is_file()
-}
+pub const RDR2_EXE: &str = rage_core::game::RDR2_EXE;
 
 /// The program in the GTA VI Scarlett build.
-pub const GTA6_EXE: &str = "game_scarlett_master.exe";
-
-/// Whether a folder holds GTA VI: its Scarlett executable or archives in the
-/// RPF9 format. Archives can also be explored without the executable through
-/// the recovery view (see [`rage_rpf::rpf9`]).
-pub fn is_gta6_dir(dir: &Path) -> bool {
-    if is_gta5_dir(dir) || is_rdr2_dir(dir) || crate::gta4::is_gta4_dir(dir) {
-        return false;
-    }
-    if dir.join(GTA6_EXE).is_file() || rage_rpf::Rpf9::file_is_rpf9(&dir.join("common.rpf")) {
-        return true;
-    }
-    let Ok(rd) = fs::read_dir(dir) else { return false };
-    rd.flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("rpf")))
-        .any(|p| rage_rpf::Rpf9::file_is_rpf9(&p))
-}
+pub const GTA6_EXE: &str = rage_core::game::GTA6_EXE;
 
 /// Whether a folder holds a game OpenRAGE can open.
 pub fn is_game_dir(dir: &Path) -> bool {
-    is_gta5_dir(dir) || is_rdr2_dir(dir) || crate::gta4::is_gta4_dir(dir) || is_gta6_dir(dir)
+    Game::detect(dir) != Detection::Unknown
 }
 
 /// The icon of the game in `dir`, from its own program: (width, height, RGBA).
 pub fn game_icon(dir: &Path) -> Option<(u32, u32, Vec<u8>)> {
-    let programs: &[&str] = if is_rdr2_dir(dir) {
-        &[RDR2_EXE]
-    } else if crate::gta4::is_gta4_dir(dir) {
-        &["GTAIV.exe"]
-    } else if is_gta6_dir(dir) {
-        &[GTA6_EXE]
-    } else {
-        &["GTA5_Enhanced.exe", "GTA5.exe", "PlayGTAV.exe"]
+    let programs: &[&str] = match game_of(dir, &["rdr2", "gta4", "gta5", "gta6"]) {
+        Some(game @ (Game::Rdr2 | Game::Gta4 | Game::Gta6)) => game.executables(),
+        _ => &["GTA5_Enhanced.exe", "GTA5.exe", "PlayGTAV.exe"],
     };
     programs.iter().map(|p| dir.join(p)).filter(|p| p.is_file()).find_map(|p| crate::exe_icon::icon(&p))
 }
 
 /// Short name of the game installed in `dir`: "GTA V Enhanced", "GTA V",
 /// "GTA IV", "RDR2", "GTA VI", or `None` when the folder holds no known game.
+/// A folder with the programs of several games gives the first of RDR2, GTA V,
+/// GTA IV, GTA VI.
 pub fn game_name(dir: &Path) -> Option<&'static str> {
-    if is_rdr2_dir(dir) {
-        Some("RDR2")
-    } else if dir.join("GTA5_Enhanced.exe").is_file() {
-        Some("GTA V Enhanced")
-    } else if dir.join("GTA5.exe").is_file() {
-        Some("GTA V")
-    } else if crate::gta4::is_gta4_dir(dir) {
-        Some("GTA IV")
-    } else if is_gta6_dir(dir) {
-        Some("GTA VI")
-    } else {
-        None
+    game_of(dir, &["rdr2", "gta5", "gta4", "gta6"]).map(Game::name)
+}
+
+/// The game in `dir`; for a folder with the programs of several games the
+/// first in the order of `keys` (see [`rage_core::game::prefer`]).
+///
+/// GTA VI counts only as the sole game of the folder: a stray GTA VI program
+/// next to another game's is not the game that is open (as `is_gta6_dir`
+/// always said), whatever `keys` ask for.
+pub fn game_of(dir: &Path, keys: &[&str]) -> Option<Game> {
+    let found = Game::detect(dir);
+    let mut held = found.candidates().to_vec();
+    if held.len() > 1 {
+        held.retain(|g| *g != Game::Gta6);
     }
+    prefer(&held, keys)
 }
 
 /// Adds the archives (files with one of `extensions`) below `dir` to `out`,
@@ -150,6 +129,88 @@ pub fn collect_archives(dir: &Path, extensions: &[&str], out: &mut Vec<PathBuf>)
     }
 }
 
+/// The path in the game of a file listed by its path in the game folder: without the mods folder of GTA V.
+pub fn path_in_game(rel: &str) -> &str {
+    let mods = rage_mods::overlay::MODS_FOLDER.len();
+    match rel.get(..mods) {
+        Some(first) if first.eq_ignore_ascii_case(rage_mods::overlay::MODS_FOLDER) => {
+            rel[mods..].strip_prefix('/').unwrap_or(rel)
+        }
+        _ => rel,
+    }
+}
+
+/// The path in the game of a file in the mods folder's copy of an archive the game has too, which is read in the place
+/// of the game's. `None` for the game's own files and what only the mods folder has. `rel` is a path in the game folder.
+pub fn path_of_copy(game_dir: &Path, rel: &str) -> Option<String> {
+    let inner = path_in_game(rel);
+    if inner.len() == rel.len() {
+        return None;
+    }
+    let end = inner.to_ascii_lowercase().find(".rpf")? + 4;
+    let own = rage_rpf::vfs::find_case_insensitive(game_dir, &inner[..end]).filter(|p| p.is_file())?;
+    let own = own.strip_prefix(game_dir).ok()?.to_string_lossy().replace('\\', "/");
+    Some(own + &inner[end..])
+}
+
+/// Which of several GTA V files of one name the game takes: the one of the highest rank. 0: the base game, 1: updates
+/// and DLC packs, 2: updates and packs that only the mods folder has. `rel` is a path in the game folder; that of a
+/// copy (see [`path_of_copy`]) has to be the one in the game.
+pub fn reading_rank(game_dir: &Path, rel: &str) -> u8 {
+    let inner = path_in_game(rel);
+    if !inner.starts_with("update") {
+        return 0;
+    }
+    if inner.len() == rel.len() {
+        return 1;
+    }
+    let end = rel.to_ascii_lowercase().find(".rpf").map_or(rel.len(), |at| at + 4);
+    if rage_rpf::vfs::find_case_insensitive(game_dir, &rel[..end]).is_some() { 2 } else { 0 }
+}
+
+/// The archives of a GTA V game by their path in the game folder, each with the file it is read from: the mods folder's
+/// copy if there is one, as [`rage_mods::resolve`] opens them.
+pub fn rpfs_as_read(game_dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut files = Vec::new();
+    collect_rpfs(game_dir, &mut files);
+    let rel = |p: &PathBuf| p.strip_prefix(game_dir).unwrap_or(p).to_string_lossy().replace('\\', "/");
+    let mut copies = HashMap::new();
+    let mut found = Vec::new();
+    for path in files {
+        let rel = rel(&path);
+        match path_of_copy(game_dir, &rel) {
+            Some(own) => drop(copies.insert(own, path)),
+            None => found.push((rel, path)),
+        }
+    }
+    for (rel, path) in &mut found {
+        if let Some(copy) = copies.remove(rel) {
+            *path = copy;
+        }
+    }
+    found
+}
+
+/// [`rpfs_as_read`] in the order of [`reading_rank`], then by path.
+pub fn rpfs_in_reading_order(game_dir: &Path) -> Vec<(String, PathBuf)> {
+    let mut found = rpfs_as_read(game_dir);
+    found.sort_by_cached_key(|(rel, _)| (reading_rank(game_dir, rel), PathBuf::from(rel)));
+    found
+}
+
+/// The archives in the mods folder with their sizes and times: what was read from them is out of date once this differs.
+pub fn mods_state(game_dir: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
+    let mut files = Vec::new();
+    if let Some(mods) = rage_mods::mods_dir(game_dir) {
+        collect_rpfs(&mods, &mut files);
+    }
+    let state = |path: PathBuf| {
+        let meta = fs::metadata(&path).ok();
+        (path, meta.as_ref().map_or(0, |m| m.len()), meta.and_then(|m| m.modified().ok()))
+    };
+    files.into_iter().map(state).collect()
+}
+
 /// [`collect_archives`] for `.rpf` files.
 pub fn collect_rpfs(dir: &Path, out: &mut Vec<PathBuf>) {
     collect_archives(dir, &["rpf"], out);
@@ -157,6 +218,10 @@ pub fn collect_rpfs(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[cfg(test)]
 mod tests {
+    fn is_gta6(dir: &Path) -> bool {
+        game_of(dir, &["gta6"]) == Some(Game::Gta6)
+    }
+
     use super::*;
 
     #[test]
@@ -168,7 +233,7 @@ mod tests {
 
         // The executable identifies the game even before archives are copied.
         fs::write(dir.join(GTA6_EXE), b"MZ").unwrap();
-        assert!(is_gta6_dir(&dir));
+        assert!(is_gta6(&dir));
         assert!(is_game_dir(&dir));
         assert_eq!(game_name(&dir), Some("GTA VI"));
         fs::remove_file(dir.join(GTA6_EXE)).unwrap();
@@ -176,14 +241,14 @@ mod tests {
         // Archive-only copies remain supported. A non-RPF9 common.rpf must
         // not hide another archive with the RPF9 signature.
         fs::write(dir.join("common.rpf"), b"unrelated data").unwrap();
-        assert!(!is_gta6_dir(&dir));
+        assert!(!is_gta6(&dir));
         fs::write(dir.join("data.RPF"), b"9FPR").unwrap();
-        assert!(is_gta6_dir(&dir));
+        assert!(is_gta6(&dir));
         assert_eq!(game_name(&dir), Some("GTA VI"));
 
         // An RPF9 file copied into another game's folder does not switch it.
         fs::write(dir.join("GTA5.exe"), b"MZ").unwrap();
-        assert!(!is_gta6_dir(&dir));
+        assert!(!is_gta6(&dir));
         assert_eq!(game_name(&dir), Some("GTA V"));
         fs::remove_dir_all(&dir).unwrap();
     }

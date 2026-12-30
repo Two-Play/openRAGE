@@ -50,12 +50,23 @@ fn is_rpf(name: &str) -> bool {
 /// Resolves `vpath` relative to `root` (or as an absolute path).
 pub fn resolve(root: &Path, vpath: &str, keys: Option<Arc<GtaVKeys>>) -> Result<Node, RpfError> {
     let normalized = vpath.replace('\\', "/");
-    let full = if Path::new(&normalized).is_absolute() { PathBuf::from(&normalized) } else { root.join(&normalized) };
+    let relative = !Path::new(&normalized).is_absolute();
+    // The root folder is taken as it is given. Looking for it part by part fails
+    // for a Windows path such as `\\?\C:\Games`: `\\?\C:` alone is no folder.
+    let (mut phys, below) = if relative && root.is_dir() {
+        (root.to_path_buf(), PathBuf::from(&normalized))
+    } else if relative {
+        (PathBuf::new(), root.join(&normalized))
+    } else {
+        (PathBuf::new(), PathBuf::from(&normalized))
+    };
+    // An error for the root itself names the folder: an empty path says nothing.
+    let shown = if vpath.is_empty() { root.to_string_lossy() } else { vpath.into() };
+    let vpath = shown.as_ref();
 
     // Walk components on disk, matching case-insensitively (game files on
     // Linux keep their Windows casing), until we hit a file or run out.
-    let mut components = full.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
-    let mut phys = PathBuf::new();
+    let mut components = below.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
     let mut archive: Option<Arc<Rpf7>> = None;
     while let Some(comp) = components.next() {
         match disk_step(&phys, &comp, &mut components, (vpath, &keys))? {
@@ -102,7 +113,11 @@ fn disk_step(
         return disk_rpf(next, components, (vpath, keys));
     }
     match components.next() {
-        None => Ok(Step::Done(Node::PlainFile(next))),
+        // A GTA VI resource that was extracted reads like one in an archive.
+        None => Ok(Step::Done(match Rpf9::open_loose(&next) {
+            Some(rpf) => Node::Rpf9File(Arc::new(rpf), 0),
+            None => Node::PlainFile(next),
+        })),
         Some(_) => Err(RpfError::NotFound(vpath.to_owned())),
     }
 }
@@ -147,7 +162,7 @@ fn resolve_in_archive(mut archive: Arc<Rpf7>, rest: &[String], vpath: &str) -> R
 
 #[cfg(feature = "rdr2")]
 /// Walks the rest of a path inside an RDR2 archive: folders come from entry
-/// paths, nested archives are entered.
+/// paths, nested archives are entered. A file is found by its hash also where no name says that its folder is there.
 fn resolve_rpf8(mut archive: Arc<Rpf8>, rest: &[String], vpath: &str) -> Result<Node, RpfError> {
     if archive.entries().is_none() {
         return Err(RpfError::KeysRequired(archive.display_name().to_owned()));
@@ -167,13 +182,19 @@ fn resolve_rpf8(mut archive: Arc<Rpf8>, rest: &[String], vpath: &str) -> Result<
             }
             return Err(RpfError::NotFound(vpath.to_owned()));
         }
-        if archive.is_dir(&path) {
-            dir = path;
-        } else {
-            return Err(RpfError::NotFound(vpath.to_owned()));
-        }
+        dir = path;
+    }
+    if !archive.is_dir(&dir) {
+        return Err(RpfError::NotFound(vpath.to_owned()));
     }
     Ok(Node::Rpf8Dir(archive, dir))
+}
+
+/// What `inner` is in a GTA VI archive that is open already, for example with
+/// an overlay (see [`Rpf9::with_overlay`]). `vpath` is for messages.
+pub fn resolve_in_rpf9(archive: Rpf9, inner: &str, vpath: &str) -> Result<Node, RpfError> {
+    let rest: Vec<String> = inner.split(['/', '\\']).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    resolve_rpf9(Arc::new(archive), &rest, vpath)
 }
 
 /// Walks the rest of a path inside a GTA VI archive; nested archives are

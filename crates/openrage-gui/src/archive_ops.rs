@@ -2,7 +2,7 @@
 
 use crate::*;
 
-mod texture_edit;
+pub(crate) mod texture_edit;
 
 /// Exports the selected textures, or all textures of the open dictionary, as DDS or PNG.
 pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
@@ -14,17 +14,28 @@ pub(crate) fn export_textures(ui: &AppWindow, png: bool) {
     }) else {
         return;
     };
+    let title = export_title(if png { Format::Png } else { Format::Dds });
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title(export_title(png)).pick_folder() else { return };
-        let msg = write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png);
-        let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(msg.into()));
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            export_textures_into(&ui, dict, selected, dict_name, out, png);
+        });
     });
 }
 
-/// The title of the folder dialog for exporting textures.
-pub(crate) fn export_title(png: bool) -> &'static str {
-    if png { "Export textures to PNG" } else { "Export textures to DDS" }
+/// Writes the textures into `out` in the background, unless a writer runs.
+fn export_textures_into(
+    ui: &AppWindow,
+    dict: Arc<rage_formats::ytd::TextureDictionary>,
+    selected: Vec<usize>,
+    dict_name: String,
+    out: PathBuf,
+    png: bool,
+) -> Option<std::thread::JoinHandle<()>> {
+    mods_ui::start_export(ui, mods_ui::main_only(), move || {
+        write_textures(&dict, (!selected.is_empty()).then_some(selected.as_slice()), &out, &dict_name, png)
+    })
 }
 
 /// Writes textures of a dictionary into `out` as DDS or PNG files and says how that went. Without `picked`,
@@ -47,20 +58,16 @@ pub(crate) fn write_textures(
     }
     for i in picked {
         let Some(t) = dict.textures.get(i) else { continue };
-        let Some(name) = vfs::safe_relative_path(&t.name) else {
-            problems.push(format!("{}: unsafe name", t.name));
-            continue;
-        };
+        let target = out.join(openrage_app::textures::export_name(&t.name, if png { "png" } else { "dds" }));
         let result = if png {
             match t.to_rgba() {
                 Some(rgba) => rage_formats::png(t.width, t.height, &rgba)
                     .map_err(|e| e.to_string())
-                    .and_then(|b| std::fs::write(out.join(&name).with_extension("png"), b).map_err(|e| e.to_string())),
+                    .and_then(|b| std::fs::write(&target, b).map_err(|e| e.to_string())),
                 None => Err(format!("no PNG decoder for {}", t.format.name())),
             }
         } else {
-            std::fs::write(out.join(&name).with_extension("dds"), rage_formats::dds::to_dds(t))
-                .map_err(|e| e.to_string())
+            std::fs::write(&target, rage_formats::dds::to_dds(t)).map_err(|e| e.to_string())
         };
         match result {
             Ok(()) => written += 1,
@@ -84,6 +91,15 @@ pub(crate) enum Prompt {
     },
     NewFolder {
         dir: String,
+    },
+    /// An empty archive in the open folder or archive `dir`.
+    NewArchive {
+        dir: String,
+    },
+    /// An empty `.ymap` or `.ytyp` in the open folder `dir`.
+    NewMap {
+        dir: String,
+        extension: &'static str,
     },
     /// A folder on disk: renaming the file or folder at `path`.
     DiskRename {
@@ -117,16 +133,23 @@ pub(crate) fn picked_entries() -> Vec<(String, String)> {
     })
 }
 
+/// Whether this is a folder of an archive whose files can be changed, in the archive or beside it.
+pub(crate) fn is_archive_folder(location: &Location) -> bool {
+    matches!(location, Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..) | Location::Rpf9(..))
+}
+
 /// The virtual path of an item that can be changed inside an archive listing.
-fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
+pub(crate) fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
     match l.location {
         Location::Archive(..) => {
             item.entry?;
         }
         // GTA IV archives: every listed entry (removed ones are shown greyed out).
         Location::Gta4(..) if item.mark != Some(Mark::Removed) => {}
-        // RDR2 archives: files and nested archives (folders are only paths).
-        Location::Rpf8(..) if item.kind != ItemKind::Dir => {}
+        // RDR2 archives: everything but the folder that stands for the files whose names are not known.
+        Location::Rpf8(..) if item.kind != ItemKind::Dir || !item.name.eq_ignore_ascii_case("hash") => {}
+        // GTA VI archives: files, and folders that files of the mods folder are in.
+        Location::Rpf9(..) if item.kind != ItemKind::Dir || item.mark.is_some() => {}
         _ => return None,
     }
     Some(browser::join(&l.vpath, &item.name))
@@ -135,6 +158,11 @@ fn entry_vpath(l: &Listing, item: &Item) -> Option<String> {
 /// The overlay folder of the current game: `mods`, or `update` for GTA IV.
 pub(crate) fn overlay_name() -> &'static str {
     with_app(|a| a.game_dir.as_deref().map(rage_mods::overlay::folder_name)).unwrap_or("mods")
+}
+
+/// Whether the open game is GTA VI, whose archives and folder are never changed.
+pub(crate) fn is_gta6() -> bool {
+    with_app(|a| a.game_dir.clone()).is_some_and(|d| openrage_app::gta6::install::is_gta6(&d))
 }
 
 /// Whether changes go into the game's own files (GTA IV, when chosen).
@@ -147,12 +175,24 @@ pub(crate) fn write_folder() -> &'static str {
     if writes_in_game() { "game" } else { overlay_name() }
 }
 
-/// The FusionFix note, when changes go into the update folder without it.
+/// Why the game does not show the changes: GTA IV's update folder without FusionFix, or GTA VI, which has no
+/// loader.
 pub(crate) fn overlay_note() -> Option<&'static str> {
     if writes_in_game() {
         return None;
     }
+    if is_gta6() {
+        return Some(openrage_app::gta6::install::NOT_LOADED);
+    }
     with_app(|a| a.game_dir.clone()).and_then(|d| openrage_app::gta4::update_folder_note(&d))
+}
+
+/// `message` about a change, with what keeps the game from showing it.
+pub(crate) fn noted(message: String) -> String {
+    match overlay_note() {
+        Some(note) => format!("{message} — {note}"),
+        None => message,
+    }
 }
 
 /// Shows the current write target in every window.
@@ -202,11 +242,20 @@ pub(crate) fn valid_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && name != "." && name != ".."
 }
 
+/// The path of a new folder as typed, which may have several levels (`a\b\c` or `a/b/c`).
+fn folder_path(text: &str) -> Option<String> {
+    let parts: Vec<&str> = text.trim_end_matches(['/', '\\']).split(['/', '\\']).map(str::trim).collect();
+    parts.iter().all(|p| valid_name(p)).then(|| parts.join("/"))
+}
+
 pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
-    if !valid_name(text) {
+    let new_folder = with_app(|a| matches!(a.prompt, Some(Prompt::NewFolder { .. } | Prompt::DiskFolder { .. })));
+    let name = if new_folder { folder_path(text) } else { valid_name(text).then(|| text.to_owned()) };
+    let Some(name) = name else {
         ui.set_status(format!("\"{text}\" is not a valid name.").into());
         return;
-    }
+    };
+    let text = name.as_str();
     ui.set_prompt_visible(false);
     match with_app(|a| a.prompt.take()) {
         Some(Prompt::Rename { vpath }) => {
@@ -220,9 +269,11 @@ pub(crate) fn prompt_accepted(ui: &AppWindow, text: &str) {
                 ui,
                 vec![(path, OpTarget::Op(Op::CreateDir))],
                 format!("Created folder {text}"),
-                Some(text.to_owned()),
+                text.split('/').next().map(str::to_owned),
             );
         }
+        Some(Prompt::NewArchive { dir }) => new_archive_ui::create_here(ui, &dir, text),
+        Some(Prompt::NewMap { dir, extension }) => new_map_ui::create(ui, &dir, text, extension),
         Some(Prompt::DiskRename { path }) => disk_edit::rename(ui, &path, text),
         Some(Prompt::DiskFolder { dir }) => disk_edit::create_folder(ui, &dir, text),
         None => {}
@@ -234,21 +285,42 @@ pub(crate) enum OpTarget {
     Op(Op),
     Rename(String),
     /// Put the content of this file at the path (read in the background).
+    /// Exported text, XML and Flash files (GTA VI: OBJ and pictures too) become the format of the file there.
     Read(PathBuf),
+    /// Content that was read from this file before.
+    Taken(Vec<u8>, PathBuf),
+}
+
+/// The lights in the XML files among `ops` that the game would put elsewhere.
+fn lights_of(game_dir: &Path, ops: &[(String, OpTarget)]) -> Vec<openrage_app::rdr2::light_check::LightWarning> {
+    let game = openrage_app::batch::game_of(game_dir);
+    let of = |(vpath, op): &(String, OpTarget)| match op {
+        OpTarget::Read(file) | OpTarget::Taken(_, file) => openrage_app::rdr2::light_check::of_file(game, vpath, file),
+        _ => Vec::new(),
+    };
+    ops.iter().flat_map(of).collect()
 }
 
 /// The operation an [`OpTarget`] stands for (reads the file of [`OpTarget::Read`]).
-fn resolve_op(game_dir: &Path, op: OpTarget) -> anyhow::Result<Op> {
-    match op {
-        OpTarget::Op(op) => Ok(op),
+fn resolve_op(
+    game_dir: &Path,
+    keys: Option<Arc<GtaVKeys>>,
+    vpath: String,
+    op: OpTarget,
+) -> anyhow::Result<(String, Op)> {
+    let op = match op {
+        OpTarget::Op(op) => op,
+        OpTarget::Taken(data, _) => Op::Set(data),
         OpTarget::Rename(to) => {
             let to = install::split(game_dir, &to).ok_or_else(|| anyhow::anyhow!("invalid target {to}"))?;
-            Ok(Op::Rename(to.inner))
+            Op::Rename(to.inner)
         }
         OpTarget::Read(path) => {
-            std::fs::read(&path).map(Op::Set).map_err(|e| anyhow::anyhow!("could not read {}: {e}", path.display()))
+            let (vpath, data) = openrage_app::reimport::read_file(game_dir, keys, &vpath, &path)?;
+            return Ok((vpath, Op::Set(data)));
         }
-    }
+    };
+    Ok((vpath, op))
 }
 
 /// Applies operations (grouped per top-level archive) in the background, then refreshes the view.
@@ -270,6 +342,11 @@ pub(crate) fn run_archive_ops_to(
     select: Option<String>,
     dest: Option<install::Dest>,
 ) {
+    // Every change of an archive comes through here, also from a dialog that was opened before another
+    // task started: two writers on one archive and its journal would damage both.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let Some((game_dir, keys, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.keys.clone(), a.listing.as_ref()?.vpath.clone())))
     else {
@@ -283,6 +360,7 @@ pub(crate) fn run_archive_ops_to(
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let started = Instant::now();
+        let lights = lights_of(&game_dir, &ops);
         let result = apply_grouped(&game_dir, keys, ops, &description, dest);
         let _ = weak.upgrade_in_event_loop(move |ui| {
             set_busy(&ui, false, String::new());
@@ -292,7 +370,11 @@ pub(crate) fn run_archive_ops_to(
                     if sounds {
                         sound_window::reload();
                     }
-                    ui.set_status(applied_message(&description, started, applied.created).into());
+                    let message = applied_message(&description, started, applied.created);
+                    match editor::check::with_lights(&message, &lights) {
+                        Some(warning) => show_warning(&ui, warning),
+                        None => ui.set_status(message.into()),
+                    }
                 }
                 Err(e) => show_error(&ui, format!("{description} failed: {e:#}")),
             }
@@ -310,8 +392,8 @@ fn apply_grouped(
 ) -> anyhow::Result<install::Applied> {
     let mut grouped: Vec<(String, Vec<(String, Op)>)> = Vec::new();
     for (vpath, op) in ops {
+        let (vpath, op) = resolve_op(game_dir, keys.clone(), vpath, op)?;
         let t = install::split(game_dir, &vpath).ok_or_else(|| anyhow::anyhow!("{vpath} is not inside an archive"))?;
-        let op = resolve_op(game_dir, op)?;
         match grouped.iter_mut().find(|(a, _)| a.eq_ignore_ascii_case(&t.archive)) {
             Some((_, list)) => list.push((t.inner, op)),
             None => grouped.push((t.archive, vec![(t.inner, op)])),
@@ -339,15 +421,12 @@ pub(crate) fn show_applied(ui: &AppWindow, current: &str, select: Option<&str>) 
 }
 
 /// The status line after a change: what was done, how long it took, and what to know about it.
-fn applied_message(description: &str, started: Instant, created: bool) -> String {
+pub(crate) fn applied_message(description: &str, started: Instant, created: bool) -> String {
     let mut msg = format!("{description} — {:.2}s", started.elapsed().as_secs_f32());
     if created {
         msg.push_str(&format!(" (archive copied into the {} folder first)", overlay_name()));
     }
-    if let Some(note) = overlay_note() {
-        msg.push_str(&format!(" — {note}"));
-    }
-    msg
+    noted(msg)
 }
 
 pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
@@ -359,7 +438,7 @@ pub(crate) fn archive_import(ui: &AppWindow, dropped: Option<Vec<PathBuf>>) {
     }
     let Some(dir) = with_app(|a| {
         let l = a.listing.as_ref()?;
-        matches!(l.location, Location::Archive(..) | Location::Gta4(..) | Location::Rpf8(..)).then(|| l.vpath.clone())
+        is_archive_folder(&l.location).then(|| l.vpath.clone())
     }) else {
         ui.set_status("Open a folder inside an archive to import files.".into());
         return;
@@ -381,15 +460,16 @@ fn import_files(ui: &AppWindow, dir: String, files: Vec<PathBuf>) {
     if audio_replace_ui::dropped(ui, &drop_ui::collect(&files).files) {
         return;
     }
+    let Some((game_dir, keys)) = with_app(|a| Some((a.game_dir.clone()?, a.keys.clone()))) else { return };
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let mut ops = Vec::new();
         let mut problems = Vec::new();
         for f in files.iter().filter(|f| f.is_file()) {
             let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            match std::fs::read(f) {
-                Ok(data) => ops.push((browser::join(&dir, &name), OpTarget::Op(Op::Set(data)))),
-                Err(e) => problems.push(format!("{name}: {e}")),
+            match openrage_app::reimport::read_file(&game_dir, keys.clone(), &browser::join(&dir, &name), f) {
+                Ok((vpath, data)) => ops.push((vpath, OpTarget::Taken(data, f.clone()))),
+                Err(e) => problems.push(format!("{name}: {e:#}")),
             }
         }
         let description = match ops.len() {
@@ -416,23 +496,44 @@ pub(crate) fn archive_replace(ui: &AppWindow) {
         return audio_replace_ui::replace_selected(ui);
     }
     let Some((vpath, name)) = selected_entry() else { return };
+    if gta4_sounds_ui::replace(ui, &vpath, &name) {
+        return;
+    }
+    pick_replacement(ui, vpath, name, &[]);
+}
+
+/// "Import …" of an export in `format`, which writing the entry turns back into the game's own format.
+pub(crate) fn import_export(ui: &AppWindow, vpath: String, name: String, format: Format) {
+    let extensions: &[&str] = match format {
+        Format::Obj => &["obj"],
+        Format::Xml => &["xml"],
+        Format::Swf => &["swf"],
+        Format::OpenFormats => &["oac"],
+        _ => &[],
+    };
+    pick_replacement(ui, vpath, name, extensions);
+}
+
+/// Asks for a file with one of the `extensions` (any without) and puts it in the place of the entry at `vpath`.
+fn pick_replacement(ui: &AppWindow, vpath: String, name: String, extensions: &'static [&'static str]) {
+    let title = text_with(if extensions.is_empty() { "Replace {}" } else { "Import into {}" }, &name);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        let Some(file) = rfd::FileDialog::new().set_title(format!("Replace {name}")).pick_file() else { return };
-        if audio_replace_ui::replaces_sounds(&name, &file) {
-            let _ = weak.upgrade_in_event_loop(move |ui| {
-                audio_replace_ui::replace_entry(&ui, &vpath, &name, file);
-            });
-            return;
+        let mut dialog = rfd::FileDialog::new().set_title(title);
+        if let Some(first) = extensions.first() {
+            dialog = dialog.add_filter(first.to_ascii_uppercase(), extensions);
         }
-        let result = std::fs::read(&file);
-        let _ = weak.upgrade_in_event_loop(move |ui| match result {
-            Ok(data) => {
-                run_archive_ops(&ui, vec![(vpath, OpTarget::Op(Op::Set(data)))], format!("Replaced {name}"), Some(name))
-            }
-            Err(e) => show_error(&ui, format!("Could not read {}: {e}", file.display())),
-        });
+        let Some(file) = dialog.pick_file() else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| replace_entry(&ui, vpath, name, file));
     });
+}
+
+/// Puts `file` in the place of the entry at `vpath`: a sound into an audio container, an export turned back.
+pub(crate) fn replace_entry(ui: &AppWindow, vpath: String, name: String, file: PathBuf) {
+    if audio_replace_ui::replaces_sounds(&name, &file) {
+        return audio_replace_ui::replace_entry(ui, &vpath, &name, file);
+    }
+    run_archive_ops(ui, vec![(vpath, OpTarget::Read(file))], format!("Replaced {name}"), Some(name));
 }
 
 /// Deletes the marked entries (or the selected one) as one change: one journal entry, undone at once.
@@ -466,6 +567,10 @@ pub(crate) fn refresh_undo(ui: &AppWindow) {
 }
 
 pub(crate) fn start_undo(ui: &AppWindow) {
+    // The shortcut reaches this whatever the window greys out: an undo must not run beside another writer.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let Some((game_dir, current)) =
         with_app(|a| Some((a.game_dir.clone()?, a.listing.as_ref().map(|l| l.vpath.clone()).unwrap_or_default())))
     else {
@@ -485,15 +590,7 @@ pub(crate) fn start_undo(ui: &AppWindow) {
             };
             rebuild_tree(&ui);
             // The current folder may no longer exist after undoing.
-            let mut target = current.clone();
-            loop {
-                navigate_now(&ui, &target, false);
-                let ok = with_app(|a| a.listing.as_ref().is_some_and(|l| l.vpath.eq_ignore_ascii_case(&target)));
-                match browser::parent(&target) {
-                    Some(p) if !ok => target = p,
-                    _ => break,
-                }
-            }
+            navigate_nearest(&ui, &current);
             refresh_undo(&ui);
             sound_window::reload();
             ui.set_status(msg.into());
@@ -512,32 +609,32 @@ pub(crate) enum TextureAction {
 /// result into the mods folder (in the background).
 pub(crate) fn edit_texture(ui: &AppWindow, action: TextureAction) {
     if texture_edit::read_only_textures() {
+        let particles = with_app(|a| a.listing.as_ref().is_some_and(|l| browser::is_particles(&l.vpath)));
         ui.set_status(
-            "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet.".into(),
+            if particles {
+                "Textures inside particle dictionaries (.ypt) can be viewed and extracted, not changed yet."
+            } else {
+                "These textures can be viewed and extracted, not changed yet."
+            }
+            .into(),
         );
         return;
     }
-    let Some((game_dir, keys, ytd, selected)) = texture_edit::open_dictionary() else {
+    let Some(open) = texture_edit::open_dictionary() else {
         return;
     };
-    if action != TextureAction::Add && selected.is_none() {
+    if action != TextureAction::Add && open.3.is_none() {
         ui.set_status("Select a texture first.".into());
         return;
     }
+    if mods_ui::refuse_while_writing(ui) {
+        return;
+    }
     let weak = ui.as_weak();
+    let options = texture_edit::import_options(ui);
     std::thread::spawn(move || {
-        let Some(edit) = texture_edit::pick_edit(action, &selected, &weak) else {
-            return;
-        };
-        let owner = browser::texture_owner(&ytd).to_owned();
-        let copies = copy_notice::first_copies(&game_dir, [owner.as_str()], install::Dest::chosen(&game_dir));
-        let _ = weak.upgrade_in_event_loop(move |ui| {
-            set_busy(&ui, true, format!("Writing the changed dictionary into the {} folder…", write_folder()));
-            copy_notice::show(&ui, copies);
-        });
-        let started = Instant::now();
-        let result = openrage_app::textures::edit_textures(&game_dir, keys, browser::texture_owner(&ytd), &[edit]);
-        let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::show_written(&ui, &result, started, &ytd));
+        let Some(picked) = texture_edit::pick(action, &open) else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| texture_edit::write(&ui, open, picked, options));
     });
 }
 

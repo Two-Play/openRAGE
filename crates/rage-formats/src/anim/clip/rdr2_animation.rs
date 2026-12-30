@@ -6,7 +6,7 @@ use super::{Animation, Block, BoneTrack, Layout, bad, read_block};
 
 /// A Red Dead Redemption 2 animation (`crAnimation` in clip dictionaries
 /// of version 58): the same sequence blocks as GTA V's, in a larger header.
-pub(super) fn read_animation_rdr2(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
+pub(crate) fn read_animation_rdr2(res: &Resource, ptr: u64) -> Result<Animation, ResourceError> {
     let frames = res.u16(ptr + 0x24)? as usize;
     let frames_per_block = res.u16(ptr + 0x26)? as usize;
     let duration = f32::from_bits(res.u32(ptr + 0x28)?);

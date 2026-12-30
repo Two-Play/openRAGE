@@ -270,6 +270,12 @@ fn create(ui: &AppWindow) {
 
 /// Creates the pack at `dest` in the background.
 fn start_create(ui: &AppWindow, dest: Destination) {
+    // The wizard stays usable while the main window writes; it can be tried again.
+    if mods_ui::refuse_while_writing(ui) {
+        with_wizard(|w| w.error = mods_ui::WAIT_FOR_TASK.to_owned());
+        refresh();
+        return;
+    }
     let ready = with_wizard(|w| {
         if w.step != Step::Summary || !w.can_next() {
             return None;

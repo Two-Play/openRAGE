@@ -276,9 +276,17 @@ pub fn chunk_size(is_resource: bool, compressed: bool, size: u64) -> u64 {
 
 /// Decrypts a file's data in place: each encrypted range, one CBC chain.
 pub fn decrypt_file(ctx: &Context, key: &Key, iv: [u8; 16], config: u8, chunk_size: u64, prefix: u64, data: &mut [u8]) {
+    let file_size = data.len() as u64;
+    decrypt_start(ctx, key, iv, &strided_ranges(config, file_size, chunk_size, prefix), data);
+}
+
+/// Decrypts the start of a file in place: `ranges` are those of the whole file ([`strided_ranges`]), of which
+/// `data` holds the first bytes. An encrypted block of 16 bytes that `data` holds only in part stays as it is.
+pub fn decrypt_start(ctx: &Context, key: &Key, iv: [u8; 16], ranges: &[(u64, u64)], data: &mut [u8]) {
     let mut cbc = Cbc::new(ctx, key, iv);
-    for (start, end) in strided_ranges(config, data.len() as u64, chunk_size, prefix) {
-        cbc.decrypt(&mut data[start as usize..end as usize]);
+    let held = data.len() as u64;
+    for &(start, end) in ranges.iter().take_while(|(start, _)| *start < held) {
+        cbc.decrypt(&mut data[start as usize..end.min(held) as usize]);
     }
 }
 

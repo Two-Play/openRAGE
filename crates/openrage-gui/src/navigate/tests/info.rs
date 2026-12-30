@@ -170,7 +170,11 @@ fn a_gta_four_image_is_described_with_its_counts() {
     assert_eq!(rows[3], ("Encryption", "none"));
     assert_eq!(rows[4], ("Files", "1"));
     assert_eq!(rows[5], ("Resources", "0"));
-    assert_eq!(rows[6].1, "Read-only. Extract… saves files as stored (resources as RSC5 files, like OpenIV).");
+    assert_eq!(
+        rows[6].1,
+        "Changes go into the update folder, or into the archive itself with its original kept, as chosen in \
+         Settings. Extract… saves files as stored (resources as RSC5 files, like OpenIV)."
+    );
 }
 
 #[test]

@@ -53,7 +53,7 @@ fn only_files_inside_archives_have_openformats() {
     main_window();
     with_app(|a| a.game_dir = Some(dir.path().to_path_buf()));
     let error = read_resource("loose.ydr").err().expect("an error");
-    assert_eq!(error.to_string(), "openFormats are for GTA V files inside archives");
+    assert_eq!(error.to_string(), "loose.ydr is not a file of GTA V or GTA IV inside an archive");
 }
 
 #[test]
@@ -90,9 +90,6 @@ fn importing_is_refused_for_files_without_an_importable_counterpart() {
     select(&rpf, "notes.txt");
     import(&ui);
     assert_eq!(ui.get_status(), "openFormats cannot be imported onto notes.txt");
-    select(&rpf, "x.ydd");
-    import(&ui);
-    assert_eq!(ui.get_status(), "openFormats cannot be imported onto x.ydd");
 }
 
 #[test]
@@ -100,9 +97,11 @@ fn importing_onto_a_file_that_is_no_resource_reports_it_before_asking_for_a_file
     let dir = Scratch::new("openformats-import-binary");
     let ui = main_window();
     let rpf = game_with_archive(&dir);
-    select(&rpf, "x.ydr");
-    import(&ui);
-    assert_eq!(ui.get_status(), "Cannot read x.ydr: common.rpf/x.ydr is not a resource");
+    for name in ["x.ydr", "x.ydd"] {
+        select(&rpf, name);
+        import(&ui);
+        assert_eq!(ui.get_status(), format!("Cannot read {name}: common.rpf/{name} is not a resource"));
+    }
 }
 
 /// A GTA V audio container with one PCM sound.

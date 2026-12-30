@@ -30,10 +30,8 @@ fn system_pointer(system: &[u8], at: usize) -> Option<usize> {
     (SYSTEM..SYSTEM + PART).contains(&p).then(|| (p - SYSTEM) as usize)
 }
 
-/// Reads the textures of a dictionary: the largest level of each, of every
-/// slice of an array and face of a cube map. Those that cannot be read are
-/// listed as errors.
-pub fn parse(system: &[u8], graphics: &[u8]) -> Result<TextureDictionary, TdError> {
+/// Where the texture pointers of a dictionary are, and how many.
+fn list_of(system: &[u8]) -> Result<(usize, usize), TdError> {
     if system.len() < 64 || system.u64_at(0) != Some(0) || system_pointer(system, 8).is_none() {
         return Err(TdError("no resource header"));
     }
@@ -46,6 +44,14 @@ pub fn parse(system: &[u8], graphics: &[u8]) -> Result<TextureDictionary, TdErro
     if list + count * 8 > system.len() {
         return Err(TdError("the list of textures is cut off"));
     }
+    Ok((list, count))
+}
+
+/// Reads the textures of a dictionary with all their levels, of every slice
+/// of an array and face of a cube map. Those that cannot be read are listed
+/// as errors.
+pub fn parse(system: &[u8], graphics: &[u8]) -> Result<TextureDictionary, TdError> {
+    let (list, count) = list_of(system)?;
     let mut dict = TextureDictionary {
         textures: Vec::with_capacity(count),
         errors: Vec::new(),
@@ -78,203 +84,110 @@ fn name(system: &[u8], at: usize) -> Option<String> {
     (!name.is_empty() && !name.chars().any(char::is_control)).then(|| name.to_owned())
 }
 
-fn texture(system: &[u8], graphics: &[u8], at: usize, name: String) -> Result<Texture, String> {
-    let record = system.get(at..at + 80).ok_or("its record is cut off")?;
-    let u16_at = |at: usize| u32::from(record.u16_at(at).unwrap_or(0));
-    let (width, height, slices) = (u16_at(56), u16_at(58), u16_at(60));
-    let (shape, format, mips) = (record[62], u32::from(record[63]), u32::from(record[66] & 0x7f));
-    let element = crate::ttpf::element_bytes(format).ok_or_else(|| format!("unknown pixel format {format}"))?;
-    let size = record.u32_at(8).unwrap_or(0) as usize * element;
-    if width == 0 || height == 0 || !(1..=4096).contains(&slices) {
-        return Err("impossible size".into());
+/// What a texture's record says.
+struct Record {
+    width: u32,
+    height: u32,
+    slices: u32,
+    mips: u32,
+    format: Format,
+    dimension: Dimension,
+    /// Where its data is in the graphics part.
+    data: std::ops::Range<usize>,
+    tiling: Tiling,
+}
+
+impl Record {
+    fn read(system: &[u8], at: usize) -> Result<Record, String> {
+        let record = system.get(at..at + 80).ok_or("its record is cut off")?;
+        let u16_at = |at: usize| u32::from(record.u16_at(at).unwrap_or(0));
+        let (width, height, slices) = (u16_at(56), u16_at(58), u16_at(60));
+        let (shape, format, mips) = (record[62], u32::from(record[63]), u32::from(record[66] & 0x7f));
+        let element = crate::ttpf::element_bytes(format).ok_or_else(|| format!("unknown pixel format {format}"))?;
+        let size = record.u32_at(8).unwrap_or(0) as usize * element;
+        if width == 0 || height == 0 || !(1..=4096).contains(&slices) {
+            return Err("impossible size".into());
+        }
+        let dimension = match shape {
+            1 => Dimension::Texture2D,
+            2 => Dimension::Cube,
+            _ => return Err("a volume, which is not read yet".into()),
+        };
+        let offset = record.u64_at(24).and_then(|p| p.checked_sub(GRAPHICS)).filter(|o| *o < PART);
+        let offset = offset.ok_or("its data is not in this file")? as usize;
+        let tiling =
+            Tiling::by_size(width, height, mips, format, slices, size).ok_or("its layout is not understood")?;
+        let format = Format(format);
+        Ok(Record { width, height, slices, mips, format, dimension, data: offset..offset + size, tiling })
     }
-    let dimension = match shape {
-        1 => Dimension::Texture2D,
-        2 => Dimension::Cube,
-        _ => return Err("a volume, which is not read yet".into()),
-    };
-    let offset = record.u64_at(24).and_then(|p| p.checked_sub(GRAPHICS)).filter(|o| *o < PART);
-    let offset = offset.ok_or("its data is not in this file")? as usize;
-    let data = graphics.get(offset..).and_then(|d| d.get(..size)).ok_or("its data is cut off")?;
-    let tiling = Tiling::by_size(width, height, mips, format, slices, size).ok_or("its layout is not understood")?;
+}
+
+fn texture(system: &[u8], graphics: &[u8], at: usize, name: String) -> Result<Texture, String> {
+    let record = Record::read(system, at)?;
+    let data = graphics.get(record.data.clone()).ok_or("its data is cut off")?;
     let mut rows = Vec::new();
-    for slice in 0..slices as usize {
-        rows.extend(tiling.largest(data, slice).ok_or("its data is cut off")?);
+    for slice in 0..record.slices as usize {
+        rows.extend(record.tiling.levels(data, slice).ok_or("its data is cut off")?);
     }
     Ok(Texture {
         name,
-        width,
-        height,
-        depth: slices,
-        levels: 1,
-        format: Format(format),
-        dimension,
+        width: record.width,
+        height: record.height,
+        depth: record.slices,
+        levels: record.mips,
+        format: record.format,
+        dimension: record.dimension,
         usage: 0,
         data: rows,
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn dictionary(shape: u8) -> (Vec<u8>, Vec<u8>) {
-        let mut system = vec![0u8; 0x100];
-        let put = |s: &mut Vec<u8>, at: usize, v: u64| s[at..at + 8].copy_from_slice(&v.to_le_bytes());
-        put(&mut system, 8, SYSTEM + 0xf0);
-        put(&mut system, 48, SYSTEM + 0xe0);
-        system[56] = 1;
-        put(&mut system, 0xe0, SYSTEM + 0x40);
-        // 64×64 pixels of 4 bytes: 4 tiles of 4 KiB.
-        put(&mut system, 0x48, 0x1000);
-        put(&mut system, 0x58, GRAPHICS);
-        put(&mut system, 0x70, SYSTEM + 0xa0);
-        system[0x78..0x82].copy_from_slice(&[64, 0, 64, 0, 1, 0, shape, 28, 5, 0]);
-        system[0x82] = 1;
-        system[0xa8..0xac].copy_from_slice(b"tile");
-        let mut graphics = vec![0u8; 0x4000];
-        // The first pixel of the second tile is the 33rd of the first row.
-        graphics[0x1000..0x1004].copy_from_slice(&[1, 2, 3, 4]);
-        (system, graphics)
+/// Puts the pixels of `texture` in the place of those of the dictionary's
+/// texture of that name, in `graphics`. Only the same size, format and number
+/// of levels fits; the system part does not change, nor do bytes between the
+/// levels, whose meaning is not known.
+pub fn replace(system: &[u8], graphics: &mut [u8], texture: &Texture) -> Result<(), String> {
+    let (list, count) = list_of(system).map_err(|e| e.to_string())?;
+    let at: Vec<usize> = (0..count).filter_map(|i| system_pointer(system, list + i * 8)).collect();
+    let mut named = at.iter().filter(|at| name(system, **at).is_some_and(|n| n.eq_ignore_ascii_case(&texture.name)));
+    let own = *named.next().ok_or("the dictionary has no texture of this name, and none can be added")?;
+    if named.next().is_some() {
+        return Err("the dictionary has several textures of this name".into());
     }
-
-    #[test]
-    fn reads_a_tiled_texture() {
-        let (system, graphics) = dictionary(1);
-        let dict = parse(&system, &graphics).unwrap();
-        let t = &dict.textures[0];
-        assert_eq!((t.name.as_str(), t.width, t.height, t.data.len()), ("tile", 64, 64, 0x4000));
-        assert_eq!(t.data[32 * 4..33 * 4], [1, 2, 3, 4]);
+    let record = Record::read(system, own)?;
+    check_same_shape(&record, texture)?;
+    let overlaps = |other: &Record| other.data.start < record.data.end && record.data.start < other.data.end;
+    if at.iter().filter(|a| **a != own).filter_map(|a| Record::read(system, *a).ok()).any(|r| overlaps(&r)) {
+        return Err("another texture uses the same data".into());
     }
-
-    #[test]
-    fn damaged_dictionaries_are_errors() {
-        let (system, graphics) = dictionary(3);
-        assert_eq!(parse(&system, &graphics).unwrap().errors.len(), 1);
-        let (system, graphics) = dictionary(1);
-        assert_eq!(parse(&system, &graphics[..100]).unwrap().errors.len(), 1);
-        assert!(parse(&system[..40], &graphics).is_err());
-        assert!(parse(&system[..0xe4], &graphics).is_err());
+    let data = graphics.get_mut(record.data.clone()).ok_or("its data is cut off")?;
+    let slices = record.slices as usize;
+    let per_slice = texture.data.len() / slices;
+    for slice in 0..slices {
+        let rows = &texture.data[slice * per_slice..(slice + 1) * per_slice];
+        record.tiling.put_levels(data, slice, rows).ok_or("its pixels do not fit its size and levels")?;
     }
-
-    fn errors_of(system: &[u8], graphics: &[u8]) -> Vec<String> {
-        parse(system, graphics).unwrap().errors
-    }
-
-    fn put(system: &mut [u8], at: usize, bytes: &[u8]) {
-        system[at..at + bytes.len()].copy_from_slice(bytes);
-    }
-
-    fn reason(err: Result<TextureDictionary, TdError>) -> String {
-        match err {
-            Err(e) => e.to_string(),
-            Ok(_) => panic!("expected an error"),
-        }
-    }
-
-    #[test]
-    fn a_dictionary_without_the_resource_header_is_refused() {
-        let (system, graphics) = dictionary(1);
-        assert_eq!(reason(parse(&system[..63], &graphics)), "not a GTA VI texture dictionary: no resource header");
-        let mut nonzero = system.clone();
-        nonzero[0] = 1;
-        assert_eq!(reason(parse(&nonzero, &graphics)), "not a GTA VI texture dictionary: no resource header");
-        let mut outside = system.clone();
-        put(&mut outside, 8, &(GRAPHICS + 0xf0).to_le_bytes());
-        assert_eq!(reason(parse(&outside, &graphics)), "not a GTA VI texture dictionary: no resource header");
-    }
-
-    #[test]
-    fn a_missing_list_is_only_acceptable_without_textures() {
-        let (mut system, graphics) = dictionary(1);
-        put(&mut system, 48, &0u64.to_le_bytes());
-        assert_eq!(reason(parse(&system, &graphics)), "not a GTA VI texture dictionary: no list of textures");
-        system[56] = 0;
-        assert!(parse(&system, &graphics).unwrap().textures.is_empty());
-    }
-
-    #[test]
-    fn a_list_running_past_the_system_part_is_cut_off() {
-        let (system, graphics) = dictionary(1);
-        let msg = reason(parse(&system[..0xe4], &graphics));
-        assert_eq!(msg, "not a GTA VI texture dictionary: the list of textures is cut off");
-    }
-
-    #[test]
-    fn a_dictionary_holds_the_shape_of_a_cube_map_slice_by_slice() {
-        let (mut system, _) = dictionary(2);
-        put(&mut system, 0x48, &(6u64 * 4096).to_le_bytes());
-        system[0x7c] = 6;
-        let mut graphics = vec![0u8; 6 * 0x4000];
-        for slice in 0..6 {
-            graphics[slice * 0x4000..slice * 0x4000 + 4].copy_from_slice(&[slice as u8 + 1, 9, 9, 9]);
-        }
-        let dict = parse(&system, &graphics).unwrap();
-        assert!(dict.errors.is_empty(), "{:?}", dict.errors);
-        let t = &dict.textures[0];
-        assert_eq!((t.dimension, t.depth, t.levels, t.format), (Dimension::Cube, 6, 1, Format::R8G8B8A8_UNORM));
-        assert_eq!(t.data.len(), 6 * 0x4000);
-        for slice in 0..6 {
-            assert_eq!(t.data[slice * 0x4000], slice as u8 + 1);
-        }
-    }
-
-    #[test]
-    fn each_unreadable_texture_is_listed_with_its_reason() {
-        let (system, graphics) = dictionary(1);
-        let edit = |at: usize, bytes: &[u8]| {
-            let mut s = system.clone();
-            put(&mut s, at, bytes);
-            s
-        };
-        assert_eq!(errors_of(&edit(0x7f, &[200]), &graphics), ["tile: unknown pixel format 200"]);
-        assert_eq!(errors_of(&edit(0x78, &[0, 0]), &graphics), ["tile: impossible size"]);
-        assert_eq!(errors_of(&edit(0x7a, &[0, 0]), &graphics), ["tile: impossible size"]);
-        assert_eq!(errors_of(&edit(0x7c, &[0, 0]), &graphics), ["tile: impossible size"]);
-        assert_eq!(errors_of(&edit(0x7c, &[0x01, 0x10]), &graphics), ["tile: impossible size"]);
-        assert_eq!(errors_of(&edit(0x7e, &[3]), &graphics), ["tile: a volume, which is not read yet"]);
-        assert_eq!(
-            errors_of(&edit(0x58, &0x5000_0000u64.to_le_bytes()), &graphics),
-            ["tile: its data is not in this file"]
-        );
-        let far = (GRAPHICS + PART).to_le_bytes();
-        assert_eq!(errors_of(&edit(0x58, &far), &graphics), ["tile: its data is not in this file"]);
-        assert_eq!(errors_of(&system, &graphics[..0x3fff]), ["tile: its data is cut off"]);
-        assert_eq!(errors_of(&edit(0x48, &0x0800u64.to_le_bytes()), &graphics), ["tile: its layout is not understood"]);
-    }
-
-    #[test]
-    fn a_record_cut_off_by_the_end_of_the_system_part_is_listed() {
-        let (mut system, graphics) = dictionary(1);
-        put(&mut system, 0xe0, &(SYSTEM + 0xd0).to_le_bytes());
-        assert_eq!(errors_of(&system, &graphics), ["texture_0: its record is cut off"]);
-    }
-
-    #[test]
-    fn a_list_entry_outside_the_system_part_names_no_texture() {
-        let (mut system, graphics) = dictionary(1);
-        put(&mut system, 0xe0, &0x1234u64.to_le_bytes());
-        assert_eq!(errors_of(&system, &graphics), ["texture_0: no such texture"]);
-    }
-
-    #[test]
-    fn unusable_names_are_replaced_by_the_texture_number() {
-        let (mut system, graphics) = dictionary(1);
-        system[0xa8] = 0;
-        assert_eq!(parse(&system, &graphics).unwrap().textures[0].name, "texture_0");
-        system[0xa8..0xac].copy_from_slice(b"a\x07b\0");
-        assert_eq!(parse(&system, &graphics).unwrap().textures[0].name, "texture_0");
-        system[0xa8..0xac].copy_from_slice(&[0xFF, 0xFE, b'x', 0]);
-        assert_eq!(parse(&system, &graphics).unwrap().textures[0].name, "texture_0");
-        put(&mut system, 0x70, &0x1234u64.to_le_bytes());
-        assert_eq!(parse(&system, &graphics).unwrap().textures[0].name, "texture_0");
-    }
-
-    #[test]
-    fn a_dictionary_reads_as_the_enhanced_layout_without_stored_structures() {
-        let (system, graphics) = dictionary(1);
-        let dict = parse(&system, &graphics).unwrap();
-        assert_eq!((dict.layout, dict.version), (Layout::Enhanced, 0));
-        assert!(dict.root.is_empty() && dict.stored.is_empty());
-    }
+    Ok(())
 }
+
+fn check_same_shape(record: &Record, new: &Texture) -> Result<(), String> {
+    let old = (record.width, record.height, record.slices, record.mips);
+    if old != (new.width, new.height, new.depth, new.levels) || record.dimension != new.dimension {
+        return Err(format!(
+            "it is {}×{} with {} slices and {} mip levels, the new one {}×{} with {} slices and {} mip levels; \
+             only the same fits",
+            old.0, old.1, old.2, old.3, new.width, new.height, new.depth, new.levels
+        ));
+    }
+    if record.format.without_srgb() != new.format.without_srgb() {
+        return Err(format!("it is stored as {}, the new one is {}", record.format.name(), new.format.name()));
+    }
+    if !new.data.len().is_multiple_of(new.depth as usize) {
+        return Err("its pixels do not fit its slices".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "td6_tests.rs"]
+mod tests;

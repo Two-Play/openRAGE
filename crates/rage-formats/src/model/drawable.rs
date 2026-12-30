@@ -6,7 +6,7 @@
 //!   (high, medium, low, very low), each a pointer-list header (pointer, count);
 //! * model: `0x08` geometry pointers + count, `0x20` shader index per geometry;
 //! * geometry: `0x18` vertex buffer, `0x38` index buffer;
-//! * vertex buffer, Legacy: `0x08` stride, `0x10` data, `0x18` count,
+//! * vertex buffer, Legacy: `0x08` stride, `0x10` data (else at `0x20`), `0x18` count,
 //!   `0x30` declaration (component flags + 4-bit types);
 //!   Enhanced: `0x08` count, `0x0C` stride, `0x18` data, `0x38` declaration
 //!   (52 element slots with offsets and DXGI formats);
@@ -32,8 +32,13 @@ use crate::math::{self, Mat4};
 use crate::ytd::{self, TextureDictionary};
 
 mod rdr2_fragment;
+mod shine;
+mod surface;
 
+pub(crate) use rdr2_fragment::{fragment_drawable_rdr2, is_cloth_drawable_rdr2};
 pub use rdr2_fragment::{fragment_skeleton_rdr2, parse_fragment_rdr2};
+pub use shine::{Gloss, Shine};
+pub use surface::{Channels, Surface};
 
 /// Resource versions of drawable resources.
 pub const VERSION_YDR_LEGACY: u32 = 165;
@@ -51,6 +56,12 @@ pub struct Mesh {
     /// Second UV set (vehicle liveries and signs, see [`param::DIFFUSE_TEX2`]);
     /// empty if the mesh has none.
     pub uvs1: Vec<[f32; 2]>,
+    /// GTA VI's vehicles: the third and fourth UV sets, which stickers are laid out on, and
+    /// the number of the panel for stickers a vertex is on; empty for all else, but RDR2's
+    /// third UV set, which vehicles have their livery on.
+    pub uvs2: Vec<[f32; 2]>,
+    pub uvs3: Vec<[f32; 2]>,
+    pub panels: Vec<u8>,
     pub colors: Vec<[f32; 4]>,
     /// Terrain in four layers (GTA V and VI, see [`Shader::terrain`]): how
     /// much of each layer shows at each vertex, together one; empty for
@@ -76,8 +87,69 @@ pub struct Mesh {
     /// The same for GTA VI: hashes of the bones' names.
     pub bone_hashes: Vec<u32>,
     /// GTA VI: what shades a vertex. Red: how much of the sky it sees; alpha:
-    /// how much of a decal, of dirt or of the second layer shows there.
+    /// how much of a decal, of dirt or of the second layer shows there. RDR2:
+    /// how much of its cliffs shows on land seen from afar, and of the dirt
+    /// or the second layer on all else (alpha).
     pub shading: Vec<[u8; 4]>,
+    /// GTA VI's coloured glass: which colour of its shader's palette a vertex has (see
+    /// [`param::GLASS_PALETTE`]); empty for all else.
+    pub glass: Vec<u8>,
+    /// GTA VI's bodies and clothes: the number of the segment a vertex is in. Other clothes say by
+    /// these numbers what they cover. Empty where a model has none.
+    pub segments: Vec<u8>,
+    /// For viewers: a colour (sRGB) for each vertex that the picture is multiplied with, as RDR2 does with
+    /// the colours of its tint palettes. The fourth number says what it colours: the base (255), the
+    /// overlay (0) or both (128). Empty where nothing is tinted; files have none.
+    pub tints: Vec<[u8; 4]>,
+}
+
+impl Mesh {
+    /// The mesh with only these `triangles` (corners as in [`Self::indices`]) and the vertices they use.
+    pub fn piece(&self, triangles: &[u32]) -> Mesh {
+        let mut new = vec![u32::MAX; self.positions.len()];
+        let mut used: Vec<usize> = Vec::new();
+        let mut indices = Vec::with_capacity(triangles.len());
+        for corners in triangles.as_chunks::<3>().0 {
+            // A corner without a vertex is a mistake of the file's.
+            if corners.iter().any(|&i| i as usize >= new.len()) {
+                continue;
+            }
+            for &i in corners {
+                let at = &mut new[i as usize];
+                if *at == u32::MAX {
+                    *at = used.len() as u32;
+                    used.push(i as usize);
+                }
+                indices.push(*at);
+            }
+        }
+        // Lists the mesh lacks stay empty.
+        fn of<T: Copy>(values: &[T], used: &[usize]) -> Vec<T> {
+            used.iter().filter_map(|&i| values.get(i).copied()).collect()
+        }
+        Mesh {
+            positions: of(&self.positions, &used),
+            normals: of(&self.normals, &used),
+            uvs: of(&self.uvs, &used),
+            uvs1: of(&self.uvs1, &used),
+            uvs2: of(&self.uvs2, &used),
+            uvs3: of(&self.uvs3, &used),
+            panels: of(&self.panels, &used),
+            colors: of(&self.colors, &used),
+            layer_weights: of(&self.layer_weights, &used),
+            layer_blend: of(&self.layer_blend, &used),
+            indices,
+            shader: self.shader,
+            bone_indices: of(&self.bone_indices, &used),
+            bone_weights: of(&self.bone_weights, &used),
+            bone_tags: self.bone_tags.clone(),
+            bone_hashes: self.bone_hashes.clone(),
+            shading: of(&self.shading, &used),
+            glass: of(&self.glass, &used),
+            segments: of(&self.segments, &used),
+            tints: of(&self.tints, &used),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -168,6 +240,40 @@ pub mod param {
     /// Not a name of the game: the colours of the whole cell a piece of GTA
     /// VI's near terrain lies in, as it looks from afar (see [`super::Shader::terrain_far`]).
     pub const TERRAIN_FAR: u32 = 0x6661_7274;
+    /// Not a name of the game: what shifts the view through a pane of GTA V's
+    /// `glass_displacement`, which the shader binds as its colour (see
+    /// [`super::Shader::displaces_view`]).
+    pub const DISPLACEMENT: u32 = 0x6469_7370;
+    /// RDR2: the second layer of layered shaders (`lyr1DiffuseTex`, the name GTA VI has too, see
+    /// [`LAYER_1_TEX`]) and the dirt of vehicles. The game shows them only where a surface is worn or dirty,
+    /// so they are kept under this number, which is not the game's, and not drawn over the first.
+    pub const WORN_LAYER_TEX: u32 = 0x776f_726e;
+    /// RDR2 `SpecularTex2` and `lyr0MaterialBTex`: the alpha says where a tint palette colours, where
+    /// the shader has [`TRANSLUCENCY_AS_TINT_MASK`] on.
+    pub const MATERIAL_B: [u32; 2] = [0x739e_3d0d, 0x3c4a_f3d4];
+    /// RDR2, numbers: `translucencyAsTintMask`, and `lyr0Tint`, how much of a tint palette shows.
+    pub const TRANSLUCENCY_AS_TINT_MASK: u32 = 0x3819_99f3;
+    pub const LYR0_TINT: u32 = 0x52d8_a564;
+    /// RDR2 `albedoPaletteTex` of weapons: the colours of their wood, whose pictures are only shades.
+    pub const ALBEDO_PALETTE_TEX: u32 = 0xbfdc_c9b6;
+    /// RDR2 `engravingTextureTex` of weapons: its blue says how worn their metal and wood are.
+    pub const WEAR_TEX: u32 = 0xc8a5_eaa5;
+    /// RDR2's names of the picture that [`super::Surface`] says how to read: `SpecularTex` and `lyr0MaterialATex`.
+    pub const MATERIAL: [u32; 2] = [SPECULAR_TEX, 0x2bb2_ede8];
+    /// RDR2 `lyr0NormalTex`: the normal map of layered shaders.
+    pub const LYR0_NORMAL_TEX: u32 = 0x84c6_9350;
+    /// The same as [`MATERIAL`] of the second layer, which shows where a surface is worn (`Lyr1MaterialATex`).
+    pub const LYR1_MATERIAL: u32 = 0x4d56_d7fe;
+    /// Numbers of the same: `pbrCavityRange` or `lyr0Cavity`, `lyr0Fresnel` (others have [`FRESNEL`]) and
+    /// `roughnessBasedOnAlbedo`.
+    pub const CAVITY: [u32; 2] = [0x48a8_92c5, 0x579c_da6b];
+    pub const LYR0_FRESNEL: u32 = 0x0f0e_a676;
+    pub const ROUGHNESS_BY_COLOUR: u32 = 0x26c9_1ccf;
+    /// The same for the second layer (`lyr1Tint`), and how softly it is mixed with the first (`blendSoftness`).
+    pub const LYR1_TINT: u32 = 0x6f07_eed1;
+    pub const BLEND_SOFTNESS: u32 = 0xcbc6_c5b3;
+    /// `DirtDecalMask` (see [`super::MaskDecal::Dirt`]): three numbers, not a texture.
+    pub const DIRT_DECAL_MASK: u32 = 0x3e95_fa90;
     /// RDR2 `tintTexture`: the colours of a whole sector of terrain from
     /// above, which tint its four layers (`terrain_uber_4lyr…` shaders).
     pub const TERRAIN_TINT: u32 = 0x3fb7_964f;
@@ -182,9 +288,30 @@ pub mod param {
     pub const DIRT_SAMPLER: u32 = 0x7e9a27fe;
     pub const SPEC_SAMPLER: u32 = 0x608799c6;
     pub const BUMP_SAMPLER: u32 = 0x46b7c64f;
+    /// `matDiffuseColor`, `DiffuseColor` in Enhanced (see [`super::PaintLayer`]): numbers, not a texture.
+    pub const MAT_DIFFUSE_COLOR: u32 = 0x185f_047c;
+    pub const DIFFUSE_COLOR: u32 = 0xc194_ef36;
+    /// `SpecularFresnel` of Legacy, `Fresnel` in Enhanced: a number.
+    pub const SPECULAR_FRESNEL: u32 = 0x27b9_b2fa;
+    pub const FRESNEL: u32 = 0xb5fe_3acb;
+    /// `specularIntensityMult`, `SpecularColor` in Enhanced: how strongly a material shines (see [`super::Shine`]).
+    pub const SPECULAR_INTENSITY: u32 = 0xf418_334f;
+    pub const SPECULAR_COLOR: u32 = 0xa98e_2243;
+    /// `specularFalloffMult`, and Enhanced's parameter of the same numbers, whose name is not known:
+    /// how narrow its highlight is.
+    pub const SPECULAR_FALLOFF: u32 = 0x8774_4680;
+    pub const SPECULAR_EXPONENT: u32 = 0xa1f6_0489;
+    /// `specMapIntMask`, `SpecularMapIntensityMask` in Enhanced: how much each channel of its picture counts.
+    pub const SPECULAR_MASK: u32 = 0xff11_711d;
+    pub const SPECULAR_MASK_ENHANCED: u32 = 0x92db_11fb;
+    /// `Specular2ColorIntensity` (see [`super::Shine::sheen`]): a number.
+    pub const SPECULAR2_INTENSITY: u32 = 0xea35_26e6;
 
     /// `TextureSampler`: the base colour (GTA IV).
     pub const TEXTURE_SAMPLER: u32 = 0x2b5170fd;
+    /// `TextureSampler2`: signs, liveries and badges over the paint of a GTA IV vehicle
+    /// (`gta_vehicle_paint3`), on the second UV set. Other games' shaders use the name for other things.
+    pub const TEXTURE_SAMPLER2: u32 = 0x05645204;
 
     /// RDR2 `lyr0DiffuseTex`: the colour of the first layer of layered
     /// shaders (`standard_vehicle_2lyr`, …). With a tint palette it holds a
@@ -193,21 +320,37 @@ pub mod param {
     /// RDR2 `TintPaletteTex`: palette colours, one column per palette slot
     /// (vertex colour blue), one row per tint.
     pub const TINT_PALETTE_TEX: u32 = 0x2c8d7182;
+    /// GTA VI's glass: what light of each colour it takes away, a column for each kind of glass. The name is not known.
+    pub const GLASS_PALETTE: u32 = 0x2f46_46cf;
+    /// GTA VI: the light a surface gives off by itself. The name is not known.
+    pub const GLOW_TEX: u32 = 0x8e0d_63ee;
+    /// GTA V `TintPaletteSampler`: the same for its props (`normal_spec_tnt`, …).
+    pub const TINT_PALETTE_SAMPLER: u32 = 0xf648a067;
     /// RDR2 `vehTintPaletteTex`: vehicle colours, one row per colour
     /// (`carcols.ymt`), columns from dark to light.
     pub const VEH_TINT_PALETTE_TEX: u32 = 0x7b21acbf;
 
-    /// GTA V `vehicle_paint6`'s camouflage pattern (name unknown; `tank_camo`
+    /// GTA V `vehicle_paint6`'s camouflage pattern (`SnowSampler0`; `tank_camo`
     /// on the Rhino): the colour of the body, over a worn mask in
     /// `DiffuseSampler`. Other paint shaders bind panel lines to it
     /// (`volatol_panels`, mostly see-through): not their colour.
     pub const CAMOUFLAGE: u32 = 0x0294_945c;
+    /// The same in Enhanced (`SnowTex0`).
+    pub const CAMOUFLAGE_TEX: u32 = 0x31b5_57ee;
 
     /// Parameters that hold the base colour, the first bound one wins.
     pub const BASE: [u32; 4] = [DIFFUSE_TEX, DIFFUSE_SAMPLER, TEXTURE_SAMPLER, LYR0_DIFFUSE_TEX];
     /// Parameters that never hold the base colour.
-    pub const NOT_BASE: [u32; 11] = [
+    pub const NOT_BASE: [u32; 19] = [
+        WEAR_TEX,
+        MATERIAL[1],
+        LYR0_NORMAL_TEX,
+        ALBEDO_PALETTE_TEX,
+        WORN_LAYER_TEX,
+        MATERIAL_B[0],
+        MATERIAL_B[1],
         TINT_PALETTE_TEX,
+        TINT_PALETTE_SAMPLER,
         VEH_TINT_PALETTE_TEX,
         DIFFUSE_TEX2,
         DIFFUSE_SAMPLER2,
@@ -221,6 +364,89 @@ pub mod param {
     ];
 }
 
+/// A decal of GTA V whose picture is no colour (see [`Shader::decal`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MaskDecal {
+    /// `decal_dirt`: its picture keeps up to three shapes (dirt, soft shadows),
+    /// one per colour channel. How much of its red, green and blue is the
+    /// decal's opacity (`DirtDecalMask`, mostly one of them alone); the colour
+    /// is that of the vertices, mostly black.
+    Dirt([f32; 3]),
+    /// `decal_shadow_only`: black, as opaque as the alpha of its picture, and
+    /// only from afar ([`Self::SHADOW_FROM`]), in place of the real shadow.
+    FarShadow,
+    /// `decal_spec_only`: only makes what it lies on shine (wet spots, stains).
+    Gloss,
+}
+
+impl MaskDecal {
+    /// From how many metres on [`Self::FarShadow`] shows, and from how many wholly.
+    pub const SHADOW_FROM: [f32; 2] = [70.0, 90.0];
+
+    /// How opaque dirt is where its picture has this colour (from 0 to 1).
+    pub fn dirt_opacity(mask: [f32; 3], [r, g, b]: [f32; 3]) -> f32 {
+        (r * mask[0] + g * mask[1] + b * mask[2]).clamp(0.0, 1.0)
+    }
+}
+
+/// What GTA V's vehicle shaders multiply their picture with ([`param::MAT_DIFFUSE_COLOR`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PaintLayer {
+    /// A colour of its own (linear); white for none.
+    Own([f32; 3]),
+    /// A colour of the vehicle, by its number ([`PaintLayer::PRIMARY`], …): the file has
+    /// (2, number, number) in its place.
+    Vehicle(u8),
+}
+
+impl PaintLayer {
+    pub const PRIMARY: u8 = 1;
+    pub const SECONDARY: u8 = 2;
+    pub const WHEELS: u8 = 4;
+    /// Most parts that are not painted have this number.
+    const NO_COLOUR: u8 = 5;
+    pub const INTERIOR: u8 = 6;
+    pub const DASHBOARD: u8 = 7;
+
+    fn of(value: [f32; 3]) -> Option<Self> {
+        let [mark, layer, again] = value;
+        if mark == 2.0 && layer == again && (0.0..=255.0).contains(&layer) && layer.fract() == 0.0 {
+            return Some(match layer as u8 {
+                Self::NO_COLOUR => Self::Own([1.0; 3]),
+                layer => Self::Vehicle(layer),
+            });
+        }
+        value.iter().all(|v| v.is_finite()).then_some(Self::Own(value))
+    }
+}
+
+/// The pass GTA V and RDR2 draw a shader in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bucket {
+    /// Solid: the alpha of its picture is not looked at.
+    Opaque,
+    /// See-through, blended.
+    Alpha,
+    Decal,
+    /// Solid with holes where the alpha is low.
+    Cutout,
+    /// Displacement, water and others.
+    Other,
+}
+
+impl Bucket {
+    /// Of the byte in the file, whose highest bit is a flag.
+    fn of(byte: u8) -> Self {
+        match byte & 0x7F {
+            0 => Self::Opaque,
+            1 => Self::Alpha,
+            2 => Self::Decal,
+            3 => Self::Cutout,
+            _ => Self::Other,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Shader {
     /// joaat of the shader name (e.g. `vehicle_paint1`).
@@ -230,6 +456,96 @@ pub struct Shader {
     /// Texture parameters: (parameter name hash, see [`param`]; 0 if unknown,
     /// texture name).
     pub samplers: Vec<(u32, String)>,
+    /// GTA V's decals that draw something else than the colours of their
+    /// picture. RDR2 has shaders of the same names, with colours.
+    pub decal: Option<MaskDecal>,
+    /// GTA V's vehicles: what the shader's picture is multiplied with.
+    pub paint: Option<PaintLayer>,
+    /// GTA V and RDR2: how it shines; `None` for other games, whose picture alone says it.
+    pub shine: Option<Shine>,
+    /// GTA V: how the file has it drawn; `None` where that is not read.
+    pub bucket: Option<Bucket>,
+    /// GTA VI: the slot of a [`TintPalette`] (its number in the drawable) that colours what is
+    /// drawn with it, and that colour as it is now.
+    pub tint: Option<Tint>,
+    /// GTA VI: glass that is drawn see-through in this colour (what a white light behind it would look like).
+    pub glass: Option<[u8; 3]>,
+    /// GTA VI's glass with a palette ([`param::GLASS_PALETTE`]): how much of what that says it takes, of red,
+    /// green and blue.
+    pub absorbs: Option<[f32; 3]>,
+    /// GTA VI: the colour of the light it gives off, which [`param::GLOW_TEX`] is multiplied with.
+    pub emits: Option<[u8; 3]>,
+    /// The same for viewers that show it as it is when it is on.
+    pub glow: Option<[u8; 3]>,
+    /// For viewers that change a model's shaders: which one of the file it is.
+    pub origin: Option<Origin>,
+    /// RDR2: how the shader uses its tint palette.
+    pub tinting: Tinting,
+    /// RDR2: how softly the second layer is mixed with the first, in shaders whose vertices mix them.
+    pub softness: Option<f32>,
+}
+
+/// How a shader of RDR2 uses its tint palette ([`param::TINT_PALETTE_TEX`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tinting {
+    /// How much of the palette's colour shows, 0 to 1.
+    pub amount: f32,
+    /// It colours only where the alpha of [`param::MATERIAL_B`] says so.
+    pub masked: bool,
+    /// It colours the second layer too.
+    pub second: bool,
+}
+
+impl Default for Tinting {
+    fn default() -> Self {
+        Self { amount: 1.0, masked: false, second: false }
+    }
+}
+
+/// A slot of a palette and its colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tint {
+    pub palette: usize,
+    pub slot: u8,
+    pub colour: [u8; 3],
+}
+
+/// GTA V and GTA VI: the colours of a model whose pictures are only shades. A vertex names a slot; the
+/// game picks one of the rows for each object it places.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TintPalette {
+    /// What the shaders call it (see [`param::TINT_PALETTE_TEX`]).
+    pub name: String,
+    /// The colours of a row, one for each slot.
+    pub slots: usize,
+    /// The rows after each other.
+    pub colours: Vec<[u8; 3]>,
+}
+
+impl TintPalette {
+    /// What a slot is filled with that has no colour.
+    const NONE: [u8; 3] = [0xFF, 0xBB, 0xFF];
+
+    pub fn rows(&self) -> usize {
+        self.colours.len().checked_div(self.slots).unwrap_or(0)
+    }
+
+    /// The colour of a slot in a row, if it has one; rows beyond the last are the last.
+    pub fn colour(&self, row: usize, slot: u8) -> Option<[u8; 3]> {
+        let row = row.min(self.rows().checked_sub(1)?);
+        let slot = usize::from(slot);
+        let colour = self.colours.get(row * self.slots + slot).filter(|_| slot < self.slots)?;
+        (*colour != Self::NONE).then_some(*colour)
+    }
+}
+
+/// The shader of a file that one a viewer made stands for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// Its number in the file.
+    pub number: u16,
+    /// The palette rows (RDR2, the blue of the vertex colours) whose colours are in the picture.
+    pub slots: Vec<u8>,
 }
 
 impl Shader {
@@ -266,6 +582,46 @@ impl Shader {
         self.samplers.push((param::GROUND_DETAIL_TEX, layer));
     }
 
+    /// GTA V's `glass_displacement` (frosted panes, lenses, ice) shifts what is
+    /// seen through the glass by its `DiffuseSampler`: normals, not a colour.
+    /// RDR2's shader of the same name binds a real colour there (icicles).
+    fn lay_displacement(&mut self, layout_gen: Gen) {
+        if layout_gen == Gen::Rdr2 || !crate::shaders::is_displacement(self.name_hash) {
+            return;
+        }
+        if let Some(name) = self.sampler(param::DIFFUSE_SAMPLER).or_else(|| self.sampler(param::DIFFUSE_TEX)) {
+            let name = name.to_owned();
+            self.samplers.push((param::DISPLACEMENT, name));
+        }
+    }
+
+    /// What an exported file calls the material of shader `index`: `<texture>#<index>` (`<shader>#<index>`
+    /// without a texture), so that an import finds the same shader again, also where two share a picture.
+    /// A collision's material is `<material>#<type>`; a shader made for a viewer has the number of its [`Origin`].
+    pub fn material_name(&self, index: usize) -> String {
+        let types = [crate::ybn::MATERIAL_BASE, crate::wbn::MATERIAL_BASE];
+        let collision = types.iter().find_map(|base| self.name_hash.checked_sub(*base).filter(|n| *n <= 0xFFFF));
+        let label = match collision {
+            Some(_) => crate::shaders::label(self.name_hash),
+            None => self.base_texture().map_or_else(|| crate::shaders::label(self.name_hash), str::to_owned),
+        };
+        let safe: String =
+            label.chars().map(|c| if c.is_alphanumeric() || "_-+.()".contains(c) { c } else { '_' }).collect();
+        let index = self.origin.as_ref().map_or(index, |o| usize::from(o.number));
+        format!("{safe}#{}", collision.map_or(index, |n| n as usize))
+    }
+
+    /// Whether what it binds as its colour only shifts the view through it
+    /// ([`param::DISPLACEMENT`]).
+    pub fn displaces_view(&self) -> bool {
+        self.sampler(param::DISPLACEMENT).is_some()
+    }
+
+    /// Whether nothing of it shows but in how the surface below takes the light.
+    pub fn only_changes_light(&self) -> bool {
+        crate::shaders::only_changes_light(self.name_hash) || self.decal == Some(MaskDecal::Gloss)
+    }
+
     /// The texture bound to a parameter.
     pub fn sampler(&self, hash: u32) -> Option<&str> {
         self.samplers.iter().find(|(h, _)| *h == hash).map(|(_, n)| n.as_str())
@@ -286,8 +642,13 @@ impl Shader {
     /// Vehicle shaders sometimes bind a placeholder or a grime map to
     /// `DiffuseTex` (paint: `vehicle_generic_smallspecmap`, its colour comes
     /// from the paint; decals: `roof_dirt`, alpha-blended in the game): those
-    /// have no base colour texture.
+    /// have no base colour texture. Nor have GTA V's shaders that keep a normal
+    /// map there ([`Self::only_changes_light`], [`Self::displaces_view`]).
+    /// Of its [`MaskDecal`]s it is the picture that holds the shape.
     pub fn base_texture(&self) -> Option<&str> {
+        if self.only_changes_light() || self.displaces_view() {
+            return None;
+        }
         let is_detail = |n: &str| named_like_a_map(n);
         let shader = crate::shaders::name(self.name_hash);
         let paint = shader.is_some_and(|n| n.starts_with("vehicle_paint"));
@@ -299,7 +660,7 @@ impl Shader {
             paint && (n == "blank" || n.starts_with("vehicle_generic_"))
         };
         if shader.is_some_and(|n| n.starts_with("vehicle_paint6"))
-            && let Some(camouflage) = self.sampler(param::CAMOUFLAGE)
+            && let Some(camouflage) = self.sampler(param::CAMOUFLAGE).or_else(|| self.sampler(param::CAMOUFLAGE_TEX))
             && !stand_in(camouflage)
         {
             return Some(camouflage);
@@ -326,11 +687,48 @@ impl Shader {
     }
 
     /// A second colour layer drawn over the base colour with its alpha, on
-    /// the second UV set (vehicle liveries and signs: `DiffuseTex2`), or the
-    /// second layer of GTA VI's layered shaders, on the first.
+    /// the second UV set (vehicle liveries and signs: `DiffuseTex2`, in GTA
+    /// IV `TextureSampler2`), or the second layer of GTA VI's layered
+    /// shaders, on the first.
     pub fn overlay_texture(&self) -> Option<&str> {
-        let overlay = self.sampler(param::DIFFUSE_TEX2).or_else(|| self.sampler(param::DIFFUSE_SAMPLER2));
+        let overlay = self.overlay_params().iter().find_map(|&h| self.sampler(h));
         overlay.or_else(|| self.sampler(param::LAYER_1_TEX))
+    }
+
+    /// Whether the alpha of its picture is not opacity: it holds something else (a glow, a mask), and
+    /// the game draws the picture without holes.
+    pub fn is_solid(&self) -> bool {
+        self.bucket == Some(Bucket::Opaque) || crate::shaders::alpha_is_not_opacity(self.name_hash)
+    }
+
+    /// The normal map, by Enhanced's name of the parameter or Legacy's.
+    pub fn normal_texture(&self) -> Option<&str> {
+        let layered = || self.sampler(param::LYR0_NORMAL_TEX).filter(|_| self.reads_surface());
+        self.sampler(param::BUMP_TEX).or_else(|| self.legacy_map(param::BUMP_SAMPLER)).or_else(layered)
+    }
+
+    /// RDR2's layered shaders have names of their own for the pictures of their first layer.
+    fn reads_surface(&self) -> bool {
+        self.shine.is_some_and(|shine| shine.surface().is_some())
+    }
+
+    /// The map of how much it shines, by Enhanced's name of the parameter or Legacy's.
+    pub fn specular_texture(&self) -> Option<&str> {
+        let layered = || self.sampler(param::MATERIAL[1]).filter(|_| self.reads_surface());
+        self.sampler(param::SPECULAR_TEX).or_else(|| self.legacy_map(param::SPEC_SAMPLER)).or_else(layered)
+    }
+
+    /// A map by its name in GTA V Legacy, whose shaders have a [`Shader::bucket`]. GTA IV's models have
+    /// the same names, but some of its peds turn black with these maps.
+    fn legacy_map(&self, name: u32) -> Option<&str> {
+        self.bucket.and_then(|_| self.sampler(name))
+    }
+
+    /// The parameters that hold the shader's second colour layer on the
+    /// second UV set ([`Self::overlay_texture`]); the first bound one wins.
+    pub fn overlay_params(&self) -> &'static [u32] {
+        const ALL: [u32; 3] = [param::DIFFUSE_TEX2, param::DIFFUSE_SAMPLER2, param::TEXTURE_SAMPLER2];
+        if crate::shaders::is_gta4_paint(self.name_hash) { &ALL } else { &ALL[..2] }
     }
 
     /// The colours repeated over ground (RDR2 terrain).
@@ -376,7 +774,7 @@ impl Shader {
 
 /// Whether a texture's name says it is a map of something other than colour
 /// (normals, specular, dirt, …): `wall_n`, `wall_nm`, `brick_nrm02`, `door_spec`.
-fn named_like_a_map(name: &str) -> bool {
+pub fn named_like_a_map(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     // A number after the kind of map: `wall_n2`, `wall_nrm_01`.
     let stem = n.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
@@ -555,6 +953,8 @@ pub struct Drawable {
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub skeleton: Option<Skeleton>,
+    /// GTA V and GTA VI: the palettes its shaders name.
+    pub palettes: Vec<TintPalette>,
 }
 
 /// A child drawable of a fragment, attached to a bone of the main skeleton.
@@ -612,7 +1012,7 @@ fn f32_at(d: &[u8], o: usize) -> f32 {
 }
 
 /// `N` consecutive floats from `at`.
-pub(crate) fn floats<const N: usize>(res: &Resource, at: u64) -> Result<[f32; N], ResourceError> {
+pub fn floats<const N: usize>(res: &Resource, at: u64) -> Result<[f32; N], ResourceError> {
     let mut out = [0.0; N];
     for (k, v) in out.iter_mut().enumerate() {
         *v = f32::from_bits(res.u32(at + k as u64 * 4)?);
@@ -703,6 +1103,8 @@ pub(crate) struct VertexLayout {
     pub(crate) normal: Option<(usize, Encoding)>,
     pub(crate) uv: Option<(usize, Encoding)>,
     pub(crate) uv1: Option<(usize, Encoding)>,
+    /// Only RDR2's.
+    pub(crate) uv2: Option<(usize, Encoding)>,
     pub(crate) color: Option<(usize, Encoding)>,
     /// The second vertex colour: how terrain mixes its layers (see [`mix_terrain_layers`]).
     pub(crate) color1: Option<(usize, Encoding)>,
@@ -743,7 +1145,11 @@ pub(crate) fn legacy_layout(res: &Resource, decl: u64, stride: usize) -> Result<
             match k {
                 0 => layout.position = slot,
                 1 => layout.weights = slot,
-                2 => layout.indices = slot,
+                2 => {
+                    // Typed like a colour, but bytes: indices into the bone table.
+                    let bytes = if enc == Encoding::Unorm8x4 { Encoding::Uint8x4 } else { enc };
+                    layout.indices = Some((offset, bytes));
+                }
                 3 => layout.normal = slot,
                 4 => layout.color = slot,
                 5 => layout.color1 = slot,
@@ -782,13 +1188,14 @@ fn gen9_target(layout: &mut VertexLayout, target: u8) -> &mut Option<(usize, Enc
         4 => &mut layout.weights,
         5 => &mut layout.indices,
         6 => &mut layout.uv1,
+        8 => &mut layout.uv2,
         _ => &mut layout.color1,
     }
 }
 
 /// Declaration slots and the attribute (`gen9_target`) each holds: 0 position, 4 normal, 16 blend weights,
-/// 20 blend indices, 24 colour, 25 second colour, 28 uv0, 29 uv1.
-const GEN9_SLOTS: [(usize, u8); 8] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6), (25, 7)];
+/// 20 blend indices, 24 colour, 25 second colour, 28 uv0, 29 uv1, 30 uv2.
+const GEN9_SLOTS: [(usize, u8); 9] = [(0, 0), (4, 1), (24, 2), (28, 3), (16, 4), (20, 5), (29, 6), (25, 7), (30, 8)];
 
 fn gen9_layout(res: &Resource, decl: u64, stride: usize) -> Result<VertexLayout, ResourceError> {
     let offsets = res.bytes(decl, 52 * 4)?;
@@ -824,7 +1231,11 @@ fn read_vertex_buffer_gen9(res: &Resource, vb: u64) -> Result<(usize, usize, u64
 
 fn read_vertex_buffer_legacy(res: &Resource, vb: u64) -> Result<(usize, usize, u64, VertexLayout), ResourceError> {
     let stride = res.u16(vb + 0x08)? as usize;
-    let data = res.u64(vb + 0x10)?;
+    // Some files leave the first pointer empty and fill only the second.
+    let data = match res.u64(vb + 0x10)? {
+        0 => res.u64(vb + 0x20)?,
+        data => data,
+    };
     let count = res.u32(vb + 0x18)? as usize;
     Ok((count, stride, data, legacy_layout(res, res.u64(vb + 0x30)?, stride)?))
 }
@@ -881,6 +1292,9 @@ pub(crate) fn push_attributes(
     }
     if let Some(t) = attr(layout.uv1) {
         mesh.uvs1.push([t[0], t[1]]);
+    }
+    if let Some(t) = attr(layout.uv2) {
+        mesh.uvs2.push([t[0], t[1]]);
     }
     if let Some(c) = attr(layout.color) {
         mesh.colors.push(c);
@@ -966,6 +1380,8 @@ fn read_vertices(res: &Resource, vb: u64, layout_gen: Gen) -> Result<(Mesh, usiz
     layout.streamed = layout_gen == Gen::Rdr2;
     if layout_gen == Gen::Rdr2 {
         fix_rdr2_normal(&mut layout);
+    } else {
+        layout.uv2 = None;
     }
     let bytes = res.bytes(data, count * stride)?;
     let pos_slot = layout.position.ok_or_else(|| bad("vertices without positions"))?;
@@ -1135,16 +1551,141 @@ fn read_legacy_shader(res: &Resource, s: u64) -> Result<(u32, TextureRefs), Reso
     Ok((name_hash, refs))
 }
 
-fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, ResourceError> {
-    let (name_hash, refs) = if layout_gen.sga() { read_sga_shader(res, s)? } else { read_legacy_shader(res, s)? };
-    let mut shader = Shader { name_hash, ..Default::default() };
-    for (hash, ptr) in refs {
-        if let Some(name) = texture_name(res, ptr) {
-            shader.add_sampler(hash, name);
+/// `N` numbers (at most four) of the Legacy shader at `s`: its parameter `name` (laid out as in [`read_legacy_shader`]).
+fn legacy_numbers<const N: usize>(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; N]>, ResourceError> {
+    let params = res.u64(s)?;
+    let count = res.u8(s + 0x10)? as u64;
+    let sizes = (0..count).map(|p| res.u8(params + p * 16).map(u64::from)).collect::<Result<Vec<u64>, _>>()?;
+    let hashes = params + (count + sizes.iter().sum::<u64>()) * 16;
+    for (p, &size) in (0u64..).zip(&sizes) {
+        if size > 0 && res.u32(hashes + p * 4)? == name {
+            return floats(res, res.u64(params + p * 16 + 8)?).map(Some);
         }
     }
+    Ok(None)
+}
+
+/// Three numbers of the Enhanced shader at `s`: its parameter `name`. The
+/// parameter info block (see [`sga_texture_hashes`]) says of a number (kind 3)
+/// in which buffer it is (6 bits), at which byte (12) and how long (12); the
+/// shader has a list of its buffers at 0x08.
+fn sga_vector(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; 3]>, ResourceError> {
+    sga_numbers(res, s, name)
+}
+
+/// `N` numbers of the Enhanced shader at `s` (see [`sga_vector`]).
+fn sga_numbers<const N: usize>(res: &Resource, s: u64, name: u32) -> Result<Option<[f32; N]>, ResourceError> {
+    let Some(slot) = sga_parameter(res, s, name, N as u32 * 4)? else {
+        return Ok(None);
+    };
+    let buffer = res.u64(res.u64(s + 0x08)? + u64::from(slot >> 2 & 0x3F) * 8)?;
+    floats(res, buffer + u64::from(slot >> 8 & 0xFFF)).map(Some)
+}
+
+/// The first number of parameter `name` of the shader at `s` (see [`sga_vector`]).
+fn sga_number(res: &Resource, s: u64, name: u32) -> Option<f32> {
+    let [value] = sga_numbers(res, s, name).ok()??;
+    Some(value).filter(|v| v.is_finite())
+}
+
+/// How the shader of RDR2 at `s` uses its tint palette.
+fn read_tinting(res: &Resource, s: u64) -> Tinting {
+    Tinting {
+        amount: sga_number(res, s, param::LYR0_TINT).unwrap_or(1.0).clamp(0.0, 1.0),
+        masked: sga_number(res, s, param::TRANSLUCENCY_AS_TINT_MASK).is_some_and(|v| v > 0.5),
+        second: sga_number(res, s, param::LYR1_TINT).is_some_and(|v| v > 0.5),
+    }
+}
+
+/// The slot of the shader at `s` that holds the numbers `name`, at least `bytes` long.
+fn sga_parameter(res: &Resource, s: u64, name: u32, bytes: u32) -> Result<Option<u32>, ResourceError> {
+    let infos = res.u64(s + 0x20)?;
+    if infos == 0 {
+        return Ok(None);
+    }
+    for k in 0..u64::from(res.u8(infos + 4)?).min(MAX_SHADER_PARAMETERS) {
+        let slot = res.u32(infos + 12 + k * 8)?;
+        if slot & 3 == 3 && slot >> 20 >= bytes && res.u32(infos + 8 + k * 8)? == name {
+            return Ok(Some(slot));
+        }
+    }
+    Ok(None)
+}
+
+/// What the shader at `s` draws if it is a decal of GTA V without colours.
+fn read_mask_decal(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> Option<MaskDecal> {
+    if layout_gen == Gen::Rdr2 {
+        return None;
+    }
+    match crate::shaders::name(name_hash)? {
+        "decal_dirt" => {
+            let read = if layout_gen.sga() { sga_vector } else { legacy_numbers };
+            // Without the parameter: red, as nearly all have it.
+            let mask = read(res, s, param::DIRT_DECAL_MASK).ok().flatten().unwrap_or([1.0, 0.0, 0.0]);
+            Some(MaskDecal::Dirt(mask.map(|v| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 })))
+        }
+        "decal_shadow_only" => Some(MaskDecal::FarShadow),
+        "decal_spec_only" => Some(MaskDecal::Gloss),
+        _ => None,
+    }
+}
+
+/// What the shader at `s` multiplies its picture with, if it is one of GTA V's vehicles.
+fn read_paint(res: &Resource, s: u64, name_hash: u32, layout_gen: Gen) -> Option<PaintLayer> {
+    if !crate::shaders::takes_vehicle_colour(name_hash) {
+        return None;
+    }
+    PaintLayer::of(numbers(res, s, (param::MAT_DIFFUSE_COLOR, param::DIFFUSE_COLOR), layout_gen)?)
+}
+
+/// Numbers of GTA V's shader at `s`: the parameter that `names` gives for Legacy and for Enhanced.
+fn numbers<const N: usize>(res: &Resource, s: u64, names: (u32, u32), layout_gen: Gen) -> Option<[f32; N]> {
+    let value = match layout_gen {
+        Gen::Legacy => legacy_numbers(res, s, names.0),
+        Gen::Enhanced => sga_numbers(res, s, names.1),
+        Gen::Rdr2 => return None,
+    };
+    value.ok()?.filter(|v| v.iter().all(|v| v.is_finite()))
+}
+
+/// The pass of the shader at `s` (GTA V, RDR2).
+fn read_bucket(res: &Resource, s: u64, layout_gen: Gen) -> Option<Bucket> {
+    let at = match layout_gen {
+        Gen::Legacy => 0x11,
+        Gen::Enhanced | Gen::Rdr2 => 0x39,
+    };
+    res.u8(s + at).ok().map(Bucket::of)
+}
+
+fn read_shader(res: &Resource, s: u64, layout_gen: Gen) -> Result<Shader, ResourceError> {
+    let (name_hash, refs) = if layout_gen.sga() { read_sga_shader(res, s)? } else { read_legacy_shader(res, s)? };
+    let rdr2 = layout_gen == Gen::Rdr2;
+    let mixed = rdr2 && mixes_layers(refs.iter().map(|(hash, _)| *hash));
+    let softness = if mixed { sga_number(res, s, param::BLEND_SOFTNESS) } else { None };
+    let mut shader = Shader {
+        name_hash,
+        decal: read_mask_decal(res, s, name_hash, layout_gen),
+        paint: read_paint(res, s, name_hash, layout_gen),
+        bucket: read_bucket(res, s, layout_gen),
+        tinting: if rdr2 { read_tinting(res, s) } else { Tinting::default() },
+        softness,
+        ..Default::default()
+    };
+    for (hash, ptr) in refs {
+        if let Some(name) = texture_name(res, ptr) {
+            let hidden = rdr2 && hides_layer(name_hash, hash, softness.is_some());
+            shader.add_sampler(if hidden { param::WORN_LAYER_TEX } else { hash }, name);
+        }
+    }
+    let mapped = shader.specular_texture().is_some();
+    let name = crate::shaders::name(name_hash).unwrap_or("");
+    shader.shine = match surface::read(res, s, &shader, layout_gen) {
+        Some(surface) => Some(Shine::of(surface)),
+        None => shine::read(res, s, name, mapped, layout_gen),
+    };
     shader.lay_ground();
     shader.lay_terrain();
+    shader.lay_displacement(layout_gen);
     Ok(shader)
 }
 
@@ -1317,9 +1858,72 @@ pub fn read_drawable_gen(res: &Resource, ptr: u64, layout_gen: Gen) -> Result<Dr
     if group != 0 {
         read_shader_group(res, group, layout_gen, &mut d)?;
     }
+    if layout_gen == Gen::Rdr2 {
+        mix_second_layer(&mut d);
+    }
     mix_terrain_layers(&mut d, layout_gen);
     spread_tree_cards(&mut d);
+    if layout_gen == Gen::Rdr2 {
+        keep_cliffs_to_the_steep(&mut d);
+        fade_dirt(&mut d);
+    }
     Ok(d)
+}
+
+/// RDR2's land seen from some way off has one picture of its ground and one of
+/// its cliffs, the latter along the second texture coordinates. Where there is no
+/// cliff those are empty: written 0, 0, read as 0, 1. There the ground alone shows.
+fn keep_cliffs_to_the_steep(d: &mut Drawable) {
+    const LAND_AFAR: u32 = 0x3187_3a26;
+    for mesh in &mut d.meshes {
+        let afar = d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| s.name_hash == LAND_AFAR);
+        if afar && mesh.uvs1.len() == mesh.positions.len() {
+            let cliff = |uv: &[f32; 2]| if *uv == [0.0, 1.0] { 0 } else { 255 };
+            mesh.shading = mesh.uvs1.iter().map(|uv| [255, 255, 255, cliff(uv)]).collect();
+        }
+    }
+}
+
+/// Whether the vertices of a shader with these pictures may mix its two layers: on vehicles, which have the same
+/// numbers for it, the second is the worn paint.
+fn mixes_layers(mut params: impl Iterator<Item = u32>) -> bool {
+    !params.any(|p| p == param::VEH_TINT_PALETTE_TEX)
+}
+
+/// Whether RDR2 shows a second layer only where a vehicle or weapon is worn (the others have a softness to mix it
+/// with), or the dirt of a vehicle only as it gets dirty.
+fn hides_layer(shader: u32, param: u32, mixed: bool) -> bool {
+    match param {
+        param::LAYER_1_TEX => !mixed && !crate::shaders::is_land_afar(shader),
+        param::DIFFUSE_TEX2 => shader == rage_core::hash::joaat("standard_vehicle"),
+        _ => false,
+    }
+}
+
+/// RDR2 mixes the second layer of its `…_2lyr…` shaders with the first by the red of the second vertex colour and,
+/// for the fine edge, by a control picture, which counts as half grey here. Without that colour it does not show.
+fn mix_second_layer(d: &mut Drawable) {
+    for mesh in &mut d.meshes {
+        let Some(softness) = d.shaders.get(usize::from(mesh.shader)).and_then(|s| s.softness) else { continue };
+        let edge = 1.0 / (softness * softness).max(1e-4);
+        let amount = |i: usize| {
+            let own = mesh.layer_weights.get(i).map_or(0.0, |c| c[0].clamp(0.0, 1.0));
+            let x = (own * 1.5).min(1.0);
+            (x / ((1.0 - edge) * x + edge) * 255.0).round() as u8
+        };
+        mesh.shading = (0..mesh.positions.len()).map(|i| [255, 255, 255, amount(i)]).collect();
+    }
+}
+
+/// RDR2 shows the dirt of its `standard_dirt…` shaders (`DiffuseTex2`) as much as the vertex colours' alpha says.
+fn fade_dirt(d: &mut Drawable) {
+    for mesh in &mut d.meshes {
+        let dirt = d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| s.sampler(param::DIFFUSE_TEX2).is_some());
+        if dirt && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
+            let amount = |c: &[f32; 4]| (c[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+            mesh.shading = mesh.colors.iter().map(|c| [255, 255, 255, amount(c)]).collect();
+        }
+    }
 }
 
 /// A drawable with only its bounding box.
@@ -1412,7 +2016,7 @@ fn read_shader_group(res: &Resource, group: u64, layout_gen: Gen, d: &mut Drawab
     Ok(())
 }
 
-fn is_enhanced(version: u32) -> Result<bool, ResourceError> {
+pub(crate) fn is_enhanced(version: u32) -> Result<bool, ResourceError> {
     match version {
         VERSION_YDR_ENHANCED | VERSION_YFT_ENHANCED | VERSION_YDR_ENHANCED_OLD => Ok(true),
         VERSION_YDR_LEGACY | VERSION_YFT_LEGACY => Ok(false),
@@ -1439,7 +2043,7 @@ fn push_part_drawables(res: &Resource, drawables: &mut Vec<u64>) {
 }
 
 /// The drawables of a GTA V model (`ext`: `ydr`, `yft` with its parts, or `ydd`).
-fn model_drawables(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+pub(crate) fn model_drawables(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
     let root = Resource::ROOT;
     let mut drawables = Vec::new();
     match ext.to_ascii_lowercase().as_str() {
@@ -1483,6 +2087,28 @@ pub fn embedded_texture_dicts(res: &Resource, ext: &str) -> Result<(bool, Vec<u6
         }
     }
     Ok((enhanced, dicts))
+}
+
+/// The drawables of a Red Dead Redemption 2 model that can have shaders.
+pub(crate) fn model_drawables_rdr2(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+    match ext {
+        "yft" => rdr2_fragment::drawables_with_shaders(res),
+        _ => model_drawables(res, ext),
+    }
+}
+
+/// The texture dictionaries a Red Dead Redemption 2 model carries (`ext`: `ydr`, `ydd`, or `yft` with its
+/// cloth), each once.
+pub fn embedded_texture_dicts_rdr2(res: &Resource, ext: &str) -> Result<Vec<u64>, ResourceError> {
+    let mut dicts = Vec::new();
+    for d in model_drawables_rdr2(res, ext)? {
+        if let Some(txd) = texture_dict_of(res, d)?
+            && !dicts.contains(&txd)
+        {
+            dicts.push(txd);
+        }
+    }
+    Ok(dicts)
 }
 
 /// A `.ydr` file.

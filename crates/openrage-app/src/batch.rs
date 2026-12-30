@@ -1,6 +1,7 @@
 //! Extracting several files and folders at once, optionally converting on the
 //! way out ("Export to"): texture dictionaries to PNG or DDS images, metadata
 //! to XML, models to glTF, audio containers to WAV. Shared by CLI and GUI.
+//! Which file can become what says [`crate::formats`].
 //!
 //! Every selected path is extracted with the game's own extractor into a
 //! staging folder inside the target, converted there, and then moved into
@@ -19,9 +20,11 @@ use rage_crypto::GtaVKeys;
 use rage_rpf::vfs::{self, Node};
 
 use crate::extract::{ExtractSummary, human_size};
+use crate::formats::{self, Format};
 
 mod convert;
 mod files;
+mod folder;
 
 pub use files::{numbered, unique_name};
 
@@ -35,74 +38,62 @@ pub enum TextureFormat {
     Dds,
 }
 
-/// What is converted while extracting; everything else is written as it is.
+/// What is converted while extracting; everything else is written as it is. Which files that concerns says
+/// [`crate::formats`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Conversions {
     /// Texture dictionaries become a folder of images.
     pub textures: Option<TextureFormat>,
-    /// Metadata files become XML text.
+    /// Metadata files (and other files with an XML form) become XML text.
     pub meta_xml: bool,
     /// Models become glTF files (`.glb`) with their textures inside.
     pub models_glb: bool,
-    /// Audio containers (`.awc`) become WAV files.
+    /// Models become OBJ files that can be read back. Not part of `all`.
+    pub models_obj: bool,
+    /// Audio containers become WAV files.
     pub audio_wav: bool,
-    /// GTA V models and texture dictionaries become OpenIV's openFormats text files (`.odr`, `.oft`, `.odd`,
-    /// `.otd`). Not part of `all`: it is the other form of the same files.
+    /// Models and texture dictionaries of GTA IV and GTA V, and GTA V's audio containers, become OpenIV's openFormats
+    /// text files (`.odr`, `.oft`, `.odd`, `.otd`, `.oac`). Not part of `all`: it is the other form of the same files.
     pub openformats: bool,
-}
-
-/// The conversion of one file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Conversion {
-    Textures(TextureFormat),
-    Xml,
-    Glb,
-    Wav,
-    OpenFormats,
+    /// Text tables and GTA IV's files with a text form become text.
+    pub text: bool,
+    /// Scaleform movies become Flash files.
+    pub movies_swf: bool,
 }
 
 /// The kinds of files that have a converter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// A texture or particle dictionary, or a loose `.dds`.
+    /// A texture or particle dictionary, a loose `.dds`, or the picture of a clip recorded in GTA IV.
     Textures,
     Metadata,
     Model,
     Audio,
 }
 
-/// Models the glTF export writes: drawables, fragments and drawable dictionaries of every game.
-const MODELS: [&str; 9] = [".ydr", ".yft", ".ydd", ".wdr", ".wft", ".wdd", ".#dr", ".#ft", ".#dd"];
-
 impl Kind {
-    /// The kind of the file called `name`, if it has a converter.
+    /// The kind of the file called `name`, if it has a converter in any game.
     pub fn of(name: &str) -> Option<Self> {
-        let lower = name.to_ascii_lowercase();
-        if [".ytd", ".wtd", ".#td", ".ypt", ".dds"].iter().any(|ext| lower.ends_with(ext)) {
-            Some(Self::Textures)
-        } else if crate::metadata::is_metadata(&lower) {
-            Some(Self::Metadata)
-        } else if MODELS.iter().any(|ext| lower.ends_with(ext)) {
-            Some(Self::Model)
-        } else if crate::audio::is_audio(&lower) {
-            Some(Self::Audio)
-        } else {
-            None
+        // (Without an extension only the game says what a file is.)
+        if formats::extension(name).is_empty() {
+            return None;
         }
+        formats::in_any_game(name).find_map(|row| match row.exports.first()? {
+            Format::Png | Format::Dds => Some(Self::Textures),
+            Format::Xml => Some(Self::Metadata),
+            Format::Gltf | Format::Obj | Format::OpenFormats => Some(Self::Model),
+            Format::Wav => Some(Self::Audio),
+            Format::Text | Format::Swf => None,
+        })
     }
-}
-
-/// Whether a GTA V file has an openFormats counterpart, by its name: models, texture dictionaries and audio
-/// containers.
-pub fn has_openformats(name: &str) -> bool {
-    crate::openformats::Kind::of_game_file(name).is_some() || crate::audio::is_audio(name)
 }
 
 impl Conversions {
     /// The names `parse` understands, for help texts.
-    pub const NAMES: &'static str = "raw, png, dds, xml, glb, wav, openformats, all";
+    pub const NAMES: &'static str = "raw, png, dds, xml, glb, obj, wav, text, swf, openformats, all";
 
-    /// `raw`, `png`, `dds`, `xml`, `glb`, `wav`, `openformats`, or `all` (PNG, XML, glTF and WAV).
+    /// `raw`, `png`, `dds`, `xml`, `glb`, `obj`, `wav`, `text`, `swf`, `openformats`, or `all` (PNG, XML, glTF, WAV,
+    /// text and SWF).
     pub fn parse(name: &str) -> Option<Self> {
         let none = Self::default();
         Some(match name {
@@ -111,14 +102,20 @@ impl Conversions {
             "dds" => Self { textures: Some(TextureFormat::Dds), ..none },
             "xml" => Self { meta_xml: true, ..none },
             "glb" => Self { models_glb: true, ..none },
+            "obj" => Self { models_obj: true, ..none },
             "wav" => Self { audio_wav: true, ..none },
+            "text" => Self { text: true, ..none },
+            "swf" => Self { movies_swf: true, ..none },
             "openformats" => Self { openformats: true, ..none },
             "all" => Self {
                 textures: Some(TextureFormat::Png),
                 meta_xml: true,
                 models_glb: true,
+                models_obj: false,
                 audio_wav: true,
                 openformats: false,
+                text: true,
+                movies_swf: true,
             },
             _ => return None,
         })
@@ -128,41 +125,34 @@ impl Conversions {
         self == Self::default()
     }
 
-    /// The conversion that applies to the file called `name`.
-    pub fn for_file(self, name: &str) -> Option<Conversion> {
-        if self.openformats && has_openformats(name) {
-            return Some(Conversion::OpenFormats);
-        }
-        match Kind::of(name)? {
-            Kind::Textures => self.textures.map(Conversion::Textures),
-            Kind::Metadata => self.meta_xml.then_some(Conversion::Xml),
-            Kind::Model => self.models_glb.then_some(Conversion::Glb),
-            Kind::Audio => self.audio_wav.then_some(Conversion::Wav),
+    fn wants(self, format: Format) -> bool {
+        match format {
+            Format::Png => self.textures == Some(TextureFormat::Png),
+            Format::Dds => self.textures == Some(TextureFormat::Dds),
+            Format::Gltf => self.models_glb,
+            Format::Obj => self.models_obj,
+            Format::OpenFormats => self.openformats,
+            Format::Wav => self.audio_wav,
+            Format::Xml => self.meta_xml,
+            Format::Text => self.text,
+            Format::Swf => self.movies_swf,
         }
     }
+
+    /// The format the file called `name` of `game` is converted to: the first of its formats that is asked for.
+    pub fn for_file(self, game: Game, name: &str) -> Option<Format> {
+        formats::exports(game, name).iter().copied().find(|f| self.wants(*f))
+    }
 }
+
+pub use rage_core::game::Game;
 
 /// The game whose files are extracted (the same extension differs between them).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Game {
-    Gta5,
-    Gta4,
-    Rdr2,
-    Gta6,
-}
-
-impl Game {
-    pub fn of(game_dir: &Path) -> Self {
-        if crate::detect::is_rdr2_dir(game_dir) {
-            Self::Rdr2
-        } else if crate::gta4::is_gta4_dir(game_dir) {
-            Self::Gta4
-        } else if crate::detect::is_gta6_dir(game_dir) {
-            Self::Gta6
-        } else {
-            Self::Gta5
-        }
-    }
+/// A folder with no game, or with the programs of several, gives GTA V unless
+/// one of RDR2, GTA IV is there (in that order).
+pub fn game_of(game_dir: &Path) -> Game {
+    use rage_core::game::Gta5Edition;
+    crate::detect::game_of(game_dir, &["rdr2", "gta4", "gta5", "gta6"]).unwrap_or(Game::Gta5(Gta5Edition::Legacy))
 }
 
 /// Where the files come from.
@@ -175,7 +165,7 @@ pub struct Source {
 }
 
 impl Source {
-    fn resolve(&self, vpath: &str) -> Result<Node> {
+    pub(crate) fn resolve(&self, vpath: &str) -> Result<Node> {
         Ok(if self.overlay {
             rage_mods::resolve(&self.game_dir, vpath, self.keys.clone())?.0
         } else {
@@ -228,6 +218,8 @@ pub struct BatchSummary {
     /// `name → new name` of everything renamed because the name was taken.
     pub renamed: Vec<String>,
     pub failures: Vec<String>,
+    /// `file: what its converted form does not have`; not failures.
+    pub notes: Vec<String>,
     pub cancelled: bool,
 }
 
@@ -278,7 +270,7 @@ pub fn extract_batch(
     let _ = fs::remove_dir_all(&staging);
     let mut run = Run {
         source,
-        game: Game::of(&source.game_dir),
+        game: game_of(&source.game_dir),
         conversions,
         cancel,
         progress,
@@ -314,25 +306,35 @@ impl Run<'_> {
 
     /// Extracts one job into its staging folder, converts it and moves it into `out`.
     fn job(&mut self, job: &Job, stage: &Path, out: &Path) {
-        if let Err(e) = self.extract(job, stage) {
+        if let Err(e) = self.extract(job, stage, out) {
             self.summary.failures.push(format!("{}: {e:#}", job.vpath));
         }
         if !self.conversions.is_raw() {
-            let parent = job.vpath.rsplit_once('/').map_or("", |(p, _)| p).to_owned();
-            self.convert_tree(stage, &parent);
+            self.convert_tree(stage, &job.vpath);
         }
-        self.deliver(stage, out);
+        self.deliver(job, stage, out);
     }
 
-    fn extract(&mut self, job: &Job, stage: &Path) -> Result<()> {
+    fn extract(&mut self, job: &Job, stage: &Path, out: &Path) -> Result<()> {
         fs::create_dir_all(stage)?;
         let node = self.source.resolve(&job.vpath)?;
+        if matches!(node, Node::Dir(_)) {
+            // (Before everything in it is copied for nothing.)
+            self.refuse_itself(job, &out.join(&job.name))?;
+        }
         let (files, bytes) = (self.summary.files, self.summary.bytes);
         let progress = &mut *self.progress;
         let mut step = |s: &ExtractSummary, path: &str| {
             progress(Step { converting: false, files: files + s.files, bytes: bytes + s.bytes, path })
         };
-        let done = extract_node(node, &job.name, stage, self.cancel, &mut step)?;
+        let done = match node {
+            Node::Dir(dir) => {
+                let written = [out, &out.join(&job.name), &out.join(STAGING)];
+                let contents = folder::contents(self.source, &job.vpath, &dir, &written);
+                folder::extract(contents, &job.name, stage, self.cancel, &mut step)?
+            }
+            node => extract_node(node, &job.name, stage, self.cancel, &mut step)?,
+        };
         self.summary.files += done.files;
         self.summary.bytes += done.bytes;
         self.summary.failures.extend(done.failures);
@@ -340,9 +342,9 @@ impl Run<'_> {
         Ok(())
     }
 
-    /// Converts the files below `stage` that have a converter; `parent` is the
-    /// virtual folder the staged files come from.
-    fn convert_tree(&mut self, stage: &Path, parent: &str) {
+    /// Converts the files below `stage` that have a converter; `job` is the
+    /// virtual path of the file or folder they come from.
+    fn convert_tree(&mut self, stage: &Path, job: &str) {
         let ctx = convert::Context { source: self.source, game: self.game };
         for (n, path) in files::walk(stage).into_iter().enumerate() {
             if self.cancelled() {
@@ -350,10 +352,10 @@ impl Run<'_> {
             }
             let rel = files::relative(stage, &path);
             let name = rel.rsplit('/').next().unwrap_or(&rel);
-            let outcome = self.conversions.for_file(name).map(|c| {
-                let vpath = if parent.is_empty() { rel.clone() } else { format!("{parent}/{rel}") };
-                convert::convert(&ctx, c, &path, &vpath)
-            });
+            let conversion = self.conversions.for_file(self.game, name);
+            let mut left_out = Vec::new();
+            let outcome = conversion.map(|c| convert::convert(&ctx, c, &path, &staged_from(job, &rel), &mut left_out));
+            self.summary.notes.extend(left_out.into_iter().map(|n| format!("{rel}: {n}")));
             match outcome {
                 Some(Ok(problems)) => {
                     self.summary.converted += 1;
@@ -370,16 +372,43 @@ impl Run<'_> {
     }
 
     /// Moves what a job staged into the target folder, under a name not used yet in this run.
-    fn deliver(&mut self, stage: &Path, out: &Path) {
+    fn deliver(&mut self, job: &Job, stage: &Path, out: &Path) {
         for name in files::children(stage) {
             let free = unique_name(&name, &mut self.claimed);
             if free != name {
                 self.summary.renamed.push(format!("{name} → {free}"));
             }
-            if let Err(e) = files::move_merge(&stage.join(&name), &out.join(&free)) {
+            let target = out.join(&free);
+            let moved =
+                self.refuse_itself(job, &target).and_then(|()| Ok(files::move_merge(&stage.join(&name), &target)?));
+            if let Err(e) = moved {
                 self.summary.failures.push(format!("{free}: {e}"));
             }
         }
+    }
+}
+
+impl Run<'_> {
+    /// Refuses to write to `target` if that is what `job` extracts: a file or folder of the game itself. With a
+    /// changed copy in the mods folder it would otherwise replace the original.
+    fn refuse_itself(&self, job: &Job, target: &Path) -> Result<()> {
+        let own = vfs::find_case_insensitive(&self.source.game_dir, &job.vpath);
+        let real = |path: &Path| fs::canonicalize(path).ok();
+        if own.and_then(|own| real(&own)).is_some_and(|own| real(target) == Some(own)) {
+            bail!("this is the game's own; choose another folder to extract it to");
+        }
+        Ok(())
+    }
+}
+
+/// The virtual path of the file staged as `rel` by the job for the path `job`.
+///
+/// A file on its own is the job itself: GTA VI finds files by names that are not those they are saved under.
+fn staged_from(job: &str, rel: &str) -> String {
+    match (rel.contains('/'), job.rsplit_once('/')) {
+        (false, _) => job.to_owned(),
+        (true, Some((parent, _))) => format!("{parent}/{rel}"),
+        (true, None) => rel.to_owned(),
     }
 }
 
@@ -399,7 +428,6 @@ fn extract_node(
         }
         Node::Gta4Dir(a, id) | Node::Gta4File(a, id) => crate::gta4::extract(&a, id, stage, cancel, progress),
         Node::PlainFile(path) => copy_plain(&path, name, stage),
-        Node::Dir(_) => bail!("a folder on disk; only archives and what is inside them can be extracted"),
         other => extract_flat(other, name, stage, cancel, progress),
     }
 }
@@ -427,7 +455,7 @@ fn extract_flat(
 fn copy_plain(path: &Path, name: &str, stage: &Path) -> Result<ExtractSummary> {
     let safe = vfs::safe_relative_path(name).with_context(|| format!("unsafe name {name}"))?;
     let target = stage.join(safe);
-    let bytes = fs::copy(path, &target).with_context(|| format!("copying {}", path.display()))?;
+    let bytes = files::copy(path, &target)?;
     Ok(ExtractSummary { target, files: 1, bytes, ..Default::default() })
 }
 

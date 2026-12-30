@@ -2,6 +2,7 @@
 //! the main window it can be changed and saved, which writes it into the mods
 //! folder (with undo) like every other change.
 
+use openrage_app::textfile::TextFile;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
@@ -9,7 +10,11 @@ use slint::ComponentHandle;
 
 use openrage_app::texttable::{self, Kind};
 
+use crate::file_types::text;
 use crate::{AppWindow, EditorWindow};
+
+pub(crate) mod check;
+pub(crate) mod find;
 
 /// How tabs are shown in the editor (the text field has no glyph for a
 /// tab): as a visible arrow on request, else as blank space.
@@ -18,8 +23,6 @@ pub const TAB_HIDDEN: char = '\u{a0}';
 
 /// `Document::converted` value of script disassemblies.
 const SCRIPT: &str = "script";
-/// `Document::converted` value of Red Dead Redemption 2 text tables.
-const RDR2_TEXT: &str = "RDR2 text table";
 /// What a GTA VI file holds, as a list.
 const LISTING: &str = "list of contents";
 /// What a plugin makes of a file, beside OpenRAGE's own view of it.
@@ -42,9 +45,12 @@ pub struct Document {
     pub converted: Option<String>,
     /// A binary text table shown as text; saving converts it back.
     pub table: Option<Kind>,
-    /// A GTA IV placement file (`.wpl`) shown as text: its original bytes.
-    /// Saving converts the text back; unchanged lines keep their bytes.
-    pub placement: Option<Vec<u8>>,
+    /// A binary file with a text form (GTA IV's placements and path nodes, GTA VI's
+    /// animation filters, …) shown as text: its kind and its original bytes.
+    /// Saving converts the text back; what is unchanged keeps its bytes.
+    pub text_form: Option<(TextFile, Vec<u8>)>,
+    /// Binary metadata shown as XML that can be put back: the file it came from.
+    pub metadata: Option<Original>,
     /// Other ways to show the same file, (label, text), the first shown first;
     /// empty for one way only. The window offers a choice between them.
     pub views: Vec<(String, String)>,
@@ -77,7 +83,8 @@ impl Document {
                     locked_reason: String::new(),
                     converted: None,
                     table: None,
-                    placement: None,
+                    text_form: None,
+                    metadata: None,
                     views: Vec::new(),
                 })
             }
@@ -95,7 +102,8 @@ impl Document {
                         .into(),
                     converted: None,
                     table: None,
-                    placement: None,
+                    text_form: None,
+                    metadata: None,
                     views: Vec::new(),
                 })
             }
@@ -105,9 +113,8 @@ impl Document {
     /// A read-only view of text converted from a binary file (e.g. metadata as XML).
     pub fn converted(vpath: String, text: String, format: &str) -> Self {
         let name = format!("{} (XML)", vpath.rsplit('/').next().unwrap_or(&vpath));
-        let locked_reason = format!(
-            "Converted from {format} for viewing; it cannot be saved back yet. Use Export XML… to keep a copy."
-        );
+        let locked_reason =
+            format!("Converted from {format} for viewing; it cannot be saved back. Use Export to XML… to keep a copy.");
         Self {
             vpath,
             name,
@@ -118,7 +125,8 @@ impl Document {
             locked_reason,
             converted: Some(format.to_owned()),
             table: None,
-            placement: None,
+            text_form: None,
+            metadata: None,
             views: Vec::new(),
         }
     }
@@ -136,7 +144,8 @@ impl Document {
             locked_reason: "Disassembled from the compiled script for reading; scripts cannot be edited here.".into(),
             converted: Some(SCRIPT.into()),
             table: None,
-            placement: None,
+            text_form: None,
+            metadata: None,
             views: Vec::new(),
         }
     }
@@ -154,7 +163,8 @@ impl Document {
             locked_reason: "A list of what the file holds, for reading; the file itself is not text.".into(),
             converted: Some(LISTING.into()),
             table: None,
-            placement: None,
+            text_form: None,
+            metadata: None,
             views: Vec::new(),
         }
     }
@@ -174,33 +184,28 @@ impl Document {
         }
     }
 
-    /// A read-only view of a Red Dead Redemption 2 text table (`.yldb`).
-    pub fn rdr2_text_table(vpath: String, text: String) -> Self {
-        let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
-        // Read-only, so the indentation need not survive a round trip.
-        let text = text.replace('\t', "    ");
-        Self {
-            vpath,
-            name,
-            text,
-            crlf: false,
-            bom: false,
-            tab_mark: false,
-            locked_reason: "Red Dead Redemption 2 text tables are shown for reading; they cannot be saved back yet."
-                .into(),
-            converted: Some(RDR2_TEXT.into()),
-            table: None,
-            placement: None,
-            views: Vec::new(),
-        }
+    /// A Red Dead Redemption 2 text table (`.yldb`) as editable text.
+    pub fn rdr2_text_table(vpath: &str) -> anyhow::Result<Self> {
+        let data = crate::read_rdr2_file(vpath)?;
+        Self::from_table(vpath.to_owned(), Kind::Yldb, &data).map_err(anyhow::Error::msg)
+    }
+
+    /// Binary metadata as editable XML; saving puts it back into `original`, the file it came from.
+    pub fn metadata(vpath: String, text: String, format: &str, original: Original) -> Self {
+        Self { locked_reason: String::new(), metadata: Some(original), ..Self::converted(vpath, text, format) }
     }
 
     /// Opens a file: text tables (`.gxt2`, `.nametable`) as editable text that
     /// is converted back on saving, other files via [`from_bytes`](Self::from_bytes).
     pub fn from_file(vpath: String, data: &[u8]) -> Result<Self, String> {
         let Some(kind) = Kind::of(&vpath) else {
-            return Self::from_bytes(vpath, data).ok_or_else(|| "not a text file".to_owned());
+            let text = openrage_app::textfile::without_filling(&vpath, data);
+            return Self::from_bytes(vpath.clone(), text).ok_or_else(|| "not a text file".to_owned());
         };
+        Self::from_table(vpath, kind, data)
+    }
+
+    fn from_table(vpath: String, kind: Kind, data: &[u8]) -> Result<Self, String> {
         let (mut text, _) = texttable::to_text(kind, data).map_err(|e| format!("{e:#}"))?;
         let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
         let tab_mark = text.contains('\t') && !text.contains(TAB_SHOWN) && !text.contains(TAB_HIDDEN);
@@ -217,14 +222,14 @@ impl Document {
             locked_reason: String::new(),
             converted: None,
             table: Some(kind),
-            placement: None,
+            text_form: None,
+            metadata: None,
             views: Vec::new(),
         })
     }
 
-    /// A GTA IV placement file (`.wpl`) as editable text (see
-    /// [`openrage_app::gta4::wpl_to_text`]).
-    pub fn placement(vpath: String, text: String, original: Vec<u8>) -> Self {
+    /// A file as the editable text of its `kind` (see [`TextFile::to_text`]).
+    pub fn text_form(vpath: String, kind: TextFile, text: String, original: Vec<u8>) -> Self {
         let name = vpath.rsplit('/').next().unwrap_or(&vpath).to_owned();
         Self {
             vpath,
@@ -236,22 +241,36 @@ impl Document {
             locked_reason: String::new(),
             converted: None,
             table: None,
-            placement: Some(original),
+            text_form: Some((kind, original)),
+            metadata: None,
             views: Vec::new(),
         }
     }
 
-    /// What saving writes: the text, or for text tables and placement files the converted file.
+    /// What saving writes: the text, or for text tables, files with a text form and metadata the converted file.
     pub fn save_bytes(&self, text: &str) -> Result<Vec<u8>, String> {
         let bytes = self.encode(text);
-        if let Some(original) = &self.placement {
-            return openrage_app::gta4::wpl_from_text(&String::from_utf8_lossy(&bytes), Some(original))
-                .map_err(|e| format!("{e:#}"));
+        if let Some((kind, original)) = &self.text_form {
+            let new = kind.from_text(&String::from_utf8_lossy(&bytes), original).map_err(|e| format!("{e:#}"))?;
+            return Ok(new.unwrap_or_else(|| original.clone()));
+        }
+        if let Some(original) = &self.metadata {
+            let xml = String::from_utf8_lossy(&bytes);
+            let new = match original {
+                Original::File(file) => file.with_xml(&xml),
+                Original::Gta6(file) => openrage_app::metadata::edit_gta6(file, &xml).map(|(new, _)| new),
+            };
+            return new.map_err(|e| format!("{e:#}"));
         }
         match self.table {
             Some(kind) => texttable::from_text(kind, &String::from_utf8_lossy(&bytes)).map_err(|e| format!("{e:#}")),
             None => Ok(bytes),
         }
+    }
+
+    /// The text of the window with its tabs as tabs.
+    fn with_tabs(&self, text: &str) -> String {
+        if self.tab_mark { text.replace([TAB_SHOWN, TAB_HIDDEN], "\t") } else { text.to_owned() }
     }
 
     /// File contents for `text`, with the original line endings and BOM.
@@ -260,7 +279,7 @@ impl Document {
         if self.bom {
             out.extend_from_slice(b"\xEF\xBB\xBF");
         }
-        let text = if self.tab_mark { text.replace([TAB_SHOWN, TAB_HIDDEN], "\t") } else { text.to_owned() };
+        let text = self.with_tabs(text);
         if self.crlf {
             out.extend_from_slice(text.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
         } else {
@@ -268,6 +287,14 @@ impl Document {
         }
         out
     }
+}
+
+/// The metadata file that edited XML is put back into, by the game whose format it has.
+pub enum Original {
+    /// Of GTA V or Red Dead Redemption 2, written anew.
+    File(openrage_app::metadata::Original),
+    /// Of GTA VI, whose values are changed in place.
+    Gta6(Vec<u8>),
 }
 
 thread_local! {
@@ -292,7 +319,9 @@ pub fn open(ui: &AppWindow, doc: Document) {
     });
     let doc = Rc::new(RefCell::new(doc));
 
-    wire_save(&win, ui, &doc);
+    let check = check::wire(&win, &doc);
+    wire_save(&win, ui, &doc, &check);
+    wire_text_edited(&win, find::wire(&win), &check);
     wire_main_window_links(&win, ui);
     wire_toggle_tabs(&win, &doc);
     wire_views(&win, &doc);
@@ -309,13 +338,18 @@ pub fn open(ui: &AppWindow, doc: Document) {
 /// Sets the initial look and content of a new editor window.
 fn fill_window(win: &EditorWindow, ui: &AppWindow, doc: &Document) {
     win.set_overlay_folder(crate::overlay_name().into());
+    win.set_single_files(crate::is_gta6());
     win.set_write_in_game(crate::writes_in_game());
     win.set_theme_mode(ui.get_theme_mode());
     crate::accent::apply(win);
     win.set_mono_font(ui.get_mono_font());
     win.set_heading(doc.name.clone().into());
     win.set_path(doc.vpath.clone().into());
-    win.set_text(doc.text.clone().into());
+    // The text field of the cupertino style (macOS) starts its text closer to its edge.
+    if cfg!(target_os = "macos") {
+        win.set_text_inset(2.0);
+    }
+    set_text(win, &doc.text);
     win.set_editable(ui.get_edit_mode());
     win.set_locked_reason(doc.locked_reason.clone().into());
     win.set_status(status_line(doc).into());
@@ -330,10 +364,49 @@ fn set_views(win: &EditorWindow, doc: &Document) {
     win.set_view(0);
 }
 
-fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
-    let (w, d, main) = (win.as_weak(), Rc::clone(doc), ui.as_weak());
+/// The lines the text field shows for `text`: one more than its line breaks, so an empty text has one
+/// and the empty line after a final line break counts (it gets a line number like the others).
+pub fn line_count(text: &str) -> i32 {
+    let breaks = text.bytes().filter(|&b| b == b'\n').count();
+    i32::try_from(breaks + 1).unwrap_or(i32::MAX)
+}
+
+/// Shows `text` in the window, with its lines counted. A replace in the text before can no longer be taken back.
+fn set_text(win: &EditorWindow, text: &str) {
+    win.set_text(text.into());
+    win.set_line_count(line_count(text));
+    win.set_replace_undoable(false);
+    win.invoke_text_set();
+}
+
+/// While the text is typed into, its lines are counted again, and the find bar and the check follow; they do too
+/// when another text is put into the window.
+fn wire_text_edited(win: &EditorWindow, search: Rc<find::Search>, check: &Rc<check::Check>) {
+    let (w, s, c) = (win.as_weak(), Rc::clone(&search), Rc::clone(check));
+    win.on_text_edited(move |text| {
+        if let Some(win) = w.upgrade() {
+            win.set_line_count(line_count(&text));
+            s.text_edited(&win, &text);
+            c.text_changed(&win);
+        }
+    });
+    let (w, check) = (win.as_weak(), Rc::clone(check));
+    win.on_text_set(move || {
+        if let Some(win) = w.upgrade() {
+            search.text_set(&win);
+            check.text_changed(&win);
+        }
+    });
+}
+
+fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>, check: &Rc<check::Check>) {
+    let (w, d, main, check) = (win.as_weak(), Rc::clone(doc), ui.as_weak(), Rc::clone(check));
     win.on_save(move || {
         let (Some(win), Some(ui)) = (w.upgrade(), main.upgrade()) else { return };
+        if !check.may_save(&win) {
+            win.set_status(text(check::NOT_SAVED).into());
+            return;
+        }
         let text = win.get_text().to_string();
         let doc = d.borrow();
         let bytes = match doc.save_bytes(&text) {
@@ -341,12 +414,14 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
             Err(e) => {
                 log::error!("Cannot save: {e}");
                 win.set_status(format!("Cannot save: {e}").into());
+                check.refused(&win, &e);
                 return;
             }
         };
         win.set_saving(true);
         win.set_status(format!("Saving into the {} folder…", crate::write_folder()).into());
         let w2 = w.clone();
+        let lights = check.lights(&text);
         crate::save_file(&ui, doc.vpath.clone(), bytes, format!("Edited {}", doc.name), move |result| {
             let Some(win) = w2.upgrade() else { return };
             win.set_saving(false);
@@ -354,6 +429,7 @@ fn wire_save(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) {
                 Ok(msg) => {
                     win.set_modified(false);
                     win.set_status(msg.into());
+                    check::show_lights(&win, &lights);
                     if win.get_confirm_close() {
                         win.set_confirm_close(false);
                     }
@@ -398,6 +474,8 @@ fn wire_toggle_tabs(win: &EditorWindow, doc: &Rc<RefCell<Document>>) {
         let shown = !win.get_tabs_shown();
         win.set_text(show_tabs(&win.get_text(), shown).into());
         win.set_tabs_shown(shown);
+        // The two ways to show a tab differ in length: places in the text are not where they were.
+        win.invoke_text_set();
     });
 }
 
@@ -408,7 +486,7 @@ fn wire_views(win: &EditorWindow, doc: &Rc<RefCell<Document>>) {
         let Some(win) = w.upgrade() else { return };
         let mut doc = d.borrow_mut();
         let Some((_, text)) = usize::try_from(i).ok().and_then(|i| doc.views.get(i)).cloned() else { return };
-        win.set_text(text.clone().into());
+        set_text(&win, &text);
         doc.text = text;
         win.set_view(i);
         win.set_status(status_line(&doc).into());
@@ -422,14 +500,16 @@ fn read_document(ui: &AppWindow, vpath: String, converted: Option<String>) -> an
         return Ok(crate::plugins_ui::plugin_document(&vpath));
     }
     let converted = converted.is_some();
-    if converted && openrage_app::texttable::is_rdr2_text_table(&vpath) {
-        crate::read_rdr2_text_table(&vpath).map(|text| Some(Document::rdr2_text_table(vpath, text)))
+    if openrage_app::texttable::is_rdr2_text_table(&vpath) {
+        Document::rdr2_text_table(&vpath).map(Some)
+    } else if let Some(kind) = crate::docs::editor_form(&vpath).filter(|_| !converted) {
+        crate::docs::form_document(ui, kind, vpath).map(Some)
     } else if converted
         && (vpath.to_ascii_lowercase().ends_with(".ysc") || vpath.to_ascii_lowercase().ends_with(".sco"))
     {
         crate::read_script_listing(ui, &vpath).map(|text| Some(Document::script(vpath, text)))
     } else if converted {
-        crate::read_xml(ui, &vpath).map(|x| Some(Document::converted(vpath, x.text, x.encoding.name())))
+        crate::read_xml(ui, &vpath).and_then(|x| crate::xmlview::as_document(vpath, x)).map(Some)
     } else {
         crate::read_file(ui, &vpath).map(|data| Document::from_file(vpath, &data).ok())
     }
@@ -445,7 +525,7 @@ fn wire_reload(win: &EditorWindow, ui: &AppWindow, doc: &Rc<RefCell<Document>>) 
         };
         match read_document(&ui, vpath, converted) {
             Ok(Some(new)) => {
-                win.set_text(show_tabs(&new.text, win.get_tabs_shown()).into());
+                set_text(&win, &show_tabs(&new.text, win.get_tabs_shown()));
                 reset_view_soon(&win);
                 win.set_has_tabs(new.tab_mark);
                 win.set_locked_reason(new.locked_reason.clone().into());
@@ -502,27 +582,27 @@ pub fn show_tabs(text: &str, shown: bool) -> String {
     }
 }
 
+/// What kind of file this is. The number of lines is shown beside it and follows the text.
 fn status_line(doc: &Document) -> String {
-    let lines = doc.text.lines().count();
     let endings = if doc.crlf { "CRLF" } else { "LF" };
     let tabs = if doc.tab_mark { " · contains tabs" } else { "" };
     if let Some(format) = &doc.converted {
         if format == SCRIPT {
-            return format!("{lines} lines · script disassembly");
+            return "script disassembly".into();
         }
         if format == PLUGIN {
-            return format!("{lines} lines · read-only");
+            return "read-only".into();
         }
         if format == LISTING {
-            return format!("{lines} lines · {LISTING}, read-only");
+            return format!("{LISTING}, read-only");
         }
-        if format == RDR2_TEXT {
-            return format!("{lines} lines · {RDR2_TEXT}, read-only");
+        if doc.metadata.is_some() {
+            return format!("{format} as XML, saved back in its own format");
         }
-        return format!("{lines} lines · XML converted from {format}");
+        return format!("XML converted from {format}");
     }
     if let Some(kind) = doc.table {
-        return format!("{lines} lines · {}, saved back in its own format", kind.name());
+        return format!("{}, saved back in its own format", kind.name());
     }
     let encoding = if !doc.locked_reason.is_empty() {
         "other encoding"
@@ -531,7 +611,7 @@ fn status_line(doc: &Document) -> String {
     } else {
         "UTF-8"
     };
-    format!("{lines} lines · {encoding} · {endings}{tabs}")
+    format!("{encoding} · {endings}{tabs}")
 }
 
 fn forget(id: u64) {

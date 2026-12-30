@@ -78,7 +78,12 @@ fn copy_entries(rpf: &Arc<Rpf7>, nested: &Edits, w: &mut ArchiveWriter) -> Resul
         "",
         false,
         &mut |a, id, path| {
-            if failure.is_some() || a.entry(id).is_dir() {
+            if failure.is_some() {
+                return;
+            }
+            if a.entry(id).is_dir() {
+                // Also empty ones: removing the last file of a folder keeps the folder.
+                w.add_dir(path);
                 return;
             }
             match nested.get(&path.to_ascii_lowercase()) {

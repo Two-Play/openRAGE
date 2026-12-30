@@ -1,0 +1,604 @@
+# The structures and enums of GTA V's maps (.ymap) and object types (.ytyp), as every such file of the game
+# describes those it uses.
+# struct NAME KEY FLAGS SIZE, then its entries: NAME OFFSET TYPE(hex) FLAGS INDEX REFERENCE (`-`: describes the
+# items of the array that follows); enum NAME KEY, then its values: NAME VALUE.
+struct CMapData CD85DB27 400 512
+ name 8 4A 0 0 0
+ parent 12 4A 0 0 0
+ flags 16 15 0 0 0
+ contentFlags 20 15 0 0 0
+ streamingExtentsMin 32 33 0 0 0
+ streamingExtentsMax 48 33 0 0 0
+ entitiesExtentsMin 64 33 0 0 0
+ entitiesExtentsMax 80 33 0 0 0
+ - 0 07 0 0 0
+ entities 96 52 0 8 0
+ - 0 05 0 0 rage__fwContainerLodDef
+ containerLods 112 52 0 10 0
+ - 0 05 0 0 BoxOccluder
+ boxOccluders 128 52 4 12 0
+ - 0 05 0 0 OccludeModel
+ occludeModels 144 52 4 14 0
+ - 0 4A 0 0 0
+ physicsDictionaries 160 52 0 16 0
+ instancedData 176 05 0 0 rage__fwInstancedMapData
+ - 0 05 0 0 CTimeCycleModifier
+ timeCycleModifiers 224 52 0 19 0
+ - 0 05 0 0 CCarGen
+ carGenerators 240 52 0 21 0
+ LODLightsSOA 256 05 0 0 CLODLight
+ DistantLODLightsSOA 392 05 0 0 CDistantLODLight
+ block 440 05 0 0 CBlockDesc
+struct CMapTypes 9B8046D4 300 80
+ - 0 07 0 0 0
+ extensions 8 52 0 0 0
+ - 0 07 0 0 0
+ archetypes 24 52 0 2 0
+ name 40 4A 0 0 0
+ - 0 4A 0 0 0
+ dependencies 48 52 0 5 0
+ - 0 05 0 0 CCompositeEntityType
+ compositeEntityTypes 64 52 0 7 0
+struct BoxOccluder 6D2E1476 100 16
+ iCenterX 0 12 0 0 0
+ iCenterY 2 12 0 0 0
+ iCenterZ 4 12 0 0 0
+ iCosZ 6 12 0 0 0
+ iLength 8 12 0 0 0
+ iWidth 10 12 0 0 0
+ iHeight 12 12 0 0 0
+ iSinZ 14 12 0 0 0
+struct CBaseArchetypeDef 8FBADAA4 400 144
+ lodDist 8 21 0 0 0
+ flags 12 15 0 0 0
+ specialAttribute 16 15 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ bsCentre 64 33 0 0 0
+ bsRadius 80 21 0 0 0
+ hdTextureDist 84 21 0 0 0
+ name 88 4A 0 0 0
+ textureDictionary 92 4A 0 0 0
+ clipDictionary 96 4A 0 0 0
+ drawableDictionary 100 4A 0 0 0
+ physicsDictionary 104 4A 0 0 0
+ assetType 108 62 0 0 rage__fwArchetypeDef__eAssetType
+ assetName 112 4A 0 0 0
+ - 0 07 0 0 0
+ extensions 120 52 0 15 0
+struct CBlockDesc 782698F9 300 72
+ version 0 15 0 0 0
+ flags 4 15 0 0 0
+ name 8 44 0 0 0
+ exportedBy 24 44 0 0 0
+ owner 40 44 0 0 0
+ time 56 44 0 0 0
+struct CCarGen 8BC97EF5 400 80
+ position 16 33 0 0 0
+ orientX 32 21 0 0 0
+ orientY 36 21 0 0 0
+ perpendicularLength 40 21 0 0 0
+ carModel 44 4A 0 0 0
+ flags 48 15 0 0 0
+ bodyColorRemap1 52 14 0 0 0
+ bodyColorRemap2 56 14 0 0 0
+ bodyColorRemap3 60 14 0 0 0
+ bodyColorRemap4 64 14 0 0 0
+ popGroup 68 4A 0 0 0
+ livery 72 10 0 0 0
+struct CCompEntityAnims F501310B 300 216
+ AnimDict 0 40 0 0 64
+ AnimName 64 40 0 0 64
+ AnimatedModel 128 40 0 0 64
+ punchInPhase 192 21 0 0 0
+ punchOutPhase 196 21 0 0 0
+ - 0 05 0 0 CCompEntityEffectsData
+ effectsData 200 52 0 5 0
+struct CCompEntityEffectsData 66D0DC7E 400 160
+ fxType 0 15 0 0 0
+ fxOffsetPos 16 33 0 0 0
+ fxOffsetRot 32 34 0 0 0
+ boneTag 48 15 0 0 0
+ startPhase 52 21 0 0 0
+ endPhase 56 21 0 0 0
+ ptFxIsTriggered 60 01 0 0 0
+ ptFxTag 61 40 0 0 64
+ ptFxScale 128 21 0 0 0
+ ptFxProbability 132 21 0 0 0
+ ptFxHasTint 136 01 0 0 0
+ ptFxTintR 137 11 0 0 0
+ ptFxTintG 138 11 0 0 0
+ ptFxTintB 139 11 0 0 0
+ ptFxSize 144 33 0 0 0
+struct CCompositeEntityType 274FC43C 400 304
+ Name 0 40 0 0 64
+ lodDist 64 21 0 0 0
+ flags 68 15 0 0 0
+ specialAttribute 72 15 0 0 0
+ bbMin 80 33 0 0 0
+ bbMax 96 33 0 0 0
+ bsCentre 112 33 0 0 0
+ bsRadius 128 21 0 0 0
+ StartModel 136 40 0 0 64
+ EndModel 200 40 0 0 64
+ StartImapFile 264 4A 0 0 0
+ EndImapFile 268 4A 0 0 0
+ PtFxAssetName 272 4A 0 0 0
+ - 0 05 0 0 CCompEntityAnims
+ Animations 280 52 0 13 0
+struct CDistantLODLight A823A583 300 48
+ - 0 05 0 0 FloatXYZ
+ position 8 52 0 0 0
+ - 0 15 0 0 0
+ RGBI 24 52 0 2 0
+ numStreetLights 40 13 0 0 0
+ category 42 13 0 0 0
+struct CEntityDef 6CD37D5A 400 128
+ archetypeName 8 4A 0 0 0
+ flags 12 15 0 0 0
+ guid 16 15 0 0 0
+ position 32 33 0 0 0
+ rotation 48 34 0 0 0
+ scaleXY 64 21 0 0 0
+ scaleZ 68 21 0 0 0
+ parentIndex 72 14 0 0 0
+ lodDist 76 21 0 0 0
+ childLodDist 80 21 0 0 0
+ lodLevel 84 62 0 0 rage__eLodType
+ numChildren 88 15 0 0 0
+ priorityLevel 92 62 0 0 rage__ePriorityLevel
+ - 0 07 0 0 0
+ extensions 96 52 0 13 0
+ ambientOcclusionMultiplier 112 14 0 0 0
+ artificialAmbientOcclusion 116 14 0 0 0
+ tintValue 120 15 0 0 0
+struct CExtensionDefAudioCollisionSettings A10BAF1C 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ settings 32 4A 0 0 0
+struct CExtensionDefAudioEmitter 00F311EF 400 64
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ effectHash 48 15 0 0 0
+struct CExtensionDefBuoyancy 8E0A4DB8 400 32
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+struct CExtensionDefDoor 9F3D66E9 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ enableLimitAngle 32 01 0 0 0
+ startsLocked 33 01 0 0 0
+ canBreak 34 01 0 0 0
+ limitAngle 36 21 0 0 0
+ doorTargetRatio 40 21 0 0 0
+ audioHash 44 4A 0 0 0
+struct CExtensionDefExplosionEffect A94C8EC0 400 80
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ explosionName 48 44 0 0 0
+ boneTag 64 14 0 0 0
+ explosionTag 68 14 0 0 0
+ explosionType 72 14 0 0 0
+ flags 76 15 0 0 0
+struct CExtensionDefExpression 0174F36A 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ expressionDictionaryName 32 4A 0 0 0
+ expressionName 36 4A 0 0 0
+ creatureMetadataName 40 4A 0 0 0
+ initialiseOnCollision 44 01 0 0 0
+struct CExtensionDefLadder 75E91925 400 96
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ bottom 32 33 0 0 0
+ top 48 33 0 0 0
+ normal 64 33 0 0 0
+ materialType 80 62 0 0 CExtensionDefLadderMaterialType
+ template 84 4A 0 0 0
+ canGetOffAtTop 88 01 0 0 0
+ canGetOffAtBottom 89 01 0 0 0
+struct CExtensionDefLightEffect 913575D9 400 48
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ - 0 05 0 0 CLightAttrDef
+ instances 32 52 0 2 0
+struct CExtensionDefLightShaft 969640D6 400 176
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ cornerA 32 33 0 0 0
+ cornerB 48 33 0 0 0
+ cornerC 64 33 0 0 0
+ cornerD 80 33 0 0 0
+ direction 96 33 0 0 0
+ directionAmount 112 21 0 0 0
+ length 116 21 0 0 0
+ fadeInTimeStart 120 21 0 0 0
+ fadeInTimeEnd 124 21 0 0 0
+ fadeOutTimeStart 128 21 0 0 0
+ fadeOutTimeEnd 132 21 0 0 0
+ fadeDistanceStart 136 21 0 0 0
+ fadeDistanceEnd 140 21 0 0 0
+ color 144 15 0 0 0
+ intensity 148 21 0 0 0
+ flashiness 152 11 0 0 0
+ flags 156 15 0 0 0
+ densityType 160 62 0 0 CExtensionDefLightShaftDensityType
+ volumeType 164 62 0 0 CExtensionDefLightShaftVolumeType
+ softness 168 21 0 0 0
+ scaleBySunIntensity 172 01 0 0 0
+struct CExtensionDefParticleEffect 1BCFB221 400 96
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ fxName 48 44 0 0 0
+ fxType 64 14 0 0 0
+ boneTag 68 14 0 0 0
+ scale 72 21 0 0 0
+ probability 76 14 0 0 0
+ flags 80 14 0 0 0
+ color 84 15 0 0 0
+struct CExtensionDefProcObject EC5B1413 400 80
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ radiusInner 32 21 0 0 0
+ radiusOuter 36 21 0 0 0
+ spacing 40 21 0 0 0
+ minScale 44 21 0 0 0
+ maxScale 48 21 0 0 0
+ minScaleZ 52 21 0 0 0
+ maxScaleZ 56 21 0 0 0
+ minZOffset 60 21 0 0 0
+ maxZOffset 64 21 0 0 0
+ objectHash 68 15 0 0 0
+ flags 72 15 0 0 0
+struct CExtensionDefSpawnPoint B76C7E31 400 96
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ spawnType 48 4A 0 0 0
+ pedType 52 4A 0 0 0
+ group 56 4A 0 0 0
+ interior 60 4A 0 0 0
+ requiredImap 64 4A 0 0 0
+ availableInMpSp 68 62 0 0 CSpawnPoint__AvailabilityMpSp
+ probability 72 21 0 0 0
+ timeTillPedLeaves 76 21 0 0 0
+ radius 80 21 0 0 0
+ start 84 11 0 0 0
+ end 85 11 0 0 0
+ flags 88 65 0 32 CScenarioPointFlags__Flags
+ highPri 92 01 0 0 0
+ extendedRange 93 01 0 0 0
+ shortRange 94 01 0 0 0
+struct CExtensionDefSpawnPointOverride 981A8921 400 64
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ ScenarioType 32 4A 0 0 0
+ iTimeStartOverride 36 11 0 0 0
+ iTimeEndOverride 37 11 0 0 0
+ Group 40 4A 0 0 0
+ ModelSet 44 4A 0 0 0
+ AvailabilityInMpSp 48 62 0 0 CSpawnPoint__AvailabilityMpSp
+ Flags 52 65 0 32 CScenarioPointFlags__Flags
+ Radius 56 21 0 0 0
+ TimeTillPedLeaves 60 21 0 0 0
+struct CExtensionDefWindDisturbance ECB8DFE5 400 96
+ name 8 4A 0 0 0
+ offsetPosition 16 33 0 0 0
+ offsetRotation 32 34 0 0 0
+ disturbanceType 48 14 0 0 0
+ boneTag 52 14 0 0 0
+ size 64 34 0 0 0
+ strength 80 21 0 0 0
+ flags 84 14 0 0 0
+struct CLODLight 8A97926C 300 136
+ - 0 05 0 0 FloatXYZ
+ direction 8 52 0 0 0
+ - 0 21 0 0 0
+ falloff 24 52 0 2 0
+ - 0 21 0 0 0
+ falloffExponent 40 52 0 4 0
+ - 0 15 0 0 0
+ timeAndStateFlags 56 52 0 6 0
+ - 0 15 0 0 0
+ hash 72 52 0 8 0
+ - 0 11 0 0 0
+ coneInnerAngle 88 52 0 10 0
+ - 0 11 0 0 0
+ coneOuterAngleOrCapExt 104 52 0 12 0
+ - 0 11 0 0 0
+ coronaIntensity 120 52 0 14 0
+struct CLightAttrDef 8CDC7D6C 300 160
+ - 0 21 0 0 0
+ posn 8 50 0 0 3
+ - 0 11 0 0 0
+ colour 20 50 0 2 3
+ flashiness 23 11 0 0 0
+ intensity 24 21 0 0 0
+ flags 28 15 0 0 0
+ boneTag 32 12 0 0 0
+ lightType 34 11 0 0 0
+ groupId 35 11 0 0 0
+ timeFlags 36 15 0 0 0
+ falloff 40 21 0 0 0
+ falloffExponent 44 21 0 0 0
+ - 0 21 0 0 0
+ cullingPlane 48 50 0 13 4
+ shadowBlur 64 11 0 0 0
+ padding1 65 11 0 0 0
+ padding2 66 12 0 0 0
+ padding3 68 15 0 0 0
+ volIntensity 72 21 0 0 0
+ volSizeScale 76 21 0 0 0
+ - 0 11 0 0 0
+ volOuterColour 80 50 0 21 3
+ lightHash 83 11 0 0 0
+ volOuterIntensity 84 21 0 0 0
+ coronaSize 88 21 0 0 0
+ volOuterExponent 92 21 0 0 0
+ lightFadeDistance 96 11 0 0 0
+ shadowFadeDistance 97 11 0 0 0
+ specularFadeDistance 98 11 0 0 0
+ volumetricFadeDistance 99 11 0 0 0
+ shadowNearClip 100 21 0 0 0
+ coronaIntensity 104 21 0 0 0
+ coronaZBias 108 21 0 0 0
+ - 0 21 0 0 0
+ direction 112 50 0 34 3
+ - 0 21 0 0 0
+ tangent 124 50 0 36 3
+ coneInnerAngle 136 21 0 0 0
+ coneOuterAngle 140 21 0 0 0
+ - 0 21 0 0 0
+ extents 144 50 0 40 3
+ projectedTextureKey 156 15 0 0 0
+struct CMloArchetypeDef 37E3A0F2 400 240
+ lodDist 8 21 0 0 0
+ flags 12 15 0 0 0
+ specialAttribute 16 15 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ bsCentre 64 33 0 0 0
+ bsRadius 80 21 0 0 0
+ hdTextureDist 84 21 0 0 0
+ name 88 4A 0 0 0
+ textureDictionary 92 4A 0 0 0
+ clipDictionary 96 4A 0 0 0
+ drawableDictionary 100 4A 0 0 0
+ physicsDictionary 104 4A 0 0 0
+ assetType 108 62 0 0 rage__fwArchetypeDef__eAssetType
+ assetName 112 4A 0 0 0
+ - 0 07 0 0 0
+ extensions 120 52 0 15 0
+ mloFlags 144 15 0 0 0
+ - 0 07 0 0 0
+ entities 152 52 0 18 0
+ - 0 05 0 0 CMloRoomDef
+ rooms 168 52 0 20 0
+ - 0 05 0 0 CMloPortalDef
+ portals 184 52 0 22 0
+ - 0 05 0 0 CMloEntitySet
+ entitySets 200 52 0 24 0
+ - 0 05 0 0 CMloTimeCycleModifier
+ timeCycleModifiers 216 52 0 26 0
+struct CMloEntitySet F928F783 300 48
+ name 8 4A 0 0 0
+ - 0 15 0 0 0
+ locations 16 52 0 1 0
+ - 0 07 0 0 0
+ entities 32 52 0 3 0
+struct CMloInstanceDef 803E74B0 400 160
+ archetypeName 8 4A 0 0 0
+ flags 12 15 0 0 0
+ guid 16 15 0 0 0
+ position 32 33 0 0 0
+ rotation 48 34 0 0 0
+ scaleXY 64 21 0 0 0
+ scaleZ 68 21 0 0 0
+ parentIndex 72 14 0 0 0
+ lodDist 76 21 0 0 0
+ childLodDist 80 21 0 0 0
+ lodLevel 84 62 0 0 rage__eLodType
+ numChildren 88 15 0 0 0
+ priorityLevel 92 62 0 0 rage__ePriorityLevel
+ - 0 07 0 0 0
+ extensions 96 52 0 13 0
+ ambientOcclusionMultiplier 112 14 0 0 0
+ artificialAmbientOcclusion 116 14 0 0 0
+ tintValue 120 15 0 0 0
+ groupId 128 15 0 0 0
+ floorId 132 15 0 0 0
+ - 0 4A 0 0 0
+ defaultEntitySets 136 52 0 20 0
+ numExitPortals 152 15 0 0 0
+ MLOInstflags 156 15 0 0 0
+struct CMloPortalDef 422CA2C9 300 64
+ roomFrom 8 15 0 0 0
+ roomTo 12 15 0 0 0
+ flags 16 15 0 0 0
+ mirrorPriority 20 15 0 0 0
+ opacity 24 15 0 0 0
+ audioOcclusion 28 15 0 0 0
+ - 0 33 0 0 0
+ corners 32 52 0 6 0
+ - 0 15 0 0 0
+ attachedObjects 48 52 0 8 0
+struct CMloRoomDef E796EE15 400 112
+ name 8 44 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ blend 64 21 0 0 0
+ timecycleName 68 4A 0 0 0
+ secondaryTimecycleName 72 4A 0 0 0
+ flags 76 15 0 0 0
+ portalCount 80 15 0 0 0
+ floorId 84 14 0 0 0
+ exteriorVisibiltyDepth 88 14 0 0 0
+ - 0 15 0 0 0
+ attachedObjects 96 52 0 10 0
+struct CMloTimeCycleModifier 32003632 400 48
+ name 8 4A 0 0 0
+ sphere 16 34 0 0 0
+ percentage 32 21 0 0 0
+ range 36 21 0 0 0
+ startHour 40 15 0 0 0
+ endHour 44 15 0 0 0
+struct CTimeArchetypeDef 963D9B86 400 160
+ lodDist 8 21 0 0 0
+ flags 12 15 0 0 0
+ specialAttribute 16 15 0 0 0
+ bbMin 32 33 0 0 0
+ bbMax 48 33 0 0 0
+ bsCentre 64 33 0 0 0
+ bsRadius 80 21 0 0 0
+ hdTextureDist 84 21 0 0 0
+ name 88 4A 0 0 0
+ textureDictionary 92 4A 0 0 0
+ clipDictionary 96 4A 0 0 0
+ drawableDictionary 100 4A 0 0 0
+ physicsDictionary 104 4A 0 0 0
+ assetType 108 62 0 0 rage__fwArchetypeDef__eAssetType
+ assetName 112 4A 0 0 0
+ - 0 07 0 0 0
+ extensions 120 52 0 15 0
+ timeFlags 144 15 0 0 0
+struct CTimeCycleModifier 9FF1C069 400 64
+ name 8 4A 0 0 0
+ minExtents 16 33 0 0 0
+ maxExtents 32 33 0 0 0
+ percentage 48 21 0 0 0
+ range 52 21 0 0 0
+ startHour 56 15 0 0 0
+ endHour 60 15 0 0 0
+struct FloatXYZ A3FEFCD0 200 12
+ x 0 21 0 0 0
+ y 4 21 0 0 0
+ z 8 21 0 0 0
+struct OccludeModel 45E772CB 400 64
+ bmin 0 33 0 0 0
+ bmax 16 33 0 0 0
+ dataSize 32 15 0 0 0
+ - 0 11 0 0 0
+ verts 40 59 4 3 2
+ numVertsInBytes 48 13 0 0 0
+ numTris 50 13 0 0 0
+ flags 52 15 0 0 0
+struct rage__fwGrassInstanceListDef 3822DA24 400 96
+ BatchAABB 0 05 0 0 rage__spdAABB
+ ScaleRange 32 33 0 0 0
+ archetypeName 48 4A 0 0 0
+ lodDist 52 15 0 0 0
+ LodFadeStartDist 56 21 0 0 0
+ LodInstFadeRange 60 21 0 0 0
+ OrientToTerrain 64 21 0 0 0
+ - 0 05 0 0 rage__fwGrassInstanceListDef__InstanceData
+ InstanceList 72 52 36 7 0
+struct rage__fwGrassInstanceListDef__InstanceData A356DAFD 100 16
+ - 0 13 0 0 0
+ Position 0 50 0 0 3
+ NormalX 6 11 0 0 0
+ NormalY 7 11 0 0 0
+ - 0 11 0 0 0
+ Color 8 50 0 4 3
+ Scale 11 11 0 0 0
+ Ao 12 11 0 0 0
+ - 0 11 0 0 0
+ Pad 13 50 0 8 3
+struct rage__fwInstancedMapData 6D7B0A56 300 48
+ ImapLink 8 4A 0 0 0
+ - 0 05 0 0 rage__fwPropInstanceListDef
+ PropInstanceList 16 52 0 1 0
+ - 0 05 0 0 rage__fwGrassInstanceListDef
+ GrassInstanceList 32 52 0 3 0
+struct rage__phCapsuleBoundDef AA74B56C 400 96
+ OwnerName 0 44 0 0 0
+ Rotation 16 34 0 0 0
+ Position 32 33 0 0 0
+ Normal 48 33 0 0 0
+ CapsuleRadius 64 21 0 0 0
+ CapsuleLen 68 21 0 0 0
+ CapsuleHalfHeight 72 21 0 0 0
+ CapsuleHalfWidth 76 21 0 0 0
+ Flags 80 65 0 32 rage__phCapsuleBoundDef__enCollisionBoundDef
+struct rage__phVerletClothCustomBounds 7BB50876 300 32
+ name 8 4A 0 0 0
+ - 0 05 0 0 rage__phCapsuleBoundDef
+ CollisionData 16 52 0 1 0
+struct rage__spdAABB 4507CA0B 400 32
+ min 0 34 0 0 0
+ max 16 34 0 0 0
+enum CExtensionDefLadderMaterialType D17C15AE
+ METAL_SOLID_LADDER 0
+ METAL_LIGHT_LADDER 1
+ WOODEN_LADDER 2
+enum CExtensionDefLightShaftDensityType D2FA071E
+ LIGHTSHAFT_DENSITYTYPE_CONSTANT 0
+ LIGHTSHAFT_DENSITYTYPE_SOFT 1
+ LIGHTSHAFT_DENSITYTYPE_SOFT_SHADOW 2
+ LIGHTSHAFT_DENSITYTYPE_SOFT_SHADOW_HD 3
+ LIGHTSHAFT_DENSITYTYPE_LINEAR 4
+ LIGHTSHAFT_DENSITYTYPE_LINEAR_GRADIENT 5
+ LIGHTSHAFT_DENSITYTYPE_QUADRATIC 6
+ LIGHTSHAFT_DENSITYTYPE_QUADRATIC_GRADIENT 7
+enum CExtensionDefLightShaftVolumeType FF8DA2D9
+ LIGHTSHAFT_VOLUMETYPE_SHAFT 0
+ LIGHTSHAFT_VOLUMETYPE_CYLINDER 1
+enum CScenarioPointFlags__Flags A7C353FF
+ IgnoreMaxInRange 0
+ NoSpawn 1
+ StationaryReactions 2
+ OnlySpawnInSameInterior 3
+ SpawnedPedIsArrestable 4
+ ActivateVehicleSiren 5
+ AggressiveVehicleDriving 6
+ LandVehicleOnArrival 7
+ IgnoreThreatsIfLosNotClear 8
+ EventsInRadiusTriggerDisputes 9
+ AerialVehiclePoint 10
+ TerritorialScenario 11
+ EndScenarioIfPlayerWithinRadius 12
+ EventsInRadiusTriggerThreatResponse 13
+ TaxiPlaneOnGround 14
+ FlyOffToOblivion 15
+ InWater 16
+ AllowInvestigation 17
+ OpenDoor 18
+ PreciseUseTime 19
+ NoRespawnUntilStreamedOut 20
+ NoVehicleSpawnMaxDistance 21
+ ExtendedRange 22
+ ShortRange 23
+ HighPriority 24
+ IgnoreLoitering 25
+ UseSearchlight 26
+ ResetNoCollisionOnCleanUp 27
+ CheckCrossedArrivalPlane 28
+ UseVehicleFrontForArrival 29
+ IgnoreWeatherRestrictions 30
+enum CSpawnPoint__AvailabilityMpSp 2809ED79
+ kBoth 0
+ kOnlySp 1
+ kOnlyMp 2
+enum rage__eLodType 6EA51086
+ LODTYPES_DEPTH_HD 0
+ LODTYPES_DEPTH_LOD 1
+ LODTYPES_DEPTH_SLOD1 2
+ LODTYPES_DEPTH_SLOD2 3
+ LODTYPES_DEPTH_SLOD3 4
+ LODTYPES_DEPTH_ORPHANHD 5
+ LODTYPES_DEPTH_SLOD4 6
+enum rage__ePriorityLevel 8326CB4F
+ PRI_REQUIRED 0
+ PRI_OPTIONAL_HIGH 1
+ PRI_OPTIONAL_MEDIUM 2
+ PRI_OPTIONAL_LOW 3
+enum rage__fwArchetypeDef__eAssetType 6F39632C
+ ASSET_TYPE_UNINITIALIZED 0
+ ASSET_TYPE_FRAGMENT 1
+ ASSET_TYPE_DRAWABLE 2
+ ASSET_TYPE_DRAWABLEDICTIONARY 3
+ ASSET_TYPE_ASSETLESS 4
+enum rage__phCapsuleBoundDef__enCollisionBoundDef 5E86375F
+ BOUND_DEF_IS_PLANE 0

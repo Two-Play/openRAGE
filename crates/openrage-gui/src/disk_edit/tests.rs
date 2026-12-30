@@ -46,14 +46,6 @@ fn selected_name() -> Option<String> {
     with_app(|a| Some(a.listing.as_ref()?.items.get(a.selected?)?.name.clone()))
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !done() {
-        assert!(start.elapsed() < Duration::from_secs(10), "timed out waiting for {what}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-}
-
 #[test]
 fn in_a_game_folder_on_disk_new_folder_and_import_are_offered_while_still_locked() {
     let s = game_folder();
@@ -128,6 +120,19 @@ fn new_folder_creates_the_folder_on_disk_and_selects_it() {
 }
 
 #[test]
+fn a_new_folder_can_have_several_levels_and_one_undo_removes_them() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    press(&ui, NEW_FOLDER);
+    ui.invoke_prompt_accepted("a\\b/c".into());
+    assert!(game_path(&s).join("a/b/c").is_dir());
+    assert_eq!(selected_name().as_deref(), Some("a"));
+    ui.invoke_undo();
+    wait_until("undo", || !game_path(&s).join("a").exists());
+}
+
+#[test]
 fn a_new_folder_does_not_take_the_name_of_one_that_is_there() {
     let s = game_folder();
     let ui = window_at(&s, "");
@@ -155,6 +160,21 @@ fn rename_renames_the_file_on_disk_and_selects_it() {
     assert!(!game_path(&s).join("readme.txt").exists());
     assert_eq!(fs::read_to_string(game_path(&s).join("notes.txt")).unwrap(), "loose");
     assert_eq!(selected_name().as_deref(), Some("notes.txt"));
+    assert_eq!(ui.get_undo_label(), "Renamed readme.txt to notes.txt");
+    ui.invoke_undo();
+    wait_until("undo", || game_path(&s).join("readme.txt").is_file());
+}
+
+#[test]
+fn a_folder_that_is_gone_after_undo_gives_way_to_the_one_above() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    create_folder(&ui, &game_path(&s), "a/b");
+    navigate_now(&ui, "a/b", true);
+    openrage_app::install::undo_last(&game_path(&s)).unwrap().expect("a journal entry");
+    navigate_nearest(&ui, "a/b");
+    assert_eq!(with_app(|a| a.listing.as_ref().unwrap().vpath.clone()), "");
 }
 
 #[test]
@@ -173,7 +193,9 @@ fn rename_never_replaces_another_file() {
 fn a_rename_may_change_only_the_case() {
     let s = game_folder();
     let path = s.write("game/case.txt", b"x");
-    rename_path(&path, "CASE.txt").expect("renamed");
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    rename(&ui, &path, "CASE.txt");
     assert!(game_path(&s).join("CASE.txt").is_file());
 }
 
@@ -191,6 +213,8 @@ fn replace_writes_the_file_in_place_and_undo_brings_the_old_one_back() {
     wait_until("the journal", || {
         journal.entries().is_ok_and(|e| e.first().is_some_and(|e| e.description == "Replaced readme.txt"))
     });
+    // Without an event loop the finished task cannot report back: end its busy state by hand.
+    set_busy(&ui, false, String::new());
     ui.invoke_undo();
     wait_until("undo", || fs::read_to_string(&readme).is_ok_and(|t| t == "loose"));
 }
@@ -213,13 +237,15 @@ fn a_loose_audio_container_is_not_overwritten_with_an_oac() {
 fn replacing_a_mods_file_writes_into_the_overlay_folder() {
     let mut listing = listing("x64", Location::Disk(PathBuf::from("game/x64")), Vec::new());
     let mut item = item("a.meta", ItemKind::File);
-    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods").expect("a folder on disk");
+    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods", false).expect("a folder on disk");
     assert_eq!((job.root, job.rel.as_str()), (LooseRoot::Game, "x64"));
+    let gta6 = replace_job(&listing, &item, PathBuf::from("new"), "mods", true).unwrap();
+    assert_eq!((gta6.root, gta6.rel.as_str()), (LooseRoot::Overlay, "x64"));
     item.mark = Some(Mark::Replaced);
-    assert_eq!(replace_job(&listing, &item, PathBuf::from("new"), "mods").unwrap().root, LooseRoot::Overlay);
+    assert_eq!(replace_job(&listing, &item, PathBuf::from("new"), "mods", false).unwrap().root, LooseRoot::Overlay);
     listing.vpath = "mods/x64".into();
     item.mark = None;
-    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods").unwrap();
+    let job = replace_job(&listing, &item, PathBuf::from("new"), "mods", false).unwrap();
     assert_eq!((job.root, job.rel.as_str()), (LooseRoot::Overlay, "x64"));
 }
 
@@ -234,4 +260,26 @@ fn rename_inside_an_archive_still_asks_for_the_entry_name() {
     assert!(
         matches!(with_app(|a| a.prompt.clone()), Some(archive_ops::Prompt::Rename { vpath }) if vpath == "common.rpf/data/hello.txt")
     );
+}
+
+#[test]
+fn changes_on_disk_wait_for_a_running_task() {
+    let s = game_folder();
+    let ui = window_at(&s, "");
+    ui.set_edit_mode(true);
+    select(&ui, "readme.txt");
+    let (item, path) = with_app(|a| selected_path(a)).expect("selected");
+    set_busy(&ui, true, "Installing…".into());
+    let refused = |ui: &AppWindow| {
+        assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+        ui.set_status("".into());
+    };
+    create_folder(&ui, &game_path(&s), "new");
+    refused(&ui);
+    rename(&ui, &path, "other.txt");
+    refused(&ui);
+    replace_with(&ui, &item, s.write("outside/new.txt", b"replaced"));
+    refused(&ui);
+    assert!(!game_path(&s).join("new").exists() && !game_path(&s).join("other.txt").exists());
+    assert_eq!(fs::read(&path).unwrap(), b"loose");
 }

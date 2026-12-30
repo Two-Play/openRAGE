@@ -78,12 +78,36 @@ fn height_map_preview(data: Result<Vec<u8>, String>) -> Shown {
     }
 }
 
+/// GTA VI's height map for its interface (`.mhiu`): its facts, and the heights as a picture.
+fn ui_map_preview(data: Result<Vec<u8>, String>) -> Shown {
+    let shown = data.and_then(|d| {
+        let map = rage_formats::world::uimap::parse(&d).map_err(|e| e.to_string())?;
+        Ok((openrage_app::gta6::facts::map_facts(&d)?, map.to_rgba()))
+    });
+    match shown {
+        Ok((meta, picture)) => (meta, String::new(), Some(picture)),
+        Err(e) => (vec![kv("Error", e)], String::new(), None),
+    }
+}
+
 /// A dictionary's first texture, or the error that kept it from being read.
 fn dict_or_error(dict: Result<rage_formats::ytd::TextureDictionary, String>) -> Shown {
     match dict {
         Ok(dict) => texture_dict_preview(&dict),
         Err(e) => (vec![kv("Error", e)], String::new(), None),
     }
+}
+
+/// An RDR2 texture dictionary: what its archive says about it, then its textures.
+fn rpf8_dict_shown(
+    rpf: &rage_rpf::Rpf8,
+    i: usize,
+    dict: Result<rage_formats::ytd::TextureDictionary, String>,
+) -> Shown {
+    let mut meta = rpf.entries().and_then(|es| es.get(i)).map(super::entry::rpf8_facts).unwrap_or_default();
+    let (textures, text, image) = dict_or_error(dict);
+    meta.extend(textures);
+    (meta, text, image)
 }
 
 /// The preview of a texture dictionary in an archive; any other source is handed back.
@@ -98,6 +122,15 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
         PreviewSource::Rpf9(rpf, i) if rpf9_has_extension(&rpf, i, ".#msk") => {
             Ok(mask_preview(rpf.read_at(i).map_err(|e| e.to_string())))
         }
+        PreviewSource::Rpf9(rpf, i) if rpf9_has_extension(&rpf, i, ".mhiu") => {
+            Ok(ui_map_preview(rpf.read_at(i).map_err(|e| e.to_string())))
+        }
+        PreviewSource::Rpf8(rpf, i) if browser::is_texture_dict(&rpf.entry_name(i)) => {
+            let read = |e| rpf.read_resource(e).map_err(|e| e.to_string());
+            let res = rpf.entries().and_then(|es| es.get(i)).ok_or_else(|| "archive table not readable".to_owned());
+            let dict = res.and_then(read).and_then(|r| rage_formats::ytd::parse_rdr2(&r).map_err(|e| e.to_string()));
+            Ok(rpf8_dict_shown(&rpf, i, dict))
+        }
         PreviewSource::Gta4(a, id) if browser::is_texture_dict(&a.entry(id).name) => Ok(dict_or_error(
             a.read_resource(id)
                 .map_err(|e| e.to_string())
@@ -108,6 +141,11 @@ pub(super) fn dictionary_preview(source: PreviewSource) -> Result<Shown, Preview
                 .map_err(|e| e.to_string())
                 .and_then(|r| rage_formats::ytd::parse(&r).map_err(|e| e.to_string())),
         )),
+        PreviewSource::DiskFile(path)
+            if browser::is_texture_dict(&path.to_string_lossy()) && browser::is_loose_resource(&path) =>
+        {
+            Ok(dict_or_error(openrage_app::textures::loose_dictionary(&path).map_err(|e| format!("{e:#}"))))
+        }
         other => Err(other),
     }
 }
@@ -129,6 +167,14 @@ fn named_bytes(
         }
         PreviewSource::Entry(rpf, id) if wanted(&rpf.entry(id).name) => {
             Ok((rpf.entry(id).name.clone(), rpf.read(id).map_err(|e| e.to_string())))
+        }
+        PreviewSource::Rpf8(rpf, i) if wanted(&rpf.entry_name(i)) => {
+            let entry = rpf.entries().and_then(|es| es.get(i)).ok_or_else(|| "archive table not readable".to_owned());
+            let data = entry.and_then(|e| match e.size() > openrage_app::pictures::MAX_FILE {
+                true => Err("the file is too large to show".to_owned()),
+                false => rpf.read(e).map_err(|e| e.to_string()),
+            });
+            Ok((rpf.entry_name(i), data))
         }
         PreviewSource::Gta4(a, id) if wanted(&a.entry(id).name) => {
             Ok((a.entry(id).name.clone(), a.read(id).map_err(|e| e.to_string())))

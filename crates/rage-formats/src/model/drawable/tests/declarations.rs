@@ -9,6 +9,8 @@ fn parameter_hashes() {
         ("DiffuseSampler", param::DIFFUSE_SAMPLER),
         ("DiffuseTex2", param::DIFFUSE_TEX2),
         ("DiffuseSampler2", param::DIFFUSE_SAMPLER2),
+        ("TextureSampler", param::TEXTURE_SAMPLER),
+        ("TextureSampler2", param::TEXTURE_SAMPLER2),
         ("DirtTex", param::DIRT_TEX),
         ("SpecularTex", param::SPECULAR_TEX),
         ("BumpTex", param::BUMP_TEX),
@@ -27,6 +29,7 @@ fn base_texture_by_parameter() {
         name_hash: 0,
         textures: samplers.iter().map(|(_, n)| n.to_string()).collect(),
         samplers: samplers.iter().map(|(h, n)| (*h, n.to_string())).collect(),
+        ..Default::default()
     };
     // The livery in DiffuseTex2 is not the base colour.
     let paint = s(&[
@@ -46,9 +49,12 @@ fn base_texture_by_parameter() {
     let part = Shader { name_hash: rage_core::hash::joaat("vehicle_mesh"), ..part };
     assert_eq!(part.base_texture(), Some("pcj_detail"));
     // The camouflage of worn paint is its colour, not the worn mask.
-    let camo = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_worn_diff"), (param::CAMOUFLAGE, "tank_camo")]);
-    let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
-    assert_eq!(camo.base_texture(), Some("tank_camo"));
+    for [worn, camouflage] in [[param::DIFFUSE_SAMPLER, param::CAMOUFLAGE], [param::DIFFUSE_TEX, param::CAMOUFLAGE_TEX]]
+    {
+        let camo = s(&[(worn, "vehicle_generic_worn_diff"), (camouflage, "tank_camo")]);
+        let camo = Shader { name_hash: rage_core::hash::joaat("vehicle_paint6_enveff"), ..camo };
+        assert_eq!(camo.base_texture(), Some("tank_camo"));
+    }
     // Other paint: panel lines there, the placeholder in DiffuseSampler, no colour texture.
     let panels = s(&[(param::DIFFUSE_SAMPLER, "vehicle_generic_smallspecmap"), (param::CAMOUFLAGE, "volatol_panels")]);
     let panels = Shader { name_hash: rage_core::hash::joaat("vehicle_paint8"), ..panels };
@@ -61,6 +67,11 @@ fn base_texture_by_parameter() {
     let blank = s(&[(param::DIFFUSE_SAMPLER, "blank")]);
     let blank = Shader { name_hash: rage_core::hash::joaat("vehicle_paint1"), ..blank };
     assert_eq!(blank.base_texture(), None);
+    // GTA IV's paint names its sign otherwise; other shaders have other things there.
+    let sign = s(&[(param::TEXTURE_SAMPLER, "mule_signs"), (param::TEXTURE_SAMPLER2, "mule_sign_1")]);
+    assert_eq!(sign.overlay_texture(), None);
+    let sign = Shader { name_hash: rage_core::hash::joaat("gta_vehicle_paint3"), ..sign };
+    assert_eq!((sign.base_texture(), sign.overlay_texture()), (Some("mule_signs"), Some("mule_sign_1")));
     // Without DiffuseTex, a texture bound only to DiffuseTex2 is skipped.
     let livery_only = s(&[(param::DIFFUSE_TEX2, "airbus_sign_1"), (0, "airbus_body")]);
     assert_eq!(livery_only.base_texture(), Some("airbus_body"));
@@ -81,6 +92,7 @@ fn shader(samplers: &[(&str, &str)]) -> Shader {
         name_hash: 0,
         textures: samplers.iter().map(|(_, n)| n.to_string()).collect(),
         samplers: samplers.iter().map(|(p, n)| (hash(p), n.to_string())).collect(),
+        ..Default::default()
     }
 }
 
@@ -95,6 +107,37 @@ fn a_normal_map_is_never_the_colour_whatever_its_parameter_is_called() {
     assert_eq!(layers.base_texture(), Some("grass"));
     // Nothing but maps of other things: no colour at all rather than a normal map.
     assert_eq!(shader(&[("BumpSampler2", "x"), ("DetailSampler", "y")]).base_texture(), None);
+}
+
+#[test]
+fn shaders_that_keep_a_normal_map_for_their_colour_have_no_colour_texture() {
+    let of =
+        |name: &str, samplers: &[(&str, &str)]| Shader { name_hash: rage_core::hash::joaat(name), ..shader(samplers) };
+    // As the game's rivets and polished floors bind them, Legacy and Enhanced.
+    for name in ["decal_normal_only", "mirror_decal"] {
+        let legacy = of(name, &[("DiffuseSampler", "tiles_n"), ("BumpSampler", "tiles_n")]);
+        assert_eq!(legacy.base_texture(), None, "{name}");
+        let enhanced = of(name, &[("DiffuseTex", "glassfrosted"), ("BumpTex", "glassfrosted_n")]);
+        assert_eq!(enhanced.base_texture(), None, "{name}: told by the shader, not by the texture's name");
+    }
+    // A frosted pane of GTA V's, and RDR2's icicles, whose shader of the same name shows a colour.
+    for (gen_, colour) in [(Gen::Legacy, None), (Gen::Enhanced, None), (Gen::Rdr2, Some("pane"))] {
+        let diffuse = if gen_ == Gen::Legacy { "DiffuseSampler" } else { "DiffuseTex" };
+        let mut pane = of("glass_displacement", &[(diffuse, "pane"), ("BumpTex", "pane_n")]);
+        pane.lay_displacement(gen_);
+        assert_eq!(pane.base_texture(), colour, "{gen_:?}");
+        assert_eq!(pane.textures, ["pane", "pane_n"], "still listed, once");
+    }
+    let mut window = of("glass_env", &[("DiffuseSampler", "pane")]);
+    window.lay_displacement(Gen::Legacy);
+    assert_eq!(window.base_texture(), Some("pane"));
+    // Colours that are normals' neighbours, or named or bound like them, stay colours.
+    let decal = of("normal_decal", &[("DiffuseSampler", "dirttrack_sandydirttrack_n"), ("BumpSampler", "track_n")]);
+    assert_eq!(decal.base_texture(), Some("dirttrack_sandydirttrack_n"));
+    let both = of("normal_spec", &[("DiffuseSampler", "ground_stones05"), ("BumpSampler", "ground_stones05")]);
+    assert_eq!(both.base_texture(), Some("ground_stones05"));
+    let glass = of("glass_env", &[("DiffuseSampler", "glass_01b"), ("BumpSampler", "glass_n")]);
+    assert_eq!(glass.base_texture(), Some("glass_01b"));
 }
 
 #[test]

@@ -43,10 +43,19 @@ pub type Decrypt<'a> = &'a dyn Fn(&mut [u8]);
 /// Per channel of a stream, per block: data, samples to skip, samples.
 type StreamBlocks<'a> = Vec<Vec<(&'a [u8], usize, usize)>>;
 
+mod resample;
 mod stream;
+mod stream_write;
 mod write;
+mod write_gta6;
+mod write_rdr2;
 
-pub use write::{ADPCM_BLOCK_SAMPLES, Anim, NewSound, Order, Playback, WriteError, codec_for, encode_adpcm};
+pub use write_gta6::CHUNK_LOUDNESS;
+
+pub use write::{
+    ADPCM_BLOCK_SAMPLES, AdpcmState, Anim, NewSound, Order, Playback, WriteError, codec_for, encode_adpcm,
+    encode_adpcm_from,
+};
 
 pub const CHUNK_DATA: u8 = 0x55;
 pub const CHUNK_FORMAT: u8 = 0xFA;
@@ -421,7 +430,7 @@ impl Awc {
 }
 
 /// Decoded audio: 16-bit samples, interleaved if there are several channels.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pcm {
     pub sample_rate: u32,
     pub channels: u16,

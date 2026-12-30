@@ -2,9 +2,10 @@
 //! ([`Selection`]), putting the package together ([`prepare`]) and what the
 //! window shows ([`view`]): plain Rust, tested without a window.
 
-use openrage_app::batch::Game;
-use openrage_app::oiv::export::{add_changes, add_folder};
-use openrage_app::oiv::{PackageBuilder, PackageInfo};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use openrage_app::oiv::export::{add_changes, add_folder, folder_game, package_game};
+use openrage_app::oiv::{PackageBuilder, PackageFormat, PackageGame, PackageInfo};
 use rage_mods::Change;
 
 use super::details::Details;
@@ -16,7 +17,7 @@ pub(crate) fn group_of(vpath: &str) -> &str {
     let mut end = 0;
     for part in vpath.split('/') {
         end += part.len();
-        if part.to_ascii_lowercase().ends_with(".rpf") {
+        if oiv_install_ui::is_archive_name(part) {
             return &vpath[..end];
         }
         end += 1;
@@ -154,7 +155,7 @@ impl Step {
 /// What goes into the package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Source {
-    /// The changes of the mods folder of the open GTA V game.
+    /// The changes of the mods folder of the open game.
     Mods = 0,
     /// A folder laid out like the game.
     Folder = 1,
@@ -199,16 +200,37 @@ pub(crate) enum Job {
     Folder { folder: PathBuf, game: Option<PathBuf> },
 }
 
+impl Job {
+    /// The game the package is for.
+    fn package_game(&self) -> PackageGame {
+        match self {
+            Job::Mods { game, .. } => package_game(game).unwrap_or_default(),
+            Job::Folder { folder, game } => folder_game(folder, game.as_deref()),
+        }
+    }
+}
+
 /// Puts the package together (in the background).
-pub(crate) fn prepare(info: PackageInfo, job: &Job, keys: Option<Arc<GtaVKeys>>) -> anyhow::Result<Prepared> {
-    let mut builder = PackageBuilder::new(info);
+pub(crate) fn prepare(
+    info: PackageInfo,
+    format: PackageFormat,
+    job: &Job,
+    keys: Option<Arc<GtaVKeys>>,
+) -> anyhow::Result<Prepared> {
+    let mut builder = PackageBuilder::for_game(info, job.package_game(), format);
     let (count, warnings) = match job {
         Job::Mods { game, changes } => (changes.len(), add_changes(&mut builder, game, keys, changes)?),
-        Job::Folder { folder, game } => (add_folder(&mut builder, folder, game.as_deref())?, Vec::new()),
+        Job::Folder { folder, game } => {
+            // The archives of another game say nothing about this one.
+            let game = game.as_deref().filter(|g| package_game(g) == Some(builder.game()));
+            (add_folder(&mut builder, folder, game)?, Vec::new())
+        }
     };
     if builder.is_empty() {
         anyhow::bail!("nothing to put into the package");
     }
+    // What the format has no place for is said here, not only when the package is saved.
+    builder.assembly()?;
     Ok(Prepared { builder: Arc::new(builder), count, warnings })
 }
 
@@ -216,8 +238,10 @@ pub(crate) fn prepare(info: PackageInfo, job: &Job, keys: Option<Arc<GtaVKeys>>)
 #[derive(Debug, Clone)]
 pub(crate) struct Wizard {
     pub(crate) step: Step,
-    /// The open game when it is GTA V: its mods folder can be the source.
+    /// The open game when packages can be made for it (GTA V, GTA IV): its mods folder can be the source.
     pub(crate) game: Option<PathBuf>,
+    /// GTA IV: the package gets the old format 1.1.
+    pub(crate) old_format: bool,
     pub(crate) source: Source,
     pub(crate) folder: Option<PathBuf>,
     pub(crate) changes: Changes,
@@ -229,16 +253,25 @@ pub(crate) struct Wizard {
     /// The package is being saved.
     pub(crate) running: bool,
     pub(crate) error: String,
+    /// Gone with the wizard: work for it can stop then.
+    open: Arc<()>,
+}
+
+/// A number that no other work of any wizard has: what a closed one still has running must not end up in the next.
+fn next_id() -> u64 {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 impl Wizard {
-    /// A new wizard; `game` is the open game folder, used only when it is GTA V.
+    /// A new wizard; `game` is the open game folder, used only when packages can be made for it.
     pub(crate) fn new(game: Option<PathBuf>) -> Self {
-        let game = game.filter(|g| Game::of(g) == Game::Gta5);
+        let game = game.filter(|g| package_game(g).is_some());
         Wizard {
             step: Step::Source,
             source: if game.is_some() { Source::Mods } else { Source::Folder },
             game,
+            old_format: false,
             folder: None,
             changes: Changes::None,
             load_id: 0,
@@ -247,7 +280,14 @@ impl Wizard {
             prepare_id: 0,
             running: false,
             error: String::new(),
+            open: Arc::new(()),
         }
+    }
+
+    /// Whether the wizard is still open, for work in the background.
+    pub(crate) fn still_open(&self) -> impl Fn() -> bool + Send + use<> {
+        let open = Arc::downgrade(&self.open);
+        move || open.strong_count() > 0
     }
 
     /// Something that goes into the package changed: it is put together again.
@@ -255,12 +295,35 @@ impl Wizard {
         self.prepared = PrepareState::None;
     }
 
-    /// The changes of the mods folder go into the package (when a GTA V game is open).
+    /// The changes of the mods folder go into the package (when a game with one is open).
     pub(crate) fn choose_mods(&mut self) {
         if self.game.is_some() && self.source != Source::Mods {
             self.source = Source::Mods;
             self.changed();
         }
+    }
+
+    /// The game the package will be for, as far as the source is known.
+    pub(crate) fn package_game(&self) -> PackageGame {
+        let open = self.game.as_deref();
+        match (self.source, &self.folder) {
+            (Source::Folder, Some(folder)) => folder_game(folder, open),
+            _ => open.and_then(package_game).unwrap_or_default(),
+        }
+    }
+
+    /// The format of the package: the old one only for a game that has it.
+    pub(crate) fn format(&self) -> PackageFormat {
+        if self.old_format && self.package_game() != PackageGame::Five {
+            PackageFormat::Old
+        } else {
+            PackageFormat::New
+        }
+    }
+
+    pub(crate) fn set_old_format(&mut self, on: bool) {
+        self.old_format = on;
+        self.changed();
     }
 
     /// A folder laid out like the game goes into the package; Next waits for the folder
@@ -317,7 +380,7 @@ impl Wizard {
         if !matches!(self.changes, Changes::None) {
             return None;
         }
-        self.load_id += 1;
+        self.load_id = next_id();
         self.changes = Changes::Loading { done: 0, total: 0, current: String::new() };
         Some((self.load_id, game))
     }
@@ -360,7 +423,7 @@ impl Wizard {
             return None;
         }
         let job = self.job()?;
-        self.prepare_id += 1;
+        self.prepare_id = next_id();
         self.prepared = PrepareState::Preparing;
         Some((self.prepare_id, self.details.package_info(), job))
     }
@@ -437,6 +500,9 @@ pub(crate) fn view(w: &Wizard) -> OivCreateView {
         step_count: shown.len() as i32,
         can_mods: w.game.is_some(),
         source: w.source as i32,
+        game: w.package_game().name().into(),
+        old_format_offered: w.package_game() != PackageGame::Five,
+        old_format: w.old_format,
         folder: w.folder.as_ref().map(|p| p.display().to_string()).unwrap_or_default().into(),
         loading,
         load_done: done as i32,

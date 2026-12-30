@@ -6,7 +6,7 @@
 //! * a hash dictionary of identifiers found in the game's text data, so a bare
 //!   hash like `0xB779A091` can be turned back into a name;
 //! * a full-text index (FTS5, contentless) over text files, audio name tables
-//!   and GXT2 string tables, and over the metadata of GTA VI as XML.
+//!   and GXT2 string tables, and over the metadata of GTA V and GTA VI as XML.
 //!
 //! The index is updated incrementally: only top-level archives whose size or
 //! modification time changed are re-read.
@@ -43,6 +43,7 @@
 mod content;
 mod filter;
 mod gta6;
+mod pattern;
 mod schema;
 mod search;
 mod update;
@@ -51,8 +52,9 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 
-pub use content::{content_for, node_text, snippet};
-pub use filter::{MatchScope, Query, SearchFilter, parse_size};
+pub use content::{TextMatch, content_for, locate, node_text, snippet};
+pub use filter::{MatchScope, Query, SearchFilter, parse_size, quoted};
+pub use pattern::Pattern;
 pub use search::{Hit, HitReason, LANGUAGES, SearchResults, language_of, parse_hash};
 pub use update::{Progress, UpdateStats};
 

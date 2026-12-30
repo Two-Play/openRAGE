@@ -14,6 +14,14 @@ pub struct Pairs<'a> {
     pub pairs: Vec<(u64, &'a [u8])>,
 }
 
+/// The elements of an array: the bytes of each.
+#[derive(Debug, Default)]
+pub struct Items<'a> {
+    /// The struct they are, if they are structs.
+    pub item_type: Option<u32>,
+    pub items: Vec<&'a [u8]>,
+}
+
 impl<'a> Psin<'a> {
     /// The blocks that are arrays of this struct.
     pub fn blocks_of(&self, kind: u32) -> Vec<&'a [u8]> {
@@ -47,6 +55,30 @@ impl<'a> Psin<'a> {
             .into_iter()
             .filter_map(|p| Some((self.key_at(p, key_size)?, self.data.get(p + value_at..p + pair)?)));
         Some(Pairs { value_type: (value.kind == 0x05).then_some(value.reference), pairs: pairs.collect() })
+    }
+
+    /// The array `name` of a struct of the type `kind`, whose bytes `of`
+    /// starts with; `None` if there is none that can be read.
+    pub fn items_of(&self, kind: u32, name: u32, of: &'a [u8]) -> Option<Items<'a>> {
+        let members = &self.structs.get(&kind)?.members;
+        let array = members.iter().find(|m| m.name == name)?;
+        let element = members.get(array.index).filter(|e| e.name == ELEMENT)?;
+        let size = self.size_of(element).filter(|size| *size > 0)?;
+        let header = of.get(array.offset..)?;
+        let (count, pointer) = match array.kind {
+            // In the struct itself.
+            0x50 | 0x53 => ((array.reference & 0xFFFF) as usize, None),
+            0x5C => (header.u32_at(0)? as usize, Some(header.u64_at(8)?)),
+            0x52 => (usize::from(header.u16_at(8)?), Some(header.u64_at(0)?)),
+            _ => return None,
+        };
+        let elements = match pointer {
+            _ if count == 0 => &[][..],
+            Some(pointer) => self.target(pointer)?,
+            None => header,
+        };
+        let items = elements.get(..count.checked_mul(size)?)?.chunks_exact(size).collect();
+        Some(Items { item_type: (element.kind == 0x05).then_some(element.reference), items })
     }
 
     /// Where the root struct is, its map member `name`, and the members

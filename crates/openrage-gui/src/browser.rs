@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::legend;
+use rage_core::game::Game;
 use rage_crypto::GtaVKeys;
 use rage_mods::Origin;
 use rage_rpf::vfs::{self, Node};
@@ -105,7 +106,7 @@ pub enum Location {
     /// An opened texture dictionary (`.ytd`); items are its textures in order.
     Textures {
         dict: Arc<rage_formats::ytd::TextureDictionary>,
-        /// The textures of a particle dictionary (`.ypt`): shown and exported, not changed.
+        /// The textures of a particle dictionary of RDR2: shown and exported, not changed.
         read_only: bool,
     },
     /// An opened audio container (`.awc`); items are its sounds (or its one
@@ -130,6 +131,13 @@ pub fn is_audio(name: &str) -> bool {
 pub fn is_texture_dict(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.ends_with(".ytd") || lower.ends_with(".ypt") || lower.ends_with(".wtd") || lower.ends_with(".#td")
+}
+
+/// Whether a file on disk is a model or texture dictionary of its own (as in a FiveM `stream` folder).
+pub fn is_loose_resource(path: &Path) -> bool {
+    use openrage_app::textures::{gta5_model_ext, is_gta4_model, loose};
+    let name = path.to_string_lossy();
+    (gta5_model_ext(&name).is_some() || is_gta4_model(&name) || is_texture_dict(&name)) && loose::is_resource(path)
 }
 
 /// GTA VI texture pools (`.ttpf`): they open as folders of [`POOL_PAGE`]
@@ -175,12 +183,25 @@ fn list_pool(vpath: String, file: &Path, origin: Origin) -> Result<Listing, RpfE
     Ok(Listing { vpath, origin, location: Location::Disk(file.to_path_buf()), items })
 }
 
-/// A page of a texture pool as a texture dictionary (read-only). Textures
-/// that cannot be read are left out and counted in the dictionary's errors.
-fn list_pool_page(vpath: String, file: &Path, from: usize, origin: Origin) -> Result<Listing, RpfError> {
+/// A page of a texture pool as a texture dictionary, with the `changed`
+/// textures of the mods folder in place of the pool's. Textures that cannot
+/// be read are left out and counted in the dictionary's errors.
+fn list_pool_page(
+    vpath: String,
+    file: &Path,
+    from: usize,
+    (origin, changed): (Origin, &openrage_app::gta6::pool::Changed),
+) -> Result<Listing, RpfError> {
     let pool = rage_formats::ttpf::Pool::open(file).map_err(|e| pool_error(&vpath, e))?;
-    let (mut textures, mut errors) = (Vec::new(), Vec::new());
+    let (mut textures, mut errors, mut replaced) = (Vec::new(), Vec::new(), Vec::new());
     for index in (from..pool.len()).take(POOL_PAGE) {
+        let modded = pool.keys().get(index).and_then(|key| changed.get(key));
+        let modded = modded.and_then(|(file, _)| openrage_app::gta6::pool::shown(file, index).ok());
+        if let Some(texture) = modded {
+            replaced.push(texture.name.clone());
+            textures.push(texture);
+            continue;
+        }
         match pool.texture(index, None) {
             Ok(t) => textures.push(t),
             Err(e) => errors.push(format!("{index:06}: {e}")),
@@ -194,10 +215,14 @@ fn list_pool_page(vpath: String, file: &Path, from: usize, origin: Origin) -> Re
         root: Vec::new(),
         stored: Vec::new(),
     };
-    Ok(texture_listing(vpath, dict, origin, true))
+    let mut listing = texture_listing(vpath, dict, origin, false);
+    for item in listing.items.iter_mut().filter(|i| replaced.contains(&i.name)) {
+        item.mark = Some(Mark::Replaced);
+    }
+    Ok(listing)
 }
 
-/// Particle dictionaries open like texture dictionaries, read-only.
+/// Particle dictionaries open like texture dictionaries; those of Red Dead Redemption 2 read-only.
 pub fn is_particles(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".ypt")
 }
@@ -367,7 +392,7 @@ fn list_unresolved(ctx: &ListCtx, vpath: String, err: RpfError) -> Result<(Listi
     if parent(&vpath).is_some_and(|p| pool_page(&p).is_some()) {
         return ctx.list_parent_selecting(&vpath);
     }
-    // `…/model/textures`: the textures inside a model (GTA IV .wdr, GTA V .ydr/.yft/.ydd).
+    // `…/model/textures`: the textures inside a model (GTA IV .wdr, GTA V and RDR2 .ydr/.yft/.ydd).
     if not_found && model_of_textures(&vpath).is_some() {
         return list_model_textures(ctx, vpath);
     }
@@ -382,7 +407,8 @@ fn is_container_item(vpath: &str) -> bool {
 fn list_pool_page_path(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<String>), RpfError> {
     let (pool, from) = pool_page(&vpath).unwrap_or_default();
     let (Node::PlainFile(file), origin) = ctx.resolve(pool)? else { return Err(RpfError::NotFound(vpath)) };
-    Ok((list_pool_page(vpath.clone(), &file, from, origin)?, None))
+    let changed = if ctx.overlay { openrage_app::gta6::pool::changed(ctx.game_dir) } else { Default::default() };
+    Ok((list_pool_page(vpath.clone(), &file, from, (origin, &changed))?, None))
 }
 
 fn list_model_textures(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<String>), RpfError> {
@@ -396,6 +422,15 @@ fn list_model_textures(ctx: &ListCtx, vpath: String) -> Result<(Listing, Option<
             openrage_app::textures::gta5_model_textures(&rpf.read_resource(i)?, model).ok_or_else(no_textures)?,
             origin,
         ),
+        // A loose model, or one replaced in lml/replace.
+        (Node::PlainFile(file), origin) => {
+            (openrage_app::textures::loose_dictionary(&file).map_err(|_| no_textures())?, origin)
+        }
+        (Node::Rpf8File(rpf, i), origin) => {
+            let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(no_textures)?;
+            let dict = openrage_app::textures::rdr2_textures(&rpf.read_resource(entry)?, model);
+            (dict.ok_or_else(no_textures)?, origin)
+        }
         _ => return Err(RpfError::NotFound(vpath.clone())),
     };
     Ok((texture_listing(vpath, dict, origin, false), None))
@@ -464,11 +499,11 @@ fn list_rpf8_file(
     i: usize,
     origin: Origin,
 ) -> Result<(Listing, Option<String>), RpfError> {
-    if is_texture_dict(&rpf.entry_name(i)) {
+    if is_texture_dict(&rpf.entry_name(i)) && !rpf.entry_name(i).to_ascii_lowercase().ends_with(".ypt") {
         return Ok((list_rpf8_textures(vpath, rpf, i, origin)?, None));
     }
     if !is_audio(&rpf.entry_name(i)) {
-        return ctx.list_parent_selecting(&vpath);
+        return ctx.list_parent_selecting(&rpf.shown_path(&vpath, i));
     }
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| RpfError::NotFound(vpath.clone()))?;
     let data = rpf.read(entry)?;
@@ -487,7 +522,7 @@ fn list_rpf9_file(
     if is_texture_dict(&vpath) {
         let dict = openrage_app::textures::gta6_dictionary(&rpf, i)
             .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
-        Ok((texture_listing(vpath, dict, origin, true), None))
+        Ok((texture_listing(vpath, dict, origin, false), None))
     } else if is_audio(&vpath) {
         let awc = rage_formats::awc::Awc::parse(rpf.read_at(i)?, None)
             .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
@@ -506,17 +541,17 @@ fn list_plain_file(
     if is_texture_pool(&vpath) {
         return Ok((list_pool(vpath, &file, origin)?, None));
     }
-    // An RDR2 dictionary replaced in lml/replace: a loose RSC8 file.
-    if !(is_texture_dict(&vpath) && rage_mods::overlay::is_rdr2(ctx.game_dir)) {
+    let game = openrage_app::detect::game_of(ctx.game_dir, &["rdr2", "gta6"]);
+    if let (true, Some(game)) = (is_audio(&vpath), game) {
+        return Ok((list_loose_audio(vpath, &file, game, origin)?, None));
+    }
+    let rdr2 = rage_mods::overlay::is_rdr2(ctx.game_dir);
+    if !is_texture_dict(&vpath) || !(rdr2 || is_loose_resource(&file)) {
         return ctx.list_parent_selecting(&vpath);
     }
-    let res = std::fs::read(&file)
-        .ok()
-        .and_then(|b| rage_rpf::rpf8::parse_resource_file(&b))
-        .ok_or_else(|| RpfError::BadResource { path: vpath.clone(), reason: "not an RSC8 resource".into() })?;
-    let dict = rage_formats::ytd::parse_rdr2(&res)
-        .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: e.to_string() })?;
-    let read_only = is_particles(&vpath);
+    let dict = openrage_app::textures::loose_dictionary(&file)
+        .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
+    let read_only = rdr2 && is_particles(&vpath);
     Ok((texture_listing(vpath, dict, origin, read_only), None))
 }
 
@@ -532,7 +567,7 @@ fn list_gta4_file(
     }
     let dict = rage_formats::ytd::parse_gta4(&a.read_resource(i)?)
         .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: e.to_string() })?;
-    // GTA IV dictionaries can be changed (RDR2's: same-shape replacements).
+    // GTA IV dictionaries can be changed.
     Ok((texture_listing(vpath, dict, origin, false), None))
 }
 
@@ -591,8 +626,7 @@ fn merge_mods_inner(game_dir: &Path, listing: &mut Listing) {
 fn list_textures(vpath: String, rpf: Arc<Rpf7>, id: EntryId, origin: Origin) -> Result<Listing, RpfError> {
     let res = rpf.read_resource(id)?;
     let bad = |reason: String| RpfError::BadResource { path: vpath.clone(), reason };
-    let read_only = is_particles(&rpf.entry(id).name);
-    let dict = if read_only {
+    let dict = if is_particles(&rpf.entry(id).name) {
         let ptfx = rage_formats::ypt::parse(&res).map_err(|e| bad(e.to_string()))?;
         ptfx.textures.unwrap_or_else(|| rage_formats::ytd::TextureDictionary {
             textures: Vec::new(),
@@ -619,7 +653,7 @@ fn list_textures(vpath: String, rpf: Arc<Rpf7>, id: EntryId, origin: Origin) -> 
             detail: None,
         })
         .collect();
-    Ok(Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only }, items })
+    Ok(Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only: false }, items })
 }
 
 /// The textures of a GTA IV or RDR2 dictionary, or of a model.
@@ -646,8 +680,8 @@ fn texture_listing(
     Listing { vpath, origin, location: Location::Textures { dict: Arc::new(dict), read_only }, items }
 }
 
-/// The textures of a Red Dead Redemption 2 texture dictionary (textures can be
-/// replaced by ones of the same shape; particle dictionaries are read-only).
+/// The textures of a Red Dead Redemption 2 texture dictionary (particle
+/// dictionaries are read-only).
 fn list_rpf8_textures(vpath: String, rpf: Arc<rage_rpf::Rpf8>, i: usize, origin: Origin) -> Result<Listing, RpfError> {
     let entry = rpf.entries().and_then(|e| e.get(i)).ok_or_else(|| RpfError::NotFound(vpath.clone()))?;
     let res = rpf.read_resource(entry)?;
@@ -669,6 +703,17 @@ fn list_audio(
 
 fn list_audio_data(vpath: String, data: Vec<u8>, origin: Origin, keys: Option<&GtaVKeys>) -> Result<Listing, RpfError> {
     let awc = openrage_app::audio::parse(data, keys)
+        .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
+    Ok(audio_listing(vpath, awc, origin))
+}
+
+/// A container of Red Dead Redemption 2 or GTA VI outside the archives, as in the overlay once a sound was replaced.
+fn list_loose_audio(vpath: String, file: &Path, game: Game, origin: Origin) -> Result<Listing, RpfError> {
+    let data = std::fs::read(file)?;
+    if game != Game::Rdr2 {
+        return list_audio_data(vpath, data, origin, None);
+    }
+    let awc = rage_formats::awc::Awc::parse_rdr2(data)
         .map_err(|e| RpfError::BadResource { path: vpath.clone(), reason: format!("{e:#}") })?;
     Ok(audio_listing(vpath, awc, origin))
 }
@@ -735,6 +780,8 @@ pub(crate) fn disk_item(name: String, meta: &fs::Metadata, path: &Path) -> Item 
         || (lower.ends_with(".img") && rage_rpf::Gta4Archive::file_is_gta4(path))
     {
         ItemKind::Archive
+    } else if is_loose_resource(path) {
+        ItemKind::Resource
     } else {
         ItemKind::File
     };
@@ -795,8 +842,14 @@ pub(crate) fn rpf8_item(rpf: &rage_rpf::Rpf8, i: usize) -> Option<Item> {
 fn list_rpf9(vpath: String, rpf: Arc<rage_rpf::Rpf9>, dir: String, origin: Origin) -> Result<Listing, RpfError> {
     let entries = rpf.entries()?;
     let (dirs, files) = rpf.list_dir(&entries, &dir);
-    let mut items: Vec<Item> = dirs.into_iter().map(dir_item).collect();
-    items.extend(files.into_iter().map(|i| rpf9_item(&rpf, &entries[i])));
+    let modded = |name: &str| rpf.has_modded(&join(&dir, name)).then_some(Mark::ContainsMods);
+    let mut items: Vec<Item> = Vec::with_capacity(dirs.len() + files.len());
+    items.extend(dirs.into_iter().map(|name| Item { mark: modded(&name), ..dir_item(name) }));
+    items.extend(files.into_iter().map(|i| {
+        let item = rpf9_item(&rpf, &entries[i]);
+        let mark = item.mark.or_else(|| modded(&item.name).filter(|_| item.kind == ItemKind::Archive));
+        Item { mark, ..item }
+    }));
     Ok(Listing { vpath, origin, location: Location::Rpf9(rpf, dir), items })
 }
 
@@ -818,7 +871,8 @@ pub(crate) fn rpf9_item(rpf: &rage_rpf::Rpf9, e: &rage_rpf::rpf9::Entry) -> Item
         ItemKind::File
     };
     let name = full.rsplit('/').next().unwrap_or(&full).to_owned();
-    Item { name, kind, size: e.size, info, entry: None, vpath: None, mark: None, detail: None }
+    let mark = rpf.modded_file(e).map(|(_, replaces)| if replaces { Mark::Replaced } else { Mark::New });
+    Item { name, kind, size: e.size, info, entry: None, vpath: None, mark, detail: None }
 }
 
 /// A folder of a GTA IV archive: its folders, files and resources.

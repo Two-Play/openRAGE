@@ -1,5 +1,5 @@
 //! The navigation bar's areas and the asset explorer: the vehicles, weapons,
-//! peds and props of a GTA V game as cards with preview pictures, filters by
+//! peds and props of the open game as cards with preview pictures, filters by
 //! class and a detail column. Pictures come ready-made (from the picture pack
 //! downloaded for the game, or made on this computer into the cache folder);
 //! none is rendered while browsing.
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Context as _;
 use openrage_app::assets::paint::{self, Kinds};
-use openrage_app::assets::{self, Asset, Category, thumbs};
+use openrage_app::assets::{self, Asset, Category, Game, thumbs};
 use rayon::prelude::*;
 use slint::{Image, Model, ModelNotify, ModelRc, ModelTracker, Rgba8Pixel, SharedPixelBuffer, VecModel};
 
@@ -35,9 +35,6 @@ use pictures::thumbs_args;
 pub(crate) use pictures::thumbs_command;
 use pictures::{load, make_pictures, start_pictures};
 
-/// The game folder name of pictures.
-const GAME: &str = "gta5";
-
 /// Section numbers of the navigation bar (`Sections` in nav.slint): the
 /// asset categories follow the vehicles in the order of `Category::ALL`.
 const SECTION_FILES: i32 = 0;
@@ -45,8 +42,8 @@ const SECTION_VEHICLES: i32 = 10;
 
 /// What the asset explorer shows (asset-state in main.slint).
 const STATE_SHOWN: i32 = 0;
-const STATE_READING: i32 = 1;
-const STATE_NO_MATCH: i32 = 2;
+pub(crate) const STATE_READING: i32 = 1;
+pub(crate) const STATE_NO_MATCH: i32 = 2;
 const STATE_UNAVAILABLE: i32 = 3;
 
 /// The categories whose pictures go into the downloadable picture pack (the
@@ -65,6 +62,8 @@ struct Shelf {
     /// The game the list belongs to; `None` until it was read.
     game: Option<PathBuf>,
     reading: bool,
+    /// Which reading of the catalogue counts: the newest.
+    run: u64,
     list: Arc<Vec<Asset>>,
     /// Classes with their counts, most common first.
     classes: Vec<(String, usize)>,
@@ -84,8 +83,12 @@ struct Shelf {
 #[derive(Default)]
 struct State {
     shelves: [Shelf; 4],
+    /// How often a catalogue was read.
+    runs: u64,
     /// The category on screen.
     current: Category,
+    /// The open game, if it has catalogues.
+    game: Option<Game>,
     stop_pictures: Arc<AtomicBool>,
     /// What the mods folder changes.
     mods: ModState,
@@ -111,12 +114,8 @@ fn current() -> Category {
 pub(crate) fn wire_assets(ui: &AppWindow) {
     ui.set_nav_collapsed(with_app(|a| a.cfg.nav_collapsed.unwrap_or(false)));
     ui.on_nav_collapse_toggled(|folded| {
-        if let Err(e) = with_app(|a| {
-            a.cfg.nav_collapsed = Some(folded);
-            a.cfg.save()
-        }) {
-            log::warn!("Saving the settings: {e:#}");
-        }
+        with_app(|a| openrage_app::choose!(a.cfg, nav_collapsed = Some(folded)));
+        save_settings_quietly();
     });
     let w = ui.as_weak();
     ui.on_section_chosen(move |s| with_ui(&w, |ui| section_chosen(ui, s)));
@@ -152,22 +151,44 @@ pub(crate) fn wire_assets(ui: &AppWindow) {
     ui.on_asset_picture_original(move |on| with_ui(&w, |ui| modded::switch_picture(ui, on)));
     paths::wire_paths(ui);
     pack::wire_pack(ui);
-    ui.set_asset_games(assets::SUPPORTED_GAMES.join(", ").into());
+    ui.set_asset_games(assets::supported_games().join(", ").into());
 }
 
 /// A game was opened: the asset explorer starts over. The navigation bar
 /// shows its areas only for games with a catalogue; if one of them is on
 /// screen and the new game has none, the file explorer takes its place.
 pub(crate) fn game_opened(ui: &AppWindow) {
-    let available = with_app(|a| a.game_dir.as_deref().is_some_and(assets::supports));
+    let game = with_app(|a| a.game_dir.as_deref().and_then(assets::game_of));
+    let available = game.is_some();
     with_state(|s| {
         s.stop_pictures.store(true, Ordering::Relaxed);
-        *s = State { current: s.current, mods: std::mem::take(&mut s.mods), ..State::default() };
+        *s = State { current: s.current, runs: s.runs, game, mods: std::mem::take(&mut s.mods), ..State::default() };
     });
     ui.set_assets_available(available);
+    ui.set_asset_game(game.map(Game::key).unwrap_or_default().into());
+    pack::game_opened(ui, game);
     ui.set_asset_selected(-1);
     if ui.get_section() >= SECTION_VEHICLES {
         section_chosen(ui, if available { ui.get_section() } else { SECTION_FILES });
+    }
+}
+
+/// The names of the open RDR2 are there (or nobody collects them any more): what was listed without them is read
+/// again. The page stays as it is meanwhile, and what the user searched, filtered and chose there stays as well.
+pub(crate) fn names_collected(ui: &AppWindow) {
+    read_again(ui);
+}
+
+/// Every list is out of date: the open one is read now, the others when they are opened.
+fn read_again(ui: &AppWindow) {
+    with_state(|s| {
+        for shelf in &mut s.shelves {
+            (shelf.game, shelf.reading) = (None, false);
+        }
+    });
+    let dir = with_app(|a| a.game_dir.clone()).filter(|d| assets::game_of(d).is_some());
+    if let (Some(category), Some(dir)) = (category_of(ui.get_section()), dir) {
+        read_catalogue(ui, category, dir);
     }
 }
 
@@ -175,14 +196,17 @@ fn section_chosen(ui: &AppWindow, section: i32) {
     ui.set_section(section);
     let Some(category) = category_of(section) else { return };
     with_state(|s| s.current = category);
-    let Some(dir) = with_app(|a| a.game_dir.clone()).filter(|d| assets::supports(d)) else {
+    let dir = with_app(|a| a.game_dir.clone());
+    let Some((dir, game)) = dir.and_then(|d| assets::game_of(&d).map(|g| (d, g))) else {
         ui.set_asset_state(STATE_UNAVAILABLE);
         return;
     };
     crate::tour::assets::offer(ui);
-    pack::shown(ui);
+    pack::shown(ui, game);
     let (fresh, reading) = with_shelf(|s| (s.game.as_deref() == Some(dir.as_path()), s.reading));
-    check_mods(ui, dir.clone());
+    if assets::source(game).is_some_and(|s| s.mods()) {
+        check_mods(ui, dir.clone());
+    }
     if fresh {
         show_shelf(ui);
     } else if reading {
@@ -201,15 +225,26 @@ fn show_shelf(ui: &AppWindow) {
 }
 
 fn read_catalogue(ui: &AppWindow, category: Category, dir: PathBuf) {
-    with_shelf(|s| s.reading = true);
-    ui.set_asset_state(STATE_READING);
-    ui.set_asset_selected(-1);
+    let (run, empty) = with_state(|s| {
+        s.runs += 1;
+        let shelf = &mut s.shelves[category.index()];
+        (shelf.reading, shelf.run) = (true, s.runs);
+        (s.runs, shelf.list.is_empty())
+    });
+    if empty {
+        ui.set_asset_state(STATE_READING);
+        ui.set_asset_selected(-1);
+    }
     let keys = with_app(|a| a.keys.clone());
     let w = ui.as_weak();
     std::thread::spawn(move || {
         let list = assets::catalogue(category, &dir, keys);
         log::info!("Asset explorer: {} {} in {}", list.len(), category.key(), dir.display());
-        let _ = w.upgrade_in_event_loop(move |ui| catalogue_read(&ui, category, dir, list));
+        let _ = w.upgrade_in_event_loop(move |ui| {
+            if with_state(|s| s.shelves[category.index()].run == run) {
+                catalogue_read(&ui, category, dir, list);
+            }
+        });
     });
 }
 
@@ -218,14 +253,36 @@ fn catalogue_read(ui: &AppWindow, category: Category, dir: PathBuf, list: Vec<As
     if with_app(|a| a.game_dir.as_deref() != Some(dir.as_path())) {
         return;
     }
-    let classes = class_counts(&list);
-    let dlcs = dlc_counts(&list);
-    with_state(|s| {
-        s.shelves[category.index()] =
-            Shelf { game: Some(dir), list: Arc::new(list), classes, dlcs, ..Shelf::default() };
+    // RDR2's archives name nothing before the first index run has collected the names, which takes minutes. The page
+    // goes on reading and starts over when they are there ([`names_collected`]).
+    if list.is_empty() && crate::search::collects_names(&dir) {
+        return;
+    }
+    let chosen = with_state(|s| {
+        let shelf = &mut s.shelves[category.index()];
+        let chosen = shelf.selected.map(|row| shelf.list[shelf.shown[row]].hash());
+        *shelf = std::mem::take(shelf).with_list(dir, list);
+        chosen
     });
     if current() == category {
         show_shelf(ui);
+        let row = |hash| with_shelf(|s| s.shown.iter().position(|&i| s.list[i].hash() == hash));
+        if let Some(row) = chosen.and_then(row) {
+            card_chosen(ui, row as i32);
+        }
+    }
+}
+
+impl Shelf {
+    /// The shelf with what was read now; the search and the filters stay.
+    fn with_list(self, dir: PathBuf, list: Vec<Asset>) -> Self {
+        let (classes, dlcs) = (class_counts(&list), dlc_counts(&list));
+        let class = self.chip.checked_sub(1).and_then(|i| self.classes.get(i));
+        let chip = classes.iter().position(|(c, _)| class.is_some_and(|(old, _)| old == c)).map_or(0, |i| i + 1);
+        let pack = self.dlc.checked_sub(1).and_then(|i| self.dlcs.get(i));
+        let dlc = dlcs.iter().position(|(d, _)| pack.is_some_and(|(old, _)| old == d)).map_or(0, |i| i + 1);
+        let (run, search) = (self.run, self.search);
+        Self { game: Some(dir), list: Arc::new(list), classes, dlcs, chip, dlc, run, search, ..Self::default() }
     }
 }
 
@@ -305,6 +362,9 @@ pub(crate) fn matches(v: &Asset, search: &str) -> bool {
     if v.name.to_lowercase().contains(&needle) || v.title.to_lowercase().contains(&needle) {
         return true;
     }
+    if let Some(long) = v.long_hash() {
+        return needle.strip_prefix("0x").and_then(|h| u64::from_str_radix(h, 16).ok()) == Some(long);
+    }
     let hash = v.hash();
     let hex = needle.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok());
     hex == Some(hash) || needle.parse::<i64>().is_ok_and(|n| n == i64::from(hash) || n == i64::from(hash as i32))
@@ -337,22 +397,23 @@ fn apply_filter(ui: &AppWindow) {
 
 /// The shown assets with a model but no picture yet.
 fn missing(list: &[Asset], shown: &[usize]) -> Vec<Asset> {
-    let Some(category) = shown.first().map(|&i| list[i].category) else { return Vec::new() };
-    let cached = cached_names(category);
+    let Some(first) = shown.first().map(|&i| &list[i]) else { return Vec::new() };
+    let cached = cached_names(first.game, first.category);
     shown
         .iter()
         .map(|&i| &list[i])
-        .filter(|a| a.model_path.is_some() && !cached.contains(&file_name(&a.name)) && !in_pack(a.category, &a.name))
+        .filter(|a| a.model_path.is_some() && !cached.contains(&file_name(a)) && !in_pack(a))
         .cloned()
         .collect()
 }
 
-fn file_name(name: &str) -> String {
-    format!("{}.webp", name.to_ascii_lowercase())
+fn file_name(v: &Asset) -> String {
+    format!("{}.webp", v.source().picture_name(v).to_ascii_lowercase())
 }
 
-fn relative(category: Category, name: &str) -> String {
-    thumbs::relative_path(GAME, category, name).to_string_lossy().replace('\\', "/")
+/// Where the picture of `v` lies below a picture folder: each game has its own.
+fn relative(v: &Asset) -> String {
+    thumbs::relative_path(v.game.key(), v.category, &v.source().picture_name(v)).to_string_lossy().replace('\\', "/")
 }
 
 fn fields(list: &[(String, String)]) -> ModelRc<AssetField> {
@@ -364,6 +425,12 @@ fn fields(list: &[(String, String)]) -> ModelRc<AssetField> {
 /// The identifying rows of the detail column (keys are labelled in Slint):
 /// the hash of the name, then the asset's own rows (files, handling …).
 pub(crate) fn id_rows(v: &Asset) -> Vec<(String, String)> {
+    // An entry without a name: only its 64-bit hash is known.
+    if let Some(long) = v.long_hash() {
+        let mut rows = vec![("hash".to_owned(), format!("0x{long:016X}"))];
+        rows.extend(v.ids.iter().cloned());
+        return rows;
+    }
     let hash = v.hash();
     let mut rows = vec![
         ("hash".to_owned(), format!("0x{hash:08X}")),
@@ -455,14 +522,15 @@ fn open_3d(ui: &AppWindow) {
 /// Opens a viewer on `preview`, dressed like the picture of `v`.
 fn show_in_3d(ui: &AppWindow, v: &Asset, preview: Arc<ModelPreview>) {
     if let Ok(mut look) = preview.look.write() {
-        paint::apply(&preview.loaded, &mut look, v.paint, None);
+        paint::apply(&preview.loaded, &mut look, preview.loaded.default_paint().or(v.paint), Some(pictures::KINDS));
     }
+    let view = thumbs::view_for(v.category, &preview.loaded);
     let path = v.model_path.clone().unwrap_or_default();
     let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
     let (icon, tint) = crate::badges::icon(&name, ItemKind::Resource);
     let labels =
         crate::viewer::Labels { heading: name, path, icon: icon.into(), tint, rows: slint::ModelRc::default() };
-    crate::viewer::open_posed(ui, crate::viewer::Content::Model(preview), labels, None, None);
+    crate::viewer::open_like_picture(ui, crate::viewer::Content::Model(preview), labels, view);
     ui.set_status(slint::SharedString::new());
 }
 

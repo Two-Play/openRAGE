@@ -47,7 +47,8 @@ pub(crate) struct DupGame {
 
 /// The open game, for the duplicate entry.
 pub(crate) fn dup_game() -> DupGame {
-    let supported = game_dir().is_some_and(|d| !is_rdr2_dir(&d) && !detect::is_gta6_dir(&d));
+    let supported =
+        game_dir().is_some_and(|d| !matches!(detect::game_of(&d, &["rdr2", "gta6"]), Some(Game::Rdr2 | Game::Gta6)));
     DupGame { overlay: overlay_name(), supported }
 }
 
@@ -62,7 +63,8 @@ pub(crate) fn offered(game: DupGame, listing: &Listing, item: &Item) -> bool {
     }
     match listing.location {
         Location::Disk(_) => {
-            matches!(item.kind, ItemKind::File | ItemKind::Archive) && !browser::is_texture_pool(&listing.vpath)
+            matches!(item.kind, ItemKind::File | ItemKind::Resource | ItemKind::Archive)
+                && !browser::is_texture_pool(&listing.vpath)
         }
         Location::Archive(..) | Location::Gta4(..) => true,
         _ => false,
@@ -105,8 +107,12 @@ pub(crate) fn duplicate_tree_node(ui: &AppWindow, vpath: &str) {
 
 fn run_duplicate(ui: &AppWindow, vpath: &str, on_disk: bool, select: Option<String>) {
     let Some(game_dir) = game_dir() else { return };
-    if !ui.get_edit_mode() || with_app(|a| a.busy) {
+    if !ui.get_edit_mode() {
         return ui.set_status("Duplicating needs edit mode: unlock editing first.".into());
+    }
+    // The context menu reaches this while another task writes.
+    if mods_ui::refuse_while_writing(ui) {
+        return;
     }
     let Some(plan) = plan(&game_dir, vpath, on_disk) else {
         return ui.set_status(format!("{vpath} has no counterpart in the {} folder.", overlay_name()).into());

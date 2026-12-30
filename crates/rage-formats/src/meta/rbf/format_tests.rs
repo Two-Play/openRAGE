@@ -274,3 +274,72 @@ fn damaged_files_are_errors() {
     bad_type.d.extend([0, 0x70]);
     assert_eq!(message(&bad_type.d), "invalid RBF file: unsupported data type 0x70");
 }
+
+/// A file with every kind of value that can be changed.
+fn editable() -> B {
+    let mut b = B::wide();
+    b.element("r", 3).string("s", "one").uint64("u", 7).boolean("on", true);
+    b.float3_wide("v", [1.0, 2.0, 1.0 / 3.0]).float64("x", 0.25).string("name", "text");
+    b.element("line", 0).content(b"words\0").close();
+    b.element("list", 1).string("content", "char_array").content(&[1, 2, 3]).close();
+    b.element("note", 1).string("a", "b").content(b"inside").close();
+    b.close();
+    b
+}
+
+#[test]
+fn values_are_changed_in_place_and_texts_may_grow() {
+    let data = editable().d;
+    let (xml, _, _) = to_xml(&data).unwrap();
+    let checked = check_values(&data).unwrap();
+    assert!(checked.fixed.is_empty(), "{:?}", checked.fixed);
+    assert_eq!(checked.values, 15);
+    assert_eq!(edit_xml(&data, &xml).unwrap().0, data);
+
+    let edited = xml
+        .replace("\"one\"", "\"a longer text\"")
+        .replace("on=\"True\"", "on=\"False\"")
+        .replace("y=\"2\"", "y=\"2.5\"")
+        .replace("words", "other words")
+        .replace("inside", "in")
+        .replace("\n  2\n", "\n  200\n");
+    let (new, changes) = edit_xml(&data, &edited).unwrap();
+    assert_eq!(changes.len(), 6, "{changes:?}");
+    assert_eq!(to_xml(&new).unwrap().0, edited);
+
+    let mut b = B::wide();
+    b.element("r", 3).string("s", "a longer text").uint64("u", 7).boolean("on", false);
+    b.float3_wide("v", [1.0, 2.5, 1.0 / 3.0]).float64("x", 0.25).string("name", "text");
+    b.element("line", 0).content(b"other words\0").close();
+    b.element("list", 1).string("content", "char_array").content(&[1, 200, 3]).close();
+    b.element("note", 1).string("a", "b").content(b"in").close();
+    b.close();
+    assert_eq!(new, b.d, "everything else stays as it was");
+}
+
+#[test]
+fn attributes_with_a_prefix_can_be_changed_and_namespaces_stay() {
+    let mut b = B::new();
+    b.element("r", 2).string("xmlns:xi", "http://x").string("xi:href", "a").close();
+    let (xml, _, _) = to_xml(&b.d).unwrap();
+    assert_eq!(check_values(&b.d).unwrap().values, 1);
+    let (new, _) = edit_xml(&b.d, &xml.replace("href=\"a\"", "href=\"bc\"")).unwrap();
+    assert!(to_xml(&new).unwrap().0.contains("xi:href=\"bc\""));
+    assert!(edit_xml(&b.d, &xml.replace("http://x", "http://y")).is_err());
+}
+
+#[test]
+fn changes_of_the_structure_are_refused() {
+    let data = editable().d;
+    let (xml, _, _) = to_xml(&data).unwrap();
+    for (from, to) in [
+        (" <name>text</name>\n", ""),
+        ("<name>text</name>", "<other>text</other>"),
+        ("\n  2\n", "\n  2\n  4\n"),
+        (" u=\"7\"", ""),
+        (" u=\"7\"", " u=\"7\" w=\"1\""),
+        ("<r ", "<r"),
+    ] {
+        assert!(edit_xml(&data, &xml.replace(from, to)).is_err(), "{from} -> {to}");
+    }
+}

@@ -11,11 +11,10 @@ use super::*;
 /// What the mods folder held when it was last read: its files with their
 /// sizes and times. Reading the changes again is needed when this differs.
 fn signature(game_dir: &Path) -> Vec<(String, u64, Option<SystemTime>)> {
-    let Some(mods) = rage_mods::mods_dir(game_dir) else { return Vec::new() };
     rage_mods::scan(game_dir)
         .into_iter()
         .map(|f| {
-            let time = std::fs::metadata(mods.join(&f.rel)).and_then(|m| m.modified()).ok();
+            let time = std::fs::metadata(&f.path).and_then(|m| m.modified()).ok();
             (f.rel, f.size, time)
         })
         .collect()
@@ -24,9 +23,11 @@ fn signature(game_dir: &Path) -> Vec<(String, u64, Option<SystemTime>)> {
 /// What is known about the mods of the open game.
 #[derive(Default)]
 pub(super) struct ModState {
-    game: Option<PathBuf>,
+    pub(super) game: Option<PathBuf>,
     signature: Vec<(String, u64, Option<SystemTime>)>,
     reading: bool,
+    /// The folder was looked at before.
+    seen: bool,
     pub(super) mods: Option<Arc<Mods>>,
 }
 
@@ -35,11 +36,12 @@ pub(super) struct ModState {
 pub(super) fn check_mods(ui: &AppWindow, dir: PathBuf) {
     let known = with_state(|s| {
         let m = &mut s.mods;
-        if m.reading {
-            return None;
-        }
+        // A reading of another game may still run: it is dropped when it ends.
         if m.game.as_deref() != Some(dir.as_path()) {
             *m = ModState { game: Some(dir.clone()), ..ModState::default() };
+        }
+        if m.reading {
+            return None;
         }
         m.reading = true;
         Some(m.signature.clone())
@@ -54,24 +56,34 @@ pub(super) fn check_mods(ui: &AppWindow, dir: PathBuf) {
     });
 }
 
-fn mods_read(ui: &AppWindow, dir: &Path, signature: Vec<(String, u64, Option<SystemTime>)>, read: Option<Arc<Mods>>) {
-    let changed = with_state(|s| {
+pub(super) fn mods_read(
+    ui: &AppWindow,
+    dir: &Path,
+    signature: Vec<(String, u64, Option<SystemTime>)>,
+    read: Option<Arc<Mods>>,
+) {
+    let (changed, known) = with_state(|s| {
         let m = &mut s.mods;
-        m.reading = false;
         if m.game.as_deref() != Some(dir) {
-            return false;
+            return (false, false);
         }
+        m.reading = false;
         m.signature = signature;
-        let Some(read) = read else { return false };
+        let known = std::mem::replace(&mut m.seen, true);
+        let Some(read) = read else { return (false, false) };
         log::info!(
             "Asset explorer: the mods folder changes {} model files",
             if read.is_empty() { "no" } else { "some" }
         );
         m.mods = Some(read);
-        true
+        (true, known)
     });
     if changed {
         refresh_cards(ui);
+    }
+    // The lists were read with the mods as they were before.
+    if known {
+        read_again(ui);
     }
 }
 
@@ -86,12 +98,12 @@ pub(super) fn mod_time(mods: Option<&Mods>, v: &Asset) -> Option<SystemTime> {
 
 /// The picture of `v` rendered with its mod, if there is one.
 pub(super) fn modded_file(v: &Asset) -> Option<PathBuf> {
-    Some(thumbs::modded_root()?.join(relative(v.category, &v.name))).filter(|p| p.is_file())
+    Some(thumbs::modded_root()?.join(relative(v))).filter(|p| p.is_file())
 }
 
 /// Where the picture with the mod waits while the original is chosen.
 fn parked_path(v: &Asset) -> Option<PathBuf> {
-    Some(thumbs::modded_root()?.join(format!("{}.parked", relative(v.category, &v.name))))
+    Some(thumbs::modded_root()?.join(format!("{}.parked", relative(v))))
 }
 
 /// When `file` was written, if it is there.
@@ -126,9 +138,7 @@ pub(super) fn picture_state(v: &Asset, written: SystemTime) -> i32 {
 /// back; the shipped picture is never touched, so the card shows it again.
 pub(super) fn switch_picture(ui: &AppWindow, to_parked: bool) {
     let Some(v) = selected_asset() else { return };
-    let (Some(active), Some(parked)) =
-        (thumbs::modded_root().map(|r| r.join(relative(v.category, &v.name))), parked_path(&v))
-    else {
+    let (Some(active), Some(parked)) = (thumbs::modded_root().map(|r| r.join(relative(&v))), parked_path(&v)) else {
         return;
     };
     let (from, to) = if to_parked { (active, parked) } else { (parked, active) };

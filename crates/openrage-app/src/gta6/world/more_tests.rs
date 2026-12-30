@@ -173,7 +173,7 @@ fn a_dictionary_list_that_does_not_fit_is_cut_short_or_empty() {
 #[test]
 fn an_empty_map_is_encoded_as_its_header_and_five_zero_counts() {
     let data = encode(&Map::default(), 7);
-    let mut expected = b"ORG6MAP3".to_vec();
+    let mut expected = b"ORG6MAP4".to_vec();
     expected.extend(7i64.to_le_bytes());
     expected.extend([0u8; 20]);
     assert_eq!(data, expected);
@@ -218,6 +218,17 @@ fn a_node_without_a_parent_is_stored_with_a_marker() {
     assert_eq!(back.nodes[0].parent, None);
     assert_eq!(back.nodes[1].parent, Some((1, 2)));
     assert_eq!((back.nodes[1].level, back.nodes[1].object.model, back.nodes[1].reach), (0, 8, 100.0));
+}
+
+#[test]
+fn an_object_in_other_colours_is_a_model_of_its_own_and_comes_back_from_the_cache() {
+    let assets = HashMap::from([(8, 9)]);
+    let mut tinted = node((1, 2), None, 3, 8);
+    tinted.object.tint = 4;
+    tinted.object = Map { assets, ..Map::default() }.settled(tinted.object);
+    assert_eq!(tints::of(tinted.object.model), (9, 4));
+    let map = Map { nodes: vec![tinted], ..Map::default() };
+    assert_eq!(decode(&encode(&map, 0), 0), Some(map));
 }
 
 #[test]

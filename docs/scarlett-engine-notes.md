@@ -294,13 +294,98 @@ palette a vertex takes. Their colour texture is grey or a white stand-in of
 4 × 4 pixels. Their stand-ins from afar (`_lod`, `_slod`) have the colours
 baked in, so they look right where the close models stay pale.
 
-The palettes themselves were not found: no texture pool has these keys, the
-models only name them, and no file in the archives has such a name. Until
-they are, the viewer shows these models without their paint.
+The palettes are in the model itself: the shader group (drawable + 16) points at
+offset 48 to a list of pointers to texture records, ended by a 0. The key in the
+record's asset is the one the shader names. The textures are one-dimensional
+(shape 0) and hold sRGB pixels of 4 bytes. The width `w` also says how they are
+divided: with `k = w & 7`, a row has `2^(8 − k)` colours, there are
+`w >> (8 − k)` rows, and what is left behind the last row is no colour. A slot
+nobody filled is `ffbbff`. Examples: a T-shirt on a hanger has 128 rows of 64
+colours, the volleyball 4 of 16.
+
+The colour is that of the texture times that of the palette. Which row counts, an
+entity of a map says in `tintValue`; the first is the usual one. The instances of
+a list have a `Tint` of 32 bits, whose meaning is open.
+
+Vehicles have palettes too (rims, tyres), but only with loud stand-ins (red,
+yellow): their colours come from elsewhere (see "Vehicles"), so OpenRAGE leaves
+these palettes out.
+
+The letters of road signs are flat pieces with a distance map (`distancemap`,
+`0x0dbc5a4e`, and `0xcdab98a0`, name unknown): red is 0.5 on a letter's edge
+and more inside. What is below is not drawn; the palette gives the colour.
+They are models of their own: a board of a motorway comes without letters, and
+the map puts them in front of it. On the boards (`7F04A63A`, `B9C159DA`) the
+palette colours both layers, the metal and the foil over it (`7D4F12E2`).
+Other shaders with two layers have a palette too, but there the second layer is
+often rust. Which number says whether it is coloured was not found.
 
 The shader number `0x4344d2cc` of terrain holds two values, how often the
 layers repeat along each texture coordinate. Roads repeat a few times across
 and many times along (3 and 36, for one).
+
+### Glass
+
+Lights (`389206D1`), bottles (`E3BA3129`, `8F4813D5`), panes that break (`6A817597`, `298C4C0F`), counters
+(`18AC9863`), street lamps (`710B2E3F`), drinks (`12839CA7`, `656A1CDB`), `DB8B21BD`, `D9EC330C` and the windows of
+vehicles (`FA9CC069`) bind a palette (`2F4646CF`). It holds
+what the glass takes from the light: what comes through is 255 less that. The red of the second vertex colour (slot
+25) is the column. The third of its four rows gives the colours one expects of thin glass; that choice is ours. For
+props the number `2054B735` times the depth `0F2E7960` says how much of it counts: 500 in 2 mm, all of it, for a beer
+bottle, next to nothing for a table; for lights it is always 1. `1C250A16` seems to be how much the glass scatters. In lights a red of 0 is no
+glass at all (reflector, socket), 255 a part of the case. The palette of the lights is clear in column 0, amber
+in 2, red in 3. Their colour picture is no picture of a colour but the normal map of the ribs.
+
+The alpha of the colour picture says how dense the glass is: 64 of 255 for clear glass, up to 255 for lamps of salt.
+Plain white (`1e2c9340e14a7d07`) stands for no picture; as a palette it leaves the colour to the numbers.
+
+Many models of glass hold a solid copy of themselves (`BCF03FC1`) in the same level of detail. Byte 52 of a model says
+in which passes it is drawn, a bit for each: 0xFF for nearly all. Models that differ come in pairs, one with bit 0 and
+one without (0xC1 and 0xAE, 0x81 and 0xEE, 0xD1 and 0xAE); so do fences, signs and heaps of rubbish. Bit 0 is taken for
+what the camera sees. What the other bits stand for is not known.
+
+### What glows
+
+Lamps, screens and neon have a picture of the light they give off (`8E0D63EE`), a colour for it (`7AB0FD74`, 0 to 1 as
+sRGB) and a strength (`5FCB8723`, 1 to 2.4). The emitters of lamps (`am_lights_emitters.rpf`, such as
+`le_b_bottlechand_01a`) are only the part that glows, in plain white; the lamp itself is another model. The shaders of
+house windows (`4DBCAECB`, `281E9287`) have the picture without a strength.
+
+### The material map
+
+The picture of the parameter `C6F46E79` has red for metal (249 on a can, 0 on cloth), green for roughness (249 on a
+rug, 0 to 5 on a lens) and blue for how much light gets there. On clothes (`39DDB9CA`, `D5ED50F4`) green is 128 on
+average in every picture looked at: there it only says what is rougher or smoother than the material. Which number of
+the material says how rough that is was not found (none tells leather and rubber from cotton).
+
+### Clothes
+
+- A body or a garment is cut into segments; the red of the third vertex colour (slot 26) is a vertex's segment, and
+  no triangle mixes two. The state of a piece names the space its numbers are in (`1D52BC91`) and, for each space, a
+  set of 256 bits of segments that it hides of other pieces (`35FF19D7`; bit = number − 1). Shirts hide arms and
+  chest, trousers under a shirt lose the waistband. An item can leave both out and take them from its parent.
+  In a sorted map such a set follows its 4 bytes of key at once.
+- `3B7601DE` has, for each space, a number (0, 1, 2, 128, …, it seems a bit for each state) and a set of up to 32 zones.
+  For the space `A9E764EB` these are the greens of slot 26 (0, 1, 10, 11, 20, 21), so a second and coarser division.
+  Some sets name all zones of a garment, so they do not say what is hidden; rather how a piece fits under another.
+- `83698D93` lists places for prints (chest, back, …) of 418 shirts. Which print goes there was not found: the
+  pictures that kits name beside it (`B70A22C1`) are wrinkles, masks of dirt and the maps of merged garments.
+- Hair is a model of one triangle in a file of 2 KB (`metapeds_hair.rpf`). No kind of file with the strands was found.
+- The only outfit of 15 people (`8C536DA0` for women, `E9AB3DE8` for men) lists a body, a shirt and shorts, but no head.
+- Sets and materials of `pedgarmentpresets_v2.#mt` list values with a name, a layer and a slot. `F4F6BFCC` is a
+  pattern that repeats over the slot, on the second texture coordinates; how it is laid and coloured is in
+  `openrage-app/src/gta6/patterns.rs`. 1,084 of the 13,070 sets have one, 909 of them from a material. `B3DDEC4E` seems
+  to be its strength (0.6 to 1, or 0).
+
+### Bit sets in the metadata
+
+A member of flags with more bits than its unit holds (kinds `63`, `64`, `65`: units of 1, 2 and 4 bytes) has the number of
+bits where other members have an index. It is as large as the units these bits take.
+
+### Sorted maps in the metadata
+
+A sorted map (kind `71`) has no structure for its pairs. The value starts where its alignment allows, right after the
+key: a pair of two hashes takes 8 bytes, one of a hash and 256 flags 36.
 
 ## How the world is put together
 
@@ -636,6 +721,61 @@ makes their render targets itself: one of 240 × 135 and three of
 1,320 × 1,320 (`0x143286430`; which number is the width and which the format
 is read from the call, not checked further). The terrain's textures on disk
 are the ones under *Map tiles*.
+
+## Vehicles
+
+Read from the files and checked on pictures of the finest models of all 327
+vehicles.
+
+- A vehicle has three models: `<name>.#ft` (coarse, with simple wheels),
+  `<name>_mid.#ft` and `<name>_hi.#ft` (without wheels). Rims and tyres are in
+  `vehicles_wheels.rpf`, their axle along X, rims with a radius of 0.5; they
+  belong on the bones `wheel_lf`, `wheel_rr`, `wheel_lm1`, `wheel_lr_inr`, …
+- Paint and plastic share a shader (`4AA38282`, `476AC73A`) and name a base
+  colour that is in no pool (`5d7a3a87cc19967d`), a flat grey
+  (`52962118499c09c2`) or a flat normal map (`791610a0630895eb`,
+  `ad54f974b44dd962`). None is a colour; only the wood of `fortune` and
+  `journey` is. The picture of the parameter `CC155F4B` tells them
+  apart: `eec71c7e36e5f055` for paint, another for the rest. Glass is the
+  shader `FA9CC069`, lights `389206D1`, rims `C5CDBDD2`. `BD71BDBF` lies where
+  the wipers clear the glass. `FC34F08B`, without any picture, is a closed
+  body that fills loading beds and the inside of boats; it is not to be seen.
+- The alpha of a vertex's shading is the number of the part it belongs to,
+  the same for all vehicles: 0 the body, 1 the bonnet, 4 the roof, 6 and 7
+  wheel arches and underside, 35 the wheels, 59 to 64 wings and doors, 124 the
+  trim, 255 glass and lights. It is no opacity.
+- Aircraft, trailers, fire engines and armour have no part whose material is
+  paint, although the game paints them. OpenRAGE then paints the parts that
+  are painted on other vehicles; that is a guess from the part numbers.
+- Body colours are in the vehicle's own file in `vehicle_metadata.rpf`, in
+  presets of the type `FC1C7000`: `colours` lists up to 400 of them, each as
+  often as it is likely. A preset without any names another in `7E8839F4`. Its
+  tags (`78BFFE24`) say what it is for: `7058DFE1` for the road, `Clean`,
+  `USED`, `POLICE`. A colour is linear, with red in the lowest byte. Only
+  `bus2_frag` has none.
+- A livery is a set of stickers laid over the paint. A preset has slots
+  (`3AACE08D`) with mods to choose from (`6442E507`, with their odds); a mod
+  (`0CAEF606`) lists features, and those that are stickers (`86CDF3DF`) name a
+  design (`ED9CF5DF`: picture, three colours, layer) and a layout. They are in
+  the vehicle's own file or in the large one that all share, the layouts in
+  `data.rpf/data/sticker_layout_presets.#mt`. 279 of the 327 vehicles have a
+  preset with stickers.
+- A layout names the UV set, an offset, a turn in degrees, a scale and the
+  panels the sticker is on. Its place in the picture is `(uv − 0.5 + offset)`,
+  turned, `· scale + 0.5`. UV set 3 is the vertex slot 30, set 2 the slot 29;
+  the number of the panel is the alpha of the second vertex colour (slot 25).
+  Checked on 379 stickers of six vehicles: 375 lie on their panels.
+- The picture of a design in an sRGB format is shown as it is. In any other
+  its red, green and blue say how much there is of the design's three colours
+  (linear, red in the lowest byte); a colour of 0 is none, and with none of
+  them nothing is seen: such pictures are for wear and dirt.
+- What a preset fixes to the vehicle (`FC1C7000`, slots as for the stickers) names a model and a bone. The slot
+  `D418625E` lists the vehicle's own model and mounts of all that could be fixed, `*_overlay` models are grades of
+  wear. Headlight cases, roofs, turrets and aerials are ordinary slots, most filled at 100 %.
+- Some tuning patterns (`44CC9D8C`, camouflage and the like) are laid over the
+  whole vehicle instead. Only four vehicles use them in a preset (`airgator`,
+  `chino`, `dorado`, `woodland`), and OpenRAGE does not draw them. Rims and
+  tyres are rolled from lists that are not read either.
 
 ## Not looked at
 

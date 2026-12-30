@@ -14,9 +14,12 @@ pub mod exe_icon;
 pub mod expr;
 pub mod extract;
 pub mod favourites;
+pub mod formats;
+pub mod forms;
 pub mod gta4;
 pub mod gta6;
 pub mod licenses;
+pub mod materials;
 pub mod media;
 pub mod metadata;
 pub mod model_anims;
@@ -32,15 +35,18 @@ pub mod pictures;
 pub mod plugins;
 pub mod progress;
 pub mod rdr2;
+pub mod reimport;
 pub mod render;
 pub mod setup;
 pub mod suggest;
+pub mod textfile;
 pub mod texttable;
 pub mod textures;
 pub mod trash;
 pub mod update;
 pub mod vehicle_mods;
 pub mod world;
+pub mod xml_check;
 pub mod xmltree;
 
 // The modules were all at the top before they were grouped by game and by
@@ -48,7 +54,9 @@ pub mod xmltree;
 // the like working.
 pub use gta4::{cutscene as gta4_cutscene, effects as gta4_effects};
 pub use gta6::{models as gta6_models, rpf9, textures as gta6_textures, world as gta6_world};
-pub use mods::{asi, dlc_pack, install, journal, mod_loader, new_archive, oiv, repack};
+pub use mods::{
+    asi, defragment, disk, dlc_pack, install, journal, mod_loader, new_archive, new_map, oiv, repack, transfer,
+};
 pub use rdr2::{install as rdr2_install, metaped, tint};
 
 use std::sync::Arc;

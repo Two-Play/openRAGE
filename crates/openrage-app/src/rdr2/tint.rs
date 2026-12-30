@@ -43,9 +43,32 @@ pub fn bake(albedo: &[u8], palette: &[u8], width: usize, height: usize, tints: [
     out
 }
 
+/// Whether a colour texture (RGBA) holds a shade and masks rather than colours. Masks leave red or blue empty where the
+/// shade is bright (a tenth of the pixels and more), which colours of cloth and leather hardly ever do (at most 3 %).
+pub fn is_mask(albedo: &[u8]) -> bool {
+    let (mut seen, mut empty) = (0usize, 0usize);
+    for [red, shade, blue, _] in albedo.as_chunks::<4>().0 {
+        if u16::from(*red) + u16::from(*shade) + u16::from(*blue) > 20 {
+            seen += 1;
+            empty += usize::from(*shade > 40 && (*red <= 8 || *blue <= 8 && red < shade));
+        }
+    }
+    empty * 20 > seen
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mask_is_told_from_a_coloured_texture() {
+        let (tie, belt, leather, black) = ([0, 113, 0, 255], [90, 130, 0, 255], [82, 57, 35, 255], [3, 2, 1, 255]);
+        assert!(is_mask(&tie) && is_mask(&[belt, leather, leather].concat()));
+        assert!(!is_mask(&leather) && !is_mask(&black) && !is_mask(&[]));
+        let mut stray = leather.repeat(99);
+        stray.extend(tie);
+        assert!(!is_mask(&stray), "a few green pixels are no mask");
+    }
 
     #[test]
     fn shade_picks_the_column_masks_pick_the_row() {

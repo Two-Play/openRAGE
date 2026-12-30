@@ -1,0 +1,318 @@
+// The materials of a model: the numbers and textures of its shaders, its preset and when it is drawn. The Rust side
+// (materials_ui.rs) fills the view and keeps what was typed; this file only shows it.
+// All user-visible strings go through @tr() so the UI can be translated.
+
+import { ListView, Palette } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AccentButton, Button, Dialog, Dropdown, LineEdit, Spinner, UnlockDialog, WizardPage } from "../widgets.slint";
+
+export struct MaterialEntry {
+    // Its shader.
+    shader: string,
+    // Something of it was changed and is not saved.
+    changed: bool,
+}
+
+export struct MaterialParam {
+    name: string,
+    value: string,
+    texture: bool,
+    // The texture is one the model carries.
+    inside: bool,
+}
+
+export struct MaterialsView {
+    path: string,
+    // The name of the model's file.
+    name: string,
+    // Another model that was to be opened while changes are not saved.
+    waiting: string,
+    loading: bool,
+    running: bool,
+    // The drawables of the model, when it has several, and the shown one.
+    drawables: [string],
+    drawable: int,
+    materials: [MaterialEntry],
+    material: int,
+    // The presets the shown material can have; none for games whose models do not keep one.
+    presets: [string],
+    preset: int,
+    bucket: int,
+    params: [MaterialParam],
+    // How much was changed and is not saved.
+    changes: int,
+    // What was saved.
+    said: string,
+    // Textures are keys of the texture pools (GTA VI).
+    keys: bool,
+    // What to know about changing this game's files.
+    note: string,
+    error: string,
+}
+
+component Note inherits Text {
+    wrap: word-wrap;
+    font-size: Theme.font-small;
+    color: Theme.text-muted;
+}
+
+component Label inherits Text {
+    vertical-alignment: center;
+    overflow: elide;
+    color: Theme.text;
+}
+
+// `action` reports what was chosen: `drawable`, `material`, `preset`, `bucket` (its number), `save`, `revert`,
+// `close`, `save-and-close` and `discard-and-close`; `typed` the text of a parameter.
+export component MaterialsWindow inherits Window {
+    title: @tr("Materials") + " — OpenRAGE";
+    icon: @image-url("../logo.svg");
+    preferred-width: 880px;
+    preferred-height: 640px;
+    min-width: 640px;
+    min-height: 440px;
+    background: Theme.background;
+    default-font-size: Theme.font-body;
+
+    in-out property <int> theme-mode;
+    in property <MaterialsView> view;
+    in property <string> overlay-folder: "mods";
+    in property <bool> edit-mode;
+    in-out property <bool> unlock-visible;
+    in-out property <bool> confirm-close;
+    property <bool> can-edit: root.edit-mode && !root.view.running && !root.view.loading;
+    callback set-edit-mode(bool);
+    callback action(string, int);
+    callback typed(int, string);
+
+    changed theme-mode => { root.apply-theme(); }
+    init => { root.apply-theme(); }
+
+    function apply-theme() {
+        Palette.color-scheme = root.theme-mode == 1 ? ColorScheme.light : root.theme-mode == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+
+    WizardPage {
+        title: @tr("Materials");
+        subtitle: root.view.path;
+        closable: !root.view.running;
+        close => { root.action("close", 0); }
+
+        if root.view.drawables.length > 1: Dropdown {
+            label: @tr("Drawable");
+            enabled: !root.view.running;
+            model: root.view.drawables;
+            current-index: root.view.drawable;
+            selected(i) => { root.action("drawable", i); }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.space-m;
+            Rectangle {
+                width: 240px;
+                background: Theme.card;
+                border-radius: Theme.radius-m;
+                clip: true;
+                if root.view.loading: Spinner {
+                    width: 24px;
+                    height: 24px;
+                    indeterminate: true;
+                }
+                ListView {
+                    for m[i] in root.view.materials: Rectangle {
+                        height: 32px;
+                        background: i == root.view.material ? Theme.accent.with-alpha(0.22) : row-ta.has-hover ? Theme.pill-hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: m.shader;
+                        accessible-item-selected: i == root.view.material;
+                        accessible-action-default => { root.action("material", i); }
+                        row-ta := TouchArea {
+                            clicked => { root.action("material", i); }
+                        }
+                        HorizontalLayout {
+                            padding-left: Theme.space-s;
+                            padding-right: Theme.space-s;
+                            Label {
+                                horizontal-stretch: 1;
+                                text: i + "  " + m.shader;
+                            }
+                            if m.changed: Label {
+                                text: "•";
+                                color: Theme.accent;
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.space-s;
+                if root.view.presets.length > 0: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Label {
+                        width: 200px;
+                        text: @tr("Shader preset");
+                    }
+                    Dropdown {
+                        label: @tr("Shader preset");
+                        enabled: root.can-edit && root.view.presets.length > 1;
+                        model: root.view.presets;
+                        current-index: root.view.preset;
+                        selected(i) => { root.action("preset", i); }
+                    }
+                }
+                if root.view.materials.length > 0: HorizontalLayout {
+                    spacing: Theme.space-s;
+                    Label {
+                        width: 200px;
+                        text: @tr("Drawn");
+                    }
+                    Dropdown {
+                        label: @tr("Drawn");
+                        enabled: root.can-edit;
+                        model: [@tr("0 — solid"), @tr("1 — see-through"), @tr("2 — decals"), @tr("3 — cutout"), "4", "5", "6", "7"];
+                        current-index: root.view.bucket;
+                        selected(i) => { root.action("bucket", i); }
+                    }
+                }
+                Note {
+                    text: root.view.keys
+                        ? @tr("A texture is the key of a picture in the game's texture pools (16 hexadecimal digits).")
+                        : @tr("A texture is found by its name: in the model, in its texture dictionary or in a shared one.");
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for p[i] in root.view.params: HorizontalLayout {
+                        height: Theme.control-height + Theme.space-xs;
+                        padding-bottom: Theme.space-xs;
+                        padding-right: Theme.space-m;
+                        spacing: Theme.space-s;
+                        Label {
+                            width: 200px;
+                            text: p.name;
+                        }
+                        LineEdit {
+                            horizontal-stretch: 1;
+                            text: p.value;
+                            enabled: root.can-edit;
+                            accessible-label: p.name;
+                            placeholder-text: p.texture ? @tr("no texture") : "";
+                            edited(text) => { root.typed(i, text); }
+                        }
+                        if p.inside: Label {
+                            text: @tr("in the model");
+                            font-size: Theme.font-small;
+                            color: Theme.text-muted;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.view.note != "": Note {
+            text: root.view.note;
+        }
+        if root.view.waiting != "": Text {
+            text: @tr("{} was not opened: the changes here are not saved yet.", root.view.waiting);
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        if root.view.said != "": Text {
+            text: root.view.said;
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        if root.view.error != "": Text {
+            text: root.view.error;
+            wrap: word-wrap;
+            color: Theme.danger;
+        }
+
+        if !root.edit-mode: HorizontalLayout {
+            spacing: Theme.space-s;
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                color: Theme.text;
+                text: @tr("Changing files needs edit mode.");
+            }
+            Button {
+                text: @tr("Unlock editing…");
+                clicked => { root.unlock-visible = true; }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Close");
+                enabled: !root.view.running;
+                clicked => { root.action("close", 0); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if root.view.running: Spinner {
+                width: 24px;
+                indeterminate: true;
+            }
+            Button {
+                text: @tr("Discard changes");
+                enabled: root.can-edit && root.view.changes > 0;
+                clicked => { root.action("revert", 0); }
+            }
+            AccentButton {
+                text: @tr("Save");
+                enabled: root.can-edit && root.view.changes > 0;
+                clicked => { root.action("save", 0); }
+            }
+        }
+    }
+
+    if root.unlock-visible: UnlockDialog {
+        folder: root.overlay-folder;
+        width: root.width;
+        height: root.height;
+        confirm => {
+            root.unlock-visible = false;
+            root.set-edit-mode(true);
+        }
+        cancel => { root.unlock-visible = false; }
+    }
+
+    if root.confirm-close: Dialog {
+        title: @tr("Unsaved changes");
+        width: root.width;
+        height: root.height;
+        panel-width: 440px;
+        panel-height: 190px;
+        close => { root.confirm-close = false; }
+        Text {
+            text: @tr("Save the changes to {} before closing?", root.view.name);
+            wrap: word-wrap;
+            color: Theme.text;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: Theme.space-s;
+            Button {
+                text: @tr("Discard");
+                clicked => { root.action("discard-and-close", 0); }
+            }
+            Button {
+                text: @tr("Cancel");
+                clicked => { root.confirm-close = false; }
+            }
+            AccentButton {
+                text: @tr("Save");
+                enabled: root.can-edit;
+                clicked => {
+                    root.confirm-close = false;
+                    root.action("save-and-close", 0);
+                }
+            }
+        }
+    }
+}

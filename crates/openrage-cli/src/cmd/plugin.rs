@@ -241,9 +241,8 @@ fn plugin_uninstall(registry: &Registry, cfg: &mut Config, id: &str, yes: bool) 
         bail!("{} is not in your plugin folder but in {}; remove that folder yourself", id, p.dir.display());
     }
     let removed = openrage_plugins::package::uninstall(&root, id)?;
-    if openrage_app::plugins::disable(cfg, id) {
-        cfg.save()?;
-    }
+    openrage_app::plugins::disable(cfg, id);
+    cfg.save()?;
     outln!("Removed {}.", removed.display());
     Ok(())
 }
@@ -262,8 +261,10 @@ fn plugin_pack(dir: &Path, out: Option<&Path>, wasm: Option<&Path>) -> Result<()
 }
 
 fn plugin_disable(cfg: &mut Config, id: &str) -> Result<()> {
-    if openrage_app::plugins::disable(cfg, id) {
-        cfg.save()?;
+    let was_on = openrage_app::plugins::disable(cfg, id);
+    // Saved either way: the file may have it on by now.
+    cfg.save()?;
+    if was_on {
         outln!("Disabled {id}.");
     } else {
         outln!("{id} was not enabled.");

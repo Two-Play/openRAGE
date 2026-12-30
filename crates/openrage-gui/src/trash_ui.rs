@@ -75,6 +75,9 @@ pub(crate) fn ask(ui: &AppWindow) {
         ui.set_status("Nothing on disk to move to the trash.".into());
         return;
     }
+    if let Some(reason) = t.paths.iter().find_map(|p| disk_edit::locked(p)) {
+        return show_error(ui, reason);
+    }
     ui.set_trash_count(t.names.len() as i32);
     ui.set_trash_names(t.names.iter().take(SHOWN).cloned().collect::<Vec<_>>().join("\n").into());
     ui.set_trash_more(t.names.len().saturating_sub(SHOWN) as i32);
@@ -93,6 +96,10 @@ pub(crate) fn confirm_with(ui: &AppWindow, bin: Arc<dyn Bin>) {
     ui.set_trash_visible(false);
     let paths = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
     if paths.is_empty() || !ui.get_edit_mode() {
+        return;
+    }
+    // The dialog may be confirmed after another task started, e.g. a package install.
+    if mods_ui::refuse_while_writing(ui) {
         return;
     }
     set_busy(ui, true, "Moving to the trash…".into());

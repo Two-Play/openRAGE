@@ -1,11 +1,14 @@
 mod bind;
 mod detail;
+mod extras;
 mod fragments;
 mod glb;
+mod gta4;
 mod layout;
 mod model;
 mod names;
 mod ped_tint;
+mod peds;
 mod skeleton;
 mod support;
 mod used;

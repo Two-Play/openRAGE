@@ -19,6 +19,9 @@ pub(crate) struct Checks {
     pub(crate) rebuild: bool,
     pub(crate) audio: bool,
     pub(crate) anims: bool,
+    pub(crate) collisions: bool,
+    /// The resources with an XML form.
+    pub(crate) forms: bool,
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
@@ -47,10 +50,15 @@ struct Tally {
     triangles: usize,
     /// PSO files rebuilt byte for byte, and ones not fully readable.
     identical: usize,
+    resources: usize,
     unreadable: usize,
     /// Fragment children with meshes (wheels) and cloths.
     parts: usize,
     cloths: usize,
+    /// Models whose own textures were written and read back, those textures, and models a larger one fitted into.
+    models_with_textures: usize,
+    model_textures: usize,
+    models_grown: usize,
     lines: Vec<String>,
 }
 /// Parses a texture dictionary and decodes all its textures; returns how many.
@@ -115,12 +123,34 @@ fn check_meta(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<usize, String> {
     Ok(xml.errors.len())
 }
 /// Reads a text table; returns its string count.
-fn check_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<usize, String> {
+fn check_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool) -> Result<usize, String> {
     let res = rpf.read_resource(e).map_err(|err| err.to_string())?;
+    if rebuild {
+        super::verify_rdr2::texts::check(&res)?;
+    }
     Ok(rage_formats::ldb::parse(&res).map_err(|err| err.to_string())?.len())
 }
+/// Writes the container's plain sounds anew (which must give the same file), then new audio for its first sound
+/// (which must change nothing else; the writer reads its result again). Gives the number of plain sounds, and
+/// whether the file was the same to the byte.
+fn check_new_audio(awc: &rage_formats::awc::Awc) -> Result<(usize, bool), String> {
+    use rage_formats::awc::{NewSound, Pcm};
+    let Some(first) = awc.sounds.first() else { return Ok((0, true)) };
+    let plain = awc.check_rewrite_rdr2().map_err(|err| err.to_string())?;
+    let samples = (0..first.samples.min(48_000)).map(|i| ((i % 100) as i16 - 50) * 300).collect();
+    let pcm = Pcm { sample_rate: 24_000, channels: 1, samples };
+    awc.with_sounds_rdr2(&[NewSound::new(first.id, &pcm)]).map_err(|err| format!("new audio: {err}"))?;
+    Ok(plain)
+}
+/// What a check of an audio container found: its sounds and their seconds; with `--rebuild`, its plain sounds, and
+/// whether the file written with them is the same.
+struct AudioFound {
+    sounds: usize,
+    seconds: f32,
+    rebuilt: Option<(usize, bool)>,
+}
 /// Decodes every sound of an audio container; `None` when it is not one.
-fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<(usize, f32)>, String> {
+fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool) -> Result<Option<AudioFound>, String> {
     let data = rpf.read(e).map_err(|err| err.to_string())?;
     if !data.starts_with(b"ADAT") {
         return Ok(None);
@@ -128,13 +158,14 @@ fn check_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<(usize, f
     let awc = rage_formats::awc::Awc::parse_rdr2(data).map_err(|err| err.to_string())?;
     if awc.stream_format.is_some() {
         let pcm = awc.decode_stream().map_err(|err| err.to_string())?;
-        return Ok(Some((1, pcm.duration_secs())));
+        return Ok(Some(AudioFound { sounds: 1, seconds: pcm.duration_secs(), rebuilt: None }));
     }
+    let rebuilt = if rebuild { Some(check_new_audio(&awc)?) } else { None };
     let mut secs = 0.0;
     for i in 0..awc.sounds.len() {
         secs += awc.decode_sound(i).map_err(|err| format!("sound {:08x}: {err}", awc.sounds[i].id))?.duration_secs();
     }
-    Ok(Some((awc.sounds.len(), secs)))
+    Ok(Some(AudioFound { sounds: awc.sounds.len(), seconds: secs, rebuilt }))
 }
 /// Indentation and name of the entry a message belongs to.
 struct At<'a> {
@@ -164,10 +195,27 @@ fn list_line(e: &rage_rpf::rpf8::Entry, indent: &str, name: &str) -> String {
     let enc = if e.is_encrypted() { " encrypted" } else { "" };
     format!("{indent}{name:<60} {:>10}{comp}{enc}", e.size())
 }
-fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
-    // Extension id 67 is `.#cd` (`.ycd` on PC).
-    if !(e.ext_id == 67 && e.is_resource) {
+/// Writes a clip dictionary's animations anew from their own frames.
+fn scan_anim_rewrite(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    let written = rpf
+        .read_resource(e)
+        .map_err(|err| err.to_string())
+        .and_then(|res| rage_formats::ycd_write::check_rewrite(&res).map_err(|err| err.to_string()));
+    match written {
+        Ok(n) => {
+            t.textures += 1;
+            t.triangles += n;
+        }
+        Err(err) => t.fail(at, err),
+    }
+}
+fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, rebuild: bool) {
+    // Extension id 67 is `.#cd` (`.ycd` on PC), 78 `.#ad`.
+    if !(matches!(e.ext_id, 67 | 78) && e.is_resource) {
         return;
+    }
+    if rebuild {
+        return scan_anim_rewrite(rpf, e, at, t);
     }
     match rpf
         .read_resource(e)
@@ -188,28 +236,171 @@ fn scan_anims(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
-fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+fn scan_audio(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, at: &At, t: &mut Tally) {
     // Audio containers have no extension (their hash covers the path).
     if !(e.ext_id == 0xFF && !e.is_resource) {
         return;
     }
-    match check_audio(rpf, e) {
-        Ok(Some((sounds, secs))) => {
-            t.textures += sounds;
-            t.triangles += secs.round() as usize;
+    match check_audio(rpf, e, checks.rebuild) {
+        Ok(Some(found)) => {
+            t.textures += found.sounds;
+            t.triangles += found.seconds.round() as usize;
+            if let Some((plain, same)) = found.rebuilt {
+                t.resources += 1;
+                t.parts += plain;
+                t.identical += usize::from(same);
+            }
         }
         Ok(None) => {}
         Err(err) => t.fail(at, err),
     }
 }
-fn pso_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<super::verify::PsoRoundTrip>, String> {
-    rpf.read(e).map_err(|err| err.to_string()).and_then(|d| {
-        if rage_formats::pso::is_pso(&d) { super::verify::pso_round_trip(&d, true).map(Some) } else { Ok(None) }
-    })
+/// `openrage xml <path> --set <file>`: writes edited XML back into a metadata file.
+pub(crate) fn cmd_set_xml(game_dir: &Path, path: &str, xml: &Path) -> Result<()> {
+    let started = Instant::now();
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let applied = openrage_app::rdr2::metadata::set_xml(game_dir, path, &text)?;
+    report(&applied, started);
+    warn_about_lights(&text);
+    Ok(())
 }
+
+/// Says on stderr which lights of the written XML the game would put elsewhere.
+fn warn_about_lights(xml: &str) {
+    for warning in openrage_app::rdr2::light_check::light_warnings(xml) {
+        eprintln!("warning: {warning}");
+    }
+}
+
+/// `openrage xml-write`: writes XML as a metadata file of its own, from template files.
+pub(crate) fn cmd_xml_write(
+    game_dir: &Path,
+    xml: &Path,
+    out: &Path,
+    templates: &[String],
+    deflate: bool,
+) -> Result<()> {
+    use openrage_app::rdr2::metadata::{template, write_file};
+    if let Ok(names) = open_index(game_dir).and_then(|i| Ok(i.known_names()?)) {
+        rage_formats::names::register(names);
+    }
+    let templates =
+        templates.iter().map(|t| template(game_dir, t).with_context(|| t.clone())).collect::<Result<Vec<_>>>()?;
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let data = write_file(&templates, &text, deflate)?;
+    fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Wrote {} ({})", out.display(), human(data.len() as u64));
+    warn_about_lights(&text);
+    Ok(())
+}
+
+/// The clip dictionary to start from: a loose resource file, else a path in the game.
+fn ycd_template(game_dir: &Path, template: &str) -> Result<rage_resource::Resource> {
+    let loose = Path::new(template);
+    if loose.is_file() {
+        let file = fs::read(loose).with_context(|| format!("reading {template}"))?;
+        return rage_rpf::rpf8::parse_resource_file(&file)
+            .with_context(|| format!("{template} is not a resource file"));
+    }
+    Ok(openrage_app::obj::replace::source(game_dir, None, template, false)?.resource)
+}
+
+/// The XML's content, the dictionary named after the file it is written to.
+fn ycd_edit(xml: &Path, out: &Path) -> Result<(rage_formats::ycd_write::Edit, String)> {
+    let text = fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
+    let mut edit = rage_formats::ycd_write::parse_xml(&text)?;
+    let stem = out.file_stem().map(|s| s.to_string_lossy().into_owned()).context("--out needs a file name")?;
+    if let Some(name) = edit.name.as_deref().filter(|n| !n.eq_ignore_ascii_case(&stem)) {
+        outln!("note: the XML names the dictionary {name}; the file's name, {stem}, is used");
+    }
+    edit.name = Some(stem.clone());
+    Ok((edit, stem))
+}
+
+/// `openrage ycd-write`: the template clip dictionary with the XML's animations, as a file of its own.
+pub(crate) fn cmd_ycd_write(game_dir: &Path, xml: &Path, template: &str, out: &Path, deflate: bool) -> Result<()> {
+    let (edit, stem) = ycd_edit(xml, out)?;
+    let written = rage_formats::ycd_write::write_rdr2(&ycd_template(game_dir, template)?, &edit)?;
+    let data = rage_rpf::rpf8::stream_file(&written, deflate)?;
+    let back = rage_rpf::rpf8::parse_resource_file(&data).context("the written file does not read back")?;
+    let dict = rage_formats::clip::parse_ycd(&back).context("the written file does not read back")?;
+    fs::write(out, &data).with_context(|| format!("writing {}", out.display()))?;
+    outln!("Wrote {} ({}), dictionary {stem}", out.display(), human(data.len() as u64));
+    for clip in &dict.clips {
+        outln!("clip {}: {:.3} s", clip.name, clip.duration());
+    }
+    Ok(())
+}
+
+/// `openrage text <path> --import <file>`: writes edited text back into a text table.
+pub(crate) fn cmd_import_yldb(game_dir: &Path, path: &str, file: &Path) -> Result<()> {
+    use openrage_app::texttable;
+    if !texttable::is_rdr2_text_table(path) {
+        bail!("--import works for text tables (.yldb) in Red Dead Redemption 2");
+    }
+    let started = Instant::now();
+    let text = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    match texttable::set_rdr2_text(game_dir, path, &text)? {
+        Some(applied) => report(&applied, started),
+        None => outln!("No changes."),
+    }
+    Ok(())
+}
+
+fn pso_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry) -> Result<Option<super::verify::PsoRoundTrip>, String> {
+    let d = rpf.read(e).map_err(|err| err.to_string())?;
+    if !rage_formats::pso::is_pso(&d) {
+        return Ok(None);
+    }
+    let same = super::verify::pso_round_trip(&d, true)?;
+    if !matches!(same, super::verify::PsoRoundTrip::Unreadable) {
+        pso_changed(&d)?;
+    }
+    Ok(Some(same))
+}
+
+/// The XML with its first number changed; `None` without one.
+pub(super) fn with_changed_number(xml: &str) -> Option<String> {
+    const VALUE: &str = " value=\"";
+    let mut from = 0;
+    while let Some(at) = xml[from..].find(VALUE) {
+        let start = from + at + VALUE.len();
+        let end = start + xml[start..].find('"')?;
+        // (32 digits are 16 bytes in hexadecimal, which no short number may replace.)
+        if end - start < 32 && xml[start..end].parse::<f64>().is_ok() {
+            let new = if &xml[start..end] == "1" { "2" } else { "1" };
+            return Some([&xml[..start], new, &xml[end..]].concat());
+        }
+        from = end;
+    }
+    None
+}
+
+/// A changed number must read back as written, with all else as it was.
+fn pso_changed(data: &[u8]) -> Result<(), String> {
+    let xml = |d: &[u8]| -> Result<String, String> {
+        Ok(rage_formats::pso::parse_rdr2(d).map_err(|err| err.to_string())?.to_xml_with_limit(1 << 30).0)
+    };
+    let Some(edited) = with_changed_number(&xml(data)?) else { return Ok(()) };
+    let file = openrage_app::rdr2::metadata::from_xml(data, &edited).map_err(|err| format!("edited: {err:#}"))?;
+    if xml(&file)? != edited {
+        return Err("edited: a changed number reads back differently".into());
+    }
+    Ok(())
+}
+/// The extensions of metadata: `.ymf`, `.ymt`, `.ymap`, `.ytyp`, `.ych`, `.yas`.
+const METADATA: [u8; 6] = [1, 11, 73, 74, 75, 87];
+
 fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     use super::verify::PsoRoundTrip;
-    if !(matches!(e.ext_id, 1 | 11 | 73 | 74) && !e.is_resource) {
+    if !METADATA.contains(&e.ext_id) {
+        return;
+    }
+    if e.is_resource {
+        match super::verify_rdr2::resources::check_entry(rpf, e) {
+            Ok(()) => t.resources += 1,
+            Err(err) => t.fail(at, err),
+        }
         return;
     }
     match pso_rebuild(rpf, e) {
@@ -226,8 +417,7 @@ fn scan_rebuild(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
     }
 }
 fn scan_meta(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
-    // .ymap 73, .ytyp 74, .ymt 11, .ymf 1
-    if !matches!(e.ext_id, 1 | 11 | 73 | 74) {
+    if !METADATA.contains(&e.ext_id) {
         return;
     }
     match check_meta(rpf, e) {
@@ -255,12 +445,79 @@ fn scan_models(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
-fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+
+/// Exports a model as XML and builds it again from it.
+fn scan_model_xml(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    use rage_formats::ydr_xml::{check_ydd_xml, check_ydr_xml, check_yft_xml};
+    let check = match e.ext_id {
+        2 => check_ydr_xml,
+        3 => check_yft_xml,
+        4 => check_ydd_xml,
+        _ => return,
+    };
+    if !e.is_resource {
+        return;
+    }
+    match rpf.read_resource(e).map_err(|err| err.to_string()).and_then(|res| check(&res)) {
+        Ok(_) => t.textures += 1,
+        Err(err) => t.fail(at, err),
+    }
+}
+
+/// Reads a collision file (.ybn); with --list, each file gets a line with its bounds and triangles.
+fn scan_collisions(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally, (list, rebuild): (bool, bool)) {
+    if !(e.ext_id == 6 && e.is_resource) {
+        return;
+    }
+    if rebuild {
+        return scan_collision_rewrite(rpf, e, at, t);
+    }
+    let read = || {
+        let res = rpf.read_resource(e).map_err(|err| err.to_string())?;
+        rage_formats::ybn::parse_rdr2(&res).map_err(|err| err.to_string())
+    };
+    match read() {
+        Ok((d, stats)) => {
+            t.textures += 1;
+            t.triangles += stats.triangles;
+            t.parts += stats.bounds;
+            t.cloths += stats.primitives;
+            if list {
+                t.lines.push(format!(
+                    "{}  bounds {} triangles {} primitives {} meshes {}",
+                    at.indent,
+                    stats.bounds,
+                    stats.triangles,
+                    stats.primitives,
+                    d.meshes.len()
+                ));
+            }
+        }
+        Err(err) => t.fail(at, err),
+    }
+}
+/// Checks a collision file's hierarchies, and writes it anew from its own triangles.
+fn scan_collision_rewrite(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    use super::rdr2_collision::{Rewrite, rewrite_check};
+    let read = || rpf.read_resource(e).map_err(|err| err.to_string()).and_then(|res| rewrite_check(&res));
+    match read() {
+        Ok(Rewrite::Same) => {
+            t.textures += 1;
+            t.identical += 1;
+        }
+        Ok(Rewrite::Skipped) => {
+            t.textures += 1;
+            t.unreadable += 1;
+        }
+        Err(err) => t.fail(at, err),
+    }
+}
+fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
     // Extension id 76 is `.#ldb` (`.yldb` on PC).
     if !(e.ext_id == 76 && e.is_resource) {
         return;
     }
-    match check_texts(rpf, e) {
+    match check_texts(rpf, e, rebuild) {
         Ok(n) => {
             t.textures += 1;
             t.triangles += n;
@@ -268,44 +525,112 @@ fn scan_texts(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
         Err(err) => t.fail(at, err),
     }
 }
-fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+fn scan_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
+    if rebuild && e.is_resource && scan_model_textures(rpf, e, at, t) {
+        return;
+    }
     if !(e.ext_id == 5 && e.is_resource) {
         return;
     }
-    match check_textures(rpf, e) {
-        Ok(n) => t.textures += n,
+    let read = check_textures(rpf, e);
+    let written = if rebuild { super::verify_rdr2::dictionaries::check_entry(rpf, e) } else { Ok(None) };
+    match read.and_then(|n| written.map(|w| (n, w))) {
+        Ok((n, written)) => {
+            t.textures += n;
+            // Dictionaries written and read back, and those in an older layout.
+            t.identical += written.is_some() as usize;
+            t.unreadable += (rebuild && written.is_none()) as usize;
+        }
         Err(err) => t.fail(at, err),
     }
 }
-/// Parses a non-archive entry the way the selected check says; without one it is only read.
-fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, at: &At, t: &mut Tally) {
-    if checks.anims {
-        scan_anims(rpf, e, at, t);
-    } else if checks.audio {
-        scan_audio(rpf, e, at, t);
-    } else if checks.meta && checks.rebuild {
+
+/// Checks the writer of the textures inside a model; `false` when the entry is no model.
+fn scan_model_textures(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) -> bool {
+    let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
+    let Some(ext) = openrage_app::textures::gta5_model_ext(&name) else { return false };
+    let check = rpf
+        .read_resource(e)
+        .map_err(anyhow::Error::from)
+        .and_then(|res| openrage_app::rdr2::textures::check_model_writer(&res, ext));
+    match check {
+        Ok(Some(c)) => {
+            t.models_with_textures += 1;
+            t.model_textures += c.textures;
+            t.models_grown += usize::from(c.grown);
+        }
+        Ok(None) => {}
+        Err(err) => t.fail(at, format!("{err:#}")),
+    }
+    true
+}
+
+/// A resource with an XML form: written anew from it, unchanged and edited.
+fn scan_form(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, at: &At, t: &mut Tally) {
+    let name = format!("a.{}", rage_rpf::rpf8::extension(e.ext_id, rpf.platform()).unwrap_or_default());
+    let kind = rage_formats::forms::Kind::of(&name);
+    let plain = kind.is_some_and(|k| k.is_plain());
+    if e.is_resource == plain || kind.is_none() && !name.ends_with(".ynv") {
+        return;
+    }
+    let file =
+        if plain { rpf.read(e).map(|data| rage_formats::forms::plain_file(&data)) } else { rpf.read_resource(e) };
+    let check = file.map_err(anyhow::Error::from).and_then(|res| {
+        Ok(match kind {
+            Some(kind) => openrage_app::forms::check(kind, &res, true)?,
+            None => rage_formats::ynv::check(&res)?,
+        })
+    });
+    match check {
+        Ok(records) => {
+            t.resources += 1;
+            t.textures += records;
+        }
+        Err(err) => t.fail(at, format!("{err:#}")),
+    }
+}
+
+/// A metadata file: converted to XML, or with `rebuild` converted to XML and back.
+fn scan_meta_file(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, rebuild: bool, at: &At, t: &mut Tally) {
+    if rebuild {
         scan_rebuild(rpf, e, at, t);
-    } else if checks.meta {
+    } else {
         scan_meta(rpf, e, at, t);
+    }
+}
+
+/// Parses a non-archive entry the way the selected check says; without one it is only read.
+fn check_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, checks: Checks, list: bool, at: &At, t: &mut Tally) {
+    if checks.anims {
+        scan_anims(rpf, e, at, t, checks.rebuild);
+    } else if checks.collisions {
+        scan_collisions(rpf, e, at, t, (list, checks.rebuild));
+    } else if checks.audio {
+        scan_audio(rpf, e, checks, at, t);
+    } else if checks.meta {
+        scan_meta_file(rpf, e, checks.rebuild, at, t);
     } else if checks.models {
-        scan_models(rpf, e, at, t);
+        let scan = if checks.rebuild { scan_model_xml } else { scan_models };
+        scan(rpf, e, at, t);
     } else if checks.texts {
-        scan_texts(rpf, e, at, t);
+        scan_texts(rpf, e, checks.rebuild, at, t);
     } else if checks.textures {
-        scan_textures(rpf, e, at, t);
+        scan_textures(rpf, e, checks.rebuild, at, t);
+    } else if checks.forms {
+        scan_form(rpf, e, at, t);
     } else if let Err(err) = rpf.read(e) {
         t.fail(at, err);
     }
 }
-fn walk_entry(rpf: &Rpf8, e: &rage_rpf::rpf8::Entry, w: &Walk, t: &mut Tally) {
+fn walk_entry(rpf: &Rpf8, i: usize, e: &rage_rpf::rpf8::Entry, w: &Walk, t: &mut Tally) {
     t.entries += 1;
-    let name = e.display_name(rpf.header().platform);
+    let name = rpf.entry_name(i);
     if w.list {
         t.lines.push(list_line(e, w.indent, &name));
     }
     let at = At { indent: w.indent, name: &name };
     if e.ext_id != 0 {
-        return check_entry(rpf, e, w.checks, &at, t);
+        return check_entry(rpf, e, w.checks, w.list, &at, t);
     }
     match rpf.open_child(e) {
         Ok(child) => {
@@ -320,8 +645,8 @@ fn walk(rpf: &Rpf8, depth: usize, list: bool, checks: Checks, t: &mut Tally) {
     t.readable += 1;
     let indent = "  ".repeat(depth + 1);
     let w = Walk { depth, list, checks, indent: &indent };
-    for e in entries {
-        walk_entry(rpf, e, &w, t);
+    for (i, e) in entries.iter().enumerate() {
+        walk_entry(rpf, i, e, &w, t);
     }
 }
 
@@ -389,9 +714,13 @@ struct Totals {
     textures: usize,
     triangles: usize,
     identical: usize,
+    resources: usize,
     unreadable: usize,
     parts: usize,
     cloths: usize,
+    models_with_textures: usize,
+    model_textures: usize,
+    models_grown: usize,
 }
 
 impl Totals {
@@ -407,9 +736,22 @@ impl Totals {
         self.textures += t.textures;
         self.triangles += t.triangles;
         self.identical += t.identical;
+        self.resources += t.resources;
         self.unreadable += t.unreadable;
         self.parts += t.parts;
         self.cloths += t.cloths;
+        self.models_with_textures += t.models_with_textures;
+        self.model_textures += t.model_textures;
+        self.models_grown += t.models_grown;
+    }
+}
+
+fn print_model_summary(t: &Totals, rebuild: bool) {
+    let Totals { textures, triangles, parts, cloths, .. } = *t;
+    if rebuild {
+        outln!("\n{textures} models written from their XML and read back the same");
+    } else {
+        outln!("\n{textures} models parsed ({triangles} triangles; fragments: {parts} parts, {cloths} cloths)");
     }
 }
 
@@ -419,11 +761,27 @@ fn print_check_summary(t: &Totals, checks: Checks) {
     if checks.textures {
         outln!("\n{textures} textures decoded");
     }
+    if checks.textures && checks.rebuild {
+        outln!(
+            "{identical} dictionaries written in place, anew, and with textures added, removed and resized, \
+             each read back as written ({unreadable} in GTA V's layout not checked)"
+        );
+        outln!(
+            "{} models with {} textures of their own: written over themselves, with other pixels, smaller and \
+             (in {}) larger, all else unchanged",
+            t.models_with_textures,
+            t.model_textures,
+            t.models_grown
+        );
+    }
     if checks.models {
-        outln!("\n{textures} models parsed ({triangles} triangles; fragments: {parts} parts, {cloths} cloths)");
+        print_model_summary(t, checks.rebuild);
     }
     if checks.texts {
         outln!("\n{textures} text tables read ({triangles} strings)");
+    }
+    if checks.texts && checks.rebuild {
+        outln!("Each written from its text, unchanged and with strings changed, added and removed, and read back");
     }
     if checks.meta && checks.rebuild {
         outln!(
@@ -431,13 +789,45 @@ fn print_check_summary(t: &Totals, checks: Checks) {
              the same XML, {unreadable} not fully readable (skipped)",
             textures - identical - unreadable
         );
+        outln!(
+            "{} metadata resources written from their XML, unchanged, with a changed number and (maps) with an \
+             object added, each read back as written",
+            t.resources
+        );
     } else if checks.meta {
         outln!("\n{textures} metadata files converted ({triangles} parts not read)");
     }
+    if checks.forms {
+        outln!(
+            "\n{} files with {textures} records written from their XML, unchanged and changed (with records added \
+             and removed where that is possible), each read back as written",
+            t.resources
+        );
+    }
     if checks.audio {
         outln!("\n{textures} sounds decoded ({:.1} hours)", triangles as f64 / 3600.0);
+        if checks.rebuild {
+            outln!(
+                "{} containers written with their own {parts} plain sounds ({identical} the same to the byte, the \
+                 others but for the rounding of peak values), then with new audio for a sound, all else unchanged",
+                t.resources
+            );
+        }
     }
-    if checks.anims {
+    if checks.collisions && checks.rebuild {
+        outln!(
+            "\n{textures} collision files checked: every one went to XML and back; {identical} also written anew from their own \
+             triangles, {unreadable} of those skipped (no triangle mesh, primitives, or too many triangles or vertices)"
+        );
+    } else if checks.collisions {
+        outln!("\n{textures} collision files read ({triangles} triangles, {parts} bounds, {cloths} primitives)");
+    }
+    if checks.anims && checks.rebuild {
+        outln!(
+            "\n{textures} clip dictionaries checked: {triangles} animations written anew from their own frames and \
+             read back the same"
+        );
+    } else if checks.anims {
         outln!("\n{textures} clips, {triangles} animations read (every frame evaluated)");
     }
 }
@@ -445,7 +835,7 @@ fn print_check_summary(t: &Totals, checks: Checks) {
 pub(crate) fn cmd_rpf8(path: &Path, list: bool, checks: Checks) -> Result<()> {
     let keys = openrage_app::rdr2::load_keys()?;
     let start = if path.is_dir() { path } else { path.parent().unwrap_or(path) };
-    let names = openrage_app::rdr2::game_folder(start).and_then(|g| openrage_app::rdr2::load_names(&g));
+    let names = openrage_app::rdr2::game_folder(start).map(|g| openrage_app::rdr2::load_names(&g));
     let mut files = Vec::new();
     if path.is_dir() {
         collect(path, &mut files)?;
@@ -552,6 +942,8 @@ pub(crate) fn cmd_rdr2_names(game: &Path, import: Option<&Path>) -> Result<()> {
             let text = std::fs::read_to_string(list).with_context(|| format!("cannot read {}", list.display()))?;
             let added = index.add_list(&text, &wanted);
             outln!("{}: {added} new names", list.display());
+            let words = openrage_app::rdr2::save_words(game, &text)?;
+            outln!("{words} words kept to name fields and assets in .ymap, .ytyp and other metadata");
             index.save(&caches.names)?;
             (index.trusted_count(), wanted.len())
         }

@@ -1,4 +1,4 @@
-//! Writing collisions of GTA V Enhanced: a triangle mesh as a bound with a
+//! Writing collisions of GTA V (the same in Legacy and Enhanced): a triangle mesh as a bound with a
 //! bounding volume hierarchy (`phBoundBVH`, type 8), in place of the
 //! collision of a `.ybn` or of a drawable (`.ydr`, at `0xC8`).
 //!
@@ -27,6 +27,8 @@
 //!   the subtree: every subtree of at most 128 nodes whose parent is larger,
 //!   in the order they are finished (as Bullet's quantized BVH does).
 //!
+//! Every box (bound, hierarchy, node) reaches the bound's margin (`0x2C`) beyond its polygons.
+//!
 //! A composite (type 10) keeps one child, the new bound: `0x70` children,
 //! `0x78`/`0x80` transforms, `0x88` boxes, `0x90`/`0x98` flags, `0xA0`/`0xA2`
 //! counts, `0xA8` its own hierarchy (none for one child).
@@ -36,18 +38,38 @@ use rage_resource::{Resource, ResourceError};
 
 use crate::ybn::kind;
 
-mod geometry;
+pub(super) mod geometry;
+mod gta5;
+pub mod gta6;
+mod layers;
+mod rdr2;
+mod xml;
+mod xml_export;
 
-use geometry::{Built, build_geometry, sub};
+pub(crate) use rdr2::{Appender, append_bounds_xml_rdr2, finish_pages};
+
+pub use gta5::{CollisionBound, CollisionMaterial, bounds_from_xml, bounds_xml, read_bounds, replace_collision_bounds};
+pub use layers::{
+    BoundMaterial, DEFAULT_MATERIAL, FlagSet, Layer, Primitive, PrimitiveKind, flag_names, material_hash, parse_flags,
+};
+pub use rdr2::{
+    bvh_bounds_rdr2, can_donate_rdr2, layer_flags_rdr2, read_layers_rdr2, replace_collision_layers_rdr2,
+    replace_collision_rdr2,
+};
+pub(crate) use xml::layer as layer_from_xml;
+pub use xml::layers_from_xml;
+pub use xml_export::bounds_xml_rdr2;
+
+use geometry::{Built, Node, build_geometry, sub};
 
 const SYS: u64 = 0x5000_0000;
 const GFX: u64 = 0x6000_0000;
 const BVH_BOUND_SIZE: usize = 0x150;
 const BVH_SIZE: usize = 0x80;
 /// Most polygons in a leaf.
-const LEAF_ITEMS: usize = 4;
+pub(super) const LEAF_ITEMS: usize = 4;
 /// Most nodes of a subtree with a header of its own (2048 bytes).
-const SUBTREE_NODES: usize = 128;
+pub(super) const SUBTREE_NODES: usize = 128;
 /// Most vertices and polygons of one bound (indices are 15 bits).
 pub const MAX_TRIANGLES: usize = 0x7FFF;
 
@@ -99,7 +121,7 @@ pub fn can_donate(res: &Resource, ydr: bool) -> bool {
     collision_of(res, ydr).ok().and_then(|at| find_bvh(res, at, 0)).is_some()
 }
 
-fn check_mesh(mesh: &CollisionMesh) -> Result<(), ResourceError> {
+pub(super) fn check_mesh(mesh: &CollisionMesh) -> Result<(), ResourceError> {
     let n = mesh.positions.len();
     if mesh.indices.is_empty() || !mesh.indices.len().is_multiple_of(3) {
         return Err(bad("the collision has no triangles"));
@@ -177,7 +199,19 @@ fn attach_to_composite(b: &mut Builder, template: &Resource, root: u64, new: &Ne
     Ok(())
 }
 
+/// The margin of the game's bounds, for a template that has none.
+const MARGIN: f32 = 0.005;
+
+/// How far every box of `bound` reaches beyond its polygons, as in the game's files: a flat leaf would have no
+/// thickness without it.
+fn margin_of(bound: &[u8]) -> f32 {
+    let mut bytes = [0; 4];
+    bytes.copy_from_slice(&bound[0x2C..0x30]);
+    Some(f32::from_le_bytes(bytes)).filter(|&m| m > 0.0).unwrap_or(MARGIN)
+}
+
 /// The structures copied from a BVH bound: the bound, its hierarchy and its first material.
+#[derive(Clone)]
 struct Structure {
     bound: Vec<u8>,
     bvh: Vec<u8>,
@@ -206,7 +240,8 @@ fn assemble(
         b.add(Segment::Graphics, template.graphics.clone());
     }
     b.add_pages_info(sys, 0x08);
-    let bound = write_bvh_bound(&mut b, built, structure.bound, structure.bvh, &structure.material);
+    let bound =
+        write_bvh_bound(&mut b, built, structure.bound, structure.bvh, triangle_tables(built, &structure.material));
 
     if template.u8(root + 0x10)? == kind::COMPOSITE {
         attach_to_composite(&mut b, template, root, &NewBound { sys, bound, built })?;
@@ -231,7 +266,8 @@ pub fn replace_collision(
     check_mesh(mesh)?;
     let (src, src_at) = structure_source(template, root, donor)?;
     let structure = copy_structure(src, src_at)?;
-    let built = build_geometry(mesh, structure.material[0])?;
+    let mut built = build_geometry(mesh, structure.material[0])?;
+    built.pad(margin_of(&structure.bound));
     assemble(template, ydr, root, &built, structure)
 }
 
@@ -261,8 +297,64 @@ fn put_bound_box(d: &mut [u8], at: usize, b: &Built) {
     put_f32(d, at + 0x14, (half[0] * half[0] + half[1] * half[1] + half[2] * half[2]).sqrt());
 }
 
-fn write_bvh_bound(b: &mut Builder, g: &Built, mut bound: Vec<u8>, mut bvh: Vec<u8>, material: &[u8]) -> BlockId {
-    let verts: Vec<u8> = g.vertices.iter().flat_map(|v| v.iter().flat_map(|x| x.to_le_bytes())).collect();
+/// The centre the hierarchy's boxes are quantized around.
+fn bvh_centre(g: &Built) -> [f32; 3] {
+    std::array::from_fn(|k| (g.min[k] + g.max[k]) / 2.0)
+}
+
+/// A box corner quantized around the hierarchy's centre (`up`: rounded up).
+fn quantize_corner(g: &Built, v: [f32; 3], up: bool) -> [i16; 3] {
+    let (bc, bq) = (bvh_centre(g), g.bvh_quantum);
+    std::array::from_fn(|k| {
+        let x = (v[k] - bc[k]) / bq[k];
+        (if up { x.ceil() } else { x.floor() }).clamp(-32767.0, 32767.0) as i16
+    })
+}
+
+/// The box of a node as six quantized values: lower corner, then upper.
+fn box_bytes(g: &Built, n: &Node) -> Vec<u8> {
+    let (lo, hi) = (quantize_corner(g, n.min, false), quantize_corner(g, n.max, true));
+    lo.into_iter().chain(hi).flat_map(i16::to_le_bytes).collect()
+}
+
+/// The hierarchy's nodes, 16 bytes each.
+fn node_bytes(g: &Built) -> Vec<u8> {
+    let mut nodes = Vec::with_capacity(g.nodes.len() * 16);
+    for n in &g.nodes {
+        nodes.extend_from_slice(&box_bytes(g, n));
+        nodes.extend_from_slice(&(n.item as u16).to_le_bytes());
+        nodes.extend_from_slice(&(n.count as u16).to_le_bytes());
+    }
+    nodes
+}
+
+/// The subtree headers, 16 bytes each.
+fn subtree_bytes(g: &Built) -> Vec<u8> {
+    let mut trees = Vec::with_capacity(g.subtrees.len() * 16);
+    for &(start, end) in &g.subtrees {
+        trees.extend_from_slice(&box_bytes(g, &g.nodes[start]));
+        trees.extend_from_slice(&(start as u16).to_le_bytes());
+        trees.extend_from_slice(&(end as u16).to_le_bytes());
+    }
+    trees
+}
+
+/// The tables of a bound besides its hierarchy.
+struct Tables {
+    /// 16 bytes each, in the hierarchy's order.
+    polygons: Vec<u8>,
+    /// 8 bytes each.
+    materials: Vec<u8>,
+    /// The material of each polygon.
+    poly_materials: Vec<u8>,
+    /// 4 bytes for each vertex, or none.
+    vertex_colours: Vec<u8>,
+    /// 4 bytes each; the materials name them.
+    material_colours: Vec<u8>,
+}
+
+/// The tables of triangles whose materials are types: each is the template's `material` with another type.
+fn triangle_tables(g: &Built, material: &[u8]) -> Tables {
     let mut polys = Vec::with_capacity(g.polygons.len() * 16);
     for (corners, area, neighbours, _) in &g.polygons {
         let mut p = [0u8; 16];
@@ -274,43 +366,32 @@ fn write_bvh_bound(b: &mut Builder, g: &Built, mut bound: Vec<u8>, mut bvh: Vec<
         }
         polys.extend_from_slice(&p);
     }
-    let poly_materials: Vec<u8> = g.polygons.iter().map(|p| p.3).collect();
-    let materials: Vec<u8> = g
-        .materials
-        .iter()
-        .flat_map(|&m| {
-            let mut x = material.to_vec();
-            x[0] = m;
-            x
-        })
-        .collect();
+    let materials = g.materials.iter().flat_map(|&m| {
+        let mut x = material.to_vec();
+        x[0] = m;
+        x[5] = 0; // its colour: the new bound has none
+        x
+    });
+    Tables {
+        polygons: polys,
+        materials: materials.collect(),
+        poly_materials: g.polygons.iter().map(|p| p.3).collect(),
+        vertex_colours: Vec::new(),
+        material_colours: Vec::new(),
+    }
+}
 
-    // Hierarchy.
+fn padded(mut v: Vec<u8>) -> Vec<u8> {
+    v.resize(v.len().div_ceil(16).max(1) * 16, 0);
+    v
+}
+
+/// Adds the hierarchy of `g`, a copy of `bvh`.
+fn write_hierarchy(b: &mut Builder, g: &Built, mut bvh: Vec<u8>) -> BlockId {
     let bq = g.bvh_quantum;
-    let bc: [f32; 3] = std::array::from_fn(|k| (g.min[k] + g.max[k]) / 2.0);
-    let quant = |v: [f32; 3], up: bool| -> [i16; 3] {
-        std::array::from_fn(|k| {
-            let x = (v[k] - bc[k]) / bq[k];
-            (if up { x.ceil() } else { x.floor() }).clamp(-32767.0, 32767.0) as i16
-        })
-    };
-    let mut nodes = Vec::with_capacity(g.nodes.len() * 16);
-    for n in &g.nodes {
-        for v in quant(n.min, false).into_iter().chain(quant(n.max, true)) {
-            nodes.extend_from_slice(&v.to_le_bytes());
-        }
-        nodes.extend_from_slice(&(n.item as u16).to_le_bytes());
-        nodes.extend_from_slice(&(n.count as u16).to_le_bytes());
-    }
-    let mut trees = Vec::with_capacity(g.subtrees.len() * 16);
-    for &(start, end) in &g.subtrees {
-        let n = g.nodes[start];
-        for v in quant(n.min, false).into_iter().chain(quant(n.max, true)) {
-            trees.extend_from_slice(&v.to_le_bytes());
-        }
-        trees.extend_from_slice(&(start as u16).to_le_bytes());
-        trees.extend_from_slice(&(end as u16).to_le_bytes());
-    }
+    let bc = bvh_centre(g);
+    let nodes = node_bytes(g);
+    let trees = subtree_bytes(g);
     put_vec3(&mut bvh, 0x20, g.min);
     put_vec3(&mut bvh, 0x30, g.max);
     put_vec3(&mut bvh, 0x40, bc);
@@ -320,9 +401,20 @@ fn write_bvh_bound(b: &mut Builder, g: &Built, mut bound: Vec<u8>, mut bvh: Vec<
     put_u32(&mut bvh, 0x0C, g.nodes.len() as u32);
     put_u16(&mut bvh, 0x78, g.subtrees.len() as u16);
     put_u16(&mut bvh, 0x7A, g.subtrees.len() as u16);
+    let nodes = b.add(Segment::System, padded(nodes));
+    let trees = b.add(Segment::System, padded(trees));
+    let bvh = b.add(Segment::System, bvh);
+    b.pointer(bvh, 0x00, nodes, 0);
+    b.pointer(bvh, 0x70, trees, 0);
+    bvh
+}
 
+fn write_bvh_bound(b: &mut Builder, g: &Built, mut bound: Vec<u8>, bvh: Vec<u8>, t: Tables) -> BlockId {
+    let verts: Vec<u8> = g.vertices.iter().flat_map(|v| v.iter().flat_map(|x| x.to_le_bytes())).collect();
     put_bound_box(&mut bound, 0, g);
     bound[0x70..0x80].fill(0); // no shrunk vertices
+    // The number of colours of each vertex (measured: 1 in every bound that has them, else 0).
+    put_u16(&mut bound, 0x82, u16::from(!t.vertex_colours.is_empty()));
     put_u32(&mut bound, 0x84, g.vertices.len() as u32);
     put_vec3(&mut bound, 0x90, g.quantum);
     put_vec3(&mut bound, 0xA0, g.centre);
@@ -330,28 +422,30 @@ fn write_bvh_bound(b: &mut Builder, g: &Built, mut bound: Vec<u8>, mut bvh: Vec<
     put_u32(&mut bound, 0xD0, g.vertices.len() as u32);
     put_u32(&mut bound, 0xD4, g.polygons.len() as u32);
     bound[0xF8..0x100].fill(0); // no material colours
-    bound[0x120] = g.materials.len() as u8;
-    bound[0x121] = 0;
+    bound[0x120] = (t.materials.len() / 8) as u8;
+    bound[0x121] = (t.material_colours.len() / 4) as u8;
 
-    let pad = |mut v: Vec<u8>| {
-        v.resize(v.len().div_ceil(16).max(1) * 16, 0);
-        v
-    };
-    let verts = b.add(Segment::System, pad(verts));
-    let polys = b.add(Segment::System, pad(polys));
-    let materials = b.add(Segment::System, pad(materials));
-    let poly_materials = b.add(Segment::System, pad(poly_materials));
-    let nodes = b.add(Segment::System, pad(nodes));
-    let trees = b.add(Segment::System, pad(trees));
-    let bvh = b.add(Segment::System, bvh);
-    b.pointer(bvh, 0x00, nodes, 0);
-    b.pointer(bvh, 0x70, trees, 0);
+    // The game's lists have room for four materials at least.
+    let mut materials = t.materials;
+    materials.resize(materials.len().max(32), 0);
+    let verts = b.add(Segment::System, padded(verts));
+    let polys = b.add(Segment::System, padded(t.polygons));
+    let materials = b.add(Segment::System, padded(materials));
+    let poly_materials = b.add(Segment::System, padded(t.poly_materials));
+    let bvh = write_hierarchy(b, g, bvh);
+    let colours = [(0xB8, t.vertex_colours), (0xF8, t.material_colours)];
+    let colours = colours.map(|(at, c)| (at, (!c.is_empty()).then(|| b.add(Segment::System, padded(c)))));
     let bound = b.add(Segment::System, bound);
     b.pointer(bound, 0x88, polys, 0);
     b.pointer(bound, 0xB0, verts, 0);
     b.pointer(bound, 0xF0, materials, 0);
     b.pointer(bound, 0x118, poly_materials, 0);
     b.pointer(bound, 0x130, bvh, 0);
+    for (at, to) in colours {
+        if let Some(to) = to {
+            b.pointer(bound, at, to, 0);
+        }
+    }
     bound
 }
 
@@ -367,6 +461,8 @@ struct BvhView<'a> {
     count: usize,
     centre: [f32; 3],
     quantum: [f32; 3],
+    /// A Red Dead Redemption 2 bound.
+    rdr2: bool,
 }
 
 /// A node: its quantized box, then its item (first polygon or subtree size) and count.
@@ -382,15 +478,18 @@ struct LeafTables {
 
 impl<'a> BvhView<'a> {
     /// The hierarchy of the bound at `at`, and the bound's polygon count.
-    fn open(res: &'a Resource, at: u64) -> Result<(Self, usize), ResourceError> {
+    fn open(res: &'a Resource, at: u64, rdr2: bool) -> Result<(Self, usize), ResourceError> {
         let bvh = res.u64(at + 0x130)?;
         let polys = res.u32(at + 0xD4)? as usize;
-        let nodes_at = res.u64(bvh)?;
-        let count = res.u32(bvh + 8)? as usize;
+        // Red Dead Redemption 2 keeps the box first, the nodes after the quantum.
+        let (nodes_ptr, count_at, centre_at, quantum_at) =
+            if rdr2 { (0x50, 0x58, 0x20, 0x40) } else { (0, 8, 0x40, 0x60) };
+        let nodes_at = res.u64(bvh + nodes_ptr)?;
+        let count = res.u32(bvh + count_at)? as usize;
         let f = |o: u64| -> [f32; 3] { [0, 4, 8].map(|k| f32::from_bits(res.u32(bvh + o + k).unwrap_or(0))) };
-        let (centre, quantum) = (f(0x40), f(0x60));
+        let (centre, quantum) = (f(centre_at), f(quantum_at));
         let raw = res.bytes(nodes_at, count * 16)?;
-        Ok((Self { res, at, bvh, raw, count, centre, quantum }, polys))
+        Ok((Self { res, at, bvh, raw, count, centre, quantum, rdr2 }, polys))
     }
 
     fn node(&self, i: usize) -> RawNode {
@@ -465,7 +564,7 @@ impl<'a> BvhView<'a> {
     /// Whether a vertex of triangle `p` lies outside the leaf box `(lo, hi)`.
     fn polygon_outside(&self, t: &LeafTables, p: usize, (lo, hi): ([f32; 3], [f32; 3])) -> Result<bool, ResourceError> {
         let b = self.res.bytes(t.polys_at + p as u64 * 16, 16)?;
-        if b[0] & 7 != 0 {
+        if b[if self.rdr2 { 3 } else { 0 }] & 7 != 0 {
             return Ok(false); // boxes and spheres reach out by a radius
         }
         for o in [4, 6, 8] {
@@ -529,10 +628,17 @@ impl<'a> BvhView<'a> {
 /// order, subtree sizes that add up, boxes around their polygons, and the
 /// subtree headers. Run on the game's own files too, to check this reading.
 pub fn check_bvh(res: &Resource, at: u64) -> Result<(), ResourceError> {
-    let (view, polys) = BvhView::open(res, at)?;
+    let (view, polys) = BvhView::open(res, at, false)?;
     view.check_structure(polys)?;
     view.check_leaf_boxes()?;
     view.check_subtree_headers()
+}
+
+/// [`check_bvh`] for a Red Dead Redemption 2 bound, which has no subtree headers.
+pub fn check_bvh_rdr2(res: &Resource, at: u64) -> Result<(), ResourceError> {
+    let (view, polys) = BvhView::open(res, at, true)?;
+    view.check_structure(polys)?;
+    view.check_leaf_boxes()
 }
 
 /// Every BVH bound below `at`, for [`check_bvh`].

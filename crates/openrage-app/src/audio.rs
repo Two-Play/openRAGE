@@ -20,6 +20,10 @@ pub fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
     Ok(match node {
         Node::ArchiveFile(rpf, id) => rpf.read(id)?,
         Node::PlainFile(p) => std::fs::read(p)?,
+        Node::Rpf8File(rpf, i) => {
+            let entry = rpf.entries().and_then(|e| e.get(i)).context("archive table not readable")?;
+            rpf.read(entry)?
+        }
         Node::Rpf9File(rpf, i) => rpf.read_at(i)?,
         _ => bail!("{vpath} is not a file"),
     })
@@ -27,7 +31,11 @@ pub fn read(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result
 
 /// Reads and decrypts an `.awc` (mods included).
 pub fn load(game_dir: &Path, keys: Option<Arc<GtaVKeys>>, vpath: &str) -> Result<Awc> {
-    parse(read(game_dir, keys.clone(), vpath)?, keys.as_deref())
+    let data = read(game_dir, keys.clone(), vpath)?;
+    if rage_mods::overlay::is_rdr2(game_dir) {
+        return Ok(Awc::parse_rdr2(data)?);
+    }
+    parse(data, keys.as_deref())
 }
 
 pub fn parse(data: Vec<u8>, keys: Option<&GtaVKeys>) -> Result<Awc> {

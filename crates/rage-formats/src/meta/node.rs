@@ -98,7 +98,8 @@ impl Meta {
                 continue;
             }
             let ename = names::field(entry.name);
-            let site = Site { level: inner, block_id, data: &block.data, at: offset + entry.offset, depth };
+            let site =
+                Site { base: block.at, level: inner, block_id, data: &block.data, at: offset + entry.offset, depth };
             let ctx = EntryCtx { entry, array_infos: &infos, owner: info };
             if let Err(e) = self.entry(w, &site, &ctx, &ename) {
                 w.error(inner, format!("{ename}: {e}"));

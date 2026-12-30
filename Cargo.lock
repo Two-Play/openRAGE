@@ -3451,8 +3451,6 @@ dependencies = [
 [[package]]
 name = "muda"
 version = "0.21.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4340e89c178916e62879c5c36b7f699019369be413e496178a6983ce91b8bc03"
 dependencies = [
  "crossbeam-channel",
  "dpi",
@@ -4114,7 +4112,7 @@ dependencies = [
 
 [[package]]
 name = "openrage-app"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -4144,7 +4142,7 @@ dependencies = [
 
 [[package]]
 name = "openrage-cli"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4164,12 +4162,13 @@ dependencies = [
 
 [[package]]
 name = "openrage-gui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "arboard",
  "bytemuck",
  "i-slint-backend-testing",
+ "i-slint-core",
  "log",
  "openrage-app",
  "openrage-plugins",
@@ -4193,7 +4192,7 @@ dependencies = [
 
 [[package]]
 name = "openrage-plugins"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "anyhow",
  "dirs",
@@ -4208,7 +4207,7 @@ dependencies = [
 
 [[package]]
 name = "openrage-ui"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "slint",
  "slint-build",
@@ -4717,11 +4716,11 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rage-core"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "rage-crypto"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "aes",
  "flate2",
@@ -4732,7 +4731,7 @@ dependencies = [
 
 [[package]]
 name = "rage-formats"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "lewton",
@@ -4749,7 +4748,7 @@ dependencies = [
 
 [[package]]
 name = "rage-index"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "rage-core",
@@ -4764,15 +4763,16 @@ dependencies = [
 
 [[package]]
 name = "rage-mods"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
+ "rage-core",
  "rage-crypto",
  "rage-rpf",
 ]
 
 [[package]]
 name = "rage-resource"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -4780,7 +4780,7 @@ dependencies = [
 
 [[package]]
 name = "rage-rpf"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "flate2",
  "memchr",
@@ -4796,7 +4796,7 @@ dependencies = [
 
 [[package]]
 name = "rage-tfit2"
-version = "0.9.0"
+version = "0.10.0"
 
 [[package]]
 name = "rand"

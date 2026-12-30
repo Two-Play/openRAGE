@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use super::paint::{Kinds, Paint, colour_for, parse_palette, parse_variations, pick};
 use super::thumbs::{fit, opaque_bounds, relative_path};
 use super::vehicles::{Found, model_name, parse_handling_meta, parse_vehicles_meta, stats, title};
-use super::{Category, dlc_pack, enum_label, peds, props, vehicles, weapons};
+use super::{Asset, Category, dlc_pack, enum_label, peds, props, vehicles, weapons};
+use super::{GAMES, catalogue, game_of, supported_games, supports};
 
 const VEHICLES: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <CVehicleModelInfo__InitDataList>
@@ -216,7 +217,7 @@ fn the_vehicle_gets_its_paint() {
     f.palette = parse_palette(CARCOLS);
     f.variations = parse_variations(VARIATIONS);
     assert_eq!(f.vehicles()[0].paint.map(|p| p.primary), Some([0xC0, 0x0E, 0x1A]));
-    let _ = Kinds { paint: 5.0, glass: 6.0 };
+    let _ = Kinds { paint: 5.0, glass: 6.0, lens: 8.0, glow: 3.0 };
 }
 
 #[test]
@@ -225,10 +226,54 @@ fn shaders_take_the_colours_of_the_combination() {
         Paint { primary: [1, 1, 1], secondary: [2, 2, 2], wheels: None, interior: Some([3, 3, 3]), dashboard: None };
     assert_eq!(colour_for("vehicle_paint1_enveff", &paint), Some([1, 1, 1]));
     assert_eq!(colour_for("vehicle_paint3", &paint), Some([1, 1, 1]));
+    assert_eq!(colour_for("gta_vehicle_paint1", &paint), Some([1, 1, 1]), "GTA IV");
+    assert_eq!(colour_for("gta_vehicle_paint2", &paint), Some([2, 2, 2]));
+    assert_eq!(colour_for("gta_vehicle_paint3", &paint), None);
     assert_eq!(colour_for("vehicle_paint2", &paint), Some([2, 2, 2]));
-    assert_eq!(colour_for("vehicle_interior2", &paint), Some([3, 3, 3]));
-    assert_eq!(colour_for("vehicle_dash_emissive", &paint), None);
+    assert_eq!(colour_for("vehicle_interior2", &paint), None, "its file says whether it takes one");
     assert_eq!(colour_for("vehicle_tire", &paint), None);
+}
+
+#[test]
+fn a_vehicle_shader_takes_the_colour_its_file_names_whatever_it_is_called() {
+    use crate::models::LoadedModel;
+    use rage_core::hash::joaat;
+    use rage_formats::drawable::{Drawable, PaintLayer, Shader};
+    let shader = |name: &str, paint| Shader { name_hash: joaat(name), paint, ..Shader::default() };
+    let of = |layer| Some(PaintLayer::Vehicle(layer));
+    let white = Some(PaintLayer::Own([1.0; 3]));
+    let shaders = vec![
+        shader("vehicle_paint1", of(1)),
+        shader("vehicle_paint1", of(2)),
+        shader("vehicle_shuts", of(1)),
+        shader("vehicle_tire", of(4)),
+        shader("vehicle_interior2", of(6)),
+        shader("vehicle_interior2", white),
+        shader("vehicle_paint4", white),
+        shader("vehicle_paint2", None),
+        shader("vehicle_tire", Some(PaintLayer::Own([1.0, 0.0, 0.0]))),
+    ];
+    let model = LoadedModel::from_drawables(vec![("car".into(), Drawable { shaders, ..Drawable::default() })]);
+    let paint = Paint {
+        primary: [255, 0, 0],
+        secondary: [0, 255, 0],
+        wheels: Some([0, 0, 255]),
+        interior: Some([255, 255, 0]),
+        dashboard: None,
+    };
+    let plain = model.default_look();
+    let mut look = plain.clone();
+    super::paint::apply(&model, &mut look, Some(paint), None);
+    let tint = |s| model.tint(&look, 0, s).unwrap();
+    let (red, green, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!([0, 1, 2, 3, 4].map(tint), [red, green, red, blue, [1.0, 1.0, 0.0, 1.0]]);
+    assert_eq!([5, 6].map(tint), [5, 6].map(|s| model.tint(&plain, 0, s).unwrap()), "none");
+    assert_eq!([7, 8].map(tint), [green, red]);
+    let labels: Vec<&str> = model.materials.iter().map(|m| m.label.as_str()).collect();
+    assert_eq!(
+        labels[..5],
+        ["Primary paint", "Secondary paint", "Door shuts (primary)", "Tyres (wheels)", "Interior (trim)"]
+    );
 }
 
 #[test]
@@ -376,6 +421,16 @@ fn peds_get_their_type_class_title_and_model() {
 }
 
 #[test]
+fn the_peds_of_cutscenes_have_a_model_too() {
+    let found = |path: &str| peds::model_file(path);
+    let model = Some(("cs_tester".to_owned(), true));
+    assert_eq!(found("x64g.rpf/levels/gta5/generic/cutspeds.rpf/cs_tester.ydd"), model);
+    assert_eq!(found("x64v.rpf/models/cdimages/peds.rpf/cs_tester.ydd"), model);
+    assert_eq!(found("x64g.rpf/levels/gta5/generic/other.rpf/cs_tester.ydd"), None);
+    assert_eq!(found("x64g.rpf/levels/gta5/generic/cutspeds.rpf/cs_tester/head_000_r.ydd"), None);
+}
+
+#[test]
 fn ped_names_read_well() {
     assert_eq!(peds::title("IG_AcidLabCook"), "Acid Lab Cook");
     assert_eq!(peds::title("CSB_BallasOG"), "Ballas OG");
@@ -462,10 +517,32 @@ fn a_vehicle_becomes_an_asset_with_its_handling() {
 }
 
 #[test]
+fn an_asset_named_by_its_hash_has_that_hash() {
+    let hash = |name: &str| Asset { name: name.into(), ..Asset::default() }.hash();
+    let joaat = rage_core::hash::joaat;
+    assert_eq!(hash("hash_0E0E822D"), 0x0E0E_822D);
+    assert_eq!(hash("hash_0e0e822d"), 0x0E0E_822D);
+    assert_eq!(hash(&format!("hash_{:08X}", joaat("adder"))), hash("ADDER"));
+    // Names that only look like it.
+    assert_eq!(hash("hash_cafe"), joaat("hash_cafe"));
+    assert_eq!(hash("hash_browns1"), joaat("hash_browns1"));
+    assert_eq!(hash("hash_tray_01"), joaat("hash_tray_01"));
+}
+
+#[test]
+fn a_name_that_is_a_64_bit_hash_says_so() {
+    let long = |name: &str| Asset { name: name.into(), ..Asset::default() }.long_hash();
+    assert_eq!(long("hash_0123456789ABCDEF"), Some(0x0123_4567_89AB_CDEF));
+    assert_eq!(long("hash_0E0E822D"), None);
+    assert_eq!(long("hash_0123456789abcdeZ"), None);
+    assert_eq!(long("prop_am_volleyball_01a"), None);
+}
+
+#[test]
 fn the_palette_colours_the_picture_by_its_alpha() {
-    // Two palette columns: red for alpha below 128, blue above.
+    // Two palette columns: red for alpha from 32 to 95, blue from there to 160.
     let palette = [255, 0, 0, 255, 0, 0, 255, 255];
-    let base = [255, 255, 255, 10, 128, 128, 128, 200];
+    let base = [255, 255, 255, 95, 128, 128, 128, 96];
     assert_eq!(super::tint::bake(&base, &palette, 2), vec![255, 0, 0, 255, 0, 0, 128, 255]);
 }
 
@@ -475,6 +552,101 @@ fn each_category_has_its_camera() {
     assert_eq!(view(Category::Vehicles).yaw, view(Category::Props).yaw);
     assert!(view(Category::Peds).yaw < 0.0);
     assert!(view(Category::Weapons).yaw > 1.5);
+}
+
+#[test]
+fn peds_of_gta4_are_seen_from_the_front_whichever_way_they_are_built() {
+    use super::thumbs::{view, view_of};
+    use rage_formats::drawable::{Bone, Skeleton};
+    let bone = |name: &str, parent: i16, y: f32| Bone {
+        name: name.into(),
+        parent,
+        translation: [0.0, y, 0.0],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        scale: [1.0; 3],
+        ..Bone::default()
+    };
+    let facing = |y: f32| Skeleton { bones: vec![bone("Char_L_Foot", -1, 0.5), bone("Char_L_Toe0", 0, y)] };
+    let front = view(Category::Peds).yaw;
+    let yaw = |category, s: &Skeleton| view_of(category, Some(s)).yaw;
+    assert_eq!(yaw(Category::Peds, &facing(-0.1)), front);
+    assert!((yaw(Category::Peds, &facing(0.1)) - front - std::f32::consts::PI).abs() < 1e-6);
+    assert_eq!(yaw(Category::Props, &facing(0.1)), view(Category::Props).yaw);
+    assert_eq!(view_of(Category::Peds, None).yaw, front);
+}
+
+/// GTA VI's boards have a back as solid as the front, both in one picture.
+#[test]
+fn a_board_is_seen_from_the_side_with_the_picture() {
+    use super::thumbs::{view, view_for};
+    use rage_formats::drawable::{Drawable, Mesh, Shader, param};
+    use rage_formats::texture::{Dimension, Format, Texture};
+    // The left half is black and white, the right one grey.
+    let name = "00f00ba700f00ba7";
+    let data = (0..64).flat_map(|i| if i % 8 > 3 { [128, 128, 128, 255] } else { [[0, 0, 0, 255], [255; 4]][i % 2] });
+    let texture = Texture {
+        name: name.to_owned(),
+        width: 8,
+        height: 8,
+        depth: 1,
+        levels: 1,
+        format: Format::R8G8B8A8_UNORM,
+        dimension: Dimension::Texture2D,
+        usage: 0,
+        data: data.collect(),
+    };
+    // A side that looks along `axis`, in the left or the right half of the picture.
+    let side = |axis: usize, towards: f32, picture: bool| {
+        let from = if picture { 0.0 } else { 0.5 };
+        let mut normal = [0.0; 3];
+        normal[axis] = towards;
+        let mut positions = vec![[0.0; 3], [0.0; 3], [0.0, 0.0, 1.0]];
+        positions[1][1 - axis] = 1.0;
+        Mesh {
+            positions,
+            normals: vec![normal; 3],
+            uvs: vec![[from, 0.0], [from + 0.49, 0.0], [from, 0.99]],
+            indices: vec![0, 1, 2],
+            ..Mesh::default()
+        }
+    };
+    let board = |axis: usize, front: f32| {
+        let samplers = vec![(param::DIFFUSE_TEX, name.to_owned())];
+        let d = Drawable {
+            meshes: vec![side(axis, front, true), side(axis, -front, false)],
+            shaders: vec![Shader { samplers, textures: vec![name.to_owned()], ..Shader::default() }],
+            ..Drawable::default()
+        };
+        let mut model = crate::models::LoadedModel::from_drawables(vec![("board".into(), d)]);
+        model.add_textures("t".to_owned(), crate::gta6_textures::dictionary(vec![texture.clone()]));
+        view_for(Category::Props, &model).yaw
+    };
+    let usual = view(Category::Props).yaw;
+    let [x, y] = [usual.cos().signum(), usual.sin().signum()];
+    assert_eq!([board(0, x), board(1, y), board(1, -y)], [usual, usual, -usual]);
+    assert_eq!(board(0, -x), std::f32::consts::PI - usual);
+}
+
+#[test]
+fn a_sign_is_seen_from_the_side_it_shows() {
+    use super::thumbs::{view, view_for};
+    use rage_formats::drawable::{Drawable, Mesh};
+    let sign = |normals: [f32; 2]| {
+        let meshes = normals.map(|y| Mesh {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0]],
+            normals: vec![[0.0, y, 0.0]; 3],
+            indices: vec![0, 1, 2],
+            ..Mesh::default()
+        });
+        let d = Drawable { meshes: meshes.into(), ..Drawable::default() };
+        crate::models::LoadedModel::from_drawables(vec![("sign".into(), d)])
+    };
+    let usual = view(Category::Props).yaw;
+    assert_eq!(view_for(Category::Props, &sign([1.0, 1.0])).yaw, usual);
+    assert_eq!(view_for(Category::Props, &sign([-1.0, -1.0])).yaw, -usual);
+    // With both sides it is seen as any other.
+    assert_eq!(view_for(Category::Props, &sign([1.0, -1.0])).yaw, usual);
+    assert_eq!(view_for(Category::Weapons, &sign([-1.0, -1.0])).yaw, view(Category::Weapons).yaw);
 }
 
 #[test]
@@ -488,4 +660,42 @@ fn a_prop_takes_the_dictionary_its_archetype_names() {
     assert_eq!(props::texture_dictionary(xml, "APA_MP_APA_Y1_L1A"), Some(wanted));
     assert_eq!(props::texture_dictionary(xml, "prop_other"), None);
     assert_eq!(props::texture_dictionary(xml, "prop_missing"), None);
+}
+
+#[test]
+fn every_game_has_a_key_of_its_own() {
+    let keys: std::collections::HashSet<&str> = GAMES.into_iter().map(super::Game::key).collect();
+    assert_eq!(keys.len(), GAMES.len());
+    assert!(keys.iter().all(|k| !k.is_empty() && k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())));
+    assert_eq!(supported_games().len(), GAMES.len());
+}
+
+#[test]
+fn a_folder_without_a_known_game_has_no_catalogue() {
+    // A folder that does not exist holds no game.
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-game");
+    assert_eq!(game_of(&dir), None);
+    assert!(!supports(&dir));
+    assert!(catalogue(Category::Vehicles, &dir, None).is_empty());
+}
+
+#[test]
+fn pictures_of_an_older_look_are_made_again() {
+    let root = std::env::temp_dir().join(format!("openrage-looks-{}", std::process::id()));
+    let picture = |game: &str| root.join(game).join(Category::Peds.key()).join("someone.webp");
+    let draw = || {
+        for game in ["gta5", "modded/gta5", "rdr2"] {
+            std::fs::create_dir_all(picture(game).parent().unwrap()).unwrap();
+            std::fs::write(picture(game), b"").unwrap();
+        }
+    };
+    let left = || ["gta5", "modded/gta5", "rdr2"].map(|game| picture(game).exists());
+    draw();
+    super::thumbs::drop_outdated(&root);
+    let first = left();
+    draw();
+    super::thumbs::drop_outdated(&root);
+    let second = left();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert_eq!((first, second), ([false, false, true], [true; 3]));
 }

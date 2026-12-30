@@ -283,7 +283,7 @@ fn an_unknown_action_does_nothing() {
 fn exporting_a_ped_that_is_still_loading_says_so() {
     show("a", disk(), vec![item("player_zero", ItemKind::Ped)]);
     let ui = headless();
-    act(&ui, 0, "export:gltf");
+    act(&ui, 0, "export:glb");
     assert_eq!(ui.get_status(), "The model is still loading.");
 }
 
@@ -291,7 +291,7 @@ fn exporting_a_ped_that_is_still_loading_says_so() {
 fn a_model_not_in_the_viewer_is_converted_like_a_batch() {
     show("a", disk(), vec![item("adder.ydr", ItemKind::Resource)]);
     let ui = headless();
-    act(&ui, 0, "export:gltf");
+    act(&ui, 0, "export:glb");
     assert_eq!(ui.get_status(), "Open a game folder first.", "the batch export asks for the game first");
 }
 
@@ -346,4 +346,14 @@ fn both_texture_exports_work_on_all_textures_selected_in_a_dictionary() {
         ui.set_texture_mode(false);
         assert!(!on_selection(&ui, export), "{export}");
     }
+}
+
+#[test]
+fn a_package_on_disk_opens_in_the_installer_but_no_other_file() {
+    let s = game_folder();
+    let package = s.write("game/mod.OIV", b"");
+    install_app(Some(&game_path(&s)));
+    open_listing(&game_path(&s), "");
+    assert_eq!(package_of_row(index_of("mod.OIV") as i32), Some(package));
+    assert_eq!(package_of_row(index_of("readme.txt") as i32), None);
 }

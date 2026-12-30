@@ -56,13 +56,19 @@ fn the_menu_entry_follows_the_open_game() {
     let dir = Scratch::new("asi-menu");
     let ui = main_window();
     refresh_asi(&ui);
-    assert!(!ui.get_asi_available());
+    assert!(!ui.get_asi_available() && !ui.get_oiv_available());
     assert_eq!(ui.get_asi_hint(), "");
     let game = gta5(&dir);
     with_app(|a| a.game_dir = Some(game));
     refresh_asi(&ui);
-    assert!(ui.get_asi_available());
+    assert!(ui.get_asi_available() && ui.get_oiv_available());
     assert_eq!(ui.get_asi_hint(), "");
+    // GTA IV has packages but no ASI manager.
+    let gta4 = Scratch::new("asi-menu-gta4");
+    gta4.write("GTAIV.exe", b"exe");
+    with_app(|a| a.game_dir = Some(gta4.path().to_path_buf()));
+    refresh_asi(&ui);
+    assert!(!ui.get_asi_available() && ui.get_oiv_available());
 }
 
 #[test]
@@ -256,4 +262,43 @@ fn the_check_boxes_line_up_whatever_the_names() {
     win.window().dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
     assert_eq!(box_x(&win, "a.asi"), box_x(&win, "a_much_longer_name_than_that.asi"));
     win.hide().unwrap();
+}
+
+#[test]
+fn the_window_changes_nothing_while_a_task_runs() {
+    let dir = Scratch::new("asi-busy");
+    let (ui, game) = open(&dir);
+    dir.write("steamapps/common/GTAV/trainer.asi", b"MZ");
+    let other = dir.write("outside/other.asi", b"MZ");
+    open_asi_window(&ui);
+    let win = asi_window().expect("the ASI window");
+    set_busy(&ui, true, "Installing…".into());
+    win.invoke_toggled("trainer.asi".into(), false);
+    assert_eq!(win.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(rows(&win), vec![("trainer.asi".to_owned(), "2B".to_owned(), true)]);
+    win.set_status("".into());
+    install_file(&win, &ui.as_weak(), &other);
+    assert_eq!(win.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(game.join("trainer.asi").is_file() && !game.join("other.asi").exists());
+}
+
+#[cfg(not(windows))]
+#[test]
+fn the_proton_setting_is_not_changed_while_a_task_runs() {
+    let dir = Scratch::new("asi-busy-proton");
+    let (ui, _) = open(&dir);
+    through_proton(&dir);
+    wire_asi(&ui);
+    open_asi_window(&ui);
+    let win = asi_window().expect("the ASI window");
+    let reg = dir.path().join("steamapps/compatdata/9999991/pfx/user.reg");
+    let before = std::fs::read(&reg).unwrap();
+    set_busy(&ui, true, "Installing…".into());
+    win.invoke_proton(true);
+    assert_eq!(win.get_status(), mods_ui::WAIT_FOR_TASK);
+    ui.set_status("".into());
+    ui.invoke_asi_hint_fix();
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert_eq!(std::fs::read(&reg).unwrap(), before);
 }

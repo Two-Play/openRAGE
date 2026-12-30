@@ -197,3 +197,18 @@ fn a_failure_is_an_error_and_says_what_was_moved() {
     let a = Path::new("/g/a").display();
     assert_eq!(ui.get_status_error(), format!("Could not move {a} to the trash: no trash (1 more failed); 1 moved"));
 }
+
+#[test]
+fn a_dialog_confirmed_while_a_task_runs_moves_nothing() {
+    let (s, ui) = modded("x64");
+    ui.set_edit_mode(true);
+    select(&ui, "b.txt");
+    ask(&ui);
+    set_busy(&ui, true, "Installing…".into());
+    let bin = Arc::new(FakeBin::default());
+    confirm_with(&ui, bin.clone());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    assert!(!ui.get_trash_visible());
+    assert!(bin.0.lock().unwrap().is_empty());
+    assert!(game_path(&s).join("x64/b.txt").is_file());
+}

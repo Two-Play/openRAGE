@@ -32,7 +32,7 @@ fn outside_a_game_the_archive_is_a_standalone_file() {
 fn names_must_end_in_rpf() {
     let s = Scratch::new("new-name");
     let err = create(None, &s.join("new.zip"), None, false, "x").unwrap_err();
-    assert_eq!(err.to_string(), "new.zip: an archive's name has to end in .rpf");
+    assert_eq!(err.to_string(), "new.zip: an archive's name has to end in .rpf (GTA IV: .img)");
 }
 
 #[test]
@@ -58,12 +58,43 @@ fn in_the_game_folder_it_goes_into_the_mods_folder_and_can_be_undone() {
 }
 
 #[test]
-fn other_games_are_refused_in_their_folder() {
-    let s = Scratch::new("new-gta4");
+fn games_that_would_not_open_an_archive_get_none() {
+    let s = Scratch::new("new-refused");
+    s.write("gta4/GTAIV.exe", b"");
+    s.write("rdr2/RDR2.exe", b"");
+    s.write("gta5/GTA5.exe", b"");
+    let refused = |game: &str, name: &str| {
+        let game = s.join(game);
+        placement(Some(&game), &game.join(name)).unwrap_err().to_string()
+    };
+    assert!(refused("gta4", "pc/x.rpf").contains("only as .img"));
+    assert!(refused("gta5", "x64/x.img").contains("has to end in .rpf"));
+    let err = refused("rdr2", "x.rpf");
+    assert!(err.contains("only be created for GTA V and GTA IV") && err.contains("RDR2"), "{err}");
+}
+
+#[test]
+fn a_folder_becomes_an_image_archive_of_gta4_that_can_be_undone() {
+    let s = Scratch::new("new-img");
     let game = s.join("gta4");
     s.write("gta4/GTAIV.exe", b"");
-    let err = placement(Some(&game), &game.join("pc/x.rpf")).unwrap_err().to_string();
-    assert!(err.contains("only be created for GTA V so far") && err.contains("GTA IV"), "{err}");
+    s.write("src/a.txt", b"first");
+    s.write("src/B.dat", &[7; 5000]);
+    let asked = game.join("pc/data/maps/new.img");
+    let created = create(Some(&game), &asked, Some(&s.join("src")), false, "Packed src").unwrap();
+    assert_eq!((created.files, created.mods_path()), (2, Some("pc/data/maps/new.img")));
+    assert!(!asked.exists(), "the game's own folder is not touched");
+    let img = rage_rpf::gta4::Gta4Archive::open(&created.path, None).unwrap();
+    let read = |name: &str| img.read(img.find_child(rage_rpf::gta4::Gta4Archive::ROOT, name).unwrap()).unwrap();
+    assert_eq!((read("a.txt"), read("b.dat")), (b"first".to_vec(), vec![7; 5000]));
+    Journal::new(created.path.ancestors().nth(4).unwrap()).undo_last().unwrap();
+    assert!(!created.path.exists());
+
+    s.write("src/sub/c.txt", b"");
+    let err = create(Some(&game), &asked, Some(&s.join("src")), false, "x").unwrap_err().to_string();
+    assert!(err.contains("only holds files"), "{err}");
+    let empty = create(None, &s.join("empty.img"), None, false, "x").unwrap();
+    assert_eq!(empty.bytes, 2048);
 }
 
 #[test]

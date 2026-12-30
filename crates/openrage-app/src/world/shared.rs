@@ -14,7 +14,7 @@ use super::{child, parse_doc, text};
 use crate::models::LoadedModel;
 
 /// How many dictionaries above one another are followed at most.
-const DEEPEST: usize = 8;
+pub(super) const DEEPEST: usize = 8;
 
 /// A metadata file as XML: converted, or as it is when it is XML already.
 pub(super) fn as_xml(data: &[u8]) -> Result<String> {

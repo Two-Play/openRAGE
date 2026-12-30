@@ -7,7 +7,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 /// 4: RDR2 archives (RPF8) are indexed; indexes that skipped them are rebuilt.
 /// 5: GTA VI archives (RPF9) are indexed; indexes that failed on them are rebuilt.
 /// 6: entries have `inner_path`, `offset` and `stored_size`.
-const SCHEMA_VERSION: &str = "6";
+/// 7: metadata of GTA V has its text indexed, and more kinds of text files.
+const SCHEMA_VERSION: &str = "7";
 
 pub fn prepare(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;

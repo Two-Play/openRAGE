@@ -9,8 +9,16 @@
 //! once (a few minutes) and cached next to the file names.
 
 pub mod collect;
+pub(crate) mod files;
+pub(crate) mod finish;
+pub(crate) mod guns;
 pub mod install;
+pub mod light_check;
+pub mod metadata;
 pub mod metaped;
+pub mod model_xml;
+pub(crate) mod same_xml;
+pub mod textures;
 pub mod tint;
 
 use std::collections::HashMap;
@@ -20,9 +28,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rage_formats::ytd::TextureDictionary;
 use rage_rpf::Rpf8;
-use rage_rpf::rpf8::Rdr2Keys;
+use rage_rpf::rpf8::{Entry, Rdr2Keys};
 
-const HEADER: &str = "openrage-rdr2-textures 1";
+const HEADER: &str = "openrage-rdr2-textures 2";
 
 /// Where a texture dictionary is: archive file (relative to the game folder)
 /// and the hashes of the entries leading to it (nested archives, then the dictionary).
@@ -96,15 +104,18 @@ impl TextureIndex {
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, self.to_text())
+        rage_core::io::write_whole(path, self.to_text().as_bytes())
     }
 
     /// The dictionary that holds a texture.
     pub fn find(&self, texture: &str) -> Option<&Location> {
         self.dictionaries.get(*self.textures.get(&texture.to_ascii_lowercase())?)
+    }
+
+    /// The first (by name) of the textures whose names start and end so.
+    pub fn first_like(&self, start: &str, end: &str) -> Option<&str> {
+        let names = self.textures.keys().filter(|n| n.starts_with(start) && n.ends_with(end));
+        names.min().map(String::as_str)
     }
 
     /// The dictionary that holds the texture whose name has this hash
@@ -140,8 +151,31 @@ fn texture_names(res: &rage_resource::Resource) -> Vec<String> {
         .collect()
 }
 
+/// The archives of a game folder, the ones whose files the game prefers first: patch packs and updates (newest
+/// first), the game's own, then the DLC packs, which add to it.
+fn by_preference(game: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let rank = |file: &PathBuf| {
+        let path = file.strip_prefix(game).unwrap_or(file).to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+        let pack = path.strip_prefix("x64/dlcpacks/");
+        match pack {
+            Some(pack) if pack.starts_with("patchpack") => 0,
+            Some(_) => 3,
+            None if path.starts_with("update_") => 1,
+            None => 2,
+        }
+    };
+    let mut files = files.to_vec();
+    files.sort();
+    files.reverse();
+    // Among the rest the order says nothing: it stays that of the names.
+    files.sort_by_key(|f| rank(f));
+    let patches = files.partition_point(|f| rank(f) < 2);
+    files[patches..].sort_by(|a, b| (rank(a), a).cmp(&(rank(b), b)));
+    files
+}
+
 /// Reads every texture dictionary in the game and records which holds which
-/// texture. Once `stop` is set it returns early, with what it found so far: the
+/// texture; of several that hold one of its name, the one the game prefers. Once `stop` is set it returns early, with what it found so far: the
 /// caller must not keep it.
 pub fn build_texture_index(
     game: &Path,
@@ -157,31 +191,26 @@ pub fn build_texture_index(
         archive: &'a str,
         stop: &'a AtomicBool,
     }
-    fn walk(r: &Rpf8, w: &Walk, chain: &mut Vec<u32>, out: &mut Found) {
-        let Some(entries) = r.entries() else { return };
-        for e in entries {
+    // (Side by side also inside an archive, half of the game lies in seven of them; the order stays.)
+    fn walk(r: &Rpf8, w: &Walk, chain: &[u32]) -> Found {
+        let found = |e: &Entry| {
             if w.stop.load(Ordering::Relaxed) {
-                return;
+                return Found::new();
             }
+            let chain = [chain, &[e.hash]].concat();
             if e.ext_id == 0 {
-                if let Ok(child) = r.open_child(e) {
-                    chain.push(e.hash);
-                    walk(&child, w, chain, out);
-                    chain.pop();
-                }
-            } else if e.ext_id == 5
-                && e.is_resource
-                && let Ok(res) = r.read_resource(e)
-            {
-                let names = texture_names(&res);
-                if !names.is_empty() {
-                    let mut c = chain.clone();
-                    c.push(e.hash);
-                    out.push((Location { archive: w.archive.to_owned(), chain: c }, names));
-                }
+                return r.open_child(e).map(|child| walk(&child, w, &chain)).unwrap_or_default();
             }
-        }
+            let names = match e.ext_id == 5 && e.is_resource {
+                true => r.read_system(e).map(|res| texture_names(&res)).unwrap_or_default(),
+                false => Vec::new(),
+            };
+            let at = |names| (Location { archive: w.archive.to_owned(), chain }, names);
+            Some(names).filter(|names| !names.is_empty()).map(at).into_iter().collect()
+        };
+        r.entries().unwrap_or_default().par_iter().flat_map_iter(found).collect()
     }
+    let files = by_preference(game, files);
     let done = AtomicUsize::new(0);
     let found: Found = files
         .par_iter()
@@ -191,7 +220,7 @@ pub fn build_texture_index(
             if !stop.load(Ordering::Relaxed)
                 && let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone()))
             {
-                walk(&r, &Walk { archive: &rel, stop }, &mut Vec::new(), &mut out);
+                out = walk(&r, &Walk { archive: &rel, stop }, &[]);
             }
             progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
             out
@@ -211,14 +240,59 @@ pub fn build_texture_index(
 
 /// Opens the dictionary at a location (keys and names as registered for the game).
 pub fn open_dictionary(game: &Path, loc: &Location) -> Option<TextureDictionary> {
-    let mut rpf = Rpf8::open_default(&game.join(&loc.archive)).ok()?;
-    let (last, nested) = loc.chain.split_last()?;
-    for h in nested {
-        let e = rpf.entries()?.iter().find(|e| e.hash == *h && e.ext_id == 0)?.clone();
-        rpf = rpf.open_child(&e).ok()?;
+    let (rpf, hash) = files::archive_of(game, loc)?;
+    let e = rpf.entries()?.iter().find(|e| e.hash == hash && e.ext_id == 5)?;
+    rage_formats::ytd::parse_rdr2(&rpf.read_resource(e).ok()?).ok()
+}
+
+/// Collects the names and the texture index if one is not there yet, for who lists the game's assets right after
+/// opening it.
+pub fn collect_missing(game: &Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let keys = load_keys()?.context("no RDR2 keys")?;
+    if let Some(caches) = collect::Caches::of(game).filter(collect::Caches::missing) {
+        let go_on = AtomicBool::new(false);
+        let found = collect::collect(game, &keys, &caches, collect::Parts::Missing, &go_on, report_step);
+        crate::progress::clear();
+        found?;
     }
-    let e = rpf.entries()?.iter().find(|e| e.hash == *last && e.ext_id == 5)?.clone();
-    rage_formats::ytd::parse_rdr2(&rpf.read_resource(&e).ok()?).ok()
+    Ok(())
+}
+
+/// Reports a step of the collection to [`crate::progress`].
+fn report_step(step: collect::Progress) {
+    let (label, done, total) = match step {
+        collect::Progress::Tables => ("Collecting file names (once)", 0, 0),
+        collect::Progress::Names { done, total } => ("Collecting file names (once)", done, total),
+        collect::Progress::Textures { done, total } => ("Indexing textures (once)", done, total),
+    };
+    crate::progress::set(label, done as u64, total as u64);
+}
+
+/// Makes the game ready to have its models read: builds the texture index and the peds' index if one is not there
+/// yet, and reports to [`crate::progress`] meanwhile. `stop` ends it early.
+pub fn finish_indexes(game: &Path, stop: &AtomicBool) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let keys = load_keys()?.context("no RDR2 keys")?;
+    if let Some(caches) = collect::Caches::of(game) {
+        let found = collect::collect_textures(game, &keys, &caches, collect::Parts::Missing, stop, &report_step);
+        crate::progress::clear();
+        if found?.is_none() {
+            return Ok(());
+        }
+    }
+    let label = "Indexing the peds' models (once)";
+    metaped::index(game, |done, total| crate::progress::set(label, done as u64, total as u64));
+    crate::progress::clear();
+    Ok(())
+}
+
+/// What the pictures of the models depend on besides the models: the texture index and the peds' index. `None`
+/// while one of them is not there.
+pub fn index_stamp(game: &Path) -> Option<String> {
+    let of = |path: Option<PathBuf>| std::fs::read(path?).ok().map(|text| rage_core::hash::jenkins_bytes(&text));
+    let (textures, peds) = (of(TextureIndex::default_path(game))?, of(metaped::AssetIndex::default_path(game))?);
+    Some(format!("{textures:08x}-{peds:08x}"))
 }
 
 /// The texture index of a game folder, loaded once (None until it was built).
@@ -261,9 +335,62 @@ pub fn register_names(index: &rage_rpf::rpf8_names::NameIndex) {
     rage_formats::names::register(names);
 }
 
+/// The words to know in metadata from a plain list of names (one per line; a
+/// `name=note` line gives `name`, `//` lines are comments). A path gives its
+/// file name with and without extension, not the path itself.
+pub fn words_in(text: &str) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    let mut add = |w: &str| {
+        let ok = (3..=128).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_graphic()) && !w.starts_with("//");
+        if ok && seen.insert(w.to_owned()) {
+            out.push(w.to_owned());
+        }
+    };
+    for line in text.lines() {
+        let word = line.split('=').next().unwrap_or("").trim();
+        let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+        if base.len() == word.len() {
+            add(word);
+        }
+        add(base);
+        if let Some((stem, _)) = base.rsplit_once('.') {
+            add(stem);
+        }
+    }
+    out
+}
+
+/// Saves the words of a name list next to the archive names; adds to those
+/// already there. Returns how many words are stored now.
+pub fn save_words(game_dir: &Path, text: &str) -> anyhow::Result<usize> {
+    use anyhow::Context;
+    let path = crate::paths::rdr2_words(game_dir).context("no cache folder")?;
+    let mut all = load_words(game_dir);
+    let known: std::collections::HashSet<String> = all.iter().cloned().collect();
+    all.extend(words_in(text).into_iter().filter(|w| !known.contains(w)));
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("txt.tmp");
+    std::fs::write(&tmp, all.join("\n")).with_context(|| format!("cannot write {}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(all.len())
+}
+
+/// The words saved by [`save_words`].
+pub fn load_words(game_dir: &Path) -> Vec<String> {
+    crate::paths::rdr2_words(game_dir)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| t.lines().map(str::to_owned).filter(|l| !l.is_empty()).collect())
+        .unwrap_or_default()
+}
+
 /// The RDR2 game folder a file or folder lies in.
 pub fn game_folder(path: &Path) -> Option<PathBuf> {
-    path.ancestors().find(|d| crate::detect::is_rdr2_dir(d)).map(Path::to_path_buf)
+    path.ancestors()
+        .find(|d| crate::detect::game_of(d, &["rdr2"]) == Some(rage_core::game::Game::Rdr2))
+        .map(Path::to_path_buf)
 }
 
 /// The archive keys saved by `openrage rdr2-keys`; `None` before that.
@@ -277,43 +404,46 @@ pub fn load_keys() -> anyhow::Result<Option<Arc<Rdr2Keys>>> {
     Ok(Some(Arc::new(keys)))
 }
 
-/// The cached file names of the game's archives, if they were collected.
-pub fn load_names(game_dir: &Path) -> Option<Arc<rage_rpf::rpf8_names::NameIndex>> {
+/// The cached file names of the game's archives; before they are collected, the few that need no collecting.
+pub fn load_names(game_dir: &Path) -> Arc<rage_rpf::rpf8_names::NameIndex> {
     use rage_rpf::rpf8_names::NameIndex;
-    let found = crate::paths::rdr2_names(game_dir).and_then(|p| NameIndex::load(&p).ok().flatten()).map(|mut n| {
-        n.add_x64_forms();
-        n
-    });
+    let collected = crate::paths::rdr2_names(game_dir).and_then(|p| NameIndex::load(&p).ok().flatten());
+    let mut index = collected.unwrap_or_else(known_names);
+    index.add_update_forms();
     // Names OpenRAGE gave entries it created or renamed (in lml/replace).
     let own = rage_mods::mods_dir(game_dir)
         .and_then(|m| std::fs::read_to_string(crate::rdr2_install::names_file(&m)).ok())
         .unwrap_or_default();
-    if own.trim().is_empty() {
-        return found.map(Arc::new);
-    }
-    let mut index = found.unwrap_or_default();
     for name in own.lines().map(str::trim).filter(|n| !n.is_empty()) {
         index.add_path(name, 'y');
     }
-    Some(Arc::new(index))
+    Arc::new(index)
+}
+
+/// The names of the files the list of peds is read from, so that it is there before the names of the whole game.
+fn known_names() -> rage_rpf::rpf8_names::NameIndex {
+    let mut names = rage_rpf::rpf8_names::NameIndex::default();
+    for path in crate::assets::rdr2::PED_FILES {
+        names.add_path(path, 'y');
+    }
+    names
 }
 
 /// Prepares archives of a game folder to be opened through the virtual file
 /// system: the keys and the file names. `Ok(true)` when the keys are there;
 /// an error when the key file is damaged (the names are registered anyway).
 pub fn register(game_dir: &Path) -> anyhow::Result<bool> {
+    rage_formats::names::register_words(load_words(game_dir));
     let names = load_names(game_dir);
-    if let Some(n) = &names {
-        register_names(n);
-    }
+    register_names(&names);
     match load_keys() {
         Ok(keys) => {
             let ready = keys.is_some();
-            rage_rpf::rpf8::set_defaults(keys, names);
+            rage_rpf::rpf8::set_defaults(keys, Some(names));
             Ok(ready)
         }
         Err(e) => {
-            rage_rpf::rpf8::set_defaults(None, names);
+            rage_rpf::rpf8::set_defaults(None, Some(names));
             Err(e)
         }
     }

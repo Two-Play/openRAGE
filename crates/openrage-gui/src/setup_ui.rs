@@ -65,6 +65,7 @@ pub(crate) enum LaunchChoice {
 /// window could not be shown.
 pub(crate) fn run_launcher(ui: &AppWindow) -> Result<Option<LaunchChoice>, slint::PlatformError> {
     let win = LauncherWindow::new()?;
+    win.set_product(openrage_app::licenses::PRODUCT.into());
     win.set_theme_mode(ui.get_theme_mode());
     crate::accent::apply(&win);
     win.set_games(ui.get_games());
@@ -106,26 +107,27 @@ pub(crate) fn close_launcher() {
     }
 }
 
+/// The order a folder with the programs of several games is read in: RDR2, GTA IV, GTA V; GTA VI
+/// only when it is the only one.
+const GAME_ORDER: [&str; 4] = ["rdr2", "gta4", "gta5", "gta6"];
+
 /// Opens a game that was set up before (from the chooser); `remember` makes it the default.
 pub(crate) fn open_game(ui: &AppWindow, index: usize, remember: bool) {
     let Some(dir) = with_app(|a| installed_games(&a.cfg).get(index).cloned()) else { return };
-    let ready = if is_rdr2_dir(&dir) {
-        register_rdr2(&dir)
-    } else if is_gta4_dir(&dir) {
-        openrage_app::gta4::register(&dir).is_ok()
-    } else if detect::is_gta6_dir(&dir) {
-        true
-    } else {
-        with_app(|a| a.keys.is_some())
+    let ready = match detect::game_of(&dir, &GAME_ORDER) {
+        Some(Game::Rdr2) => register_rdr2(&dir),
+        Some(Game::Gta4) => openrage_app::gta4::register(&dir).is_ok(),
+        Some(Game::Gta6) => true,
+        _ => with_app(|a| a.keys.is_some()),
     };
-    let saved = with_app(|a| {
+    with_app(|a| {
         a.game_dir = Some(dir.clone());
-        a.cfg.game_dir = Some(dir.clone());
+        a.cfg.choose_game(dir.clone());
         if remember {
-            a.cfg.default_game = Some(dir.clone());
+            openrage_app::choose!(a.cfg, default_game = Some(dir.clone()));
         }
-        a.cfg.save()
     });
+    let saved = try_save_settings(ui);
     refresh_games(ui);
     if ready {
         start_browsing(ui);
@@ -159,7 +161,7 @@ pub(crate) fn show_setup(ui: &AppWindow, can_cancel: bool) {
         ui.set_setup_magic_path(magic.map(|p| p.display().to_string()).unwrap_or_default().into());
         // Closing goes back to a game that is open and readable.
         let open = a.game_dir.as_deref().is_some_and(|d| {
-            detect::is_gta6_dir(d)
+            detect::game_of(d, &["gta6"]) == Some(Game::Gta6)
                 || a.keys.is_some()
                 || rage_rpf::rpf8::has_default_keys()
                 || rage_rpf::gta4::default_key().is_some()
@@ -180,9 +182,9 @@ pub(crate) fn show_folder_hint(ui: &AppWindow) {
     let hint = if text.trim().is_empty() {
         String::new()
     } else if let Some(name) = detect::game_name(&dir) {
-        if detect::is_gta6_dir(&dir) {
+        if detect::game_of(&dir, &["gta6"]) == Some(Game::Gta6) {
             format!(
-                "Found {name}. RPF9 archives open read-only in recovery view: original names and encrypted files are unavailable. The first scan can take several minutes. Press Open to continue."
+                "Found {name}. Its archives open read-only, with their folders and names if OpenRAGE knows this build of the game. Otherwise only the files that can be recovered are listed, without names, and the first scan can take several minutes. Press Open to continue."
             )
         } else {
             format!("Found {name}. Press Open to continue.")
@@ -261,12 +263,11 @@ pub(crate) fn leave_setup(ui: &AppWindow) {
 
 /// Opens a game that needs no keys.
 fn open_without_keys(ui: &AppWindow, game_dir: PathBuf) {
-    let saved = with_app(|a| {
-        a.cfg.remember_game(&game_dir);
+    with_app(|a| {
         a.game_dir = Some(game_dir.clone());
-        a.cfg.game_dir = Some(game_dir);
-        a.cfg.save()
+        a.cfg.choose_game(game_dir);
     });
+    let saved = try_save_settings(ui);
     ui.set_setup_visible(false);
     refresh_games(ui);
     start_browsing(ui);
@@ -278,11 +279,14 @@ fn open_without_keys(ui: &AppWindow, game_dir: PathBuf) {
 pub(crate) fn run_setup(ui: &AppWindow) {
     ui.set_setup_magic_needed(false);
     let game_dir = openrage_app::gta4::normalize_dir(&PathBuf::from(ui.get_setup_game_dir().trim()));
-    if detect::is_gta6_dir(&game_dir) {
+    // GTA IV before RDR2 before GTA V for a folder with the programs of several; GTA VI
+    // only when it is the only one.
+    let game = detect::game_of(&game_dir, &["gta4", "rdr2", "gta5", "gta6"]);
+    if game == Some(Game::Gta6) {
         open_without_keys(ui, game_dir);
         return;
     }
-    if is_gta4_dir(&game_dir) {
+    if game == Some(Game::Gta4) {
         ui.set_setup_running(true);
         ui.set_setup_log("Looking for the archive key in GTAIV.exe…".into());
         let weak = ui.as_weak();
@@ -292,12 +296,11 @@ pub(crate) fn run_setup(ui: &AppWindow) {
                 ui.set_setup_running(false);
                 match result {
                     Ok(_) => {
-                        let saved = with_app(|a| {
-                            a.cfg.remember_game(&game_dir);
+                        with_app(|a| {
                             a.game_dir = Some(game_dir.clone());
-                            a.cfg.game_dir = Some(game_dir);
-                            a.cfg.save()
+                            a.cfg.choose_game(game_dir);
                         });
+                        let saved = try_save_settings(&ui);
                         ui.set_setup_visible(false);
                         refresh_games(&ui);
                         start_browsing(&ui);
@@ -312,7 +315,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
         return;
     }
     let magic = Some(ui.get_setup_magic_path().trim().to_owned()).filter(|s| !s.is_empty()).map(PathBuf::from);
-    if is_rdr2_dir(&game_dir) {
+    if game == Some(Game::Rdr2) {
         if !register_rdr2(&game_dir) {
             ui.set_setup_log(
                 "This is Red Dead Redemption 2. Its archive keys exist only while the game runs: make a memory dump of the running game and run\n  openrage rdr2-keys --dump <dump file> <game folder>\nonce (see the README), then try again. File names are then collected from the game on first use."
@@ -323,7 +326,7 @@ pub(crate) fn run_setup(ui: &AppWindow) {
         open_without_keys(ui, game_dir);
         return;
     }
-    if !detect::is_gta5_dir(&game_dir) {
+    if !matches!(game, Some(Game::Gta5(_))) {
         ui.set_setup_log(format!("No supported game in {}. {NO_GAME}", game_dir.display()).into());
         return;
     }
@@ -377,14 +380,13 @@ pub(crate) fn run_setup(ui: &AppWindow) {
 }
 
 pub(crate) fn finish_setup(ui: &AppWindow, game_dir: PathBuf, magic: Option<PathBuf>, keys: Arc<GtaVKeys>) {
-    let saved = with_app(|a| {
+    with_app(|a| {
         a.keys = Some(keys);
-        a.cfg.remember_game(&game_dir);
         a.game_dir = Some(game_dir.clone());
-        a.cfg.game_dir = Some(game_dir);
+        a.cfg.choose_game(game_dir);
         a.cfg.magic_path = magic;
-        a.cfg.save()
     });
+    let saved = try_save_settings(ui);
     ui.set_setup_running(false);
     ui.set_setup_visible(false);
     refresh_games(ui);

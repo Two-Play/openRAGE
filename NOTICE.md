@@ -38,6 +38,35 @@ THE SOFTWARE.
 The fingerprints are SHA-1 hashes used to locate key material inside the
 user's own game executable. They do not contain or allow reconstruction of any key.
 
+## Sollumz
+
+The names of Red Dead Redemption 2's shaders and shader parameters in
+`crates/rage-formats/src/model/ydr_xml/rdr2_shader_names.txt` come from the
+shader list of the Red Dead Redemption 2 development version of Sollumz
+(<https://github.com/Sollumz/Sollumz>), which is distributed under the MIT license:
+
+```
+Copyright (c) 2020-2024 Skylumz, Colton and alexguirre
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
 ## Trademarks
 
 Grand Theft Auto, Red Dead Redemption, RAGE and Rockstar Games are trademarks of

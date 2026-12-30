@@ -112,7 +112,7 @@ fn wire_file_select(ui: &AppWindow) {
     });
 }
 
-/// Selecting several rows, and "Extract as" on them.
+/// Selecting several rows, and "Export to" on them.
 fn wire_file_marks(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_file_mark(move |i, range| with_ui(&w, |ui| marks::mark_row(ui, i as usize, range)));
@@ -163,7 +163,10 @@ fn select_row_if_other(ui: &AppWindow, i: i32) {
 
 /// Double click / Enter on a row.
 fn open_row(ui: &AppWindow, i: i32) {
-    let handled = open_sound_row(ui, i)
+    let handled = open_package_row(ui, i)
+        // Before the textures it holds: a double-click is for its effects.
+        || open_particle_row(ui, i)
+        || open_sound_row(ui, i)
         || (container_window::enabled() && open_container_window_row(ui, i))
         || open_scene_row(ui, i)
         || open_document_row(ui, i)
@@ -197,6 +200,30 @@ fn open_other_way(ui: &AppWindow, i: i32) {
     } else if let Some(p) = open_target(i) {
         navigate(ui, &p, true);
     }
+}
+
+/// An OpenIV package on disk: the installer, which shows what it changes and asks first.
+fn open_package_row(ui: &AppWindow, i: i32) -> bool {
+    let Some(path) = package_of_row(i) else { return false };
+    select_row_if_other(ui, i);
+    open_package(ui, path);
+    true
+}
+
+/// The OpenIV package on disk a row stands for.
+fn package_of_row(i: i32) -> Option<PathBuf> {
+    let mods = with_app(|a| a.game_dir.as_deref().and_then(rage_mods::mods_dir));
+    with_row(i, |listing, item| {
+        let package = item.kind == ItemKind::File && item.name.to_ascii_lowercase().ends_with(".oiv");
+        trash_ui::item_paths(listing, item, mods.as_deref()).into_iter().next().filter(|_| package)
+    })
+}
+
+fn open_particle_row(ui: &AppWindow, i: i32) -> bool {
+    let Some(vpath) = row_vpath_if(i, navigate::is_particle_file) else { return false };
+    select_row_if_other(ui, i);
+    open_editor(ui, vpath);
+    true
 }
 
 fn open_sound_row(ui: &AppWindow, i: i32) -> bool {
@@ -250,6 +277,11 @@ fn open_document_row(ui: &AppWindow, i: i32) -> bool {
     });
     if let Some(vpath) = script {
         open_script_view(ui, vpath);
+        return true;
+    }
+    // GTA VI files that can be changed as text. (Its map tiles open as pictures.)
+    if let Some(vpath) = row_vpath_if(i, |item| navigate::has_gta6_text(item) && !is_viewable(item)) {
+        open_editor(ui, vpath);
         return true;
     }
     // A file a plugin previews by its type: what the plugin makes of it, in a window.
@@ -514,6 +546,12 @@ fn wire_plugins(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_plugin_pkg_confirm(move || with_ui(&w, plugin_actions::confirm_plugin_package));
     let w = ui.as_weak();
+    ui.on_plugin_writes_apply(move || with_ui(&w, apply_plugin_writes));
+    let w = ui.as_weak();
+    ui.on_plugin_writes_cancel(move || with_ui(&w, cancel_plugin_writes));
+    let w = ui.as_weak();
+    ui.on_plugin_writes_game_changed(move || with_ui(&w, drop_stale_plugin_writes));
+    let w = ui.as_weak();
     ui.on_uninstall_plugin(move |id| with_ui(&w, |ui| plugin_actions::uninstall_plugin(ui, &id)));
     let w = ui.as_weak();
     ui.on_open_plugin_folder(move || with_ui(&w, plugin_actions::open_plugin_folder));
@@ -521,15 +559,55 @@ fn wire_plugins(ui: &AppWindow) {
     ui.on_open_game_folder(move || with_ui(&w, plugin_actions::open_game_folder));
 }
 
+/// Gives the other windows the main window's accent, text size and icons.
+pub(crate) fn accent_windows() {
+    viewer::set_accent();
+    player::set_accent();
+    container_window::set_accent();
+    editor::set_accent();
+    xmlview::set_accent();
+    history::set_accent();
+    favourites_ui::set_accent();
+    search_ui::set_accent();
+    legend::set_accent();
+    dlc_pack_ui::set_accent();
+    replace_model_ui::set_accent();
+    materials_ui::set_accent();
+    oiv_create_ui::set_accent();
+    oiv_install_ui::set_accent();
+}
+
+/// Gives the other windows the theme.
+pub(crate) fn theme_windows(mode: i32) {
+    viewer::set_theme(mode);
+    player::set_theme(mode);
+    container_window::set_theme(mode);
+    editor::set_theme(mode);
+    xmlview::set_theme(mode);
+    history::set_theme(mode);
+    favourites_ui::set_theme(mode);
+    search_ui::set_theme(mode);
+    legend::set_theme(mode);
+    dlc_pack_ui::set_theme(mode);
+    replace_model_ui::set_theme(mode);
+    materials_ui::set_theme(mode);
+    oiv_create_ui::set_theme(mode);
+    oiv_install_ui::set_theme(mode);
+}
+
+/// The enabled plugins changed outside this window: reads them again with the new choices.
+pub(crate) fn plugins_taken(ui: &AppWindow) {
+    plugin_actions::read_plugins(ui);
+}
+
 /// Settings, appearance, quitting and cancelling work.
 fn wire_settings(ui: &AppWindow) {
+    remember_main_window(ui);
     let w = ui.as_weak();
     ui.on_ask_game_changed(move |ask| {
         with_ui(&w, |ui| {
-            let saved = with_app(|a| {
-                a.cfg.default_game = if ask { None } else { a.game_dir.clone() };
-                a.cfg.save()
-            });
+            with_app(|a| openrage_app::choose!(a.cfg, default_game = if ask { None } else { a.game_dir.clone() }));
+            let saved = try_save_settings(ui);
             refresh_games(ui);
             if let Err(e) = saved {
                 show_error(ui, format!("Could not save the settings: {e}"));
@@ -539,90 +617,46 @@ fn wire_settings(ui: &AppWindow) {
     let w = ui.as_weak();
     ui.on_accent_chosen(move |mode, color| {
         accent::set(mode, color);
-        with_app(|a| a.cfg.accent = Some(accent::to_setting(mode, color)));
+        with_app(|a| openrage_app::choose!(a.cfg, accent = Some(accent::to_setting(mode, color))));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_icon_style_chosen(move |colourful| {
         accent::set_colour_icons(colourful);
-        with_app(|a| a.cfg.icon_style = Some(accent::icon_style(colourful).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, icon_style = Some(accent::icon_style(colourful).to_owned())));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_text_scale_chosen(move |scale| {
         accent::set_text_scale(scale);
-        with_app(|a| a.cfg.text_size = Some(accent::text_size_setting()));
+        with_app(|a| openrage_app::choose!(a.cfg, text_size = Some(accent::text_size_setting())));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_reduce_motion_changed(move |on| {
         accent::set_reduce_motion(on);
-        with_app(|a| a.cfg.reduce_motion = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, reduce_motion = Some(on)));
         if let Some(ui) = w.upgrade() {
             save_settings(&ui);
             accent::apply(&ui);
         }
-        viewer::set_accent();
-        player::set_accent();
-        container_window::set_accent();
-        editor::set_accent();
-        xmlview::set_accent();
-        history::set_accent();
-        favourites_ui::set_accent();
-        search_ui::set_accent();
-        legend::set_accent();
-        dlc_pack_ui::set_accent();
-        oiv_create_ui::set_accent();
-        oiv_install_ui::set_accent();
+        accent_windows();
     });
     let w = ui.as_weak();
     ui.on_view_mode_changed(move |mode| {
-        with_app(|a| a.cfg.file_view = Some(view_name(mode).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, file_view = Some(view_name(mode).to_owned())));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
@@ -630,7 +664,8 @@ fn wire_settings(ui: &AppWindow) {
         let setting = i18n::setting(index);
         if let Some(ui) = w.upgrade() {
             i18n::apply(&ui, setting);
-            with_app(|a| a.cfg.ui_language = setting.map(str::to_owned));
+            navigate::language_changed(&ui);
+            with_app(|a| openrage_app::choose!(a.cfg, ui_language = setting.map(str::to_owned)));
             save_settings(&ui);
         }
     });
@@ -638,33 +673,28 @@ fn wire_settings(ui: &AppWindow) {
     ui.on_parse_hex(|s| accent::parse_hex(&s).unwrap_or(slint::Color::from_argb_u8(0, 0, 0, 0)));
     let w = ui.as_weak();
     ui.on_theme_changed(move |mode| {
-        with_app(|a| a.cfg.theme = Some(theme_name(mode).to_owned()));
+        with_app(|a| openrage_app::choose!(a.cfg, theme = Some(theme_name(mode).to_owned())));
         with_ui(&w, save_settings);
-        viewer::set_theme(mode);
-        player::set_theme(mode);
-        container_window::set_theme(mode);
-        editor::set_theme(mode);
-        xmlview::set_theme(mode);
-        history::set_theme(mode);
-        favourites_ui::set_theme(mode);
-        search_ui::set_theme(mode);
-        legend::set_theme(mode);
-        dlc_pack_ui::set_theme(mode);
-        oiv_create_ui::set_theme(mode);
-        oiv_install_ui::set_theme(mode);
+        theme_windows(mode);
     });
     let w = ui.as_weak();
     ui.on_edit_mode_changed(move |on| {
         editor::set_editable(on);
         asi_ui::set_edit_mode(on);
+        texture_window::edit::set_edit_mode(on);
         dlc_pack_ui::set_edit_mode(on);
+        replace_model_ui::set_edit_mode(on);
+        materials_ui::set_edit_mode(on);
         oiv_install_ui::set_edit_mode(on);
+        crate::particles_ui::set_editable(on);
         if let Some(ui) = w.upgrade() {
             history::refresh(&ui);
         }
     });
     ui.on_quit(|| {
-        let _ = slint::quit_event_loop();
+        if materials_ui::may_close() {
+            let _ = slint::quit_event_loop();
+        }
     });
     ui.on_cancel_task(|| with_app(|a| a.cancel.store(true, Ordering::Relaxed)));
 }
@@ -806,12 +836,12 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_history_window_changed(move |on| {
-        with_app(|a| a.cfg.history_window = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, history_window = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_own_windows_changed(move |on| {
-        with_app(|a| a.cfg.own_windows = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, own_windows = Some(on)));
         container_window::set_enabled(on);
         with_ui(&w, |ui| {
             save_settings(ui);
@@ -821,17 +851,17 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_preview_visible_changed(move |on| {
-        with_app(|a| a.cfg.preview_pane = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, preview_pane = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_x11_for_drops_changed(move |on| {
-        with_app(|a| a.cfg.x11_for_drops = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, x11_for_drops = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_drop_hint_dismiss(move || {
-        with_app(|a| a.cfg.drop_hint_off = Some(true));
+        with_app(|a| openrage_app::choose!(a.cfg, drop_hint_off = Some(true)));
         with_ui(&w, |ui| {
             ui.set_drop_hint(false);
             save_settings(ui);
@@ -839,13 +869,17 @@ fn wire_mods(ui: &AppWindow) {
     });
     let w = ui.as_weak();
     ui.on_keep_originals_changed(move |on| {
-        with_app(|a| a.cfg.keep_originals = Some(on));
+        with_app(|a| openrage_app::choose!(a.cfg, keep_originals = Some(on)));
         with_ui(&w, save_settings);
     });
     let w = ui.as_weak();
     ui.on_install_oiv(move || with_ui(&w, pick_package));
     let w = ui.as_weak();
+    ui.on_mods_pack(move |action| with_ui(&w, |ui| mods_pack_ui::ask(ui, &action)));
+    let w = ui.as_weak();
     ui.on_uninstall_group(move || with_ui(&w, uninstall_selected_group));
+    let w = ui.as_weak();
+    ui.on_discard_entry(move || with_ui(&w, history::discard_entry));
 }
 
 /// Settings → Log: the level, applied at once and kept for the next start.
@@ -857,7 +891,7 @@ fn wire_log_level(ui: &AppWindow) {
     ui.on_log_level_changed(move |i| {
         let Some((level, _)) = usize::try_from(i).ok().and_then(|i| crate::logging::LEVELS.get(i)) else { return };
         crate::logging::set_level(*level);
-        with_app(|a| a.cfg.log_level = Some(crate::logging::level_name(*level)));
+        with_app(|a| openrage_app::choose!(a.cfg, log_level = Some(crate::logging::level_name(*level))));
         with_ui(&w, save_settings);
     });
 }
@@ -983,8 +1017,12 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
         row_plugin_action(ui, row, index);
         return;
     }
-    if let Some(export) = exports::Export::of_action(action) {
-        row_export(ui, row, export);
+    if let Some(format) = exports::format_of(action, "export") {
+        row_export(ui, row, format);
+        return;
+    }
+    if let Some(format) = exports::format_of(action, "import") {
+        row_import(ui, row, format);
         return;
     }
     match action {
@@ -995,8 +1033,11 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
                 reveal_vpath(ui, &vpath, false);
             }
         }
-        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" | "openformats-import" => {
-            row_view_action(ui, row, action)
+        "open" | "open-other" | "play" | "view" | "edit" | "system" | "extract" => row_view_action(ui, row, action),
+        "defragment" => {
+            if let Some(vpath) = row_vpath(row) {
+                defragment_ui::start(ui, vpath);
+            }
         }
         "xml-view" => {
             if let Some(vpath) = row_vpath(row) {
@@ -1008,7 +1049,7 @@ pub(crate) fn row_action(ui: &AppWindow, row: usize, action: &str) {
     }
 }
 
-/// The rest of the row actions: names, favourites, duplicating and "Extract as".
+/// The rest of the row actions: names, favourites, duplicating and "Export to".
 fn row_other_action(ui: &AppWindow, row: usize, action: &str) {
     match action {
         "copy-hash" | "search-name" | "show-in-folder" => row_name_action(ui, row, action),
@@ -1017,6 +1058,7 @@ fn row_other_action(ui: &AppWindow, row: usize, action: &str) {
             favourites_ui::add_row(ui, row, a)
         }
         "duplicate" => duplicate_ui::duplicate_row(ui, row),
+        "cut" | "copy" => clipboard_ui::take(ui, action == "cut"),
         _ => row_extract_as(ui, action),
     }
 }
@@ -1036,7 +1078,7 @@ fn focus_row(ui: &AppWindow, row: usize, action: &str) {
 /// Whether a context-menu action works on all rows selected together (removing textures works on one).
 fn on_selection(ui: &AppWindow, action: &str) -> bool {
     match action {
-        "extract" | "trash" => true,
+        "extract" | "trash" | "copy" | "cut" => true,
         // The textures selected in an open dictionary; files selected together have the "Export to" menu instead.
         "export:png" | "export:dds" => ui.get_texture_mode(),
         "delete" => !ui.get_texture_mode(),
@@ -1044,7 +1086,7 @@ fn on_selection(ui: &AppWindow, action: &str) -> bool {
     }
 }
 
-/// "Extract as" entries of the context menu (`extract-as:png`, …).
+/// "Export to" entries for several files of the context menu (`extract-as:png`, …).
 fn row_extract_as(ui: &AppWindow, action: &str) {
     if let Some(format) = action.strip_prefix("extract-as:") {
         batch_ui::extract_as(ui, format);
@@ -1074,7 +1116,6 @@ fn row_view_action(ui: &AppWindow, row: usize, action: &str) {
         "view" => open_viewer(ui),
         "edit" | "system" => row_edit_action(ui, row, action),
         "extract" => ui.invoke_extract_selected(),
-        "openformats-import" => openformats_ui::import(ui),
         _ => {}
     }
 }
@@ -1090,16 +1131,34 @@ fn row_edit_action(ui: &AppWindow, row: usize, action: &str) {
 }
 
 /// "Export to …" of the context menu on the file of `row`.
-fn row_export(ui: &AppWindow, row: usize, export: exports::Export) {
-    use exports::Export;
+fn row_export(ui: &AppWindow, row: usize, format: Format) {
     let Some(vpath) = row_vpath(row) else { return };
-    match export {
-        Export::Gltf => row_export_gltf(ui, row),
-        Export::OpenFormats => openformats_ui::export(ui, vpath),
-        Export::Xml => export_xml(ui, vpath),
-        Export::Text => export_text_table(ui, vpath),
-        Export::Swf => export_swf(ui, vpath),
-        Export::Png | Export::Dds | Export::Wav => batch_ui::extract_as(ui, export.batch().unwrap_or_default()),
+    // The way "Export to" converts the files of a folder.
+    let convert = || batch_ui::extract_as(ui, format.key());
+    match format {
+        Format::Gltf => row_export_gltf(ui, row),
+        Format::Obj if openrage_app::obj::export::can_export(&vpath) => replace_model_ui::export_obj(ui, vpath),
+        Format::OpenFormats => openformats_ui::export(ui, vpath),
+        // (Red Dead Redemption 2's models have an XML form that is no metadata.)
+        Format::Xml if openrage_app::obj::replace::can_replace(&vpath) => convert(),
+        Format::Xml => export_xml(ui, vpath),
+        Format::Text => export_text(ui, vpath),
+        Format::Swf => export_swf(ui, vpath),
+        Format::Png | Format::Dds | Format::Wav | Format::Obj => convert(),
+    }
+}
+
+/// "Import …" of the context menu on the file of `row`.
+fn row_import(ui: &AppWindow, row: usize, format: Format) {
+    let item = with_app(|a| a.listing.as_ref()?.items.get(*a.visible.get(row)?).cloned());
+    let (Some(item), Some(vpath)) = (item, row_vpath(row)) else { return };
+    if let Some(how) = import_as::of(&item, format) {
+        return import_as::import(ui, vpath, how);
+    }
+    match format {
+        Format::Gltf | Format::Obj | Format::Xml if replace_model_ui::applies(&item) => replace_model_ui::open(ui),
+        Format::OpenFormats if item.kind == ItemKind::Resource => openformats_ui::import(ui),
+        _ => archive_ops::import_export(ui, vpath, item.name, format),
     }
 }
 

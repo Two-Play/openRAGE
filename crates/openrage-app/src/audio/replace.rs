@@ -6,7 +6,7 @@
 use std::path::{Component, Path};
 
 use anyhow::{Context, Result, bail};
-use rage_formats::awc::{Anim, Awc, Codec, NewSound, Order, Pcm, codec_for};
+use rage_formats::awc::{Anim, Awc, CHUNK_ANIMATION, Codec, NewSound, OPUS_RATE, Order, Pcm, codec_for};
 use rage_formats::oac::{self, Oac, WaveTrack};
 
 /// Whether a file can give a sound new audio.
@@ -84,10 +84,95 @@ fn read_mono(name: &str, data: &[u8]) -> Result<Pcm> {
 fn refuse_streams(awc: &Awc, awc_name: &str) -> Result<()> {
     if awc.stream_format.is_some() {
         bail!(
-            "{awc_name} is streamed audio (music, radio, cutscenes); only containers of single sounds can be changed so far"
+            "{awc_name} is streamed audio (music, radio, cutscenes): its channels can be replaced, but sounds \
+             cannot be added or deleted"
         );
     }
     Ok(())
+}
+
+/// The channels of a stream (`awc`) given the audio of WAV files, converted to the channel's sample rate; they
+/// must not be longer than the channel then; the stream keeps its layout, so a shorter one is followed by silence.
+fn replace_stream_channels(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: WavsTo) -> Result<Replaced> {
+    let mut notes = Vec::new();
+    let (ids, pcms, names) = if to == WavsTo::Stream {
+        whole_stream(awc, awc_name, wavs, &mut notes)?
+    } else {
+        let names: Vec<String> = wavs.iter().map(|(n, _)| n.clone()).collect();
+        // A WAV that names no channel cannot be added: a stream has the channels it has.
+        let to = if to == WavsTo::NamedOrNew { WavsTo::Named(None) } else { to };
+        let ids = assign(awc, awc_name, &names, to)?;
+        let mut pcms = Vec::with_capacity(wavs.len());
+        for (name, data) in wavs {
+            let pcm = rage_formats::wav::read_wav(data).with_context(|| format!("cannot read {name}"))?;
+            if pcm.channels > 1 {
+                notes.push(format!("{name} has {} channels and is mixed down to mono", pcm.channels));
+            }
+            pcms.push(pcm.mixed_to_mono());
+        }
+        (ids, pcms, names)
+    };
+    let mut channels = Vec::with_capacity(ids.len());
+    let mut changes = Vec::with_capacity(ids.len());
+    for ((id, pcm), source) in ids.iter().zip(&pcms).zip(&names) {
+        let Some((channel, sound)) = awc.sounds.iter().enumerate().find(|(_, s)| s.id == *id) else {
+            bail!("{awc_name} has no channel {id:08x}")
+        };
+        if pcm.sample_rate != sound.sample_rate {
+            notes.push(format!("{source} is converted from {} Hz to {} Hz", pcm.sample_rate, sound.sample_rate));
+        }
+        let pcm = pcm.resampled(sound.sample_rate);
+        changes.push(SoundChange {
+            id: *id,
+            source: source.clone(),
+            old: Some((sound.duration_secs(), sound.sample_rate)),
+            new_secs: pcm.duration_secs(),
+            new_rate: pcm.sample_rate,
+            codec: Codec::Adpcm,
+        });
+        channels.push((channel, pcm.samples));
+    }
+    let new: Vec<(usize, &[i16])> = channels.iter().map(|(c, s)| (*c, s.as_slice())).collect();
+    let data = awc.with_stream_channels_replaced(&new).with_context(|| format!("cannot write {awc_name}"))?;
+    let shorter = changes.iter().any(|c| c.old.is_some_and(|(secs, _)| c.new_secs < secs));
+    if shorter {
+        notes.push("A channel given shorter audio is silent after it".to_owned());
+    }
+    Ok(Replaced { data, changes, notes })
+}
+
+/// All channels of a stream from one WAV: its channels in order when it has as many as the stream, else
+/// (mixed down) the stream's only channel.
+fn whole_stream(
+    awc: &Awc,
+    awc_name: &str,
+    wavs: &[(String, Vec<u8>)],
+    notes: &mut Vec<String>,
+) -> Result<(Vec<u32>, Vec<Pcm>, Vec<String>)> {
+    let [(name, data)] = wavs else { bail!("one WAV file replaces the channels of {awc_name}, not {}", wavs.len()) };
+    let pcm = rage_formats::wav::read_wav(data).with_context(|| format!("cannot read {name}"))?;
+    let (have, want) = (usize::from(pcm.channels.max(1)), awc.sounds.len());
+    let ids: Vec<u32> = awc.sounds.iter().map(|s| s.id).collect();
+    if have == want {
+        let pcms = (0..want)
+            .map(|c| Pcm {
+                sample_rate: pcm.sample_rate,
+                channels: 1,
+                samples: pcm.samples.iter().skip(c).step_by(want).copied().collect(),
+            })
+            .collect();
+        let names = (0..want).map(|c| format!("{name} (channel {})", c + 1)).collect();
+        return Ok((ids, pcms, names));
+    }
+    if want == 1 {
+        notes.push(format!("{name} has {have} channels and is mixed down to mono"));
+        return Ok((ids, vec![pcm.mixed_to_mono()], vec![name.clone()]));
+    }
+    bail!(
+        "{name} has {have} channel{} and {awc_name} has {want}: give a WAV with {want} channels, \
+         or replace one channel from the file list",
+        if have == 1 { "" } else { "s" }
+    )
 }
 
 /// Which sounds WAV files go to.
@@ -100,23 +185,33 @@ pub enum WavsTo {
     Sound(u32),
     /// The sounds they are named after; a WAV that names none is added as a sound of its name.
     NamedOrNew,
+    /// Every channel of a stream from one WAV with as many channels (or a stream's only channel).
+    Stream,
 }
 
 /// The ids a file name can stand for: `0a1b2c3d.wav`, `name_0a1b2c3d.wav` (as sounds are listed and exported)
 /// and `0x0A1B2C3D.wav` (as OpenIV exports them), then the sound's name (`siren_loop.wav`, hashed).
 fn ids_of_name(file: &str) -> (Option<u32>, u32) {
+    let (by_hex, by_name) = hashes_of_name(file);
+    (by_hex.map(|id| id & 0x1FFF_FFFF), by_name & 0x1FFF_FFFF)
+}
+
+/// [`ids_of_name`] with all bits of the hashes, as GTA IV has them.
+pub(crate) fn hashes_of_name(file: &str) -> (Option<u32>, u32) {
     let stem = file.rsplit_once('.').map_or(file, |(s, _)| s);
     let hex = stem.rsplit('_').next().unwrap_or(stem);
     let hex = hex.strip_prefix("0x").or_else(|| hex.strip_prefix("0X")).unwrap_or(hex);
     let by_hex = (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten();
-    (by_hex.map(|id| id & 0x1FFF_FFFF), rage_core::hash::joaat(stem) & 0x1FFF_FFFF)
+    (by_hex, rage_core::hash::joaat(stem))
 }
 
 /// The sound of `awc` a file is named after.
 fn named_id(awc: &Awc, file: &str) -> Option<u32> {
     let (by_hex, by_name) = ids_of_name(file);
+    // The channels of a stream keep all bits of their id, as they are listed.
+    let (full_hex, _) = hashes_of_name(file);
     let has = |id: &u32| awc.sounds.iter().any(|s| s.id == *id);
-    by_hex.filter(has).or_else(|| Some(by_name).filter(has))
+    full_hex.filter(has).or_else(|| by_hex.filter(has)).or_else(|| Some(by_name).filter(has))
 }
 
 /// Where a WAV that is named after no sound goes; `single`: it is the only file.
@@ -125,6 +220,7 @@ fn unnamed_to(awc: &Awc, file: &str, to: WavsTo, single: bool) -> Option<u32> {
     let (by_hex, by_name) = ids_of_name(file);
     match to {
         WavsTo::Named(selected) => selected.or_else(only).filter(|_| single),
+        WavsTo::Stream => only().filter(|_| single),
         WavsTo::NamedOrNew => Some(by_hex.unwrap_or(by_name)),
         WavsTo::Sound(_) => None,
     }
@@ -188,7 +284,9 @@ pub fn replace_with_wavs(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], 
     if wavs.is_empty() {
         bail!("no WAV files");
     }
-    refuse_streams(awc, awc_name)?;
+    if awc.stream_format.is_some() {
+        return replace_stream_channels(awc, awc_name, wavs, to);
+    }
     let names: Vec<String> = wavs.iter().map(|(n, _)| n.clone()).collect();
     let ids = assign(awc, awc_name, &names, to)?;
     let pcms = wavs.iter().map(|(name, data)| read_mono(name, data)).collect::<Result<Vec<Pcm>>>()?;
@@ -204,6 +302,57 @@ pub fn replace_with_wavs(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], 
         .collect();
     let notes = new_sounds_note(&changes).into_iter().collect();
     Ok(Replaced { data, changes, notes })
+}
+
+/// [`replace_with_wavs`] for a container of Red Dead Redemption 2 or GTA VI: only sounds it has get new audio. In Red
+/// Dead Redemption 2 they are stored uncompressed or as ADPCM, as some of the game's own are, since nothing here can
+/// encode its Vorbis; in GTA VI as Opus, like its own.
+pub fn replace_rdr2(awc: &Awc, awc_name: &str, wavs: &[(String, Vec<u8>)], to: WavsTo) -> Result<Replaced> {
+    if wavs.is_empty() {
+        bail!("no WAV files");
+    }
+    awc.writable_rdr2().with_context(|| format!("cannot write {awc_name}"))?;
+    let names: Vec<String> = wavs.iter().map(|(n, _)| n.clone()).collect();
+    // A WAV that names no sound cannot be added.
+    let to = if to == WavsTo::NamedOrNew { WavsTo::Named(None) } else { to };
+    let ids = assign(awc, awc_name, &names, to)?;
+    let mut notes = Vec::new();
+    let mut pcms = Vec::with_capacity(wavs.len());
+    for (name, data) in wavs {
+        let pcm = rage_formats::wav::read_wav(data).with_context(|| format!("cannot read {name}"))?;
+        if pcm.channels > 1 {
+            notes.push(format!("{name} has {} channels and is mixed down to mono", pcm.channels));
+        }
+        pcms.push(pcm.mixed_to_mono());
+    }
+    for ((id, pcm), name) in ids.iter().zip(&mut pcms).zip(&names) {
+        if awc.codec_for_rdr2(*id) == Codec::Opus && pcm.sample_rate != OPUS_RATE {
+            notes.push(format!("{name} is converted from {} Hz to {OPUS_RATE} Hz", pcm.sample_rate));
+            *pcm = pcm.resampled(OPUS_RATE);
+        }
+    }
+    let new: Vec<NewSound> = ids.iter().zip(&pcms).map(|(&id, pcm)| NewSound::new(id, pcm)).collect();
+    let data = awc.with_sounds_rdr2(&new).with_context(|| format!("cannot write {awc_name}"))?;
+    let changes: Vec<SoundChange> =
+        new.iter().zip(&names).map(|(n, source)| change(awc, n, source, awc.codec_for_rdr2(n.id))).collect();
+    let was_vorbis = |id: &u32| awc.sounds.iter().any(|s| s.id == *id && s.codec == Codec::Vorbis);
+    if data != awc.data && ids.iter().any(was_vorbis) {
+        notes.push(
+            "The game's Vorbis cannot be encoded here: the new audio is stored in another format the game's own \
+             sounds use, and takes more room"
+                .to_owned(),
+        );
+    }
+    if data != awc.data && ids.iter().any(|id| has_opus_lips(awc, *id)) {
+        notes.push("The lip movement and the markers stay those of the old audio".to_owned());
+    }
+    Ok(Replaced { data, changes, notes })
+}
+
+/// Whether a sound of GTA VI comes with a facial animation.
+fn has_opus_lips(awc: &Awc, id: u32) -> bool {
+    let stream = awc.streams.iter().position(|(s, _)| *s == id);
+    awc.codec_for_rdr2(id) == Codec::Opus && stream.is_some_and(|s| awc.chunk(s, CHUNK_ANIMATION).is_some())
 }
 
 /// A path of the `.oac` (relative, slashes) inside `dir`; paths that leave it are refused.

@@ -74,7 +74,7 @@ fn load_map_scene(
     started: Instant,
 ) -> Result<Option<openrage_app::world::MapScene>> {
     use openrage_app::world;
-    if openrage_app::detect::is_gta6_dir(game_dir) {
+    if openrage_app::detect::game_of(game_dir, &["gta6"]) == Some(openrage_app::batch::Game::Gta6) {
         return gta6_map_scene(game_dir, path, check).map(Some);
     }
     let w = world::load(game_dir, keys.clone())?;
@@ -291,8 +291,9 @@ pub(crate) fn check_maps(
             let placed = openrage_app::world::scene_entities(w, &xml);
             let missing = placed
                 .iter()
-                .filter(|p| !files.models.contains_key(&p.archetype))
-                .map(|p| p.archetype.clone())
+                .map(|p| openrage_app::world::model_and_colour(&p.archetype).0)
+                .filter(|name| !files.models.contains_key(*name))
+                .map(str::to_owned)
                 .collect();
             Some((placed.len(), missing))
         })

@@ -18,11 +18,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rage_core::hash::joaat;
 
+use crate::RpfError;
 use crate::rpf8::{Entry, Rdr2Keys, Rpf8, extension};
 
 const CACHE_HEADER: &str = "openrage-rdr2-names 8";
 /// File count recorded for names from an imported list: always trusted.
 const IMPORTED: u32 = u32::MAX;
+
+/// The folders that the update archives have the files of the others in.
+const UPDATE_FOLDERS: [&str; 2] = ["x64/", "common/"];
 
 /// Entry names by hash. The name is what the hash was computed from: a full
 /// path with extension when the entry stores no extension id, otherwise the
@@ -73,10 +77,7 @@ impl NameIndex {
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, self.to_text())
+        rage_core::io::write_whole(path, self.to_text().as_bytes())
     }
 
     /// Adds names from a plain list (one path or name per line), keeping those
@@ -108,19 +109,18 @@ impl NameIndex {
         self.untrusted.remove(&hash);
     }
 
-    /// Adds the `x64/…` form of every trusted path. The game's files mostly
-    /// name paths without it (`data/ui/startup_data`), while the update
-    /// archives hash the full path (`x64/data/ui/startup_data`). Returns how
-    /// many were added.
-    pub fn add_x64_forms(&mut self) -> usize {
+    /// Adds the `x64/…` and the `common/…` form of every trusted path. The
+    /// game's files mostly name paths without it (`data/ui/startup_data`),
+    /// while the update archives hash the full path
+    /// (`x64/data/ui/startup_data`). Returns how many were added.
+    pub fn add_update_forms(&mut self) -> usize {
         let derived: Vec<(u32, String, u32)> = self
             .names
             .iter()
-            .filter(|(h, n)| self.trusted(**h) && n.contains('/') && !n.contains(':') && !n.starts_with("x64/"))
-            .map(|(h, n)| {
-                let full = format!("x64/{n}");
-                (joaat(&full), full, self.files.get(h).copied().unwrap_or(1))
-            })
+            .filter(|(h, n)| self.trusted(**h) && n.contains('/') && !n.contains(':'))
+            .filter(|(_, n)| !UPDATE_FOLDERS.iter().any(|folder| n.starts_with(folder)))
+            .flat_map(|(h, n)| UPDATE_FOLDERS.map(|folder| (h, format!("{folder}{n}"))))
+            .map(|(h, full)| (joaat(&full), full, self.files.get(h).copied().unwrap_or(1)))
             .filter(|(h, _, _)| !self.names.contains_key(h))
             .collect();
         let added = derived.len();
@@ -192,7 +192,20 @@ impl NameIndex {
         self.names.keys().filter(|h| self.trusted(**h)).count()
     }
 
-    /// The display name of an entry, if its hash is known.
+    /// Whether the name for a hash was imported or given by the user, not found among the game's strings.
+    pub(crate) fn is_given(&self, hash: u32) -> bool {
+        self.files.get(&hash) == Some(&IMPORTED)
+    }
+
+    /// A name as it is found among the game's strings.
+    #[cfg(test)]
+    pub(crate) fn add_found(&mut self, name: &str) {
+        self.names.insert(joaat(name), name.to_owned());
+        self.files.insert(joaat(name), 1);
+    }
+
+    /// The display name of an entry, if its hash is known. A file whose type the archive does not store has it in its
+    /// name, which the hash covers whole: a string without one only happens to hash to it.
     pub fn name_for(&self, e: &Entry, platform: char) -> Option<String> {
         if !self.trusted(e.hash) {
             return None;
@@ -200,6 +213,9 @@ impl NameIndex {
         let n = self.names.get(&e.hash)?;
         Some(match extension(e.ext_id, platform) {
             Some(ext) if e.ext_id != 0xFF => format!("{n}.{ext}"),
+            _ if !self.is_given(e.hash) && !n.rsplit('/').next().is_some_and(|f| f.contains('.')) => {
+                return None;
+            }
             _ => n.clone(),
         })
     }
@@ -304,33 +320,55 @@ pub fn entry_hashes(files: &[PathBuf], keys: &Arc<Rdr2Keys>, stop: &AtomicBool) 
 /// Hits by hash: the name and in how many files it was found.
 type Hits = HashMap<u32, (String, u32)>;
 
-/// Counts the names of `wanted` hashes in the files of `r` and its nested archives.
-fn walk_for_names(r: &Rpf8, wanted: &HashSet<u32>, stop: &AtomicBool, out: &mut Hits) {
-    let Some(es) = r.entries() else { return };
-    for e in es {
-        if stop.load(Ordering::Relaxed) {
-            return;
-        }
-        if e.ext_id == 0 {
-            if let Ok(c) = r.open_child(e) {
-                walk_for_names(&c, wanted, stop, out);
+/// How many files of an archive are searched as one piece of work.
+const PIECE: usize = 32;
+
+/// Counts the names of `wanted` hashes in the files of `r` and its nested archives. In pieces, side by side: half of
+/// the game lies in seven archives. The result does not depend on which is done first.
+fn walk_for_names(r: &Rpf8, wanted: &HashSet<u32>, stop: &AtomicBool) -> Hits {
+    use rayon::prelude::*;
+    let pieces = r.entries().unwrap_or_default().par_chunks(PIECE);
+    let search = |entries: &[Entry]| {
+        let mut out = Hits::new();
+        for e in entries {
+            if stop.load(Ordering::Relaxed) {
+                break;
             }
-        } else if e.size() < 16 << 20
-            && let Ok(data) = r.read(e)
-        {
-            count_names_in(e, &data, wanted, out);
+            if e.ext_id == 0 {
+                if let Ok(c) = r.open_child(e) {
+                    add_hits(&mut out, walk_for_names(&c, wanted, stop));
+                }
+            } else if e.size() < 16 << 20
+                && let Ok(data) = searched(r, e)
+            {
+                count_names_in(&data, wanted, &mut out);
+            }
         }
+        out
+    };
+    pieces.map(search).reduce(Hits::new, |mut a, b| {
+        add_hits(&mut a, b);
+        a
+    })
+}
+
+/// Adds the hits of what comes later; the name found first stays.
+fn add_hits(to: &mut Hits, later: Hits) {
+    for (h, (n, count)) in later {
+        to.entry(h).or_insert((n, 0)).1 += count;
     }
 }
 
+/// What of a file is searched for names. A resource's physical pages hold pixel and vertex data, whose random
+/// letter runs only produce chance matches; names live in the virtual pages (the structures).
+fn searched(r: &Rpf8, e: &Entry) -> Result<Vec<u8>, RpfError> {
+    if e.is_resource { r.read_start(e, e.virtual_len()) } else { r.read(e) }
+}
+
 /// Counts the names of `wanted` hashes in one file; each once per file.
-fn count_names_in(e: &Entry, data: &[u8], wanted: &HashSet<u32>, out: &mut Hits) {
-    // A resource's physical pages hold pixel and vertex data, whose
-    // random letter runs only produce chance matches; names live in
-    // the virtual pages (the structures).
-    let virtual_len = if e.is_resource { (e.size_or_flags & 0xFFFF_FFF0) as usize } else { data.len() };
+fn count_names_in(data: &[u8], wanted: &HashSet<u32>, out: &mut Hits) {
     let mut in_file: HashMap<u32, String> = HashMap::new();
-    strings_in(&data[..virtual_len.min(data.len())], |s| {
+    strings_in(data, |s| {
         for c in candidates(s) {
             let h = joaat(&c);
             if wanted.contains(&h) {
@@ -366,15 +404,13 @@ pub fn build(
             if !stop.load(Ordering::Relaxed)
                 && let Ok(r) = Rpf8::open_with_keys(p, Some(keys.clone()))
             {
-                walk_for_names(&r, wanted, stop, &mut out);
+                out = walk_for_names(&r, wanted, stop);
             }
             progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
             out
         })
         .reduce(Hits::new, |mut a, b| {
-            for (h, (n, count)) in b {
-                a.entry(h).or_insert((n, 0)).1 += count;
-            }
+            add_hits(&mut a, b);
             a
         });
     let mut index = NameIndex::default();
@@ -441,14 +477,28 @@ mod tests {
     }
 
     #[test]
-    fn x64_forms_and_own_paths() {
+    fn forms_of_the_update_archives_and_own_paths() {
         let mut idx = NameIndex::default();
         idx.add_path("data/ui/startup_data.rpf", 'y');
         idx.add_path("pack:/x.clip", 'y');
-        assert_eq!(idx.add_x64_forms(), 1, "paths only, without mount prefixes");
+        assert_eq!(idx.add_update_forms(), 2, "paths only, without mount prefixes");
+        let common = Entry::new_plain(joaat("common/data/ui/startup_data"), 0, false, 0);
+        assert_eq!(idx.name_for(&common, 'y').as_deref(), Some("common/data/ui/startup_data.rpf"));
         let e = Entry::new_plain(joaat("x64/data/ui/startup_data"), 0, false, 0);
         assert_eq!(idx.name_for(&e, 'y').as_deref(), Some("x64/data/ui/startup_data.rpf"));
         let plain = Entry::new_plain(joaat("data/ui/startup_data"), 0, false, 0);
         assert_eq!(idx.name_for(&plain, 'y').as_deref(), Some("data/ui/startup_data.rpf"));
+        // A string is no name of a file that says no type, unless it was given to it.
+        let mut names = |name: &str, own: bool| {
+            let hash = joaat(name);
+            if own {
+                idx.add_path(name, 'y');
+            } else {
+                idx.add_found(name);
+            }
+            idx.name_for(&Entry::new_plain(hash, 0xFF, false, 0), 'y')
+        };
+        assert_eq!([names("a.b/some_words", false), names("a/some.xml", false)], [None, Some("a/some.xml".into())]);
+        assert_eq!(names("a/readme", true).as_deref(), Some("a/readme"));
     }
 }

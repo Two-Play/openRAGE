@@ -200,18 +200,24 @@ pub(crate) fn open_with(ui: &AppWindow, vpath: String, xml: Xml, services: Servi
     fields::wire_actions(&win, &state, &services);
     table::wire(&win, &state, &services, (&refresh, &show_fields));
 
-    let (main, p) = (ui.as_weak(), vpath.clone());
+    let (main, weak, p) = (ui.as_weak(), win.as_weak(), vpath.clone());
     win.on_export_xml(move || {
         if let Some(ui) = main.upgrade() {
-            crate::export_xml(&ui, p.clone());
+            crate::export_xml_from(
+                &ui,
+                p.clone(),
+                crate::mods_ui::also_in(weak.clone(), XmlWindow::get_status, XmlWindow::set_status),
+            );
         }
     });
-    // XML stored as text is edited as the file itself; converted XML is read-only.
+    // XML stored as text is edited as the file itself; converted XML only where it can be written back.
     let plain = xml.encoding == openrage_app::metadata::Encoding::Text;
-    win.set_plain_text(plain);
+    let writable = can_write_back(&vpath, &xml);
+    win.set_plain_text(plain || writable);
     let text = Rc::new(xml.text.clone());
+    let too_long = too_long_for_text(&xml);
     wire_copy_actions(&win, &state, &text);
-    wire_open_text(&win, ui, vpath, text, (plain, xml.encoding.name()));
+    wire_open_text(&win, ui, vpath, text, (plain, writable, xml.encoding.name()), too_long);
     show_window(win);
 }
 
@@ -263,7 +269,7 @@ fn wire_map_and_cast(win: &XmlWindow, ui: &AppWindow, vpath: &str, xml: &Xml) {
 fn shows_as_map(vpath: &str) -> bool {
     let lower = vpath.to_ascii_lowercase();
     (lower.ends_with(".ymap") || lower.ends_with(".#map"))
-        && !crate::with_app(|a| a.game_dir.as_deref().is_some_and(crate::is_rdr2_dir))
+        && crate::current_game(&["rdr2"]) != Some(openrage_app::batch::Game::Rdr2)
 }
 
 /// Refills the node list from the state, keeping the selected node if it is still shown.
@@ -371,19 +377,77 @@ fn wire_node_action(win: &XmlWindow, state: &Rc<RefCell<State>>, text: &Rc<Strin
     });
 }
 
+/// The longest XML of audio data the text editor opens. It lays out the whole text at once:
+/// 6 MB take about 20 seconds, and the 22 MB of GTA V's sounds a minute and 4 GB of memory.
+const LONGEST_AUDIO_TEXT: usize = 4 << 20;
+
+const TOO_LONG: &str = "Too long for the text editor: export it as XML, change that file and use Import XML…";
+
+/// Whether the XML is too long for the text editor; this window shows it line by line.
+fn too_long_for_text(xml: &Xml) -> bool {
+    xml.encoding == openrage_app::metadata::Encoding::Audio && xml.text.len() > LONGEST_AUDIO_TEXT
+}
+
+/// Whether the converted XML can be written back into its file: the metadata and audio data of GTA V, that of
+/// Red Dead Redemption 2, when all of it could be read, and GTA VI's, whose values are
+/// changed in place.
+fn can_write_back(vpath: &str, xml: &Xml) -> bool {
+    use openrage_app::metadata::Encoding;
+    if crate::is_gta6() {
+        return xml.encoding != Encoding::Text && gta6_can_edit(vpath);
+    }
+    matches!(xml.encoding, Encoding::Meta | Encoding::Pso | Encoding::Audio)
+        && xml.errors.is_empty()
+        && crate::metadata_game().is_some()
+}
+
+/// Whether the values of this GTA VI metadata file can be changed.
+pub(crate) fn gta6_can_edit(vpath: &str) -> bool {
+    let Some(dir) = crate::game_dir() else { return false };
+    let Ok((crate::Node::Rpf9File(rpf, i), _)) = rage_mods::resolve(&dir, vpath, None) else { return false };
+    openrage_app::metadata::can_edit(&rpf, i).unwrap_or(false)
+}
+
+/// Converted XML as a document of the text editor, editable if it can be written back.
+pub(crate) fn as_document(vpath: String, xml: Xml) -> anyhow::Result<crate::editor::Document> {
+    use crate::editor::{Document, Original};
+    let format = xml.encoding.name();
+    if !can_write_back(&vpath, &xml) {
+        return Ok(Document::converted(vpath, xml.text, format));
+    }
+    if crate::is_gta6() {
+        let original = Original::Gta6(crate::read_gta6_file(&vpath)?);
+        return Ok(Document::metadata(vpath, xml.text, format, original));
+    }
+    let original = crate::read_metadata(&vpath)?;
+    if !original.is_writable() {
+        return Ok(Document::converted(vpath, xml.text, format));
+    }
+    Ok(Document::metadata(vpath, xml.text, format, Original::File(original)))
+}
+
 /// Opens the XML as text: edited as the file itself if `plain`, else as a converted document.
+/// A `writable` one is read again, as it may have been saved since the window was opened.
 fn wire_open_text(
     win: &XmlWindow,
     ui: &AppWindow,
     vpath: String,
     text: Rc<String>,
-    (plain, format): (bool, &'static str),
+    (plain, writable, format): (bool, bool, &'static str),
+    too_long: bool,
 ) {
-    let main = ui.as_weak();
+    let (main, own) = (ui.as_weak(), win.as_weak());
     win.on_open_text(move || {
-        if let Some(ui) = main.upgrade() {
-            if plain {
+        if let (Some(ui), Some(win)) = (main.upgrade(), own.upgrade()) {
+            if too_long {
+                win.set_status(TOO_LONG.into());
+            } else if plain {
                 crate::open_editor(&ui, vpath.clone());
+            } else if writable {
+                match crate::read_xml(&ui, &vpath).and_then(|xml| as_document(vpath.clone(), xml)) {
+                    Ok(doc) => crate::editor::open(&ui, doc),
+                    Err(e) => crate::show_error(&ui, format!("Cannot read {vpath}: {e:#}")),
+                }
             } else {
                 crate::editor::open(&ui, crate::editor::Document::converted(vpath.clone(), text.to_string(), format));
             }

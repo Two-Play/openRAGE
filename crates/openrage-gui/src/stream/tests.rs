@@ -40,6 +40,7 @@ fn preview(name: &str, shaders: &[(&str, bool)]) -> Arc<ModelPreview> {
             name_hash: hash(shader),
             textures: if *textured { vec![texture_name.clone()] } else { Vec::new() },
             samplers: if *textured { vec![(param::DIFFUSE_TEX, texture_name)] } else { Vec::new() },
+            ..Default::default()
         }
     };
     let drawable = Drawable {
@@ -117,6 +118,15 @@ fn the_decal_of_wet_mud_is_wetness_only_where_the_game_means_that() {
     Arc::get_mut(&mut model).unwrap().loaded.materials[0].name_hash = 0xec8e_6107;
     assert_eq!(scene_look(&model, true).materials[0].tint[3], crate::gpu::WET, "RDR2");
     assert_ne!(scene_look(&model, false).materials[0].tint[3], crate::gpu::WET, "GTA VI's coloured dirt");
+}
+
+#[test]
+fn the_land_around_rdr2s_world_is_a_backdrop() {
+    let mut model = preview("out_c_05_hd_13_lod", &[(WALL_SHADER, true)]);
+    assert_eq!(scene_look(&model, true).materials[0].tint, [1.0; 4], "other materials are drawn as ever");
+    Arc::get_mut(&mut model).unwrap().loaded.materials[0].name_hash = 0x3614_acb6;
+    let look = scene_look(&model, true);
+    assert_eq!(look.materials[0].tint, [1.0, 1.0, 1.0, crate::gpu::BACKDROP]);
 }
 
 #[test]

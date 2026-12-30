@@ -183,3 +183,24 @@ fn relative_paths_inside_archives_must_stay_inside_the_target_folder() {
         assert_eq!(safe_relative_path(bad), None, "{bad:?}");
     }
 }
+
+#[test]
+fn a_root_that_is_gone_is_named_in_the_error() {
+    let s = Scratch::new();
+    let gone = s.path().join("gone");
+    let err = vfs::resolve(&gone, "", None).err().unwrap();
+    assert!(matches!(err, RpfError::NotFound(p) if p == gone.to_string_lossy()));
+}
+
+/// `canonicalize` gives `\\?\C:\…` on Windows, which settings written by 0.9.0 and earlier can hold.
+#[cfg(windows)]
+#[test]
+fn a_verbatim_root_is_browsed() {
+    let s = Scratch::new();
+    game(&s);
+    let root = s.path().canonicalize().unwrap();
+    assert!(root.to_string_lossy().starts_with(r"\\?\"));
+    assert!(matches!(vfs::resolve(&root, "", None).unwrap(), Node::Dir(_)));
+    let node = vfs::resolve(&root, "data/common.rpf/x/file.txt", None).unwrap();
+    assert_eq!(file_bytes(node), b"in archive");
+}

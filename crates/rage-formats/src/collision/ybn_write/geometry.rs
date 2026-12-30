@@ -6,36 +6,75 @@ use std::collections::HashMap;
 
 use rage_resource::ResourceError;
 
+use super::layers::Primitive;
 use super::{CollisionMesh, LEAF_ITEMS, MAX_TRIANGLES, SUBTREE_NODES, bad};
 
 /// Vertices, polygons and hierarchy of a mesh, in the bound's order.
-pub(super) struct Built {
-    pub(super) min: [f32; 3],
-    pub(super) max: [f32; 3],
-    pub(super) quantum: [f32; 3],
-    pub(super) centre: [f32; 3],
-    pub(super) vertices: Vec<[i16; 3]>,
+pub(in crate::collision) struct Built {
+    pub(in crate::collision) min: [f32; 3],
+    pub(in crate::collision) max: [f32; 3],
+    pub(in crate::collision) quantum: [f32; 3],
+    pub(in crate::collision) centre: [f32; 3],
+    pub(in crate::collision) vertices: Vec<[i16; 3]>,
     /// (corners, area, neighbours, material index)
-    pub(super) polygons: Vec<Polygon>,
-    pub(super) materials: Vec<u8>,
-    pub(super) nodes: Vec<Node>,
-    pub(super) subtrees: Vec<(usize, usize)>,
-    pub(super) bvh_quantum: [f32; 3],
+    pub(in crate::collision) polygons: Vec<Polygon>,
+    /// For each polygon that is no triangle, what it is (its vertices as indices into `vertices`); empty when
+    /// all are triangles.
+    pub(in crate::collision) primitives: Vec<Option<Primitive>>,
+    /// Which polygon each was: the triangles as they were given, then the primitives.
+    pub(in crate::collision) order: Vec<usize>,
+    pub(in crate::collision) materials: Vec<u8>,
+    pub(in crate::collision) nodes: Vec<Node>,
+    pub(in crate::collision) subtrees: Vec<(usize, usize)>,
+    pub(in crate::collision) bvh_quantum: [f32; 3],
+}
+
+impl Built {
+    /// Grows every box by `margin`.
+    pub(in crate::collision) fn pad(&mut self, margin: f32) {
+        for n in &mut self.nodes {
+            n.min = n.min.map(|x| x - margin);
+            n.max = n.max.map(|x| x + margin);
+        }
+        self.min = self.min.map(|x| x - margin);
+        self.max = self.max.map(|x| x + margin);
+        self.bvh_quantum = std::array::from_fn(|k| (self.max[k] - self.min[k]) / 65534.0);
+    }
+
+    /// The box and hierarchy of a composite over its children's boxes (no polygons of its own).
+    pub(in crate::collision) fn envelope(min: [f32; 3], max: [f32; 3], nodes: Vec<Node>) -> Built {
+        let quantum = std::array::from_fn(|k| (max[k] - min[k]) / 65534.0);
+        let centre = std::array::from_fn(|k| (min[k] + max[k]) / 2.0);
+        Built {
+            min,
+            max,
+            quantum,
+            centre,
+            vertices: Vec::new(),
+            polygons: Vec::new(),
+            primitives: Vec::new(),
+            order: Vec::new(),
+            materials: Vec::new(),
+            nodes,
+            subtrees: Vec::new(),
+            bvh_quantum: quantum,
+        }
+    }
 }
 
 /// A polygon: corners, area, neighbours, material index.
 type Polygon = ([u16; 3], f32, [i16; 3], u8);
 
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Node {
-    pub(super) min: [f32; 3],
-    pub(super) max: [f32; 3],
+pub(in crate::collision) struct Node {
+    pub(in crate::collision) min: [f32; 3],
+    pub(in crate::collision) max: [f32; 3],
     /// Leaf: first polygon and count; inner: subtree size and 0.
-    pub(super) item: usize,
-    pub(super) count: usize,
+    pub(in crate::collision) item: usize,
+    pub(in crate::collision) count: usize,
 }
 
-pub(super) fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(in crate::collision) fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
@@ -43,26 +82,128 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-pub(super) fn build_geometry(mesh: &CollisionMesh, default_material: u8) -> Result<Built, ResourceError> {
+pub(in crate::collision) fn build_geometry(mesh: &CollisionMesh, default_material: u8) -> Result<Built, ResourceError> {
+    build_shapes(mesh, &[], default_material)
+}
+
+/// [`build_geometry`] with primitives among the polygons: their vertices are those of `mesh`, their `material`
+/// is of the same kind as the triangles'.
+pub(in crate::collision) fn build_shapes(
+    mesh: &CollisionMesh,
+    primitives: &[Primitive],
+    default_material: u8,
+) -> Result<Built, ResourceError> {
     let tris: Vec<[usize; 3]> =
         mesh.indices.as_chunks::<3>().0.iter().map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
-    if tris.len() > MAX_TRIANGLES {
-        return Err(bad(format!("the collision has {} triangles; at most {MAX_TRIANGLES}", tris.len())));
+    let count = tris.len() + primitives.len();
+    if count > MAX_TRIANGLES {
+        return Err(bad(format!("the collision has {count} triangles; at most {MAX_TRIANGLES}")));
     }
-    let (min, max) = triangle_bounds(mesh, &tris);
+    let (mut min, mut max) = triangle_bounds(mesh, &tris);
+    for p in primitives {
+        let (lo, hi) = p.extent(&mesh.positions);
+        min = std::array::from_fn(|k| min[k].min(lo[k]));
+        max = std::array::from_fn(|k| max[k].max(hi[k]));
+    }
     let grid = Grid::new(min, max);
-    let (Corners { vertices, .. }, polys) = share_corners(mesh, &tris, grid)?;
-    let (materials, poly_material) = material_indices(mesh, tris.len(), default_material);
+    let (mut corners, mut polys) = share_corners(mesh, &tris, grid)?;
+    let quantized = quantize_primitives(&mut corners, mesh, primitives)?;
+    let vertices = corners.vertices;
+    let of_triangle = (0..tris.len()).map(|i| mesh.materials.get(i).copied().flatten());
+    let of_primitive = primitives.iter().map(|p| Some(p.material));
+    let (materials, poly_material) = material_indices(of_triangle.chain(of_primitive), default_material);
     if materials.len() > 255 {
         return Err(bad("the collision uses more than 255 materials"));
     }
     // The hierarchy over polygon boxes; it gives the polygons' order.
-    let boxes = polygon_boxes(&polys, &vertices, grid);
-    let Hierarchy { order, nodes, subtrees } = hierarchy(&boxes)?;
+    let mut boxes = polygon_boxes(&polys, &vertices, grid);
+    let places: Vec<[f32; 3]> = vertices.iter().map(|&v| grid.dequantize(v)).collect();
+    boxes.extend(quantized.iter().map(|p| p.extent(&places)));
+    polys.resize(count, [0; 3]);
+    let Hierarchy { order, nodes, subtrees } = hierarchy(&boxes, LEAF_ITEMS)?;
     // Polygons in leaf order, with their neighbours.
-    let polygons = polygons_in_order(&polys, &order, &vertices, grid, &poly_material);
+    let polygons = polygons_in_order(&polys, (&order, tris.len()), &vertices, grid, &poly_material);
+    let in_order = |&i: &usize| i.checked_sub(tris.len()).map(|k| quantized[k]);
+    let primitives = if quantized.is_empty() { Vec::new() } else { order.iter().map(in_order).collect() };
     let (quantum, centre) = (grid.quantum, grid.centre);
-    Ok(Built { min, max, quantum, centre, vertices, polygons, materials, nodes, subtrees, bvh_quantum: quantum })
+    Ok(Built {
+        min,
+        max,
+        quantum,
+        centre,
+        vertices,
+        polygons,
+        primitives,
+        order,
+        materials,
+        nodes,
+        subtrees,
+        bvh_quantum: quantum,
+    })
+}
+
+/// The bounds of the polygons of `mesh` and of `primitives`.
+fn polygon_bounds(mesh: &CollisionMesh, tris: &[[usize; 3]], primitives: &[Primitive]) -> ([f32; 3], [f32; 3]) {
+    primitives.iter().map(|p| p.extent(&mesh.positions)).fold(triangle_bounds(mesh, tris), |(min, max), (lo, hi)| {
+        (std::array::from_fn(|k| min[k].min(lo[k])), std::array::from_fn(|k| max[k].max(hi[k])))
+    })
+}
+
+/// [`build_shapes`] that merges and renumbers nothing: the vertices are those of `mesh`, one to one (they may
+/// have colours of their own), the materials stay the numbers they are (`Built::materials` is empty).
+pub(in crate::collision) fn build_as_given(
+    mesh: &CollisionMesh,
+    primitives: &[Primitive],
+    margin: f32,
+) -> Result<Built, ResourceError> {
+    let tris: Vec<[usize; 3]> = mesh.indices.as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).collect();
+    let count = tris.len() + primitives.len();
+    if count > MAX_TRIANGLES || mesh.positions.len() > MAX_TRIANGLES {
+        let vertices = mesh.positions.len();
+        return Err(bad(format!("a bound has {count} polygons and {vertices} vertices; at most {MAX_TRIANGLES} each")));
+    }
+    let (min, max) = polygon_bounds(mesh, &tris, primitives);
+    let grid = Grid::new(min.map(|x| x - margin), max.map(|x| x + margin));
+    let vertices: Vec<[i16; 3]> = mesh.positions.iter().map(|&p| grid.quantize(p)).collect();
+    let places: Vec<[f32; 3]> = vertices.iter().map(|&v| grid.dequantize(v)).collect();
+    let mut polys: Vec<[u16; 3]> = tris.iter().map(|t| t.map(|i| i as u16)).collect();
+    let mut boxes = polygon_boxes(&polys, &vertices, grid);
+    boxes.extend(primitives.iter().map(|p| p.extent(&places)));
+    polys.resize(count, [0; 3]);
+    let materials: Vec<u8> = (0..tris.len())
+        .map(|i| mesh.materials.get(i).copied().flatten().unwrap_or(0))
+        .chain(primitives.iter().map(|p| p.material))
+        .collect();
+    let Hierarchy { order, nodes, subtrees } = hierarchy(&boxes, LEAF_ITEMS)?;
+    let polygons = polygons_in_order(&polys, (&order, tris.len()), &vertices, grid, &materials);
+    let primitives = order.iter().map(|&i| i.checked_sub(tris.len()).map(|k| primitives[k])).collect();
+    let (quantum, centre) = (grid.quantum, grid.centre);
+    let mut built = Built {
+        min,
+        max,
+        quantum,
+        centre,
+        vertices,
+        polygons,
+        primitives,
+        order,
+        materials: Vec::new(),
+        nodes,
+        subtrees,
+        bvh_quantum: quantum,
+    };
+    built.pad(margin);
+    Ok(built)
+}
+
+/// The hierarchy over the boxes of a GTA V composite's children, whose leaves name the children by number.
+pub(in crate::collision) fn children_tree(boxes: &[([f32; 3], [f32; 3])]) -> Result<Built, ResourceError> {
+    let Hierarchy { order, mut nodes, subtrees } = hierarchy(boxes, 1)?;
+    for n in nodes.iter_mut().filter(|n| n.count > 0) {
+        n.item = order[n.item];
+    }
+    let (min, max) = nodes.first().map(|n| (n.min, n.max)).ok_or_else(|| bad("the collision has no bounds"))?;
+    Ok(Built { subtrees, ..Built::envelope(min, max, nodes) })
 }
 
 /// The bounds of the corners of the triangles.
@@ -142,13 +283,12 @@ fn share_corners(
     Ok((corners, polys))
 }
 
-/// The material types in use, each once, and each polygon's index among
-/// them.
-fn material_indices(mesh: &CollisionMesh, polygons: usize, default_material: u8) -> (Vec<u8>, Vec<u8>) {
+/// The material types in use, each once, and each polygon's index among them (`of`: each polygon's type).
+fn material_indices(of: impl Iterator<Item = Option<u8>>, default_material: u8) -> (Vec<u8>, Vec<u8>) {
     let mut materials: Vec<u8> = Vec::new();
-    let poly_material: Vec<u8> = (0..polygons)
-        .map(|i| {
-            let m = mesh.materials.get(i).copied().flatten().unwrap_or(default_material);
+    let poly_material = of
+        .map(|m| {
+            let m = m.unwrap_or(default_material);
             match materials.iter().position(|&x| x == m) {
                 Some(k) => k as u8,
                 None => {
@@ -159,6 +299,15 @@ fn material_indices(mesh: &CollisionMesh, polygons: usize, default_material: u8)
         })
         .collect();
     (materials, poly_material)
+}
+
+/// The hierarchy over the boxes of a composite's children (one per leaf): the nodes, and the children in leaf
+/// order (indices into `boxes`).
+pub(in crate::collision) fn children_hierarchy(
+    boxes: &[([f32; 3], [f32; 3])],
+) -> Result<(Vec<usize>, Vec<Node>), ResourceError> {
+    let h = hierarchy(boxes, 1)?;
+    Ok((h.order, h.nodes))
 }
 
 /// The box around each polygon.
@@ -183,12 +332,12 @@ struct Hierarchy {
     subtrees: Vec<(usize, usize)>,
 }
 
-/// The hierarchy over the polygon boxes.
-fn hierarchy(boxes: &[([f32; 3], [f32; 3])]) -> Result<Hierarchy, ResourceError> {
+/// The hierarchy over the boxes, with at most `leaf` of them in a leaf.
+fn hierarchy(boxes: &[([f32; 3], [f32; 3])], leaf: usize) -> Result<Hierarchy, ResourceError> {
     let mut order: Vec<usize> = (0..boxes.len()).collect();
     let mut nodes = Vec::new();
     let mut subtrees = Vec::new();
-    build_nodes(boxes, &mut order, 0, &mut nodes, &mut subtrees);
+    build_nodes(boxes, &mut order, (0, leaf), &mut nodes, &mut subtrees);
     if nodes.len() <= SUBTREE_NODES {
         subtrees = vec![(0, nodes.len())];
     }
@@ -198,30 +347,50 @@ fn hierarchy(boxes: &[([f32; 3], [f32; 3])]) -> Result<Hierarchy, ResourceError>
     Ok(Hierarchy { order, nodes, subtrees })
 }
 
-/// The polygons in leaf order, with their areas, neighbours and materials.
+/// The primitives with their vertices added to the shared ones.
+fn quantize_primitives(
+    corners: &mut Corners,
+    mesh: &CollisionMesh,
+    primitives: &[Primitive],
+) -> Result<Vec<Primitive>, ResourceError> {
+    primitives
+        .iter()
+        .map(|p| {
+            let mut q = *p;
+            for v in q.vertices.iter_mut().take(p.kind.vertex_count()) {
+                *v = u32::from(corners.corner(mesh.positions[*v as usize])?);
+            }
+            Ok(q)
+        })
+        .collect()
+}
+
+/// The polygons in leaf order, with their areas, neighbours and materials; those from `triangles` on are
+/// primitives, which have no area and no neighbours.
 fn polygons_in_order(
     polys: &[[u16; 3]],
-    order: &[usize],
+    (order, triangles): (&[usize], usize),
     vertices: &[[i16; 3]],
     grid: Grid,
     poly_material: &[u8],
 ) -> Vec<Polygon> {
     let ordered: Vec<[u16; 3]> = order.iter().map(|&i| polys[i]).collect();
-    let edges = edge_map(&ordered);
+    let edges = edge_map(&ordered, |i| order[i] < triangles);
     ordered
         .iter()
         .enumerate()
         .map(|(i, p)| {
-            let (area, neighbours) = area_and_neighbours(i, p, &edges, vertices, grid);
+            let (area, neighbours) =
+                if order[i] < triangles { area_and_neighbours(i, p, &edges, vertices, grid) } else { (0.0, [-1; 3]) };
             (*p, area, neighbours, poly_material[order[i]])
         })
         .collect()
 }
 
-/// The polygons at each edge (by its lower and higher vertex).
-fn edge_map(ordered: &[[u16; 3]]) -> HashMap<(u16, u16), Vec<usize>> {
+/// The polygons at each edge (by its lower and higher vertex), of those `is_triangle` says.
+fn edge_map(ordered: &[[u16; 3]], is_triangle: impl Fn(usize) -> bool) -> HashMap<(u16, u16), Vec<usize>> {
     let mut edges: HashMap<(u16, u16), Vec<usize>> = HashMap::new();
-    for (i, p) in ordered.iter().enumerate() {
+    for (i, p) in ordered.iter().enumerate().filter(|&(i, _)| is_triangle(i)) {
         for k in 0..3 {
             let (a, b) = (p[k], p[(k + 1) % 3]);
             edges.entry((a.min(b), a.max(b))).or_default().push(i);
@@ -255,7 +424,7 @@ fn area_and_neighbours(
 fn build_nodes(
     boxes: &[([f32; 3], [f32; 3])],
     order: &mut [usize],
-    first: usize,
+    (first, leaf): (usize, usize),
     nodes: &mut Vec<Node>,
     subtrees: &mut Vec<(usize, usize)>,
 ) -> usize {
@@ -267,7 +436,7 @@ fn build_nodes(
         }
     }
     let at = nodes.len();
-    if order.len() <= LEAF_ITEMS {
+    if order.len() <= leaf {
         nodes.push(Node { min, max, item: first, count: order.len() });
         return at;
     }
@@ -285,8 +454,8 @@ fn build_nodes(
     order.sort_by(|&a, &b| centre(a, axis).total_cmp(&centre(b, axis)));
     let half = order.len() / 2;
     let (left, right) = order.split_at_mut(half);
-    let l = build_nodes(boxes, left, first, nodes, subtrees);
-    let r = build_nodes(boxes, right, first + half, nodes, subtrees);
+    let l = build_nodes(boxes, left, (first, leaf), nodes, subtrees);
+    let r = build_nodes(boxes, right, (first + half, leaf), nodes, subtrees);
     let size = nodes.len() - at;
     nodes[at].item = size;
     // Subtrees small enough under a node too large get headers.

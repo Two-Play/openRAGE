@@ -185,9 +185,11 @@ jobs:
           workspaces: |
             . -> target
             plugins -> target
-      # With the windows read at run time: compiling the code Slint generates for them with
-      # instrumentation takes more memory than the runner has, and it is not in the report anyway.
-      - run: cargo llvm-cov --workspace --features openrage-gui/live-ui --locked --lcov --output-path lcov.info
+      # The wrapper leaves the generated code of the windows out: instrumented, it takes more
+      # memory than the runner has.
+      - run: cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+        env:
+          RUSTC_WRAPPER: ${{ github.workspace }}/dev/rustc-coverage.sh
       # The token only reaches the upload: the tests and the build scripts of
       # the dependencies run without it.
       - name: Is there a Codacy token?

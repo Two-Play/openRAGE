@@ -27,6 +27,23 @@ fn drawables_are_named_after_themselves_or_their_number() {
 }
 
 #[test]
+fn clips_are_played_on_the_models_beside_them_they_are_named_after() {
+    let dir = std::env::temp_dir().join(format!("openrage-named-models-{}", std::process::id()));
+    let folder = dir.join("garden");
+    std::fs::create_dir_all(&folder).unwrap();
+    for name in ["sprinkler_01a.#ft", "sprinkler_02a.#dr", "sprinkler_02a_batchlod.#dr"] {
+        std::fs::write(folder.join(name), b"x").unwrap();
+    }
+    let clip = |name: &str| rage_formats::clip::Clip { name: name.into(), parts: Vec::new(), sequential: false };
+    let clips = ["sprinkler_02a", "walk", "", "a/b", "sprinkler_01a", "sprinkler_01a"].map(clip).to_vec();
+    let dict = rage_formats::clip::ClipDictionary { clips, ..Default::default() };
+    let found = named_models(&dir, "garden/garden_clip.#cd", &dict);
+    assert_eq!(found, ["garden/sprinkler_02a.#dr", "garden/sprinkler_01a.#ft"]);
+    assert!(named_models(&dir, "garden_clip.#cd", &dict).is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn quaternions_multiply_like_rotations() {
     let identity = [0.0, 0.0, 0.0, 1.0];
     let (i, j) = ([1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]);
@@ -261,8 +278,8 @@ fn only_whole_people_and_animals_have_a_body_to_put_together() {
         assert!(!has_body(name), "{name}");
         assert!(body_parts(Path::new("/no/game"), name).is_empty());
     }
-    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft").is_none());
-    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft")).is_none());
+    assert!(assemble(Path::new("/no/game"), "packs.rpf/models/other.rpf/crm_coyote_m_00.#ft", None).unwrap().is_none());
+    assert!(assemble(Path::new("/no/game"), &format!("{BASE_SKELETONS}/crm_coyote_m_00.#ft"), None).unwrap().is_none());
 }
 
 #[test]
@@ -353,6 +370,7 @@ fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
         name_hash: 1,
         textures: textures.iter().map(|t| (*t).to_owned()).collect(),
         samplers: textures.iter().map(|t| (DIFFUSE_TEX, (*t).to_owned())).chain([(7, "normal".to_owned())]).collect(),
+        ..Default::default()
     };
     let part = |name: &str, textures: &[&str]| {
         (name.to_owned(), Drawable { shaders: vec![shader(textures)], ..Default::default() })
@@ -380,7 +398,12 @@ fn skin_and_cloth_without_a_stored_colour_get_a_plain_one() {
 fn skin_wears_what_the_kits_have_for_its_part() {
     use rage_formats::drawable::Shader;
     let part = |name: &str| {
-        let shader = Shader { name_hash: 1, textures: vec!["placeholder".to_owned()], samplers: Vec::new() };
+        let shader = Shader {
+            name_hash: 1,
+            textures: vec!["placeholder".to_owned()],
+            samplers: Vec::new(),
+            ..Default::default()
+        };
         (name.to_owned(), Drawable { shaders: vec![shader], ..Default::default() })
     };
     let mut drawables = vec![
@@ -405,4 +428,51 @@ fn skin_wears_what_the_kits_have_for_its_part() {
     let names: Vec<&str> = plain.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, [hand, "skin (stand-in)", "cloth (stand-in)"]);
     assert_eq!(plain[0].to_rgba().map(|p| p[..4].to_vec()), Some(vec![1, 2, 3, 255]));
+}
+
+#[test]
+fn a_gun_seen_from_far_gives_the_colour_of_its_largest_mesh() {
+    use rage_formats::drawable::Shader;
+    let shader = |name_hash, texture: &str| Shader {
+        name_hash,
+        textures: vec![texture.to_owned()],
+        samplers: vec![(DIFFUSE_TEX, texture.to_owned())],
+        ..Shader::default()
+    };
+    let mesh = |shader, triangles: usize| Mesh { shader, indices: vec![0; 3 * triangles], ..Mesh::default() };
+    let drawable =
+        |shaders| Drawable { shaders, meshes: vec![mesh(0, 4), mesh(1, 9), mesh(2, 99)], ..Drawable::default() };
+    let copy = drawable(vec![shader(FAR_COPY, "red"), shader(FAR_COPY, "dark"), shader(1, "glass")]);
+    assert_eq!(far_colour(&[("w".to_owned(), copy)]).as_deref(), Some("dark"));
+    let knife = drawable(vec![shader(1, "a"), shader(1, "b"), shader(1, "c")]);
+    assert_eq!(far_colour(&[("w".to_owned(), knife)]), None);
+}
+
+#[test]
+fn covered_segments_are_not_drawn() {
+    let pieces = [
+        super::super::kits::Piece { space: 1, ..Default::default() },
+        super::super::kits::Piece {
+            covers: vec![(1, super::super::kits::Segments::read("bit1 bit2"))],
+            ..Default::default()
+        },
+    ];
+    let mesh = |segments: Vec<u8>, indices| Mesh {
+        positions: vec![[0.0; 3]; segments.len()],
+        segments,
+        indices,
+        ..Mesh::default()
+    };
+    let mut body = Drawable {
+        meshes: vec![
+            // The second triangle has a corner that is seen, the third is in segments 2 and 3.
+            mesh(vec![1, 1, 2, 3, 2], vec![0, 1, 0, 1, 2, 3, 2, 3, 4]),
+            mesh(vec![2; 3], vec![0, 1, 2]),
+            mesh(vec![], vec![0, 1, 2]),
+        ],
+        ..Drawable::default()
+    };
+    uncover(&mut body, &super::super::kits::covered(&pieces, 0));
+    let left: Vec<usize> = body.meshes.iter().map(|m| m.indices.len()).collect();
+    assert_eq!(left, [6, 3]);
 }

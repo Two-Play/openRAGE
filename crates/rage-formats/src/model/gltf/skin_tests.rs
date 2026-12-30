@@ -63,10 +63,9 @@ fn drawables_on_one_skeleton_in_one_place_share_one_skin() {
     assert_eq!(json.matches("\"name\":\"root\"").count(), 1, "one set of joints: {json}");
     assert_eq!(json.matches("\"skin\":0}").count(), 3, "{json}");
     assert!(json.contains("\"skins\":[{\"joints\":[3,4],"), "{json}");
-    // The joints hang below the first placement; the others hold only their meshes.
-    assert!(json.contains("\"children\":[1,5,7]"), "{json}");
-    assert!(json.contains("\"children\":[2,3]") && json.contains("\"children\":[6]"), "{json}");
-    assert!(json.contains("\"children\":[8]"), "{json}");
+    // The joints hang below the first placement; the others are only their meshes, without an empty node above.
+    assert!(json.contains("\"children\":[1,5,6]") && json.contains("\"children\":[2,3]"), "{json}");
+    assert_eq!(json.matches("\"name\":\"body\"").count(), 2, "its mesh and its node: {json}");
 }
 
 #[test]

@@ -397,28 +397,56 @@ fn stop(win: &SoundWindow, state: &Shared) {
 }
 
 /// Saves all tracks (or the picked one) as WAV files into a folder the user chooses.
-fn export(win: &SoundWindow, state: &Shared, all: bool) {
+fn export(main: &slint::Weak<AppWindow>, win: &SoundWindow, state: &Shared, all: bool) {
     let Some((awc, vpath)) = state.borrow().awc.clone().map(|a| (a, state.borrow().vpath.clone())) else { return };
     let picked = usize::try_from(win.get_picked()).ok();
     if !all && picked.is_none() {
         return;
     }
-    let weak = win.as_weak();
+    let title = export_title(Format::Wav);
+    let (main, weak) = (main.clone(), win.as_weak());
     std::thread::spawn(move || {
-        let Some(out) = rfd::FileDialog::new().set_title("Save WAV files to folder").pick_folder() else { return };
-        let msg = write_sounds(&awc, if all { None } else { picked }, &out, &container_window::stem(&vpath));
-        let _ = weak.upgrade_in_event_loop(move |win| win.set_status(msg.into()));
+        let Some(out) = rfd::FileDialog::new().set_title(title).pick_folder() else { return };
+        let picked = if all { None } else { picked };
+        let _ = main.upgrade_in_event_loop(move |ui| {
+            export_into(&ui, weak, awc, picked, container_window::stem(&vpath), out);
+        });
     });
+}
+
+/// Writes the tracks into `out` in the background, unless a writer runs.
+fn export_into(
+    ui: &AppWindow,
+    win: slint::Weak<SoundWindow>,
+    awc: Arc<Awc>,
+    picked: Option<usize>,
+    stem: String,
+    out: PathBuf,
+) -> Option<std::thread::JoinHandle<()>> {
+    mods_ui::start_export(
+        ui,
+        mods_ui::also_in(win.clone(), SoundWindow::get_status, SoundWindow::set_status),
+        move || {
+            let msg = write_sounds(&awc, picked, &out, &stem);
+            let shown = msg.clone();
+            let _ = win.upgrade_in_event_loop(move |win| win.set_status(shown.into()));
+            msg
+        },
+    )
 }
 
 /// An action of the Edit menu on the container and, for a sound, the id of the picked one. The main window asks
 /// where to write and shows how it went, so it comes to the front.
 fn edit(ui: &AppWindow, win: &SoundWindow, state: &Shared, action: &str) {
     let s = state.borrow();
-    let Some(origin) = s.origin.filter(|_| win.get_locked() == 0) else { return };
+    // 3: a stream, whose channels can be replaced.
+    let locked = win.get_locked();
+    let Some(origin) = s.origin.filter(|_| locked == 0 || (locked == 3 && action == "replace")) else { return };
     let opened = audio_replace_ui::Opened { vpath: s.vpath.clone(), origin };
     let picked = usize::try_from(win.get_picked()).ok().and_then(|i| s.tracks.get(i)).map(|t| t.id);
     match (action, picked) {
+        // The player shows a stream as one track: its WAV gives all channels, one each.
+        ("replace", Some(_)) if locked == 3 => audio_replace_ui::pick_stream_replacement(ui, opened),
         ("import", _) => audio_replace_ui::pick_import(ui, opened),
         ("replace", Some(id)) => audio_replace_ui::pick_replacement(ui, opened, id),
         ("delete", Some(id)) => delete(ui, win, &opened, id),
@@ -437,6 +465,26 @@ fn delete(ui: &AppWindow, win: &SoundWindow, opened: &audio_replace_ui::Opened, 
     } else {
         audio_replace_ui::delete(ui, opened, vec![id]);
     }
+}
+
+/// The options the window shows: play at once, play on, name hashes.
+fn options(win: &SoundWindow) -> [bool; 3] {
+    [win.get_autoplay(), win.get_play_next(), win.get_show_hash()]
+}
+
+/// Keeps the options changed here. Not the others: the window may still show older values of those.
+fn remember_options(before: [bool; 3], now: [bool; 3]) {
+    with_app(|a| {
+        if before[0] != now[0] {
+            openrage_app::choose!(a.cfg, track_autoplay = Some(now[0]));
+        }
+        if before[1] != now[1] {
+            openrage_app::choose!(a.cfg, track_next = Some(now[1]));
+        }
+        if before[2] != now[2] {
+            openrage_app::choose!(a.cfg, track_hash = Some(now[2]));
+        }
+    });
 }
 
 fn wire(ui: &AppWindow, win: &SoundWindow, state: &Shared) {
@@ -490,13 +538,10 @@ fn wire(ui: &AppWindow, win: &SoundWindow, state: &Shared) {
     let main = ui.as_weak();
     win.on_options_changed({
         let (weak, shared) = (win.as_weak(), Rc::downgrade(state));
+        let shown = Cell::new(options(win));
         move || {
             let (Some(win), Some(state)) = (weak.upgrade(), shared.upgrade()) else { return };
-            with_app(|a| {
-                a.cfg.track_autoplay = Some(win.get_autoplay());
-                a.cfg.track_next = Some(win.get_play_next());
-                a.cfg.track_hash = Some(win.get_show_hash());
-            });
+            remember_options(shown.replace(options(&win)), options(&win));
             with_ui(&main, save_settings);
             show_tracks(&win, &state);
         }
@@ -510,8 +555,19 @@ fn wire(ui: &AppWindow, win: &SoundWindow, state: &Shared) {
             }
         }
     });
-    win.on_export_all(with(|win, state| export(win, state, true)));
-    win.on_export_selected(with(|win, state| export(win, state, false)));
+    for all in [true, false] {
+        let (main, weak, shared) = (ui.as_weak(), win.as_weak(), Rc::downgrade(state));
+        let run = move || {
+            if let (Some(win), Some(state)) = (weak.upgrade(), shared.upgrade()) {
+                export(&main, &win, &state, all);
+            }
+        };
+        if all {
+            win.on_export_all(run);
+        } else {
+            win.on_export_selected(run);
+        }
+    }
     let id = state.borrow().id;
     win.on_close_window(move || forget(id));
     win.window().on_close_requested(move || {

@@ -6,7 +6,7 @@
 
 use std::fmt::Write;
 
-use crate::drawable::{Drawable, Mesh, Shader, Skeleton};
+use crate::drawable::{Drawable, MaskDecal, Mesh, Shader, Skeleton};
 use crate::math::{self, Mat4};
 use crate::texture::Texture;
 
@@ -167,10 +167,11 @@ pub fn write_glb_scene<'a>(
     lookup: &dyn Fn(usize, &str) -> Option<&'a Texture>,
     material: &dyn Fn(usize, usize) -> Option<[f32; 4]>,
 ) -> Vec<u8> {
-    write_glb_scene_with_skins(name, drawables, nodes, lookup, material, &|_| None)
+    write_scene(name, (drawables, nodes), &Inputs { lookup, material, numbered: false }, &|_| None)
 }
 
-/// Writes a model scene, resolving the skeleton that each drawable's indices refer to.
+/// Writes a model scene, resolving the skeleton that each drawable's indices refer to. Its materials are
+/// named with their shader's number ([`Shader::material_name`]), so that the file can be imported again.
 pub fn write_glb_scene_with_skins<'a, 's>(
     name: &str,
     drawables: &[(&str, &Drawable)],
@@ -179,7 +180,15 @@ pub fn write_glb_scene_with_skins<'a, 's>(
     material: &dyn Fn(usize, usize) -> Option<[f32; 4]>,
     skeleton: &dyn Fn(usize) -> Option<&'s Skeleton>,
 ) -> Vec<u8> {
-    let inputs = Inputs { lookup, material };
+    write_scene(name, (drawables, nodes), &Inputs { lookup, material, numbered: true }, skeleton)
+}
+
+fn write_scene<'s>(
+    name: &str,
+    (drawables, nodes): (&[(&str, &Drawable)], &[Node]),
+    inputs: &Inputs,
+    skeleton: &dyn Fn(usize) -> Option<&'s Skeleton>,
+) -> Vec<u8> {
     let mut parts = SceneParts::default();
     let mut meshes_json = Vec::new();
     let mut mesh_of = vec![[None; 2]; drawables.len()];
@@ -189,9 +198,9 @@ pub fn write_glb_scene_with_skins<'a, 's>(
         if !nodes.iter().any(|n| n.mesh == di) {
             continue;
         }
-        let material_of = parts.materials_of(&inputs, (di, dname), d);
+        let material_of = parts.materials_of(inputs, (di, dname), d);
         let rig = skeleton(di).filter(|rig| !rig.bones.is_empty());
-        let primitives = parts.primitives(&inputs, di, d, &material_of, rig);
+        let primitives = parts.primitives(inputs, di, d, &material_of, rig);
         for (group, primitives) in primitives.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
             mesh_of[di][group] = Some(meshes_json.len());
             meshes_json.push(format!("{{\"name\":\"{}\",\"primitives\":[{}]}}", esc(dname), primitives.join(",")));
@@ -257,6 +266,13 @@ fn placement_nodes(
             continue;
         }
         children.push((nodes_json.len() + 1).to_string());
+        // Bound to joints that are there already: one node, as an empty one above it would only be in the way.
+        if let (None, Some(mesh), Some(bind)) = (rigid, skinned, binds[n.mesh])
+            && let Some(skin) = skins.find(bind.rig, &n.transform)
+        {
+            nodes_json.push(format!("{{\"name\":\"{}\",\"mesh\":{mesh},\"skin\":{skin}}}", esc(&n.name)));
+            continue;
+        }
         let mesh = rigid.map(|i| format!(",\"mesh\":{i}")).unwrap_or_default();
         let placement = format!("\"name\":\"{}\",\"matrix\":[{}]{mesh}", esc(&n.name), matrix_json(&n.transform));
         if let (Some(mesh), Some(bind)) = (skinned, binds[n.mesh]) {
@@ -306,6 +322,8 @@ fn push_skinned_nodes<'s>(
 struct Inputs<'s, 'a> {
     lookup: &'s dyn Fn(usize, &str) -> Option<&'a Texture>,
     material: &'s dyn Fn(usize, usize) -> Option<[f32; 4]>,
+    /// Materials are named with their shader's number.
+    numbered: bool,
 }
 
 /// The binary data and the JSON fragments of the scene's materials and textures.
@@ -345,13 +363,18 @@ impl SceneParts {
             pbr.push_str(&format!(",\"baseColorFactor\":[{r},{g},{b},{a}]"));
         }
         if let Some(tn) = &tex_name
-            && let Some(ti) = self.texture_index(inputs, di, tn)
+            && let Some(ti) = self.texture_index(inputs, di, tn, shader.decal)
         {
             pbr.push_str(&format!(",\"baseColorTexture\":{{\"index\":{ti}}}"));
         }
-        let label = tex_name.unwrap_or_else(|| format!("{dname}_shader_{si}"));
-        // Skin shaders keep other data in the texture's alpha.
-        let alpha = if crate::shaders::alpha_is_not_opacity(shader.name_hash) {
+        let label = if inputs.numbered {
+            shader.material_name(si)
+        } else {
+            tex_name.unwrap_or_else(|| format!("{dname}_shader_{si}"))
+        };
+        let alpha = if let Some(MaskDecal::Dirt(_)) = shader.decal {
+            "\"alphaMode\":\"BLEND\""
+        } else if shader.is_solid() {
             "\"alphaMode\":\"OPAQUE\""
         } else {
             "\"alphaMode\":\"MASK\",\"alphaCutoff\":0.3"
@@ -359,20 +382,39 @@ impl SceneParts {
         format!("{{\"name\":\"{}\",\"pbrMetallicRoughness\":{{{pbr}}},{alpha},\"doubleSided\":true}}", esc(&label))
     }
 
-    /// The texture `tn` of drawable `di`, embedded on first use.
-    fn texture_index(&mut self, inputs: &Inputs, di: usize, tn: &str) -> Option<usize> {
-        let existing = self.image_of.iter().find(|(n, _)| n.eq_ignore_ascii_case(tn)).map(|(_, i)| *i);
-        existing.or_else(|| self.embed_texture(inputs, di, tn))
+    /// The texture `tn` of drawable `di`, embedded on first use. That of dirt is a picture of
+    /// its own for every mask: white, with the dirt's opacity as alpha.
+    fn texture_index(&mut self, inputs: &Inputs, di: usize, tn: &str, decal: Option<MaskDecal>) -> Option<usize> {
+        let mask = match decal {
+            Some(MaskDecal::Dirt(mask)) => Some(mask),
+            _ => None,
+        };
+        let name = mask.map_or_else(|| tn.to_owned(), |[r, g, b]| format!("{tn}_dirt_{r}_{g}_{b}"));
+        let existing = self.image_of.iter().find(|(n, _)| n.eq_ignore_ascii_case(&name)).map(|(_, i)| *i);
+        existing.or_else(|| self.embed_texture(inputs, di, tn, name, mask))
     }
 
-    fn embed_texture(&mut self, inputs: &Inputs, di: usize, tn: &str) -> Option<usize> {
+    fn embed_texture(
+        &mut self,
+        inputs: &Inputs,
+        di: usize,
+        tn: &str,
+        name: String,
+        mask: Option<[f32; 3]>,
+    ) -> Option<usize> {
         let t = (inputs.lookup)(di, tn)?;
-        let rgba = t.to_rgba()?;
+        let mut rgba = t.to_rgba()?;
+        if let Some(mask) = mask {
+            for p in rgba.as_chunks_mut::<4>().0 {
+                let opacity = MaskDecal::dirt_opacity(mask, [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0));
+                *p = [255, 255, 255, (opacity * 255.0).round() as u8];
+            }
+        }
         let png = crate::png(t.width, t.height, &rgba).ok()?;
         let view = self.b.view(&png, None);
-        self.images.push(format!("{{\"name\":\"{}\",\"bufferView\":{view},\"mimeType\":\"image/png\"}}", esc(tn)));
+        self.images.push(format!("{{\"name\":\"{}\",\"bufferView\":{view},\"mimeType\":\"image/png\"}}", esc(&name)));
         self.textures.push(format!("{{\"source\":{},\"sampler\":0}}", self.images.len() - 1));
-        self.image_of.push((tn.to_owned(), self.textures.len() - 1));
+        self.image_of.push((name, self.textures.len() - 1));
         Some(self.textures.len() - 1)
     }
 
@@ -387,7 +429,15 @@ impl SceneParts {
     ) -> [Vec<String>; 2] {
         let mut primitives = [Vec::new(), Vec::new()];
         for mesh in &d.meshes {
+            let shader = d.shaders.get(usize::from(mesh.shader));
+            let decal = shader.and_then(|s| s.decal);
+            let dirt = matches!(decal, Some(MaskDecal::Dirt(_)));
+            let picture = || (inputs.lookup)(di, shader?.base_texture()?);
             if mesh.positions.is_empty()
+                // Shown only from afar, in place of the shadow a light casts.
+                || decal == Some(MaskDecal::FarShadow)
+                // Without its picture it has no shape.
+                || (dirt && picture().is_none())
                 || mesh.indices.is_empty()
                 || (inputs.material)(di, mesh.shader as usize).is_none()
             {
@@ -395,7 +445,7 @@ impl SceneParts {
             }
             let material = material_of.get(mesh.shader as usize).copied();
             let skinned = rig.is_some_and(|rig| has_skin_weights(mesh, rig.bones.len()));
-            primitives[usize::from(skinned)].push(primitive_json(&mut self.b, mesh, material, skinned));
+            primitives[usize::from(skinned)].push(primitive_json(&mut self.b, mesh, material, skinned, dirt));
         }
         primitives
     }
@@ -446,8 +496,9 @@ impl SceneParts {
 /// The attribute the games' vertex colours are written as (application-specific: the leading underscore).
 pub const VERTEX_DATA: &str = "_RAGE_COLOR";
 
-/// One primitive of `mesh`: its attributes and indices go to `b`.
-fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned: bool) -> String {
+/// One primitive of `mesh`: its attributes and indices go to `b`. `dirt`: its vertex colours are its colour
+/// and fade it ([`MaskDecal::Dirt`]).
+fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned: bool, dirt: bool) -> String {
     let mut attrs = format!("\"POSITION\":{}", b.floats(&mesh.positions, "VEC3", true));
     if mesh.normals.len() == mesh.positions.len() {
         attrs.push_str(&format!(",\"NORMAL\":{}", b.floats(&unit_normals(&mesh.normals), "VEC3", false)));
@@ -458,7 +509,14 @@ fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned
     // The games' vertex colours are not a surface colour (baked light, dirt and wetness masks, wind): as
     // `COLOR_0` a viewer would multiply them into the texture and its alpha. They are kept under a name of
     // their own, which viewers leave alone.
-    if mesh.colors.len() == mesh.positions.len() {
+    if dirt {
+        let colours: Vec<[f32; 4]> =
+            (0..mesh.positions.len()).map(|i| mesh.colors.get(i).copied().unwrap_or([0.0, 0.0, 0.0, 1.0])).collect();
+        attrs.push_str(&format!(",\"COLOR_0\":{}", b.floats(&colours, "VEC4", false)));
+    } else if let Some(tints) = linear_tints(mesh) {
+        attrs.push_str(&format!(",\"COLOR_0\":{}", b.floats(&tints, "VEC4", false)));
+    }
+    if !dirt && mesh.colors.len() == mesh.positions.len() {
         attrs.push_str(&format!(",\"{VERTEX_DATA}\":{}", b.floats(&mesh.colors, "VEC4", false)));
     }
     if skinned {
@@ -470,6 +528,16 @@ fn primitive_json(b: &mut Builder, mesh: &Mesh, material: Option<usize>, skinned
     let idx = b.indices(&mesh.indices);
     let material = material.map(|m| format!(",\"material\":{m}")).unwrap_or_default();
     format!("{{\"attributes\":{{{attrs}}},\"indices\":{idx}{material}}}")
+}
+
+/// The colours the base picture is multiplied with ([`Mesh::tints`]), as glTF has them: not sRGB.
+fn linear_tints(mesh: &Mesh) -> Option<Vec<[f32; 4]>> {
+    let linear = |v: u8| match f32::from(v) / 255.0 {
+        v if v <= 0.04045 => v / 12.92,
+        v => ((v + 0.055) / 1.055).powf(2.4),
+    };
+    let base = mesh.tints.len() == mesh.positions.len() && mesh.tints.first()?[3] > 0;
+    base.then(|| mesh.tints.iter().map(|[r, g, b, _]| [linear(*r), linear(*g), linear(*b), 1.0]).collect())
 }
 
 fn normalized_skin(mesh: &Mesh) -> (Vec<[u16; 4]>, Vec<[f32; 4]>) {

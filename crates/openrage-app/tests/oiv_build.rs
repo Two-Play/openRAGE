@@ -58,7 +58,7 @@ fn the_changes_of_the_mods_folder_install_the_same_elsewhere() {
     dlc_pack::create(Some(&a), None, &Spec::new("mycars", Kind::Empty), &Destination::Game).unwrap();
     s.write("a/mods/scripts/readme.txt", b"loose");
 
-    let changes = mod_changes(&a, None, &mut |_, _, _| {}).unwrap();
+    let changes = mod_changes(&a, None, &mut |_, _, _| true).unwrap();
     let mut b = PackageBuilder::new(info());
     let warnings = add_changes(&mut b, &a, None, &changes).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -113,4 +113,25 @@ fn a_dlc_pack_as_a_package_installs_the_pack_and_lists_it() {
     assert!(read(&g, "update/x64/dlcpacks/mycars/dlc.rpf/content.xml").is_some());
     let list = String::from_utf8(read(&g, "update/update.rpf/common/data/dlclist.xml").unwrap()).unwrap();
     assert!(list.contains("<Item>dlcpacks:/mycars/</Item>"), "{list}");
+}
+
+/// Another program may write a large file over the old one, at its place and with its size.
+#[test]
+fn a_large_file_overwritten_in_its_place_is_in_the_package() {
+    let s = Scratch::new("oiv-inplace");
+    let a = game(&s, "a");
+    let archive = |changed: u8, note: &[u8]| {
+        let mut w = ArchiveWriter::new();
+        let mut sound: Vec<u8> = (0..400_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        sound[100_000] ^= changed;
+        w.add_file("sfx/long.awc", sound).unwrap();
+        w.add_file("sfx/note.txt", note.to_vec()).unwrap();
+        w.build().unwrap()
+    };
+    s.write("a/x64/audio/sfx.rpf", &archive(0, b"1"));
+    s.write("a/mods/x64/audio/sfx.rpf", &archive(1, b"2"));
+    let mut found: Vec<String> =
+        mod_changes(&a, None, &mut |_, _, _| true).unwrap().into_iter().map(|c| c.vpath).collect();
+    found.sort();
+    assert_eq!(found, ["x64/audio/sfx.rpf/sfx/long.awc", "x64/audio/sfx.rpf/sfx/note.txt"]);
 }

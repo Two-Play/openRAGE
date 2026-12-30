@@ -297,7 +297,7 @@ fn rdr2_shape(code: u8) -> Option<Shape> {
 type Shape = (usize, usize, u8, u8);
 
 /// The operations of [`rdr2_shape`] and their shapes.
-const RDR2_SHAPES: [(&[u8], Shape); 14] = [
+const RDR2_SHAPES: [(&[u8], Shape); 15] = [
     // Operations of one value whose meaning is not known.
     (&[0x0C, 0x0D, 0x0E, 0x14], (0, 0, 1, 1)),
     (&[0x24], (0, 8, 1, 1)),
@@ -313,8 +313,28 @@ const RDR2_SHAPES: [(&[u8], Shape); 14] = [
     (&[0x59, 0x5A], (0, 4, 1, 0)),
     (&[0x5F], (0, 0, 1, 0)),
     (&[0x5E], (0, 12, 0, 0)),
-    (&[0x5C, 0x5D], (32, 0, 4, 1)),
+    (&[0x5C], (32, 0, 4, 1)),
+    (&[0x5D], (0, 0, 4, 1)),
 ];
+
+/// How many bytes of the vector data and of the other data an operation of Red Dead Redemption 2 has that takes
+/// always the same; `None` for one not known.
+pub(super) fn rdr2_operands(code: u8) -> Option<(usize, usize)> {
+    if RDR2_WITHOUT_OPERANDS.iter().any(|codes| codes.contains(&code)) || code <= 0x04 {
+        return Some((0, 0));
+    }
+    // What these take from the stack and leave there is not known, so nothing can work them out.
+    match code {
+        0x16 | 0x3F => return Some((0, 0)),
+        0x63 => return Some((80, 0)),
+        _ => {}
+    }
+    rdr2_shape(code).map(|(first, second, ..)| (first, second))
+}
+
+/// The arithmetic both games have.
+const RDR2_WITHOUT_OPERANDS: [std::ops::RangeInclusive<u8>; 7] =
+    [0x0F..=0x12, 0x1B..=0x1F, 0x21..=0x22, 0x2E..=0x33, 0x35..=0x3D, 0x40..=0x40, 0x48..=0x49];
 
 /// Reads the operations of a Red Dead Redemption 2 stream. Most keep their
 /// GTA V meaning; jumps differ (0x2B always, 0x70 when the popped condition
@@ -338,9 +358,7 @@ fn read_op_rdr2(code: u8, r1: &mut Reader, r2: &mut Reader) -> Result<Op, Resour
         0x70 => read_jump_op(code, r2),
         0x52 => r2.u32().map(Op::Store),
         0x50 => read_linear_blend_op(r1),
-        0x0F..=0x12 | 0x1B..=0x1F | 0x21 | 0x22 | 0x2E..=0x33 | 0x35..=0x3D | 0x40 | 0x48 | 0x49 => {
-            Ok(Op::Simple(code))
-        }
+        _ if RDR2_WITHOUT_OPERANDS.iter().any(|codes| codes.contains(&code)) => Ok(Op::Simple(code)),
         other => read_unknown_op(other, r1, r2),
     }
 }

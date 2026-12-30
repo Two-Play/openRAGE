@@ -18,6 +18,7 @@ use std::collections::HashMap;
 
 use roxmltree::{Document, Node};
 
+use super::super::line;
 use super::{ARRAYINFO, Entry, Pso, PsoError, StructInfo, ty, vector_len};
 use crate::names;
 
@@ -60,24 +61,24 @@ struct Builder<'a> {
     fixes: Vec<Fix>,
 }
 
-fn element_children<'a, 'i>(node: Node<'a, 'i>) -> impl Iterator<Item = Node<'a, 'i>> {
+pub(in crate::meta) fn element_children<'a, 'i>(node: Node<'a, 'i>) -> impl Iterator<Item = Node<'a, 'i>> {
     node.children().filter(Node::is_element)
 }
 
-fn text(node: Node<'_, '_>) -> String {
+pub(in crate::meta) fn text(node: Node<'_, '_>) -> String {
     node.children().filter(Node::is_text).filter_map(|t| t.text()).collect()
 }
 
-fn attr<'a>(node: Node<'a, '_>, name: &str) -> R<&'a str> {
+pub(in crate::meta) fn attr<'a>(node: Node<'a, '_>, name: &str) -> R<&'a str> {
     node.attribute(name).ok_or_else(|| format!("<{}> has no {name}", node.tag_name().name()))
 }
 
-fn value<'a>(node: Node<'a, '_>) -> R<&'a str> {
+pub(in crate::meta) fn value<'a>(node: Node<'a, '_>) -> R<&'a str> {
     attr(node, "value")
 }
 
 /// An integer as the XML writes them: decimal (maybe negative) or `0x` hex.
-fn int(s: &str) -> R<i128> {
+pub(in crate::meta) fn int(s: &str) -> R<i128> {
     let t = s.trim();
     let parsed = match t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
         Some(hex) => i128::from_str_radix(hex, 16),
@@ -136,12 +137,12 @@ fn flag_words_plain(content: &str, words: &mut [u32]) -> R<()> {
     Ok(())
 }
 
-fn float(s: &str) -> R<f32> {
+pub(in crate::meta) fn float(s: &str) -> R<f32> {
     s.trim().parse::<f32>().map_err(|_| format!("\"{s}\" is not a number"))
 }
 
 /// The numbers of a raw array (`1 2 3`, or vectors `1, 2, 3` one to a line).
-fn tokens(node: Node<'_, '_>) -> Vec<String> {
+pub(in crate::meta) fn tokens(node: Node<'_, '_>) -> Vec<String> {
     text(node).split(|c: char| c.is_whitespace() || c == ',').filter(|t| !t.is_empty()).map(str::to_owned).collect()
 }
 
@@ -211,7 +212,7 @@ struct ItemsAt {
     size: usize,
 }
 
-fn parse_bool(s: &str) -> R<u8> {
+pub(in crate::meta) fn parse_bool(s: &str) -> R<u8> {
     match s {
         "true" | "True" | "1" => Ok(1),
         "false" | "False" | "0" => Ok(0),
@@ -320,7 +321,8 @@ impl<'a> Builder<'a> {
         let mut fields: Vec<(String, Node<'_, '_>)> =
             element_children(node).map(|c| (c.tag_name().name().to_owned(), c)).collect();
         if let Some((_, e)) = fields.iter().find(|(n, _)| n == "error") {
-            return Err(format!("the XML holds an error from reading the original: {}", text(*e)));
+            let message = format!("the XML holds an error from reading the original: {}", text(*e));
+            return Err(line::at(*e, None, &message));
         }
         for entry in &info.entries {
             if entry.name == ARRAYINFO {
@@ -329,10 +331,10 @@ impl<'a> Builder<'a> {
             let name = names::field(entry.name);
             let Some(i) = fields.iter().position(|(n, _)| *n == name) else { continue };
             let (_, child) = fields.remove(i);
-            self.entry(bi, off, entry, info, child, depth).map_err(|e| format!("{name}: {e}"))?;
+            self.entry(bi, off, entry, info, child, depth).map_err(|e| line::at(child, Some(&name), &e))?;
         }
         match fields.first() {
-            Some((n, _)) => Err(format!("{} has no field {n}", names::field(hash))),
+            Some((n, child)) => Err(line::at(*child, None, &format!("{} has no field {n}", names::field(hash)))),
             None => Ok(()),
         }
     }
@@ -989,6 +991,17 @@ mod tests {
         assert!(xml.contains("<Name>adder</Name>") || xml.contains("<Name>hash_"), "{xml}");
         assert!(xml.contains("<Radius value=\"-2\" />"), "{xml}");
         assert_eq!(pso.from_xml(&xml).unwrap(), file);
+    }
+
+    #[test]
+    fn the_block_table_tells_the_game() {
+        assert!(!super::super::is_rdr2(&tiny()));
+        assert!(!super::super::is_rdr2(b"PSIN"));
+        // Red Dead's header: four bytes before the count.
+        let mut file = tiny();
+        let count = file.windows(4).position(|w| w == b"PMAP").unwrap() + 12;
+        file[count..count + 2].fill(0);
+        assert!(super::super::is_rdr2(&file));
     }
 
     #[test]

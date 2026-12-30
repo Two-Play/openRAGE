@@ -257,6 +257,35 @@ fn click_label(win: &ViewerWindow, labels: &[&str]) {
 }
 
 #[test]
+fn a_dropdown_of_the_viewer_opens_on_a_click_and_is_chosen_with_the_keyboard() {
+    let (h, _) = wired_model();
+    h.win.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
+    h.win.show().unwrap();
+    let names: Vec<slint::SharedString> = ["one", "two", "three"].map(Into::into).into();
+    h.win.set_liveries(ModelRc::new(VecModel::from(names)));
+    h.win.set_livery_index(0);
+    h.win.set_model_mode(true);
+    h.win.set_show_info(true);
+    h.win.set_panel_tab(2);
+    let chosen = Rc::new(Cell::new(-1));
+    let c = chosen.clone();
+    h.win.on_livery_selected(move |i| c.set(i));
+    let key = |k: slint::platform::Key| {
+        h.win.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.into() });
+        h.win.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k.into() });
+    };
+    click_label(&h.win, &["Livery", "Lackierung"]);
+    key(slint::platform::Key::DownArrow);
+    key(slint::platform::Key::DownArrow);
+    key(slint::platform::Key::Return);
+    assert_eq!((h.win.get_livery_index(), chosen.get()), (2, 2), "chosen in the open list");
+    // Closed again, the field still has the keyboard.
+    key(slint::platform::Key::UpArrow);
+    assert_eq!((h.win.get_livery_index(), chosen.get()), (1, 1), "chosen in the closed field");
+    h.win.hide().unwrap();
+}
+
+#[test]
 fn one_click_chooses_what_to_export() {
     let (h, _) = wired_model();
     h.win.window().set_size(slint::LogicalSize::new(1200.0, 800.0));
@@ -289,4 +318,47 @@ fn only_a_texture_offers_the_export_to_dds() {
     assert!(texture.is_some());
     fill_window(&h.main, &h.win, labels(), &Content::Image(slint::Image::default(), texture));
     assert!(h.win.get_can_export_dds());
+}
+
+#[test]
+fn a_variant_that_cannot_be_read_leaves_the_worn_one_chosen() {
+    let mut preview = model(&[("hat_000", "")], Vec::new(), None);
+    let loaded = &mut std::sync::Arc::get_mut(&mut preview).unwrap().loaded;
+    loaded.variants = ["a", "b"].map(|l| (l.to_owned(), format!("hat_diff_000_{l}.ytd"))).to_vec();
+    let h = harness(Content::Model(preview));
+    wire_options(&h.win, &h.state);
+    assert_eq!(h.win.get_texture_variants().iter().collect::<Vec<_>>(), ["a", "b"]);
+    h.win.set_texture_variant_index(1);
+    h.win.invoke_texture_variant_selected(1);
+    assert_eq!(h.win.get_texture_variant_index(), 0);
+    assert!(!h.win.get_texture_status().is_empty());
+}
+
+#[test]
+fn picking_a_shading_or_background_keeps_only_that_one() {
+    crate::test_env::fresh_app();
+    let h = image_harness();
+    wire_options(&h.win, &h.state);
+    let kept = || crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background));
+    // Newer values than the window shows, as another process may have saved them.
+    let newer = || crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background) = (Some(2), Some(3)));
+    newer();
+    h.win.invoke_shading_picked(h.win.get_shading());
+    assert_eq!(kept(), (Some(0), Some(3)));
+    newer();
+    h.win.invoke_background_picked(h.win.get_background_index());
+    assert_eq!(kept(), (Some(2), Some(0)));
+}
+
+#[test]
+fn a_refused_export_of_an_image_says_so_in_its_window() {
+    crate::test_env::fresh_app();
+    let h = image_harness();
+    let out = crate::test_env::Scratch::new("viewer-busy");
+    let path = out.path().join("picture.png");
+    crate::set_busy(&h.main, true, "Installing…".into());
+    let started = crate::model_ui::write_picture(&h.main, path.clone(), report(&h.win.as_weak()), || Ok(vec![0]));
+    assert!(started.is_none());
+    assert_eq!(h.win.get_status(), crate::mods_ui::WAIT_FOR_TASK);
+    assert!(!path.exists());
 }

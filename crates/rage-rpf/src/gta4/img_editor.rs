@@ -18,6 +18,7 @@ use rage_core::io::read_exact_at;
 use rage_crypto::Gta4Key;
 
 use super::commit::{corrupt, keeping_backup, open_for_edit, padded_len, read_backup, write_padded};
+use crate::compact::{Layout, Placer, Stored};
 use crate::word;
 use crate::{Backup, CommitStats, RpfError};
 
@@ -61,6 +62,13 @@ struct Item {
     data: Option<Vec<u8>>,
 }
 
+impl Item {
+    /// Where the data of a stored entry is: offset and length in whole blocks.
+    fn span(&self) -> (u64, u64) {
+        (u64::from(self.block.unwrap_or(0)) * BLOCK, u64::from(self.blocks) * BLOCK)
+    }
+}
+
 /// Reads the table of contents (decrypting it if needed).
 fn read_items(file: &File, path: &Path, key: Option<&Gta4Key>) -> Result<(Vec<Item>, u64), RpfError> {
     let (head, encrypted) = read_head(file, path, key)?;
@@ -99,24 +107,25 @@ fn parse_items(toc: &[u8], count: usize, path: &Path) -> Result<Vec<Item>, RpfEr
     for i in 0..count {
         let e = &toc[i * 16..i * 16 + 16];
         let name = names.next().ok_or_else(|| corrupt(path, "names are missing"))?;
-        let size = word(e, 0);
-        // Archives edited by OpenRAGE 0.8 and older lack the bit: the next edit repairs them.
-        let resource_pad = if size & RESOURCE_SIZE == RESOURCE_SIZE { RESOURCE_PAD } else { 0 };
         items.push(Item {
             name: String::from_utf8_lossy(name).into_owned(),
-            size,
+            size: word(e, 0),
             kind: word(e, 4),
             block: Some(word(e, 8)),
             blocks: u16::from_le_bytes([e[12], e[13]]),
-            pad: u16::from_le_bytes([e[14], e[15]]) | resource_pad,
+            pad: u16::from_le_bytes([e[14], e[15]]),
             data: None,
         });
     }
     Ok(items)
 }
 
-/// An entry for new data.
-fn item_for(name: &str, data: Vec<u8>) -> Result<Item, RpfError> {
+/// An entry for new data. Extracted resources still have the padding to whole
+/// blocks behind them; it goes, as the entry says how much there is.
+fn item_for(name: &str, mut data: Vec<u8>) -> Result<Item, RpfError> {
+    if let Some(len) = resource_len(&data) {
+        data.truncate(len);
+    }
     let blocks = (data.len() as u64).div_ceil(BLOCK);
     if blocks > u16::MAX as u64 {
         return Err(RpfError::BadPath(
@@ -159,6 +168,10 @@ pub fn commit_img_with(
 ) -> Result<CommitStats, RpfError> {
     let (mut file, old_len) = open_for_edit(path)?;
     let (mut items, old_toc_end) = read_items(&file, path, key)?;
+    // Archives edited by OpenRAGE 0.8 and older lack the bit: the next edit repairs them.
+    for it in items.iter_mut().filter(|i| i.size & RESOURCE_SIZE == RESOURCE_SIZE) {
+        it.pad |= RESOURCE_PAD;
+    }
     for edit in edits {
         apply_edit(&mut items, edit)?;
     }
@@ -187,6 +200,36 @@ fn place_items(
     // Back up the start region before writing anything.
     let region_len = old_toc_end.max(new_toc_end).min(old_len);
     read_backup(file, old_len, new_len, region_len)
+}
+
+/// The archive laid out without unreferenced space ([`crate::compact`]). Data keeps its order.
+pub(crate) fn compact_layout(path: &Path, key: Option<&Gta4Key>) -> Result<Layout, RpfError> {
+    let file = File::open(path)?;
+    let (mut items, _) = read_items(&file, path, key)?;
+    let start = HEADER + table(&items).len() as u64;
+    let mut placer = Placer::new(start, BLOCK);
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| items[i].block);
+    for i in order {
+        let (offset, len) = items[i].span();
+        let at = if len == 0 { 0 } else { placer.place(offset, len, BLOCK) };
+        items[i].block = Some((at / BLOCK) as u32);
+    }
+    let toc = table(&items);
+    let mut head = header(items.len(), toc.len());
+    head.extend(toc);
+    let len = placer.end();
+    Ok(Layout { head, copies: placer.copies, tail: None, len })
+}
+
+/// The entries in table order, to compare two archives.
+pub(crate) fn listing(path: &Path, key: Option<&Gta4Key>) -> Result<Vec<Stored>, RpfError> {
+    let (items, _) = read_items(&File::open(path)?, path, key)?;
+    let stored = |i: &Item| {
+        let (offset, len) = i.span();
+        Stored { what: format!("{} {:x} {:x} {} {:x}", i.name, i.size, i.kind, i.blocks, i.pad), offset, len }
+    };
+    Ok(items.iter().map(stored).collect())
 }
 
 fn find_item(items: &[Item], name: &str) -> Option<usize> {
@@ -255,18 +298,44 @@ fn write_new_data(file: &mut File, items: &mut [Item]) -> Result<u64, RpfError> 
     Ok(appended)
 }
 
-/// Writes the header and the table of contents, then cuts or extends the file to `new_len`.
-fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Result<(), RpfError> {
-    let toc = table(items);
+/// A new image archive holding `files` (names and contents), as bytes. Names have to differ, ignoring ASCII case.
+pub fn build_img(files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, RpfError> {
+    let mut items: Vec<Item> = Vec::with_capacity(files.len());
+    for (name, data) in files {
+        if name.is_empty() || name.contains(['/', '\\', '\0']) || find_item(&items, name).is_some() {
+            return Err(RpfError::BadPath(format!("{name:?}: not a name an image archive can hold once more").into()));
+        }
+        items.push(item_for(name, data.clone())?);
+    }
+    let toc_len = table(&items).len();
+    let end = place_new_data(&mut items, HEADER + toc_len as u64);
+    let mut out = header(items.len(), toc_len);
+    out.extend(table(&items));
+    for data in items.iter().filter_map(|i| i.data.as_ref()) {
+        out.resize(out.len().next_multiple_of(BLOCK as usize), 0);
+        out.extend(data);
+    }
+    out.resize(end as usize, 0);
+    Ok(out)
+}
+
+/// The header in front of an (unencrypted) table of `count` entries.
+fn header(count: usize, toc_len: usize) -> Vec<u8> {
     let mut head = Vec::with_capacity(HEADER as usize);
     head.extend(MAGIC.to_le_bytes());
     head.extend(3u32.to_le_bytes());
-    head.extend((items.len() as u32).to_le_bytes());
-    head.extend((toc.len() as u32).to_le_bytes());
+    head.extend((count as u32).to_le_bytes());
+    head.extend((toc_len as u32).to_le_bytes());
     head.extend(16u16.to_le_bytes());
     head.extend(0xE9u16.to_le_bytes());
+    head
+}
+
+/// Writes the header and the table of contents, then cuts or extends the file to `new_len`.
+fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Result<(), RpfError> {
+    let toc = table(items);
     file.seek(SeekFrom::Start(0))?;
-    file.write_all(&head)?;
+    file.write_all(&header(items.len(), toc.len()))?;
     file.write_all(&toc)?;
     file.set_len(new_len)?;
     file.sync_all()?;
@@ -276,6 +345,44 @@ fn write_header_and_table(file: &mut File, items: &[Item], new_len: u64) -> Resu
 /// Like [`commit_img_with`], returning the backup.
 pub fn commit_img(path: &Path, key: Option<&Gta4Key>, edits: &[ImgEdit]) -> Result<(Backup, CommitStats), RpfError> {
     keeping_backup(|before| commit_img_with(path, key, edits, before))
+}
+
+/// Larger resources are not unpacked to find their end (none of the game's is near it).
+const MAX_RESOURCE: usize = 1 << 28;
+
+/// Bytes of a stored resource without the padding behind it.
+fn resource_len(data: &[u8]) -> Option<usize> {
+    let (_, flags) = rage_resource::rsc5_header(data)?;
+    let (system, graphics) = rage_resource::rsc5_sizes(flags);
+    if system + graphics > MAX_RESOURCE {
+        return None;
+    }
+    let mut inflate = flate2::Decompress::new(true);
+    let mut out = vec![0u8; system + graphics + 1];
+    let status = inflate.decompress(&data[12..], &mut out, flate2::FlushDecompress::Finish).ok()?;
+    (status == flate2::Status::StreamEnd).then_some(12 + inflate.total_in() as usize)
+}
+
+/// The table entry this editor writes for each entry's data, compared with the
+/// stored one (used to check the writer against the game's archives). Returns the
+/// number of entries and the names of those that differ.
+pub fn check_table(path: &Path, key: Option<&Gta4Key>) -> Result<(usize, Vec<String>), RpfError> {
+    let file = File::open(path)?;
+    let (items, _) = read_items(&file, path, key)?;
+    let mut differ = Vec::new();
+    for it in &items {
+        let mut data = vec![0u8; it.blocks as usize * BLOCK as usize];
+        read_exact_at(&file, &mut data, it.block.expect("stored") as u64 * BLOCK)?;
+        let resource = it.size & RESOURCE_SIZE == RESOURCE_SIZE;
+        let len = if resource { resource_len(&data) } else { Some(it.size as usize) };
+        let written = len.filter(|l| *l <= data.len()).and_then(|l| item_for(&it.name, data[..l].to_vec()).ok());
+        // The kind of other files is whatever was in the memory of the game's tool.
+        let fields = |i: &Item| (i.size, if resource { i.kind } else { 0 }, i.blocks, i.pad);
+        if written.is_none_or(|w| fields(&w) != fields(it)) {
+            differ.push(it.name.clone());
+        }
+    }
+    Ok((items.len(), differ))
 }
 
 #[cfg(test)]

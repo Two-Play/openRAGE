@@ -53,6 +53,27 @@ impl Backup {
         f.sync_all()?;
         Ok(())
     }
+
+    /// Puts the file back after the commit this backup was taken for failed part way, whatever
+    /// length it was left with. This relies on what every editor's commit guarantees: it writes only
+    /// beyond `old_len` or over the saved `region`, and never cuts the file shorter than `old_len`.
+    /// So a shorter file was changed by something else and is refused.
+    pub fn roll_back(&self, path: &Path) -> Result<(), RpfError> {
+        let mut f = OpenOptions::new().read(true).write(true).open(path)?;
+        let len = f.metadata()?.len();
+        if len < self.old_len {
+            return Err(RpfError::CorruptToc {
+                archive: path.display().to_string(),
+                reason: format!("cannot roll back (length {len}, at least {} expected)", self.old_len),
+            });
+        }
+        // Cut first: that frees the appended space again if the disk is full.
+        f.set_len(self.old_len)?;
+        f.seek(SeekFrom::Start(0))?;
+        f.write_all(&self.region)?;
+        f.sync_all()?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Default)]

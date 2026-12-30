@@ -35,11 +35,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::RpfError;
+use crate::compact::{Layout, Placer, Stored};
 use crate::rpf7::editor::{Backup, CommitStats};
 use crate::rpf8::names::NameIndex;
 use crate::rpf8::{
-    Compression, ENTRY_LEN, Entry, HEADER_LEN, MAGIC, PLAINTEXT, Rdr2Keys, Rpf8, SIGNATURE_LEN, extension, path_hash,
-    resource_file_flags,
+    Compression, ENTRY_LEN, Entry, HEADER_LEN, MAGIC, PLAINTEXT, Rdr2Keys, Rpf8, SIGNATURE_LEN, extension,
+    has_packed_pages, parse_resource_file, path_hash, resource_file_flags, resource_file_with_pages,
 };
 
 fn err(msg: impl Into<String>) -> RpfError {
@@ -70,7 +71,8 @@ pub struct Rpf8Editor {
     changed: bool,
 }
 
-/// Parses `hash/XXXXXXXX[.ext]`, the name of an entry whose path is unknown.
+/// Parses `hash/XXXXXXXX[.ext]`, the name of an entry whose path is unknown. An extension that archives do not store is
+/// one that the reader gave the file for its contents: the entry has none.
 fn hash_name(path: &str, platform: char) -> Option<(u32, Option<u8>)> {
     let rest = path.strip_prefix("hash/")?;
     let (hex, ext) = match rest.split_once('.') {
@@ -81,10 +83,7 @@ fn hash_name(path: &str, platform: char) -> Option<(u32, Option<u8>)> {
         return None;
     }
     let hash = u32::from_str_radix(hex, 16).ok()?;
-    let ext = match ext {
-        Some(e) => Some(crate::rpf8::extension_id(&e.to_ascii_lowercase(), platform)?),
-        None => None,
-    };
+    let ext = ext.map(|e| crate::rpf8::extension_id(&e.to_ascii_lowercase(), platform).unwrap_or(0xFF));
     Some((hash, ext))
 }
 
@@ -153,14 +152,13 @@ impl Rpf8Editor {
         if let Some(i) = self.slots.iter().position(|s| self.name_of(s).eq_ignore_ascii_case(&path)) {
             return Some(i);
         }
-        // Entries the reader shows under `hash/` with an extension of its
-        // own choosing (audio containers): match by hash alone.
+        // An entry without an extension: whatever the reader showed it with.
         if let Some((hash, ext)) = hash_name(&path, self.platform()) {
             return self
                 .slots
                 .iter()
                 .position(|s| s.entry.hash == hash && ext.is_none_or(|e| e == s.entry.ext_id))
-                .or_else(|| self.slots.iter().position(|s| s.entry.hash == hash && s.entry.path.is_none()));
+                .or_else(|| self.slots.iter().position(|s| s.entry.hash == hash && s.entry.ext_id == 0xFF));
         }
         let (hash, ext) = path_hash(&path, self.platform());
         self.slots.iter().position(|s| s.entry.hash == hash && s.entry.ext_id == ext)
@@ -193,7 +191,7 @@ impl Rpf8Editor {
         if path.is_empty() {
             return Err(err("empty path"));
         }
-        let (entry, data) = new_entry(data);
+        let (entry, data) = new_entry(data).ok_or_else(|| err(format!("{path}: damaged compressed pages")))?;
         match self.find(&path) {
             Some(i) => self.replace(i, &path, entry, data)?,
             None => self.add(path, entry, data)?,
@@ -411,6 +409,56 @@ impl Rpf8Editor {
     }
 }
 
+/// The entries of a plain archive at `path`. An encrypted table is refused: it cannot be written again as it
+/// was, and only an edit, which leaves it plain, makes space no entry uses.
+fn plain_entries(path: &Path) -> Result<(Rpf8, Vec<Entry>), RpfError> {
+    let rpf = Rpf8::open(path)?;
+    if rpf.header().is_encrypted() {
+        return Err(RpfError::Edit(format!(
+            "{} is as the game's makers wrote it, without unused space",
+            path.display()
+        )));
+    }
+    let entries = rpf.entries().ok_or_else(|| err("the entry table cannot be read"))?.to_vec();
+    Ok((rpf, entries))
+}
+
+/// The archive laid out without unreferenced space ([`crate::compact`]). Data keeps its order, and the
+/// signature and the names are taken over byte for byte.
+pub(crate) fn compact_layout(path: &Path) -> Result<Layout, RpfError> {
+    let (rpf, mut entries) = plain_entries(path)?;
+    let table_end = HEADER_LEN + SIGNATURE_LEN + (entries.len() * ENTRY_LEN) as u64;
+    let mut placer = Placer::new(table_end, 16);
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    order.sort_by_key(|&i| entries[i].offset);
+    for i in order {
+        let e = &mut entries[i];
+        e.offset = if e.size_on_disk == 0 { 0 } else { placer.place(e.offset, e.size_on_disk, 0) };
+    }
+    let mut head = vec![0u8; (HEADER_LEN + SIGNATURE_LEN) as usize];
+    std::fs::File::open(path)?.read_exact(&mut head)?;
+    entries.iter().for_each(|e| head.extend(e.to_bytes()));
+    let names = if rpf.header().names_length == 0 { Vec::new() } else { rpf.read_name_table()? };
+    let names_at = (placer.end() + names.len() as u64).next_multiple_of(16) - names.len() as u64;
+    let len = names_at + names.len() as u64;
+    Ok(Layout { head, copies: placer.copies, tail: Some((names_at, names)), len })
+}
+
+/// The entries in table order and the names, to compare two archives.
+pub(crate) fn listing(path: &Path) -> Result<Vec<Stored>, RpfError> {
+    let (rpf, entries) = plain_entries(path)?;
+    let mut out: Vec<Stored> = entries
+        .into_iter()
+        .map(|e| {
+            let what = format!("{} {:02X?}", self_name(&e), Entry { offset: 0, ..e.clone() }.to_bytes());
+            Stored { what, offset: e.offset, len: e.size_on_disk }
+        })
+        .collect();
+    let names = u64::from(rpf.header().names_length);
+    out.push(Stored { what: "the names".into(), offset: rpf.size().saturating_sub(names), len: names });
+    Ok(out)
+}
+
 /// Data to write: (offset, bytes).
 type Writes = Vec<(u64, Vec<u8>)>;
 
@@ -420,9 +468,13 @@ const MAX_OFFSET: u64 = 0x7FFF_FFFF << 4;
 
 /// The entry (hash, extension and name still to fill in) and stored bytes
 /// for new data: a resource if it starts with an `RSC8` header, cut to the
-/// size its header gives, else a plain file.
-fn new_entry(data: Vec<u8>) -> (Entry, Vec<u8>) {
-    match resource_file_flags(&data) {
+/// size its header gives, else a plain file. Compressed pages are unpacked first, as
+/// the archive stores resources uncompressed; `None` if they are damaged.
+fn new_entry(mut data: Vec<u8>) -> Option<(Entry, Vec<u8>)> {
+    if has_packed_pages(&data) {
+        data = resource_file_with_pages(&data, &parse_resource_file(&data)?)?;
+    }
+    Some(match resource_file_flags(&data) {
         Some(flags) => {
             let size = (flags & 0xFFFF_FFF0) + (flags >> 32 & 0xFFFF_FFF0);
             let mut stored = data;
@@ -433,7 +485,7 @@ fn new_entry(data: Vec<u8>) -> (Entry, Vec<u8>) {
             let len = data.len() as u64;
             (Entry::new_plain(0, 0, false, len), data)
         }
-    }
+    })
 }
 
 /// Gives one slot its new data position, if its data is written again.

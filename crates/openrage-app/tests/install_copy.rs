@@ -79,6 +79,8 @@ fn the_game_archives_and_the_journal_folder_are_never_written_and_nothing_is_hal
     let journal = [source(&s, "a.txt", b"x")];
     let error = copy_loose(&game, LooseRoot::Overlay, ".openrage/journal", &journal, "d").unwrap_err().to_string();
     assert_eq!(error, ".openrage/journal/a.txt: the .openrage folder belongs to OpenRAGE");
+    let short = copy_loose(&game, LooseRoot::Overlay, "OPENRA~1/journal", &journal, "d").unwrap_err().to_string();
+    assert!(short.ends_with("belongs to OpenRAGE"), "{short}");
     let error = copy_loose(&game, LooseRoot::Game, "../outside", &journal, "d").unwrap_err().to_string();
     assert_eq!(error, "../outside/a.txt: not a valid path");
     assert_eq!(copy_loose(&game, LooseRoot::Game, "", &[], "d").unwrap_err().to_string(), "nothing to copy");

@@ -376,3 +376,20 @@ fn a_file_object_is_shared_between_reads() {
     assert_eq!(archive.read(1).unwrap(), b"alpha");
     assert_eq!(handle.join().unwrap(), b"alpha");
 }
+
+#[test]
+fn a_packed_entry_claiming_gigabytes_does_not_reserve_them() {
+    let s = Scratch::new();
+    let packed = |size| {
+        let item = Item::Packed { name: "z.txt", stored: zlib(b"tiny"), size };
+        open(&s, "p.rpf", &package_flat(false, vec![item])).unwrap().read(1)
+    };
+    match packed(u32::MAX) {
+        Err(RpfError::Inflate { source, .. }) => assert_eq!(source.to_string(), "too large to read into memory"),
+        other => panic!("{:?}", other.err()),
+    }
+    // The largest size that is still read reserves no more than 64 MiB up front.
+    let data = packed(0x8000_0000).unwrap();
+    assert_eq!(data, b"tiny");
+    assert!(data.capacity() <= 64 << 20, "{}", data.capacity());
+}

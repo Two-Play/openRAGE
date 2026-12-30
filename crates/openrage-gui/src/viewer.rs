@@ -79,6 +79,8 @@ struct State {
     /// Rows of the parts list.
     entries: Vec<(String, i32, PartEntry)>,
     view: View,
+    /// The view it opened with, which resetting goes back to.
+    home: View,
     fly: Option<Fly>,
     timer: slint::Timer,
     /// Waits for an outfit loading in the background.
@@ -93,14 +95,12 @@ struct State {
     fps: std::cell::Cell<f32>,
     /// The collision model, once looked for (`Some(None)`: there is none).
     collision: Option<Option<Arc<ModelPreview>>>,
-    /// The pose without an animation (weapons: their parts sit at their bones).
-    rest: Option<Vec<Mat4>>,
 }
 
 impl State {
-    /// The pose of `m`: the animation's, else the rest pose, else none.
+    /// The pose of `m`: the animation's, else none.
     fn skin(&self, m: &ModelPreview) -> Option<Vec<Mat4>> {
-        self.anim.as_ref().and_then(|a| a.skin(m)).or_else(|| self.rest.clone())
+        self.anim.as_ref().and_then(|a| a.skin(m))
     }
 
     fn model(&self) -> Option<&Arc<ModelPreview>> {
@@ -114,7 +114,7 @@ impl State {
     fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
         let m = self.model()?;
         let look = m.look.read().ok()?;
-        render::bounds(&m.loaded, &look.parts)
+        crate::model_ui::standing_bounds(&m.loaded, &look.parts)
     }
 
     fn camera(&self, lo: [f32; 3], hi: [f32; 3]) -> Camera {
@@ -182,17 +182,16 @@ pub struct Animation {
 
 /// Opens a viewer; with `animation` its best fitting clip plays.
 pub fn open_with(ui: &AppWindow, content: Content, labels: Labels, animation: Option<Animation>) {
-    open_posed(ui, content, labels, animation, None);
+    open_seen(ui, content, labels, animation, None);
 }
 
-/// Like [`open_with`], with the model shown in `rest` when no animation plays.
-pub fn open_posed(
-    ui: &AppWindow,
-    content: Content,
-    labels: Labels,
-    animation: Option<Animation>,
-    rest: Option<Vec<Mat4>>,
-) {
+/// Opens a viewer that shows the model like its preview picture: from the same side (`view`) and in studio
+/// light, unless another shading than the standard one was picked.
+pub fn open_like_picture(ui: &AppWindow, content: Content, labels: Labels, view: View) {
+    open_seen(ui, content, labels, None, Some(view));
+}
+
+fn open_seen(ui: &AppWindow, content: Content, labels: Labels, animation: Option<Animation>, picture: Option<View>) {
     let Ok(win) = ViewerWindow::new() else { return };
     fill_window(ui, &win, labels, &content);
     let id = NEXT_ID.with(|n| {
@@ -216,9 +215,16 @@ pub fn open_posed(
     }
     win.set_show_grid(crate::with_app(|a| a.cfg.viewer_grid.unwrap_or(true)));
     win.set_show_info(crate::with_app(|a| a.cfg.viewer_details.unwrap_or(false)));
-    win.on_info_toggled(remember_details);
+    // Also reports changes the user did not make (the first value, the end of the tour): those equal the last.
+    let details = std::cell::Cell::new(win.get_show_info());
+    win.on_info_toggled(move |on| {
+        if details.replace(on) != on {
+            remember_details(on);
+        }
+    });
     let (shading, background) = crate::with_app(|a| (a.cfg.viewer_shading, a.cfg.viewer_background));
-    win.set_shading(shading.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
+    win.set_shading(options::first_shading(shading, picture.is_some()));
+    let home = picture.unwrap_or_default();
     win.set_background_index(background.and_then(|v| i32::try_from(v).ok()).unwrap_or(0));
     let has_skeleton = matches!(&content, Content::Model(m) if m.loaded.skeleton.is_some());
     win.set_has_skeleton(has_skeleton);
@@ -231,7 +237,8 @@ pub fn open_posed(
         links_timer: slint::Timer::default(),
         anim_timer: slint::Timer::default(),
         entries,
-        view: View::default(),
+        view: home,
+        home,
         fly: None,
         timer: slint::Timer::default(),
         outfit_timer: slint::Timer::default(),
@@ -240,7 +247,6 @@ pub fn open_posed(
         lod: 0,
         fps: std::cell::Cell::new(0.0),
         collision: None,
-        rest,
     }));
 
     wire_orbit(&win, &state);
@@ -276,6 +282,7 @@ fn fill_window(ui: &AppWindow, win: &ViewerWindow, labels: Labels, content: &Con
     win.set_mono_font(ui.get_mono_font());
     win.set_heading(labels.heading.into());
     win.set_path(labels.path.into());
+    win.set_can_edit_materials(openrage_app::materials::is_model(&win.get_path()));
     win.set_icon_name(labels.icon.into());
     win.set_tint(labels.tint);
     win.set_rows(labels.rows);
@@ -448,12 +455,19 @@ fn wire_options(win: &ViewerWindow, state: &SharedState) {
     win.set_help_rows(ModelRc::new(VecModel::from(options::help_rows())));
     if let Content::Model(m) = &state.borrow().content {
         win.set_added_textures(ModelRc::new(VecModel::from(textures::names(m))));
+        win.set_texture_variants(ModelRc::new(VecModel::from(textures::variants(m))));
+        win.set_texture_variant_index(m.loaded.variant as i32);
     }
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_options_changed(move || render(&w, &s));
     let (w, s) = (win.as_weak(), Rc::clone(state));
-    win.on_look_changed(move |shading, background| {
-        remember_look(shading, background);
+    win.on_shading_picked(move |shading| {
+        remember_shading(shading);
+        render(&w, &s);
+    });
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_background_picked(move |background| {
+        remember_background(background);
         render(&w, &s);
     });
     let (w, s) = (win.as_weak(), Rc::clone(state));
@@ -462,6 +476,8 @@ fn wire_options(win: &ViewerWindow, state: &SharedState) {
     win.on_add_texture(move || textures::pick_and_add(&w, &s));
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_remove_texture(move |name| textures::remove(&w, &s, &name));
+    let (w, s) = (win.as_weak(), Rc::clone(state));
+    win.on_texture_variant_selected(move |n| textures::choose_variant(&w, &s, n.max(0) as usize));
 }
 
 /// Showing and hiding parts, and the outfit of a ped.
@@ -489,7 +505,7 @@ fn wire_parts(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     win.on_outfit_selected(move |n| change_outfit(&w, &s, n));
 }
 
-/// A GTA V vehicle's colour combinations for the colours list.
+/// A vehicle's colour combinations for the colours list.
 fn show_paints(win: &ViewerWindow, model: &openrage_app::models::LoadedModel) {
     let colour = |c: [u8; 3]| slint::Color::from_rgb_u8(c[0], c[1], c[2]);
     let choices: Vec<PaintChoice> = model
@@ -516,7 +532,7 @@ fn set_paint(state: &State, index: i32) {
     }
 }
 
-/// A GTA V vehicle's liveries for the livery list (empty with one or none).
+/// A vehicle's liveries for the livery list (empty with one or none).
 fn show_liveries(win: &ViewerWindow, model: &openrage_app::models::LoadedModel) {
     let liveries = &model.liveries;
     let names: Vec<slint::SharedString> =
@@ -534,7 +550,11 @@ fn with_livery(m: &ModelPreview, index: i32) -> Option<ModelPreview> {
         return None;
     }
     let materials = m.materials.retextured(&loaded);
-    let look = m.look.read().ok()?.clone();
+    let mut look = m.look.read().ok()?.clone();
+    // A livery of GTA VI has colours of its own.
+    if loaded.paints != m.loaded.paints {
+        openrage_app::assets::paint::apply(&loaded, &mut look, loaded.default_paint(), None);
+    }
     Some(ModelPreview { loaded, look: std::sync::RwLock::new(look), materials, name: m.name.clone() })
 }
 
@@ -547,6 +567,7 @@ fn set_livery(w: &slint::Weak<ViewerWindow>, state: &SharedState, index: i32) {
     };
     let Some(preview) = preview.map(Arc::new) else { return };
     texture_list::show(&win, &preview);
+    show_paints(&win, &preview.loaded);
     let clip = {
         let mut st = state.borrow_mut();
         st.content = Content::Model(preview);
@@ -560,6 +581,12 @@ fn set_livery(w: &slint::Weak<ViewerWindow>, state: &SharedState, index: i32) {
 }
 
 fn wire_materials(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
+    let (main, w) = (ui.as_weak(), win.as_weak());
+    win.on_edit_materials(move || {
+        if let (Some(ui), Some(win)) = (main.upgrade(), w.upgrade()) {
+            crate::materials_ui::open(&ui, win.get_path().to_string());
+        }
+    });
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_livery_selected(move |i| set_livery(&w, &s, i));
     let (w, s) = (win.as_weak(), Rc::clone(state));
@@ -603,7 +630,7 @@ fn wire_reset_view(win: &ViewerWindow, state: &SharedState) {
     let (w, s) = (win.as_weak(), Rc::clone(state));
     win.on_reset_view(move || {
         let mut st = s.borrow_mut();
-        st.view = View::default();
+        st.view = st.home;
         st.fly = None;
         st.timer.stop();
         drop(st);
@@ -614,12 +641,17 @@ fn wire_reset_view(win: &ViewerWindow, state: &SharedState) {
     });
 }
 
+/// A viewer window's exports report in its status line too.
+fn report(win: &slint::Weak<ViewerWindow>) -> crate::model_ui::Report {
+    crate::model_ui::Report::also_in(win.clone(), ViewerWindow::get_status, ViewerWindow::set_status)
+}
+
 fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let s = Rc::clone(state);
-    let main = ui.as_weak();
+    let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_export_gltf(move || {
         if let Content::Model(m) = &s.borrow().content {
-            crate::save_glb(Arc::clone(m), main.clone());
+            crate::save_glb(Arc::clone(m), main.clone(), report(&w));
         }
     });
     let (s, w) = (Rc::clone(state), win.as_weak());
@@ -637,7 +669,7 @@ fn wire_exports(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_save_png(move || {
         if let (Content::Image(img, _), Some(win)) = (&s.borrow().content, w.upgrade()) {
-            crate::save_png_image(img, win.get_heading().to_string(), main.clone());
+            crate::save_png_image(img, win.get_heading().to_string(), main.clone(), report(&w));
         }
     });
 }
@@ -648,7 +680,7 @@ fn wire_export_dds(ui: &AppWindow, win: &ViewerWindow, state: &SharedState) {
     let (main, w) = (ui.as_weak(), win.as_weak());
     win.on_save_dds(move || {
         if let (Content::Image(_, Some(texture)), Some(win)) = (&s.borrow().content, w.upgrade()) {
-            crate::save_dds_texture(texture.clone(), win.get_heading().to_string(), main.clone());
+            crate::save_dds_texture(texture.clone(), win.get_heading().to_string(), main.clone(), report(&w));
         }
     });
 }
@@ -665,13 +697,17 @@ fn export_model(win: &ViewerWindow, st: &mut State, main: slint::Weak<AppWindow>
     };
     let collision = if win.get_export_collision() {
         if st.collision.is_none() {
+            // Reading it now would read what a writer may be rewriting.
+            if main.upgrade().is_some_and(|ui| crate::mods_ui::refuse_while_writing(&ui)) {
+                return (report(&win.as_weak()).notice)(true);
+            }
             load_collision(win, st);
         }
         st.collision.clone().flatten()
     } else {
         None
     };
-    crate::save_glb_with(m, options, collision, main);
+    crate::save_glb_with(m, options, collision, main, report(&win.as_weak()));
 }
 
 /// The picture sizes the export dialog offers after the view's own (index 0).
@@ -697,8 +733,11 @@ fn export_picture(win: &ViewerWindow, st: &State, main: slint::Weak<AppWindow>) 
     let skin = st.skin(m);
     let shot = options::Shot { skin: skin.as_deref(), grid: win.get_export_grid(), size };
     match options::render_image(m, flags, None, |lo, hi| st.camera(lo, hi), shot) {
-        Some((img, _)) => crate::save_png_image(&straight(&img), win.get_heading().to_string(), main),
-        None => win.set_texture_status("No graphics card to render the picture.".into()),
+        Some((img, _)) => {
+            let name = win.get_heading().to_string();
+            crate::save_png_image(&straight(&img), name, main, report(&win.as_weak()));
+        }
+        None => win.set_status("No graphics card to render the picture.".into()),
     }
 }
 
@@ -900,8 +939,11 @@ fn best_clip_index(win: &ViewerWindow, state: &SharedState) -> usize {
     let skeleton = st.model().and_then(|m| m.loaded.skeleton.as_ref());
     match (st.anim.as_ref(), skeleton) {
         (Some(a), Some(sk)) => {
-            let tags: std::collections::HashSet<u16> = sk.bones.iter().map(|b| b.tag).collect();
-            openrage_app::suggest::best_clip(&openrage_app::suggest::clip_tags(&a.dict), &tags, &win.get_path())
+            let model = win.get_path();
+            openrage_app::suggest::best_clip_by_hash(&a.dict, sk, &model).unwrap_or_else(|| {
+                let tags: std::collections::HashSet<u16> = sk.bones.iter().map(|b| b.tag).collect();
+                openrage_app::suggest::best_clip(&openrage_app::suggest::clip_tags(&a.dict), &tags, &model)
+            })
         }
         _ => 0,
     }
@@ -953,6 +995,7 @@ fn change_outfit(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>, outf
 fn forget(id: u64) {
     slint::Timer::single_shot(std::time::Duration::ZERO, move || {
         OPEN.with(|o| o.borrow_mut().retain(|(i, _)| *i != id));
+        crate::gpu::release_unused();
     });
 }
 
@@ -1019,7 +1062,7 @@ fn load_collision(win: &ViewerWindow, st: &mut State) {
     let path = win.get_path().to_string();
     let (game_dir, keys) = crate::with_app(|a| (a.game_dir.clone(), a.keys.clone()));
     let loaded = game_dir.and_then(|g| openrage_app::models::load_collision(&g, keys, &path).ok());
-    win.set_texture_status(if loaded.is_some() { "".into() } else { "This model has no collision.".into() });
+    win.set_status(if loaded.is_some() { "".into() } else { "This model has no collision.".into() });
     st.collision = Some(loaded.map(|model| Arc::new(crate::model_preview(model))));
 }
 
@@ -1050,7 +1093,7 @@ fn anim_search_rows(win: &ViewerWindow, state: &SharedState, text: &str) {
     let found = if text.contains('/') && (lower.ends_with(".ycd") || crate::model_ui::is_gta6_clips(&lower)) {
         vec![text.to_owned()]
     } else {
-        let gta6 = crate::with_app(|a| a.game_dir.as_deref().is_some_and(openrage_app::detect::is_gta6_dir));
+        let gta6 = crate::current_game(&["gta6"]) == Some(openrage_app::batch::Game::Gta6);
         crate::find_files(text, if gta6 { ".#cd" } else { ".ycd" }, 200)
     };
     let rows: Vec<ClipRow> = found
@@ -1109,41 +1152,31 @@ fn update_anim_ui(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     win.set_anim_time(format!("{:.2} / {:.2} s", a.time, total).into());
 }
 
-/// Switches between orbiting and flying, starting where the camera is.
-/// Keeps whether the grid and the axes are shown, for the next viewer and the next start.
-/// Keeps the viewer's shading and background for the next model.
-fn remember_look(shading: i32, background: i32) {
-    if let Err(e) = crate::with_app(|a| {
-        a.cfg.viewer_shading = u32::try_from(shading).ok();
-        a.cfg.viewer_background = u32::try_from(background).ok();
-        a.cfg.save()
-    }) {
-        log::warn!("Could not save the settings: {e}");
-    }
+/// Keeps the picked shading for the next model.
+fn remember_shading(shading: i32) {
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_shading = u32::try_from(shading).ok()));
+    crate::save_settings_quietly();
 }
 
-/// Keeps whether the details panel is shown, for the next viewer (only when it changed).
+/// Keeps the picked background for the next model.
+fn remember_background(background: i32) {
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_background = u32::try_from(background).ok()));
+    crate::save_settings_quietly();
+}
+
+/// Keeps whether the details panel is shown, for the next viewer.
 fn remember_details(on: bool) {
-    if crate::with_app(|a| a.cfg.viewer_details.unwrap_or(false) == on) {
-        return;
-    }
-    if let Err(e) = crate::with_app(|a| {
-        a.cfg.viewer_details = Some(on);
-        a.cfg.save()
-    }) {
-        log::warn!("Could not save the settings: {e}");
-    }
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_details = Some(on)));
+    crate::save_settings_quietly();
 }
 
+/// Keeps whether the grid and the axes are shown, for the next viewer and the next start.
 fn remember_grid(on: bool) {
-    if let Err(e) = crate::with_app(|a| {
-        a.cfg.viewer_grid = Some(on);
-        a.cfg.save()
-    }) {
-        log::warn!("Could not save the settings: {e}");
-    }
+    crate::with_app(|a| openrage_app::choose!(a.cfg, viewer_grid = Some(on)));
+    crate::save_settings_quietly();
 }
 
+/// Switches between orbiting and flying, starting where the camera is.
 fn toggle_fly(w: &slint::Weak<ViewerWindow>, state: &Rc<RefCell<State>>) {
     let mut st = state.borrow_mut();
     if st.model().is_none() {
@@ -1276,8 +1309,9 @@ fn set_tint(state: &State, material: i32, rgb: Option<[f32; 3]>) {
         let i = material as usize;
         if let (Some(slot), Some(def)) = (look.materials.get_mut(i), default.materials.get(i)) {
             slot.tint = match rgb {
-                Some([r, g, b]) => [r, g, b, 1.0],
-                None => def.tint,
+                // The fourth value is what the surface is (paint, glass): it stays.
+                Some([r, g, b]) => [r, g, b, slot.tint[3]],
+                None => [def.tint[0], def.tint[1], def.tint[2], slot.tint[3]],
             };
         }
     });

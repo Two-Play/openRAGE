@@ -1,6 +1,6 @@
 use super::*;
 use crate::util::test_support::*;
-use openrage_app::oiv::PackageBuilder;
+use openrage_app::oiv::{PackageBuilder, PackageFormat};
 use rage_mods::{Change, ChangeKind};
 use slint::Model as _;
 
@@ -169,6 +169,27 @@ fn the_window_stays_open_while_saving() {
 }
 
 #[test]
+fn what_a_closed_wizard_still_had_running_does_not_reach_the_next() {
+    let s = game_folder();
+    let mut closed = Wizard::new(Some(game_path(&s)));
+    let running = closed.still_open();
+    assert!(closed.next());
+    let (old, _) = closed.start_load().expect("a search starts");
+    assert!(running());
+    drop(closed);
+    assert!(!running(), "the search can stop");
+
+    let mut w = Wizard::new(Some(game_path(&s)));
+    assert!(w.next());
+    let (id, _) = w.start_load().expect("a search starts");
+    w.load_progress(old, 3, 10, "update/update.rpf".into());
+    w.load_done(old, Ok(sample_changes()));
+    assert!(matches!(w.changes, Changes::Loading { done: 0, .. }), "the changes of the closed wizard");
+    w.load_done(id, Ok(Vec::new()));
+    assert!(matches!(w.changes, Changes::Ready(_)));
+}
+
+#[test]
 fn the_changes_step_needs_a_chosen_change() {
     let s = game_folder();
     let game = game_path(&s);
@@ -308,7 +329,7 @@ fn modded_game(s: &Scratch) -> PathBuf {
 fn a_package_is_made_from_the_changes_of_the_mods_folder() {
     let s = game_folder();
     let game = modded_game(&s);
-    let changes = mod_changes(&game, None, &mut |_, _, _| {}).expect("changes");
+    let changes = mod_changes(&game, None, &mut |_, _, _| true).expect("changes");
     let mut w = with_changes(&game, changes);
     let rows = view(&w).rows;
     let labels: Vec<String> = rows.iter().map(|r| r.label.to_string()).collect();
@@ -318,7 +339,7 @@ fn a_package_is_made_from_the_changes_of_the_mods_folder() {
     w.edit_details("author", "Tester");
     w.next();
     let (_, info, job) = w.start_prepare().expect("ready");
-    let prepared = prepare(info, &job, None).expect("put together");
+    let prepared = prepare(info, PackageFormat::New, &job, None).expect("put together");
     assert_eq!(prepared.count, 2);
     let out = s.path().join("hello.oiv");
     let bytes = prepared.builder.write(&out).expect("written");
@@ -338,12 +359,12 @@ fn a_package_is_made_from_a_folder() {
     w.next();
     let (_, info, job) = w.start_prepare().expect("ready");
     assert_eq!(info.name, "src");
-    let prepared = prepare(info.clone(), &job, None).expect("put together");
+    let prepared = prepare(info.clone(), PackageFormat::New, &job, None).expect("put together");
     assert_eq!(prepared.count, 1);
     assert!(prepared.builder.assembly().expect("script").contains("new.txt"));
     std::fs::create_dir_all(s.path().join("empty")).expect("folder");
     let empty = Job::Folder { folder: s.path().join("empty"), game: None };
-    assert!(prepare(info, &empty, None).is_err());
+    assert!(prepare(info, PackageFormat::New, &empty, None).is_err());
 }
 
 #[test]
@@ -357,7 +378,7 @@ fn the_wizard_saves_a_package_and_closes() {
     let v = shown();
     assert!(v.can_mods && v.source == 0 && v.can_next);
     // The search runs in the background; here its result is handed in directly.
-    let changes = mod_changes(&game, None, &mut |_, _, _| {}).expect("changes");
+    let changes = mod_changes(&game, None, &mut |_, _, _| true).expect("changes");
     with_wizard(|w| {
         w.next();
         let (id, _) = w.start_load().expect("started");
@@ -377,7 +398,7 @@ fn the_wizard_saves_a_package_and_closes() {
     // Next starts putting the package together in the background; done here directly.
     with_wizard(|w| assert!(w.next()));
     let (id, info, job) = with_wizard(Wizard::start_prepare).flatten().expect("ready");
-    let prepared = prepare(info, &job, None).map_err(|e| e.to_string());
+    let prepared = prepare(info, PackageFormat::New, &job, None).map_err(|e| e.to_string());
     with_wizard(|w| w.prepare_done(id, prepared));
     refresh();
     let v = shown();
@@ -409,4 +430,59 @@ fn a_failed_save_stays_in_the_wizard() {
     assert_eq!(v.error, "Saving the package failed: disk full");
     action(&ui, "cancel", 0);
     assert!(!is_open());
+}
+
+#[test]
+fn saving_waits_for_a_running_task_and_can_be_tried_again() {
+    let s = game_folder();
+    let game = modded_game(&s);
+    install_app(Some(&game));
+    let ui = headless();
+    open(&ui);
+    let changes = mod_changes(&game, None, &mut |_, _, _| true).expect("changes");
+    with_wizard(|w| {
+        w.next();
+        let (id, _) = w.start_load().expect("started");
+        w.load_done(id, Ok(changes));
+        w.next();
+    });
+    details_edited("name", "Hello");
+    details_edited("author", "Tester");
+    with_wizard(|w| assert!(w.next()));
+    let (id, info, job) = with_wizard(Wizard::start_prepare).flatten().expect("ready");
+    let prepared = prepare(info, PackageFormat::New, &job, None).map_err(|e| e.to_string());
+    with_wizard(|w| w.prepare_done(id, prepared));
+    let out = s.path().join("hello.oiv");
+    set_busy(&ui, true, "Installing…".into());
+    save(&ui, out.clone());
+    assert_eq!(ui.get_status(), mods_ui::WAIT_FOR_TASK);
+    let state = with_wizard(|w| (w.running, w.error.clone())).expect("open");
+    assert_eq!(state, (false, mods_ui::WAIT_FOR_TASK.to_owned()));
+    assert!(shown().can_next, "the button stays usable");
+    assert!(!out.exists());
+}
+
+#[test]
+fn the_old_format_is_offered_for_gta_iv_only() {
+    let s = Scratch::new("oiv-create-gta4");
+    s.write("game/GTAIV.exe", b"exe");
+    s.write("src/pc/data/cdimages/scripts.img/new.sco", b"new");
+    let mut w = Wizard::new(Some(s.path().join("game")));
+    assert_eq!(w.source, Source::Mods, "the update folder can be the source");
+    let v = view(&w);
+    assert_eq!((v.game.as_str(), v.old_format_offered, v.old_format), ("GTA IV", true, false));
+    w.set_old_format(true);
+    w.choose_folder(s.path().join("src"));
+    w.next();
+    w.edit_details("author", "Tester");
+    w.next();
+    let (_, info, job) = w.start_prepare().expect("ready");
+    let script = prepare(info, w.format(), &job, None).expect("put together").builder.assembly().expect("script");
+    assert!(script.contains("<package version=\"1.1\">") && script.contains("archive:open"), "{script}");
+    // The folders tell the game by themselves; GTA V has no old format even when it was asked for.
+    let mut w = Wizard::new(None);
+    w.set_old_format(true);
+    assert_eq!((view(&w).old_format_offered, w.format()), (false, PackageFormat::New));
+    w.choose_folder(s.path().join("src"));
+    assert_eq!((view(&w).old_format_offered, w.format()), (true, PackageFormat::Old));
 }

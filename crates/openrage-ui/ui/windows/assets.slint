@@ -295,6 +295,9 @@ component Card inherits Rectangle {
 
 // The DLC filter: a pill that opens a list of the DLC packs with their counts.
 component DlcPicker inherits Rectangle {
+    // The packs are GTA IV's episodes.
+    in property <bool> episodes;
+    property <string> all: root.episodes ? @tr("All episodes") : @tr("All DLCs");
     // Empty label: the base game.
     in property <[AssetChip]> dlcs;
     in property <int> total;
@@ -304,7 +307,7 @@ component DlcPicker inherits Rectangle {
     pure function name(label: string) -> string {
         label == "" ? @tr("Base game") : label
     }
-    property <string> current: root.selected <= 0 ? @tr("All DLCs") : root.name(root.dlcs[root.selected - 1].label);
+    property <string> current: root.selected <= 0 ? root.all : root.name(root.dlcs[root.selected - 1].label);
     height: 36px;
     width: row.preferred-width;
     border-radius: self.height / 2;
@@ -312,7 +315,7 @@ component DlcPicker inherits Rectangle {
     border-width: 1px;
     border-color: root.selected > 0 ? Theme.accent : transparent;
     accessible-role: combobox;
-    accessible-label: @tr("DLC pack");
+    accessible-label: root.episodes ? @tr("Episode") : @tr("DLC pack");
     accessible-value: root.current;
     accessible-action-default => { popup.show(); }
     ta := TouchArea {
@@ -363,7 +366,7 @@ component DlcPicker inherits Rectangle {
                         border-radius: Theme.radius-m;
                         background: i == root.selected ? Theme.accent-subtle : item.has-hover ? Theme.hover : transparent;
                         accessible-role: list-item;
-                        accessible-label: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                        accessible-label: i == 0 ? root.all : root.name(root.dlcs[i - 1].label);
                         accessible-item-selected: i == root.selected;
                         accessible-action-default => { root.chosen(i); }
                         item := TouchArea {
@@ -375,7 +378,7 @@ component DlcPicker inherits Rectangle {
                             spacing: Theme.space-s;
                             Text {
                                 horizontal-stretch: 1;
-                                text: i == 0 ? @tr("All DLCs") : root.name(root.dlcs[i - 1].label);
+                                text: i == 0 ? root.all : root.name(root.dlcs[i - 1].label);
                                 vertical-alignment: center;
                                 overflow: elide;
                                 font-weight: i == root.selected ? 600 : 400;
@@ -404,6 +407,8 @@ export component AssetExplorer inherits Reveal {
     in property <int> total;
     in property <[AssetChip]> chips;
     in property <int> chip-selected;
+    // Whether the DLC packs are episodes (GTA IV).
+    in property <bool> episodes;
     // DLC packs (empty label: the base game) and the one chosen, 0 = all.
     in property <[AssetChip]> dlcs;
     in property <int> dlc-selected;
@@ -430,6 +435,8 @@ export component AssetExplorer inherits Reveal {
     in property <bool> pictures-running;
     in property <int> pictures-done;
     in property <int> pictures-total;
+    // What the pictures or a model that is being opened wait for ("" = nothing to tell).
+    in property <string> step;
     callback chip-chosen(int);
     callback dlc-chosen(int);
     callback search-edited(string);
@@ -504,6 +511,7 @@ export component AssetExplorer inherits Reveal {
         if key == "mass" { return @tr("Mass"); }
         if key == "gears" { return @tr("Gears"); }
         if key == "damage" { return @tr("Damage"); }
+        if key == "year" { return @tr("Year"); }
         if key == "clip" { return @tr("Clip size"); }
         if key == "range" { return @tr("Range"); }
         if key == "size" { return @tr("Size"); }
@@ -513,6 +521,7 @@ export component AssetExplorer inherits Reveal {
         if key == "signed" { return @tr("Signed"); }
         if key == "handling" { return @tr("Handling"); }
         if key == "model" { return @tr("Model file"); }
+        if key == "body" { return @tr("Base body"); }
         if key == "meta" { return @tr("Defined in"); }
         key
     }
@@ -565,7 +574,7 @@ export component AssetExplorer inherits Reveal {
                         clicked => { root.render-changed(); }
                     }
                 }
-                if root.pictures-running: HorizontalLayout {
+                if root.pictures-running || root.step != "": HorizontalLayout {
                     spacing: Theme.space-s;
                     alignment: center;
                     Spinner {
@@ -575,11 +584,12 @@ export component AssetExplorer inherits Reveal {
                         indeterminate: true;
                     }
                     Text {
-                        text: @tr("Pictures: {} of {}", root.pictures-done, root.pictures-total);
+                        text: root.step != "" ? root.step : @tr("Pictures: {} of {}", root.pictures-done, root.pictures-total);
                         vertical-alignment: center;
                         color: Theme.text-muted;
+                        overflow: elide;
                     }
-                    IconButton {
+                    if root.pictures-running: IconButton {
                         y: (parent.height - self.height) / 2;
                         icon: @image-url("../icons/stop.svg");
                         label: @tr("Stop");
@@ -590,6 +600,7 @@ export component AssetExplorer inherits Reveal {
                     alignment: center;
                     DlcPicker {
                         dlcs: root.dlcs;
+                        episodes: root.episodes;
                         total: root.total;
                         selected: root.dlc-selected;
                         chosen(i) => { root.dlc-chosen(i); }

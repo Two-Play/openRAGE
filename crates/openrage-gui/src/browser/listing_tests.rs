@@ -144,6 +144,18 @@ fn an_audio_container_opens_as_a_folder_of_sounds() {
 }
 
 #[test]
+fn a_container_in_the_overlay_opens_after_its_sounds_were_replaced() {
+    for (program, overlay) in [("game_scarlett_master.exe", "mods"), ("RDR2.exe", "lml/replace")] {
+        let s = Scratch::new("looseawc");
+        s.write(&format!("game/{program}"), b"");
+        s.write(&format!("game/{overlay}/snd/a.awc"), &awc_bytes());
+        let (l, _) = list_in(&s.path().join("game"), &format!("{overlay}/snd/a.awc"));
+        assert!(matches!(l.location, Location::Audio { .. }), "{program}");
+        assert_eq!(names(&l), ["00000007"]);
+    }
+}
+
+#[test]
 fn a_damaged_audio_container_is_a_bad_resource() {
     let s = Scratch::new("badawc");
     let mut w = rage_rpf::ArchiveWriter::new();
@@ -384,4 +396,34 @@ fn listing_a_texture_pool_that_is_not_a_pool_fails() {
         matches!(error(list(s.path(), "a/pool.ttpf", None, false)), RpfError::BadResource { path, .. } if path == "a/pool.ttpf")
     );
     assert!(matches!(error(list(s.path(), "a/pool.ttpf/000000-000063", None, false)), RpfError::BadResource { .. }));
+}
+
+#[test]
+fn a_loose_gta5_dictionary_opens_like_one_in_an_archive() {
+    let s = game_folder();
+    s.write("game/stream/hat.ytd", &ytd_bytes());
+    s.write("game/stream/fake.ytd", b"not a resource");
+    let (l, _) = list_in(&game_path(&s), "stream");
+    assert_eq!(find(&l, "hat.ytd").kind, ItemKind::Resource);
+    assert_eq!(find(&l, "fake.ytd").kind, ItemKind::File);
+    let (l, _) = list_in(&game_path(&s), "stream/hat.ytd");
+    assert!(matches!(l.location, Location::Textures { read_only: false, .. }));
+    assert_eq!(names(&l), ["alpha", "beta"]);
+}
+
+#[test]
+fn a_file_of_a_pack_only_the_mods_folder_has_is_found_in_its_folder() {
+    let s = game_folder();
+    let game = game_path(&s);
+    fs::create_dir_all(game.join("mods/update/x64/dlcpacks/zz")).unwrap();
+    fs::copy(game.join("common.rpf"), game.join("mods/update/x64/dlcpacks/zz/dlc.rpf")).unwrap();
+    let own = |overlay| {
+        let (l, _) = ok(list(&game, "mods/update/x64/dlcpacks/zz/dlc.rpf", None, overlay));
+        l.items.into_iter().map(|i| i.name).collect::<Vec<_>>()
+    };
+    let expected: Vec<String> =
+        ok(list(&game, "common.rpf", None, false)).0.items.into_iter().map(|i| i.name).collect();
+    assert!(!expected.is_empty());
+    // As the asset explorer and the search name it, whether the mods are shown in the game's folders or not.
+    assert_eq!([own(true), own(false)], [expected.clone(), expected]);
 }

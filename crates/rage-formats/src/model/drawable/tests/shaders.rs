@@ -101,6 +101,124 @@ fn legacy_shaders_keep_their_textures_among_other_parameters() {
 }
 
 #[test]
+fn relief_and_shine_are_found_by_the_names_of_both_editions() {
+    let with = |names: [u32; 2]| Shader {
+        samplers: vec![(names[0], "relief".into()), (names[1], "shine".into())],
+        bucket: Some(Bucket::Opaque),
+        ..Shader::default()
+    };
+    for shader in [with([param::BUMP_TEX, param::SPECULAR_TEX]), with([param::BUMP_SAMPLER, param::SPEC_SAMPLER])] {
+        assert_eq!((shader.normal_texture(), shader.specular_texture()), (Some("relief"), Some("shine")));
+    }
+    let of_gta4 = Shader { bucket: None, ..with([param::BUMP_SAMPLER, param::SPEC_SAMPLER]) };
+    assert_eq!((of_gta4.normal_texture(), of_gta4.specular_texture()), (None, None));
+}
+
+/// A shader of Legacy whose only parameter is `matDiffuseColor`.
+fn painted(name: &str, value: [f32; 3], bucket: u8) -> Shader {
+    let mut m = Mem::new();
+    let numbers = m.alloc(16);
+    m.f32s(numbers, &value);
+    let s = legacy_shader(&mut m, rage_core::hash::joaat(name), &[(1, Some(numbers), param::MAT_DIFFUSE_COLOR)]);
+    m.u8(s + 0x11, bucket);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    parse_ydr(&m.res(VERSION_YDR_LEGACY)).unwrap().shaders.remove(0)
+}
+
+#[test]
+fn a_vehicle_shader_names_the_colour_it_takes_or_has_its_own() {
+    let paint = |name, value| painted(name, value, 0).paint;
+    assert_eq!(paint("vehicle_tire", [2.0, 4.0, 4.0]), Some(PaintLayer::Vehicle(4)));
+    assert_eq!(paint("vehicle_mesh", [0.25, 0.5, 0.75]), Some(PaintLayer::Own([0.25, 0.5, 0.75])));
+    assert_eq!(paint("vehicle_mesh", [2.0, 4.0, 3.0]), Some(PaintLayer::Own([2.0, 4.0, 3.0])));
+    assert_eq!(paint("vehicle_mesh", [2.0, 5.0, 5.0]), Some(PaintLayer::Own([1.0; 3])), "none");
+    for other in ["normal_spec", "vehicle_vehglass", "vehicle_licenseplate", "vehicle_decal"] {
+        assert_eq!(paint(other, [2.0, 1.0, 1.0]), None, "{other} does not use it");
+    }
+}
+
+/// How a shader of Legacy shines that has these numbers (and a picture of its shine, if `mapped`).
+fn shine(name: &str, mapped: bool, numbers: &[(u32, [f32; 3])]) -> Shine {
+    let mut m = Mem::new();
+    let mut params: Vec<(u8, Option<u64>, u32)> = Vec::new();
+    if mapped {
+        params.push((0, Some(texture(&mut m, "shine")), param::SPEC_SAMPLER));
+    }
+    for (hash, value) in numbers {
+        let at = m.alloc(16);
+        m.f32s(at, value);
+        params.push((1, Some(at), *hash));
+    }
+    let s = legacy_shader(&mut m, rage_core::hash::joaat(name), &params);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    parse_ydr(&m.res(VERSION_YDR_LEGACY)).unwrap().shaders.remove(0).shine.unwrap()
+}
+
+#[test]
+fn each_kind_of_shader_reads_its_picture_of_the_shine_in_its_own_way() {
+    let numbers = [
+        (param::SPECULAR_INTENSITY, [0.5, 0.0, 0.0]),
+        (param::SPECULAR_FALLOFF, [50.0, 0.0, 0.0]),
+        (param::SPECULAR_FRESNEL, [0.75, 0.0, 0.0]),
+    ];
+    // A ped's blue marks what it is made of, and its green is the gloss: neither makes it shine.
+    let ped = shine("ped", true, &numbers);
+    let expected =
+        Shine { mapped: true, strength: [0.5, 0.0, 0.0], gloss: Gloss::Green(50.0), fresnel: Some(0.75), sheen: 0.0 };
+    assert_eq!(ped, expected);
+    let masked = [&numbers[..], &[(param::SPECULAR_MASK, [0.0, 1.0, 0.5])]].concat();
+    let prop = shine("normal_spec", true, &masked);
+    assert_eq!(prop, Shine { strength: [0.0, 0.5, 0.25], gloss: Gloss::Alpha(50.0), ..expected });
+    let mesh = shine("vehicle_mesh", true, &numbers);
+    assert_eq!((mesh.gloss, mesh.fresnel), (Gloss::Green(460.0), None), "its own numbers");
+    // Without a picture alike everywhere, if the shader has numbers for it.
+    let even = shine("default_spec", false, &numbers);
+    assert_eq!(even, Shine { mapped: false, gloss: Gloss::Alpha(50.0), ..expected });
+    assert_eq!(shine("default", false, &[]), Shine::DULL);
+    for dull in ["ped_default", "ped_default_mp", "vehicle_interior2"] {
+        assert_eq!(shine(dull, true, &masked), Shine::DULL, "{dull}");
+    }
+}
+
+#[test]
+fn enhanced_says_with_other_names_how_it_shines() {
+    let mut m = Mem::new();
+    let picture = texture(&mut m, "shine");
+    // Numbers of four bytes at 0 and 4 of the first buffer.
+    let number = |at: u32| 3 | at << 8 | 4 << 20;
+    let params = [(param::SPECULAR_TEX, 0), (param::SPECULAR_COLOR, number(0)), (param::SPECULAR_EXPONENT, number(4))];
+    let s = sga_shader(&mut m, rage_core::hash::joaat("ped"), &[picture], 1, &params);
+    let (buffers, values) = (m.alloc(8), m.alloc(16));
+    m.f32s(values, &[0.25, 60.0]);
+    m.ptr(buffers, values);
+    m.ptr(s + 8, buffers);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    let shine = parse_ydr(&m.res(159)).unwrap().shaders.remove(0).shine.unwrap();
+    assert_eq!((shine.mapped, shine.strength, shine.gloss), (true, [0.25, 0.0, 0.0], Gloss::Green(60.0)));
+}
+
+#[test]
+fn only_a_weapon_has_the_second_highlight() {
+    let numbers = [(param::SPECULAR2_INTENSITY, [4.0, 0.0, 0.0]), (param::SPECULAR_FRESNEL, [0.5, 0.0, 0.0])];
+    assert_eq!(shine("weapon_normal_spec_palette", true, &numbers).sheen, 2.0);
+    assert_eq!(shine("weapon_normal_spec_palette", true, &numbers[1..]).sheen, 0.0);
+    assert_eq!(shine("normal_spec", true, &numbers).sheen, 0.0);
+}
+
+#[test]
+fn the_pass_of_a_shader_is_read_without_its_flag() {
+    let bucket = |byte| painted("ped", [0.0; 3], byte).bucket;
+    let passes = [Bucket::Opaque, Bucket::Alpha, Bucket::Decal, Bucket::Cutout, Bucket::Other];
+    assert_eq!([0, 1, 2, 3, 6].map(bucket), passes.map(Some));
+    assert_eq!(bucket(0x83), Some(Bucket::Cutout));
+    let solid = |byte| painted("ped", [0.0; 3], byte).is_solid();
+    assert_eq!([0, 1, 2, 3].map(solid), [true, false, false, false]);
+}
+
+#[test]
 fn at_most_512_shaders_are_read() {
     let mut m = Mem::new();
     let s = sga_shader(&mut m, 1, &[], 0, &[]);
@@ -399,4 +517,208 @@ fn terrain_of_gta6_is_not_tinted_by_what_it_binds_as_tint() {
     assert!(s.terrain().is_some() && s.terrain_mask().is_some());
     assert_eq!(s.terrain_tint(), None);
     assert!(rdr2_terrain_shader().terrain_tint().is_some());
+}
+
+/// Both GTA Vs' file of a shader with numbers: a texture and `DirtDecalMask`, if it has one.
+fn decal_shader(layout_gen: Gen, name: &str, mask: Option<[f32; 3]>) -> Shader {
+    let name = rage_core::hash::joaat(name);
+    let mut m = Mem::new();
+    let picture = texture(&mut m, "shadows_ao");
+    let numbers = m.alloc(0x40);
+    let s = if layout_gen == Gen::Legacy {
+        m.f32s(numbers, &mask.unwrap_or_default());
+        // Another number before it: those have their data between the parameters and the names.
+        let mut params = vec![(0, Some(picture), param::DIFFUSE_SAMPLER), (1, Some(numbers), 5)];
+        params.extend(mask.map(|_| (1, Some(numbers), param::DIRT_DECAL_MASK)));
+        legacy_shader(&mut m, name, &params)
+    } else {
+        // In the second buffer, 20 bytes in.
+        m.f32s(numbers + 20, &mask.unwrap_or_default());
+        let at = 3 | 1 << 2 | 20 << 8 | 12 << 20;
+        let mut params = vec![(5, 3 | 4 << 20), (param::DIFFUSE_TEX, 0)];
+        params.extend(mask.map(|_| (param::DIRT_DECAL_MASK, at)));
+        let s = sga_shader(&mut m, name, &[picture], 1, &params);
+        let buffers = m.alloc(16);
+        m.ptr(buffers + 8, numbers);
+        m.ptr(s + 0x08, buffers);
+        s
+    };
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    let drawable = match layout_gen {
+        Gen::Legacy => parse_ydr(&m.res(VERSION_YDR_LEGACY)),
+        Gen::Enhanced => parse_ydr(&m.res(VERSION_YDR_ENHANCED)),
+        Gen::Rdr2 => parse_ydr_rdr2(&m.res(VERSION_YDR_ENHANCED)),
+    };
+    drawable.unwrap().shaders.remove(0)
+}
+
+#[test]
+fn the_dirt_of_both_gta5s_says_which_channel_of_its_picture_is_its_shape() {
+    for layout_gen in [Gen::Legacy, Gen::Enhanced] {
+        for mask in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.25, 0.25]] {
+            let dirt = decal_shader(layout_gen, "decal_dirt", Some(mask));
+            assert_eq!(dirt.decal, Some(MaskDecal::Dirt(mask)), "{layout_gen:?}");
+            assert_eq!(dirt.base_texture(), Some("shadows_ao"), "where its shape is");
+        }
+        let odd = decal_shader(layout_gen, "decal_dirt", Some([f32::NAN, -1.0, 7.0]));
+        assert_eq!(odd.decal, Some(MaskDecal::Dirt([0.0, 0.0, 1.0])), "{layout_gen:?}");
+        let without = decal_shader(layout_gen, "decal_dirt", None);
+        assert_eq!(without.decal, Some(MaskDecal::Dirt([1.0, 0.0, 0.0])), "{layout_gen:?}");
+    }
+}
+
+#[test]
+fn gta5s_decals_of_gloss_and_far_shadows_are_no_colours_either() {
+    for layout_gen in [Gen::Legacy, Gen::Enhanced] {
+        let gloss = decal_shader(layout_gen, "decal_spec_only", None);
+        assert_eq!((gloss.decal, gloss.base_texture()), (Some(MaskDecal::Gloss), None));
+        assert!(gloss.only_changes_light());
+        let shadow = decal_shader(layout_gen, "decal_shadow_only", None);
+        assert_eq!((shadow.decal, shadow.base_texture()), (Some(MaskDecal::FarShadow), Some("shadows_ao")));
+        assert!(!shadow.only_changes_light());
+        let paint = decal_shader(layout_gen, "decal", Some([1.0, 0.0, 0.0]));
+        assert_eq!((paint.decal, paint.base_texture()), (None, Some("shadows_ao")), "told by the shader");
+    }
+}
+
+#[test]
+fn rdr2s_shaders_of_the_same_names_keep_their_colours() {
+    for name in ["decal_dirt", "decal_spec_only", "decal_shadow_only"] {
+        let shader = decal_shader(Gen::Rdr2, name, Some([1.0, 0.0, 0.0]));
+        assert_eq!((shader.decal, shader.base_texture()), (None, Some("shadows_ao")), "{name}");
+        assert!(!shader.only_changes_light());
+    }
+}
+
+#[test]
+fn dirt_is_as_opaque_as_the_channels_its_mask_names() {
+    let opacity = MaskDecal::dirt_opacity;
+    let picture = [0.5, 0.25, 1.0];
+    assert_eq!(opacity([1.0, 0.0, 0.0], picture), 0.5);
+    assert_eq!(opacity([0.0, 1.0, 0.0], picture), 0.25);
+    assert_eq!(opacity([0.5, 0.0, 0.0], picture), 0.25, "fainter");
+    assert_eq!(opacity([1.0, 0.0, 1.0], picture), 1.0, "no more than wholly");
+}
+
+#[test]
+fn cliffs_show_only_where_they_have_coordinates() {
+    let land = |hash: u32, uvs1: Vec<[f32; 2]>| {
+        let mesh = Mesh { positions: vec![[0.0; 3]; 3], uvs1, ..Mesh::default() };
+        let shader = Shader { name_hash: hash, ..Shader::default() };
+        let mut d = Drawable { meshes: vec![mesh], shaders: vec![shader], ..Drawable::default() };
+        keep_cliffs_to_the_steep(&mut d);
+        d.meshes.remove(0).shading.iter().map(|s| s[3]).collect::<Vec<_>>()
+    };
+    let uvs = vec![[0.0, 1.0], [0.4, 0.6], [0.0, 0.5]];
+    assert_eq!(land(0x3187_3a26, uvs.clone()), [0, 255, 255]);
+    assert!(land(0x3187_3a26, Vec::new()).is_empty());
+    assert!(land(1, uvs).is_empty(), "other shaders");
+}
+
+#[test]
+fn dirt_shows_as_much_as_the_vertices_say() {
+    let of = |params: &[u32]| {
+        let colors = vec![[1.0, 1.0, 0.5, 0.0], [1.0, 1.0, 0.5, 0.2], [1.0; 4]];
+        let mesh = Mesh { positions: vec![[0.0; 3]; 3], colors, ..Mesh::default() };
+        let mut shader = Shader::default();
+        params.iter().for_each(|p| shader.add_sampler(*p, "dirt".into()));
+        let mut d = Drawable { meshes: vec![mesh], shaders: vec![shader], ..Drawable::default() };
+        fade_dirt(&mut d);
+        d.meshes.remove(0).shading.iter().map(|s| s[3]).collect::<Vec<_>>()
+    };
+    assert_eq!(of(&[param::DIFFUSE_TEX2]), [0, 51, 255]);
+    assert!(of(&[param::DIFFUSE_TEX]).is_empty());
+}
+
+#[test]
+fn the_worn_layer_of_rdr2_is_kept_but_not_shown_over_the_first() {
+    let mut shader = Shader::default();
+    shader.add_sampler(param::LYR0_DIFFUSE_TEX, "wood".into());
+    shader.add_sampler(param::WORN_LAYER_TEX, "rot".into());
+    assert_eq!((shader.base_texture(), shader.overlay_texture()), (Some("wood"), None));
+    assert_eq!(shader.textures, ["wood", "rot"], "lists and exports still name it");
+    let mut alone = Shader::default();
+    alone.add_sampler(param::WORN_LAYER_TEX, "rot".into());
+    alone.add_sampler(param::MATERIAL_B[0], "rough_mb".into());
+    assert_eq!(alone.base_texture(), None);
+}
+
+#[test]
+fn a_worn_layer_and_the_dirt_of_vehicles_are_hidden_but_not_the_cliffs_far_off() {
+    let joaat = rage_core::hash::joaat;
+    let hides = |shader: &str, param| hides_layer(joaat(shader), param, false);
+    assert!(hides("standard_weapon_2lyr", param::LAYER_1_TEX) && hides("standard_vehicle", param::DIFFUSE_TEX2));
+    assert!(!hides("standard_dirt", param::DIFFUSE_TEX2) && !hides("standard_vehicle", param::DIFFUSE_TEX));
+    assert!(!hides("terrain_lod_2lyr_grass_wetness", param::LAYER_1_TEX));
+    assert!(!hides_layer(joaat("standard_2lyr"), param::LAYER_1_TEX, true), "one the vertices mix shows");
+    assert!(mixes_layers([param::LAYER_1_TEX, param::TINT_PALETTE_TEX].into_iter()));
+    assert!(!mixes_layers([param::LAYER_1_TEX, param::VEH_TINT_PALETTE_TEX].into_iter()), "not on vehicles");
+}
+
+#[test]
+fn the_second_vertex_colour_mixes_the_second_layer_in() {
+    let of = |softness, layer_weights: Vec<[f32; 4]>| {
+        let mesh = Mesh { positions: vec![[0.0; 3]; 3], layer_weights, ..Mesh::default() };
+        let shaders = vec![Shader { softness, ..Shader::default() }];
+        let mut d = Drawable { meshes: vec![mesh], shaders, ..Drawable::default() };
+        mix_second_layer(&mut d);
+        d.meshes.remove(0).shading.iter().map(|s| s[3]).collect::<Vec<_>>()
+    };
+    let red = || [0.0, 0.4, 1.0].map(|r| [r, 1.0, 1.0, 1.0]).to_vec();
+    assert_eq!(of(Some(1.0), red()), [0, 153, 255]);
+    assert_eq!(of(Some(0.5), red()), [0, 70, 255], "less soft, it starts later");
+    assert_eq!(of(Some(1.0), Vec::new()), [0; 3]);
+    assert!(of(None, red()).is_empty());
+}
+
+/// A shader of RDR2 with a picture of its surface and these numbers, in the pass `bucket`.
+fn rdr2_shader(name: &str, picture: u32, numbers: &[(u32, f32)], bucket: u8) -> Shader {
+    let mut m = Mem::new();
+    let surface = texture(&mut m, "surface");
+    let values = m.alloc(0x40);
+    m.f32s(values, &numbers.iter().map(|(_, v)| *v).collect::<Vec<_>>());
+    let mut params = vec![(picture, 0)];
+    params.extend(numbers.iter().enumerate().map(|(i, (hash, _))| (*hash, 3 | (i as u32 * 4) << 8 | 4 << 20)));
+    let s = sga_shader(&mut m, rage_core::hash::joaat(name), &[surface], 1, &params);
+    let buffers = m.alloc(8);
+    m.ptr(buffers, values);
+    m.ptr(s + 0x08, buffers);
+    m.u8(s + 0x39, bucket);
+    let g = group(&mut m, &[s]);
+    m.ptr(SYS + 0x10, g);
+    parse_ydr_rdr2(&m.res(VERSION_YDR_ENHANCED)).unwrap().shaders.remove(0)
+}
+
+#[test]
+fn rdr2s_shaders_say_how_the_picture_of_their_surface_is_read() {
+    let [of_all, of_layers] = param::CAVITY;
+    let ped = rdr2_shader(
+        "ped_standard",
+        param::SPECULAR_TEX,
+        &[(of_all, 0.05), (param::FRESNEL, 0.5), (param::ROUGHNESS_BY_COLOUR, 1.0)],
+        0,
+    );
+    let expected = Surface { channels: Channels::Ped, cavity: 0.05, fresnel: 0.5, by_colour: 1.0, clear: false };
+    assert_eq!((ped.shine, ped.specular_texture()), (Some(Shine::of(expected)), Some("surface")));
+    // Weapons have the picture under another name, and their hollows are as dark as it says.
+    let gun = rdr2_shader("standard_weapon_2lyr", param::MATERIAL[1], &[(of_layers, 1.0)], 0);
+    let expected = Surface { channels: Channels::Other, cavity: 1.0, fresnel: 0.0, by_colour: 0.0, clear: false };
+    assert_eq!((gun.shine, gun.specular_texture()), (Some(Shine::of(expected)), Some("surface")));
+    // Horses' are laid out like peds'; skin mirrors less than the rest, and without a cavity number no hollow is dark.
+    let horse = rdr2_shader("horse_standard", param::SPECULAR_TEX, &[(of_all, 0.0), (param::FRESNEL, -0.25)], 0);
+    let expected = Surface { channels: Channels::Ped, cavity: 0.0, fresnel: -0.25, by_colour: 0.0, clear: false };
+    assert_eq!(horse.shine, Some(Shine::of(expected)));
+    let glass = rdr2_shader("standard_glass", param::SPECULAR_TEX, &[(of_all, 0.0)], 1);
+    let expected = Surface { channels: Channels::Other, cavity: 0.0, fresnel: 0.0, by_colour: 0.0, clear: true };
+    assert_eq!(glass.shine, Some(Shine::of(expected)));
+    // An older shader, and one without a picture.
+    assert_eq!(rdr2_shader("normal_spec", param::SPECULAR_TEX, &[], 0).shine, None);
+    assert_eq!(rdr2_shader("standard", param::DIFFUSE_TEX, &[(of_all, 0.05)], 0).shine, None);
+}
+
+#[test]
+fn what_rdr2_draws_in_the_solid_pass_has_no_holes() {
+    let solid = |bucket| rdr2_shader("ped_standard", param::DIFFUSE_TEX, &[], bucket).is_solid();
+    assert_eq!([0, 0x80, 1, 3].map(solid), [true, true, false, false]);
 }

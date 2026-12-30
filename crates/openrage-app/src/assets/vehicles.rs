@@ -58,7 +58,7 @@ pub type Fields = Vec<(String, String)>;
 
 /// The value of a simple element: its `value` (or `ref`) attribute, `x, y, z`
 /// of a vector, or its text. `None` for elements with children.
-pub(super) fn simple_value(node: roxmltree::Node) -> Option<String> {
+pub(crate) fn simple_value(node: roxmltree::Node) -> Option<String> {
     if let Some(v) = node.attribute("value").or_else(|| node.attribute("ref")) {
         return Some(v.to_owned());
     }
@@ -101,7 +101,11 @@ pub fn parse_handling_meta(xml: &str) -> HashMap<String, Fields> {
     items(&doc, "HandlingData")
         .into_iter()
         .map(item_fields)
-        .filter_map(|f| Some((value(&f, "handlingName")?.to_ascii_uppercase(), f)))
+        // Red Dead Redemption 2 spells it with a capital.
+        .filter_map(|f| {
+            let name = value(&f, "handlingName").or_else(|| value(&f, "HandlingName"))?;
+            Some((name.to_ascii_uppercase(), f))
+        })
         .collect()
 }
 
@@ -293,21 +297,18 @@ fn scan_entry(a: &Rpf7, id: EntryId, path: &str, found: &mut Found) {
     }
 }
 
-fn scan_archive(game_dir: &Path, path: &Path, keys: Option<Arc<GtaVKeys>>) -> Found {
-    let rel = path.strip_prefix(game_dir).unwrap_or(path).to_string_lossy().replace('\\', "/");
+fn scan_archive(rel: &str, path: &Path, keys: Option<Arc<GtaVKeys>>) -> Found {
     let mut found = Found::default();
     let Ok(rpf) = Rpf7::open(path, keys) else { return found };
-    vfs::walk(&rpf, Rpf7::ROOT, &rel, true, &mut |a, id, p| scan_entry(a, id, p, &mut found), &mut |_| {});
+    vfs::walk(&rpf, Rpf7::ROOT, rel, true, &mut |a, id, p| scan_entry(a, id, p, &mut found), &mut |_| {});
     found
 }
 
 /// Reads every archive of the GTA V game in `game_dir` once: the vehicles
 /// it defines, base game first and updates last, so their entries win.
 pub fn scan(game_dir: &Path, keys: Option<Arc<GtaVKeys>>) -> Found {
-    let mut rpfs = Vec::new();
-    crate::detect::collect_rpfs(game_dir, &mut rpfs);
-    rpfs.sort_by_key(|p| (p.strip_prefix(game_dir).is_ok_and(|r| r.starts_with("update")), p.clone()));
-    let parts: Vec<Found> = rpfs.par_iter().map(|p| scan_archive(game_dir, p, keys.clone())).collect();
+    let rpfs = crate::detect::rpfs_in_reading_order(game_dir);
+    let parts: Vec<Found> = rpfs.par_iter().map(|(rel, path)| scan_archive(rel, path, keys.clone())).collect();
     let mut found = Found::default();
     for part in parts {
         found.merge(part);
@@ -345,6 +346,7 @@ pub fn asset(v: Vehicle) -> super::Asset {
     let mut ids = vec![("handling".to_owned(), v.handling_id.clone())];
     ids.extend(super::file_rows(v.model_path.as_ref(), &v.meta_path));
     super::Asset {
+        game: super::GTA5,
         category: super::Category::Vehicles,
         stats: stats(&v),
         ids,

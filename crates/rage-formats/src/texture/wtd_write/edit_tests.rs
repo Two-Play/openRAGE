@@ -124,17 +124,65 @@ fn replacements_gta_iv_cannot_take_are_refused() {
 }
 
 #[test]
+fn an_srgb_texture_is_stored_under_the_plain_format() {
+    let (res, kind, flags, dict) = open(&build(&[tex("a")], &OPEN));
+    let new = texture("b", 4, Format::BC3_UNORM_SRGB, 7);
+    let r = apply(&res, kind, flags, &dict, &[Edit::Set(new.clone())]).unwrap();
+    let (.., back) = open(&r.file);
+    let b = back.textures.iter().find(|t| t.name == "b").unwrap();
+    assert_eq!((b.format, &b.data), (Format::BC3_UNORM, &new.data));
+}
+
+#[test]
 fn removing_a_missing_texture_names_it() {
     let (res, kind, flags, dict) = open(&build(&[tex("a")], &OPEN));
     assert_eq!(error_of(apply(&res, kind, flags, &dict, &[Edit::Remove("zzz".into())])), "zzz: no such texture");
 }
 
 #[test]
-fn adding_to_an_empty_dictionary_needs_a_template() {
-    let (res, kind, flags, dict) = open(&build(&[], &OPEN));
-    let edits = [Edit::Set(texture("a", 4, Format::BC1_UNORM, 1))];
-    let msg = error_of(apply(&res, kind, flags, &dict, &edits));
-    assert_eq!(msg, "cannot add a texture to an empty dictionary (no template texture)");
+fn a_new_dictionary_can_be_empty_and_then_gets_textures() {
+    let file = create(&[]).unwrap();
+    let (res, kind, flags, dict) = open(&file);
+    // Like the game's empty ones: one 4 KB page, no lists.
+    assert_eq!((kind, flags, res.system.len(), res.graphics.len()), (8, 0xC000_0010, 0x1000, 0));
+    assert_eq!(res.system[..8], [0x006A_08A0u32, 0x5000_0020].map(u32::to_le_bytes).concat());
+    assert_eq!((res.u32(Resource::ROOT + 0xC).unwrap(), &res.system[0x10..0x20]), (1, &[0; 16][..]));
+    assert!(dict.textures.is_empty());
+
+    let new = [texture("rock", 64, Format::BC1_UNORM, 1), texture("sign", 32, Format::BC3_UNORM, 2)];
+    let r = apply(&res, kind, flags, &dict, &new.clone().map(Edit::Set)).unwrap();
+    assert_eq!(r.added, 2);
+    let (res, .., dict) = open(&r.file);
+    for want in &new {
+        let i = dict.textures.iter().position(|t| t.name == want.name).unwrap();
+        assert_eq!((dict.textures[i].width, &dict.textures[i].data), (want.width, &want.data));
+        assert_eq!(dict.stored[i].template[..4], 0x006B_1D94u32.to_le_bytes());
+    }
+    let hashes = res.u32(Resource::ROOT + 0x10).unwrap() as u64;
+    let stored = [res.u32(hashes).unwrap(), res.u32(hashes + 4).unwrap()];
+    assert!(stored[0] < stored[1]);
+    assert_eq!(create(&new).unwrap(), r.file);
+}
+
+#[test]
+fn a_renamed_texture_keeps_its_structure_and_pixels() {
+    let (res, kind, flags, dict) = open(&build(&[tex("a"), tex("b")], &OPEN));
+    let rename = |from: &str, to: &str| [Edit::Rename { from: from.into(), to: to.into() }];
+    let r = apply(&res, kind, flags, &dict, &rename("A", "a longer name")).unwrap();
+    let (new, .., after) = open(&r.file);
+    let mut found = names(&after);
+    found.sort_unstable();
+    assert_eq!(found, ["a longer name", "b"]);
+    let old = dict.textures.iter().position(|t| t.name == "a").unwrap();
+    let i = after.textures.iter().position(|t| t.name == "a longer name").unwrap();
+    assert_eq!(after.textures[i].data, dict.textures[old].data);
+    // Only the pointers to the name and the pixels differ.
+    let (was, is) = (&dict.stored[old].template, &after.stored[i].template);
+    assert_eq!((&was[..0x14], &was[0x18..0x48], &was[0x4C..]), (&is[..0x14], &is[0x18..0x48], &is[0x4C..]));
+    let hashes = new.u32(Resource::ROOT + 0x10).unwrap() as u64;
+    assert_eq!(new.u32(hashes + i as u64 * 4).unwrap(), name_hash("a longer name"));
+    error_of(apply(&res, kind, flags, &dict, &rename("a", "B")));
+    error_of(apply(&res, kind, flags, &dict, &rename("c", "d")));
 }
 
 #[test]
@@ -247,4 +295,28 @@ fn an_in_place_edit_keeps_the_flags_and_both_memories_the_same_size() {
     assert_eq!((kind2, flags2), (kind, flags));
     assert_eq!(res2.system, res.system);
     assert_eq!(back.textures[0].data, vec![0x42; 8]);
+}
+
+/// Pixel data across two pages is torn apart when the game loads it (the pages go to places of their own).
+#[test]
+fn no_texture_crosses_a_page_after_an_edit() {
+    let (res, kind, flags, dict) = open(&build(&[tex("a"), tex("b")], &OPEN));
+    let sizes = [64, 128, 64, 256, 32, 128, 256, 16, 64, 128];
+    let edits: Vec<Edit> = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, &size)| Edit::Set(texture(&format!("t{i}"), size, Format::BC1_UNORM, i as u8)))
+        .collect();
+    let in_pages = |file: &[u8]| {
+        let (_, _, flags, back) = open(file);
+        let pages = rage_resource::rsc5::Pages::graphics(flags);
+        assert!(pages.number() > 1);
+        for (t, s) in back.textures.iter().zip(&back.stored) {
+            let at = (s.data_ptr - 0x6000_0000) as usize;
+            assert!(pages.contain(at..at + t.data.len()), "{} crosses a page of {pages:?}", t.name);
+        }
+        assert_eq!(back.textures.len(), 12);
+    };
+    in_pages(&apply(&res, kind, flags, &dict, &edits).unwrap().file);
+    in_pages(&apply_embedded(&res, kind, flags, Resource::ROOT, &[], &dict, &edits).unwrap().file);
 }

@@ -40,6 +40,7 @@ pub(super) fn state(content: Content) -> SharedState {
         anim_timer: slint::Timer::default(),
         entries,
         view: View::default(),
+        home: View::default(),
         fly: None,
         timer: slint::Timer::default(),
         outfit_timer: slint::Timer::default(),
@@ -48,7 +49,6 @@ pub(super) fn state(content: Content) -> SharedState {
         lod: 0,
         fps: std::cell::Cell::new(0.0),
         collision: None,
-        rest: None,
     }))
 }
 
@@ -90,6 +90,7 @@ pub(super) fn shader(name: &str, textured: bool) -> Shader {
         name_hash: rage_core::hash::joaat(name),
         textures: if textured { vec![texture_name.clone()] } else { Vec::new() },
         samplers: if textured { vec![(param::DIFFUSE_TEX, texture_name)] } else { Vec::new() },
+        ..Default::default()
     }
 }
 

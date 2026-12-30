@@ -12,7 +12,12 @@ fn writes_valid_glb_structure() {
             shader: 0,
             ..Default::default()
         }],
-        shaders: vec![Shader { name_hash: 1, textures: vec!["body".into()], samplers: Vec::new() }],
+        shaders: vec![Shader {
+            name_hash: 1,
+            textures: vec!["body".into()],
+            samplers: Vec::new(),
+            ..Default::default()
+        }],
         ..Default::default()
     };
     let glb = write_glb(&d, "tri", &|_| None);
@@ -99,6 +104,7 @@ pub(super) fn shader(textures: &[(u32, &str)]) -> Shader {
         name_hash: 1,
         textures: textures.iter().map(|(_, n)| n.to_string()).collect(),
         samplers: textures.iter().map(|(h, n)| (*h, n.to_string())).collect(),
+        ..Default::default()
     }
 }
 
@@ -242,6 +248,21 @@ fn attributes_are_written_when_a_mesh_has_them() {
 }
 
 #[test]
+fn a_palettes_colours_are_a_colour_a_viewer_multiplies_with() {
+    let mut mesh = triangle_mesh(0);
+    mesh.colors = vec![[0.0, 0.0, 1.0, 1.0]; 3];
+    mesh.tints = vec![[255, 0, 188, 255]; 3];
+    let (json, bin) = split(&write_glb(&single(vec![mesh.clone()], vec![shader(&[])]), "m", &|_| None));
+    assert!(json.contains("\"COLOR_0\"") && json.contains(VERTEX_DATA), "the file's own stay: {json}");
+    let [r, g, b, a] = std::array::from_fn(|i| f32::from_le_bytes(bin[36 + i * 4..40 + i * 4].try_into().unwrap()));
+    assert_eq!((r, g, a), (1.0, 0.0, 1.0));
+    assert!((b - 0.5).abs() < 0.01, "{b} is not sRGB");
+    mesh.tints = vec![[255, 0, 188, 0]; 3];
+    let (json, _) = split(&write_glb(&single(vec![mesh], vec![shader(&[])]), "m", &|_| None));
+    assert!(!json.contains("\"COLOR_0\""), "those of an overlay are not the picture's");
+}
+
+#[test]
 fn attributes_of_the_wrong_length_are_left_out() {
     let mut mesh = triangle_mesh(0);
     mesh.normals = vec![[0.0, 0.0, 1.0]; 2];
@@ -287,7 +308,7 @@ fn a_textured_material_embeds_the_texture_as_png() {
     assert!(json.contains("\"images\":[{\"name\":\"body\",\"bufferView\":0,\"mimeType\":\"image/png\"}]"), "{json}");
     assert!(json.contains("\"textures\":[{\"source\":0,\"sampler\":0}]"), "{json}");
     assert!(json.contains("\"samplers\":[{\"magFilter\":9729"), "{json}");
-    assert!(json.contains("\"name\":\"body\",\"pbrMetallicRoughness\""), "the material is named for its texture");
+    assert!(json.contains("\"name\":\"body#0\",\"pbrMetallicRoughness\""), "the material is named for its texture");
     let png = crate::png(2, 2, &texture.to_rgba().unwrap()).unwrap();
     assert!(bin.windows(png.len()).any(|w| w == png), "the PNG is in the binary chunk");
 }
@@ -309,7 +330,7 @@ fn a_missing_texture_leaves_the_material_untextured() {
     let d = single(vec![triangle_mesh(0)], vec![shader(&[(param::DIFFUSE_TEX, "gone")])]);
     let (json, _) = split(&write_glb(&d, "car", &|_| None));
     assert!(!json.contains("baseColorTexture") && !json.contains("\"images\""), "{json}");
-    assert!(json.contains("\"name\":\"gone\""), "still named for its texture: {json}");
+    assert!(json.contains("\"name\":\"gone#0\""), "still named for its texture: {json}");
 }
 
 #[test]
@@ -321,10 +342,13 @@ fn a_texture_that_cannot_be_decoded_leaves_the_material_untextured() {
 }
 
 #[test]
-fn a_material_without_a_texture_is_named_after_the_drawable_and_shader() {
+fn a_material_without_a_texture_is_named_after_its_shader() {
     let d = single(vec![triangle_mesh(1)], vec![shader(&[]), shader(&[])]);
     let (json, _) = split(&write_glb(&d, "van", &|_| None));
-    assert!(json.contains("\"name\":\"van_shader_0\"") && json.contains("\"name\":\"van_shader_1\""), "{json}");
+    assert!(
+        json.contains("\"name\":\"Shader_00000001#0\"") && json.contains("\"name\":\"Shader_00000001#1\""),
+        "{json}"
+    );
     assert!(json.contains("\"metallicFactor\":0,\"roughnessFactor\":0.8"));
     assert!(json.contains("\"alphaMode\":\"MASK\",\"alphaCutoff\":0.3,\"doubleSided\":true"));
 }
@@ -455,4 +479,30 @@ fn the_container_pads_its_json_with_spaces() {
     let empty = glb_container(b"", &[]);
     assert_eq!(empty.len(), 28);
     assert_eq!(u32::from_le_bytes(empty[8..12].try_into().unwrap()), 28);
+}
+
+#[test]
+fn dirt_is_exported_as_its_vertices_colour_with_the_channel_of_its_mask_as_alpha() {
+    let dirt = |mask| Shader { decal: Some(MaskDecal::Dirt(mask)), ..shader(&[(param::DIFFUSE_TEX, "grime")]) };
+    let mesh = |shader| Mesh { colors: vec![[0.0, 0.0, 0.0, 0.5]; 3], ..triangle_mesh(shader) };
+    let shaders = vec![dirt([1.0, 0.0, 0.0]), dirt([0.0, 1.0, 0.0]), shader(&[(param::DIFFUSE_TEX, "grime")])];
+    let grime = rgba_texture("grime");
+    let d = single(vec![mesh(0), mesh(1), mesh(2)], shaders);
+    let (json, _) = split(&write_glb(&d, "floor", &|_| Some(&grime)));
+    assert_eq!(json.matches("\"alphaMode\":\"BLEND\"").count(), 2, "{json}");
+    assert_eq!(json.matches("\"mimeType\":\"image/png\"").count(), 3, "one picture per mask, and the colours: {json}");
+    assert!(json.contains("\"name\":\"grime_dirt_1_0_0\"") && json.contains("\"name\":\"grime_dirt_0_1_0\""));
+    assert_eq!((json.matches("\"COLOR_0\"").count(), json.matches(VERTEX_DATA).count()), (2, 1), "{json}");
+}
+
+#[test]
+fn dirt_without_its_picture_and_shadows_for_afar_are_not_exported() {
+    let of = |decal| Shader { decal: Some(decal), ..shader(&[(param::DIFFUSE_TEX, "grime")]) };
+    let d = single(vec![triangle_mesh(0), triangle_mesh(1)], vec![of(MaskDecal::Dirt([1.0; 3])), shader(&[])]);
+    let (json, _) = split(&write_glb(&d, "floor", &|_| None));
+    assert_eq!(json.matches("\"POSITION\"").count(), 1, "{json}");
+    let grime = rgba_texture("grime");
+    let d = single(vec![triangle_mesh(0), triangle_mesh(1)], vec![of(MaskDecal::FarShadow), shader(&[])]);
+    let (json, _) = split(&write_glb(&d, "floor", &|_| Some(&grime)));
+    assert_eq!(json.matches("\"POSITION\"").count(), 1, "{json}");
 }

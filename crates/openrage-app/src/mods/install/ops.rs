@@ -96,9 +96,9 @@ fn apply_nested(
     let name = rpf.entry(id).name.clone();
     let bytes = rpf.read(id)?;
     let dir = temp_root.join(format!("{}-{}", std::process::id(), TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)));
-    fs::create_dir_all(&dir)?;
+    fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let tmp = dir.join(&name);
-    fs::write(&tmp, bytes)?;
+    fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
     let result = rebuild_nested(&tmp, sub_ops, keys, temp_root);
     let _ = fs::remove_dir_all(&dir);
     editor.set(nested_path, file_entry(nested_path, result.with_context(|| format!("editing {nested_path}"))?)?)?;
@@ -115,7 +115,7 @@ fn rebuild_nested(
     let mut sub = ArchiveEditor::open(tmp, keys.clone())?;
     apply_ops(&mut sub, sub_ops, keys, temp_root)?;
     sub.commit(&mut |_| Ok(()))?;
-    Ok(fs::read(tmp)?)
+    fs::read(tmp).with_context(|| format!("reading {}", tmp.display()))
 }
 
 fn apply_local(editor: &mut ArchiveEditor, path: String, op: Op) -> Result<()> {

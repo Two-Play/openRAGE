@@ -16,7 +16,7 @@ use openrage_app::models::Look;
 use openrage_app::render::{Camera, Image as Picture};
 
 use crate::grid::LineVertex;
-use rage_formats::drawable::param;
+use rage_formats::drawable::{Channels, Gloss, MaskDecal, Shine, Surface, param};
 use rage_formats::math;
 use rayon::prelude::*;
 
@@ -68,6 +68,16 @@ struct Globals {
 // Flat and black when there is none.
 @group(1) @binding(3) var normal_map: texture_2d<f32>;
 @group(1) @binding(4) var specular_map: texture_2d<f32>;
+// How a material of GTA V or RDR2 reads its specular map (`ShineNumbers`); all zero for others.
+struct Shine {
+    // rgb: how much red and green (squared) and blue count, w: gloss. RDR2: 1 if it is no ped's, how dark hollows
+    // are, how much more it mirrors, how much smoother dark colours are.
+    strength: vec4<f32>,
+    // x: fresnel, below zero for one less the blue; y: the sheen of weapons;
+    // z: 1 if there is a map; w: 1 if gloss is by green, 2 if by alpha, 3 for RDR2.
+    more: vec4<f32>,
+};
+@group(1) @binding(5) var<uniform> material: Shine;
 // Skinning matrices per skeleton bone (identity when not animated).
 @group(2) @binding(0) var<uniform> skin: array<mat4x4<f32>, {BONES}>;
 
@@ -77,6 +87,10 @@ const LAMP: f32 = 3.0;
 const WET: f32 = 4.0;
 const PAINT: f32 = 5.0;
 const GLASS: f32 = 6.0;
+const BACKDROP: f32 = 7.0;
+const LENS: f32 = 8.0;
+// How near a backdrop counts as what stands before others: as if it were farther away by this.
+const BACKDROP_DEPTH: f32 = 0.7;
 // How often the pattern of the ground repeats in a metre, and how far it shows (metres).
 const GROUND_REPEATS: f32 = 0.3;
 const GROUND_SHOWS: f32 = 140.0;
@@ -188,6 +202,7 @@ struct VsIn {
     @location(4) joints: vec4<u32>,
     @location(5) uv1: vec2<f32>,
     @location(11) shading: vec4<f32>,
+    @location(12) paint: vec4<f32>,
     // Per placement: where it is, and the material's colour (multiplied with
     // the texture).
     @location(6) model_0: vec4<f32>,
@@ -208,7 +223,19 @@ struct VsOut {
     // And whether the overlay is a pattern repeated over the ground. Terrain
     // in four layers has how much of its first three show in x, w and y.
     @location(6) shading: vec4<f32>,
+    // GTA V's dirt (see `decal_base`): its colour, and how much of its
+    // picture's red, green and blue is its opacity.
+    @location(7) dirt: vec3<f32>,
+    @location(8) @interpolate(flat) dirt_mask: vec3<f32>,
+    // A colour for the base (alpha 1) or the overlay (alpha 0).
+    @location(9) paint: vec4<f32>,
 };
+
+// Three numbers from 0 to 1 that one carries (`packed`).
+fn unpacked(v: f32) -> vec3<f32> {
+    let n = u32(v);
+    return vec3<f32>(f32(n >> 16u), f32((n >> 8u) & 255u), f32(n & 255u)) / 255.0;
+}
 
 @vertex
 fn vs_main(v: VsIn) -> VsOut {
@@ -225,6 +252,10 @@ fn vs_main(v: VsIn) -> VsOut {
     let model = mat4x4<f32>(v.model_0, v.model_1, v.model_2, v.model_3);
     let world = model * pos;
     o.clip = globals.view_proj * world;
+    if (abs(v.tint.a - BACKDROP) < 0.5) {
+        // Depth goes from 1 near to 0 far.
+        o.clip.z = o.clip.z * BACKDROP_DEPTH;
+    }
     o.world = world.xyz;
     o.normal = (model * vec4<f32>(normal, 0.0)).xyz;
     o.tint = v.tint.rgb;
@@ -232,8 +263,16 @@ fn vs_main(v: VsIn) -> VsOut {
     o.shading = v.shading.ragb;
     o.uv = v.uv;
     o.uv1 = v.uv1;
+    o.paint = v.paint;
     if (v.shading.g > 0.25 && v.shading.g < 0.75) {
         o.uv1 = world.xy * GROUND_REPEATS;
+    }
+    o.dirt = vec3<f32>(0.0);
+    o.dirt_mask = vec3<f32>(0.0);
+    if (v.shading.g > 0.05 && v.shading.g < 0.12) {
+        o.dirt = unpacked(v.uv1.x);
+        o.dirt_mask = unpacked(v.uv1.y);
+        o.uv1 = vec2<f32>(0.0);
     }
     return o;
 }
@@ -278,7 +317,8 @@ fn terrain_colour(i: VsOut, ux: vec2<f32>, uy: vec2<f32>, look: vec4<f32>, mask:
         w = w * (l + vec4<f32>(0.05));
     }
     let colour = terrain_layers(i, ux, uy, w);
-    if (i.shading.z < 0.98) {
+    // Not GTA V's with a mask, whose mark is below: it has no picture from afar.
+    if (i.shading.z >= 0.95 && i.shading.z < 0.98) {
         return colour * far_tint(i, w);
     }
     return colour;
@@ -380,7 +420,121 @@ fn studio_surround(d: vec3<f32>, key: vec3<f32>) -> vec3<f32> {
 // Studio light for preview pictures: key, fill and rim lights that turn
 // with the camera, soft light from above, and paint and glass that mirror
 // the studio more the flatter they are seen (Fresnel). Filmic tone curve.
-fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+// How much brighter the studio's light is in what shines than on what it lights (by eye): the
+// game's sun is so bright that leather, which mirrors only a few hundredths of it, gleams.
+const STUDIO_SHINE: f32 = 3.0;
+
+// How a surface of GTA V shines at a pixel, as the game's shaders have it.
+struct Finish {
+    strength: f32,
+    exponent: f32,
+    // How much less it mirrors seen from the front than from the side.
+    fresnel: f32,
+};
+
+// Whether the material says how its map is read.
+fn has_finish() -> bool {
+    return material.more.w > 0.5 && material.more.w < 2.5;
+}
+
+// What a surface of RDR2 is made of at a pixel, as the game's shaders have it.
+struct Made {
+    metal: f32,
+    rough: f32,
+    cloth: f32,
+    // How much light its hollows get.
+    open: f32,
+    // Its colour, and what it mirrors seen from the front, in linear light.
+    colour: vec3<f32>,
+    front: vec3<f32>,
+};
+
+fn is_made() -> bool {
+    return material.more.w > 2.5;
+}
+
+fn is_clear() -> bool {
+    return is_made() && material.more.x > 0.5;
+}
+
+fn made(map: vec4<f32>, colour: vec3<f32>) -> Made {
+    let numbers = material.strength;
+    let ped = numbers.x < 0.5;
+    var m: Made;
+    m.metal = map.r;
+    m.cloth = select(1.0 - map.a, map.b, ped);
+    m.open = select(clamp(select(map.b, map.a, ped) / max(numbers.y, 0.001), 0.0, 1.0), 1.0, numbers.y <= 0.0);
+    m.colour = colour * colour;
+    m.rough = clamp(map.g * mix(1.0, dot(m.colour, vec3<f32>(0.3, 0.59, 0.11)), numbers.w), 0.0, 1.0);
+    m.front = mix(vec3<f32>(0.04 * (1.0 + numbers.z) * m.open), m.colour, m.metal);
+    return m;
+}
+
+// Black mirrors nothing, not even seen from the side.
+fn edge(m: Made) -> f32 {
+    return clamp(50.0 * dot(m.front, vec3<f32>(0.33)), 0.0, 1.0);
+}
+
+// How much of the light from `towards` it sends to the viewer besides its colour: the game's highlight, which cloth
+// has at its edges instead. Light that a white wall shows as one.
+fn gleam_of(m: Made, n: vec3<f32>, v: vec3<f32>, towards: vec3<f32>) -> vec3<f32> {
+    let h = normalize(towards + v);
+    let nl = max(dot(n, towards), 0.0);
+    let nv = max(dot(n, v), 0.0);
+    let nh = clamp(dot(n, h), 0.0, 1.0);
+    let side = pow(1.0 - clamp(dot(towards, h), 0.0, 1.0), 5.0);
+    let a = max(m.rough * m.rough, 0.0002);
+    let spread = 1.0 + (a * a - 1.0) * nh * nh;
+    let k = a * 0.5;
+    let hard = a * a / (spread * spread) * 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
+    let sin2 = max(1.0 - nh * nh, 0.0001);
+    let fibres = (1.0 + 4.0 * exp(-(nh * nh / sin2) / (a * a)) / (sin2 * sin2)) / (1.0 + 4.0 * a * a);
+    let soft = fibres * 0.25 / max(nl + nv - nl * nv, 0.001);
+    let bright = max(max(m.colour.r, m.colour.g), max(m.colour.b, 0.001));
+    let fuzz = m.colour / bright * m.cloth * m.cloth * side * (1.0 - m.metal);
+    return ((m.front + (vec3<f32>(1.0) - m.front) * edge(m) * side) * mix(hard, soft, m.cloth) + fuzz) * nl * m.open;
+}
+
+// How much of what is around it mirrors: an approximation of the table the game looks it up in.
+fn mirrors(m: Made, facing: f32) -> vec3<f32> {
+    let r = m.rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a = min(r.x * r.x, exp2(-9.28 * facing)) * r.x + r.y;
+    return (m.front * (r.z - 1.04 * a) + vec3<f32>((r.w + 1.04 * a) * edge(m))) * m.open;
+}
+
+fn finish(map: vec4<f32>) -> Finish {
+    let m = select(vec4<f32>(1.0), map, material.more.z > 0.5);
+    let part = vec3<f32>(m.rg * m.rg, m.b);
+    let gloss = select(m.a, part.g, material.more.w < 1.5) * material.strength.w;
+    var f: Finish;
+    f.strength = clamp(dot(part, material.strength.rgb), 0.0, 1.0);
+    f.exponent = min(gloss, 500.0) * 3.0 + clamp(gloss - 500.0, 0.0, 10.0) * 558.0;
+    f.fresnel = select(material.more.x, 1.0 - m.b, material.more.x < 0.0);
+    return f;
+}
+
+fn mirrored(f: Finish, facing: f32) -> f32 {
+    return f.fresnel * pow(1.0 - clamp(facing, 0.0, 1.0), 5.0) + 1.0 - f.fresnel;
+}
+
+// The highlight of a light from `towards`.
+fn highlight(f: Finish, n: vec3<f32>, v: vec3<f32>, towards: vec3<f32>) -> f32 {
+    let h = normalize(towards + v);
+    let lobe = pow(max(dot(n, h), 0.0), f.exponent + 1e-4) * (f.exponent + 2.0) / 8.0;
+    return lobe * mirrored(f, dot(h, towards)) * f.strength * max(dot(n, towards), 0.0);
+}
+
+// How clear what it mirrors is.
+fn clearness(f: Finish) -> f32 {
+    return clamp(f.exponent * 0.00178, 0.0, 1.0);
+}
+
+// How much of glass with a colour its picture covers: a quarter of alpha is clear glass.
+fn density(alpha: f32) -> f32 {
+    return clamp((alpha - 0.25) / 0.75, 0.0, 1.0);
+}
+
+fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>, alpha: f32) -> vec3<f32> {
     let v = normalize(globals.eye.xyz - i.world);
     let n = select(-normal, normal, dot(normal, v) >= 0.0);
     let f = normalize(globals.forward.xyz);
@@ -411,6 +565,44 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
         base = 0.1;
         albedo = vec3<f32>(0.06, 0.07, 0.08) + colour * 0.05;
     }
+    let lens = abs(i.kind - LENS) < 0.5;
+    if (lens) {
+        strength = 1.0;
+        gloss = 200.0;
+    }
+    if (material.more.y > 0.0) {
+        // A second, wide highlight brightens the metal itself, in linear light:
+        // the map's red is its strength, green how narrow it is. The strongest are held
+        // back (by eye): the key light here falls right on the side that is seen, and washed
+        // the colours out.
+        let wide = pow(max(dot(n, normalize(key + v)), 0.0), shine.g * shine.g * 40.0 + 0.001);
+        let sheen = 0.9 * shine.r * shine.r * min(material.more.y, 0.4) * wide;
+        albedo = pow(min(pow(albedo, vec3<f32>(2.2)) + sheen, vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+    }
+    let surround = studio_surround(reflect(-v, n), key);
+    if (is_made() && !paint && !glass) {
+        let m = made(shine, albedo);
+        let flat = albedo * diffuse;
+        // The rougher, the more it mirrors what lights it from all around, which is half the sky here. What is no
+        // metal has its colour from that light too, so what it mirrors on top is held to the same half.
+        let around = mix(surround * mix(0.5, 1.0, m.metal), sky * 0.5, m.rough);
+        let light = flat * flat * (1.0 - m.metal) * m.open + around * around * mirrors(m, max(dot(n, v), 0.0))
+            + vec3<f32>(1.21, 1.14, 1.02) * gleam_of(m, n, v, key)
+            + vec3<f32>(0.04, 0.05, 0.06) * gleam_of(m, n, v, fill)
+            + vec3<f32>(0.07) * gleam_of(m, n, v, rim);
+        return filmic(sqrt(light));
+    }
+    if (has_finish() && !paint && !glass) {
+        // The game adds up light in linear values, whose root is what is shown.
+        let f = finish(shine);
+        let share = f.strength * mirrored(f, dot(n, v));
+        let clear = clearness(f);
+        let around = mix(sky, surround, clear);
+        let flat = albedo * diffuse;
+        let light = flat * flat * (1.0 - share) + around * around * share * mix(0.32, 1.0, clear)
+            + vec3<f32>(1.2 * STUDIO_SHINE * highlight(f, n, v, key));
+        return filmic(sqrt(light));
+    }
     let spec = pow(max(dot(n, normalize(key + v)), 0.0), gloss) * strength * 1.4;
     let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     var mirror = fresnel * strength * 0.4;
@@ -420,9 +612,16 @@ fn studio(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, shine: vec4<f32>) -> v
     if (glass) {
         mirror = min(fresnel * 0.8 + 0.06, 1.0);
     }
-    let surround = studio_surround(reflect(-v, n), key);
-    let lit = albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec);
-    // ACES-like curve: bright highlights without clipping the colour away.
+    if (lens) {
+        mirror = min(fresnel * 0.5 + 0.04, 1.0);
+        // Clear glass has no colour in the light, only what it mirrors.
+        albedo = colour * mix(1.25 - min(min(i.tint.r, i.tint.g), i.tint.b), 1.0, density(alpha));
+    }
+    return filmic(albedo * diffuse * (1.0 - mirror * 0.6) + surround * mirror + vec3<f32>(spec));
+}
+
+// ACES-like curve: bright highlights without clipping the colour away.
+fn filmic(lit: vec3<f32>) -> vec3<f32> {
     return clamp(lit * (2.51 * lit + 0.03) / (lit * (2.43 * lit + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
@@ -448,12 +647,38 @@ fn outdoor_gloss(i: VsOut, normal: vec3<f32>, lit: vec3<f32>, shine: vec4<f32>) 
     let sun = normalize(globals.sun.xyz);
     // No glint on what the sun does not reach.
     let facing = smoothstep(0.0, 0.1, dot(n, sun));
-    let spec = pow(max(dot(n, normalize(sun + v)), 0.0), gloss) * strength * facing;
+    var spec = pow(max(dot(n, normalize(sun + v)), 0.0), gloss) * strength * facing;
     let fresnel = base + (1.0 - base) * pow(1.0 - max(dot(n, v), 0.0), 5.0);
-    let mirror = min(fresnel * strength * 0.6, 0.85);
+    var mirror = min(fresnel * strength * 0.6, 0.85);
+    if (has_finish() && i.kind < 4.5) {
+        let f = finish(shine);
+        mirror = min(f.strength * mirrored(f, dot(n, v)) * mix(0.32, 1.0, clearness(f)), 0.85);
+        // Added up in linear light, and no brighter than the sun on something white: there is no
+        // exposure here that would hold back a glint of the moon on a wall.
+        spec = min(highlight(f, n, v, sun), 1.0);
+        let around = mix(lit, outdoor_sky(n, v), mirror);
+        return sqrt(around * around + globals.sun_colour.rgb * globals.sun_colour.rgb * spec);
+    }
+    return mix(lit, outdoor_sky(n, v), mirror) + globals.sun_colour.rgb * spec;
+}
+
+// The sky a surface mirrors.
+fn outdoor_sky(n: vec3<f32>, v: vec3<f32>) -> vec3<f32> {
+    let r = reflect(-v, n);
+    return sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
+}
+
+// The same for a surface of RDR2 with this colour.
+fn outdoor_made(i: VsOut, normal: vec3<f32>, colour: vec3<f32>, lit: vec3<f32>, shine: vec4<f32>) -> vec3<f32> {
+    let v = normalize(globals.eye.xyz - i.world);
+    let n = select(-normal, normal, dot(normal, v) >= 0.0);
+    let m = made(shine, colour);
     let r = reflect(-v, n);
     let sky = sky_colour(normalize(vec3<f32>(r.xy, max(r.z, 0.02))));
-    return mix(lit, sky, mirror) + globals.sun_colour.rgb * spec;
+    let sun = globals.sun_colour.rgb * globals.sun_colour.rgb;
+    let light = lit * lit * (1.0 - m.metal) * m.open + sky * sky * mirrors(m, max(dot(n, v), 0.0))
+        + sun * min(gleam_of(m, n, v, normalize(globals.sun.xyz)), vec3<f32>(4.0));
+    return sqrt(light);
 }
 
 // The viewer's other ways of showing a model (`Shading`): the colour alone,
@@ -546,7 +771,12 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
             light = light + l.color.rgb * amount;
         }
     }
-    var colour = mix(base.rgb * i.tint, layer.rgb, layer.a * i.shading.y);
+    let white = vec3<f32>(1.0);
+    let under = base.rgb * i.tint * mix(white, i.paint.rgb, min(i.paint.a * 2.0, 1.0));
+    // The palette of a sign in GTA VI colours both layers (see `Ground::Dyed`).
+    let dye = select(white, i.tint, i.shading.z > 0.1 && i.shading.z < 0.25);
+    let over = layer.rgb * dye * mix(i.paint.rgb, white, max(i.paint.a * 2.0 - 1.0, 0.0));
+    var colour = mix(under, over, layer.a * i.shading.y);
     if (tinted) {
         colour = tinted_terrain_colour(i, ux, uy, vx, vy);
     } else if (terrain) {
@@ -558,17 +788,30 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
     if (mode > 0.5) {
         return vec4<f32>(shading_mode(i, n, colour, mode), base.a);
     }
+    if (globals.up.w > 0.5 && globals.right.w < 0.5 && abs(i.kind - LAMP) < 0.5) {
+        // It is on: no light of the studio changes it.
+        return vec4<f32>(colour, base.a);
+    }
     if (globals.up.w > 0.5 && globals.right.w < 0.5) {
-        return vec4<f32>(studio(i, n, colour, shine), base.a);
+        return vec4<f32>(studio(i, n, colour, shine, base.a), base.a);
     }
     // What shines towards the viewer.
     // Terrain's fourth picture is no specular map (see `terrain_colour`).
-    let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * max(max(shine.r, shine.g), shine.b) * 0.25, 0.0, terrain);
+    var gleam = select(max(max(shine.r, shine.g), shine.b), finish(shine).strength, has_finish());
+    if (is_made()) {
+        let m = made(shine, colour);
+        gleam = (1.0 - m.rough) * (1.0 - m.rough) * mix(0.3, 1.0, m.metal) * (1.0 - m.cloth);
+    }
+    let glint = select(pow(abs(dot(n, globals.forward.xyz)), 24.0) * gleam * 0.25, 0.0, terrain);
     var lit = colour * light + vec3<f32>(glint);
     if (globals.right.w > 0.5) {
         lit = colour * light;
         if (globals.up.w > 0.5 && !terrain) {
-            lit = outdoor_gloss(i, n, lit, shine);
+            if (is_made() && i.kind < 1.5) {
+                lit = outdoor_made(i, n, colour, lit, shine);
+            } else {
+                lit = outdoor_gloss(i, n, lit, shine);
+            }
         }
         if (abs(i.kind - WATER) < 0.5) {
             lit = water_colour(i.world);
@@ -586,16 +829,33 @@ fn shade(i: VsOut, base: vec4<f32>) -> vec4<f32> {
 fn fs_main(i: VsOut) -> @location(0) vec4<f32> {
     let base = textureSample(tex, samp, i.uv);
     let c = shade(i, base);
-    if (base.a < 0.3) {
+    // Of glass only what hides nearly all behind it; the rest is blended over (`fs_decal`).
+    if (base.a < 0.3 || (is_clear() && base.a * i.shading.y < 0.75)) {
         discard;
     }
     return vec4<f32>(c.rgb, 1.0);
 }
 
+// The colour and opacity of what lies on other things. Two decals of GTA V
+// have a picture that is no colour; a mark in their vertices tells them
+// (`DIRT`, `FAR_SHADOW`). This is what the game's own shaders do.
+fn decal_base(i: VsOut, picture: vec4<f32>) -> vec4<f32> {
+    if (i.shading.z < 0.05 || i.shading.z > 0.22) {
+        return picture;
+    }
+    if (i.shading.z < 0.12) {
+        return vec4<f32>(i.dirt, clamp(dot(picture.rgb, i.dirt_mask), 0.0, 1.0));
+    }
+    // In place of a real shadow, where that is too far away to be drawn; seen from its front.
+    let to_eye = globals.eye.xyz - i.world;
+    let far = clamp((length(to_eye) - {SHADOW_FROM}) / ({SHADOW_WHOLE} - {SHADOW_FROM}), 0.0, 1.0);
+    return vec4<f32>(0.0, 0.0, 0.0, picture.a * select(0.0, far, dot(i.normal, to_eye) > 0.0));
+}
+
 // What lies on other things (road markings, dirt): blended over them.
 @fragment
 fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
-    let base = textureSample(tex, samp, i.uv);
+    let base = decal_base(i, textureSample(tex, samp, i.uv));
     if (globals.up.w > 0.5 && abs(i.kind - GLASS) < 0.5) {
         // Studio glass: see-through where seen straight on, mirroring towards the edges.
         let v = normalize(globals.eye.xyz - i.world);
@@ -604,10 +864,26 @@ fn fs_decal(i: VsOut) -> @location(0) vec4<f32> {
         let c = shade(i, vec4<f32>(base.rgb, 1.0));
         return vec4<f32>(c.rgb * alpha, alpha);
     }
+    if (globals.up.w > 0.5 && abs(i.kind - LENS) < 0.5) {
+        // Glass with a colour: the stronger that is, the less is seen of what lies behind.
+        let v = normalize(globals.eye.xyz - i.world);
+        let edge = pow(1.0 - abs(dot(normalize(i.normal), v)), 3.0);
+        let depth = 1.0 - min(min(i.tint.r, i.tint.g), i.tint.b);
+        let clear = clamp(0.1 + base.a * 0.25 + depth * 0.5 + edge * 0.4, 0.0, 0.9);
+        let alpha = mix(clear, 1.0, density(base.a));
+        let c = shade(i, base);
+        return vec4<f32>(c.rgb * alpha, alpha);
+    }
     let c = shade(i, base);
     let alpha = base.a * i.shading.y;
     if (abs(i.kind - WET) < 0.5) {
         return vec4<f32>(0.0, 0.0, 0.0, alpha * 0.45);
+    }
+    if (is_clear()) {
+        // What the glass mirrors lies on top of what is seen through it: all that is left of a black one.
+        let mirrored = shade(i, vec4<f32>(0.0, 0.0, 0.0, 1.0)).rgb * (1.0 - alpha);
+        let hides = max(max(mirrored.r, mirrored.g), mirrored.b);
+        return vec4<f32>(c.rgb * alpha + mirrored, alpha + hides);
     }
     return vec4<f32>(c.rgb * alpha, alpha);
 }
@@ -673,6 +949,8 @@ struct Vertex {
     uv1: [f32; 2],
     /// [`rage_formats::drawable::Mesh::shading`], in 255ths.
     shading: [u8; 4],
+    /// [`rage_formats::drawable::Mesh::tints`]; white where there are none.
+    paint: [u8; 4],
 }
 
 fn small_normal(n: [f32; 3]) -> [i8; 4] {
@@ -761,6 +1039,11 @@ pub const WET: f32 = 4.0;
 /// Car paint and glass: mirror the studio in preview pictures ([`Around::studio`]).
 pub const PAINT: f32 = 5.0;
 pub const GLASS: f32 = 6.0;
+/// Glass with a colour of its own: see-through, the less the stronger the colour.
+pub const LENS: f32 = 8.0;
+/// Land that is only there to be seen from afar, and lies through what can be
+/// walked on: drawn where it is, but behind all that is about as far away.
+pub const BACKDROP: f32 = 7.0;
 
 /// The light at an hour.
 struct Daylight {
@@ -841,6 +1124,8 @@ struct Gpu {
     grey: wgpu::TextureView,
     /// Transparent 1×1 texture for meshes without an overlay.
     clear: wgpu::TextureView,
+    /// The [`ShineNumbers`] of materials, which are few: each of them once.
+    shines: Mutex<HashMap<ShineNumbers, wgpu::Buffer>>,
     /// 1×1 normal map for meshes without one.
     flat: wgpu::TextureView,
     /// Bones the skinning can use: devices differ.
@@ -849,6 +1134,7 @@ struct Gpu {
     device_type: wgpu::DeviceType,
 }
 
+#[derive(Clone)]
 struct Draw {
     part: usize,
     drawable: usize,
@@ -991,6 +1277,7 @@ fn init() -> Option<Gpu> {
             descriptors::texture_entry(2),
             descriptors::texture_entry(3),
             descriptors::texture_entry(4),
+            wgpu::BindGroupLayoutEntry { binding: 5, ..descriptors::uniform_entry(wgpu::ShaderStages::FRAGMENT) },
         ],
     });
     let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1014,7 +1301,7 @@ fn init() -> Option<Gpu> {
                 Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint16x4, 5 => Float32x2, 11 => Unorm8x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint16x4, 5 => Float32x2, 11 => Unorm8x4, 12 => Unorm8x4],
                 }),
                 Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Instance>() as u64,
@@ -1171,6 +1458,7 @@ fn init() -> Option<Gpu> {
         grey,
         clear,
         flat,
+        shines: Mutex::default(),
         bones,
         device_type: info.device_type,
     })
@@ -1348,7 +1636,11 @@ fn upload_blocks(gpu: &Gpu, t: &rage_formats::texture::Texture) -> Option<wgpu::
 
 /// The shader, for devices that can skin with this many bones.
 fn shader_source(bones: usize) -> String {
-    SHADER.replace("{BONES}", &bones.to_string()).replace("{LAST_BONE}", &format!("{}u", bones - 1))
+    SHADER
+        .replace("{BONES}", &bones.to_string())
+        .replace("{LAST_BONE}", &format!("{}u", bones - 1))
+        .replace("{SHADOW_FROM}", &format!("{:.1}", MaskDecal::SHADOW_FROM[0]))
+        .replace("{SHADOW_WHOLE}", &format!("{:.1}", MaskDecal::SHADOW_FROM[1]))
 }
 
 /// Where the sea is drawn: a mask over `area` (west, north, 1 / width, 1 / height).
@@ -1405,17 +1697,49 @@ fn upload_water(gpu: &Gpu, map: &WaterMap) -> wgpu::BindGroup {
 
 /// A texture that is only a colour.
 fn plain_bind_group(gpu: &Gpu, base: &wgpu::TextureView) -> wgpu::BindGroup {
-    texture_bind_group(gpu, base, &gpu.clear, &gpu.flat, &gpu.clear)
+    texture_bind_group(gpu, base, &gpu.clear, &gpu.flat, &gpu.clear, ShineNumbers::default())
 }
 
-/// A material's textures: base colour, overlay, normal and specular map.
+/// How a material shines, as the shader has it (`Shine`): the bits of its eight numbers.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct ShineNumbers([u32; 8]);
+
+impl ShineNumbers {
+    fn of(shine: Option<Shine>) -> Self {
+        let Some(Shine { mapped, strength: [r, g, b], gloss, fresnel, sheen }) = shine else {
+            return Self::default();
+        };
+        let (gloss, by) = match gloss {
+            Gloss::Green(v) => (v, 1.0),
+            Gloss::Alpha(v) => (v, 2.0),
+            Gloss::Rough(Surface { channels, cavity, fresnel, by_colour, clear }) => {
+                let other = f32::from(u8::from(channels == Channels::Other));
+                let clear = f32::from(u8::from(clear));
+                return Self([other, cavity, fresnel, by_colour, clear, 0.0, 1.0, 3.0].map(f32::to_bits));
+            }
+        };
+        Self([r, g, b, gloss, fresnel.unwrap_or(-1.0), sheen, f32::from(u8::from(mapped)), by].map(f32::to_bits))
+    }
+
+    /// For a material whose picture is not there: nothing says what a surface of RDR2 is made of then.
+    fn without_picture(self) -> Self {
+        if self.0[7] == 3f32.to_bits() { Self::default() } else { self }
+    }
+}
+
+/// A material's textures: base colour, overlay, normal and specular map, and how the last is read.
 fn texture_bind_group(
     gpu: &Gpu,
     base: &wgpu::TextureView,
     overlay: &wgpu::TextureView,
     normal: &wgpu::TextureView,
     specular: &wgpu::TextureView,
+    shine: ShineNumbers,
 ) -> wgpu::BindGroup {
+    let mut shines = gpu.shines.lock().unwrap_or_else(|e| e.into_inner());
+    let shine = shines.entry(shine).or_insert_with(|| {
+        filled_buffer(gpu, Some("shine"), bytemuck::bytes_of(&shine.0), wgpu::BufferUsages::UNIFORM)
+    });
     gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &gpu.texture_layout,
@@ -1425,6 +1749,7 @@ fn texture_bind_group(
             wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(overlay) },
             wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(normal) },
             wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(specular) },
+            wgpu::BindGroupEntry { binding: 5, resource: shine.as_entire_binding() },
         ],
     })
 }
@@ -1503,7 +1828,7 @@ struct Assembly<'a> {
     vertices: Vec<Vertex>,
     indices: Vec<u32>,
     textures: Vec<wgpu::BindGroup>,
-    texture_of: HashMap<[usize; 4], usize>,
+    texture_of: HashMap<([usize; 4], ShineNumbers), usize>,
     draws: Vec<Draw>,
 }
 
@@ -1517,7 +1842,8 @@ impl Assembly<'_> {
         mesh: &rage_formats::drawable::Mesh,
     ) {
         let shader = d.shaders.get(usize::from(mesh.shader));
-        if mesh.positions.is_empty() || mesh.indices.is_empty() || shader.is_some_and(|s| s.is_unseen()) {
+        let triangles = self.model.triangles(part, mesh);
+        if mesh.positions.is_empty() || triangles.is_empty() || shader.is_some_and(|s| s.is_unseen()) {
             return;
         }
         let has_uv = mesh.uvs.len() == mesh.positions.len();
@@ -1533,16 +1859,30 @@ impl Assembly<'_> {
             _ if terrain && self.materials.far(part.drawable, mesh.shader) => Ground::FarLayers,
             _ if terrain => Ground::Layers,
             _ if self.materials.ground(part.drawable, mesh.shader) => Ground::Repeated,
+            _ if shader
+                .is_some_and(|s| s.tint.is_some() && rage_formats::shaders::GTA6_SIGNS.contains(&s.name_hash)) =>
+            {
+                Ground::Dyed
+            }
             _ => Ground::No,
         };
-        // Vehicle glass is blended over what lies behind it, as decals are.
-        let decal = d.shaders.get(usize::from(mesh.shader)).is_some_and(|s| {
-            rage_formats::shaders::is_decal(s.name_hash) || rage_formats::shaders::is_vehicle_glass(s.name_hash)
+        // Glass is blended over what lies behind it, as decals are.
+        let mask = shader.and_then(|s| s.decal);
+        let clear = shader.is_some_and(|s| {
+            !s.is_solid() && s.shine.and_then(|shine| shine.surface()).is_some_and(|surface| surface.clear)
         });
+        let decal = clear
+            || shader.is_some_and(|s| {
+                mask.is_some()
+                    || rage_formats::shaders::is_decal(s.name_hash)
+                    || s.glass.is_some()
+                    || rage_formats::shaders::is_glass(s.name_hash) && !s.is_solid()
+            });
         let mut vertices = placed_vertices(part, mesh, layered, ground, decal);
         if ground == Ground::Layers {
             self.mask_layers(part.drawable, mesh, &mut vertices);
         }
+        mark_decal(mask, mesh, &mut vertices);
         let usable = [has_uv, has_uv1 || (layered && has_uv) || ground != Ground::No, has_uv, has_uv];
         let mut pictures = self.materials.pictures(part.drawable, mesh.shader);
         // The mask of GTA V terrain is read per pixel only when the vertices say how to use it.
@@ -1558,25 +1898,34 @@ impl Assembly<'_> {
                 .material_index(part.drawable, mesh.shader)
                 .and_then(|m| self.model.materials.get(m))
                 .is_some_and(|m| m.textured);
-        if plain && decal {
+        // Without its picture, such a decal has no shape.
+        let shapeless = pictures[0].is_none() && matches!(mask, Some(MaskDecal::Dirt(_) | MaskDecal::FarShadow));
+        if (plain && decal) || shapeless {
             return;
         }
         let mut key = pictures.map(|p| p.map_or(0, |p| Arc::as_ptr(p) as usize));
         key[0] = if plain { 1 } else { key[0] };
         let (gpu, textures) = (self.gpu, &mut self.textures);
-        let texture = *self.texture_of.entry(key).or_insert_with(|| push_texture_group(gpu, textures, pictures, plain));
-        self.draws.push(Draw {
+        // Terrain's fourth picture is another.
+        let shine = ShineNumbers::of(shader.and_then(|s| s.shine).filter(|_| !terrain));
+        let group = || push_texture_group(gpu, textures, pictures, plain, shine);
+        let texture = *self.texture_of.entry((key, shine)).or_insert_with(group);
+        let draw = Draw {
             sphere: bounding_sphere(&vertices),
             part: part_index,
             drawable: part.drawable,
             shader: mesh.shader,
             base_vertex: self.vertices.len() as i32,
-            indices: self.indices.len() as u32..(self.indices.len() + mesh.indices.len()) as u32,
+            indices: self.indices.len() as u32..(self.indices.len() + triangles.len()) as u32,
             texture,
             decal,
-        });
+        };
+        // Labels, brown bottles and the shades of lamps have the shader of clear glass too: drawn solid first, they
+        // hide what lies behind them.
+        self.draws.extend(clear.then(|| Draw { decal: false, ..draw.clone() }));
+        self.draws.push(draw);
         self.vertices.extend_from_slice(&vertices);
-        self.indices.extend_from_slice(&mesh.indices);
+        self.indices.extend_from_slice(&triangles);
     }
 }
 
@@ -1594,6 +1943,34 @@ impl Assembly<'_> {
         for (v, blend) in vertices.iter_mut().zip(&mesh.layer_blend) {
             v.shading = masked_shading(*blend);
         }
+    }
+}
+
+/// The marks of GTA V's dirt and of its shadows seen from afar in the second
+/// value of the shading: below that of ground ([`Ground::Repeated`]).
+const DIRT: u8 = 22;
+const FAR_SHADOW: u8 = 43;
+
+/// Three numbers from 0 to 1 as one, in 255ths (`unpacked` in the shader).
+fn packed(v: [f32; 3]) -> f32 {
+    let [a, b, c] = v.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u32);
+    (a << 16 | b << 8 | c) as f32
+}
+
+/// Marks the vertices of a decal whose picture is no colour. Dirt has its
+/// colour and its mask in place of the second UV set, which it does not use.
+fn mark_decal(decal: Option<MaskDecal>, mesh: &rage_formats::drawable::Mesh, vertices: &mut [Vertex]) {
+    match decal {
+        Some(MaskDecal::Dirt(mask)) => {
+            for (i, v) in vertices.iter_mut().enumerate() {
+                // A mesh without vertex colours is black to the game.
+                let [r, g, b, _] = mesh.colors.get(i).copied().unwrap_or_default();
+                v.uv1 = [packed([r, g, b]), packed(mask)];
+                v.shading[1] = DIRT;
+            }
+        }
+        Some(MaskDecal::FarShadow) => vertices.iter_mut().for_each(|v| v.shading[1] = FAR_SHADOW),
+        Some(MaskDecal::Gloss) | None => {}
     }
 }
 
@@ -1664,6 +2041,7 @@ fn placed_vertices(
                 _ => [0.0; 2],
             },
             shading: vertex_shading(mesh, i, ground, decal),
+            paint: mesh.tints.get(i).copied().unwrap_or([255; 4]),
         })
         .collect()
 }
@@ -1674,6 +2052,9 @@ enum Ground {
     No,
     /// Something repeats over it (see [`openrage_app::render::Materials::ground`]).
     Repeated,
+    /// None, but the palette of its shader colours its second layer too (see
+    /// [`rage_formats::shaders::GTA6_SIGNS`]).
+    Dyed,
     /// Terrain in four layers (see [`openrage_app::render::Materials::terrain`]).
     Layers,
     /// RDR2's, tinted (see [`openrage_app::render::Materials::tinted`]); it
@@ -1714,8 +2095,16 @@ fn vertex_shading(mesh: &rage_formats::drawable::Mesh, i: usize, ground: Ground,
     if decal && mesh.shading.is_empty() && mesh.colors.len() == mesh.positions.len() {
         amount = (mesh.colors[i][3].clamp(0.0, 1.0) * 255.0).round() as u8;
     }
-    [sky, if ground == Ground::Repeated { 128 } else { 0 }, other, amount]
+    let mark = match ground {
+        Ground::Repeated => 128,
+        Ground::Dyed => DYED,
+        _ => 0,
+    };
+    [sky, mark, other, amount]
 }
+
+/// The mark of [`Ground::Dyed`] in the second value of the shading: below that of any ground (0.25 of the whole).
+const DYED: u8 = 38;
 
 /// The mark of RDR2 terrain in the second value of the shading: above
 /// that of other ground (0.75 of the whole), below that of GTA V's terrain
@@ -1739,14 +2128,17 @@ fn push_texture_group(
     textures: &mut Vec<wgpu::BindGroup>,
     pictures: [Option<&Arc<Picture>>; 4],
     plain: bool,
+    shine: ShineNumbers,
 ) -> usize {
     let [base, overlay, normal, specular] = pictures.map(|p| p.and_then(|p| picture_view(gpu, p)));
+    let shine = if specular.is_none() { shine.without_picture() } else { shine };
     textures.push(texture_bind_group(
         gpu,
         base.as_ref().unwrap_or(if plain { &gpu.grey } else { &gpu.white }),
         overlay.as_ref().unwrap_or(&gpu.clear),
         normal.as_ref().unwrap_or(&gpu.flat),
         specular.as_ref().unwrap_or(&gpu.clear),
+        shine,
     ));
     textures.len() - 1
 }
@@ -1949,7 +2341,7 @@ pub fn render(
     (w, h): (u32, u32),
 ) -> Option<slint::Image> {
     let around = Around { lines, ..Around::default() };
-    render_scene(&[SceneItem { preview, look, model: math::IDENTITY, skin }], &around, camera, w, h)
+    render_scene(&[SceneItem { preview, look, model: preview.loaded.standing(), skin }], &around, camera, w, h)
 }
 
 /// What [`render_with`] draws besides the model.
@@ -1982,13 +2374,9 @@ pub fn render_with(
         shading: extras.shading,
         ..Around::default()
     };
-    let mut items = vec![SceneItem { preview, look, model: math::IDENTITY, skin }];
-    items.extend(extras.collision.map(|(preview, look)| SceneItem {
-        preview,
-        look,
-        model: math::IDENTITY,
-        skin: None,
-    }));
+    let model = preview.loaded.standing();
+    let mut items = vec![SceneItem { preview, look, model, skin }];
+    items.extend(extras.collision.map(|(preview, look)| SceneItem { preview, look, model, skin: None }));
     render_scene(&items, &around, camera, extras.size.0, extras.size.1)
 }
 
@@ -2615,12 +3003,61 @@ fn read_pixels(t: &Targets, taken: usize, (w, h): (u32, u32)) -> Option<slint::S
     Some(pixels)
 }
 
-/// Releases all GPU resources. Must run before the program exits: wgpu's own
-/// thread-local state is gone once thread-locals are destroyed.
+/// What is kept on the graphics card, for debug snapshots: models, waiting models, textures and bytes.
+#[cfg(debug_assertions)]
+pub fn held() -> String {
+    let models = MODELS.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let ready = READY.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let views = VIEWS.lock().unwrap_or_else(|e| e.into_inner()).len();
+    let report = GPU.as_ref().and_then(|g| g.device.generate_allocator_report());
+    let (used, reserved) = report.map_or((0, 0), |r| (r.total_allocated_bytes >> 20, r.total_reserved_bytes >> 20));
+    format!("{models} models, {ready} waiting, {views} textures, {used} MiB used, {reserved} MiB reserved")
+}
+
+/// Releases what models that are gone still have on the graphics card, soon and on another thread.
+///
+/// Drawing the next picture does that too, but after a window is closed there may be none. To be
+/// called when the last user of models ends: a closed window, or a thread that loads or draws for one.
+pub fn release_unused() {
+    // After what threads have sent to the window before: that may hold models as well.
+    let _ = slint::invoke_from_event_loop(|| {
+        std::thread::spawn(release_now);
+    });
+}
+
+fn release_now() {
+    // Held while the graphics card is used: the program does not end in the middle of it.
+    let ended = ENDED.read().unwrap_or_else(|e| e.into_inner());
+    // Nothing is set up here only to be released.
+    let Some(Some(gpu)) = LazyLock::get(&GPU).filter(|_| !*ended) else { return };
+    for models in [&MODELS, &READY] {
+        models.lock().unwrap_or_else(|e| e.into_inner()).retain(|m| m.owner.strong_count() > 0);
+    }
+    VIEWS.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, (of, _)| of.strong_count() > 0);
+    // The memory is given back once the graphics card is done with it, and only when asked.
+    let wait = wgpu::PollType::Wait { submission_index: None, timeout: Some(std::time::Duration::from_secs(2)) };
+    if let Err(e) = gpu.device.poll(wait) {
+        log::debug!("The graphics card is still busy after a window was closed: {e}");
+    }
+}
+
+/// Releases all GPU resources. Must run before the program exits, see [`ThreadResources`].
 pub fn shutdown() {
     // Waits for an upload from another thread: the driver must not be used while the program ends.
     *ENDED.write().unwrap_or_else(|e| e.into_inner()) = true;
-    let _ = STATE.try_with(|state| state.take());
+    drop(ThreadResources);
+}
+
+/// Releases what this thread keeps on the graphics card when dropped. Every
+/// thread that draws holds one until it is done: left to the thread-local's own
+/// destructor, the buffers go when wgpu's thread-local state may be gone
+/// already, and wgpu panics there, which aborts the program.
+pub struct ThreadResources;
+
+impl Drop for ThreadResources {
+    fn drop(&mut self) {
+        let _ = STATE.try_with(|state| state.take());
+    }
 }
 
 #[cfg(test)]
@@ -2639,6 +3076,32 @@ mod tests {
         assert!(drawn_in_software(false, Some(DeviceType::Cpu)));
         // No adapter: the software renderer of OpenRAGE.
         assert!(drawn_in_software(false, None));
+    }
+
+    #[test]
+    fn a_material_that_does_not_shine_is_not_one_of_which_nothing_is_known() {
+        use rage_formats::drawable::Shine;
+        let numbers = |shine| super::ShineNumbers::of(shine).0.map(f32::from_bits);
+        assert_eq!(numbers(None), [0.0; 8]);
+        // The shader takes the last for "known", and a fresnel below zero for "by the picture".
+        assert_eq!(numbers(Some(Shine::DULL)), [0.0, 0.0, 0.0, 0.0, 0.98, 0.0, 0.0, 2.0]);
+        assert_eq!(numbers(Some(Shine { mapped: true, fresnel: None, ..Shine::DULL }))[4..7], [-1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn a_surface_of_rdr2_is_told_from_the_shine_of_gta5() {
+        use rage_formats::drawable::{Channels, Gloss, Shine, Surface};
+        let numbers = |channels| {
+            let surface =
+                Surface { channels, cavity: 0.05, fresnel: 0.5, by_colour: 1.0, clear: channels == Channels::Other };
+            super::ShineNumbers::of(Some(Shine { gloss: Gloss::Rough(surface), ..Shine::DULL }))
+        };
+        assert!(numbers(Channels::Ped).without_picture() == super::ShineNumbers::default());
+        let dull = super::ShineNumbers::of(Some(Shine::DULL));
+        assert!(dull.without_picture() == dull);
+        let numbers = |channels| numbers(channels).0.map(f32::from_bits);
+        assert_eq!(numbers(Channels::Ped), [0.0, 0.05, 0.5, 1.0, 0.0, 0.0, 1.0, 3.0]);
+        assert_eq!(numbers(Channels::Other), [1.0, 0.05, 0.5, 1.0, 1.0, 0.0, 1.0, 3.0]);
     }
 
     #[test]
@@ -2678,6 +3141,7 @@ mod tests {
         assert!((0.75..0.8).contains(&mark(super::TINTED_TERRAIN)));
         assert!((0.8..0.95).contains(&mark(super::MASKED)));
         assert!((0.95..0.98).contains(&mark(super::FAR_TERRAIN)));
+        assert!(mark(super::DYED) > 0.1 && mark(super::DYED) < 0.25, "no ground");
     }
 
     #[test]

@@ -416,6 +416,12 @@ impl Rpf7 {
         Some((self.base + offset, u64::from(stored)))
     }
 
+    /// A few of the bytes an entry has in the archive; equal ones do not prove that all are. `None` for folders.
+    pub fn stored_sample(&self, id: EntryId) -> Option<Vec<u8>> {
+        let (offset, len) = self.file_span(id)?;
+        crate::sample::of_file(&self.file, offset, len)
+    }
+
     /// Case-insensitive child lookup by name.
     pub fn find_child(&self, dir: EntryId, name: &str) -> Option<EntryId> {
         self.children(dir).find(|&c| self.entries[c].name.eq_ignore_ascii_case(name))
@@ -428,6 +434,11 @@ impl Rpf7 {
         let mut buf = vec![0u8; len as usize];
         read_exact_at(&self.file, &mut buf, self.base + offset)?;
         Ok(buf)
+    }
+
+    /// The file on disk the archive is in ([`Self::file_span`] counts from its start).
+    pub(crate) fn disk_file(&self) -> &File {
+        &self.file
     }
 
     fn keys(&self) -> Result<&GtaVKeys, RpfError> {
@@ -540,12 +551,14 @@ impl Rpf7 {
         let EntryKind::Resource { system_flags, graphics_flags, .. } = entry.kind else {
             return Err(RpfError::NotFound(format!("{} is not a resource", self.path_of(id))));
         };
-        let pages = self.read_resource_pages(id)?;
-        let version = entry.resource_version().unwrap_or_default();
-        Resource::from_pages(version, system_flags, graphics_flags, pages).map_err(|e| RpfError::BadResource {
+        let bad = |e: rage_resource::ResourceError| RpfError::BadResource {
             path: format!("{}/{}", self.display_path, self.path_of(id)),
             reason: e.to_string(),
-        })
+        };
+        let version = entry.resource_version().unwrap_or_default();
+        self.read_resource_pages(id)
+            .and_then(|pages| Resource::from_pages(version, system_flags, graphics_flags, pages).map_err(bad))
+            .map_err(|e| self.read(id).ok().and_then(|file| rage_resource::old_form(&file)).map_or(e, bad))
     }
 
     /// Opens a nested `.rpf` entry as an archive (no copy; reads go to the same file).

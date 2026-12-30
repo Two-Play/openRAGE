@@ -28,6 +28,20 @@ pub fn read_exact_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()>
     }
 }
 
+/// Writes a file (and its folder) that is only there when it is complete: who quits meanwhile leaves the old one or
+/// none, not half of it.
+pub fn write_whole(path: &std::path::Path, data: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let part = path.with_added_extension(format!("part{}", std::process::id()));
+    let written = std::fs::write(&part, data).and_then(|()| std::fs::rename(&part, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}
+
 /// Little-endian u32 at `pos`. Caller guarantees bounds.
 #[inline]
 pub fn u32_le(data: &[u8], pos: usize) -> u32 {

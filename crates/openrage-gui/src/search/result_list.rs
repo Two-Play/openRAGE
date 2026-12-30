@@ -42,6 +42,7 @@ fn query_summary(text: &str, results: &rage_index::SearchResults) -> String {
             };
             format!("Hash 0x{hash:08X} ({hash} / {}) = {names}", hash as i32)
         }
+        None if results.pattern => format!("Names like \"{text}\""),
         None if text.is_empty() => format!("Everything with {}", results.filter.describe()),
         None => format!("\"{text}\" · joaat 0x{:08X} ({})", results.query_hash, results.query_hash as i32),
     }
@@ -60,7 +61,8 @@ pub(super) fn search_summary(
     if !text.is_empty() && !results.filter.is_empty() {
         summary.push_str(&format!(" · {}", results.filter.describe()));
     }
-    summary.push_str(&format!(" · {hits} hits{} in {ms} ms", if results.limited { " (first 1000)" } else { "" }));
+    let more = if results.limited { " (there are more)" } else { "" };
+    summary.push_str(&format!(" · {hits} hits{more} in {ms} ms"));
     if !complete {
         summary.push_str(" · the index is still being built, there may be more");
     }

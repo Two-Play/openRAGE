@@ -29,6 +29,28 @@ pub enum ResourceError {
 /// could otherwise exhaust memory (the game's largest are a few hundred MB).
 pub const MAX_PAGES: u64 = 2 << 30;
 
+/// Most bytes reserved before inflating: the size a header claims is not yet
+/// backed by any data.
+const PREALLOCATE: u64 = 64 << 20;
+
+/// What to say of an RSC7 file that cannot be read because it is of an older form: its packed pages start 8 bytes
+/// later (four clip dictionaries of version 43 in GTA V Legacy, which the game's other files have in version 46).
+/// `None` for any other file.
+pub fn old_form(file: &[u8]) -> Option<ResourceError> {
+    use std::io::Read;
+    let word = |i: usize| Some(u32::from_le_bytes(file.get(i..i + 4)?.try_into().ok()?));
+    let (version, system, graphics) = (word(4)?, word(8)?, word(12)?);
+    let size = page_size_from_flags(system) as u64 + page_size_from_flags(graphics) as u64;
+    let mut pages = flate2::read::DeflateDecoder::new(file.get(24..)?).take(size.min(MAX_PAGES) + 1);
+    let read = std::io::copy(&mut pages.by_ref(), &mut std::io::sink()).ok()?;
+    (size > 0 && read == size).then(|| {
+        ResourceError::Format(format!(
+            "the file is of an older form (resource version {version}) than the one the game uses now; OpenRAGE \
+             cannot read that form, so the file can be neither shown nor changed"
+        ))
+    })
+}
+
 /// Total size described by an RSC7 page flag word: a base page size
 /// (`0x200 << shift`) times a weighted count of pages in nine size buckets.
 pub fn page_size_from_flags(flags: u32) -> usize {
@@ -46,6 +68,7 @@ pub fn page_size_from_flags(flags: u32) -> usize {
 
 pub mod builder;
 pub mod pages;
+pub mod rsc5;
 
 /// Type and flags of an RSC5 (GTA IV) resource header, if `file` starts with one.
 pub fn rsc5_header(file: &[u8]) -> Option<(u32, u32)> {
@@ -67,7 +90,8 @@ pub fn rsc5_sizes(flags: u32) -> (usize, usize) {
 /// RSC5 flags for segments of the given sizes, and the padded sizes. Like
 /// the game's own files, each segment gets at least 16 pages of the largest
 /// size that allows it (so padding stays under a sixteenth). `top` keeps the
-/// two highest flag bits of the original.
+/// two highest flag bits of the original. For memory holding several things
+/// use [`rsc5::place`]: it keeps them from reaching across a page.
 pub fn rsc5_flags_for(system_len: usize, graphics_len: usize, top: u32) -> (u32, usize, usize) {
     fn part(len: usize) -> (u32, u32, usize) {
         if len == 0 {
@@ -144,8 +168,9 @@ impl Resource {
         flate2::read::DeflateDecoder::new(&file[16..])
             .take(MAX_PAGES)
             .read_to_end(&mut pages)
-            .map_err(|e| ResourceError::Format(format!("cannot inflate resource: {e}")))?;
-        Self::from_pages(word(4), word(8), word(12), pages)
+            .map_err(|e| ResourceError::Format(format!("cannot inflate resource: {e}")))
+            .and_then(|_| Self::from_pages(word(4), word(8), word(12), pages))
+            .map_err(|e| old_form(file).unwrap_or(e))
     }
 
     /// Parses a GTA IV RSC5 resource: a 12-byte header (`RSC\x05`, type,
@@ -155,9 +180,15 @@ impl Resource {
         use std::io::Read;
         let (version, flags) = rsc5_header(file).ok_or_else(|| ResourceError::Format("not an RSC5 resource".into()))?;
         let (sys, gfx) = rsc5_sizes(flags);
-        let mut pages = Vec::with_capacity(sys + gfx);
+        let total = sys as u64 + gfx as u64;
+        if total > MAX_PAGES {
+            return Err(ResourceError::Format(format!(
+                "resource claims {total} bytes of pages, more than the {MAX_PAGES} allowed"
+            )));
+        }
+        let mut pages = Vec::with_capacity(total.min(PREALLOCATE) as usize);
         flate2::read::ZlibDecoder::new(&file[12..])
-            .take((sys + gfx) as u64)
+            .take(total)
             .read_to_end(&mut pages)
             .map_err(|e| ResourceError::Format(format!("cannot inflate resource: {e}")))?;
         if pages.len() < sys {
@@ -242,8 +273,34 @@ mod tests {
         assert_eq!(page_size_from_flags(0), 0);
     }
 
+    #[test]
+    fn a_file_of_the_older_form_says_so() {
+        use std::io::Write;
+        let pages = vec![7u8; 0x2000];
+        let mut deflated = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        deflated.write_all(&pages).unwrap();
+        let deflated = deflated.finish().unwrap();
+        let header = [u32::from_le_bytes(*b"RSC7"), 43, 0x0800_0004, 0].map(u32::to_le_bytes).concat();
+        let message = |file: &[u8]| Resource::from_rsc7(file).map(|_| ()).unwrap_err().to_string();
+        // Any bytes that do not inflate, then the pages.
+        let old = [&header[..], &[0xFF; 8], &deflated].concat();
+        assert!(message(&old).contains("older form (resource version 43)"), "{}", message(&old));
+        let broken = [&header[..], &[0xFF; 40]].concat();
+        assert!(!message(&broken).contains("older form"), "{}", message(&broken));
+        assert_eq!(Resource::from_rsc7(&[&header[..], &deflated].concat()).unwrap().system, pages);
+    }
+
     fn rsc5(kind: u32, flags: u32, system: &[u8], graphics: &[u8]) -> Vec<u8> {
         write_rsc5(kind, flags, system, graphics).unwrap()
+    }
+
+    #[test]
+    fn an_rsc5_header_claiming_gigabytes_is_refused_before_reserving() {
+        let mut file = b"RSC\x05".to_vec();
+        file.extend([8, 0, 0, 0]);
+        file.extend([0xFF; 4]);
+        let Err(ResourceError::Format(message)) = Resource::from_rsc5(&file) else { panic!("expected a refusal") };
+        assert!(message.contains("claims 34342961152 bytes"), "{message}");
     }
 
     #[test]

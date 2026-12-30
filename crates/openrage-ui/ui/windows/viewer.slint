@@ -1,10 +1,10 @@
 // The ViewerWindow and what only it uses.
 // All user-visible strings go through @tr() so the UI can be translated.
 
-import { ComboBox, ListView, Palette, Slider } from "std-widgets.slint";
+import { ListView, Palette, Slider } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ClipRow, GizmoAxis, InfoRow, PartRow } from "../types.slint";
-import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, Dialog, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, Notice, PillTabs, Segment, ToggleRow } from "../widgets.slint";
+import { AccentButton, AxisGizmo, Button, CheckBox, ChoiceCard, CopyText, Dialog, Dropdown, FormatIcon, IconButton, InfoValue, LineEdit, ModelControls, Notice, PillTabs, Segment, ToggleRow, WindowFooter } from "../widgets.slint";
 import { ModelTextureList, ModelTextureRow } from "../model_textures.slint";
 import { TourOverlay } from "../components/tour.slint";
 
@@ -29,20 +29,6 @@ export struct PaintChoice {
     secondary: color,
     wheels: color,
     standard: bool,
-}
-
-// The colours of a combination side by side.
-component PaintSwatches inherits HorizontalLayout {
-    in property <PaintChoice> paint;
-    spacing: 2px;
-    for c in [root.paint.primary, root.paint.secondary, root.paint.wheels]: Rectangle {
-        width: 16px;
-        height: 16px;
-        border-radius: 3px;
-        border-width: 1px;
-        border-color: Theme.border;
-        background: c;
-    }
 }
 
 // A card of frosted glass floating over the model: behind its tint it shows the
@@ -236,10 +222,12 @@ export component ViewerWindow inherits Window {
     in-out property <bool> skeleton;
     callback options-changed();
     // How the surfaces are shown (standard, studio, unlit, clay, normals, UV) and what is behind
-    // the model (studio, dark, light, sky, transparent); changing them calls `look-changed`.
+    // the model (studio, dark, light, sky, transparent). Each pick calls its own callback: only the
+    // setting the user chose may win over what another process saved meanwhile.
     in-out property <int> shading;
     in-out property <int> background-index;
-    callback look-changed(int, int);
+    callback shading-picked(int);
+    callback background-picked(int);
     // The export dialog: a model (0, glTF) or a picture of the view (1, PNG), and its choices.
     in-out property <bool> export-open;
     in-out property <int> export-kind;
@@ -273,9 +261,15 @@ export component ViewerWindow inherits Window {
     callback tour-all-off();
     // Numbers about the shown model (one line each).
     in property <string> stats;
+    // The texture variants of a ped component or prop (empty when there is no choice).
+    in property <[string]> texture-variants;
+    in-out property <int> texture-variant-index;
+    callback texture-variant-selected(int);
     // Textures the user added, and what happened to the last one.
     in property <[string]> added-textures;
     in property <string> texture-status;
+    // What an export or a whole-window action has to say: below everything, so that every window and tab shows it.
+    in property <string> status;
     callback add-texture();
     callback remove-texture(string);
     callback ctrl-changed(bool);
@@ -306,6 +300,9 @@ export component ViewerWindow inherits Window {
     callback material-color(int, color);
     callback material-hex(int, string);
     callback material-reset(int);
+    // The model is a file whose materials can be changed; opens them in their own window.
+    in property <bool> can-edit-materials;
+    callback edit-materials();
     callback anim-search(string);
     callback anim-open(int);
     callback anim-select(int);
@@ -630,7 +627,7 @@ export component ViewerWindow inherits Window {
                                 on: root.shading == i;
                                 clicked => {
                                     root.shading = i;
-                                    root.look-changed(root.shading, root.background-index);
+                                    root.shading-picked(i);
                                     scope.focus();
                                 }
                             }
@@ -655,7 +652,7 @@ export component ViewerWindow inherits Window {
                                 on: root.background-index == i;
                                 clicked => {
                                     root.background-index = i;
-                                    root.look-changed(root.shading, root.background-index);
+                                    root.background-picked(i);
                                     scope.focus();
                                 }
                             }
@@ -882,11 +879,11 @@ export component ViewerWindow inherits Window {
                                         vertical-alignment: center;
                                         color: Theme.text-muted;
                                     }
-                                    ComboBox {
-                                        horizontal-stretch: 1;
+                                    Dropdown {
+                                        label: @tr("Outfit");
                                         model: root.outfits;
                                         current-index <=> root.outfit-index;
-                                        selected => { root.outfit-selected(self.current-index); }
+                                        selected(i) => { root.outfit-selected(i); }
                                     }
                                 }
                                 if root.outfit-status != "": Text {
@@ -955,44 +952,23 @@ export component ViewerWindow inherits Window {
                                         vertical-alignment: center;
                                         color: Theme.text-muted;
                                     }
-                                    paint-button := Rectangle {
-                                        horizontal-stretch: 1;
-                                        height: 32px;
-                                        border-radius: Theme.radius-s;
-                                        border-width: 1px;
-                                        border-color: paint-ta.has-hover ? Theme.text-muted : Theme.border;
-                                        background: paint-ta.has-hover ? Theme.hover : transparent;
-                                        accessible-role: combobox;
-                                        accessible-label: @tr("Colour combination");
-                                        accessible-value: @tr("Combination {} of {}", root.paint-index + 1, root.paints.length);
-                                        paint-ta := TouchArea {
-                                            clicked => { paint-popup.show(); }
+                                    Dropdown {
+                                        label: @tr("Colour combination");
+                                        heading: @tr("Colour combinations of the game");
+                                        count: root.paints.length;
+                                        current-index <=> root.paint-index;
+                                        text: root.paint-index >= 0
+                                            ? @tr("Combination {} of {}", root.paint-index + 1, root.paints.length)
+                                            : @tr("Own colours");
+                                        text-of(i) => {
+                                            return root.paints[i].standard ? @tr("Combination {} (default)", i + 1) : @tr("Combination {}", i + 1);
                                         }
-                                        HorizontalLayout {
-                                            padding-left: Theme.space-s;
-                                            padding-right: Theme.space-s;
-                                            spacing: Theme.space-s;
-                                            if root.paint-index >= 0 && root.paint-index < root.paints.length: VerticalLayout {
-                                                alignment: center;
-                                                PaintSwatches {
-                                                    paint: root.paints[root.paint-index];
-                                                }
-                                            }
-                                            Text {
-                                                horizontal-stretch: 1;
-                                                text: root.paint-index >= 0
-                                                    ? @tr("Combination {} of {}", root.paint-index + 1, root.paints.length)
-                                                    : @tr("Own colours");
-                                                vertical-alignment: center;
-                                                overflow: elide;
-                                                color: Theme.text;
-                                            }
-                                            Text {
-                                                text: "▾";
-                                                vertical-alignment: center;
-                                                color: Theme.text-muted;
-                                            }
+                                        swatches-of(i) => {
+                                            return i >= 0 && i < root.paints.length
+                                                ? [root.paints[i].primary, root.paints[i].secondary, root.paints[i].wheels]
+                                                : [];
                                         }
+                                        selected(i) => { root.paint-selected(i); }
                                     }
                                 }
                                 if root.liveries.length > 1: HorizontalLayout {
@@ -1002,11 +978,25 @@ export component ViewerWindow inherits Window {
                                         vertical-alignment: center;
                                         color: Theme.text-muted;
                                     }
-                                    ComboBox {
-                                        horizontal-stretch: 1;
+                                    Dropdown {
+                                        label: @tr("Livery");
                                         model: root.liveries;
                                         current-index <=> root.livery-index;
-                                        selected => { root.livery-selected(self.current-index); }
+                                        selected(i) => { root.livery-selected(i); }
+                                    }
+                                }
+                                if root.texture-variants.length > 0: HorizontalLayout {
+                                    spacing: Theme.space-s;
+                                    Text {
+                                        text: @tr("Texture");
+                                        vertical-alignment: center;
+                                        color: Theme.text-muted;
+                                    }
+                                    Dropdown {
+                                        label: @tr("Texture");
+                                        model: root.texture-variants;
+                                        current-index <=> root.texture-variant-index;
+                                        selected(i) => { root.texture-variant-selected(i); }
                                     }
                                 }
                                 Text {
@@ -1014,6 +1004,10 @@ export component ViewerWindow inherits Window {
                                     wrap: word-wrap;
                                     font-size: Theme.font-small;
                                     color: Theme.text-muted;
+                                }
+                                if root.can-edit-materials: Button {
+                                    text: @tr("Change materials in the file…");
+                                    clicked => { root.edit-materials(); }
                                 }
                                 ListView {
                                     vertical-stretch: 1;
@@ -1248,11 +1242,12 @@ export component ViewerWindow inherits Window {
                                                 font-size: Theme.font-small;
                                                 color: Theme.text-muted;
                                             }
-                                            ComboBox {
+                                            Dropdown {
                                                 width: 90px;
+                                                label: @tr("Speed");
                                                 model: ["0.25×", "0.5×", "1×", "2×"];
                                                 current-index <=> root.anim-speed-index;
-                                                selected => { root.anim-speed(self.current-index); }
+                                                selected(i) => { root.anim-speed(i); }
                                             }
                                             CheckBox {
                                                 text: @tr("Loop");
@@ -1269,6 +1264,22 @@ export component ViewerWindow inherits Window {
                                 }
                             }
                         }
+                    }
+                }
+            }
+            // Always there, so that the picture does not change size when a message comes.
+            WindowFooter {
+                compact: true;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    CopyText {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.status;
+                        vertical-alignment: center;
+                        font-size: Theme.font-small;
+                        color: Theme.text-muted;
                     }
                 }
             }
@@ -1427,58 +1438,6 @@ export component ViewerWindow inherits Window {
                 text: @tr("Export…");
                 icon: @image-url("../icons/export.svg");
                 clicked => { root.export-run(); }
-            }
-        }
-    }
-
-    paint-popup := PopupWindow {
-        x: root.width - 340px;
-        y: 110px;
-        width: 300px;
-        Rectangle {
-            background: Theme.popup;
-            border-radius: Theme.radius;
-            border-width: 1px;
-            border-color: Theme.border;
-            drop-shadow-blur: 16px;
-            drop-shadow-color: Theme.shadow;
-            VerticalLayout {
-                padding: Theme.space-s;
-                spacing: 2px;
-                Text {
-                    text: @tr("Colour combinations of the game");
-                    font-weight: 600;
-                    color: Theme.text;
-                }
-                for p[i] in root.paints: Rectangle {
-                    height: 32px;
-                    border-radius: Theme.radius-s;
-                    background: i == root.paint-index ? Theme.selection : (choice-ta.has-hover ? Theme.hover : transparent);
-                    choice-ta := TouchArea {
-                        clicked => {
-                            root.paint-index = i;
-                            root.paint-selected(i);
-                            paint-popup.close();
-                        }
-                    }
-                    HorizontalLayout {
-                        padding-left: Theme.space-s;
-                        padding-right: Theme.space-s;
-                        spacing: Theme.space-s;
-                        VerticalLayout {
-                            alignment: center;
-                            PaintSwatches {
-                                paint: p;
-                            }
-                        }
-                        Text {
-                            horizontal-stretch: 1;
-                            text: p.standard ? @tr("Combination {} (default)", i + 1) : @tr("Combination {}", i + 1);
-                            vertical-alignment: center;
-                            color: i == root.paint-index ? Theme.selection-text : Theme.text;
-                        }
-                    }
-                }
             }
         }
     }

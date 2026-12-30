@@ -10,6 +10,10 @@ struct TextureStats {
     undecodable: std::collections::BTreeMap<String, usize>,
     errors: Vec<String>,
     models: usize,
+    particles: usize,
+    particle_textures: usize,
+    particle_textures_used: usize,
+    particles_grown: usize,
     grown: usize,
     unreadable: Vec<String>,
 }
@@ -20,6 +24,10 @@ impl CheckStats for TextureStats {
         self.textures += other.textures;
         self.decoded += other.decoded;
         self.models += other.models;
+        self.particles += other.particles;
+        self.particle_textures += other.particle_textures;
+        self.particle_textures_used += other.particle_textures_used;
+        self.particles_grown += other.particles_grown;
         self.grown += other.grown;
         self.unreadable.extend(other.unreadable);
         self.errors.extend(other.errors);
@@ -52,7 +60,14 @@ pub(crate) fn cmd_verify_textures(
 }
 
 fn check_texture_entry(a: &Rpf7, id: EntryId, p: &str, rebuild: bool, s: &mut TextureStats) {
-    // Models with textures of their own: check the writer in memory.
+    // Models and particles with textures of their own: check the writer in memory.
+    if rebuild
+        && openrage_app::textures::is_particles(p)
+        && let rage_rpf::EntryKind::Resource { system_flags, graphics_flags, .. } = a.entry(id).kind
+    {
+        check_particles_entry(a, id, p, (system_flags, graphics_flags), s);
+        return;
+    }
     if rebuild
         && openrage_app::textures::gta5_model_ext(p).is_some()
         && let rage_rpf::EntryKind::Resource { system_flags, graphics_flags, .. } = a.entry(id).kind
@@ -78,6 +93,13 @@ fn print_texture_stats(total: &TextureStats, errors: &[String], rebuild: bool, s
             total.models,
             total.grown
         );
+        outln!(
+            "{} particle dictionaries checked ({} textures, {} of them in use); a texture twice the size fitted into {}",
+            total.particles,
+            total.particle_textures,
+            total.particle_textures_used,
+            total.particles_grown
+        );
         for u in &total.unreadable {
             outln!("skipped (a texture cannot be read, so it cannot be changed): {u}");
         }
@@ -90,6 +112,24 @@ fn print_texture_stats(total: &TextureStats, errors: &[String], rebuild: bool, s
         errors.len(),
         started.elapsed().as_secs_f32()
     );
+}
+
+/// A particle dictionary: the writer is checked in memory.
+fn check_particles_entry(a: &Rpf7, id: EntryId, p: &str, flags: (u32, u32), s: &mut TextureStats) {
+    let check = a
+        .read_resource(id)
+        .map_err(anyhow::Error::from)
+        .and_then(|res| openrage_app::textures::particles::check_writer(&res, flags));
+    match check {
+        Ok(Some(c)) => {
+            s.particles += 1;
+            s.particle_textures += c.textures;
+            s.particle_textures_used += c.in_use;
+            s.particles_grown += usize::from(c.grown);
+        }
+        Ok(None) => {}
+        Err(e) => s.errors.push(format!("{p}: particle textures: {e:#}")),
+    }
 }
 
 /// A model with textures of its own: the writer is checked in memory.

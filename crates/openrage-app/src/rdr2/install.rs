@@ -13,7 +13,7 @@
 //!
 //! LML cannot hide or rename a file of the game's archives, so removing and
 //! renaming work only inside a nested archive (or on files OpenRAGE put into
-//! `lml/replace` itself). Every step is recorded in the journal
+//! `lml/replace` itself). An empty folder is a folder there, too. Every step is recorded in the journal
 //! (`lml/replace/.openrage/journal`) and can be undone.
 
 use std::collections::BTreeMap;
@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
-use rage_mods::overlay::{rdr2_rel, rdr2_split};
+use rage_mods::overlay::{rdr2_rel, rdr2_split, rdr2_vpath};
 use rage_rpf::rpf8::{Rdr2Keys, Rpf8};
 use rage_rpf::rpf8_editor::Rpf8Editor;
 use rage_rpf::rpf8_names::NameIndex;
@@ -49,15 +49,28 @@ fn nested_split(rpf: &Rpf8, inner: &str) -> Option<(String, String)> {
     None
 }
 
-/// Groups ops by the nested archive they reach into; ops on the archive's
-/// own entries come back under `None`.
+/// The archive in `lml/replace` that `inner` (a path in the game's `archive`) passes through, like
+/// [`nested_split`]: one the game does not have, put there by OpenRAGE.
+fn added_split(mods: &Path, archive: &str, inner: &str) -> Option<(String, String)> {
+    let segs: Vec<&str> = inner.split('/').filter(|s| !s.is_empty()).collect();
+    (1..segs.len()).map(|n| (segs[..n].join("/"), segs[n..].join("/"))).find(|(prefix, _)| {
+        prefix.to_ascii_lowercase().ends_with(".rpf")
+            && vfs::find_case_insensitive(mods, &rdr2_rel(archive, prefix)).is_some_and(|p| p.is_file())
+    })
+}
+
+/// Groups ops by the nested archive they reach into (which `split` finds in
+/// their paths); ops on the archive's own entries come back under `None`.
 #[allow(clippy::type_complexity)]
-fn group(rpf: &Rpf8, ops: &[(String, Op)]) -> Result<(Vec<(String, Op)>, BTreeMap<String, Vec<(String, Op)>>)> {
+fn group(
+    split: &dyn Fn(&str) -> Option<(String, String)>,
+    ops: &[(String, Op)],
+) -> Result<(Vec<(String, Op)>, BTreeMap<String, Vec<(String, Op)>>)> {
     let mut local = Vec::new();
     let mut nested: BTreeMap<String, Vec<(String, Op)>> = BTreeMap::new();
     for (path, op) in ops {
         let path = path.trim_matches('/');
-        match nested_split(rpf, path) {
+        match split(path) {
             Some((archive, rest)) => {
                 let op = match op {
                     Op::Rename(to) => {
@@ -88,7 +101,8 @@ struct EditCtx<'a> {
 /// Applies ops to an archive opened for editing; deeper nested archives are
 /// rebuilt through temporary files.
 fn edit(editor: &mut Rpf8Editor, ops: &[(String, Op)], ctx: &EditCtx, added: &mut Vec<String>) -> Result<()> {
-    let (local, nested) = group(editor.archive(), ops)?;
+    let rpf = editor.archive();
+    let (local, nested) = group(&|path| nested_split(rpf, path), ops)?;
     for (archive, sub_ops) in nested {
         edit_nested(editor, &archive, &sub_ops, ctx, added)?;
     }
@@ -138,10 +152,42 @@ fn edit_local(editor: &mut Rpf8Editor, path: &str, op: Op) -> Result<()> {
                 bail!("{path}: no such entry");
             }
         }
-        Op::Rename(to) => editor.rename(path, &to)?,
-        Op::CreateDir => bail!("{path}: RDR2 archives have no folders of their own; import a file there instead"),
+        Op::Rename(to) => {
+            // A folder is only a part of its files' names: two of the same name would become one.
+            if editor.is_dir(&to) && !to.eq_ignore_ascii_case(path) {
+                bail!("{to} is there already");
+            }
+            editor.rename(path, &to)?;
+        }
+        Op::CreateDir => bail!("{path}: {NO_FOLDERS}"),
     }
     Ok(())
+}
+
+/// Why a folder cannot be created on its own.
+const NO_FOLDERS: &str = "this RDR2 archive cannot hold an empty folder (its folders are only parts of the files' names); import or paste \
+     a folder with files in it instead";
+
+/// An archive opened in the `lml/replace` folder itself (`lml/replace/update_4/x64/a.rpf`), with ops on
+/// it, as what it stands for: the game's archive and ops on the paths inside that. `None` for others.
+fn below_replace(
+    game_dir: &Path,
+    mods: &Path,
+    archive: &str,
+    ops: &[(String, Op)],
+) -> Option<(String, Vec<(String, Op)>)> {
+    let file = vfs::find_case_insensitive(game_dir, archive)?;
+    let rel = file.strip_prefix(mods).ok()?.to_string_lossy().replace('\\', "/");
+    let (game_archive, inner) = rdr2_split(game_dir, &rdr2_vpath(game_dir, &rel)?)?;
+    let below = |path: &str| format!("{inner}/{}", path.trim_matches('/'));
+    let ops = ops.iter().map(|(path, op)| {
+        let op = match op {
+            Op::Rename(to) => Op::Rename(below(to)),
+            other => other.clone(),
+        };
+        (below(path), op)
+    });
+    Some((game_archive, ops.collect()))
 }
 
 /// Applies `ops` (paths inside the game archive `archive`) for RDR2.
@@ -153,6 +199,9 @@ pub(crate) fn apply(
     description: &str,
     journal: &Journal,
 ) -> Result<Applied> {
+    if let Some((archive, ops)) = below_replace(game_dir, mods, archive, ops) {
+        return apply(game_dir, mods, &archive, &ops, description, journal);
+    }
     let Some((archive, _)) = rdr2_split(game_dir, archive) else {
         bail!("{archive} is not one of the game's archives (RDR2 changes go into lml/replace, beside the game's own)")
     };
@@ -162,7 +211,8 @@ pub(crate) fn apply(
     if top.entries().is_none() {
         bail!("{archive}: the archive keys are not loaded (run `openrage rdr2-keys` first)");
     }
-    let (local, nested) = group(&top, ops)?;
+    let split = |path: &str| nested_split(&top, path).or_else(|| added_split(mods, &archive, path));
+    let (local, nested) = group(&split, ops)?;
     let mut last: Option<Applied> = None;
     let mut added = Vec::new();
     let target = Target { top: &top, archive: &archive, mods, description, journal };
@@ -198,12 +248,15 @@ pub(crate) fn apply_in_game(
     let platform = editor.archive().platform();
     let mut added = Vec::new();
     edit(&mut editor, ops, &ctx, &mut added)?;
-    let stats = editor.commit(&mut |backup| {
-        journal
-            .record_game_edit(rel, description, backup)
-            .map(|_| ())
-            .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
-    })?;
+    let stats = journal.recorded_commit(
+        path,
+        &mut |backup| {
+            journal
+                .record_game_edit(rel, description, backup)
+                .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
+        },
+        |before| editor.commit(before),
+    )?;
     remember_names(mods, platform, &added)?;
     Ok(Applied { path: path.to_owned(), created: false, stats })
 }
@@ -224,21 +277,41 @@ fn apply_local(t: &Target, path: &str, op: Op) -> Result<Applied> {
     let target = t.mods.join(vfs::safe_relative_path(&rel).with_context(|| format!("{rel}: not a valid path"))?);
     match op {
         Op::Set(data) => local_set(t, path, &rel, &data),
-        Op::Remove if vfs::find_case_insensitive(t.mods, &rel).is_some_and(|p| p.is_file()) => {
-            t.journal.delete_file(&rel, t.description)?;
+        Op::Remove if vfs::find_case_insensitive(t.mods, &rel).is_some() => {
+            t.journal.delete_tree(&rel, t.description)?;
             Ok(Applied { path: target, created: false, stats: changed() })
         }
         Op::Remove => bail!(
-            "{path}: Lenny's Mod Loader cannot remove a file from the game's archives; only files in \
+            "{path}: Lenny's Mod Loader cannot remove files from the game's archives; only files and folders in \
              lml/replace (and entries of nested archives) can be removed"
         ),
-        Op::Rename(_) => bail!(
-            "{path}: Lenny's Mod Loader cannot rename a file of the game's archives; only entries of \
-             nested archives can be renamed"
-        ),
-        Op::CreateDir => bail!("{path}: RDR2 archives have no folders of their own; import a file there instead"),
+        Op::Rename(to) => rename_added(t, path, &rel, &to),
+        Op::CreateDir if t.top.is_dir(path) => bail!("{path} is there already"),
+        // Only a folder of lml/replace, which holds what is put into it later.
+        Op::CreateDir => {
+            let path = t.journal.create_folder(false, &rel, t.description)?;
+            Ok(Applied { path, created: false, stats: changed() })
+        }
         Op::SetRaw(_) => bail!("{path}: stored GTA V entries cannot go into an RDR2 archive"),
     }
+}
+
+/// Renames a file or folder that only `lml/replace` has.
+fn rename_added(t: &Target, path: &str, rel: &str, to: &str) -> Result<Applied> {
+    let in_game = |path: &str| t.top.find(path).is_some() || t.top.is_dir(path);
+    if in_game(path) || vfs::find_case_insensitive(t.mods, rel).is_none() {
+        bail!(
+            "{path}: Lenny's Mod Loader cannot rename what the game's archives have; only files and folders that \
+             were added in lml/replace (and entries of nested archives) can be renamed"
+        );
+    }
+    check_named(t.archive, to)?;
+    if in_game(to) {
+        bail!("{to} is there already");
+    }
+    let to_rel = rdr2_rel(t.archive, to);
+    t.journal.move_path((false, rel), (false, &to_rel), t.description)?;
+    Ok(Applied { path: t.mods.join(to_rel), created: false, stats: changed() })
 }
 
 fn local_set(t: &Target, path: &str, rel: &str, data: &[u8]) -> Result<Applied> {
@@ -260,12 +333,15 @@ fn apply_nested(
     let (path, created) = ensure_copied(t.top, nested_path, t.mods, &rel, t.journal)?;
     let mut editor = Rpf8Editor::open(&path, ctx.keys.clone(), ctx.names.clone())?;
     edit(&mut editor, sub_ops, ctx, added)?;
-    let stats = editor.commit(&mut |backup| {
-        t.journal
-            .record_edit(&rel, t.description, backup)
-            .map(|_| ())
-            .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
-    })?;
+    let stats = t.journal.recorded_commit(
+        &path,
+        &mut |backup| {
+            t.journal
+                .record_edit(&rel, t.description, backup)
+                .map_err(|e| rage_rpf::RpfError::Io(std::io::Error::other(e.to_string())))
+        },
+        |before| editor.commit(before),
+    )?;
     Ok(Applied { path, created, stats })
 }
 
@@ -275,7 +351,8 @@ fn check_named(archive: &str, path: &str) -> Result<()> {
     if path.split('/').next().is_some_and(|s| s.eq_ignore_ascii_case("hash")) || path.contains(':') {
         bail!(
             "{archive}/{path}: the real path of this file is not known, and Lenny's Mod Loader finds replacements \
-             by path. Run `openrage rdr2-names <game folder>` (or import a list of names) so the file gets its name"
+             by path. Run `openrage rdr2-names <game folder>` (or import a list of names) so the file gets its name, or let \
+             changes go into the game's own files (Settings, or `openrage write-target game`)"
         );
     }
     Ok(())
@@ -290,7 +367,8 @@ fn changed() -> CommitStats {
 fn check_kind(top: &Rpf8, path: &str, data: &[u8]) -> Result<()> {
     let Some(i) = top.find(path) else { return Ok(()) };
     let entry = &top.entries().context("entry table")?[i];
-    let is_resource = rage_rpf::rpf8::resource_file_flags(data).is_some();
+    // Compressed pages are usually shorter than the sizes in the header says.
+    let is_resource = rage_rpf::rpf8::resource_file_flags(data).is_some() || rage_rpf::rpf8::has_packed_pages(data);
     if entry.is_resource && !is_resource {
         bail!("{path} is a resource: replace it with an RSC8 file (as Extract saves it)");
     }
@@ -372,6 +450,36 @@ mod tests {
         }
     }
 
+    /// An `RSC8` file of version 2 with `len` bytes of virtual pages, uncompressed.
+    fn resource(len: u64) -> Vec<u8> {
+        let mut f = Vec::new();
+        f.extend(rage_rpf::rpf8::RSC8_MAGIC.to_le_bytes());
+        f.extend(rage_rpf::rpf8::uncompressed_info(2).to_le_bytes());
+        f.extend((len | 2).to_le_bytes());
+        f.extend((0..len).map(|i| i as u8));
+        f
+    }
+
+    /// A resource with Oodle pages replaces a resource of the game (run in the game folder of the test below).
+    fn oodle_replacements(game: &Path) {
+        archive(&game.join("update_8.rpf"), &[("x64/t.ytd", resource(0x40)), ("x64/a.ymt", b"plain".to_vec())]);
+        let stored = rage_rpf::rpf8::oodle_stored_resource_file(&resource(0x80)).unwrap();
+        // Compressed pages are shorter than their sizes say.
+        let packed = [&stored[..16], &stored[18..18 + 0x10]].concat();
+        let mut packed = packed;
+        packed[5] = 1;
+        assert!(rage_rpf::rpf8::resource_file_flags(&packed).is_none());
+        for (i, file) in [stored, packed].into_iter().enumerate() {
+            let op = Op::Set(file.clone());
+            install::apply_at(game, None, "update_8.rpf/x64/t.ytd", op, "oodle").unwrap();
+            let loose = game.join("lml/replace/update_8/x64/t.ytd");
+            assert_eq!(fs::read(&loose).unwrap(), file, "file {i} is written as it is");
+        }
+        // It is a resource, so it cannot take a plain file's place.
+        let op = Op::Set(rage_rpf::rpf8::oodle_stored_resource_file(&resource(0x80)).unwrap());
+        assert!(install::apply_at(game, None, "update_8.rpf/x64/a.ymt", op, "oodle").is_err());
+    }
+
     #[test]
     fn changes_go_into_lml_replace_and_undo() {
         let game = std::env::temp_dir().join(format!("openrage-rdr2-install-{}", std::process::id()));
@@ -421,6 +529,7 @@ mod tests {
         assert!(!applied.path.exists());
         assert_eq!(fs::read(game.join("update_9.rpf")).unwrap(), before);
         assert_eq!(read(&game, &format!("{inner}/b.ymt")), b"inner b");
+        oodle_replacements(&game);
         fs::remove_dir_all(&game).ok();
     }
 }

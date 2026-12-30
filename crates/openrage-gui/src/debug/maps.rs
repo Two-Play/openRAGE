@@ -55,7 +55,24 @@ fn debug_map_snapshot(path: String) {
         if let Some(n) = std::env::var("OPENRAGE_BENCH").ok().and_then(|n| n.parse().ok()) {
             scene::bench(n);
         }
+        if let Some(wait) = std::env::var("OPENRAGE_CLOSE").ok().and_then(|s| s.parse().ok()) {
+            return debug_close(wait);
+        }
         save_snapshot_and_quit(scene::newest().map(|w| w.window().take_snapshot()), &path);
+    });
+}
+
+/// `OPENRAGE_CLOSE=<seconds>`: closes the scene as a click on its X does, logs what stays on the
+/// graphics card until then, and quits without a picture.
+#[cfg(debug_assertions)]
+fn debug_close(wait: u64) {
+    log::info!("graphics card before closing: {}", crate::gpu::held());
+    if let Some(win) = scene::newest() {
+        win.window().dispatch_event(slint::platform::WindowEvent::CloseRequested);
+    }
+    slint::Timer::single_shot(Duration::from_secs(wait), || {
+        log::info!("graphics card after closing: {}", crate::gpu::held());
+        let _ = slint::quit_event_loop();
     });
 }
 
@@ -106,7 +123,7 @@ fn scene_snapshot_after(delay: Duration, path: String) {
 #[cfg(debug_assertions)]
 pub(super) fn debug_scene(ui: &AppWindow, path: &str) -> bool {
     let Ok(cut) = std::env::var("OPENRAGE_SCENE") else { return false };
-    if with_app(|a| a.game_dir.as_deref().is_some_and(openrage_app::gta4::is_gta4_dir)) {
+    if crate::current_game(&["gta4"]) == Some(openrage_app::batch::Game::Gta4) {
         scene::open_gta4(ui, cut);
     } else {
         open_xml_view(ui, cut);

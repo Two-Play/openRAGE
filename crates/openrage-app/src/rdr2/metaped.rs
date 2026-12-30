@@ -161,7 +161,7 @@ pub fn parse_outfits(xml: &str) -> Result<Vec<Outfit>> {
         .collect())
 }
 
-const HEADER: &str = "openrage-rdr2-metapeds 1";
+const HEADER: &str = "openrage-rdr2-metapeds 2";
 
 /// A model in a drawable dictionary (`.ydd`): the file and its place in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -183,6 +183,50 @@ pub struct AssetIndex {
     outfits: HashMap<u32, Vec<Location>>,
     /// Models by hash; the one the game uses first.
     drawables: HashMap<u32, Vec<DrawableAt>>,
+    /// Models by hash: the look the outfits give them most often.
+    looks: HashMap<u32, Look>,
+}
+
+/// How an outfit colours a part: its colour texture, palette (0: none) and the palette's rows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Look {
+    pub albedo: u32,
+    pub palette: u32,
+    pub tints: [u8; 3],
+}
+
+/// The hash of the texture with an outfit's material: outfits name it without its last letter (`…_m` for `…_ma`).
+/// The last steps of the hash are undone, and the letter is added.
+pub fn material_texture(material: u32) -> u32 {
+    // The inverses of 1 + 2^15 and 1 + 2^3.
+    let mut h = material.wrapping_mul(0x3FFF_8001);
+    h ^= (h >> 11) ^ (h >> 22);
+    h = h.wrapping_mul(0x38E3_8E39);
+    h = h.wrapping_add(u32::from(b'a'));
+    h = h.wrapping_add(h << 10);
+    h ^= h >> 6;
+    h = h.wrapping_add(h << 3);
+    h ^= h >> 11;
+    h.wrapping_add(h << 15)
+}
+
+/// The most frequent of some looks (of several as frequent, the smallest, so that it is always the same).
+pub fn most_frequent<T: Copy + Ord + std::hash::Hash>(looks: impl IntoIterator<Item = T>) -> Option<T> {
+    let mut counts: HashMap<T, usize> = HashMap::new();
+    looks.into_iter().for_each(|l| *counts.entry(l).or_default() += 1);
+    counts.into_iter().max_by_key(|&(look, count)| (count, std::cmp::Reverse(look))).map(|(look, _)| look)
+}
+
+/// The look of every part of these outfits. The rows 0, 0, 0 are what parts have whose texture is not tinted: those
+/// have no palette here.
+fn looks_of(outfits: &[Outfit]) -> HashMap<u32, Look> {
+    let mut all: HashMap<u32, Vec<Look>> = HashMap::new();
+    for a in outfits.iter().flat_map(|o| &o.assets) {
+        let palette = if a.tints == [0; 3] { 0 } else { a.palette };
+        let tints = if palette == 0 { [0; 3] } else { a.tints };
+        all.entry(a.drawable).or_default().push(Look { albedo: a.albedo, palette, tints });
+    }
+    all.into_iter().filter_map(|(part, looks)| Some((part, most_frequent(looks)?))).collect()
 }
 
 impl AssetIndex {
@@ -196,12 +240,12 @@ impl AssetIndex {
     pub fn build(game: &Path, keys: &Arc<Rdr2Keys>, progress: impl Fn(usize, usize) + Sync) -> AssetIndex {
         use rayon::prelude::*;
         use std::sync::atomic::{AtomicUsize, Ordering};
-        /// A drawable dictionary: its archive, entry and location.
+        /// A drawable dictionary or outfit file: its archive, entry and location.
         type Dictionary = (Arc<Rpf8>, usize, Location);
         struct Found {
             /// Archive rank (lower wins), outfit files and drawable dictionaries.
             rank: usize,
-            outfits: Vec<(u32, Location)>,
+            outfits: Vec<Dictionary>,
             dictionaries: Vec<Dictionary>,
         }
         fn walk(r: Rpf8, archive: &str, chain: &mut Vec<u32>, ids: (u8, u8), found: &mut Found) {
@@ -223,7 +267,7 @@ impl AssetIndex {
                 c.push(e.hash);
                 let loc = Location { archive: archive.to_owned(), chain: c };
                 if e.ext_id == ids.0 {
-                    found.outfits.push((e.hash, loc));
+                    found.outfits.push((r.clone(), i, loc));
                 } else if e.is_resource {
                     found.dictionaries.push((r.clone(), i, loc));
                 }
@@ -255,7 +299,7 @@ impl AssetIndex {
                 let hashes = rpf
                     .entries()
                     .and_then(|e| e.get(*i))
-                    .and_then(|e| rpf.read_resource(e).ok())
+                    .and_then(|e| rpf.read_system(e).ok())
                     .map(|res| dictionary_hashes(&res))
                     .unwrap_or_default();
                 hashes
@@ -266,20 +310,51 @@ impl AssetIndex {
             .collect();
         models.sort_by_key(|(rank, _, _)| *rank);
         let mut index = AssetIndex::default();
+        let mut used = Vec::new();
         for f in &found {
-            for (hash, loc) in &f.outfits {
-                index.outfits.entry(*hash).or_default().push(loc.clone());
+            for (rpf, i, loc) in &f.outfits {
+                let Some(hash) = loc.chain.last() else { continue };
+                let copies = index.outfits.entry(*hash).or_default();
+                if copies.is_empty() {
+                    used.push((rpf, *i));
+                }
+                copies.push(loc.clone());
             }
         }
         for (_, hash, at) in models {
             index.drawables.entry(hash).or_default().push(at);
         }
+        let outfits: Vec<Outfit> = used
+            .par_iter()
+            .filter_map(|(rpf, i)| parse_outfits(&crate::metadata::from_rpf8(rpf, *i).ok()?.text).ok())
+            .flatten_iter()
+            .collect();
+        index.looks = looks_of(&outfits);
         index
+    }
+
+    /// How the outfits colour a part; `None` for parts that no outfit has.
+    pub fn look(&self, part: u32) -> Option<&Look> {
+        self.looks.get(&part)
+    }
+
+    /// A few outfits name the rows of a part's palette but no palette, and the picture of the part is only masks: it
+    /// gets the palette that parts with this picture have most often.
+    pub fn add_missing_palettes(&self, outfit: &mut Outfit) {
+        for a in outfit.assets.iter_mut().filter(|a| a.palette == 0 && a.tints != [0; 3]) {
+            let with_it = self.looks().filter(|look| look.albedo == a.albedo && look.palette != 0);
+            a.palette = most_frequent(with_it.map(|look| look.palette)).unwrap_or(0);
+        }
+    }
+
+    /// The looks of all parts.
+    pub fn looks(&self) -> impl Iterator<Item = &Look> {
+        self.looks.values()
     }
 
     /// The outfit file of a ped (the one the game uses).
     pub fn outfit_file(&self, ped: &str) -> Option<&Location> {
-        self.outfits.get(&joaat(&ped.to_ascii_lowercase()))?.first()
+        self.outfits.get(&hash_of(&ped.to_ascii_lowercase()))?.first()
     }
 
     /// The model an outfit names (the one the game uses).
@@ -298,7 +373,8 @@ impl AssetIndex {
     }
 
     /// Text form: `L` lines for locations (`archive`, entry hashes), then
-    /// `O\t<hash>\t<location>` and `M\t<hash>\t<location>\t<index>` lines.
+    /// `O\t<hash>\t<location>`, `M\t<hash>\t<location>\t<index>` and
+    /// `C\t<hash>\t<albedo>\t<palette>\t<tint>\t<tint>\t<tint>` lines.
     pub fn to_text(&self) -> String {
         let mut places: HashMap<Location, usize> = HashMap::new();
         let mut out = format!("{HEADER}\n");
@@ -328,6 +404,11 @@ impl AssetIndex {
                 let p = place(&a.file, &mut out);
                 lines.push(format!("M\t{h:08x}\t{p}\t{}", a.index));
             }
+        }
+        let mut looks: Vec<_> = self.looks.iter().collect();
+        looks.sort_by_key(|(h, _)| **h);
+        for (h, Look { albedo, palette, tints: [a, b, c] }) in looks {
+            lines.push(format!("C\t{h:08x}\t{albedo:08x}\t{palette:08x}\t{a}\t{b}\t{c}"));
         }
         for l in lines {
             out.push_str(&l);
@@ -365,6 +446,15 @@ impl AssetIndex {
                     };
                     index.drawables.entry(h).or_default().push(DrawableAt { file: loc.clone(), index: k });
                 }
+                ["C", h, albedo, palette, tints @ ..] => {
+                    let tints: Vec<u8> = tints.iter().filter_map(|t| t.parse().ok()).collect();
+                    let (Some(h), Some(albedo), Some(palette), Ok(tints)) =
+                        (hex(h), hex(albedo), hex(palette), tints.try_into())
+                    else {
+                        continue;
+                    };
+                    index.looks.insert(h, Look { albedo, palette, tints });
+                }
                 _ => {}
             }
         }
@@ -380,10 +470,7 @@ impl AssetIndex {
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(path, self.to_text())
+        rage_core::io::write_whole(path, self.to_text().as_bytes())
     }
 }
 
@@ -432,15 +519,12 @@ fn archives(game: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Opens the archive holding a location and finds the entry in it.
-pub fn open_location(game: &Path, loc: &Location) -> Option<(Rpf8, usize)> {
-    let mut rpf = Rpf8::open_default(&game.join(&loc.archive)).ok()?;
-    let (last, nested) = loc.chain.split_last()?;
-    for h in nested {
-        let e = rpf.entries()?.iter().find(|e| e.hash == *h && e.ext_id == 0)?.clone();
-        rpf = rpf.open_child(&e).ok()?;
-    }
-    let i = rpf.entries()?.iter().position(|e| e.hash == *last && e.ext_id != 0)?;
+/// Opens the archive holding a location and finds the entry in it. `ending`: that of the file, as clothes have a
+/// file of the same name next to the model that says how the cloth hangs.
+pub fn open_location(game: &Path, loc: &Location, ending: &str) -> Option<(Arc<Rpf8>, usize)> {
+    let (rpf, hash) = super::files::archive_of(game, loc)?;
+    let kind = extension_id(ending, rpf.platform())?;
+    let i = rpf.entries()?.iter().position(|e| e.hash == hash && e.ext_id == kind)?;
     Some((rpf, i))
 }
 
@@ -468,7 +552,7 @@ pub fn peds(game: &Path) -> Result<Arc<Vec<Ped>>> {
 /// Reads a ped's outfits (from its outfit file in the base packs or a DLC pack).
 pub fn load_outfits(game: &Path, index: &AssetIndex, ped: &str) -> Result<Vec<Outfit>> {
     let loc = index.outfit_file(ped).with_context(|| format!("no outfit file for {ped}"))?;
-    let (rpf, i) = open_location(game, loc).with_context(|| format!("cannot open the outfit file of {ped}"))?;
+    let (rpf, i) = open_location(game, loc, "ymt").with_context(|| format!("cannot open the outfit file of {ped}"))?;
     let xml = crate::metadata::from_rpf8(&rpf, i)?;
     parse_outfits(&xml.text)
 }
@@ -485,31 +569,45 @@ pub fn palettes(game: &Path) -> Result<Vec<(u32, String)>> {
 /// The ped index of a game folder: from the cache, or built (and cached) now.
 /// `None` without keys.
 pub fn index(game: &Path, progress: impl Fn(usize, usize) + Sync) -> Option<Arc<AssetIndex>> {
-    use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Arc<AssetIndex>>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(Default::default);
-    if let Some(i) = cache.lock().ok()?.get(game) {
+    if let Some(index) = index_if_built(game) {
+        return Some(index);
+    }
+    // One at a time: who comes second takes what the first has built.
+    static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _building = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(index) = index_if_built(game) {
+        return Some(index);
+    }
+    let keys = rage_rpf::rpf8::default_keys()?;
+    // (Its own threads: those of the names are busy for minutes.)
+    let built = rage_rpf::in_own_threads(|| AssetIndex::build(game, &keys, &progress));
+    if let Some(p) = AssetIndex::default_path(game) {
+        let _ = built.save(&p);
+    }
+    let index = Arc::new(built);
+    INDICES.lock().ok()?.insert(game.to_path_buf(), index.clone());
+    Some(index)
+}
+
+/// The ped indices read so far, by game folder.
+static INDICES: std::sync::LazyLock<std::sync::Mutex<HashMap<PathBuf, Arc<AssetIndex>>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// The ped index of a game folder, if it has been built before.
+pub fn index_if_built(game: &Path) -> Option<Arc<AssetIndex>> {
+    let mut indices = INDICES.lock().ok()?;
+    if let Some(i) = indices.get(game) {
         return Some(i.clone());
     }
-    let path = AssetIndex::default_path(game);
-    let index = match path.as_deref().and_then(|p| AssetIndex::load(p).ok().flatten()) {
-        Some(i) => i,
-        None => {
-            let keys = rage_rpf::rpf8::default_keys()?;
-            let built = AssetIndex::build(game, &keys, progress);
-            if let Some(p) = &path {
-                let _ = built.save(p);
-            }
-            built
-        }
-    };
-    let index = Arc::new(index);
-    cache.lock().ok()?.insert(game.to_path_buf(), index.clone());
+    let index = Arc::new(AssetIndex::load(&AssetIndex::default_path(game)?).ok().flatten()?);
+    indices.insert(game.to_path_buf(), index.clone());
     Some(index)
 }
 
 /// Where the colour textures of ped parts are described.
 pub const ALBEDOS: &str = "packs_0.rpf/packs/base/data/metapeds/assets_albedo.ymt";
+/// The update's, with those added since.
+const ALBEDOS_UPDATE: &str = "update_4.rpf/x64/packs/base/data/metapeds/assets_albedo.ymt";
 
 /// The colour textures (by name hash) that hold a shade and masks for a tint
 /// palette rather than colours (`useTintPalette` in [`ALBEDOS`]).
@@ -541,15 +639,13 @@ impl TintedAlbedos {
     /// Whether a colour texture is tinted: as its entry says, else (for
     /// textures without one) when its variant number is 990–999 (`…_c3_999_ab`).
     pub fn is_tinted(&self, hash: u32, name: Option<&str>) -> bool {
-        match self.flags.get(&hash) {
-            Some(f) => *f,
-            None => name.is_some_and(|n| {
-                let n = n.to_ascii_lowercase();
-                let stem = n.strip_suffix("_ab").unwrap_or(&n);
-                let variant = stem.rsplit('_').next().unwrap_or("");
-                variant.len() == 3 && variant.starts_with("99") && variant.chars().all(|c| c.is_ascii_digit())
-            }),
-        }
+        self.flags.get(&hash).copied().unwrap_or_else(|| named_as_tinted(name))
+    }
+
+    /// Whether the entry of a colour texture says that it is not tinted although its name does. The entries of some
+    /// belts and ties are wrong: only the picture tells ([`crate::tint::is_mask`]).
+    pub fn is_doubtful(&self, hash: u32, name: Option<&str>) -> bool {
+        self.flags.get(&hash) == Some(&false) && named_as_tinted(name)
     }
 
     pub fn len(&self) -> usize {
@@ -561,6 +657,16 @@ impl TintedAlbedos {
     }
 }
 
+/// Whether a texture has the variant number 990–999.
+fn named_as_tinted(name: Option<&str>) -> bool {
+    name.is_some_and(|n| {
+        let n = n.to_ascii_lowercase();
+        let stem = n.strip_suffix("_ab").unwrap_or(&n);
+        let variant = stem.rsplit('_').next().unwrap_or("");
+        variant.len() == 3 && variant.starts_with("99") && variant.chars().all(|c| c.is_ascii_digit())
+    })
+}
+
 /// The tint flags of a game folder, read once.
 pub fn tinted_albedos(game: &Path) -> Arc<TintedAlbedos> {
     use std::sync::{Mutex, OnceLock};
@@ -569,8 +675,13 @@ pub fn tinted_albedos(game: &Path) -> Arc<TintedAlbedos> {
     if let Some(t) = cache.lock().ok().and_then(|c| c.get(game).cloned()) {
         return t;
     }
-    let read = crate::metadata::load(game, None, ALBEDOS).map(|x| TintedAlbedos::from_xml(&x.text));
-    let tinted = Arc::new(read.unwrap_or_default());
+    let mut all = TintedAlbedos::default();
+    for file in [ALBEDOS, ALBEDOS_UPDATE] {
+        if let Ok(read) = crate::metadata::load(game, None, file) {
+            all.flags.extend(TintedAlbedos::from_xml(&read.text).flags);
+        }
+    }
+    let tinted = Arc::new(all);
     if let Ok(mut c) = cache.lock() {
         c.insert(game.to_path_buf(), tinted.clone());
     }
@@ -592,6 +703,31 @@ pub fn palette_dictionary(game: &Path) -> Option<Arc<rage_formats::ytd::TextureD
         c.insert(game.to_path_buf(), dict.clone());
     }
     Some(dict)
+}
+
+/// The palettes with these name hashes: from the game's own dictionary, or from another one (the online game's
+/// packs bring some of their own). Each is read once.
+pub fn palettes_named(game: &Path, wanted: impl IntoIterator<Item = u32>) -> rage_formats::ytd::TextureDictionary {
+    use std::sync::{Mutex, OnceLock};
+    type Known = HashMap<(PathBuf, u32), rage_formats::texture::Texture>;
+    static KNOWN: OnceLock<Mutex<Known>> = OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    let wanted: std::collections::BTreeSet<u32> = wanted.into_iter().filter(|hash| *hash != 0).collect();
+    let find = |hash: u32| {
+        let key = (game.to_path_buf(), hash);
+        if let Some(palette) = known.lock().ok().and_then(|k| k.get(&key).cloned()) {
+            return Some(palette);
+        }
+        let is_it = |t: &&rage_formats::texture::Texture| joaat(&t.name.to_ascii_lowercase()) == hash;
+        let own = palette_dictionary(game).and_then(|d| d.textures.iter().find(is_it).cloned());
+        let palette = own.or_else(|| {
+            let index = super::texture_index(game)?;
+            super::open_dictionary(game, index.find_hash(hash)?)?.textures.iter().find(is_it).cloned()
+        })?;
+        known.lock().ok()?.insert(key, palette.clone());
+        Some(palette)
+    };
+    crate::palette::dictionary(wanted.into_iter().filter_map(find).collect())
 }
 
 /// The base skeleton fragment of a ped (`META_Base_Male` → `meta_base_male.yft`).
@@ -638,6 +774,7 @@ mod tests {
         let back = AssetIndex::from_text(&idx.to_text()).unwrap();
         assert_eq!(back, idx);
         assert_eq!(back.outfit_file("CS_JohnMarston"), Some(&b));
+        assert_eq!(back.outfit_file(&format!("hash_{:08X}", joaat("cs_johnmarston"))), Some(&b));
         assert_eq!(back.drawable(0x850B_5085).map(|d| d.index), Some(1));
         assert_eq!(idx.to_text().matches("\nL\t").count(), 2, "each location once");
     }

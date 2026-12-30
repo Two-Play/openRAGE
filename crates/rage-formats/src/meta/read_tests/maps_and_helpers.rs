@@ -117,7 +117,7 @@ fn a_hash_table_lists_the_used_places_of_its_groups() {
 
 #[test]
 fn hash_table_pairs_checks_its_bounds() {
-    let block = Block { name: 0, data: vec![0; 16 + 16 * 8] };
+    let block = Block { name: 0, at: 0, data: vec![0; 16 + 16 * 8] };
     assert_eq!(hash_table_pairs(&block, 0, 1, 8).unwrap().len(), 16);
     assert_eq!(hash_table_pairs(&block, 0, 2, 8), Err("hash table beyond its block".to_owned()));
     assert_eq!(hash_table_pairs(&block, usize::MAX, 1, 8), Err("hash table beyond its block".to_owned()));
@@ -243,7 +243,7 @@ fn small_text_helpers_format_hashes_vectors_and_pointers() {
 
 #[test]
 fn chars_are_cut_at_the_zero_or_the_data_end() {
-    let site = |data| Site { level: 0, block_id: 1, data, at: 1, depth: 0 };
+    let site = |data| Site { base: 0, level: 0, block_id: 1, data, at: 1, depth: 0 };
     let mut w = Writer::default();
     chars_entry(&mut w, &site(b"xab\0cd"), 5, "n");
     chars_entry(&mut w, &site(b"xabc"), 9, "n");

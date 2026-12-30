@@ -25,7 +25,10 @@ use crate::names;
 use crate::xml::{self, Writer};
 
 mod node;
-mod write;
+mod schema;
+pub(super) mod write;
+
+pub use schema::with_schema_of;
 
 pub const MAGIC: &[u8; 4] = b"PSIN";
 const ARRAYINFO: u32 = 0x100;
@@ -115,6 +118,13 @@ pub struct Pso {
 
 pub fn is_pso(data: &[u8]) -> bool {
     data.starts_with(MAGIC)
+}
+
+/// Whether the PSO file has the block table of Red Dead Redemption 2, so that it is to be read
+/// with [`parse_rdr2`]: its header has four more bytes before the block count, where GTA V's
+/// files have the count.
+pub fn is_rdr2(file: &[u8]) -> bool {
+    split_sections(file).is_ok_and(|s| u16_at(s.map, 12).is_ok_and(|count| count == 0))
 }
 
 fn be<T>(d: &[u8], at: usize, n: usize, v: Option<T>) -> Result<T, String> {

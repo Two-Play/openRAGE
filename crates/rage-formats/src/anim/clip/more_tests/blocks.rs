@@ -33,15 +33,20 @@ fn a_rotation_is_packed_floats_and_a_cached_w() {
 }
 
 #[test]
-fn rdr2_always_puts_the_derived_component_last() {
-    let mut spec = rotation_block(Layout::Rdr2);
-    spec.channels[3].slot = 1;
-    let block = read(&spec, 1, Layout::Rdr2).unwrap();
-    approx(block.values[0][1], [0.3, 0.0, 0.4, 0.866_025_4]);
-    let mut gta_spec = rotation_block(Layout::GtaV);
-    gta_spec.channels[3].slot = 1;
-    let gta = read(&gta_spec, 1, Layout::GtaV).unwrap();
-    approx(gta.values[0][1], [0.3, 0.866_025_4, 0.0, 0.4]);
+fn the_mark_of_a_derived_component_says_which_one_it_is() {
+    let expected = [
+        [0.866_025_4, 0.3, 0.0, 0.4],
+        [0.3, 0.866_025_4, 0.0, 0.4],
+        [0.3, 0.0, 0.866_025_4, 0.4],
+        [0.3, 0.0, 0.4, 0.866_025_4],
+    ];
+    for layout in [Layout::GtaV, Layout::Rdr2, Layout::GtaVi] {
+        for (component, rotation) in expected.into_iter().enumerate() {
+            let mut spec = rotation_block(layout);
+            spec.channels[3].slot = component;
+            approx(read(&spec, 1, layout).unwrap().values[0][1], rotation);
+        }
+    }
 }
 
 #[test]

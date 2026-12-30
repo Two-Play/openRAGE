@@ -16,6 +16,9 @@
 
 use rage_core::bytes::LeRead;
 
+mod text;
+pub use text::from_text;
+
 const MAGIC: &[u8; 4] = b"PAMH";
 const HEADER: usize = 44;
 const ROW: usize = 8;
@@ -162,7 +165,7 @@ mod tests {
     use super::*;
 
     /// A tile of 3 by 2 cells: the first row has all cells, the second only the last.
-    fn tile() -> Vec<u8> {
+    pub(super) fn tile() -> Vec<u8> {
         let mut d = b"PAMH\x013_4\0ght".to_vec();
         d.extend_from_slice(&3u16.to_le_bytes());
         d.extend_from_slice(&2u16.to_le_bytes());

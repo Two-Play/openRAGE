@@ -8,7 +8,7 @@ use anyhow::{Result, bail};
 use openrage_plugins::ModWrite;
 use rage_crypto::GtaVKeys;
 
-use crate::install::{self, Op};
+use crate::install::{self, Dest, Op};
 
 /// Changes to files inside archives, by archive.
 pub(super) type PerArchive = Vec<(String, Vec<(String, Op)>)>;
@@ -58,18 +58,23 @@ fn loose_write(w: &ModWrite) -> Result<(String, &[u8])> {
     Ok((rel.to_owned(), &w.data))
 }
 
-/// Applies the changes inside archives, one line per archive in `done`.
+/// Applies the changes inside archives, one line per archive in `done`. Always to the overlay folder, whatever
+/// the game's "write into the game files" setting says: the plugin interface promises that a plugin's changes
+/// never go into the game's own files.
 pub(super) fn to_archives(
     run: &Run,
     keys: Option<Arc<GtaVKeys>>,
     per_archive: &PerArchive,
     done: &mut Vec<String>,
 ) -> Result<()> {
+    let folder = rage_mods::overlay::folder_name(run.game_dir);
     for (archive, ops) in per_archive {
+        let group = Some(run.group);
+        let keys = keys.clone();
         let applied =
-            install::apply_grouped(run.game_dir, keys.clone(), archive, ops, run.description, Some(run.group))?;
+            install::apply_grouped_to(run.game_dir, keys, archive, ops, run.description, group, Dest::Overlay)?;
         let copied = if applied.created { " (copied there first)" } else { "" };
-        done.push(format!("{} file(s) in mods/{archive}{copied}", ops.len()));
+        done.push(format!("{} file(s) in {folder}/{archive}{copied}", ops.len()));
     }
     Ok(())
 }
@@ -81,9 +86,10 @@ pub(super) fn loose_files(run: &Run, loose: Loose, done: &mut Vec<String>) -> Re
     }
     let mods = install::mods_dir_or_create(run.game_dir)?;
     let journal = crate::journal::Journal::new(&mods).grouped(Some(run.group));
+    let folder = rage_mods::overlay::folder_name(run.game_dir);
     for (rel, data) in loose {
         journal.write_file(false, &rel, data, run.description)?;
-        done.push(format!("mods/{rel}"));
+        done.push(format!("{folder}/{rel}"));
     }
     Ok(())
 }
