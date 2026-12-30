@@ -195,6 +195,27 @@ mod tests {
     }
 
     #[test]
+    fn the_surfaces_follow_the_system_theme_as_the_text_does() {
+        use i_slint_core::{items::ColorScheme, window::WindowInner};
+        crate::test_env::headless();
+        let ui = crate::AppWindow::new().expect("window");
+        let system = |scheme| WindowInner::from_pub(ui.window()).context().set_color_scheme(scheme);
+        let look = || (ui.global::<Theme>().get_dark(), ui.global::<Theme>().get_text().red() > 128);
+        for (mode, scheme, dark) in [
+            (0, ColorScheme::Dark, true),
+            (0, ColorScheme::Light, false),
+            (1, ColorScheme::Dark, false),
+            (2, ColorScheme::Light, true),
+        ] {
+            system(scheme);
+            ui.set_theme_mode(mode);
+            i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
+            assert_eq!(look(), (dark, dark), "theme {mode} on a system that is {scheme:?}: surfaces, light text");
+        }
+        system(ColorScheme::Unknown);
+    }
+
+    #[test]
     fn reduced_motion_reaches_the_window_and_takes_the_time_out_of_the_transitions() {
         crate::test_env::headless();
         let ui = crate::AppWindow::new().expect("window");
