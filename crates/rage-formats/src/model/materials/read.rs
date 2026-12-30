@@ -178,8 +178,7 @@ impl Slots {
         let (table, textures) = (res.u64(s + 0x08)?, res.u64(s + 0x10)?);
         let (per_copy, texture_count) = (u8_at(res, list)?, u8_at(res, list + 1)?);
         let copies = copies(layout);
-        let pointers = |table: u64| (0..copies * per_copy).map(move |i| res.u64(table + i * 8));
-        let mut buffers = pointers(table).collect::<Result<Vec<_>, _>>()?;
+        let buffers = (0..copies * per_copy).map(|i| res.u64(table + i * 8)).collect::<Result<Vec<_>, _>>()?;
         let size = u64::from(res.u16(s + 0x3A)?);
         // What else than pointers and slots there is in the block are the buffers.
         let room = copies * 8 * (texture_count + u8_at(res, list + 2)?) + u8_at(res, list + 3)?;
@@ -188,14 +187,6 @@ impl Slots {
             || (layout != Layout::Gta6 && texture_count > 0 && textures + room != table + size)
         {
             return Err(bad("a shader's parameters are laid out in an unknown way"));
-        }
-        if layout == Layout::Rdr2 && per_copy > 0 {
-            // The second set takes as much room as the first one, and is only there if its pointers say so.
-            let size = size.next_multiple_of(16);
-            let second = pointers(table + size).collect::<Result<Vec<_>, _>>().unwrap_or_default();
-            if second.iter().zip(&buffers).all(|(b, a)| *b == a + size) {
-                buffers.extend(second);
-            }
         }
         Ok(Self { buffers, per_copy, copies, textures, texture_count })
     }

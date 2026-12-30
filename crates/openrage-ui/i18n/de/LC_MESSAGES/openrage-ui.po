@@ -1,7 +1,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: OpenRAGE\n"
-"POT-Creation-Date: 2026-12-30 09:08+0000\n"
+"POT-Creation-Date: 2026-12-30 09:51+0000\n"
 "PO-Revision-Date: 2026-12-08 00:00+0000\n"
 "Last-Translator: OpenRAGE contributors\n"
 "Language-Team: German\n"
@@ -3079,67 +3079,67 @@ msgstr "Einstellungen → Verhalten"
 msgid "start, reset or turn off tours"
 msgstr "Touren starten, zurücksetzen oder abschalten"
 
-#: crates/openrage-ui/ui/windows/materials.slint:66
+#: crates/openrage-ui/ui/windows/materials.slint:64
 msgid "Materials"
 msgstr "Materialien"
 
-#: crates/openrage-ui/ui/windows/materials.slint:99
+#: crates/openrage-ui/ui/windows/materials.slint:97
 msgid "Drawable"
 msgstr "Drawable"
 
-#: crates/openrage-ui/ui/windows/materials.slint:152
+#: crates/openrage-ui/ui/windows/materials.slint:150
 msgid "Shader preset"
 msgstr "Shader-Vorgabe"
 
-#: crates/openrage-ui/ui/windows/materials.slint:163
-msgid "Shares its parameters with material {}: they change together."
-msgstr "Teilt seine Parameter mit Material {}: Sie ändern sich gemeinsam."
-
-#: crates/openrage-ui/ui/windows/materials.slint:169
+#: crates/openrage-ui/ui/windows/materials.slint:164
 msgid "Drawn"
 msgstr "Gezeichnet"
 
-#: crates/openrage-ui/ui/windows/materials.slint:174
+#: crates/openrage-ui/ui/windows/materials.slint:169
 msgid "0 — solid"
 msgstr "0 — undurchsichtig"
 
-#: crates/openrage-ui/ui/windows/materials.slint:174
+#: crates/openrage-ui/ui/windows/materials.slint:169
 msgid "1 — see-through"
 msgstr "1 — durchsichtig"
 
-#: crates/openrage-ui/ui/windows/materials.slint:174
+#: crates/openrage-ui/ui/windows/materials.slint:169
 msgid "2 — decals"
 msgstr "2 — Decals"
 
-#: crates/openrage-ui/ui/windows/materials.slint:174
+#: crates/openrage-ui/ui/windows/materials.slint:169
 msgid "3 — cutout"
 msgstr "3 — ausgestanzt"
 
-#: crates/openrage-ui/ui/windows/materials.slint:181
+#: crates/openrage-ui/ui/windows/materials.slint:176
 msgid ""
 "A texture is the key of a picture in the game's texture pools (16 "
 "hexadecimal digits)."
-msgstr "Eine Textur ist der Schlüssel eines Bildes in den Texturpools des Spiels (16 hexadezimale Ziffern)."
+msgstr ""
+"Eine Textur ist der Schlüssel eines Bildes in den Texturpools des Spiels (16 "
+"hexadezimale Ziffern)."
 
-#: crates/openrage-ui/ui/windows/materials.slint:182
+#: crates/openrage-ui/ui/windows/materials.slint:177
 msgid ""
 "A texture is found by its name: in the model, in its texture dictionary or "
 "in a shared one."
-msgstr "Eine Textur wird über ihren Namen gefunden: im Modell, in seinem Textur-Dictionary oder in einem gemeinsamen."
+msgstr ""
+"Eine Textur wird über ihren Namen gefunden: im Modell, in seinem Textur-"
+"Dictionary oder in einem gemeinsamen."
 
-#: crates/openrage-ui/ui/windows/materials.slint:200
+#: crates/openrage-ui/ui/windows/materials.slint:195
 msgid "no texture"
 msgstr "keine Textur"
 
-#: crates/openrage-ui/ui/windows/materials.slint:204
+#: crates/openrage-ui/ui/windows/materials.slint:199
 msgid "in the model"
 msgstr "im Modell"
 
-#: crates/openrage-ui/ui/windows/materials.slint:234
+#: crates/openrage-ui/ui/windows/materials.slint:229
 msgid "Changing files needs edit mode."
 msgstr "Zum Ändern von Dateien muss der Bearbeitungsmodus aktiv sein."
 
-#: crates/openrage-ui/ui/windows/materials.slint:257
+#: crates/openrage-ui/ui/windows/materials.slint:252
 msgid "Discard changes"
 msgstr "Änderungen verwerfen"
 
@@ -6547,7 +6547,10 @@ msgstr ""
 msgid ""
 "An import moves the vertices of the most detailed level; their number and "
 "the triangles have to stay. Materials change within the size the model has."
-msgstr "Ein Import verschiebt die Vertices der detailliertesten Stufe; ihre Anzahl und die Dreiecke müssen gleich bleiben. Materialien ändern sich innerhalb der Größe, die das Modell hat."
+msgstr ""
+"Ein Import verschiebt die Vertices der detailliertesten Stufe; ihre Anzahl "
+"und die Dreiecke müssen gleich bleiben. Materialien ändern sich innerhalb "
+"der Größe, die das Modell hat."
 
 #: crates/openrage-ui/ui/components/file_texts.slint:252
 msgid "Compiled graphics programs: they can only be replaced as a whole file."
@@ -7341,10 +7344,3 @@ msgstr "Keine Touren mehr zeigen"
 #: crates/openrage-ui/ui/components/tour.slint:320
 msgid "Done"
 msgstr "Fertig"
-
-#~ msgid ""
-#~ "An import moves the vertices of the most detailed level; their number and "
-#~ "the triangles have to stay."
-#~ msgstr ""
-#~ "Ein Import verschiebt die Vertices der detailliertesten Stufe; ihre "
-#~ "Anzahl und die Dreiecke müssen gleich bleiben."

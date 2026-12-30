@@ -17,9 +17,9 @@
 //!   buffers, `0x10` texture slots, `0x20` list of the parameters (`0x00` how many buffers and texture slots,
 //!   `0x04` parameters, then name hash and place of each), `0x39` draw bucket, `0x3A` size of the block that
 //!   starts with the pointers, `0x3C` bucket mask. Buffers and slots are there several times: twelve times in
-//!   Enhanced, whose files leave all slots but the first ones empty, four times in Red Dead Redemption 2, which
-//!   keeps a second set of the buffers behind the block. Every copy that held the old value gets the new one. The
-//!   preset is not kept;
+//!   Enhanced, whose files leave all slots but the first ones empty, four times in Red Dead Redemption 2. Behind
+//!   the block often comes that of the next shader. Every copy that held the old value gets the new one. The preset
+//!   is not kept;
 //! * GTA VI: like Enhanced, but a texture (80 bytes) points at `0x30` to what has the key of the picture in the
 //!   texture pools at `0x08`. That key stands for the name here; it is changed where it is, never moved.
 
@@ -92,17 +92,6 @@ pub struct Group {
     pub materials: Vec<Material>,
     /// The textures the drawable carries: name and place.
     pub(crate) textures: Vec<(String, u64)>,
-}
-
-impl Group {
-    /// The other materials that have their parameters in the same place of the file as `material`: what changes for
-    /// one of them changes for all. Models of Red Dead Redemption 2 save room this way.
-    pub fn sharing(&self, material: usize) -> Vec<usize> {
-        let place = |m: &Material| m.params.iter().find_map(|p| p.places.first().copied());
-        let Some(own) = self.materials.get(material).and_then(place) else { return Vec::new() };
-        let others = self.materials.iter().enumerate();
-        others.filter(|(i, m)| *i != material && place(m) == Some(own)).map(|(i, _)| i).collect()
-    }
 }
 
 /// What a material gets.

@@ -546,5 +546,4 @@ pub static TABLE: &[Row] = &[
     row(ALL, &["zip", "7z", "rar"], &ZIP).limit(ORDINARY),
 ];
 
-const GTA6_MODEL: &str =
-    "An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has.";
+const GTA6_MODEL: &str = "An import moves the vertices of the most detailed level; their number and the triangles have to stay. Materials change within the size the model has.";

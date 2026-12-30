@@ -156,8 +156,6 @@ fn view(o: &Open) -> MaterialsView {
         v.preset = presets.iter().position(|p| p.name.eq_ignore_ascii_case(preset)).map_or(-1, |i| i as i32);
         v.presets = list(presets.iter().map(|p| p.name.as_str().into()).collect());
         v.bucket = i32::from(o.bucket(m));
-        let shared = groups[o.group].sharing(o.material);
-        v.shared = shared.iter().map(usize::to_string).collect::<Vec<_>>().join(", ").into();
         let params = m.params.iter().enumerate().map(|(i, p)| MaterialParam {
             name: p.name.as_str().into(),
             value: o.change_of(What::Param(i)).map_or_else(|| show(&p.value), str::to_owned).into(),

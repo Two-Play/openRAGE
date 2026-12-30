@@ -80,10 +80,6 @@ fn list(found: &Materials, drawable: Option<usize>, presets: &Presets) {
             if others.len() > 1 {
                 outln!("      presets it can have: {}", others.join(", "));
             }
-            let shared: Vec<String> = group.sharing(i).iter().map(usize::to_string).collect();
-            if !shared.is_empty() {
-                outln!("      shares its parameters with material {}: they change together", shared.join(", "));
-            }
             for p in &m.params {
                 let inside = matches!(p.value, Value::Texture { inside: true, .. });
                 outln!("      {} = {}{}", p.name, show(&p.value), if inside { "  (in the model)" } else { "" });

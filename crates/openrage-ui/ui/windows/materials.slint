@@ -35,8 +35,6 @@ export struct MaterialsView {
     preset: int,
     bucket: int,
     params: [MaterialParam],
-    // The numbers of the materials that share these parameters; empty if none do.
-    shared: string,
     // How much was changed and is not saved.
     changes: int,
     // What was saved.
@@ -158,9 +156,6 @@ export component MaterialsWindow inherits Window {
                         current-index: root.view.preset;
                         selected(i) => { root.action("preset", i); }
                     }
-                }
-                if root.view.shared != "": Note {
-                    text: @tr("Shares its parameters with material {}: they change together.", root.view.shared);
                 }
                 if root.view.materials.length > 0: HorizontalLayout {
                     spacing: Theme.space-s;

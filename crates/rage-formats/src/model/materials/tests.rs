@@ -40,9 +40,15 @@ fn number_copies(layout: Layout) -> u64 {
     match layout {
         Layout::Gta4 | Layout::Legacy => 1,
         Layout::Enhanced => 12,
-        Layout::Rdr2 => 8,
+        Layout::Rdr2 => 4,
         Layout::Gta6 => 1,
     }
+}
+
+/// How often they are in the block of the next shader, which is just as big and directly behind the first one's in
+/// Red Dead Redemption 2.
+fn copies_of_the_next(layout: Layout) -> u64 {
+    if layout == Layout::Rdr2 { 4 } else { 0 }
 }
 
 /// A model whose one shader has a texture of another file (`old_texture`) and the numbers 1, 2, 3 and none. It
@@ -122,10 +128,10 @@ fn memory(layout: Layout) -> Memory {
     m.u32(list + 0x08, sampler);
     m.u32(list + 0x10, number);
     m.u32(list + 0x14, 3 | 16 << 20);
-    for set in 0..number_copies(layout) / copies {
+    for block in [BLOCK, BLOCK + size].into_iter().take(1 + usize::from(copies_of_the_next(layout) > 0)) {
         for copy in 0..copies {
-            let buffer = BLOCK + set * size + copies * 8 + copy * 16;
-            m.u64(BLOCK + set * size + copy * 8, buffer);
+            let buffer = block + copies * 8 + copy * 16;
+            m.u64(block + copy * 8, buffer);
             m.floats(buffer, [1.0, 2.0, 3.0, f32::NAN]);
         }
     }
@@ -233,17 +239,18 @@ fn nothing_to_change_leaves_every_byte() {
 }
 
 #[test]
-fn numbers_change_in_every_copy() {
+fn numbers_change_in_every_copy_of_their_shader_only() {
     for layout in ALL {
         let old = model(layout);
-        assert_eq!(count(&old.0, [1.0, 2.0, 3.0]), number_copies(layout), "{layout:?}");
+        let (own, next) = (number_copies(layout), copies_of_the_next(layout));
+        assert_eq!(count(&old.0, [1.0, 2.0, 3.0]), own + next, "{layout:?}");
         let new = change(layout, &old, &[Change::Numbers(1, vec![5.0, 2.0, 7.0, f32::NAN])]).unwrap();
-        assert_eq!(count(&new, [1.0, 2.0, 3.0]), 0, "{layout:?}");
-        assert_eq!(count(&new, [5.0, 2.0, 7.0]), number_copies(layout), "{layout:?}");
+        assert_eq!(count(&new, [1.0, 2.0, 3.0]), next, "{layout:?}");
+        assert_eq!(count(&new, [5.0, 2.0, 7.0]), own, "{layout:?}");
         assert_eq!(new.system.len(), old.0.system.len());
         // Changing them back leaves the old file.
         let back = [Change::Numbers(1, vec![5.0; 4]), Change::Numbers(1, vec![1.0, 2.0, 3.0, 5.0])];
-        assert_eq!(count(&change(layout, &old, &back).unwrap(), [1.0, 2.0, 3.0]), number_copies(layout), "{layout:?}");
+        assert_eq!(count(&change(layout, &old, &back).unwrap(), [1.0, 2.0, 3.0]), own + next, "{layout:?}");
     }
 }
 
@@ -378,18 +385,9 @@ fn an_unknown_layout_of_the_copies_is_refused() {
 }
 
 #[test]
-fn materials_with_the_same_parameters_are_known() {
-    let mut group = read(&model(Layout::Rdr2).0, Layout::Rdr2, "ydr").unwrap().remove(0);
-    assert!(group.sharing(0).is_empty());
-    group.materials.push(group.materials[0].clone());
-    assert_eq!(group.sharing(0), [1]);
-    group.materials[1].params.iter_mut().for_each(|p| p.places.iter_mut().for_each(|at| *at += 0x100));
-    assert!(group.sharing(1).is_empty());
-}
-
-#[test]
 fn presets_that_are_no_shaders_have_names() {
     assert_eq!(names::preset_name(preset_hash("normal_cutout_um")), "normal_cutout_um");
+    assert_eq!(names::preset_name(preset_hash("alpha")), "alpha");
     assert_eq!(names::preset_name(1), unknown_preset(1));
 }
 
